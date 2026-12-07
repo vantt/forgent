@@ -12,7 +12,6 @@ use crate::assignment_layout::list_assignment_runs;
 use fgos_host_runtime::civil_time::parse_rfc3339_millis;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::time::Duration;
 
 /// What a sweep did: the verdicts (None when no root was named) and why adopt failed, if it did.
@@ -192,96 +191,22 @@ pub fn read_unit_runs(
     by_unit
 }
 
-/// The subset of `wanted` ids that a git-tracked file under `plans/` of `repo_root` names, in one pass over the
-/// tracked files: each id-shaped token (letters, digits, `-`, `_`, `.`, `/`) is looked up whole, per path
-/// segment and per run of segments, so a path such as `.fgos/assignments/<unit>/<seat>/1/runs/01` cites the unit
-/// run and the assignment. `None` when the tracked list cannot be read, so the caller keeps everything.
-pub fn ids_cited_by_plans(repo_root: &Path, wanted: &HashSet<String>) -> Option<HashSet<String>> {
-    let git = || {
-        let mut cmd = Command::new("git");
-        cmd.arg("-C").arg(repo_root);
-        for var in [
-            "GIT_DIR",
-            "GIT_WORK_TREE",
-            "GIT_INDEX_FILE",
-            "GIT_COMMON_DIR",
-            "GIT_OBJECT_DIRECTORY",
-        ] {
-            cmd.env_remove(var);
-        }
-        cmd
-    };
-    let listing = git()
-        .args(["ls-files", "-s", "-z", "--", "plans"])
-        .output()
-        .ok()
-        .filter(|o| o.status.success())?;
-    // `<mode> <sha> <stage>\t<path>` per NUL-terminated entry; the blob ids are enough to read the content.
-    let mut shas: Vec<String> = Vec::new();
-    for entry in listing.stdout.split(|b| *b == 0).filter(|e| !e.is_empty()) {
-        let Ok(entry) = std::str::from_utf8(entry) else {
-            continue;
-        };
-        let Some((meta, _path)) = entry.split_once('\t') else {
-            continue;
-        };
-        let mut parts = meta.split(' ');
-        if let (Some(mode), Some(sha)) = (parts.next(), parts.next()) {
-            if mode != "160000" && !shas.iter().any(|s| s == sha) {
-                shas.push(sha.to_string());
-            }
-        }
-    }
-    let mut child = git()
-        .args(["cat-file", "--batch"])
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::null())
-        .spawn()
-        .ok()?;
-    let mut stdin = child.stdin.take()?;
-    let writer = std::thread::spawn(move || {
-        use std::io::Write;
-        for sha in shas {
-            if writeln!(stdin, "{sha}").is_err() {
-                break;
-            }
-        }
-    });
-    let mut reader = std::io::BufReader::new(child.stdout.take()?);
+/// The subset of `wanted` ids that any of the plan `texts` names, in one pass over them: each id-shaped token
+/// (letters, digits, `-`, `_`, `.`, `/`) is looked up whole, per path segment and per run of segments, so a path
+/// such as `.fgos/assignments/<unit>/<seat>/1/runs/01` cites the unit run and the assignment. Punctuation that
+/// markdown wraps around an id (`_id_`, `id-`) is trimmed before the lookup.
+pub fn ids_cited_by_texts<T: AsRef<str>>(
+    texts: impl IntoIterator<Item = T>,
+    wanted: &HashSet<String>,
+) -> HashSet<String> {
     let mut cited = HashSet::new();
-    let mut clean = true;
-    loop {
-        use std::io::{BufRead, Read};
-        let mut header = String::new();
-        match reader.read_line(&mut header) {
-            Ok(0) => break,
-            Ok(_) => {}
-            Err(_) => {
-                clean = false;
-                break;
-            }
-        }
-        let fields: Vec<&str> = header.split_whitespace().collect();
-        let [_, kind, size] = fields[..] else {
-            continue;
-        };
-        let Ok(size) = size.parse::<usize>() else {
-            clean = false;
-            break;
-        };
-        let mut body = vec![0u8; size + 1];
-        if reader.read_exact(&mut body).is_err() {
-            clean = false;
+    for text in texts {
+        if cited.len() >= wanted.len() {
             break;
         }
-        if kind == "blob" && cited.len() < wanted.len() {
-            collect_cited(&String::from_utf8_lossy(&body[..size]), wanted, &mut cited);
-        }
+        collect_cited(text.as_ref(), wanted, &mut cited);
     }
-    let _ = writer.join();
-    let _ = child.wait();
-    clean.then_some(cited)
+    cited
 }
 
 const MAX_TOKEN_SEGMENTS: usize = 16;
@@ -290,7 +215,7 @@ fn collect_cited(text: &str, wanted: &HashSet<String>, cited: &mut HashSet<Strin
     let id_char = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '/');
     for token in text.split(|c: char| !id_char(c)).filter(|t| !t.is_empty()) {
         let mut note = |candidate: &str| {
-            let candidate = candidate.trim_end_matches(['.', '/']);
+            let candidate = candidate.trim_matches(['.', '/', '_', '-']);
             if wanted.contains(candidate) && !cited.contains(candidate) {
                 cited.insert(candidate.to_string());
             }
@@ -314,11 +239,12 @@ fn collect_cited(text: &str, wanted: &HashSet<String>, cited: &mut HashSet<Strin
 }
 
 /// The unit runs of `fgos_dir` that retention may remove at `now_ms`, with their directory size. The plan files
-/// are read once, and only when some run is already settled, closed and old enough; every run is kept when they
-/// cannot be listed. Nothing is deleted here.
+/// are read once through `plan_texts` (the contents of the tracked plan files), and only when some run is already
+/// settled, closed and old enough; every run is kept when it returns `None` (the plan set cannot be listed).
+/// Nothing is deleted here.
 pub fn prunable_unit_runs(
     fgos_dir: &Path,
-    repo_root: &Path,
+    plan_texts: impl FnOnce() -> Option<Vec<String>>,
     retention: Duration,
     now_ms: i64,
     settled: impl Fn(&str, &Path) -> bool,
@@ -334,9 +260,10 @@ pub fn prunable_unit_runs(
         .iter()
         .flat_map(|r| r.citable_ids().map(String::from))
         .collect();
-    let Some(cited) = ids_cited_by_plans(repo_root, &wanted) else {
+    let Some(texts) = plan_texts() else {
         return Vec::new();
     };
+    let cited = ids_cited_by_texts(texts, &wanted);
     aged.into_iter()
         .filter(|r| unit_run_prunable(r, now_ms, retention, &cited))
         .map(|r| {

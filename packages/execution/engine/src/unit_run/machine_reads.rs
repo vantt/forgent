@@ -92,7 +92,7 @@ fn prune_settled_runs(assignments_root: &Path) -> Vec<PrunedRun> {
     }
     let candidates = prunable_unit_runs(
         fgos_dir,
-        project_root,
+        || tracked_plan_texts(project_root),
         retention,
         now_ms(),
         |_, unit_dir| {
@@ -115,6 +115,35 @@ fn prune_settled_runs(assignments_root: &Path) -> Vec<PrunedRun> {
             )
         })
         .collect()
+}
+
+/// The contents of every file the Git door lists as tracked under `plans/` of `project_root`, read from the
+/// working tree. `None` when the repository or its tracked list cannot be read, or a tracked file cannot be read
+/// (a missing one included, since what it cited is unknown): the caller then keeps every run. Entries that are
+/// not regular files (submodules, symlinks) hold no citation and are skipped.
+fn tracked_plan_texts(project_root: &Path) -> Option<Vec<String>> {
+    use fgos_git::{GitDriver, InspectCursor};
+    const PAGE: usize = 4096;
+    let (driver, repo) = GitDriver::open_at(project_root).ok()??;
+    let mut texts = Vec::new();
+    let mut cursor: Option<InspectCursor> = None;
+    loop {
+        let page = driver.tracked_paths(&repo, cursor, PAGE).ok()?;
+        for path in page.entries {
+            if !path.starts_with(b"plans/") {
+                continue;
+            }
+            let file = project_root.join(std::str::from_utf8(&path).ok()?);
+            if !std::fs::symlink_metadata(&file).ok()?.is_file() {
+                continue;
+            }
+            texts.push(String::from_utf8_lossy(&std::fs::read(&file).ok()?).into_owned());
+        }
+        match page.next_cursor {
+            Some(next) => cursor = Some(next),
+            None => return Some(texts),
+        }
+    }
 }
 
 /// Take the right to run this interval's pass: the stamp is created exclusively, so of two passes starting

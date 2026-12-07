@@ -3,7 +3,7 @@
 
 use fgos_run_supervisor::controller::adopt_scan::{adopt_scan, list_open_attempt_dirs};
 use fgos_run_supervisor::controller::sweep::{
-    prunable_unit_runs, sweep_attempts, unit_run_prunable, AttemptReading, UnitRunReading,
+    ids_cited_by_texts, prunable_unit_runs, sweep_attempts, unit_run_prunable, AttemptReading, UnitRunReading,
 };
 use serde_json::Value;
 use std::collections::HashSet;
@@ -156,16 +156,48 @@ fn the_newest_close_time_decides_the_window_and_a_future_time_never_qualifies() 
     ));
 }
 
-fn git(repo: &Path, args: &[&str]) {
-    let ok = std::process::Command::new("git")
-        .arg("-C")
-        .arg(repo)
-        .args(["-c", "user.name=t", "-c", "user.email=t@t"])
-        .args(args)
-        .status()
-        .unwrap()
-        .success();
-    assert!(ok, "git {args:?}");
+fn texts(items: &[&str]) -> impl FnOnce() -> Option<Vec<String>> {
+    let owned: Vec<String> = items.iter().map(|s| s.to_string()).collect();
+    move || Some(owned)
+}
+
+fn wanted(ids: &[&str]) -> HashSet<String> {
+    ids.iter().map(|s| s.to_string()).collect()
+}
+
+#[test]
+fn ids_are_found_whole_by_segment_wrapped_in_markdown_or_followed_by_a_dash() {
+    let cited = ids_cited_by_texts(
+        [
+            "unit run unit-cited-unit, assignment `unit-cited-asg/producer/1`, attempt run-cited-attempt;\n\
+             path .fgos/assignments/unit-cited-path/producer/1/runs/01/result.json.",
+            "_unit-run-123_ and unit-run-456- and **unit-run-789**",
+        ],
+        &wanted(&[
+            "unit-cited-unit",
+            "unit-cited-asg",
+            "run-cited-attempt",
+            "unit-cited-path",
+            "unit-run-123",
+            "unit-run-456",
+            "unit-run-789",
+            "unit-not-named",
+        ]),
+    );
+    let mut found: Vec<&str> = cited.iter().map(String::as_str).collect();
+    found.sort();
+    assert_eq!(
+        found,
+        [
+            "run-cited-attempt",
+            "unit-cited-asg",
+            "unit-cited-path",
+            "unit-cited-unit",
+            "unit-run-123",
+            "unit-run-456",
+            "unit-run-789",
+        ]
+    );
 }
 
 /// A unit run directory with one attempt at `<unit>/producer/1/runs/01`; `at` is the `closed.json` time.
@@ -193,18 +225,11 @@ fn unit_run(fgos: &Path, unit: &str, attempt_run_id: &str, at: Option<&str>) -> 
 fn retention_keeps_cited_unsettled_unclosed_and_recent_runs_and_reports_the_rest() {
     let repo = scratch("prune");
     let fgos = repo.join(".fgos");
-    git(&repo, &["init", "-q"]);
-    std::fs::create_dir_all(repo.join("plans")).unwrap();
-    std::fs::write(
-        repo.join("plans/report.md"),
+    // only the tracked plan texts are handed over: a plan not in the list protects nothing
+    let plans = texts(&[
         "unit run unit-cited-unit, assignment `unit-cited-asg/producer/1`, attempt run-cited-attempt;\n\
          path .fgos/assignments/unit-cited-path/producer/1/runs/01/result.json.",
-    )
-    .unwrap();
-    git(&repo, &["add", "plans"]);
-    git(&repo, &["commit", "-qm", "plans"]);
-    // an untracked plan file naming a run does not protect it
-    std::fs::write(repo.join("plans/draft.md"), "unit-untracked-mention").unwrap();
+    ]);
 
     let old = "2020-01-01T00:00:00.000Z";
     let removable = unit_run(&fgos, "unit-removable", "run-removable", Some(old));
@@ -226,7 +251,7 @@ fn retention_keeps_cited_unsettled_unclosed_and_recent_runs_and_reports_the_rest
     let now_ms = 1_800_000_000_000;
     let mut pruned = prunable_unit_runs(
         &fgos,
-        &repo,
+        plans,
         Duration::from_secs(14 * 86_400),
         now_ms,
         settled,
@@ -265,7 +290,7 @@ fn retention_keeps_every_run_when_plan_files_cannot_be_listed() {
     );
     let pruned = prunable_unit_runs(
         &fgos,
-        &repo,
+        || None,
         Duration::from_secs(14 * 86_400),
         1_800_000_000_000,
         |_, _| true,
@@ -275,26 +300,9 @@ fn retention_keeps_every_run_when_plan_files_cannot_be_listed() {
 }
 
 #[test]
-fn a_plan_citing_the_short_unit_run_prefix_or_the_cmd_attempt_id_keeps_the_run_even_when_the_file_is_deleted_locally(
-) {
+fn a_plan_citing_the_short_unit_run_prefix_or_the_cmd_attempt_id_keeps_the_run() {
     let repo = scratch("prune-forms");
     let fgos = repo.join(".fgos");
-    git(&repo, &["init", "-q"]);
-    std::fs::create_dir_all(repo.join("plans")).unwrap();
-    std::fs::write(
-        repo.join("plans/short.md"),
-        "c-2053 / unit-run-1795397475407 passed",
-    )
-    .unwrap();
-    std::fs::write(
-        repo.join("plans/attempt.md"),
-        "attempt `cmd_1795397999999_aabbccdd` closed.",
-    )
-    .unwrap();
-    git(&repo, &["add", "plans"]);
-    git(&repo, &["commit", "-qm", "plans"]);
-    // the tracked file is gone from the working tree: the index still holds what it cites
-    std::fs::remove_file(repo.join("plans/short.md")).unwrap();
 
     let old = "2020-01-01T00:00:00.000Z";
     let by_prefix = unit_run(&fgos, "unit-run-1795397475407-0a1b2c3d", "run-p", Some(old));
@@ -308,7 +316,10 @@ fn a_plan_citing_the_short_unit_run_prefix_or_the_cmd_attempt_id_keeps_the_run_e
 
     let pruned = prunable_unit_runs(
         &fgos,
-        &repo,
+        texts(&[
+            "c-2053 / unit-run-1795397475407 passed",
+            "attempt `cmd_1795397999999_aabbccdd` closed.",
+        ]),
         Duration::from_secs(14 * 86_400),
         1_800_000_000_000,
         |_, _| true,
