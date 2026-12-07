@@ -4,7 +4,15 @@
 //! the shipped consumer registry. Identity's shared directory and the
 //! mailbox's cross-machine path both start here.
 
-use fgos_event_store::{identity::machine_id, layout::Layout, registry::Registry};
+use fgos_event_store::{
+    append::{append, AppendRequest, EventInput},
+    cursor::Cursor,
+    errors::ErrorCode,
+    identity::{machine_id, StoreIdentity},
+    layout::{Layout, StreamId},
+    read::{read, ReadRequest, ReadResult},
+    registry::Registry,
+};
 use fgos_git::{GitDriver, Inspect, RepoHandle, ResolveRepo};
 use std::path::Path;
 
@@ -56,4 +64,74 @@ pub fn open(dir: &Path) -> Result<Option<EventStoreClone>, OpenFault> {
         registry,
         machine,
     }))
+}
+
+/// Why an append that retries on a moved store did not land.
+#[derive(Debug)]
+pub enum AppendFault {
+    /// Every attempt met a newer store than the one it read.
+    Stale,
+    /// The store refused the append for another reason.
+    Refused(String),
+}
+
+impl EventStoreClone {
+    /// Everything recorded on `stream`, read the way every project-stream reader reads it.
+    pub fn read_stream(&self, stream: &StreamId) -> Result<ReadResult, String> {
+        let origin = if self.layout.store().exists() {
+            StoreIdentity::open(&self.layout, &self.machine)
+                .map_err(|e| e.to_string())?
+                .store_id
+        } else {
+            String::new()
+        };
+        read(
+            &self.driver,
+            &self.repo,
+            ReadRequest {
+                machine: &self.machine,
+                layout: &self.layout,
+                origin: &origin,
+                streams: std::slice::from_ref(stream),
+                cursor: &Cursor::default(),
+                folded: &[],
+                project: true,
+            },
+        )
+        .map_err(|e| e.to_string())
+    }
+
+    /// Appends one event to `stream` after what `next` read, trying again with a fresh read when the store
+    /// moved. `next` reads the stream and answers the cover it read, the event to append and a value to
+    /// return on success.
+    pub fn append_after_read<T>(
+        &self,
+        stream: &StreamId,
+        writer: &str,
+        attempts: usize,
+        mut next: impl FnMut()
+            -> Result<(std::collections::BTreeMap<String, u64>, EventInput, T), String>,
+    ) -> Result<T, AppendFault> {
+        for _ in 0..attempts {
+            let (cover, event, value) = next().map_err(AppendFault::Refused)?;
+            let result = append(
+                &self.layout,
+                &self.registry,
+                AppendRequest {
+                    stream,
+                    events: &[event],
+                    cursor: &cover,
+                    writer,
+                    machine: &self.machine,
+                    held_ranks: &[],
+                },
+            );
+            match result {
+                Ok(_) => return Ok(value),
+                Err(e) if e.code == ErrorCode::StaleCursor => continue,
+                Err(e) => return Err(AppendFault::Refused(e.to_string())),
+            }
+        }
+        Err(AppendFault::Stale)
+    }
 }

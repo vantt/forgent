@@ -15,12 +15,12 @@ macro_rules! sections {
 
 /// `(section, YAML text)` in schema-set order.
 pub const SCHEMAS: &[(&str, &str)] = sections!("config-schema", ".schema.yaml";
-    checkpoint, cleanup, dispatch, docLocate, docRegistry, eventStore, gateBypass, gateway, herdrOrchestrator,
+    authority, checkpoint, cleanup, dispatch, docLocate, docRegistry, eventStore, gateBypass, gateway, herdrOrchestrator,
     herdrWebDashboard, invariantChecks, ironLaw, land, mailbox, release, runner, secretary, secrets, sessionRotation, startContext, supervisor, terminal,
     watcher, workerSlots, worktreeSetup);
 /// `(section, YAML text)` in schema-set order.
 pub const STANDARD: &[(&str, &str)] = sections!("config-standard", ".yaml";
-    checkpoint, cleanup, dispatch, docLocate, docRegistry, eventStore, gateBypass, gateway, herdrOrchestrator,
+    authority, checkpoint, cleanup, dispatch, docLocate, docRegistry, eventStore, gateBypass, gateway, herdrOrchestrator,
     herdrWebDashboard, invariantChecks, ironLaw, land, mailbox, release, runner, secretary, secrets, sessionRotation, startContext, supervisor, terminal,
     watcher, workerSlots, worktreeSetup);
 

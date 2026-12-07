@@ -556,7 +556,7 @@ strings do not get renamed in historical decisions. The generated
 | agent-start-context<br>start-context<br>start-text composer | `docs/platform/agent-start-context/spec.md` | `docs/platform/agent-start-context/spec.md` |
 | canonical-json<br>rfc-8785-bytes<br>canonical-json-encoding | `docs/platform/component-boundary.md` | `docs/platform/component-boundary.md` |
 | coding-domain<br>Coding Domain Component | `docs/platform/component-boundary.md` | `docs/platform/component-boundary.md` |
-| component-authority<br>ownership-registry<br>authority-ledger<br>decision-kind:component-authority<br>architecture-map | `docs/platform/component-authority/spec.md` | `docs/platform/component-authority/spec.md` |
+| component-authority<br>ownership-registry<br>authority-ledger<br>decision-kind:component-authority<br>architecture-map<br>architecture gate<br>layering check | `docs/platform/component-authority/spec.md` | `docs/platform/component-authority/spec.md` |
 | config<br>configuration-system<br>effective-config | `docs/platform/config/spec.md` | `docs/platform/config/spec.md` |
 | containment-port<br>process-domain-port<br>attempt-containment-port | `docs/platform/process/spec.md` | `docs/platform/process/spec.md` |
 | convention<br>path-convention<br>artifact-convention | `docs/platform/convention/spec.md` | `docs/platform/convention/spec.md` |

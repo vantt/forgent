@@ -1,28 +1,35 @@
 //! `fgos authority locate "<sentence>" [--limit N]`, `fgos authority model`,
 //! `fgos authority declare --kind <kind> --row <json|file> [--approved-by <q-id>] [--plan <dir>] [--move] [--update]` and
-//! `fgos authority render [--check] [--preview-holder <path>]`: the components, contracts and doors
+//! `fgos authority render [--check] [--preview-holder <path>]` and
+//! `fgos authority check --all | --diff <base> | --plan [--input <file|->]`: the components, contracts and doors
 //! of the component authority model that match a description of the work, the whole loaded model, a new, moved or updated
-//! row written into it, and the generated ownership views of the platform docs. The model, the ranking, the
-//! write path and the renderer are `fgos_component_authority`; this module projects the call, picks the model
-//! directory of the project the call is aimed at (one rule, `model_dir`) and wires the owner question store.
+//! row written into it, the generated ownership views of the platform docs, and the layering rules judged over a
+//! tree, a change or a plan. The model, the ranking, the
+//! write path, the renderer and the rules are `fgos_component_authority`; this module projects the call, picks the model
+//! directory of the project the call is aimed at (one rule, `authority_model_dir::model_dir`), wires the owner question store,
+//! and fills the rules' ports: the tree at the base commit (`authority_git`) and the backlog rows (`portfolio`).
 //! `locate` and `model` answer read-only, and answer `authority: "inactive"` where the project has no model;
 //! `declare` writes the model's YAML (`--update` changes an existing component row) and, in the fgOS repository,
 //! re-renders the views in the same call; `render` writes the views unless `--check` asks only for drift.
 
+use super::authority_git::{Checkout, Scratch};
+use super::authority_model_dir::model_dir;
 use crate::routing::Call;
+use fgos_component_authority::check::{
+    check_all, check_diff, check_plan, BacklogRows, Change, DiffInput, DirTree, PlanRow, Report,
+    Side,
+};
 use fgos_component_authority::render::{
     build_holder_view_preview, check_views, write_views, ViewRef,
 };
 use fgos_component_authority::{
-    declare, locate, Approvals, DeclareRequest, Kind, Model, QuestionState, MODEL_DIR,
+    declare, locate, Approvals, DeclareRequest, Kind, Model, QuestionState,
 };
-use fgos_git::invocation_root::{
-    read_repo_facts, resolve_invocation_root, RepoFacts, RootPolicy, RootRequest,
-};
+use fgos_git::invocation_root::{read_repo_facts, RepoFacts};
 use fgos_host_runtime::{
     ContractRef, EventSink, HostInvocation, InvocationControl, JsonOutcome, OperationId,
     OperationProvider, OperationRequest, ProviderDescriptor, ProviderError, ProviderLifecycle,
-    ProviderOutcome,
+    ProviderOutcome, VerbAnswer,
 };
 use fgos_questions::store::LogOpener;
 use serde_json::json;
@@ -35,13 +42,10 @@ use std::pin::Pin;
 pub const OPERATION_ID: &str = "authority.locate";
 
 /// The sub-commands `fgos authority` serves.
-pub const AVAILABLE_SUBCOMMANDS: &[&str] = &["locate", "model", "declare", "render"];
+pub const AVAILABLE_SUBCOMMANDS: &[&str] = &["locate", "model", "declare", "render", "check"];
 
-/// The component's own contract: a root that carries it is the fgOS repository, which keeps its model in the tree.
+/// The component's own contract: a root that carries it holds the documents the generated views live in.
 const OWN_CONTRACT: &str = "packages/component-authority/contracts/model.v1.json";
-
-/// Where a project other than the fgOS repository keeps its model, below its `.fgos` directory.
-const PROJECT_MODEL: &str = "authority/model";
 
 /// How many matches an answer carries when `--limit` is not given.
 const DEFAULT_LIMIT: usize = 10;
@@ -82,7 +86,37 @@ pub enum Action {
         check: bool,
         preview_holder: Option<String>,
     },
+    /// The layering rules and model coverage over a tree, a change or a plan's placements; `json` asks for the
+    /// envelope instead of text.
+    Check {
+        run: CheckRun,
+        json: bool,
+        /// `--all --record`: append the score to the project's event store.
+        record: bool,
+    },
 }
+
+/// What `check` judges.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CheckRun {
+    /// Every covered file of the working tree.
+    All,
+    /// The working tree against the tree at this commit.
+    Diff { base: String },
+    /// The placements a plan declares, from a file or from the stdin payload the host read.
+    Plan { input: PlanInput },
+}
+
+/// Where a plan's placement rows are read from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PlanInput {
+    /// The payload the host's stdin door delivered.
+    Rows(Vec<u8>),
+    File(String),
+}
+
+/// Longest placement input read.
+const PLAN_INPUT_MAX_BYTES: u64 = 1024 * 1024;
 
 #[derive(Debug, Clone)]
 pub struct AuthorityRequest {
@@ -126,16 +160,18 @@ pub fn source_tree(root: &Path, cwd: &Path) -> PathBuf {
 pub fn project_authority_request(
     args: &[OsString],
     root: Result<PathBuf, String>,
+    stdin: Option<Vec<u8>>,
 ) -> Result<AuthorityRequest, String> {
     let call = Call::new(args);
     let sub = match call.sub_word() {
-        Some(sub @ ("locate" | "model" | "declare" | "render")) => sub,
+        Some(sub @ ("locate" | "model" | "declare" | "render" | "check")) => sub,
         Some(other) => return Err(format!("unknown authority subcommand '{other}'")),
         None => return Err("authority requires a subcommand".to_owned()),
     };
     let allowed: &[&str] = match sub {
         "locate" => &["limit"],
         "render" => &["check", "preview-holder"],
+        "check" => &["all", "diff", "plan", "input", "record"],
         "declare" => &["kind", "row", "approved-by", "update"],
         _ => &[],
     };
@@ -157,6 +193,9 @@ pub fn project_authority_request(
     }
     if sub == "declare" {
         return project_declare(&call, root, tree);
+    }
+    if sub == "check" {
+        return project_check(&call, root, tree, stdin);
     }
     if sub == "render" {
         if !call.arguments().is_empty() {
@@ -198,6 +237,56 @@ pub fn project_authority_request(
     })
 }
 
+/// `check`: exactly one of `--all`, `--diff <base>` and `--plan [--input <file|->]` (a plan reads stdin by default).
+fn project_check(
+    call: &Call,
+    root: PathBuf,
+    tree: PathBuf,
+    stdin: Option<Vec<u8>>,
+) -> Result<AuthorityRequest, String> {
+    if !call.arguments().is_empty() {
+        return Err("authority check takes no arguments".to_owned());
+    }
+    let all = call.switch("all")?;
+    let diff = call.value("diff")?;
+    let plan = call.switch("plan")?;
+    let input = call.value("input")?;
+    let record = call.switch("record")?;
+    let run = match (all, diff, plan) {
+        (true, None, false) => CheckRun::All,
+        (false, Some(base), false) if !base.is_empty() => CheckRun::Diff { base },
+        (false, None, true) => CheckRun::Plan {
+            input: match input.as_deref() {
+                None | Some("-") => PlanInput::Rows(stdin.ok_or_else(|| {
+                    "--plan reads the placement rows from stdin: pipe them in, or give --input <file>"
+                        .to_owned()
+                })?),
+                Some(path) => PlanInput::File(path.to_owned()),
+            },
+        },
+        _ => {
+            return Err(
+                "authority check takes exactly one of --all, --diff <base> and --plan".to_owned(),
+            )
+        }
+    };
+    if input.is_some() && !plan {
+        return Err("--input belongs to --plan".to_owned());
+    }
+    if record && !all {
+        return Err("--record belongs to --all".to_owned());
+    }
+    Ok(AuthorityRequest {
+        root,
+        tree,
+        action: Action::Check {
+            run,
+            json: call.parsed().flag("json").is_some(),
+            record,
+        },
+    })
+}
+
 /// `declare`: the kind, the row (inline JSON, or the path of a file holding it) and the approving question.
 fn project_declare(call: &Call, root: PathBuf, tree: PathBuf) -> Result<AuthorityRequest, String> {
     if !call.arguments().is_empty() {
@@ -230,31 +319,10 @@ fn project_declare(call: &Call, root: PathBuf, tree: PathBuf) -> Result<Authorit
     })
 }
 
-fn is_own_repo(tree: &Path) -> bool {
+/// Whether the project carries the generated views' documents, which `declare` then re-renders in the same call:
+/// the root holds the component's own contract.
+fn carries_views(tree: &Path) -> bool {
     tree.join(OWN_CONTRACT).is_file()
-}
-
-/// The directory of the model of the project at `root`, by one rule: the fgOS repository (its root carries the
-/// component's own contract) keeps `packages/component-authority/model/`; every other project keeps
-/// `.fgos/authority/model/`, joined through the invocation-root door's `.fgos` directory.
-pub fn model_dir(root: &Path) -> Result<PathBuf, String> {
-    if is_own_repo(root) {
-        return Ok(root.join(MODEL_DIR));
-    }
-    let dir = root
-        .to_str()
-        .ok_or_else(|| format!("{}: the project path is not UTF-8", root.display()))?;
-    let found = resolve_invocation_root(&RootRequest {
-        cwd: root,
-        dir: Some(dir),
-        // `authority` declares store none, so the root door never applies its locking policy to it; `dir` names the
-        // project here and this only resolves where its model lives. What guards `authority declare` against a
-        // directory with no project is the host's `project_root` refusal (the door's `no project here`).
-        policy: RootPolicy::CallerTree,
-        home: None,
-    })
-    .map_err(|refusal| refusal.message)?;
-    Ok(found.fgos_dir.join(PROJECT_MODEL))
 }
 
 /// The question store, read as `declare`'s owner-answer check.
@@ -336,8 +404,8 @@ pub fn answer(request: &AuthorityRequest) -> Result<serde_json::Value, String> {
                     "createdModel": declared.created_model,
                 },
             });
-            if is_own_repo(&request.tree) {
-                let report = write_views(&request.tree).map_err(|error| {
+            if carries_views(&request.tree) {
+                let report = write_views(&request.tree, &dir).map_err(|error| {
                     format!(
                         "the row was written to {} and the views were not: {error}\nrepair with `fgos authority render`.",
                         files.join(", ")
@@ -349,6 +417,9 @@ pub fn answer(request: &AuthorityRequest) -> Result<serde_json::Value, String> {
                 });
             }
             Ok(answer)
+        }
+        Action::Check { run, record, .. } => {
+            check_answer(request, run, true, *record).map(|verb| verb.data)
         }
         Action::Model => {
             let dir = model_dir(&request.tree)?;
@@ -380,6 +451,207 @@ pub fn answer(request: &AuthorityRequest) -> Result<serde_json::Value, String> {
     }
 }
 
+/// The backlog rows, read through the portfolio door the first time a new `exceptions` line asks for one.
+struct PortfolioRows<'a> {
+    root: &'a Path,
+    ids: std::cell::OnceCell<Result<std::collections::BTreeSet<String>, String>>,
+}
+
+impl BacklogRows for PortfolioRows<'_> {
+    fn exists(&self, row_id: &str) -> bool {
+        self.ids
+            .get_or_init(|| super::portfolio::backlog_row_ids(self.root))
+            .as_ref()
+            .is_ok_and(|ids| ids.contains(row_id))
+    }
+}
+
+impl PortfolioRows<'_> {
+    /// The cause when the rows could not be read: a row that could not be looked up is not an unknown row.
+    fn unreadable(&self) -> Option<&str> {
+        self.ids.get()?.as_ref().err().map(String::as_str)
+    }
+}
+
+/// The model files of the tree at `base`, loaded; `None` when the base holds no model at `prefix`.
+fn model_at(
+    checkout: &Checkout,
+    base: &fgos_git::Oid,
+    listed: &[String],
+    prefix: &str,
+) -> Result<Option<Model>, String> {
+    let under: Vec<String> = listed
+        .iter()
+        .filter(|path| path.starts_with(prefix))
+        .cloned()
+        .collect();
+    if under.is_empty() {
+        return Ok(None);
+    }
+    let scratch = Scratch::new("base-model")?;
+    for (path, body) in checkout.read_at(base, &under)? {
+        let target = scratch.path().join(&path[prefix.len()..]);
+        if let Some(parent) = target.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
+        }
+        std::fs::write(&target, body).map_err(|e| format!("{}: {e}", target.display()))?;
+    }
+    Model::load_dir(scratch.path())
+        .map(Some)
+        .map_err(|e| format!("the model at the base commit: {e}"))
+}
+
+fn plan_rows(input: &PlanInput) -> Result<Vec<PlanRow>, String> {
+    use std::io::Read;
+    let from_file;
+    let bytes: &[u8] = match input {
+        PlanInput::Rows(bytes) => bytes,
+        PlanInput::File(path) => {
+            let mut read = Vec::new();
+            std::fs::File::open(path)
+                .and_then(|file| file.take(PLAN_INPUT_MAX_BYTES + 1).read_to_end(&mut read))
+                .map_err(|e| format!("--input {path}: {e}"))?;
+            from_file = read;
+            &from_file
+        }
+    };
+    if bytes.len() as u64 > PLAN_INPUT_MAX_BYTES {
+        return Err(format!(
+            "the plan rows are over {PLAN_INPUT_MAX_BYTES} bytes"
+        ));
+    }
+    serde_json::from_slice(bytes).map_err(|e| {
+        format!(
+            "the plan rows are not a JSON array of {{path, component?, layerings?, uses?}}: {e}"
+        )
+    })
+}
+
+fn judge_diff(
+    request: &AuthorityRequest,
+    model: &Model,
+    dir: &Path,
+    base: &str,
+) -> Result<Report, String> {
+    let checkout = Checkout::open(&request.tree)?
+        .ok_or_else(|| format!("{} is not a repository", request.tree.display()))?;
+    let base_commit = checkout.resolve(base)?;
+    let head_listed = checkout.tracked()?;
+    let base_listed = checkout.listed_at(&base_commit)?;
+    let changes = checkout.changes_since(&base_commit)?;
+    let base_tree = checkout.tree_at(&base_commit, &base_listed)?;
+    let head_tree = DirTree::new(&request.tree);
+    // A model kept in the tree is read at the base too; one kept outside it (or untracked) has no history to compare.
+    let prefix = dir
+        .strip_prefix(&request.tree)
+        .ok()
+        .map(|rel| format!("{}/", rel.to_string_lossy()))
+        .filter(|prefix| head_listed.iter().any(|path| path.starts_with(prefix)));
+    let loaded_base;
+    let base_model = match &prefix {
+        Some(prefix) => {
+            loaded_base = model_at(&checkout, &base_commit, &base_listed, prefix)?;
+            loaded_base.as_ref()
+        }
+        None => Some(model),
+    };
+    let backlog = PortfolioRows {
+        root: &request.tree,
+        ids: std::cell::OnceCell::new(),
+    };
+    let report = check_diff(&DiffInput {
+        head_model: model,
+        base_model,
+        head: Side {
+            tree: &head_tree,
+            listed: &head_listed,
+        },
+        base: Side {
+            tree: &base_tree,
+            listed: &base_listed,
+        },
+        change: Change {
+            renames: &changes.renames,
+            touched: &changes.touched,
+        },
+        backlog: &backlog,
+    })
+    .map_err(|e| e.to_string())?;
+    match backlog.unreadable() {
+        Some(cause) => Err(format!("the backlog rows could not be read: {cause}")),
+        None => Ok(report),
+    }
+}
+
+/// `check`: the report as the envelope data and the exit status, with its text unless `--json`. A project with
+/// no model has no rules to judge, so the answer is `inactive` and passes.
+fn check_answer(
+    request: &AuthorityRequest,
+    run: &CheckRun,
+    json: bool,
+    record: bool,
+) -> Result<VerbAnswer, String> {
+    let dir = model_dir(&request.tree)?;
+    let Some(model) = Model::load_dir_if_present(&dir).map_err(|error| error.to_string())? else {
+        return Ok(VerbAnswer {
+            data: inactive(json!({ "ok": true })),
+            exit: 0,
+            text: (!json).then(|| {
+                "authority check: inactive (the project has no component authority model)\n"
+                    .to_owned()
+            }),
+        });
+    };
+    let report = match run {
+        CheckRun::All => {
+            let checkout = Checkout::open(&request.tree)?
+                .ok_or_else(|| format!("{} is not a repository", request.tree.display()))?;
+            let listed = checkout.tracked()?;
+            let tree = DirTree::new(&request.tree);
+            check_all(
+                &model,
+                &Side {
+                    tree: &tree,
+                    listed: &listed,
+                },
+            )
+            .map_err(|e| e.to_string())?
+        }
+        CheckRun::Diff { base } => judge_diff(request, &model, &dir, base)?,
+        CheckRun::Plan { input } => {
+            check_plan(&model, &plan_rows(input)?).map_err(|e| e.to_string())?
+        }
+    };
+    let mut data = json!(report);
+    data["authority"] = json!("active");
+    data["root"] = json!(request.tree);
+    // A recorded run answers for the score: it fails only when the scan or the write could not run, never on
+    // the counts, so a release check that records stays green while the violations are being paid down.
+    let recorded = if record {
+        let writer = fgos_identity::resolve::resolve_current().id.to_string();
+        Some(super::authority_score::record(
+            &request.root,
+            &model,
+            &report,
+            &writer,
+        )?)
+    } else {
+        None
+    };
+    let mut text = (!json).then(|| report.text());
+    if let Some(recorded) = recorded {
+        data["score"] = recorded.data;
+        if let Some(text) = text.as_mut() {
+            text.push_str(&recorded.text);
+        }
+    }
+    Ok(VerbAnswer {
+        exit: if report.ok || record { 0 } else { 1 },
+        text,
+        data,
+    })
+}
+
 fn view_refs(views: &[ViewRef]) -> Vec<serde_json::Value> {
     views
         .iter()
@@ -393,7 +665,8 @@ fn render(
     preview_holder: Option<&str>,
 ) -> Result<serde_json::Value, String> {
     if let Some(target) = preview_holder {
-        let content = build_holder_view_preview(root).map_err(|error| error.to_string())?;
+        let content = build_holder_view_preview(root, &model_dir(root)?)
+            .map_err(|error| error.to_string())?;
         let path = root.join(target);
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)
@@ -403,7 +676,7 @@ fn render(
         return Ok(json!({ "root": root, "preview": target }));
     }
     if check {
-        let drift = check_views(root).map_err(|error| error.to_string())?;
+        let drift = check_views(root, &model_dir(root)?).map_err(|error| error.to_string())?;
         if drift.is_empty() {
             return Ok(json!({ "root": root, "drift": [] }));
         }
@@ -421,7 +694,7 @@ fn render(
             lines.join("\n")
         ));
     }
-    let report = write_views(root).map_err(|error| error.to_string())?;
+    let report = write_views(root, &model_dir(root)?).map_err(|error| error.to_string())?;
     Ok(json!({
         "root": root,
         "written": view_refs(&report.written),
@@ -469,6 +742,17 @@ impl OperationProvider for AuthorityProvider {
                     ProviderError::SemanticValidation("input is not AuthorityRequest".into())
                 })?
                 .clone();
+            if let Action::Check { run, json, record } = request.action.clone() {
+                let verb =
+                    tokio::task::spawn_blocking(move || check_answer(&request, &run, json, record))
+                        .await
+                        .map_err(|error| ProviderError::ProviderFailed(error.to_string()))?
+                        .map_err(ProviderError::ProviderFailed)?;
+                return Ok(ProviderOutcome::completed(
+                    DESCRIPTOR.outcome_contract.clone(),
+                    Box::new(verb),
+                ));
+            }
             let value = tokio::task::spawn_blocking(move || answer(&request))
                 .await
                 .map_err(|error| ProviderError::ProviderFailed(error.to_string()))?
@@ -486,8 +770,15 @@ mod tests {
     use super::*;
 
     fn project(words: &[&str]) -> Result<AuthorityRequest, String> {
+        project_with_stdin(words, None)
+    }
+
+    fn project_with_stdin(
+        words: &[&str],
+        stdin: Option<&[u8]>,
+    ) -> Result<AuthorityRequest, String> {
         let args: Vec<OsString> = words.iter().map(OsString::from).collect();
-        project_authority_request(&args, Ok(PathBuf::from("/x")))
+        project_authority_request(&args, Ok(PathBuf::from("/x")), stdin.map(<[u8]>::to_vec))
     }
 
     #[test]
@@ -589,23 +880,94 @@ mod tests {
     }
 
     #[test]
-    fn the_fgos_repository_keeps_its_model_in_the_tree_and_every_other_project_under_dot_fgos() {
-        let own = std::env::temp_dir().join(format!("fgos-model-dir-own-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&own);
-        let contract = own.join(OWN_CONTRACT);
-        std::fs::create_dir_all(contract.parent().unwrap()).unwrap();
-        std::fs::write(&contract, "{}").unwrap();
-        assert_eq!(model_dir(&own).unwrap(), own.join(MODEL_DIR));
-        let _ = std::fs::remove_dir_all(&own);
+    fn the_model_directory_is_the_configured_one_under_dot_fgos_by_default_and_in_the_tree_when_configured(
+    ) {
+        let scratch = |name: &str| {
+            let dir =
+                std::env::temp_dir().join(format!("fgos-model-dir-{name}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(dir.join(".fgos")).unwrap();
+            dir
+        };
 
-        let other =
-            std::env::temp_dir().join(format!("fgos-model-dir-other-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&other);
-        std::fs::create_dir_all(other.join(".fgos")).unwrap();
-        let dir = model_dir(&other).unwrap();
+        let default = scratch("default");
+        let dir = model_dir(&default).unwrap();
         assert!(dir.ends_with(".fgos/authority/model"), "{}", dir.display());
-        assert!(!dir.starts_with(other.join(MODEL_DIR)));
-        let _ = std::fs::remove_dir_all(&other);
+        let _ = std::fs::remove_dir_all(&default);
+
+        let in_tree = scratch("in-tree");
+        std::fs::write(
+            in_tree.join(".fgos/config.yaml"),
+            "# @fgos:v1\nauthority:\n  modelDir: docs/architecture-model\n",
+        )
+        .unwrap();
+        assert_eq!(
+            model_dir(&in_tree).unwrap(),
+            in_tree.join("docs/architecture-model")
+        );
+        let _ = std::fs::remove_dir_all(&in_tree);
+
+        let escaping = scratch("escaping");
+        std::fs::write(
+            escaping.join(".fgos/config.yaml"),
+            "# @fgos:v1\nauthority:\n  modelDir: ../elsewhere\n",
+        )
+        .unwrap();
+        assert!(model_dir(&escaping).is_err());
+        let _ = std::fs::remove_dir_all(&escaping);
+    }
+
+    #[test]
+    fn check_projects_exactly_one_of_all_diff_and_plan_and_takes_a_plan_from_the_stdin_payload_unless_a_file_is_named(
+    ) {
+        let run = |words: &[&str]| match project_with_stdin(words, Some(b"[]")).unwrap().action {
+            Action::Check { run, .. } => run,
+            other => panic!("not a check: {other:?}"),
+        };
+        assert_eq!(run(&["authority", "check", "--all"]), CheckRun::All);
+        assert_eq!(
+            run(&["authority", "check", "--diff", "origin/main"]),
+            CheckRun::Diff {
+                base: "origin/main".to_owned()
+            }
+        );
+        assert_eq!(
+            run(&["authority", "check", "--plan"]),
+            CheckRun::Plan {
+                input: PlanInput::Rows(b"[]".to_vec())
+            }
+        );
+        assert_eq!(
+            run(&["authority", "check", "--plan", "--input", "-"]),
+            CheckRun::Plan {
+                input: PlanInput::Rows(b"[]".to_vec())
+            }
+        );
+        assert_eq!(
+            run(&["authority", "check", "--plan", "--input", "rows.json"]),
+            CheckRun::Plan {
+                input: PlanInput::File("rows.json".to_owned())
+            }
+        );
+        assert!(
+            project(&["authority", "check", "--plan"]).is_err(),
+            "no stdin payload and no file"
+        );
+        assert!(project(&["authority", "check", "--plan", "--input", "rows.json"]).is_ok());
+        assert!(project(&["authority", "check", "--diff", "HEAD", "--record"]).is_err());
+        assert!(project(&["authority", "check", "--plan", "--record"]).is_err());
+        assert!(matches!(
+            project(&["authority", "check", "--all", "--record"])
+                .unwrap()
+                .action,
+            Action::Check { record: true, .. }
+        ));
+        assert!(project(&["authority", "check"]).is_err());
+        assert!(project(&["authority", "check", "--all", "--plan"]).is_err());
+        assert!(project(&["authority", "check", "--diff"]).is_err());
+        assert!(project(&["authority", "check", "--all", "--input", "x"]).is_err());
+        assert!(project(&["authority", "check", "--all", "extra"]).is_err());
+        assert!(project(&["authority", "check", "--all", "--bogus"]).is_err());
     }
 
     #[test]
@@ -648,6 +1010,12 @@ mod tests {
             &checkout.join("packages/component-authority/model"),
             &root.join("packages/component-authority/model"),
         );
+        std::fs::create_dir_all(root.join(".fgos")).unwrap();
+        std::fs::write(
+            root.join(".fgos/config.yaml"),
+            "# @fgos:v1\nauthority:\n  modelDir: packages/component-authority/model\n",
+        )
+        .unwrap();
         for file in [
             OWN_CONTRACT,
             "docs/platform/component-boundary.md",
@@ -684,12 +1052,14 @@ mod tests {
         let write = project_authority_request(
             &["authority", "render"].map(OsString::from),
             Ok(root.clone()),
+            None,
         )
         .unwrap();
         answer(&write).expect("the seeded views render from the seeded model");
         let request = project_authority_request(
             &["authority", "render", "--check"].map(OsString::from),
             Ok(root.clone()),
+            None,
         )
         .unwrap();
         answer(&request).expect("the copied views are in sync with the model");

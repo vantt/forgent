@@ -51,6 +51,17 @@ fn native_invocation_reads_stdin(op_id: &str, cli_args: &[std::ffi::OsString]) -
             Call::new(cli_args).parsed().flag("input")
                 == Some(&FlagValue::One(FlagScalar::Str("-".to_owned())))
         }
+        // `authority check --plan` carries the placement rows on stdin unless `--input <file>` names a file.
+        "authority.locate" => {
+            use fgos_host_runtime::cli_args::{FlagScalar, FlagValue};
+            let call = Call::new(cli_args);
+            call.sub_word() == Some("check")
+                && call.parsed().flag("plan").is_some()
+                && match call.parsed().flag("input") {
+                    None => true,
+                    Some(flag) => flag == &FlagValue::One(FlagScalar::Str("-".to_owned())),
+                }
+        }
         _ => false,
     }
 }

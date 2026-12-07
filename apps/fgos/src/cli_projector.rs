@@ -194,7 +194,7 @@ pub fn project_cli_invocation(
         crate::wiring::authority::OPERATION_ID => (
             ContractRef::from_static("authority.locate.request", "1.0.0"),
             Box::new(crate::wiring::authority::project_authority_request(
-                args, root,
+                args, root, stdin,
             )?),
         ),
         crate::wiring::migrate::OPERATION_ID => (

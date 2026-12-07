@@ -2,7 +2,7 @@
 //! `contracts/model.v1.json` that the typed loader does not already enforce (enums, ranges, non-empty text),
 //! plus the cross-row rules (unique names, existing parents, owners, providers, consumers and paths).
 //!
-//! Required fields, unknown fields and value types are owned by the loader (`Model::load`, in `model.rs`):
+//! Required fields, unknown fields and value types are owned by the loader (`Model::load_dir`, in `model.rs`):
 //! a row missing a field, carrying an unnamed field or holding the wrong type cannot be loaded, so the
 //! tests below start from a loaded model.
 
@@ -32,7 +32,8 @@ fn repo_root() -> PathBuf {
 }
 
 fn model() -> Model {
-    Model::load(&repo_root()).expect("the real model loads")
+    Model::load_dir(&repo_root().join("packages/component-authority/model"))
+        .expect("the real model loads")
 }
 
 fn component_ids(model: &Model) -> HashSet<&str> {

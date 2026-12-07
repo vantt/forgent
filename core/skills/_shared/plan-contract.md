@@ -76,7 +76,11 @@ Headings (any level) for each, in this order:
    decision, function, module, verb or contract maps to a row id that `fgos authority locate "<sentence>"`
    returns, or to `declare: <kind> <id>` when no row owns it (`kind` is `component`,
    `door` or `contract`). A row that overlaps something that already exists says
-   `survivor: <id>; retired: <path>`. Applies only where the project has a component authority model
+   `survivor: <id>; retired: <path>`. A row whose Note carries `at: <path>` places new code: the check sends it to
+   `fgos authority check --plan` and a placement outside the model, a ring/stack contradiction or a broken rule
+   fails the plan. For a `declare: component <id>` row the Note also carries the layering values
+   (`stack=…, hexagon=…, orchestration-ring=…, domain-scope=…`); an optional `uses: <path>, <path>` names the files
+   the new code is expected to depend on. Rows without `at:` are checked as before. Applies only where the project has a component authority model
    (`packages/component-authority/model/` in the fgOS repository, `.fgos/authority/model/` elsewhere);
    where it has none, `fgos authority locate` answers `authority: inactive`, and the plan records
    `authority: inactive` in place of the table and goes on.
@@ -189,7 +193,7 @@ The phase table has exactly these columns (order free):
   in the map; a new component still needs the owner's answered question (`fgos authority
   declare --approved-by <q-id>`). The check for `draft` and `ready` plans fails a missing `Authority map`
   heading, a row id that is not in the model and is not a `declare:` line, and an `overlaps` line without
-  `survivor:`; it skips the rule where the project has no model, and for plans created before 2026-11-24.
+  `survivor:`, and, for each row with `at:`, the failures of `fgos authority check --plan`; it skips the rule where the project has no model, and for plans created before 2026-11-24.
 - No plan ids, phase numbers, audit labels or finding codes in code comments, test names,
   migration names or commit messages: describe the behavior.
 - A planner ends its reply with the status block:

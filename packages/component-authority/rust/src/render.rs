@@ -16,7 +16,17 @@ use std::path::{Path, PathBuf};
 /// How many live components stand as examples under each layering value.
 const REPRESENTATIVES: usize = 3;
 
-const NOTE: &str = "<!-- rendered from packages/component-authority/model/ by `fgos authority render`; edit the model, never this block -->";
+/// The note every generated block carries, naming the model directory (relative to the repository root when it
+/// lies under it) so a reader edits the model, never the block.
+fn note_for(repo_root: &Path, model_dir: &Path) -> String {
+    let shown = model_dir.strip_prefix(repo_root).unwrap_or(model_dir);
+    let shown = shown
+        .components()
+        .map(|part| part.as_os_str().to_string_lossy())
+        .collect::<Vec<_>>()
+        .join("/");
+    format!("<!-- rendered from {shown}/ by `fgos authority render`; edit the model, never this block -->")
+}
 
 #[derive(Debug, thiserror::Error)]
 pub enum RenderError {
@@ -148,9 +158,9 @@ fn layering_cell(component: &Component, layering: &str) -> String {
         .unwrap_or_else(|| "—".to_owned())
 }
 
-fn component_table_body(model: &Model) -> String {
+fn component_table_body(model: &Model, note: &str) -> String {
     let mut lines = vec![
-        format!("Ownership rows, one per component and subcomponent, sorted by id. {NOTE}"),
+        format!("Ownership rows, one per component and subcomponent, sorted by id. {note}"),
         String::new(),
         "| Component | Parent | Hexagon | Stack | Orchestration ring | Status | Owns | Must not own | Doors | Owner doc | Source links |".to_owned(),
         "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |".to_owned(),
@@ -175,9 +185,9 @@ fn component_table_body(model: &Model) -> String {
     lines.join("\n")
 }
 
-fn owner_table_body(model: &Model) -> String {
+fn owner_table_body(model: &Model, note: &str) -> String {
     let mut lines = vec![
-        format!("Component owners, one row per component and subcomponent, sorted by id. {NOTE}"),
+        format!("Component owners, one row per component and subcomponent, sorted by id. {note}"),
         String::new(),
         "| Component | Parent | Role | Owner doc | Paths |".to_owned(),
         "| --- | --- | --- | --- | --- |".to_owned(),
@@ -208,9 +218,9 @@ fn is_printable_ascii(text: &str) -> bool {
 /// The governance "Decision scope to holder table": one row per live or designed component. Each component is
 /// its own decision scope: the scope cell is its id with its ASCII aliases, read-first is its `spec`, and the
 /// narrative home is its `decisions` path when it names one, else its `spec`.
-fn governance_holder_body(model: &Model) -> String {
+fn governance_holder_body(model: &Model, note: &str) -> String {
     let mut lines = vec![
-        NOTE.to_owned(),
+        note.to_owned(),
         String::new(),
         "| Scope (id and ASCII aliases) | Read first | Narrative home |".to_owned(),
         "| --- | --- | --- |".to_owned(),
@@ -240,9 +250,9 @@ fn governance_holder_body(model: &Model) -> String {
 }
 
 /// One row per area. Specs not under `docs/platform/<area>/` land in `(cross-area)` instead of being dropped.
-fn area_map_body(model: &Model) -> String {
+fn area_map_body(model: &Model, note: &str) -> String {
     let mut lines = vec![
-        format!("Area rows from the model: one row per area listing its top-level components. Specs outside docs/platform/<area>/ are listed under (cross-area). {NOTE}"),
+        format!("Area rows from the model: one row per area listing its top-level components. Specs outside docs/platform/<area>/ are listed under (cross-area). {note}"),
         String::new(),
         "| Area | Components | What it owns | Owner doc |".to_owned(),
         "| --- | --- | --- | --- |".to_owned(),
@@ -290,13 +300,13 @@ fn area_map_body(model: &Model) -> String {
     lines.join("\n")
 }
 
-fn shared_entities_body(model: &Model, area: Option<&str>) -> String {
+fn shared_entities_body(model: &Model, note: &str, area: Option<&str>) -> String {
     let scope = match area {
         Some(area) => format!("owned by {}", code(area)),
         None => "across every area".to_owned(),
     };
     let mut lines = vec![
-        format!("Ownership rows {scope}: each thing a component declares it owns, with that component. {NOTE}"),
+        format!("Ownership rows {scope}: each thing a component declares it owns, with that component. {note}"),
         String::new(),
         "| Entity | Owner | Owner doc |".to_owned(),
         "| --- | --- | --- |".to_owned(),
@@ -315,9 +325,9 @@ fn shared_entities_body(model: &Model, area: Option<&str>) -> String {
 }
 
 /// Architecture-map §6 component registry: one row per model component and subcomponent.
-fn architecture_map_components_body(model: &Model) -> String {
+fn architecture_map_components_body(model: &Model, note: &str) -> String {
     let mut lines = vec![
-        format!("Component registry rows from the model, one per component and subcomponent, sorted by id. {NOTE}"),
+        format!("Component registry rows from the model, one per component and subcomponent, sorted by id. {note}"),
         String::new(),
         "| Component | Parent | Hexagon | Stack | Orchestration ring | Status | Owns | Must not own | Owner doc |".to_owned(),
         "| --- | --- | --- | --- | --- | --- | --- | --- | --- |".to_owned(),
@@ -362,9 +372,9 @@ fn contract_path_cell(path: Option<&str>) -> String {
 }
 
 /// Architecture-map §7 contract registry: one row per model contract, sorted by id.
-fn architecture_map_contracts_body(model: &Model) -> String {
+fn architecture_map_contracts_body(model: &Model, note: &str) -> String {
     let mut lines = vec![
-        format!("Contract registry rows from the model, one per contract, sorted by id. {NOTE}"),
+        format!("Contract registry rows from the model, one per contract, sorted by id. {note}"),
         String::new(),
         "| ID | Boundary | Contract | Provider | Consumers | Status | Path |".to_owned(),
         "| --- | --- | --- | --- | --- | --- | --- |".to_owned(),
@@ -463,8 +473,8 @@ fn layering_diagram_lines(layering: &Layering) -> Vec<String> {
 
 /// Architecture-map layerings: one section per layering of `layers.yaml`, written only from fixed
 /// templates over the model's own sentences.
-fn architecture_map_layerings_body(model: &Model) -> String {
-    let intro = format!("Layerings rendered from `layers.yaml`, one per layering. {NOTE}");
+fn architecture_map_layerings_body(model: &Model, note: &str) -> String {
+    let intro = format!("Layerings rendered from `layers.yaml`, one per layering. {note}");
     let mut lines = vec![intro];
     for layering in &model.layers.layerings {
         let heading = layering
@@ -500,7 +510,7 @@ struct ViewDefinition {
 
 /// Every view this renderer owns. `required` means the block must already be in the file, so a view cannot
 /// silently stop being generated. A missing block on a view that is not required is simply not rendered yet.
-fn view_definitions(model: &Model) -> Vec<ViewDefinition> {
+fn view_definitions(model: &Model, note: &str) -> Vec<ViewDefinition> {
     let def = |view, file, body| ViewDefinition {
         view,
         file,
@@ -515,43 +525,51 @@ fn view_definitions(model: &Model) -> Vec<ViewDefinition> {
     let workflow = "docs/platform/workflow/spec.md";
     let map = "docs/platform/architecture-map.md";
     vec![
-        def("component-boundary", boundary, component_table_body(model)),
-        def("readme-owner-table", readme, owner_table_body(model)),
+        def(
+            "component-boundary",
+            boundary,
+            component_table_body(model, note),
+        ),
+        def("readme-owner-table", readme, owner_table_body(model, note)),
         def(
             "governance-holder-table",
             governance,
-            governance_holder_body(model),
+            governance_holder_body(model, note),
         ),
-        def("system-overview-area-map", overview, area_map_body(model)),
+        def(
+            "system-overview-area-map",
+            overview,
+            area_map_body(model, note),
+        ),
         def(
             "system-overview-shared-entities",
             overview,
-            shared_entities_body(model, None),
+            shared_entities_body(model, note, None),
         ),
         def(
             "observe-shared-entities",
             observe,
-            shared_entities_body(model, Some("observe")),
+            shared_entities_body(model, note, Some("observe")),
         ),
         def(
             "workflow-shared-entities",
             workflow,
-            shared_entities_body(model, Some("workflow")),
+            shared_entities_body(model, note, Some("workflow")),
         ),
         def(
             "architecture-map-components",
             map,
-            architecture_map_components_body(model),
+            architecture_map_components_body(model, note),
         ),
         def(
             "architecture-map-contracts",
             map,
-            architecture_map_contracts_body(model),
+            architecture_map_contracts_body(model, note),
         ),
         def(
             "architecture-map-layerings",
             map,
-            architecture_map_layerings_body(model),
+            architecture_map_layerings_body(model, note),
         ),
     ]
 }
@@ -590,9 +608,9 @@ pub struct ComputedView {
 
 /// Every view computed against the model, without writing. File content is read once per file: every view that
 /// shares a file carries the same fully-applied `previous`/`next` pair.
-pub fn compute_views(repo_root: &Path) -> Result<Vec<ComputedView>, RenderError> {
-    let model = Model::load(repo_root)?;
-    let defs = view_definitions(&model);
+pub fn compute_views(repo_root: &Path, model_dir: &Path) -> Result<Vec<ComputedView>, RenderError> {
+    let model = Model::load_dir(model_dir)?;
+    let defs = view_definitions(&model, &note_for(repo_root, model_dir));
 
     let mut previous_by_file: BTreeMap<&str, String> = BTreeMap::new();
     for def in &defs {
@@ -657,9 +675,9 @@ pub struct Drift {
 }
 
 /// Views whose block differs from the tree. Writes nothing.
-pub fn check_views(repo_root: &Path) -> Result<Vec<Drift>, RenderError> {
+pub fn check_views(repo_root: &Path, model_dir: &Path) -> Result<Vec<Drift>, RenderError> {
     let mut drift = Vec::new();
-    for view in compute_views(repo_root)? {
+    for view in compute_views(repo_root, model_dir)? {
         if !view.present {
             if view.required {
                 drift.push(Drift {
@@ -695,8 +713,8 @@ pub struct WriteReport {
 }
 
 /// Write mode: rewrite every present block in place, one write per file that changed.
-pub fn write_views(repo_root: &Path) -> Result<WriteReport, RenderError> {
-    let views = compute_views(repo_root)?;
+pub fn write_views(repo_root: &Path, model_dir: &Path) -> Result<WriteReport, RenderError> {
+    let views = compute_views(repo_root, model_dir)?;
     let mut report = WriteReport::default();
     let mut seen_files = BTreeSet::new();
     for view in &views {
@@ -770,9 +788,12 @@ fn holder_section(governance: &str) -> String {
 }
 
 /// The holder-view preview report: the generated table and a row-by-row diff against `governance.md`.
-pub fn build_holder_view_preview(repo_root: &Path) -> Result<String, RenderError> {
-    let model = Model::load(repo_root)?;
-    let generated_body = governance_holder_body(&model);
+pub fn build_holder_view_preview(
+    repo_root: &Path,
+    model_dir: &Path,
+) -> Result<String, RenderError> {
+    let model = Model::load_dir(model_dir)?;
+    let generated_body = governance_holder_body(&model, &note_for(repo_root, model_dir));
     let governance_path = repo_root
         .join("docs")
         .join("platform")
@@ -865,7 +886,8 @@ pub fn build_holder_view_preview(repo_root: &Path) -> Result<String, RenderError
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::MODEL_DIR;
+    /// Where the fixture repositories keep their model.
+    const MODEL_DIR: &str = "packages/component-authority/model";
 
     const VIEW_FILES: [&str; 7] = [
         "docs/platform/component-boundary.md",
@@ -1092,8 +1114,10 @@ coverage:
     #[test]
     fn a_hand_edited_generated_block_is_named_by_check() {
         let root = seed("hand-edit");
-        write_views(&root).unwrap();
-        assert!(check_views(&root).unwrap().is_empty());
+        write_views(&root, &root.join(MODEL_DIR)).unwrap();
+        assert!(check_views(&root, &root.join(MODEL_DIR))
+            .unwrap()
+            .is_empty());
 
         let path = "docs/platform/component-boundary.md";
         let before = read(&root, path);
@@ -1102,7 +1126,7 @@ coverage:
         assert_ne!(tampered, before);
         put(&root, path, &tampered);
 
-        let drift = check_views(&root).unwrap();
+        let drift = check_views(&root, &root.join(MODEL_DIR)).unwrap();
         assert!(
             drift.iter().any(|entry| entry.view == "component-boundary"),
             "{drift:?}"
@@ -1115,13 +1139,13 @@ coverage:
     #[test]
     fn a_required_view_whose_markers_are_removed_is_named_by_check() {
         let root = seed("markers-removed");
-        write_views(&root).unwrap();
+        write_views(&root, &root.join(MODEL_DIR)).unwrap();
         put(
             &root,
             "docs/platform/README.md",
             "# seed\n\nno markers left\n",
         );
-        let drift = check_views(&root).unwrap();
+        let drift = check_views(&root, &root.join(MODEL_DIR)).unwrap();
         assert!(
             drift.iter().any(|entry| entry.view == "readme-owner-table"
                 && entry.reason.contains("readme-owner-table")
@@ -1134,12 +1158,12 @@ coverage:
     #[test]
     fn writing_twice_is_byte_identical() {
         let root = seed("twice");
-        write_views(&root).unwrap();
+        write_views(&root, &root.join(MODEL_DIR)).unwrap();
         let first: Vec<Vec<u8>> = VIEW_FILES
             .iter()
             .map(|rel| fs::read(root.join(rel)).unwrap())
             .collect();
-        let again = write_views(&root).unwrap();
+        let again = write_views(&root, &root.join(MODEL_DIR)).unwrap();
         assert!(again.written.is_empty(), "{again:?}");
         for (rel, before) in VIEW_FILES.iter().zip(first) {
             assert_eq!(
@@ -1154,7 +1178,7 @@ coverage:
     #[test]
     fn the_area_map_lists_cross_area_components_under_cross_area() {
         let root = seed("area-map");
-        write_views(&root).unwrap();
+        write_views(&root, &root.join(MODEL_DIR)).unwrap();
         let text = read(&root, "docs/platform/system-overview/spec.md");
         assert!(text.contains("(cross-area)"), "{text}");
         assert!(text.contains("`cross`"), "{text}");
@@ -1165,21 +1189,23 @@ coverage:
     #[test]
     fn the_governance_holder_table_is_a_required_view_and_missing_markers_fail_check() {
         let root = seed("holder-required");
-        let views = compute_views(&root).unwrap();
+        let views = compute_views(&root, &root.join(MODEL_DIR)).unwrap();
         let holder = views
             .iter()
             .find(|view| view.view == "governance-holder-table")
             .expect("governance-holder-table view must be defined");
         assert!(holder.required);
 
-        write_views(&root).unwrap();
-        assert!(check_views(&root).unwrap().is_empty());
+        write_views(&root, &root.join(MODEL_DIR)).unwrap();
+        assert!(check_views(&root, &root.join(MODEL_DIR))
+            .unwrap()
+            .is_empty());
         put(
             &root,
             "docs/platform/governance.md",
             "# seed\n\nno markers\n",
         );
-        let drift = check_views(&root).unwrap();
+        let drift = check_views(&root, &root.join(MODEL_DIR)).unwrap();
         assert!(
             drift
                 .iter()
@@ -1248,7 +1274,7 @@ coverage:
 "#,
         );
         put(&root, &format!("{MODEL_DIR}/contracts.yaml"), "[]\n");
-        write_views(&root).unwrap();
+        write_views(&root, &root.join(MODEL_DIR)).unwrap();
         let block = block_of(
             &read(&root, "docs/platform/governance.md"),
             "governance-holder-table",
@@ -1273,12 +1299,12 @@ coverage:
     #[test]
     fn the_model_loads_components_contracts_and_door_files_for_rendering() {
         let root = seed("model-load");
-        let model = Model::load(&root).unwrap();
+        let model = Model::load_dir(&root.join(MODEL_DIR)).unwrap();
         assert!(!model.components.is_empty());
         assert!(!model.contracts.is_empty());
         assert!(!model.doors.is_empty());
         // The component table counts the door whose allowed path sits under the component.
-        write_views(&root).unwrap();
+        write_views(&root, &root.join(MODEL_DIR)).unwrap();
         let table = block_of(
             &read(&root, "docs/platform/component-boundary.md"),
             "component-boundary",
@@ -1293,7 +1319,7 @@ coverage:
     #[test]
     fn the_architecture_map_components_view_lists_component_rows_with_owns_columns() {
         let root = seed("map-components");
-        write_views(&root).unwrap();
+        write_views(&root, &root.join(MODEL_DIR)).unwrap();
         let text = read(&root, "docs/platform/architecture-map.md");
         assert!(text.contains(&start_marker("architecture-map-components")));
         assert!(text.contains(&end_marker("architecture-map-components")));
@@ -1310,7 +1336,7 @@ coverage:
     fn the_architecture_map_contracts_view_prints_id_boundary_contract_provider_consumers_status_and_path(
     ) {
         let root = seed("map-contracts");
-        write_views(&root).unwrap();
+        write_views(&root, &root.join(MODEL_DIR)).unwrap();
         let body = block_of(
             &read(&root, "docs/platform/architecture-map.md"),
             "architecture-map-contracts",
@@ -1339,7 +1365,7 @@ coverage:
     #[test]
     fn the_architecture_map_layerings_view_renders_each_layering_from_the_model() {
         let root = seed("map-layerings");
-        write_views(&root).unwrap();
+        write_views(&root, &root.join(MODEL_DIR)).unwrap();
         let body = block_of(
             &read(&root, "docs/platform/architecture-map.md"),
             "architecture-map-layerings",
@@ -1386,7 +1412,7 @@ coverage:
     #[test]
     fn every_view_carries_the_render_verb_note() {
         let root = seed("note");
-        write_views(&root).unwrap();
+        write_views(&root, &root.join(MODEL_DIR)).unwrap();
         let text = read(&root, "docs/platform/component-boundary.md");
         assert!(
             text.contains("by `fgos authority render`; edit the model, never this block"),
@@ -1406,7 +1432,7 @@ coverage:
             path,
             &format!("author prose\n\n{seeded}\ntrailing prose\n"),
         );
-        write_views(&root).unwrap();
+        write_views(&root, &root.join(MODEL_DIR)).unwrap();
         let text = read(&root, path);
         assert!(text.starts_with("author prose\n\n# seed"), "{text}");
         assert!(text.ends_with("trailing prose\n"), "{text}");
@@ -1421,7 +1447,7 @@ coverage:
             "docs/platform/governance.md",
             "# gov\n\n## Decision scope to holder table\n\n| Scope | Read first | Narrative |\n| --- | --- | --- |\n| old-scope | `a` | `docs/old/` |\n\n## Next\n",
         );
-        let preview = build_holder_view_preview(&root).unwrap();
+        let preview = build_holder_view_preview(&root, &root.join(MODEL_DIR)).unwrap();
         assert!(
             preview.starts_with("# Holder view preview (component-authority)\n"),
             "{preview}"
@@ -1443,7 +1469,7 @@ coverage:
             "docs/platform/governance.md",
             "# gov\n\n## Decision scope to holder table\n\n| Scope | Read first | Narrative |\n| --- | --- | --- |\n| demo |\n\n## Next\n",
         );
-        let preview = build_holder_view_preview(&root).unwrap();
+        let preview = build_holder_view_preview(&root, &root.join(MODEL_DIR)).unwrap();
         assert!(preview.contains("| demo | changed | "), "{preview}");
         assert!(preview.contains("col2 differs; col3 differs"), "{preview}");
         let _ = fs::remove_dir_all(&root);

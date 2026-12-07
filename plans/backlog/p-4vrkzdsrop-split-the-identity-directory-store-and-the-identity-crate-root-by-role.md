@@ -18,6 +18,6 @@ src/identity/directory-store.mjs loses its held hexagon exception and packages/i
 
 # Notes
 
-Layering values stay true (no relabelling to pass a rule). Measure with FGOS_LAYERING_REPORT=<path> node --test test/architecture.test.mjs.
+Layering values stay true (no relabelling to pass a rule). Measure with `fgos authority check --all`.
 
 2026-12-03: Code split done in plan 261202-1059; the crate-root T2 exception remains for the optional fgos-git Cargo edge; owner question q-o3phawkaug.

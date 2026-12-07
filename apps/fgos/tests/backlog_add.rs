@@ -8,6 +8,9 @@
 #![cfg(target_os = "linux")]
 
 #[allow(dead_code)]
+#[path = "../src/wiring/authority_model_dir.rs"]
+mod authority_model_dir;
+#[allow(dead_code)]
 #[path = "../src/wiring/portfolio.rs"]
 mod portfolio;
 #[allow(dead_code)]
@@ -321,7 +324,7 @@ fn keep_the_component_model(scene: &Scene) {
     }
     copy_tree(
         &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packages/component-authority/model"),
-        &scene.project.join("packages/component-authority/model"),
+        &scene.project.join(".fgos/authority/model"),
     );
 }
 
@@ -355,9 +358,7 @@ fn a_corrupt_component_model_refuses_the_row_instead_of_accepting_any_area() {
     let scene = Scene::new("area-corrupt-model");
     keep_the_component_model(&scene);
     fs::write(
-        scene
-            .project
-            .join("packages/component-authority/model/components.yaml"),
+        scene.project.join(".fgos/authority/model/components.yaml"),
         "components: [unterminated\n",
     )
     .unwrap();

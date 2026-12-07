@@ -329,6 +329,14 @@ land:
       when:
         - plans/*/plan.md
         - plans/*/phase-*.md
+    # @fgos:why plan 261205-2102 decision D1, owner answer q-ibpo55wijp (A): the land door refuses an import edge a diff adds that breaks any declared layering rule, and reports old edges on touched files without blocking; it runs the working-tree host because the activated binary may lack the verb; packages/** covers the model directory packages/component-authority/model
+    - run: npm run fgos:dev -- authority check --diff {base}
+      when:
+        - src/**
+        - bin/**
+        - packages/**
+        - apps/**
+        - domains/**
     # @fgos:why p-gfdhojihyf, owner decision q-bazhsottln (option A): the land door runs the citation-drift check on backlog and docs paths, after three incidents (2026-11-19, 11-26, 12-01) of rows citing unglossed discussion-local ids
     - run: node scripts/check-decision-citation-drift.mjs
       when:
@@ -419,7 +427,7 @@ sessionRotation:
 # @fgos:doc The project's release recipe that `fgos release run` follows: checks, the rollout command, its probe and its rollback.
 release:
   # @fgos:doc Commands that must all exit 0 before the release applies, each a list of words run with no shell in a clean checkout of the trunk tip being released (made and removed by the release run), not from the project root, with `TMPDIR` inside that checkout and no inherited `FGOS_*` variable, so a recipe needs no `env TMPDIR=...` or `env -u FGOS_STATE_ROOT` wrapper. Default: [].
-  # @fgos:why [8a700ac4-2a1e-4be2-9f74-324a5a3264ae] owner decision q-dhhezn67em: release checks are the full test suite
+  # @fgos:why [8a700ac4-2a1e-4be2-9f74-324a5a3264ae] owner decision q-dhhezn67em: release checks are the full test suite; owner answer q-jgsdgjkkjz A: one more check runs the working-tree host to record the component authority score (`authority check --all --record`), which exits 0 whatever the counts
   checks:
     - - env
       - -u
@@ -436,6 +444,14 @@ release:
       - cargo
       - test
       - --workspace
+    - - npm
+      - run
+      - fgos:dev
+      - --
+      - authority
+      - check
+      - --all
+      - --record
   # @fgos:doc The rollout command, a list of words run with no shell from the project root; null means the project declares no release.
   # @fgos:why [8a700ac4-2a1e-4be2-9f74-324a5a3264ae] owner order: forgent release recipe per heads-operate phase 6 (apply fgctl upgrade, probe head-grant-probe, rollback fgctl repair, reversible)
   apply:
@@ -454,3 +470,8 @@ release:
   # @fgos:doc Whether the release can be undone by the rollback command; an irreversible release never applies by itself. Default: false.
   # @fgos:why [8a700ac4-2a1e-4be2-9f74-324a5a3264ae] owner order: forgent release recipe per heads-operate phase 6 (apply fgctl upgrade, probe head-grant-probe, rollback fgctl repair, reversible)
   reversible: true
+# @fgos:doc Where a project keeps its component authority model.
+authority:
+  # @fgos:doc Project-relative directory holding the component authority model (layers, components, doors, contracts). A value under .fgos/ is joined through the invocation-root door's .fgos directory, so a linked worktree of the project finds the same model; any other value is joined to the project tree. Default: .fgos/authority/model.
+  # @fgos:why [dced8440-8f79-472c-94c9-4ebfd50d2600] D7 of the component-authority active gate: this repository keeps its model in the tree, so the model directory is configuration, not a repository special case
+  modelDir: packages/component-authority/model

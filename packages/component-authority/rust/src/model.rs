@@ -11,9 +11,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// The model directory, relative to the repository root.
-pub const MODEL_DIR: &str = "packages/component-authority/model";
-
 #[derive(Debug, thiserror::Error)]
 pub enum ModelError {
     #[error("model file missing: {0}")]
@@ -707,11 +704,6 @@ fn read<T: for<'de> Deserialize<'de>>(path: &Path) -> Result<T, ModelError> {
 }
 
 impl Model {
-    /// Loads the model of the repository rooted at `root`.
-    pub fn load(root: &Path) -> Result<Self, ModelError> {
-        Self::load_dir(&root.join(MODEL_DIR))
-    }
-
     /// Loads the model at `dir`, or answers `None` when `dir` is not a directory: a project that has no model
     /// has no authority to ask. A directory that exists but is missing a file is still refused.
     pub fn load_dir_if_present(dir: &Path) -> Result<Option<Self>, ModelError> {

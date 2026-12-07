@@ -5,7 +5,7 @@ description: "How a finished plan branch lands on the trunk: the gates it must p
 type: object
 properties:
   gates:
-    description: Gates a landing runs, each a command and optional path globs; a gate with when runs only if a landed path matches one, and without when it always runs.
+    description: "Gates a landing runs, each a command and optional path globs; a gate with when runs only if a landed path matches one, and without when it always runs. A gate command may use {tests}, {plans} and {base} (the trunk commit the candidate is built on), and a gate output line starting with `land-report: ` is listed in the land outcome."
     type: array
     x-fgos-scope: both
     items:
