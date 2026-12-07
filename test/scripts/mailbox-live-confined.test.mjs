@@ -87,9 +87,11 @@ const ALLOW = () => [codexRelease(), path.dirname(path.dirname(process.execPath)
  * One base (under /tmp) with a private release of the host under test, a planted login home (scratch
  * bytes, never a real login), a planted secret, a planted host file and a sibling run.
  */
-function world() {
-  // Under /tmp, as the live base is: the driver's private /tmp hides it unless bound back.
-  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'mbx-confined-'));
+function world({ root = os.tmpdir() } = {}) {
+  // Under /tmp, as the live base is: the driver's private /tmp hides it unless bound back. A test that
+  // runs under TMPDIR follows it; a test whose sandboxes must see the base the way a live run does it
+  // passes root '/tmp'.
+  const base = fs.mkdtempSync(path.join(root, 'mbx-confined-'));
   const host = process.env.FGOS_HOST_BIN;
   assert.ok(host && fs.existsSync(host), 'the test runner names the host binary under test (FGOS_HOST_BIN)');
   const release = path.join(base, 'release');
@@ -390,7 +392,9 @@ test('a login copy the sweep cannot set aside, because one is set aside there al
 
 test('two heads in two sandboxes share one record, and each receives the other\'s frame', async (t) => {
   if (!HAS_WORKING_BWRAP) return t.skip('working bwrap backend not available');
-  const w = world();
+  // The two confined heads share the workspace under the base the driver binds back into its private
+  // /tmp; under any other TMPDIR (a release check runs with TMPDIR on disk) the heads never both register.
+  const w = world({ root: '/tmp' });
   const workspace = path.join(w.base, 'pair');
   fs.mkdirSync(workspace);
   const ws = path.join(workspace, 'ws');
