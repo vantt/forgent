@@ -40,14 +40,12 @@ pub(crate) enum JsonReadError {
 
 /// Reads `file` as JSON through the same read cap the run result reader holds (`MAX_RUN_RESULT_BYTES`).
 pub(crate) fn read_json_capped(file: &Path) -> Result<Value, JsonReadError> {
-    use std::io::Read;
-    let mut bytes = Vec::new();
-    std::fs::File::open(file)
-        .and_then(|open| open.take(MAX_RUN_RESULT_BYTES + 1).read_to_end(&mut bytes))
-        .map_err(|_| JsonReadError::Unreadable)?;
-    if bytes.len() as u64 > MAX_RUN_RESULT_BYTES {
-        return Err(JsonReadError::TooLarge);
-    }
+    use fgos_durable_file::ReadCappedError;
+    let bytes =
+        fgos_durable_file::read_capped(file, MAX_RUN_RESULT_BYTES).map_err(|e| match e {
+            ReadCappedError::TooLarge => JsonReadError::TooLarge,
+            ReadCappedError::Io(_) => JsonReadError::Unreadable,
+        })?;
     serde_json::from_slice(&bytes).map_err(|_| JsonReadError::Corrupt)
 }
 

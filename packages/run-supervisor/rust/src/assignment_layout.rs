@@ -31,11 +31,25 @@ fn regular_file(file: &Path) -> bool {
     fs::symlink_metadata(file).is_ok_and(|meta| meta.is_file())
 }
 
-fn read_json(file: &Path) -> Option<Value> {
+/// The most of an agent-written run file the scan reads; the same 1 MiB as the run result reader's cap.
+pub const RUN_FILE_READ_CAP: u64 = 1024 * 1024;
+
+/// What the scan found in a run file: its JSON, or that it is present but over the read cap.
+enum RunFile {
+    Json(Value),
+    TooLarge,
+    Absent,
+}
+
+fn read_json(file: &Path) -> RunFile {
     if !regular_file(file) {
-        return None;
+        return RunFile::Absent;
     }
-    serde_json::from_str(&fs::read_to_string(file).ok()?).ok()
+    match fgos_durable_file::read_capped(file, RUN_FILE_READ_CAP) {
+        Ok(bytes) => serde_json::from_slice(&bytes).map_or(RunFile::Absent, RunFile::Json),
+        Err(fgos_durable_file::ReadCappedError::TooLarge) => RunFile::TooLarge,
+        Err(_) => RunFile::Absent,
+    }
 }
 
 /// `path.resolve`: absolute, with `.` and `..` folded away lexically.
@@ -245,19 +259,25 @@ pub fn find_run_dir(fgos_dir: &Path, run_id: &str) -> Result<Option<PathBuf>, Ru
     if run_id.is_empty() {
         return Ok(None);
     }
-    let id_of = |doc: &Option<Value>| {
-        doc.as_ref()
-            .and_then(|v| v.get("runId"))
-            .filter(|v| !v.is_null())
-            .cloned()
+    // An over-cap file cannot give its id, so it answers to the id the run was materialized under.
+    let id_of = |doc: &RunFile, entry: &RunDirEntry| match doc {
+        RunFile::Json(v) => v.get("runId").filter(|v| !v.is_null()).cloned(),
+        RunFile::TooLarge => Some(Value::String(format!(
+            "run_{}_{}",
+            entry.assignment_id, entry.attempt
+        ))),
+        RunFile::Absent => None,
     };
     let wanted = Value::String(run_id.to_string());
     let mut locations: Vec<PathBuf> = Vec::new();
     for entry in list_assignment_runs(fgos_dir) {
-        let run = id_of(&read_json(&entry.run_dir.join("run.json")));
+        let run = id_of(&read_json(&entry.run_dir.join("run.json")), &entry);
         let hit = match &run {
             Some(id) => *id == wanted,
-            None => id_of(&read_json(&entry.run_dir.join("result.json"))).as_ref() == Some(&wanted),
+            None => {
+                id_of(&read_json(&entry.run_dir.join("result.json")), &entry).as_ref()
+                    == Some(&wanted)
+            }
         };
         if hit {
             locations.push(entry.run_dir);

@@ -127,6 +127,26 @@ pub fn install_ordered(
     )
 }
 
+/// Why a capped read failed: the file is longer than the cap, or it could not be opened or read.
+#[derive(Debug)]
+pub enum ReadCappedError {
+    TooLarge,
+    Io(io::Error),
+}
+
+/// Reads at most `cap` bytes of `path`; a file with more bytes is `TooLarge`, never read whole.
+pub fn read_capped(path: &Path, cap: u64) -> Result<Vec<u8>, ReadCappedError> {
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    fs::File::open(path)
+        .and_then(|open| open.take(cap + 1).read_to_end(&mut bytes))
+        .map_err(ReadCappedError::Io)?;
+    if bytes.len() as u64 > cap {
+        return Err(ReadCappedError::TooLarge);
+    }
+    Ok(bytes)
+}
+
 /// Sync several directories, each with its own fsync, issued concurrently
 /// so a journaling filesystem can serve them with one commit. Returns after
 /// every fsync finished; the first error wins.
@@ -560,7 +580,26 @@ impl Dir {
 
 #[cfg(test)]
 mod tests {
-    use super::{is_own_temporary, next_temp_name};
+    use super::{is_own_temporary, next_temp_name, read_capped, ReadCappedError};
+
+    // One byte past the cap is a named too-large error, apart from an unreadable path.
+    #[test]
+    fn capped_read_returns_bytes_up_to_the_cap_and_names_too_large_apart_from_io() {
+        let dir = std::env::temp_dir().join(format!("durable-file-cap-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("f");
+        std::fs::write(&file, b"abcd").unwrap();
+        assert_eq!(read_capped(&file, 4).unwrap(), b"abcd");
+        assert!(matches!(
+            read_capped(&file, 3),
+            Err(ReadCappedError::TooLarge)
+        ));
+        assert!(matches!(
+            read_capped(&dir.join("absent"), 3),
+            Err(ReadCappedError::Io(_))
+        ));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     // The exported predicate is its own contract now: callers outside this crate judge names they did
     // not create, so it must accept exactly the shape `next_temp_name` emits and nothing near it.

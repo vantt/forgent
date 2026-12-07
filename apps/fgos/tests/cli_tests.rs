@@ -5248,6 +5248,25 @@ fn dispatch_inspect_reads_agent_written_files_through_a_cap_and_a_log_by_its_tai
 
 #[cfg(unix)]
 #[test]
+fn dispatch_inspect_names_an_over_cap_run_json_too_large_instead_of_no_run() {
+    let world = ExecutionWorld::new("fgos_dispatch_inspect_run_cap");
+    with_corpus(&world);
+    let run_dir = world
+        .project
+        .join(".fgos/assignments/unit-run-1794987012087-5f3337a8/producer/1/runs/01");
+    fs::write(run_dir.join("run.json"), vec![b' '; 1024 * 1024 + 1]).unwrap();
+    let output = world.run(&["dispatch", "show-run", OPEN_RUN]);
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        stderr_text(&output)
+    );
+    assert!(text.contains("read cap (too-large)"), "{text}");
+    assert!(!world.node_started(), "inspect started a Node child");
+}
+
+#[cfg(unix)]
+#[test]
 fn dispatch_reconcile_plans_by_default_and_refuses_a_missing_plan_or_mode() {
     let world = ExecutionWorld::new("fgos_dispatch_reconcile");
     with_corpus(&world);
