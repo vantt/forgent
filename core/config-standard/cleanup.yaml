@@ -14,5 +14,5 @@ cleanup:
   diskFreeFloorGb: 20
   # @fgos:doc Size budget in GiB of the seat's shared build target (.fgos/runtime/seat/cargo-target); trimmed the same way as the land target; 0 sets no budget. Minimum: 0. Default: 20.
   seatTargetBudgetGb: 20
-  # @fgos:doc Days a closed run directory under .fgos/assignments is kept before the attempt sweep removes it; a run whose id a tracked file under plans/ names is always kept; 0 keeps every run. Minimum: 0. Default: 14.
+  # @fgos:doc Days a settled (completed or failed) unit run directory under .fgos/assignments is kept after its newest attempt closed, before the daily attempt sweep removes it; a run whose unit run id, assignment id or attempt run id a tracked file under plans/ names is always kept; 0 keeps every run. Minimum: 0. Default: 14.
   runRetentionDays: 14
