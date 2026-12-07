@@ -4,17 +4,10 @@
 //!
 //! Recording never fails on counts: it fails only when the event cannot be read or written.
 
-use super::event_store_clone;
+use super::event_store_clone::{self, AppendFault};
 use fgos_component_authority::check::{Measure, Report};
 use fgos_component_authority::Model;
-use fgos_event_store::{
-    append::{append, AppendRequest, EventInput},
-    cursor::Cursor,
-    errors::ErrorCode,
-    identity::StoreIdentity,
-    layout::StreamId,
-    read::{read, ReadRequest},
-};
+use fgos_event_store::{append::EventInput, layout::StreamId};
 use serde_json::json;
 use std::path::Path;
 
@@ -43,40 +36,23 @@ pub fn record(
         .ok_or_else(|| format!("{} is not in a repository: no event store", root.display()))?;
     let stream = StreamId::parse(STREAM).map_err(|e| e.to_string())?;
     let payload = serde_json::to_value(&measure).map_err(|e| e.to_string())?;
-    let mut previous = None;
-    let mut appended = false;
-    for _ in 0..APPEND_ATTEMPTS {
-        let (before, cover) = latest_measure(&clone, &stream)?;
-        previous = before;
-        let events = [EventInput {
-            event_type: SCORE_EVENT.into(),
-            schema_version: 1,
-            payload: payload.clone(),
-            ts: fgos_identity::text::iso_utc_now(),
-        }];
-        match append(
-            &clone.layout,
-            &clone.registry,
-            AppendRequest {
-                stream: &stream,
-                events: &events,
-                cursor: &cover,
-                writer,
-                machine: &clone.machine,
-                held_ranks: &[],
-            },
-        ) {
-            Ok(_) => {
-                appended = true;
-                break;
+    let previous = clone
+        .append_after_read(&stream, writer, APPEND_ATTEMPTS, || {
+            let (before, cover) = latest_measure(&clone, &stream)?;
+            let event = EventInput {
+                event_type: SCORE_EVENT.into(),
+                schema_version: 1,
+                payload: payload.clone(),
+                ts: fgos_identity::text::iso_utc_now(),
+            };
+            Ok((cover, event, before))
+        })
+        .map_err(|fault| match fault {
+            AppendFault::Stale => {
+                "the score could not be written: the event store kept moving".to_owned()
             }
-            Err(e) if e.code == ErrorCode::StaleCursor => continue,
-            Err(e) => return Err(format!("the score could not be written: {e}")),
-        }
-    }
-    if !appended {
-        return Err("the score could not be written: the event store kept moving".to_owned());
-    }
+            AppendFault::Refused(why) => format!("the score could not be written: {why}"),
+        })?;
     let rises = previous
         .as_ref()
         .map(|before| measure.rises_over(before))
@@ -124,27 +100,9 @@ fn latest_measure(
     clone: &event_store_clone::EventStoreClone,
     stream: &StreamId,
 ) -> Result<(Option<Measure>, std::collections::BTreeMap<String, u64>), String> {
-    let origin = if clone.layout.store().exists() {
-        StoreIdentity::open(&clone.layout, &clone.machine)
-            .map_err(|e| e.to_string())?
-            .store_id
-    } else {
-        String::new()
-    };
-    let result = read(
-        &clone.driver,
-        &clone.repo,
-        ReadRequest {
-            machine: &clone.machine,
-            layout: &clone.layout,
-            origin: &origin,
-            streams: std::slice::from_ref(stream),
-            cursor: &Cursor::default(),
-            folded: &[],
-            project: true,
-        },
-    )
-    .map_err(|e| format!("the previous score could not be read: {e}"))?;
+    let result = clone
+        .read_stream(stream)
+        .map_err(|e| format!("the previous score could not be read: {e}"))?;
     let latest = result
         .sequence
         .iter()

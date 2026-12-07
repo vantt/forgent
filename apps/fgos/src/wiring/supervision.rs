@@ -2627,40 +2627,12 @@ struct KeeperHistorySnapshot {
 }
 impl KeeperHistory {
     fn snapshot(&self) -> Result<KeeperHistorySnapshot, String> {
-        use fgos_event_store::{
-            cursor::Cursor,
-            identity::StoreIdentity,
-            layout::StreamId,
-            read::{read, ReadRequest},
-        };
+        use fgos_event_store::layout::StreamId;
         let clone = super::event_store_clone::open(&self.root)
             .map_err(|e| e.detail)?
             .ok_or("event-store-no-repository")?;
-        let origin = if clone.layout.store().exists() {
-            StoreIdentity::open(&clone.layout, &clone.machine)
-                .map_err(|e| e.to_string())?
-                .store_id
-        } else {
-            String::new()
-        };
-        let (driver, repo) = GitDriver::open_at(&self.root)
-            .map_err(|e| e.cause)?
-            .ok_or("not-a-repository")?;
         let stream = StreamId::parse("project").map_err(|e| e.to_string())?;
-        let result = read(
-            &driver,
-            &repo,
-            ReadRequest {
-                machine: &clone.machine,
-                layout: &clone.layout,
-                origin: &origin,
-                streams: &[stream],
-                cursor: &Cursor::default(),
-                folded: &[],
-                project: true,
-            },
-        )
-        .map_err(|e| e.to_string())?;
+        let result = clone.read_stream(&stream)?;
         if !result.skipped_mirrors.is_empty()
             || !result.deferred.is_empty()
             || !result.missing.is_empty()
@@ -2706,42 +2678,26 @@ impl keeper::History for KeeperHistory {
         self.snapshot().map(|s| s.decisions)
     }
     fn record(&self, decision: &keeper::Decision) -> Result<(), String> {
-        use fgos_event_store::{
-            append::{append, AppendRequest, EventInput},
-            layout::StreamId,
-            registry::Registry,
-        };
+        use super::event_store_clone::AppendFault;
+        use fgos_event_store::{append::EventInput, layout::StreamId};
         let clone = super::event_store_clone::open(&self.root)
             .map_err(|e| e.detail)?
             .ok_or("event-store-no-repository")?;
         let stream = StreamId::parse("project").map_err(|e| e.to_string())?;
-        let registry = Registry::shipped().map_err(|e| e.to_string())?;
-        for _ in 0..8 {
-            let cover = self.snapshot()?.cover;
-            let events = [EventInput {
-                event_type: decision.event_type().into(),
-                schema_version: 1,
-                payload: serde_json::to_value(decision).map_err(|e| e.to_string())?,
-                ts: iso_of(now_secs()),
-            }];
-            match append(
-                &clone.layout,
-                &registry,
-                AppendRequest {
-                    stream: &stream,
-                    events: &events,
-                    cursor: &cover,
-                    writer: &writer(),
-                    machine: &clone.machine,
-                    held_ranks: &[],
-                },
-            ) {
-                Ok(_) => return Ok(()),
-                Err(e) if e.code == fgos_event_store::errors::ErrorCode::StaleCursor => continue,
-                Err(e) => return Err(e.to_string()),
-            }
-        }
-        Err("keeper-history-stale".into())
+        clone
+            .append_after_read(&stream, &writer(), 8, || {
+                let event = EventInput {
+                    event_type: decision.event_type().into(),
+                    schema_version: 1,
+                    payload: serde_json::to_value(decision).map_err(|e| e.to_string())?,
+                    ts: iso_of(now_secs()),
+                };
+                Ok((self.snapshot()?.cover, event, ()))
+            })
+            .map_err(|fault| match fault {
+                AppendFault::Stale => "keeper-history-stale".to_owned(),
+                AppendFault::Refused(why) => why,
+            })
     }
 }
 
