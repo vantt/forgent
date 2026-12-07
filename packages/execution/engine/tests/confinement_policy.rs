@@ -707,6 +707,7 @@ fn resolve_input(fixture: &Fixture, input: &Value, lock_template: &str) -> Resol
             assignment_launch_context: context["assignmentLaunchContext"].as_bool() == Some(true),
             launch_command: opt(context, "launchCommand"),
             launch_path: opt(context, "launchPath"),
+            head_key: opt(context, "headKey"),
         },
         grants: input["grants"]
             .as_array()
@@ -898,6 +899,73 @@ fn a_confined_launch_reads_the_owners_cargo_and_rustup_caches_read_only_and_runs
         .all(|r| env_of(r).get("ORT_LIB_PATH").is_none()));
 }
 
+/// No existing test proves this: the recorded vectors carry no head role, so they never reach the build directory.
+#[test]
+fn a_head_gets_one_writable_cargo_build_directory_per_role_beside_the_worktrees_never_inside_the_project_state(
+) {
+    let template = mailbox_lock_template();
+    let fixture = Fixture::new(&json!({ "dirs": ["proj/.fgos", "proj/.git", "home/.cache"] }));
+    let root = fixture.root.clone();
+    let head = |dispatch: &str, role: Option<&str>| {
+        let mut context =
+            json!({ "fgosDir": format!("{root}/proj/.fgos"), "assignmentLaunchContext": true });
+        if let Some(role) = role {
+            context["headKey"] = json!(role);
+        }
+        let input = json!({
+            "dispatchId": dispatch,
+            "context": context,
+            "grants": [],
+            "homeDir": format!("{root}/home"),
+            "claudeSocketBase": format!("{root}/sock"),
+        });
+        resolve_confinement_resources(&resolve_input(&fixture, &input, &template))
+            .expect("a build directory never refuses a launch")
+            .into_iter()
+            .find(|r| r.resource == "head-cargo-target")
+    };
+
+    // Writable, on its own path, and cargo is pointed at it (the tracked target-dir names the main `.fgos`).
+    let build = head("attempt-1", Some("supervisor")).expect("a head role has a build directory");
+    let dir = format!("{root}/proj-worktrees/targets/head-supervisor");
+    assert_eq!(build.host_target.as_deref(), Some(&*dir));
+    assert!(build.delivery == "mount" && build.access == "read-write");
+    assert_eq!(
+        serde_json::to_value(&build.env).unwrap(),
+        json!({ "CARGO_TARGET_DIR": dir })
+    );
+    assert!(Path::new(&dir).is_dir());
+
+    // Never under `.fgos`, `.git` or the release, never the owner's or the land door's target.
+    for forbidden in [
+        format!("{root}/proj/.fgos"),
+        format!("{root}/proj/.git"),
+        format!("{root}/home/.local/state/fgos"),
+    ] {
+        assert!(
+            !is_inside_root(&dir, &forbidden),
+            "{dir} is inside {forbidden}"
+        );
+    }
+    assert_ne!(dir, format!("{root}/home/.cache/forgent-cargo-target"));
+    assert_ne!(dir, format!("{root}/proj/.fgos/runtime/land/cargo-target"));
+
+    // Keyed by role, not by attempt: the next attempt gets the same directory, another role its own, a non-head none.
+    let again = head("attempt-2", Some("supervisor")).unwrap();
+    assert_eq!(again.host_target, build.host_target);
+    let other = head("attempt-3", Some("secretary")).unwrap();
+    assert_eq!(
+        other.host_target.as_deref(),
+        Some(&*format!("{root}/proj-worktrees/targets/head-secretary"))
+    );
+    assert!(head("attempt-4", None).is_none());
+    let flattened = head("attempt-5", Some("../escape")).unwrap();
+    assert!(is_inside_root(
+        flattened.host_target.as_deref().unwrap(),
+        &format!("{root}/proj-worktrees/targets")
+    ));
+}
+
 #[test]
 fn the_default_seat_timeout_is_the_standard_runner_timeout() {
     // `runner.timeoutMs` of the config standard: the one top-level (two-space) `timeoutMs` key of runner.yaml.
@@ -910,5 +978,8 @@ fn the_default_seat_timeout_is_the_standard_runner_timeout() {
         .filter_map(|line| line.strip_prefix("  timeoutMs: "))
         .collect();
     assert_eq!(keys.len(), 1, "{keys:?}");
-    assert_eq!(keys[0].trim().parse::<u64>().unwrap(), DEFAULT_SEAT_TIMEOUT_MS);
+    assert_eq!(
+        keys[0].trim().parse::<u64>().unwrap(),
+        DEFAULT_SEAT_TIMEOUT_MS
+    );
 }

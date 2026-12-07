@@ -42,6 +42,12 @@ impl ResourceResolver for PolicyResolver {
                 adapter: ctx("adapter"),
                 launch_command: ctx("launchCommand"),
                 launch_path: ctx("launchPath"),
+                head_key: {
+                    let launch = &context["assignmentLaunchContext"];
+                    (launch["kind"] == "session")
+                        .then(|| launch["session"]["role"].as_str().map(str::to_owned))
+                        .flatten()
+                },
             },
             grants: input["grants"]
                 .as_array()

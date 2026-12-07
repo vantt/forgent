@@ -780,6 +780,33 @@ vector của chúng dùng đường dẫn cố định không tồn tại nên g
 `261124-1853-confinement-to-rust` xoá chúng; cửa sống của cơ chế này là
 `packages/execution/engine/src/confinement/policy/resolver.rs`.
 
+### 9.5 Build directory của head — một thư mục cargo ghi được cho mỗi role
+
+Lệnh verify mà head tự chạy (`cargo test --workspace`; `npm test` build node addon bằng cargo) cần một cây build ghi
+được. `.cargo/config.toml` (tracked) đặt `target-dir` vào `.fgos/runtime/land/cargo-target` của checkout chính, còn
+sandbox chỉ đọc project và không bao giờ mở `.fgos`, nên cargo chết `Read-only file system` ngay ở khoá
+`.cargo-build-lock` (chẩn đoán: `plans/261124-1853-confinement-to-rust/reports/cage-diagnosis.md`, nguyên nhân A; cùng
+thiết lập bind ghi + `CARGO_TARGET_DIR` đã chạy xanh `confinement_policy`, `confinement_driver`, `confinement_request`
+và link toàn workspace).
+
+Resolver thêm resource `head-cargo-target` **không cần grant** (cùng loại `toolchain-cache`): chỉ cho launch kiểu
+`session` (`assignmentLaunchContext.kind == "session"`), khoá theo `session.role`.
+
+- **Đường dẫn**: `<project>-worktrees/targets/head-<role>`, với `<project>` là cha của `fgosDir`. Đĩa thật, ngoài
+  `.fgos`, `.git`, release, mọi machine-private root và confinement root, không bao giờ là `/tmp` (tmpfs của sandbox),
+  không trùng `~/.cache/forgent-cargo-target` hay target của land door. Ký tự ngoài `[A-Za-z0-9-]` của role bị
+  thay bằng `_`, nên khoá chỉ là một tên thư mục, không bao giờ là bước đường dẫn. Resolver tạo từng thành phần một,
+  không qua symlink (symlink ở bất kỳ thành phần nào bị từ chối `confinement-grant-invalid`); đường dẫn rơi vào một
+  root mà grant không bao giờ mở thì không có resource.
+- **Bind** `--bind` ghi trên chính đường dẫn đó, và resource tự mang `CARGO_TARGET_DIR=<đường dẫn>` (env thắng
+  `.cargo/config.toml`). Xếp sau `toolchain-cache`; `CARGO_HOME`, `RUSTUP_HOME`, `ORT_LIB_PATH` giữ nguyên chỉ đọc.
+- **Ổn định qua các lần xoay head**: khoá theo role, không theo attempt hay thế hệ, nên head kế tiếp của role đó
+  gặp lại cây build đã ấm. Hai head đồng thời cùng role dùng chung và tuần tự hoá qua khoá build của cargo.
+- **Dọn**: dùng cửa sẵn có `fgos worktree targets [--reap]` (packages/distribution/rust/src/targets.rs): thư mục
+  nằm đúng chỗ nó liệt kê (`<worktrees>/targets/<lane>`), lane `head-<role>` không trùng worktree mở nào nên
+  `--reap` dọn bằng `cargo clean --target-dir` khi không tiến trình nào dùng. Không có cơ chế dọn mới; đổi lại cây
+  build nguội sau mỗi lần reap (build nguội của workspace chiếm khoảng 46 GB), không có ngân sách kích thước riêng.
+
 ## 11. Proof và Definition of Done
 
 ### 11.1 Contract tests
@@ -912,5 +939,5 @@ Nguồn duy nhất của grant theo persona là `GRANTS` trong `src/session-host
 - `src/runner/dispatch/herdr-round.mjs`: enforcement session/home hiện tại. (retired; last at `85760c6f2`)
 - `src/setup/registrations.mjs`: doctor checks liên quan.
 - `.fgos/config.json`: các invocation bwrap (cli-spawn và herdr-spawn) khai `confinement.backend`; invocation confine có account khai thêm `credentialStore` (§13.1).
-- `packages/execution/engine/src/confinement/policy/resolver.rs`: resource `toolchain-cache` — cargo home, rustup home và ort cache (`<home>/.cache/ort.pyke.io`) của chủ máy, chỉ đọc, kèm `CARGO_HOME`, `RUSTUP_HOME`, `CARGO_NET_OFFLINE`, `GIT_TERMINAL_PROMPT`, `ORT_LIB_PATH` (§9.4).
+- `packages/execution/engine/src/confinement/policy/resolver.rs`: resource `head-cargo-target` (build directory cargo ghi được của mỗi role head, §9.5) và resource `toolchain-cache` — cargo home, rustup home và ort cache (`<home>/.cache/ort.pyke.io`) của chủ máy, chỉ đọc, kèm `CARGO_HOME`, `RUSTUP_HOME`, `CARGO_NET_OFFLINE`, `GIT_TERMINAL_PROMPT`, `ORT_LIB_PATH` (§9.4).
 - `docs/platform/runner/contracts/routing-handoff.md`: worktree containment không phải sandbox.
