@@ -1948,6 +1948,9 @@ fn the_sweep_removes_an_owner_record_whose_candidate_is_gone_and_a_second_sweep_
         .driver
         .free_dead_gate_candidates(&f.repo, "fixture")
         .unwrap();
-    assert!(second.freed.is_empty() && second.kept.is_empty(), "{second:?}");
+    assert!(
+        second.freed.is_empty() && second.kept.is_empty(),
+        "{second:?}"
+    );
     assert!(!record.exists(), "the orphan record is removed");
 }

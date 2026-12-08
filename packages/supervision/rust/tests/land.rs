@@ -4701,7 +4701,10 @@ fn the_target_moving_before_the_slotted_prepare_is_read_again_without_spending_a
     let f = Fixture::new();
     f.topic("topic", &[("a", "incoming\n")]);
     let out = f
-        .land(&branch("topic"), &target_moves_before_the_slotted_prepare(&f, false))
+        .land(
+            &branch("topic"),
+            &target_moves_before_the_slotted_prepare(&f, false),
+        )
         .unwrap();
     assert_eq!(out.retries, 3, "only the three lost pushes were retries");
     assert_eq!(out.main_sha, f.remote_tip());
@@ -4709,11 +4712,15 @@ fn the_target_moving_before_the_slotted_prepare_is_read_again_without_spending_a
 }
 
 #[test]
-fn a_target_that_moves_under_every_slot_first_attempt_ends_after_sixteen_rereads_with_nothing_landed() {
+fn a_target_that_moves_under_every_slot_first_attempt_ends_after_sixteen_rereads_with_nothing_landed(
+) {
     let f = Fixture::new();
     f.topic("topic", &[("a", "incoming\n")]);
     let refusal = f
-        .land(&branch("topic"), &target_moves_before_the_slotted_prepare(&f, true))
+        .land(
+            &branch("topic"),
+            &target_moves_before_the_slotted_prepare(&f, true),
+        )
         .unwrap_err();
     assert_eq!(refusal.code, "land-retries-exhausted");
     assert!(

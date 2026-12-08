@@ -617,9 +617,9 @@ impl GitDriver {
         }
         if observed != ExpectedTip::Oid(target.clone()) {
             // The slot was held for this long: the caller counts a hold that ended in a lost race too.
-            let held_ms = session
-                .slot_taken
-                .map_or(0, |taken| u64::try_from(taken.elapsed().as_millis()).unwrap_or(u64::MAX));
+            let held_ms = session.slot_taken.map_or(0, |taken| {
+                u64::try_from(taken.elapsed().as_millis()).unwrap_or(u64::MAX)
+            });
             let mut error = stale("land-target-changed");
             error.detail = Some(Box::new(serde_json::json!({ "slotHeldMs": held_ms })));
             return Err(error);
