@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "eaf9c341d8a059a33d99644a47f43e7a3124289ceda4837c74fed97c631bcd01",
+  "payloadDigest": "6530d409480d1aeb9ea06f47120d60e0c50be1e9cbe3a472110c53c7e3e0b055",
   "files": {
     ".githooks/pre-commit": "d8422a4ae9940f3a245a465483cfdbe73a679b66447de11ab034c312c2d4a77f",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -871,7 +871,7 @@
     "packages/holder-lock/rust/tests/borrow_io.rs": "e23440c64e9afb7ee935f5c67d00a3b85f1e2b7f794b0666545fd88f17261648",
     "packages/holder-lock/rust/tests/common/mod.rs": "33bb3a00037e8a57732ad4d5963529a75c50701e3ad8d54fd6f9f185b1693c87",
     "packages/holder-lock/rust/tests/handle_file.rs": "d57931e956ed13f913f357a0b72682b0f0ef24644969f6545b3f88b799a4d6b5",
-    "packages/holder-lock/rust/tests/multiprocess.rs": "560966d064bc2a119b6524eb7f20a04239fdc3d91f57ff8647cfdf726a6fa80c",
+    "packages/holder-lock/rust/tests/multiprocess.rs": "3348304be72091b60ab8ae7bdeff9b9ce1beb701cdea5094d1aac3b7e71852b2",
     "packages/holder-lock/rust/tests/predecessor_record_shape.rs": "944dd0998588b05ea589e07340b946705e4da1db2f79c56c9545221edb6ac2ef",
     "packages/holder-lock/rust/tests/scope_rank.rs": "b1eda35bcc1778ddd397522be4e17414ee45ffc764b86d07dc7c5310069c1fee",
     "packages/holder-lock/rust/tests/state_root_vectors.rs": "5c2fbf03a1c3d54a51495b9b154059be65a928579bda34cd345a7be0114e6439",
