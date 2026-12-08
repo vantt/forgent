@@ -171,20 +171,18 @@ the regenerated-file conflict settlement of the land door.
 
 ## Authority map
 
-authority: inactive. `fgos authority locate` answered `authority: inactive` for each sentence below on 2026-12-08
-(`--dir` the main checkout), so the table below carries the survivor door instead of a model row; the validating
-reviewer judges that each is a correction of an existing door.
+Each row names the component that owns the door it corrects; the survivor door is in the Note.
 
 | New thing | Model row | Note |
 |---|---|---|
-| start gate on land and release gate | none (inactive); survivor: `fgos_process::facts::capacity_hold`, `worker_start_hold` | calls the one free-disk reading; no second reader |
-| head targets as a kept, budgeted target kind | none; survivor: `packages/distribution/rust/src/targets.rs` (`trim_shared_to_budget_and_floor`, `effective_budgets`) | one more member of the shared trim |
-| tick sweep of disk | none; survivor: `free_retained_land_chains`, `free_dead_gate_candidates`, `reap_release_checkouts`, `trim_land_target`, `worktree remove --delivered-to` | the tick calls them, owns none |
-| runner refuses a stray path | none; survivor: `scripts/run-tests.mjs` argument parsing | one refusal in the existing parser |
-| land formats Rust | none; survivor: `land.regenerate` | one command added to the existing regeneration (config) |
-| gate seat names its holder | none; survivor: `lanes.rs` `holders` use, release tickets | no new store |
-| idle head wake | none; survivor: mailbox nudge (one outstanding per address), `session-idle` definition | threshold and trigger corrected |
-| lead start reads origin plan | none; survivor: `held-other-machine` of `portfolio.rs` | same code, one more caller |
+| start gate on land and release gate | run-supervisor, process | survivor: `fgos_process::facts::capacity_hold`, `worker_start_hold`; calls the one free-disk reading, no second reader |
+| head targets as a kept, budgeted target kind | packaging-distribution | survivor: `packages/distribution/rust/src/targets.rs` (`trim_shared_to_budget_and_floor`, `effective_budgets`); one more member of the shared trim |
+| tick sweep of disk | supervision | survivor: `free_retained_land_chains`, `free_dead_gate_candidates`, `reap_release_checkouts`, `trim_land_target`, `worktree remove --delivered-to`; the tick calls them, owns none |
+| runner refuses a stray path | runner | survivor: `scripts/run-tests.mjs` argument parsing; one refusal in the existing parser |
+| land formats Rust | config | survivor: `land.regenerate`; one command added to the existing regeneration |
+| gate seat names its holder | run-supervisor | survivor: `packages/run-supervisor/rust/src/lanes.rs` `holders` use, release tickets; no new store |
+| idle head wake | agent-mailbox | survivor: mailbox nudge (one outstanding per address), `session-idle` definition; threshold and trigger corrected |
+| lead start reads origin plan | supervision | survivor: `held-other-machine` of `packages/supervision/rust/src/portfolio.rs`; same code, one more caller |
 
 ## Phases
 
