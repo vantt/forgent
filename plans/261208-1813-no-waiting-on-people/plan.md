@@ -1,7 +1,8 @@
 ---
 contract: plan-v1
 title: "No head and no lane waits on something the system can do itself: the next planner opens by itself, a shaper records its own question, a review unit raises its own finding, a read shows one pane, an urgent item skips a busy lead"
-status: ready
+status: running
+lead: head:lead-forgent-261208-1813-no-wai-29c80
 priority: P1
 blockedBy:
   - 261207-1719-speed-stability-umbrella
