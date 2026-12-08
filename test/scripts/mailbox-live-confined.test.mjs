@@ -87,11 +87,19 @@ const ALLOW = () => [codexRelease(), path.dirname(path.dirname(process.execPath)
  * One base (under /tmp) with a private release of the host under test, a planted login home (scratch
  * bytes, never a real login), a planted secret, a planted host file and a sibling run.
  */
+const worldBases = new Set();
+// Each world copies the host binary under its base; without this a run leaves about 1 GiB of tmpfs per
+// world, and a few runs in a row end in EDQUOT (-122) on the next copy.
+process.once('exit', () => {
+  for (const dir of worldBases) fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
+});
+
 function world({ root = os.tmpdir() } = {}) {
   // Under /tmp, as the live base is: the driver's private /tmp hides it unless bound back. A test that
   // runs under TMPDIR follows it; a test whose sandboxes must see the base the way a live run does it
   // passes root '/tmp'.
   const base = fs.mkdtempSync(path.join(root, 'mbx-confined-'));
+  worldBases.add(base);
   const host = process.env.FGOS_HOST_BIN;
   assert.ok(host && fs.existsSync(host), 'the test runner names the host binary under test (FGOS_HOST_BIN)');
   const release = path.join(base, 'release');
@@ -321,7 +329,7 @@ test('the orphan sweep kills a run the harness did not finish, even one whose la
 
   // The bare entry lost its launch facts but keeps the copy's: written before the spawn.
   fs.writeFileSync(bareFile, JSON.stringify({ ...JSON.parse(fs.readFileSync(bareFile, 'utf8')), login: entries[1].login }));
-  const { swept, left, asides } = sweepOrphans(w.base);
+  const { swept, left, asides } = sweepOrphans(w.base, { waitMs: LOADED_WAIT_MS });
   assert.deepEqual(swept, ['run-orphan-a', 'run-orphan-b']);
   assert.deepEqual(left, []);
   // An orphan's login copy is settled as a finished run's: the changed one set aside, the equal one removed.
