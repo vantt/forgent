@@ -1105,7 +1105,10 @@ fn an_urgent_plan_beside_a_lead_of_unknown_activity_never_counts_that_lead_as_fr
     let f = urgent_fixture(1, 2, Activity::Unknown);
     assert_eq!(f.wake(), WakeOutcome::NothingAdmissible);
     assert!(f.started.borrow().is_empty() && f.stopped.borrow().is_empty());
-    assert_eq!(decisions(&f)[0], ("plan:zeta".into(), "held-max-leads".into()));
+    assert_eq!(
+        decisions(&f)[0],
+        ("plan:zeta".into(), "held-max-leads".into())
+    );
 }
 
 #[test]
