@@ -1,5 +1,7 @@
 # Phase 5: M1 close and rc A
 
+Parked: waiting for one rc built from main cc554ff5e9 (covers rc A and rc B: all code landed in one land); lifts: lead:SUPERVISOR
+
 Criteria 8 (first half) and 9. Depends on phases 1, 3, 4. Integration phase of milestone 1.
 
 ## Inputs
