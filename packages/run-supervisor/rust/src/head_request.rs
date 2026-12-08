@@ -2287,6 +2287,47 @@ struct HostRelease {
     log_file: PathBuf,
 }
 
+/// Login-home variables (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `PI_CODING_AGENT_DIR`) read from
+/// `worker-env-allowlist.v1.json`. Workers need them when an account has no credential store; gate children
+/// and host verbs must never inherit a calling session's agent config home.
+fn login_home_env_vars() -> &'static [String] {
+    static VARS: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    VARS.get_or_init(|| {
+        let text = include_str!("../../contracts/worker-env-allowlist.v1.json");
+        let doc: Value =
+            serde_json::from_str(text).expect("worker-env-allowlist.v1.json is valid JSON");
+        doc["names"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|entry| {
+                entry["reason"]
+                    .as_str()
+                    .is_some_and(|reason| reason.starts_with("login home"))
+            })
+            .filter_map(|entry| entry["name"].as_str().map(String::from))
+            .collect()
+    })
+}
+
+/// Removes the calling session's agent CLI config, session identity, and confinement variables so neither a
+/// release-gate child nor a host verb inherits them from `cfg.env`.
+fn scrub_agent_env(cmd: &mut Command) {
+    for name in ENV_ORDER {
+        cmd.env_remove(name);
+    }
+    for name in fgos_identity::launcher::SCRUBBED {
+        cmd.env_remove(name);
+    }
+    for name in login_home_env_vars() {
+        cmd.env_remove(name);
+    }
+    cmd.env_remove("FGOS_HEAD_REQUEST_SOCKET")
+        .env_remove("FGOS_CONFINED")
+        .env_remove("CLAUDE_PROJECT_DIR")
+        .env_remove(CLAIM_AT_ENV);
+}
+
 impl HostRelease {
     /// The release record the rule keeps: `{released: <trunk commit>, step: applying|probing}`, both optional.
     fn state(&self) -> Result<Value, String> {
@@ -2492,6 +2533,18 @@ impl HostRelease {
             }
         }
         cmd.envs(extra_env.iter().map(|(key, value)| (key, value)));
+        scrub_agent_env(&mut cmd);
+        // The calling pane's terminal-host endpoint (`HERDR_*`, the prefix the attempt-intent contract names) is
+        // no business of a gate step: a capability probe that sees it reads the caller's pane as its own.
+        for name in self
+            .cfg
+            .env
+            .keys()
+            .chain(extra_env.iter().map(|(key, _)| key))
+            .filter(|name| name.starts_with("HERDR_"))
+        {
+            cmd.env_remove(name);
+        }
         cmd.current_dir(dir.unwrap_or(&self.cfg.cwd));
         // SAFETY: prctl and dup2 are async-signal-safe; dup2 runs after the pipes are set up, so the log replaces
         // them, and the child dies with the supervisor that started it.
@@ -2536,6 +2589,87 @@ impl HostRelease {
 const GATE_CEILING_DEFAULT: u64 = 1;
 const GATE_WAIT_SEC_DEFAULT: u64 = 1800;
 
+/// A held seat of the machine's release gate pool, with its sidecar holder record (`<k>.holder.json`)
+/// removed before the underlying lock drops so no subsequent waiter reads a stale holder.
+struct GateSeat {
+    holder_file: Option<PathBuf>,
+    _lane: crate::lanes::Lane,
+}
+
+impl GateSeat {
+    fn none() -> Self {
+        Self {
+            holder_file: None,
+            _lane: crate::lanes::Lane::None,
+        }
+    }
+}
+
+impl Drop for GateSeat {
+    fn drop(&mut self) {
+        if let Some(path) = self.holder_file.take() {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+}
+
+fn gate_holder_file(lock_root: &Path, k: u64) -> PathBuf {
+    lock_root
+        .join(crate::lanes::GATE_POOL)
+        .join(format!("{k}.holder.json"))
+}
+
+fn write_gate_holder(lock_root: &Path, k: u64, role: &str, ticket: &str) -> Option<PathBuf> {
+    let file = gate_holder_file(lock_root, k);
+    let record = json!({
+        "role": role,
+        "ticket": ticket,
+        "since": utc_now_iso(),
+    });
+    if write_ticket(&file, &record, false).is_ok() {
+        Some(file)
+    } else {
+        None
+    }
+}
+
+fn read_gate_holders(lock_root: &Path, ceiling: u64) -> Vec<String> {
+    let mut holders = Vec::new();
+    for k in 0..ceiling {
+        let Ok(text) = std::fs::read_to_string(gate_holder_file(lock_root, k)) else {
+            continue;
+        };
+        let Ok(doc) = serde_json::from_str::<Value>(&text) else {
+            continue;
+        };
+        let (Some(role), Some(ticket), Some(since)) = (
+            doc["role"].as_str().filter(|s| !s.is_empty()),
+            doc["ticket"].as_str().filter(|s| !s.is_empty()),
+            doc["since"].as_str().filter(|s| !s.is_empty()),
+        ) else {
+            continue;
+        };
+        holders.push(format!("seat {k}: {role}, ticket {ticket}, since {since}"));
+    }
+    holders
+}
+
+fn gate_busy_message(lock_root: &Path, ceiling: u64, wait_sec: u64, waiting: bool) -> String {
+    let holders = read_gate_holders(lock_root, ceiling);
+    let prefix = if waiting {
+        format!(
+            "waiting for release gate seat; {ceiling} release gate seats of this machine are busy"
+        )
+    } else {
+        format!("all {ceiling} release gate seats of this machine stayed busy for {wait_sec}s")
+    };
+    if holders.is_empty() {
+        prefix
+    } else {
+        format!("{prefix} ({})", holders.join("; "))
+    }
+}
+
 impl HostRelease {
     /// `release.gate.ceiling` and `release.gate.waitSec` out of `fgos config show --path release`, the standard's
     /// defaults when the answer carries none (a ceiling below 1 reads as 1).
@@ -2564,25 +2698,69 @@ impl HostRelease {
             .filter(|percent| (1..=100).contains(percent))
     }
 
-    /// One seat of the machine's gate pool, held by the returned lane until it drops. A full pool after the
-    /// configured wait is `gate-lane-busy`; nothing has been made by then.
-    fn take_gate(&self) -> Result<crate::lanes::Lane, (&'static str, String)> {
+    /// One seat of the machine's gate pool, held by the returned guard until it drops. While waiting on a full
+    /// pool, the running ticket and supervisor log name the holder(s) from the seat's own record. A full pool
+    /// after the configured wait is `gate-lane-busy` naming the holder(s); nothing has been made by then.
+    fn take_gate(
+        &self,
+        ticket_file: &Path,
+        running_ticket: &Value,
+    ) -> Result<GateSeat, (&'static str, String)> {
         let (ceiling, wait_sec) = self.gate_settings();
-        crate::lanes::take(
+        let lane = match crate::lanes::take(
             &self.cfg.lock_root,
             crate::lanes::GATE_POOL,
             Some(ceiling),
-            wait_sec.saturating_mul(1000),
-        )
-        .map_err(|why| match why {
-            crate::lanes::TakeError::PoolFull(full) => (
-                "gate-lane-busy",
-                format!(
-                    "all {} release gate seats of this machine stayed busy for {wait_sec}s",
-                    full.ceiling
-                ),
-            ),
-            crate::lanes::TakeError::Unavailable(detail) => ("gate-lane-unavailable", detail),
+            0,
+        ) {
+            Ok(lane) => lane,
+            Err(crate::lanes::TakeError::Unavailable(detail)) => {
+                return Err(("gate-lane-unavailable", detail));
+            }
+            Err(crate::lanes::TakeError::PoolFull(full)) => {
+                if wait_sec == 0 {
+                    return Err((
+                        "gate-lane-busy",
+                        gate_busy_message(&self.cfg.lock_root, full.ceiling, wait_sec, false),
+                    ));
+                }
+                let wait_msg = gate_busy_message(&self.cfg.lock_root, full.ceiling, wait_sec, true);
+                fgos_session_host::release::ReleasePorts::log(self, &wait_msg);
+                let mut waiting = running_ticket.clone();
+                waiting["code"] = json!("gate-lane-busy");
+                waiting["message"] = json!(loggable_detail(&wait_msg));
+                let _ = write_ticket(ticket_file, &waiting, false);
+                match crate::lanes::take(
+                    &self.cfg.lock_root,
+                    crate::lanes::GATE_POOL,
+                    Some(ceiling),
+                    wait_sec.saturating_mul(1000),
+                ) {
+                    Ok(lane) => {
+                        let _ = write_ticket(ticket_file, running_ticket, false);
+                        lane
+                    }
+                    Err(crate::lanes::TakeError::PoolFull(full)) => {
+                        return Err((
+                            "gate-lane-busy",
+                            gate_busy_message(&self.cfg.lock_root, full.ceiling, wait_sec, false),
+                        ));
+                    }
+                    Err(crate::lanes::TakeError::Unavailable(detail)) => {
+                        return Err(("gate-lane-unavailable", detail));
+                    }
+                }
+            }
+        };
+        let holder_file = match &lane {
+            crate::lanes::Lane::Held { k, .. } => {
+                write_gate_holder(&self.cfg.lock_root, *k, &self.cfg.role, &self.request.id)
+            }
+            crate::lanes::Lane::None => None,
+        };
+        Ok(GateSeat {
+            holder_file,
+            _lane: lane,
         })
     }
 
@@ -3992,6 +4170,8 @@ fn release_run(cfg: &Arc<Config>, request: &Request) -> Outcome {
     };
     let log = cfg.clone();
     let id = request.id.clone();
+    let ticket_file = file.clone();
+    let running_ticket = ticket.clone();
     let spawned = std::thread::Builder::new()
         .name("release-run".to_string())
         .spawn(move || {
@@ -4005,9 +4185,9 @@ fn release_run(cfg: &Arc<Config>, request: &Request) -> Outcome {
                 let lock = lock;
                 // A rollback is the secretary's repair and takes no gate seat; a release run holds one until it ends.
                 let gate = if rollback {
-                    Ok(crate::lanes::Lane::None)
+                    Ok(GateSeat::none())
                 } else {
-                    ports.take_gate()
+                    ports.take_gate(&ticket_file, &running_ticket)
                 };
                 let report = match gate {
                     Err(err) => Err(err),
@@ -4375,13 +4555,15 @@ fn release_check(cfg: &Arc<Config>, request: &Request) -> Outcome {
     };
     let log = cfg.clone();
     let id = request.id.clone();
+    let ticket_file = file.clone();
+    let running_ticket = ticket.clone();
     let spawned = std::thread::Builder::new()
         .name("release-check".to_string())
         .spawn(move || {
             // A panic inside the checks or one of its ports drops the checkout guard and gate seat on unwind,
             // and still settles the ticket so a live supervisor never leaves it `running` forever.
             let settled = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                let gate = ports.take_gate()?;
+                let gate = ports.take_gate(&ticket_file, &running_ticket)?;
                 ports.reap_leftovers();
                 let checked = fgos_session_host::release::run_checks_in(
                     &ports,
@@ -4493,20 +4675,11 @@ fn run_verb(
         .env(HEAD_CWD_ENV, &cfg.cwd)
         .env(HEAD_ROLE_ENV, &cfg.role)
         .current_dir(&root);
+    scrub_agent_env(&mut cmd);
     if let Some(caller) = bound_caller {
-        for name in ENV_ORDER {
-            cmd.env_remove(name);
-        }
         let launcher = fgos_identity::launcher_env(caller, None)
             .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
-        for name in launcher.unset {
-            cmd.env_remove(name);
-        }
-        cmd.envs(launcher.set)
-            .env_remove("FGOS_HEAD_REQUEST_SOCKET")
-            .env_remove("FGOS_CONFINED")
-            .env_remove("CLAUDE_PROJECT_DIR")
-            .env_remove(CLAIM_AT_ENV);
+        cmd.envs(launcher.set);
         if let Some(at) = claim_at {
             cmd.env(CLAIM_AT_ENV, at);
         }
