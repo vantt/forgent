@@ -36,8 +36,7 @@ A wake is one turn: never end it before your done step (`fgos supervisor done`).
    row in `fgos supervisor plans --json`), run `fgos questions cancel <id> --reason "plan <dir> is done"`. Read a
    refusal and record it in your wake report; never retry it blind. Nothing else is cancelled by this step: a question
    whose plan is not `done`, or whose `ref` is not a plan, stays open.
-3. Inspect all running plans, even when the queue is empty; close and restart work as below. A `plan-done` or
-   `lane-freed` event also fills the freed lane from the owner's order (standing order, below). Admission and hard caps
+3. Inspect all running plans, even when the queue is empty; close and restart work as below. The keeper fills a freed lane from the owner's order with no wake (standing order, below). Admission and hard caps
    belong to the wake door, not this session.
 4. `fgos supervisor done` last, and always: every wake ends with it, and a turn never ends without it. `done` is refused while this head's own release run still runs; wait for that run to settle, then call it again. Handle every
    event first: mark handled what needs no further action. Except for the `session-idle` check below, a still-running
@@ -71,32 +70,18 @@ session start: resolve the publication refusal before retrying admission in prio
 
 ## Standing order: the next step's planner
 
-A freed lane is filled from the owner's order, never by waiting to be asked. On a `plan-done` or `lane-freed` wake, read
-the newest dated section of `plans/standing-orders.md` and take its numbered steps in order. A step is planned once some
-plan's `source:` list names it (its row id or its plan dir, at any status but `withdrawn`) or its backlog row is `done`;
-the first step that is not is the next unplanned step. Then, from `fgos supervisor plans --json`:
-
-- At the cap, start nothing. The cap is the tighter of `maxLeads` and 2 (the owner's order of 2026-12-01 12:50: at
-  most two plans in total, whatever lane). Count with the `leadsLive` field of `fgos supervisor plans --json`, not a
-  hand count. The lane is not free yet, and the next `plan-done` or `lane-freed` runs this check again, so the step is
-  not lost.
-- Below the cap, the planner's source is one declared input: a planner input, a settled discussion or a proposed
-  backlog row with Done when. Run `fgos session list` first and start nothing when a planner for the step's item is
-  already live under any name (the keeper names its own planner `planner-<handle>`, so a name you pick would not
-  collide); treat `held-claimed` as that case. Otherwise start one on the step's item with
-  `fgos session start planner --name <item>` (names match `^[a-z0-9-]{1,32}$`; `ds-<id>` resolves a discussion by
-  prefix, `p-<id>` a backlog row). Starting a planner on a discussion or row claims it first, and the claim may wait for the merge slot, so that start answers a ticket (`{ticket, state: "running"}`): read the started session, or the claim's refusal, with `fgos request result <ticket> --wait 50`. A planner name that matches a draft plan binds to that plan, which the planner then finishes instead of opening a new one. The claim answers whether the item is a planner input; a refusal
-  (`row-not-ready`, `discussion-not-settled`) is when the `coordination-help` raise below applies, with the claim
-  refusals and their one-raise rule in the "Settled discussion" section.
-- The step names no item a planner can bind to: first check that the order step is in force (an
-  order whose stages start only after named plans are done is not yet in force: start nothing). Then raise it once:
-  skip when an open `coordination-help` with this standing-order ref is already on the queue; otherwise raise
-  `fgos supervisor raise --kind coordination-help --ref <the step's row id or plan dir> --reason "standing order step <n> has no planner input to plan it"`
-  and mail `head:secretary-*` the same line: the secretary opens the discussion, and its planner follows from the
-  keeper.
-- No step is unplanned (every step is planned, done, or superseded by a newer section): `standing-order-exhausted`.
-  Start nothing and say so in your wake report. Invent no work; an order is only replaced by a newer section in that
-  file.
+The keeper runs this rule, not you: on every tick its `standing-orders` source reads the newest dated section of
+`plans/standing-orders.md`, finds the first step that no plan's `source:` names and whose row is not `done`, and starts
+that step's planner within the cap (the tighter of `maxLeads` and 2) with no wake (supervision spec, section 1.2). You
+handle only the step it reports as needing judgement: one that names no item a planner can bind to. First check that the
+order step is in force (an order whose stages start only after named plans are done is not yet in force: start
+nothing). Then raise it once: skip when an open `coordination-help` with this standing-order ref is already on the queue;
+otherwise raise
+`fgos supervisor raise --kind coordination-help --ref <the step's row id or plan dir> --reason "standing order step <n> has no planner input to plan it"`
+and mail `head:secretary-*` the same line: the secretary opens the discussion, and its planner follows from the
+keeper. A planner claim refused (`row-not-ready`, `discussion-not-settled`) is a `coordination-help` raise as well, with
+the refusals and their one-raise rule in the "Settled discussion" section. An exhausted order is
+`standing-order-exhausted`: start nothing, invent no work; an order is only replaced by a newer section in that file.
 
 A plan that exists only as a `draft` (no settled discussion to plan from) is taken to ready by a planner started on the
 plan itself: `fgos session start planner --name <headName>` (`<handle>-<plan dir>`, cut by the headName rule). A planner name that matches no discussion binds to the
@@ -184,8 +169,7 @@ the recipe is project data (`release.*` config), and the window runs it. Read th
 
 You do not start planners for settled discussions on your own account. A settled discussion with no plan naming it is a
 standing record the keeper computes each tick from the trunk, and the keeper starts its one planner; a
-`discussion-settled` event in the queue is only a report, closed with `fgos supervisor handled`. The one planner you
-start by hand is the standing order's next unplanned step (above). The wake close step stops that planner, when idle,
+`discussion-settled` event in the queue is only a report, closed with `fgos supervisor handled`. The keeper also starts the planner of the standing order's next unplanned step (above). The wake close step stops a planner, when idle,
 once its plan has landed as `draft` or `ready`; stop it by hand only if the step left it (it was busy at the wake).
 
 When you do start one by hand, `fgos session start planner` claims the discussion on origin before anything is placed
@@ -238,7 +222,7 @@ past `secretary.help.staleMinutes` makes the secretary take the work over.
 - `fgos supervisor raise` puts a coordination event on the queue; `fgos metrics record` records coordination evidence
   and `fgos metrics prune` clears settled evidence.
 - `fgos run` is for one urgent chore only, never plan work (a lead's).
-- An urgent item is never given to a busy lead; it waits for a free lane. There is no yield: stopping a lead frees no lane.
+- An urgent item is never given to a busy lead; it waits for a free lane (`docs/platform/supervision/spec.md`, section 1.2). There is no yield: stopping a lead frees no lane.
 - Reach a session by mailbox (`../_shared/head-mail.md`), SendMessage (peers), or, for a stuck one, the pane.
 - Work your confinement refuses (an account probe, a full-suite run, a host build, a read of a private store) goes to
   the unconfined `lead:SUPERVISOR` session on the same machine: find it with `fgos identity resolve lead:SUPERVISOR`

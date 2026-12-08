@@ -1,6 +1,6 @@
 //! `fgos internal head-questions` as a process: what a confined head's `questions *` socket verbs run on the host.
 //! The asker comes from the attempt's envelope and Identity, never from the arguments; `answer` is the secretary's
-//! alone. The rules behind each verb are owned by the crate's tests (`packages/questions/rust/tests/`); the socket
+//! and a shaper's for a question of its own discussion. The rules behind each verb are owned by the crate's tests (`packages/questions/rust/tests/`); the socket
 //! transport is owned by the run supervisor's and the session-host tests; this file proves the host route between them.
 #![cfg(target_os = "linux")]
 
@@ -163,6 +163,23 @@ impl Scene {
         self.request(run_dir, "questions ask", args)
     }
 
+    /// Puts the project on the branch `discussion/<dir>` of a discussion `dir` and commits a second discussion
+    /// `other` beside it, as a shaper's linked worktree holds them.
+    fn on_discussion_branch(&self, dir: &str) {
+        let project = self.project();
+        git(
+            &project,
+            &["checkout", "-q", "-b", &format!("discussion/{dir}")],
+        );
+        for name in [dir, "ds-bbbbbbbbbb-other"] {
+            let folder = project.join("plans/discussions").join(name);
+            fs::create_dir_all(&folder).unwrap();
+            fs::write(folder.join("DISCUSSION.md"), "d\n").unwrap();
+        }
+        git(&project, &["add", "."]);
+        git(&project, &["commit", "-q", "-m", "discussions"]);
+    }
+
     /// The stored question, read back through the verb's own `show`.
     fn show(&self, id: &str) -> Value {
         let out = self.fgos(&["questions", "show", id, "--json"], b"");
@@ -211,6 +228,39 @@ fn a_role_or_asker_forged_in_the_arguments_changes_nothing() {
     let asked = &scene.show(&id)["asked"];
     assert_eq!(asked["asker"]["roles"], json!(["head:shaper-bob"]));
     assert_eq!(asked["asker"]["persona"], json!("shaper"));
+}
+
+#[test]
+fn a_shaper_answers_a_question_of_its_own_discussion_through_its_socket_and_a_foreign_one_is_refused(
+) {
+    let scene = Scene::new("shaper-answer");
+    scene.on_discussion_branch("ds-aaaaaaaaaa-topic");
+    let shaper = scene.head("head:shaper-bob", "shaper");
+    let ask = |reference: &str| {
+        let (_, asked) = scene.ask(&shaper, json!({ "ref": reference }));
+        asked["data"]["id"].as_str().unwrap().to_owned()
+    };
+    let own = ask("discussion:topic#Q1");
+    let foreign = ask("discussion:other#Q1");
+
+    let (exit, refused) = scene.request(
+        &shaper,
+        "questions answer",
+        json!({ "id": foreign, "option": "A" }),
+    );
+    assert_eq!(exit, 70);
+    assert_eq!(refused["code"], json!("answer-not-owner"), "{refused}");
+    assert!(scene.show(&foreign)["answer"].is_null());
+
+    let (exit, done) = scene.request(
+        &shaper,
+        "questions answer",
+        json!({ "id": own, "option": "A" }),
+    );
+    assert_eq!((exit, done["result"].as_str()), (0, Some("done")), "{done}");
+    let answer = &scene.show(&own)["answer"];
+    assert_eq!(answer["by"], json!("owner"));
+    assert_eq!(answer["via"], json!("shaper"));
 }
 
 #[test]

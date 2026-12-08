@@ -4230,6 +4230,202 @@ fn a_planner_mailing_a_head_outside_its_row_is_refused_recipient_not_allowed() {
     assert_eq!(allowed["result"], "done", "{allowed}");
 }
 
+/// A host that records every call (its argv, then its stdin) in `$OUT/calls.log` and answers done, except that its
+/// `head-request` route refuses a `questions ask` when `$OUT/refuse-ask` exists.
+const RECORDING_HOST: &str = r#"cat > "$OUT/in.$$"
+{ echo "ARGV $*"; cat "$OUT/in.$$"; echo; } >> "$OUT/calls.log"
+if [ -e "$OUT/fail-raise" ] && [ "${1-}" = "supervisor" ] && [ "${2-}" = "raise" ]; then
+  rm -f "$OUT/in.$$"
+  : > "$OUT/raise-failed"
+  echo '{"result":"error","code":"store-unavailable","message":"raise failed"}'
+  exit 70
+fi
+if [ -e "$OUT/refuse-ask" ] && grep -q 'questions ask' "$OUT/in.$$"; then
+  rm -f "$OUT/in.$$"
+  echo '{"result":"error","code":"event-store-no-repository","message":"there is no repository"}'
+  exit 70
+fi
+rm -f "$OUT/in.$$"
+echo '{"v":1,"protocol":1,"result":"done","data":{"key":"ok"}}'"#;
+
+/// A confined shaper whose mail resolves to a bound CLI session and whose host records every call.
+fn serve_shaper(name: &str) -> Served {
+    serve_config(
+        name,
+        RECORDING_HOST,
+        Ok(true),
+        Identity::default(),
+        &[],
+        Duration::from_secs(10),
+        |mut cfg| {
+            cfg.persona = "shaper".into();
+            cfg.role = "head:shaper-x".into();
+            let root = state_root(&format!("{name}-identity"), true);
+            bind_mail_caller(&root, &cfg.role);
+            cfg.env.insert(
+                "FGOS_STATE_ROOT".to_string(),
+                root.to_string_lossy().into_owned(),
+            );
+            cfg
+        },
+    )
+}
+
+fn calls_after(served: &Served, needle: &str) -> String {
+    let until = Instant::now() + Duration::from_secs(10);
+    loop {
+        let calls = fs::read_to_string(served.dir.join("calls.log")).unwrap_or_default();
+        if calls.contains(needle) || Instant::now() > until {
+            return calls;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[test]
+fn a_confined_shaper_records_its_question_lands_its_own_branch_and_mails_the_secretary_and_the_supervisor(
+) {
+    let served = serve_shaper("shaper-acts");
+    let frame = |id: &str, verb: &str, args: Value| {
+        request(
+            &served.socket,
+            &json!({"type": "REQUEST", "id": id, "verb": verb, "args": args}),
+        )
+    };
+    let asked = frame(
+        "a1",
+        "questions ask",
+        json!({"ref": "discussion:topic#Q1", "input": {"headline": "Which door?"}}),
+    );
+    assert_eq!(asked["result"], "done", "{asked}");
+    let landed = frame(
+        "a2",
+        "land",
+        json!({"branch": "discussion/ds-aaaaaaaaaa-topic"}),
+    );
+    assert_eq!(landed["result"], "done", "{landed}");
+    for (id, to) in [("a3", "head:secretary-miu"), ("a4", "head:supervisor-x")] {
+        let mail = ask_argv(&served.socket, &["mailbox", "send", "--to", to, "settled"]);
+        assert_eq!(mail["result"], "done", "{id}: {mail}");
+    }
+    let calls = fs::read_to_string(served.dir.join("calls.log")).unwrap();
+    assert!(calls.contains("questions ask"), "{calls}");
+    assert!(calls.contains("discussion/ds-aaaaaaaaaa-topic"), "{calls}");
+    assert!(
+        calls.contains("mailbox send --to head:secretary-miu"),
+        "{calls}"
+    );
+    assert!(
+        calls.contains("mailbox send --to head:supervisor-x"),
+        "{calls}"
+    );
+    assert!(
+        !calls.contains("supervisor raise"),
+        "no door refused, so nothing was raised: {calls}"
+    );
+}
+
+#[test]
+fn a_door_that_refuses_a_shaper_raises_one_help_event_and_a_refused_question_is_mailed_to_the_secretary(
+) {
+    let served = serve_shaper("shaper-refused");
+    // `session write` is not a shaper row: refused by the table, twice, raised once.
+    for _ in 0..2 {
+        let refused = request(
+            &served.socket,
+            &json!({"type": "REQUEST", "id": "w1", "verb": "session write", "args": {}}),
+        );
+        assert_eq!(refused["code"], "verb-not-granted", "{refused}");
+    }
+    let calls = calls_after(&served, "supervisor raise");
+    assert_eq!(calls.matches("ARGV supervisor raise").count(), 1, "{calls}");
+    assert!(
+        calls.contains(
+            "--kind coordination-help --ref head:shaper-x --reason session write: verb-not-granted"
+        ),
+        "{calls}"
+    );
+
+    // A question the store refuses is raised, and mailed to the secretary with the original input.
+    fs::write(served.dir.join("refuse-ask"), "").unwrap();
+    let refused = request(
+        &served.socket,
+        &json!({"type": "REQUEST", "id": "q1", "verb": "questions ask",
+            "args": {"input": {"headline": "Which door?"}}}),
+    );
+    assert_eq!(refused["code"], "verb-failed", "{refused}");
+    let calls = calls_after(&served, "mailbox send");
+    assert!(
+        calls.contains("--reason questions ask: event-store-no-repository"),
+        "{calls}"
+    );
+    assert!(
+        calls.contains("mailbox send --wake --to head:secretary-miu"),
+        "{calls}"
+    );
+    assert!(calls.contains("Which door?"), "{calls}");
+    assert!(calls.contains("Recommendation: A."), "{calls}");
+}
+
+#[test]
+fn a_failed_incident_raise_for_a_refused_shaper_is_retried_until_it_succeeds() {
+    let served = serve_shaper("shaper-raise-retry");
+    fs::write(served.dir.join("fail-raise"), "").unwrap();
+
+    let refuse = |id: &str| {
+        let refused = request(
+            &served.socket,
+            &json!({"type": "REQUEST", "id": id, "verb": "session write", "args": {}}),
+        );
+        assert_eq!(refused["code"], "verb-not-granted", "{refused}");
+    };
+    refuse("w1");
+    let until = Instant::now() + Duration::from_secs(10);
+    loop {
+        if served
+            .log
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|line| line.contains("incident not raised"))
+        {
+            break;
+        }
+        assert!(
+            Instant::now() <= until,
+            "first failed raise did not log: {:?}",
+            served.log.lock().unwrap()
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+
+    // Once the raise door recovers, the next refusal retries and records the dedup key.
+    fs::remove_file(served.dir.join("fail-raise")).unwrap();
+    refuse("w2");
+    let until = Instant::now() + Duration::from_secs(10);
+    loop {
+        let calls = fs::read_to_string(served.dir.join("calls.log")).unwrap_or_default();
+        if calls.matches("ARGV supervisor raise").count() >= 2 {
+            break;
+        }
+        assert!(
+            Instant::now() <= until,
+            "retried raise did not run: {calls}"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+
+    // A third identical refusal after success is deduplicated.
+    refuse("w3");
+    let mail = ask_argv(
+        &served.socket,
+        &["mailbox", "send", "--to", "head:secretary-miu", "after-w3"],
+    );
+    assert_eq!(mail["result"], "done", "{mail}");
+    let calls = calls_after(&served, "after-w3");
+    assert_eq!(calls.matches("ARGV supervisor raise").count(), 2, "{calls}");
+}
+
 #[test]
 fn a_forwarded_backlog_verb_runs_as_the_bound_cli_session_of_its_heads_role_holder_not_the_attempt()
 {

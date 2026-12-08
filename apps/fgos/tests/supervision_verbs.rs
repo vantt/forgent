@@ -1263,8 +1263,10 @@ struct IdleHerdr {
 impl Drop for IdleHerdr {
     /// Stops the agent process a test launched in the fake pane.
     fn drop(&mut self) {
-        if let Ok(pid) = fs::read_to_string(self.dir.join("script.pid")) {
-            let _ = Command::new("kill").arg(pid.trim()).status();
+        for name in ["script.pid", "script.fk:p1.pid", "script.fk:p2.pid"] {
+            if let Ok(pid) = fs::read_to_string(self.dir.join(name)) {
+                let _ = Command::new("kill").arg(pid.trim()).status();
+            }
         }
     }
 }
@@ -1276,6 +1278,11 @@ fn idle_herdr(scene: &Scene, key: &str) -> IdleHerdr {
 /// [`idle_herdr`]; with `agent_running` the slot also runs a long-lived process in its foreground, and the screen
 /// shows an idle Claude Code composer under an earlier exchange that already holds the line `continue`.
 fn idle_herdr_with(scene: &Scene, key: &str, agent_running: bool) -> IdleHerdr {
+    idle_herdr_slots(scene, &[key], agent_running)
+}
+
+/// [`idle_herdr_with`] over several slots, one pane each in the order of `keys` (fk:p1, fk:p2, ...).
+fn idle_herdr_slots(scene: &Scene, keys: &[&str], agent_running: bool) -> IdleHerdr {
     use fgos_terminal_control::{
         core::{Core, CoreConfig},
         driver::herdr::{HerdrConfig, HerdrDriver},
@@ -1316,33 +1323,37 @@ fn idle_herdr_with(scene: &Scene, key: &str, agent_running: bool) -> IdleHerdr {
             shell_ready_timeout_ms: 10_000,
         },
     );
-    core.allocate(&AllocateRequest {
-        key: key.into(),
-        group_key: "g".into(),
-        display: Display {
-            title: Some(key.into()),
-            ..Default::default()
-        },
-        group_size: None,
-        cwd: None,
-        env: Default::default(),
-    })
-    .expect("allocate the lead's slot");
+    for key in keys {
+        core.allocate(&AllocateRequest {
+            key: (*key).into(),
+            group_key: (*key).into(),
+            display: Display {
+                title: Some((*key).into()),
+                ..Default::default()
+            },
+            group_size: None,
+            cwd: None,
+            env: Default::default(),
+        })
+        .expect("allocate the slot");
+    }
     if agent_running {
         let earlier: String = (1..=8).map(|n| format!("tool output line {n}\n")).collect();
         let screen = format!("> continue\n{earlier}❯\n──────\n");
         fs::write(dir.join("screen.txt"), screen).unwrap();
-        core.launch(
-            key,
-            &fgos_terminal_control::port::LaunchSpec {
-                command: "sh".into(),
-                args: vec!["-c".into(), "sleep 300; true".into()],
-                cwd: "/".into(),
-                env: Default::default(),
-                expect: None,
-            },
-        )
-        .expect("launch the stand-in agent");
+        for key in keys {
+            core.launch(
+                key,
+                &fgos_terminal_control::port::LaunchSpec {
+                    command: "sh".into(),
+                    args: vec!["-c".into(), "sleep 300; true".into()],
+                    cwd: "/".into(),
+                    env: Default::default(),
+                    expect: None,
+                },
+            )
+            .expect("launch the stand-in agent");
+        }
     }
     IdleHerdr {
         dir: dir.clone(),
@@ -2099,6 +2110,38 @@ fn a_confined_queue_read_and_a_multi_id_handled_go_through_the_request_socket() 
 }
 
 #[test]
+fn a_confined_worker_without_a_request_socket_reads_plans_and_queue_locally() {
+    let scene = Scene::new("confined-reads", WATCHER_CONFIG);
+    for verb in ["plans", "queue"] {
+        let out = scene
+            .command(&["supervisor", verb, "--json"])
+            .env("FGOS_CONFINED", "1")
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{verb}: {}", text(&out));
+        let printed: Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert!(
+            printed["data"]
+                .get(if verb == "plans" { "plans" } else { "events" })
+                .is_some(),
+            "{verb}: {printed}"
+        );
+    }
+    // A write verb still has no door without a socket.
+    let out = scene
+        .command(&["supervisor", "handled", "a1", "--json"])
+        .env("FGOS_CONFINED", "1")
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    assert!(
+        text(&out).contains("request-socket-unavailable"),
+        "{}",
+        text(&out)
+    );
+}
+
+#[test]
 fn a_confined_refusal_keeps_the_sockets_code_and_session_stop_is_asked_the_same_way() {
     let scene = Scene::new("confined-stop", WATCHER_CONFIG);
     let socket = scene.root.join("head.sock");
@@ -2372,6 +2415,51 @@ fn session_read_resolves_its_target_through_identity_before_it_reaches_the_termi
         scene.payload_calls().is_empty(),
         "the host serves session read itself"
     );
+}
+
+#[test]
+fn session_read_shows_the_screen_of_the_pane_its_role_resolves_to_and_not_another_seat_s() {
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: session_read_shows_the_screen_of_the_pane_its_role_resolves_to_and_not_another_seat_s: running under the fgOS gate");
+        return;
+    }
+    let scene = Scene::new("two-panes", WATCHER_CONFIG);
+    // Two seats, two panes; each pane's own shell probe leaves distinct text on its screen only.
+    let herdr = idle_herdr_slots(&scene, &["slot-lead", "slot-super"], true);
+    register_lead_session(&scene, "lead:S1", "two-panes-lead", "slot-lead");
+    register_lead_session(
+        &scene,
+        "head:supervisor-forgent-1692",
+        "two-panes-super",
+        "slot-super",
+    );
+    let probe =
+        |pane: &str| fs::read_to_string(herdr.dir.join(format!("probe.{pane}.txt"))).unwrap();
+    let (lead_text, super_text) = (probe("fk:p1"), probe("fk:p2"));
+    assert!(
+        !lead_text.trim().is_empty() && lead_text != super_text,
+        "each pane carries its own text: {lead_text:?} / {super_text:?}"
+    );
+
+    let mut read = scene.command(&["session", "read", "lead:S1", "--lines", "50", "--json"]);
+    for (k, v) in &herdr.env {
+        read.env(k, v);
+    }
+    let out = read.output().unwrap();
+    assert!(out.status.success(), "{}", text(&out));
+    let shown = text(&out);
+    for line in lead_text.lines() {
+        assert!(
+            shown.contains(line),
+            "the lead's own pane shows {line:?}: {shown}"
+        );
+    }
+    for line in super_text.lines() {
+        assert!(
+            !shown.contains(line),
+            "another seat's pane shows in the read: {shown}"
+        );
+    }
 }
 
 #[test]
@@ -2824,4 +2912,60 @@ fn a_land_catch_up_beside_a_paths_land_in_flight_waits_on_the_merge_slot_and_nei
             "{all}"
         );
     }
+}
+
+#[test]
+fn a_wake_with_a_freed_lane_and_a_settled_input_named_by_the_standing_order_starts_one_planner_and_a_second_wake_none(
+) {
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: a_wake_with_a_freed_lane_and_a_settled_input_named_by_the_standing_order_starts_one_planner_and_a_second_wake_none: running under the fgOS gate");
+        return;
+    }
+    let config = WATCHER_CONFIG.replace(
+        "  defaultAction: none\n",
+        "  defaultAction: none\n  schedulingSources: [standing-orders]\n",
+    );
+    let scene = Scene::new("standing-order", &config);
+    // The machine has run a worker before: the lane pool holds its first seat, free.
+    let pool = scene.root.join("state/locks/lane");
+    fs::create_dir_all(&pool).unwrap();
+    fs::write(pool.join("0.lock"), "").unwrap();
+    let project = scene.project();
+    // The lane is free: the seed plan is done. The newest order names the seed's settled discussion.
+    let plan = project.join(format!("plans/{PLAN}/plan.md"));
+    let body = fs::read_to_string(&plan).unwrap();
+    fs::write(&plan, body.replace("status: ready\n", "status: done\n")).unwrap();
+    fs::write(
+        project.join("plans/standing-orders.md"),
+        "# Standing owner orders\n\n## 2026-12-08 10:00: plan the demo\n\n1. Plan `ds-aaaaaaaaaa`.\n",
+    )
+    .unwrap();
+    git(&project, &["add", "-f", "."]);
+    git(
+        &project,
+        &["commit", "-q", "-m", "free the lane and record the order"],
+    );
+    git(&project, &["push", "-q", "origin", "main"]);
+
+    let planner_starts = |scene: &Scene| {
+        scene
+            .payload_calls()
+            .into_iter()
+            .filter(|call| call[0] == "session" && call[1] == "start" && call[2] == "planner")
+            .collect::<Vec<_>>()
+    };
+    scene.data(&["supervisor", "wake", "--json"]);
+    assert_eq!(
+        planner_starts(&scene),
+        vec![serde_json::json!([
+            "session",
+            "start",
+            "planner",
+            "--name",
+            "demo-ds-aaaaaaaaaa-demo",
+            "--json"
+        ])]
+    );
+    scene.data(&["supervisor", "wake", "--json"]);
+    assert_eq!(planner_starts(&scene).len(), 1);
 }

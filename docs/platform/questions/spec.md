@@ -129,7 +129,7 @@ the head's argv window; `show` currently reads the store directly. Both read ver
 
 | Action | Allowed |
 |---|---|
-| answer | only the owner: refused with `answer-not-owner` when an agent CLI is among the caller's process ancestors (a walk of the process tree matching the kernel names of the known agent CLIs; env is never read). Exceptions: the secretary head answers through its socket with `--source secretary`, and `by` is the owner; the detached gateway and a terminal with no agent ancestor pass as the owner |
+| answer | only the owner: refused with `answer-not-owner` when an agent CLI is among the caller's process ancestors (a walk of the process tree matching the kernel names of the known agent CLIs; env is never read). Exceptions: the secretary head answers through its socket with `--source secretary`, and `by` is the owner; a shaper head answers through its socket with `--source shaper` only a question whose asker holds the calling `head:` role and whose `ref` is a discussion ref recorded on the branch `discussion/<dir>` its own checkout is on (`refcheck::is_own_discussion`; the socket route takes the source from the envelope's persona, never from the arguments), and `by` is the owner because the shaper records what the owner said, it does not decide; any other discussion's question, a plan's or a case's, is refused `answer-not-owner`; the detached gateway and a terminal with no agent ancestor pass as the owner |
 | ack | the asker session; any session holding the same `head:` role (a rotated successor, or a successor started with the gone asker's role); any head session for a question whose asker held no `head:` role or which is `migrated` |
 | cancel | everyone who may ack, plus any session holding a role starting `head:supervisor` or `head:secretary` (live: `head:supervisor-forgent`, `head:secretary-miu`). The record names that caller as `by` and keeps the `--reason`; no answer is written, so closing a moot question never records a decision the owner did not make |
 
@@ -138,6 +138,8 @@ either case) names the place on screen. A letter past the last option names no o
 `question-unclear` on `option`, as an unknown label is. A hand letter an asker wrote in front of a label (`B. Keeper
 ...`) is replaced by the letter of the place that option holds on display, so a label is never lettered twice and
 never carries a place it no longer holds. The record keeps the option's own label, not the letter.
+
+**A shaper's answer is the owner's word written down.** The `shaper` row of `head-permissions.v1.json` holds `questions answer` (`node`), so the socket carries it, and `via` on the record reads `shaper`. The skill tells the shaper to record only what the owner actually said; no code can check that, which is why the rule is bound to the shaper's own discussion and to nothing else.
 
 **The owner rule guards against mistakes, not attack.** It stops an agent answering in the owner's place by accident. It
 is not a security boundary: a determined local process can still reach the store.

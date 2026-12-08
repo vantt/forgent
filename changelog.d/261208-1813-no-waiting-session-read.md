@@ -1,0 +1,1 @@
+- Fixed: `fgos session read <role>` is now proven, with two live panes, to return only the screen of the pane that role resolves to and never another seat's output; the proof pins the read path so a mixed screen can only come from a seat writing into another seat's pane.

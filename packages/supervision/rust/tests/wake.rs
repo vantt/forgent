@@ -1023,6 +1023,94 @@ fn admissions_reserve_a_lane_before_the_new_lead_can_take_its_worker_seat() {
     assert_eq!(decisions(&f)[1].1, "held-no-lane");
 }
 
+fn with_priority(dir: &str, priority: &str) -> Plan {
+    let mut p = plan(dir, "ready");
+    p.priority = priority.to_owned();
+    p
+}
+
+/// Admission only ever starts a fresh lead for a plan; it never hands a plan to a lead that exists, so a busy lead is
+/// neither typed into nor stopped for an urgent plan. Every lead-holding fake has the working lead live and busy.
+fn urgent_fixture(max_leads: usize, free_lanes: usize, activity: Activity) -> Fake {
+    let mut f = admission_fixture(max_leads, free_lanes);
+    f.plans = vec![
+        with_priority("alpha", "P2"),
+        with_priority("zeta", "P0"),
+        running("working", Some("head:lead-working")),
+    ];
+    f.live_roles.borrow_mut().push("head:lead-working".into());
+    f.activity.set(Some(activity));
+    f
+}
+
+#[test]
+fn an_urgent_plan_takes_the_free_lane_before_an_older_plan_and_leaves_the_busy_lead_alone() {
+    let f = urgent_fixture(3, 1, Activity::Busy);
+    assert_eq!(f.wake(), WakeOutcome::NothingAdmissible);
+    assert_eq!(
+        *f.started.borrow(),
+        vec![("lead".to_owned(), head_name(HANDLE, "zeta"))]
+    );
+    assert_eq!(
+        decisions(&f),
+        vec![
+            ("plan:zeta".into(), "admitted".into()),
+            ("plan:alpha".into(), "held-no-lane".into()),
+        ]
+    );
+    assert!(f.stopped.borrow().is_empty());
+}
+
+#[test]
+fn an_urgent_plan_with_no_free_lane_waits_by_name_and_the_freed_lane_takes_it() {
+    let f = urgent_fixture(3, 0, Activity::Busy);
+    assert_eq!(f.wake(), WakeOutcome::NothingAdmissible);
+    assert!(f.started.borrow().is_empty() && f.stopped.borrow().is_empty());
+    assert_eq!(
+        decisions(&f),
+        vec![
+            ("plan:zeta".into(), "held-no-lane".into()),
+            ("plan:alpha".into(), "held-no-lane".into()),
+        ]
+    );
+    // The lane-freed tick: same portfolio, one lane free.
+    let mut g = urgent_fixture(3, 1, Activity::Busy);
+    g.events = RefCell::new(vec![event("0000000000000000", "lane-freed", "x")]);
+    assert_eq!(g.wake(), WakeOutcome::NothingAdmissible);
+    assert_eq!(
+        *g.started.borrow(),
+        vec![("lead".to_owned(), head_name(HANDLE, "zeta"))]
+    );
+    assert!(g.stopped.borrow().is_empty());
+}
+
+#[test]
+fn a_non_urgent_plan_keeps_the_ordinary_priority_then_name_order() {
+    let mut f = admission_fixture(3, 3);
+    f.plans = vec![
+        with_priority("gamma", "P2"),
+        with_priority("beta", "P1"),
+        with_priority("alpha", "P2"),
+    ];
+    f.live_roles.borrow_mut().push("head:lead-working".into());
+    f.activity.set(Some(Activity::Busy));
+    assert_eq!(f.wake(), WakeOutcome::NothingAdmissible);
+    let order: Vec<String> = decisions(&f).into_iter().map(|(s, _)| s).collect();
+    assert_eq!(order, vec!["plan:beta", "plan:alpha", "plan:gamma"]);
+    assert!(f.stopped.borrow().is_empty());
+}
+
+#[test]
+fn an_urgent_plan_beside_a_lead_of_unknown_activity_never_counts_that_lead_as_free() {
+    let f = urgent_fixture(1, 2, Activity::Unknown);
+    assert_eq!(f.wake(), WakeOutcome::NothingAdmissible);
+    assert!(f.started.borrow().is_empty() && f.stopped.borrow().is_empty());
+    assert_eq!(
+        decisions(&f)[0],
+        ("plan:zeta".into(), "held-max-leads".into())
+    );
+}
+
 #[test]
 fn an_unknown_lead_identity_holds_a_slot_whether_or_not_a_running_plan_names_it() {
     for named in [false, true] {

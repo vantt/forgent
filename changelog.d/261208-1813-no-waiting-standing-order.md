@@ -1,0 +1,1 @@
+- Changed: the next planner opens without a supervisor wake: the keeper reads the newest dated section of `plans/standing-orders.md` (new default scheduling source `standing-orders`) and starts the planner of the first unplanned step within the cap of two plans, or reports a step that names no planner input once for judgement.

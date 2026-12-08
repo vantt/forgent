@@ -769,9 +769,9 @@ fn worker_door(selector: &str, sub: Option<&str>) -> Option<WorkerDoor> {
         ("session", Some("read" | "type")) | ("watcher", Some("tune")) | ("slots", _) => {
             WorkerDoor::Window
         }
-        ("supervisor", Some("handled" | "plans" | "queue" | "raise" | "wake")) => {
-            WorkerDoor::Window
-        }
+        // `plans` and `queue` are pure reads, so a confined worker runs them locally; only the
+        // verbs that write go to the window.
+        ("supervisor", Some("handled" | "raise" | "wake")) => WorkerDoor::Window,
         ("questions", None | Some("list")) => WorkerDoor::Window,
         ("land", _) => WorkerDoor::Frame("land"),
         ("worktree", Some("create")) => WorkerDoor::Frame("worktree create"),

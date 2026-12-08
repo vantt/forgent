@@ -1,4 +1,4 @@
-//! Read-only observations. No recovery, receipt writes or configuration writes; age reads hold the append lock.
+//! Read-only observations. No recovery, receipt writes or configuration writes; age reads take no lock, so they run on a read-only mount.
 use crate::{
     errors::{io, Error},
     layout::{Layout, StreamId},

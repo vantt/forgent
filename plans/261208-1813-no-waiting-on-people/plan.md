@@ -52,6 +52,28 @@ footprint:
   - plans/backlog/p-6ock5utzfd-*.md
   - plans/backlog/p-k264v7n6an-*.md
   - plans/backlog/p-jeiiqpugwc-*.md
+  - packages/questions/rust/src/usecase.rs
+  - apps/fgos/src/wiring/head_questions.rs
+  - .agents/skills/fgos-shaping/SKILL.md
+  - .agents/skills/fgos-supervisor/SKILL.md
+  - packages/event-store/rust/src/seal.rs
+  - packages/event-store/rust/src/diagnostics.rs
+  - packages/git/contracts/mutation-census.v1.json
+  - packages/host-runtime/contracts/command-routes.json
+  - packages/host-runtime/contracts/command-manifest.json
+  - .agents/skills/**
+  - .claude/skills/**
+  - plugins/fgOS/skills/**
+  - .fgos/instructions/effective/rules.json
+  - AGENTS.md
+  - docs/platform/component-boundary.md
+  - docs/platform/README.md
+  - docs/platform/governance.md
+  - docs/platform/system-overview/spec.md
+  - docs/platform/observe/spec.md
+  - docs/platform/workflow/spec.md
+  - docs/platform/architecture-map.md
+  - .fgos/instructions/effective/rules.json
 base: 3a0c45b5e7a426d76ea084ed7b97d3ecae5b30c5
 source:
   - p-x27xexadzk
@@ -214,13 +236,13 @@ No `declare:` row: nothing new is created.
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Standing-order source starts the next planner](phase-01-standing-order-source.md) | - | packages/supervision/rust/src/standing_order_source.rs, packages/supervision/rust/src/lib.rs, packages/supervision/rust/src/sources.rs, packages/supervision/rust/tests/standing_order_source.rs, packages/supervision/rust/tests/sources.rs, apps/fgos/src/wiring/supervision.rs, apps/fgos/tests/supervision_verbs.rs, core/config-standard/watcher.yaml, core/config-schema/watcher.schema.yaml, .fgos/config.yaml, core/skills/fgos-supervisor/SKILL.md, plugins/fgOS/skills/fgos-supervisor/SKILL.md, docs/platform/supervision/spec.md, changelog.d/261208-1813-no-waiting-standing-order.md | 1 | draft |
+| 1 | [Standing-order source starts the next planner](phase-01-standing-order-source.md) | - | packages/supervision/rust/src/standing_order_source.rs, packages/supervision/rust/src/lib.rs, packages/supervision/rust/src/sources.rs, packages/supervision/rust/tests/standing_order_source.rs, packages/supervision/rust/tests/sources.rs, apps/fgos/src/wiring/supervision.rs, apps/fgos/tests/supervision_verbs.rs, core/config-standard/watcher.yaml, core/config-schema/watcher.schema.yaml, .fgos/config.yaml, core/skills/fgos-supervisor/SKILL.md, plugins/fgOS/skills/fgos-supervisor/SKILL.md, docs/platform/supervision/spec.md, changelog.d/261208-1813-no-waiting-standing-order.md, `.agents/skills/fgos-supervisor/SKILL.md` | 1 | draft |
 | 2 | [Shaper: reproduce the real refusals](phase-02-shaper-reproduce.md) | - | plans/261208-1813-no-waiting-on-people/reports/shaper-refusals.md | 1 | draft |
 | 6 | [Review unit: reproduce the real refusals](phase-06-review-unit-reproduce.md) | - | plans/261208-1813-no-waiting-on-people/reports/review-unit-refusals.md | 1 | draft |
-| 3 | [Shaper: one working path for question, files, land and mail](phase-03-shaper-path.md) | 2 | packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/src/permissions.rs, packages/session-host/rust/tests/permissions.rs, packages/session-host/rust/tests/forwarder.rs, packages/run-supervisor/rust/src/head_request.rs, packages/run-supervisor/rust/tests/head_request.rs, packages/questions/rust/src/refcheck.rs, packages/questions/rust/tests/**, apps/fgos/tests/questions_head.rs, src/session-host/head-plan.mjs, test/session-host/head-plan.test.mjs, core/skills/fgos-shaping/SKILL.md, plugins/fgOS/skills/fgos-shaping/SKILL.md, docs/platform/session-host/spec.md, docs/platform/questions/spec.md, changelog.d/261208-1813-no-waiting-shaper.md | 2 | draft |
+| 3 | [Shaper: one working path for question, files, land and mail](phase-03-shaper-path.md) | 2 | packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/src/permissions.rs, packages/session-host/rust/tests/permissions.rs, packages/session-host/rust/tests/forwarder.rs, packages/run-supervisor/rust/src/head_request.rs, packages/run-supervisor/rust/tests/head_request.rs, packages/questions/rust/src/refcheck.rs, packages/questions/rust/tests/**, apps/fgos/tests/questions_head.rs, src/session-host/head-plan.mjs, test/session-host/head-plan.test.mjs, core/skills/fgos-shaping/SKILL.md, plugins/fgOS/skills/fgos-shaping/SKILL.md, docs/platform/session-host/spec.md, docs/platform/questions/spec.md, changelog.d/261208-1813-no-waiting-shaper.md, `packages/questions/rust/src/usecase.rs`, `apps/fgos/src/wiring/head_questions.rs`, `.agents/skills/fgos-shaping/SKILL.md` | 2 | draft |
 | 4 | [Session read returns one pane](phase-04-session-read-one-pane.md) | 1 | apps/fgos/src/wiring/supervision.rs, apps/fgos/tests/supervision_verbs.rs, changelog.d/261208-1813-no-waiting-session-read.md | 2 | draft |
-| 5 | [M1 close and rc A](phase-05-m1-close-rc-a.md) | 1, 3, 4 | plans/261208-1813-no-waiting-on-people/reports/live-m1.md | 3 | draft |
-| 7 | [Review unit delivers findings; read-only verbs under read-only confinement](phase-07-review-unit-delivery.md) | 5, 6 | packages/supervision/rust/src/watcher.rs, packages/supervision/rust/tests/watcher.rs, apps/fgos/src/routing.rs, apps/fgos/src/wiring/supervision.rs, packages/event-store/rust/src/layout.rs, packages/event-store/rust/tests/**, core/watcher/briefs/periodic-review.md, docs/platform/event-store/spec.md, changelog.d/261208-1813-no-waiting-review-unit.md | 4 | draft |
+| 5 | [M1 close and rc A](phase-05-m1-close-rc-a.md) | 1, 3, 4 | plans/261208-1813-no-waiting-on-people/reports/live-m1.md, `packages/git/contracts/mutation-census.v1.json`, `packages/host-runtime/contracts/command-routes.json`, `packages/host-runtime/contracts/command-manifest.json`, `.agents/skills/**`, `.claude/skills/**`, `plugins/fgOS/skills/**`, `.fgos/instructions/effective/rules.json`, `AGENTS.md`, `docs/platform/component-boundary.md`, `docs/platform/README.md`, `docs/platform/governance.md`, `docs/platform/system-overview/spec.md`, `docs/platform/observe/spec.md`, `docs/platform/workflow/spec.md`, `docs/platform/architecture-map.md` | 3 | draft |
+| 7 | [Review unit delivers findings; read-only verbs under read-only confinement](phase-07-review-unit-delivery.md) | 5, 6 | packages/supervision/rust/src/watcher.rs, packages/supervision/rust/tests/watcher.rs, apps/fgos/src/routing.rs, apps/fgos/src/wiring/supervision.rs, packages/event-store/rust/src/layout.rs, packages/event-store/rust/tests/**, core/watcher/briefs/periodic-review.md, docs/platform/event-store/spec.md, changelog.d/261208-1813-no-waiting-review-unit.md, `packages/event-store/rust/src/seal.rs`, `packages/event-store/rust/src/diagnostics.rs` | 4 | draft |
 | 8 | [Urgent item skips a busy lead](phase-08-urgent-skips-busy-lead.md) | 5 | packages/supervision/rust/src/wake.rs, packages/supervision/rust/tests/wake.rs, packages/supervision/rust/src/sources.rs, docs/platform/supervision/spec.md, plans/261208-1813-no-waiting-on-people/reports/urgent-definition.md, changelog.d/261208-1813-no-waiting-urgent.md | 4 | draft |
 | 9 | [M2 close, rc B and plan close](phase-09-m2-close-rc-b.md) | 7, 8 | plans/261208-1813-no-waiting-on-people/reports/live-m2.md, plans/261208-1813-no-waiting-on-people/reports/closing.md, plans/backlog/p-x27xexadzk-*.md, plans/backlog/p-u45wrvmnre-*.md, plans/backlog/p-a6uqmeqbvs-*.md, plans/backlog/p-6ock5utzfd-*.md, plans/backlog/p-k264v7n6an-*.md, plans/backlog/p-jeiiqpugwc-*.md | 5 | draft |
 

@@ -25,7 +25,7 @@ use fgos_supervision::notify::MailboxNotifier;
 use fgos_supervision::pending::{PendingStore, PendingWiden};
 use fgos_supervision::portfolio::{self, Plan};
 use fgos_supervision::queue::{Queue, QueueError, Raised, RaisedEvent};
-use fgos_supervision::{keeper, sources, supervisor, wake, watcher};
+use fgos_supervision::{keeper, sources, standing_order_source, supervisor, wake, watcher};
 use serde_json::{json, Value};
 use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
@@ -2915,6 +2915,7 @@ fn run_wake(
             started,
             host: host_binary(),
             lead_claims: Cell::new(0),
+            planner_claims: Cell::new(0),
             starts: BTreeMap::new(),
         };
         let snapshot = KeeperSnapshot {
@@ -3079,9 +3080,44 @@ struct KeeperPlayers<'a> {
     root: PathBuf,
     started: &'a RefCell<BTreeSet<String>>,
     host: PathBuf,
-    // Snapshot-local claims keep two absent leads from both taking the last lead slot.
+    // Snapshot-local claims keep two absent leads or planners from both taking the last slot.
     lead_claims: Cell<usize>,
+    planner_claims: Cell<usize>,
     starts: BTreeMap<keeper::Key, u64>,
+}
+
+fn placement_pending(bytes: &[u8]) -> bool {
+    let Ok(p) = serde_json::from_slice::<Value>(bytes) else {
+        return true;
+    };
+    !(p["retiredAt"].is_string()
+        || p["retiredReason"] == "sleep"
+        || p["runDir"]
+            .as_str()
+            .is_some_and(|dir| Path::new(dir).join("closed.json").exists()))
+}
+
+fn pending_planner_roles(root: &Path) -> Vec<String> {
+    let Ok(entries) = std::fs::read_dir(root.join(".fgos/runtime/session-rotation")) else {
+        return Vec::new();
+    };
+    entries
+        .filter_map(Result::ok)
+        .filter_map(|entry| {
+            let name = entry.file_name();
+            let lineage = name.to_str()?;
+            if !lineage.starts_with("planner-") {
+                return None;
+            }
+            match std::fs::read(entry.path().join("placement.json")) {
+                Ok(bytes) if placement_pending(&bytes) => Some(format!("head:{lineage}")),
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                    Some(format!("head:{lineage}"))
+                }
+                _ => None,
+            }
+        })
+        .collect()
 }
 
 fn head_target(role: &str) -> Option<(&str, &str)> {
@@ -3126,19 +3162,11 @@ impl sources::Heads for KeeperPlayers<'_> {
                     }
                     Err(_) => keeper::ActorState::Unknown,
                     Ok(bytes) => {
-                        let Ok(p) = serde_json::from_slice::<Value>(&bytes) else {
-                            return keeper::ActorState::Unknown;
-                        };
-                        if p["retiredAt"].is_string()
-                            || p["retiredReason"] == "sleep"
-                            || p["runDir"]
-                                .as_str()
-                                .is_some_and(|dir| Path::new(dir).join("closed.json").exists())
-                        {
-                            keeper::ActorState::NotLive
-                        } else {
+                        if placement_pending(&bytes) {
                             keeper::ActorState::Unknown
-                        } // launched, registration still pending
+                        } else {
+                            keeper::ActorState::NotLive
+                        }
                     }
                 }
             }
@@ -3158,6 +3186,15 @@ impl KeeperPlayers<'_> {
             Some("lead-cap".into())
         } else {
             self.lead_claims.set(self.lead_claims.get() + 1);
+            None
+        }
+    }
+
+    fn claim_planner_slot(&self, occupied: usize, max: usize) -> Option<String> {
+        if occupied.saturating_add(self.planner_claims.get()) >= max {
+            Some("at-cap".into())
+        } else {
+            self.planner_claims.set(self.planner_claims.get() + 1);
             None
         }
     }
@@ -3334,44 +3371,28 @@ impl sources::Resolver for KeeperPlayers<'_> {
         if let Some(reason) = self.resource_hold()? {
             return Ok(Some(reason));
         }
-        let lead = record.needs.as_ref().is_some_and(|n| match n.kind {
+        let head_persona = record.needs.as_ref().and_then(|n| match n.kind {
             keeper::NeedKind::Role => {
-                head_target(&n.reference).is_some_and(|(persona, _)| persona == "lead")
+                head_target(&n.reference).map(|(persona, _)| persona.to_owned())
             }
-            keeper::NeedKind::Actor => self
-                .successor(&n.reference)
-                .is_some_and(|(persona, _)| persona == "lead"),
-            keeper::NeedKind::Capability => false,
+            keeper::NeedKind::Actor => self.successor(&n.reference).map(|(persona, _)| persona),
+            keeper::NeedKind::Capability => None,
         });
-        if lead {
+        if head_persona.as_deref() == Some("lead") {
             let max = required_capacity(&self.root, "supervisor.maxLeads")?;
+            let load = current_lead_load(&self.root, self.started)?;
+            return Ok(self.claim_lead_slot(load, max));
+        }
+        if head_persona.as_deref() == Some("planner") {
+            let max = required_capacity(&self.root, "supervisor.maxLeads")?
+                .min(standing_order_source::PLAN_CAP);
             let project = wake::Project::project(&HostProject {
                 root: self.root.clone(),
             })
             .ok_or("project-id-missing")?;
-            let plans = HostPortfolio {
-                root: self.root.clone(),
-            }
-            .read()?;
-            let identity = HostIdentity {
-                root: self.root.clone(),
-            };
-            let roles = wake::Identity::lead_roles(&identity, &project.id)?;
-            let load = supervisor::lead_load(
-                &plans,
-                &roles,
-                &project.handle,
-                &project.id,
-                &|role| {
-                    if self.started.borrow().contains(role) {
-                        wake::Holder::Unknown
-                    } else {
-                        wake::Identity::holder(&identity, role)
-                    }
-                },
-                &machine_id()?,
-            );
-            return Ok(self.claim_lead_slot(load, max));
+            let load = current_lead_load(&self.root, self.started)?;
+            let planners = live_or_started_planners(&self.root, self.started, &project.id)?.len();
+            return Ok(self.claim_planner_slot(load.saturating_add(planners), max));
         }
         Ok(None)
     }
@@ -3465,6 +3486,157 @@ impl keeper::Recipients for KeeperPlayers<'_> {
     }
 }
 
+/// The count `supervisor.maxLeads` caps right now, through `supervisor::lead_load` over the trunk's plans and this
+/// project's lead roles; a lead started in this snapshot counts as unknown, never free.
+fn current_lead_load(root: &Path, started: &RefCell<BTreeSet<String>>) -> Result<usize, String> {
+    let project = wake::Project::project(&HostProject {
+        root: root.to_path_buf(),
+    })
+    .ok_or("project-id-missing")?;
+    let plans = HostPortfolio {
+        root: root.to_path_buf(),
+    }
+    .read()?;
+    let identity = HostIdentity {
+        root: root.to_path_buf(),
+    };
+    let roles = wake::Identity::lead_roles(&identity, &project.id)?;
+    Ok(supervisor::lead_load(
+        &plans,
+        &roles,
+        &project.handle,
+        &project.id,
+        &|role| {
+            if started.borrow().contains(role) {
+                wake::Holder::Unknown
+            } else {
+                wake::Identity::holder(&identity, role)
+            }
+        },
+        &machine_id()?,
+    ))
+}
+
+/// The standing order's facts, read at the trunk tip and from Identity: the newest order's text, the status of each
+/// backlog row it names, the live planner roles of this project, and the lead load and cap.
+struct StandingFacts {
+    order: String,
+    rows: BTreeMap<String, String>,
+    live_planners: Vec<String>,
+    lead_load: usize,
+    max_leads: usize,
+}
+
+const STANDING_ORDERS_PATH: &str = "plans/standing-orders.md";
+
+/// The `status:` of a backlog row's frontmatter.
+fn row_status(text: &str) -> Option<String> {
+    let mut lines = text.lines();
+    (lines.next()? == "---").then_some(())?;
+    lines
+        .take_while(|l| *l != "---")
+        .find_map(|l| l.strip_prefix("status:"))
+        .map(|v| v.trim().trim_matches(['"', '\'']).to_owned())
+}
+
+fn live_or_started_planners(
+    root: &Path,
+    started: &RefCell<BTreeSet<String>>,
+    project_id: &str,
+) -> Result<BTreeSet<String>, String> {
+    let mut planners: BTreeSet<String> = role_holders()
+        .map_err(|_| "identity-unreadable".to_owned())?
+        .into_iter()
+        .filter(|s| s.project_id.as_deref() == Some(project_id))
+        .flat_map(|s| s.roles)
+        .filter(|r| r.starts_with("head:planner-"))
+        .collect();
+    planners.extend(
+        started
+            .borrow()
+            .iter()
+            .filter(|r| r.starts_with("head:planner-"))
+            .cloned(),
+    );
+    planners.extend(pending_planner_roles(root));
+    Ok(planners)
+}
+
+fn read_standing_facts(
+    root: &Path,
+    started: &RefCell<BTreeSet<String>>,
+) -> Result<StandingFacts, sources::SourceError> {
+    let fail = |e: String| sources::SourceError(e);
+    let (driver, repo) = GitDriver::open_at(root)
+        .map_err(|e| fail(e.cause))?
+        .ok_or_else(|| fail("not-a-repository".into()))?;
+    let tip = trunk_tip(&driver, &repo).map_err(fail)?;
+    let blob = |paths: &[Vec<u8>]| -> Result<Vec<Option<String>>, sources::SourceError> {
+        Ok(driver
+            .read_paths_at(&repo, &tip, paths, 256 * 1024)
+            .map_err(|e| fail(e.cause))?
+            .into_iter()
+            .map(|read| match read.value {
+                PathValue::Blob(bytes) => String::from_utf8(bytes).ok(),
+                _ => None,
+            })
+            .collect())
+    };
+    // A project with no order file has no order; an unreadable one is a failed source.
+    let order = blob(&[STANDING_ORDERS_PATH.as_bytes().to_vec()])?
+        .remove(0)
+        .unwrap_or_default();
+    let wanted = standing_order_source::named_rows(&order);
+    let mut files: Vec<(String, Vec<u8>)> = Vec::new();
+    if !wanted.is_empty() {
+        let mut cursor = None;
+        loop {
+            let page = driver
+                .list_tree(&repo, &tip, b"plans/backlog/", cursor, 10_000)
+                .map_err(|e| fail(e.cause))?;
+            for entry in &page.entries {
+                let path = String::from_utf8_lossy(&entry.path).into_owned();
+                if let Some(id) = wanted
+                    .iter()
+                    .find(|id| path.starts_with(&format!("plans/backlog/{id}-")))
+                {
+                    files.push((id.clone(), entry.path.clone()));
+                }
+            }
+            match page.next_cursor {
+                Some(next) if !page.complete => cursor = Some(next),
+                _ => break,
+            }
+        }
+    }
+    let paths: Vec<Vec<u8>> = files.iter().map(|(_, p)| p.clone()).collect();
+    let rows = files
+        .iter()
+        .zip(blob(&paths)?)
+        .map(|((id, _), text)| {
+            (
+                id.clone(),
+                text.as_deref().and_then(row_status).unwrap_or_default(),
+            )
+        })
+        .collect();
+    let project = wake::Project::project(&HostProject {
+        root: root.to_path_buf(),
+    })
+    .ok_or_else(|| fail("project-unknown".into()))?;
+    let live_planners = live_or_started_planners(root, started, &project.id)
+        .map_err(fail)?
+        .into_iter()
+        .collect();
+    Ok(StandingFacts {
+        order,
+        rows,
+        live_planners,
+        lead_load: current_lead_load(root, started).map_err(fail)?,
+        max_leads: required_capacity(root, "supervisor.maxLeads").map_err(fail)?,
+    })
+}
+
 struct KeeperSnapshot<'a> {
     root: PathBuf,
     history: &'a KeeperHistory,
@@ -3481,6 +3653,7 @@ impl keeper::Snapshot for KeeperSnapshot<'_> {
             started: self.started,
             host: host_binary(),
             lead_claims: Cell::new(0),
+            planner_claims: Cell::new(0),
             starts: past.starts,
         };
         let plans = HostPortfolio {
@@ -3545,7 +3718,10 @@ impl keeper::Snapshot for KeeperSnapshot<'_> {
             input: &owner_input,
         };
         // The trunk's settled discussions, read through the Git door each tick; unreadable is not empty.
-        let settled = if names.iter().any(|n| n == "discussions") {
+        let settled = if names
+            .iter()
+            .any(|n| n == "discussions" || n == "standing-orders")
+        {
             (|| {
                 let handle = wake::Project::project(&HostProject {
                     root: self.root.clone(),
@@ -3574,6 +3750,64 @@ impl keeper::Snapshot for KeeperSnapshot<'_> {
             (Err(e), _) => Err(e.clone()),
             (_, Err(_)) => Err(sources::SourceError("plans-unavailable".into())),
         };
+        let mut standing_facts = if names.iter().any(|n| n == "standing-orders") {
+            read_standing_facts(&self.root, self.started)
+        } else {
+            Err(sources::SourceError("not-configured".into()))
+        };
+        // Planners the discussions source is about to start in this same keeper pass occupy the cap too.
+        if let (Some(disc_idx), Some(stand_idx)) = (
+            names.iter().position(|n| n == "discussions"),
+            names.iter().position(|n| n == "standing-orders"),
+        ) {
+            if disc_idx < stand_idx {
+                if let (Ok(disc), Ok(facts)) = (&discussions, &mut standing_facts) {
+                    use sources::Source;
+                    for record in disc.records().unwrap_or_default() {
+                        if disc.closed(&record.item) {
+                            continue;
+                        }
+                        let Some(need) = &record.needs else {
+                            continue;
+                        };
+                        let at_round_cap = need.max_rounds.is_some_and(|cap| {
+                            past.decisions
+                                .iter()
+                                .filter(|d| {
+                                    d.item == record.item
+                                        && d.step == record.step
+                                        && d.action == keeper::Action::Start
+                                })
+                                .count()
+                                >= cap as usize
+                        });
+                        if !at_round_cap
+                            && sources::Heads::state(&players, &need.reference)
+                                == keeper::ActorState::NotLive
+                            && !facts.live_planners.contains(&need.reference)
+                        {
+                            facts.live_planners.push(need.reference.clone());
+                        }
+                    }
+                }
+            }
+        }
+        let standing = match (&standing_facts, &settled, plans.as_ref()) {
+            (Ok(facts), Ok((handle, settled)), Ok(plans)) => {
+                Ok(standing_order_source::StandingOrders {
+                    order: &facts.order,
+                    plans,
+                    rows: &facts.rows,
+                    settled,
+                    live_planners: &facts.live_planners,
+                    lead_load: facts.lead_load,
+                    max_leads: facts.max_leads,
+                    project_handle: handle,
+                })
+            }
+            (Err(e), _, _) | (_, Err(e), _) => Err(e.clone()),
+            (_, _, Err(_)) => Err(sources::SourceError("plans-unavailable".into())),
+        };
         let registered = names
             .iter()
             .map(|name| {
@@ -3589,6 +3823,10 @@ impl keeper::Snapshot for KeeperSnapshot<'_> {
                         .map_err(Clone::clone),
                     "questions" => Ok(&questions as &dyn sources::Source),
                     "discussions" => discussions
+                        .as_ref()
+                        .map(|s| s as &dyn sources::Source)
+                        .map_err(Clone::clone),
+                    "standing-orders" => standing
                         .as_ref()
                         .map(|s| s as &dyn sources::Source)
                         .map_err(Clone::clone),
@@ -3857,12 +4095,21 @@ impl watcher::Review for HostReview {
         let Some(id) = data["unitRunId"].as_str().filter(|id| !id.is_empty()) else {
             return failed();
         };
-        let Some(report) = data["results"]
+        let claim = data["results"]
             .as_array()
             .and_then(|results| results.last())
-            .and_then(|result| result["runResult"]["agentClaim"]["summary"].as_str())
+            .map(|result| &result["runResult"]["agentClaim"]);
+        // A blocked or failed claim means the unit could not deliver what it found.
+        if claim.is_some_and(|c| matches!(c["status"].as_str(), Some("blocked" | "failed"))) {
+            return failed();
+        }
+        let Some(report) = claim
+            .and_then(|c| c["summary"].as_str())
             .filter(|text| !text.trim().is_empty())
         else {
+            return failed();
+        };
+        let Ok(findings) = watcher::parse_review_findings(report) else {
             return failed();
         };
         let slug = format!("periodic-review-{id}");
@@ -3890,7 +4137,10 @@ impl watcher::Review for HostReview {
             report.as_bytes(),
         )
         .map_err(|e| e.to_string())?;
-        Ok(Settled(id.to_owned()))
+        Ok(Settled {
+            unit_run_id: id.to_owned(),
+            findings,
+        })
     }
 
     fn done(&self, started_at: i64, unit_run_id: &str) -> Result<(), String> {
@@ -5532,7 +5782,10 @@ mod tests {
         // Another start's log never settles this one.
         std::fs::write(log_dir.join("review-2000.log"), "stderr only\n").unwrap();
 
-        let Settled(id) = review.settled(1000, false).unwrap() else {
+        let Settled {
+            unit_run_id: id, ..
+        } = review.settled(1000, false).unwrap()
+        else {
             panic!("the log's JSON object settles the run");
         };
         assert_eq!(id, "review-unit-1");
@@ -5576,11 +5829,24 @@ mod tests {
             r#"{"outcome":"fail","unitRunId":"bad"}"#,
             r#"{"outcome":"pass"}"#,
             r#"{"outcome":"pass","unitRunId":"without-report"}"#,
+            r#"{"outcome":"pass","unitRunId":"b","results":[{"runResult":{"agentClaim":{"status":"blocked","summary":"could not deliver"}}}]}"#,
+            r#"{"outcome":"pass","unitRunId":"m","results":[{"runResult":{"agentClaim":{"summary":"```findings\nnot json\n```"}}}]}"#,
         ] {
             std::fs::write(&own_log, format!("noise\n{answer}\n")).unwrap();
             assert_eq!(review.settled(1000, false).unwrap(), Failed);
             assert!(!own_log.exists(), "a failed review removes its log");
         }
+
+        // The claim's fenced findings block comes back as the settled review's findings.
+        let listing = json!({"outcome": "pass", "unitRunId": "review-unit-2",
+            "results": [{"runResult": {"agentClaim": {"summary":
+                "# Review\n```findings\n[{\"subject\":\"plan-a\",\"reason\":\"stuck: x\"}]\n```"}}}]});
+        std::fs::write(&own_log, format!("{listing}\n")).unwrap();
+        let Settled { findings, .. } = review.settled(1000, false).unwrap() else {
+            panic!("a claim with a findings block settles");
+        };
+        assert_eq!(findings.len(), 1);
+        assert_eq!(findings[0].subject, "plan-a");
 
         // A crash with no JSON stays running inside the bound and fails past it.
         std::fs::write(&own_log, "thread panicked\n").unwrap();
@@ -5763,6 +6029,7 @@ mod tests {
             started: &started,
             host,
             lead_claims: Cell::new(0),
+            planner_claims: Cell::new(0),
             starts: BTreeMap::new(),
         };
         assert_eq!(
@@ -5790,6 +6057,10 @@ mod tests {
         players.lead_claims.set(0);
         assert_eq!(players.claim_lead_slot(4, 4).as_deref(), Some("lead-cap"));
         assert_eq!(players.lead_claims.get(), 0);
+        assert_eq!(players.claim_planner_slot(1, 2), None);
+        assert_eq!(players.claim_planner_slot(1, 2).as_deref(), Some("at-cap"));
+        players.planner_claims.set(0);
+        assert_eq!(players.claim_planner_slot(2, 2).as_deref(), Some("at-cap"));
         assert!(head_target("head:../lead-escape").is_none());
         let dir = root.join(".fgos/runtime/session-rotation/lead-sleeping");
         std::fs::create_dir_all(&dir).unwrap();
