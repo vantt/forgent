@@ -1103,7 +1103,15 @@ mod run_loop_vectors {
         let changed_paths = json!({ "paths": ["a.txt"] });
         // (name, bound, pool_full, ended_without_report, rotation, changed) -> the answer's top-level key and,
         // for a stop or walk, what distinguishes it.
-        let rows: [(&str, &Value, bool, bool, Option<&Rotation>, Option<&Value>); 5] = [
+        type Row<'a> = (
+            &'a str,
+            &'a Value,
+            bool,
+            bool,
+            Option<&'a Rotation>,
+            Option<&'a Value>,
+        );
+        let rows: [Row; 5] = [
             (
                 "pool full stops with a lane-pool-full refusal",
                 &bound,

@@ -857,10 +857,10 @@ fn through_host_arm(request: &QuestionsRequest) -> Result<VerbAnswer, Categorise
 /// confined head (its request socket variable is set) a write goes through that socket instead.
 fn run(request: &QuestionsRequest) -> Result<VerbAnswer, CategorisedRefusal> {
     #[cfg(unix)]
-    if WRITE_SUBCOMMANDS.contains(&request.verb.sub()) {
-        if super::supervision::head_socket().is_some() {
-            return through_host_arm(request);
-        }
+    if WRITE_SUBCOMMANDS.contains(&request.verb.sub())
+        && super::supervision::head_socket().is_some()
+    {
+        return through_host_arm(request);
     }
     let caller = process_caller();
     let writer = if WRITE_SUBCOMMANDS.contains(&request.verb.sub()) {

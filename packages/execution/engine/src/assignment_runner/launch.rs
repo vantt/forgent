@@ -10,7 +10,6 @@
 //! names (`cwdLeaseOwner`), on which the supervisor declares its domain ([`serving_lease_owner`]).
 
 use std::path::{Path, PathBuf};
-use std::process::Child;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use fgos_run_supervisor::adopt::{adopt_one, AdoptArgs, Target};

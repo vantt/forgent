@@ -602,9 +602,7 @@ fn render_status_line(
 }
 
 fn status_line(head_role: Option<&str>, payload: &Value) -> Option<String> {
-    if head_role.filter(|r| !r.trim().is_empty()).is_none() {
-        return None;
-    }
+    head_role.filter(|r| !r.trim().is_empty())?;
     let session_id = payload
         .get("session_id")
         .and_then(Value::as_str)

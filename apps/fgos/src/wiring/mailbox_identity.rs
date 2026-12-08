@@ -263,6 +263,7 @@ fn ensure_registered_via(
 /// is written to the head's Identity entry, so a role alias reaches it and its
 /// own `inbox --claim` drains for it. Quiet on every miss (no entry, no live
 /// process, a refused registration): the verb that called goes on as before.
+#[allow(clippy::too_many_arguments)]
 pub fn register_confined_head(
     state_root: &Path,
     fgos_dir: &Path,

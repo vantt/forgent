@@ -244,6 +244,7 @@ pub fn begin(
 
 /// The same drain with Identity's current role-holder judgement. Missing
 /// or ambiguous facts fail closed; registering a head transfers no role.
+#[allow(clippy::too_many_arguments)]
 pub fn begin_with_roles(
     state: &mut MailboxState,
     call: &HookCall<'_>,
@@ -546,6 +547,7 @@ pub(crate) enum CheckpointClaim {
 /// block counted on finish) on a binding the host holds. Returns whether the
 /// state changed.
 #[cfg(unix)]
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn claim_at_with_roles(
     state: &mut MailboxState,
     key: &WriterKey,

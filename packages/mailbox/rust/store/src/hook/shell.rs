@@ -587,6 +587,7 @@ pub(crate) fn claimed_sizes(
 /// block cap, and a pointer line stands for items too large alone. Writes
 /// the frames as plain text and finishes only after a successful write.
 /// `Err` carries the record-error text, with nothing claimed.
+#[allow(clippy::too_many_arguments)]
 pub fn inbox_claim_at(
     record: &Record,
     key: &WriterKey,
