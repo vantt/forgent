@@ -16,6 +16,8 @@ Phases 1 and 7 to 11 had nothing left to do: the base already held commit `2462c
 | p-24dxhwq7zr | stays proposed, Why narrowed | two definitions added; council identity is not in the store (`reports/council-instability.md`) |
 
 ## Rows for the secretary to open
+Drafts for items 2 to 4 are in `reports/row-drafts/` (see its README).
+
 1. Capture a real codex update-banner screen when one appears, then add the `StartBanner`/`setup_markers` entry and vector (p-hmgeirtvfb remainder; step timeout appears to fire by reading, not confirmed live).
 2. Attempt record should carry the failure reason (27 execution-failure and 13 blocked attempts have none).
 3. Unit and attempt records should carry workflow, pattern and council seat name.
