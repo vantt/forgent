@@ -2577,6 +2577,17 @@ impl HostRelease {
             ));
         }
         let (ceiling, wait_sec) = self.gate_settings();
+        if let Some(held) = crate::lanes::holders_of_full_pool(
+            &self.cfg.lock_root,
+            crate::lanes::GATE_POOL,
+            ceiling,
+        ) {
+            use fgos_session_host::release::ReleasePorts;
+            self.log(&format!(
+                "waiting for a release gate seat: {}",
+                gate_holder_text(&self.cfg.cwd, &held)
+            ));
+        }
         crate::lanes::take(
             &self.cfg.lock_root,
             crate::lanes::GATE_POOL,
@@ -2584,13 +2595,22 @@ impl HostRelease {
             wait_sec.saturating_mul(1000),
         )
         .map_err(|why| match why {
-            crate::lanes::TakeError::PoolFull(full) => (
-                "gate-lane-busy",
-                format!(
-                    "all {} release gate seats of this machine stayed busy for {wait_sec}s",
-                    full.ceiling
-                ),
-            ),
+            crate::lanes::TakeError::PoolFull(full) => {
+                let held = crate::lanes::holders_of_full_pool(
+                    &self.cfg.lock_root,
+                    crate::lanes::GATE_POOL,
+                    full.ceiling,
+                )
+                .map(|held| gate_holder_text(&self.cfg.cwd, &held))
+                .unwrap_or_else(|| "a holder that could not be read".to_string());
+                (
+                    "gate-lane-busy",
+                    format!(
+                        "all {} release gate seats of this machine stayed busy for {wait_sec}s; {held}",
+                        full.ceiling
+                    ),
+                )
+            }
             crate::lanes::TakeError::Unavailable(detail) => ("gate-lane-unavailable", detail),
         })
     }
@@ -2701,6 +2721,86 @@ fn ticket_runner_verdict(ticket: &Value) -> fgos_process::facts::Verdict {
         .filter(|v| v.is_object())
         .map(|runner| judge_here(&fgos_process::facts::Record::from_json(runner)))
         .unwrap_or(fgos_process::facts::Verdict::Unknown)
+}
+
+/// How many settled tickets of one verb set the expected length of a gate hold.
+const GATE_HOLD_SAMPLE: usize = 5;
+
+/// Who holds the gate seats, as `held by <verb> <ticket id> since <time>, expected free about <time>`: the running
+/// release tickets whose runner is a holder process, and the holder's start plus the longest of the last
+/// [`GATE_HOLD_SAMPLE`] settled tickets of the same verb (`unknown` when there are none). A holder no running
+/// ticket names is a process outside the ticket store.
+fn gate_holder_text(project_root: &Path, holders: &[fgos_process::facts::ProcTuple]) -> String {
+    let tickets = scan_release_tickets(project_root, &mut ReapReport::default());
+    let is_running =
+        |t: &ReleaseTicketEntry| t.value.get("state").and_then(Value::as_str) == Some("running");
+    let runs_in_holder = |t: &ReleaseTicketEntry| {
+        let runner = fgos_process::facts::Record::from_json(&t.value["runner"]);
+        holders.iter().any(|h| {
+            runner.pid == Some(h.pid)
+                && runner
+                    .start_time
+                    .as_deref()
+                    .is_none_or(|s| s == h.start_time)
+        })
+    };
+    let named: Vec<String> = tickets
+        .iter()
+        .filter(|t| is_running(t) && runs_in_holder(t))
+        .map(|t| {
+            let started = t
+                .value
+                .get("startedAt")
+                .and_then(Value::as_str)
+                .unwrap_or("an unknown time");
+            let free = expected_free(&tickets, t);
+            format!(
+                "{} {} since {started}, expected free about {free}",
+                t.verb, t.id
+            )
+        })
+        .collect();
+    match named.len() {
+        0 => "held by a process outside the ticket store".to_string(),
+        1 => format!("held by {}", named[0]),
+        _ => format!("held by one of: {}", named.join("; ")),
+    }
+}
+
+fn ticket_millis(ticket: &Value, key: &str) -> Option<i64> {
+    ticket
+        .get(key)
+        .and_then(Value::as_str)
+        .and_then(fgos_host_runtime::civil_time::parse_rfc3339_millis)
+}
+
+fn expected_free(tickets: &[ReleaseTicketEntry], holder: &ReleaseTicketEntry) -> String {
+    let mut settled: Vec<(i64, i64)> = tickets
+        .iter()
+        .filter(|t| {
+            t.verb == holder.verb && t.value.get("state").and_then(Value::as_str) == Some("done")
+        })
+        .filter_map(|t| {
+            Some((
+                ticket_millis(&t.value, "endedAt")?,
+                ticket_millis(&t.value, "startedAt")?,
+            ))
+        })
+        .collect();
+    settled.sort_by_key(|(ended, _)| std::cmp::Reverse(*ended));
+    let longest = settled
+        .iter()
+        .take(GATE_HOLD_SAMPLE)
+        .map(|(ended, started)| ended - started)
+        .max();
+    match (ticket_millis(&holder.value, "startedAt"), longest) {
+        (Some(started), Some(longest)) if longest >= 0 => {
+            fgos_host_runtime::civil_time::format_system_time_utc(
+                std::time::UNIX_EPOCH + Duration::from_millis((started + longest).max(0) as u64),
+            )
+        }
+        _ => "unknown".to_string(),
+    }
 }
 
 fn is_release_ticket(ticket: &Value) -> bool {

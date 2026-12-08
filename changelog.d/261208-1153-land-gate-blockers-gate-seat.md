@@ -1,0 +1,1 @@
+- Fixed: a `gate-lane-busy` refusal and the log of a waiting release gate name the seat holder (verb, ticket id, start time, expected free time), or say the holder is a process outside the ticket store.
