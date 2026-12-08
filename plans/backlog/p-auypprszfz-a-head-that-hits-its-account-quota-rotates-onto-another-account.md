@@ -1,7 +1,7 @@
 ---
 id: p-auypprszfz
 title: "A head that hits its account quota rotates onto another account of one pool shared by heads and workers (execution/session-host, priority high; source: owner, 2026-11-22 20:51)"
-status: proposed
+status: done
 priority: P1
 area: session-host
 created: 2026-11-22
@@ -20,3 +20,5 @@ On 2026-11-22 at 20:37 Miu neared the weekly quota of claude-miu/vantt, the only
 # Notes
 
 Depends on p-kghvlvmj6s and p-hzzcgzhrv6. Related: p-kqs6fjalvh (login expiry in long seats, folded into heads-stable phase 12), and heads-stable phase 12 (rotation reliability).
+
+Done 2026-12-08 (plan 261208-1153-p1-stability-and-ci-group2, phase 4): clauses 1-3 were already built by plan 261122-2307 (rotate and quarantine at 0.9, `claude` pool shared with `personas.secretary.pool: claude`); one gap closed, a stale transcript measure now keeps the last unreset sidecar quota (`measure.rs`, with its fixture). Not proven: whether Claude Code runs its Stop hook on a turn that dies on the quota error; no stop trace holds one, so a recording is owed. Facts: `plans/261208-1153-p1-stability-and-ci-group2/reports/head-quota-facts.md`.
