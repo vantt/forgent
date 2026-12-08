@@ -57,6 +57,20 @@ pub fn partition_paths(paths: &[String], scope: &[String]) -> (Vec<String>, Vec<
     (inside, outside)
 }
 
+/// Which of `changed` are in `scope` vs out of `scope`, after dropping store paths and `exclude_paths`.
+fn scoped_changed_paths(
+    changed: &[String],
+    scope: &[String],
+    exclude_paths: &[String],
+) -> (Vec<String>, Vec<String>) {
+    let candidates: Vec<String> = changed
+        .iter()
+        .filter(|p| outside_store(p) && !exclude_paths.contains(p))
+        .cloned()
+        .collect();
+    partition_paths(&candidates, scope)
+}
+
 /// What a port refusal becomes: the record fields Node's `refusal` gave, with the git cause kept as `nativeCause`.
 pub fn refusal(error: &OperationError) -> Map<String, Value> {
     let cause = if error.cause.is_empty() {
@@ -224,6 +238,32 @@ impl<'a> UnitGit<'a> {
             }
         }
         Ok(all)
+    }
+
+    /// The in-scope changed paths `commit_round` will commit for `scope` and `exclude_paths`, computed the same
+    /// way `commit_inner` does, plus any `sync_conflicts` an open merge will commit. Returns empty when no open
+    /// sync merge is running and the merge/index state would cause `commit_inner` to refuse without committing.
+    pub fn writes_to_commit(
+        &self,
+        scope: &[String],
+        exclude_paths: &[String],
+        sync_conflicts: Option<&[String]>,
+    ) -> Result<Vec<String>, OperationError> {
+        let current = self.state()?;
+        if sync_conflicts.is_none() && (current.merge_head.is_some() || !current.staged.is_empty())
+        {
+            return Ok(Vec::new());
+        }
+        let mut paths = scoped_changed_paths(&current.changed, scope, exclude_paths).0;
+        if let Some(conflicts) = sync_conflicts {
+            let (in_scope, _) = scoped_changed_paths(conflicts, scope, exclude_paths);
+            for path in in_scope {
+                if !paths.contains(&path) {
+                    paths.push(path);
+                }
+            }
+        }
+        Ok(paths)
     }
 
     /// Capture the native baseline before a producer launches. `sync_operation` is the open merge of this run
@@ -400,15 +440,7 @@ impl<'a> UnitGit<'a> {
         };
         let (in_scope, out_of_scope) = match (recovered.is_some(), args.resume) {
             (true, Some(resume)) => (resume.expected_paths.clone(), Vec::new()),
-            _ => {
-                let candidates: Vec<String> = current
-                    .changed
-                    .iter()
-                    .filter(|p| outside_store(p) && !args.exclude_paths.contains(p))
-                    .cloned()
-                    .collect();
-                partition_paths(&candidates, args.scope)
-            }
+            _ => scoped_changed_paths(&current.changed, args.scope, args.exclude_paths),
         };
         let reported = args.changed_files.unwrap_or(&[]);
         base["outOfScope"] = json!(out_of_scope
