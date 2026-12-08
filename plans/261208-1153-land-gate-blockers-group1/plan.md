@@ -264,7 +264,7 @@ worktrees only after phase 8 is on main and in an activated release; until then 
 ### Beyond the rule
 | item | question |
 |---|---|
-| Q1: the free-disk floor value and the per-head budget default (a threshold the owner accepts, row p-sted27obso "a floor the owner accepts") | to ask before `ready`, no q- id yet |
+| Q1: the free-disk floor value and the per-head budget default (a threshold the owner accepts, row p-sted27obso "a floor the owner accepts") | answered by the owner 2026-12-08 (no q- id; given in the session): `supervisor.diskFreeFloorGb: 20` (equal to `cleanup.diskFreeFloorGb`, so the tick sweep runs whenever a start would be refused) and `cleanup.headTargetBudgetGb: 15` (the standard default, nothing to write). Only the floor needs `fgos config patch` by the supervisor |
 | Q2: add `cargo fmt --all` to `land.regenerate` (`land` is a protected config key; widens what the land rewrites) | to ask before `ready`, no q- id yet; only phase 10 waits |
 
 ### Split
@@ -332,4 +332,6 @@ rebuilt, a removed worktree was delivered).
 
 ## Outstanding questions
 
-Q1 and Q2 above, not yet asked.
+Q2 above, not yet asked. Q1 is answered (see Beyond the rule).
+
+Q1 answered 2026-12-08: floor 20, head budget 15 (not the option A of the question: a floor of 40 above the sweep's trigger of 20 would refuse starts while no sweep runs). Q2 is still open.
