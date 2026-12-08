@@ -2,8 +2,8 @@
   "schemaVersion": 1,
   "projectRuntime": {
     "policy": "exact-digest",
-    "artifactDigest": "sha256:abe41ad0e5644e1e56eaf34a074ec2ae7735400477a340e84750e0d4fc31e044",
-    "releaseVersion": "v0.2.0-rc.12",
+    "artifactDigest": "sha256:ea6b6ada258610c14079e8495424fb3fc74f27046c4d9a61553376cb6303b169",
+    "releaseVersion": "v0.2.0-rc.15",
     "channel": null,
     "allowPrerelease": false
   }
