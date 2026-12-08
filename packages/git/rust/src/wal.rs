@@ -3576,14 +3576,22 @@ impl<F: FileSystem> Wal<F> {
 }
 /// Whether two paths are one entry: the same file, or two files with equal bytes.
 fn same_entry(a: &Path, b: &Path) -> bool {
-    use std::os::unix::fs::MetadataExt;
     match (fs::metadata(a), fs::metadata(b)) {
         (Ok(x), Ok(y)) => {
-            (x.dev() == y.dev() && x.ino() == y.ino())
-                || (x.len() == y.len() && fs::read(a).ok() == fs::read(b).ok())
+            same_inode(&x, &y) || (x.len() == y.len() && fs::read(a).ok() == fs::read(b).ok())
         }
         _ => false,
     }
+}
+#[cfg(unix)]
+fn same_inode(x: &fs::Metadata, y: &fs::Metadata) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    x.dev() == y.dev() && x.ino() == y.ino()
+}
+/// Windows metadata carries no stable file id on stable Rust; the byte comparison in `same_entry` decides.
+#[cfg(not(unix))]
+fn same_inode(_x: &fs::Metadata, _y: &fs::Metadata) -> bool {
+    false
 }
 #[derive(Debug)]
 pub struct ScanEntry {

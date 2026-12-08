@@ -1640,6 +1640,7 @@ impl GitDriver {
             &["cat-file", "blob", &format!("{}:{name}", tip.as_str())],
             Policy::Inspect,
         )?;
+        #[cfg(unix)]
         let listed = self.checked(
             target,
             &["ls-tree", tip.as_str(), "--", &name],

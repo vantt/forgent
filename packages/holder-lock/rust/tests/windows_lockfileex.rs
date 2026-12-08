@@ -239,6 +239,7 @@ const OWNER_READY: &str = "WLFX_OWNER_READY";
 fn open_raw(path: &Path) -> File {
     OpenOptions::new()
         .create(true)
+        .truncate(false)
         .read(true)
         .write(true)
         .open(path)
