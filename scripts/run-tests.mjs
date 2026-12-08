@@ -1147,6 +1147,13 @@ if (isMainModule(import.meta.url)) {
       process.exit(1);
     }
   }
+  // A positional that is not a test file would reach `node --test`, which loads it and fails late; refuse it by name now.
+  const valueFlags = new Set(['--test-name-pattern', '--test-skip-pattern', '--test-reporter', '--test-reporter-destination', '--test-concurrency', '--test-timeout', '--test-shard']);
+  const stray = argv.find((arg, i) => !arg.startsWith('-') && !arg.endsWith(TEST_FILE_SUFFIX) && !valueFlags.has(argv[i - 1]));
+  if (stray !== undefined) {
+    console.error(`run-tests: ${stray} is not a *.test.mjs file the runner can run (cargo tests run under cargo test, not through --test)`);
+    process.exit(1);
+  }
   const chosen = argv.filter((arg) => arg.endsWith(TEST_FILE_SUFFIX));
   if (chosen.length > 0 && shard) {
     console.error('run-tests: --shard selects test files itself and cannot be combined with chosen test files');

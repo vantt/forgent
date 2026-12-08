@@ -242,6 +242,15 @@ test('a shard runs only the files its partition gives, split by the weights give
   assert.match(combined.stderr, /cannot be combined with chosen test files/);
 });
 
+test('a positional path that is not a test file is refused by name before any child starts', () => {
+  const refused = spawnSync(process.execPath, [path.join(REPO_ROOT, 'scripts', 'run-tests.mjs'), 'test/scripts/run-tests.test.mjs', 'apps/fgos/tests/cli_tests.rs'], { encoding: 'utf8' });
+  assert.equal(refused.status, 1);
+  assert.equal(refused.stderr.trim(), 'run-tests: apps/fgos/tests/cli_tests.rs is not a *.test.mjs file the runner can run (cargo tests run under cargo test, not through --test)');
+  assert.equal(refused.stdout, '', 'nothing was built or run');
+  const valued = spawnSync(process.execPath, [path.join(REPO_ROOT, 'scripts', 'run-tests.mjs'), '--test-name-pattern', 'x', 'test/scripts/gone-nowhere.test.mjs'], { encoding: 'utf8' });
+  assert.match(valued.stderr, /no such test file/, 'a flag value and a missing test file keep their own behaviour');
+});
+
 test('chosen test files run alone in the staged environment, and a path that is not a file fails by name before anything spawns', () => {
   const root = tmpFixtureRoot();
   const f = write(root, 'x.test.mjs');

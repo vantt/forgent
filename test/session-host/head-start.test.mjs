@@ -582,6 +582,43 @@ test('placeHead launches a head and leaves the holder check and the placement re
   fs.rmSync(projectRoot, { recursive: true, force: true });
 });
 
+const ORIGIN_MACHINE = { id: 'fg-here-abc123', handle: 'fg-here' };
+const originPlan = (meta) => `---\n${Object.entries(meta).map(([k, v]) => `${k}: ${v}`).join('\n')}\n---\n# plan\n`;
+const leadPorts = (ports, readOriginPlan) => ({ ...ports, planOfHead: () => ({ dir: '261118-1045-project-supervisor', footprint: [] }), thisMachine: () => ORIGIN_MACHINE, readOriginPlan });
+
+test('a lead start for a plan whose origin host is another machine is refused held-other-machine and launches nothing', async () => {
+  const projectRoot = scratch();
+  const { calls, ports } = fakes();
+  const read = () => originPlan({ status: 'ready', host: 'fg-other-xyz789' });
+  await assert.rejects(startHeadSession({ persona: 'lead', name: 'sv-p09', projectRoot }, leadPorts(ports, read)), (err) => err instanceof HeadStartError && err.code === 'held-other-machine:fg-other-xyz789');
+  assert.equal(calls.launch.length, 0);
+  assert.equal(readHeadPlacement(lineageDirOf(projectRoot, 'lead', 'sv-p09')), null);
+  const mine = await startHeadSession({ persona: 'lead', name: 'sv-p09', projectRoot }, leadPorts(ports, () => originPlan({ status: 'ready' })));
+  assert.equal(mine.already, false, 'a ready plan with no host starts');
+  const here = await startHeadSession({ persona: 'lead', name: 'sv-p10', projectRoot }, leadPorts(ports, () => originPlan({ status: 'running', host: ORIGIN_MACHINE.id, lead: 'head:lead-sv-p10' })));
+  assert.equal(here.already, false, 'a plan hosted on this machine starts');
+  fs.rmSync(projectRoot, { recursive: true, force: true });
+});
+
+test('a lead start for a plan whose origin lead runs on another machine is refused held-lead', async () => {
+  const projectRoot = scratch();
+  const { calls, ports } = fakes();
+  const read = () => originPlan({ status: 'running', host: 'fg-other-xyz789', lead: 'head:lead-sv-p09' });
+  await assert.rejects(startHeadSession({ persona: 'lead', name: 'sv-p09', projectRoot }, leadPorts(ports, read)), (err) => err instanceof HeadStartError && err.code === 'held-lead:head:lead-sv-p09@fg-other-xyz789');
+  assert.equal(calls.launch.length, 0);
+  fs.rmSync(projectRoot, { recursive: true, force: true });
+});
+
+test('a lead start whose origin cannot be read starts with a named warning', async () => {
+  const projectRoot = scratch();
+  const { calls, ports } = fakes();
+  const started = await startHeadSession({ persona: 'lead', name: 'sv-p09', projectRoot }, leadPorts(ports, () => { throw new Error('network down'); }));
+  assert.equal(started.already, false);
+  assert.equal(calls.launch.length, 1);
+  assert.match(started.warnings[0], /^origin-unreadable: .*network down/);
+  fs.rmSync(projectRoot, { recursive: true, force: true });
+});
+
 test('a planner claims its discussion before it is placed, a refused claim places nothing, and a shaper claims nothing', async () => {
   const projectRoot = scratch();
   const claimed = fakes();

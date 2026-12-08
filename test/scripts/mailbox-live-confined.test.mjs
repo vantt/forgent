@@ -5,7 +5,7 @@
 // working bwrap exists (a platform capability).
 
 import '../helpers/process-tmp-root.mjs';
-import { test } from 'node:test';
+import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import cp from 'node:child_process';
 import crypto from 'node:crypto';
@@ -83,6 +83,23 @@ function codexRelease() {
 /** The allow-list the tests' launches bind back: the pinned Codex release, Node's install and the stub, as the harness's dry runs do. */
 const ALLOW = () => [codexRelease(), path.dirname(path.dirname(process.execPath)), STUB];
 
+// Every base world() made in this process. A base outside the run-tests per-run temp root (root '/tmp')
+// is covered by no leak check, so this file removes each one itself: at the end of the file, and on exit
+// when the process is killed first.
+const BASES = new Set();
+const removeBases = () => {
+  for (const base of BASES) {
+    try { sweepOrphans(base, { waitMs: 0 }); } catch { /* nothing left to sweep */ }
+    fs.rmSync(base, { recursive: true, force: true });
+  }
+};
+process.once('exit', removeBases);
+after(() => {
+  removeBases();
+  const left = [...BASES].filter((base) => fs.existsSync(base));
+  assert.deepEqual(left, [], 'no base this file made outlives it');
+});
+
 /**
  * One base (under /tmp) with a private release of the host under test, a planted login home (scratch
  * bytes, never a real login), a planted secret, a planted host file and a sibling run.
@@ -92,6 +109,7 @@ function world({ root = os.tmpdir() } = {}) {
   // runs under TMPDIR follows it; a test whose sandboxes must see the base the way a live run does it
   // passes root '/tmp'.
   const base = fs.mkdtempSync(path.join(root, 'mbx-confined-'));
+  BASES.add(base);
   const host = process.env.FGOS_HOST_BIN;
   assert.ok(host && fs.existsSync(host), 'the test runner names the host binary under test (FGOS_HOST_BIN)');
   const release = path.join(base, 'release');
