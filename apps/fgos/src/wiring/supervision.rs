@@ -25,7 +25,7 @@ use fgos_supervision::notify::MailboxNotifier;
 use fgos_supervision::pending::{PendingStore, PendingWiden};
 use fgos_supervision::portfolio::{self, Plan};
 use fgos_supervision::queue::{Queue, QueueError, Raised, RaisedEvent};
-use fgos_supervision::{keeper, sources, supervisor, wake, watcher};
+use fgos_supervision::{keeper, sources, standing_order_source, supervisor, wake, watcher};
 use serde_json::{json, Value};
 use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
@@ -2989,32 +2989,7 @@ impl sources::Resolver for KeeperPlayers<'_> {
         });
         if lead {
             let max = required_capacity(&self.root, "supervisor.maxLeads")?;
-            let project = wake::Project::project(&HostProject {
-                root: self.root.clone(),
-            })
-            .ok_or("project-id-missing")?;
-            let plans = HostPortfolio {
-                root: self.root.clone(),
-            }
-            .read()?;
-            let identity = HostIdentity {
-                root: self.root.clone(),
-            };
-            let roles = wake::Identity::lead_roles(&identity, &project.id)?;
-            let load = supervisor::lead_load(
-                &plans,
-                &roles,
-                &project.handle,
-                &project.id,
-                &|role| {
-                    if self.started.borrow().contains(role) {
-                        wake::Holder::Unknown
-                    } else {
-                        wake::Identity::holder(&identity, role)
-                    }
-                },
-                &machine_id()?,
-            );
+            let load = current_lead_load(&self.root, self.started)?;
             return Ok(self.claim_lead_slot(load, max));
         }
         Ok(None)
@@ -3109,6 +3084,137 @@ impl keeper::Recipients for KeeperPlayers<'_> {
     }
 }
 
+/// The count `supervisor.maxLeads` caps right now, through `supervisor::lead_load` over the trunk's plans and this
+/// project's lead roles; a lead started in this snapshot counts as unknown, never free.
+fn current_lead_load(root: &Path, started: &RefCell<BTreeSet<String>>) -> Result<usize, String> {
+    let project = wake::Project::project(&HostProject {
+        root: root.to_path_buf(),
+    })
+    .ok_or("project-id-missing")?;
+    let plans = HostPortfolio {
+        root: root.to_path_buf(),
+    }
+    .read()?;
+    let identity = HostIdentity {
+        root: root.to_path_buf(),
+    };
+    let roles = wake::Identity::lead_roles(&identity, &project.id)?;
+    Ok(supervisor::lead_load(
+        &plans,
+        &roles,
+        &project.handle,
+        &project.id,
+        &|role| {
+            if started.borrow().contains(role) {
+                wake::Holder::Unknown
+            } else {
+                wake::Identity::holder(&identity, role)
+            }
+        },
+        &machine_id()?,
+    ))
+}
+
+/// The standing order's facts, read at the trunk tip and from Identity: the newest order's text, the status of each
+/// backlog row it names, the live planner roles of this project, and the lead load and cap.
+struct StandingFacts {
+    order: String,
+    rows: BTreeMap<String, String>,
+    live_planners: Vec<String>,
+    lead_load: usize,
+    max_leads: usize,
+}
+
+const STANDING_ORDERS_PATH: &str = "plans/standing-orders.md";
+
+/// The `status:` of a backlog row's frontmatter.
+fn row_status(text: &str) -> Option<String> {
+    let mut lines = text.lines();
+    (lines.next()? == "---").then_some(())?;
+    lines
+        .take_while(|l| *l != "---")
+        .find_map(|l| l.strip_prefix("status:"))
+        .map(|v| v.trim().trim_matches(['"', '\'']).to_owned())
+}
+
+fn read_standing_facts(
+    root: &Path,
+    started: &RefCell<BTreeSet<String>>,
+) -> Result<StandingFacts, sources::SourceError> {
+    let fail = |e: String| sources::SourceError(e);
+    let (driver, repo) = GitDriver::open_at(root)
+        .map_err(|e| fail(e.cause))?
+        .ok_or_else(|| fail("not-a-repository".into()))?;
+    let tip = trunk_tip(&driver, &repo).map_err(fail)?;
+    let blob = |paths: &[Vec<u8>]| -> Result<Vec<Option<String>>, sources::SourceError> {
+        Ok(driver
+            .read_paths_at(&repo, &tip, paths, 256 * 1024)
+            .map_err(|e| fail(e.cause))?
+            .into_iter()
+            .map(|read| match read.value {
+                PathValue::Blob(bytes) => String::from_utf8(bytes).ok(),
+                _ => None,
+            })
+            .collect())
+    };
+    // A project with no order file has no order; an unreadable one is a failed source.
+    let order = blob(&[STANDING_ORDERS_PATH.as_bytes().to_vec()])?
+        .remove(0)
+        .unwrap_or_default();
+    let wanted = standing_order_source::named_rows(&order);
+    let mut files: Vec<(String, Vec<u8>)> = Vec::new();
+    if !wanted.is_empty() {
+        let mut cursor = None;
+        loop {
+            let page = driver
+                .list_tree(&repo, &tip, b"plans/backlog/", cursor, 10_000)
+                .map_err(|e| fail(e.cause))?;
+            for entry in &page.entries {
+                let path = String::from_utf8_lossy(&entry.path).into_owned();
+                if let Some(id) = wanted
+                    .iter()
+                    .find(|id| path.starts_with(&format!("plans/backlog/{id}-")))
+                {
+                    files.push((id.clone(), entry.path.clone()));
+                }
+            }
+            match page.next_cursor {
+                Some(next) if !page.complete => cursor = Some(next),
+                _ => break,
+            }
+        }
+    }
+    let paths: Vec<Vec<u8>> = files.iter().map(|(_, p)| p.clone()).collect();
+    let rows = files
+        .iter()
+        .zip(blob(&paths)?)
+        .map(|((id, _), text)| {
+            (
+                id.clone(),
+                text.as_deref().and_then(row_status).unwrap_or_default(),
+            )
+        })
+        .collect();
+    let project = wake::Project::project(&HostProject {
+        root: root.to_path_buf(),
+    })
+    .ok_or_else(|| fail("project-unknown".into()))?;
+    let live_planners = role_holders()
+        .map_err(|_| fail("identity-unreadable".into()))?
+        .into_iter()
+        .filter(|s| s.project_id.as_deref() == Some(project.id.as_str()))
+        .flat_map(|s| s.roles)
+        .filter(|r| r.starts_with("head:planner-"))
+        .collect();
+    Ok(StandingFacts {
+        order,
+        rows,
+        live_planners,
+        lead_load: current_lead_load(root, started).map_err(fail)?,
+        max_leads: required_capacity(root, "supervisor.maxLeads").map_err(fail)?,
+    })
+}
+
 struct KeeperSnapshot<'a> {
     root: PathBuf,
     history: &'a KeeperHistory,
@@ -3189,7 +3295,10 @@ impl keeper::Snapshot for KeeperSnapshot<'_> {
             input: &owner_input,
         };
         // The trunk's settled discussions, read through the Git door each tick; unreadable is not empty.
-        let settled = if names.iter().any(|n| n == "discussions") {
+        let settled = if names
+            .iter()
+            .any(|n| n == "discussions" || n == "standing-orders")
+        {
             (|| {
                 let handle = wake::Project::project(&HostProject {
                     root: self.root.clone(),
@@ -3218,6 +3327,27 @@ impl keeper::Snapshot for KeeperSnapshot<'_> {
             (Err(e), _) => Err(e.clone()),
             (_, Err(_)) => Err(sources::SourceError("plans-unavailable".into())),
         };
+        let standing_facts = if names.iter().any(|n| n == "standing-orders") {
+            read_standing_facts(&self.root, self.started)
+        } else {
+            Err(sources::SourceError("not-configured".into()))
+        };
+        let standing = match (&standing_facts, &settled, plans.as_ref()) {
+            (Ok(facts), Ok((handle, settled)), Ok(plans)) => {
+                Ok(standing_order_source::StandingOrders {
+                    order: &facts.order,
+                    plans,
+                    rows: &facts.rows,
+                    settled,
+                    live_planners: &facts.live_planners,
+                    lead_load: facts.lead_load,
+                    max_leads: facts.max_leads,
+                    project_handle: handle,
+                })
+            }
+            (Err(e), _, _) | (_, Err(e), _) => Err(e.clone()),
+            (_, _, Err(_)) => Err(sources::SourceError("plans-unavailable".into())),
+        };
         let registered = names
             .iter()
             .map(|name| {
@@ -3233,6 +3363,10 @@ impl keeper::Snapshot for KeeperSnapshot<'_> {
                         .map_err(Clone::clone),
                     "questions" => Ok(&questions as &dyn sources::Source),
                     "discussions" => discussions
+                        .as_ref()
+                        .map(|s| s as &dyn sources::Source)
+                        .map_err(Clone::clone),
+                    "standing-orders" => standing
                         .as_ref()
                         .map(|s| s as &dyn sources::Source)
                         .map_err(Clone::clone),

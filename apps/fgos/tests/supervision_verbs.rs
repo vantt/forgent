@@ -2658,3 +2658,59 @@ fn a_land_catch_up_beside_a_paths_land_in_flight_waits_on_the_merge_slot_and_nei
         );
     }
 }
+
+#[test]
+fn a_wake_with_a_freed_lane_and_a_settled_input_named_by_the_standing_order_starts_one_planner_and_a_second_wake_none(
+) {
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: a_wake_with_a_freed_lane_and_a_settled_input_named_by_the_standing_order_starts_one_planner_and_a_second_wake_none: running under the fgOS gate");
+        return;
+    }
+    let config = WATCHER_CONFIG.replace(
+        "  defaultAction: none\n",
+        "  defaultAction: none\n  schedulingSources: [standing-orders]\n",
+    );
+    let scene = Scene::new("standing-order", &config);
+    // The machine has run a worker before: the lane pool holds its first seat, free.
+    let pool = scene.root.join("state/locks/lane");
+    fs::create_dir_all(&pool).unwrap();
+    fs::write(pool.join("0.lock"), "").unwrap();
+    let project = scene.project();
+    // The lane is free: the seed plan is done. The newest order names the seed's settled discussion.
+    let plan = project.join(format!("plans/{PLAN}/plan.md"));
+    let body = fs::read_to_string(&plan).unwrap();
+    fs::write(&plan, body.replace("status: ready\n", "status: done\n")).unwrap();
+    fs::write(
+        project.join("plans/standing-orders.md"),
+        "# Standing owner orders\n\n## 2026-12-08 10:00: plan the demo\n\n1. Plan `ds-aaaaaaaaaa`.\n",
+    )
+    .unwrap();
+    git(&project, &["add", "-f", "."]);
+    git(
+        &project,
+        &["commit", "-q", "-m", "free the lane and record the order"],
+    );
+    git(&project, &["push", "-q", "origin", "main"]);
+
+    let planner_starts = |scene: &Scene| {
+        scene
+            .payload_calls()
+            .into_iter()
+            .filter(|call| call[0] == "session" && call[1] == "start" && call[2] == "planner")
+            .collect::<Vec<_>>()
+    };
+    scene.data(&["supervisor", "wake", "--json"]);
+    assert_eq!(
+        planner_starts(&scene),
+        vec![serde_json::json!([
+            "session",
+            "start",
+            "planner",
+            "--name",
+            "demo-ds-aaaaaaaaaa-demo",
+            "--json"
+        ])]
+    );
+    scene.data(&["supervisor", "wake", "--json"]);
+    assert_eq!(planner_starts(&scene).len(), 1);
+}

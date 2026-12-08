@@ -14,8 +14,8 @@ watcher:
   reviewIntervalSec: 86400
   # @fgos:doc How many tick intervals may pass without a tick before the watcher counts as overdue. In ticks. Minimum: 1. Maximum: 100. Default: 3.
   overdueFactor: 3
-  # @fgos:doc Scheduling record sources read by the keeper. A failed source is reported and skipped. Default: ["plans","workflow-cases","questions","discussions"].
-  schedulingSources: [plans, workflow-cases, questions, discussions]
+  # @fgos:doc Scheduling record sources read by the keeper. A failed source is reported and skipped. Default: ["plans","workflow-cases","questions","discussions","standing-orders"].
+  schedulingSources: [plans, workflow-cases, questions, discussions, standing-orders]
   # @fgos:doc Seconds a conversation head may sit idle in its pane before the keeper retires it with reason sleep. Minimum: 60. Default: 43200.
   conversationSleepMaxSec: 43200
   # @fgos:doc Personas that talk with a person and so may sit idle in their pane up to conversationSleepMaxSec. Default: ["secretary","shaper"].
