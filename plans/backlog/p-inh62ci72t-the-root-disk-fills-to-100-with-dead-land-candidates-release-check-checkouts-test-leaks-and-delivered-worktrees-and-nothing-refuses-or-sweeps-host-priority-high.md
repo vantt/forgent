@@ -6,6 +6,8 @@ priority: P1
 area: host-runtime
 created: 2026-12-08
 createdBy: secretary:fgos-3ew2@fg-server2
+planner: head:planner-p-inh62ci72t
+host: fg-server2-jdp2bv
 ---
 
 # Why
