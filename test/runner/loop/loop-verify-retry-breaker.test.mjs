@@ -7,7 +7,7 @@ import { execFileSync } from 'node:child_process';
 import { moveWork, listWork, readRawEvents, readyWork, recordClaimAttempt } from '../../../src/state/store.mjs';
 import { removeWorktree, branchNameFor } from '../../../src/runner/worktree.mjs';
 import { unitRuns } from '../loop-worker-fixture.helper.mjs';
-import { readFrictionRecords, runOnce, noLog, seedItem, writeCommittingExecutor, writeChunkyCommittingExecutor, writeNoChangeExecutor, writeFlakyThenFixingExecutor, configFor, branchExists, countRuns, plantCommit, fileAtRef, setup } from './loop-fixture.helper.mjs';
+import { readFrictionRecords, runOnce, noLog, seedItem, writeCommittingExecutor, writeChunkyCommittingExecutor, writeNoChangeExecutor, writeFlakyThenFixingExecutor, DUMMY_CONFIG, configFor, branchExists, countRuns, plantCommit, fileAtRef, setup } from './loop-fixture.helper.mjs';
 
 // --- verify-miss: retry then park ----------------------------------------
 

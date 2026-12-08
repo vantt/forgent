@@ -41,10 +41,11 @@ export const runOnce = (options) => loopRunOnce(withConfinedConfig(options));
 export const runWatch = (options) => loopRunWatch(withConfinedConfig(options));
 
 // Fake executors only — every "worker" spawned here is a node script this
-// file writes into a mkdtemp directory. Every test builds its own
-// disposable git repo (git init in mkdtemp) with its own `.fgos/` inside
-// it; nothing here ever creates a worktree, a branch, or a `.fgos/` entry
-// in THIS repo (forgent itself).
+// shared helper writes into a mkdtemp directory on behalf of the eight loop
+// test files (test/runner/loop.test.mjs and the seven topic files under
+// test/runner/loop/). Every test builds its own disposable git repo (git init
+// in mkdtemp) with its own `.fgos/` inside it; nothing here ever creates a
+// worktree, a branch, or a `.fgos/` entry in THIS repo (forgent itself).
 
 export const noLog = () => {};
 

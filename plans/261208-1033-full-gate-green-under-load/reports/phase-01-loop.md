@@ -60,3 +60,35 @@ Consequences:
 
 `node scripts/run-tests.mjs test/runner/loop.test.mjs test/runner/loop/*.test.mjs` twice, once beside
 `cargo test --workspace` at `--test-concurrency=6`; record per-file seconds and the scout case's errno.
+
+## Land-gate host run (land ticket c-904628-1796706849984)
+
+The land gate ran on the host, outside confinement. `test/runner/loop/loop-verify-retry-breaker.test.mjs`: 174 of 175
+cases passed; total gate duration 252.6 s. The one failure was a `ReferenceError: DUMMY_CONFIG is not defined` at case
+`worker-spawn-fail: an executor the operating system cannot start -> retry per matrix, then park to blocked`
+(line 139) — a split defect, not a test defect: the file used `DUMMY_CONFIG` but its import from
+`./loop-fixture.helper.mjs` (line 10) did not name it, while the helper already exported it.
+
+## Split-import repair
+
+Fixed in this unit, tests only — no test body changed, nothing skipped, retried or weakened:
+
+- `test/runner/loop/loop-verify-retry-breaker.test.mjs`: added `DUMMY_CONFIG` to the `./loop-fixture.helper.mjs` import.
+- Every other free identifier was checked by a real scan, not by eye. Command (from the repo root):
+  `node /tmp/fgos-work/free-idents.mjs` — an espree parse of each file plus `eslint-scope` analysis, taking the
+  `global` scope's `through` references as free identifiers, intersected with the top-level names (imports and
+  top-level declarations) of `git show d2ff6f4477:test/runner/loop.test.mjs`. Result after the fix: `RESULT: no gaps`
+  across `test/runner/loop.test.mjs`, all seven `test/runner/loop/*.test.mjs` and `loop-fixture.helper.mjs`; the only
+  free names left are ECMAScript globals (`JSON`, `process`, `Date`, `Object`, `String`, `parseInt`, `RegExp`, ...).
+  Before the fix the scan reported exactly one gap: `loop-verify-retry-breaker.test.mjs: MISSING-FROM-ORIGINAL
+  DUMMY_CONFIG @ line 145`. Names inside generated worker-script string literals are not parsed as code, so they
+  cannot appear in this result. A second check confirmed every name each file imports from `loop-fixture.helper.mjs`
+  is actually exported by it.
+- Two stale comments corrected: `test/runner/loop/loop-fixture.helper.mjs:43-44` said every worker is a script "this
+  file writes" — it is the shared helper for eight files; `test/runner/loop/loop-discovery-dispatch.test.mjs:22`
+  pointed at `writeDiscoveringExecutor`, which now lives in `loop-discovery-capture-watch.test.mjs`.
+
+Re-run inside this still-confined producer: `node --check` passes on all nine files, and the `worker-spawn-fail` case
+no longer fails on `DUMMY_CONFIG` — it reaches the loop and fails only on this sandbox's own
+`nested-write-from-confined-worker` refusal (exit 4), the same confinement limit recorded under "Not proven" above.
+The host-side pass/fail of these 175 cases is therefore still unmeasured from here.

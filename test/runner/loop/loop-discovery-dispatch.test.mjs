@@ -19,8 +19,9 @@ import { runOnce, noLog, seedItem, configFor, setup } from './loop-fixture.helpe
 
 /** A worker dispatched at stage 'discovery' that commits a research file
  * and, when `verdictBody` is given, emits a single `fgos-verdict` fence
- * carrying it — mirrors `writeDiscoveringExecutor`'s shape for the sibling
- * `fgos-discovered` channel, one fence format down. Omitting `verdictBody`
+ * carrying it — mirrors `writeDiscoveringExecutor`'s shape
+ * (loop-discovery-capture-watch.test.mjs) for the sibling `fgos-discovered`
+ * channel, one fence format down. Omitting `verdictBody`
  * simulates a worker that committed real research but never reported a
  * verdict (the malformed/absent-fence case). */
 function writeDiscoveryVerdictExecutor(scriptDir, counterFile, verdictBody) {
