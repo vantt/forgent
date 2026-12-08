@@ -62,6 +62,7 @@ footprint:
   - apps/fgos/src/wiring/unit_run_host/tests/mod.rs
   - apps/fgos/src/wiring/unit_run_host/tests/run_unit.rs
   - .fgos/config.yaml
+  - packages/process/rust/src/platform/linux.rs
 lead: head:lead-forgent-261208-1033-full-g-42050
 host: fg-server2-jdp2bv
 ---
@@ -184,12 +185,12 @@ No new component, door or contract: every change extends an existing owner in pl
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [loop test split and load-proof fixtures](phase-01-loop-test-split.md) | - | test/runner/loop.test.mjs, test/runner/loop-worker-fixture.helper.mjs, test/runner/loop/** | 1 | parked |
-| 2 | [holder-lock under load](phase-02-holder-lock-under-load.md) | - | test/holder-lock/**, packages/holder-lock/rust/** | 1 | parked |
-| 3 | [confined runs, host interrupt and mailbox routes under load](phase-03-confined-mailbox-interrupt.md) | - | test/scripts/mailbox-live-confined.test.mjs, apps/fgos/tests/mailbox_routes.rs, apps/fgos/tests/cli_tests.rs, packages/execution/engine/src/confinement/** | 1 | parked |
+| 1 | [loop test split and load-proof fixtures](phase-01-loop-test-split.md) | - | test/runner/loop.test.mjs, test/runner/loop-worker-fixture.helper.mjs, test/runner/loop/** | 1 | running |
+| 2 | [holder-lock under load](phase-02-holder-lock-under-load.md) | - | test/holder-lock/**, packages/holder-lock/rust/**, `packages/process/rust/src/platform/linux.rs` | 1 | running |
+| 3 | [confined runs, host interrupt and mailbox routes under load](phase-03-confined-mailbox-interrupt.md) | - | test/scripts/mailbox-live-confined.test.mjs, apps/fgos/tests/mailbox_routes.rs, apps/fgos/tests/cli_tests.rs, packages/execution/engine/src/confinement/** | 1 | running |
 | 4 | [clean gate environment and a gate seat that names its holder](phase-04-gate-env-and-seat.md) | - | packages/run-supervisor/rust/src/head_request.rs, packages/run-supervisor/rust/tests/head_request.rs, packages/run-supervisor/rust/tests/gate_*.rs, packages/git/rust/src/worktree.rs, packages/git/rust/tests/worktree.rs, docs/platform/run-supervisor/spec.md | 1 | done |
 | 5 | [land refuses an unrunnable --test path and a red cheap gate early](phase-05-land-test-path.md) | - | packages/supervision/rust/src/land.rs, packages/supervision/rust/tests/land*.rs, docs/platform/supervision/spec.md, `apps/fgos/src/wiring/supervision.rs`, `apps/fgos/src/wiring/dispatch_subs/tests.rs`, `apps/fgos/src/wiring/unit_run_host/mod.rs`, `apps/fgos/src/wiring/unit_run_host/tests/mod.rs`, `apps/fgos/src/wiring/unit_run_host/tests/run_unit.rs` | 1 | done |
-| 6 | [fgctl fixtures: own PID namespace and explicit modes](phase-06-fgctl-fixtures.md) | - | test/rust-host/fgctl-upgrade.test.mjs, test/rust-host/fgctl-init-download-sources.test.mjs, test/rust-host/fgctl-init.test.mjs, test/runner/dispatch.test.mjs | 1 | parked |
+| 6 | [fgctl fixtures: own PID namespace and explicit modes](phase-06-fgctl-fixtures.md) | - | test/rust-host/fgctl-upgrade.test.mjs, test/rust-host/fgctl-init-download-sources.test.mjs, test/rust-host/fgctl-init.test.mjs, test/runner/dispatch.test.mjs | 1 | done |
 | 7 | [a writer unit cannot pass with unparsable source](phase-07-unit-pass-syntax.md) | - | packages/execution/engine/src/unit_run/**, packages/execution/engine/tests/unit_run.rs | 1 | done |
 | 8 | [lead close step makes a branch land-ready](phase-08-lead-close-step.md) | - | core/skills/fgos-lead/**, `domains/coding/AGENTS.md`, `.agents/skills/fgos-lead/SKILL.md`, `plugins/fgOS/skills/fgos-lead/SKILL.md` | 1 | done |
 | 9 | [backlog reconciliation green](phase-09-backlog-reconciliation.md) | - | docs/history/backlog-execution-reconciliation/RECONCILIATION.md | 1 | done |

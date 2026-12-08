@@ -1,7 +1,5 @@
 # Phase 2: holder-lock under load
 
-Parked: code landed (762cb29ba1) and cargo multiprocess passed 20/20; the Node borrow 20-run loop refuses lock-driver-unavailable from the confined lead seat; lifts: q-7ecqswecdn (an unconfined lead:SUPERVISOR seat on fg-server2).
-
 Row: p-llul5d2tzw (npm 1513 "holder-lock 2000ms kill wait"; cargo multiprocess predecessor gate).
 
 ## Inputs

@@ -1,7 +1,5 @@
 # Phase 3: confined runs, host interrupt and mailbox routes under load
 
-Parked: the 20x confined/mailbox/interrupt load loops need an unconfined seat (owner answer q-5gejrw2neo A); lifts: q-7ecqswecdn (an unconfined lead:SUPERVISOR seat on fg-server2).
-
 Rows: p-vqwpkam4be, p-wwegrs5c6e, p-llul5d2tzw (cargo interrupt test, mailbox_* `ssh-keygen-missing`),
 p-lkankv25yz (`questions_head.rs` lock-busy case).
 
