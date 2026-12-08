@@ -49,6 +49,7 @@ the YAML door (`src/util/yaml.mjs`), never a private parser.
 | `host` | Identity machine id (2-63 of `a-z0-9-`) | optional placement. On `ready`, only that machine may run the plan (another machine holds it `held-other-machine:<host>`); with no `host`, the first machine whose admission push reaches origin claims it. On `running`, written by admission in the same commit as `lead` and `base`; a land that changes `host` on a running plan is refused `host-change-refused`. The check warns, never errors, when Identity does not know the machine |
 | `lead` | Identity role string, e.g. `lead:S6A` or `head:lead-<handle>-<plan>` | the role of the lead that runs the plan; written in the same commit that sets `status: running`. Required when `status: running` (the check fails if a `running` plan lacks it); the supervisor holds a running plan with no `lead` and never restarts it |
 | `source` | list of strings | the DISCUSSION.md path and/or backlog ids the plan answers |
+| `keepOpen` | list of backlog ids | optional: the source rows the plan keeps open at close; the land door leaves them untouched while it closes every other cited row. A `done` plan created on or after 2026-12-09 lists here every source row its closing report names under `## Named debt` (section 3); the check fails it otherwise |
 | `created` | `YYYY-MM-DD` | |
 
 Status meanings: `draft` being written or blocked on an owner answer; `ready` passed the
@@ -93,6 +94,10 @@ Headings (any level) for each, in this order:
    (five-part form of [owner-communication.md](owner-communication.md)) (every question with options carries `parts.default`: what the asker does, and when, if no answer comes) and list the `q-` ids here,
    each with its headline. Decide whatever the evidence settles (Rule: product-priority-order, in AGENTS.md; set in .fgos/instructions/effective/rules.json, priority 2).
 8. **Risks and rollback**: failure modes and the single revert path.
+
+A closing report (`reports/*closing*.md` in the plan directory) lists debt the plan leaves under a `## Named debt`
+heading, one list item per debt, each naming the source row by its backlog id. Every source row so named belongs in
+`keepOpen` before the plan is `done`; a plan with no closing report or no such heading is not checked.
 
 ### Unattended run section
 
