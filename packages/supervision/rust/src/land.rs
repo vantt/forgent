@@ -50,7 +50,9 @@ const OBJECT_LIMIT: usize = 32 * 1024 * 1024;
 pub struct LandCommand {
     pub branch: Option<String>,
     pub paths: Option<Vec<String>>,
-    /// Test paths given to a gate that uses `{tests}`.
+    /// Test paths given to a gate that uses `{tests}`. Each one must be a relative path inside the
+    /// candidate (`land-test-unknown`) and a file every `{tests}` gate's own runner accepts
+    /// (`land-test-unrunnable`), both judged before any gate runs.
     ///
     /// Gates also support the `{plans}` placeholder, rendered as `--plan '<dir>'` pairs for
     /// qualifying plan directories (a directory under `plans/` containing a `plan.md` with a changed
@@ -158,6 +160,65 @@ fn package_name(manifest: &str) -> Option<String> {
         }
     }
     None
+}
+
+/// The program a gate command runs and its argument words: the first word after any leading
+/// `VAR=value` assignments and a leading `env`, with the directory and `.exe` stripped, together
+/// with the remaining words of the command. `None` when the command names no word at all.
+fn gate_program(run: &str) -> Option<(String, Vec<&str>)> {
+    let is_assignment = |word: &str| match word.split_once('=') {
+        Some((name, _)) => {
+            !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+        }
+        None => false,
+    };
+    let mut words = run.split_whitespace();
+    let mut program = words.next()?;
+    while program == "env" || is_assignment(program) {
+        program = words.next()?;
+    }
+    let unquoted = program.trim_matches('\'').trim_matches('"');
+    let name = Path::new(unquoted).file_name()?.to_str()?;
+    Some((
+        name.strip_suffix(".exe").unwrap_or(name).to_owned(),
+        words.collect(),
+    ))
+}
+
+/// The test-file suffixes a runner program accepts, read from the gate's own command instead of a
+/// list kept anywhere else: `node` runs `.mjs`, `.js`, `.cjs`, `.ts`, `.mts` and `.cts` modules
+/// (Node 22.18+/23.6+ native type stripping). A `node` command carrying a loader flag (`--import`,
+/// `--loader`, `--experimental-loader`, `-r`, `--require`, in `=value` or separate-value form), or
+/// any program this door does not know, names no rule, so its test paths are only checked for
+/// existence.
+fn program_test_suffixes(program: &str, args: &[&str]) -> Option<&'static [&'static str]> {
+    const NODE_LOADER_FLAGS: &[&str] = &[
+        "--import",
+        "--loader",
+        "--experimental-loader",
+        "-r",
+        "--require",
+    ];
+    match program {
+        "node" => {
+            let has_loader = args
+                .iter()
+                .map(|w| w.trim_matches('\'').trim_matches('"'))
+                .take_while(|w| *w != "--")
+                .any(|w| {
+                    NODE_LOADER_FLAGS.iter().any(|flag| {
+                        w.strip_prefix(flag)
+                            .is_some_and(|rest| rest.is_empty() || rest.starts_with('='))
+                    })
+                });
+            if has_loader {
+                None
+            } else {
+                Some(&[".mjs", ".js", ".cjs", ".ts", ".mts", ".cts"])
+            }
+        }
+        _ => None,
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -901,6 +962,20 @@ fn ref_name(text: &str) -> Result<RefName, LandRefusal> {
     RefName::parse(text).map_err(|e| refuse("land-request-invalid", format!("{text}: {e}")))
 }
 
+/// The repair for a failing check-mode gate: its configured command with the `--check` argument removed.
+/// A gate without a `--check` token has none.
+fn check_repair_command(run: &str) -> Option<String> {
+    if !run.split_whitespace().any(|t| t == "--check") {
+        return None;
+    }
+    Some(
+        run.split_whitespace()
+            .filter(|t| *t != "--check")
+            .collect::<Vec<_>>()
+            .join(" "),
+    )
+}
+
 fn shell_quote(text: &str) -> String {
     format!("'{}'", text.replace('\'', "'\\''"))
 }
@@ -1543,17 +1618,62 @@ impl Lander<'_> {
             .map_err(|e| refuse("land-request-invalid", e.to_string()))
     }
 
-    fn check_tests(&self, root: &Path, tests: &[String]) -> Result<(), LandRefusal> {
+    /// Refuse a `--test` path before any gate runs: the candidate must hold it (`land-test-unknown`),
+    /// and a file it holds must be one every `{tests}` gate that runs for it can hand to its runner
+    /// (`land-test-unrunnable`). Each gate's own command says which suffixes those are, so a `.rs`
+    /// path given to a `node` gate is named here instead of after a whole land cycle. When `changed`
+    /// is given, gates whose `when` globs skip the candidate are skipped here too; on `--paths` lands
+    /// `writes` is not assembled yet before door writes, so `None` judges every `{tests}` gate. A
+    /// gate whose runner this door does not know, or a `node` command carrying a loader flag, names
+    /// no rule, so it cannot refuse a path; a path the candidate does not hold, and a directory, are
+    /// judged by existence alone.
+    fn check_tests(
+        &self,
+        root: &Path,
+        changed: Option<&[String]>,
+        tests: &[String],
+    ) -> Result<(), LandRefusal> {
+        let mut runners = Vec::new();
+        for gate in &self.config.gates {
+            if !gate.run.contains("{tests}") {
+                continue;
+            }
+            if let Some(changed) = changed {
+                if !self.any_matches(changed, &gate.when)? {
+                    continue;
+                }
+            }
+            if let Some(suffixes) = gate_program(&gate.run)
+                .and_then(|(program, args)| program_test_suffixes(&program, &args))
+            {
+                runners.push(suffixes);
+            }
+        }
         for t in tests {
             let p = Path::new(t);
             let plain = !p.is_absolute()
                 && p.components()
                     .all(|c| matches!(c, std::path::Component::Normal(_)));
-            if !plain || !root.join(p).exists() {
+            let at = root.join(p);
+            if !plain || !at.exists() {
                 return Err(refuse(
                     "land-test-unknown",
                     format!("{t} is not in {}", root.display()),
                 ));
+            }
+            if !at.is_file() {
+                continue;
+            }
+            for accepted in &runners {
+                if !accepted.iter().any(|suffix| t.ends_with(suffix)) {
+                    return Err(refuse(
+                        "land-test-unrunnable",
+                        format!(
+                            "{t}: the gate that runs {{tests}} accepts only {}",
+                            accepted.join(", ")
+                        ),
+                    ));
+                }
             }
         }
         Ok(())
@@ -1618,7 +1738,17 @@ impl Lander<'_> {
                 .replace("{plans}", &quoted_plans)
                 .replace("{base}", &quoted_base)
                 .replace("{crates}", &quoted_crates);
-            let output = self.run_logged(cwd, &command, &gate.run, id, "land-gate-failed")?;
+            let output = self
+                .run_logged(cwd, &command, &gate.run, id, "land-gate-failed")
+                .map_err(|mut refusal| {
+                    // Only a gate that ran and exited non-zero seals a log; a spawn or log-open failure has none.
+                    let ran_and_failed = refusal.gate_log.is_some();
+                    if let Some(repair) = check_repair_command(&gate.run).filter(|_| ran_and_failed)
+                    {
+                        refusal.detail = format!("{}\nrepair: {repair}", refusal.detail);
+                    }
+                    refusal
+                })?;
             passed.reports.extend(
                 output
                     .lines()
@@ -2148,7 +2278,7 @@ impl Lander<'_> {
             let candidate_oid = oid_of(p.repo, &candidate.candidate)?;
             self.require_plan_marker_kept(target, &candidate_oid)?;
             let changed = self.changed_paths(target, &candidate_oid)?;
-            self.check_tests(&candidate.worktree, &command.tests)?;
+            self.check_tests(&candidate.worktree, Some(&changed), &command.tests)?;
             let mut passed = GatesPassed::default();
             self.run_gates(
                 &candidate.worktree,
@@ -2290,7 +2420,7 @@ impl Lander<'_> {
         let candidate_oid = oid_of(p.repo, &candidate.candidate)?;
         self.require_plan_marker_kept(target, &candidate_oid)?;
         let changed = self.changed_paths(target, &candidate_oid)?;
-        self.check_tests(&candidate.worktree, &command.tests)?;
+        self.check_tests(&candidate.worktree, Some(&changed), &command.tests)?;
         let passed = match reused {
             Some(passed) => passed,
             None => {
@@ -3197,7 +3327,7 @@ impl Lander<'_> {
     ) -> Result<Option<LandOutcome>, LandRefusal> {
         let p = self.ports;
         self.sync_target(target, held)?;
-        self.check_tests(p.repo.trusted_main_root(), &command.tests)?;
+        self.check_tests(p.repo.trusted_main_root(), None, &command.tests)?;
         let tip = self
             .resolve(dest)?
             .ok_or_else(|| refuse("land-target-unknown", format!("{dest} is absent")))?;

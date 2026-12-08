@@ -517,7 +517,7 @@ fn land_command(call: &Call) -> Result<LandCommand, CategorisedRefusal> {
         message: message.unwrap_or_else(|| format!("land {}", branch.as_deref().unwrap_or(""))),
         branch,
         paths,
-        tests: list_of(call, "test")?,
+        tests: repeated_list_of(call, "test")?,
         footprint: (!footprint.is_empty()).then_some(footprint),
         target: call.value("target").map_err(validation)?,
         squash: call.switch("squash").map_err(validation)?,
@@ -5817,5 +5817,37 @@ mod tests {
         assert!(refuse_done_while_release_runs(&root, role).is_ok());
         drop(held);
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_land_call_with_repeated_test_flags_keeps_every_test_path() {
+        let argv = |tokens: &[&str]| {
+            tokens
+                .iter()
+                .map(std::ffi::OsString::from)
+                .collect::<Vec<_>>()
+        };
+        let repeated = Call::new(&argv(&[
+            "land",
+            "feature",
+            "--test",
+            "tests/one.test.mjs",
+            "--test",
+            "tests/two.test.mjs",
+        ]));
+        assert_eq!(
+            land_command(&repeated).unwrap().tests,
+            vec!["tests/one.test.mjs", "tests/two.test.mjs"]
+        );
+        let comma_joined = Call::new(&argv(&[
+            "land",
+            "feature",
+            "--test",
+            "tests/one.test.mjs,tests/two.test.mjs",
+        ]));
+        assert_eq!(
+            land_command(&comma_joined).unwrap().tests,
+            vec!["tests/one.test.mjs", "tests/two.test.mjs"]
+        );
     }
 }

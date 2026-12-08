@@ -583,6 +583,35 @@ fn a_failing_gate_refuses_and_publishes_nothing() {
 }
 
 #[test]
+fn a_red_check_gate_stops_the_gates_after_it_and_names_its_repair_without_check() {
+    let f = Fixture::new();
+    f.topic("topic", &[("a", "incoming\n")]);
+    let marker = f.temp.join("expensive-gate-ran");
+    let red = "sh -c 'echo needs formatting >&2; exit 1' --check";
+    let cfg = config(vec![
+        gate(red),
+        gate(&format!("touch {}", marker.display())),
+    ]);
+    let refusal = f.land(&branch("topic"), &cfg).unwrap_err();
+    assert_eq!(refusal.code, "land-gate-failed");
+    assert!(refusal.detail.contains(red));
+    assert!(refusal
+        .detail
+        .contains("\nrepair: sh -c 'echo needs formatting >&2; exit 1'"));
+    assert!(!refusal
+        .detail
+        .contains("repair: sh -c 'echo needs formatting >&2; exit 1' --check"));
+    assert!(!marker.exists(), "the expensive gate ran after a red one");
+
+    // A red gate without a `--check` token names no repair.
+    f.topic("topic2", &[("b", "incoming\n")]);
+    let plain = config(vec![gate("echo boom >&2; exit 1")]);
+    let refusal = f.land(&branch("topic2"), &plain).unwrap_err();
+    assert_eq!(refusal.code, "land-gate-failed");
+    assert!(!refusal.detail.contains("repair:"));
+}
+
+#[test]
 fn a_failing_gate_names_its_failing_test_keeps_the_full_log_and_settles_its_own_operation() {
     let f = Fixture::new();
     f.topic("topic", &[("a", "incoming\n")]);
@@ -953,6 +982,63 @@ fn a_tests_gate_receives_the_test_paths_and_an_unknown_test_is_refused() {
     let mut cmd = branch("topic2");
     cmd.tests = vec!["no-such-test".into()];
     assert_eq!(f.land(&cmd, &cfg).unwrap_err().code, "land-test-unknown");
+}
+
+#[test]
+fn a_test_path_the_tests_gate_cannot_run_is_refused_by_name_before_any_gate_runs() {
+    let f = Fixture::new();
+    f.topic(
+        "topic",
+        &[
+            ("thing.rs", "// a rust file, not a node module\n"),
+            ("cases.mjs", "// a node module\n"),
+            ("cases.ts", "// a typescript module\n"),
+        ],
+    );
+    let marker = f.temp.join("gate-ran");
+    // The gate's own command names the runner, so the door reads the rule from it: past the leading
+    // `env` and its assignment, `node` without a loader flag takes `.mjs`, `.js`, `.cjs`, `.ts`,
+    // `.mts` or `.cts`.
+    let cfg = config(vec![gate(&format!(
+        "env LAND_GATE_ENV=1 node -e \"require('fs').appendFileSync('{}', 'ran\\n')\" {{tests}}",
+        marker.display()
+    ))]);
+    let remote_before = f.remote_tip();
+    let mut cmd = branch("topic");
+    cmd.tests = vec!["thing.rs".into()];
+    let refusal = f.land(&cmd, &cfg).unwrap_err();
+    assert_eq!(refusal.code, "land-test-unrunnable");
+    assert!(refusal.detail.contains("thing.rs"), "{}", refusal.detail);
+    assert!(refusal.detail.contains(".mjs"), "{}", refusal.detail);
+    assert!(!marker.exists(), "a gate ran before the path was judged");
+    assert_eq!(f.remote_tip(), remote_before);
+
+    // The same command accepts `.mjs` and `.ts` modules it can run, so the refusal is the path, not the gate.
+    let mut cmd = branch("topic");
+    cmd.tests = vec!["cases.mjs".into(), "cases.ts".into()];
+    f.land(&cmd, &cfg).unwrap();
+    assert_eq!(fs::read_to_string(&marker).unwrap(), "ran\n");
+
+    // A loader flag lets `node` run other suffixes (such as `.tsx`), so the gate names no rule.
+    f.topic("topic_loader", &[("cases.tsx", "// a tsx module\n")]);
+    let loader_cfg = config(vec![gate(&format!(
+        "node --import data:text/javascript, -e \"require('fs').appendFileSync('{}', 'loader\\n')\" {{tests}}",
+        marker.display()
+    ))]);
+    let mut cmd = branch("topic_loader");
+    cmd.tests = vec!["cases.tsx".into()];
+    f.land(&cmd, &loader_cfg).unwrap();
+    assert_eq!(fs::read_to_string(&marker).unwrap(), "ran\nloader\n");
+
+    // A `{tests}` gate whose `when` globs skip the branch's changed files does not judge its `--test` paths.
+    f.topic("topic_when", &[("only.rs", "// only rust changed\n")]);
+    let when_cfg = config(vec![
+        gate_when("node -e \"process.exit(1)\" {tests}", &["web/**"]),
+        gate("true"),
+    ]);
+    let mut cmd = branch("topic_when");
+    cmd.tests = vec!["only.rs".into()];
+    f.land(&cmd, &when_cfg).unwrap();
 }
 
 fn crates_gate_config(out_file: &Path, pass: bool) -> LandConfig {
