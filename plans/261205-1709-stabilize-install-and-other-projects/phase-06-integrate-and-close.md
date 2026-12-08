@@ -1,6 +1,6 @@
 # Phase 6: Integrate, gate, close the rows
 
-Parked: phases 1-5 are integrated on branch `stabilize-install-and-other-projects/w1` (tip `cf7636ff01`); its release check `c-7485-1796714346256` went red only from a full disk (ENOSPC; 7.1 GB free on 2026-12-08 14:53, the gate needs about 25 GB for 35 minutes); lifts: q-bnunzqxgqo
+Parked: phases 1-5 are on main (`cb2f0672fb`, land sup/w1-merge-main); the full gate on that tip, release check `c-1960-1796725314399` (2026-12-08 17:21-17:58), went red from the environment only: cargo failed with ENOSPC (6.4 GB free at its end) and npm test timed out with one load-timing failure in `test/runner/claim-lock-window.test.mjs`, a file this plan does not touch. Rows stay `proposed` until the gate is green; lifts: supervisor (disk space on fg-server2)
 
 Capability: `code:test`. Depends on phases 1-5.
 
