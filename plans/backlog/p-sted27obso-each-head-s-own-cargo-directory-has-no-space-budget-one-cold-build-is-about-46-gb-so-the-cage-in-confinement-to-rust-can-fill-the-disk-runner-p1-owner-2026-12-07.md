@@ -1,7 +1,7 @@
 ---
 id: p-sted27obso
 title: "Each head's own cargo directory has no space budget: one cold build is about 46 GB, so the cage in confinement-to-rust can fill the disk (runner, P1; owner 2026-12-07)"
-status: proposed
+status: done
 priority: P1
 area: runner
 created: 2026-12-07

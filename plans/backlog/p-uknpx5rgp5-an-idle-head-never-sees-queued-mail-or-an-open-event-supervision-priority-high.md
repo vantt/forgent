@@ -1,7 +1,7 @@
 ---
 id: p-uknpx5rgp5
 title: An idle head never sees queued mail or an open event (supervision, priority high)
-status: proposed
+status: done
 priority: P1
 area: supervision
 created: 2026-12-08

@@ -1,9 +1,15 @@
 ---
 contract: plan-v1
 title: "Unblock land and the gate: a full disk is refused and swept, heads' build directories have a budget, a land or gate run is not lost to a bad test path, a missing format, a trap in the gate environment, a flaky test, an unreadable seat refusal, an idle head or a plan started twice"
-status: draft
+status: done
 priority: P1
 blockedBy: []
+keepOpen:
+  - p-llul5d2tzw
+  - p-oltzcvhioi
+  - p-r6xet7742u
+  - p-uasaspfcmd
+  - p-zeudjtunww
 footprint:
   - plans/261208-1153-land-gate-blockers-group1/**
   - apps/fgos/src/wiring/supervision.rs

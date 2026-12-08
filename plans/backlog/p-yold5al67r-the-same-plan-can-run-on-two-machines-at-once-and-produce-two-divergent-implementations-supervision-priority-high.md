@@ -1,7 +1,7 @@
 ---
 id: p-yold5al67r
 title: The same plan can run on two machines at once and produce two divergent implementations (supervision, priority high)
-status: proposed
+status: done
 priority: P1
 area: supervision
 created: 2026-12-08
