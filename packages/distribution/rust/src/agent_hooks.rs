@@ -1047,11 +1047,41 @@ fn write_file(path: &Path, bytes: &[u8]) -> Result<(), AgentHooksError> {
     Ok(())
 }
 
-fn write_json_pretty(path: &Path, value: &Value) -> Result<(), AgentHooksError> {
+fn json_pretty_bytes(path: &Path, value: &Value) -> Result<Vec<u8>, AgentHooksError> {
     let mut text =
         serde_json::to_string_pretty(value).map_err(|e| io_err(path)(io::Error::other(e)))?;
     text.push('\n');
-    write_file(path, text.as_bytes())
+    Ok(text.into_bytes())
+}
+
+fn write_json_pretty(path: &Path, value: &Value) -> Result<(), AgentHooksError> {
+    write_file(path, &json_pretty_bytes(path, value)?)
+}
+
+/// Copies the file at `path` to a timestamped sibling (`<name>.fgos-backup-<unix seconds>`, with `-N` when that
+/// name is taken) before a rewrite. Nothing is copied when there is no file or the rewrite changes no byte.
+fn backup_beside(path: &Path, new_bytes: &[u8]) -> Result<Option<PathBuf>, AgentHooksError> {
+    let target = write_target(path);
+    match std::fs::read(&target) {
+        Ok(old) if old != new_bytes => {}
+        _ => return Ok(None),
+    }
+    fgos_config::repair::copy_beside(&target)
+        .map(Some)
+        .map_err(io_err(&target))
+}
+
+fn write_file_backed(path: &Path, bytes: &[u8]) -> Result<Option<PathBuf>, AgentHooksError> {
+    let backup = backup_beside(path, bytes)?;
+    write_file(path, bytes)?;
+    Ok(backup)
+}
+
+fn write_json_pretty_backed(
+    path: &Path,
+    value: &Value,
+) -> Result<Option<PathBuf>, AgentHooksError> {
+    write_file_backed(path, &json_pretty_bytes(path, value)?)
 }
 
 fn hooks_of(entry: &Value) -> Option<&Vec<Value>> {
@@ -1227,10 +1257,14 @@ fn install_group_row(config: &mut Map<String, Value>, row: &HookRow) -> bool {
 // ---------------------------------------------------------------------------------------------------------
 
 /// What an install of one CLI's hooks did.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct InstallResult {
     pub wired: bool,
+    /// Whether this install wrote a file (a hook file or a shell pin); false when everything was already in place.
+    /// Not part of the recorded result shape.
+    #[serde(skip)]
+    pub written: bool,
     /// `Some("malformed")` when an existing file was skipped.
     pub skipped_existing: Option<&'static str>,
     /// The line naming a refused mailbox opt-in.
@@ -1239,6 +1273,14 @@ pub struct InstallResult {
     /// What the install did about the CLI's shell pin; `None` for a CLI that cannot pin.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub shell_pin: Option<String>,
+    /// Where a skipped malformed file fails to parse, as `file:line:column`.
+    /// Not part of the recorded result shape: it only words the fix message.
+    #[serde(skip)]
+    pub malformed_at: Option<String>,
+    /// The copies made of files this install rewrote, each beside its original. Not part of the recorded result
+    /// shape: it only words the fix message.
+    #[serde(skip)]
+    pub backups: Vec<PathBuf>,
 }
 
 fn table(root: &Path) -> Result<Vec<HookRow>, AgentHooksError> {
@@ -1259,10 +1301,8 @@ fn install_rows(root: &Path, cli: &str, env: Env) -> Result<InstallResult, Agent
     let path = join_parts(root, spec.file);
     if leaves_project(root, spec.file)? {
         return Ok(InstallResult {
-            wired: false,
             skipped_existing: Some(OUTSIDE_PROJECT),
-            mailbox: None,
-            shell_pin: None,
+            ..InstallResult::default()
         });
     }
     let mut config = match read_json(&path)? {
@@ -1270,10 +1310,9 @@ fn install_rows(root: &Path, cli: &str, env: Env) -> Result<InstallResult, Agent
         Read::Object(map) => map,
         Read::Malformed | Read::Array(_) => {
             return Ok(InstallResult {
-                wired: false,
                 skipped_existing: Some("malformed"),
-                mailbox: None,
-                shell_pin: None,
+                malformed_at: parse_failure_at(&path),
+                ..InstallResult::default()
             })
         }
     };
@@ -1297,14 +1336,16 @@ fn install_rows(root: &Path, cli: &str, env: Env) -> Result<InstallResult, Agent
             }
         }
     }
+    let mut backups = Vec::new();
     if changed {
-        write_json_pretty(&path, &Value::Object(config))?;
+        backups.extend(write_json_pretty_backed(&path, &Value::Object(config))?);
     }
     Ok(InstallResult {
         wired: true,
-        skipped_existing: None,
+        written: changed,
         mailbox: mailbox_notice(&rows, cli, &opt_in),
-        shell_pin: None,
+        backups,
+        ..InstallResult::default()
     })
 }
 
@@ -1328,10 +1369,8 @@ pub fn install_extension_hook(
     let path = extension_path(root, cli);
     if leaves_project(root, &[&format!(".{cli}"), "extensions", "fgos-hooks.ts"])? {
         return Ok(InstallResult {
-            wired: false,
             skipped_existing: Some(OUTSIDE_PROJECT),
-            mailbox: None,
-            shell_pin: None,
+            ..InstallResult::default()
         });
     }
     let opt_in = mailbox_opt_in(root, env)?;
@@ -1339,18 +1378,20 @@ pub fn install_extension_hook(
     if mailbox.is_some() && path.exists() {
         return Ok(InstallResult {
             wired: true,
-            skipped_existing: None,
             mailbox,
-            shell_pin: None,
+            ..InstallResult::default()
         });
     }
     let source = extension_source(root, cli, opt_in == MailboxOptIn::On)?;
-    write_file(&path, source.as_bytes())?;
+    let backups = write_file_backed(&path, source.as_bytes())?
+        .into_iter()
+        .collect();
     Ok(InstallResult {
         wired: true,
-        skipped_existing: None,
+        written: true,
         mailbox,
-        shell_pin: None,
+        backups,
+        ..InstallResult::default()
     })
 }
 
@@ -1362,9 +1403,180 @@ pub fn install_hook(root: &Path, cli: &str, env: Env) -> Result<InstallResult, A
     };
     // A skipped hook file (outside the project, malformed) leaves the CLI's project settings alone too.
     if result.wired {
-        result.shell_pin = install_shell_pin(root, cli, env)?;
+        let pin = install_shell_pin(root, cli, env, &mut result.backups)?;
+        result.written |= pin
+            .as_deref()
+            .is_some_and(|line| line.starts_with("shell pin set:"));
+        result.shell_pin = pin;
     }
     Ok(result)
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Duplicate hook registrations
+// ---------------------------------------------------------------------------------------------------------
+
+/// The CLIs whose hook file nests hook objects under `hooks.<Event>[].hooks[]`.
+const NESTED_HOOK_CLIS: [&str; 2] = ["claude", "codex"];
+
+/// The hook registrations that appear more than once under one event with the same matcher, each named
+/// `<file> <Event>: <command>`. `owned` are fgOS's own (the shim, or a legacy fgOS command): the fix keeps one copy
+/// of each. `foreign` belong to another tool or to a person and are only reported, never edited.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct DuplicateHooks {
+    pub owned: Vec<String>,
+    pub foreign: Vec<String>,
+    /// The timestamped copies a rewrite left beside the hook files it changed.
+    pub backups: Vec<PathBuf>,
+}
+
+fn command_label(file: &str, event: &str, command: &str) -> String {
+    const LIMIT: usize = 100;
+    let shown: String = command.chars().take(LIMIT).collect();
+    let more = if command.chars().count() > LIMIT {
+        "..."
+    } else {
+        ""
+    };
+    format!("{file} {event}: {shown}{more}")
+}
+
+/// Walks every event of `hooks`, finds the second and later copies of one (matcher, command) pair, and, when
+/// `remove_owned` is set, takes out the copies `owns` names. Returns whether a copy was removed.
+fn scan_duplicates(
+    hooks: &mut Map<String, Value>,
+    file: &str,
+    owns: &dyn Fn(&Value) -> bool,
+    remove_owned: bool,
+    found: &mut DuplicateHooks,
+) -> bool {
+    let mut changed = false;
+    let mut emptied = Vec::new();
+    for (event, entries) in hooks.iter_mut() {
+        let Value::Array(entries) = entries else {
+            continue;
+        };
+        let mut event_changed = false;
+        let mut seen: HashSet<(String, String)> = HashSet::new();
+        for entry in entries.iter_mut() {
+            let matcher = entry
+                .get("matcher")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned();
+            let Some(Value::Array(list)) = entry.get_mut("hooks") else {
+                continue;
+            };
+            list.retain(|hook| {
+                let Some(command) = command_of(hook) else {
+                    return true;
+                };
+                if seen.insert((matcher.clone(), command.to_owned())) {
+                    return true;
+                }
+                let label = command_label(file, event, command);
+                let bucket = if owns(hook) {
+                    &mut found.owned
+                } else {
+                    &mut found.foreign
+                };
+                if !bucket.contains(&label) {
+                    bucket.push(label);
+                }
+                let remove = remove_owned && owns(hook);
+                event_changed |= remove;
+                !remove
+            });
+        }
+        if event_changed {
+            changed = true;
+            entries.retain(|e| hooks_of(e).is_none_or(|h| !h.is_empty()));
+            if entries.is_empty() {
+                emptied.push(event.clone());
+            }
+        }
+    }
+    for event in emptied {
+        hooks.shift_remove(&event);
+    }
+    changed
+}
+
+fn duplicate_hooks_in(root: &Path, remove_owned: bool) -> Result<DuplicateHooks, AgentHooksError> {
+    let rows = table(root)?;
+    let mut found = DuplicateHooks::default();
+    for cli in NESTED_HOOK_CLIS {
+        let spec = hook_file(cli);
+        if leaves_project(root, spec.file)? {
+            continue;
+        }
+        let path = join_parts(root, spec.file);
+        let Read::Object(mut config) = read_json(&path)? else {
+            continue;
+        };
+        let Some(Value::Object(hooks)) = config.get_mut("hooks") else {
+            continue;
+        };
+        let mine: Vec<&HookRow> = rows.iter().filter(|row| row.cli == cli).collect();
+        let owns = |hook: &Value| mine.iter().any(|row| is_owned_hook(hook, row));
+        if scan_duplicates(hooks, spec.label, &owns, remove_owned, &mut found) {
+            found
+                .backups
+                .extend(write_json_pretty_backed(&path, &Value::Object(config))?);
+        }
+    }
+    Ok(found)
+}
+
+/// The duplicate hook registrations in the project's Claude Code and Codex hook files; reads, writes nothing.
+pub fn find_duplicate_hooks(root: &Path) -> Result<DuplicateHooks, AgentHooksError> {
+    duplicate_hooks_in(root, false)
+}
+
+/// Removes the extra copies of fgOS's own hook registrations (the first stays; the old file is copied beside it
+/// first) and reports what it removed under `owned` and what it left under `foreign`.
+pub fn remove_owned_duplicate_hooks(root: &Path) -> Result<DuplicateHooks, AgentHooksError> {
+    duplicate_hooks_in(root, true)
+}
+
+/// The files `remove_owned_duplicate_hooks` may write, for a dry run.
+pub fn duplicate_hook_files(root: &Path) -> Vec<PathBuf> {
+    NESTED_HOOK_CLIS
+        .iter()
+        .map(|cli| join_parts(root, hook_file(cli).file))
+        .collect()
+}
+
+/// Where `path` fails to parse as JSON, as `file:line:column`; `None` when it parses (a root that is not an
+/// object) or cannot be read.
+pub fn parse_failure_at(path: &Path) -> Option<String> {
+    let bytes = std::fs::read(path).ok()?;
+    let text = String::from_utf8_lossy(&bytes);
+    let error = serde_json::from_str::<Value>(&text).err()?;
+    Some(format!(
+        "{}:{}:{}",
+        path.display(),
+        error.line(),
+        error.column()
+    ))
+}
+
+/// The files `install_hook` for `cli` may write (the hook file and the CLI's shell-pin file), for a dry run that
+/// lists them without touching anything.
+pub fn install_write_targets(root: &Path, cli: &str) -> Vec<PathBuf> {
+    let mut targets = vec![match cli {
+        "omp" | "pi" => extension_path(root, cli),
+        _ => join_parts(root, hook_file(cli).file),
+    }];
+    if let Ok(site) = pin_site(cli) {
+        targets.push(join_parts(root, &site.files[0].parts()));
+    }
+    targets
+}
+
+fn backups_text(backups: &[PathBuf]) -> String {
+    let names: Vec<String> = backups.iter().map(|p| p.display().to_string()).collect();
+    format!("backup: {}", names.join(", "))
 }
 
 /// What a fix says of an install of `cli`'s hooks: what it wired and where, with the mailbox notice for the CLIs
@@ -1379,10 +1591,11 @@ pub fn install_message(cli: &str, result: &InstallResult) -> String {
         other => unreachable!("no hook of {other}"),
     };
     if !result.wired {
-        return format!(
-            "skipped: {}",
-            result.skipped_existing.unwrap_or("undefined")
-        );
+        let why = result.skipped_existing.unwrap_or("undefined");
+        return match &result.malformed_at {
+            Some(at) => format!("skipped: {why} (parse failure at {at})"),
+            None => format!("skipped: {why}"),
+        };
     }
     let wired = match result
         .mailbox
@@ -1392,9 +1605,14 @@ pub fn install_message(cli: &str, result: &InstallResult) -> String {
         Some(notice) => format!("wired {what}; {notice}"),
         None => format!("wired {what}"),
     };
-    match result.shell_pin.as_deref() {
+    let wired = match result.shell_pin.as_deref() {
         Some(pin) => format!("{wired}; {pin}"),
         None => wired,
+    };
+    if result.backups.is_empty() {
+        wired
+    } else {
+        format!("{wired}; {}", backups_text(&result.backups))
     }
 }
 
@@ -1619,7 +1837,12 @@ fn pin_runner() -> &'static dyn ProcessRunner {
 /// kept; an absent value, or one whose path is missing or not executable, is replaced; a value that names
 /// anything else (not a bash, a relative path) is left in place for the person to fix, and the doctor row
 /// fails on it. No other key is touched. `None` for a CLI that cannot pin.
-fn install_shell_pin(root: &Path, cli: &str, env: Env) -> Result<Option<String>, AgentHooksError> {
+fn install_shell_pin(
+    root: &Path,
+    cli: &str,
+    env: Env,
+    backups: &mut Vec<PathBuf>,
+) -> Result<Option<String>, AgentHooksError> {
     let Ok(site) = pin_site(cli) else {
         return Ok(None);
     };
@@ -1676,7 +1899,7 @@ fn install_shell_pin(root: &Path, cli: &str, env: Env) -> Result<Option<String>,
             config.insert(name.clone(), Value::String(bash.clone()));
         }
     }
-    write_json_pretty(&file, &Value::Object(config))?;
+    backups.extend(write_json_pretty_backed(&file, &Value::Object(config))?);
     Ok(Some(format!("shell pin set: {bash} in {}", home.label)))
 }
 
@@ -2284,7 +2507,13 @@ pub fn check_json_hooks(
         Read::Malformed | Read::Array(_) => {
             return Ok(verdict(
                 false,
-                format!("{} exists but is malformed JSON", spec.label),
+                match parse_failure_at(&path) {
+                    Some(at) => format!(
+                        "{} exists but is malformed JSON (parse failure at {at})",
+                        spec.label
+                    ),
+                    None => format!("{} exists but is malformed JSON", spec.label),
+                },
             ))
         }
     };
@@ -2752,7 +2981,9 @@ mod tests {
                         .unwrap()
                         .to_string_lossy()
                         .replace('\\', "/");
-                    if rel == ".git" || rel == ".fgos/installation" {
+                    // A rewrite keeps a copy of the old file beside it; the recorded trees predate that.
+                    if rel == ".git" || rel == ".fgos/installation" || rel.contains(".fgos-backup-")
+                    {
                         continue;
                     }
                     if path.is_dir() {
@@ -2813,6 +3044,16 @@ mod tests {
             .collect()
     }
 
+    /// The recorded check messages predate the parse location a malformed file's message now carries.
+    fn without_parse_location(mut check: Value) -> Value {
+        if let Some(message) = check["message"].as_str() {
+            if let Some(at) = message.find(" (parse failure at ") {
+                check["message"] = Value::String(message[..at].to_owned());
+            }
+        }
+        check
+    }
+
     fn norm(value: Value, fx: &Fixture) -> Value {
         let escaped = |text: String| text.replace('\\', "\\\\");
         let text = value
@@ -2854,6 +3095,62 @@ mod tests {
                 "trap list: {command}"
             );
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn duplicate_hooks_are_reported_and_only_fgos_own_extra_copies_are_removed() {
+        let fx = Fixture::new("duplicates", "project");
+        let rows = hook_rows(&fx.root, mailbox_hook_timeout_sec().unwrap());
+        let ours = rows
+            .iter()
+            .find(|row| row.cli == "claude" && row.kind == KIND_DISPATCH)
+            .unwrap()
+            .command
+            .clone();
+        let theirs = "node other-tool-guard.cjs";
+        let hook = |command: &str| json!({"type": "command", "command": command});
+        let config = json!({"hooks": {
+            "PreToolUse": [
+                {"matcher": "Agent", "hooks": [hook(&ours)]},
+                {"matcher": "Agent", "hooks": [hook(&ours)]},
+            ],
+            "UserPromptSubmit": [
+                {"matcher": "*", "hooks": [hook(theirs), hook(theirs)]},
+            ],
+        }});
+        let path = fx.root.join(".claude").join("settings.json");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let text = serde_json::to_string_pretty(&config).unwrap();
+        std::fs::write(&path, &text).unwrap();
+
+        let found = find_duplicate_hooks(&fx.root).unwrap();
+        assert_eq!(found.owned.len(), 1, "{found:?}");
+        assert_eq!(found.foreign.len(), 1, "{found:?}");
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            text,
+            "a scan writes nothing"
+        );
+
+        let fixed = remove_owned_duplicate_hooks(&fx.root).unwrap();
+        assert_eq!(fixed.owned.len(), 1);
+        assert_eq!(fixed.backups.len(), 1, "the old file is copied beside it");
+        let after: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(after["hooks"]["PreToolUse"].as_array().unwrap().len(), 1);
+        assert_eq!(
+            after["hooks"]["UserPromptSubmit"][0]["hooks"]
+                .as_array()
+                .unwrap()
+                .len(),
+            2,
+            "another tool's duplicate stays"
+        );
+        let again = find_duplicate_hooks(&fx.root).unwrap();
+        assert!(
+            again.owned.is_empty() && again.foreign.len() == 1,
+            "{again:?}"
+        );
     }
 
     #[test]
@@ -2929,7 +3226,7 @@ mod tests {
             fx.with_shim(false);
             let no_shim = check_hook(&fx.root, cli, &env, &process_env, &runner, None).unwrap();
             assert_eq!(
-                serde_json::to_value(&no_shim).unwrap(),
+                without_parse_location(serde_json::to_value(&no_shim).unwrap()),
                 case["checkNoShim"],
                 "{id}: check without shim"
             );
@@ -2938,7 +3235,7 @@ mod tests {
                 fx.with_shim(true);
                 let with = check_hook(&fx.root, cli, &env, &process_env, &runner, None).unwrap();
                 assert_eq!(
-                    serde_json::to_value(&with).unwrap(),
+                    without_parse_location(serde_json::to_value(&with).unwrap()),
                     case["checkWithShim"],
                     "{id}: check with shim"
                 );
@@ -3034,6 +3331,49 @@ mod tests {
             assert_eq!(results[0].state, UninstallState::Symlink);
             assert_eq!(std::fs::read_to_string(&target).unwrap(), "{}");
         }
+    }
+
+    #[test]
+    fn an_install_that_rewrites_a_hook_file_keeps_a_named_copy_and_a_malformed_one_is_located() {
+        let fx = Fixture::new("backup", "project");
+        let lookup = fx.env();
+        let file = fx.root.join(".claude").join("settings.json");
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, "{\"mine\": 1}").unwrap();
+        let result = install_json_hooks(&fx.root, "claude", &lookup).unwrap();
+        assert_eq!(result.backups.len(), 1);
+        let backup = &result.backups[0];
+        assert_eq!(backup.parent(), file.parent());
+        assert!(backup
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .starts_with("settings.json.fgos-backup-"));
+        assert_eq!(std::fs::read_to_string(backup).unwrap(), "{\"mine\": 1}");
+        assert!(install_message("claude", &result).contains("backup: "));
+        // Nothing changes on a second run, so nothing is copied.
+        assert!(install_json_hooks(&fx.root, "claude", &lookup)
+            .unwrap()
+            .backups
+            .is_empty());
+        std::fs::write(&file, "{\n  \"a\": 1,\n  oops\n}").unwrap();
+        let skipped = install_json_hooks(&fx.root, "claude", &lookup).unwrap();
+        let at = skipped.malformed_at.expect("a parse failure is located");
+        assert!(at.ends_with("settings.json:3:3"), "{at}");
+        assert_eq!(
+            std::fs::read_to_string(&file).unwrap(),
+            "{\n  \"a\": 1,\n  oops\n}"
+        );
+    }
+
+    #[test]
+    fn an_install_reports_a_write_only_when_it_changed_a_file_and_not_on_a_repeat() {
+        let fx = Fixture::new("written", "project");
+        let lookup = fx.env();
+        let first = install_json_hooks(&fx.root, "claude", &lookup).unwrap();
+        assert!(first.wired && first.written);
+        let again = install_json_hooks(&fx.root, "claude", &lookup).unwrap();
+        assert!(again.wired && !again.written);
     }
 
     #[cfg(unix)]
@@ -3322,7 +3662,7 @@ mod tests {
             wired: true,
             skipped_existing: None,
             mailbox: mailbox.map(str::to_owned),
-            shell_pin: None,
+            ..InstallResult::default()
         };
         assert_eq!(
             install_message("claude", &wired(None)),
@@ -3355,10 +3695,25 @@ mod tests {
         let skipped = InstallResult {
             wired: false,
             skipped_existing: Some("malformed"),
-            mailbox: None,
-            shell_pin: None,
+            ..InstallResult::default()
         };
         assert_eq!(install_message("pi", &skipped), "skipped: malformed");
+        let located = InstallResult {
+            malformed_at: Some("/p/.pi/x.json:3:7".into()),
+            ..skipped
+        };
+        assert_eq!(
+            install_message("pi", &located),
+            "skipped: malformed (parse failure at /p/.pi/x.json:3:7)"
+        );
+        let backed_up = InstallResult {
+            backups: vec![PathBuf::from("/p/.claude/settings.json.fgos-backup-1")],
+            ..wired(None)
+        };
+        assert_eq!(
+            install_message("claude", &backed_up),
+            "wired Claude Code hooks in .claude/settings.json; backup: /p/.claude/settings.json.fgos-backup-1"
+        );
     }
 
     fn pin_env(fx: &Fixture) -> Vec<(String, String)> {

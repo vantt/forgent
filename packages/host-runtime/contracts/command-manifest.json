@@ -6454,6 +6454,10 @@
             "type": "boolean",
             "description": "Run every registered fix against the current cwd before reporting checks. Omit to keep doctor read-only (default, unchanged behavior)."
           },
+          "dry-run": {
+            "type": "boolean",
+            "description": "With --fix, list every fix that would run (one would-run entry per fix) and write nothing. --dry-run without --fix is refused."
+          },
           "strict": {
             "type": "boolean",
             "description": "Exit 1 when any check fails (after the fixes ran, with --fix). Omit to keep the default exit 0 whatever the checks say."
@@ -6472,6 +6476,7 @@
         "fgos doctor",
         "fgos doctor --pretty",
         "fgos doctor --fix",
+        "fgos doctor --fix --dry-run",
         "fgos doctor --strict",
         "fgos doctor --fix --only codex-hook-wired"
       ],

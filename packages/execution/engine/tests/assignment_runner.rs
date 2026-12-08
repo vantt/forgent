@@ -628,6 +628,37 @@ impl CredentialRenewal for Renewals {
     }
 }
 
+#[test]
+fn an_unexpected_shape_refresh_is_reported_once_per_account_and_run() {
+    let report = |cli, reason| {
+        first_refresh_ahead_report(
+            "once-provider",
+            "once-account",
+            Some(cli),
+            Some("skipped"),
+            Some(reason),
+        )
+    };
+    assert!(report("codex", "unexpected-shape"));
+    assert!(!report("codex", "unexpected-shape"));
+    assert!(!report("codex", "unexpected-shape"));
+    // Another store, or another outcome of the same store, is news again.
+    assert!(report("claude", "unexpected-shape"));
+    assert!(report("codex", "unreadable-db"));
+    // A renewal that failed is not a stable store shape: it is reported each time.
+    let failed = || {
+        first_refresh_ahead_report(
+            "once-provider",
+            "once-account",
+            Some("codex"),
+            Some("failed"),
+            Some("unexpected-error"),
+        )
+    };
+    assert!(failed());
+    assert!(failed());
+}
+
 fn selected() -> Value {
     json!({
         "status": "selected", "provider": "openai", "accountId": "a1",
