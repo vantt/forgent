@@ -1,7 +1,8 @@
 ---
 contract: plan-v1
 title: "Release check, release build and land stop failing or dirtying main for non-code reasons"
-status: ready
+status: running
+lead: head:lead-forgent-261208-1813-releas-b7367
 priority: P1
 blockedBy: []
 base: 19e8d184775ad6b1e7bcdac4d28949d61d11ddcb
