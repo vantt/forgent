@@ -1,1 +1,0 @@
-- Fixed: a land no longer refuses on a pending Land left by a writer that died (for example an OOM kill); it settles that chain itself and goes on.

@@ -1,1 +1,0 @@
-- Changed: `fgos convention` refuses an empty slug with a message that names `--slug`, and a discussion or backlog slug without an id now gets the new `missing-id` refusal, which says to pass the id.

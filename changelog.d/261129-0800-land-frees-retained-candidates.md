@@ -1,1 +1,0 @@
-- Fixed: each land now frees candidate checkouts that earlier lands left behind (its own, or a dead writer's), so .fgos/runtime/git-candidates stops growing.
