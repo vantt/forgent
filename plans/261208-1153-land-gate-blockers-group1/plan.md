@@ -4,6 +4,12 @@ title: "Unblock land and the gate: a full disk is refused and swept, heads' buil
 status: done
 priority: P1
 blockedBy: []
+keepOpen:
+  - p-llul5d2tzw
+  - p-oltzcvhioi
+  - p-r6xet7742u
+  - p-uasaspfcmd
+  - p-zeudjtunww
 footprint:
   - plans/261208-1153-land-gate-blockers-group1/**
   - apps/fgos/src/wiring/supervision.rs
