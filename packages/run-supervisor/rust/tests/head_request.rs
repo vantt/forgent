@@ -2791,7 +2791,7 @@ fn reaper_settles_a_dead_ticket_under_a_linked_worktree_and_removes_the_checkout
     let removed = std::sync::Mutex::new(Vec::new());
     let report = fgos_run_supervisor::head_request::reap_release_checkouts(
         &project,
-        &[linked.clone()],
+        std::slice::from_ref(&linked),
         &removing_checkout(&removed),
     );
     assert_eq!(report.settled_tickets, vec![ticket.clone()], "{report:?}");
@@ -2819,7 +2819,7 @@ fn reaper_matches_a_checkout_only_with_tickets_stored_under_the_same_root() {
     let removed = std::sync::Mutex::new(Vec::new());
     let report = fgos_run_supervisor::head_request::reap_release_checkouts(
         &project,
-        &[linked.clone()],
+        std::slice::from_ref(&linked),
         &removing_checkout(&removed),
     );
     assert!(main_checkout.exists(), "{report:?}");
@@ -2893,7 +2893,7 @@ fn two_reapers_started_from_the_main_root_and_a_linked_worktree_reap_one_checkou
             barrier.wait();
             fgos_run_supervisor::head_request::reap_release_checkouts(
                 &project,
-                &[linked.clone()],
+                std::slice::from_ref(&linked),
                 &removing_checkout(&removed),
             )
         });
@@ -2901,7 +2901,7 @@ fn two_reapers_started_from_the_main_root_and_a_linked_worktree_reap_one_checkou
             barrier.wait();
             fgos_run_supervisor::head_request::reap_release_checkouts(
                 &linked,
-                &[project.clone()],
+                std::slice::from_ref(&project),
                 &removing_checkout(&removed),
             )
         });

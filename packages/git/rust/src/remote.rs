@@ -813,35 +813,6 @@ impl GitDriver {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::url_has_credentials_or_controls;
-    #[test]
-    fn ssh_usernames_are_not_password_credentials() {
-        for url in [
-            "ssh://git@example.invalid/repo",
-            "ssh://example.invalid/repo",
-            "https://example.invalid/repo",
-            "/tmp/a@b.git",
-        ] {
-            assert!(!url_has_credentials_or_controls(url), "{url}");
-        }
-        for url in [
-            "ssh://git:password@example.invalid/repo",
-            "ssh://git%3Asecret@example.invalid/repo",
-            "https://user@example.invalid/repo",
-            "https://user:secret@example.invalid/repo",
-            "ssh://git@example.invalid/repo\n",
-            "ssh://-oProxyCommand=x@example.invalid/repo",
-            "ssh://git@-oProxyCommand=x/repo",
-            "ssh://example.invalid/repo\tx",
-            "ssh://example.invalid/repo?x",
-        ] {
-            assert!(url_has_credentials_or_controls(url), "{url}");
-        }
-    }
-}
-
 /// The recorded acknowledgement of a transfer whose chain the journal compaction removed.
 fn compacted_transfer_receipt(
     id: &str,
@@ -868,5 +839,34 @@ fn compacted_transfer_receipt(
             },
         ),
         _ => Err(recovery("operation-recovery-required")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::url_has_credentials_or_controls;
+    #[test]
+    fn ssh_usernames_are_not_password_credentials() {
+        for url in [
+            "ssh://git@example.invalid/repo",
+            "ssh://example.invalid/repo",
+            "https://example.invalid/repo",
+            "/tmp/a@b.git",
+        ] {
+            assert!(!url_has_credentials_or_controls(url), "{url}");
+        }
+        for url in [
+            "ssh://git:password@example.invalid/repo",
+            "ssh://git%3Asecret@example.invalid/repo",
+            "https://user@example.invalid/repo",
+            "https://user:secret@example.invalid/repo",
+            "ssh://git@example.invalid/repo\n",
+            "ssh://-oProxyCommand=x@example.invalid/repo",
+            "ssh://git@-oProxyCommand=x/repo",
+            "ssh://example.invalid/repo\tx",
+            "ssh://example.invalid/repo?x",
+        ] {
+            assert!(url_has_credentials_or_controls(url), "{url}");
+        }
     }
 }

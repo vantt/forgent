@@ -503,7 +503,7 @@ fn a_plan_with_an_empty_footprint_is_not_admissible_and_names_its_reason() {
 
 #[test]
 fn a_blocking_finding_naming_no_plan_holds_every_plan_and_a_refused_verdict_does_too() {
-    let plans = vec![plan("free", "ready", "P1", "2026-11-01", &[], &["src/b/"])];
+    let plans = [plan("free", "ready", "P1", "2026-11-01", &[], &["src/b/"])];
     let truncated: Result<serde_json::Value, fgos_supervision::portfolio_verdict::EvalRefusal> =
         Ok(serde_json::json!({
             "findings": [{"class": "blocking", "code": "facts-truncated", "nodes": []}]

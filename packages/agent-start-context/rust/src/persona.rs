@@ -23,6 +23,7 @@ pub struct PersonaFields {
 
 /// What the host found for a persona name.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[allow(clippy::large_enum_variant)]
 pub enum PersonaLookup {
     Found(PersonaFields),
     /// No layer defines the persona: the block is the bare section.

@@ -78,7 +78,9 @@ fn query_of(
 }
 
 /// One answer's counts, one entry per group: the group's attrs and its record count.
-fn count_rows(answer: &QueryResult) -> Result<Vec<(BTreeMap<String, String>, u64)>, String> {
+type CountRow = (BTreeMap<String, String>, u64);
+
+fn count_rows(answer: &QueryResult) -> Result<Vec<CountRow>, String> {
     // A kind nobody declared or serves is an empty answer; a source that failed is an error.
     if let Some(reason) = answer.unmeasured.as_deref() {
         return if reason.starts_with("source-failed") {
@@ -315,11 +317,11 @@ pub fn dispatch_runs(req: &ObserveRequest, env: &dyn RecordEnvironment) -> Resul
     let runs_sec = runs_section(req, env, &sources, &window, axes)
         .map_err(|e| format!("source error: {}", e))?;
 
-    Ok(match by_filter {
+    match by_filter {
         Some("executor") => serde_json::to_value(&runs_sec.by_executor),
         Some("adapter") => serde_json::to_value(&runs_sec.by_adapter),
         Some(_) => serde_json::to_value(&runs_sec.by_role),
         None => serde_json::to_value(&runs_sec),
     }
-    .map_err(|e| e.to_string())?)
+    .map_err(|e| e.to_string())
 }

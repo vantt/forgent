@@ -430,7 +430,7 @@ fn newest_candidates(listing: &Value) -> RetainedLand {
             v["operationId"].as_str().map(str::to_owned),
         )
     };
-    all.sort_by(|a, b| key(b).cmp(&key(a)));
+    all.sort_by_key(|v| std::cmp::Reverse(key(v)));
     all.truncate(STATUS_LIST_LIMIT);
     RetainedLand {
         candidates_omitted: total - all.len(),

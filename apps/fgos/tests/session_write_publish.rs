@@ -11,6 +11,7 @@ mod authority_model_dir;
 #[allow(dead_code)]
 #[path = "../src/wiring/portfolio.rs"]
 mod portfolio;
+#[allow(dead_code)]
 #[path = "../src/wiring/session_write_publish.rs"]
 mod session_write_publish;
 

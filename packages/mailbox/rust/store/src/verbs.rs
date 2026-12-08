@@ -296,6 +296,7 @@ pub fn inbox_claim(
 
 /// The explicit inbox uses the same current-role-holder fact as the hook.
 /// Callers without role facts use `inbox_claim` for fixed-binding claims.
+#[allow(clippy::too_many_arguments)]
 pub fn inbox_claim_with_roles(
     record: &Record,
     key: &WriterKey,

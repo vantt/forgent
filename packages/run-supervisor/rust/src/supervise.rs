@@ -517,8 +517,7 @@ impl MeterFile {
             return len;
         }
         let mut chunk = vec![0u8; 256 * 1024];
-        loop {
-            let Ok(n) = file.read(&mut chunk) else { break };
+        while let Ok(n) = file.read(&mut chunk) {
             if n == 0 {
                 break;
             }

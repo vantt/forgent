@@ -499,7 +499,7 @@ fn explain_capability_and_live_walk_skip_a_quarantined_pool_alike() {
     let now = v["now"].as_u64().unwrap();
     let root = scratch("explain-quarantine");
     let host = SystemHost::new();
-    let accounts = Accounts::new(&root, &root.join("locks"), &host);
+    let accounts = Accounts::new(&root, root.join("locks"), &host);
     let until = iso_from_ms((now + 60_000) as i64);
     accounts
         .quarantine_account(&QuarantineSet {

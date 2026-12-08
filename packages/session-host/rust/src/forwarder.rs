@@ -296,12 +296,10 @@ fn is_target(word: &str) -> bool {
         && bytes.all(|b| b.is_ascii_alphanumeric() || b":@._/-".contains(&b))
 }
 
+type Screened = (Vec<String>, permissions::Verdict, Option<Vec<u8>>);
+
 /// The refusals no persona can lift, then the table's verdict: the argv's words and the row that decided.
-fn screen(
-    persona: &str,
-    argv: &Value,
-    root: &Path,
-) -> Result<(Vec<String>, permissions::Verdict, Option<Vec<u8>>), Refused> {
+fn screen(persona: &str, argv: &Value, root: &Path) -> Result<Screened, Refused> {
     let words = words_of(argv)?;
     if let Some(flag) = permissions::refused_flags().iter().find(|flag| {
         words.iter().any(|w| {
@@ -321,15 +319,15 @@ fn screen(
             words[0]
         ));
     }
-    if words[0] == "mailbox" && words.get(1).map(String::as_str) == Some("inbox") {
-        if words[2..]
+    if words[0] == "mailbox"
+        && words.get(1).map(String::as_str) == Some("inbox")
+        && words[2..]
             .iter()
             .any(|word| !matches!(word.as_str(), "--claim" | "--json"))
-        {
-            return refuse(
-                "mailbox inbox takes only --claim and --json; its caller is the envelope's head",
-            );
-        }
+    {
+        return refuse(
+            "mailbox inbox takes only --claim and --json; its caller is the envelope's head",
+        );
     }
     // A path a head names is a path of its own cage, not the host's: the client reads it there and sends the bytes
     // as stdin, so a forwarded `backlog add` only ever reads `--input -`.
