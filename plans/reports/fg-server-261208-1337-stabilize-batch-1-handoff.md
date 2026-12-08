@@ -18,7 +18,7 @@ Branch `fg-server/stabilize-batch-1`, built from origin/main d8ae091c6c plus a m
 - `packages/session-host/rust/tests/typed_wake.rs`
 - `packages/git/contracts/mutation-census.v1.json`
 - `changelog.d/261208-1300-claude-2-1-339-session-type.md`
-- `plans/reports/stabilize-batch-1-handoff.md`
+- `plans/reports/fg-server-261208-1337-stabilize-batch-1-handoff.md`
 
 None of the owned files (fgos-lead skill, domains/coding/AGENTS.md, the clippy batch files) were touched.
 

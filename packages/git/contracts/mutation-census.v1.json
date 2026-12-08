@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "95a859d06d702aca8e9dbe9e55e4025f000f0cb9f801f623353cdf05ade5df07",
+  "payloadDigest": "72f6448bd9dc759cb089e1ac9e67ed088c1bb3161bf62a7a0ecd09f2075bc209",
   "files": {
     ".githooks/pre-commit": "d8422a4ae9940f3a245a465483cfdbe73a679b66447de11ab034c312c2d4a77f",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -664,7 +664,7 @@
     "packages/execution/engine/tests/common/mod.rs": "02ff04a5c4c5060f9b970ca1b08b8f5f069127eb5cfef40b42302db4402b5fb6",
     "packages/execution/engine/tests/confinement_cleanup.rs": "1b2f853bacaf347fe4c0809f6479febf46ed17ada8c7b2973072137ba1885387",
     "packages/execution/engine/tests/confinement_driver.rs": "c1f555093923f9e64cb15330d429393e25c94c8dbb03130a68cd274b639fb595",
-    "packages/execution/engine/tests/confinement_policy.rs": "a4a6832c9117cf0553fabee8d05378429528f4a09426cdc934b28a41a9c6ab24",
+    "packages/execution/engine/tests/confinement_policy.rs": "9007b5c9308b6e99f68dc6805865b256b9da24e3ca0f2fb161227e7f941540bf",
     "packages/execution/engine/tests/confinement_request.rs": "fccae18d8decb885a2a3ce22a3ab8943b6efc625da00673fbafe39b851bfd3dc",
     "packages/execution/engine/tests/contract.rs": "fc9d1086d9409390a24ed28915bd0edfea4d57baf98c99ed26c70405416b5c22",
     "packages/execution/engine/tests/credentials.rs": "7f5a19000eaa01ceacbdc8e089a863793b4c4672e550c10c7759dddfe01335c1",

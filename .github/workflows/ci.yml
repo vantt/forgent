@@ -529,6 +529,7 @@ jobs:
     needs: [test, rust-workspace]
     if: ${{ !cancelled() }}
     runs-on: macos-latest
+    # tạm không chặn, hoãn theo quyết định owner 2026-12-08, bật lại khi Windows/macOS xanh
     continue-on-error: true
     timeout-minutes: 60
     steps:
@@ -575,6 +576,7 @@ jobs:
     needs: [test, rust-workspace]
     if: ${{ !cancelled() }}
     runs-on: windows-latest
+    # tạm không chặn, hoãn theo quyết định owner 2026-12-08, bật lại khi Windows/macOS xanh
     continue-on-error: true
     timeout-minutes: 60
     steps:
