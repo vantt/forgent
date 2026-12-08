@@ -38,3 +38,15 @@ See the "Local results" section appended below.
 
 - Holder-lock round 13 cause (criterion 1).
 - A shared cargo target dir between the main checkout and a worktree let a build in main hide this branch's `Host.scratch_roots` field until sources were touched; worth a row if it recurs.
+
+## Local results
+
+The worktree is not an activated workspace and its git-ignored `.fgos` state is mostly absent, and the host was under load 18-55 from parallel builds. The full gate (`fgos release check`) was not run here; fg-server2 owns it.
+
+- `cargo test --workspace --no-fail-fast`: the failures that remained were not caused by this branch.
+  - `dispatch_explain_lays_out_the_binding_of_a_capability_and_starts_no_node` fails the same way on main.
+  - `deadline`, the three mailbox tests and the doctor identity test pass on rerun (and the first two groups on main): load flakes.
+  - `authority` (8/8) and `owners` pass once the worktree has `.fgos/project.json` and config.
+  - `session_rotation_hook::..a_session_opened_by_hand..` still fails here ("rule-set-malformed", an empty ignored file) and passes on main: missing ignored state, not this branch.
+- `npm test`: 6570 tests, 98 failed under load. Every failing file (9 files: native-addon, e2e runner-loop, runner loop*, operation-choice, closing-block, fgos-mirror) passes when rerun alone (250 of 250), including `native-addon.test.mjs` (11/11), which this branch edited.
+- Per-phase proofs: supervision `land` 147 passed; distribution timer 27 passed and the full crate green; `fgos-git` all green; `release-tree` 4 passed; holder-lock `multiprocess` 20/20 with one earlier failing warm-up run (see criterion 1).
