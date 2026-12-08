@@ -18,3 +18,5 @@ Each fault has a cause and a fix or a decision: (a) the documented build path pi
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+2026-12-08: progress on `stabilize-install-and-other-projects/w1` (d17ff9760d, c402f5043d): faults (b), (c) and (d) are fixed or written down (the config spec states that a file writing `executors.<id>.invocations` replaces the whole list; `executor-family-unique` names the legacy executor to fold; the `unexpected-shape` refresh notice prints once per account). Remains open: (a) the toolchain pin outside a worktree and (e) the default pick through agy-herdr; both need a design-lap session.

@@ -18,3 +18,5 @@ After `ak update --target claude-code --yes`, each `.claude/hooks/*.cjs` is regi
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+2026-12-08: progress on `stabilize-install-and-other-projects/w1` (7c07c30ccc, b2931f3c34): doctor row `agent-hooks-not-duplicated` finds a hook command registered twice for one event and matcher; its fix removes only fgOS's own extra copies and keeps a backup, and only warns about another tool's. Remains open: `ak update` itself still appends its unguarded entry, and the two ak-owned duplicate `UserPromptSubmit` hooks in the tracked `.claude/settings.json` (`secret-output-guardrail.cjs`, `simplify-gate.cjs`) need an `ak` fix or an owner edit.
