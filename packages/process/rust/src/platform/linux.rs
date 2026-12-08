@@ -856,6 +856,14 @@ mod tests {
             Observed::Unreadable(UnreadableCause::DriverMissing)
         ));
         assert!(matches!(
+            classify_stat_error(io::ErrorKind::PermissionDenied, false),
+            Observed::Absent
+        ));
+        assert!(matches!(
+            classify_stat_error(io::ErrorKind::NotFound, false),
+            Observed::Absent
+        ));
+        assert!(matches!(
             classify_stat_error(io::ErrorKind::NotFound, true),
             Observed::Unreadable(UnreadableCause::Permission)
         ));

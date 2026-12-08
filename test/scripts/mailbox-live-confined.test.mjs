@@ -85,12 +85,13 @@ const ALLOW = () => [codexRelease(), path.dirname(path.dirname(process.execPath)
 
 // Every base world() made in this process. A base outside the run-tests per-run temp root (root '/tmp')
 // is covered by no leak check, so this file removes each one itself: at the end of the file, and on exit
-// when the process is killed first.
+// when the process is killed first. Each world copies the host binary under its base; without this a run
+// leaves about 1 GiB of tmpfs per world, and a few runs in a row end in EDQUOT (-122) on the next copy.
 const BASES = new Set();
 const removeBases = () => {
   for (const base of BASES) {
     try { sweepOrphans(base, { waitMs: 0 }); } catch { /* nothing left to sweep */ }
-    fs.rmSync(base, { recursive: true, force: true });
+    fs.rmSync(base, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
   }
 };
 process.once('exit', removeBases);
@@ -104,20 +105,12 @@ after(() => {
  * One base (under /tmp) with a private release of the host under test, a planted login home (scratch
  * bytes, never a real login), a planted secret, a planted host file and a sibling run.
  */
-const worldBases = new Set();
-// Each world copies the host binary under its base; without this a run leaves about 1 GiB of tmpfs per
-// world, and a few runs in a row end in EDQUOT (-122) on the next copy.
-process.once('exit', () => {
-  for (const dir of worldBases) fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
-});
-
 function world({ root = os.tmpdir() } = {}) {
   // Under /tmp, as the live base is: the driver's private /tmp hides it unless bound back. A test that
   // runs under TMPDIR follows it; a test whose sandboxes must see the base the way a live run does it
   // passes root '/tmp'.
   const base = fs.mkdtempSync(path.join(root, 'mbx-confined-'));
   BASES.add(base);
-  worldBases.add(base);
   const host = process.env.FGOS_HOST_BIN;
   assert.ok(host && fs.existsSync(host), 'the test runner names the host binary under test (FGOS_HOST_BIN)');
   const release = path.join(base, 'release');
