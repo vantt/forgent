@@ -2716,28 +2716,28 @@ fn landing_a_plan_that_turns_done_commits_its_cited_items_as_done_and_the_regene
 }
 
 #[test]
-fn a_plan_land_that_turns_done_lands_and_names_the_untracked_files_under_its_reports_only() {
+fn a_plan_land_that_turns_done_commits_only_the_named_paths_and_leaves_untracked_report_siblings_untracked() {
     let f = Fixture::new();
     running_plan_with_items(&f);
     fs::write(f.main.join(PLAN_PATH), plan_with_sources("done", &CITED)).unwrap();
     let reports = "plans/260101-0000-demo/reports";
-    fs::create_dir_all(f.main.join(reports)).unwrap();
-    fs::write(
-        f.main.join(reports).join("p05-uncommitted.patch"),
-        "patch\n",
-    )
-    .unwrap();
-    fs::write(f.main.join(reports).join("handoff.md"), "handoff\n").unwrap();
-    fs::write(f.main.join("elsewhere.txt"), "stray\n").unwrap();
+    fs::create_dir_all(f.main.join(reports).join("sub")).unwrap();
+    fs::write(f.main.join(reports).join("note.md"), "note\n").unwrap();
+    fs::write(f.main.join(reports).join("sub/x.md"), "x\n").unwrap();
+    let files = [format!("{reports}/note.md"), format!("{reports}/sub/x.md")];
     let out = land_with_index(&f, &lead_paths(&[PLAN_PATH])).unwrap();
-    for file in ["p05-uncommitted.patch", "handoff.md"] {
-        let path = format!("{reports}/{file}");
-        assert!(out.landed_paths.contains(&path), "{path} is named");
-        assert_eq!(git(&f.main, &["ls-files", &path]).trim(), path);
+    for path in &files {
+        assert!(!out.landed_paths.contains(path), "{path} was not named");
+        assert_eq!(git(&f.main, &["ls-files", path]).trim(), "");
+        assert!(git(&f.main, &["status", "--porcelain", "--", path]).starts_with("??"));
     }
-    assert!(!out.landed_paths.iter().any(|p| p == "elsewhere.txt"));
-    assert!(git(&f.main, &["status", "--porcelain", "--", "elsewhere.txt"]).starts_with("??"));
-    assert!(f.main.join(reports).join("handoff.md").exists());
+    // Naming the directory lands both.
+    let glob = format!("{reports}/**");
+    let out = land_with_index(&f, &lead_paths(&[&glob])).unwrap();
+    for path in &files {
+        assert!(out.landed_paths.contains(path), "{path} is named by the glob");
+        assert_eq!(git(&f.main, &["ls-files", path]).trim(), path);
+    }
 }
 
 #[test]
