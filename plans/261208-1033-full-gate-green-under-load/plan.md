@@ -186,7 +186,7 @@ No new component, door or contract: every change extends an existing owner in pl
 | 5 | [land refuses an unrunnable --test path and a red cheap gate early](phase-05-land-test-path.md) | - | packages/supervision/rust/src/land.rs, packages/supervision/rust/tests/land*.rs, docs/platform/supervision/spec.md, `apps/fgos/src/wiring/supervision.rs`, `apps/fgos/src/wiring/dispatch_subs/tests.rs` | 1 | ready |
 | 6 | [fgctl fixtures: own PID namespace and explicit modes](phase-06-fgctl-fixtures.md) | - | test/rust-host/fgctl-upgrade.test.mjs, test/rust-host/fgctl-init-download-sources.test.mjs, test/rust-host/fgctl-init.test.mjs, test/runner/dispatch.test.mjs | 1 | ready |
 | 7 | [a writer unit cannot pass with unparsable source](phase-07-unit-pass-syntax.md) | - | packages/execution/engine/src/unit_run/**, packages/execution/engine/tests/unit_run.rs | 1 | done |
-| 8 | [lead close step makes a branch land-ready](phase-08-lead-close-step.md) | - | core/skills/fgos-lead/**, `domains/coding/AGENTS.md`, `.agents/skills/fgos-lead/SKILL.md`, `plugins/fgOS/skills/fgos-lead/SKILL.md` | 1 | ready |
+| 8 | [lead close step makes a branch land-ready](phase-08-lead-close-step.md) | - | core/skills/fgos-lead/**, `domains/coding/AGENTS.md`, `.agents/skills/fgos-lead/SKILL.md`, `plugins/fgOS/skills/fgos-lead/SKILL.md` | 1 | done |
 | 9 | [backlog reconciliation green](phase-09-backlog-reconciliation.md) | - | docs/history/backlog-execution-reconciliation/RECONCILIATION.md | 1 | done |
 | 10 | [integrate, two green gates, measure and close](phase-10-integrate-and-close.md) | 1, 2, 3, 4, 5, 6, 7, 8, 9 | plans/261208-1033-full-gate-green-under-load/**, changelog.d/261208-1033-full-gate-green-under-load.md | 2 | ready |
 
