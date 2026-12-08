@@ -1,6 +1,6 @@
 # Phase 5: M1 close and rc A
 
-Parked: waiting for one rc built from main cc554ff5e9 (covers rc A and rc B: all code landed in one land); lifts: lead:SUPERVISOR
+Parked: rc.18 (v0.2.0-rc.18, sha256:73f281a43104f085c3d445c00ae0296eae5b70e41fd1ee10e8237fd87fd39354, from main 52b4fb726b, active 2026-12-08T20:22:03Z) serves phases 5 and 9; waiting for the host-step live proofs (shaper probe, periodic review run, session read, standing-order keeper decision) requested in event 6b4ae99f1178c54a; lifts: lead:SUPERVISOR
 
 Criteria 8 (first half) and 9. Depends on phases 1, 3, 4. Integration phase of milestone 1.
 
