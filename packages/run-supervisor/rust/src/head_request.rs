@@ -2610,6 +2610,10 @@ impl HostRelease {
     /// with `CARGO_TARGET_DIR` at `<main checkout>/.fgos/runtime/release/cargo-target`, one fixed target that only
     /// release checks use (never the land door's shared target, whose builds would rewrite the rlibs a check's
     /// doc-tests read). Without `dir` the argv runs from the project root with the inherited environment.
+    /// That target directory is made here and returned open as the third element: the caller keeps it until the
+    /// child exits, because the shared-target trim reads an open handle on the directory as "in use", and cargo
+    /// holds no `.cargo-lock` while the test binaries run, so without it the trim deletes the binaries a waiting
+    /// step is about to execute.
     /// `extra_env` is set last, over every variable above (the stage directory, the apply's source).
     fn recipe_command(
         &self,
@@ -2617,7 +2621,7 @@ impl HostRelease {
         args: &[String],
         dir: Option<&Path>,
         extra_env: &[(String, String)],
-    ) -> io::Result<(Command, std::fs::File)> {
+    ) -> io::Result<(Command, std::fs::File, Option<std::fs::File>)> {
         use std::os::fd::AsRawFd;
         let tmp = match dir {
             Some(dir) => {
@@ -2663,12 +2667,15 @@ impl HostRelease {
         );
         let mut cmd = Command::new(&argv[0]);
         cmd.args(&argv[1..]).env_clear();
+        let mut target_handle = None;
         if let Some(tmp) = &tmp {
             let main = fgos_git::main_checkout_root(&self.cfg.cwd)
                 .ok()
                 .flatten()
                 .unwrap_or_else(|| self.cfg.cwd.clone());
             let cargo_target = main.join(RELEASE_CARGO_TARGET);
+            std::fs::create_dir_all(&cargo_target)?;
+            target_handle = Some(std::fs::File::open(&cargo_target)?);
             cmd.envs(
                 self.cfg
                     .env
@@ -2722,7 +2729,7 @@ impl HostRelease {
                 Ok(())
             });
         }
-        Ok((cmd, log))
+        Ok((cmd, log, target_handle))
     }
 
     fn question(
@@ -4034,7 +4041,7 @@ impl fgos_session_host::release::ReleasePorts for HostRelease {
         let Some((program, args)) = argv.split_first() else {
             return Err("an empty argv".to_string());
         };
-        let (command, _log) = self
+        let (command, _log, _target) = self
             .recipe_command(program, args, dir, env)
             .map_err(|e| format!("the run log is not writable: {e}"))?;
         match run_bounded_command(command, None, RELEASE_STEP_TIMEOUT, |_| ()) {

@@ -1480,7 +1480,18 @@ fn release_check_runs_only_the_checks_in_the_named_worktree_and_a_red_check_is_a
     );
     // Nothing of the release itself was reached: no apply, no release record, no lock file, no question.
     assert!(!served.dir.join("applied").exists());
-    assert!(!served.dir.join(".fgos/runtime/release").exists());
+    // (The check's own build target directory is the one thing the release directory may hold.)
+    let release_dir = served.dir.join(".fgos/runtime/release");
+    let kept: Vec<_> = fs::read_dir(&release_dir)
+        .map(|entries| {
+            entries
+                .flatten()
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .filter(|name| name != "cargo-target")
+                .collect()
+        })
+        .unwrap_or_default();
+    assert!(kept.is_empty(), "release records exist: {kept:?}");
     // The same id is a used ticket.
     let again = check_request(
         &served.socket,
@@ -2463,6 +2474,42 @@ fn release_checks_carry_the_dedicated_release_cargo_target_never_the_land_target
         "{settled}"
     );
     let _ = fs::remove_dir_all(&expected_checkout);
+    let _ = fs::remove_dir_all(&worktree);
+}
+
+#[test]
+fn a_release_check_step_holds_the_release_build_target_open_while_it_runs_so_a_target_trim_reads_it_in_use(
+) {
+    use std::os::unix::fs::MetadataExt;
+    let recipe = json!({
+        "reversible": false,
+        "checks": [["sh", "-c", "touch \"$OUT/step-started\"; n=0; while [ ! -e \"$OUT/step-release\" ] && [ $n -lt 400 ]; do n=$((n+1)); sleep 0.05; done"]],
+        "apply": ["touch", "applied"]
+    });
+    let (served, worktree) = serve_lead("release-check-target-open", &recipe);
+    let socket = served.socket.clone();
+    let wt = worktree.to_string_lossy().into_owned();
+    let request_thread =
+        std::thread::spawn(move || check_request(&socket, "chk-open", &json!({"worktree": wt})));
+    let started = served.dir.join("step-started");
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !started.exists() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(started.exists(), "the check step never started");
+    let target = fs::canonicalize(&served.dir)
+        .unwrap()
+        .join(RELEASE_CARGO_TARGET);
+    let meta =
+        fs::metadata(&target).expect("the release target directory exists while the step runs");
+    let users = facts::file_users(meta.dev(), meta.ino());
+    fs::write(served.dir.join("step-release"), "").unwrap();
+    let reply = request_thread.join().unwrap();
+    assert_eq!(reply["result"], "done", "{reply}");
+    assert!(
+        users.is_some_and(|users| !users.is_empty()),
+        "no process held the release target open while the step ran"
+    );
     let _ = fs::remove_dir_all(&worktree);
 }
 
