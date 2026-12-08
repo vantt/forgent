@@ -9,6 +9,7 @@ keepOpen:
   - p-whvn2fgyep
   - p-6rkfzc5n6i
   - p-gjurdvd6a7
+  - p-ancvomg2vt
 footprint:
   - plans/261208-1153-p2-small-faults-group3/**
   - packages/execution/engine/src/unit_run/git_port.rs
