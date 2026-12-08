@@ -20,7 +20,8 @@ itself lands in phase 9.
    (`git merge-tree` replay as the discussion did). If conflicts on hand-written hot files are now frequent, say so
    with the count and name the row as still arguable; otherwise state it is not.
 3. Write the report: what the row asked, what D1 settled and when, what delivered it, the fresh count, and the
-   proposed disposition `dropped` citing D1. The closing report offers the owner the way back (reopen with the count).
+   disposition `dropped` citing D1. The owner confirmed on 2026-12-08 (chat) to keep decision D1 and drop the row, so the
+   disposition is decided, not proposed. The closing report offers the owner the way back (reopen with the count).
 
 ## Verify
 The report exists and each claim names a command or a commit. Pass: a reader can check each line with one command.
