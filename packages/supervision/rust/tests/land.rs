@@ -946,13 +946,15 @@ fn a_test_path_the_tests_gate_cannot_run_is_refused_by_name_before_any_gate_runs
         &[
             ("thing.rs", "// a rust file, not a node module\n"),
             ("cases.mjs", "// a node module\n"),
+            ("cases.ts", "// a typescript module\n"),
         ],
     );
     let marker = f.temp.join("gate-ran");
     // The gate's own command names the runner, so the door reads the rule from it: past the leading
-    // `env` and its assignment, `node` takes a `.mjs`, `.js` or `.cjs` module and nothing else.
+    // `env` and its assignment, `node` without a loader flag takes `.mjs`, `.js`, `.cjs`, `.ts`,
+    // `.mts` or `.cts`.
     let cfg = config(vec![gate(&format!(
-        "env FGOS_PHASE_05=1 node -e \"require('fs').appendFileSync('{}', 'ran')\" {{tests}}",
+        "env LAND_GATE_ENV=1 node -e \"require('fs').appendFileSync('{}', 'ran\\n')\" {{tests}}",
         marker.display()
     ))]);
     let remote_before = f.remote_tip();
@@ -965,11 +967,32 @@ fn a_test_path_the_tests_gate_cannot_run_is_refused_by_name_before_any_gate_runs
     assert!(!marker.exists(), "a gate ran before the path was judged");
     assert_eq!(f.remote_tip(), remote_before);
 
-    // The same command accepts the module it can run, so the refusal is the path, not the gate.
+    // The same command accepts `.mjs` and `.ts` modules it can run, so the refusal is the path, not the gate.
     let mut cmd = branch("topic");
-    cmd.tests = vec!["cases.mjs".into()];
+    cmd.tests = vec!["cases.mjs".into(), "cases.ts".into()];
     f.land(&cmd, &cfg).unwrap();
-    assert_eq!(fs::read_to_string(&marker).unwrap(), "ran");
+    assert_eq!(fs::read_to_string(&marker).unwrap(), "ran\n");
+
+    // A loader flag lets `node` run other suffixes (such as `.tsx`), so the gate names no rule.
+    f.topic("topic_loader", &[("cases.tsx", "// a tsx module\n")]);
+    let loader_cfg = config(vec![gate(&format!(
+        "node --import data:text/javascript, -e \"require('fs').appendFileSync('{}', 'loader\\n')\" {{tests}}",
+        marker.display()
+    ))]);
+    let mut cmd = branch("topic_loader");
+    cmd.tests = vec!["cases.tsx".into()];
+    f.land(&cmd, &loader_cfg).unwrap();
+    assert_eq!(fs::read_to_string(&marker).unwrap(), "ran\nloader\n");
+
+    // A `{tests}` gate whose `when` globs skip the branch's changed files does not judge its `--test` paths.
+    f.topic("topic_when", &[("only.rs", "// only rust changed\n")]);
+    let when_cfg = config(vec![
+        gate_when("node -e \"process.exit(1)\" {tests}", &["web/**"]),
+        gate("true"),
+    ]);
+    let mut cmd = branch("topic_when");
+    cmd.tests = vec!["only.rs".into()];
+    f.land(&cmd, &when_cfg).unwrap();
 }
 
 fn crates_gate_config(out_file: &Path, pass: bool) -> LandConfig {

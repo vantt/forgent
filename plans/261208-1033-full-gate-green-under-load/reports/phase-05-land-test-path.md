@@ -41,3 +41,30 @@ The collapse happens outside `packages/supervision/rust/src/land.rs`, in `apps/f
 - `cargo fmt -- apps/fgos/src/wiring/supervision.rs` and `rustfmt --check apps/fgos/src/wiring/supervision.rs`: exit 0.
 - `cargo test -p fgos --bin fgos wiring::supervision` (`fgos` is a binary-only crate, so `--lib` fails with `no library targets found in package fgos`): 28 passed, 0 failed, 1 pre-existing `#[ignore]` (`keeper_detached_run_fixture`).
 - `cargo test -p fgos-supervision --test land`: 147 passed, 0 failed, 0 ignored.
+
+
+## Review fixes
+
+1. **Node `.ts`/`.mts`/`.cts` suffixes & loader-flag bypass (`packages/supervision/rust/src/land.rs`)**:
+   - `gate_program` (`:168`) now returns `(program, args)` (the stripped runner name and trailing command words).
+   - `program_test_suffixes` (`:194`) expands `node` to `[".mjs", ".js", ".cjs", ".ts", ".mts", ".cts"]` (Node 22.18+/23.6+ native type stripping) and returns `None` when the `node` command carries a loader flag (`--import`, `--loader`, `--experimental-loader`, `-r`, `--require`, in `=value` or separate-value form, before `--`).
+   - Extended `a_test_path_the_tests_gate_cannot_run_is_refused_by_name_before_any_gate_runs` (`packages/supervision/rust/tests/land.rs:942`) to verify `cases.mjs` + `cases.ts` pass, `thing.rs` is still refused `land-test-unrunnable` before any gate runs, and a `node --import ...` loader gate accepts `cases.tsx`.
+2. **`when`-glob gate filtering in `check_tests` (`packages/supervision/rust/src/land.rs:1603`)**:
+   - `check_tests` now takes `changed: Option<&[String]>` and applies `any_matches(changed, &gate.when)` on both branch-land paths (`:2244` unslotted gating, `:2386` slotted gating) so `{tests}` gates skipped by `run_gates` do not refuse `--test` paths.
+   - On the `--paths` land path (`paths_attempt` at `:3293`), `writes` is not assembled yet before door writes (`run_gates` runs later in `paths_commit` at `:3966`), so `paths_attempt` passes `None` and judges every `{tests}` gate. Extended `a_test_path_the_tests_gate_cannot_run_is_refused_by_name_before_any_gate_runs` to prove a `when`-skipped `node` gate does not refuse `only.rs`.
+3. **Neutral test env var (`packages/supervision/rust/tests/land.rs:957`)**:
+   - Renamed `FGOS_PHASE_05=1` to `LAND_GATE_ENV=1`.
+4. **Spec updates (`docs/platform/supervision/spec.md:236`, `:348`)**:
+   - Updated the failure-mode row and 2026-12-08 decision-history entry to document `.ts`/`.mts`/`.cts`, the loader-flag bypass, and branch `when`-filtering vs `--paths` checking all `{tests}` gates before door writes.
+
+## Review verdict (`check_tests` ordering across all three land paths)
+
+Verified in `packages/supervision/rust/src/land.rs` that `check_tests` runs before `run_gates` on all three land paths:
+- Unslotted branch land: `check_tests` at `:2244` (previously `~2201`) precedes `run_gates` at `:2246`.
+- Slotted branch land (`drive`): `check_tests` at `:2386` (previously `~2343`) precedes `run_gates` at `:2391`.
+- `--paths` land (`paths_attempt` -> `paths_commit`): `check_tests` at `:3293` (previously `~3250`) precedes `paths_commit` and `run_gates` at `:3966`.
+
+### Verification after review fixes
+
+- `cargo fmt -- packages/supervision/rust/src/land.rs packages/supervision/rust/tests/land.rs`: exit 0.
+- `cargo test -p fgos-supervision --test land`: 147 passed, 0 failed, 0 ignored.
