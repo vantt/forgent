@@ -1,5 +1,7 @@
 # Phase 1: loop test split and load-proof fixtures
 
+Parked: split landed (db92eaade7); the per-file timing and the git-spawn-failed reproduction under load need an unconfined seat (the lead seat is confined); lifts: q-7ecqswecdn (an unconfined lead:SUPERVISOR seat on fg-server2).
+
 Rows: p-xzc4voe4zh (split/cut half), p-lkankv25yz (driver-loop scout case), p-llul5d2tzw (temp-dir leak ERROR).
 
 ## Inputs
