@@ -1116,8 +1116,7 @@ pub fn claim_planner(args: &[String]) -> i32 {
         // The row file name is resolved from this checkout, so read origin's rows first. A failed catch-up is
         // not fatal by itself (the edit below catches up again), but when the row file is then missing the
         // catch-up's refusal is the honest answer, not row-not-found.
-        let caught =
-            super::session_write_publish::catch_up_main_within(&main, &writer(), wait_ms);
+        let caught = super::session_write_publish::catch_up_main_within(&main, &writer(), wait_ms);
         match backlog_row_path(&main, &item) {
             Ok(path) => path,
             Err(code) => {
