@@ -56,4 +56,5 @@ None of the owned files (fgos-lead skill, domains/coding/AGENTS.md, the clippy b
 ## Not done
 
 - `fgos config patch` refusal `comment-would-be-lost` was not investigated.
-- The full `npm test` and `cargo test --workspace` were not run; only the three changed crates and the clippy of the whole workspace.
+- `cargo test --workspace` was attempted on 2026-12-08 12:4x and aborted by `No space left on device` (the machine's root disk was at 100%; the clean-env target dir alone was 25G). That is an environment failure, not a test failure, and no test result came from it. I removed my own target dir and did not rerun, since a full workspace build would refill the disk. `npm test` was not run. Only the three changed crates were tested, plus clippy of the whole workspace. fg-server2's release check is the first full run.
+- Disk: fg-server root disk was 100% full (324M free) until my 25G target dir was removed; it is now 95%. Someone should look at what else holds the space.
