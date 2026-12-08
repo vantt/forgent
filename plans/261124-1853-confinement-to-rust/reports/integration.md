@@ -34,3 +34,23 @@ Branch `confinement-to-rust/main`, pushed for fg-server2 to land. The land and r
 - No size budget for `head-<role>` build directories (cold build about 46 GB; `fgos worktree targets --reap` removes it when idle).
 - The in-cage `mailbox-record` bind looks removable (RUL104 candidate, not removed).
 - A peers head keeping its own pid namespace needs a new run-supervisor verb for peer liveness plus a Claude Code change.
+
+## Land on fg-server2 (2026-12-08)
+
+The branch landed on main as `180703e57d` (`land confinement-to-rust/p05`), after the formatting fix `43d384dcce`.
+The earlier land ticket `c-13588-1796669808325` ended `runner-gone` when the root disk filled; it merged nothing.
+
+Failure comparison of the release checks on fg-server2, branch against main:
+
+| Check | Branch result | Main result | Reading |
+|---|---|---|---|
+| Release check `c-1180-1796663930085` on `28f4439023` | cargo test and authority check green; npm 2 of 6668 failed: `test/runner/loop.test.mjs` (SIGKILL at 600 s) and `mailbox-live-confined.test.mjs:281` run-trap | main `c406043470`, release run `c-3840904`, failed exactly these two | Not from this change |
+| Release check `c-9788-1796666887530` on `563fe3d7e0` (after the review fix) | authority green; cargo 1 failure: `fgos-holder-lock` `predecessor_gate_is_killed_before_the_next_holder_proceeds`, round 13 "acquired while the gate was still alive"; npm 1 failure: `loop.test` 2498 `git-spawn-failed`; run-tests reported leftover temp dirs | the holder-lock test passed in `c-1180` and earlier gates; this branch does not touch `packages/holder-lock` | Load from parallel gates (supervisor's attribution); the holder-lock failure has its own backlog row |
+| Focused tests of the fix unit `c-8608-1796666461917` | `confinement_policy` 26, `confinement_driver` 33, `confinement_request` 11 pass; the 162 Node tests named for the land pass | - | Green |
+
+Criterion 3 therefore holds only as "no failure traced to this change": no single full run was green on either the
+branch or main (backlog `p-llul5d2tzw`).
+
+The live after-table rows of criterion 4 (declared verify commands, `friction record`, mail send and `questions answer`
+from Miu, each inside a confined head on the activated release) did not run: they need a confined head started on a
+release that contains `180703e57d`, and a lead never starts a session. They are recorded as debt in the closing report.

@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "A branch land gates outside the merge slot and holds it only to re-read the tip, re-merge, push and publish"
-status: ready
+status: done
 priority: P1
 blockedBy: []
 footprint:
@@ -126,10 +126,10 @@ machine, and this plan does not change that.
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Unslotted gate candidate on the Git Land port](phase-01-git-gate-candidate.md) | - | packages/git/rust/src/land.rs, packages/git/rust/tests/land.rs | 1 | ready |
-| 2 | [Branch land gates outside the slot](phase-02-supervision-gate-outside-slot.md) | 1 | packages/supervision/rust/src/land.rs, packages/supervision/rust/tests/land.rs, apps/fgos/src/wiring/session_write_publish.rs | 2 | ready |
-| 3 | [Spec and changelog](phase-03-spec-and-changelog.md) | - | docs/platform/supervision/spec.md, docs/platform/git/spec.md, changelog.d/261207-1400-branch-land-gates-outside-merge-slot.md | 1 | ready |
-| 4 | [Integration](phase-04-integration.md) | 2, 3 | plans/261207-1357-branch-land-gates-outside-merge-slot/reports/** | 3 | ready |
+| 1 | [Unslotted gate candidate on the Git Land port](phase-01-git-gate-candidate.md) | - | packages/git/rust/src/land.rs, packages/git/rust/tests/land.rs | 1 | done |
+| 2 | [Branch land gates outside the slot](phase-02-supervision-gate-outside-slot.md) | 1 | packages/supervision/rust/src/land.rs, packages/supervision/rust/tests/land.rs, apps/fgos/src/wiring/session_write_publish.rs | 2 | done |
+| 3 | [Spec and changelog](phase-03-spec-and-changelog.md) | - | docs/platform/supervision/spec.md, docs/platform/git/spec.md, changelog.d/261207-1400-branch-land-gates-outside-merge-slot.md | 1 | done |
+| 4 | [Integration](phase-04-integration.md) | 2, 3 | plans/261207-1357-branch-land-gates-outside-merge-slot/reports/** | 3 | done |
 
 Layering: the Git port (1) lands before the supervision use case that calls it (2). The spec (3) states the settled
 design (D1) and runs beside phase 1; phase 4 checks it against the code.

@@ -74,7 +74,7 @@ fn compose(root: &PathBuf, request: &Value) -> (i32, Value) {
     )
 }
 
-fn records(root: &PathBuf) -> Vec<Value> {
+fn records(root: &std::path::Path) -> Vec<Value> {
     let dir = root.join(".fgos/observe/records");
     let Ok(entries) = fs::read_dir(&dir) else {
         return Vec::new();

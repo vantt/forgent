@@ -208,6 +208,7 @@ fn the_runs_verb_reads_the_run_source_once_and_never_opens_the_record_store() {
     assert_eq!(reads.load(Ordering::SeqCst), 1);
 }
 
+#[allow(clippy::too_many_arguments)]
 fn buckets(
     total: u64,
     ok: u64,

@@ -347,6 +347,12 @@ land:
         - apps/**/*.rs
         - packages/**/*.rs
         - test/**/*.rs
+    # @fgos:why owner decision q-4xaqvkcthy (option A): the land door runs cargo test on the Rust crates the land changes, so a broken crate fails the land and not the later release check
+    - run: cargo test {crates}
+      when:
+        - apps/**/*.rs
+        - packages/**/*.rs
+        - test/**/*.rs
     - run: node scripts/export-command-selectors.mjs --check
       when:
         - src/**

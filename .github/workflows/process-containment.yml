@@ -31,6 +31,8 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-latest, macos-latest, ubuntu-latest]
+    # tạm không chặn, hoãn theo quyết định owner 2026-12-08, bật lại khi Windows/macOS xanh
+    continue-on-error: ${{ matrix.os != 'ubuntu-latest' }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:

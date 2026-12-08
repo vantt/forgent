@@ -1,0 +1,1 @@
+- Fixed: `fgos session type` types into an idle Claude Code 2.1.339 head, tested against a frame recorded from a real 2.1.339 head; 2.1.337, 2.1.334 and 2.1.332 stay tested, and any other version is still refused by name as `untested-cli-version`.

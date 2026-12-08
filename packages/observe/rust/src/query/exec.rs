@@ -310,9 +310,11 @@ fn unmeasured(reason: String) -> QueryResult {
 }
 
 /// What the sources returned for one window, kept so queries run together read each source once.
+type ReadKey = (usize, Option<String>, Option<String>);
+
 #[derive(Default)]
 struct SourceReads {
-    held: RefCell<HashMap<(usize, Option<String>, Option<String>), Result<Vec<Record>, String>>>,
+    held: RefCell<HashMap<ReadKey, Result<Vec<Record>, String>>>,
 }
 
 impl SourceReads {

@@ -545,6 +545,23 @@
       }
     },
     {
+      "name": "composer-state-empty-idle-at-2.1.339",
+      "step": "composer-state",
+      "version": "2.1.339",
+      "source": "real frame of an idle head with an empty composer after one finished turn, recorded at 2.1.339 with tmux capture-pane on 2026-12-08; a frame taken before any turn shows a suggestion line in the composer that reads as unknown; the prompt character is followed by a non-breaking space",
+      "script": {
+        "frames": [
+          {
+            "at": 0,
+            "file": "idle-empty-2.1.339"
+          }
+        ]
+      },
+      "expect": {
+        "composerState": "empty"
+      }
+    },
+    {
       "name": "composer-state-not-empty-multiline-draft-cut-off-by-more-lines-marker-at-2.1.334",
       "step": "composer-state",
       "version": "2.1.334",

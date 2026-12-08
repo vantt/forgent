@@ -1,0 +1,21 @@
+---
+id: p-7pkr6ojufv
+title: "Acquire may proceed before a dead holder's declared gate is gone: predecessor_gate_is_killed_before_the_next_holder_proceeds round 13"
+status: proposed
+priority: P1
+area: holder-lock
+created: 2026-12-08
+createdBy: lead:fgos-xrtj@fg-server2
+---
+
+# Why
+
+Release check c-9788-1796666887530 (2026-12-07, fg-server2, branch confinement-to-rust/p05, which does not touch packages/holder-lock) failed cargo test packages/holder-lock/rust/tests/multiprocess.rs:166 with 'round 13: acquired while the gate 2392782 was still alive'. The same test passed in c-1180-1796663930085 and earlier gates. The invariant is that the next acquirer kills the dead holder's declared gate before it proceeds; a failure means either a real kill-then-proceed race in acquire or the liveness observer reading a process being torn down as alive. Unlike p-k4tf5aerpc (a /proc scan blocked by unreadable foreign processes in fgctl-upgrade.test.mjs), this is the Rust crate's own predecessor-check ordering.
+
+# Done when
+
+The cause is proven (acquire returns before the gate is gone, or observe misreads a dying process) and fixed at that cause; the test passes repeatedly while the full gate runs in parallel on the same machine.
+
+# Notes
+
+Evidence log: .fgos/runtime/head-tickets/lead-forgent-261124-1853-confinemen/c-9788-1796666887530.log around line 21352. Related to p-llul5d2tzw (tests that fail only under full-suite load).

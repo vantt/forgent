@@ -406,7 +406,7 @@ fn the_checks_run_in_a_checkout_of_the_tip_made_before_them_and_removed_after_th
         fixture.events.borrow().last().map(String::as_str),
         Some("run fixture-fgctl repair in root")
     );
-    let mut fixture = Fixture::with(reversible());
+    let fixture = Fixture::with(reversible());
     *fixture.step.borrow_mut() = Some("applying".into());
     run_rollback(&fixture);
     assert_eq!(

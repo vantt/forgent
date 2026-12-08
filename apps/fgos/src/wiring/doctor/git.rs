@@ -373,7 +373,7 @@ fn operation_journal(run: &Run, facts: &RepositoryFacts) -> RowResult {
     // write without it. Only an activation places it, so the row's command is `fgctl upgrade` for a project that was
     // activated and already has a WAL, and `fgctl init` for one with no activation record (`upgrade` has no release
     // to move there) or no WAL.
-    let activated = fgos_host_runtime::activation::ready_activation(&run.root).is_some();
+    let activated = fgos_host_runtime::activation::ready_activation(run.root).is_some();
     let activation_command =
         (!facts.activation_fence).then_some(if journal.initialized && activated {
             "fgctl upgrade"

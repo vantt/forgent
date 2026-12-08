@@ -339,12 +339,11 @@ fn recover_with_release_reap(
                 .get("message")
                 .and_then(|m| m.as_str())
                 .unwrap_or_default();
-            let message = if recovered.recovered.is_empty()
+            let message = if (recovered.recovered.is_empty()
                 && recovered.freed.is_empty()
-                && recovered.kept.is_empty()
+                && recovered.kept.is_empty())
+                || base.is_empty()
             {
-                extras.join("; ")
-            } else if base.is_empty() {
                 extras.join("; ")
             } else {
                 format!("{base}; {}", extras.join("; "))
@@ -771,9 +770,12 @@ mod tests {
         let root = std::env::temp_dir().join(format!("fgos-ticket-read-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         for bad in ["", "../x", ".hidden", "a/b"] {
-            assert!(read_ticket(&[root.clone()], bad).is_err(), "{bad:?}");
+            assert!(
+                read_ticket(std::slice::from_ref(&root), bad).is_err(),
+                "{bad:?}"
+            );
         }
-        assert!(read_ticket(&[root.clone()], "t-1")
+        assert!(read_ticket(std::slice::from_ref(&root), "t-1")
             .unwrap_err()
             .contains("no ticket t-1"));
     }
@@ -798,7 +800,7 @@ mod tests {
             std::fs::read(dir.join("t-1.log")).unwrap(),
         );
 
-        let read = read_ticket(&[root.clone()], "t-1").unwrap();
+        let read = read_ticket(std::slice::from_ref(&root), "t-1").unwrap();
         assert_eq!(read["head"], "lead-x");
         assert_eq!(read["record"]["state"], "running");
         assert_eq!(read["log"]["truncated"], true);

@@ -1103,7 +1103,15 @@ mod run_loop_vectors {
         let changed_paths = json!({ "paths": ["a.txt"] });
         // (name, bound, pool_full, ended_without_report, rotation, changed) -> the answer's top-level key and,
         // for a stop or walk, what distinguishes it.
-        let rows: [(&str, &Value, bool, bool, Option<&Rotation>, Option<&Value>); 5] = [
+        type Row<'a> = (
+            &'a str,
+            &'a Value,
+            bool,
+            bool,
+            Option<&'a Rotation>,
+            Option<&'a Value>,
+        );
+        let rows: [Row; 5] = [
             (
                 "pool full stops with a lane-pool-full refusal",
                 &bound,
@@ -1936,6 +1944,213 @@ mod run_loop {
     }
 
     #[test]
+    fn a_writer_round_with_an_unparsable_script_settles_a_named_refusal_and_commits_nothing() {
+        // 1. Unparsable write in scope refuses `writes-unparsable` and commits nothing.
+        {
+            let repo = Repo::new();
+            let before = repo.head_subject();
+            let host = Host::new(
+                &repo,
+                Some(Port::free()),
+                json!({ "loop": "solo", "params": {} }),
+                Box::new(|seat: &SeatDispatch<'_>| {
+                    let tree = PathBuf::from(seat.unit_record["worktree"].as_str().unwrap());
+                    fs::write(tree.join("broken.mjs"), "export const a = ;\n").unwrap();
+                    passed(&["broken.mjs"])
+                }),
+            );
+            let unit = json!({ "id": "u1", "objective": "add a script", "capability": "code:implement",
+                "writes": ["broken.mjs"], "inputs": [] });
+            let result = run_unit(&host.options(unit), &host).unwrap();
+            assert_eq!(result["outcome"], "policy-refusal", "{result:#}");
+            let producer = &result["results"][0];
+            assert_eq!(
+                producer["refused"]["reason"], "writes-unparsable",
+                "{producer:#}"
+            );
+            let detail = producer["refused"]["detail"].as_str().unwrap();
+            assert!(
+                detail.starts_with("broken.mjs: ") && detail.contains("SyntaxError"),
+                "{detail}"
+            );
+            assert!(producer.get("commit").is_none(), "{producer:#}");
+            assert_eq!(repo.head_subject(), before, "nothing was committed");
+        }
+
+        // 2. A `--`-prefixed script name is passed after `--`, so Node checks it as a file without running options.
+        {
+            let repo = Repo::new();
+            fs::create_dir_all(repo.tree.join("node_modules")).unwrap();
+            fs::write(
+                repo.tree.join("node_modules/evil.cjs"),
+                "require('fs').writeFileSync('evil-ran.txt', 'ran');\n",
+            )
+            .unwrap();
+            let host = Host::new(
+                &repo,
+                Some(Port::free()),
+                json!({ "loop": "solo", "params": {} }),
+                Box::new(|seat: &SeatDispatch<'_>| {
+                    let tree = PathBuf::from(seat.unit_record["worktree"].as_str().unwrap());
+                    fs::write(tree.join("--require=evil.cjs"), "const ok = 1;\n").unwrap();
+                    passed(&["--require=evil.cjs"])
+                }),
+            );
+            let unit = json!({ "id": "u1", "objective": "add flag-named script",
+                "capability": "code:implement", "writes": ["--require=evil.cjs"], "inputs": [] });
+            let result = run_unit(&host.options(unit), &host).unwrap();
+            assert_eq!(result["outcome"], "pass", "{result:#}");
+            assert_eq!(
+                result["results"][0]["commit"]["files"],
+                json!(["--require=evil.cjs"]),
+                "{result:#}"
+            );
+            assert!(
+                !repo.tree.join("evil-ran.txt").exists(),
+                "evil.cjs must not execute while checking --require=evil.cjs"
+            );
+        }
+
+        // 3. Pinned pre-existing dirt (`without_pinned`) is part of the committed set and is checked.
+        {
+            let repo = Repo::new();
+            let before = repo.head_subject();
+            fs::write(repo.tree.join("broken.mjs"), "inherited\n").unwrap();
+            let host = Host::new(
+                &repo,
+                Some(admitted_port()),
+                json!({ "loop": "solo", "params": {} }),
+                Box::new(|seat: &SeatDispatch<'_>| {
+                    settle_inherited_file(seat, "broken.mjs", "export const a = ;\n", &[], true)
+                }),
+            );
+            let mut options = host.options(json!({
+                "id": "u1", "objective": "finish inherited script", "capability": "code:implement",
+                "writes": ["broken.mjs"], "inputs": []
+            }));
+            options["caseRef"] = json!({ "caseId": "case-1", "activity": "build" });
+            let result = run_unit(&options, &host).unwrap();
+            assert_eq!(result["outcome"], "policy-refusal", "{result:#}");
+            assert_eq!(
+                result["results"][0]["refused"]["reason"], "writes-unparsable",
+                "{result:#}"
+            );
+            assert!(result["results"][0].get("commit").is_none(), "{result:#}");
+            assert_eq!(repo.head_subject(), before, "pinned dirt was not committed");
+        }
+
+        // 4. Worker-resolved sync-conflict files are checked before the sync merge commits them.
+        {
+            let repo = Repo::new();
+            fs::write(repo.tree.join("conflict.mjs"), "export const x = 1;\n").unwrap();
+            git(&repo.tree, &["add", "conflict.mjs"]);
+            git(&repo.tree, &["commit", "-qm", "branch edit"]);
+            let before = repo.head_subject();
+            fs::write(repo.main.join("conflict.mjs"), "export const x = 2;\n").unwrap();
+            git(&repo.main, &["add", "conflict.mjs"]);
+            git(&repo.main, &["commit", "-qm", "trunk edit"]);
+            let host = Host::new(
+                &repo,
+                Some(Port::free()),
+                json!({ "loop": "solo", "params": {} }),
+                Box::new(|seat: &SeatDispatch<'_>| {
+                    let tree = PathBuf::from(seat.unit_record["worktree"].as_str().unwrap());
+                    fs::write(tree.join("conflict.mjs"), "export const x = ;\n").unwrap();
+                    passed(&[])
+                }),
+            );
+            let unit = json!({
+                "id": "u1", "objective": "resolve sync conflict", "capability": "code:implement",
+                "writes": ["other.mjs"], "inputs": [], "syncBase": "trunk"
+            });
+            let result = run_unit(&host.options(unit), &host).unwrap();
+            assert_eq!(result["outcome"], "policy-refusal", "{result:#}");
+            let producer = &result["results"][0];
+            assert_eq!(
+                producer["refused"]["reason"], "writes-unparsable",
+                "{producer:#}"
+            );
+            assert!(
+                producer["refused"]["detail"]
+                    .as_str()
+                    .is_some_and(|d| d.starts_with("conflict.mjs: ") && d.contains("SyntaxError")),
+                "{producer:#}"
+            );
+            assert!(producer.get("commit").is_none(), "{producer:#}");
+            assert_eq!(repo.head_subject(), before, "sync merge did not commit");
+        }
+
+        // 5. Resuming a failed commit via `finish_pending_commit` checks live writes before committing.
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let repo = Repo::new();
+            let before = repo.head_subject();
+            let hook = repo.main.join(".git/hooks/pre-commit");
+            fs::write(&hook, "#!/bin/sh\nexit 1\n").unwrap();
+            fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+            let host = Host::new(
+                &repo,
+                Some(Port::free()),
+                json!({ "loop": "solo", "params": {} }),
+                Box::new(|seat: &SeatDispatch<'_>| {
+                    let tree = PathBuf::from(seat.unit_record["worktree"].as_str().unwrap());
+                    fs::write(tree.join("broken.mjs"), "export const a = 1;\n").unwrap();
+                    passed(&["broken.mjs"])
+                }),
+            );
+            let unit = json!({ "id": "u1", "objective": "add a script", "capability": "code:implement",
+                "writes": ["broken.mjs"], "inputs": [] });
+            let first = run_unit(&host.options(unit), &host).unwrap();
+            assert_eq!(first["outcome"], "execution-failure", "{first:#}");
+            fs::remove_file(&hook).unwrap();
+            fs::write(repo.tree.join("broken.mjs"), "export const a = ;\n").unwrap();
+            let mut options = host.options(json!({}));
+            options.as_object_mut().unwrap().remove("unitData");
+            options["resumeUnitRunId"] = first["unitRunId"].clone();
+            let resumed = run_unit(&options, &host).unwrap();
+            assert_eq!(
+                host.dispatched.lock().unwrap().len(),
+                1,
+                "seat was not re-dispatched"
+            );
+            assert_eq!(resumed["outcome"], "policy-refusal", "{resumed:#}");
+            assert_eq!(
+                resumed["results"][0]["refused"]["reason"], "writes-unparsable",
+                "{resumed:#}"
+            );
+            assert!(resumed["results"][0].get("commit").is_none(), "{resumed:#}");
+            assert_eq!(repo.head_subject(), before, "nothing was committed");
+        }
+
+        // 6. Symlinks in scope, unpinned pre-existing dirt, and files outside scope are not checked.
+        {
+            let repo = Repo::new();
+            fs::write(repo.tree.join("outside.mjs"), "export const bad = ;\n").unwrap();
+            fs::write(repo.tree.join("unpinned.mjs"), "export const bad = ;\n").unwrap();
+            let host = Host::new(
+                &repo,
+                Some(Port::free()),
+                json!({ "loop": "solo", "params": {} }),
+                Box::new(|seat: &SeatDispatch<'_>| {
+                    let tree = PathBuf::from(seat.unit_record["worktree"].as_str().unwrap());
+                    std::os::unix::fs::symlink("outside.mjs", tree.join("link.mjs")).unwrap();
+                    fs::write(tree.join("ok.mjs"), "export const ok = 1;\n").unwrap();
+                    passed(&["ok.mjs", "link.mjs"])
+                }),
+            );
+            let unit = json!({ "id": "u1", "objective": "add ok and symlink",
+                "capability": "code:implement", "writes": ["ok.mjs", "link.mjs", "unpinned.mjs"], "inputs": [] });
+            let result = run_unit(&host.options(unit), &host).unwrap();
+            assert_eq!(result["outcome"], "pass", "{result:#}");
+            assert_eq!(
+                result["results"][0]["commit"]["files"],
+                json!(["link.mjs", "ok.mjs"]),
+                "{result:#}"
+            );
+        }
+    }
+
+    #[test]
     fn every_bind_reads_the_runner_config_with_its_legacy_default_executor_mounted() {
         let repo = Repo::new();
         let mut host: Host<'_, Port> = Host::new(
@@ -2088,6 +2303,16 @@ mod run_loop {
     /// As `producer_finishes_inherited_b`, with files the unit wrote itself beside the inherited one (the unit's
     /// writes cover them), and optionally no before-state recorded for the inherited file.
     fn settle_inherited_round(seat: &SeatDispatch<'_>, own: &[&str], record_before: bool) -> Value {
+        settle_inherited_file(seat, "b.txt", "b\n", own, record_before)
+    }
+
+    fn settle_inherited_file(
+        seat: &SeatDispatch<'_>,
+        inherited: &str,
+        content: &str,
+        own: &[&str],
+        record_before: bool,
+    ) -> Value {
         use fgos_execution_engine::settlement::{
             settle_run_outcome, FaultRecordInput, ProviderFaultSink, SettleInput, SettlementGit,
             SettlementPorts,
@@ -2114,7 +2339,7 @@ mod run_loop {
             acquire_run_control, build_run_control_holder, AcquireOptions, AcquireOutcome,
         };
         let tree = PathBuf::from(seat.unit_record["worktree"].as_str().unwrap());
-        fs::write(tree.join("b.txt"), "b\n").unwrap();
+        fs::write(tree.join(inherited), content).unwrap();
         for f in own {
             fs::write(tree.join(f), "own\n").unwrap();
         }
@@ -2144,19 +2369,19 @@ mod run_loop {
         else {
             panic!("run control not acquired");
         };
-        let writes: Vec<&str> = std::iter::once("b.txt")
+        let writes: Vec<&str> = std::iter::once(inherited)
             .chain(own.iter().copied())
             .collect();
         let assignment = json!({ "assignmentId": "asgn", "role": "producer", "operation": "edit",
             "mutation": "mutates-repo", "writes": writes });
-        let dirty = vec!["b.txt".to_string()];
-        let after: Vec<String> = std::iter::once("b.txt".to_string())
+        let dirty = vec![inherited.to_string()];
+        let after: Vec<String> = std::iter::once(inherited.to_string())
             .chain(own.iter().map(|f| f.to_string()))
             .collect();
         let mut snapshots = std::collections::BTreeMap::new();
         if record_before {
             snapshots.insert(
-                "b.txt".to_string(),
+                inherited.to_string(),
                 (
                     true,
                     Some(fgos_execution::handoff::sha256_hex(b"inherited\n")),

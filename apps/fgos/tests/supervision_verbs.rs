@@ -168,9 +168,9 @@ impl Scene {
         )
         .unwrap();
         fs::write(project.join("src.txt"), "base\n").unwrap();
-        git(&project, &["add", "-f", "."]);
-        git(&project, &["commit", "-q", "-m", "init"]);
-        git(&project, &["push", "-q", "-u", "origin", "main"]);
+        git(project, &["add", "-f", "."]);
+        git(project, &["commit", "-q", "-m", "init"]);
+        git(project, &["push", "-q", "-u", "origin", "main"]);
         git(project, &["remote", "set-head", "origin", "main"]);
     }
 
@@ -704,7 +704,7 @@ fn settle_claimable_discussion(winner: &Scene) -> String {
     path
 }
 
-fn claim_args<'a>(planner: &'a str) -> [&'a str; 7] {
+fn claim_args(planner: &str) -> [&str; 7] {
     [
         "internal",
         "claim-planner",
@@ -2605,7 +2605,7 @@ fn a_land_catch_up_beside_a_paths_land_in_flight_waits_on_the_merge_slot_and_nei
         ),
     )
     .unwrap();
-    let mut holder = scene
+    let holder = scene
         .command(&[
             "land",
             "--paths",

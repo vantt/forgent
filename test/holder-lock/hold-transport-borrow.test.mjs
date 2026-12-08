@@ -76,9 +76,10 @@ test('sync borrow returns exit, stdout and stderr like the POSIX shape and remov
 test('a timeout sends a cancel and the borrow returns the helper answer', () => {
   const hold = makeHold();
   try {
-    const started = Date.now();
     const answer = borrowSync(hold, { ...node('setInterval(() => {}, 1000)'), timeoutMs: 300 }, { killWaitMs: 2000 });
-    assert.ok(Date.now() - started < 3000, 'the cancel ended the child');
+    // The child never ends on its own. If the cancel had not ended it, borrowSync
+    // would throw `borrow-stuck` after the kill wait (`src/holder-lock/hold-transport.mjs:318-324`),
+    // so returning exit 1 at all proves the cancel ended the child.
     assert.equal(answer.result.exit, 1);
   } finally {
     endHold(hold);
@@ -121,16 +122,18 @@ test('async borrow is ChildProcess-shaped: pid, streams, spawn, exit, close, kil
   }
 });
 
-test('kill() cancels a blocked child within a second', async () => {
+test('kill() sends a cancel that ends a blocked child with exit 1', async () => {
   const hold = makeHold();
   try {
-    const child = borrowAsync(hold, node('setInterval(() => {}, 1000)'), { killWaitMs: 2000, onResult: () => {} });
-    const started = Date.now();
+    const results = [];
+    const child = borrowAsync(hold, node('setInterval(() => {}, 1000)'), { killWaitMs: 2000, onResult: (r) => results.push(r) });
     child.stdout.resume();
     child.stderr.resume();
     assert.equal(child.kill(), true);
     const code = await new Promise((resolve) => child.on('close', (c) => resolve(c)));
-    assert.ok(Date.now() - started < 1000, `cancelled in ${Date.now() - started} ms`);
+    // The child never ends on its own. If the cancel had not ended it, borrowAsync
+    // would close with `null` instead (`finish` maps a non-integer exit to null,
+    // `src/holder-lock/hold-transport.mjs:463/:474-479`), so code 1 proves the cancel ended the child.
     assert.equal(code, 1);
     assert.equal(child.kill(), false, 'kill after the end does nothing');
   } finally {

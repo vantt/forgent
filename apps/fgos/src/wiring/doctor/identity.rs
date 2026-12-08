@@ -632,7 +632,7 @@ mod tests {
             log.as_ref(),
             &machine,
             Some(&session),
-            &[session.clone()],
+            std::slice::from_ref(&session),
         )
         .unwrap();
         assert_eq!(appended, 1);

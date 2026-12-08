@@ -1063,10 +1063,8 @@ pub(crate) fn confined_head_call_with_reader<R: std::io::Read>(
                 }
             }
             // The records themselves are read from stdin by the socket sender, which holds the stream.
-            "metrics record" => {
-                if !words.is_empty() {
-                    return Err("bad-args: metrics record sends its records on stdin".to_owned());
-                }
+            "metrics record" if !words.is_empty() => {
+                return Err("bad-args: metrics record sends its records on stdin".to_owned());
             }
             _ => {}
         }

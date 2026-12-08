@@ -1,7 +1,7 @@
 ---
 id: p-522xoxmaqm
 title: "Cut the time a land holds the merge slot: run the heavy gates outside the slot, take it only for the final fast-forward, skip heavy gates for doc-only lands"
-status: proposed
+status: done
 priority: P1
 area: supervision
 created: 2026-12-07

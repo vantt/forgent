@@ -8,6 +8,8 @@ on:
   pull_request:
     branches: [main]
     paths-ignore: ['plans/**']
+  # Lets a branch that has no pull request run the suite by hand (`gh workflow run ci.yml --ref <branch>`).
+  workflow_dispatch:
   # release.yml runs the whole suite before it publishes. The selector jobs only tune
   # pull-request feedback and the compare job writes issues, so a release skips them.
   workflow_call:
@@ -529,6 +531,7 @@ jobs:
     needs: [test, rust-workspace]
     if: ${{ !cancelled() }}
     runs-on: macos-latest
+    # tạm không chặn, hoãn theo quyết định owner 2026-12-08, bật lại khi Windows/macOS xanh
     continue-on-error: true
     timeout-minutes: 60
     steps:
@@ -575,6 +578,7 @@ jobs:
     needs: [test, rust-workspace]
     if: ${{ !cancelled() }}
     runs-on: windows-latest
+    # tạm không chặn, hoãn theo quyết định owner 2026-12-08, bật lại khi Windows/macOS xanh
     continue-on-error: true
     timeout-minutes: 60
     steps:
