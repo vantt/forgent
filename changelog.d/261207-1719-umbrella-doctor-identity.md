@@ -1,1 +1,0 @@
-- Fixed: the `identity-shared-directory` doctor row now checks signatures against the state root like its sibling identity rows, so this machine's own events are recognised and skipped instead of each being verified with a separate `ssh-keygen` start, and the row no longer writes `identity/` or `tmp/signing-*` into the clone root.

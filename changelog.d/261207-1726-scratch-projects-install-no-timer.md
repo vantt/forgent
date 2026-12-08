@@ -1,1 +1,0 @@
-- Fixed: a project on a private state root (a scratch or benchmark project) no longer installs a watcher, mailbox-sync or account-probe timer that could never reach its store and failed every tick, and each timer fix removes marked fgOS units whose binary or project directory is gone; the spawn benchmark now runs its children with a scratch `XDG_CONFIG_HOME` beside the fixture.
