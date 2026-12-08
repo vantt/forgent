@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "Group 2 stability and CI rows: reconcile the backlog check, bound the pi and codex seat faults, close what is already done, measure council instability"
-status: draft
+status: done
 priority: P1
 blockedBy: []
 footprint:
