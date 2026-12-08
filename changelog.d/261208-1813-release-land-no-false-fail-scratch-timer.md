@@ -1,0 +1,1 @@
+- Fixed: a project under a scratch or bench directory (`/tmp`, `/var/tmp`, `$TMPDIR`) no longer installs a watcher timer into the user's systemd manager.
