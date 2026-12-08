@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "6530d409480d1aeb9ea06f47120d60e0c50be1e9cbe3a472110c53c7e3e0b055",
+  "payloadDigest": "dccf800c50afe9f058a2206f31b03d4e0d4c691780beb551792a5ef44be575f4",
   "files": {
     ".githooks/pre-commit": "d8422a4ae9940f3a245a465483cfdbe73a679b66447de11ab034c312c2d4a77f",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -199,7 +199,7 @@
     "core/skills/fgos-fanout/references/wave-dispatch-mechanics.md": "f07268489e1a9645b2e4b6fc6cb78ad7d0b53f808a0bb996be85cdd42cec250e",
     "core/skills/fgos-group-thinking/SKILL.md": "0d41ab5a3cb8680bdfe0ad0ad7a53c99debe0e5edc2de34857d3c6b1bc10d814",
     "core/skills/fgos-indexing/SKILL.md": "fdfbe78a25b7119e9dd82f30e03dc2cd41dfe44ce537a6978a3199ad78bc9772",
-    "core/skills/fgos-lead/SKILL.md": "de4b5bbf07f3d029bbba634bc80241843883b79f497bf7825d8f544590911eaf",
+    "core/skills/fgos-lead/SKILL.md": "22b5b1a37787efec1f9acc9d204905e96a49b2bf8e0d28ba9c3c7b06f60c8e6b",
     "core/skills/fgos-lock-fence/SKILL.md": "fd6ce6121bc8605162df2b1556b651e16a70aeb0c0404b81d6cbaa6ff0df0398",
     "core/skills/fgos-researching/SKILL.md": "54f1faa62eca2a691bfa807ac564f030701156455125757f74e5c33f3b1bfdd1",
     "core/skills/fgos-routing/SKILL.md": "45374f9ac15c9198783f22790352718d620f7182f04e5ca94055eda995989142",
