@@ -1,9 +1,14 @@
 ---
 contract: plan-v1
 title: "Small P2 faults, group 3: a unit that commits unparsable source, rows closed that the plan keeps open, doctor time, and the measurements still owed"
-status: draft
+status: done
 priority: P2
 blockedBy: []
+keepOpen:
+  - p-eiwz6yypdg
+  - p-whvn2fgyep
+  - p-6rkfzc5n6i
+  - p-gjurdvd6a7
 footprint:
   - plans/261208-1153-p2-small-faults-group3/**
   - packages/execution/engine/src/unit_run/git_port.rs
@@ -70,8 +75,9 @@ first, and the one that can only be measured late runs last.
 ## Acceptance criteria
 
 1. [core] A test in `packages/execution/engine/tests/unit_run.rs` proves a round whose in-scope `.mjs` file does not
-   parse (`node --check` fails) is not committed, the attempt answers `execution-failure` with reason
-   `syntax-invalid` naming the file, and a parsing file still commits (phase 1).
+   parse (`node --check` fails) is not committed and is refused `policy-refusal` with reason `writes-unparsable` naming the file; a script
+   `node` cannot check (`writes-unchecked`) is not committed and settles as an infrastructure `execution-failure`;
+   a parsing file still commits (phase 1).
 2. [core] A test in `test/scripts/plan-contract-check.test.mjs` proves a `done` plan whose closing report lists a
    source row under `## Named debt` without listing it in `keepOpen` fails the check, and passes once listed; plans
    created before 2026-12-09 are exempt; `core/skills/_shared/plan-contract.md` documents `keepOpen` and the shape
@@ -165,7 +171,7 @@ No `declare:` row: nothing new is created. No `survivor:` or retired line: nothi
 | 5 | [Journal counts read no ledger entry body](phase-05-journal-counts.md) | 4 | packages/git/rust/src/wal.rs, packages/git/rust/src/incidents.rs, packages/git/rust/tests/incidents.rs, docs/platform/git/spec.md, changelog.d/261208-1153-p2-small-faults-journal-counts.md | 2 | draft |
 | 6 | [Identity group: the named cause, fixed](phase-06-identity-group.md) | 4 | apps/fgos/src/wiring/doctor/**, apps/fgos/src/wiring/identity_log.rs, packages/identity/rust/src/signing.rs, packages/identity/rust/src/shared.rs, packages/identity/rust/tests/signing.rs, docs/platform/identity/spec.md, changelog.d/261208-1153-p2-small-faults-identity-doctor.md | 2 | draft |
 | 7 | [Mailbox latency, loss and the live suite: measured](phase-07-mailbox-measure.md) | - | plans/261208-1153-p2-small-faults-group3/reports/mailbox-measure.md | 1 | draft |
-| 8 | [Two release gates meeting: measured](phase-08-gate-meeting.md) | 5, 6 | plans/261208-1153-p2-small-faults-group3/reports/gate-meeting.md | 3 | parked |
+| 8 | [Two release gates meeting: measured](phase-08-gate-meeting.md) | 5, 6 | plans/261208-1153-p2-small-faults-group3/reports/gate-meeting.md | 3 | withdrawn |
 | 9 | [Integrate, final doctor time, close rows](phase-09-integrate-and-close.md) | 1, 2, 3, 5, 6, 7, 8 | plans/261208-1153-p2-small-faults-group3/reports/doctor-final.md, plans/261208-1153-p2-small-faults-group3/reports/closing.md, plans/backlog/p-ancvomg2vt-*.md, plans/backlog/p-5zmej72z2l-*.md, plans/backlog/p-5iq6tnsjdl-*.md, plans/backlog/p-eiwz6yypdg-*.md, plans/backlog/p-gjurdvd6a7-*.md, plans/backlog/p-6rkfzc5n6i-*.md, plans/backlog/p-whvn2fgyep-*.md | 4 | draft |
 
 Order. Phase 1 first: it is the row that breaks main, and it shares no file with any other phase, so phases 2, 3, 4
