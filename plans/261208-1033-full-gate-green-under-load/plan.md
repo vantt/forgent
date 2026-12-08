@@ -166,15 +166,15 @@ No new component, door or contract: every change extends an existing owner in pl
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [loop test split and load-proof fixtures](phase-01-loop-test-split.md) | - | test/runner/loop.test.mjs, test/runner/loop-worker-fixture.helper.mjs, test/runner/loop/** | 1 | ready |
+| 1 | [loop test split and load-proof fixtures](phase-01-loop-test-split.md) | - | test/runner/loop.test.mjs, test/runner/loop-worker-fixture.helper.mjs, test/runner/loop/** | 1 | running |
 | 2 | [holder-lock under load](phase-02-holder-lock-under-load.md) | - | test/holder-lock/**, packages/holder-lock/rust/** | 1 | ready |
 | 3 | [confined runs, host interrupt and mailbox routes under load](phase-03-confined-mailbox-interrupt.md) | - | test/scripts/mailbox-live-confined.test.mjs, apps/fgos/tests/mailbox_routes.rs, apps/fgos/tests/cli_tests.rs, packages/execution/engine/src/confinement/** | 1 | ready |
 | 4 | [clean gate environment and a gate seat that names its holder](phase-04-gate-env-and-seat.md) | - | packages/run-supervisor/rust/src/head_request.rs, packages/run-supervisor/rust/tests/head_request.rs, packages/run-supervisor/rust/tests/gate_*.rs, packages/git/rust/src/worktree.rs, packages/git/rust/tests/worktree.rs, docs/platform/run-supervisor/spec.md | 1 | ready |
 | 5 | [land refuses an unrunnable --test path](phase-05-land-test-path.md) | - | packages/supervision/rust/src/land.rs, packages/supervision/rust/tests/land*.rs, docs/platform/supervision/spec.md | 1 | ready |
 | 6 | [fgctl fixtures: own PID namespace and explicit modes](phase-06-fgctl-fixtures.md) | - | test/rust-host/fgctl-upgrade.test.mjs, test/rust-host/fgctl-init-download-sources.test.mjs, test/rust-host/fgctl-init.test.mjs, test/runner/dispatch.test.mjs | 1 | ready |
-| 7 | [a writer unit cannot pass with unparsable source](phase-07-unit-pass-syntax.md) | - | packages/execution/engine/src/unit_run/**, packages/execution/engine/tests/unit_run.rs | 1 | ready |
+| 7 | [a writer unit cannot pass with unparsable source](phase-07-unit-pass-syntax.md) | - | packages/execution/engine/src/unit_run/**, packages/execution/engine/tests/unit_run.rs | 1 | done |
 | 8 | [lead close step makes a branch land-ready](phase-08-lead-close-step.md) | - | core/skills/fgos-lead/** | 1 | ready |
-| 9 | [backlog reconciliation green](phase-09-backlog-reconciliation.md) | - | docs/history/backlog-execution-reconciliation/RECONCILIATION.md | 1 | ready |
+| 9 | [backlog reconciliation green](phase-09-backlog-reconciliation.md) | - | docs/history/backlog-execution-reconciliation/RECONCILIATION.md | 1 | done |
 | 10 | [integrate, two green gates, measure and close](phase-10-integrate-and-close.md) | 1, 2, 3, 4, 5, 6, 7, 8, 9 | plans/261208-1033-full-gate-green-under-load/**, changelog.d/261208-1033-full-gate-green-under-load.md | 2 | ready |
 
 Footprints were checked with `fgos resource-check --plan` and `--portfolio` before `ready` (results in
