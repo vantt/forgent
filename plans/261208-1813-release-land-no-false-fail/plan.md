@@ -34,6 +34,8 @@ created: 2026-12-08
 
 # Release check, release build and land stop failing or dirtying main for non-code reasons
 
+> **HANDOFF, read first (owner order 2026-12-08):** this plan is already implemented on fg-server. Do NOT re-plan or redo any phase. The work is on `origin/release-land-no-false-fail` (tip 7011a25e6b, 7 commits); its `plans/261208-1813-release-land-no-false-fail/reports/closing.md` lists each criterion. Your job is only to finish: create a worktree from that branch, merge `origin/main` (never rebase; expect conflicts in `packages/supervision/rust/src/land.rs`, its test, the supervision and git specs; regenerate `packages/git/contracts/mutation-census.v1.json`, run `cargo fmt --all`), run `fgos release check --worktree <path>`, land the branch, set this plan `done` at the closing land, remove the worktree with `fgos worktree remove --delivered-to origin/main`. Keep rows p-7pkr6ojufv and p-7ww4jlg745 open on purpose; p-em5ihsb2mq and p-mkhfs6wwbx are done on the branch. A red gate named holder-lock round 13 or git-timeout is a regression of the plan: report it, do not retry blindly; `dispatch_explain_lays_out_the_binding_of_a_capability_and_starts_no_node` already fails on main. Free at least 20 GiB of disk before the gate or the land is held.
+
 One rc closes four backlog rows whose common symptom is a gate, a build or a land that fails or leaves main dirty
 although no code is wrong: a holder-lock round that reads "acquired while the gate was still alive", a git read that
 times out under host load, a `land --paths` that commits files nobody named, and a bench project whose real systemd
