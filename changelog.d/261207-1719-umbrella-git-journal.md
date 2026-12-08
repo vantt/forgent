@@ -1,1 +1,0 @@
-- Fixed: `fgos git compact` now drains settled remote-transfer chains from the git journal (a transfer with an unknown outcome or no outcome stays for `fgos git recover`), so a backlog of finished fetches and pushes no longer slows every git status. Replaying the id of a transfer that compaction removed returns its recorded acknowledgement without contacting the remote.

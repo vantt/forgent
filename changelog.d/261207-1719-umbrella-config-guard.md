@@ -1,1 +1,0 @@
-- Fixed: a release check now runs the project's `land.regenerate` command in its check checkout before the checks, so a tip whose only drift is what the land door would regenerate (rendered skills, rules, views) is green; and a land whose `core/config-standard` change lacks its regenerated `.fgos/config.yaml` doc lines is refused by `npm test`.

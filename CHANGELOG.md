@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.2.0-rc.15] - 2026-12-08
+
+- Changed: a branch land runs its gates outside the merge slot and holds the slot only to re-read the tip, re-merge, push and publish; other writers wait seconds, not minutes.
+- Fixed: a lead whose plan went `done` in its closing land still resolves that plan for its request doors (footprint, land), instead of `plan-not-found`; rows closed in the same land as their plan are proven accepted.
+- Fixed: a release check now runs the project's `land.regenerate` command in its check checkout before the checks, so a tip whose only drift is what the land door would regenerate (rendered skills, rules, views) is green; and a land whose `core/config-standard` change lacks its regenerated `.fgos/config.yaml` doc lines is refused by `npm test`.
+- Fixed: a supervisor wake now closes or replaces a head whose request socket the host confirmed dead, with no running ticket and no working pane; a busy or unconfirmed head is still never stopped.
+- Fixed: the `identity-shared-directory` doctor row now checks signatures against the state root like its sibling identity rows, so this machine's own events are recognised and skipped instead of each being verified with a separate `ssh-keygen` start, and the row no longer writes `identity/` or `tmp/signing-*` into the clone root.
+- Fixed: `fgos doctor` no longer exceeds 4 GB of memory on a large event store; the store status read no longer builds the list of every concurrent event pair (peak 0.7 GB, `events read` output unchanged).
+- Fixed: a git floor probe that fails on a disk I/O error (full disk, I/O error, quota) no longer stores an unsupported verdict; the next run probes again.
+- Fixed: `fgos git compact` now drains settled remote-transfer chains from the git journal (a transfer with an unknown outcome or no outcome stays for `fgos git recover`), so a backlog of finished fetches and pushes no longer slows every git status. Replaying the id of a transfer that compaction removed returns its recorded acknowledgement without contacting the remote.
+- Fixed: a release or release-check run whose final ticket write hit a full disk no longer leaves its ticket `running` for as long as its supervisor lives; the write is retried and, if it still fails, kept and stored by the next `request result` read.
+- Fixed: `fgos git recover` waits for a merge slot another writer holds, up to the land door's ceiling, instead of leaving the interrupted Land kept with `merge-slot-busy`; a head's call still answers at once.
+- Fixed: session type and mailbox wake now accept Claude 2.1.337 (pinned, with a recorded idle frame), and a CLI version that was never tested is refused as `untested-cli-version` instead of `unknown`.
+- Fixed: `fgctl repair` back to a local build and `fgctl upgrade --from file://<dir>` no longer rewrite the committed `.fgos/distribution.json` pin; the activation records the local-build override instead, and the `activation-matches-pin` fix hint says so.
+- Fixed: a planner started on a settled discussion or a backlog row through a head's request socket now answers a ticket (read it with `fgos request result <ticket> --wait`) instead of running inside the 60 s request, and its claim waits for the merge slot as long as a land does (`BUSY_CEILING_MS`) instead of giving up after 3 s. A slot still busy past that wait refuses as before with the bytes restored.
+- Fixed: a project on a private state root (a scratch or benchmark project) no longer installs a watcher, mailbox-sync or account-probe timer that could never reach its store and failed every tick, and each timer fix removes marked fgOS units whose binary or project directory is gone; the spawn benchmark now runs its children with a scratch `XDG_CONFIG_HOME` beside the fixture.
+
 ## [v0.2.0-rc.14] - 2026-12-07
 
 - Changed: every agent loads one communication standard (tiêu chuẩn giao tiếp) for asking, reporting and presenting to the owner; it replaces the decision-question template, and an agent whose message fell short records a friction under the new owner-communication layer.

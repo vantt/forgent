@@ -1,1 +1,0 @@
-- Fixed: a git floor probe that fails on a disk I/O error (full disk, I/O error, quota) no longer stores an unsupported verdict; the next run probes again.
