@@ -4,6 +4,8 @@ title: "Group 2 stability and CI rows: reconcile the backlog check, bound the pi
 status: done
 priority: P1
 blockedBy: []
+keepOpen:
+  - p-xwlnza4fsz
 footprint:
   - plans/261208-1153-p1-stability-and-ci-group2/**
   - docs/history/backlog-execution-reconciliation/RECONCILIATION.md
