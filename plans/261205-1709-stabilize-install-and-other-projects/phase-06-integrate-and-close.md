@@ -1,7 +1,5 @@
 # Phase 6: Integrate, gate, close the rows
 
-Parked: phases 1-5 are on main (`cb2f0672fb`). The full gate on that tip has gone red three times from machine load and disk only, never from this plan: `c-1960-1796725314399` (cargo ENOSPC), `c-1241-1796727982457` (cargo green; npm timed out, `worktree-admin-multiprocess` 240 s timeout, load 25+), `c-3860-1796730928897` (load up to 157, disk down to 1.2 GB; npm timed out with five timing tests and cargo with `the_hard_ceiling_is_enforced_with_no_supervisor_left`, none in this footprint). Rows stay `proposed` until a gate is green; lifts: plan 261208-1033-full-gate-green-under-load done, or the supervisor naming a quiet window on fg-server2
-
 Capability: `code:test`. Depends on phases 1-5.
 
 ## Files
