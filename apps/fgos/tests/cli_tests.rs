@@ -3770,20 +3770,24 @@ fn an_interrupt_of_the_host_ends_the_bridge_child_and_everything_it_started() {
         .stderr(std::process::Stdio::null())
         .spawn()
         .unwrap();
+    // The grandchild is ready once its pid is written and the shell has become `sleep`.
     let started = std::time::Instant::now();
-    while !grandchild.exists() {
+    let pid: i32 = loop {
+        let pid = fs::read_to_string(&grandchild)
+            .ok()
+            .and_then(|text| text.trim().parse::<i32>().ok());
+        if let Some(pid) = pid {
+            let comm = fs::read_to_string(format!("/proc/{pid}/comm")).unwrap_or_default();
+            if comm.trim() == "sleep" {
+                break pid;
+            }
+        }
         assert!(
             started.elapsed() < std::time::Duration::from_secs(30),
             "the bridge child never started"
         );
         std::thread::sleep(std::time::Duration::from_millis(20));
-    }
-    std::thread::sleep(std::time::Duration::from_millis(200));
-    let pid: i32 = fs::read_to_string(&grandchild)
-        .unwrap()
-        .trim()
-        .parse()
-        .unwrap();
+    };
     assert_eq!(unsafe { libc::kill(host.id() as i32, libc::SIGINT) }, 0);
     let ended = std::time::Instant::now();
     loop {
@@ -3803,14 +3807,20 @@ fn an_interrupt_of_the_host_ends_the_bridge_child_and_everything_it_started() {
         written.contains("doctor.run"),
         "an interrupted doctor still writes its invocation record: {written:?}"
     );
-    std::thread::sleep(std::time::Duration::from_millis(300));
-    let alive = unsafe { libc::kill(pid, 0) } == 0
-        && fs::read_to_string(format!("/proc/{pid}/stat"))
-            .map_or(true, |stat| !stat.contains(") Z "));
-    assert!(
-        !alive,
-        "the grandchild of the bridge child outlived the interrupted host"
-    );
+    let alive = || {
+        let signalled = unsafe { libc::kill(pid, 0) } == 0;
+        signalled
+            && fs::read_to_string(format!("/proc/{pid}/stat"))
+                .map_or(true, |stat| !stat.contains(") Z "))
+    };
+    let ended = std::time::Instant::now();
+    while alive() {
+        assert!(
+            ended.elapsed() < std::time::Duration::from_secs(30),
+            "the grandchild of the bridge child outlived the interrupted host"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
     for dir in [dump, spy_dir, project] {
         let _ = fs::remove_dir_all(&dir);
     }
