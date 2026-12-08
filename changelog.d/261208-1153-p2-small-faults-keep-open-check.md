@@ -1,0 +1,1 @@
+- Changed: the plan check fails a `done` plan (created on or after 2026-12-09) whose closing report names a source backlog row under `## Named debt` without listing it in the plan's `keepOpen`, so a closing land no longer flips that row to done; `plan-contract.md` documents `keepOpen` and the report shape.

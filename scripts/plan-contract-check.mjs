@@ -34,6 +34,8 @@ export const AUTHORITY_MAP_REQUIRED_FROM = '2026-11-24';
 export const UNATTENDED_RUN_REQUIRED_FROM = '2026-11-28';
 /** A plan created on or after this date carries a footprint at every status, not only when `ready` or `running`. */
 export const FOOTPRINT_REQUIRED_FROM = '2026-12-01';
+/** A done plan created on or after this day lists every source row its closing report names as debt in `keepOpen`. */
+export const KEEP_OPEN_REQUIRED_FROM = '2026-12-09';
 // The plan vocabulary has one source, shared with the Rust portfolio reader and the head-name resolver.
 const VOCABULARY = JSON.parse(fs.readFileSync(new URL('../packages/supervision/contracts/plan-vocabulary.v1.json', import.meta.url), 'utf8'));
 export const STATUSES = VOCABULARY.statuses;
@@ -115,6 +117,34 @@ function doneBacklogRows(source, backlogDir) {
     const file = path.join(backlogDir, name);
     try { return readFrontmatter(fs.readFileSync(file, 'utf8'), file).meta.status === 'done'; } catch { return false; }
   });
+}
+
+/** The backlog ids named under a `## Named debt` heading of one closing report, up to the next heading. */
+function namedDebtIds(text) {
+  const ids = new Set();
+  let inside = false;
+  for (const line of text.split(/\r?\n/)) {
+    const heading = line.match(/^#{1,6}\s+(\S.*)$/);
+    if (heading) { inside = /^named debt\s*#*$/i.test(heading[1].trim()); continue; }
+    if (inside) for (const id of line.match(/\bp-[a-z2-7]{10}\b/g) ?? []) ids.add(id);
+  }
+  return [...ids];
+}
+
+/** Errors for a source row a closing report names as debt while the plan does not list it in `keepOpen`. */
+function keepOpenErrors(dir, source, keepOpen) {
+  const reports = path.join(dir, 'reports');
+  let names;
+  try { names = fs.readdirSync(reports).filter((f) => /closing.*\.md$/i.test(f)).sort(); } catch { return []; }
+  const errors = [];
+  for (const name of names) {
+    const text = readIfFile(path.join(reports, name));
+    if (text === undefined) continue;
+    for (const id of namedDebtIds(text)) {
+      if (source.includes(id) && !keepOpen.includes(id)) errors.push(`reports/${name} names source row ${id} under Named debt, but keepOpen does not list it`);
+    }
+  }
+  return errors;
 }
 
 const strings = (v) => Array.isArray(v) && v.every((s) => typeof s === 'string' && s.trim() !== '');
@@ -588,6 +618,10 @@ export function checkPlanDir(dir, { plansRoot = path.dirname(path.resolve(dir)) 
   }
   if (meta.status === 'ready' && strings(meta.source ?? [])) {
     for (const id of doneBacklogRows(meta.source, path.join(plansRoot, 'backlog'))) errors.push(`source cites backlog row ${id}, which is already done`);
+  }
+  if (meta.keepOpen !== undefined && !strings(meta.keepOpen)) errors.push('keepOpen must be a list of backlog ids');
+  if (meta.status === 'done' && typeof meta.created === 'string' && meta.created >= KEEP_OPEN_REQUIRED_FROM && strings(meta.source ?? [])) {
+    errors.push(...keepOpenErrors(dir, meta.source, strings(meta.keepOpen ?? []) ? (meta.keepOpen ?? []) : []));
   }
   if (typeof meta.created !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(meta.created)) errors.push('created must be a YYYY-MM-DD string');
   if (meta.footprint !== undefined && !strings(meta.footprint)) errors.push('footprint must be a list of repo-relative paths or globs');
