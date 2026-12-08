@@ -85,7 +85,7 @@ the first step that is not is the next unplanned step. Then, from `fgos supervis
   already live under any name (the keeper names its own planner `planner-<handle>`, so a name you pick would not
   collide); treat `held-claimed` as that case. Otherwise start one on the step's item with
   `fgos session start planner --name <item>` (names match `^[a-z0-9-]{1,32}$`; `ds-<id>` resolves a discussion by
-  prefix, `p-<id>` a backlog row). A planner name that matches a draft plan binds to that plan, which the planner then finishes instead of opening a new one. The claim answers whether the item is a planner input; a refusal
+  prefix, `p-<id>` a backlog row). Starting a planner on a discussion or row claims it first, and the claim may wait for the merge slot, so that start answers a ticket (`{ticket, state: "running"}`): read the started session, or the claim's refusal, with `fgos request result <ticket> --wait 50`. A planner name that matches a draft plan binds to that plan, which the planner then finishes instead of opening a new one. The claim answers whether the item is a planner input; a refusal
   (`row-not-ready`, `discussion-not-settled`) is when the `coordination-help` raise below applies, with the claim
   refusals and their one-raise rule in the "Settled discussion" section.
 - The step names no item a planner can bind to: first check that the order step is in force (an

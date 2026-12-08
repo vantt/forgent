@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "050d289515f41e6dcbeacf7aa838d1a4fc90989f02e0d6acd4789afed202a313",
+  "payloadDigest": "0ef6c1a819e59556f2b0175b5772d46f57b75d61856ef77810eebac309e070b3",
   "files": {
     ".githooks/pre-commit": "d8422a4ae9940f3a245a465483cfdbe73a679b66447de11ab034c312c2d4a77f",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -111,10 +111,10 @@
     "apps/fgos/src/wiring/session_rotation_hook_unsupported.rs": "a02dbd8ee5af50c05f69b4aabbd5c4c4cbe36e0fe261e463997abd04176e4c4a",
     "apps/fgos/src/wiring/session_write_publish.rs": "d271b6191c068e90d8bcb99670d6d568c0f0ce3b63fd7171c53ba99694953cbe",
     "apps/fgos/src/wiring/start_context.rs": "7a24a7f0b0ce664ed77cb34d75ec5bb2625d31067f09ba249fecdefafc5feaf8",
-    "apps/fgos/src/wiring/supervision.rs": "d6849c37138b347759557491806e4fac0b317fe36dafdb09e629a4d7fc4b0b04",
+    "apps/fgos/src/wiring/supervision.rs": "4b5e49dbaa42dcc2886b934901ac6c2621ae81a84065a644518c054073009b6d",
     "apps/fgos/src/wiring/terminal_route.rs": "e29a3ec670db995fbf7a3e00c70ed8bf3870fd772f298a01ebe9e4198096aed0",
     "apps/fgos/src/wiring/terminal_tabs.rs": "a519a4903b296a3f6bfd486f41ea93d1ceb1489c28a4e6dc6dcfe03223ce3130",
-    "apps/fgos/src/wiring/uninstall.rs": "3725063f076d0370ac540ac8868959d4444a6648bb39bfde73e2065c20bc1abe",
+    "apps/fgos/src/wiring/uninstall.rs": "6f9baccf0be2894df67d33f86d059bb91cf323a9cf768139d9178458c7d24461",
     "apps/fgos/src/wiring/unit_run_host/accounts.rs": "aa6ddc61fc2591ec3a98a845929f029347cde1d6eb0438e7344c9aac205b3b5f",
     "apps/fgos/src/wiring/unit_run_host/checks.rs": "399c7eb3c516135ce60412c9ff39def274f3a5a1cc6ca0a51345d55ff55300db",
     "apps/fgos/src/wiring/unit_run_host/dispatch_plan.rs": "57e8271856b1086b6ed17e77e0508f1d924c688d6318caa036d6ec219c2244ac",
@@ -154,7 +154,7 @@
     "apps/fgos/tests/session_write_publish.rs": "db1d24bc1ba29f26d683fdbff4463781e9edb8de6843772cea87cd94699e3630",
     "apps/fgos/tests/sleeping_lead_worktree.rs": "d1248c3254d90fcff4e718e279004a50d42af37604e619263208b8fc57021996",
     "apps/fgos/tests/start_context.rs": "940d9237fbb964ca7194b8b10fdf318ce2b29ed963fdeb6f6b975d6983940930",
-    "apps/fgos/tests/supervision_verbs.rs": "3f7fb63eff964aaff42c24be535083def9bcc0b224d5176b3ba67a1ac51f3a7b",
+    "apps/fgos/tests/supervision_verbs.rs": "ea1065eb2558bd6d1273464c68fd2fdebb4b990397fecd62111152be340f8e8f",
     "apps/fgos/tests/windows_borrow.rs": "deeb68f3b777b64c076bfd317baac95b11cff6c0bceede7eb3774a3d6d25f7bf",
     "apps/fgos/tests/windows_cwd_lease_owner.rs": "c3e833710c3dfa42f98addbca06e1dd7935470e73880a5ce7bb9622a9991f26a",
     "apps/fgos/tests/windows_doctor_lock_rows.rs": "943ba00e7be5382a532ad47bfa38f6fef888428910e5f70ee18518edeb1eeb63",
@@ -206,7 +206,7 @@
     "core/skills/fgos-run/SKILL.md": "78b4c8e2d66e6eb835c4b11b102db6017e330daeaa298ad6cceb5f018fa8d4d3",
     "core/skills/fgos-secretary/SKILL.md": "db4aae723326f6beea90b7cdd118a1fe88bcfa75da23fc5512d40a42920ee479",
     "core/skills/fgos-shaping/SKILL.md": "ac68aa0df2e681f995112f5ed205015104c745bce12913bed620b9a635d18d36",
-    "core/skills/fgos-supervisor/SKILL.md": "01845d16f030378456a2db05ab96801783a0b8d09c434b7fcdcbe9866f853d79",
+    "core/skills/fgos-supervisor/SKILL.md": "c22a51b04f8056a1a10e46aa77dd6da5d6e210dd1263e3495e5ffb65fadd4b4f",
     "core/skills/handoff/SKILL.md": "343de2c43cdcb3f01106a91c5b26953655450bafe2822d2a90a6e33561694a6a",
     "core/skills/instruction-audit/SKILL.md": "345626a156e701f24d0d2361ff71148529fa3d7df03be29045327d9d11fef856",
     "core/skills/instruction-audit/references/lane-prompts.md": "7768d7562c9d45d2c40fb5602ed542c7711df2d31978351c1751f801ac6de112",
@@ -388,10 +388,10 @@
     "packages/distribution/rust/src/coexistence.rs": "6d9ad8ed722734b4a2c6151dcf4a87f64d1cc37354d3b40754d3f95038684c9e",
     "packages/distribution/rust/src/doctor.rs": "51f89e12dffe0466f4e26712714970c845cec47508761f9789f1b6ab1dadb397",
     "packages/distribution/rust/src/extract.rs": "101e822a4d17774deba3585f7afd3a6718f847e6e2a392c980fa3dfd85b843a6",
-    "packages/distribution/rust/src/fetch.rs": "f2518b5b074f5729d6c2102254d616e24360fa20f7bd2bbd792920c145ac0e14",
+    "packages/distribution/rust/src/fetch.rs": "19fbc272b7c5161e2fde135295fc933100a93a59123d2bb8d4e35ab8d498d030",
     "packages/distribution/rust/src/fgctl_refresh.rs": "9df194e75c0421f6edfb8c51c605a913730e95dc5d1c9e8d4f5720d4440db496",
     "packages/distribution/rust/src/git_gate.rs": "8f6aa54908198db5bccb0da90f634defc9aa3a201c014993b1e4612486815bab",
-    "packages/distribution/rust/src/init.rs": "b512dac4bbbdc676bb1f1fa461da537620d00ce89c17fe94d8db9fd4653f9503",
+    "packages/distribution/rust/src/init.rs": "839561de5653d978bfe9a37e0123c91bea08ec2968f6aae23c3f555c9742db2f",
     "packages/distribution/rust/src/launcher.rs": "f6e0ee869b887e8392ec28729915bbdef35e15a28c465e2e0d660252abe72489",
     "packages/distribution/rust/src/launcher.sh": "9014030b32cb37ed6a012843f08b4766316c37f956a6781b20cb255e56258c35",
     "packages/distribution/rust/src/lib.rs": "d2d5aeafcacb5a4935a8d2602f9c2677b005dc1e119641d2623a6dd26c8db39f",
@@ -399,7 +399,7 @@
     "packages/distribution/rust/src/manifest.rs": "7aa7f3d42c3ac708e44cb0bbf4be36c414eaf0b29f0bdafc5bb768901fb46bda",
     "packages/distribution/rust/src/path_links.rs": "fca28665200e6157411d4088829a26c2442bd563d2bd081b3d85a157c218c711",
     "packages/distribution/rust/src/rc_lines.rs": "90691bb1e40228dffebad003b5a046f55ad87e3c658dffde29b0809c5fa2c569",
-    "packages/distribution/rust/src/release_rows.rs": "e2a2cf192abbe31bfa02658818715225fae44c4e0da63bc9188547467a7c7a12",
+    "packages/distribution/rust/src/release_rows.rs": "c9198b9c7c1a7b3d1f634562d5bcd6993afa7187979f3cf7895fe9fb44d2266a",
     "packages/distribution/rust/src/shim.rs": "0bf7fd54db6c73e800014248d528cf5d6e8525f8a8d9448b4b82882aa99651bd",
     "packages/distribution/rust/src/skill_stamp.rs": "1c6ecbdcf92b2580de61179605426ad6acc3b500e8420ed47c16b9ede951bd24",
     "packages/distribution/rust/src/source_payload.rs": "0609d8eba6ae83153acd510419c16e9b917e26de59be755e5d3a1fa9b5eef4cd",
@@ -407,7 +407,7 @@
     "packages/distribution/rust/src/suggest.rs": "a815408ea2f3a156a8be885cea7f6f1267433f4c586f0cb071abfc4dcf037c69",
     "packages/distribution/rust/src/targets.rs": "46528b3f50be6ac337822f4b5dc985e1369a2f475057f7d6559022b2485d3c29",
     "packages/distribution/rust/src/test_scratch.rs": "7f54aae398aca8c0b0241f22a0155cc0ba9782a91430fba0ceddda0dc19297e3",
-    "packages/distribution/rust/src/timer.rs": "68a8f4edb658f6512599bc4e7fc373089369a1a1afe58f87fbb86c4ad9105944",
+    "packages/distribution/rust/src/timer.rs": "1054889cc717aa7989f1acb859bfed318a1fb443436cedc56a2e614c5b9f25e8",
     "packages/distribution/rust/src/uninstall.rs": "c33250178e8d5c098b1c23b6fafe8a7a6bdb9eaad3828bd1a5f7f091924701b8",
     "packages/distribution/rust/src/verify.rs": "a0e053f32e869fb375bdd6d39ae2d6d8a9e28e2e70ad0e91295dc928a5c8c670",
     "packages/distribution/rust/src/workspace.rs": "a93aa05a6eb8c66203c4d6b7cd7799dbabd25d058f3db54bae2512a32e04b336",
@@ -415,7 +415,7 @@
     "packages/distribution/rust/tests/fetch_download.rs": "a8991db0f2c033c51c5fd7f070bcc265aedc536d9cc51db918a0845912c31fe2",
     "packages/distribution/rust/tests/install_lock_multiprocess.rs": "790f1617f49d0a1efea555767705dba32c036e30bd897e0b01b09206342088cb",
     "packages/distribution/rust/tests/native_addon.rs": "75674228ce4be59091bfba562d4e3f884b4a743d167cc22874c1bcea6e3060a5",
-    "packages/distribution/rust/tests/pin_drift.rs": "d950a100664be99378f503bd97db917f068e95c099062c8ce77ede1402e60bd9",
+    "packages/distribution/rust/tests/pin_drift.rs": "9d086f2f9edd1dfbee9af0d9c4e3545789b9449005510cf35617766f1b97b98b",
     "packages/distribution/rust/tests/schema_golden.rs": "5a819124370a21a3dea2590dddd03b7bc8285fc3031f4920025688378d77c2cf",
     "packages/distribution/rust/tests/targets.rs": "923adcf94c1e4ea50aaeba211804567699639b243b7ceb141c80eed75007a5b9",
     "packages/documentation/rust/src/lib.rs": "17f4a20afcb6d3c5e7de0d3d57dea13683a26c0ce203e78cf20904921ec98715",
@@ -1401,7 +1401,7 @@
     "scripts/event-store/power-loss.sh": "2b3584ef8f3065c67c01f613ffe7118a9e1b30474ec642678f162093f92e40a6",
     "scripts/event-store/settle-host-proof.mjs": "e376107a9be596e06c5d11df91c1211d3a0014983196a6ae93b5c349f50554dc",
     "scripts/event-store/store-increment-worker.mjs": "e14caa7c6067ac0f5c99f18f163431e079894a72e1bded877b0faeeeb7933479",
-    "scripts/event-store/v-spawn-bench.mjs": "4e43c6d24cc9d2be0dfa598323c6b29a9dbbcdcac697b3e0903b91692685a693",
+    "scripts/event-store/v-spawn-bench.mjs": "ddc3ea57b0a2a1940f58b05bafb2992558cdbe94036db2f716609974025e1239",
     "scripts/explain-command-route.mjs": "db546d74676a1c91c3309241dcb618dc438fbae79448f4e2253319657dbbee24",
     "scripts/export-command-selectors.mjs": "8347ac6f9232df87b1e4b3ab8ec20063872796b36119ffb3b3d9c0ba10a4e521",
     "scripts/fgos-session-start-hook.mjs": "102b8a95b9d4ff0097fbb72e550854d3a05805d446c610c5ac6a01c8f304fe12",
@@ -1607,8 +1607,8 @@
     "src/session-host/head-list.mjs": "7d40c690fb68a1f31cf5d4b557bf9a996af1588da87a2ba8830884ee3961cf41",
     "src/session-host/head-plan.mjs": "3c05b3e4a9542cecc8ec0fa1d06c83c147ac388dd496b97b04ff102d86b9f287",
     "src/session-host/head-request-client.mjs": "1b524e0e3f0a846c8f30de7689dc7dc42cf2b05b32c0b61150cd118c67ba4e44",
-    "src/session-host/head-request.mjs": "a9f53ee530c65aacfef625fd767cbc94ebe59d933b9a8efc9cc8cf5b6cbcdcaf",
-    "src/session-host/head-start.mjs": "b8944866cf6aa31835035c8dc77c73cc27ce8f6f8ef143d424349002c5930ef6",
+    "src/session-host/head-request.mjs": "253c824f9f8eced4d470795cdafb0d088315269f458455f9a22828b99eb64804",
+    "src/session-host/head-start.mjs": "b50e9ca0ee6ccf03df84806fd707bb95fa48a813a4cb3c86284a42b250fda5be",
     "src/session-host/head-stop.mjs": "844c1ca921007f21e6f43f76fafe7d519ea33259b874756bdc2fba762e05f6d7",
     "src/session-rotation/handoff-store.mjs": "a10197b2725021867f9de551e60f06a3a956d61a0b8311ff46a23b4587e25f8d",
     "src/session-rotation/rotate.mjs": "caa61a94e3c10b53c79530cc5fbf82c44e38451a42bda559f4b8a18b91cddcd7",
@@ -2401,15 +2401,15 @@
     },
     {
       "path": "apps/fgos/src/wiring/supervision.rs",
-      "line": 2856,
+      "line": 2855,
       "spawn": "Command::new",
       "binary": "(self)",
       "class": "argv-runner",
-      "resolvedAt": "apps/fgos/src/wiring/supervision.rs:3124"
+      "resolvedAt": "apps/fgos/src/wiring/supervision.rs:3123"
     },
     {
       "path": "apps/fgos/src/wiring/supervision.rs",
-      "line": 5721,
+      "line": 5720,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"
@@ -2423,14 +2423,14 @@
     },
     {
       "path": "apps/fgos/src/wiring/uninstall.rs",
-      "line": 1173,
+      "line": 1174,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"
     },
     {
       "path": "apps/fgos/src/wiring/uninstall.rs",
-      "line": 1844,
+      "line": 1845,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"
@@ -2794,14 +2794,14 @@
     },
     {
       "path": "apps/fgos/tests/supervision_verbs.rs",
-      "line": 2268,
+      "line": 2314,
       "spawn": "Command::new",
       "binary": "? None, }",
       "class": "rust-test"
     },
     {
       "path": "apps/fgos/tests/supervision_verbs.rs",
-      "line": 2268,
+      "line": 2314,
       "spawn": "Command::new",
       "binary": "? Terminal { profile }",
       "class": "rust-test"
@@ -2989,7 +2989,7 @@
     },
     {
       "path": "packages/distribution/rust/src/init.rs",
-      "line": 2928,
+      "line": 2952,
       "spawn": "Command::new",
       "binary": "sh",
       "class": "rust-test"
@@ -3059,7 +3059,7 @@
     },
     {
       "path": "packages/distribution/rust/src/timer.rs",
-      "line": 675,
+      "line": 685,
       "spawn": "Command::new <- packages/process/rust/src/spawn.rs:141",
       "binary": "(uncalled run_scheduler_call)",
       "class": "uncalled-wrapper"
@@ -3925,7 +3925,7 @@
       "spawn": "Command::new",
       "binary": "(self)",
       "class": "argv-runner",
-      "resolvedAt": "apps/fgos/src/wiring/supervision.rs:3436"
+      "resolvedAt": "apps/fgos/src/wiring/supervision.rs:3435"
     },
     {
       "path": "packages/process/rust/src/mapped.rs",
@@ -4429,7 +4429,7 @@
       "spawn": "Command::new",
       "binary": "(self)",
       "class": "argv-runner",
-      "resolvedAt": "apps/fgos/src/wiring/supervision.rs:3581"
+      "resolvedAt": "apps/fgos/src/wiring/supervision.rs:3580"
     },
     {
       "path": "packages/supervision/rust/tests/discussion_source.rs",
@@ -5048,64 +5048,64 @@
     },
     {
       "path": "src/session-host/head-request.mjs",
-      "line": 764,
+      "line": 779,
       "spawn": "callHeadQuestions -> src/session-host/head-request.mjs:108",
       "binary": "(configuration file data)",
       "class": "configured-binary"
     },
     {
       "path": "src/session-host/head-request.mjs",
-      "line": 768,
-      "spawn": "landVerb -> src/session-host/head-request.mjs:351",
-      "binary": "(configuration file data)",
-      "class": "configured-binary"
-    },
-    {
-      "path": "src/session-host/head-request.mjs",
-      "line": 771,
-      "spawn": "widenVerb -> src/session-host/head-request.mjs:385",
-      "binary": "(configuration file data)",
-      "class": "configured-binary"
-    },
-    {
-      "path": "src/session-host/head-request.mjs",
-      "line": 774,
-      "spawn": "runVerb -> src/session-host/head-request.mjs:509",
-      "binary": "(configuration file data)",
-      "class": "configured-binary"
-    },
-    {
-      "path": "src/session-host/head-request.mjs",
-      "line": 780,
-      "spawn": "worktreeCreate -> src/session-host/head-request.mjs:645",
-      "binary": "(configuration file data)",
-      "class": "configured-binary"
-    },
-    {
-      "path": "src/session-host/head-request.mjs",
       "line": 783,
-      "spawn": "stopVerb -> src/session-host/head-request.mjs:678",
+      "spawn": "landVerb -> src/session-host/head-request.mjs:360",
       "binary": "(configuration file data)",
       "class": "configured-binary"
     },
     {
       "path": "src/session-host/head-request.mjs",
       "line": 786,
-      "spawn": "metricsRecordVerb -> src/session-host/head-request.mjs:698",
+      "spawn": "widenVerb -> src/session-host/head-request.mjs:394",
       "binary": "(configuration file data)",
       "class": "configured-binary"
     },
     {
       "path": "src/session-host/head-request.mjs",
-      "line": 790,
+      "line": 789,
+      "spawn": "runVerb -> src/session-host/head-request.mjs:518",
+      "binary": "(configuration file data)",
+      "class": "configured-binary"
+    },
+    {
+      "path": "src/session-host/head-request.mjs",
+      "line": 795,
+      "spawn": "worktreeCreate -> src/session-host/head-request.mjs:654",
+      "binary": "(configuration file data)",
+      "class": "configured-binary"
+    },
+    {
+      "path": "src/session-host/head-request.mjs",
+      "line": 798,
+      "spawn": "stopVerb -> src/session-host/head-request.mjs:687",
+      "binary": "(configuration file data)",
+      "class": "configured-binary"
+    },
+    {
+      "path": "src/session-host/head-request.mjs",
+      "line": 801,
+      "spawn": "metricsRecordVerb -> src/session-host/head-request.mjs:707",
+      "binary": "(configuration file data)",
+      "class": "configured-binary"
+    },
+    {
+      "path": "src/session-host/head-request.mjs",
+      "line": 805,
       "spawn": "hostCall -> src/session-host/head-request.mjs:224",
       "binary": "(configuration file data)",
       "class": "configured-binary"
     },
     {
       "path": "src/session-host/head-request.mjs",
-      "line": 848,
-      "spawn": "runHeadRequest -> src/session-host/head-request.mjs:783",
+      "line": 863,
+      "spawn": "runHeadRequest -> src/session-host/head-request.mjs:798",
       "binary": "(env FGOS_HEAD_REQUEST_HOST_BIN)",
       "class": "configured-binary"
     },
@@ -5118,14 +5118,14 @@
     },
     {
       "path": "src/session-host/head-start.mjs",
-      "line": 186,
+      "line": 189,
       "spawn": "spawnSync",
       "binary": "(env FGOS_HOST_BIN)",
       "class": "configured-binary"
     },
     {
       "path": "src/session-host/head-start.mjs",
-      "line": 297,
+      "line": 300,
       "spawn": "spawnSync",
       "binary": "(env FGOS_HOST_BIN)",
       "class": "configured-binary"

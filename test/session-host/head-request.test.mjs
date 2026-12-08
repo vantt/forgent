@@ -378,6 +378,25 @@ test('a land answers a ticket at once, the runner finishes it and request result
   runTicket(ticketFile('t1'), { exec: () => assert.fail('a finished ticket is never run twice') });
 });
 
+test('a planner start that claims a discussion or row answers a ticket whose result is the started session, and a planner with no claim starts inline', async (t) => {
+  const { ask, spawned, ticketFile } = headCase(t, { persona: 'planner', name: 'proj-ds-aaaaaaaaaa', writes: [] });
+  const claims = { taskOfHead: async () => ({ kind: 'discussion', dir: 'ds-aaaaaaaaaa', path: 'plans/discussions/ds-aaaaaaaaaa/DISCUSSION.md' }) };
+  const started = await ask('session start', { persona: 'planner', name: 'ds-aaaaaaaaaa', forQuestion: 'q-1' }, 't1', claims);
+  assert.deepEqual(started, { exit: 0, line: { result: 'done', data: { ticket: 't1', state: 'running' } } });
+  assert.equal(spawned.length, 1, 'one detached runner holds the claim wait');
+  const written = JSON.parse(fs.readFileSync(ticketFile('t1'), 'utf8'));
+  assert.deepEqual([written.verb, written.argv], ['session start', ['session', 'start', 'planner', '--name', 'ds-aaaaaaaaaa', '--for-question', 'q-1', '--json']]);
+  runTicket(ticketFile('t1'), { selfRecord: () => ({ pid: 1, startTime: 1 }), exec: () => ({ status: 0, stdout: '{"result":"done","data":{"role":"head:planner-ds-aaaaaaaaaa","gen":1}}\n' }) });
+  const done = (await ask('request result', { id: 't1' }, 'r1')).line.data;
+  assert.deepEqual([done.state, done.verb, done.result.data.role], ['done', 'session start', 'head:planner-ds-aaaaaaaaaa']);
+
+  // A draft plan claims nothing, so the inline start answers (here its own refusal, no ticket and no runner).
+  const draft = await ask('session start', { persona: 'planner', name: 'ds-aaaaaaaaaa' }, 't2', { taskOfHead: async () => ({ kind: 'plan', dir: 'p', path: 'plans/p/plan.md' }), claimPlanner: () => assert.fail('no claim for a draft plan') });
+  assert.equal(spawned.length, 1);
+  assert.equal(draft.line.data?.ticket, undefined);
+  assert.equal(fs.existsSync(ticketFile('t2')), false);
+});
+
 test('the request release supplies nested host calls, questions and tickets without rewriting the attempt envelope', async (t) => {
   // This owns propagation inside the payload; Rust owns activation selection and handover verification.
   const { runDir, project, ports, ticketFile } = headCase(t);

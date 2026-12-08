@@ -1,0 +1,1 @@
+- Fixed: `fgctl repair` back to a local build and `fgctl upgrade --from file://<dir>` no longer rewrite the committed `.fgos/distribution.json` pin; the activation records the local-build override instead, and the `activation-matches-pin` fix hint says so.

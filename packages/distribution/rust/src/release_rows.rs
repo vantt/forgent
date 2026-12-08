@@ -731,7 +731,7 @@ fn drift(dir: &Path, env: &ReleaseEnv) -> Result<RowResult, String> {
 
 // -- activation-matches-pin --------------------------------------------------------------------------------------
 
-const PIN_FIX: &str = "fgctl init to follow the pin, or fgctl upgrade and commit the moved .fgos/distribution.json if you are ahead on purpose";
+const PIN_FIX: &str = "fgctl init to follow the pin, or fgctl upgrade --from <build> if you are ahead on purpose (it leaves the committed pin and records the local-build override in the activation)";
 
 /// Row `activation-matches-pin`: the activation differs from the committed exact-digest pin. A warning, never a
 /// failure or a repair, because a machine may run ahead of the pin on purpose.
