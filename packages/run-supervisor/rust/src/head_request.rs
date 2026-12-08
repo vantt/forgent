@@ -1540,7 +1540,8 @@ const FALLBACK_INPUT_CHARS: usize = 6000;
 /// `<door>: <refusal>`, and a refused `questions ask` is also mailed to the secretary to record in the five-part
 /// form. Both run as the host, after the reply was written. A refusal the shaper is expected to retry (`busy`,
 /// `lock-busy`, `role-pending-rotation`), a question already filed (`asked`) and a ticket read are not incidents.
-/// A repeat of the same door and refusal is raised and mailed once per attempt. A failure of either step is logged;
+/// A repeat of the same door and refusal is claimed before the raise runs, so it is raised and mailed once; a failed
+/// raise gives the claim back so a later attempt may raise it. A failure of either step is logged;
 /// the reply was already sent.
 fn report_refusal(
     cfg: &Config,
@@ -1589,10 +1590,12 @@ fn report_refusal(
         .chars()
         .take(INCIDENT_REASON_CHARS)
         .collect();
-    if raised
+    // Claim the reason before the raise child runs: the reply is already written, so a second identical refusal can
+    // arrive while this child is still running and must see the claim.
+    if !raised
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .contains(&reason)
+        .insert(reason.clone())
     {
         return;
     }
@@ -1609,22 +1612,29 @@ fn report_refusal(
     .iter()
     .map(OsString::from)
     .collect();
+    let release_claim = || {
+        raised
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&reason);
+    };
     match run_verb(cfg, request, &words, None, None, None) {
-        Ok(BoundedOutcome::Exited(output)) if output.status.success() => {
-            raised
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .insert(reason.clone());
+        Ok(BoundedOutcome::Exited(output)) if output.status.success() => {}
+        Ok(_) => {
+            release_claim();
+            (cfg.log)(&format!(
+                "head-request {} incident not raised for {}",
+                request.id,
+                loggable(&door)
+            ));
         }
-        Ok(_) => (cfg.log)(&format!(
-            "head-request {} incident not raised for {}",
-            request.id,
-            loggable(&door)
-        )),
-        Err(e) => (cfg.log)(&format!(
-            "head-request {} incident not raised: {e}",
-            request.id
-        )),
+        Err(e) => {
+            release_claim();
+            (cfg.log)(&format!(
+                "head-request {} incident not raised: {e}",
+                request.id
+            ));
+        }
     }
     if request.verb == "questions ask" {
         mail_refused_question(cfg, request, &reason);
