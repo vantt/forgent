@@ -101,7 +101,7 @@ properties:
     maximum: 1000
     x-fgos-scope: both
   sessionIdleLimit:
-    description: Consecutive idle periods before a session-idle row is raised.
+    description: Idle periods (each watcher.idleIntervalSec long) a session must have been silent before a session-idle row is raised, and the periods an idle head's unread mail and each nudge for it may wait before the next nudge and then an event; 0 raises a row for every session with recent activity and wakes no head.
     type: integer
     minimum: 0
     maximum: 1000

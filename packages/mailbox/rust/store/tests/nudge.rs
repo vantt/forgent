@@ -447,3 +447,114 @@ fn a_claude_head_without_the_accept_gets_no_write_and_a_socket_outside_its_runti
     let _ = std::fs::remove_dir_all(plain.dir);
     let _ = std::fs::remove_dir_all(outside.dir);
 }
+
+#[allow(dead_code)]
+mod common;
+
+/// A record holding one registered Codex head named by `writer`; returns its name.
+fn with_codex_head(fgos: &common::record::TempFgos, writer: &str) -> String {
+    use fgos_mailbox::record::{Reported, Wait};
+    let held = fgos
+        .record()
+        .hold(
+            Wait::Try,
+            common::record::T0,
+            &common::limits(),
+            |state, ids| {
+                let req = fgos_mailbox_core::RegisterRequest {
+                    key: common::record::key(writer),
+                    cli: Cli::new("codex").expect("cli"),
+                    project: "forgent".to_string(),
+                    own_suffix: None,
+                    head: format!("head-of-{writer}"),
+                };
+                Reported::changing(
+                    state
+                        .register(req, None, common::record::T0, &common::limits(), ids)
+                        .expect("registered"),
+                )
+            },
+        )
+        .expect("hold");
+    common::record::name_of(&held.value.value)
+}
+
+#[test]
+fn mail_a_head_has_not_drained_is_nudged_again_on_request_and_nothing_pending_is_never_nudged() {
+    use common::record::{key, send_req, TempFgos, T0};
+    use fgos_mailbox::record::Wait;
+    use fgos_mailbox::verbs::{pending_age_secs, renudge, send};
+
+    struct NoChannel;
+    impl Nudge for NoChannel {
+        fn nudge(&self, _: NudgeChannel, _: &WriterKey, _: &Record) -> Result<(), String> {
+            Err("no channel".into())
+        }
+    }
+    let dir = scratch("renudge");
+    let versions = fgos_mailbox::adapters::version::VersionSources {
+        claude_sessions: None,
+        codex_program: program(&dir, "echo 'codex-cli 0.162.1'"),
+        max_read_bytes: 65536,
+    };
+    let fgos = TempFgos::new("renudge");
+    let name = with_codex_head(&fgos, "head-a");
+    with_codex_head(&fgos, "head-b");
+    let limits = common::limits();
+    let record = fgos.record();
+    // The recorded send asked for no wake and its own nudge never reached the pane: the mail stays pending.
+    let sent = send(
+        &record,
+        send_req("sender-x", &name, "hello"),
+        Wait::Try,
+        T0,
+        &limits,
+        &versions,
+        &NoChannel,
+    );
+    assert!(sent.recorded, "{}", sent.text);
+    let later = T0.plus_secs(90);
+
+    assert_eq!(
+        pending_age_secs(&record, &key("head-a"), Wait::Try, later, &limits),
+        Ok(Some(90))
+    );
+    let stub = Counting::default();
+    assert_eq!(
+        renudge(
+            &record,
+            &key("head-a"),
+            Wait::Try,
+            later,
+            &limits,
+            &versions,
+            &stub
+        ),
+        Ok(Some(NudgeReport::Sent))
+    );
+    assert_eq!(
+        *stub.0.borrow(),
+        vec![(NudgeChannel::CodexQueue, "head-a".to_string())]
+    );
+    // A head with no mail, and a key nobody registered, are not nudged.
+    for other in ["head-b", "nobody"] {
+        assert_eq!(
+            pending_age_secs(&record, &key(other), Wait::Try, later, &limits),
+            Ok(None)
+        );
+        assert_eq!(
+            renudge(
+                &record,
+                &key(other),
+                Wait::Try,
+                later,
+                &limits,
+                &versions,
+                &stub
+            ),
+            Ok(None)
+        );
+    }
+    assert_eq!(stub.0.borrow().len(), 1);
+    let _ = std::fs::remove_dir_all(dir);
+}

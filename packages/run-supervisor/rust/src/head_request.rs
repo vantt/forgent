@@ -2713,12 +2713,21 @@ impl HostRelease {
 
     /// One seat of the machine's gate pool, held by the returned guard until it drops. While waiting on a full
     /// pool, the running ticket and supervisor log name the holder(s) from the seat's own record. A full pool
-    /// after the configured wait is `gate-lane-busy` naming the holder(s); nothing has been made by then.
+    /// after the configured wait is `gate-lane-busy` naming the holder(s); nothing has been made by then. A
+    /// machine below its free-disk or free-memory floor is refused `capacity-held` first, before any wait.
     fn take_gate(
         &self,
         ticket_file: &Path,
         running_ticket: &Value,
     ) -> Result<GateSeat, (&'static str, String)> {
+        if let Some(hold) = crate::controller::launch::worker_start_hold(&self.cfg.cwd) {
+            return Err((
+                "capacity-held",
+                format!(
+                    "{hold}; a watcher tick frees disk, `fgos git recover` frees candidates now"
+                ),
+            ));
+        }
         let (ceiling, wait_sec) = self.gate_settings();
         let lane = match crate::lanes::take(
             &self.cfg.lock_root,

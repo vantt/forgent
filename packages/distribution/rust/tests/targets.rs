@@ -1,6 +1,6 @@
 use fgos_distribution::targets::{
-    effective_budgets, list, reap, trim_shared_to_budget_and_floor, trim_to_budget,
-    trim_to_budget_and_floor, Outcome, Reaped, Trim,
+    effective_budgets, head_dirs, list, reap, trim_shared_to_budget_and_floor, trim_to_budget,
+    trim_to_budget_and_floor, Outcome, Reaped, TargetKind, Trim,
 };
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
@@ -233,6 +233,43 @@ fn an_idle_release_check_target_over_budget_is_trimmed_and_listed_with_its_own_k
     assert_eq!(
         outcome_of(&reap(listed, &|_| Ok(())), "cargo-target"),
         &Outcome::Kept("release-target")
+    );
+}
+
+#[test]
+fn a_head_target_is_listed_kept_by_reap_and_trimmed_to_its_own_budget_unless_a_process_uses_it() {
+    let (root, filled) = filled_land_target();
+    let worktrees = root.0.join("worktrees");
+    let head = worktrees.join("targets/head-lead-x");
+    std::fs::create_dir_all(head.parent().unwrap()).unwrap();
+    std::fs::rename(&filled, &head).unwrap();
+    assert_eq!(head_dirs(&worktrees), vec![head.clone()]);
+    let land = root.0.join("absent-land");
+    let listed = list(
+        &worktrees,
+        &land,
+        &absent_release(&land),
+        &absent_release(&land),
+        &[],
+        &|_| false,
+    );
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].kind, TargetKind::Head);
+    // A closed lane's head directory is never removed whole: its warm build survives the head's rotation.
+    assert_eq!(
+        outcome_of(&reap(listed, &|_| Ok(())), "head-lead-x"),
+        &Outcome::Kept("head-target")
+    );
+    let in_use = trim_shared_to_budget_and_floor(&[(head.as_path(), 250)], None, 0, &|_| true);
+    assert_eq!(in_use, vec![Trim::InUse { bytes: 301 }]);
+    let idle = trim_shared_to_budget_and_floor(&[(head.as_path(), 250)], None, 0, &|_| false);
+    assert_eq!(
+        idle,
+        vec![Trim::Trimmed {
+            before: 301,
+            after: 201,
+            removed: 1
+        }]
     );
 }
 

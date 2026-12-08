@@ -10,6 +10,7 @@ use fgos_supervision::land::{
     LandOutcome, LandPorts, Regenerate, ShellRunner,
 };
 use std::fs;
+use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -4837,4 +4838,44 @@ fn a_target_that_moves_under_every_slot_first_attempt_ends_after_sixteen_rereads
         &f.main,
         &["merge-base", "--is-ancestor", "topic", "trunk"]
     ));
+}
+
+#[test]
+fn a_gate_command_runs_without_the_session_variables_and_keeps_the_rest() {
+    let dir = std::env::temp_dir().join(format!("land-runner-env-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let log = dir.join("out.log");
+    let names = [
+        "CLAUDE_CONFIG_DIR",
+        "CLAUDE_PROJECT_DIR",
+        "FGOS_HEAD_REQUEST_SOCKET",
+        "FGOS_CONFINED",
+    ];
+    for name in names {
+        std::env::set_var(name, "inherited");
+    }
+    let command = "echo \"claude_config=[$CLAUDE_CONFIG_DIR] claude_project=[$CLAUDE_PROJECT_DIR] \
+        socket=[$FGOS_HEAD_REQUEST_SOCKET] confined=[$FGOS_CONFINED]\"; \
+        echo \"path=[$PATH] home=[$HOME]\"";
+    let ok = {
+        use fgos_supervision::land::CommandRunner;
+        ShellRunner
+            .run(&dir, command, &File::create(&log).unwrap())
+            .unwrap()
+    };
+    let out = fs::read_to_string(&log).unwrap();
+    let _ = fs::remove_dir_all(&dir);
+    assert!(ok, "{out}");
+    assert!(
+        out.contains("claude_config=[] claude_project=[] socket=[] confined=[]"),
+        "{out}"
+    );
+    assert!(
+        out.contains(&format!("path=[{}]", std::env::var("PATH").unwrap())),
+        "{out}"
+    );
+    assert!(
+        out.contains(&format!("home=[{}]", std::env::var("HOME").unwrap())),
+        "{out}"
+    );
 }

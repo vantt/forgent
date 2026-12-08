@@ -973,12 +973,13 @@ fn codex_hook(scene: &Scene, home: Option<&Path>, claude_project_dir: Option<&Pa
         command.env("CLAUDE_PROJECT_DIR", dir);
     }
     let mut child = command.spawn().unwrap();
-    child
+    // Without HOME the hook exits at once without reading its payload, so the pipe may already be closed here;
+    // the assertions are on the child's result.
+    let _ = child
         .stdin
         .take()
         .unwrap()
-        .write_all(&serde_json::to_vec(&payload).unwrap())
-        .unwrap();
+        .write_all(&serde_json::to_vec(&payload).unwrap());
     child.wait_with_output().unwrap()
 }
 

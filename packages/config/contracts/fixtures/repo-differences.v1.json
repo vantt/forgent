@@ -494,6 +494,10 @@
   ],
   [
    "cleanup",
+   "headTargetBudgetGb"
+  ],
+  [
+   "cleanup",
    "diskFreeFloorGb"
   ],
   [

@@ -769,7 +769,10 @@ chạy lại unit. Một unit tự thêm crate mới vào `Cargo.toml` vì vậy
 tự fetch được, đúng phi mục tiêu "unit không có credential" và "không gì ghi vào cache thật của
 chủ máy".
 
-**Lịch sử quyết định:** 2026-11-27, owner order (P0, product mechanism): confined units compile the
+**Lịch sử quyết định:** 2026-12-08, thư mục cargo của head có ngân sách `cleanup.headTargetBudgetGb` và `--reap`
+giữ nó thay vì xoá cả thư mục: reap từng xoá cả cây build ấm của role (khoảng 46 GB nguội) sau mỗi lần dọn, còn
+ngân sách chặn việc đĩa đầy mà không làm mất cây ấm; không thêm cơ chế dọn mới (cùng cửa `worktree targets` của
+seat/land/release). 2026-11-27, owner order (P0, product mechanism): confined units compile the
 workspace offline from the owner's read-only cargo/rustup cache; no credentials, no vendoring
 (`ds-wfukp6t6mi`, `p-ymhj4xcf6x`). 2026-11-28, owner answer `q-wvelmdqfga` option A: resource
 `toolchain-cache` bind thêm `<home>/.cache/ort.pyke.io` chỉ đọc và đặt `ORT_LIB_PATH` vào thư mục
@@ -827,9 +830,12 @@ Resolver thêm resource `head-cargo-target` **không cần grant** (cùng loại
 - **Ổn định qua các lần xoay head**: khoá theo role, không theo attempt hay thế hệ, nên head kế tiếp của role đó
   gặp lại cây build đã ấm. Hai head đồng thời cùng role dùng chung và tuần tự hoá qua khoá build của cargo.
 - **Dọn**: dùng cửa sẵn có `fgos worktree targets [--reap]` (packages/distribution/rust/src/targets.rs): thư mục
-  nằm đúng chỗ nó liệt kê (`<worktrees>/targets/<lane>`), lane `head-<role>` không trùng worktree mở nào nên
-  `--reap` dọn bằng `cargo clean --target-dir` khi không tiến trình nào dùng. Không có cơ chế dọn mới; đổi lại cây
-  build nguội sau mỗi lần reap (build nguội của workspace chiếm khoảng 46 GB), không có ngân sách kích thước riêng.
+  nằm đúng chỗ nó liệt kê (`<worktrees>/targets/head-<role>`). Thư mục này là một loại target được giữ
+  (`TargetKind::Head`, `head_dirs`), có ngân sách riêng `cleanup.headTargetBudgetGb` (mặc định 15,
+  `core/config-standard/cleanup.yaml`): khi không tiến trình nào dùng và vượt ngân sách, nó được cắt cùng các target
+  được giữ khác (land, release-check, seat), kết quả nêu trong `headTargets`; thư mục đang có tiến trình dùng được
+  giữ nguyên (`in-use`). `--reap` không còn xoá cả thư mục head: nó được giữ với lý do `head-target`, nên head kế
+  tiếp của role đó gặp lại cây build ấm.
 
 ## 11. Proof và Definition of Done
 
