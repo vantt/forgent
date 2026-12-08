@@ -416,6 +416,9 @@ supervisor:
   # @fgos:doc Most plans that may be running at once: the wake door counts plans with status running, with or without a live lead, plus every live lead no running plan accounts for, and holds every further ready plan. It equals the default lane count and is not derived at read time. In plans. Minimum: 1. Default: 4.
   # @fgos:why [711df800-ada7-415e-b3e3-8bc371bf80db] owner order 2026-12-01 12:50: at most two plans run at once (plans/standing-orders.md)
   maxLeads: 2
+  # @fgos:doc Free-disk floor in GiB on the filesystem holding the project: below it the wake door holds a lead admission until the next wake and a worker seat start is refused with capacity-held, each naming the measured value and this floor. It is a start gate, apart from cleanup.diskFreeFloorGb (the threshold at which cleanup trims build targets); the default is low so a small disk (a CI runner, a tmpfs) is not held. 0 sets no floor; a filesystem that cannot be read is never held. Minimum: 0. Default: 2.
+  # @fgos:why [907480] disk floor accepted by the owner (Q1): 20, equal to the sweep trigger
+  diskFreeFloorGb: 20
 # @fgos:doc When a long-running head session is rotated into a fresh one, and what the successor rereads.
 sessionRotation:
   # @fgos:doc Per-persona overrides of soft and hard, and the portfolio paths its successor rereads, by bare persona name.
