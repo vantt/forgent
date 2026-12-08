@@ -53,6 +53,10 @@ None of the owned files (fgos-lead skill, domains/coding/AGENTS.md, the clippy b
 - What was run: the command the gate expands to for this branch (`cargo test -p fgos-agent-protocol -p fgos-session-host -p fgos-supervision`) in the clean env; every test of the three changed crates passed.
 - What was not shown: a land that actually runs the gate under the activated release. The land door cannot be run from this machine, a land is not allowed here, and `fgos config check` reads only the main project's config, so the new config could not be validated by the host. `{crates}` expansion and skip-when-no-crate ship in the active release and have their own tests; the gate takes effect when fg-server2 lands this branch. Until the fixed land door is released, land `.fgos/config.yaml` as part of the branch land, not as a paths land.
 
+## JS tests run after the disk incident
+
+`node scripts/run-tests.mjs test/setup/git-mutation-census.test.mjs test/architecture.test.mjs test/config/committed-config-render.test.mjs` in a clean env: 88 tests, 88 passed, 0 failed. These are the land gate's own suites that touch the census and config changes of this branch.
+
 ## Not done
 
 - `fgos config patch` refusal `comment-would-be-lost` was not investigated.
