@@ -4774,7 +4774,8 @@ mod tests {
         w.compact(&c, &r, &Authority).unwrap();
     }
     #[test]
-    fn a_counting_scan_reads_no_ledger_entry_while_the_verifying_scan_still_reports_a_damaged_one() {
+    fn a_counting_scan_reads_no_ledger_entry_while_the_verifying_scan_still_reports_a_damaged_one()
+    {
         let t = Temp::new();
         let w = Wal::with_filesystem(&t.0, OsFileSystem).unwrap();
         for id in ["one", "two", "three"] {

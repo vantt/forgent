@@ -103,6 +103,19 @@ không phải một quy ước path mới được tính lại. `detected_harnes
 gộp theo tên (một harness có cả marker thư mục lẫn khối AGENTS.md thì gộp
 thành một entry).
 
+## Hook trùng lặp và quyền sở hữu
+
+fgOS chỉ sửa những hook entry do chính nó ghi, nhận biết qua guard marker (lệnh
+đi qua shim `.fgos/installation/bin/fgos` hoặc một lệnh fgOS đời cũ). Entry của
+tool khác (ví dụ `ak`) chỉ được báo, không bao giờ bị sửa.
+
+Doctor row `agent-hooks-not-duplicated` tìm hook trong `.claude/settings.json`
+và `.codex/hooks.json` mà cùng một lệnh xuất hiện nhiều lần dưới cùng một event
+với cùng một matcher. Bản sao thừa của hook fgOS làm row fail; fix
+(`fgos doctor --fix`) giữ một bản, xoá phần còn lại, sau khi sao file cũ bên
+cạnh (`.fgos-backup-<unix seconds>`). Bản trùng của tool khác chỉ làm row cảnh
+báo (vẫn pass) kèm danh sách để người tự gỡ hoặc chạy lệnh sửa của tool đó.
+
 ## Known Gaps (thành thật, chưa flip)
 
 Nguyên tắc 2 của record ADR0009 (detect other harnesses and require ownership before shared-path writes) ("hook gate theo path của mình — không quơ lên

@@ -1069,3 +1069,82 @@ fn after_a_stuck_stop_the_next_tick_wakes_a_fresh_supervisor_for_the_waiting_eve
     assert_eq!(next.wakes, 1);
     assert_eq!(w.wakes.borrow().len(), 1);
 }
+
+#[test]
+fn an_idle_head_with_old_unread_mail_is_nudged_once_then_once_more_then_raised_and_a_busy_or_unknown_one_is_left(
+) {
+    use fgos_supervision::wake::Activity;
+    use fgos_supervision::watcher::{idle_nudge_step, IdleNudge, IdleNudgeStep};
+    const LIMIT: i64 = 900;
+    // Mail that is not old enough, or no mail at all, is left; no mail forgets the history.
+    assert_eq!(
+        idle_nudge_step(None, Activity::Idle, Some(LIMIT - 1), 1000, LIMIT),
+        (IdleNudgeStep::Leave, None)
+    );
+    let kept = Some(IdleNudge {
+        tries: 1,
+        last: 900,
+    });
+    assert_eq!(
+        idle_nudge_step(kept, Activity::Idle, None, 1000, LIMIT),
+        (IdleNudgeStep::Leave, None)
+    );
+    // A head the host cannot call idle is never woken, whatever the age, and its history stays.
+    for activity in [Activity::Busy, Activity::Unknown, Activity::LoggedOut] {
+        assert_eq!(
+            idle_nudge_step(None, activity, Some(5 * LIMIT), 1000, LIMIT),
+            (IdleNudgeStep::Leave, None),
+            "{activity:?}"
+        );
+        assert_eq!(
+            idle_nudge_step(kept, activity, Some(5 * LIMIT), 5000, LIMIT),
+            (IdleNudgeStep::Leave, kept),
+            "{activity:?}"
+        );
+    }
+    // The first tick that finds an idle head with old mail nudges it; the next tick, while that nudge is
+    // outstanding, adds none.
+    let (step, first) = idle_nudge_step(None, Activity::Idle, Some(LIMIT), 1000, LIMIT);
+    assert_eq!(step, IdleNudgeStep::Nudge);
+    assert_eq!(
+        first,
+        Some(IdleNudge {
+            tries: 1,
+            last: 1000
+        })
+    );
+    assert_eq!(
+        idle_nudge_step(first, Activity::Idle, Some(LIMIT + 60), 1060, LIMIT),
+        (IdleNudgeStep::Leave, first)
+    );
+    // A nudge outstanding for the whole limit is retried once.
+    let (step, second) =
+        idle_nudge_step(first, Activity::Idle, Some(2 * LIMIT), 1000 + LIMIT, LIMIT);
+    assert_eq!(step, IdleNudgeStep::Nudge);
+    assert_eq!(
+        second,
+        Some(IdleNudge {
+            tries: 2,
+            last: 1000 + LIMIT
+        })
+    );
+    // The retry outstanding for a full limit raises once and the head is then left.
+    let (step, spent) = idle_nudge_step(
+        second,
+        Activity::Idle,
+        Some(3 * LIMIT),
+        1000 + 2 * LIMIT,
+        LIMIT,
+    );
+    assert_eq!(step, IdleNudgeStep::Raise);
+    assert_eq!(
+        idle_nudge_step(
+            spent,
+            Activity::Idle,
+            Some(9 * LIMIT),
+            1000 + 9 * LIMIT,
+            LIMIT
+        ),
+        (IdleNudgeStep::Leave, spent)
+    );
+}

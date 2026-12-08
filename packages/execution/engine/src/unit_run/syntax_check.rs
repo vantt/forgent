@@ -36,7 +36,11 @@ pub const UNCHECKED: &str = "writes-unchecked";
 /// The gate (`reason`, `detail`) for the first script among `paths` (relative to `worktree`) that does not parse
 /// or could not be checked with `node` found on `search_path`, or `None` when every one parses. A file that no longer
 /// exists was deleted by the round and has nothing to check.
-pub fn unparsable_write(worktree: &Path, paths: &[String], search_path: Option<&str>) -> Option<Value> {
+pub fn unparsable_write(
+    worktree: &Path,
+    paths: &[String],
+    search_path: Option<&str>,
+) -> Option<Value> {
     let env: Vec<(String, String)> = search_path
         .map(|dirs| vec![("PATH".to_string(), dirs.to_string())])
         .unwrap_or_default();
@@ -89,7 +93,8 @@ mod tests {
     use super::*;
 
     fn tree_with(name: &str, source: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!("fgos-syntax-check-{}-{name}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("fgos-syntax-check-{}-{name}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join(name), source).unwrap();
         dir
@@ -101,12 +106,16 @@ mod tests {
         let ok = tree_with("ok.mjs", "export const a = 1;\n");
         let gate = unparsable_write(&ok, &["ok.mjs".into()], Some("")).expect("unchecked gate");
         assert_eq!(gate["reason"], UNCHECKED, "{gate:#}");
-        assert!(gate["detail"].as_str().unwrap().starts_with("ok.mjs: "), "{gate:#}");
+        assert!(
+            gate["detail"].as_str().unwrap().starts_with("ok.mjs: "),
+            "{gate:#}"
+        );
 
         // With `node` on the real PATH a parse failure is `writes-unparsable`, a good script passes.
         let real = std::env::var("PATH").ok();
         let bad = tree_with("bad.mjs", "export const a = ;\n");
-        let gate = unparsable_write(&bad, &["bad.mjs".into()], real.as_deref()).expect("parse gate");
+        let gate =
+            unparsable_write(&bad, &["bad.mjs".into()], real.as_deref()).expect("parse gate");
         assert_eq!(gate["reason"], "writes-unparsable", "{gate:#}");
         assert!(unparsable_write(&ok, &["ok.mjs".into()], real.as_deref()).is_none());
         let _ = (std::fs::remove_dir_all(ok), std::fs::remove_dir_all(bad));

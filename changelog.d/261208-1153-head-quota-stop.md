@@ -1,0 +1,1 @@
+- Fixed: a head whose status-line reading arrives a turn late now still rotates when its last known weekly quota use is at or above the threshold, instead of ignoring the quota because the context measure fell back to the transcript.

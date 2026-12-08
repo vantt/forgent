@@ -1,0 +1,1 @@
+- Changed: the confinement spec now documents how to bound a pi seat's output tokens (`max_completion_tokens`) per account through `modelOverrides.<model id>.maxTokens` in the account's own `models.json`, measured on pi 1.4.0 (pi has no launch flag for it), so a low OpenRouter balance no longer refuses every request.

@@ -577,6 +577,7 @@
       "help",
       "pretty",
       "fix",
+      "dry-run",
       "strict",
       "only"
     ],

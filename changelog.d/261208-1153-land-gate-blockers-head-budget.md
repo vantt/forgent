@@ -1,0 +1,1 @@
+- Added: `cleanup.headTargetBudgetGb` (default 15) gives each head's own build directory (`<worktrees>/targets/head-<key>`) a size budget: an idle head directory over it is trimmed with the other kept build targets, a directory a process uses is kept whole, and `fgos worktree targets --reap` no longer removes a head directory.

@@ -26,7 +26,7 @@ const CHILD: &str = "FGOS_UNIT_RUN_HOST_TEST_CHILD";
 /// Runs `body`, the test `name` of `module` (its `module_path!()`), in a child of this test binary with a scratch HOME and nothing of this process's environment but
 /// PATH, the locale and the user, and a Git identity of its own; with `bwrap`, the scratch global config registers this machine's bwrap. A machine
 /// without a working bwrap skips a confined run (the repository's rule for bwrap-dependent proofs).
-pub(super) fn hermetic(module: &str, name: &str, bwrap: bool, body: fn()) {
+pub(crate) fn hermetic(module: &str, name: &str, bwrap: bool, body: fn()) {
     if std::env::var_os(CHILD).is_some() {
         return body();
     }

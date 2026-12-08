@@ -326,12 +326,13 @@ fn trim_json(trim: fgos_distribution::targets::Trim) -> Value {
     }
 }
 
-/// Trims every shared cargo target (land, release-check and seat) to its effective budget through the targets
+/// Trims every kept cargo target (land, release-check, seat and each head's own) to its effective budget through the targets
 /// door, oldest build outputs first, only while no process uses it, and says what happened. The configured budgets
 /// are fitted to the disk total minus `cleanup.diskFreeFloorGb`; a target under its budget is still trimmed while
 /// free disk is under that floor, and what one trim frees counts toward the shortfall of the next. The result
 /// carries the land target's state at the top level (what callers already read) plus `releaseTarget`,
-/// `seatTarget` and `clamped`; `null` when no shared target exists.
+/// `seatTarget`, `headTargets` (one `{dir, ...state}` per head directory) and `clamped`; `null` when no kept target
+/// exists.
 pub(crate) fn trim_land_target(main: &Path) -> Value {
     use fgos_distribution::targets::{
         effective_budgets, in_use_by_process, trim_shared_to_budget_and_floor,
@@ -339,7 +340,10 @@ pub(crate) fn trim_land_target(main: &Path) -> Value {
     let land = main.join(fgos_git::LAND_CARGO_TARGET);
     let release = main.join(fgos_run_supervisor::head_request::RELEASE_CARGO_TARGET);
     let seat = main.join(fgos_git::SEAT_CARGO_TARGET);
-    let dirs = [&land, &release, &seat];
+    let heads = worktrees_dir(main)
+        .map(|worktrees| fgos_distribution::targets::head_dirs(&worktrees))
+        .unwrap_or_default();
+    let dirs: Vec<&PathBuf> = [&land, &release, &seat].into_iter().chain(&heads).collect();
     if !dirs.iter().any(|dir| dir.is_dir()) {
         return Value::Null;
     }
@@ -351,13 +355,20 @@ pub(crate) fn trim_land_target(main: &Path) -> Value {
     };
     let floor = cleanup_gib(main, "cleanup.diskFreeFloorGb").unwrap_or(0);
     let disk = fgos_process::facts::disk_space(main);
-    let configured = [
+    let head_budget = cleanup_gib(main, "cleanup.headTargetBudgetGb");
+    let configured: Vec<Option<u64>> = [
         cleanup_gib(main, "cleanup.landTargetBudgetGb"),
         cleanup_gib(main, "cleanup.releaseTargetBudgetGb"),
         cleanup_gib(main, "cleanup.seatTargetBudgetGb"),
-    ];
+    ]
+    .into_iter()
+    .chain(heads.iter().map(|_| head_budget))
+    .collect();
     let budgets = effective_budgets(
-        &configured.map(|b| b.unwrap_or(0)),
+        &configured
+            .iter()
+            .map(|b| b.unwrap_or(0))
+            .collect::<Vec<_>>(),
         floor,
         disk.map(|d| d.total_bytes),
     );
@@ -376,16 +387,27 @@ pub(crate) fn trim_land_target(main: &Path) -> Value {
         floor,
         &in_use_by_process,
     );
-    let mut states = [Value::Null, Value::Null, Value::Null];
+    let mut states = vec![Value::Null; dirs.len()];
     for (i, trim) in present.into_iter().zip(trims) {
         states[i] = trim_json(trim);
     }
-    let [mut result, release_state, seat_state] = states;
+    let mut states = states.into_iter();
+    let mut result = states.next().unwrap_or(Value::Null);
     if result.is_null() {
         result = json!({"state": "absent"});
     }
-    result["releaseTarget"] = release_state;
-    result["seatTarget"] = seat_state;
+    result["releaseTarget"] = states.next().unwrap_or(Value::Null);
+    result["seatTarget"] = states.next().unwrap_or(Value::Null);
+    result["headTargets"] = Value::Array(
+        heads
+            .iter()
+            .zip(states)
+            .map(|(dir, mut state)| {
+                state["dir"] = json!(dir);
+                state
+            })
+            .collect(),
+    );
     result["clamped"] = Value::Bool(budgets.clamped);
     result
 }
@@ -412,6 +434,7 @@ fn run_targets(cwd: &Path, reap: bool) -> Result<Value, CategorisedRefusal> {
                 fgos_distribution::targets::TargetKind::Land => "land",
                 fgos_distribution::targets::TargetKind::Release => "release",
                 fgos_distribution::targets::TargetKind::Seat => "seat",
+                fgos_distribution::targets::TargetKind::Head => "head",
                 fgos_distribution::targets::TargetKind::Lane => "lane",
             },
             "lane": target.lane,

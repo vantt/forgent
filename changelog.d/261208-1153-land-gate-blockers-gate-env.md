@@ -1,0 +1,1 @@
+- Fixed: a land gate or regeneration command no longer inherits the starting session's `CLAUDE_CONFIG_DIR`, `CLAUDE_PROJECT_DIR`, `FGOS_HEAD_REQUEST_SOCKET` or `FGOS_CONFINED`, so a gate behaves the same whoever started the land.

@@ -242,6 +242,15 @@ test('a shard runs only the files its partition gives, split by the weights give
   assert.match(combined.stderr, /cannot be combined with chosen test files/);
 });
 
+test('a positional path that is not a test file is refused by name before any child starts', () => {
+  const refused = spawnSync(process.execPath, [path.join(REPO_ROOT, 'scripts', 'run-tests.mjs'), 'test/scripts/run-tests.test.mjs', 'apps/fgos/tests/cli_tests.rs'], { encoding: 'utf8' });
+  assert.equal(refused.status, 1);
+  assert.equal(refused.stderr.trim(), 'run-tests: apps/fgos/tests/cli_tests.rs is not a *.test.mjs file the runner can run (cargo tests run under cargo test, not through --test)');
+  assert.equal(refused.stdout, '', 'nothing was built or run');
+  const valued = spawnSync(process.execPath, [path.join(REPO_ROOT, 'scripts', 'run-tests.mjs'), '--test-name-pattern', 'x', 'test/scripts/gone-nowhere.test.mjs'], { encoding: 'utf8' });
+  assert.match(valued.stderr, /no such test file/, 'a flag value and a missing test file keep their own behaviour');
+});
+
 test('chosen test files run alone in the staged environment, and a path that is not a file fails by name before anything spawns', () => {
   const root = tmpFixtureRoot();
   const f = write(root, 'x.test.mjs');
@@ -816,6 +825,26 @@ test('a run fails when a stray cannot be stopped, and names the process with a n
     straggler?.kill('SIGKILL');
     fs.rmSync(base, { recursive: true, force: true });
   }
+});
+
+// The watchdog polls the process table by spawning `ps`; a child that inherited the run's temp roots would be
+// counted as a stray of the run while it is still alive.
+test("the run's watchdog does not carry the run's temp roots into the processes it spawns", () => {
+  const base = tempBase();
+  const seen = path.join(base, 'watchdog-env.json');
+  const preload = path.join(base, 'record-watchdog-env.mjs');
+  const watchdogPath = fileURLToPath(new URL('../../scripts/lib/test-file-watchdog.mjs', import.meta.url));
+  fs.writeFileSync(preload, `import fs from 'node:fs';\nif (process.argv[1] === ${JSON.stringify(watchdogPath)}) fs.writeFileSync(${JSON.stringify(seen)}, JSON.stringify({ tmp: process.env.TMPDIR ?? null, fixture: process.env.FGOS_TEST_FIXTURE_ROOT ?? null }));\n`);
+  const result = runSelectedTests(['a.test.mjs'], {
+    cwd: base,
+    env: { ...process.env, TMPDIR: base, NODE_OPTIONS: `--import=${pathToFileURL(preload).href}` },
+    log: () => {},
+    watchdog: true,
+    spawn: () => ({ status: 0 }),
+  });
+  assert.deepEqual(JSON.parse(fs.readFileSync(seen, 'utf8')), { tmp: null, fixture: null });
+  assert.deepEqual(result.strayProcesses, []);
+  fs.rmSync(base, { recursive: true, force: true });
 });
 
 // Without a time limit one hung file holds the run for hours; there is no safe way to run on, so no test starts.

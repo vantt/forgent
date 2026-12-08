@@ -176,7 +176,10 @@ fn verifying_many_signatures_of_one_key_fingerprints_it_once_and_another_key_sti
         .lines()
         .filter(|line| line.trim() == signatures[0].public_key)
         .count();
-    assert_eq!(for_key, 1, "minting, signing and verifying five signatures asks for one fingerprint of the key");
+    assert_eq!(
+        for_key, 1,
+        "minting, signing and verifying five signatures asks for one fingerprint of the key"
+    );
 
     // A signature by another key under the first key's claim still fails its check.
     let forged = Signature {
