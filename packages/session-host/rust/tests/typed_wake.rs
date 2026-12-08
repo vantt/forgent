@@ -187,11 +187,11 @@ fn each_cli_gets_raw_text_then_its_enter_gap_then_a_separate_enter() {
 }
 
 #[test]
-fn an_idle_claude_2_1_337_pane_is_typed_into_and_an_untested_version_is_refused_by_name() {
-    assert_eq!(adapter_for("claude").unwrap().pinned_version(), "2.1.337");
-    // The real idle frame recorded from a 2.1.337 head, not a hand-drawn one.
+fn an_idle_claude_2_1_339_pane_is_typed_into_and_an_untested_version_is_refused_by_name() {
+    assert_eq!(adapter_for("claude").unwrap().pinned_version(), "2.1.339");
+    // The real idle frame recorded from a 2.1.339 head, not a hand-drawn one.
     let frame = include_str!(
-        "../../../agent-protocol/contracts/fixtures/terminal/claude/idle-empty-2.1.337.txt"
+        "../../../agent-protocol/contracts/fixtures/terminal/claude/idle-empty-2.1.339.txt"
     );
     let idle = || {
         Fake::new(vec![(PaneState::Live, "idle", frame)]).after((
@@ -201,14 +201,31 @@ fn an_idle_claude_2_1_337_pane_is_typed_into_and_an_untested_version_is_refused_
         ))
     };
     assert_eq!(
-        idle().wake("claude", Some("2.1.337"), WAKE_LINE),
+        idle().wake("claude", Some("2.1.339"), WAKE_LINE),
         TypedWake::Submitted
     );
-    // The earlier recorded frame, typed into at the kept versions.
-    let old_frame = include_str!(
-        "../../../agent-protocol/contracts/fixtures/terminal/claude/idle-empty-2.1.334.txt"
-    );
-    for kept in ["2.1.334", "2.1.332"] {
+    // The earlier recorded frames, typed into at the kept versions.
+    let frames = [
+        (
+            "2.1.337",
+            include_str!(
+                "../../../agent-protocol/contracts/fixtures/terminal/claude/idle-empty-2.1.337.txt"
+            ),
+        ),
+        (
+            "2.1.334",
+            include_str!(
+                "../../../agent-protocol/contracts/fixtures/terminal/claude/idle-empty-2.1.334.txt"
+            ),
+        ),
+        (
+            "2.1.332",
+            include_str!(
+                "../../../agent-protocol/contracts/fixtures/terminal/claude/idle-empty-2.1.334.txt"
+            ),
+        ),
+    ];
+    for (kept, old_frame) in frames {
         let pane = Fake::new(vec![(PaneState::Live, "idle", old_frame)]).after((
             PaneState::Live,
             "working",
@@ -222,7 +239,7 @@ fn an_idle_claude_2_1_337_pane_is_typed_into_and_an_untested_version_is_refused_
     }
     let refused = Fake::new(vec![(PaneState::Live, "idle", frame)]);
     assert_eq!(
-        refused.wake("claude", Some("2.1.333"), WAKE_LINE).cause(),
+        refused.wake("claude", Some("2.1.340"), WAKE_LINE).cause(),
         "untested-cli-version"
     );
     assert!(!refused.typed_anything());
