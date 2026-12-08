@@ -18,9 +18,9 @@ names:
   - unit_stem
 allowed:
   - path: packages/distribution/rust/src/timer.rs
-    count: 19
+    count: 21
   - path: apps/fgos/src/wiring/doctor/mailbox.rs
-    count: 4
+    count: 6
     reason: calls the door
   - path: apps/fgos/src/wiring/uninstall.rs
     count: 2

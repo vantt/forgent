@@ -342,7 +342,7 @@ to refresh them.
 ### 4.7. Every row and its registered fix
 
 <!-- doctor-catalog:begin -->
-123 rows, in the order the doctor runs them.
+125 rows, in the order the doctor runs them.
 
 | Id | Checks | Fix |
 |---|---|---|
@@ -365,7 +365,7 @@ to refresh them.
 | `agy-hook-wired` | .agents/hooks.json PreToolUse hooks enforce fgos dispatch decide, the decision-question template and the main-checkout delete guard | `fgos doctor --fix --only agy-hook-wired` |
 | `omp-hook-wired` | .omp/extensions/fgos-hooks.ts in-process extension enforces fgos dispatch decide, the decision-question template and the main-checkout delete guard | `fgos doctor --fix --only omp-hook-wired` |
 | `pi-hook-wired` | .pi/extensions/fgos-hooks.ts in-process extension enforces fgos dispatch decide, the decision-question template and the main-checkout delete guard | `fgos doctor --fix --only pi-hook-wired` |
-| `agent-hooks-not-duplicated` | no hook registration in `.claude/settings.json` or `.codex/hooks.json` repeats under one event with the same matcher; an extra copy of an fgOS hook fails (the fix keeps one, removes the rest and copies the file beside it first); another tool's duplicates only warn and are never edited | `fgos doctor --fix --only agent-hooks-not-duplicated` |
+| `agent-hooks-not-duplicated` | no hook registration of the project's Claude Code and Codex hook files repeats under one event with the same matcher; fails for an extra copy of an fgOS hook (the fix removes it, keeping one, after copying the file beside it); warns, never fails, for another tool's duplicates, which fgOS reports and never edits | `fgos doctor --fix --only agent-hooks-not-duplicated` |
 | `agent-shell-pinned` | each wired agent CLI's shell tool is pinned to an executable bash (Claude Code env.CLAUDE_CODE_SHELL in .claude/settings.local.json, pi shellPath in .pi/settings.json), reported with the first line of its --version; fails when a pin is absent, its path is not an executable bash, or no bash is on PATH; a CLI with no project-level shell setting (codex, agy, omp) is reported as covered by the trap-check fallback; repaired by the CLI's hook-row fix | `fgos doctor --fix --only dispatch-decide-hook-wired` |
 | `tool-registry-configured` | tool registry posture — inactive/degraded/full | none registered |
 | `agy-permissions-configured` | when agy is on PATH, the person's own agy settings.json lets headless agy run commands under a deny list; report only, fgOS never widens it (fgos wire-agents shows the edit) | none registered |
