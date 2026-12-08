@@ -29,3 +29,15 @@ The collapse happens outside `packages/supervision/rust/src/land.rs`, in `apps/f
 5. Inside `packages/supervision/rust/src/land.rs`, `LandCommand.tests` (`:67`), `check_tests` (`:1582`), and `run_gates` (`{tests}` substitution at `:1636-1640`, `:1667`) already preserve and shell-quote every path in `tests`, as covered by `a_tests_gate_receives_the_test_paths_and_an_unknown_test_is_refused` (`packages/supervision/rust/tests/land.rs:922-939`).
 
 `apps/fgos/src/wiring/supervision.rs` is outside this assignment's write scope, so it was not modified and is listed in `needsWrites`.
+
+## Fix for repeated `--test` flags (`apps/fgos/src/wiring/supervision.rs`)
+
+- `apps/fgos/src/wiring/supervision.rs:520`: `land_command` now reads `tests: repeated_list_of(call, "test")?` instead of `list_of(call, "test")?`, so repeated `--test <path>` flags (as emitted by `src/session-host/head-request.mjs:365`) and comma-joined `--test a,b` values both populate every path in `LandCommand.tests`.
+- `apps/fgos/src/wiring/supervision.rs` (`#[cfg(test)] mod tests`): added `a_land_call_with_repeated_test_flags_keeps_every_test_path`, verifying that a `land` call with two `--test` flags and a comma-joined `--test` call each yield a `LandCommand` whose `tests` holds both paths in order.
+- `paths` (`apps/fgos/src/wiring/supervision.rs:506`) and `footprint` (`apps/fgos/src/wiring/supervision.rs:511`): both still call `list_of`, which would drop earlier uses if a caller passed repeated `--paths` or `--footprint` flags directly to the host binary. Across `src/`, `apps/`, `packages/`, `core/`, and `.agents/`, no real caller repeats those flags to the host: `src/session-host/head-request.mjs` joins both with commas (`paths.join(',')` at `:357`; `plan.footprint.join(',')` at `:349` and `:362`, single string at `:345`), while `apps/fgos/src/routing.rs:888` already aggregates confined callers' repeated `--paths` into JSON and `:933` refuses `--footprint`. Left `paths` and `footprint` unchanged.
+
+### Verification
+
+- `cargo fmt -- apps/fgos/src/wiring/supervision.rs` and `rustfmt --check apps/fgos/src/wiring/supervision.rs`: exit 0.
+- `cargo test -p fgos --bin fgos wiring::supervision` (`fgos` is a binary-only crate, so `--lib` fails with `no library targets found in package fgos`): 28 passed, 0 failed, 1 pre-existing `#[ignore]` (`keeper_detached_run_fixture`).
+- `cargo test -p fgos-supervision --test land`: 147 passed, 0 failed, 0 ignored.
