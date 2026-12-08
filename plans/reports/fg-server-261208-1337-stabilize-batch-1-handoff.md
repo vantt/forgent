@@ -18,7 +18,7 @@ Branch `fg-server/stabilize-batch-1`, built from origin/main d8ae091c6c plus a m
 - `packages/session-host/rust/tests/typed_wake.rs`
 - `packages/git/contracts/mutation-census.v1.json`
 - `changelog.d/261208-1300-claude-2-1-339-session-type.md`
-- `plans/reports/stabilize-batch-1-handoff.md`
+- `plans/reports/fg-server-261208-1337-stabilize-batch-1-handoff.md`
 
 None of the owned files (fgos-lead skill, domains/coding/AGENTS.md, the clippy batch files) were touched.
 
@@ -48,7 +48,17 @@ None of the owned files (fgos-lead skill, domains/coding/AGENTS.md, the clippy b
 | `cargo test -p fgos-agent-protocol` and `-p fgos-session-host --test typed_wake` (same env) | all passed |
 | `test/config/committed-config-render.test.mjs` | passed; `.fgos/config.yaml` schema validation was skipped (no fgos host binary on this checkout) |
 
+## Gate under the current release
+
+- What was run: the command the gate expands to for this branch (`cargo test -p fgos-agent-protocol -p fgos-session-host -p fgos-supervision`) in the clean env; every test of the three changed crates passed.
+- What was not shown: a land that actually runs the gate under the activated release. The land door cannot be run from this machine, a land is not allowed here, and `fgos config check` reads only the main project's config, so the new config could not be validated by the host. `{crates}` expansion and skip-when-no-crate ship in the active release and have their own tests; the gate takes effect when fg-server2 lands this branch. Until the fixed land door is released, land `.fgos/config.yaml` as part of the branch land, not as a paths land.
+
+## JS tests run after the disk incident
+
+`node scripts/run-tests.mjs test/setup/git-mutation-census.test.mjs test/architecture.test.mjs test/config/committed-config-render.test.mjs` in a clean env: 88 tests, 88 passed, 0 failed. These are the land gate's own suites that touch the census and config changes of this branch.
+
 ## Not done
 
-- The full `npm test` and `cargo test --workspace` were not run here; only the owning tests above.
-- "The gate runs with the current release" is not proved here: the new gate only takes effect once the config lands, and the fixed land door ships with the next release. Until then the active release still refuses the `.fgos/config.yaml` paths land; land this branch as a branch land with the footprint above.
+- `fgos config patch` refusal `comment-would-be-lost` was not investigated.
+- `cargo test --workspace` was attempted on 2026-12-08 12:4x and aborted by `No space left on device` (the machine's root disk was at 100%; the clean-env target dir alone was 25G). That is an environment failure, not a test failure, and no test result came from it. I removed my own target dir and did not rerun, since a full workspace build would refill the disk. `npm test` was not run. Only the three changed crates were tested, plus clippy of the whole workspace. fg-server2's release check is the first full run.
+- Disk: fg-server root disk was 100% full (324M free) until my 25G target dir was removed; it is now 95%. Someone should look at what else holds the space.
