@@ -41,8 +41,8 @@ watcher:
   stuckWakeLimit: 15
   # @fgos:doc Consecutive gone states before a session-gone row is raised. Minimum: 0. Maximum: 1000. Default: 0.
   sessionGoneLimit: 0
-  # @fgos:doc Consecutive idle periods before a session-idle row is raised. Minimum: 0. Maximum: 1000. Default: 0.
-  sessionIdleLimit: 0
+  # @fgos:doc Idle periods (each watcher.idleIntervalSec long) a session must have been silent before a session-idle row is raised, and the periods an idle head's unread mail and each nudge for it may wait before the next nudge and then an event; 0 raises a row for every session with recent activity and wakes no head. Minimum: 0. Maximum: 1000. Default: 4.
+  sessionIdleLimit: 4
   # @fgos:doc Consecutive runs without a result before a session-no-result row is raised. Minimum: 0. Maximum: 1000. Default: 0.
   sessionNoResultLimit: 0
   mainCommits:

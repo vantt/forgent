@@ -1,7 +1,7 @@
 ---
 id: p-5zmej72z2l
 title: A plan-done land flips every source backlog row to done, even rows its closing report keeps open as named debt (supervision, priority medium)
-status: proposed
+status: done
 priority: P2
 area: supervision
 created: 2026-12-07

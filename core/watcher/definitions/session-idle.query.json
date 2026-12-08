@@ -3,11 +3,6 @@
   "requires": [
     "fgos.session.activity"
   ],
-  "params": {
-    "limit": {
-      "configKey": "watcher.sessionIdleLimit"
-    }
-  },
   "query": {
     "kind": [
       "fgos.session.activity"
@@ -28,7 +23,7 @@
         },
         "op": "gt",
         "rhs": {
-          "param": "limit"
+          "const": 0
         }
       }
     ]

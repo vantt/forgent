@@ -1,0 +1,1 @@
+- Fixed: a unit run no longer commits a `.mjs`, `.cjs` or `.js` file that fails `node --check`; the round is refused with reason `writes-unparsable` naming the file and the parser error, and the unit ends as an infrastructure failure with commit reason `writes-unchecked` (retried by a resume) when the check itself cannot run.

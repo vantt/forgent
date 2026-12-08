@@ -1,9 +1,15 @@
 ---
 contract: plan-v1
 title: "Unblock land and the gate: a full disk is refused and swept, heads' build directories have a budget, a land or gate run is not lost to a bad test path, a missing format, a trap in the gate environment, a flaky test, an unreadable seat refusal, an idle head or a plan started twice"
-status: draft
+status: done
 priority: P1
 blockedBy: []
+keepOpen:
+  - p-llul5d2tzw
+  - p-oltzcvhioi
+  - p-r6xet7742u
+  - p-uasaspfcmd
+  - p-zeudjtunww
 footprint:
   - plans/261208-1153-land-gate-blockers-group1/**
   - apps/fgos/src/wiring/supervision.rs
@@ -18,6 +24,9 @@ footprint:
   - packages/run-supervisor/rust/tests/head_request.rs
   - packages/supervision/rust/src/land.rs
   - packages/supervision/rust/tests/land.rs
+  - packages/mailbox/rust/core/src/delivery.rs
+  - packages/mailbox/rust/store/src/verbs.rs
+  - packages/mailbox/rust/store/tests/nudge.rs
   - packages/supervision/rust/src/watcher.rs
   - packages/supervision/rust/tests/watcher.rs
   - core/config-standard/cleanup.yaml
@@ -188,21 +197,21 @@ Each row names the component that owns the door it corrects; the survivor door i
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Land and release gate refuse below the disk floor](phase-01-start-gates-refuse-low-disk.md) | - | apps/fgos/src/wiring/supervision.rs, apps/fgos/tests/supervision_verbs.rs, packages/run-supervisor/rust/src/head_request.rs, packages/run-supervisor/rust/tests/head_request.rs, changelog.d/261208-1153-land-gate-blockers-start-gates.md | 1 | draft |
-| 2 | [Each head's cargo directory has a budget](phase-02-head-target-budget.md) | - | packages/distribution/rust/src/targets.rs, packages/distribution/rust/tests/targets.rs, apps/fgos/src/wiring/worktree.rs, core/config-standard/cleanup.yaml, core/config-schema/cleanup.schema.yaml, packages/config/contracts/fixtures/registry-defaults.v1.json, packages/config/contracts/fixtures/repo-differences.v1.json, .fgos/config.yaml, plans/261208-1153-land-gate-blockers-group1/reports/head-target-budget.md, changelog.d/261208-1153-land-gate-blockers-head-budget.md | 1 | draft |
-| 3 | [The runner refuses a path it cannot run](phase-03-runner-refuses-stray-path.md) | - | scripts/run-tests.mjs, test/scripts/run-tests.test.mjs, changelog.d/261208-1153-land-gate-blockers-runner-path.md | 1 | draft |
-| 4 | [Gate fixture ignores the caller's agent directory](phase-04-gate-fixture-environment.md) | - | apps/fgos/tests/cli_tests.rs | 1 | draft |
-| 5 | [The confined mailbox test removes its base](phase-05-confined-test-leak.md) | - | test/scripts/mailbox-live-confined.test.mjs | 1 | draft |
-| 6 | [Diagnose the idle head that never sees mail](phase-06-idle-head-diagnosis.md) | - | plans/261208-1153-land-gate-blockers-group1/reports/idle-head-diagnosis.md | 1 | draft |
-| 7 | [A lead start refuses a plan held elsewhere](phase-07-lead-start-refuses-held-plan.md) | - | src/session-host/head-start.mjs, test/session-host/head-start.test.mjs, changelog.d/261208-1153-land-gate-blockers-lead-start.md | 1 | draft |
-| 8 | [The watcher tick sweeps the disk](phase-08-tick-sweeps-disk.md) | 1, 2 | apps/fgos/src/wiring/supervision.rs, apps/fgos/tests/supervision_verbs.rs, plans/261208-1153-land-gate-blockers-group1/reports/disk-sweep-measure.md, changelog.d/261208-1153-land-gate-blockers-disk-sweep.md | 2 | draft |
-| 9 | [The gate seat refusal names its holder](phase-09-gate-seat-names-holder.md) | 1 | packages/run-supervisor/rust/src/head_request.rs, packages/run-supervisor/rust/src/lanes.rs, packages/run-supervisor/rust/tests/head_request.rs, changelog.d/261208-1153-land-gate-blockers-gate-seat.md | 2 | draft |
-| 10 | [The land formats Rust](phase-10-land-formats-rust.md) | 2 | .fgos/config.yaml, test/config/land-regenerate-formats-rust.test.mjs, changelog.d/261208-1153-land-gate-blockers-land-format.md | 2 | draft |
+| 1 | [Land and release gate refuse below the disk floor](phase-01-start-gates-refuse-low-disk.md) | - | apps/fgos/src/wiring/supervision.rs, apps/fgos/tests/supervision_verbs.rs, packages/run-supervisor/rust/src/head_request.rs, packages/run-supervisor/rust/tests/head_request.rs, changelog.d/261208-1153-land-gate-blockers-start-gates.md | 1 | done |
+| 2 | [Each head's cargo directory has a budget](phase-02-head-target-budget.md) | - | packages/distribution/rust/src/targets.rs, packages/distribution/rust/tests/targets.rs, apps/fgos/src/wiring/worktree.rs, core/config-standard/cleanup.yaml, core/config-schema/cleanup.schema.yaml, packages/config/contracts/fixtures/registry-defaults.v1.json, packages/config/contracts/fixtures/repo-differences.v1.json, .fgos/config.yaml, plans/261208-1153-land-gate-blockers-group1/reports/head-target-budget.md, changelog.d/261208-1153-land-gate-blockers-head-budget.md | 1 | done |
+| 3 | [The runner refuses a path it cannot run](phase-03-runner-refuses-stray-path.md) | - | scripts/run-tests.mjs, test/scripts/run-tests.test.mjs, changelog.d/261208-1153-land-gate-blockers-runner-path.md | 1 | done |
+| 4 | [Gate fixture ignores the caller's agent directory](phase-04-gate-fixture-environment.md) | - | apps/fgos/tests/cli_tests.rs | 1 | done |
+| 5 | [The confined mailbox test removes its base](phase-05-confined-test-leak.md) | - | test/scripts/mailbox-live-confined.test.mjs | 1 | done |
+| 6 | [Diagnose the idle head that never sees mail](phase-06-idle-head-diagnosis.md) | - | plans/261208-1153-land-gate-blockers-group1/reports/idle-head-diagnosis.md | 1 | done |
+| 7 | [A lead start refuses a plan held elsewhere](phase-07-lead-start-refuses-held-plan.md) | - | src/session-host/head-start.mjs, test/session-host/head-start.test.mjs, changelog.d/261208-1153-land-gate-blockers-lead-start.md | 1 | done |
+| 8 | [The watcher tick sweeps the disk](phase-08-tick-sweeps-disk.md) | 1, 2 | apps/fgos/src/wiring/supervision.rs, apps/fgos/tests/supervision_verbs.rs, plans/261208-1153-land-gate-blockers-group1/reports/disk-sweep-measure.md, changelog.d/261208-1153-land-gate-blockers-disk-sweep.md | 2 | done |
+| 9 | [The gate seat refusal names its holder](phase-09-gate-seat-names-holder.md) | 1 | packages/run-supervisor/rust/src/head_request.rs, packages/run-supervisor/rust/src/lanes.rs, packages/run-supervisor/rust/tests/head_request.rs, changelog.d/261208-1153-land-gate-blockers-gate-seat.md | 2 | done |
+| 10 | [The land formats Rust](phase-10-land-formats-rust.md) | 2 | .fgos/config.yaml, test/config/land-regenerate-formats-rust.test.mjs, changelog.d/261208-1153-land-gate-blockers-land-format.md | 2 | done |
 | 11 | [Name the tests the full gate loses](phase-11-name-flaky-tests.md) | 3, 4, 5 | plans/261208-1153-land-gate-blockers-group1/reports/flaky-tests-named.md | 2 | draft |
-| 12 | [A land gate runs without the session's agent variables](phase-12-land-gate-environment.md) | - | packages/supervision/rust/src/land.rs, packages/supervision/rust/tests/land.rs, changelog.d/261208-1153-land-gate-blockers-gate-env.md | 2 | draft |
+| 12 | [A land gate runs without the session's agent variables](phase-12-land-gate-environment.md) | - | packages/supervision/rust/src/land.rs, packages/supervision/rust/tests/land.rs, changelog.d/261208-1153-land-gate-blockers-gate-env.md | 2 | done |
 | 13 | [Fix or bound each named flaky test](phase-13-fix-flaky-tests.md) | 11 | test/holder-lock/**, src/holder-lock/driver.mjs, apps/fgos/tests/cli_tests.rs, apps/fgos/tests/mailbox_routes.rs, test/scripts/mailbox-live-confined.test.mjs, scripts/run-tests.mjs, plans/261208-1153-land-gate-blockers-group1/reports/gate-twice-green.md, changelog.d/261208-1153-land-gate-blockers-flaky-tests.md | 3 | draft |
-| 14 | [An idle head with mail or an event is woken](phase-14-idle-head-woken.md) | 6, 8 | packages/supervision/rust/src/watcher.rs, packages/supervision/rust/tests/watcher.rs, apps/fgos/src/wiring/supervision.rs, core/config-standard/watcher.yaml, core/config-schema/watcher.schema.yaml, core/watcher/definitions/**, packages/config/contracts/fixtures/registry-defaults.v1.json, plans/261208-1153-land-gate-blockers-group1/reports/idle-lead-live-proof.md, changelog.d/261208-1153-land-gate-blockers-idle-wake.md | 3 | draft |
-| 15 | [Specs record the settled behaviour](phase-15-specs.md) | 1, 2, 3, 8, 9, 10, 12, 13, 14 | docs/platform/supervision/spec.md, docs/platform/git/spec.md, docs/platform/run-supervisor/spec.md, docs/platform/agent-confinement/spec.md | 4 | draft |
+| 14 | [An idle head with mail or an event is woken](phase-14-idle-head-woken.md) | 6, 8 | packages/mailbox/rust/core/src/delivery.rs, packages/mailbox/rust/store/src/verbs.rs, packages/mailbox/rust/store/tests/nudge.rs, packages/supervision/rust/src/watcher.rs, packages/supervision/rust/tests/watcher.rs, apps/fgos/src/wiring/supervision.rs, core/config-standard/watcher.yaml, core/config-schema/watcher.schema.yaml, core/watcher/definitions/**, packages/config/contracts/fixtures/registry-defaults.v1.json, plans/261208-1153-land-gate-blockers-group1/reports/idle-lead-live-proof.md, changelog.d/261208-1153-land-gate-blockers-idle-wake.md | 3 | done |
+| 15 | [Specs record the settled behaviour](phase-15-specs.md) | 1, 2, 3, 8, 9, 10, 12, 13, 14 | docs/platform/supervision/spec.md, docs/platform/git/spec.md, docs/platform/run-supervisor/spec.md, docs/platform/agent-confinement/spec.md | 4 | done |
 | 16 | [Integration and closing](phase-16-integration-and-closing.md) | 15 | plans/261208-1153-land-gate-blockers-group1/reports/closing.md, plans/backlog/p-inh62ci72t-*.md, plans/backlog/p-sted27obso-*.md, plans/backlog/p-r6xet7742u-*.md, plans/backlog/p-zeudjtunww-*.md, plans/backlog/p-uasaspfcmd-*.md, plans/backlog/p-llul5d2tzw-*.md, plans/backlog/p-oltzcvhioi-*.md, plans/backlog/p-uknpx5rgp5-*.md, plans/backlog/p-yold5al67r-*.md | 5 | draft |
 
 Order inside a rank (the owner's principle). Wave 1 holds what unblocks the rest and is disjoint: the start gate and
@@ -261,7 +270,7 @@ worktrees only after phase 8 is on main and in an activated release; until then 
 ### Beyond the rule
 | item | question |
 |---|---|
-| Q1: the free-disk floor value and the per-head budget default (a threshold the owner accepts, row p-sted27obso "a floor the owner accepts") | to ask before `ready`, no q- id yet |
+| Q1: the free-disk floor value and the per-head budget default (a threshold the owner accepts, row p-sted27obso "a floor the owner accepts") | answered by the owner 2026-12-08 (no q- id; given in the session): `supervisor.diskFreeFloorGb: 20` (equal to `cleanup.diskFreeFloorGb`, so the tick sweep runs whenever a start would be refused) and `cleanup.headTargetBudgetGb: 15` (the standard default, nothing to write). Only the floor needs `fgos config patch` by the supervisor |
 | Q2: add `cargo fmt --all` to `land.regenerate` (`land` is a protected config key; widens what the land rewrites) | to ask before `ready`, no q- id yet; only phase 10 waits |
 
 ### Split
@@ -329,4 +338,6 @@ rebuilt, a removed worktree was delivered).
 
 ## Outstanding questions
 
-Q1 and Q2 above, not yet asked.
+Q2 above, not yet asked. Q1 is answered (see Beyond the rule).
+
+Q1 answered 2026-12-08: floor 20, head budget 15 (not the option A of the question: a floor of 40 above the sweep's trigger of 20 would refuse starts while no sweep runs). Q2 answered 2026-12-08: option A (the land formats Rust).

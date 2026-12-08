@@ -17,6 +17,9 @@ pub enum TargetKind {
     Release,
     /// The one target the seat shares; kept, trimmed to its own budget. Absent until the seat creates it.
     Seat,
+    /// A head's own target (`<worktrees>/targets/head-<key>`), keyed by the head's role so a rotated head finds its
+    /// warm build; kept, trimmed to its own budget.
+    Head,
     /// A lane's own target.
     Lane,
 }
@@ -38,7 +41,7 @@ pub struct Target {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Outcome {
     Reaped,
-    /// Kept, with the reason: `land-target`, `lane-open` or `in-use`.
+    /// Kept, with the reason: `land-target`, `head-target`, `lane-open` or `in-use`.
     Kept(&'static str),
     /// `cargo clean` failed; the text is its error.
     Failed(String),
@@ -85,6 +88,18 @@ fn lane_is_open(lane: &str, registered: &[PathBuf]) -> bool {
     })
 }
 
+/// The directory name prefix of a head's own target under `<worktrees>/targets`.
+const HEAD_TARGET_PREFIX: &str = "head-";
+
+/// The head targets present under `<worktrees>/targets`: the directories the budget trim covers.
+pub fn head_dirs(worktrees: &Path) -> Vec<PathBuf> {
+    lanes_in(&worktrees.join("targets"), "")
+        .into_iter()
+        .filter(|(_, name)| name.starts_with(HEAD_TARGET_PREFIX))
+        .map(|(dir, _)| dir)
+        .collect()
+}
+
 /// The project's cargo target directories. `worktrees` is the directory holding the linked worktrees, `land_target`
 /// the shared land target's path, `release_target` the shared release-check target's path, `registered` the registered worktrees, `in_use` the process-facts question.
 pub fn list(
@@ -113,13 +128,23 @@ pub fn list(
     }
     let found = lanes_in(&worktrees.join("targets"), "")
         .into_iter()
-        .chain(lanes_in(worktrees, "-target"));
-    for (dir, lane) in found {
+        .map(|(dir, lane)| (dir, lane, true))
+        .chain(
+            lanes_in(worktrees, "-target")
+                .into_iter()
+                .map(|(dir, lane)| (dir, lane, false)),
+        );
+    for (dir, lane, under_targets) in found {
+        let kind = if under_targets && lane.starts_with(HEAD_TARGET_PREFIX) {
+            TargetKind::Head
+        } else {
+            TargetKind::Lane
+        };
         targets.push(Target {
             lane_open: lane_is_open(&lane, registered),
             in_use: in_use(&dir),
             lane: Some(lane),
-            kind: TargetKind::Lane,
+            kind,
             dir,
         });
     }
@@ -137,6 +162,8 @@ pub fn reap(targets: Vec<Target>, clean: &dyn Fn(&Path) -> Result<(), String>) -
                 Outcome::Kept("release-target")
             } else if target.kind == TargetKind::Seat {
                 Outcome::Kept("seat-target")
+            } else if target.kind == TargetKind::Head {
+                Outcome::Kept("head-target")
             } else if target.lane_open {
                 Outcome::Kept("lane-open")
             } else if target.in_use {

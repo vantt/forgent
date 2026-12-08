@@ -22,6 +22,10 @@ same commit.
 2. Write the changelog fragment: land refuses an unrunnable `--test` path; the gate seat refusal names its holder;
    a writer unit does not pass with unparsable source; gates run with tracked `.fgos` files present and a scrubbed
    environment.
+2b. Criterion 14: reorder `.fgos/config.yaml` `land.gates` so the cheap gates (`cargo fmt --all --check`,
+   `node scripts/export-command-selectors.mjs --check`) run before the node run-tests gate and `cargo test {crates}`,
+   so a red cheap gate refuses before the expensive ones; fix the config-doc-drift `fgos config check` reports at
+   `land.gates` with its refresh-docs repair.
 3. Wait until the machine is idle (no other release check or land gate running: `fgos supervisor plans` and the
    gate seat); run `fgos release check --worktree <integration worktree>` twice in a row. Record both ticket ids,
    durations and results.

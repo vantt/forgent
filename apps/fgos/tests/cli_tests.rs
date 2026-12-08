@@ -12,13 +12,14 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-/// The host as a child of a test: a confined caller's variables never reach it, so the outcome does not depend on
-/// the environment the suite was started from.
+/// The host as a child of a test: a confined caller's variables and the caller's agent directory never reach it, so
+/// the outcome does not depend on the environment the suite was started from.
 fn host_command() -> Command {
     let mut command = Command::new(fgos_bin());
     command
         .env_remove("FGOS_CONFINED")
-        .env_remove("FGOS_HEAD_REQUEST_SOCKET");
+        .env_remove("FGOS_HEAD_REQUEST_SOCKET")
+        .env_remove("CLAUDE_CONFIG_DIR");
     command
 }
 
@@ -3769,20 +3770,24 @@ fn an_interrupt_of_the_host_ends_the_bridge_child_and_everything_it_started() {
         .stderr(std::process::Stdio::null())
         .spawn()
         .unwrap();
+    // The grandchild is ready once its pid is written and the shell has become `sleep`.
     let started = std::time::Instant::now();
-    while !grandchild.exists() {
+    let pid: i32 = loop {
+        let pid = fs::read_to_string(&grandchild)
+            .ok()
+            .and_then(|text| text.trim().parse::<i32>().ok());
+        if let Some(pid) = pid {
+            let comm = fs::read_to_string(format!("/proc/{pid}/comm")).unwrap_or_default();
+            if comm.trim() == "sleep" {
+                break pid;
+            }
+        }
         assert!(
             started.elapsed() < std::time::Duration::from_secs(30),
             "the bridge child never started"
         );
         std::thread::sleep(std::time::Duration::from_millis(20));
-    }
-    std::thread::sleep(std::time::Duration::from_millis(200));
-    let pid: i32 = fs::read_to_string(&grandchild)
-        .unwrap()
-        .trim()
-        .parse()
-        .unwrap();
+    };
     assert_eq!(unsafe { libc::kill(host.id() as i32, libc::SIGINT) }, 0);
     let ended = std::time::Instant::now();
     loop {
@@ -3802,14 +3807,20 @@ fn an_interrupt_of_the_host_ends_the_bridge_child_and_everything_it_started() {
         written.contains("doctor.run"),
         "an interrupted doctor still writes its invocation record: {written:?}"
     );
-    std::thread::sleep(std::time::Duration::from_millis(300));
-    let alive = unsafe { libc::kill(pid, 0) } == 0
-        && fs::read_to_string(format!("/proc/{pid}/stat"))
-            .map_or(true, |stat| !stat.contains(") Z "));
-    assert!(
-        !alive,
-        "the grandchild of the bridge child outlived the interrupted host"
-    );
+    let alive = || {
+        let signalled = unsafe { libc::kill(pid, 0) } == 0;
+        signalled
+            && fs::read_to_string(format!("/proc/{pid}/stat"))
+                .map_or(true, |stat| !stat.contains(") Z "))
+    };
+    let ended = std::time::Instant::now();
+    while alive() {
+        assert!(
+            ended.elapsed() < std::time::Duration::from_secs(30),
+            "the grandchild of the bridge child outlived the interrupted host"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
     for dir in [dump, spy_dir, project] {
         let _ = fs::remove_dir_all(&dir);
     }
@@ -4608,7 +4619,19 @@ impl ExecutionWorld {
             .env("FGOS_STATE_ROOT", &self.state)
             .env("FGOS_ACTIVE_RELEASE_PATH", repo_root())
             .env("FGOS_ACTIVE_MANIFEST_PATH", &self.manifest)
-            .env_remove("CLAUDE_PROJECT_DIR");
+            .env_remove("CLAUDE_PROJECT_DIR")
+            .env_remove("CLAUDE_CONFIG_DIR");
+        // The calling session's terminal multiplexer pane is not part of the world the test builds.
+        for key in [
+            "HERDR_ENV",
+            "HERDR_SOCKET_PATH",
+            "HERDR_SESSION",
+            "HERDR_PANE_ID",
+            "HERDR_TAB_ID",
+            "HERDR_WORKSPACE_ID",
+        ] {
+            command.env_remove(key);
+        }
         command
     }
 

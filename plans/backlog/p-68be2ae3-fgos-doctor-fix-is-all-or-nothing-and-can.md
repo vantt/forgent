@@ -18,3 +18,5 @@ Owner report (2026-10-16): `--fix` hangs, and has damaged configs that were work
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+2026-12-08: progress on `stabilize-install-and-other-projects/w1` (2581ea32ec, 7ddad70fe4, d45810653b): `fgos doctor --fix --dry-run` lists the fixes and writes nothing (the bridge calls no Node fix on a dry run), a hook or config rewrite keeps a timestamped backup, and a file that does not parse is reported with file, line and column and left untouched. Remains open: key-level minimal edits and golden tests on real config samples, a per-fix time limit, and dry-run coverage of the Node-judged fixes.

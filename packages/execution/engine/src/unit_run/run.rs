@@ -56,7 +56,7 @@ use super::sync::{
     effective_write_scope, owes_sync_only_pass, refused_sync_outcome, sync_brief, sync_only_pass,
     sync_summary,
 };
-use super::syntax_check::unparsable_write;
+use super::syntax_check::{unparsable_write, UNCHECKED};
 use super::verify::{answer_of_verify, tested_tree_digest, Verdict};
 use crate::accounts::rotation::{credential_fault_pools, failed_accounts_of, kept_binding_of};
 use crate::planning::bind_facade::{ask_for, AskOptions, SeatRequest};
@@ -2212,8 +2212,25 @@ impl<'h, 'c, H: UnitRunHost> Ctx<'h, 'c, H> {
                 return Ok(CommitRound::Done(commit));
             }
         };
-        if let Some(gate) = unparsable_write(&self.worktree(), &writes) {
-            return Ok(CommitRound::Refused(gate));
+        if let Some(gate) = unparsable_write(
+            &self.worktree(),
+            &writes,
+            std::env::var("PATH").ok().as_deref(),
+        ) {
+            if text(gate.get("reason")) != Some(UNCHECKED) {
+                return Ok(CommitRound::Refused(gate));
+            }
+            // The runner could not check the write: its own failure, so a failed commit that a resume retries.
+            let commit = json!({
+                "status": "failed",
+                "reason": UNCHECKED,
+                "error": gate["detail"],
+                "outOfScope": [],
+                "preExistingInScope": exclude_paths,
+            });
+            self.settle_commit_operation(role, &commit);
+            self.persist(scope)?;
+            return Ok(CommitRound::Done(commit));
         }
         let mut merge: Option<Value> = None;
         if sync_conflicts.is_some() {

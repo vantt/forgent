@@ -398,6 +398,138 @@ fn the_queue_lists_the_raised_event_and_done_refuses_until_it_is_handled() {
     assert_eq!(done["done"], true, "{done}");
 }
 
+/// Sets the modification time of `path` (a directory or a file) two days back; a missing path is skipped.
+fn make_old(path: &Path) {
+    let old = std::time::SystemTime::now() - std::time::Duration::from_secs(2 * 86_400);
+    if let Ok(file) = fs::File::open(path) {
+        file.set_modified(old).unwrap();
+    }
+}
+
+/// Makes a linked worktree look untouched for two days: its directory, link file and registration files.
+fn age_worktree(project: &Path, path: &Path, name: &str) {
+    let admin = project.join(".git/worktrees").join(name);
+    for p in [
+        path.to_path_buf(),
+        path.join(".git"),
+        admin.clone(),
+        admin.join("HEAD"),
+        admin.join("index"),
+    ] {
+        make_old(&p);
+    }
+}
+
+#[test]
+fn a_tick_below_the_disk_floor_frees_dead_candidates_and_idle_delivered_worktrees_and_keeps_the_rest(
+) {
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: a_tick_below_the_disk_floor_frees_dead_candidates_and_idle_delivered_worktrees_and_keeps_the_rest: running under the fgOS gate");
+        return;
+    }
+    let config = format!("{WATCHER_CONFIG}cleanup:\n  diskFreeFloorGb: 100000000\n");
+    let scene = Scene::new("disk-sweep", &config);
+    let project = scene.project();
+    let worktrees = scene.root.join("project-worktrees");
+    fs::create_dir_all(&worktrees).unwrap();
+    let tip = git(&project, &["rev-parse", "HEAD"]);
+    for name in ["idle", "fresh", "used", "undelivered"] {
+        let path = worktrees.join(name);
+        git(
+            &project,
+            &["worktree", "add", "-q", "-b", name, path.to_str().unwrap()],
+        );
+    }
+    let undelivered = worktrees.join("undelivered");
+    fs::write(undelivered.join("work.txt"), "unmerged\n").unwrap();
+    git(&undelivered, &["add", "work.txt"]);
+    git(&undelivered, &["commit", "-q", "-m", "unmerged work"]);
+    // Everything but the fresh one has been untouched for two days; a process keeps its directory as its own.
+    for name in ["idle", "used", "undelivered"] {
+        age_worktree(&project, &worktrees.join(name), name);
+    }
+    let mut user = Command::new("sleep")
+        .arg("120")
+        .current_dir(worktrees.join("used"))
+        .spawn()
+        .unwrap();
+
+    // A build target over its budget while the disk is below the floor.
+    let head_target = worktrees.join("targets/head-lead-x");
+    fs::create_dir_all(head_target.join("debug/deps")).unwrap();
+    fs::write(
+        head_target.join("CACHEDIR.TAG"),
+        "Signature: 8a477f597d28d172789f06886806bc55\n",
+    )
+    .unwrap();
+    fs::write(head_target.join("debug/deps/big.bin"), vec![0u8; 1 << 20]).unwrap();
+
+    // A gate candidate whose builder has exited.
+    let candidate = project.join(".fgos/runtime/git-candidates/gc-dead");
+    fs::create_dir_all(candidate.parent().unwrap()).unwrap();
+    git(
+        &project,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "--detach",
+            candidate.to_str().unwrap(),
+            &tip,
+        ],
+    );
+    let mut builder = Command::new("sleep").arg("120").spawn().unwrap();
+    let mut record = fgos_process::facts::identity_of(fgos_process::ProcId(builder.id()))
+        .unwrap()
+        .to_record()
+        .to_json();
+    record["gateTarget"] = tip.clone().into();
+    builder.kill().unwrap();
+    builder.wait().unwrap();
+    let owners = project.join(".git/fgos/git/gate-owners");
+    fs::create_dir_all(&owners).unwrap();
+    for dir in [owners.parent().unwrap(), &owners] {
+        fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    let owner = owners.join("gc-dead.json");
+    fs::write(&owner, serde_json::to_vec(&record).unwrap()).unwrap();
+
+    let first = first_tick(&scene);
+    assert_eq!(first["mode"], "active", "{first}");
+    let alive = |name: &str| worktrees.join(name).is_dir();
+    let after_first = (
+        alive("idle"),
+        alive("fresh"),
+        alive("used"),
+        alive("undelivered"),
+        candidate.exists(),
+        owner.exists(),
+        head_target.join("debug/deps/big.bin").exists(),
+    );
+    let listing = git(&project, &["worktree", "list", "--porcelain"]);
+    assert_eq!(
+        after_first,
+        (false, true, true, true, false, false, false),
+        "frees the dead candidate, removes only the idle delivered worktree, keeps the fresh, the used and the \
+         undelivered one, and trims the head target: {listing}"
+    );
+
+    std::thread::sleep(std::time::Duration::from_millis(1200));
+    scene.data(&["watcher", "tick", "--json"]);
+    assert_eq!(
+        git(&project, &["worktree", "list", "--porcelain"]),
+        listing,
+        "a second tick changes nothing"
+    );
+    let queue = scene.data(&["supervisor", "queue", "--json"]);
+    assert!(
+        !queue.to_string().contains("disk-sweep"),
+        "no step failed: {queue}"
+    );
+    user.kill().unwrap();
+    user.wait().unwrap();
+}
+
 #[test]
 fn wake_with_no_live_supervisor_and_an_unhandled_event_starts_one_through_session_start() {
     if fgos_identity::confined_by_os() == Some(true) {
@@ -1560,6 +1692,41 @@ fn land_gates_a_branch_pushes_it_and_fast_forwards_local_main() {
         "{}",
         text(&refused)
     );
+}
+
+#[test]
+fn a_land_below_the_disk_floor_is_refused_capacity_held_and_makes_no_candidate() {
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: a_land_below_the_disk_floor_is_refused_capacity_held_and_makes_no_candidate: running under the fgOS gate");
+        return;
+    }
+    let config = format!("{WATCHER_CONFIG}supervisor:\n  diskFreeFloorGb: 100000000\n");
+    let scene = Scene::new("land-floor", &config);
+    let project = scene.project();
+    git(&project, &["checkout", "-q", "-b", "topic"]);
+    fs::write(project.join("src.txt"), "topic\n").unwrap();
+    git(&project, &["commit", "-qam", "topic"]);
+    git(&project, &["checkout", "-q", "main"]);
+    let before = git(&project, &["worktree", "list", "--porcelain"]);
+    let refused = scene.run(&["land", "topic", "--json"]);
+    assert!(!refused.status.success(), "{}", text(&refused));
+    let out = text(&refused);
+    assert!(out.contains("capacity-held"), "{out}");
+    assert!(
+        out.contains("GiB free") && out.contains("floor 100000000 GiB"),
+        "names the measured value and the floor: {out}"
+    );
+    assert_eq!(
+        git(&project, &["worktree", "list", "--porcelain"]),
+        before,
+        "a held land makes no candidate checkout"
+    );
+    let remote_tip = git(
+        &scene.root.join("remote.git"),
+        &["rev-parse", "refs/heads/main"],
+    );
+    let local_tip = git(&project, &["rev-parse", "refs/heads/main"]);
+    assert_eq!(remote_tip, local_tip, "nothing was landed");
 }
 
 #[test]

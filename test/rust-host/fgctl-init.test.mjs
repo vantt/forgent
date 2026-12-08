@@ -8,7 +8,7 @@ import { spawnSync, spawn, execFileSync } from 'node:child_process';
 import { REPO_ROOT, releaseOutputDir } from '../../scripts/build-rust-distribution.mjs';
 import { releaseBinaryPath } from '../../src/util/release-binary-path.mjs';
 import { holdLock } from './fgctl-lock-holder.mjs';
-import { activated, useReleaseFixture, FGCTL_BIN, fixture, releaseDirName, runFgctl, runShim, waitForProcess, withoutActiveRelease, removeStateHome } from './fgctl-init-fixture.mjs';
+import { activated, pinInitTimers, useReleaseFixture, FGCTL_BIN, fixture, releaseDirName, runFgctl, runShim, waitForProcess, withoutActiveRelease, removeStateHome } from './fgctl-init-fixture.mjs';
 
 useReleaseFixture();
 
@@ -324,6 +324,7 @@ test('Item 1: Concurrent fgctl init invocations against pre-staged pinned worksp
     // via a fixed handful of processes -- push the count up to widen the
     // odds of catching a regression of that class here.
     const procCount = 24;
+    pinInitTimers({ cwd: tempProj, home: tempHome });
     const procs = Array.from({ length: procCount }, () =>
       spawn(FGCTL_BIN, ['init'], {
         cwd: tempProj,
@@ -492,5 +493,73 @@ test('init --override-pin activates a staged release other than the pinned one, 
     fs.rmSync(tempHome, { recursive: true, force: true });
     removeStateHome(tempState);
     fs.rmSync(tempRoot, { recursive: true, force: true });
+  }
+});
+
+test('a fresh clone of a project already on fgOS activates the staged release with fgctl init --from <release> alone', () => {
+  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'fgctl-clone-'));
+  const origin = path.join(tempRoot, 'origin');
+  const clone = path.join(tempRoot, 'clone');
+  const gitIn = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8' });
+  try {
+    fs.mkdirSync(origin);
+    gitIn(origin, 'init');
+    gitIn(origin, 'config', 'user.name', 'Test User');
+    gitIn(origin, 'config', 'user.email', 'test@example.com');
+    // A state root is owner-only, as a real one is; the driver refuses a group- or world-writable one, so the
+    // directory must not depend on the umask of whoever runs the suite.
+    const originState = path.join(tempRoot, 'origin-state');
+    fs.mkdirSync(originState, { mode: 0o700 });
+    fs.chmodSync(originState, 0o700);
+    const first = runFgctl(['init', '--from', fixture.releaseDir], {
+      cwd: origin,
+      stateHome: originState,
+      env: { HOME: path.join(tempRoot, 'origin-home') },
+    });
+    assert.equal(first.status, 0, `init of the origin project must succeed: ${first.stderr}`);
+    // What the project shares with a clone is what git tracks; the machine-local state stays behind. A real fgOS
+    // project carries these ignore entries; init writing them itself is a separate gap, so the test supplies them.
+    fs.writeFileSync(
+      path.join(origin, '.gitignore'),
+      [
+        '.fgos/cache/',
+        '.fgos/observe/records/',
+        '.fgos/logs/',
+        '.fgos/runtime/',
+        '.fgos/assignments/',
+        '.fgos/coordination/',
+        '.fgos/dispatch-runs/',
+        '.fgos/workflow-runs/',
+        '.fgos/sessions.json',
+        '.fgos/gateway.json',
+        '.fgos/*.lock',
+        '.fgos/*.token',
+        '.fgos/locks/',
+        '.fgos/installation/',
+        '.fgos/secrets.local.env',
+        '',
+      ].join('\n'),
+    );
+    gitIn(origin, 'add', '-A');
+    gitIn(origin, 'commit', '-m', 'project on fgOS', '--no-gpg-sign');
+    gitIn(tempRoot, 'clone', origin, clone);
+    gitIn(clone, 'config', 'user.name', 'Test User');
+    gitIn(clone, 'config', 'user.email', 'test@example.com');
+    assert.ok(!fs.existsSync(path.join(clone, '.fgos', 'installation', 'activation.json')), 'a clone starts without an activation');
+
+    const cloneState = path.join(tempRoot, 'clone-state');
+    const cloneHome = path.join(tempRoot, 'clone-home');
+    fs.mkdirSync(cloneHome);
+    fs.mkdirSync(cloneState, { mode: 0o700 });
+    fs.chmodSync(cloneState, 0o700);
+    const init =runFgctl(['init', '--from', fixture.releaseDir], { cwd: clone, stateHome: cloneState, env: { HOME: cloneHome } });
+    assert.equal(init.status, 0, `fgctl init in the clone must succeed: ${init.stderr}`);
+
+    assert.ok(fs.existsSync(path.join(clone, '.fgos', 'installation', 'bin', 'fgos')), 'init installs the shim in the clone');
+    const activation = JSON.parse(fs.readFileSync(path.join(clone, '.fgos', 'installation', 'activation.json'), 'utf8'));
+    assert.equal(activation.status, 'ready');
+    assert.equal(activation.artifactDigest, fixture.digest);
+  } finally {
+    removeStateHome(tempRoot);
   }
 });

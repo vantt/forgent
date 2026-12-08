@@ -4,6 +4,8 @@
 //! One test per behaviour; each replays every recorded case of that behaviour and reports all that differ at once.
 //! Fixtures are built in a fresh temp directory and `$ROOT` in a vector stands for it.
 
+mod common;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -318,18 +320,7 @@ impl Fixture {
     /// temp root instead and the case would answer differently on every machine.
     fn at_root(placement: &Path, spec: &Value) -> Self {
         static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-        // The resolver makes the run-output directories the way `mkdir -p` does (mode 0777 narrowed by the process
-        // umask), and the recorded trees were taken at umask 002 (group-writable, 0775). The tests of this file read
-        // no mode that depends on the umask other than these, so the whole process pins that umask once, whatever
-        // umask the machine or runner starts with (the same run passes at 022 and 002).
-        #[cfg(unix)]
-        {
-            static PIN_UMASK: std::sync::Once = std::sync::Once::new();
-            // SAFETY: `umask` only swaps this process's file-creation mask and cannot fail.
-            PIN_UMASK.call_once(|| unsafe {
-                libc::umask(0o002);
-            });
-        }
+        common::pin_recorded_umask();
         let unique = NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let dir = placement.join(format!("cp-vec-{}-{unique}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);

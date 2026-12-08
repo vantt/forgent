@@ -1,7 +1,8 @@
 ---
 contract: plan-v1
 title: "No head and no lane waits on something the system can do itself: the next planner opens by itself, a shaper records its own question, a review unit raises its own finding, a read shows one pane, an urgent item skips a busy lead"
-status: draft
+status: running
+lead: head:lead-forgent-261208-1813-no-wai-29c80
 priority: P1
 blockedBy:
   - 261207-1719-speed-stability-umbrella
@@ -63,6 +64,8 @@ created: 2026-12-08
 ---
 
 # No head and no lane waits on something the system can do itself
+
+> **HANDOFF, read first (owner order 2026-12-08):** this plan is already implemented on fg-server; do NOT redo or re-plan phases 1, 2, 3, 4, 6, 7, 8. The work is on `origin/no-waiting-on-people` (tip 23e66c6f6b). Read `plans/261208-1813-no-waiting-on-people/reports/handoff-to-land-machine.md` on that branch first. Only the missing part is yours: create a worktree from that branch; merge `origin/main` (never rebase; the plan overlaps `head_request.rs` and `wiring/supervision.rs` with other plans); regenerate the skill mirrors in `plugins/` and `.agents/skills/` (`npm run build:skills` failed on the worker machine with rule-owner-unknown) and the mutation census; `fgos supervisor widen` for the files outside the footprint of phases 3 and 7; phases 5 and 9: `fgos release check --worktree <path>`, rc A and rc B through the plan host steps, the live proofs, closing.md; then close the six backlog rows and the plan in one land. Free at least 20 GiB of disk before a gate or the land is held.
 
 Answers six backlog rows, all one defect: a head or a lane stops and waits for a person (or for a push by another
 head) to do a step the system already knows how to do. The rows are named in `source:`. No discussion exists; the

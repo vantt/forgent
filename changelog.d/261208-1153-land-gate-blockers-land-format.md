@@ -1,0 +1,1 @@
+- Fixed: a branch whose only fault is unformatted Rust now lands, because the land formats Rust (`cargo fmt --all`) in its regeneration; the format check stays as the backstop.

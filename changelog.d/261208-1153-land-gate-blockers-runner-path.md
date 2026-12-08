@@ -1,0 +1,1 @@
+- Fixed: `fgos land --test <non-test path>` is refused by the test runner in milliseconds, naming the path, instead of failing late inside `node --test`.

@@ -1,0 +1,8 @@
+{
+  "title": "A resume or reopen is not marked on the attempt it re-runs, so retry share cannot be measured",
+  "why": "`plans/261208-1153-p1-stability-and-ci-group2/reports/council-instability.md`: only 2 of 100 attempts carry `fgos.fallback`; retries and resumes are not marked, so the retry share definition (`council-retry-share`) understates repeated work and the share lost to retries is unmeasured.",
+  "doneWhen": "An attempt that re-runs earlier work (resume, reopen, retry) says so and names the attempt it re-runs; `council-retry-share` counts them.",
+  "notes": "Source: `plans/261208-1153-p1-stability-and-ci-group2/reports/council-instability.md`, gaps list. Follow-on of p-24dxhwq7zr. Owning component: observe / run attempt record.",
+  "area": "observe",
+  "priority": "P2"
+}

@@ -207,10 +207,17 @@ pub(crate) mod door {
     }
 
     /// One repair; how many changes it made, or why it could not run.
-    pub fn repair(ctx: &Context, roots: &SnapshotRequest, fix: &str) -> Result<usize, String> {
+    pub fn repair(
+        ctx: &Context,
+        roots: &SnapshotRequest,
+        fix: &str,
+    ) -> Result<(usize, Vec<String>), String> {
         let writer = fgos_identity::resolve_current();
         fix_with_roots(ctx, roots, &writer, &[fix], false)
-            .map(|report| report.applied.len())
+            .map(|report| {
+                let backups = report.backups.into_iter().map(|(_, path)| path).collect();
+                (report.applied.len(), backups)
+            })
             .map_err(|error| match error {
                 SnapshotError::Refused(all) => all
                     .iter()
@@ -264,12 +271,18 @@ pub fn run_fixes(root: &Path, ids: &[&str]) -> Vec<FixResult> {
             let outcome = door::with_roots(root, |ctx, roots| door::repair(ctx, roots, fix))
                 .and_then(|done| done);
             #[cfg(not(unix))]
-            let outcome: Result<usize, String> = {
+            let outcome: Result<(usize, Vec<String>), String> = {
                 let _ = (root, fix);
                 Err(UNSUPPORTED.to_owned())
             };
             match outcome {
-                Ok(changed) => FixResult::done(id, changed > 0, format!("{changed} repaired")),
+                Ok((changed, backups)) => {
+                    let mut message = format!("{changed} repaired");
+                    if !backups.is_empty() {
+                        message.push_str(&format!("; the old file kept as {}", backups.join(", ")));
+                    }
+                    FixResult::done(id, changed > 0, message)
+                }
                 Err(why) => FixResult::done(id, false, why),
             }
         })
@@ -484,9 +497,9 @@ mod tests {
         .unwrap();
         let detectors = fgos_config::detect::NoDetectors;
         let ctx = fgos_config::machine::context(&detectors).unwrap();
-        let first = door::repair(&ctx, &roots, "chmod").unwrap();
+        let (first, _) = door::repair(&ctx, &roots, "chmod").unwrap();
         assert!(first > 0);
-        assert_eq!(door::repair(&ctx, &roots, "chmod").unwrap(), 0);
+        assert_eq!(door::repair(&ctx, &roots, "chmod").unwrap().0, 0);
         let _ = fs::remove_dir_all(base);
     }
 

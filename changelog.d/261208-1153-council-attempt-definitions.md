@@ -1,0 +1,1 @@
+- Added: two named measures, `council-attempts-by-outcome` and `council-retry-share`, answer attempts per seat and outcome and the fallback share with input tokens and time; run them with `fgos metrics query --def core/observe/definitions`. They cover all run attempts until the store names council seats.
