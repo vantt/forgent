@@ -63,3 +63,47 @@ machine.
 
 - The owner chose option A for phase 1 (unchecked writes are infrastructure).
 - The 12 s doctor target and any mailbox fix come back to the owner as measured figures, not as questions here.
+
+## Handed to fg-server2 (this machine has no supervisor and could not carry them)
+
+Everything below needs the machine that lands, or a supervisor. Nothing here was run on the worker machine.
+
+1. **Full gate.** `fgos release check --worktree <path>`, `npm test` and `cargo test --workspace --no-fail-fast` on the
+   branch tip. On the worker machine they were not proved green (host load, root disk at 99 %).
+2. **Confirm the worker-machine failures fail on `main` too.** Run these on a clean worktree of `main`; each that also
+   fails there is not caused by this plan:
+   - cargo, `-p fgos`: `wiring::context_engine::owners::tests::the_real_model_names_a_component_and_a_domain_as_owners_and_refuses_an_unknown_one`,
+     `wiring::session_rotation_hook::tests::a_session_opened_by_hand_gets_the_rules_scoped_to_hand_opened_sessions_as_its_one_additional_context`,
+     `authority_render_check_finds_every_view_of_this_repository_in_sync_with_the_model` (`--test authority`),
+     `dispatch_explain_lays_out_the_binding_of_a_capability_and_starts_no_node` (`--test cli_tests`).
+   - node: `test/architecture.test.mjs` (29 cases, "the retired-names row exists and allows no file"),
+     `test/rust-host/fgctl-upgrade.test.mjs`, `fgctl-init.test.mjs`, `fgctl-init-download-sources.test.mjs`,
+     `help-routes.test.mjs` (fixture build `git-timeout`), `test/state/runtime-coordination.test.mjs`,
+     `test/state/store.test.mjs`, `test/setup/instruction-projections.test.mjs`,
+     `test/scripts/mailbox-live-confined.test.mjs`, `test/workflow/workflow-runner-resume.test.mjs`,
+     `test/verbs/merge/approve.test.mjs`.
+   The test of this plan's own files (`plan-contract-check`, the git `incidents` and `wal` tests, the identity
+   `signing` tests, the execution-engine tests) passed on the worker machine.
+3. **Regenerate generated files at land.** `plugins/fgOS/skills/_shared/plan-contract.md` is stale and
+   `packages/git/contracts/mutation-census.v1.json` was regenerated on the worker machine only for the files of this
+   branch; `npm run build:skills` fails there with `rule-owner-unknown`. `land.regenerate` must run after the merge.
+4. **Doctor re-measure (rows p-eiwz6yypdg).** After the release that contains this branch is activated, run
+   `fgos doctor --json` three times on a quiet host under `systemd-run --user --scope -p MemoryMax=4G`, record wall time
+   and per-row time, and replace the estimate in `reports/doctor-final.md` with the figures and the 12 s verdict.
+5. **Supervisor request (coordination-help).** Withdraw phase 14 of `plans/261207-1719-speed-stability-umbrella` as
+   measured and delivered here; this report is authoritative for p-eiwz6yypdg.
+6. **Live head-mail suite (rows p-whvn2fgyep, p-6rkfzc5n6i).** In a supervisor-held quiet window with idle heads:
+   `FGOS_LIVE_HEADS=1 node --test test/live/mailbox-heads.live.mjs`, plus `FGOS_LIVE_HEADS_REMOTE_PEER` if a second
+   machine is up. Add the per-case result to `reports/mailbox-measure.md`.
+7. **Phase 8 (row p-gjurdvd6a7).** Withdrawn here because p-oltzcvhioi is still `proposed`. If it lands and its
+   release is activated, two `fgos release check --worktree` runs started together would take the measurement.
+8. **Impact analysis.** `detect_changes` of GitNexus was not run (no such tool in the worker session); the diff was read
+   by hand. Run it before the land if the capability is full.
+9. **Rows at the closing land.** The land door closes p-ancvomg2vt and p-5zmej72z2l and leaves the four `keepOpen`
+   rows `proposed`; check with `rg '^status:' plans/backlog/p-eiwz6yypdg-*.md`. p-5iq6tnsjdl is already `dropped` in
+   the branch; `plans/backlog.md` and `docs/history/backlog-execution-reconciliation/RECONCILIATION.md` still list it
+   as proposed and are regenerated or updated by the land.
+10. **Cleanup.** `fgos worktree targets --reap` for the closed Cargo lanes of this plan (the target directories were
+    already cleaned on the worker machine), and `fgos worktree remove` for the worktree after the land.
+11. **Separate finding for a new row.** `.fgos/runtime/mailbox/sync.log` repeats `Read-only file system` event-store
+    errors (last written 2026-11-28).
