@@ -1966,10 +1966,36 @@ fn two_gates_at_ceiling_two_both_run() {
 
 #[test]
 fn a_gate_child_and_head_request_host_scrub_calling_session_agent_variables() {
+    // The step environment as a head's controller hands it over: the attempt's own writer id plus the calling
+    // session's agent variables a gate child or host verb must not inherit.
+    fn caller_env(mut cfg: Config) -> Config {
+        for (k, v) in [
+            ("CLAUDE_CONFIG_DIR", "/nonexistent"),
+            ("CODEX_HOME", "/nonexistent-codex"),
+            ("PI_CODING_AGENT_DIR", "/nonexistent-pi"),
+            ("CLAUDE_PROJECT_DIR", "/caller-project"),
+            ("CLAUDE_CODE_SESSION_ID", "parent-claude"),
+            ("CODEX_THREAD_ID", "parent-codex"),
+            ("PI_SESSION_ID", "parent-pi"),
+            ("PI_SESSION_FILE", "/tmp/pi-session.jsonl"),
+            ("FGOS_SESSION_ID", "parent-fgos"),
+            ("FGOS_PARENT_WRITER_ID", "parent-writer"),
+            ("FGOS_HEAD_REQUEST_SOCKET", "/tmp/caller-req.sock"),
+            ("FGOS_CONFINED", "1"),
+            ("HERDR_ENV", "1"),
+            ("HERDR_SOCKET_PATH", "/tmp/caller-herdr.sock"),
+            ("KEEP_ME", "ok"),
+        ] {
+            cfg.env.insert(k.to_string(), v.to_string());
+        }
+        cfg
+    }
     let recipe = json!({
-        "reversible": false,
+        "reversible": true,
         "checks": [["sh", "-c", "env > \"$OUT/gate-env.txt\""]],
-        "apply": ["touch", "applied"]
+        "apply": ["sh", "-c", "env > \"$OUT/apply-env.txt\""],
+        "probe": ["sh", "-c", "env > \"$OUT/probe-env.txt\"; false"],
+        "rollback": ["sh", "-c", "env > \"$OUT/rollback-env.txt\""]
     });
     let body = format!(
         "if [ \"$1\" = \"config\" ]; then env > \"$OUT/verb-env.txt\"; fi\n{}",
@@ -1985,26 +2011,7 @@ fn a_gate_child_and_head_request_host_scrub_calling_session_agent_variables() {
         |mut cfg| {
             cfg.persona = "lead".to_string();
             cfg.role = "head:lead-x".to_string();
-            for (k, v) in [
-                ("CLAUDE_CONFIG_DIR", "/nonexistent"),
-                ("CODEX_HOME", "/nonexistent-codex"),
-                ("PI_CODING_AGENT_DIR", "/nonexistent-pi"),
-                ("CLAUDE_PROJECT_DIR", "/caller-project"),
-                ("CLAUDE_CODE_SESSION_ID", "parent-claude"),
-                ("CODEX_THREAD_ID", "parent-codex"),
-                ("PI_SESSION_ID", "parent-pi"),
-                ("PI_SESSION_FILE", "/tmp/pi-session.jsonl"),
-                ("FGOS_SESSION_ID", "parent-fgos"),
-                ("FGOS_PARENT_WRITER_ID", "parent-writer"),
-                ("FGOS_HEAD_REQUEST_SOCKET", "/tmp/caller-req.sock"),
-                ("FGOS_CONFINED", "1"),
-                ("HERDR_ENV", "1"),
-                ("HERDR_SOCKET_PATH", "/tmp/caller-herdr.sock"),
-                ("KEEP_ME", "ok"),
-            ] {
-                cfg.env.insert(k.to_string(), v.to_string());
-            }
-            cfg
+            caller_env(cfg)
         },
     );
     commit_in(&served.dir);
@@ -2032,30 +2039,72 @@ fn a_gate_child_and_head_request_host_scrub_calling_session_agent_variables() {
     );
     assert_eq!(settled["state"], "done", "{settled}");
 
-    for path in [
-        served.dir.join("gate-env.txt"),
-        served.dir.join("verb-env.txt"),
+    // A release run (the secretary's door, not the lead's) takes the apply, probe and rollback steps.
+    let runner = serve_config(
+        "gate-env-scrub-run",
+        &body,
+        Ok(true),
+        Identity::default(),
+        &[],
+        Duration::from_secs(5),
+        caller_env,
+    );
+    commit_in(&runner.dir);
+    let run = request(
+        &runner.socket,
+        &json!({"type": "REQUEST", "id": "scrub-run", "verb": "release run", "args": {}}),
+    );
+    assert_eq!(run["result"], "done", "{run}");
+    let ran = settled_ticket(
+        &runner
+            .dir
+            .join(".fgos/runtime/head-tickets/secretary-miu/scrub-run.json"),
+    );
+    assert_eq!(ran["code"], "rolled-back", "{ran}");
+
+    let always_gone = [
+        "CLAUDE_CONFIG_DIR=",
+        "CODEX_HOME=",
+        "PI_CODING_AGENT_DIR=",
+        "CLAUDE_PROJECT_DIR=",
+        "FGOS_HEAD_REQUEST_SOCKET=",
+        "FGOS_CONFINED=",
+    ];
+    let session_ids = [
+        "CLAUDE_CODE_SESSION_ID=",
+        "CODEX_THREAD_ID=",
+        "PI_SESSION_ID=",
+        "PI_SESSION_FILE=",
+        "FGOS_PARENT_WRITER_ID=",
+    ];
+    // The unbound verb and the apply/probe/rollback steps keep the step environment, the attempt's own writer id
+    // included; the gate check loses every session id. (The verb keeps the other session ids only because this
+    // test injects them into the step environment, where the launcher has already removed them in production.)
+    for (dir, name, kept_id, drops_session_ids) in [
+        (&served.dir, "verb-env.txt", true, false),
+        (&runner.dir, "apply-env.txt", true, true),
+        (&runner.dir, "probe-env.txt", true, true),
+        (&runner.dir, "rollback-env.txt", true, true),
+        (&served.dir, "gate-env.txt", false, true),
     ] {
+        let path = dir.join(name);
         let env_text = fs::read_to_string(&path).unwrap();
         assert!(
             env_text.lines().any(|l| l == "KEEP_ME=ok"),
             "{}: {env_text}",
             path.display()
         );
-        for scrubbed in [
-            "CLAUDE_CONFIG_DIR=",
-            "CODEX_HOME=",
-            "PI_CODING_AGENT_DIR=",
-            "CLAUDE_PROJECT_DIR=",
-            "CLAUDE_CODE_SESSION_ID=",
-            "CODEX_THREAD_ID=",
-            "PI_SESSION_ID=",
-            "PI_SESSION_FILE=",
-            "FGOS_SESSION_ID=",
-            "FGOS_PARENT_WRITER_ID=",
-            "FGOS_HEAD_REQUEST_SOCKET=",
-            "FGOS_CONFINED=",
-        ] {
+        assert_eq!(
+            env_text.lines().any(|l| l == "FGOS_SESSION_ID=parent-fgos"),
+            kept_id,
+            "{} FGOS_SESSION_ID: {env_text}",
+            path.display()
+        );
+        let mut gone: Vec<&str> = always_gone.to_vec();
+        if drops_session_ids {
+            gone.extend(session_ids);
+        }
+        for scrubbed in gone {
             assert!(
                 !env_text.lines().any(|l| l.starts_with(scrubbed)),
                 "{} leaked {scrubbed}: {env_text}",
@@ -2064,10 +2113,12 @@ fn a_gate_child_and_head_request_host_scrub_calling_session_agent_variables() {
         }
     }
     let gate_env = fs::read_to_string(served.dir.join("gate-env.txt")).unwrap();
-    assert!(
-        !gate_env.lines().any(|l| l.starts_with("HERDR_")),
-        "gate child leaked a herdr variable: {gate_env}"
-    );
+    for herdr in ["HERDR_ENV=", "HERDR_SOCKET_PATH="] {
+        assert!(
+            !gate_env.lines().any(|l| l.starts_with(herdr)),
+            "gate child leaked {herdr}: {gate_env}"
+        );
+    }
     let _ = fs::remove_dir_all(&worktree);
 }
 
