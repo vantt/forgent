@@ -14,8 +14,10 @@ The measured report `plans/261208-1153-p1-stability-and-ci-group2/reports/counci
 
 # Done when
 
-An attempt record names a failure reason (a small closed set), the metrics query can group by it, and the report can rank causes of non-passing attempts from real records.
+An attempt record names a failure reason (a small closed set), the metrics query can group by it, and the report can rank causes of non-passing attempts from real records. Unit and attempt records also name the workflow, pattern and council seat when one applies, and the two council definitions (`council-attempts-by-outcome`, `council-retry-share`) filter to councils and answer with real counts.
 
 # Notes
 
 Source: `plans/261208-1153-p1-stability-and-ci-group2/reports/council-instability.md`, ranked causes 1 and 2. Follow-on of p-24dxhwq7zr, which stays proposed until this and the two sibling rows land. Owning component: observe / ops-metrics record shape.
+
+Also carries the sibling draft for ranked cause 3 (refused as a near-duplicate of this row): `fgos.workflow` is absent on all 103 unit records and `fgos.persona` on all 100 attempts, and no council seat name exists in the store, so the council definitions answer for every run attempt, not for councils. Owning component for that half: observe / workflow run records.
