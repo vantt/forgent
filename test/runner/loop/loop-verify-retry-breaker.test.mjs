@@ -21,7 +21,7 @@ test('verify-miss: worker commits the wrong thing -> retry once, then park to bl
   const result = await runOnce({ repoRoot, config, worktreeDir, log: (line) => logs.push(line) });
 
   assert.equal(result.outcome, 'drained');
-  assert.equal(result.exitCode, 0, 'a parked item never fails the run');
+  assert.equal(result.exitCode, 0, `a parked item never fails the run: ${JSON.stringify({ dispatched: result.dispatched, logs })}`);
   assert.ok(logs.includes('fgos-runner: parked "item-miss" (verify-miss, 2 attempt(s))'), JSON.stringify(logs));
   assert.equal(branchExists(repoRoot, 'fgw/item-miss'), true, 'the (wrong) attempt still leaves its branch behind');
   assert.equal(result.dispatched[0].outcome, 'parked');
@@ -123,7 +123,7 @@ test('verify passes but the worker changed nothing -> no commit, classified veri
   const result = await runOnce({ repoRoot, config, worktreeDir, log: (line) => logs.push(line) });
 
   assert.equal(result.outcome, 'drained');
-  assert.equal(result.exitCode, 0, 'a parked item never fails the run');
+  assert.equal(result.exitCode, 0, `a parked item never fails the run: ${JSON.stringify({ dispatched: result.dispatched, logs })}`);
   assert.ok(logs.includes('fgos-runner: commit for "item-nochange": none'), JSON.stringify(logs));
   assert.equal(result.dispatched[0].outcome, 'parked');
   assert.equal(result.dispatched[0].errorClass, 'verify-miss');
