@@ -544,17 +544,15 @@ fn recover_waiting_for_slot<E>(
         if !busy || std::time::Instant::now() >= deadline {
             if !recovered.is_empty() || !freed.is_empty() {
                 let earlier = recovered.join(", ");
-                last.message = if last.recovered.is_empty()
-                    && last.freed.is_empty()
-                    && last.kept.is_empty()
-                {
-                    format!("recovered interrupted Git operations: {earlier}")
-                } else {
-                    format!(
-                        "{}; recovered while waiting for the merge slot: {earlier}",
-                        last.message
-                    )
-                };
+                last.message =
+                    if last.recovered.is_empty() && last.freed.is_empty() && last.kept.is_empty() {
+                        format!("recovered interrupted Git operations: {earlier}")
+                    } else {
+                        format!(
+                            "{}; recovered while waiting for the merge slot: {earlier}",
+                            last.message
+                        )
+                    };
                 recovered.append(&mut last.recovered);
                 freed.append(&mut last.freed);
                 last.recovered = recovered;
@@ -721,7 +719,10 @@ mod tests {
         let mut passes = vec![pass(&["a"], &["b"]), pass(&[], &["b"]), pass(&["b"], &[])];
         passes.reverse();
         let answer = recover_waiting_for_slot::<()>(30_000, || Ok(passes.pop().unwrap())).unwrap();
-        assert!(passes.is_empty(), "the busy chain was retried until settled");
+        assert!(
+            passes.is_empty(),
+            "the busy chain was retried until settled"
+        );
         assert_eq!(answer.recovered, ["a", "b"]);
         assert!(answer.kept.is_empty());
     }

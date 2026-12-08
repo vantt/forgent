@@ -1644,7 +1644,11 @@ lead: lead:S6A\n\
     assert_eq!(footprint["pending"].as_array().unwrap().len(), 2);
 
     // The closing land turns the plan `done`; the lead's request doors still read its footprint, widens included.
-    fs::write(&plan_path, content.replace("status: running", "status: done")).unwrap();
+    fs::write(
+        &plan_path,
+        content.replace("status: running", "status: done"),
+    )
+    .unwrap();
     git(&project, &["add", "-f", "."]);
     git(&project, &["commit", "-q", "-m", "plan done"]);
     git(&project, &["push", "-q", "origin", "main"]);

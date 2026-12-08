@@ -321,12 +321,8 @@ impl GitDriver {
             .iter()
             .map(|m| format!("{}:{}", m.source.as_str(), m.destination.as_str()))
             .collect();
-        let authority_binding = wal::canonical_digest(&(
-            wal.repository_identity(),
-            "remote",
-            &grant.name,
-            &url,
-        ))?;
+        let authority_binding =
+            wal::canonical_digest(&(wal.repository_identity(), "remote", &grant.name, &url))?;
         let intent_for = |targets: Vec<(String, Tip, Tip)>| {
             let (url, refspecs) = (url.clone(), refspecs.clone());
             Intent {

@@ -24,8 +24,9 @@ use fgos_process::{facts, ProcId};
 use fgos_run_supervisor::go_channel::{read_frame, write_frame, MAX_FRAME_BYTES};
 use fgos_run_supervisor::head_request::{
     identity_bind, identity_holds, identity_pending_rotation, identity_registered, identity_take,
-    store_final_ticket, BusyWait, CatchUpRefusal, Config, HeadRequests, HoldError, PublishRefusal, WritePublisher,
-    BIND_VERB, MAX_REQUEST_BYTES, MAX_REQUEST_VALUES, RELEASE_CARGO_TARGET, WRITE_VERB,
+    store_final_ticket, BusyWait, CatchUpRefusal, Config, HeadRequests, HoldError, PublishRefusal,
+    WritePublisher, BIND_VERB, MAX_REQUEST_BYTES, MAX_REQUEST_VALUES, RELEASE_CARGO_TARGET,
+    WRITE_VERB,
 };
 use serde_json::{json, Value};
 
@@ -6096,7 +6097,11 @@ fn a_final_ticket_write_lost_to_a_full_disk_is_stored_by_the_next_result_read() 
     let stored_now = store_final_ticket(&file, &settled, &|_| {});
     fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
     assert!(!stored_now, "the write was refused");
-    assert_eq!(stored(&file)["state"], "running", "nothing reached the store");
+    assert_eq!(
+        stored(&file)["state"],
+        "running",
+        "nothing reached the store"
+    );
 
     assert_eq!(ask_result(&served.socket, Some("lost1"))["result"], "done");
     let after = stored(&file);

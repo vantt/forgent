@@ -734,7 +734,8 @@ source:
 }
 
 #[test]
-fn a_land_that_closes_the_row_and_sets_its_plan_done_together_is_accepted_but_rows_done_under_a_running_plan_are_refused() {
+fn a_land_that_closes_the_row_and_sets_its_plan_done_together_is_accepted_but_rows_done_under_a_running_plan_are_refused(
+) {
     // Why no existing test owns it: the drift test proves the refusal and the plan-ended case apart, never the one
     // land that carries code, the row close and the plan close.
     let dir = temp_dir("index-builder-closing-land");

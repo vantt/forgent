@@ -565,9 +565,9 @@ mod tests {
     fn clone_with_own_published_session(state: &Path, clone: &Path) {
         use fgos_event_store::layout::Layout;
         use fgos_git::{GitDriver, ResolveRepo};
+        use fgos_identity::current::MachineInfo;
         use fgos_identity::directory::Listed;
         use fgos_identity::refusal::Liveness;
-        use fgos_identity::current::MachineInfo;
         use std::os::unix::fs::PermissionsExt;
         let git = |args: &[&str]| {
             let out = std::process::Command::new("git")
@@ -627,9 +627,14 @@ mod tests {
             .open(clone, "test")
             .unwrap()
             .expect("a clone has a store door");
-        let appended =
-            shared::publish_changes(state, log.as_ref(), &machine, Some(&session), &[session.clone()])
-                .unwrap();
+        let appended = shared::publish_changes(
+            state,
+            log.as_ref(),
+            &machine,
+            Some(&session),
+            &[session.clone()],
+        )
+        .unwrap();
         assert_eq!(appended, 1);
     }
 

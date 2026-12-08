@@ -1321,7 +1321,14 @@ fn replaying_a_compacted_acknowledged_transfer_answers_from_the_ledger_without_a
     }];
     let first = f
         .driver
-        .push_refs(&f.repo, vec![], &remote, &mappings, "fixture", "compacted-push")
+        .push_refs(
+            &f.repo,
+            vec![],
+            &remote,
+            &mappings,
+            "fixture",
+            "compacted-push",
+        )
         .unwrap();
     assert!(matches!(first.remote, Remote::Acknowledged));
     let wal = wal::Wal::open(&f.repo).unwrap();
@@ -1336,7 +1343,14 @@ fn replaying_a_compacted_acknowledged_transfer_answers_from_the_ledger_without_a
     fs::remove_dir_all(&remote.pinned_url).unwrap();
     let replay = f
         .driver
-        .push_refs(&f.repo, vec![], &remote, &mappings, "fixture", "compacted-push")
+        .push_refs(
+            &f.repo,
+            vec![],
+            &remote,
+            &mappings,
+            "fixture",
+            "compacted-push",
+        )
         .unwrap();
     assert!(matches!(replay.remote, Remote::Acknowledged));
     assert_eq!(replay.request_digest, first.request_digest);
@@ -1347,6 +1361,13 @@ fn replaying_a_compacted_acknowledged_transfer_answers_from_the_ledger_without_a
     }];
     assert!(f
         .driver
-        .push_refs(&f.repo, vec![], &remote, &other, "fixture", "compacted-push")
+        .push_refs(
+            &f.repo,
+            vec![],
+            &remote,
+            &other,
+            "fixture",
+            "compacted-push"
+        )
         .is_err());
 }
