@@ -130,6 +130,8 @@ pub struct NodeBridge {
     fix_deadline: Duration,
     work_store_deadline: Duration,
     work_questions_deadline: Duration,
+    /// A dry run: a Node fix is listed as one that would run and is never called.
+    dry_run: bool,
     /// What the calls so far showed of the Node that runs the bridge.
     node: std::sync::Mutex<NodeFact>,
 }
@@ -201,8 +203,15 @@ impl NodeBridge {
             fix_deadline,
             work_store_deadline: WORK_STORE_DEADLINE,
             work_questions_deadline: WORK_QUESTIONS_DEADLINE,
+            dry_run: false,
             node: std::sync::Mutex::new(NodeFact::Unknown),
         }
+    }
+
+    /// The same bridge in dry-run mode (or not): a Node fix is listed as "would run" and never called.
+    pub fn dry_run(mut self, dry_run: bool) -> Self {
+        self.dry_run = dry_run;
+        self
     }
 
     /// The same bridge with its own deadline for the `work-questions` read; only the deadline test sets it, production
@@ -431,6 +440,18 @@ impl RowOwner for NodeBridge {
     }
 
     fn run_fixes(&self, root: &Path, ids: &[&str]) -> Vec<FixResult> {
+        if self.dry_run {
+            return ids
+                .iter()
+                .map(|id| {
+                    FixResult::done(
+                        id,
+                        false,
+                        "would run (a Node fix); the files it writes are known only when it runs",
+                    )
+                })
+                .collect();
+        }
         let (lines, fault) = self.call(root, "fix", ids, self.fix_deadline);
         let mut done: HashMap<String, FixResult> = lines
             .into_iter()
@@ -584,6 +605,21 @@ mod tests {
         assert_eq!(out[0].changed, Some(false));
         let message = out[0].message.clone().unwrap();
         assert!(message.contains("failed"), "{message}");
+    }
+
+    #[test]
+    fn a_dry_run_lists_a_node_fix_as_would_run_and_never_starts_the_child() {
+        let marker = std::env::temp_dir().join(format!("fgos-dry-run-{}", std::process::id()));
+        let _ = std::fs::remove_file(&marker);
+        let script = format!("touch '{}'; exit 1", marker.display());
+        let bridge = scripted(&script, Duration::from_secs(20)).dry_run(true);
+        let out = bridge.run_fixes(Path::new("/p"), &["fix-a", "fix-b"]);
+        assert_eq!(out.len(), 2);
+        for result in &out {
+            assert_eq!(result.changed, Some(false));
+            assert!(result.message.as_deref().unwrap().starts_with("would run"));
+        }
+        assert!(!marker.exists(), "the Node fix was called on a dry run");
     }
 
     #[test]

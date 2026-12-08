@@ -89,6 +89,8 @@ pub struct DoctorRequest {
     /// The project: the main checkout the root door resolved (`--dir` when named).
     pub root: PathBuf,
     pub fix: bool,
+    /// `--dry-run` (needs `--fix`): list each fix that would run and the files it would write; run none.
+    pub dry_run: bool,
     /// `--only <fix-id>` (repeatable): with `--fix`, run just these fixes and judge just the rows the named fixes repair. Empty runs every fix and judges every row.
     pub only: Vec<String>,
     pub strict: bool,
@@ -127,9 +129,15 @@ pub fn project_doctor_request(
         Some(FlagValue::One(scalar)) => vec![only_id(scalar)?],
         Some(FlagValue::Many(all)) => all.iter().map(only_id).collect::<Result<_, _>>()?,
     };
+    let fix = truthy(flags.flag("fix"));
+    let dry_run = truthy(flags.flag("dry-run"));
+    if dry_run && !fix {
+        return Err("doctor --dry-run needs --fix: it lists the fixes that would run".to_owned());
+    }
     Ok(DoctorRequest {
         root: root?,
-        fix: truthy(flags.flag("fix")),
+        fix,
+        dry_run,
         only,
         strict: matches!(flags.flag("strict"), Some(FlagValue::One(FlagScalar::Bool))),
         pretty: truthy(flags.flag("pretty")),
@@ -238,6 +246,37 @@ const GROUPS: &[&Rows] = &[
 /// judges Git alone.
 pub struct NativeOwner<'a> {
     pub node: Option<&'a bridge::NodeBridge>,
+    /// A dry run: each fix is listed as one that would run, with the files it would write, and none is run.
+    pub dry_run: bool,
+}
+
+/// What a dry run says of one fix a Rust group owns: it would run, and which files it would write. The hook fixes
+/// name their hook file and shell-pin file; any other fix decides its own writes when it runs.
+fn would_run(root: &Path, id: &str) -> String {
+    match packaging::cli_of_hook_row(id) {
+        Some(cli) => {
+            let files: Vec<String> =
+                fgos_distribution::agent_hooks::install_write_targets(root, cli)
+                    .iter()
+                    .map(|file| file.display().to_string())
+                    .collect();
+            format!(
+                "would run; would write, only where a change is needed (the old file is copied beside it first): {}",
+                files.join(", ")
+            )
+        }
+        None if id == "agent-hooks-not-duplicated" => {
+            let files: Vec<String> = fgos_distribution::agent_hooks::duplicate_hook_files(root)
+                .iter()
+                .map(|file| file.display().to_string())
+                .collect();
+            format!(
+                "would run; would write, only where an fgOS extra copy is found (the old file is copied beside it first): {}",
+                files.join(", ")
+            )
+        }
+        None => "would run; the files it writes are known only when it runs".to_owned(),
+    }
 }
 
 impl NativeOwner<'_> {
@@ -291,6 +330,9 @@ impl RowOwner for NativeOwner<'_> {
         ids.iter()
             .map(|id| {
                 match GROUPS.iter().find(|group| group.fixes.contains(id)) {
+                    Some(_) if self.dry_run => {
+                        Some(FixResult::done(id, false, would_run(root, id)))
+                    }
                     Some(group) => (group.fix)(root, &[id]).into_iter().next(),
                     None => None,
                 }
@@ -412,13 +454,14 @@ impl OperationProvider for DoctorProvider {
             .map_err(ProviderError::SemanticValidation)?;
             // Rows run Rust and Node code that blocks (spawns, waits): never on the async worker.
             let answered = tokio::task::spawn_blocking(move || {
-                let bridge = bridge::NodeBridge::new();
+                let bridge = bridge::NodeBridge::new().dry_run(request.dry_run);
                 answer(
                     &request,
                     &registry,
                     &Owners {
                         native: &NativeOwner {
                             node: Some(&bridge),
+                            dry_run: request.dry_run,
                         },
                         bridge: &bridge,
                     },
@@ -510,6 +553,13 @@ mod tests {
         assert!(!valued.strict && valued.fix && valued.pretty);
         let empty = request(&["doctor", "--fix", "", "--pretty", ""]);
         assert!(!empty.fix && !empty.pretty);
+        // --dry-run only makes sense with --fix.
+        assert!(request(&["doctor", "--fix", "--dry-run"]).dry_run);
+        assert!(!all.dry_run);
+        assert_eq!(
+            project_doctor_request(&os(&["doctor", "--dry-run"]), Ok(PathBuf::from("/p"))),
+            Err("doctor --dry-run needs --fix: it lists the fixes that would run".to_owned())
+        );
         // --only collects every use, in order; absent it is empty; given bare it is refused.
         assert!(plain.only.is_empty());
         let named = request(&[
@@ -541,6 +591,104 @@ mod tests {
                 "a fix is in two groups"
             );
         }
+    }
+
+    /// A project directory holding a hand-written Claude settings file, and a snapshot of every file under it.
+    fn hook_project(tag: &str, settings: &str) -> PathBuf {
+        let root = std::env::temp_dir().join(format!("fgos-doctor-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join(".claude")).unwrap();
+        std::fs::write(root.join(".claude").join("settings.json"), settings).unwrap();
+        root
+    }
+
+    fn snapshot(dir: &Path) -> std::collections::BTreeMap<PathBuf, Vec<u8>> {
+        let mut files = std::collections::BTreeMap::new();
+        let mut pending = vec![dir.to_path_buf()];
+        while let Some(next) = pending.pop() {
+            for entry in std::fs::read_dir(&next).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    pending.push(path);
+                } else {
+                    let bytes = std::fs::read(&path).unwrap();
+                    files.insert(path, bytes);
+                }
+            }
+        }
+        files
+    }
+
+    #[test]
+    fn a_dry_run_lists_one_would_run_entry_per_fix_and_leaves_every_file_as_it_was() {
+        let root = hook_project("dry-run", "{\"mine\": 1}");
+        let before = snapshot(&root);
+        let owner = NativeOwner {
+            node: None,
+            dry_run: true,
+        };
+        let ids = NativeOwner::fix_ids();
+        let results = owner.run_fixes(&root, &ids);
+        assert_eq!(results.len(), ids.len());
+        for (result, id) in results.iter().zip(&ids) {
+            assert_eq!(result.id, *id);
+            assert_eq!(result.changed, Some(false), "{id}");
+            let message = result.message.as_deref().unwrap_or_default();
+            assert!(message.starts_with("would run"), "{id}: {message}");
+        }
+        assert_eq!(snapshot(&root), before, "a dry run wrote a file");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_real_fix_that_rewrites_a_hook_file_names_the_copy_it_kept_beside_it() {
+        let root = hook_project("backup", "{\"mine\": 1}");
+        let owner = NativeOwner {
+            node: None,
+            dry_run: false,
+        };
+        let results = owner.run_fixes(&root, &["dispatch-decide-hook-wired"]);
+        let message = results[0].message.clone().unwrap_or_default();
+        assert_eq!(results[0].changed, Some(true), "{message}");
+        let copies: Vec<PathBuf> = std::fs::read_dir(root.join(".claude"))
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .filter(|path| {
+                path.file_name()
+                    .unwrap()
+                    .to_string_lossy()
+                    .starts_with("settings.json.fgos-backup-")
+            })
+            .collect();
+        assert_eq!(copies.len(), 1, "{message}");
+        assert_eq!(
+            std::fs::read_to_string(&copies[0]).unwrap(),
+            "{\"mine\": 1}"
+        );
+        assert!(
+            message.contains(&copies[0].file_name().unwrap().to_string_lossy().to_string()),
+            "{message}"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_malformed_hook_file_is_reported_with_its_file_line_and_column() {
+        let root = hook_project("malformed", "{\n  \"a\": 1,\n  oops\n}");
+        let owner = NativeOwner {
+            node: None,
+            dry_run: false,
+        };
+        let outcome = owner
+            .judge_rows(&root, &["dispatch-decide-hook-wired"])
+            .remove(0);
+        let RowOutcome::Judged(row) = outcome else {
+            panic!("the hook row was not judged");
+        };
+        let message = row.message.unwrap_or_default();
+        assert!(!row.passed, "{message}");
+        assert!(message.contains("settings.json:3:3"), "{message}");
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
@@ -590,13 +738,13 @@ mod tests {
                 .filter(|row| row.owner.kind == OwnerKind::Bridge && row.owner.label == step)
                 .count()
         };
-        assert_eq!(registry.rows.len(), 123);
+        assert_eq!(registry.rows.len(), 125);
         assert_eq!(
             (count("S5"), count("S6a"), count("S6b"), count("S7")),
             (0, 0, 6, 7)
         );
-        assert_eq!(registry.row_ids(OwnerKind::Native).len(), 110);
-        assert_eq!(registry.fixes.len(), 31);
+        assert_eq!(registry.row_ids(OwnerKind::Native).len(), 112);
+        assert_eq!(registry.fixes.len(), 33);
         assert_eq!(registry.fix_ids(OwnerKind::Bridge).len(), 1);
     }
 

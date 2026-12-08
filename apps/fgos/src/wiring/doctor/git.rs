@@ -739,18 +739,42 @@ fn install_fetch_mapping(run: &Run) -> Result<(bool, String), String> {
     else {
         return Ok((false, NOT_A_REPOSITORY.to_owned()));
     };
-    for target in &repairs {
+    // The mapping rewrites `.git/config`: the file as it was is kept beside it when the rewrite changed it.
+    let config = repo.common_dir().join("config");
+    let before = std::fs::read(&config).ok();
+    let copy = match (&before, repairs.is_empty()) {
+        (Some(_), false) => Some(
+            fgos_config::repair::copy_beside(&config)
+                .map_err(|e| format!("cannot keep a copy of {}: {e}", config.display()))?,
+        ),
+        _ => None,
+    };
+    let mapped_all = repairs.iter().try_for_each(|target| {
         let mappings = granted_fetch_mappings(target).map_err(|e| describe(&e))?;
         context
             .driver
             .ensure_fetch_mapping(&repo, target, &mappings, &operation_id())
-            .map_err(|e| describe(&e))?;
-    }
+            .map(|_| ())
+            .map_err(|e| describe(&e))
+    });
+    let kept = copy.and_then(|copy| {
+        if std::fs::read(&config).ok() == before {
+            let _ = std::fs::remove_file(&copy);
+            None
+        } else {
+            Some(copy)
+        }
+    });
+    mapped_all?;
     let message = if !repairs.is_empty() {
-        format!(
+        let mut said = format!(
             "installed fgOS fetch mappings and repaired obsolete legacy mapping: {}",
             repairs.join(", ")
-        )
+        );
+        if let Some(copy) = kept {
+            said.push_str(&format!("; the old .git/config kept as {}", copy.display()));
+        }
+        said
     } else if has_remote {
         "no fetch mapping change needed".to_owned()
     } else {

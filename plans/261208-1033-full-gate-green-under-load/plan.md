@@ -53,6 +53,15 @@ footprint:
   - docs/history/backlog-execution-reconciliation/RECONCILIATION.md
   - changelog.d/261208-1033-full-gate-green-under-load.md
   - apps/fgos/src/wiring/supervision.rs
+  - apps/fgos/src/wiring/dispatch_subs/tests.rs
+  - domains/coding/AGENTS.md
+  - .agents/skills/fgos-lead/SKILL.md
+  - plugins/fgOS/skills/fgos-lead/SKILL.md
+  - .fgos/config.yaml
+  - apps/fgos/src/wiring/unit_run_host/mod.rs
+  - apps/fgos/src/wiring/unit_run_host/tests/mod.rs
+  - apps/fgos/src/wiring/unit_run_host/tests/run_unit.rs
+  - .fgos/config.yaml
 lead: head:lead-forgent-261208-1033-full-g-42050
 host: fg-server2-jdp2bv
 ---
@@ -125,9 +134,12 @@ holds it. A lead's close step leaves a branch that lands without a merge-main/ce
    runs; proven in `packages/supervision/rust/tests/`.
 8. [core] A writer unit whose committed `.mjs`/`.js` file fails `node --check` cannot settle `pass`; proven in
    `packages/execution/engine/tests/unit_run.rs`.
-9. [core] `core/skills/fgos-lead/SKILL.md`'s close step runs `cargo fmt --all`, the configured `land.regenerate`
-   command, merge of the target and the configured land gates locally before the push, and says how to resolve a
-   conflict on a regenerated file (regenerate, never hand-merge).
+9. [core] `core/skills/fgos-lead/SKILL.md` loads the plan's domain doctrine (`domains/<domain>/AGENTS.md`;
+   `coding` when the plan names no domain) before its close step, and `domains/coding/AGENTS.md` carries the coding
+   land-ready close step: merge of the target, on a conflict in a file `land.regenerate` rewrites take the target's
+   copy and regenerate (never hand-merge), `cargo fmt --all`, the configured `land.regenerate` command, then the
+   configured `land.gates` locally before the push; every command is read from the config, never copied. (Rewritten
+   by owner answer q-f6t2isjmw3, option A.)
 10. [core] Two consecutive `fgos release check --worktree <integrated tree>` runs on an idle machine are green;
     both ticket ids and durations are in the closing report.
 11. [debt-ok] The fgctl gc case passes beside an unreadable unrelated process by running its gate in a PID
@@ -138,6 +150,11 @@ holds it. A lead's close step leaves a branch that lands without a merge-main/ce
 13. [debt-ok] Two gates started together are observed (the second waits or refuses `gate-lane-busy` naming the
     holder, both build into the shared land target, no check checkout left) and the warm `npm test` time is
     recorded next to the cold 1435 s (p-gjurdvd6a7).
+
+14. [core] `fgos land` refuses before an expensive gate runs when a cheap gate already in `land.gates`
+    (`cargo fmt --all --check`, the mutation census, the door count) is red, and the refusal names the command that
+    repairs it; proven in `packages/supervision/rust/tests/`. No new verb or mechanism beyond the cheap gates already
+    configured. Done in phase 5 (same `land.rs`). (Added by owner answer q-f6t2isjmw3, option A.)
 
 ## Non-goals
 
@@ -167,16 +184,16 @@ No new component, door or contract: every change extends an existing owner in pl
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [loop test split and load-proof fixtures](phase-01-loop-test-split.md) | - | test/runner/loop.test.mjs, test/runner/loop-worker-fixture.helper.mjs, test/runner/loop/** | 1 | running |
-| 2 | [holder-lock under load](phase-02-holder-lock-under-load.md) | - | test/holder-lock/**, packages/holder-lock/rust/** | 1 | ready |
-| 3 | [confined runs, host interrupt and mailbox routes under load](phase-03-confined-mailbox-interrupt.md) | - | test/scripts/mailbox-live-confined.test.mjs, apps/fgos/tests/mailbox_routes.rs, apps/fgos/tests/cli_tests.rs, packages/execution/engine/src/confinement/** | 1 | ready |
-| 4 | [clean gate environment and a gate seat that names its holder](phase-04-gate-env-and-seat.md) | - | packages/run-supervisor/rust/src/head_request.rs, packages/run-supervisor/rust/tests/head_request.rs, packages/run-supervisor/rust/tests/gate_*.rs, packages/git/rust/src/worktree.rs, packages/git/rust/tests/worktree.rs, docs/platform/run-supervisor/spec.md | 1 | ready |
-| 5 | [land refuses an unrunnable --test path](phase-05-land-test-path.md) | - | packages/supervision/rust/src/land.rs, packages/supervision/rust/tests/land*.rs, docs/platform/supervision/spec.md, `apps/fgos/src/wiring/supervision.rs` | 1 | ready |
-| 6 | [fgctl fixtures: own PID namespace and explicit modes](phase-06-fgctl-fixtures.md) | - | test/rust-host/fgctl-upgrade.test.mjs, test/rust-host/fgctl-init-download-sources.test.mjs, test/rust-host/fgctl-init.test.mjs, test/runner/dispatch.test.mjs | 1 | ready |
+| 1 | [loop test split and load-proof fixtures](phase-01-loop-test-split.md) | - | test/runner/loop.test.mjs, test/runner/loop-worker-fixture.helper.mjs, test/runner/loop/** | 1 | parked |
+| 2 | [holder-lock under load](phase-02-holder-lock-under-load.md) | - | test/holder-lock/**, packages/holder-lock/rust/** | 1 | parked |
+| 3 | [confined runs, host interrupt and mailbox routes under load](phase-03-confined-mailbox-interrupt.md) | - | test/scripts/mailbox-live-confined.test.mjs, apps/fgos/tests/mailbox_routes.rs, apps/fgos/tests/cli_tests.rs, packages/execution/engine/src/confinement/** | 1 | parked |
+| 4 | [clean gate environment and a gate seat that names its holder](phase-04-gate-env-and-seat.md) | - | packages/run-supervisor/rust/src/head_request.rs, packages/run-supervisor/rust/tests/head_request.rs, packages/run-supervisor/rust/tests/gate_*.rs, packages/git/rust/src/worktree.rs, packages/git/rust/tests/worktree.rs, docs/platform/run-supervisor/spec.md | 1 | done |
+| 5 | [land refuses an unrunnable --test path and a red cheap gate early](phase-05-land-test-path.md) | - | packages/supervision/rust/src/land.rs, packages/supervision/rust/tests/land*.rs, docs/platform/supervision/spec.md, `apps/fgos/src/wiring/supervision.rs`, `apps/fgos/src/wiring/dispatch_subs/tests.rs`, `apps/fgos/src/wiring/unit_run_host/mod.rs`, `apps/fgos/src/wiring/unit_run_host/tests/mod.rs`, `apps/fgos/src/wiring/unit_run_host/tests/run_unit.rs` | 1 | done |
+| 6 | [fgctl fixtures: own PID namespace and explicit modes](phase-06-fgctl-fixtures.md) | - | test/rust-host/fgctl-upgrade.test.mjs, test/rust-host/fgctl-init-download-sources.test.mjs, test/rust-host/fgctl-init.test.mjs, test/runner/dispatch.test.mjs | 1 | parked |
 | 7 | [a writer unit cannot pass with unparsable source](phase-07-unit-pass-syntax.md) | - | packages/execution/engine/src/unit_run/**, packages/execution/engine/tests/unit_run.rs | 1 | done |
-| 8 | [lead close step makes a branch land-ready](phase-08-lead-close-step.md) | - | core/skills/fgos-lead/** | 1 | ready |
+| 8 | [lead close step makes a branch land-ready](phase-08-lead-close-step.md) | - | core/skills/fgos-lead/**, `domains/coding/AGENTS.md`, `.agents/skills/fgos-lead/SKILL.md`, `plugins/fgOS/skills/fgos-lead/SKILL.md` | 1 | done |
 | 9 | [backlog reconciliation green](phase-09-backlog-reconciliation.md) | - | docs/history/backlog-execution-reconciliation/RECONCILIATION.md | 1 | done |
-| 10 | [integrate, two green gates, measure and close](phase-10-integrate-and-close.md) | 1, 2, 3, 4, 5, 6, 7, 8, 9 | plans/261208-1033-full-gate-green-under-load/**, changelog.d/261208-1033-full-gate-green-under-load.md | 2 | ready |
+| 10 | [integrate, two green gates, measure and close](phase-10-integrate-and-close.md) | 1, 2, 3, 4, 5, 6, 7, 8, 9 | plans/261208-1033-full-gate-green-under-load/**, changelog.d/261208-1033-full-gate-green-under-load.md, `.fgos/config.yaml` | 2 | ready |
 
 Footprints were checked with `fgos resource-check --plan` and `--portfolio` before `ready` (results in
 `reports/resource-check.txt`). Phase 1's split files go under the new `test/runner/loop/` directory so they never overlap phase 6's `test/runner/dispatch.test.mjs`.
@@ -207,7 +224,9 @@ focused test catches; one integration phase proves the combined tree twice.
 
 ## Owner questions
 
-None.
+- q-f6t2isjmw3 (answered A, 2026-12-08): the land-ready close step moves to the coding domain doctrine, the lead loads
+  it; criterion 9 rewritten, criterion 14 added (phase 5); footprint widened with `domains/coding/AGENTS.md`.
+- q-5gejrw2neo (answered A, 2026-12-08): an unconfined seat runs the 20x load loops for criteria 1-4 and 11.
 
 ## Ideas, not done (RUL104)
 

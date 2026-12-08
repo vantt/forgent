@@ -35,6 +35,9 @@ status, or when a file's meaning changes for a later session (a decision, a corr
    already started instead of starting them again.
 2. Read `plan.md` (outcome, footprint, phase table) and the phase files of the next wave. Phases not `done` and whose
    dependencies are done form the wave.
+3. Read the plan's domain doctrine `domains/<domain>/AGENTS.md` (`domains/coding/AGENTS.md` when the plan names no
+   domain) to load the domain's standing doctrine, and follow its land-ready close step before the full gate. You carry
+   no domain knowledge here: the doctrine names the commands, this skill names none of them.
 
 ## Per wave
 
@@ -72,7 +75,8 @@ For each phase of the wave whose footprint is disjoint from the others in it:
    the land kept (`worktreesKept`) to the supervisor by name (raise an event with `fgos supervisor raise --kind
    coordination-help --ref plan:<dir> --reason "worktree kept: <path> (<refusal code>)"`). Never run a hand-made land
    script and never edit the mutation census by hand.
-   Before the final land, run the full gate with `fgos release check --worktree <path>`; it checks the worktree's committed tip (the ticket's `result.tip`), so commit first: uncommitted edits are not checked. At close, follow the cleanup
+   Before the final land, run the close step of the plan's domain doctrine (above), then the full gate with
+   `fgos release check --worktree <path>`; it checks the worktree's committed tip (the ticket's `result.tip`), so commit first: uncommitted edits are not checked. At close, follow the cleanup
    and debt-recording steps of the unit `ready-plan-runs-unattended` (Rule: in AGENTS.md; set in
    .fgos/instructions/effective/rules.json).
 6. Update the phase table in the plan directory with `fgos land --paths` and set the phase `done`. To park a phase,

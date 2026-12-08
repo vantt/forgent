@@ -21,6 +21,7 @@ import { writeHandoff } from '../session-rotation/handoff-store.mjs';
 import { NO_ROTATION_REASON, ROTATION_REASONS, MAX_LIST, MAX_TEXT, checkMeasure, checkStopFacts, executorVerdict, fail, hostSaysLoggedOut, incident, readJson, rotationIdLine, takeLock, writeJson } from '../session-rotation/rotate.mjs';
 import { requestHeadRestoreRole } from './head-request-client.mjs';
 import { grantOf, headPersonas } from './head-grants.mjs';
+import { readFrontmatter } from '../util/yaml.mjs';
 import { discussionBranchOf, discussionWorktreeOf, subjectOfDir, taskOfHead } from './head-plan.mjs';
 import { inspectEntries, inspectPath } from '../util/git-paths.mjs';
 import { installationDir, resolveActiveHostBin, routeEnv } from '../util/host-bin-path.mjs';
@@ -193,6 +194,58 @@ export function defaultClaimPlanner({ projectRoot, discussionDir = null, row = n
   if (res.status === 0 && (answer?.claim === 'claimed' || answer?.claim === 'ours')) return { claim: answer.claim };
   const code = typeof answer?.code === 'string' && answer.code !== '' ? answer.code : 'planner-claim-failed';
   throw new HeadStartError(code, `${planner} was not started: the ${row !== null ? 'row' : 'discussion'} ${item} was not claimed (${code})`);
+}
+
+// ---- a lead start refuses a plan another machine holds ------------------------------------------------------------
+
+/** This machine's Identity (`fgos identity machine --json`): `{ id, handle }`; throws when the host does not answer. */
+export function defaultThisMachine(projectRoot) {
+  const { bin } = resolveActiveHostBin();
+  if (!bin) throw new Error('no fgos host binary found to ask Identity for this machine');
+  const res = spawnSync(bin, ['identity', 'machine', '--json'], { cwd: projectRoot, env: routeEnv(), encoding: 'utf8', timeout: 20_000 });
+  if (res.status !== 0) throw new Error(`Identity did not name this machine: ${`${res.stdout ?? ''}${res.stderr ?? ''}`.trim().slice(0, 200)}`);
+  const data = JSON.parse(res.stdout)?.data ?? {};
+  return { id: data.id ?? null, handle: data.handle ?? null };
+}
+
+/**
+ * The text of `plans/<dir>/plan.md` at the last known origin tip of the trunk (the tip the last fetch of this clone saw;
+ * this door spawns no Git of its own), or null when that tip has no such plan. A tip that cannot be read at all throws.
+ */
+export async function defaultReadOriginPlan({ projectRoot, dir }) {
+  const { createGitInspect, gitPortOptions } = await import('../git/inspect.mjs');
+  const inspect = createGitInspect(gitPortOptions(projectRoot));
+  const trunk = inspect.resolveTrunk();
+  if (trunk.kind !== 'known') throw new Error('the trunk of this project is not known');
+  const branch = String(trunk.value).replace(/^refs\/heads\//, '');
+  const revision = inspect.resolveCommit({ name: `refs/remotes/origin/${branch}` });
+  const [read] = inspect.pathsAtRevision({ revision, paths: [[...Buffer.from(`plans/${dir}/plan.md`)]], maxBlobBytes: 4 * 1024 * 1024 });
+  if (read?.value.kind === 'present') return Buffer.from(read.value.bytes).toString('utf8');
+  if (read?.value.kind === 'absent') return null;
+  throw new Error(`plans/${dir}/plan.md at the origin tip could not be read: ${read?.value.kind ?? 'no answer'}`);
+}
+
+/**
+ * Whether the plan `dir` is held by another machine at the origin tip. Returns `{ refusal: code | null, warning: text | null }`:
+ * `held-lead:<role>@<host>` for a running plan whose lead is on another machine, `held-other-machine:<host>` for a plan whose
+ * `host` is another machine. A plan that is ready with no host, or hosted here, passes; an origin that cannot be read is a
+ * warning and never a refusal.
+ */
+export async function originHold({ projectRoot, dir }, ports = {}) {
+  try {
+    const text = await (ports.readOriginPlan ?? defaultReadOriginPlan)({ projectRoot, dir });
+    if (text === null) return { refusal: null, warning: null };
+    const meta = readFrontmatter(text, `plans/${dir}/plan.md`).meta;
+    const host = typeof meta.host === 'string' ? meta.host.trim() : '';
+    if (host === '') return { refusal: null, warning: null };
+    const me = await (ports.thisMachine ?? defaultThisMachine)(projectRoot);
+    if (host === me.id || host === me.handle) return { refusal: null, warning: null };
+    const lead = typeof meta.lead === 'string' ? meta.lead.trim() : '';
+    if (String(meta.status ?? '') === 'running' && lead !== '') return { refusal: `held-lead:${lead}@${host}`, warning: null };
+    return { refusal: `held-other-machine:${host}`, warning: null };
+  } catch (err) {
+    return { refusal: null, warning: `origin-unreadable: the origin tip of plans/${dir}/plan.md was not checked (${err.message})` };
+  }
 }
 
 /** The terminal slot key of a session's Identity record (`ids.terminal.key`), or null when it names none. */
@@ -493,6 +546,13 @@ export async function placeHead({ persona, name, projectRoot, beside = null, gen
   if (persona === 'planner' && (task?.kind === 'discussion' || task?.kind === 'backlog')) {
     await (ports.claimPlanner ?? defaultClaimPlanner)(task.kind === 'backlog' ? { projectRoot, row: task.dir, planner: role } : { projectRoot, discussionDir: task.dir, planner: role });
   }
+  // A lead never starts for a plan another machine holds at the origin tip; an origin that cannot be read only warns.
+  const warnings = [];
+  if (persona === 'lead' && !wakeFrom && gen === null) {
+    const hold = await originHold({ projectRoot, dir: task.dir }, ports);
+    if (hold.refusal) throw new HeadStartError(hold.refusal, `${role} was not started: plan ${task.dir} is held (${hold.refusal})`);
+    if (hold.warning) warnings.push(hold.warning);
+  }
   // A shaper works in its own linked worktree on the discussion branch; a rotation successor finds it registered and reuses it.
   let workdir = null;
   if (persona === 'shaper') {
@@ -537,7 +597,7 @@ export async function placeHead({ persona, name, projectRoot, beside = null, gen
   if (resuming && !(await (ports.resumeHeld ?? ((q) => defaultResumeHeld(q, ports)))({ role, projectRoot, key, runDir: launched.runDir, placement: launched.placement }))) return fallBack();
   return {
     role, gen: generation, key: launched.placement.key, placement: launched.placement, runDir: launched.runDir, cli: binding.cli ?? null, persona: pinned.name ?? persona,
-    provider: providerOfBinding(binding, runnerConfig), ...(wake ? { wake: { mode: wake.mode, reason: wake.reason } } : {}),
+    provider: providerOfBinding(binding, runnerConfig), ...(warnings.length ? { warnings } : {}), ...(wake ? { wake: { mode: wake.mode, reason: wake.reason } } : {}),
   };
 }
 
@@ -580,7 +640,7 @@ export async function startHeadSession({ persona, name, projectRoot, beside = nu
     ...(activationId ? { activationId } : {}),
     ...(placed.provider ? { provider: placed.provider } : {}), ...(placed.wake ? { wake: placed.wake } : {}),
   });
-  return { already: false, role, key: placed.key, placement: placed.placement, runDir: placed.runDir, cli: placed.cli, ...(placed.wake ? { wake: placed.wake } : {}) };
+  return { already: false, role, key: placed.key, placement: placed.placement, runDir: placed.runDir, cli: placed.cli, ...(placed.warnings ? { warnings: placed.warnings } : {}), ...(placed.wake ? { wake: placed.wake } : {}) };
 }
 
 // ---- rotation: the replace-and-restart executor ---------------------------------------------------------------

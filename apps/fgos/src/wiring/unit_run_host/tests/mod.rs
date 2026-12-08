@@ -10,7 +10,7 @@ use serde_json::{json, Value};
 use super::{accounts, checks, execution, handoff, machine, persona, records, settlement, verify};
 use fgos_execution_engine::steps::{AttemptHomeFinalizer, HomeState, PaneScreen};
 
-mod run_unit;
+pub(crate) mod run_unit;
 mod session_attempt;
 mod terminal;
 
