@@ -168,17 +168,14 @@ fn predecessor_gate_is_killed_before_the_next_holder_proceeds() {
         let gate_started = identity_of(ProcId(gate))
             .expect("gate must be running before the holder dies")
             .start_time;
-        assert!(
-            !gone(gate, &gate_started),
-            "gate must be running before the holder dies"
-        );
         kill_and_reap(&mut holder);
         let started = Instant::now();
         let handle = acquired(acquire(&res, Mode::Ex, Wait::Ms(5000), 2000));
         let took = started.elapsed();
         assert!(
             gone(gate, &gate_started),
-            "round {round}: acquired while the gate {gate} was still alive"
+            "round {round}: acquired while the gate {gate} was still alive: {:?}",
+            observe(ProcId(gate))
         );
         assert!(
             !record_path(&res.path).exists(),

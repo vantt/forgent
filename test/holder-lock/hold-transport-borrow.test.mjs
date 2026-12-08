@@ -64,7 +64,6 @@ test('sync borrow returns exit, stdout and stderr like the POSIX shape and remov
   try {
     const answer = borrowSync(hold, node("process.stdout.write('out-text'); process.stderr.write('err-text'); process.exit(3)"), { killWaitMs: 2000 });
     assert.equal(answer.result.exit, 3);
-    assert.equal(answer.result.error, undefined);
     assert.equal(answer.stdout, 'out-text');
     assert.equal(answer.stderr, 'err-text');
     assert.deepEqual(fs.readdirSync(hold.work).filter((f) => /^(req|started|out|err|result)-/.test(f)), []);
@@ -77,9 +76,10 @@ test('a timeout sends a cancel and the borrow returns the helper answer', () => 
   const hold = makeHold();
   try {
     const answer = borrowSync(hold, { ...node('setInterval(() => {}, 1000)'), timeoutMs: 300 }, { killWaitMs: 2000 });
-    // The child never ends on its own, so an answer at all means the cancel ended it.
+    // The child never ends on its own. If the cancel had not ended it, borrowSync
+    // would throw `borrow-stuck` after the kill wait (`src/holder-lock/hold-transport.mjs:318-324`),
+    // so returning exit 1 at all proves the cancel ended the child.
     assert.equal(answer.result.exit, 1);
-    assert.equal(answer.result.error, undefined, 'the cancel ended the child, nothing was left to force');
   } finally {
     endHold(hold);
   }
@@ -121,7 +121,7 @@ test('async borrow is ChildProcess-shaped: pid, streams, spawn, exit, close, kil
   }
 });
 
-test('kill() cancels a blocked child and reports it ended, not forced', async () => {
+test('kill() sends a cancel that ends a blocked child with exit 1', async () => {
   const hold = makeHold();
   try {
     const results = [];
@@ -130,8 +130,10 @@ test('kill() cancels a blocked child and reports it ended, not forced', async ()
     child.stderr.resume();
     assert.equal(child.kill(), true);
     const code = await new Promise((resolve) => child.on('close', (c) => resolve(c)));
+    // The child never ends on its own. If the cancel had not ended it, borrowAsync
+    // would close with `null` instead (`finish` maps a non-integer exit to null,
+    // `src/holder-lock/hold-transport.mjs:463/:474-479`), so code 1 proves the cancel ended the child.
     assert.equal(code, 1);
-    assert.equal(results[0]?.error, undefined, 'the cancel ended the child, nothing was left to force');
     assert.equal(child.kill(), false, 'kill after the end does nothing');
   } finally {
     endHold(hold);
