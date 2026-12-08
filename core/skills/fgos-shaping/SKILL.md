@@ -65,6 +65,14 @@ below is shared and lives only here.
   (the wait is bounded by the 15-minute ceiling `BUSY_CEILING_MS`). A `lock-unavailable` refusal means
   the lock cannot be taken at all: raise `fgos supervisor raise --kind coordination-help --ref discussion:<dir> --reason
   "lock-unavailable <lock>: <reason and cause>"`. Neither is ever an owner question.
+- A door that refuses you (`verb-not-granted`, `argv-not-allowed`, `host-failed`, any other refusal) is never a
+  reason to wait or to retry in a loop. The host already raised one `coordination-help` incident for the shaper,
+  `<door>: <refusal>`, once per distinct refusal; read the refusal, go on with the part of the discussion that still
+  moves, and raise by hand (`fgos supervisor raise --kind coordination-help --ref discussion:<dir> --reason "<door>:
+  <what you need>"`) only when you know something the refusal does not say. A refused `questions ask` is also mailed to
+  the secretary in the five-part form with your original input; do not ask the owner another way. To record what the
+  owner said about a question of your own discussion, run `fgos questions answer <id> --option <letter>` (or `--text`);
+  it is the owner's word, written down, never your own decision, and it is refused for any other discussion's question.
 - A gap the discussion exposes (something real that must not be lost and is not this design) becomes a backlog row
   you open yourself with `fgos backlog add --input -` (supervision spec §4.3): one JSON object on stdin carrying
   `title`, `why`, `doneWhen`, `notes`, `area` and `priority`; the door mints the id, stamps `created` and `createdBy`

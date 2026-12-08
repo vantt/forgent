@@ -47,6 +47,20 @@ fn a_row_of_the_child_replaces_the_inherited_row_of_the_same_prefix() {
 }
 
 #[test]
+fn a_shaper_answers_through_the_node_policy_and_no_other_head_below_the_secretary_does() {
+    let verdict = decide("shaper", &argv("questions answer q1")).expect("known persona");
+    assert_eq!(verdict.decision, Decision::Allow);
+    assert_eq!(verdict.rule.unwrap().policy, Policy::Node);
+    for persona in ["head", "lead", "planner", "supervisor"] {
+        assert_eq!(
+            decision(persona, "questions answer q1"),
+            Decision::Deny,
+            "{persona}"
+        );
+    }
+}
+
+#[test]
 fn every_persona_may_send_mail_and_read_its_own_inbox_without_a_rotation_read_exemption() {
     for persona in ["lead", "planner", "shaper", "supervisor", "secretary"] {
         assert_eq!(

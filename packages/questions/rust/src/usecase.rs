@@ -26,6 +26,8 @@ const OWNER: &str = "owner";
 /// forever.
 const SUPERVISOR_ROLE: &str = "head:supervisor";
 const SECRETARY_ROLE: &str = "head:secretary";
+/// The persona whose `answer` records the owner's word on a question of its own discussion.
+const SHAPER_PERSONA: &str = "shaper";
 
 /// What a verb returns. Once an event is in the store the verb is not failed: a later step that fails
 /// (re-reading the stream, rewriting the view, the cancel of a superseded question) becomes `warning`,
@@ -377,9 +379,10 @@ impl Questions<'_> {
     }
 
     /// Appends `questions.answered` once. Only the owner answers: an agent CLI among the caller's process
-    /// ancestors refuses, except the secretary head through its socket (`source` `secretary`). `source`
-    /// is the route and is kept as `via`; one other than `secretary` and `gateway:<caller>` gives no
-    /// exemption.
+    /// ancestors refuses, except the secretary head through its socket (`source` `secretary`) and a shaper
+    /// recording what the owner said about a question of its own discussion (`source` `shaper`: the caller's
+    /// persona is `shaper` and the question's ref names the discussion whose branch its checkout is on). `source`
+    /// is the route and is kept as `via`; one other than these and `gateway:<caller>` gives no exemption.
     pub fn answer(
         &self,
         id: &str,
@@ -394,6 +397,16 @@ impl Questions<'_> {
                 .roles
                 .iter()
                 .any(|role| role.starts_with(SECRETARY_ROLE)),
+            Some("shaper") => {
+                caller.persona.as_deref() == Some(SHAPER_PERSONA)
+                    && self.read()?.get(id).is_some_and(|question| {
+                        refcheck::is_own_discussion(
+                            self.facts,
+                            self.checkout,
+                            &question.asked.origin,
+                        )
+                    })
+            }
             Some(route) if route.starts_with("gateway:") => !caller.is_agent,
             _ => !caller.is_agent,
         };

@@ -592,6 +592,57 @@ fn an_agent_ancestor_blocks_an_answer_except_the_secretary_head_through_its_rout
     assert_eq!(via, "gateway:alice");
 }
 
+#[test]
+fn a_shaper_records_the_answer_to_a_question_of_its_own_discussion_and_no_other() {
+    let (log, checkout) = (MemLog::default(), checkout());
+    let facts = OnBranch("discussion/ds-aaaaaaaaaa-d");
+    let mut shaper = head("m-1/sh", "head:shaper-x");
+    shaper.persona = Some("shaper".into());
+    let ask = |reference: &str| {
+        let who = Fixed(Ok(shaper.clone()));
+        wired_on(&log, &who, &checkout, &facts)
+            .ask(&input(reference))
+            .unwrap()
+            .value
+    };
+    let answer = |who: fgos_questions::caller::Caller, id: &str| {
+        let who = Fixed(Ok(who));
+        wired_on(&log, &who, &checkout, &facts)
+            .answer(id, Some("A"), None, Some("shaper"))
+            .map(|d| d.value)
+    };
+    let own = ask("discussion:d#Q1");
+    let foreign_topic = ask("discussion:other#Q1");
+    let plan = ask("plan:p");
+    // The question of another discussion, even one of this checkout's files, and a plan's question are not its own.
+    for id in [&foreign_topic, &plan] {
+        assert_eq!(
+            answer(shaper.clone(), id).unwrap_err().code,
+            "answer-not-owner"
+        );
+    }
+    // Only a shaper may use the source, whatever the ref.
+    let mut other = head("m-1/ot", "head:planner-x");
+    other.persona = Some("planner".into());
+    assert_eq!(answer(other, &own).unwrap_err().code, "answer-not-owner");
+    // Checked on another branch (a discussion of the same topic that is not its own) refuses too.
+    let elsewhere = OnBranch("discussion/ds-bbbbbbbbbb-other");
+    let who = Fixed(Ok(shaper.clone()));
+    assert_eq!(
+        wired_on(&log, &who, &checkout, &elsewhere)
+            .answer(&own, Some("A"), None, Some("shaper"))
+            .unwrap_err()
+            .code,
+        "answer-not-owner"
+    );
+    assert!(answer(shaper.clone(), &own).is_ok());
+    let recorded = log.events.borrow().last().unwrap().payload.clone();
+    assert_eq!(
+        (recorded["by"].as_str(), recorded["via"].as_str()),
+        (Some("owner"), Some("shaper"))
+    );
+}
+
 fn closing(asker: fgos_questions::caller::Caller, migrated: bool) -> (MemLog, Checkout, String) {
     let (log, checkout) = (MemLog::default(), checkout());
     let mut value = input("plan:p");
