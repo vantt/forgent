@@ -71,7 +71,15 @@ Verified in `packages/supervision/rust/src/land.rs` that `check_tests` runs befo
 
 ## Probe test reads the machine's global config (a_harness_probe_that_does_not_record...)
 
-Status: BLOCKED on isolation; no test edit made.
+Status: FIXED in the test; the scratch-HOME reproduction was not run (see Reproduction).
+
+Fix: the test body now runs through the existing `hermetic(module_path!(), <test name>, false, body)`, a child of the test binary with a scratch HOME, so no machine global config is read. `hermetic` became `pub(crate)`, and `unit_run_host::tests` and `tests::run_unit` became `pub(crate) mod`; no second helper, no production change.
+
+Counts, normal HOME: `wiring::dispatch_subs` 23 passed (before and after); `wiring::unit_run_host` 49 passed, 0 failed.
+
+Reproduction: NOT run. A gemini-only `modelPolicies` config was written to `.fgos/runtime/tmp/gemini-home/.fgos/config.yaml`, but this session's permission layer refused every command that sets `HOME` for cargo (`HOME=... cargo`, `env HOME=... cargo`), so neither the before-change failure nor the after-change pass under that HOME was observed. Run `HOME=<worktree>/.fgos/runtime/tmp/gemini-home cargo test -p fgos --bin fgos wiring::dispatch_subs` to prove it.
+
+Earlier status, kept for the record: BLOCKED on isolation; no test edit made.
 
 Cause chain, read from source. The test passes in this confined worktree (1 passed), where HOME holds no global config, so the red land run was not reproduced here.
 
