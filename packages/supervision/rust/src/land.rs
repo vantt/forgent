@@ -50,7 +50,9 @@ const OBJECT_LIMIT: usize = 32 * 1024 * 1024;
 pub struct LandCommand {
     pub branch: Option<String>,
     pub paths: Option<Vec<String>>,
-    /// Test paths given to a gate that uses `{tests}`.
+    /// Test paths given to a gate that uses `{tests}`. Each one must be a relative path inside the
+    /// candidate (`land-test-unknown`) and a file every `{tests}` gate's own runner accepts
+    /// (`land-test-unrunnable`), both judged before any gate runs.
     ///
     /// Gates also support the `{plans}` placeholder, rendered as `--plan '<dir>'` pairs for
     /// qualifying plan directories (a directory under `plans/` containing a `plan.md` with a changed
@@ -158,6 +160,35 @@ fn package_name(manifest: &str) -> Option<String> {
         }
     }
     None
+}
+
+/// The program a gate command runs: its first word, after any leading `VAR=value` assignments and a
+/// leading `env`, with the directory stripped. `None` when the command names no word at all.
+fn gate_program(run: &str) -> Option<String> {
+    let is_assignment = |word: &str| match word.split_once('=') {
+        Some((name, _)) => {
+            !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+        }
+        None => false,
+    };
+    let mut words = run.split_whitespace();
+    let mut program = words.next()?;
+    while program == "env" || is_assignment(program) {
+        program = words.next()?;
+    }
+    let unquoted = program.trim_matches('\'').trim_matches('"');
+    let name = Path::new(unquoted).file_name()?.to_str()?;
+    Some(name.strip_suffix(".exe").unwrap_or(name).to_owned())
+}
+
+/// The test-file suffixes a runner program accepts, read from the gate's own command instead of a
+/// list kept anywhere else: `node` runs a `.mjs`, `.js` or `.cjs` module. A program this door does
+/// not know names no rule, so its test paths are only checked for existence.
+fn program_test_suffixes(program: &str) -> Option<&'static [&'static str]> {
+    match program {
+        "node" => Some(&[".mjs", ".js", ".cjs"]),
+        _ => None,
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -1530,17 +1561,49 @@ impl Lander<'_> {
             .map_err(|e| refuse("land-request-invalid", e.to_string()))
     }
 
+    /// Refuse a `--test` path before any gate runs: the candidate must hold it (`land-test-unknown`),
+    /// and a file it holds must be one every gate that runs `{tests}` can hand to its runner
+    /// (`land-test-unrunnable`). Each gate's own command says which suffixes those are, so a `.rs`
+    /// path given to a `node` gate is named here instead of after a whole land cycle. A gate whose
+    /// runner this door does not know names no rule, so it cannot refuse a path; a path the
+    /// candidate does not hold, and a directory, are judged by existence alone.
     fn check_tests(&self, root: &Path, tests: &[String]) -> Result<(), LandRefusal> {
+        let runners: Vec<&'static [&'static str]> = self
+            .config
+            .gates
+            .iter()
+            .filter(|gate| gate.run.contains("{tests}"))
+            .filter_map(|gate| {
+                gate_program(&gate.run)
+                    .as_deref()
+                    .and_then(program_test_suffixes)
+            })
+            .collect();
         for t in tests {
             let p = Path::new(t);
             let plain = !p.is_absolute()
                 && p.components()
                     .all(|c| matches!(c, std::path::Component::Normal(_)));
-            if !plain || !root.join(p).exists() {
+            let at = root.join(p);
+            if !plain || !at.exists() {
                 return Err(refuse(
                     "land-test-unknown",
                     format!("{t} is not in {}", root.display()),
                 ));
+            }
+            if !at.is_file() {
+                continue;
+            }
+            for accepted in &runners {
+                if !accepted.iter().any(|suffix| t.ends_with(suffix)) {
+                    return Err(refuse(
+                        "land-test-unrunnable",
+                        format!(
+                            "{t}: the gate that runs {{tests}} accepts only {}",
+                            accepted.join(", ")
+                        ),
+                    ));
+                }
             }
         }
         Ok(())

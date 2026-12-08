@@ -938,6 +938,40 @@ fn a_tests_gate_receives_the_test_paths_and_an_unknown_test_is_refused() {
     assert_eq!(f.land(&cmd, &cfg).unwrap_err().code, "land-test-unknown");
 }
 
+#[test]
+fn a_test_path_the_tests_gate_cannot_run_is_refused_by_name_before_any_gate_runs() {
+    let f = Fixture::new();
+    f.topic(
+        "topic",
+        &[
+            ("thing.rs", "// a rust file, not a node module\n"),
+            ("cases.mjs", "// a node module\n"),
+        ],
+    );
+    let marker = f.temp.join("gate-ran");
+    // The gate's own command names the runner, so the door reads the rule from it: past the leading
+    // `env` and its assignment, `node` takes a `.mjs`, `.js` or `.cjs` module and nothing else.
+    let cfg = config(vec![gate(&format!(
+        "env FGOS_PHASE_05=1 node -e \"require('fs').appendFileSync('{}', 'ran')\" {{tests}}",
+        marker.display()
+    ))]);
+    let remote_before = f.remote_tip();
+    let mut cmd = branch("topic");
+    cmd.tests = vec!["thing.rs".into()];
+    let refusal = f.land(&cmd, &cfg).unwrap_err();
+    assert_eq!(refusal.code, "land-test-unrunnable");
+    assert!(refusal.detail.contains("thing.rs"), "{}", refusal.detail);
+    assert!(refusal.detail.contains(".mjs"), "{}", refusal.detail);
+    assert!(!marker.exists(), "a gate ran before the path was judged");
+    assert_eq!(f.remote_tip(), remote_before);
+
+    // The same command accepts the module it can run, so the refusal is the path, not the gate.
+    let mut cmd = branch("topic");
+    cmd.tests = vec!["cases.mjs".into()];
+    f.land(&cmd, &cfg).unwrap();
+    assert_eq!(fs::read_to_string(&marker).unwrap(), "ran");
+}
+
 fn crates_gate_config(out_file: &Path, pass: bool) -> LandConfig {
     let exit = if pass {
         ""
