@@ -3686,6 +3686,15 @@ impl<F: FileSystem> Wal<F> {
     /// Bound covers both operation directories and immutable ledger entries;
     /// reaching it always reports incomplete, never clearance for C5.
     pub fn scan(&self, bound: usize) -> WalResult<Backlog> {
+        self.scan_with(bound, true)
+    }
+    /// The same scan with each ledger entry counted from directory metadata alone (a valid id, its size and
+    /// modification time): no entry is opened, so a damaged entry is counted, not reported. Admission and
+    /// recovery never use it; they call `scan`, which verifies every entry.
+    pub fn scan_counts(&self, bound: usize) -> WalResult<Backlog> {
+        self.scan_with(bound, false)
+    }
+    fn scan_with(&self, bound: usize, verify_ledger: bool) -> WalResult<Backlog> {
         let mut result = Backlog {
             entries: vec![],
             complete: true,
@@ -3723,8 +3732,12 @@ impl<F: FileSystem> Wal<F> {
                     || -> WalResult<(bool, u64, Option<std::time::SystemTime>, bool)> {
                         let metadata = entry.metadata()?;
                         if ledger {
-                            self.compacted(&id)?
-                                .ok_or_else(|| corrupt("missing ledger"))?;
+                            if verify_ledger {
+                                self.compacted(&id)?
+                                    .ok_or_else(|| corrupt("missing ledger"))?;
+                            } else if !valid_id(&id) {
+                                return Err(corrupt("operation id"));
+                            }
                             return Ok((true, metadata.len(), metadata.modified().ok(), false));
                         }
                         if self.compacted(&id)?.is_some() {
@@ -4759,6 +4772,34 @@ mod tests {
         let mut r = reader(c.intent());
         r.pin = ObservedRef::Direct(Tip::Absent);
         w.compact(&c, &r, &Authority).unwrap();
+    }
+    #[test]
+    fn a_counting_scan_reads_no_ledger_entry_while_the_verifying_scan_still_reports_a_damaged_one() {
+        let t = Temp::new();
+        let w = Wal::with_filesystem(&t.0, OsFileSystem).unwrap();
+        for id in ["one", "two", "three"] {
+            compacted_chain(&w, id);
+        }
+        let healthy = w.scan(WAL_SCAN_BOUND).unwrap();
+        let counted = w.scan_counts(WAL_SCAN_BOUND).unwrap();
+        assert_eq!(counted.ledger_entries, healthy.ledger_entries);
+        assert_eq!(counted.ledger_bytes, healthy.ledger_bytes);
+        assert_eq!(counted.oldest_ledger, healthy.oldest_ledger);
+        assert!(healthy.entries.iter().all(|e| e.error.is_none()));
+        // A damaged entry that decoding would reject: only the verifying scan opens it.
+        fs::write(w.ledger.path().join("damaged"), b"not a receipt").unwrap();
+        let counted = w.scan_counts(WAL_SCAN_BOUND).unwrap();
+        assert_eq!(counted.ledger_entries, 4);
+        assert!(counted.entries.iter().all(|e| e.error.is_none()));
+        let verified = w.scan(WAL_SCAN_BOUND).unwrap();
+        assert_eq!(verified.ledger_entries, 4);
+        let bad: Vec<_> = verified
+            .entries
+            .iter()
+            .filter(|e| e.error.is_some())
+            .map(|e| e.operation_id.as_str())
+            .collect();
+        assert_eq!(bad, ["damaged"]);
     }
     #[test]
     fn archiving_old_ledger_entries_keeps_each_readable_and_changes_nothing_a_scan_reports_for_retained_chains(

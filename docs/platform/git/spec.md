@@ -472,6 +472,10 @@ Raw external Git ignores fgOS mutex. It is outside concurrency guarantees; pre/p
 
 One journal scan reads at most `WAL_SCAN_BOUND` (1,000,000, one named constant in `packages/git/rust/src/wal.rs`) operation directories plus compaction ledger entries. A scan that reaches it reports `complete: false` and every Git or event-store door that needs a whole journal refuses with `git-wal-unreadable`: a runaway journal fails closed instead of being read without limit. The ledger capacity warning is a separate, earlier signal (100,000 entries or 64 MiB) and never refuses.
 
+### Verified scan and counting scan
+
+`Wal::scan` opens and verifies every compaction ledger entry (decode and digest), so admission, recovery and every door that needs a whole journal fail closed on a damaged entry. `Wal::scan_counts` is the same scan body with each ledger entry listed from directory metadata alone (its name is a valid operation id, its size, its modification time): no entry is opened, so a damaged entry is counted, not reported. `journal_counts`, the reader behind the doctor's journal facts and the repository facts, uses it, because a journal of 160,000 compacted entries otherwise costs a full open and decode of each entry on every doctor row. A count from it says the ledger was counted, not verified; verification stays with `fgos git compact`, `fgos git status` (`journal_facts`) and admission. Proof: `a_counting_scan_reads_no_ledger_entry_while_the_verifying_scan_still_reports_a_damaged_one` in `packages/git/rust/src/wal.rs`, wired by `the_journal_counts_a_damaged_ledger_entry_without_opening_it_and_the_full_status_reports_it` in `packages/git/rust/tests/incidents.rs`.
+
 ### Driver state root
 
 2026-10-25: `fgctl stage` creates an absent state root through `fgos_holder_lock::state_root::create_state_root` (mode 0700 on Unix whatever the umask), so a fresh home under umask 002 reaches the driver's trust check without `fgos doctor --fix`. The check itself is unchanged.
