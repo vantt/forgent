@@ -1,17 +1,19 @@
 ---
 id: ds-y7ux45gnzk
 title: "Throwaway probe: a confined shaper records an owner question (live proof of plan 261208-1813)"
-status: open
+status: paused
 source:
   - p-a6uqmeqbvs
 created: 2026-12-09
 ---
 
-discussion: open
+discussion: paused
+
+> **Hand-off (withdrawn, 2026-12-09).** The probe is done; see Q1. Nothing here is to be planned and no planner should take it. It is `paused` only because discussions have no withdrawn state, and `settled` would start a planner. The two gaps found (the `--dir` need from a linked worktree, and the ref form `discussion:<topic>#Q<n>` instead of the seed's `--ref ds-y7ux45gnzk`) go back to the lead of plan 261208-1813-no-waiting-on-people as evidence for acceptance criterion 8.
 
 ## 1. Trạng thái hiện tại
 
-Throwaway discussion seeded by the lead of plan 261208-1813-no-waiting-on-people as the live proof of its acceptance criterion 8: a confined shaper started on rc.18 with fgos session start shaper --name ds-y7ux45gnzk records one owner question with fgos questions ask --ref ds-y7ux45gnzk, reports the q- id, then cancels it with fgos questions cancel. It carries no real topic; nothing here is to be planned. After the proof the discussion is withdrawn.
+Throwaway discussion seeded by the lead of plan 261208-1813-no-waiting-on-people as the live proof of its acceptance criterion 8: a confined shaper started on rc.18 with fgos session start shaper --name ds-y7ux45gnzk records one owner question with fgos questions ask --ref ds-y7ux45gnzk, reports the q- id, then cancels it with fgos questions cancel. It carries no real topic; nothing here is to be planned. After the proof the discussion is withdrawn. Done 2026-12-09: question `q-hkvfdhyoik` was asked and cancelled (Q1), so the discussion is withdrawn.
 
 ## 2. Mục tiêu & đề bài
 
