@@ -21,6 +21,16 @@ Throwaway discussion seeded by the lead of plan 261208-1813-no-waiting-on-people
 
 ## 5. Q&A log
 
+## Q1 {#Q1}
+
+Probe question, recorded and cancelled on 2026-12-09 by the confined shaper `head:shaper-ds-y7ux45gnzk` (handle `claude-tjiz@fg-server2`).
+
+- Asked: `q-hkvfdhyoik`, ref `discussion:no-waiting-probe#Q1`, branch `discussion/ds-y7ux45gnzk-no-waiting-probe` at `b544624dd1`. `fgos questions show` returned the right asker roles and persona.
+- Cancelled: `fgos questions cancel q-hkvfdhyoik --reason ...` printed `cancelled q-hkvfdhyoik`, and the state then read `cancelled`.
+- Two things the lead's script did not show:
+  1. From a linked worktree, `questions ask` refuses the worktree's own `.fgos` snapshot. It needs `--dir <main root>`, and the refusal names that fix.
+  2. The ref names the discussion topic, not its id: `discussion:no-waiting-probe#Q1`. `discussion:ds-y7ux45gnzk#Q1` is refused as `ref-invalid`. The ref also needs a `Q<n>` anchor, while the seed says `--ref ds-y7ux45gnzk`.
+
 ## 6. Thiết kế đã chốt {#design}
 
 ## 7. Danh mục hạng mục / task {#tasks}
