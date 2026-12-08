@@ -2565,8 +2565,17 @@ impl HostRelease {
     }
 
     /// One seat of the machine's gate pool, held by the returned lane until it drops. A full pool after the
-    /// configured wait is `gate-lane-busy`; nothing has been made by then.
+    /// configured wait is `gate-lane-busy`; nothing has been made by then. A machine below its free-disk or
+    /// free-memory floor is refused `capacity-held` first, before any wait or checkout.
     fn take_gate(&self) -> Result<crate::lanes::Lane, (&'static str, String)> {
+        if let Some(hold) = crate::controller::launch::worker_start_hold(&self.cfg.cwd) {
+            return Err((
+                "capacity-held",
+                format!(
+                    "{hold}; a watcher tick frees disk, `fgos git recover` frees candidates now"
+                ),
+            ));
+        }
         let (ceiling, wait_sec) = self.gate_settings();
         crate::lanes::take(
             &self.cfg.lock_root,

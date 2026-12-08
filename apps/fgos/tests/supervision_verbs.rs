@@ -1552,6 +1552,41 @@ fn land_gates_a_branch_pushes_it_and_fast_forwards_local_main() {
 }
 
 #[test]
+fn a_land_below_the_disk_floor_is_refused_capacity_held_and_makes_no_candidate() {
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: a_land_below_the_disk_floor_is_refused_capacity_held_and_makes_no_candidate: running under the fgOS gate");
+        return;
+    }
+    let config = format!("{WATCHER_CONFIG}supervisor:\n  diskFreeFloorGb: 100000000\n");
+    let scene = Scene::new("land-floor", &config);
+    let project = scene.project();
+    git(&project, &["checkout", "-q", "-b", "topic"]);
+    fs::write(project.join("src.txt"), "topic\n").unwrap();
+    git(&project, &["commit", "-qam", "topic"]);
+    git(&project, &["checkout", "-q", "main"]);
+    let before = git(&project, &["worktree", "list", "--porcelain"]);
+    let refused = scene.run(&["land", "topic", "--json"]);
+    assert!(!refused.status.success(), "{}", text(&refused));
+    let out = text(&refused);
+    assert!(out.contains("capacity-held"), "{out}");
+    assert!(
+        out.contains("GiB free") && out.contains("floor 100000000 GiB"),
+        "names the measured value and the floor: {out}"
+    );
+    assert_eq!(
+        git(&project, &["worktree", "list", "--porcelain"]),
+        before,
+        "a held land makes no candidate checkout"
+    );
+    let remote_tip = git(
+        &scene.root.join("remote.git"),
+        &["rev-parse", "refs/heads/main"],
+    );
+    let local_tip = git(&project, &["rev-parse", "refs/heads/main"]);
+    assert_eq!(remote_tip, local_tip, "nothing was landed");
+}
+
+#[test]
 fn slots_answers_the_lane_view_of_the_standard_pool_of_four() {
     if fgos_identity::confined_by_os() == Some(true) {
         eprintln!("skip: slots_answers_the_lane_view_of_the_standard_pool_of_four: running under the fgOS gate");

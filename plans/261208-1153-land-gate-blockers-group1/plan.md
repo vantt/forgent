@@ -18,6 +18,9 @@ footprint:
   - packages/run-supervisor/rust/tests/head_request.rs
   - packages/supervision/rust/src/land.rs
   - packages/supervision/rust/tests/land.rs
+  - packages/mailbox/rust/core/src/delivery.rs
+  - packages/mailbox/rust/store/src/verbs.rs
+  - packages/mailbox/rust/store/tests/nudge.rs
   - packages/supervision/rust/src/watcher.rs
   - packages/supervision/rust/tests/watcher.rs
   - core/config-standard/cleanup.yaml
@@ -188,12 +191,12 @@ Each row names the component that owns the door it corrects; the survivor door i
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Land and release gate refuse below the disk floor](phase-01-start-gates-refuse-low-disk.md) | - | apps/fgos/src/wiring/supervision.rs, apps/fgos/tests/supervision_verbs.rs, packages/run-supervisor/rust/src/head_request.rs, packages/run-supervisor/rust/tests/head_request.rs, changelog.d/261208-1153-land-gate-blockers-start-gates.md | 1 | draft |
+| 1 | [Land and release gate refuse below the disk floor](phase-01-start-gates-refuse-low-disk.md) | - | apps/fgos/src/wiring/supervision.rs, apps/fgos/tests/supervision_verbs.rs, packages/run-supervisor/rust/src/head_request.rs, packages/run-supervisor/rust/tests/head_request.rs, changelog.d/261208-1153-land-gate-blockers-start-gates.md | 1 | done |
 | 2 | [Each head's cargo directory has a budget](phase-02-head-target-budget.md) | - | packages/distribution/rust/src/targets.rs, packages/distribution/rust/tests/targets.rs, apps/fgos/src/wiring/worktree.rs, core/config-standard/cleanup.yaml, core/config-schema/cleanup.schema.yaml, packages/config/contracts/fixtures/registry-defaults.v1.json, packages/config/contracts/fixtures/repo-differences.v1.json, .fgos/config.yaml, plans/261208-1153-land-gate-blockers-group1/reports/head-target-budget.md, changelog.d/261208-1153-land-gate-blockers-head-budget.md | 1 | draft |
 | 3 | [The runner refuses a path it cannot run](phase-03-runner-refuses-stray-path.md) | - | scripts/run-tests.mjs, test/scripts/run-tests.test.mjs, changelog.d/261208-1153-land-gate-blockers-runner-path.md | 1 | done |
 | 4 | [Gate fixture ignores the caller's agent directory](phase-04-gate-fixture-environment.md) | - | apps/fgos/tests/cli_tests.rs | 1 | draft |
 | 5 | [The confined mailbox test removes its base](phase-05-confined-test-leak.md) | - | test/scripts/mailbox-live-confined.test.mjs | 1 | done |
-| 6 | [Diagnose the idle head that never sees mail](phase-06-idle-head-diagnosis.md) | - | plans/261208-1153-land-gate-blockers-group1/reports/idle-head-diagnosis.md | 1 | draft |
+| 6 | [Diagnose the idle head that never sees mail](phase-06-idle-head-diagnosis.md) | - | plans/261208-1153-land-gate-blockers-group1/reports/idle-head-diagnosis.md | 1 | done |
 | 7 | [A lead start refuses a plan held elsewhere](phase-07-lead-start-refuses-held-plan.md) | - | src/session-host/head-start.mjs, test/session-host/head-start.test.mjs, changelog.d/261208-1153-land-gate-blockers-lead-start.md | 1 | done |
 | 8 | [The watcher tick sweeps the disk](phase-08-tick-sweeps-disk.md) | 1, 2 | apps/fgos/src/wiring/supervision.rs, apps/fgos/tests/supervision_verbs.rs, plans/261208-1153-land-gate-blockers-group1/reports/disk-sweep-measure.md, changelog.d/261208-1153-land-gate-blockers-disk-sweep.md | 2 | draft |
 | 9 | [The gate seat refusal names its holder](phase-09-gate-seat-names-holder.md) | 1 | packages/run-supervisor/rust/src/head_request.rs, packages/run-supervisor/rust/src/lanes.rs, packages/run-supervisor/rust/tests/head_request.rs, changelog.d/261208-1153-land-gate-blockers-gate-seat.md | 2 | draft |
@@ -201,7 +204,7 @@ Each row names the component that owns the door it corrects; the survivor door i
 | 11 | [Name the tests the full gate loses](phase-11-name-flaky-tests.md) | 3, 4, 5 | plans/261208-1153-land-gate-blockers-group1/reports/flaky-tests-named.md | 2 | draft |
 | 12 | [A land gate runs without the session's agent variables](phase-12-land-gate-environment.md) | - | packages/supervision/rust/src/land.rs, packages/supervision/rust/tests/land.rs, changelog.d/261208-1153-land-gate-blockers-gate-env.md | 2 | draft |
 | 13 | [Fix or bound each named flaky test](phase-13-fix-flaky-tests.md) | 11 | test/holder-lock/**, src/holder-lock/driver.mjs, apps/fgos/tests/cli_tests.rs, apps/fgos/tests/mailbox_routes.rs, test/scripts/mailbox-live-confined.test.mjs, scripts/run-tests.mjs, plans/261208-1153-land-gate-blockers-group1/reports/gate-twice-green.md, changelog.d/261208-1153-land-gate-blockers-flaky-tests.md | 3 | draft |
-| 14 | [An idle head with mail or an event is woken](phase-14-idle-head-woken.md) | 6, 8 | packages/supervision/rust/src/watcher.rs, packages/supervision/rust/tests/watcher.rs, apps/fgos/src/wiring/supervision.rs, core/config-standard/watcher.yaml, core/config-schema/watcher.schema.yaml, core/watcher/definitions/**, packages/config/contracts/fixtures/registry-defaults.v1.json, plans/261208-1153-land-gate-blockers-group1/reports/idle-lead-live-proof.md, changelog.d/261208-1153-land-gate-blockers-idle-wake.md | 3 | draft |
+| 14 | [An idle head with mail or an event is woken](phase-14-idle-head-woken.md) | 6, 8 | packages/mailbox/rust/core/src/delivery.rs, packages/mailbox/rust/store/src/verbs.rs, packages/mailbox/rust/store/tests/nudge.rs, packages/supervision/rust/src/watcher.rs, packages/supervision/rust/tests/watcher.rs, apps/fgos/src/wiring/supervision.rs, core/config-standard/watcher.yaml, core/config-schema/watcher.schema.yaml, core/watcher/definitions/**, packages/config/contracts/fixtures/registry-defaults.v1.json, plans/261208-1153-land-gate-blockers-group1/reports/idle-lead-live-proof.md, changelog.d/261208-1153-land-gate-blockers-idle-wake.md | 3 | draft |
 | 15 | [Specs record the settled behaviour](phase-15-specs.md) | 1, 2, 3, 8, 9, 10, 12, 13, 14 | docs/platform/supervision/spec.md, docs/platform/git/spec.md, docs/platform/run-supervisor/spec.md, docs/platform/agent-confinement/spec.md | 4 | draft |
 | 16 | [Integration and closing](phase-16-integration-and-closing.md) | 15 | plans/261208-1153-land-gate-blockers-group1/reports/closing.md, plans/backlog/p-inh62ci72t-*.md, plans/backlog/p-sted27obso-*.md, plans/backlog/p-r6xet7742u-*.md, plans/backlog/p-zeudjtunww-*.md, plans/backlog/p-uasaspfcmd-*.md, plans/backlog/p-llul5d2tzw-*.md, plans/backlog/p-oltzcvhioi-*.md, plans/backlog/p-uknpx5rgp5-*.md, plans/backlog/p-yold5al67r-*.md | 5 | draft |
 

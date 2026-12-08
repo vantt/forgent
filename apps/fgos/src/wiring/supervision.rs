@@ -3704,6 +3704,14 @@ fn run_land(
     command: &LandCommand,
     slot_wait_ms: u64,
 ) -> Result<Value, CategorisedRefusal> {
+    // A land builds a candidate checkout and runs its gates: below the machine's free-disk floor it is refused
+    // before anything is made.
+    if let Some(hold) = fgos_run_supervisor::controller::launch::worker_start_hold(root) {
+        return Err(refused(
+            "capacity-held",
+            format!("{hold}; a watcher tick frees disk, `fgos git recover` frees candidates now"),
+        ));
+    }
     let main = fgos_git::main_checkout_root(root)
         .map_err(|e| refused("land-root-unreadable", e.cause))?
         .ok_or_else(|| refused("land-root-not-a-repository", root.display()))?;

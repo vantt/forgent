@@ -1939,6 +1939,54 @@ fn a_release_run_at_ceiling_one_with_the_seat_held_is_refused_gate_lane_busy_and
     let _ = holder.wait();
 }
 
+/// A floor no real disk meets, written into the served project's own config.
+fn set_impossible_disk_floor(dir: &Path) {
+    fs::create_dir_all(dir.join(".fgos")).unwrap();
+    fs::write(
+        dir.join(".fgos/config.yaml"),
+        "supervisor:\n  diskFreeFloorGb: 100000000\n",
+    )
+    .unwrap();
+}
+
+#[test]
+fn a_release_check_below_the_disk_floor_is_refused_capacity_held_and_makes_no_checkout() {
+    let (served, worktree) = serve_lead("gate-floor", &gate_recipe(1, "ran"));
+    set_impossible_disk_floor(&served.dir);
+    check_request(
+        &served.socket,
+        "gf1",
+        &json!({"worktree": worktree.to_string_lossy()}),
+    );
+    let settled = settled_ticket(
+        &served
+            .dir
+            .join(".fgos/runtime/head-tickets/lead-x/gf1.json"),
+    );
+    assert_eq!(settled["state"], "failed", "{settled}");
+    assert_eq!(settled["code"], "capacity-held", "{settled}");
+    let message = settled["message"].as_str().unwrap_or_default();
+    assert!(
+        message.contains("GiB free") && message.contains("floor 100000000 GiB"),
+        "names the measured value and the floor: {settled}"
+    );
+    assert!(
+        !served.dir.join("ran").exists(),
+        "a held gate runs no check"
+    );
+    let name = served.dir.file_name().unwrap().to_string_lossy();
+    let checkouts = served
+        .dir
+        .parent()
+        .unwrap()
+        .join(format!("{name}-worktrees"));
+    assert!(
+        !checkouts.join("release-check-chk-gf1").exists(),
+        "a held gate makes no checkout"
+    );
+    let _ = fs::remove_dir_all(&worktree);
+}
+
 #[test]
 fn two_gates_at_ceiling_two_both_run() {
     let (served, worktree) = serve_lead("gate-two", &gate_recipe(2, "ran"));
