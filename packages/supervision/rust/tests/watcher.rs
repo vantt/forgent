@@ -4,8 +4,8 @@ use fgos_supervision::{
     queue::{QueueError, Raised, RaisedEvent},
     watcher::{
         event_id, tick, Action, Clock, DeadHeadSocket, Definitions, EventSink, Fetch, Mode,
-        Outcome, Portfolio, Ports, QuestionsView, ReviewSettlement, Row, Settings, Span, State,
-        StopOutcome, Telemetry, TickLock, TickState, Wake, WakeOutcome,
+        Outcome, Portfolio, Ports, QuestionsView, ReviewFinding, ReviewSettlement, Row, Settings,
+        Span, State, StopOutcome, Telemetry, TickLock, TickState, Wake, WakeOutcome,
     },
 };
 use std::{any::Any, cell::RefCell, collections::BTreeMap};
@@ -46,6 +46,10 @@ struct World {
     /// Why no executor in the review pool can bind; `None` while one can.
     review_unbindable: RefCell<Option<String>>,
     review_settled: RefCell<bool>,
+    /// The findings the settled review's claim listed.
+    review_findings: RefCell<Vec<ReviewFinding>>,
+    /// The queue refuses a raise of findings while set.
+    raise_refused: RefCell<bool>,
     reviews_done: RefCell<Vec<String>>,
     /// The start instants the review port was given, in order.
     review_starts: RefCell<Vec<i64>>,
@@ -80,7 +84,10 @@ impl fgos_supervision::watcher::Review for World {
     fn settled(&self, _started_at: i64, expired: bool) -> Result<ReviewSettlement, String> {
         if *self.review_settled.borrow() {
             // A settled answer stays readable until done is recorded.
-            Ok(ReviewSettlement::Settled("unit-review-1".into()))
+            Ok(ReviewSettlement::Settled {
+                unit_run_id: "unit-review-1".into(),
+                findings: self.review_findings.borrow().clone(),
+            })
         } else if std::mem::take(&mut *self.review_failed.borrow_mut()) || expired {
             Ok(ReviewSettlement::Failed)
         } else {
@@ -210,6 +217,12 @@ impl EventSink for World {
         Ok(())
     }
     fn raise(&self, events: Vec<RaisedEvent>) -> Result<Vec<Raised>, QueueError> {
+        if *self.raise_refused.borrow() && events.iter().any(|e| e.kind == "coordination-help") {
+            return Err(QueueError {
+                code: "store-unavailable",
+                detail: "refused".into(),
+            });
+        }
         self.raise_calls
             .borrow_mut()
             .push(events.iter().map(|e| e.id.clone()).collect());
@@ -1068,4 +1081,121 @@ fn after_a_stuck_stop_the_next_tick_wakes_a_fresh_supervisor_for_the_waiting_eve
     let next = run(&w, None, &s);
     assert_eq!(next.wakes, 1);
     assert_eq!(w.wakes.borrow().len(), 1);
+}
+
+fn finding(subject: &str, reason: &str) -> ReviewFinding {
+    ReviewFinding {
+        subject: subject.into(),
+        reason: reason.into(),
+    }
+}
+
+fn coordination_help_events(w: &World) -> Vec<RaisedEvent> {
+    w.raised
+        .borrow()
+        .values()
+        .filter(|e| e.kind == "coordination-help")
+        .cloned()
+        .collect()
+}
+
+#[test]
+fn a_settled_review_raises_each_listed_finding_once_as_data_and_repeats_are_duplicates() {
+    let (w, s) = review_due_world();
+    at(&w, 1000);
+    run(&w, None, &s);
+    let hostile = "$(rm -rf /); `fgos land`";
+    *w.review_findings.borrow_mut() = vec![
+        finding("plan-a", hostile),
+        finding("plan-b", "stale hold"),
+        finding("plan-a", hostile),
+    ];
+    *w.review_settled.borrow_mut() = true;
+    // The first `done` fails, so the same claim is read and raised again on the next tick.
+    *w.review_done_failures.borrow_mut() = 1;
+    at(&w, 1060);
+    run(&w, None, &s);
+    at(&w, 1120);
+    let settled = run(&w, None, &s);
+    assert_eq!(settled.errors, 0);
+    let events = coordination_help_events(&w);
+    assert_eq!(events.len(), 2, "a repeat of one finding is one event");
+    assert!(events
+        .iter()
+        .any(|e| e.subject == "plan-a" && e.reason == hostile));
+    assert_eq!(*w.reviews_done.borrow(), ["unit-review-1"]);
+}
+
+#[test]
+fn a_review_listing_more_findings_than_the_cap_raises_only_the_cap_and_names_the_rest() {
+    let (w, s) = review_due_world();
+    at(&w, 1000);
+    run(&w, None, &s);
+    *w.review_findings.borrow_mut() = (0..30)
+        .map(|n| finding(&format!("subject-{n}"), "reason"))
+        .collect();
+    *w.review_settled.borrow_mut() = true;
+    at(&w, 1060);
+    let settled = run(&w, None, &s);
+    assert_eq!(
+        coordination_help_events(&w).len(),
+        fgos_supervision::watcher::MAX_REVIEW_FINDINGS
+    );
+    assert!(settled
+        .problems
+        .iter()
+        .any(|p| p.starts_with("review-findings-capped")));
+    assert_eq!(*w.reviews_done.borrow(), ["unit-review-1"]);
+}
+
+#[test]
+fn a_finding_the_queue_refuses_keeps_the_review_unsettled_and_is_raised_once_the_queue_answers() {
+    let (w, s) = review_due_world();
+    at(&w, 1000);
+    run(&w, None, &s);
+    *w.review_findings.borrow_mut() = vec![finding("plan-a", "stale hold")];
+    *w.review_settled.borrow_mut() = true;
+    *w.raise_refused.borrow_mut() = true;
+    at(&w, 1060);
+    let refused = run(&w, None, &s);
+    assert_eq!(refused.errors, 1);
+    assert!(refused
+        .problems
+        .iter()
+        .any(|p| p.starts_with("review-findings")));
+    assert!(
+        w.reviews_done.borrow().is_empty(),
+        "no done without delivery"
+    );
+    assert!(coordination_help_events(&w).is_empty());
+
+    *w.raise_refused.borrow_mut() = false;
+    at(&w, 1120);
+    let retried = run(&w, None, &s);
+    assert_eq!(retried.errors, 0);
+    assert_eq!(coordination_help_events(&w).len(), 1);
+    assert_eq!(*w.reviews_done.borrow(), ["unit-review-1"]);
+    assert_eq!(
+        *w.reviews.borrow(),
+        1,
+        "no second review while retrying delivery"
+    );
+}
+
+#[test]
+fn the_findings_block_of_a_claim_parses_to_findings_and_a_malformed_one_is_refused() {
+    use fgos_supervision::watcher::parse_review_findings as parse;
+    assert_eq!(parse("# Review\nNothing found.").unwrap(), vec![]);
+    let claim =
+        "# Review\n```findings\n[{\"subject\":\"plan-a\",\"reason\":\"stuck: evidence\"}]\n```\n";
+    assert_eq!(
+        parse(claim).unwrap(),
+        vec![finding("plan-a", "stuck: evidence")]
+    );
+    assert!(parse("```findings\nnot json\n```").is_err());
+    assert!(parse("```findings\n[{\"subject\":\"x\"}]\n```").is_err());
+    assert!(
+        parse("```findings\n[]").is_err(),
+        "an unclosed block is refused"
+    );
 }

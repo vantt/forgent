@@ -1943,6 +1943,38 @@ fn a_confined_queue_read_and_a_multi_id_handled_go_through_the_request_socket() 
 }
 
 #[test]
+fn a_confined_worker_without_a_request_socket_reads_plans_and_queue_locally() {
+    let scene = Scene::new("confined-reads", WATCHER_CONFIG);
+    for verb in ["plans", "queue"] {
+        let out = scene
+            .command(&["supervisor", verb, "--json"])
+            .env("FGOS_CONFINED", "1")
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{verb}: {}", text(&out));
+        let printed: Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert!(
+            printed["data"]
+                .get(if verb == "plans" { "plans" } else { "events" })
+                .is_some(),
+            "{verb}: {printed}"
+        );
+    }
+    // A write verb still has no door without a socket.
+    let out = scene
+        .command(&["supervisor", "handled", "a1", "--json"])
+        .env("FGOS_CONFINED", "1")
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    assert!(
+        text(&out).contains("request-socket-unavailable"),
+        "{}",
+        text(&out)
+    );
+}
+
+#[test]
 fn a_confined_refusal_keeps_the_sockets_code_and_session_stop_is_asked_the_same_way() {
     let scene = Scene::new("confined-stop", WATCHER_CONFIG);
     let socket = scene.root.join("head.sock");

@@ -31,12 +31,18 @@ publishes that text at the path the Convention door (`fgos convention path
 --kind report`) resolves for this Unit's periodic-review report, then records
 completion. Do not create another report or escape confinement to write in
 the repository.
-For every actionable finding, raise exactly one event through
-`fgos supervisor raise --kind coordination-help --ref <subject> --reason "<reason-code>: <finding and evidence>"`.
-Use a stable descriptive reason code, an exact subject and evidence pointers;
-do not duplicate an already-open finding. Record raise refusals in the report
-and return a blocked or failed claim when a required finding cannot be raised;
-never claim successful completion without delivery. If no finding exists,
-report that with the read evidence and limitations. Never append
-`fgos.review.done` yourself:
-the watcher records it only after the Unit settles successfully.
+List every actionable finding in one fenced block at the end of that summary, labelled `findings`: a JSON
+array of objects with a `subject` (the exact record, plan or event it concerns) and a `reason` (a stable
+descriptive reason code, then the finding and its evidence pointers). Example:
+
+````
+```findings
+[{"subject": "<subject>", "reason": "<reason-code>: <finding and evidence>"}]
+```
+````
+
+The watcher raises each listed finding on the supervision queue as a `coordination-help` event, once, up to a fixed
+cap; you cannot raise, so do not run `fgos supervisor raise`. List only findings not already open on
+`fgos supervisor queue --json`. Return a blocked claim if you could not examine a source you needed. If no finding
+exists, omit the block and report that with the read evidence and limitations. Never append `fgos.review.done`
+yourself: the watcher records it only after its findings are raised.

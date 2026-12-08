@@ -3635,12 +3635,21 @@ impl watcher::Review for HostReview {
         let Some(id) = data["unitRunId"].as_str().filter(|id| !id.is_empty()) else {
             return failed();
         };
-        let Some(report) = data["results"]
+        let claim = data["results"]
             .as_array()
             .and_then(|results| results.last())
-            .and_then(|result| result["runResult"]["agentClaim"]["summary"].as_str())
+            .map(|result| &result["runResult"]["agentClaim"]);
+        // A blocked or failed claim means the unit could not deliver what it found.
+        if claim.is_some_and(|c| matches!(c["status"].as_str(), Some("blocked" | "failed"))) {
+            return failed();
+        }
+        let Some(report) = claim
+            .and_then(|c| c["summary"].as_str())
             .filter(|text| !text.trim().is_empty())
         else {
+            return failed();
+        };
+        let Ok(findings) = watcher::parse_review_findings(report) else {
             return failed();
         };
         let slug = format!("periodic-review-{id}");
@@ -3668,7 +3677,10 @@ impl watcher::Review for HostReview {
             report.as_bytes(),
         )
         .map_err(|e| e.to_string())?;
-        Ok(Settled(id.to_owned()))
+        Ok(Settled {
+            unit_run_id: id.to_owned(),
+            findings,
+        })
     }
 
     fn done(&self, started_at: i64, unit_run_id: &str) -> Result<(), String> {
@@ -5217,7 +5229,10 @@ mod tests {
         // Another start's log never settles this one.
         std::fs::write(log_dir.join("review-2000.log"), "stderr only\n").unwrap();
 
-        let Settled(id) = review.settled(1000, false).unwrap() else {
+        let Settled {
+            unit_run_id: id, ..
+        } = review.settled(1000, false).unwrap()
+        else {
             panic!("the log's JSON object settles the run");
         };
         assert_eq!(id, "review-unit-1");
@@ -5261,11 +5276,24 @@ mod tests {
             r#"{"outcome":"fail","unitRunId":"bad"}"#,
             r#"{"outcome":"pass"}"#,
             r#"{"outcome":"pass","unitRunId":"without-report"}"#,
+            r#"{"outcome":"pass","unitRunId":"b","results":[{"runResult":{"agentClaim":{"status":"blocked","summary":"could not deliver"}}}]}"#,
+            r#"{"outcome":"pass","unitRunId":"m","results":[{"runResult":{"agentClaim":{"summary":"```findings\nnot json\n```"}}}]}"#,
         ] {
             std::fs::write(&own_log, format!("noise\n{answer}\n")).unwrap();
             assert_eq!(review.settled(1000, false).unwrap(), Failed);
             assert!(!own_log.exists(), "a failed review removes its log");
         }
+
+        // The claim's fenced findings block comes back as the settled review's findings.
+        let listing = json!({"outcome": "pass", "unitRunId": "review-unit-2",
+            "results": [{"runResult": {"agentClaim": {"summary":
+                "# Review\n```findings\n[{\"subject\":\"plan-a\",\"reason\":\"stuck: x\"}]\n```"}}}]});
+        std::fs::write(&own_log, format!("{listing}\n")).unwrap();
+        let Settled { findings, .. } = review.settled(1000, false).unwrap() else {
+            panic!("a claim with a findings block settles");
+        };
+        assert_eq!(findings.len(), 1);
+        assert_eq!(findings[0].subject, "plan-a");
 
         // A crash with no JSON stays running inside the bound and fails past it.
         std::fs::write(&own_log, "thread panicked\n").unwrap();
