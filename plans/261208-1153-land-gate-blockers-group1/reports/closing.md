@@ -22,9 +22,9 @@ Status: the code of every phase except the land-machine steps is on branch `land
 - `reports/disk-sweep-measure.md`, `reports/head-target-budget.md` live sizes, `reports/idle-lead-live-proof.md`.
 - The one-time `fgos git recover` and the rc activation of phases 1, 2, 8, 14.
 
-## Known test state on this machine (stripped worktree, loaded machine)
+## Known test state on this machine (stripped worktree, no supervisor)
 
-Narrow proofs of each phase pass. A wide run of six packages ended with 16 failing tests: five pass when run alone (load), `owners` passes on main but not in this stripped worktree, `session_rotation_hook` fails on an untouched worktree at the main tip, and the rest (`cli_tests` run_* group, `authority_render_check`) were not rerun alone and are suspected environmental. A run-tests case about a stray process in its temp dir also failed with and without the watchdog fix and was not investigated.
+See `land-machine-handoff.md` for the steps. Final runs on the branch tip: `cargo test --workspace` 5523 passed, 9 failed (8 pass with the target directory set through `CARGO_TARGET_DIR`; `session_rotation_hook` also fails on an untouched worktree at the main tip). `npm test` 91 failed of 6689: four were this branch's (census and a Git declaration, fixed in b1655811a1; two rule-set start tests, pass after), about 75 were the `test/rust-host` group, which passes alone (90 of 91, 1 skip). A run-tests case about a stray process in its temp dir failed with and without the watchdog fix and was not investigated. The full `npm test` was not rerun end to end after the fixes.
 
 ## Debt to open as backlog rows (the secretary opens them)
 
