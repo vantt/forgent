@@ -1905,6 +1905,123 @@ fn tend_heads(root: &Path, records: &[keeper::Input], raise: &dyn keeper::Raise)
             raise_tending_failure(raise, "login-refresh", &account, &code);
         }
     }
+    nudge_idle_heads(root, &heads, raise);
+}
+
+/// Seconds an idle head's mail must wait, and a nudge must stay unanswered, before the next step:
+/// `watcher.sessionIdleLimit` periods of `watcher.idleIntervalSec`. A limit of 0 turns the wake off.
+fn idle_limit_sec(root: &Path) -> i64 {
+    config_int(root, "watcher.sessionIdleLimit", 0).saturating_mul(config_int(
+        root,
+        "watcher.idleIntervalSec",
+        900,
+    ))
+}
+
+/// Wakes the live heads whose mail sat unread while their pane is idle, through the mailbox's own nudge: never text
+/// of the watcher's own. Each head's history (nudges asked, when) is kept under `.fgos/runtime/keeper`, and
+/// [`watcher::idle_nudge_step`] decides what one tick does. A head with no mail forgets its history; one whose
+/// two nudges went unanswered raises one event. Best-effort: an unreadable mailbox or identity leaves the heads.
+fn nudge_idle_heads(root: &Path, heads: &BTreeSet<String>, raise: &dyn keeper::Raise) {
+    use wake::StopSession;
+    let limit = idle_limit_sec(root);
+    if limit <= 0 {
+        return;
+    }
+    let Ok(fgos_dir) = super::mailbox_root::mailbox_fgos_dir(None, root) else {
+        return;
+    };
+    let Ok(loaded) = super::mailbox_config::project_limits(&fgos_dir) else {
+        return;
+    };
+    let Ok(Some(_)) = fgos_mailbox::record::Record::read_existing(&fgos_dir, &loaded.limits) else {
+        return;
+    };
+    let Ok(record) = fgos_mailbox::record::Record::open(&fgos_dir) else {
+        return;
+    };
+    let versions = super::mailbox_verbs::version_sources(loaded.hook.hook.max_read_bytes);
+    let nudge = super::mailbox_verbs::system_nudge(&versions);
+    let history_file = state_dir(root, "keeper").join("idle-nudges.json");
+    let mut history = read_json(&history_file)
+        .and_then(|v| v.as_object().cloned())
+        .unwrap_or_default();
+    let before = history.clone();
+    let now = now_secs();
+    let stamp = fgos_mailbox_core::Timestamp::from_millis(u64::try_from(now).unwrap_or(0) * 1000);
+    for role in heads {
+        let Some((persona, name)) = head_target(role) else {
+            continue;
+        };
+        let Some(key) = role_holder(root, role)
+            .ok()
+            .flatten()
+            .and_then(|holder| holder.ids?.cli_session)
+            .and_then(|cli| fgos_mailbox_core::WriterKey::new(cli.id).ok())
+        else {
+            continue;
+        };
+        let kept = history.get(role).and_then(|v| {
+            Some(watcher::IdleNudge {
+                tries: u32::try_from(v["tries"].as_u64()?).ok()?,
+                last: v["last"].as_i64()?,
+            })
+        });
+        let Ok(age) = fgos_mailbox::verbs::pending_age_secs(
+            &record,
+            &key,
+            fgos_mailbox::record::Wait::Try,
+            stamp,
+            &loaded.limits,
+        ) else {
+            continue;
+        };
+        // The pane is read only for a head with mail old enough to need a wake.
+        let activity = if age.is_some_and(|a| i64::try_from(a).unwrap_or(i64::MAX) >= limit) {
+            HostStop {
+                root: root.to_path_buf(),
+            }
+            .activity(persona, name)
+        } else {
+            wake::Activity::Unknown
+        };
+        let (step, next) = watcher::idle_nudge_step(
+            kept,
+            activity,
+            age.map(|a| i64::try_from(a).unwrap_or(i64::MAX)),
+            now,
+            limit,
+        );
+        match step {
+            watcher::IdleNudgeStep::Leave => {}
+            watcher::IdleNudgeStep::Nudge => {
+                // What the nudge came to is not read: an unanswered nudge is what the next step handles.
+                let _ = fgos_mailbox::verbs::renudge(
+                    &record,
+                    &key,
+                    fgos_mailbox::record::Wait::Try,
+                    stamp,
+                    &loaded.limits,
+                    &versions,
+                    &nudge,
+                );
+            }
+            watcher::IdleNudgeStep::Raise => {
+                raise_tending_failure(raise, "idle-nudge", role, &format!("unread-mail-{now}"))
+            }
+        }
+        match next {
+            Some(n) => history.insert(role.clone(), json!({"tries": n.tries, "last": n.last})),
+            None => history.remove(role),
+        };
+    }
+    if history != before {
+        let _ = write_json(
+            &state_dir(root, "keeper"),
+            "idle-nudges.json",
+            &Value::Object(history),
+        );
+    }
 }
 
 /// Every running head of this project: those Identity lists as holding a `head:` role here (the source
@@ -2167,6 +2284,23 @@ fn sweep_worktrees(main: &Path) -> Result<(), String> {
         );
     }
     Ok(())
+}
+
+/// The `session-idle` rows whose session has been silent for `silent_sec`: the definition raises a row for every
+/// session with recent activity, dated at its newest activity, so the row exists only once the silence has lasted
+/// that long, and a session that works again and falls silent again is a new row. Other rows pass untouched; a row
+/// whose instant cannot be read is dropped, since silence cannot be told.
+fn keep_silent_sessions(rows: Vec<watcher::Row>, now: i64, silent_sec: i64) -> Vec<watcher::Row> {
+    rows.into_iter()
+        .filter(|row| {
+            row.kind != "session-idle"
+                || row
+                    .ts
+                    .as_deref()
+                    .and_then(fgos_host_runtime::civil_time::parse_rfc3339_millis)
+                    .is_some_and(|millis| now - millis / 1000 >= silent_sec)
+        })
+        .collect()
 }
 
 fn open_queue(root: &Path) -> Result<Queue, CategorisedRefusal> {
@@ -2440,6 +2574,7 @@ impl watcher::Definitions for QueryDefinitions {
             pace_rows_of(&answer)
         } else {
             rows_of(&answer)
+                .map(|rows| keep_silent_sessions(rows, now_secs(), idle_limit_sec(&self.root)))
         }
     }
 
@@ -5106,6 +5241,36 @@ mod tests {
         assert_eq!(
             raised.0.borrow().as_slice(),
             ["disk-sweep failed: first-list-failed"]
+        );
+    }
+
+    #[test]
+    fn a_session_idle_row_exists_only_after_the_silence_has_lasted_and_other_rows_pass() {
+        let row = |kind: &str, ts: Option<&str>| watcher::Row {
+            kind: kind.into(),
+            reason: String::new(),
+            next_command: String::new(),
+            subject: Some("s1".into()),
+            ts: ts.map(str::to_owned),
+            unmeasured: false,
+        };
+        // 2026-12-08T10:00:00Z is 1796724000; the session was last active then.
+        let active_at = "2026-12-08T10:00:00.000Z";
+        let rows = |ts| {
+            vec![
+                row("session-idle", ts),
+                row("plan-ready", Some("not a time")),
+            ]
+        };
+        let kinds = |rows: Vec<watcher::Row>| rows.into_iter().map(|r| r.kind).collect::<Vec<_>>();
+        let just_under = keep_silent_sessions(rows(Some(active_at)), 1_796_724_000 + 3599, 3600);
+        assert_eq!(kinds(just_under), ["plan-ready"]);
+        let lasted = keep_silent_sessions(rows(Some(active_at)), 1_796_724_000 + 3600, 3600);
+        assert_eq!(kinds(lasted), ["session-idle", "plan-ready"]);
+        // A row whose instant cannot be read cannot be told silent.
+        assert_eq!(
+            kinds(keep_silent_sessions(rows(None), 1_796_724_000 + 9999, 3600)),
+            ["plan-ready"]
         );
     }
 

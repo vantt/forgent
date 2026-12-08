@@ -114,6 +114,65 @@ pub fn inbox(
     Ok(inbox_text(bound.then_some(items.as_slice()), limits))
 }
 
+/// How long `key` has had mail it has not drained, in whole seconds, read in one hold that changes nothing; `None`
+/// when nothing is pending for its current generation. `Err` carries the record-error text.
+pub fn pending_age_secs(
+    record: &Record,
+    key: &WriterKey,
+    wait: Wait,
+    now: Timestamp,
+    limits: &Limits,
+) -> Result<Option<u64>, String> {
+    let held = record
+        .hold(wait, now, limits, |state, _| {
+            Reported::unchanged(state.oldest_pending_since(key))
+        })
+        .map_err(|error| record_error_text(error.code()))?;
+    Ok(held
+        .value
+        .value
+        .map(|since| now.as_millis().saturating_sub(since.as_millis()) / 1000))
+}
+
+/// Nudges the head of `key` again for the mail it has not drained: the send that recorded the mail nudged once, and
+/// that nudge is never repeated while the mail is pending, so a nudge that did not reach the pane would otherwise
+/// stay lost. `None` when nothing is pending or the key is not bound; otherwise what the nudge came to, through the
+/// same version gate and channels as a send. The caller decides when a retry is due and how often.
+pub fn renudge(
+    record: &Record,
+    key: &WriterKey,
+    wait: Wait,
+    now: Timestamp,
+    limits: &Limits,
+    versions: &VersionSources,
+    nudge: &dyn Nudge,
+) -> Result<Option<NudgeReport>, String> {
+    let held = record
+        .hold(wait, now, limits, |state, _| {
+            let target = state
+                .oldest_pending_since(key)
+                .and_then(|_| state.binding(key))
+                .map(|binding| (binding.cli.clone(), binding.head.clone()));
+            Reported::unchanged(target)
+        })
+        .map_err(|error| record_error_text(error.code()))?;
+    let Some((cli, head)) = held.value.value else {
+        return Ok(None);
+    };
+    Ok(nudge_target(
+        &NudgeTarget {
+            effective_wake: true,
+            to_nudge: TestedClis::embedded().nudge_clis().contains(&cli),
+            outstanding: false,
+            cli: &cli,
+            key,
+            head: &head,
+        },
+        versions,
+        nudge,
+    ))
+}
+
 /// One head of the record, as a caller that addresses heads sees it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HeadView {
