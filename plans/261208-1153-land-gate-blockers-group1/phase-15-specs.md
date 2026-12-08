@@ -1,5 +1,7 @@
 # Phase 15: Specs record the settled behaviour
 
+Parked: first part written (disk-floor refusal, head budget, lead start refusal); the sweep, seat holder, land formats, land gate environment and idle wake specs wait for phases 8, 9, 10, 12-14; lifts: lead
+
 Capability: documentation. Definition of Done question 6: a settled fact goes into the exact area spec, and a settled
 decision narrative into its decision-history section. One writer for the four specs, after the code is settled, so no
 phase edits a spec while another does.
