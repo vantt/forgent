@@ -68,3 +68,18 @@ Verified in `packages/supervision/rust/src/land.rs` that `check_tests` runs befo
 
 - `cargo fmt -- packages/supervision/rust/src/land.rs packages/supervision/rust/tests/land.rs`: exit 0.
 - `cargo test -p fgos-supervision --test land`: 147 passed, 0 failed, 0 ignored.
+
+## Probe test reads the machine's global config (a_harness_probe_that_does_not_record...)
+
+Status: BLOCKED on isolation; no test edit made.
+
+Cause chain, read from source. The test passes in this confined worktree (1 passed), where HOME holds no global config, so the red land run was not reproduced here.
+
+- `probes::probe_one_account` (apps/fgos/src/wiring/dispatch_subs/probes.rs:468) pins the test's `cfg` as `runner_config` and calls `execute_assignment`.
+- `execute_assignment` (packages/execution/engine/src/assignment_runner/execute.rs:386-390) gives the legality check a `load_runner_config` closure. It reaches `read_snapshot` (apps/fgos/src/wiring/dispatch_decide.rs, `fn read_snapshot`): project over GLOBAL over standard.
+- The global layer is `<home>/.fgos/config.yaml`. Home comes from `home_from_os` (packages/holder-lock/rust/src/state_root.rs:55): env `HOME`, else `USERPROFILE`. No other env var or path selects it.
+- A machine whose global config defines modelPolicies for gemini only leaves openai with no standard cell, so `tier-cell-missing` (packages/seat-binding/rust/src/rank.rs:289) fires before the `host-unavailable` path.
+
+Isolation: dispatch_subs/tests.rs has no HOME or global-config helper. The only existing one is `hermetic` in apps/fgos/src/wiring/unit_run_host/tests/run_unit.rs:34, which re-runs the test in a child process with a scratch HOME. It is `pub(super)` to that module and tied to a bwrap/git scratch. In-process `set_var("HOME")` would race parallel tests. Reaching `hermetic` needs a write outside this scope; a second helper was forbidden.
+
+needsWrites: apps/fgos/src/wiring/unit_run_host/tests/run_unit.rs (line 34, visibility) and apps/fgos/src/wiring/unit_run_host/tests/mod.rs (re-export to dispatch_subs tests).
