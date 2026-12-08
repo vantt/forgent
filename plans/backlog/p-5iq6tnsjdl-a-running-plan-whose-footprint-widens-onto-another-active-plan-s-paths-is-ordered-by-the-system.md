@@ -23,4 +23,4 @@ Owner 2026-11-26 16:12: the rule should tell the kinds of file apart. A file tha
 
 # Disposition
 
-Dropped 2026-12-08: superseded by the owner's later decision D1 of `ds-yf3vnbidi6` (2026-11-26 23:11): overlap warns at ready and at admission, conflicts are met at land. Evidence and a fresh count (0 hand-written-source conflicts in 525 merges since D1): `plans/261208-1153-p2-small-faults-group3/reports/overlap-disposition.md`. Reopen with that count as the baseline if hand-written conflicts become frequent.
+Dropped 2026-12-08: superseded by the owner's later decision in `ds-yf3vnbidi6` (2026-11-26 23:11): overlap warns at ready and at admission, conflicts are met at land. Evidence and a fresh count (0 hand-written-source conflicts in 525 merges since that decision): `plans/261208-1153-p2-small-faults-group3/reports/overlap-disposition.md`. Reopen with that count as the baseline if hand-written conflicts become frequent.
