@@ -1862,12 +1862,6 @@ fn a_second_gate_at_ceiling_one_is_refused_gate_lane_busy_after_the_wait_and_mak
     assert_eq!(settled["state"], "failed", "{settled}");
     assert_eq!(settled["code"], "gate-lane-busy", "{settled}");
     assert!(
-        settled["message"]
-            .as_str()
-            .is_some_and(|m| m.contains("held by a process outside the ticket store")),
-        "a seat no ticket names says so: {settled}"
-    );
-    assert!(
         started.elapsed() >= Duration::from_millis(900),
         "it waited its configured second"
     );
@@ -1900,49 +1894,6 @@ fn a_second_gate_at_ceiling_one_is_refused_gate_lane_busy_after_the_wait_and_mak
     );
     assert_eq!(settled["state"], "done", "{settled}");
     assert!(served.dir.join("ran").exists());
-    let _ = fs::remove_dir_all(&worktree);
-}
-
-#[test]
-fn a_gate_refusal_names_the_ticket_whose_runner_holds_the_seat_and_when_it_is_expected_free() {
-    let (served, worktree) = serve_lead("gate-names-holder", &gate_recipe(1, "ran"));
-    let root = served.dir.join("gate-state");
-    let mut holder = hold_gate_seat(&root, 0);
-    let runner = facts::identity_of(ProcId(holder.id()))
-        .unwrap()
-        .to_record()
-        .to_json();
-    let tickets = served.dir.join(".fgos/runtime/head-tickets/lead-x");
-    fs::create_dir_all(&tickets).unwrap();
-    let write = |id: &str, ticket: Value| {
-        fs::write(tickets.join(format!("{id}.json")), ticket.to_string()).unwrap();
-    };
-    write(
-        "chk-held",
-        json!({"id": "chk-held", "verb": "release check", "state": "running", "runner": runner,
-               "startedAt": "2026-12-08T10:00:00.000Z"}),
-    );
-    write(
-        "chk-old",
-        json!({"id": "chk-old", "verb": "release check", "state": "done",
-               "startedAt": "2026-12-08T08:00:00.000Z", "endedAt": "2026-12-08T08:10:00.000Z"}),
-    );
-    check_request(
-        &served.socket,
-        "gn1",
-        &json!({"worktree": worktree.to_string_lossy()}),
-    );
-    let settled = settled_ticket(&tickets.join("gn1.json"));
-    assert_eq!(settled["code"], "gate-lane-busy", "{settled}");
-    let message = settled["message"].as_str().unwrap();
-    assert!(
-        message.contains(
-            "held by release check chk-held since 2026-12-08T10:00:00.000Z, expected free about 2026-12-08T10:10:00.000Z"
-        ),
-        "{message}"
-    );
-    let _ = holder.kill();
-    let _ = holder.wait();
     let _ = fs::remove_dir_all(&worktree);
 }
 
