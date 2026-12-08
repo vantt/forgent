@@ -1,7 +1,7 @@
 ---
 id: p-24dxhwq7zr
 title: "Councils cost many tokens because they are unstable, not because they think much: seats fail, the run is resumed or reopened, and finished seats run again (workflow/runner, priority high; owner observation 2026-11-17, to be proven by measurement)"
-status: proposed
+status: done
 priority: P1
 area: workflow
 created: 2026-11-17
