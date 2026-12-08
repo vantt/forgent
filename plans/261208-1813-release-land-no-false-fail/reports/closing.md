@@ -1,0 +1,40 @@
+# Closing report: release-land-no-false-fail
+
+Branch `release-land-no-false-fail`, not landed. Land, `fgos release check` and the rc are left to fg-server2.
+
+## Criteria
+
+| # | Mark | Result | Evidence |
+|---|---|---|---|
+| 1 | core | NOT MET, open | `reports/holder-lock-round-13.md`: the 1033 phase 2 report proved no cause; 20/20 under load, but the warm-up run failed with the original symptom (about 20/21). Needs coordination-help to the owner of the holder-lock fix. |
+| 2 | core -> debt-ok (owner agreed 2026-12-08) | Debt | `reports/git-timeout-cause.md`: not reproducible at host load 30-110 (0.15-2.6 s over 10 runs); a refusal already names its step. Row stays open for the next real occurrence. |
+| 3 | core | Met | `test/distribution/native-addon.test.mjs` already owned the virgin-directory proof; one retry assertion added (second stage into the emptied directory). Placed there, not in `release-tree.test.mjs`, to keep one owning proof. |
+| 4 | core | Met | commit `67ea5177e6`: `leftover_reports` retired; test `a_plan_land_that_turns_done_commits_only_the_named_paths_and_leaves_untracked_report_siblings_untracked` (retired: `a_plan_land_that_turns_done_lands_and_names_the_untracked_files_under_its_reports_only`). |
+| 5 | debt-ok | Met | commit `6eb2986d1c`: scratch-root guard in `timer.rs`; the cause was a guard gap only. macOS `/private/tmp` forms are not covered (named debt). |
+| 6 | core | Partly | Rows closed or annotated (below). Full gate for fg-server2; local results below. |
+
+## Row dispositions
+
+- `p-em5ihsb2mq`: done (`67ea5177e6`).
+- `p-mkhfs6wwbx`: done (`6eb2986d1c`).
+- `p-7ww4jlg745`: open, diagnosis and numbers recorded (`8b7a435363`).
+- `p-7pkr6ojufv`: open, evidence recorded (`15032c5f6e`).
+
+Commit hashes are branch hashes and may change at land.
+
+## Local test results (integrated tree, this machine)
+
+See the "Local results" section appended below.
+
+## For fg-server2
+
+1. `fgos release check --worktree <path of this branch>`.
+2. `fgos land --paths` naming `plans/261208-1813-release-land-no-false-fail/**` plus the four rows and `changelog.d/261208-1813-release-land-no-false-fail-*.md` (the new rule: reports land only because the directory glob is named).
+3. rc build through the plan's host step.
+4. Expected overlaps at land: `packages/supervision/rust/src/land.rs`, its test and the supervision spec (plans 1033 phase 5 and 1153 phase 12).
+5. `packages/git/contracts/mutation-census.v1.json` was regenerated for the changed sources; re-regenerate it if the land rebases onto changed files.
+
+## Unresolved
+
+- Holder-lock round 13 cause (criterion 1).
+- A shared cargo target dir between the main checkout and a worktree let a build in main hide this branch's `Host.scratch_roots` field until sources were touched; worth a row if it recurs.

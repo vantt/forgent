@@ -19,3 +19,7 @@ The cause is proven (acquire returns before the gate is gone, or observe misread
 # Notes
 
 Evidence log: .fgos/runtime/head-tickets/lead-forgent-261124-1853-confinemen/c-9788-1796666887530.log around line 21352. Related to p-llul5d2tzw (tests that fail only under full-suite load).
+
+# Progress
+
+Plan 261208-1813-release-land-no-false-fail, phase 1 (reports/holder-lock-round-13.md, commit 15032c5f6e on branch release-land-no-false-fail): the full-gate-green-under-load phase 2 report proved no cause. 20 of 20 passes under load, but a warm-up run failed with the original symptom (round 3, gate pid already gone: Absent), so it is about 20 of 21. Row stays open; the cause needs a coordination-help to the owner of the holder-lock fix.
