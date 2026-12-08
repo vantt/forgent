@@ -20,3 +20,6 @@ Floor 20 GiB, head budget 15 GiB. The head budget is the standard default alread
 
 ## Phase 10 done (owner answered Q2: option A)
 `land.regenerate` in `.fgos/config.yaml` now ends with `&& cargo fmt --all` and rewrites `apps/**/*.rs`, `packages/**/*.rs`, `test/**/*.rs`; `test/**/*.rs` was added to its `when` globs. The edit is committed on this branch rather than written by `fgos config patch`, because the owner answered A and tracked `.fgos` files are skip-worktree in a worktree. Proof: `test/config/land-regenerate-formats-rust.test.mjs` (2 cases, pass). Also refreshed the committed `@fgos:doc` line of `watcher.sessionIdleLimit` to the new standard text, which the idle-wake change had left stale (`committed-config-render` was red and would have refused the land).
+
+## Correction to phase 7
+The lead-start check no longer runs `git fetch`: a raw Git spawn outside the driver was an undeclared site in the mutation census (`git-mutation-census` was red). It now reads the last known origin tip, which the clone's own fetches keep fresh; the door spawns no Git. Limit: a plan claimed on origin seconds ago and not yet fetched is not seen. The census file was regenerated (the land regenerates it too).

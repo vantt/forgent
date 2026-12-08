@@ -209,9 +209,8 @@ export function defaultThisMachine(projectRoot) {
 }
 
 /**
- * The text of `plans/<dir>/plan.md` at the origin tip of the trunk, or null when the origin tip has no such plan. The
- * origin is refreshed first (a refused or unreachable fetch leaves the last known origin tip); a tip that cannot be
- * read at all throws.
+ * The text of `plans/<dir>/plan.md` at the last known origin tip of the trunk (the tip the last fetch of this clone saw;
+ * this door spawns no Git of its own), or null when that tip has no such plan. A tip that cannot be read at all throws.
  */
 export async function defaultReadOriginPlan({ projectRoot, dir }) {
   const { createGitInspect, gitPortOptions } = await import('../git/inspect.mjs');
@@ -219,7 +218,6 @@ export async function defaultReadOriginPlan({ projectRoot, dir }) {
   const trunk = inspect.resolveTrunk();
   if (trunk.kind !== 'known') throw new Error('the trunk of this project is not known');
   const branch = String(trunk.value).replace(/^refs\/heads\//, '');
-  spawnSync('git', ['-C', projectRoot, 'fetch', '--quiet', 'origin', branch], { encoding: 'utf8', timeout: 20_000 });
   const revision = inspect.resolveCommit({ name: `refs/remotes/origin/${branch}` });
   const [read] = inspect.pathsAtRevision({ revision, paths: [[...Buffer.from(`plans/${dir}/plan.md`)]], maxBlobBytes: 4 * 1024 * 1024 });
   if (read?.value.kind === 'present') return Buffer.from(read.value.bytes).toString('utf8');
