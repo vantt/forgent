@@ -1,0 +1,1 @@
+{"name":"council-retry-share","requires":["fgos.run.attempt"],"minSample":2,"query":{"kind":["fgos.run.attempt"],"by":["fgos.fallback"],"agg":["count","sum:gen_ai.usage.input_tokens","sum:fgos.duration"]}}
