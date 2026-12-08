@@ -48,7 +48,12 @@ None of the owned files (fgos-lead skill, domains/coding/AGENTS.md, the clippy b
 | `cargo test -p fgos-agent-protocol` and `-p fgos-session-host --test typed_wake` (same env) | all passed |
 | `test/config/committed-config-render.test.mjs` | passed; `.fgos/config.yaml` schema validation was skipped (no fgos host binary on this checkout) |
 
+## Gate under the current release
+
+- What was run: the command the gate expands to for this branch (`cargo test -p fgos-agent-protocol -p fgos-session-host -p fgos-supervision`) in the clean env; every test of the three changed crates passed.
+- What was not shown: a land that actually runs the gate under the activated release. The land door cannot be run from this machine, a land is not allowed here, and `fgos config check` reads only the main project's config, so the new config could not be validated by the host. `{crates}` expansion and skip-when-no-crate ship in the active release and have their own tests; the gate takes effect when fg-server2 lands this branch. Until the fixed land door is released, land `.fgos/config.yaml` as part of the branch land, not as a paths land.
+
 ## Not done
 
-- The full `npm test` and `cargo test --workspace` were not run here; only the owning tests above.
-- "The gate runs with the current release" is not proved here: the new gate only takes effect once the config lands, and the fixed land door ships with the next release. Until then the active release still refuses the `.fgos/config.yaml` paths land; land this branch as a branch land with the footprint above.
+- `fgos config patch` refusal `comment-would-be-lost` was not investigated.
+- The full `npm test` and `cargo test --workspace` were not run; only the three changed crates and the clippy of the whole workspace.
