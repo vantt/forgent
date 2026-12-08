@@ -1949,6 +1949,226 @@ fn raise_tending_failure(raise: &dyn keeper::Raise, rule: &str, subject: &str, c
     let _ = raise.raise(&decision, now_secs());
 }
 
+/// The shortest time a delivered worktree must have been untouched before the sweep removes it.
+const SWEEP_IDLE_FLOOR_SECS: u64 = 3600;
+
+type SweepStep<'a> = (&'static str, Box<dyn Fn() -> Result<(), String> + 'a>);
+
+/// The disk sweep of the tick. Finished and dead land candidates and leftover release-check checkouts are freed on
+/// every tick, since nothing uses them; the shared and head build targets are trimmed and delivered worktrees are
+/// removed only while free disk is under `cleanup.diskFreeFloorGb`. Every step is best-effort: a failure raises one
+/// `disk-sweep` event naming the step and its code, and the next step still runs. The sweep owns no deletion of its
+/// own: each step calls the door that already frees its kind of leftover.
+fn tend_disk(root: &Path, raise: &dyn keeper::Raise) {
+    let main = fgos_git::main_checkout_root(root)
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| root.to_path_buf());
+    let mut steps: Vec<SweepStep<'_>> = vec![
+        ("candidates", Box::new(|| sweep_candidates(&main))),
+        ("check-checkouts", Box::new(|| sweep_check_checkouts(&main))),
+    ];
+    if below_disk_floor(&main) {
+        steps.push(("targets", Box::new(|| sweep_targets(&main))));
+        steps.push(("worktrees", Box::new(|| sweep_worktrees(&main))));
+    }
+    run_sweep_steps(raise, steps);
+}
+
+fn run_sweep_steps(raise: &dyn keeper::Raise, steps: Vec<SweepStep<'_>>) {
+    for (name, step) in steps {
+        if let Err(code) = step() {
+            raise_tending_failure(raise, "disk-sweep", name, &format!("{name}-{code}"));
+        }
+    }
+}
+
+/// Whether free disk under `main` is under `cleanup.diskFreeFloorGb`; an unknown reading or no floor is never below.
+fn below_disk_floor(main: &Path) -> bool {
+    let floor = config_value(main, "cleanup.diskFreeFloorGb")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(0);
+    let free = fgos_process::facts::disk_space(main).map(|d| d.free_bytes);
+    fgos_process::facts::capacity_hold_from(None, 0, free, floor).is_some()
+}
+
+/// Frees the finished land chains of this writer and of writers proven dead, and the gate candidates whose
+/// builder is gone, through the git driver's two doors.
+fn sweep_candidates(main: &Path) -> Result<(), String> {
+    let Some((driver, repo)) = GitDriver::open_at(main).map_err(|e| e.cause)? else {
+        return Ok(());
+    };
+    let (state, _) = fgos_holder_lock::state_root();
+    let own = super::git_incidents::own_writer();
+    let dead = super::git_incidents::writer_is_dead(&state);
+    let chains = driver.free_retained_land_chains(&repo, &own, &dead);
+    let gates = driver.free_dead_gate_candidates(&repo, &own);
+    chains.map(|_| ())?;
+    gates.map(|_| ()).map_err(|e| e.cause)
+}
+
+/// Runs one `fgos worktree ...` verb in process, from the main checkout.
+fn run_worktree_words(main: &Path, words: &[&str]) -> Result<(), String> {
+    let os_words: Vec<std::ffi::OsString> = words.iter().map(std::ffi::OsString::from).collect();
+    let mut request =
+        super::worktree::project_worktree_request(&os_words).map_err(|r| r.message)?;
+    if let super::worktree::WorktreeRequest::Remove { cwd, .. } = &mut request {
+        *cwd = main.to_path_buf();
+    }
+    super::worktree::run(&request)
+        .map(|_| ())
+        .map_err(|refusal| refusal.message)
+}
+
+/// Removes leftover release-check checkouts and settles dead release tickets, through the release reaper.
+fn sweep_check_checkouts(main: &Path) -> Result<(), String> {
+    let linked = fgos_run_supervisor::head_request::linked_worktree_roots(main);
+    let report =
+        fgos_run_supervisor::head_request::reap_release_checkouts(main, &linked, &|path, tip| {
+            fgos_run_supervisor::head_request::remove_check_checkout(
+                &|words| run_worktree_words(main, words),
+                path,
+                tip,
+            )
+        });
+    match report.errors.first() {
+        Some(_) => Err("reap-failed".to_owned()),
+        None => Ok(()),
+    }
+}
+
+/// Trims every kept build target through the shared trim door.
+fn sweep_targets(main: &Path) -> Result<(), String> {
+    let trimmed = super::worktree::trim_land_target(main);
+    let failed = |state: &Value| {
+        state["state"]
+            .as_str()
+            .is_some_and(|s| s.starts_with("failed"))
+    };
+    let any_failed = failed(&trimmed)
+        || ["releaseTarget", "seatTarget"]
+            .iter()
+            .any(|k| failed(&trimmed[*k]))
+        || trimmed["headTargets"]
+            .as_array()
+            .is_some_and(|heads| heads.iter().any(failed));
+    if any_failed {
+        Err("trim-failed".to_owned())
+    } else {
+        Ok(())
+    }
+}
+
+/// The newest sign of use of a linked worktree: the checkout directory, its link file, and the registration's
+/// `HEAD` and `index` (a commit, a checkout or a staging all rewrite one of them).
+fn worktree_last_activity(path: &Path) -> Option<SystemTime> {
+    let mtime = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
+    let mut newest = mtime(path)?;
+    let link_file = path.join(".git");
+    let admin = std::fs::read_to_string(&link_file)
+        .ok()
+        .and_then(|text| {
+            text.trim()
+                .strip_prefix("gitdir:")
+                .map(|d| d.trim().to_owned())
+        })
+        .map(PathBuf::from);
+    let mut probes = vec![link_file];
+    if let Some(admin) = admin {
+        probes.extend([admin.join("HEAD"), admin.join("index"), admin]);
+    }
+    for probe in probes {
+        if let Some(t) = mtime(&probe) {
+            newest = newest.max(t);
+        }
+    }
+    Some(newest)
+}
+
+/// Whether a linked worktree may be offered to the removal door: it has been untouched for `idle`, and no live
+/// session of this machine holds a checkout in it. A fresh worktree still sits at the trunk tip and so looks
+/// delivered; age is what keeps a worktree that was just made.
+fn worktree_is_idle_and_unheld(
+    last_activity: Option<SystemTime>,
+    now: SystemTime,
+    idle: std::time::Duration,
+    path: &Path,
+    live_clones: &[PathBuf],
+) -> bool {
+    let Some(last) = last_activity else {
+        return false;
+    };
+    let old_enough = now.duration_since(last).is_ok_and(|age| age >= idle);
+    old_enough && !live_clones.iter().any(|clone| clone.starts_with(path))
+}
+
+/// The checkouts of this machine's sessions that are not proven dead.
+fn live_session_clones() -> Vec<PathBuf> {
+    role_holders()
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|s| !matches!(s.liveness, fgos_identity::Liveness::Remote))
+        .filter_map(|s| s.clone)
+        .map(PathBuf::from)
+        .collect()
+}
+
+/// Removes the delivered, clean, idle linked worktrees under `<project>-worktrees/` through the delivered-removal
+/// door (`worktree remove --delivered-to <trunk> --discard-ignored`). The door keeps what is undelivered, dirty or
+/// used by a process; a kept worktree is left, never forced. Release-check checkouts belong to their reaper.
+fn sweep_worktrees(main: &Path) -> Result<(), String> {
+    let Some((driver, repo)) = GitDriver::open_at(main).map_err(|e| e.cause)? else {
+        return Ok(());
+    };
+    let TrunkFact::Known { trunk, .. } = driver.resolve_trunk(&repo, None).map_err(|e| e.cause)?
+    else {
+        return Ok(());
+    };
+    let Some(name) = main.file_name().and_then(|n| n.to_str()) else {
+        return Ok(());
+    };
+    let Some(holder) = main.parent().map(|p| p.join(format!("{name}-worktrees"))) else {
+        return Ok(());
+    };
+    let holder = std::fs::canonicalize(&holder).unwrap_or(holder);
+    let ttl_days = config_value(main, "cleanup.leafTtlDays")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(0);
+    let idle = std::time::Duration::from_secs(SWEEP_IDLE_FLOOR_SECS.max(ttl_days * 86_400));
+    let live = live_session_clones();
+    let now = SystemTime::now();
+    let mut linked = fgos_run_supervisor::head_request::linked_worktree_roots(main);
+    linked.sort();
+    for path in linked {
+        let kept_apart = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_none_or(|n| n.starts_with("release-check-"));
+        let canonical = std::fs::canonicalize(&path).unwrap_or_else(|_| path.clone());
+        if kept_apart || canonical.parent() != Some(holder.as_path()) {
+            continue;
+        }
+        if !worktree_is_idle_and_unheld(worktree_last_activity(&path), now, idle, &canonical, &live)
+        {
+            continue;
+        }
+        // A refusal is the door keeping the worktree (undelivered, dirty, in use): not a failure of the sweep.
+        let _ = run_worktree_words(
+            main,
+            &[
+                "worktree",
+                "remove",
+                &path.to_string_lossy(),
+                "--delivered-to",
+                trunk.as_str(),
+                "--discard-ignored",
+                "--json",
+            ],
+        );
+    }
+    Ok(())
+}
+
 fn open_queue(root: &Path) -> Result<Queue, CategorisedRefusal> {
     let clone = super::event_store_clone::open(root)
         .map_err(|f| refused(f.reason, f.detail))?
@@ -2582,6 +2802,7 @@ fn run_wake(
             wake::Trigger { trigger, subject },
         );
         tend_heads(root, &snapshot.read.borrow(), &queue);
+        tend_disk(root, &queue);
         outcome
     })
 }
@@ -3646,6 +3867,7 @@ fn tend_on_tick(root: &Path, queue: &Queue) {
     if keeper::Snapshot::read(&snapshot).is_ok() {
         tend_heads(root, &snapshot.read.borrow(), queue);
     }
+    tend_disk(root, queue);
 }
 
 fn tick_json(r: &watcher::TickReport) -> Value {
@@ -4856,6 +5078,60 @@ impl OperationProvider for SupervisionProvider {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    struct Raised(RefCell<Vec<String>>);
+    impl keeper::Raise for Raised {
+        fn raise(&self, decision: &keeper::Decision, _now: i64) -> Result<(), String> {
+            self.0.borrow_mut().push(decision.reason.clone());
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_failing_sweep_step_raises_one_event_and_the_next_step_still_runs() {
+        let raised = Raised(RefCell::new(Vec::new()));
+        let ran = Cell::new(false);
+        let steps: Vec<SweepStep<'_>> = vec![
+            ("first", Box::new(|| Err("list-failed".to_owned()))),
+            (
+                "second",
+                Box::new(|| {
+                    ran.set(true);
+                    Ok(())
+                }),
+            ),
+        ];
+        run_sweep_steps(&raised, steps);
+        assert!(ran.get());
+        assert_eq!(
+            raised.0.borrow().as_slice(),
+            ["disk-sweep failed: first-list-failed"]
+        );
+    }
+
+    #[test]
+    fn a_fresh_or_session_held_worktree_is_never_offered_for_removal_but_an_old_free_one_is() {
+        let now = SystemTime::now();
+        let hour = std::time::Duration::from_secs(SWEEP_IDLE_FLOOR_SECS);
+        let path = Path::new("/w/lead-a");
+        let old = Some(now - hour * 2);
+        assert!(worktree_is_idle_and_unheld(old, now, hour, path, &[]));
+        // Just made: it sits at the trunk tip, so it looks delivered, and only its age keeps it.
+        assert!(!worktree_is_idle_and_unheld(
+            Some(now),
+            now,
+            hour,
+            path,
+            &[]
+        ));
+        // Unreadable activity is not idle.
+        assert!(!worktree_is_idle_and_unheld(None, now, hour, path, &[]));
+        // A live session with its checkout inside the worktree holds it.
+        let held = [PathBuf::from("/w/lead-a/sub")];
+        assert!(!worktree_is_idle_and_unheld(old, now, hour, path, &held));
+        let other = [PathBuf::from("/w/lead-b")];
+        assert!(worktree_is_idle_and_unheld(old, now, hour, path, &other));
+    }
 
     #[cfg(unix)]
     #[test]
