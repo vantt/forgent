@@ -1515,6 +1515,19 @@ impl Lander<'_> {
             .map_err(|e| refuse("land-request-invalid", e.to_string()))
     }
 
+    /// Like `matches_any`, but a literal `.fgos/` entry in `globs` matches its store path: the commit door
+    /// selects the named store files with this rule, so what it will commit must leave the baseline's dirt.
+    fn matches_any_including_store(
+        &self,
+        path: &str,
+        globs: &[String],
+    ) -> Result<bool, LandRefusal> {
+        let scope = fgos_write_scope::canonicalize_all(globs)
+            .map_err(|e| refuse("land-request-invalid", e.to_string()))?;
+        fgos_write_scope::matches_including_store(path.as_bytes(), &scope)
+            .map_err(|e| refuse("land-request-invalid", e.to_string()))
+    }
+
     /// Footprint judgment: a tracked `.fgos/` file passes only when the footprint lists it literally.
     /// A regenerated file is judged as before: a store path never passes.
     fn in_footprint(&self, path: &str, footprint: &[String]) -> Result<bool, LandRefusal> {
@@ -3851,7 +3864,7 @@ impl Lander<'_> {
         // The named paths are already modified: they are what this land commits, not pre-existing dirt.
         let mut others = Vec::new();
         for entry in std::mem::take(&mut baseline.dirty) {
-            if !self.matches_any(&entry.0, writes)? {
+            if !self.matches_any_including_store(&entry.0, writes)? {
                 others.push(entry);
             }
         }
