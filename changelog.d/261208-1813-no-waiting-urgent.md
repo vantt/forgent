@@ -1,0 +1,1 @@
+- Fixed: the rule that an urgent (`P0`) item is never given to a busy lead is now pinned by tests on the admission order (a `P0` plan takes the free lane first, waits under a named hold when none is free and is taken by the next `lane-freed`, and a busy or unknown-activity lead is never typed into or stopped); no code path hands an item to an existing lead.

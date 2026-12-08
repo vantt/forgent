@@ -221,7 +221,7 @@ past `secretary.help.staleMinutes` makes the secretary take the work over.
 - `fgos supervisor raise` puts a coordination event on the queue; `fgos metrics record` records coordination evidence
   and `fgos metrics prune` clears settled evidence.
 - `fgos run` is for one urgent chore only, never plan work (a lead's).
-- An urgent item is never given to a busy lead; it waits for a free lane. There is no yield: stopping a lead frees no lane.
+- An urgent item is never given to a busy lead; it waits for a free lane (`docs/platform/supervision/spec.md`, section 1.2). There is no yield: stopping a lead frees no lane.
 - Reach a session by mailbox (`../_shared/head-mail.md`), SendMessage (peers), or, for a stuck one, the pane.
 - Work your confinement refuses (an account probe, a full-suite run, a host build, a read of a private store) goes to
   the unconfined `lead:SUPERVISOR` session on the same machine: find it with `fgos identity resolve lead:SUPERVISOR`
