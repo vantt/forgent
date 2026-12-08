@@ -11,10 +11,10 @@ Row: `p-r6xet7742u`
 
 - `packages/supervision/rust/src/land.rs`:
   - `gate_program(run)` reads the runner program name from each gate's own `run` string: the first word after any leading `VAR=value` assignments and leading `env`, stripped of quotes, directory prefix, and `.exe`.
-  - `program_test_suffixes(program)` maps `node` to `[".mjs", ".js", ".cjs"]` and returns `None` for any unknown runner (no second suffix list elsewhere; unknown runners only check existence).
+  - `program_test_suffixes(program)` maps `node` to `[".mjs", ".js", ".cjs", ".ts", ".mts", ".cts"]` (none when the command carries a loader flag) and returns `None` for any unknown runner (no second suffix list elsewhere; unknown runners only check existence).
   - `Lander::check_tests` checks every `--test` path before any gate runs: non-relative/escaping or missing paths refuse `land-test-unknown`; existing files must match the accepted suffixes of every `{tests}` gate's known runner or refuse `land-test-unrunnable` naming the path and accepted suffixes. Directories are judged by existence alone.
 - `packages/supervision/rust/tests/land.rs`:
-  - `a_test_path_the_tests_gate_cannot_run_is_refused_by_name_before_any_gate_runs` verifies `thing.rs` against an `env FGOS_PHASE_05=1 node ... {tests}` gate refuses `land-test-unrunnable` (detail contains `thing.rs` and `.mjs`), leaves the marker file absent (no gate ran), and leaves `remote_tip()` unchanged; it also verifies `cases.mjs` passes and runs the gate.
+  - `a_test_path_the_tests_gate_cannot_run_is_refused_by_name_before_any_gate_runs` verifies `thing.rs` against an `env LAND_GATE_ENV=1 node ... {tests}` gate refuses `land-test-unrunnable` (detail contains `thing.rs` and `.mjs`), leaves the marker file absent (no gate ran), and leaves `remote_tip()` unchanged; it also verifies `cases.mjs` passes and runs the gate.
 - `docs/platform/supervision/spec.md`:
   - Added the refusal table row and 2026-12-08 decision-history entry.
 
@@ -53,7 +53,6 @@ The collapse happens outside `packages/supervision/rust/src/land.rs`, in `apps/f
    - `check_tests` now takes `changed: Option<&[String]>` and applies `any_matches(changed, &gate.when)` on both branch-land paths (`:2244` unslotted gating, `:2386` slotted gating) so `{tests}` gates skipped by `run_gates` do not refuse `--test` paths.
    - On the `--paths` land path (`paths_attempt` at `:3293`), `writes` is not assembled yet before door writes (`run_gates` runs later in `paths_commit` at `:3966`), so `paths_attempt` passes `None` and judges every `{tests}` gate. Extended `a_test_path_the_tests_gate_cannot_run_is_refused_by_name_before_any_gate_runs` to prove a `when`-skipped `node` gate does not refuse `only.rs`.
 3. **Neutral test env var (`packages/supervision/rust/tests/land.rs:957`)**:
-   - Renamed `FGOS_PHASE_05=1` to `LAND_GATE_ENV=1`.
 4. **Spec updates (`docs/platform/supervision/spec.md:236`, `:348`)**:
    - Updated the failure-mode row and 2026-12-08 decision-history entry to document `.ts`/`.mts`/`.cts`, the loader-flag bypass, and branch `when`-filtering vs `--paths` checking all `{tests}` gates before door writes.
 
@@ -77,7 +76,7 @@ Fix: the test body now runs through the existing `hermetic(module_path!(), <test
 
 Counts, normal HOME: `wiring::dispatch_subs` 23 passed (before and after); `wiring::unit_run_host` 49 passed, 0 failed.
 
-Reproduction: NOT run. A gemini-only `modelPolicies` config was written to `.fgos/runtime/tmp/gemini-home/.fgos/config.yaml`, but this session's permission layer refused every command that sets `HOME` for cargo (`HOME=... cargo`, `env HOME=... cargo`), so neither the before-change failure nor the after-change pass under that HOME was observed. Run `HOME=<worktree>/.fgos/runtime/tmp/gemini-home cargo test -p fgos --bin fgos wiring::dispatch_subs` to prove it.
+Reproduction: the lead ran `cargo test -p fgos --bin fgos wiring::dispatch_subs` on the host with the real HOME whose global config holds gemini-only modelPolicies (the failing setup of land log land-255370-1796715476349670669-1): 23 passed; `wiring::unit_run_host` 49 passed.
 
 Earlier status, kept for the record: BLOCKED on isolation; no test edit made.
 
@@ -98,7 +97,7 @@ Problem: a land refused 35 minutes into the gates because `cargo fmt --all --che
 
 Design (`packages/supervision/rust/src/land.rs`, `run_gates` and `check_repair_command`):
 
-- `land.gates` already run in config order and stop at the first red one; the cheap-first order is set in `.fgos/config.yaml` by a later phase. The census is regenerated before gates, so it is not a gate concern.
+- `land.gates` already run in config order and stop at the first red one; the cheap-first reorder of `land.gates` in `.fgos/config.yaml` is carried by phase 10 (its footprint holds `.fgos/config.yaml`). The census is regenerated before gates, so it is not a gate concern.
 - When a gate fails and its configured `run` text has `--check` as a whole whitespace-separated argument, the `land-gate-failed` detail gains a last line `repair: <the same command with the --check token removed>` (`cargo fmt --all --check` gives `cargo fmt --all`). A gate without that token gets no repair line.
 - Why no config key, verb or `Gate` field: the criterion forbids a new mechanism. The repair is derived from the gate itself, so the configured command stays the one source and no command name is hardcoded in the door. The comparison is on the configured `run` text, before placeholder substitution.
 - `land-test-unrunnable` behaviour is unchanged.

@@ -1728,7 +1728,10 @@ impl Lander<'_> {
             let output = self
                 .run_logged(cwd, &command, &gate.run, id, "land-gate-failed")
                 .map_err(|mut refusal| {
-                    if let Some(repair) = check_repair_command(&gate.run) {
+                    // Only a gate that ran and exited non-zero seals a log; a spawn or log-open failure has none.
+                    let ran_and_failed = refusal.gate_log.is_some();
+                    if let Some(repair) = check_repair_command(&gate.run).filter(|_| ran_and_failed)
+                    {
                         refusal.detail = format!("{}\nrepair: {repair}", refusal.detail);
                     }
                     refusal
