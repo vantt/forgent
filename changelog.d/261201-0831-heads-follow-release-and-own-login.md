@@ -1,3 +1,0 @@
-- Changed: running heads move onto a newly activated release at their next idle point, by a rotation with reason `release` that starts the successor from the active release.
-- Fixed: a shared Claude login renewed by the host is pushed into every running head's private home, so one renewal no longer logs out the other heads.
-- Added: `fgos session list` shows each head's leased account and activation, and `fgos session rotate` takes `--reason` (soft, hard, manual, release or login; default manual).

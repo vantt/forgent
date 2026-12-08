@@ -1127,6 +1127,7 @@ mod tests {
                     home: self.home.clone(),
                     uid: 0,
                     xdg_config_home: None,
+                    state_root: self.home.join(".local/state/fgos"),
                     tool_dirs: Vec::new(),
                     herdr_env: Vec::new(),
                 },

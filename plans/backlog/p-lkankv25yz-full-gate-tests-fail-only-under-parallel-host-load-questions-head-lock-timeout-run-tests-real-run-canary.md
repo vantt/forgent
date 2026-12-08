@@ -1,7 +1,7 @@
 ---
 id: p-lkankv25yz
 title: Full-gate tests fail only under parallel host load (questions_head lock timeout, run-tests real-run, canary)
-status: done
+status: proposed
 priority: P2
 area: event-store
 created: 2026-12-03

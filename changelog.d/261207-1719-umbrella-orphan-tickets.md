@@ -1,0 +1,1 @@
+- Fixed: a release or release-check run whose final ticket write hit a full disk no longer leaves its ticket `running` for as long as its supervisor lives; the write is retried and, if it still fails, kept and stored by the next `request result` read.

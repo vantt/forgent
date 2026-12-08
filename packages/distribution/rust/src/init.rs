@@ -2176,11 +2176,35 @@ pub fn repair_workspace(start_dir: &Path) -> Result<(), InitError> {
     let lock = ActivationLockGuard::acquire(&workspace_root)?;
     cleanup_stale_activation_tmp_files(&installation_dir);
 
+    let pin_path = workspace_root.join(PIN_FILE_RELATIVE);
+    let pinned_digest = read_tracked_pin(&pin_path)
+        .present()
+        .map(|p| p.project_runtime.artifact_digest);
     let release_tag = recorded_release_tag(
-        read_tracked_pin(&workspace_root.join(PIN_FILE_RELATIVE)),
+        read_tracked_pin(&pin_path),
         &current_activation,
         &target_digest,
     );
+
+    // The pin moves only for a release the pin or a tag already names; a repair
+    // back to a local build leaves the committed pin and records why in the
+    // activation instead.
+    let names_pin =
+        pinned_digest.as_deref() == Some(target_digest.as_str()) || release_tag.is_some();
+    let (update_pin, override_reason) = if names_pin {
+        (true, None)
+    } else {
+        (
+            false,
+            Some(
+                current_activation
+                    .pin_override_reason
+                    .as_deref()
+                    .filter(|_| is_self_verify)
+                    .unwrap_or(LOCAL_BUILD_UPGRADE_REASON),
+            ),
+        )
+    };
 
     publish_and_tail(PublishArgs {
         workspace_root: &workspace_root,
@@ -2189,9 +2213,9 @@ pub fn repair_workspace(start_dir: &Path) -> Result<(), InitError> {
         manifest: &manifest,
         previous_artifact_digest: None,
         tracked_pin: None,
-        update_pin: true,
+        update_pin,
         release_tag: release_tag.as_deref(),
-        pin_override_reason: None,
+        pin_override_reason: override_reason,
         _lock: &lock,
     })
 }

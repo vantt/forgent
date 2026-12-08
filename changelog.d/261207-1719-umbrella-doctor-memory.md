@@ -1,0 +1,1 @@
+- Fixed: `fgos doctor` no longer exceeds 4 GB of memory on a large event store; the store status read no longer builds the list of every concurrent event pair (peak 0.7 GB, `events read` output unchanged).

@@ -1249,6 +1249,32 @@ fn with_slot_held<T>(
 }
 
 #[test]
+fn recovering_a_land_past_its_wait_ceiling_refuses_merge_slot_busy_after_waiting_the_ceiling() {
+    let f = Fixture::new();
+    let candidate = abandoned_land(&f, "abandoned");
+    // The holder keeps the slot well past the ceiling: recovery waits the ceiling, then refuses as with no wait.
+    let (outcome, released, returned) = with_slot_held(&f, 2_500, || {
+        let started = std::time::Instant::now();
+        let r = f
+            .driver
+            .recover_land_within(&f.repo, vec![], "fixture", "abandoned", 600);
+        (r.err().map(|e| (e.cause, e.retryable)), started.elapsed())
+    });
+    let (busy, waited) = outcome;
+    assert_eq!(busy, Some(("merge-slot-busy".to_string(), true)));
+    assert!(
+        waited >= std::time::Duration::from_millis(600),
+        "recovery gave up before its ceiling: {waited:?}"
+    );
+    assert!(returned < released, "recovery outlasted the holder");
+    assert!(candidate.exists(), "the refused attempt stays pending");
+    // Once the holder is gone the same attempt settles.
+    f.driver
+        .recover_land_within(&f.repo, vec![], "fixture", "abandoned", 0)
+        .unwrap();
+}
+
+#[test]
 fn settling_an_abandoned_land_waits_for_a_held_merge_slot_and_answers_busy_at_once_with_no_wait() {
     let f = Fixture::new();
     let candidate = abandoned_land(&f, "abandoned");
@@ -1688,4 +1714,269 @@ fn a_land_whose_read_tree_fails_is_reported_recovery_required_not_reconciled() {
         candidate,
         "the ref moved"
     );
+}
+
+fn no_gate_leftovers(f: &Fixture) {
+    let left = fs::read_dir(f.main.join(".fgos/runtime/git-candidates"))
+        .map(|d| d.count())
+        .unwrap_or(0);
+    assert_eq!(left, 0, "no candidate directory remains");
+    assert_eq!(git(&f.main, &["worktree", "list"]).lines().count(), 1);
+    assert!(
+        wal::Wal::open(&f.repo)
+            .unwrap()
+            .active(wal::WAL_SCAN_BOUND)
+            .unwrap()
+            .is_empty(),
+        "no WAL chain remains"
+    );
+}
+
+// Why no existing test proves it: every land candidate was built under the target's merge slot,
+// so no test could build one while another writer holds that slot or check it leaves no chain.
+#[test]
+fn gate_candidate_needs_no_slot_and_leaves_no_chain() {
+    let f = Fixture::new();
+    let dest = fgos_git::RefName::parse(&f.request.destination).unwrap();
+    let slot = f.driver.acquire_merge_slot(&f.repo, &dest, 0).unwrap();
+    let gate = f
+        .driver
+        .gate_candidate(&f.repo, &f.request, "fixture", "gate-one")
+        .unwrap();
+    assert!(gate
+        .worktree
+        .starts_with(f.main.join(".fgos/runtime/git-candidates")));
+    assert_eq!(gate.source, f.request.source);
+    assert_eq!(gate.target, f.request.target);
+    assert_eq!(
+        git(&gate.worktree, &["rev-parse", "HEAD"]),
+        gate.candidate,
+        "the candidate is checked out for the gates"
+    );
+    assert_eq!(
+        git(&gate.worktree, &["rev-parse", "HEAD^{tree}"]),
+        gate.tree
+    );
+    let tree = gate.tree.clone();
+    drop(gate);
+    drop(slot);
+    no_gate_leftovers(&f);
+    let s = f
+        .driver
+        .prepare_land(
+            &f.repo,
+            vec![],
+            &f.request,
+            "fixture",
+            "same-merge",
+            &wal::OsFileSystem,
+            0,
+        )
+        .unwrap();
+    assert_eq!(
+        s.candidate().unwrap().tree,
+        tree,
+        "the gate saw the tree a land builds"
+    );
+}
+
+// Why no existing test proves it: the undeclared-conflict refusal was only observed through
+// `prepare_land`; the unslotted builder must refuse the same way and clean up its worktree.
+#[test]
+fn gate_candidate_refuses_an_undeclared_conflict() {
+    let f = Fixture::new();
+    fs::write(f.main.join("a"), "target disagrees\n").unwrap();
+    git(&f.main, &["commit", "-qam", "target disagreement"]);
+    let mut request = f.request.clone();
+    request.target = git(&f.main, &["rev-parse", "HEAD"]);
+    let error = f
+        .driver
+        .gate_candidate(&f.repo, &request, "fixture", "gate-conflict")
+        .err()
+        .unwrap();
+    assert_eq!(error.cause, "land-conflict-aborted");
+    no_gate_leftovers(&f);
+}
+
+// Why no existing test proves it: gate candidates were only dropped clean; a gate that leaves untracked
+// files must still end with the worktree removed, by the Git door and not by a hand-rolled clean.
+#[test]
+fn gate_candidate_with_untracked_gate_output_is_removed_on_drop() {
+    let f = Fixture::new();
+    let gate = f
+        .driver
+        .gate_candidate(&f.repo, &f.request, "fixture", "gate-junk")
+        .unwrap();
+    fs::write(gate.worktree.join("junk.tmp"), "x").unwrap();
+    fs::create_dir(gate.worktree.join("out")).unwrap();
+    fs::write(gate.worktree.join("out/x"), "x").unwrap();
+    drop(gate);
+    no_gate_leftovers(&f);
+}
+
+// Why no existing test proves it: a discard under an inherited GIT_DIR / GIT_WORK_TREE (a land started from
+// a git hook) must never act on that repository. The environment is set only inside a child process, so
+// no other test of this binary sees it.
+#[test]
+fn discarding_a_gate_candidate_never_acts_on_the_repository_the_environment_names() {
+    const OTHER: &str = "FGOS_GATE_ENV_OTHER";
+    if let Some(other) = std::env::var_os(OTHER) {
+        let f = Fixture::new();
+        let gate = f
+            .driver
+            .gate_candidate(&f.repo, &f.request, "fixture", "gate-env")
+            .unwrap();
+        fs::write(gate.worktree.join("junk.tmp"), "x").unwrap();
+        std::env::set_var("GIT_DIR", Path::new(&other).join(".git"));
+        std::env::set_var("GIT_WORK_TREE", &other);
+        drop(gate);
+        std::env::remove_var("GIT_DIR");
+        std::env::remove_var("GIT_WORK_TREE");
+        no_gate_leftovers(&f);
+        return;
+    }
+    let other = std::env::temp_dir().join(format!("fgos-gate-env-other-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&other);
+    fs::create_dir(&other).unwrap();
+    git(&other, &["init", "-q", "--initial-branch=trunk"]);
+    git(&other, &["config", "user.name", "Other"]);
+    git(&other, &["config", "user.email", "other@example.invalid"]);
+    fs::write(other.join("tracked"), "t\n").unwrap();
+    git(&other, &["add", "."]);
+    git(&other, &["commit", "-qm", "other"]);
+    fs::write(other.join("precious"), "keep\n").unwrap();
+    fs::write(other.join("tracked"), "edited\n").unwrap();
+    let mut child = Command::new(std::env::current_exe().unwrap());
+    child.args([
+        "--exact",
+        "discarding_a_gate_candidate_never_acts_on_the_repository_the_environment_names",
+        "--test-threads=1",
+    ]);
+    child.env(OTHER, &other);
+    let out = child.output().unwrap();
+    let kept = (
+        fs::read_to_string(other.join("precious")).ok(),
+        fs::read_to_string(other.join("tracked")).ok(),
+    );
+    let _ = fs::remove_dir_all(&other);
+    assert!(
+        out.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(
+        kept,
+        (Some("keep\n".into()), Some("edited\n".into())),
+        "the other repository is untouched"
+    );
+}
+
+// Why no existing test proves it: a crash or kill during a gate never runs the drop, and a gate candidate has
+// no recorded operation, so nothing could free it. The sweep frees it only once its builder is proven dead.
+#[test]
+fn a_gate_candidate_whose_builder_died_is_freed_and_a_live_builders_is_not() {
+    let f = Fixture::new();
+    let gate = f
+        .driver
+        .gate_candidate(&f.repo, &f.request, "fixture", "gate-crash")
+        .unwrap();
+    fs::write(gate.worktree.join("junk.tmp"), "x").unwrap();
+    let candidate = gate.worktree.clone();
+    // A kill never runs the drop.
+    std::mem::forget(gate);
+    let alive = f
+        .driver
+        .free_dead_gate_candidates(&f.repo, "fixture")
+        .unwrap();
+    assert!(alive.freed.is_empty() && alive.kept.is_empty(), "{alive:?}");
+    assert!(candidate.exists(), "the builder is this live process");
+    // The same record, naming a process that has exited.
+    let mut child = Command::new("true").spawn().unwrap();
+    let dead_pid = child.id();
+    child.wait().unwrap();
+    let owners = f.main.join(".git/fgos/git/gate-owners");
+    let record = fs::read_dir(&owners)
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    let mut json: serde_json::Value = serde_json::from_slice(&fs::read(&record).unwrap()).unwrap();
+    json["pid"] = dead_pid.into();
+    fs::write(&record, serde_json::to_vec(&json).unwrap()).unwrap();
+    let swept = f
+        .driver
+        .free_dead_gate_candidates(&f.repo, "fixture")
+        .unwrap();
+    assert_eq!(swept.freed.len(), 1, "{swept:?}");
+    assert!(swept.kept.is_empty(), "{swept:?}");
+    assert!(!record.exists(), "the owner record goes with it");
+    no_gate_leftovers(&f);
+}
+
+/// Forgets a gate candidate as a kill would, then rewrites its owner record to name an exited process
+/// and `target`.
+fn killed_gate_with_target(f: &Fixture, id: &str, target: &str) -> (PathBuf, PathBuf) {
+    let gate = f
+        .driver
+        .gate_candidate(&f.repo, &f.request, "fixture", id)
+        .unwrap();
+    let candidate = gate.worktree.clone();
+    std::mem::forget(gate);
+    let mut child = Command::new("true").spawn().unwrap();
+    let dead_pid = child.id();
+    child.wait().unwrap();
+    let record = fs::read_dir(f.main.join(".git/fgos/git/gate-owners"))
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    let mut json: serde_json::Value = serde_json::from_slice(&fs::read(&record).unwrap()).unwrap();
+    json["pid"] = dead_pid.into();
+    json["gateTarget"] = target.into();
+    fs::write(&record, serde_json::to_vec(&json).unwrap()).unwrap();
+    (candidate, record)
+}
+
+// Why no existing test proves it: a recorded tip is read back from a file at sweep time, so a value that is
+// not a tip must never reach `git reset` as an option; the candidate stays, named as kept.
+#[test]
+fn a_dead_gate_candidate_whose_recorded_tip_is_not_a_tip_is_kept_and_git_never_sees_it() {
+    let f = Fixture::new();
+    let (candidate, record) = killed_gate_with_target(&f, "gate-bad-tip", "--hard");
+    let swept = f
+        .driver
+        .free_dead_gate_candidates(&f.repo, "fixture")
+        .unwrap();
+    assert!(swept.freed.is_empty(), "{swept:?}");
+    assert_eq!(swept.kept.len(), 1, "{swept:?}");
+    assert!(candidate.exists() && record.exists());
+}
+
+// Why no existing test proves it: an owner record outlives its directory when a discard removed the checkout
+// but not the record; the sweep removes such a record and reports nothing for a candidate already freed.
+#[test]
+fn the_sweep_removes_an_owner_record_whose_candidate_is_gone_and_a_second_sweep_reports_nothing() {
+    let f = Fixture::new();
+    let tip = f.request.target.clone();
+    let (candidate, record) = killed_gate_with_target(&f, "gate-orphan", &tip);
+    let first = f
+        .driver
+        .free_dead_gate_candidates(&f.repo, "fixture")
+        .unwrap();
+    assert_eq!(first.freed.len(), 1, "{first:?}");
+    assert!(!candidate.exists() && !record.exists());
+    // The leftover of a discard that removed the checkout but not its record.
+    fs::write(&record, b"{}").unwrap();
+    let second = f
+        .driver
+        .free_dead_gate_candidates(&f.repo, "fixture")
+        .unwrap();
+    assert!(
+        second.freed.is_empty() && second.kept.is_empty(),
+        "{second:?}"
+    );
+    assert!(!record.exists(), "the orphan record is removed");
 }

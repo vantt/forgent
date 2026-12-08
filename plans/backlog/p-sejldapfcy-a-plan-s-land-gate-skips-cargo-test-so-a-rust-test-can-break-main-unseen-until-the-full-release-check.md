@@ -1,7 +1,7 @@
 ---
 id: p-sejldapfcy
 title: A plan's land gate skips cargo test, so a Rust test can break main unseen until the full release check
-status: done
+status: proposed
 priority: P2
 area: supervision
 created: 2026-12-03

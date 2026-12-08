@@ -179,11 +179,14 @@ export function identityHolder(role, projectRoot) {
  * Returns `{ claim: 'claimed' | 'ours' }`; a refusal throws `HeadStartError` with the route's own code
  * (`held-other-machine:<host>`, `held-claimed:<planner>`, a publish refusal).
  */
+// The claim waits for the merge slot up to the land door's busy ceiling (15 min) per git step; the child must outlive that wait.
+const CLAIM_PLANNER_TIMEOUT_MS = 16 * 60_000;
+
 export function defaultClaimPlanner({ projectRoot, discussionDir = null, row = null, planner }) {
   const [flag, item] = row !== null ? ['--row', row] : ['--discussion', discussionDir];
   const { bin } = resolveActiveHostBin();
   if (!bin) throw new HeadStartError('planner-claim-unavailable', 'no fgos host binary found to claim the planner input');
-  const res = spawnSync(bin, ['internal', 'claim-planner', flag, item, '--planner', planner, '--json'], { cwd: projectRoot, env: routeEnv(), encoding: 'utf8', timeout: 120_000 });
+  const res = spawnSync(bin, ['internal', 'claim-planner', flag, item, '--planner', planner, '--json'], { cwd: projectRoot, env: routeEnv(), encoding: 'utf8', timeout: CLAIM_PLANNER_TIMEOUT_MS });
   if (res.error) throw new HeadStartError('planner-claim-unavailable', `the planner claim did not run: ${res.error.message}`);
   let answer = null;
   try { answer = JSON.parse(String(res.stdout ?? '').trim().split('\n').at(-1)); } catch { /* the exit code is the answer */ }

@@ -120,9 +120,10 @@ pub fn project_id_row(state_root: &Path, root: &Path, host: &Path) -> RowOutcome
 /// The crate's judgement of the shared directory, folded fresh from the clone's log (`shared::read_view`
 /// writes no cache, so the warnings stay current whatever the cache holds). Passes with the counts; warns on
 /// dropped events, on entries of another project than this clone's and on a machine shown by its id because
-/// another machine has its handle. A clone with no project id or no store passes: no shared directory yet.
-pub fn shared_directory_row(root: &Path) -> RowOutcome {
-    let Ok((project, main_root)) = project::project_at(root, root) else {
+/// another machine has its handle. Signatures are checked against `state_root` (this machine's id, key and
+/// pins), never the clone root. A clone with no project id or no store passes: no shared directory yet.
+pub fn shared_directory_row(state_root: &Path, root: &Path) -> RowOutcome {
+    let Ok((project, main_root)) = project::project_at(state_root, root) else {
         return row(true, "no shared directory yet");
     };
     let unreadable = |refusal: Refusal| {
@@ -136,7 +137,7 @@ pub fn shared_directory_row(root: &Path) -> RowOutcome {
         Ok(None) => return row(true, "no shared directory yet"),
         Err(refusal) => return unreadable(refusal),
     };
-    let view = match shared::read_view(root, &main_root, log.as_ref()) {
+    let view = match shared::read_view(state_root, &main_root, log.as_ref()) {
         Ok(view) => view,
         Err(refusal) => return unreadable(refusal),
     };
@@ -339,7 +340,7 @@ pub fn judge_rows(root: &Path, ids: &[&str]) -> Vec<RowOutcome> {
                 "identity-machine-key" => machine_key_row(&state_root, &host),
                 "identity-ssh-keygen" => ssh_keygen_row(&signing::probe_openssh()),
                 "identity-project-id" => project_id_row(&state_root, root, &host),
-                "identity-shared-directory" => shared_directory_row(root),
+                "identity-shared-directory" => shared_directory_row(&state_root, root),
                 other => RowOutcome::Unavailable {
                     message: format!("no identity row {other}"),
                     next: "run fgos doctor again".to_owned(),
@@ -548,12 +549,139 @@ mod tests {
 
     #[test]
     fn the_shared_directory_row_says_there_is_none_when_the_clone_has_no_project_id() {
-        let root = temp("shared");
+        let (state, root) = (temp("shared-state"), temp("shared"));
         assert_eq!(
-            message(shared_directory_row(&root)),
+            message(shared_directory_row(&state, &root)),
             (true, "no shared directory yet".into())
         );
+        let _ = fs::remove_dir_all(state);
         let _ = fs::remove_dir_all(root);
+    }
+
+    /// A clone of a migrated project whose Event Store holds one session this machine published.
+    /// `FGOS_STATE_ROOT` is set to `state` (as `questions.rs` tests do) because the store door opens
+    /// its Git driver on the process state root.
+    #[cfg(unix)]
+    fn clone_with_own_published_session(state: &Path, clone: &Path) {
+        use fgos_event_store::layout::Layout;
+        use fgos_git::{GitDriver, ResolveRepo};
+        use fgos_identity::current::MachineInfo;
+        use fgos_identity::directory::Listed;
+        use fgos_identity::refusal::Liveness;
+        use std::os::unix::fs::PermissionsExt;
+        let git = |args: &[&str]| {
+            let out = std::process::Command::new("git")
+                .arg("-C")
+                .arg(clone)
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "git {args:?}");
+        };
+        git(&["init", "-q", "-b", "main"]);
+        fs::create_dir_all(clone.join(".fgos")).unwrap();
+        fs::write(
+            clone.join(".fgos/project.json"),
+            r#"{"v":1,"projectId":"0123456789abcdef0123456789abcdef","handle":"demo","createdAt":"2026-10-24T00:00:00.000Z"}"#,
+        )
+        .unwrap();
+        let fence = clone.join(".fgos/locks/activation.lock");
+        fs::create_dir_all(&fence).unwrap();
+        fs::write(
+            fence.join("TOMBSTONE"),
+            "{\"at\":\"fixture\",\"v\":1,\"lock\":\"activation\",\"by\":\"fgos git\"}\n",
+        )
+        .unwrap();
+        fs::write(clone.join(".fgos/events"), "fence\n").unwrap();
+        std::env::set_var("FGOS_STATE_ROOT", state);
+        let driver = GitDriver::new(state).unwrap();
+        let repo = match driver.resolve_repo(clone, clone).unwrap() {
+            ResolveRepo::Repository(repo) => repo,
+            _ => panic!("a clone is a repository"),
+        };
+        let layout = Layout::from_common_dir(Some(repo.common_dir())).unwrap();
+        fs::create_dir_all(layout.root.join("locks")).unwrap();
+        for dir in [layout.common_dir.join("fgos"), layout.root.join("locks")] {
+            fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        let machine = MachineInfo {
+            id: "alpha-aaaaaa".into(),
+            handle: "alpha".into(),
+            alias: None,
+        };
+        let session = Listed {
+            id: "alpha-aaaaaa/one".into(),
+            handle: "claude-one@alpha".into(),
+            cli: "claude".into(),
+            project_id: Some("0123456789abcdef0123456789abcdef".into()),
+            clone: None,
+            registered_at: "2026-10-24T01:00:00.000Z".into(),
+            roles: vec!["lead:WORK".into()],
+            liveness: Liveness::Alive,
+            remote: None,
+            ids: None,
+            matched: Vec::new(),
+            stale: Vec::new(),
+        };
+        let log = StoreLogDoor
+            .open(clone, "test")
+            .unwrap()
+            .expect("a clone has a store door");
+        let appended = shared::publish_changes(
+            state,
+            log.as_ref(),
+            &machine,
+            Some(&session),
+            &[session.clone()],
+        )
+        .unwrap();
+        assert_eq!(appended, 1);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_shared_directory_row_recognises_this_machines_own_events_by_the_state_root_and_spawns_no_ssh_keygen_for_them(
+    ) {
+        use std::os::unix::fs::PermissionsExt;
+        let world = temp("shared-world");
+        let (state, clone) = (world.join("state"), world.join("clone"));
+        fs::create_dir_all(&state).unwrap();
+        fs::set_permissions(&state, fs::Permissions::from_mode(0o700)).unwrap();
+        fs::create_dir_all(&clone).unwrap();
+        fs::set_permissions(&clone, fs::Permissions::from_mode(0o700)).unwrap();
+        fs::write(state.join("machine-id"), "alpha-aaaaaa\n").unwrap();
+        signing::mint_key(&state).unwrap();
+        clone_with_own_published_session(&state, &clone);
+
+        // Every event in the store is this machine's own, so the fold skips them all and no signature is
+        // checked: no `ssh-keygen` may be needed, which an empty PATH proves (an event read against the clone
+        // root instead would not be recognised as ours, would be checked, and would be dropped here). Only
+        // `git` stays reachable.
+        let git_only = world.join("git-only");
+        fs::create_dir_all(&git_only).unwrap();
+        let git = std::env::split_paths(&std::env::var_os("PATH").unwrap())
+            .map(|dir| dir.join("git"))
+            .find(|candidate| candidate.is_file())
+            .expect("git is on PATH");
+        std::os::unix::fs::symlink(git, git_only.join("git")).unwrap();
+        let path = std::env::var_os("PATH");
+        std::env::set_var("PATH", &git_only);
+        let outcome = shared_directory_row(&state, &clone);
+        if let Some(path) = path {
+            std::env::set_var("PATH", path);
+        }
+        let (passed, text) = message(outcome);
+        assert!(
+            passed && text.starts_with("0 machine(s), 0 entries") && !text.contains("dropped"),
+            "{text}"
+        );
+        for stray in ["identity", "tmp"] {
+            assert!(
+                !clone.join(stray).exists(),
+                "the row left {stray}/ in the clone root"
+            );
+        }
+        let _ = fs::remove_dir_all(world);
     }
 
     #[test]

@@ -601,7 +601,7 @@ fn quiesce_scan(parsed: &ParsedArgs) -> i32 {
         &dirs,
         &exclude,
         flags.has("--workspace-only"),
-        table.as_deref().map(Path::new),
+        table.map(Path::new),
     )
 }
 

@@ -1145,3 +1145,105 @@ fn a_dead_writers_candidate_with_dirt_the_destination_lacks_is_kept_and_names_th
     assert!(cause.contains("dirty file"), "{cause}");
     assert!(cause.contains("fgos worktree remove"), "{cause}");
 }
+
+/// Begins a non-event RemoteFetch chain on `id` and takes it as far as `finish` says: `None` leaves it attempted,
+/// `Some(unknown)` records its transfer outcome.
+fn transfer_chain(f: &Fixture, id: &str, finish: Option<bool>) {
+    use fgos_git::wal::*;
+    struct Seed;
+    impl PublicationAuthority for Seed {
+        fn validate_publication_borrow(&self, _: &Intent) -> WalResult<()> {
+            Ok(())
+        }
+    }
+    let wal = Wal::open(&f.repo).unwrap();
+    let mirror = format!("refs/remotes/origin/{id}");
+    let tip = Tip::Oid(git(&f.main, &["rev-parse", "HEAD"]));
+    let intent = Intent {
+        request_digest: canonical_digest(&(id, "transfer")).unwrap(),
+        kind: OperationKind::RemoteFetch {
+            url: "file:///nowhere".into(),
+            refspecs: vec![format!("refs/heads/{id}:{mirror}")],
+            targets: vec![(mirror.clone(), Tip::Absent, tip)],
+        },
+        repo_identity: wal.repository_identity().into(),
+        resource_set: vec![mirror],
+        authority_binding: "fixture".into(),
+        writer_identity: WRITER.into(),
+        object_format: f.repo.object_format(),
+        expected: Tip::Absent,
+        next: Tip::Absent,
+    };
+    let Begin::Created(chain) = wal.begin(id, intent, &Seed).unwrap() else {
+        panic!("wal begin failed");
+    };
+    let chain = wal.append(&chain, Phase::Prepared).unwrap();
+    let chain = wal
+        .append(
+            &chain,
+            Phase::TargetAttempt {
+                prior_target_attempt: None,
+                expected: Tip::Absent,
+                next: Tip::Absent,
+            },
+        )
+        .unwrap();
+    if let Some(unknown) = finish {
+        wal.append(
+            &chain,
+            Phase::Outcome(Outcome::Transfer {
+                acknowledged: !unknown,
+                unknown,
+                observations: vec![],
+                details: vec![],
+            }),
+        )
+        .unwrap();
+    }
+}
+
+#[test]
+fn compaction_drains_settled_transfer_chains_and_keeps_an_interrupted_one_recoverable() {
+    let f = Fixture::new();
+    let now = std::time::SystemTime::now();
+    let state = f.temp.join("state");
+    for n in 0..5 {
+        transfer_chain(&f, &format!("settled-{n}"), Some(false));
+    }
+    transfer_chain(&f, "unknown-outcome", Some(true));
+    transfer_chain(&f, "interrupted", None);
+    let drained = fgos_git::incidents::compact_git_journal(&state, &f.main, now, false).unwrap();
+    assert!(drained.drained.skipped.is_empty(), "{:?}", drained.drained);
+    let mut compacted = drained.drained.compacted.clone();
+    compacted.sort();
+    assert_eq!(
+        compacted,
+        (0..5).map(|n| format!("settled-{n}")).collect::<Vec<_>>()
+    );
+    let mut left: Vec<String> = wal::Wal::open(&f.repo)
+        .unwrap()
+        .retained(wal::WAL_SCAN_BOUND)
+        .unwrap()
+        .iter()
+        .map(|chain| chain.last().operation_id.clone())
+        .collect();
+    left.sort();
+    assert_eq!(left, ["interrupted", "unknown-outcome"]);
+    // The interrupted transfer is still pending evidence that status reads and recovery reaches.
+    let before = status(&f);
+    assert!(
+        before.to_string().contains("interrupted"),
+        "status lost the interrupted transfer: {before}"
+    );
+    let recovered = recover(&f);
+    assert!(
+        recovered.to_string().contains("interrupted"),
+        "recovery did not reach the interrupted transfer: {recovered}"
+    );
+    let again = fgos_git::incidents::compact_git_journal(&state, &f.main, now, false).unwrap();
+    assert!(!again
+        .drained
+        .compacted
+        .iter()
+        .any(|id| id.starts_with("settled")));
+}

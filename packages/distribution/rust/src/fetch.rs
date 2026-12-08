@@ -237,7 +237,10 @@ pub fn is_url(value: &str) -> bool {
 pub fn choose_source(inputs: &SourceInputs, has_pin: bool) -> SourceChoice {
     let explicit_from = non_empty(&inputs.from_flag).or_else(|| non_empty(&inputs.env_from));
     if let Some(from) = explicit_from {
-        return if is_url(from) {
+        // A file:// URL names a local build, so it takes the local-build pin policy.
+        return if let Some(path) = from.strip_prefix("file://") {
+            SourceChoice::Local(PathBuf::from(path))
+        } else if is_url(from) {
             SourceChoice::Url(from.to_string())
         } else {
             SourceChoice::Local(PathBuf::from(from))
@@ -659,16 +662,16 @@ mod tests {
 
     #[test]
     fn urls_and_paths_are_told_apart() {
-        for url in [
-            "https://x/a.tar.gz",
-            "http://localhost:1/a.tar.gz",
-            "file:///tmp/a.tar.gz",
-        ] {
+        for url in ["https://x/a.tar.gz", "http://localhost:1/a.tar.gz"] {
             assert_eq!(
                 choose_source(&inputs(Some(url), None, None), false),
                 SourceChoice::Url(url.to_string())
             );
         }
+        assert_eq!(
+            choose_source(&inputs(Some("file:///tmp/a.tar.gz"), None, None), false),
+            SourceChoice::Local("/tmp/a.tar.gz".into())
+        );
         assert_eq!(
             choose_source(&inputs(None, Some("/abs/dir"), None), false),
             SourceChoice::Local("/abs/dir".into())

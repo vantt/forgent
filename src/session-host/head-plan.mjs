@@ -123,7 +123,8 @@ export function isPlanHeadName(projectRoot, persona, name, ports = {}) {
 
 /**
  * The plan a `lead-*` or `planner-*` head belongs to: `{ dir, footprint }`, the footprint read from `plan.md` at the
- * trunk tip. A name that is the handle prefix plus a prefix of exactly one live plan directory resolves; none is
+ * trunk tip. A name that is the handle prefix plus a prefix of exactly one live plan directory resolves (with no live one, a
+ * single `done` plan it prefixes, the plan its land just closed); none is
  * `plan-not-found`, more than one `plan-ambiguous`; a persona that does not own a plan is `plan-not-found`.
  *
  * `ports` (for a test): `handle` (the project handle, default the folder name of `projectRoot`),
@@ -139,22 +140,28 @@ export async function planOfHead(projectRoot, persona, name, ports = {}) {
   const handle = ports.handle ?? projectHandleOf(projectRoot);
   const listPlanDirs = ports.listPlanDirs ?? defaultListPlanDirs;
   const readPlan = ports.readPlan ?? defaultReadPlan;
-  const liveOf = async (dirs) => {
+  const plansOf = async (dirs) => {
     const found = [];
     for (const dir of dirs.sort()) {
       const text = await readPlan(projectRoot, dir);
-      if (text === null) continue;
-      if (!ENDED.has(String(readFrontmatter(text, `plans/${dir}/plan.md`).meta.status ?? ''))) found.push({ dir, text });
+      if (text !== null) found.push({ dir, text, status: String(readFrontmatter(text, `plans/${dir}/plan.md`).meta.status ?? '') });
     }
     return found;
   };
   // A name is a unique prefix of one live plan directory; a name that ends in a tag (a long directory was cut) is the exact name one directory writes.
   let dirPrefix = rest;
-  let live = await liveOf((await listPlanDirs(projectRoot, rest)).filter((d) => d.startsWith(rest)));
+  let scanned = await plansOf((await listPlanDirs(projectRoot, rest)).filter((d) => d.startsWith(rest)));
   const tagged = taggedDirPrefixOf(rest);
-  if (live.length === 0 && tagged !== null) {
+  if (!scanned.some((p) => !ENDED.has(p.status)) && tagged !== null) {
     dirPrefix = tagged;
-    live = await liveOf((await listPlanDirs(projectRoot, tagged)).filter((d) => d.startsWith(tagged) && headNameOf(handle, d) === name));
+    scanned = await plansOf((await listPlanDirs(projectRoot, tagged)).filter((d) => d.startsWith(tagged) && headNameOf(handle, d) === name));
+  }
+  let live = scanned.filter((p) => !ENDED.has(p.status));
+  // A plan that went `done` in the land that closed it: its lead still has doors to finish its branch, so when no live plan
+  // matches, exactly one `done` plan (never a withdrawn one) is the head's plan.
+  if (live.length === 0) {
+    const closed = scanned.filter((p) => p.status === 'done');
+    if (closed.length === 1) live = closed;
   }
   if (live.length === 0) throw new HeadPlanError('plan-not-found', `no plan that is not done or withdrawn starts with ${JSON.stringify(dirPrefix)} at the trunk tip`);
   if (live.length > 1) throw new HeadPlanError('plan-ambiguous', `${live.length} plans start with ${JSON.stringify(dirPrefix)}: ${live.map((p) => p.dir).join(', ')}`);

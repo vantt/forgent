@@ -157,7 +157,12 @@ jobs:
               '#!'*/bash | '#!'*/bash\ * | '#!'*env\ bash* | '#!'*env\ -S\ bash*) dialect=bash ;;
               *) dialect=sh ;;
             esac
-            shellcheck -x --shell="$dialect" "$f" || status=1
+            # The project launcher body is pinned byte for byte by packages/distribution/rust/tests/goldens/
+            # launcher-digests.json (an installed launcher is stale when its bytes differ), so its SC3067 finding
+            # (`-O` works in dash, bash and busybox sh) is excluded here for that one file, not edited in the file.
+            args=()
+            case "$f" in packages/distribution/rust/src/launcher.sh) args=(-e SC3067) ;; esac
+            shellcheck -x --shell="$dialect" "${args[@]}" "$f" || status=1
           done <<< "$files"
           exit "$status"
 

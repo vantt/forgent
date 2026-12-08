@@ -1,7 +1,7 @@
 ---
 id: p-eiwz6yypdg
 title: Some legacy calls still spawn the host or Git many times (Host surface, performance, priority medium)
-status: done
+status: proposed
 priority: P2
 area: host-surface
 created: 2026-11-17

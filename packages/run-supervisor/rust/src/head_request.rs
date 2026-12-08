@@ -1192,6 +1192,20 @@ const RESTORE_MAX_BLOB_BYTES: usize = 8 * 1024 * 1024;
 const RESTORE_PAGE: usize = 4096;
 const RESTORE_READ_BATCH: usize = 256;
 
+/// The shell command in the answer of `fgos config show --path land.regenerate.run --json`: the string under any
+/// depth of `value` wrappers, or `None` for an absent, null or non-string value.
+fn regenerate_command(answer: &Value) -> Option<String> {
+    let mut value = answer.get("value").unwrap_or(answer);
+    while let Some(inner) = value.as_object().and_then(|o| o.get("value")) {
+        value = inner;
+    }
+    value
+        .as_str()
+        .map(str::trim)
+        .filter(|text| !text.is_empty())
+        .map(str::to_string)
+}
+
 /// Puts every file the declared `globs` name back to its bytes and executable bit at the checkout's `HEAD`, read
 /// through the Git port, and writes only what differs. Entries are matched by the write-scope matcher the land door
 /// uses for the same list. A path outside the declared set is never read or written, a file `HEAD` does not hold is
@@ -2332,6 +2346,38 @@ impl HostRelease {
         }
     }
 
+    /// Runs the command `land.regenerate.run` declares in a release-check checkout before any check, so a tip whose
+    /// only drift is what the land door would regenerate (rendered skills, rules, views) is judged as it will land.
+    /// No command declared runs nothing. A command that fails is logged and the checks still run, so a real
+    /// regeneration fault shows up as the red check it causes instead of hiding the whole answer. The files it
+    /// rewrote are put back by [`Self::restore_regenerated`] when the checkout is removed.
+    fn regenerate_in(&self, checkout: &Path) {
+        use fgos_session_host::release::ReleasePorts;
+        let command =
+            match self.host_json(&["config", "show", "--path", "land.regenerate.run", "--json"]) {
+                Ok(answer) => regenerate_command(&answer),
+                Err(why) => {
+                    self.log(&format!(
+                        "the regenerate command was not read from config: {why}"
+                    ));
+                    return;
+                }
+            };
+        let Some(command) = command else { return };
+        let argv = ["sh".to_string(), "-c".to_string(), command];
+        match ReleasePorts::run(self, &argv, Some(checkout)) {
+            Ok(0) => {}
+            Ok(code) => self.log(&format!(
+                "the regenerate command exited {code} in {}",
+                checkout.display()
+            )),
+            Err(why) => self.log(&format!(
+                "the regenerate command did not run in {}: {why}",
+                checkout.display()
+            )),
+        }
+    }
+
     /// The `data` of the one envelope a host verb prints with `--json` (pretty-printed over many lines).
     fn host_json(&self, words: &[&str]) -> Result<Value, String> {
         let words: Vec<OsString> = words.iter().map(OsString::from).collect();
@@ -3141,6 +3187,7 @@ fn stop_runner_session(runner: &Value) -> Result<(), String> {
 /// is never touched. `args.id` limits the read to that ticket. A dead release ticket goes through the release reap
 /// (the one settle, plus its checkout's removal); every other verb is settled in place.
 fn settle_dead_tickets(cfg: &Arc<Config>, request: &Request) {
+    flush_unstored_final_tickets(&*cfg.log);
     let Ok(name) = head_role_name(cfg) else {
         return;
     };
@@ -3492,6 +3539,9 @@ impl fgos_session_host::release::CheckoutPorts for HostRelease {
             }
             return Err(why);
         }
+        if self.request.verb == RELEASE_CHECK_VERB {
+            self.regenerate_in(&path);
+        }
         Ok(path)
     }
 
@@ -3719,6 +3769,58 @@ fn write_ticket(file: &Path, ticket: &Value, exclusive: bool) -> io::Result<()> 
         Ok(_) => Ok(()),
         Err(e) => Err(io::Error::new(e.source.kind(), e.to_string())),
     }
+}
+
+/// Settled tickets whose final write failed (a full disk), by ticket file, still held by the supervisor that ran
+/// them. A live runner's `running` ticket is never judged dead, so without this the run's own answer is lost and
+/// the ticket reads `running` for as long as the supervisor lives.
+static UNSTORED_FINAL_TICKETS: Mutex<BTreeMap<PathBuf, Value>> = Mutex::new(BTreeMap::new());
+
+/// How many times, and how far apart, the final write of a settled ticket is tried before it is parked.
+const FINAL_WRITE_TRIES: u32 = 3;
+const FINAL_WRITE_PAUSE: Duration = Duration::from_millis(100);
+
+/// Stores the settled `ticket` of a run that has ended. A failed write is tried again a few times (a full disk
+/// often frees within moments); a ticket that still cannot be stored is parked in memory and written by the next
+/// `request result` read ([`flush_unstored_final_tickets`]), so the run's answer reaches the head instead of the
+/// ticket staying `running`. Answers whether the ticket reached the store.
+pub fn store_final_ticket(file: &Path, ticket: &Value, log: &dyn Fn(&str)) -> bool {
+    for attempt in 1..=FINAL_WRITE_TRIES {
+        match write_ticket(file, ticket, false) {
+            Ok(()) => return true,
+            Err(e) => {
+                log(&format!(
+                    "head-request final ticket {} (try {attempt}): {e}",
+                    file.display()
+                ));
+                if attempt < FINAL_WRITE_TRIES {
+                    std::thread::sleep(FINAL_WRITE_PAUSE);
+                }
+            }
+        }
+    }
+    if let Ok(mut parked) = UNSTORED_FINAL_TICKETS.lock() {
+        parked.insert(file.to_path_buf(), ticket.clone());
+    }
+    false
+}
+
+/// Writes every parked final ticket that can be stored now and drops it from the park; one that still cannot be
+/// stored stays parked. Called before a ticket read settles anything.
+pub fn flush_unstored_final_tickets(log: &dyn Fn(&str)) {
+    let Ok(mut parked) = UNSTORED_FINAL_TICKETS.lock() else {
+        return;
+    };
+    parked.retain(|file, ticket| match write_ticket(file, ticket, false) {
+        Ok(()) => false,
+        Err(e) => {
+            log(&format!(
+                "head-request parked final ticket {}: {e}",
+                file.display()
+            ));
+            true
+        }
+    });
 }
 
 /// Where the stage directories of release runs live, under the project root.
@@ -3959,9 +4061,7 @@ fn release_run(cfg: &Arc<Config>, request: &Request) -> Outcome {
                     );
                 }
             }
-            if let Err(e) = write_ticket(&file, &ticket, false) {
-                (log.log)(&format!("head-request {id} release ticket: {e}"));
-            }
+            store_final_ticket(&file, &ticket, &*log.log);
         });
     if let Err(e) = spawned {
         return Outcome::Refused {
@@ -4105,13 +4205,7 @@ fn wait_busy(
                     ticket["message"] = json!(format!("the retry panicked: {why}"));
                 }
             }
-            if let Err(e) = write_ticket(&file, &ticket, false) {
-                (cfg.log)(&format!("head-request busy ticket: {e}"));
-                // One retry: the settled ticket is the only thing that ends the head's wait.
-                if let Err(again) = write_ticket(&file, &ticket, false) {
-                    (cfg.log)(&format!("head-request busy ticket: {again}"));
-                }
-            }
+            store_final_ticket(&file, &ticket, &*cfg.log);
         });
     if let Err(e) = spawned {
         let mut failed = failure_ticket;
@@ -4338,9 +4432,7 @@ fn release_check(cfg: &Arc<Config>, request: &Request) -> Outcome {
                     );
                 }
             }
-            if let Err(e) = write_ticket(&file, &ticket, false) {
-                (log.log)(&format!("head-request {id} release check ticket: {e}"));
-            }
+            store_final_ticket(&file, &ticket, &*log.log);
         });
     if let Err(e) = spawned {
         return Outcome::Refused {

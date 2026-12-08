@@ -317,6 +317,47 @@ impl GitDriver {
             Err(wal::WalError::Io(e)) if e.kind() == std::io::ErrorKind::NotFound => (),
             Err(e) => return Err(recovery(format!("git-wal-unreadable: {e}"))),
         }
+        let refspecs: Vec<String> = mappings
+            .iter()
+            .map(|m| format!("{}:{}", m.source.as_str(), m.destination.as_str()))
+            .collect();
+        let authority_binding =
+            wal::canonical_digest(&(wal.repository_identity(), "remote", &grant.name, &url))?;
+        let intent_for = |targets: Vec<(String, Tip, Tip)>| {
+            let (url, refspecs) = (url.clone(), refspecs.clone());
+            Intent {
+                kind: if push {
+                    OperationKind::RemotePush {
+                        url,
+                        refspecs,
+                        targets,
+                    }
+                } else {
+                    OperationKind::RemoteFetch {
+                        url,
+                        refspecs,
+                        targets,
+                    }
+                },
+                request_digest: digest.clone(),
+                repo_identity: wal.repository_identity().into(),
+                resource_set: resources.clone(),
+                authority_binding: authority_binding.clone(),
+                writer_identity: writer.into(),
+                object_format: repo.object_format(),
+                expected: Tip::Absent,
+                next: Tip::Absent,
+            }
+        };
+        // A compacted transfer answers from its ledger entry before any network call: the binding it recorded
+        // does not depend on the advertised targets.
+        if let Some(c) = wal.compacted(id)? {
+            let probe = intent_for(vec![]);
+            if !c.matches(&probe)? {
+                return Err(failure("operation-id-conflict"));
+            }
+            return compacted_transfer_receipt(id, &probe, &c);
+        }
         // Advertisement is read-only. Bind exact old/new targets in Intent.
         let names: Vec<_> = mappings
             .iter()
@@ -366,43 +407,11 @@ impl GitDriver {
             }
             updates.push((&m.destination, old, next));
         }
-        let refspecs = mappings
-            .iter()
-            .map(|m| format!("{}:{}", m.source.as_str(), m.destination.as_str()))
-            .collect();
         let targets = updates
             .iter()
             .map(|(n, o, v)| (n.as_str().into(), tip(o), Tip::Oid(v.as_str().into())))
             .collect();
-        let kind = if push {
-            OperationKind::RemotePush {
-                url: url.clone(),
-                refspecs,
-                targets,
-            }
-        } else {
-            OperationKind::RemoteFetch {
-                url: url.clone(),
-                refspecs,
-                targets,
-            }
-        };
-        let intent = Intent {
-            kind,
-            request_digest: digest.clone(),
-            repo_identity: wal.repository_identity().into(),
-            resource_set: resources,
-            authority_binding: wal::canonical_digest(&(
-                wal.repository_identity(),
-                "remote",
-                &grant.name,
-                &url,
-            ))?,
-            writer_identity: writer.into(),
-            object_format: repo.object_format(),
-            expected: Tip::Absent,
-            next: Tip::Absent,
-        };
+        let intent = intent_for(targets);
         let authority = Authority {
             scope: &scope,
             binding: intent.authority_binding.clone(),
@@ -432,7 +441,7 @@ impl GitDriver {
                     _ => Err(recovery("operation-recovery-required")),
                 };
             }
-            Begin::Compacted(_) => return Err(recovery("operation-recovery-required")),
+            Begin::Compacted(c) => return compacted_transfer_receipt(id, &intent_for(vec![]), &c),
         };
         let chain = wal.append(&chain, Phase::Prepared)?;
         scope.validate().map_err(failure)?;
@@ -830,5 +839,34 @@ mod tests {
         ] {
             assert!(url_has_credentials_or_controls(url), "{url}");
         }
+    }
+}
+
+/// The recorded acknowledgement of a transfer whose chain the journal compaction removed.
+fn compacted_transfer_receipt(
+    id: &str,
+    replayed: &Intent,
+    c: &wal::CompactReceipt,
+) -> Result<Receipt> {
+    match c.outcome()? {
+        Outcome::Transfer {
+            acknowledged,
+            unknown,
+            ..
+        } => receipt(
+            id,
+            replayed,
+            ExpectedTip::Absent,
+            false,
+            Checkout::NotApplicable,
+            if acknowledged {
+                Remote::Acknowledged
+            } else if unknown {
+                Remote::Unknown
+            } else {
+                Remote::Rejected
+            },
+        ),
+        _ => Err(recovery("operation-recovery-required")),
     }
 }

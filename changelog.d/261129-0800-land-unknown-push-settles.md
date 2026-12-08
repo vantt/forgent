@@ -1,1 +1,0 @@
-- Fixed: a land whose push outcome is unknown now reads the remote once and settles itself as delivered or rolled back; only an unreachable remote still needs `fgos git recover`.

@@ -579,6 +579,10 @@ pub struct Host {
     pub home: PathBuf,
     pub uid: u32,
     pub xdg_config_home: Option<String>,
+    /// The state root of the installing environment (`FGOS_STATE_ROOT`, then the other overrides, then the
+    /// home default). A unit started by the scheduler carries none of those variables, so it can reach only
+    /// the default root under `home`.
+    pub state_root: PathBuf,
     /// Folders of the binaries a wake needs (node, herdr, the agent CLIs), resolved from the installing
     /// environment's PATH, in PATH order, without duplicates.
     pub tool_dirs: Vec<String>,
@@ -615,6 +619,7 @@ impl Host {
             home: home_dir(&lookup)?,
             uid: current_uid(),
             xdg_config_home: lookup("XDG_CONFIG_HOME"),
+            state_root: fgos_holder_lock::state_root::state_root_from(&lookup).0,
             tool_dirs: lookup("PATH")
                 .map(|p| resolve_tool_dirs(&p, &WAKE_TOOLS))
                 .unwrap_or_default(),
@@ -627,6 +632,11 @@ impl Host {
                 })
                 .collect(),
         })
+    }
+
+    /// The state root a scheduler-started unit resolves: `<home>/.local/state/fgos`.
+    fn unit_state_root(&self) -> PathBuf {
+        self.home.join(".local").join("state").join("fgos")
     }
 
     /// The folders a user-level CLI install lands in; a timer's service starts with a bare system PATH.
@@ -814,6 +824,59 @@ impl Scheduler {
         }
     }
 
+    /// Removes every unit carrying `schedule`'s marker, whatever its project, whose binary or `--dir` project
+    /// no longer exists, except `keep_stem`. Units without the marker are never touched. Returns the stems removed.
+    fn sweep_stale(
+        &self,
+        host: &Host,
+        schedule: Schedule,
+        keep_stem: &str,
+        run: Run,
+    ) -> Vec<String> {
+        let Ok(entries) = std::fs::read_dir(&self.dir) else {
+            return Vec::new();
+        };
+        let mut names: Vec<String> = entries
+            .filter_map(|e| e.ok()?.file_name().into_string().ok())
+            .collect();
+        names.sort();
+        let mut swept = Vec::new();
+        for name in names {
+            let stem = match self.kind {
+                Kind::Systemd => name.strip_suffix(".service"),
+                Kind::Launchd => name
+                    .strip_prefix("dev.fgos.")
+                    .and_then(|n| n.strip_suffix(".plist")),
+            };
+            let Some(stem) = stem else { continue };
+            if stem == keep_stem {
+                continue;
+            }
+            let Ok(text) = std::fs::read_to_string(self.dir.join(&name)) else {
+                continue;
+            };
+            if !text.contains(schedule.marker()) {
+                continue;
+            }
+            let (bin, dir) = unit_targets(&text, self.kind);
+            let gone = |p: &Option<String>| p.as_deref().is_some_and(|p| !Path::new(p).exists());
+            if !gone(&bin) && !gone(&dir) {
+                continue;
+            }
+            // Not loaded: the files are still removed.
+            let _ = self.disable(host, stem, run);
+            let _ = std::fs::remove_file(self.dir.join(&name));
+            if self.kind == Kind::Systemd {
+                let timer = self.dir.join(format!("{stem}.timer"));
+                if std::fs::read_to_string(&timer).is_ok_and(|t| t.contains(schedule.marker())) {
+                    let _ = std::fs::remove_file(timer);
+                }
+            }
+            swept.push(stem.to_string());
+        }
+        swept
+    }
+
     /// The unit files of this project's timer that carry the schedule's marker, by name.
     fn owned_units(&self, stem: &str, schedule: Schedule) -> Vec<String> {
         let spec = UnitSpec {
@@ -895,6 +958,81 @@ impl TimerEnv<'static> {
     }
 }
 
+/// The binary and the `--dir` project an installed unit runs, read back from its service (systemd) or plist
+/// (launchd) text; `None` where the text does not name one.
+fn unit_targets(text: &str, kind: Kind) -> (Option<String>, Option<String>) {
+    let words: Vec<String> = match kind {
+        Kind::Systemd => text
+            .lines()
+            .find_map(|l| l.strip_prefix("ExecStart="))
+            .map(split_quoted_words)
+            .unwrap_or_default(),
+        Kind::Launchd => {
+            let mut inside = false;
+            let mut out = Vec::new();
+            for line in text.lines().map(str::trim) {
+                if line == "<array>" && !inside {
+                    inside = true;
+                } else if line == "</array>" {
+                    break;
+                } else if inside {
+                    if let Some(v) = line
+                        .strip_prefix("<string>")
+                        .and_then(|l| l.strip_suffix("</string>"))
+                    {
+                        out.push(
+                            v.replace("&lt;", "<")
+                                .replace("&gt;", ">")
+                                .replace("&amp;", "&"),
+                        );
+                    }
+                }
+            }
+            out
+        }
+    };
+    let dir = words
+        .iter()
+        .position(|w| w == "--dir")
+        .and_then(|i| words.get(i + 1))
+        .cloned();
+    (words.first().cloned(), dir)
+}
+
+/// Splits a unit's `ExecStart` value into words: bare words, and double-quoted words with `\"` and `\\`
+/// escapes (the way [`quote`] writes them).
+fn split_quoted_words(line: &str) -> Vec<String> {
+    let mut words = Vec::new();
+    let mut chars = line.trim().chars().peekable();
+    while let Some(&c) = chars.peek() {
+        if c.is_whitespace() {
+            chars.next();
+            continue;
+        }
+        let mut word = String::new();
+        if c == '"' {
+            chars.next();
+            while let Some(c) = chars.next() {
+                match c {
+                    '\\' => word.extend(chars.next()),
+                    '"' => break,
+                    c => word.push(c),
+                }
+            }
+        } else {
+            while let Some(&c) = chars.peek() {
+                if c.is_whitespace() {
+                    break;
+                }
+                word.push(c);
+                chars.next();
+            }
+        }
+        words.push(word);
+    }
+    words
+}
+
 enum Plan {
     Orphan {
         chosen: Scheduler,
@@ -936,6 +1074,15 @@ fn plan(schedule: Schedule, project_root: &Path, found: Option<Found>, env: &Tim
             schedule.no_scheduler()
         ));
     };
+    // A unit cannot carry a private state root, so on one it would look in the default store and fail on every
+    // tick (a scratch or benchmark project).
+    if env.host.state_root != env.host.unit_state_root() {
+        return Plan::Skip(format!(
+            "this project's state root {} is not the default {} a scheduled unit can reach, so the timer would always fail",
+            env.host.state_root.display(),
+            env.host.unit_state_root().display()
+        ));
+    }
     // The activated release for this project, chosen by the launcher's rule: `<state root>/releases/
     // <artifactDigest>`, with a disagreeing `releasePath` refused, so the timer runs the release plain `fgos`
     // runs; never the project's tier-0 shim.
@@ -1261,6 +1408,37 @@ pub fn fix_with(
     found: Option<Found>,
     env: &TimerEnv,
 ) -> Fix {
+    let swept = env
+        .host
+        .scheduler()
+        .map(|chosen| {
+            chosen.sweep_stale(
+                &env.host,
+                schedule,
+                &unit_stem(project_root, schedule),
+                env.run,
+            )
+        })
+        .unwrap_or_default();
+    let mut fix = fix_planned(schedule, project_root, found, env);
+    if !swept.is_empty() {
+        fix.message = format!(
+            "{}; removed {} stale {} unit(s) whose project or binary is gone: {}",
+            fix.message,
+            swept.len(),
+            schedule.label(),
+            swept.join(", ")
+        );
+    }
+    fix
+}
+
+fn fix_planned(
+    schedule: Schedule,
+    project_root: &Path,
+    found: Option<Found>,
+    env: &TimerEnv,
+) -> Fix {
     match plan(schedule, project_root, found, env) {
         Plan::Orphan {
             chosen,
@@ -1351,6 +1529,7 @@ mod tests {
             home: home.to_path_buf(),
             uid: 501,
             xdg_config_home: Some(home.join("cfg").to_string_lossy().into_owned()),
+            state_root: home.join(".local").join("state").join("fgos"),
             tool_dirs: Vec::new(),
             herdr_env: Vec::new(),
         }
@@ -2008,6 +2187,148 @@ mod tests {
             fix.message
         );
         assert!(!fix.message.contains("more"));
+    }
+
+    #[test]
+    fn a_project_on_a_private_state_root_installs_no_timer_because_a_scheduled_unit_cannot_reach_it(
+    ) {
+        for schedule in Schedule::ALL {
+            let w = World::new();
+            let project_root = Path::new("/p");
+            let run = |_: &str, _: &[String]| -> Result<(), String> {
+                panic!("a skipped timer must not call the scheduler")
+            };
+            let bin = |_: &Path| Some(PathBuf::from(BIN));
+            let mut private = host("linux", &w.home);
+            private.state_root = w.home.join("private-state");
+            let env = TimerEnv {
+                host: private,
+                config: &|_| Ok(None),
+                host_bin: &bin,
+                run: &run,
+            };
+            let fix = fix_with(schedule, project_root, on(schedule), &env);
+            assert!(!fix.fixed);
+            assert!(
+                fix.message
+                    .starts_with("skipped: this project's state root "),
+                "{}",
+                fix.message
+            );
+            let check = check_with(schedule, project_root, on(schedule), &env).unwrap();
+            assert!(check.passed, "{}", check.message);
+            assert!(
+                check.message.contains("is not the default"),
+                "{}",
+                check.message
+            );
+            assert!(!w.units().exists(), "no unit folder is created");
+        }
+    }
+
+    #[test]
+    fn a_fix_removes_marked_units_whose_project_or_binary_is_gone_and_keeps_live_and_unmarked_ones()
+    {
+        let schedule = Schedule::MailboxSync;
+        let w = World::new();
+        let live_bin = w.home.join("live-fgos");
+        let live_dir = w.home.join("live-project");
+        std::fs::write(&live_bin, "").unwrap();
+        std::fs::create_dir_all(&live_dir).unwrap();
+        std::fs::create_dir_all(w.units()).unwrap();
+        let unit = |marker: &str, bin: &Path, dir: &Path| {
+            format!(
+                "# {marker}\n[Service]\nExecStart=\"{}\" hook mailbox-sync --dir \"{}\" --remote \"origin\"\n",
+                bin.display(),
+                dir.display()
+            )
+        };
+        let marker = schedule.marker();
+        let gone = w.home.join("gone");
+        let write = |stem: &str, text: String| {
+            std::fs::write(w.units().join(format!("{stem}.service")), text).unwrap();
+            std::fs::write(
+                w.units().join(format!("{stem}.timer")),
+                format!("# {marker}\n[Timer]\n"),
+            )
+            .unwrap();
+        };
+        write("fgos-mailbox-sync-aaaa0001", unit(marker, &live_bin, &gone)); // project gone
+        write("fgos-mailbox-sync-aaaa0002", unit(marker, &gone, &live_dir)); // binary gone
+        write(
+            "fgos-mailbox-sync-aaaa0003",
+            unit(marker, &live_bin, &live_dir),
+        ); // live
+        write(
+            "fgos-mailbox-sync-aaaa0004",
+            unit("unrelated", &gone, &gone),
+        ); // not ours
+        let fix = with_bin(&w, |env| {
+            fix_with(schedule, Path::new("/p"), on(schedule), env)
+        });
+        assert!(fix.fixed, "{}", fix.message);
+        assert!(
+            fix.message.contains("removed 2 stale mailbox sync unit(s)"),
+            "{}",
+            fix.message
+        );
+        let has = |stem: &str, ext: &str| w.units().join(format!("{stem}.{ext}")).exists();
+        for stem in ["fgos-mailbox-sync-aaaa0001", "fgos-mailbox-sync-aaaa0002"] {
+            assert!(!has(stem, "service") && !has(stem, "timer"), "{stem}");
+        }
+        for stem in ["fgos-mailbox-sync-aaaa0003", "fgos-mailbox-sync-aaaa0004"] {
+            assert!(has(stem, "service") && has(stem, "timer"), "{stem}");
+        }
+        let calls = w.calls();
+        assert!(
+            calls
+                .iter()
+                .any(|c| c == "systemctl --user disable --now fgos-mailbox-sync-aaaa0001.timer"),
+            "{calls:?}"
+        );
+        assert!(
+            !calls
+                .iter()
+                .any(|c| c.contains("aaaa0003") || c.contains("aaaa0004")),
+            "{calls:?}"
+        );
+    }
+
+    #[test]
+    fn an_installed_unit_names_its_binary_and_project_in_both_scheduler_formats() {
+        let spec_words = [
+            Word::Plain("watcher"),
+            Word::Plain("tick"),
+            Word::Plain("--dir"),
+            Word::Named {
+                name: "projectRoot",
+                value: "/my \"p\"/x&y".into(),
+            },
+        ];
+        let spec = |schedule| UnitSpec {
+            stem: "fgos-watcher-1",
+            bin: "/b in/fgos",
+            words: &spec_words,
+            vars: &[],
+            interval_sec: 5,
+            schedule,
+        };
+        let systemd = render_systemd(&spec(Schedule::WatcherTick)).unwrap();
+        assert_eq!(
+            unit_targets(&systemd[0].1, Kind::Systemd),
+            (
+                Some("/b in/fgos".to_string()),
+                Some("/my \"p\"/x&y".to_string())
+            )
+        );
+        let launchd = render_launchd(&spec(Schedule::WatcherTick)).unwrap();
+        assert_eq!(
+            unit_targets(&launchd[0].1, Kind::Launchd),
+            (
+                Some("/b in/fgos".to_string()),
+                Some("/my \"p\"/x&y".to_string())
+            )
+        );
     }
 
     #[test]
