@@ -134,15 +134,7 @@ impl ProcessPlatform for Linux {
             Ok(stat) => Observed::Live {
                 start_time: StartTime::Ticks(stat.start_ticks).to_string(),
             },
-            Err(err) => match err.kind() {
-                // A pid hidden by `hidepid` reads as missing too; signal 0
-                // tells a hidden process (EPERM) from no process (ESRCH).
-                io::ErrorKind::NotFound if !pid_exists(raw) => Observed::Absent,
-                io::ErrorKind::NotFound | io::ErrorKind::PermissionDenied => {
-                    Observed::Unreadable(UnreadableCause::Permission)
-                }
-                _ => Observed::Unreadable(UnreadableCause::DriverMissing),
-            },
+            Err(err) => classify_stat_error(err.kind(), pid_exists(raw)),
         }
     }
 
@@ -829,11 +821,45 @@ fn split_nul(bytes: &[u8]) -> Vec<String> {
         .collect()
 }
 
+/// A failed `/proc/<pid>/stat` read, classified by whether signal 0 still
+/// finds the pid. A process being reaped fails the read with ESRCH (not
+/// `NotFound`), so a pid that no longer exists is absent whatever the error
+/// was. A pid hidden by `hidepid` reads as missing too, but signal 0 tells it
+/// apart (EPERM).
+fn classify_stat_error(kind: io::ErrorKind, exists: bool) -> Observed {
+    if !exists {
+        return Observed::Absent;
+    }
+    match kind {
+        io::ErrorKind::NotFound | io::ErrorKind::PermissionDenied => {
+            Observed::Unreadable(UnreadableCause::Permission)
+        }
+        _ => Observed::Unreadable(UnreadableCause::DriverMissing),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::process::{Child, Command};
 
     use super::*;
+
+    #[test]
+    fn a_stat_read_that_fails_because_the_process_was_just_reaped_reads_as_absent_not_unreadable() {
+        let reaped = io::Error::from_raw_os_error(libc::ESRCH);
+        assert!(matches!(
+            classify_stat_error(reaped.kind(), false),
+            Observed::Absent
+        ));
+        assert!(matches!(
+            classify_stat_error(reaped.kind(), true),
+            Observed::Unreadable(UnreadableCause::DriverMissing)
+        ));
+        assert!(matches!(
+            classify_stat_error(io::ErrorKind::NotFound, true),
+            Observed::Unreadable(UnreadableCause::Permission)
+        ));
+    }
 
     #[test]
     fn disk_space_of_the_root_reports_a_total_at_least_its_free_bytes_and_some_free() {
