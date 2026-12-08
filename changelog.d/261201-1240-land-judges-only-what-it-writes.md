@@ -1,4 +1,0 @@
-- Fixed: untracked or unrelated dirty files in the main checkout (even inside the plan's footprint) no longer refuse a branch `fgos land` with `main-checkout-dirty-overlap`; only a dirty path that the land itself writes refuses it.
-- Changed: the land gate now warns instead of failing on a legacy plan without `contract: plan-v1`, failing only on a legacy or missing `status`, while marked plans remain checked in full.
-- Changed: a branch that changes a rule unit now lands through `fgos land` like any other branch; the land regenerates `.fgos/instructions/effective/rules.json` and the rules block of `AGENTS.md` itself, so neither is committed by hand.
-- Added: `fgos land` now refuses `plan-contract-marker-removed` before pushing on both branch and `--paths` lands when a land drops `contract: plan-v1` from a plan that had it.

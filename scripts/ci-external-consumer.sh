@@ -83,7 +83,7 @@ fi
 TMP_BASE="$(mktemp -d 2>/dev/null || mktemp -d -t 'fgos-ci-consumer')"
 PORT_FILE="$TMP_BASE/port"
 
-# shellcheck disable=SC2317  # cleanup runs indirectly through the EXIT trap
+# shellcheck disable=SC2317,SC2329  # cleanup runs indirectly through the EXIT trap
 cleanup() {
   if [ -n "${SERVER_PID:-}" ]; then
     kill "$SERVER_PID" 2>/dev/null || true

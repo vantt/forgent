@@ -1,7 +1,7 @@
 ---
 id: p-wqmjucpx44
 title: Bind reads the unmounted runner config while decide and execute read the mounted one, so a legacy runner.executor that replaces claude is refused at decide, not at bind
-status: proposed
+status: done
 priority: P2
 area: execution-core
 created: 2026-12-03
@@ -19,3 +19,5 @@ Bind and resolve read one mounted view of the runner config, so a seat whose onl
 # Notes
 
 Diagnosis trace kept in plans/261204-0028-tier-5-execution-seat-binding-executor-model/reports/ (lead notes). Fixture side fixed in phase 9 (loop-worker-fixture.helper.mjs keys coding:discover).
+
+Plan 261205-1653 (2026-12-07): landed in a6b200fdab; bind reads the runner config through with_default_executor, as decide does.

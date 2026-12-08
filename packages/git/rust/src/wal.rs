@@ -3310,7 +3310,7 @@ pub struct DrainSkip {
     pub cause: String,
 }
 
-/// What one drain of finished Worktree and Refs chains did.
+/// What one drain of finished Worktree, Refs and remote-transfer chains did.
 #[derive(Debug, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Drained {
@@ -3321,17 +3321,31 @@ pub struct Drained {
     pub skipped: Vec<DrainSkip>,
 }
 
-/// The kinds the housekeeping drain compacts. Land, ScopedCommit, Sync and the remote kinds compact in their own
-/// doors; Restore waits for its acknowledgement; a config change stays as provenance.
-fn drains_by_housekeeping(kind: &OperationKind) -> bool {
-    matches!(
-        kind,
+/// Whether the housekeeping drain compacts this chain. Land, ScopedCommit and Sync compact in their own doors;
+/// Restore waits for its acknowledgement; a config change stays as provenance. Worktree and Refs chains drain once
+/// their pin is released. A remote transfer drains once it has settled: a non-event transfer holds no pin, so its
+/// recorded outcome settles it, unless the remote outcome is unknown (`fgos git recover` still needs those records);
+/// a publication transfer settles at its released pin.
+fn drains_by_housekeeping(chain: &Chain) -> bool {
+    let pin_released = matches!(chain.last_state(), Phase::PinReleased);
+    match &chain.intent().kind {
         OperationKind::WorktreeCreate { .. }
-            | OperationKind::WorktreeMove { .. }
-            | OperationKind::WorktreeRemove { .. }
-            | OperationKind::RefUpdate { .. }
-            | OperationKind::RefDelete
-    )
+        | OperationKind::WorktreeMove { .. }
+        | OperationKind::WorktreeRemove { .. }
+        | OperationKind::RefUpdate { .. }
+        | OperationKind::RefDelete => pin_released,
+        OperationKind::RemoteFetch { .. } | OperationKind::RemotePush { .. } => {
+            if chain.intent().resource_set[0].starts_with("refs/fgos/") {
+                pin_released
+            } else {
+                matches!(
+                    chain.outcome(),
+                    Some(o) if !matches!(o, Outcome::Transfer { unknown: true, .. })
+                )
+            }
+        }
+        _ => false,
+    }
 }
 
 /// Where ledger entries older than the archive age go: beside the scanned directories, never inside them.
@@ -3363,7 +3377,7 @@ pub struct Archived {
 }
 
 impl<F: FileSystem> Wal<F> {
-    /// Compacts every finished Worktree and Refs chain `keep` does not name. Call it off the hot path (a
+    /// Compacts every finished Worktree, Refs and remote-transfer chain `keep` does not name. Call it off the hot path (a
     /// housekeeping verb), never inside an operation: each compaction costs a few fsyncs.
     pub fn compact_finished(
         &self,
@@ -3373,9 +3387,7 @@ impl<F: FileSystem> Wal<F> {
         let mut drained = Drained::default();
         for chain in self.retained(WAL_SCAN_BOUND)? {
             let id = chain.last().operation_id.clone();
-            if !drains_by_housekeeping(&chain.intent().kind)
-                || !matches!(chain.last_state(), Phase::PinReleased)
-            {
+            if !drains_by_housekeeping(&chain) {
                 continue;
             }
             if keep(&chain) {

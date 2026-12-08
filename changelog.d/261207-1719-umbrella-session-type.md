@@ -1,0 +1,1 @@
+- Fixed: session type and mailbox wake now accept Claude 2.1.337 (pinned, with a recorded idle frame), and a CLI version that was never tested is refused as `untested-cli-version` instead of `unknown`.

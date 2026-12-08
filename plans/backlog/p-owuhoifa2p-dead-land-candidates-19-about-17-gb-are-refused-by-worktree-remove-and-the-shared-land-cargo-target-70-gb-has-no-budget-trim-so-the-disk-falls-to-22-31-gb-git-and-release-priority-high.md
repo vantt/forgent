@@ -1,7 +1,7 @@
 ---
 id: p-owuhoifa2p
 title: Dead land candidates (19, about 17 GB) are refused by worktree remove and the shared land cargo target (70 GB) has no budget trim, so the disk falls to 22-31 GB (git and release, priority high)
-status: proposed
+status: done
 priority: P1
 area: git
 created: 2026-12-04

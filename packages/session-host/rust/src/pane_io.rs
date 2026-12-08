@@ -99,8 +99,12 @@ impl PaneIo<'_> {
         let Some(protocol) = adapter_for(cli) else {
             return TypedWake::refused("no-cli-profile");
         };
-        if !version.is_some_and(|v| protocol.accepts_version(v)) {
-            return TypedWake::refused("unknown");
+        match version {
+            None => return TypedWake::refused("unknown"),
+            Some(v) if !protocol.accepts_version(v) => {
+                return TypedWake::refused("untested-cli-version")
+            }
+            Some(_) => {}
         }
         for _ in 0..2 {
             let inspection = match self.observe() {

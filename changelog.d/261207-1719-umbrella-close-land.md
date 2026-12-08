@@ -1,0 +1,1 @@
+- Fixed: a lead whose plan went `done` in its closing land still resolves that plan for its request doors (footprint, land), instead of `plan-not-found`; rows closed in the same land as their plan are proven accepted.

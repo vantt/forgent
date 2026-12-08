@@ -14,7 +14,7 @@
 // each one call of the native addon's `execution` namespace under the Node name it had.
 // Besides Node built-ins it imports only the tier-0 host lookup (`src/util/host-bin-path.mjs`) and the tier-0
 // addon door (`src/native/door.mjs`).
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import readline from 'node:readline';
 import { resolveActiveHostBin, routeEnv } from '../util/host-bin-path.mjs';
 import { DispatchError } from './dispatch-error.mjs';
@@ -274,6 +274,11 @@ async function callHost(op, payload, { cwd = process.cwd(), port = {}, events = 
   }
   child.stdin.end();
   const { code, signal } = await ended;
+  return judgeAnswer(op, bin, answerLine, { code, signal, stderr });
+}
+
+/** What a finished host call came to: its `{ result }`, `{ ended }` when no answer line came, or a thrown route refusal. */
+function judgeAnswer(op, bin, answerLine, { code, signal, stderr }) {
   if (answerLine === null) {
     if (/unknown internal route|unknown verb "internal"/.test(stderr)) {
       throw new ExecutionRouteError(HOST_VERSION_MISMATCH, `${bin} has no execution route: the active release is older than this payload`);
@@ -289,19 +294,56 @@ async function callHost(op, payload, { cwd = process.cwd(), port = {}, events = 
   return { result: answerLine.result };
 }
 
-/**
- * The result of one host Execution operation (`custody`, `verify`, `sweep-attempts`, `cancel`; the contract names
- * each payload and result). `options.caseAdmission` is the port `custody` asks `admit` of when its payload names a
- * proposal. A host that ends without an answer throws ExecutionRouteError `execution-route-no-answer`.
- */
-export async function executionOp(op, payload, { cwd, caseAdmission } = {}) {
-  const called = await callHost(op, payload, { cwd, port: caseAdmission ?? {} });
+/** The result of a finished host call; one that ended without an answer throws `execution-route-no-answer`. */
+function resultOf(op, called) {
   if (called.ended) {
     const { code, signal, stderr } = called.ended;
     throw new ExecutionRouteError('execution-route-no-answer', `fgos internal execution ${op} ended without an answer (${signal ? `signal ${signal}` : `exit ${code}`})${stderr ? `: ${stderr}` : ''}`);
   }
   return called.result;
 }
+
+/**
+ * The result of one host Execution operation (`custody`, `verify`, `sweep-attempts`, `cancel`; the contract names
+ * each payload and result). `options.caseAdmission` is the port `custody` asks `admit` of when its payload names a
+ * proposal. A host that ends without an answer throws ExecutionRouteError `execution-route-no-answer`.
+ */
+export async function executionOp(op, payload, { cwd, caseAdmission } = {}) {
+  return resultOf(op, await callHost(op, payload, { cwd, port: caseAdmission ?? {} }));
+}
+
+/**
+ * `executionOp` for an operation that asks nothing of its caller and must answer in line with synchronous code:
+ * the host runs to its end before this returns. Same payload, answer and refusals as `executionOp`.
+ */
+export function executionOpSync(op, payload, { cwd = process.cwd() } = {}) {
+  const bin = hostBinOf(cwd);
+  const ran = spawnSync(bin, ['internal', 'execution', op, '--protocol', String(EXECUTION_PROTOCOL)], {
+    cwd,
+    env: routeEnv(),
+    input: `${JSON.stringify(payload)}\n`,
+    encoding: 'utf8',
+    maxBuffer: 64 * 1024 * 1024,
+    windowsHide: true,
+  });
+  if (ran.error) throw new ExecutionRouteError('execution-no-host-binary', `cannot run ${bin}: ${ran.error.message}`);
+  let answerLine = null;
+  for (const line of String(ran.stdout).split('\n')) {
+    if (!line.startsWith(EXECUTION_PREFIX)) continue;
+    try {
+      answerLine = JSON.parse(line.slice(EXECUTION_PREFIX.length));
+    } catch {
+      answerLine = null;
+    }
+  }
+  return resultOf(op, judgeAnswer(op, bin, answerLine, { code: ran.status, signal: ran.signal, stderr: String(ran.stderr) }));
+}
+
+/**
+ * The bwrap driver's preparation of a confinement request over the resources `resolve` names (op
+ * `prepare-confinement`): the argv and env a caller spawns itself. Starts nothing; the Rust driver is the only one.
+ */
+export const prepareConfinementInHost = (resolve, request, backend, { cwd } = {}) => executionOpSync('prepare-confinement', { resolve, request, ...(backend ? { backend } : {}) }, { cwd });
 
 /**
  * `runUnit(request)` run by the host's engine: the same options (plain data; `caseAdmission`, `onUnitRunCreated`

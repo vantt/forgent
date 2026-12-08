@@ -654,11 +654,16 @@ fn a_push_that_cannot_reach_the_remote_is_not_settled_and_names_the_recovery_ver
 fn a_publish_that_fails_after_the_push_is_not_settled_and_names_the_recovery_verb() {
     let f = Fixture::new();
     f.topic("topic", &[("a", "incoming\n")]);
-    // A gate edits a file the land writes in the main checkout, after the push is the only step
-    // left: publish refuses the dirty overlap with the remote already holding the candidate.
-    let dirty = format!("echo local > {}", f.main.join("a").display());
+    // A file the land writes in the main checkout is edited right after the push reached the remote:
+    // publish refuses the dirty overlap with the remote already holding the candidate. (A gate runs
+    // before the slotted prepare, which would refuse the same edit before any push.)
+    lose_push_answer(&f, "after");
+    after_push(
+        &f,
+        &format!("echo local > {}\n", f.main.join("a").display()),
+    );
     let refusal = f
-        .land(&branch("topic"), &config(vec![gate(&dirty)]))
+        .land(&branch("topic"), &config(vec![gate("true")]))
         .unwrap_err();
     assert!(refusal.detail.contains("fgos git recover"), "{refusal:?}");
     assert!(
@@ -3450,6 +3455,7 @@ fn branch_land_worktree_listing_failure_is_reported_without_failing_land() {
         branch_kept: None,
         widens_settled: Vec::new(),
         widens_dropped: Vec::new(),
+        slot_held_ms: 0,
     };
 
     clean_landed_worktree(&ports, "topic-fail-list", "trunk", &mut outcome);
@@ -3857,6 +3863,7 @@ fn blank_outcome() -> LandOutcome {
         branch_kept: None,
         widens_settled: vec![],
         widens_dropped: vec![],
+        slot_held_ms: 0,
     }
 }
 
@@ -4168,4 +4175,563 @@ fn a_land_of_another_file_under_the_plan_directory_leaves_its_widens_waiting() {
     assert!(out.widens_settled.is_empty());
     let plan = git(&f.main, &["show", "refs/heads/trunk:plans/p/plan.md"]);
     assert!(!plan.contains("lib/one.rs"), "{plan}");
+}
+
+// ---- Gates run outside the merge slot ----
+
+fn target_slot_is_free(f: &Fixture) -> bool {
+    let name = fgos_git::RefName::parse("refs/heads/trunk").unwrap();
+    f.env
+        .driver
+        .acquire_merge_slot(&f.env.repo, &name, 2_000)
+        .is_ok()
+}
+
+/// Wait until `path` exists; `false` when `give_up` says the thing that should create it is gone.
+fn wait_for(path: &Path, give_up: impl Fn() -> bool) -> bool {
+    for _ in 0..2_400 {
+        if path.exists() {
+            return true;
+        }
+        if give_up() {
+            return false;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    panic!("{} never appeared", path.display());
+}
+
+/// A gate that records one line per run (`e` present or absent in its checkout), then blocks until
+/// `release` exists, so a test can act while the land is inside its gate.
+fn blocking_gate(f: &Fixture) -> String {
+    let script = f.temp.join("blocking-gate.sh");
+    fs::write(
+        &script,
+        format!(
+            "if [ -f e ]; then echo e=present >> {t}/runs; else echo e=absent >> {t}/runs; fi\n\
+             touch {t}/started\n\
+             while [ ! -e {t}/release ]; do sleep 0.05; done\n",
+            t = f.temp.display()
+        ),
+    )
+    .unwrap();
+    format!("sh {}", script.display())
+}
+
+fn gate_runs(f: &Fixture) -> Vec<String> {
+    fs::read_to_string(f.temp.join("runs"))
+        .unwrap_or_default()
+        .lines()
+        .map(str::to_owned)
+        .collect()
+}
+
+/// Land `command` in a thread; once its gate has started, run `during` on the test thread, then let the
+/// gate finish. Returns the land's result.
+fn land_with_gate_open(
+    f: &Fixture,
+    command: &LandCommand,
+    cfg: &LandConfig,
+    during: impl FnOnce(),
+) -> Result<LandOutcome, fgos_supervision::land::LandRefusal> {
+    /// Opens the gate even when `during` panics, so a failed test ends instead of hanging on the gate.
+    struct Release<'a>(&'a Path);
+    impl Drop for Release<'_> {
+        fn drop(&mut self) {
+            let _ = fs::write(self.0.join("release"), "");
+        }
+    }
+    std::thread::scope(|s| {
+        let land = s.spawn(|| f.land(command, cfg));
+        let release = Release(&f.temp);
+        // A land that ends before its gate started (a refusal) is the result to show.
+        if wait_for(&f.temp.join("started"), || land.is_finished()) {
+            during();
+        }
+        drop(release);
+        land.join().unwrap()
+    })
+}
+
+/// Another writer lands path `name` on the trunk while a branch land is inside its gate.
+fn land_other_path(f: &Fixture, name: &str) {
+    fs::write(f.main.join(name), "moved\n").unwrap();
+    let other = AtomicU64::new(100);
+    run_land(
+        &f.env,
+        "other",
+        &other,
+        &paths(&[name]),
+        &config(vec![gate("true")]),
+        30_000,
+    )
+    .unwrap();
+}
+
+#[test]
+fn slot_is_free_while_branch_gates_run() {
+    // Owns: a branch land holds no merge slot while its gates run, and its measured hold is the slotted
+    // step alone. The older tests only see the land finish, which a slot held across the gate also does.
+    let f = Fixture::new();
+    f.topic("topic", &[("a", "incoming\n")]);
+    let cfg = config(vec![gate(&blocking_gate(&f))]);
+    let mut free = false;
+    let opened = std::time::Instant::now();
+    let out = land_with_gate_open(&f, &branch("topic"), &cfg, || {
+        free = target_slot_is_free(&f);
+        std::thread::sleep(std::time::Duration::from_millis(2_000));
+    })
+    .unwrap();
+    let gate_open_ms = opened.elapsed().as_millis() as u64;
+    assert!(free, "a second writer takes the target's slot mid-gate");
+    assert_eq!(out.main_sha, f.remote_tip());
+    assert_eq!(out.retries, 0);
+    assert_eq!(gate_runs(&f).len(), 1);
+    assert!(
+        out.slot_held_ms < gate_open_ms,
+        "the slot hold ({} ms) excludes the gate ({gate_open_ms} ms)",
+        out.slot_held_ms
+    );
+}
+
+#[test]
+fn moved_tip_outside_gates_lands_without_regating() {
+    // Owns: a trunk that moved under a land during its gate, only in a path no gate names, is merged
+    // again and published on the gates already passed. The old retry test moves the remote, never the
+    // local tip the slotted re-read sees.
+    let f = Fixture::new();
+    f.topic("topic", &[("a", "incoming\n")]);
+    let cfg = config(vec![gate_when(&blocking_gate(&f), &["a"])]);
+    let out = land_with_gate_open(&f, &branch("topic"), &cfg, || land_other_path(&f, "e")).unwrap();
+    assert_eq!(gate_runs(&f), vec!["e=absent".to_string()]);
+    assert_eq!(out.main_sha, f.remote_tip());
+    assert_eq!(f.local_tip(), f.remote_tip());
+    assert_eq!(git(&f.main, &["show", "trunk:a"]), "incoming");
+    assert_eq!(git(&f.main, &["show", "trunk:e"]), "moved");
+}
+
+#[test]
+fn moved_tip_in_gated_path_regates_on_new_tip() {
+    // Owns: a trunk that moved in a gate-covered path forces the gates to run again on the new tip.
+    let f = Fixture::new();
+    f.topic("topic", &[("a", "incoming\n")]);
+    let cfg = config(vec![gate_when(&blocking_gate(&f), &["a", "e"])]);
+    let out = land_with_gate_open(&f, &branch("topic"), &cfg, || land_other_path(&f, "e")).unwrap();
+    assert_eq!(
+        gate_runs(&f),
+        vec!["e=absent".to_string(), "e=present".to_string()],
+        "the second run is on the moved tip"
+    );
+    assert_eq!(out.retries, 1);
+    assert_eq!(out.main_sha, f.remote_tip());
+    assert_eq!(git(&f.main, &["show", "trunk:e"]), "moved");
+}
+
+#[test]
+fn a_branch_tip_that_moved_during_the_gate_is_gated_again() {
+    // Owns: gates passed on one tip of the branch are never reused for another tip of it (a retry
+    // re-reads the branch; the trunk move below only forces that retry).
+    let f = Fixture::new();
+    f.topic("topic", &[("a", "incoming\n")]);
+    let cfg = config(vec![gate_when(&blocking_gate(&f), &["a"])]);
+    let out = land_with_gate_open(&f, &branch("topic"), &cfg, || {
+        let tree = git(&f.main, &["rev-parse", "topic^{tree}"]);
+        let tip = git(&f.main, &["rev-parse", "topic"]);
+        let next = git(&f.main, &["commit-tree", &tree, "-p", &tip, "-m", "again"]);
+        git(&f.main, &["update-ref", "refs/heads/topic", &next]);
+        // The trunk moves too, outside every gate, so the land retries and re-reads the branch.
+        land_other_path(&f, "e");
+    })
+    .unwrap();
+    assert_eq!(
+        gate_runs(&f).len(),
+        2,
+        "the branch moved, so the gate ran again"
+    );
+    assert_eq!(out.main_sha, f.remote_tip());
+}
+
+#[test]
+fn fourth_attempt_gates_under_the_slot_and_lands() {
+    // Owns: after three lost races the land takes the slot first and gates under it, and the retry
+    // count and the slot hold say so. Moving the remote in the gate is how a race is lost here.
+    let f = Fixture::new();
+    f.topic("topic", &[("a", "incoming\n")]);
+    let script = f.temp.join("races.sh");
+    let t = f.temp.display();
+    fs::write(
+        &script,
+        format!(
+            "touch {t}/runs; n=$(wc -l < {t}/runs); echo run >> {t}/runs\n\
+             if [ \"$n\" -lt 3 ]; then\n\
+               cd {o} && git pull -q --ff-only origin trunk && echo $$ > moved-$$ && git add . && git commit -qm moved && git push -q origin trunk\n\
+             else\n\
+               touch {t}/started; while [ ! -e {t}/release ]; do sleep 0.05; done\n\
+             fi\n",
+            o = f.other.display()
+        ),
+    )
+    .unwrap();
+    let cfg = config(vec![gate_when(
+        &format!("sh {}", script.display()),
+        &["a", "moved-*"],
+    )]);
+    let mut busy = false;
+    let begun = std::time::Instant::now();
+    let out = land_with_gate_open(&f, &branch("topic"), &cfg, || {
+        let name = fgos_git::RefName::parse("refs/heads/trunk").unwrap();
+        busy = f
+            .env
+            .driver
+            .acquire_merge_slot(&f.env.repo, &name, 0)
+            .is_err();
+        std::thread::sleep(std::time::Duration::from_millis(1_000));
+    })
+    .unwrap();
+    let elapsed_ms = begun.elapsed().as_millis() as u64;
+    assert!(busy, "the fourth gate runs under the merge slot");
+    assert_eq!(out.retries, 3);
+    assert_eq!(gate_runs(&f).len(), 4);
+    assert_eq!(out.main_sha, f.remote_tip());
+    assert!(
+        out.slot_held_ms >= 1_000 && out.slot_held_ms <= elapsed_ms,
+        "the hold covers the gate it ran under the slot: {} ms of {elapsed_ms} ms",
+        out.slot_held_ms
+    );
+}
+
+#[test]
+fn reused_gates_keep_regenerated_files() {
+    // Owns: gates reused on a moved tip skip the regeneration, yet the regenerated bytes still land.
+    let f = Fixture::new();
+    f.topic("topic", &[("src.txt", "topic-src\n")]);
+    let cfg = LandConfig {
+        gates: vec![gate_when(&blocking_gate(&f), &["src.txt", "census.txt"])],
+        regenerate: Some(Regenerate {
+            run: "cp src.txt census.txt".into(),
+            files: vec!["census.txt".into()],
+            when: vec!["src.txt".into()],
+        }),
+    };
+    let out = land_with_gate_open(&f, &branch("topic"), &cfg, || land_other_path(&f, "e")).unwrap();
+    assert_eq!(gate_runs(&f).len(), 1, "the gate was reused");
+    assert_eq!(git(&f.main, &["show", "trunk:census.txt"]), "topic-src");
+    assert_eq!(git(&f.main, &["show", "trunk:e"]), "moved");
+    assert_eq!(out.main_sha, f.remote_tip());
+}
+
+#[test]
+fn moved_regeneration_input_regenerates_on_the_new_tip() {
+    // Owns: a trunk that moved a regeneration input is never landed on the old regenerated bytes.
+    let f = Fixture::new();
+    f.topic("topic", &[("src.txt", "topic-src\n")]);
+    let cfg = LandConfig {
+        gates: vec![gate_when(&blocking_gate(&f), &["census.txt"])],
+        regenerate: Some(Regenerate {
+            run: "cat src*.txt > census.txt".into(),
+            files: vec!["census.txt".into()],
+            when: vec!["src*.txt".into()],
+        }),
+    };
+    let out = land_with_gate_open(&f, &branch("topic"), &cfg, || {
+        land_other_path(&f, "src2.txt")
+    })
+    .unwrap();
+    assert_eq!(gate_runs(&f).len(), 2);
+    assert_eq!(
+        git(&f.main, &["show", "trunk:census.txt"]),
+        "topic-src\nmoved"
+    );
+    assert_eq!(out.main_sha, f.remote_tip());
+}
+
+#[test]
+fn files_a_gate_leaves_untracked_neither_land_nor_strand_its_candidate() {
+    // Owns: the unslotted gate candidate is removed even when a gate leaves untracked, unignored files,
+    // and nothing it holds reaches the landed tree. The Git door keeps such a worktree otherwise.
+    let f = Fixture::new();
+    f.topic("topic", &[("a", "incoming\n")]);
+    let out = f
+        .land(
+            &branch("topic"),
+            &config(vec![gate(
+                "echo junk > junk.tmp; mkdir -p out && echo x > out/x",
+            )]),
+        )
+        .unwrap();
+    let tree = git(&f.main, &["ls-tree", "-r", "--name-only", &out.main_sha]);
+    assert!(!tree
+        .lines()
+        .any(|l| l == "junk.tmp" || l.starts_with("out/")));
+    let candidates = f.main.join(".fgos/runtime/git-candidates");
+    let left = fs::read_dir(&candidates).map(|d| d.count()).unwrap_or(0);
+    assert_eq!(left, 0, "no candidate directory is left");
+    assert_eq!(git(&f.main, &["worktree", "list"]).lines().count(), 1);
+}
+
+#[test]
+fn a_failing_gate_that_leaves_untracked_files_leaves_no_candidate() {
+    // Owns: the refusal path of a gate in the unslotted candidate also frees the worktree.
+    let f = Fixture::new();
+    f.topic("topic", &[("a", "incoming\n")]);
+    let refusal = f
+        .land(
+            &branch("topic"),
+            &config(vec![gate("echo junk > junk.tmp; exit 1")]),
+        )
+        .unwrap_err();
+    assert_eq!(refusal.code, "land-gate-failed");
+    let candidates = f.main.join(".fgos/runtime/git-candidates");
+    assert_eq!(fs::read_dir(&candidates).map(|d| d.count()).unwrap_or(0), 0);
+    assert_eq!(git(&f.main, &["worktree", "list"]).lines().count(), 1);
+}
+
+/// Run `during` with a second writer that waits for the target's merge slot the moment a land holds it and,
+/// when it gets the slot, moves the target once (as any other land does under the slot). It gets the slot at the
+/// first instant the land releases it, so a land that releases the slot between two of its own steps loses the
+/// target there. A land that never releases the slot until it is done only meets that writer after it published.
+fn second_writer_takes_the_first_release<T>(f: &Fixture, during: impl FnOnce() -> T) -> T {
+    let name = fgos_git::RefName::parse("refs/heads/trunk").unwrap();
+    let done = std::sync::atomic::AtomicBool::new(false);
+    std::thread::scope(|s| {
+        let writer = s.spawn(|| {
+            // Wait until a land holds the slot, then queue behind it.
+            while !done.load(Ordering::Relaxed) {
+                if f.env
+                    .driver
+                    .acquire_merge_slot(&f.env.repo, &name, 0)
+                    .is_err()
+                {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            let Ok(slot) = f.env.driver.acquire_merge_slot(&f.env.repo, &name, 20_000) else {
+                return;
+            };
+            let tree = git(&f.main, &["rev-parse", "trunk^{tree}"]);
+            let tip = git(&f.main, &["rev-parse", "trunk"]);
+            let next = git(
+                &f.main,
+                &["commit-tree", &tree, "-p", &tip, "-m", "second writer"],
+            );
+            git(&f.main, &["update-ref", "refs/heads/trunk", &next, &tip]);
+            drop(slot);
+        });
+        let result = during();
+        done.store(true, Ordering::Relaxed);
+        writer.join().unwrap();
+        result
+    })
+}
+
+#[test]
+fn a_branch_land_that_adds_regenerated_files_never_releases_the_slot_between_its_steps() {
+    // Owns: the slotted step builds its merge result once, with the files settled outside the slot, so a
+    // waiting writer never gets the slot (and never moves the target) between the prepare and the publish of
+    // one attempt. The older regeneration tests only see the land finish; a release between two prepares
+    // also finishes it, after a lost race.
+    let f = Fixture::new();
+    f.topic("topic", &[("src.txt", "topic-src\n")]);
+    let cfg = LandConfig {
+        gates: vec![gate("true")],
+        regenerate: Some(Regenerate {
+            run: "cp src.txt census.txt".into(),
+            files: vec!["census.txt".into()],
+            when: vec!["src.txt".into()],
+        }),
+    };
+    let out = second_writer_takes_the_first_release(&f, || f.land(&branch("topic"), &cfg).unwrap());
+    assert_eq!(
+        out.retries, 0,
+        "no attempt lost the target to the waiting writer"
+    );
+    let delivered = f.remote_tip();
+    assert_eq!(
+        git(&f.main, &["show", &format!("{delivered}:census.txt")]),
+        "topic-src"
+    );
+}
+
+#[test]
+fn a_gate_candidate_a_dead_land_left_is_freed_by_the_next_land() {
+    // Owns: the land door's closing step frees a gate candidate whose builder died mid-gate, which no chain
+    // records. The Git door owns the sweep itself; this proves the door calls it and reports it.
+    let f = Fixture::new();
+    f.topic("topic", &[("a", "incoming\n")]);
+    f.topic("other", &[("b", "other\n")]);
+    let request = fgos_git::LandRequest {
+        source: git(&f.main, &["rev-parse", "other"]),
+        target: git(&f.main, &["rev-parse", "trunk"]),
+        destination: "refs/heads/trunk".into(),
+        message: "scratch".into(),
+        squash: false,
+        footprint: None,
+        subtree: None,
+        files: vec![],
+    };
+    let scratch = f
+        .env
+        .driver
+        .gate_candidate(&f.env.repo, &request, "fixture", "dead-gate")
+        .unwrap();
+    let left = scratch.worktree.clone();
+    std::mem::forget(scratch);
+    let mut child = std::process::Command::new("true").spawn().unwrap();
+    let dead_pid = child.id();
+    child.wait().unwrap();
+    let owners = f.main.join(".git/fgos/git/gate-owners");
+    let record = fs::read_dir(&owners)
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    let mut json: serde_json::Value = serde_json::from_slice(&fs::read(&record).unwrap()).unwrap();
+    json["pid"] = dead_pid.into();
+    fs::write(&record, serde_json::to_vec(&json).unwrap()).unwrap();
+    let out = f
+        .land(&branch("topic"), &config(vec![gate("true")]))
+        .unwrap();
+    assert!(!left.exists(), "the dead builder's candidate is gone");
+    assert!(
+        out.retained_note
+            .as_deref()
+            .is_some_and(|n| n.contains("freed gate candidates")),
+        "{:?}",
+        out.retained_note
+    );
+}
+
+// Why no existing test proves it: the other index tests settle the same bytes outside and under the slot. Here
+// the generator answers differently after the gate ran (a gate that changes what the generator reads), so the
+// slotted settle differs from the gated one: the land must not push those bytes, it gates again on them.
+#[test]
+fn a_land_whose_slotted_index_differs_from_the_gated_one_is_gated_again_on_the_final_bytes() {
+    let f = Fixture::new();
+    running_plan_with_items(&f);
+    f.topic("rows", &[(ITEM_C, &item_text(ID_C, "proposed"))]);
+    let ext = f.temp.join("ext");
+    let seen = f.temp.join("seen");
+    fs::write(&ext, "1\n").unwrap();
+    let script = f.temp.join("see.sh");
+    fs::write(
+        &script,
+        format!(
+            "cat {i} >> {s}; echo -- >> {s}; echo 2 > {e}\n",
+            i = INDEX,
+            s = seen.display(),
+            e = ext.display()
+        ),
+    )
+    .unwrap();
+    let index = |_: &Path, _: &[String]| Ok(fs::read_to_string(&ext).unwrap());
+    let next = || format!("idx-{}", f.ids.fetch_add(1, Ordering::Relaxed));
+    let mut with_port = ports(&f.env, &next, 30_000);
+    with_port.backlog_index = Some(BacklogPort {
+        classify: &classify,
+        index: &index,
+    });
+    let out = land(
+        &row_branch_command(),
+        &config(vec![gate(&format!("sh {}", script.display()))]),
+        &with_port,
+    )
+    .unwrap();
+    assert_eq!(out.retries, 1, "the first attempt lost its gate");
+    assert_eq!(
+        fs::read_to_string(&seen).unwrap(),
+        "1\n--\n2\n--\n",
+        "the gate ran again, on the bytes that landed"
+    );
+    assert_eq!(
+        git(&f.main, &["show", &format!("{}:{INDEX}", out.main_sha)]),
+        "2"
+    );
+}
+
+/// A land whose gate moves the remote on each of its first three runs (every optimistic attempt loses the
+/// push), and whose regeneration moves the remote and the local target together once the slot-first attempt
+/// reaches it: the target then changes between that attempt's plan and its slotted prepare.
+fn target_moves_before_the_slotted_prepare(f: &Fixture, every_time: bool) -> LandConfig {
+    let count = f.temp.join("gate-runs");
+    let done = f.temp.join("moved-local");
+    let mv = format!(
+        "cd {o} && git pull -q --ff-only origin trunk && echo $$ > moved-$$ && git add . && git commit -qm moved && git push -q origin trunk",
+        o = f.other.display()
+    );
+    let gate_sh = f.temp.join("gate.sh");
+    fs::write(
+        &gate_sh,
+        format!(
+            "n=$(cat {c} 2>/dev/null || echo 0); n=$((n+1)); echo $n > {c}\n[ $n -le 3 ] || exit 0\n{mv}\n",
+            c = count.display()
+        ),
+    )
+    .unwrap();
+    let guard = if every_time {
+        String::new()
+    } else {
+        format!("[ -e {d} ] && exit 0; touch {d}\n", d = done.display())
+    };
+    let regen_sh = f.temp.join("regen.sh");
+    fs::write(
+        &regen_sh,
+        format!(
+            "[ -f {c} ] && [ \"$(cat {c})\" -ge 3 ] || exit 0\n{guard}{mv} && git -C {m} fetch -q origin trunk && git -C {m} merge -q --ff-only FETCH_HEAD\n",
+            c = count.display(),
+            m = f.main.display()
+        ),
+    )
+    .unwrap();
+    LandConfig {
+        gates: vec![gate(&format!("sh {}", gate_sh.display()))],
+        regenerate: Some(Regenerate {
+            run: format!("sh {}", regen_sh.display()),
+            files: vec!["census.txt".into()],
+            when: Vec::new(),
+        }),
+    }
+}
+
+// Why no existing test proves it: the slotted prepare losing a race on the local target is a different loss
+// from a rejected push. It reads the target again without spending a retry, so the land still ends delivered.
+#[test]
+fn the_target_moving_before_the_slotted_prepare_is_read_again_without_spending_a_retry() {
+    let f = Fixture::new();
+    f.topic("topic", &[("a", "incoming\n")]);
+    let out = f
+        .land(
+            &branch("topic"),
+            &target_moves_before_the_slotted_prepare(&f, false),
+        )
+        .unwrap();
+    assert_eq!(out.retries, 3, "only the three lost pushes were retries");
+    assert_eq!(out.main_sha, f.remote_tip());
+    assert_eq!(fs::read_to_string(f.main.join("a")).unwrap(), "incoming\n");
+}
+
+#[test]
+fn a_target_that_moves_under_every_slot_first_attempt_ends_after_sixteen_rereads_with_nothing_landed(
+) {
+    let f = Fixture::new();
+    f.topic("topic", &[("a", "incoming\n")]);
+    let refusal = f
+        .land(
+            &branch("topic"),
+            &target_moves_before_the_slotted_prepare(&f, true),
+        )
+        .unwrap_err();
+    assert_eq!(refusal.code, "land-retries-exhausted");
+    assert!(
+        refusal
+            .detail
+            .contains("the target moved under 17 attempts to take the merge slot"),
+        "{}",
+        refusal.detail
+    );
+    assert!(!git_ok(
+        &f.main,
+        &["merge-base", "--is-ancestor", "topic", "trunk"]
+    ));
 }

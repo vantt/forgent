@@ -1,7 +1,7 @@
 ---
 id: p-rruuyqwz3o
 title: "A lead head started by session start registers with cli worker, so the supervisor can neither type into it (no-cli-profile) nor mail it (unknown-name) (session-host, priority high; source: supervisor wake, 2026-11-29)"
-status: proposed
+status: done
 priority: P1
 area: session-host
 created: 2026-11-29
@@ -18,3 +18,5 @@ A lead head started by fgos session start lead resolves with the CLI it actually
 # Notes
 
 Related: fgos session start lead --name accepts only a prefix of a plan directory that is not done, so a probe head for a live check cannot have a free name.
+
+Plan 261205-1653 (2026-12-07): supervisor live check 2026-12-07: fgos mailbox send reached a lead head (earlier unknown-name); fgos session type was refused target-not-stuck (a stuck-session guard, not no-cli-profile). The row's test is not shown yet.

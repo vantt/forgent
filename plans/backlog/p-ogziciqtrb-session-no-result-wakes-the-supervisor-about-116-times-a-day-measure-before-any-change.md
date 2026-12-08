@@ -1,7 +1,7 @@
 ---
 id: p-ogziciqtrb
 title: "`session-no-result` wakes the supervisor about 116 times a day and looks false: measure it before any change (supervisor, priority medium; source: owner via Miu, 2026-11-23, evidence from heads-stable phase 9)"
-status: proposed
+status: done
 priority: P2
 area: supervision
 created: 2026-11-23
@@ -18,3 +18,5 @@ A written rule says when a `session-no-result` wake is false or true, and a meas
 # Notes
 
 Owner approved 2026-11-23. Order after `p-du3gbevrs5`: the fallback fix may change what this measure sees.
+
+Plan 261205-1653 (2026-12-07): session-no-result wakes on 2026-12-06 (after activation): 575, of which 553 ended with nothing to do (false by core/watcher/README.md's rule) and 22 started something; on 2026-12-04 (before): 574, 109 started.

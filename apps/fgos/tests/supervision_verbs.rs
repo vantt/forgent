@@ -765,6 +765,76 @@ fn install_claim_gate(scene: &Scene, claim: &Command) {
     .unwrap();
 }
 
+/// Starts a land whose gate runs 12 s (its first run only: a later land's gate, a claim's own, passes at once), and returns once the gate has started. A `--paths` land holds the
+/// merge slot through that gate; a branch land gates outside it.
+fn start_slow_gate_land(scene: &Scene, args: &[&str]) -> std::process::Child {
+    let project = scene.project();
+    let started = scene.root.join("gate-started");
+    if args.contains(&"--paths") {
+        fs::write(project.join("note.txt"), "note\n").unwrap();
+    } else {
+        git(&project, &["checkout", "-q", "-b", "topic"]);
+        fs::write(project.join("src.txt"), "topic\n").unwrap();
+        git(&project, &["add", "src.txt"]);
+        git(&project, &["commit", "-q", "-m", "topic"]);
+        git(&project, &["checkout", "-q", "main"]);
+    }
+    fs::write(
+        project.join(".fgos/config.yaml"),
+        WATCHER_CONFIG.replace(
+            "run: \"true\"",
+            &format!(
+                "run: \"if [ -e {0} ]; then exit 0; fi; touch {0}; sleep 12\"",
+                started.display()
+            ),
+        ),
+    )
+    .unwrap();
+    let holder = scene
+        .command(args)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    while !started.exists() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the gate never started"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    holder
+}
+
+#[test]
+fn a_claim_made_while_a_branch_land_runs_its_slow_gate_is_not_refused_and_commits_within_its_budget(
+) {
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: a_claim_made_while_a_branch_land_runs_its_slow_gate_is_not_refused_and_commits_within_its_budget: running under the fgOS gate");
+        return;
+    }
+    let scene = Scene::new("claim-beside-branch-land", WATCHER_CONFIG);
+    let path = settle_claimable_discussion(&scene);
+    let mut holder = start_slow_gate_land(&scene, &["land", "topic", "--json"]);
+    let started = std::time::Instant::now();
+    let (ok, answer) = claim_answer(&scene, "head:planner-a");
+    let waited = started.elapsed();
+    assert!(ok, "{answer}");
+    assert_eq!(
+        answer["claim"], "claimed",
+        "the branch land's gate holds no slot"
+    );
+    assert!(
+        waited < std::time::Duration::from_secs(10),
+        "the claim did not wait for the 12 s gate: {waited:?}"
+    );
+    let remote = scene.root.join("remote.git");
+    let origin = git(&remote, &["show", &format!("main:{path}")]);
+    assert!(origin.contains("planner: head:planner-a\n"), "{origin}");
+    let _ = holder.wait();
+}
+
 #[test]
 fn a_claim_that_finds_the_merge_slot_held_past_its_budget_is_refused_with_the_bytes_untouched_and_main_clean(
 ) {
@@ -776,26 +846,20 @@ fn a_claim_that_finds_the_merge_slot_held_past_its_budget_is_refused_with_the_by
     let path = settle_claimable_discussion(&scene);
     let remote = scene.root.join("remote.git");
     let settled_at = claim_commits(&remote, &path);
-    // A branch land holds the merge slot through a slow gate; the claim, given a short budget, must give up inside
-    // that budget instead of waiting on the slot until the holder is done.
+    // A paths land holds the merge slot through a slow gate; the claim must give up inside its wait budget
+    // instead of waiting on the slot until the request that runs it is killed.
     let project = scene.project();
-    git(&project, &["checkout", "-q", "-b", "topic"]);
-    fs::write(project.join("src.txt"), "topic\n").unwrap();
-    git(&project, &["add", "src.txt"]);
-    git(&project, &["commit", "-q", "-m", "topic"]);
-    git(&project, &["checkout", "-q", "main"]);
-    fs::write(
-        project.join(".fgos/config.yaml"),
-        WATCHER_CONFIG.replace("run: \"true\"", "run: \"sleep 12\""),
-    )
-    .unwrap();
-    let mut holder = scene
-        .command(&["land", "topic", "--json"])
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .unwrap();
-    std::thread::sleep(std::time::Duration::from_secs(3));
+    let mut holder = start_slow_gate_land(
+        &scene,
+        &[
+            "land",
+            "--paths",
+            "note.txt",
+            "--message",
+            "docs: note",
+            "--json",
+        ],
+    );
     let started = std::time::Instant::now();
     let (ok, answer) = claim_answer_within(&scene, "head:planner-a", Some(2_000));
     let waited = started.elapsed();
@@ -808,7 +872,11 @@ fn a_claim_that_finds_the_merge_slot_held_past_its_budget_is_refused_with_the_by
         waited < std::time::Duration::from_secs(10),
         "the claim ended inside its wait budget, not the holder's: {waited:?}"
     );
-    assert!(git(&project, &["status", "--porcelain"]).is_empty());
+    // The holder's own uncommitted `note.txt` is the only change: the claim left nothing in the checkout.
+    assert_eq!(
+        git(&project, &["status", "--porcelain"]).trim(),
+        "?? note.txt"
+    );
     let original = git(&remote, &["show", &format!("main:{path}")]);
     assert!(!original.contains("planner:"), "{original}");
     assert_eq!(
@@ -1620,6 +1688,18 @@ lead: lead:S6A\n\
         "{footprint}"
     );
     assert_eq!(footprint["pending"].as_array().unwrap().len(), 2);
+
+    // The closing land turns the plan `done`; the lead's request doors still read its footprint, widens included.
+    fs::write(
+        &plan_path,
+        content.replace("status: running", "status: done"),
+    )
+    .unwrap();
+    git(&project, &["add", "-f", "."]);
+    git(&project, &["commit", "-q", "-m", "plan done"]);
+    git(&project, &["push", "-q", "origin", "main"]);
+    let closed = scene.data(&["supervisor", "footprint", PLAN, "--json"]);
+    assert_eq!(closed["footprint"], footprint["footprint"], "{closed}");
 }
 
 #[test]

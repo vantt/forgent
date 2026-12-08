@@ -6,8 +6,8 @@
 //! environment, uid and login stores are passed in); the resolver reads the real file system and nothing else.
 //! Paths are `/`-separated strings, as Node's `path` module treats them on the Linux hosts that apply a sandbox.
 //!
-//! Twin of `src/runner/dispatch/confinement/{policies,resources,workspace-paths,bypass-pairing}.mjs`; the golden
-//! vectors under `packages/execution/contracts/confinement-policy/` hold both to the same answers.
+//! Ported from the Node `policies`, `resources`, `workspace-paths` and `bypass-pairing` modules (deleted); the golden
+//! vectors under `packages/execution/contracts/confinement-policy/` keep the answers they recorded.
 
 mod bypass;
 mod error;

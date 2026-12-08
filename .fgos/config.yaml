@@ -321,7 +321,7 @@ eventStore:
     intervalSec: 60
 # @fgos:doc How a finished plan branch lands on the trunk: the gates it must pass and the files it regenerates.
 land:
-  # @fgos:doc Gates a landing runs, each a command and optional path globs; a gate with when runs only if a landed path matches one, and without when it always runs. Default: [].
+  # @fgos:doc Gates a landing runs, each a command and optional path globs; a gate with when runs only if a landed path matches one, and without when it always runs. A gate command may use {tests}, {plans} and {base} (the trunk commit the candidate is built on), and a gate output line starting with `land-report: ` is listed in the land outcome. Default: [].
   # @fgos:why [39631fb7-af40-41d5-8e8b-18afb8376e42] heads-stable phase 3: the land door runs the plan contract check on every landed plan (p-erwx4t7gl6); restored on release edf91f57, which carries the land-door addon fix p01c (deaedf06d)
   gates:
     # The plan contract check is first: it takes seconds, so a malformed plan fails the land before any test runs.
@@ -392,11 +392,14 @@ land:
       - fgos/agents/**
 # @fgos:doc The project watcher: a no-LLM timer tick that runs detection definitions and records each raised event once.
 watcher:
+  # @fgos:doc Consecutive idle periods before a session-idle row is raised. Minimum: 0. Maximum: 1000. Default: 0.
+  # @fgos:why [ec7babd2-fd99-4d4f-97c9-4625f87523b8] five idle periods so a head between two tool calls does not wake the supervisor, but a lead idle for an hour does
+  sessionIdleLimit: 5
   # @fgos:doc The action per row kind.
   actions:
     # @fgos:doc The action for this row kind. Values: wake-supervisor | start-review | notify | none.
-    # @fgos:why [3199073] watcher tune: actions.session-idle=none
-    session-idle: none
+    # @fgos:why [ec7babd2-fd99-4d4f-97c9-4625f87523b8] the 2026-11-22 tuning to none was a one-day measurement for the heads stability plan; with it left on, two idle leads sat an hour each (2026-12-07) because the watcher recorded no row and woke nobody
+    session-idle: wake-supervisor
 # @fgos:doc The project supervisor head and its lead pool.
 supervisor:
   # @fgos:doc Most plans that may be running at once: the wake door counts plans with status running, with or without a live lead, plus every live lead no running plan accounts for, and holds every further ready plan. It equals the default lane count and is not derived at read time. In plans. Minimum: 1. Default: 4.
@@ -419,12 +422,12 @@ sessionRotation:
 # @fgos:doc The project's release recipe that `fgos release run` follows: checks, the rollout command, its probe and its rollback.
 release:
   # @fgos:doc Commands that must all exit 0 before the release applies, each a list of words run with no shell in a clean checkout of the trunk tip being released (made and removed by the release run), not from the project root, with `TMPDIR` inside that checkout and no inherited `FGOS_*` variable, so a recipe needs no `env TMPDIR=...` or `env -u FGOS_STATE_ROOT` wrapper. Default: [].
-  # @fgos:why [ec7babd2-fd99-4d4f-97c9-4625f87523b8] ec7babd2: /var/tmp/r broke confinement_policy and event-store verbs tests; /tmp/r is the value the last 6553-pass gate ran with
+  # @fgos:why [ec7babd2-fd99-4d4f-97c9-4625f87523b8] npm test runs with TMPDIR=/var/tmp/r on the disk because /tmp is a tmpfs with a user quota of about 12.25 GiB that the full suite fills (EDQUOT -122 at 12546 MB, proven 2026-12-07); cargo test keeps /tmp/r because fgos-git's 10k-op WAL test fsyncs 5.3 ms each on the disk and the step then passes its time limit (release check c-1749), while cargo's temp use stays small
   checks:
     - - env
       - -u
       - FGOS_STATE_ROOT
-      - TMPDIR=/tmp/r
+      - TMPDIR=/var/tmp/r
       - npm
       - test
       - --

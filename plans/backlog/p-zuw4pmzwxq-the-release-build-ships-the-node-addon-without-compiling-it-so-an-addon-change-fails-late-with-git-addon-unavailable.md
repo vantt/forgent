@@ -1,7 +1,7 @@
 ---
 id: p-zuw4pmzwxq
 title: The release build ships the node addon without compiling it, so an addon change fails late with git-addon-unavailable
-status: proposed
+status: done
 priority: P1
 area: distribution
 created: 2026-12-05

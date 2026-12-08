@@ -1413,6 +1413,21 @@ impl wake::StopSession for HostStop {
         forget_idle(&self.root, &role);
         Ok(())
     }
+
+    fn socket_confirmed_dead(&self, persona: &str, name: &str) -> bool {
+        let role = if is_short_role(name) {
+            name.to_owned()
+        } else {
+            format!("head:{persona}-{name}")
+        };
+        let heads = BTreeSet::from([role]);
+        !dead_sockets_of(
+            &self.root,
+            &heads,
+            &fgos_run_supervisor::controller::scope::SystemEndDead::new(),
+        )
+        .is_empty()
+    }
 }
 
 /// The argv of `session stop` that retires a head with reason `sleep`. The stop door takes the plan as a
@@ -3770,6 +3785,7 @@ fn run_land(
         "landedPaths": landed.landed_paths,
         "retries": landed.retries,
         "gatesRun": landed.gates_run,
+        "slotHeldMs": landed.slot_held_ms,
         "gateReports": landed.gate_reports,
         "worktreesRemoved": landed.worktrees_removed,
         "worktreesKept": landed.worktrees_kept.iter().map(|k| json!({

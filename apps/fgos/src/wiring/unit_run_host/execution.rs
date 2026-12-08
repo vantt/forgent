@@ -319,7 +319,7 @@ impl Probes for HostProbes {
     }
 }
 
-/// The login files a leased account puts into a private home (`drivers/bwrap.mjs` imports `copyCredentialFiles`,
+/// The login files a leased account puts into a private home (the retired Node bwrap driver imported `copyCredentialFiles`,
 /// `credentialWriteBackTarget` and `loginLifeProblem`): credential renewal's own functions over the bundled SQLite
 /// engine.
 pub struct HostCredentials;
@@ -402,13 +402,12 @@ impl fgos_execution_engine::confinement::driver::ports::Credentials for HostCred
     }
 }
 
-/// The confinement backend drivers of this machine: bwrap, over the policy resolver, the private-home records and
-/// the login copy (Node's Confinement Authority registers the same driver).
-fn drivers() -> DriverRegistry {
+/// The bwrap driver of this machine: over the policy resolver, the private-home records and the login copy (Node's
+/// Confinement Authority registers the same driver).
+pub(crate) fn bwrap_driver() -> fgos_execution_engine::confinement::driver::bwrap::BwrapDriver {
     use std::sync::Arc;
-    let mut registry = DriverRegistry::new();
     let env: fgos_execution_engine::confinement::driver::ports::EnvFn = Arc::new(env_var);
-    let driver = fgos_execution_engine::confinement::driver::bwrap::BwrapDriver::new(
+    fgos_execution_engine::confinement::driver::bwrap::BwrapDriver::new(
         Arc::new(PolicyResolver),
         Arc::new(fgos_execution_engine::confinement::cleanup::CleanupHomes::<
             fgos_execution_engine::confinement::cleanup::SystemHost,
@@ -416,8 +415,13 @@ fn drivers() -> DriverRegistry {
         Arc::new(HostCredentials),
         env,
         fgos_execution_engine::confinement::cleanup::current_uid().unwrap_or(0),
-    );
-    let _ = registry.register(Arc::new(driver));
+    )
+}
+
+/// The confinement backend drivers of this machine.
+fn drivers() -> DriverRegistry {
+    let mut registry = DriverRegistry::new();
+    let _ = registry.register(std::sync::Arc::new(bwrap_driver()));
     registry
 }
 

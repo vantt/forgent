@@ -1,7 +1,7 @@
 ---
 id: p-a5m3ezs4v4
 title: Footprint widens land one commit each on main and make up most plan-note commits (supervision)
-status: proposed
+status: done
 priority: P2
 area: supervision
 created: 2026-12-02
@@ -19,3 +19,5 @@ A running plan's footprint widen no longer costs one main commit per call: eithe
 # Notes
 
 Evidence: `git log --since=2026-12-02 --format=%s | grep 'widen phase'`. Related rows: p-rjzck3f7mg (notes off main), p-huydgzc2wv (the watcher count), p-lfsc4czpgh (the widen door), p-3w52u3aw72 (widen keeps only the last path, which may explain repeated widens of the same phase).
+
+Plan 261205-1653 (2026-12-07): 0 widen commits among the 322 main commits since 2026-12-05 07:47Z; the plan's three widens on 2026-12-07 reached main inside its own checkpoint commit 6b17fcf119. Planners do under-trace: 7 of the plan's 11 phases needed a widen (2, 3, 5, 6, 9, 10, 11).

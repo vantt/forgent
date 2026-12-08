@@ -33,7 +33,7 @@ CHECKOUT="$(cd "$(dirname "$0")/../.." && pwd)"
 NODE="$(command -v node)" || { echo 'p-space: node is not on PATH; run it as sudo env "PATH=$PATH" scripts/git/p-space.sh ...' >&2; exit 1; }
 mkdir -p "$WORK/out"; WORK="$(cd "$WORK" && pwd)"; chown "$RUN_AS" "$WORK/out"
 LOOPS=() MOUNTS=() FLAKEY=fgos-p-space-flakey
-# shellcheck disable=SC2317  # cleanup runs indirectly through the EXIT trap
+# shellcheck disable=SC2317,SC2329  # cleanup runs indirectly through the EXIT trap
 cleanup() {
   set +e
   for m in "${MOUNTS[@]}"; do mountpoint -q "$m" && umount "$m"; done

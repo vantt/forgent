@@ -185,6 +185,8 @@ pub struct LandCandidate {
 /// Dropping it releases only authority; candidate and WAL remain recovery evidence.
 pub struct LandSession {
     slot: LockScope<'static>,
+    /// When this session took the merge slot; `None` for a replayed session, which holds none.
+    slot_taken: Option<std::time::Instant>,
     candidate: Option<LandCandidate>,
     receipt: Option<Receipt>,
     request: LandRequest,
@@ -197,6 +199,65 @@ impl LandSession {
     pub fn receipt(&self) -> Option<&Receipt> {
         self.receipt.as_ref()
     }
+    /// The instant the merge slot was taken, before the candidate was built under it.
+    pub fn slot_taken(&self) -> Option<std::time::Instant> {
+        self.slot_taken
+    }
+}
+/// The candidate of `GitDriver::gate_candidate`: a merge of the source onto the target built
+/// without the merge slot, for a consumer to run its gates on. Dropping it removes the worktree
+/// and its directory; it names no WAL chain and can publish nothing.
+pub struct GateCandidate<'d> {
+    driver: &'d GitDriver,
+    repo: RepoHandle,
+    path: PathBuf,
+    writer: String,
+    id: String,
+    /// The process record of the writer that built it, which `free_dead_gate_candidates` judges.
+    owner: PathBuf,
+    pub worktree: PathBuf,
+    pub source: String,
+    pub target: String,
+    pub candidate: String,
+    pub tree: String,
+}
+impl Drop for GateCandidate<'_> {
+    fn drop(&mut self) {
+        // Best effort: a refusal leaves the registered worktree, and its owner record, for
+        // `free_dead_gate_candidates` to remove once this process is gone.
+        if self.driver.discard_gate_candidate(self).is_ok() {
+            let _ = std::fs::remove_file(&self.owner);
+        }
+    }
+}
+/// Where the owner record of the gate candidate in `directory` lives: beside the Git operation
+/// records, never inside the candidate checkout, so it cannot dirty the worktree.
+fn gate_owner_path(repo: &RepoHandle, directory: &str) -> PathBuf {
+    owner_dir(repo).join(format!("{directory}.json"))
+}
+fn owner_dir(repo: &RepoHandle) -> PathBuf {
+    repo.common_dir().join("fgos/git/gate-owners")
+}
+/// Record who builds the gate candidate `name`, and the tip a sweep rewinds it to. A missing process
+/// identity or an unwritable record is a failure: without it no sweep could ever prove the builder gone.
+fn write_gate_owner(owner: &std::path::Path, name: &str, target: &str) -> Result<()> {
+    let tuple =
+        fgos_process::facts::self_identity().ok_or_else(|| failure("gate-owner-unrecorded"))?;
+    let dir = owner
+        .parent()
+        .ok_or_else(|| failure("gate-owner-unrecorded"))?;
+    let mut record = tuple.to_record().to_json();
+    record["gateTarget"] = target.into();
+    let bytes = serde_json::to_vec(&record).map_err(failure)?;
+    std::fs::create_dir_all(dir).map_err(failure)?;
+    fgos_durable_file::replace_durably(dir, &format!("{name}.json"), &bytes).map_err(failure)?;
+    Ok(())
+}
+/// Gate candidates `free_dead_gate_candidates` freed, and the ones it kept with the cause.
+#[derive(Debug, Default)]
+pub struct GateCandidatesFreed {
+    pub freed: Vec<String>,
+    pub kept: Vec<(String, String)>,
 }
 /// A target's rank-20 merge slot held outside a Land, by a write that moves the same branch
 /// (a main-checkout commit and its push). While it lives no Land of that target can prepare,
@@ -243,12 +304,60 @@ fn lend_all<'a>(held: &'a [BorrowedHandle<'_>]) -> Result<Vec<BorrowedHandle<'a>
         .collect()
 }
 fn held<'a>(scope: &'a LockScope<'_>) -> Result<Vec<BorrowedHandle<'a>>> {
+    held_named(scope, "merge-slot")
+}
+/// The one lock a candidate builder lends to the worktree doors: the slot under a Land, the
+/// worktree-admin hold under an unslotted gate candidate.
+fn held_named<'a>(scope: &'a LockScope<'_>, name: &str) -> Result<Vec<BorrowedHandle<'a>>> {
     Ok(vec![BorrowedHandle::new(
         scope
-            .handle("merge-slot")
+            .handle(name)
             .ok_or_else(|| failure("land-slot-required"))?,
     )
     .map_err(failure)?])
+}
+/// The request checks Land and an unslotted gate candidate share; returns the parsed destination
+/// and source.
+fn validate_land_request(
+    repo: &RepoHandle,
+    req: &LandRequest,
+    writer: &str,
+    id: &str,
+) -> Result<(RefName, Oid)> {
+    if !wal::valid_id(id)
+        || writer.is_empty()
+        || req.message.is_empty()
+        || req.message.contains('\0')
+    {
+        return Err(failure("invalid-land-request"));
+    }
+    let destination = RefName::parse(&req.destination).map_err(failure)?;
+    if !req.destination.starts_with("refs/heads/")
+        || repo.work_tree.as_deref() != Some(repo.trusted_main_root())
+    {
+        return Err(failure("land-main-handle-required"));
+    }
+    let source = Oid::parse(&req.source, repo.object_format()).map_err(failure)?;
+    if !req.target.is_empty() {
+        let target = Oid::parse(&req.target, repo.object_format()).map_err(failure)?;
+        if source == target {
+            return Err(failure("land-identical-tips"));
+        }
+    }
+    if let Some(p) = &req.subtree {
+        crate::fgos_scope_literal(p)?;
+    }
+    if let Some(p) = &req.footprint {
+        fgos_write_scope::canonicalize_all(p).map_err(failure)?;
+    }
+    validate_declared_files(&req.files, "land")?;
+    Ok((destination, source))
+}
+/// A built candidate: the merged tree and commit, checked out in its detached worktree.
+struct BuiltCandidate {
+    repo: RepoHandle,
+    tree: String,
+    candidate: String,
 }
 impl GitDriver {
     fn land_call(
@@ -438,33 +547,7 @@ impl GitDriver {
             return Err(failure("land-slot-already-held"));
         }
         caller.assert_can_acquire("merge-slot").map_err(failure)?;
-        if !wal::valid_id(id)
-            || writer.is_empty()
-            || req.message.is_empty()
-            || req.message.contains('\0')
-        {
-            return Err(failure("invalid-land-request"));
-        }
-        let destination = RefName::parse(&req.destination).map_err(failure)?;
-        if !req.destination.starts_with("refs/heads/")
-            || repo.work_tree.as_deref() != Some(repo.trusted_main_root())
-        {
-            return Err(failure("land-main-handle-required"));
-        }
-        let source = Oid::parse(&req.source, repo.object_format()).map_err(failure)?;
-        if !req.target.is_empty() {
-            let target = Oid::parse(&req.target, repo.object_format()).map_err(failure)?;
-            if source == target {
-                return Err(failure("land-identical-tips"));
-            }
-        }
-        if let Some(p) = &req.subtree {
-            crate::fgos_scope_literal(p)?;
-        }
-        if let Some(p) = &req.footprint {
-            fgos_write_scope::canonicalize_all(p).map_err(failure)?;
-        }
-        validate_declared_files(&req.files, "land")?;
+        let (destination, source) = validate_land_request(repo, req, writer, id)?;
         let slot = LockScope::seeded(vec![]).map_err(failure)?;
         let p = merge_slot_params(repo, &req.destination);
         let operation_repo = self.checkout_repository(repo)?;
@@ -473,6 +556,7 @@ impl GitDriver {
         let request_digest = wal::canonical_digest(&(req, writer))?;
         let mut session = LandSession {
             slot,
+            slot_taken: None,
             candidate: None,
             receipt: None,
             request: req.clone(),
@@ -516,6 +600,7 @@ impl GitDriver {
             wait_ms,
             "merge-slot-busy",
         )?;
+        session.slot_taken = Some(std::time::Instant::now());
         let observed = crate::refs::direct(self, repo, &destination)?;
         let mut pinned_request = req.clone();
         if pinned_request.target.is_empty() {
@@ -531,28 +616,15 @@ impl GitDriver {
             return Err(failure("land-identical-tips"));
         }
         if observed != ExpectedTip::Oid(target.clone()) {
-            return Err(stale("land-target-changed"));
+            // The slot was held for this long: the caller counts a hold that ended in a lost race too.
+            let held_ms = session.slot_taken.map_or(0, |taken| {
+                u64::try_from(taken.elapsed().as_millis()).unwrap_or(u64::MAX)
+            });
+            let mut error = stale("land-target-changed");
+            error.detail = Some(Box::new(serde_json::json!({ "slotHeldMs": held_ms })));
+            return Err(error);
         }
-        for oid in [&source, &target] {
-            self.land_text(
-                repo,
-                &session.slot,
-                &["cat-file", "-e", &format!("{}^{{commit}}", oid.as_str())],
-                &[],
-            )?;
-        }
-        let ancestor = self.land_call(
-            repo,
-            &session.slot,
-            &["merge-base", "--is-ancestor", &req.source, &req.target],
-            &[],
-        )?;
-        if ancestor.success {
-            return Err(failure("land-already-merged"));
-        }
-        if ancestor.code != Some(1) {
-            return Err(ancestor.error("land-ancestry-failed"));
-        }
+        self.require_mergeable_tips(repo, &session.slot, req)?;
         let land_binding =
             wal::canonical_digest(&(wal.repository_identity(), "land", &req.destination))?;
         // The live destination slot proves no previous session can still publish.
@@ -624,111 +696,18 @@ impl GitDriver {
         let candidate_path = worktree.path.clone();
         let began = std::cell::Cell::new(false);
         let prepared = (|| -> Result<()> {
-            let candidate_repo =
-                match self.resolve_repo(&worktree.path, repo.trusted_main_root())? {
-                    ResolveRepo::Repository(r) => self.checkout_repository(&r)?,
-                    _ => return Err(recovery("land-candidate-missing")),
-                };
-            // Worker allocation deliberately strips .fgos and marks its tracked
-            // entries skip-worktree. A Land candidate is an exact commit checkout:
-            // materialize those immutable target bytes before merge/verification.
-            self.materialize_committed_state(&candidate_repo, held(&session.slot)?, &req.target)
-                .map_err(|mut e| {
-                    if e.cause == "worktree-state-paths-unreadable" {
-                        e.cause = "land-state-paths-unreadable".into();
-                    } else if e.cause == "worktree-command-failed" {
-                        e.cause = "land-git-failed".into();
-                    }
-                    e
-                })?;
-            let merged = self.land_call(
-                &candidate_repo,
+            let BuiltCandidate {
+                repo: candidate_repo,
+                tree,
+                candidate,
+            } = self.build_candidate(
+                repo,
                 &session.slot,
-                &["merge", "--no-commit", "--no-ff", "--no-edit", &req.source],
-                &[],
-            );
-            self.refresh_checkout_facts(&candidate_repo)?;
-            let merged = merged?;
-            if !merged.success {
-                let has_merge = candidate_repo.git_dir().join("MERGE_HEAD").exists();
-                let unresolved = self.land_call(
-                    &candidate_repo,
-                    &session.slot,
-                    &[
-                        "diff",
-                        "--name-only",
-                        "--no-relative",
-                        "--diff-filter=U",
-                        "-z",
-                    ],
-                    &[],
-                )?;
-                // Only exact consumer-declared bytes may resolve a conflicted path.
-                // Git does not interpret decision rows, event files or either side.
-                let covered = has_merge
-                    && unresolved.success
-                    && !unresolved.stdout.is_empty()
-                    && unresolved
-                        .stdout
-                        .split(|b| *b == 0)
-                        .filter(|p| !p.is_empty())
-                        .all(|p| req.files.iter().any(|f| f.path.as_bytes() == p));
-                if !covered {
-                    if has_merge {
-                        self.land_text(&candidate_repo, &session.slot, &["merge", "--abort"], &[])?;
-                    }
-                    return Err(merged.error("land-conflict-aborted"));
-                }
-            }
-            // Consumer transformations are literal bytes; no business-state interpretation.
-            for file in &req.files {
-                write_declared_file(&worktree.path, file, "land")?;
-                let input = format!("{}\0", file.path);
-                self.land_text(
-                    &candidate_repo,
-                    &session.slot,
-                    &[
-                        "--literal-pathspecs",
-                        "add",
-                        "-f",
-                        "-A",
-                        "--pathspec-from-file=-",
-                        "--pathspec-file-nul",
-                    ],
-                    input.as_bytes(),
-                )?;
-            }
-            let tree = self.land_text(&candidate_repo, &session.slot, &["write-tree"], &[])?;
-            let mut args = vec!["commit-tree", &tree, "-p", &req.target];
-            if !req.squash {
-                args.extend(["-p", &req.source]);
-            }
-            let candidate = self.land_text(
-                &candidate_repo,
-                &session.slot,
-                &args,
-                req.message.as_bytes(),
+                "merge-slot",
+                &worktree.path,
+                req,
+                filesystem,
             )?;
-            // The merge is still staged here: a failure before the ref moves is a prepare failure
-            // whose no-chain path rewinds the checkout to the target.
-            filesystem
-                .checkpoint("land-before-candidate-ref")
-                .map_err(failure)?;
-            // Materialize the exact immutable candidate for consumer verification.
-            self.land_text(
-                &candidate_repo,
-                &session.slot,
-                &["update-ref", "--no-deref", "HEAD", &candidate, &req.target],
-                &[],
-            )?;
-            if candidate_repo.git_dir().join("MERGE_HEAD").exists() {
-                self.land_text(&candidate_repo, &session.slot, &["merge", "--quit"], &[])?;
-            }
-            // The candidate commit exists but no chain names it yet: a failure here is a
-            // prepare failure that discards the candidate through the no-chain path.
-            filesystem
-                .checkpoint("land-candidate-committed")
-                .map_err(failure)?;
             let view = LandCandidate {
                 worktree: worktree.path,
                 source: req.source.clone(),
@@ -839,6 +818,379 @@ impl GitDriver {
                 Err(error)
             }
         }
+    }
+    /// Both tips exist as commits and the source is not already in the target; `req.target` is pinned.
+    fn require_mergeable_tips(
+        &self,
+        repo: &RepoHandle,
+        scope: &LockScope<'_>,
+        req: &LandRequest,
+    ) -> Result<()> {
+        for oid in [&req.source, &req.target] {
+            self.land_text(
+                repo,
+                scope,
+                &["cat-file", "-e", &format!("{oid}^{{commit}}")],
+                &[],
+            )?;
+        }
+        let ancestor = self.land_call(
+            repo,
+            scope,
+            &["merge-base", "--is-ancestor", &req.source, &req.target],
+            &[],
+        )?;
+        if ancestor.success {
+            return Err(failure("land-already-merged"));
+        }
+        if ancestor.code != Some(1) {
+            return Err(ancestor.error("land-ancestry-failed"));
+        }
+        Ok(())
+    }
+    /// The one candidate construction of Land and of the unslotted gate candidate: materialize the
+    /// target's committed state in the detached worktree at `worktree`, merge the source with
+    /// `--no-commit --no-ff`, apply declared `files` to conflicted paths, write the tree and the
+    /// candidate commit, and check it out. `scope` holds the lock named `authority` (the slot
+    /// under a Land, worktree-admin under a gate candidate).
+    fn build_candidate<F: wal::FileSystem>(
+        &self,
+        repo: &RepoHandle,
+        scope: &LockScope<'_>,
+        authority: &str,
+        worktree: &std::path::Path,
+        req: &LandRequest,
+        filesystem: &F,
+    ) -> Result<BuiltCandidate> {
+        let candidate_repo = match self.resolve_repo(worktree, repo.trusted_main_root())? {
+            ResolveRepo::Repository(r) => self.checkout_repository(&r)?,
+            _ => return Err(recovery("land-candidate-missing")),
+        };
+        // Worker allocation deliberately strips .fgos and marks its tracked
+        // entries skip-worktree. A Land candidate is an exact commit checkout:
+        // materialize those immutable target bytes before merge/verification.
+        self.materialize_committed_state(
+            &candidate_repo,
+            held_named(scope, authority)?,
+            &req.target,
+        )
+        .map_err(|mut e| {
+            if e.cause == "worktree-state-paths-unreadable" {
+                e.cause = "land-state-paths-unreadable".into();
+            } else if e.cause == "worktree-command-failed" {
+                e.cause = "land-git-failed".into();
+            }
+            e
+        })?;
+        let merged = self.land_call(
+            &candidate_repo,
+            scope,
+            &["merge", "--no-commit", "--no-ff", "--no-edit", &req.source],
+            &[],
+        );
+        self.refresh_checkout_facts(&candidate_repo)?;
+        let merged = merged?;
+        if !merged.success {
+            let has_merge = candidate_repo.git_dir().join("MERGE_HEAD").exists();
+            let unresolved = self.land_call(
+                &candidate_repo,
+                scope,
+                &[
+                    "diff",
+                    "--name-only",
+                    "--no-relative",
+                    "--diff-filter=U",
+                    "-z",
+                ],
+                &[],
+            )?;
+            // Only exact consumer-declared bytes may resolve a conflicted path.
+            // Git does not interpret decision rows, event files or either side.
+            let covered = has_merge
+                && unresolved.success
+                && !unresolved.stdout.is_empty()
+                && unresolved
+                    .stdout
+                    .split(|b| *b == 0)
+                    .filter(|p| !p.is_empty())
+                    .all(|p| req.files.iter().any(|f| f.path.as_bytes() == p));
+            if !covered {
+                if has_merge {
+                    self.land_text(&candidate_repo, scope, &["merge", "--abort"], &[])?;
+                }
+                return Err(merged.error("land-conflict-aborted"));
+            }
+        }
+        // Consumer transformations are literal bytes; no business-state interpretation.
+        for file in &req.files {
+            write_declared_file(worktree, file, "land")?;
+            let input = format!("{}\0", file.path);
+            self.land_text(
+                &candidate_repo,
+                scope,
+                &[
+                    "--literal-pathspecs",
+                    "add",
+                    "-f",
+                    "-A",
+                    "--pathspec-from-file=-",
+                    "--pathspec-file-nul",
+                ],
+                input.as_bytes(),
+            )?;
+        }
+        let tree = self.land_text(&candidate_repo, scope, &["write-tree"], &[])?;
+        let mut args = vec!["commit-tree", &tree, "-p", &req.target];
+        if !req.squash {
+            args.extend(["-p", &req.source]);
+        }
+        let candidate = self.land_text(&candidate_repo, scope, &args, req.message.as_bytes())?;
+        // The merge is still staged here: a failure before the ref moves is a prepare failure
+        // whose no-chain path rewinds the checkout to the target.
+        filesystem
+            .checkpoint("land-before-candidate-ref")
+            .map_err(failure)?;
+        // Materialize the exact immutable candidate for consumer verification.
+        self.land_text(
+            &candidate_repo,
+            scope,
+            &["update-ref", "--no-deref", "HEAD", &candidate, &req.target],
+            &[],
+        )?;
+        if candidate_repo.git_dir().join("MERGE_HEAD").exists() {
+            self.land_text(&candidate_repo, scope, &["merge", "--quit"], &[])?;
+        }
+        // The candidate commit exists but no chain names it yet: a failure here is a
+        // prepare failure that discards the candidate through the no-chain path.
+        filesystem
+            .checkpoint("land-candidate-committed")
+            .map_err(failure)?;
+        Ok(BuiltCandidate {
+            repo: candidate_repo,
+            tree,
+            candidate,
+        })
+    }
+    /// The candidate a consumer gates on, built without the target's merge slot: the same merge
+    /// `prepare_land` builds, in its own detached worktree. It is no Land: it appends nothing to
+    /// the WAL, so nothing built here can be pushed or published. The returned value removes its
+    /// worktree and directory when dropped.
+    pub fn gate_candidate(
+        &self,
+        repo: &RepoHandle,
+        req: &LandRequest,
+        writer: &str,
+        id: &str,
+    ) -> Result<GateCandidate<'_>> {
+        validate_land_request(repo, req, writer, id)?;
+        let destination = RefName::parse(&req.destination).map_err(failure)?;
+        let operation_repo = self.checkout_repository(repo)?;
+        let repo = &operation_repo;
+        let mut pinned = req.clone();
+        if pinned.target.is_empty() {
+            pinned.target = match crate::refs::direct(self, repo, &destination)? {
+                ExpectedTip::Oid(oid) => oid.as_str().into(),
+                ExpectedTip::Absent => return Err(failure("land-target-absent")),
+            };
+        }
+        let req = &pinned;
+        let source = Oid::parse(&req.source, repo.object_format()).map_err(failure)?;
+        let target = Oid::parse(&req.target, repo.object_format()).map_err(failure)?;
+        if source == target {
+            return Err(failure("land-identical-tips"));
+        }
+        let admin =
+            crate::refs::acquire_worktree_admin(repo, vec![], fgos_holder_lock::Wait::Ms(5000))?;
+        self.require_mergeable_tips(repo, &admin, req)?;
+        let parent = repo
+            .trusted_main_root()
+            .join(".fgos/runtime/git-candidates");
+        std::fs::create_dir_all(&parent).map_err(failure)?;
+        let directory = format!("gc-{}", wal::canonical_digest(&("gate-candidate", id))?);
+        let operation = format!("lg-{}", wal::canonical_digest(&("gate-candidate-op", id))?);
+        let worktree = self.create_detached_worktree(
+            repo,
+            held_named(&admin, "worktree-admin")?,
+            &parent,
+            &directory,
+            &target,
+            writer,
+            &operation,
+        )?;
+        // The proof a later sweep needs that this candidate's builder is gone (a crash or a kill
+        // never runs the drop). It is written before the long build, so a crash in that window is
+        // swept too; a candidate whose record cannot be written is discarded, never left unowned.
+        let actual = worktree
+            .path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| directory.clone());
+        let owner = gate_owner_path(repo, &actual);
+        let mut gate = GateCandidate {
+            driver: self,
+            repo: operation_repo,
+            path: worktree.path.clone(),
+            writer: writer.into(),
+            id: id.into(),
+            owner,
+            worktree: worktree.path,
+            source: req.source.clone(),
+            target: req.target.clone(),
+            candidate: String::new(),
+            tree: String::new(),
+        };
+        let built = write_gate_owner(&gate.owner, &actual, &req.target).and_then(|()| {
+            self.build_candidate(
+                &gate.repo,
+                &admin,
+                "worktree-admin",
+                &gate.worktree,
+                req,
+                &wal::OsFileSystem,
+            )
+        });
+        // The admin lock goes before `gate` can drop: its discard takes that lock itself.
+        drop(admin);
+        // A failed build drops `gate` here, which removes the worktree it created.
+        let built = built?;
+        gate.candidate = built.candidate;
+        gate.tree = built.tree;
+        Ok(gate)
+    }
+    /// Rewind a gate candidate's checkout to its target and remove the worktree, ignored bytes
+    /// included. Runs under worktree-admin only: no merge slot is needed to discard scratch.
+    fn discard_gate_candidate(&self, gate: &GateCandidate<'_>) -> Result<()> {
+        self.discard_gate_checkout(&gate.repo, &gate.path, &gate.target, &gate.writer, &gate.id)
+    }
+    /// The one discard of a gate candidate checkout, by the drop of its holder and by the sweep of a
+    /// dead holder's. Git runs through the driver (its environment never selects another repository):
+    /// the checkout goes back to `rewind_to`, what a gate left untracked is cleaned (the removal refuses
+    /// a checkout holding untracked, unignored files; ignored bytes it discards itself), and the
+    /// registered worktree is removed. Only a linked worktree of this repository is ever touched.
+    fn discard_gate_checkout(
+        &self,
+        repo: &RepoHandle,
+        path: &std::path::Path,
+        rewind_to: &str,
+        writer: &str,
+        id: &str,
+    ) -> Result<()> {
+        let admin =
+            crate::refs::acquire_worktree_admin(repo, vec![], fgos_holder_lock::Wait::Ms(5000))?;
+        let checkout = match self.resolve_repo(path, repo.trusted_main_root())? {
+            ResolveRepo::Repository(r) => self.checkout_repository(&r)?,
+            _ => return Err(recovery("land-candidate-missing")),
+        };
+        if path == repo.trusted_main_root()
+            || checkout.work_tree.as_deref() != Some(path)
+            || checkout.common_dir() != repo.common_dir()
+            || checkout.git_dir() == repo.common_dir()
+            || !path.starts_with(
+                repo.trusted_main_root()
+                    .join(".fgos/runtime/git-candidates"),
+            )
+        {
+            return Err(failure("worktree-identity-refused"));
+        }
+        // A tip is hex: a recorded value that parses as nothing else is never handed to Git as an option.
+        let rewind = Oid::parse(rewind_to, repo.object_format()).map_err(failure)?;
+        self.land_text(
+            &checkout,
+            &admin,
+            &["reset", "-q", "--hard", rewind.as_str(), "--"],
+            &[],
+        )?;
+        self.land_text(&checkout, &admin, &["clean", "-ffdq"], &[])?;
+        let handle = self.worktree_handle(repo, path)?;
+        let proof = WorktreeDelivery {
+            expected_tip: handle.tip.clone(),
+            delivered_to: handle.tip.clone(),
+            evidence_digest: wal::canonical_digest(&(id, "land-gate-discarded"))?,
+        };
+        let removal_id = format!(
+            "lr-{}",
+            wal::canonical_digest(&("land-gate-discarded", id))?
+        );
+        let removed = self.remove_land_candidate(
+            repo,
+            held_named(&admin, "worktree-admin")?,
+            path,
+            &proof,
+            writer,
+            &removal_id,
+            None,
+            IgnoredBytes::Discard,
+        );
+        removed.map(|_| ())
+    }
+    /// Remove the gate candidates whose builder is proven gone: a crash or a kill during a gate never
+    /// runs the drop, and a gate candidate has no recorded operation for `recover` to see. The proof is
+    /// the process record the builder left (the same process-facts judge a pending chain's writer is
+    /// held to); a candidate with a live builder, an unreadable record or no record is left alone.
+    /// Nothing here needs the merge slot.
+    pub fn free_dead_gate_candidates(
+        &self,
+        repo: &RepoHandle,
+        writer: &str,
+    ) -> Result<GateCandidatesFreed> {
+        let mut out = GateCandidatesFreed::default();
+        let parent = repo
+            .trusted_main_root()
+            .join(".fgos/runtime/git-candidates");
+        let entries = match std::fs::read_dir(&parent) {
+            Ok(entries) => entries,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(out),
+            Err(e) => return Err(failure(e)),
+        };
+        let mut names = Vec::new();
+        for entry in entries {
+            // A candidate dropped while this sweep lists the directory is gone, not a failure of the sweep.
+            let Ok(entry) = entry else { continue };
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if name.starts_with("gc-") && entry.file_type().is_ok_and(|t| t.is_dir()) {
+                names.push(name);
+            }
+        }
+        names.sort();
+        for name in names {
+            let owner = gate_owner_path(repo, &name);
+            let value = std::fs::read(&owner)
+                .ok()
+                .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok());
+            let Some(value) = value else { continue };
+            let record = fgos_process::facts::Record::from_json(&value);
+            let target = value["gateTarget"].as_str().map(str::to_owned);
+            let dead = record.pid.is_some()
+                && fgos_process::facts::judge_here(&record) == fgos_process::facts::Verdict::Dead;
+            let Some(target) = target.filter(|_| dead) else {
+                continue;
+            };
+            let directory = parent.join(&name);
+            match self.discard_gate_checkout(repo, &directory, &target, writer, &name) {
+                Ok(()) => {
+                    let _ = std::fs::remove_file(&owner);
+                    out.freed.push(name);
+                }
+                // A concurrent sweep or the builder's own drop freed it first: nothing is left to keep.
+                Err(_) if !directory.exists() => {
+                    let _ = std::fs::remove_file(&owner);
+                }
+                Err(e) => out.kept.push((name, e.cause)),
+            }
+        }
+        // An owner record whose candidate directory is gone is the leftover of a discard that could not
+        // remove it (or of a crash after the removal): nothing it owned remains.
+        if let Ok(records) = std::fs::read_dir(owner_dir(repo)) {
+            for record in records.flatten() {
+                let file = record.file_name().to_string_lossy().into_owned();
+                if let Some(name) = file.strip_suffix(".json") {
+                    if name.starts_with("gc-") && !parent.join(name).exists() {
+                        let _ = std::fs::remove_file(record.path());
+                    }
+                }
+            }
+        }
+        Ok(out)
     }
     fn remove_failed_candidate(
         &self,
@@ -2252,8 +2604,9 @@ impl GitDriver {
     }
 
     /// [`Self::recover_land`] where the merge slot and the recovery leaf wait at most `wait_ms`
-    /// for a holder. The CLI recovery verb passes 0 (a busy holder refuses at once); a caller
-    /// settling its own attempt passes its ceiling.
+    /// for a holder; past it a held slot refuses `merge-slot-busy`. `recover_land` passes 0 (a busy
+    /// holder refuses at once); a caller settling its own attempt passes its ceiling. `fgos git
+    /// recover` reaches the same refusal through its pass loop, which looks again until the ceiling.
     pub fn recover_land_within<'a>(
         &self,
         repo: &RepoHandle,

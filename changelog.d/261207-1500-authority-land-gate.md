@@ -1,1 +1,0 @@
-- Changed: the land door runs `fgos authority check --diff {base}` on code and model changes and refuses an import edge the diff adds that breaks any layering rule (old edges on touched files are only reported); the duplicate layering guards in `test/architecture.test.mjs` are removed, and the files that were held at a borrowed `hexagon` value now carry their true one.

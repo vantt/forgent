@@ -51,6 +51,8 @@ struct Fake {
     /// Roles that are live in this project whatever `holder` says; `activity_by_name` overrides `activity` per head name.
     live_roles: RefCell<Vec<String>>,
     activity_by_name: RefCell<Vec<(String, Activity)>>,
+    /// The host's confirmation that every head's request socket is dead.
+    socket_dead: Cell<bool>,
     stop_error: RefCell<Option<String>>,
     stopped: RefCell<Vec<(String, String)>>,
     state: Cell<WakeState>,
@@ -232,6 +234,9 @@ impl StopSession for Fake {
             .borrow_mut()
             .push((persona.into(), name.into()));
         self.stop_error.borrow().clone().map_or(Ok(()), Err)
+    }
+    fn socket_confirmed_dead(&self, _persona: &str, _name: &str) -> bool {
+        self.socket_dead.get()
     }
 }
 impl Portfolio for Fake {
@@ -734,6 +739,28 @@ fn one_wake_stops_the_idle_heads_of_landed_and_done_work_and_leaves_a_busy_one_a
 }
 
 #[test]
+fn a_head_of_finished_work_with_a_dead_socket_is_closed_and_one_with_a_busy_pane_is_left() {
+    let (f, planner) = closing_fixture();
+    f.activity.set(Some(Activity::Unknown));
+    f.socket_dead.set(true);
+    f.wake();
+    assert_eq!(
+        *f.stopped.borrow(),
+        vec![
+            ("planner".to_owned(), planner),
+            ("lead".to_owned(), "alpha".to_owned()),
+            ("lead".to_owned(), "lead:S1".to_owned()),
+        ]
+    );
+    // A dead socket under a busy pane is reported `Busy` by the host and is never stopped.
+    let (g, _) = closing_fixture();
+    g.activity.set(Some(Activity::Busy));
+    g.socket_dead.set(true);
+    g.wake();
+    assert!(g.stopped.borrow().is_empty());
+}
+
+#[test]
 fn a_head_of_finished_work_whose_activity_is_unknown_is_left_alone() {
     let (f, _) = closing_fixture();
     f.activity.set(Some(Activity::Unknown));
@@ -907,6 +934,30 @@ fn a_logged_out_supervisor_is_not_live_for_the_wake() {
     assert_eq!(f.wake(), WakeOutcome::Started);
     assert_eq!(f.stopped.borrow().len(), 1);
     assert_eq!(f.started.borrow().len(), 1);
+}
+
+#[test]
+fn a_supervisor_whose_socket_is_dead_is_replaced_and_a_stuck_one_is_stopped() {
+    let f = live_with(Activity::Unknown).with_event("plan-done");
+    f.socket_dead.set(true);
+    assert_eq!(f.wake(), WakeOutcome::Started);
+    assert_eq!(
+        *f.stopped.borrow(),
+        vec![("supervisor".to_owned(), supervisor_name(HANDLE))]
+    );
+    assert_eq!(f.started.borrow().len(), 1);
+    let g = live_with(Activity::Unknown);
+    g.socket_dead.set(true);
+    assert_eq!(stuck(&g), StuckOutcome::Stopped);
+    // A busy supervisor with a dead socket is never replaced or stopped.
+    let b = live_with(Activity::Busy).with_event("plan-done");
+    b.socket_dead.set(true);
+    assert_eq!(b.wake(), WakeOutcome::AlreadyLive);
+    assert_eq!(stuck(&b), StuckOutcome::Kept);
+    assert!(b.stopped.borrow().is_empty());
+    // An unknown activity without the host's confirmation stays untouched.
+    let u = live_with(Activity::Unknown);
+    assert_eq!(stuck(&u), StuckOutcome::Kept);
 }
 
 #[test]

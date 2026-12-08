@@ -1,7 +1,7 @@
 ---
 id: p-fa33vwklcm
 title: Tests and Rust builds leave temp fixtures in tmpfs /tmp/r and fill RAM
-status: proposed
+status: done
 priority: P1
 area: unplaced
 created: 2026-12-05

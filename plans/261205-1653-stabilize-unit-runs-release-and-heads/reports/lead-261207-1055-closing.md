@@ -5,7 +5,7 @@ Lead: head:lead-forgent-261205-1653-stabil-262cf. Written 2026-12-07. Run notes:
 
 ## Outcome
 
-All eleven code phases landed on main. The full gate is not green yet. Gate 3 (`c-44036`, tip 40108bd213) failed for two causes: one test of this plan, fixed and landed at `d61652c26c`; and the shared release cargo target, poisoned by `test/rust-host/fgctl-stage.test.mjs` from another plan (supervisor event `aec28ed972945550`). Phase 12 is parked on that. The row closures and changelog sit unlanded on branch `stabilize-unit-runs-release-and-heads/p12-r3` (`3b2b742e35`), because the land door refuses a `done` row while the plan is `running`; they land together with the plan going `done`.
+All eleven code phases landed on main. Gate 3 (c-44036, tip 40108bd213) failed for two causes: one test of this plan, fixed at d61652c26c; and the shared release cargo target poisoned by test/rust-host/fgctl-stage.test.mjs (supervisor event aec28ed972945550, cleaned 2026-12-07 12:05). Gate 4 (c-1467, main c618128888): npm test green; cargo failed only the_shell_that_launched_the_upgrade_does_not_block_it, an unreadable unrelated process in its scan (class of p-k4tf5aerpc). Gate 5 (c-3966) died on a full disk (ENOSPC, row p-owuhoifa2p). Gate 6 (c-8235, main 501c03ed54) is the gate of record for the close. Row closures and changelog land with the plan going done.
 
 ## Rows
 
@@ -22,7 +22,7 @@ All eleven code phases landed on main. The full gate is not green yet. Gate 3 (`
 | p-dkkodseo63 | done | phase 8 report, owner answer `q-447cqc3vz5` A (leave the cage) |
 | p-or42hivv6m | merged into p-dkkodseo63 | same cause |
 | p-xagoeec2i4, p-yfpixqfmdq | done | phase 9, `835aa5612a` |
-| p-qejablaj6w | done (code); live proof waits for the owner's argv | phase 9, `835aa5612a` + `5748c34e69` + `af4ba72fba`: recipe key `release.stage`, apply gets `FGCTL_FROM`, `release-run-needs-source` refusal |
+| p-qejablaj6w | done (code); live proof waits for the owner's argv (q-vvqehavlt2 answered A, 2026-12-07) | phase 9, `835aa5612a` + `5748c34e69` + `af4ba72fba`: recipe key `release.stage`, apply gets `FGCTL_FROM`, `release-run-needs-source` refusal |
 | p-sh2geqn5zz, p-zqhl44dv3e, p-yzt2tjdtfi | done | phase 10, `3162c89b15` |
 | p-ufv3u65p3s, p-vxklimatrs | done | phase 11, `8632d54eae` + `80bab3b416` (production review hold through decide) |
 | p-l342hyqutt, p-avjhx3gxas, p-c3a41d07 | closed | already done on main; evidence in the plan's evidence paragraph |
