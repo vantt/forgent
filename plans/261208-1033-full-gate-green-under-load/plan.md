@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "A full gate that is green in one run: fix or bound every test that fails only under full-suite load, a clean gate environment, cheap refusals before the gate, and a lead close step that makes a branch land-ready"
-status: draft
+status: ready
 priority: P1
 blockedBy: []
 base: a5d1902d69007d613615a5ba9cbec6b320f23325
