@@ -36,12 +36,16 @@ pub fn unparsable_write(worktree: &Path, paths: &[String]) -> Option<Value> {
         .map(|path| vec![("PATH".to_string(), path)])
         .unwrap_or_default();
     for path in paths.iter().filter(|p| is_script(p)) {
-        if !worktree.join(path).is_file() {
+        // Skip absent paths, directories and symlinks: git commits a symlink's target string, not its target file.
+        let Ok(meta) = std::fs::symlink_metadata(worktree.join(path)) else {
+            continue;
+        };
+        if !meta.file_type().is_file() {
             continue;
         }
         let ran = run_bounded(
             "node",
-            ["--check", path.as_str()],
+            ["--check", "--", path.as_str()],
             &env,
             Some(worktree),
             None,
@@ -66,7 +70,7 @@ pub fn unparsable_write(worktree: &Path, paths: &[String]) -> Option<Value> {
             Err(error) => (
                 "writes-unchecked",
                 format!(
-                    "{path}: node could not run on the worker's PATH ({error}); the write was not checked"
+                    "{path}: node could not run on the runner's PATH ({error}); the write was not checked"
                 ),
             ),
         };

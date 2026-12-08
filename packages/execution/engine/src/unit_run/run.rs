@@ -38,7 +38,7 @@ use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
 use super::git_port::{
-    foreign_index_detail, partition_paths, CommitArgs, Preflight, ResumeCommit, UnitGit,
+    foreign_index_detail, partition_paths, refusal, CommitArgs, Preflight, ResumeCommit, UnitGit,
 };
 use super::history::{outcome_of_run_result, read_unit_run_history};
 use super::host::{AccountRead, SeatDispatch, UnitRunHost};
@@ -52,11 +52,11 @@ use super::start::{
     admit_fresh_unit, left_by_dead_controller, load_resumed_unit, random_hex, truthy,
     writes_worktree, HeldCase, RunScope, StartBase, Started,
 };
-use super::syntax_check::unparsable_write;
 use super::sync::{
     effective_write_scope, owes_sync_only_pass, refused_sync_outcome, sync_brief, sync_only_pass,
     sync_summary,
 };
+use super::syntax_check::unparsable_write;
 use super::verify::{answer_of_verify, tested_tree_digest, Verdict};
 use crate::accounts::rotation::{credential_fault_pools, failed_accounts_of, kept_binding_of};
 use crate::planning::bind_facade::{ask_for, AskOptions, SeatRequest};
@@ -1990,14 +1990,7 @@ impl<'h, 'c, H: UnitRunHost> Ctx<'h, 'c, H> {
         if !role.read_only && result["outcome"] == "pass" {
             assert_not_cancelled(self.host)?;
             let changed = strs(run_result.pointer("/evidence/changedFiles"));
-            let gate = match self.recheck(scope, &changed)? {
-                Some(gate) => Some(gate),
-                None => {
-                    let (in_scope, _) = partition_paths(&changed, &role.scope_strings());
-                    unparsable_write(&self.worktree(), &in_scope)
-                }
-            };
-            match gate {
+            match self.recheck(scope, &changed)? {
                 Some(gate) => {
                     result.insert("outcome".into(), json!("policy-refusal"));
                     result.insert("refused".into(), gate);
@@ -2009,17 +2002,24 @@ impl<'h, 'c, H: UnitRunHost> Ctx<'h, 'c, H> {
                         .cloned()
                         .unwrap_or_else(|| pre_existing.to_vec());
                     let baseline = native_baseline.cloned();
-                    let commit = self.commit_round(
+                    match self.commit_round(
                         scope,
                         role,
                         baseline.as_ref(),
                         Some(&run_result),
                         &exclude,
-                    )?;
-                    result.insert("commit".into(), commit.clone());
-                    self.attempt_mut(&role.key, n)["commit"] = commit.clone();
-                    if commit["status"] == "failed" {
-                        result.insert("outcome".into(), json!("execution-failure"));
+                    )? {
+                        CommitRound::Refused(gate) => {
+                            result.insert("outcome".into(), json!("policy-refusal"));
+                            result.insert("refused".into(), gate);
+                        }
+                        CommitRound::Done(commit) => {
+                            result.insert("commit".into(), commit.clone());
+                            self.attempt_mut(&role.key, n)["commit"] = commit.clone();
+                            if commit["status"] == "failed" {
+                                result.insert("outcome".into(), json!("execution-failure"));
+                            }
+                        }
                     }
                 }
             }
@@ -2126,13 +2126,16 @@ impl<'h, 'c, H: UnitRunHost> Ctx<'h, 'c, H> {
                 ),
             })));
         }
-        let mut commit = self.commit_round(
+        let mut commit = match self.commit_round(
             scope,
             role,
             native_baseline.as_ref(),
             run_result.as_ref(),
             &exclude,
-        )?;
+        )? {
+            CommitRound::Refused(gate) => return Ok(role.refused(gate)),
+            CommitRound::Done(commit) => commit,
+        };
         if commit["status"] == "no-changes" {
             // In-scope files the agent changed that are gone (not taken by this round's sync merge) are not a pass.
             let in_merge = strs(commit.pointer("/sync/files"));
@@ -2187,12 +2190,33 @@ impl<'h, 'c, H: UnitRunHost> Ctx<'h, 'c, H> {
         baseline: Option<&Value>,
         run_result: Option<&Value>,
         exclude: &[Value],
-    ) -> Res<Value> {
+    ) -> Res<CommitRound> {
         let operation_id = uuid()?;
         let pinned = commit_pins(run_result);
         let exclude_paths = without_pinned(exclude, &pinned);
+        let scope_paths = role.scope_strings();
+        let sync_conflicts = (text(self.record.pointer("/sync/status")) == Some("conflicted"))
+            .then(|| strs(self.record.pointer("/sync/conflicts")));
+        let writes = match self.with_git(true, |g| {
+            g.writes_to_commit(&scope_paths, &exclude_paths, sync_conflicts.as_deref())
+        })? {
+            Ok(paths) => paths,
+            Err(error) => {
+                let mut out = Map::new();
+                out.insert("outOfScope".into(), json!([]));
+                out.insert("preExistingInScope".into(), json!(exclude_paths));
+                out.extend(refusal(&error));
+                let commit = Value::Object(out);
+                self.settle_commit_operation(role, &commit);
+                self.persist(scope)?;
+                return Ok(CommitRound::Done(commit));
+            }
+        };
+        if let Some(gate) = unparsable_write(&self.worktree(), &writes) {
+            return Ok(CommitRound::Refused(gate));
+        }
         let mut merge: Option<Value> = None;
-        if text(self.record.pointer("/sync/status")) == Some("conflicted") {
+        if sync_conflicts.is_some() {
             let sync = self.record["sync"].clone();
             let m = self.with_git(true, |g| g.finish_sync_merge(&sync))?;
             if let Some(id) = m.get("operationId").filter(|v| !v.is_null()) {
@@ -2226,7 +2250,7 @@ impl<'h, 'c, H: UnitRunHost> Ctx<'h, 'c, H> {
                 let commit = Value::Object(out);
                 self.settle_commit_operation(role, &commit);
                 self.persist(scope)?;
-                return Ok(commit);
+                return Ok(CommitRound::Done(commit));
             }
             let merged_warnings =
                 warnings(self.record.pointer("/sync/warnings"), m.get("warnings"));
@@ -2281,7 +2305,6 @@ impl<'h, 'c, H: UnitRunHost> Ctx<'h, 'c, H> {
                     base: o.get("base").cloned().unwrap_or_else(|| json!({})),
                 })
             });
-        let scope_paths = role.scope_strings();
         let changed = run_result
             .and_then(|r| r.pointer("/evidence/changedFiles"))
             .map(|c| strs(Some(c)));
@@ -2371,7 +2394,7 @@ impl<'h, 'c, H: UnitRunHost> Ctx<'h, 'c, H> {
         };
         self.settle_commit_operation(role, &commit);
         self.persist(scope)?;
-        Ok(commit)
+        Ok(CommitRound::Done(commit))
     }
 
     /// A pending native commit operation is settled once its commit landed, or was refused for good.
@@ -2393,6 +2416,13 @@ impl<'h, 'c, H: UnitRunHost> Ctx<'h, 'c, H> {
             attempt["commitOperation"]["state"] = json!("settled");
         }
     }
+}
+
+/// What `commit_round` ended in: a commit outcome (`committed`, `no-changes` or `failed`) or a policy refusal
+/// raised before touching the branch.
+enum CommitRound {
+    Done(Value),
+    Refused(Value),
 }
 
 /// One command of a batch, once its seat is bound.
