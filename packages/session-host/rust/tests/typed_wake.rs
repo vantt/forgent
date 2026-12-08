@@ -115,10 +115,13 @@ impl Panes for Fake {
         } else {
             frames[0].clone()
         };
+        // The composer is the last prompt line; earlier ones are submitted history.
         let prompt_text = screen
             .lines()
-            .find_map(|line| line.trim_start().strip_prefix("❯ "))
+            .rev()
+            .find_map(|line| line.trim_start().strip_prefix('❯'))
             .unwrap_or_default()
+            .trim_start()
             .to_owned();
         *self.screen.borrow_mut() = screen;
         Inspection {
@@ -184,35 +187,43 @@ fn each_cli_gets_raw_text_then_its_enter_gap_then_a_separate_enter() {
 }
 
 #[test]
-fn an_idle_claude_2_1_334_pane_is_typed_into_and_an_unpinned_version_is_refused() {
-    assert_eq!(adapter_for("claude").unwrap().pinned_version(), "2.1.334");
-    // The real idle frame recorded from a 2.1.334 head, not a hand-drawn one.
+fn an_idle_claude_2_1_337_pane_is_typed_into_and_an_untested_version_is_refused_by_name() {
+    assert_eq!(adapter_for("claude").unwrap().pinned_version(), "2.1.337");
+    // The real idle frame recorded from a 2.1.337 head, not a hand-drawn one.
     let frame = include_str!(
-        "../../../agent-protocol/contracts/fixtures/terminal/claude/idle-empty-2.1.334.txt"
+        "../../../agent-protocol/contracts/fixtures/terminal/claude/idle-empty-2.1.337.txt"
     );
-    let pane = Fake::new(vec![(PaneState::Live, "idle", frame)]).after((
-        PaneState::Live,
-        "working",
-        "thinking",
-    ));
+    let idle = || {
+        Fake::new(vec![(PaneState::Live, "idle", frame)]).after((
+            PaneState::Live,
+            "working",
+            "thinking",
+        ))
+    };
     assert_eq!(
-        pane.wake("claude", Some("2.1.334"), WAKE_LINE),
+        idle().wake("claude", Some("2.1.337"), WAKE_LINE),
         TypedWake::Submitted
     );
-    let kept = Fake::new(vec![(PaneState::Live, "idle", frame)]).after((
-        PaneState::Live,
-        "working",
-        "thinking",
-    ));
-    assert_eq!(
-        kept.wake("claude", Some("2.1.332"), WAKE_LINE),
-        TypedWake::Submitted,
-        "the kept 2.1.332 version is typed into too"
+    // The earlier recorded frame, typed into at the kept versions.
+    let old_frame = include_str!(
+        "../../../agent-protocol/contracts/fixtures/terminal/claude/idle-empty-2.1.334.txt"
     );
+    for kept in ["2.1.334", "2.1.332"] {
+        let pane = Fake::new(vec![(PaneState::Live, "idle", old_frame)]).after((
+            PaneState::Live,
+            "working",
+            "thinking",
+        ));
+        assert_eq!(
+            pane.wake("claude", Some(kept), WAKE_LINE),
+            TypedWake::Submitted,
+            "the kept {kept} version is typed into too"
+        );
+    }
     let refused = Fake::new(vec![(PaneState::Live, "idle", frame)]);
     assert_eq!(
         refused.wake("claude", Some("2.1.333"), WAKE_LINE).cause(),
-        "unknown"
+        "untested-cli-version"
     );
     assert!(!refused.typed_anything());
 }
@@ -246,9 +257,9 @@ fn an_unsafe_pane_or_unjudgeable_cli_types_nothing_and_is_refused_by_name() {
             assert!(!pane.typed_anything());
         }
     }
-    for version in [None, Some("9.9.9")] {
+    for (version, cause) in [(None, "unknown"), (Some("9.9.9"), "untested-cli-version")] {
         let pane = Fake::new(vec![]);
-        assert_eq!(pane.wake("claude", version, "wake").cause(), "unknown");
+        assert_eq!(pane.wake("claude", version, "wake").cause(), cause);
         assert!(!pane.typed_anything());
     }
 }

@@ -321,7 +321,7 @@ eventStore:
     intervalSec: 60
 # @fgos:doc How a finished plan branch lands on the trunk: the gates it must pass and the files it regenerates.
 land:
-  # @fgos:doc Gates a landing runs, each a command and optional path globs; a gate with when runs only if a landed path matches one, and without when it always runs. Default: [].
+  # @fgos:doc Gates a landing runs, each a command and optional path globs; a gate with when runs only if a landed path matches one, and without when it always runs. A gate command may use {tests}, {plans} and {base} (the trunk commit the candidate is built on), and a gate output line starting with `land-report: ` is listed in the land outcome. Default: [].
   # @fgos:why [39631fb7-af40-41d5-8e8b-18afb8376e42] heads-stable phase 3: the land door runs the plan contract check on every landed plan (p-erwx4t7gl6); restored on release edf91f57, which carries the land-door addon fix p01c (deaedf06d)
   gates:
     # The plan contract check is first: it takes seconds, so a malformed plan fails the land before any test runs.

@@ -2604,8 +2604,9 @@ impl GitDriver {
     }
 
     /// [`Self::recover_land`] where the merge slot and the recovery leaf wait at most `wait_ms`
-    /// for a holder. The CLI recovery verb passes 0 (a busy holder refuses at once); a caller
-    /// settling its own attempt passes its ceiling.
+    /// for a holder; past it a held slot refuses `merge-slot-busy`. `recover_land` passes 0 (a busy
+    /// holder refuses at once); a caller settling its own attempt passes its ceiling. `fgos git
+    /// recover` reaches the same refusal through its pass loop, which looks again until the ceiling.
     pub fn recover_land_within<'a>(
         &self,
         repo: &RepoHandle,

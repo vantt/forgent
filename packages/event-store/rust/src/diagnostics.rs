@@ -143,7 +143,7 @@ pub fn status(
         };
         rows.push(json!({"stream":stream.as_str(),"unsealedCount":local.events.len(),"oldestUnsealedAgeSec":age,"closedSegmentsPending":closed,"lastReceipt":crate::receipt::Receipt::read(&paths.sealed())?}));
     }
-    let read = crate::read::read(
+    let read = crate::read::read_without_concurrent_pairs(
         driver,
         repo,
         crate::read::ReadRequest {

@@ -1249,6 +1249,32 @@ fn with_slot_held<T>(
 }
 
 #[test]
+fn recovering_a_land_past_its_wait_ceiling_refuses_merge_slot_busy_after_waiting_the_ceiling() {
+    let f = Fixture::new();
+    let candidate = abandoned_land(&f, "abandoned");
+    // The holder keeps the slot well past the ceiling: recovery waits the ceiling, then refuses as with no wait.
+    let (outcome, released, returned) = with_slot_held(&f, 2_500, || {
+        let started = std::time::Instant::now();
+        let r = f
+            .driver
+            .recover_land_within(&f.repo, vec![], "fixture", "abandoned", 600);
+        (r.err().map(|e| (e.cause, e.retryable)), started.elapsed())
+    });
+    let (busy, waited) = outcome;
+    assert_eq!(busy, Some(("merge-slot-busy".to_string(), true)));
+    assert!(
+        waited >= std::time::Duration::from_millis(600),
+        "recovery gave up before its ceiling: {waited:?}"
+    );
+    assert!(returned < released, "recovery outlasted the holder");
+    assert!(candidate.exists(), "the refused attempt stays pending");
+    // Once the holder is gone the same attempt settles.
+    f.driver
+        .recover_land_within(&f.repo, vec![], "fixture", "abandoned", 0)
+        .unwrap();
+}
+
+#[test]
 fn settling_an_abandoned_land_waits_for_a_held_merge_slot_and_answers_busy_at_once_with_no_wait() {
     let f = Fixture::new();
     let candidate = abandoned_land(&f, "abandoned");

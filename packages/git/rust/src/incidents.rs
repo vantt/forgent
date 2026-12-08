@@ -657,7 +657,7 @@ pub struct GitCompacted {
     pub message: String,
 }
 
-/// The one housekeeping door of the journal: compacts the finished Worktree and Refs chains (a worktree create
+/// The one housekeeping door of the journal: compacts the finished Worktree, Refs and remote-transfer chains (a worktree create
 /// stays while its checkout or registration exists), then archives ledger entries older than
 /// `LEDGER_ARCHIVE_AFTER_DAYS` out of the scanned directory. With `restore` it only moves the archive back. Run off
 /// the hot path: it needs the activation fence like every WAL writer, and takes no operation's locks.
@@ -704,7 +704,7 @@ pub fn compact_git_journal(
         )
         .map_err(plain)?;
     let mut message = format!(
-        "compacted {} finished Worktree/Refs chain(s); kept {} (checkout or registration still exists); {} refused; archived {} ledger entr{} older than {LEDGER_ARCHIVE_AFTER_DAYS} days",
+        "compacted {} finished Worktree/Refs/transfer chain(s); kept {} (checkout or registration still exists); {} refused; archived {} ledger entr{} older than {LEDGER_ARCHIVE_AFTER_DAYS} days",
         drained.compacted.len(),
         drained.kept.len(),
         drained.skipped.len(),

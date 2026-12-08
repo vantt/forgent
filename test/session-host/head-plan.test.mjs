@@ -51,6 +51,14 @@ test('a done or withdrawn plan never makes a name ambiguous, two live ones do, a
   await assert.rejects(planOfHead(root, 'lead', 'proj-999999', ports), (err) => err.code === 'plan-not-found');
 });
 
+test('a lead still resolves the one plan its land just closed as done, never a withdrawn one, and two closed ones are not guessed between', async (t) => {
+  const root = repoWith(t, { '261118-1000-a-closed': ['done', ['x/**']], '261118-2000-b-gone': ['withdrawn', ['y']], '261118-3000-c-old': ['done', ['p']], '261118-3000-c-older': ['done', ['q']] });
+  const ports = { handle: 'proj' };
+  assert.deepEqual(await planOfHead(root, 'lead', 'proj-261118-1000', ports), { dir: '261118-1000-a-closed', status: 'done', footprint: ['x/**'] });
+  await assert.rejects(planOfHead(root, 'lead', 'proj-261118-2000', ports), (err) => err.code === 'plan-not-found');
+  await assert.rejects(planOfHead(root, 'lead', 'proj-261118-3000', ports), (err) => err.code === 'plan-not-found');
+});
+
 test('a persona that owns no plan, or a name of another project, is not found', async (t) => {
   const root = repoWith(t, { '261118-1045-p': ['running', ['a']] });
   await assert.rejects(planOfHead(root, 'secretary', 'proj-261118-1045', { handle: 'proj' }), (err) => err.code === 'plan-not-found');

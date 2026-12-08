@@ -1,0 +1,1 @@
+- Fixed: a supervisor wake now closes or replaces a head whose request socket the host confirmed dead, with no running ticket and no working pane; a busy or unconfirmed head is still never stopped.

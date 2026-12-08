@@ -6696,7 +6696,7 @@
           }
         },
         "compact": {
-          "description": "Compact finished Worktree and Refs operation chains (a worktree create stays while its checkout or registration exists) and move ledger entries older than 30 days into an archive the journal scan never reads, recording the move. Answers drained, archived and message. With --restore-archive it moves the archived entries back and does nothing else.",
+          "description": "Compact finished Worktree, Refs and remote transfer operation chains (a worktree create stays while its checkout or registration exists) and move ledger entries older than 30 days into an archive the journal scan never reads, recording the move. Answers drained, archived and message. With --restore-archive it moves the archived entries back and does nothing else.",
           "examples": [
             "fgos git compact --json",
             "fgos git compact --restore-archive --json"
