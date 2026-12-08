@@ -1,7 +1,7 @@
 ---
 id: p-hmgeirtvfb
 title: "A codex seat hangs when its pane shows a \"codex update available\" banner, and nothing stops the one run (runner, priority high; source: `plans/261117-1435-solo-driving-trial/reports/measures-template.md` (phase 1 baseline))"
-status: proposed
+status: done
 priority: P1
 area: agent-protocol
 created: 2026-11-17

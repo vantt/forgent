@@ -18,13 +18,13 @@ Every `resolved`/`partial` citation below was read in the worktree at reconcilia
 ## Result
 
 - **2026-08-08 baseline (`tsk-3vv`)**: 31 proposed rows: **7 resolved**, **2 partial**, **2 stale**, **20 open**.
-- **2026-12-08 pass (`p-xwlnza4fsz`)**: **230 proposed rows** under `plans/backlog/`: **3 resolved** (retained from baseline), **2 partial** (retained from baseline), **1 stale** (`p-3s3x2sjk7e`), **224 open** (14 retained + 210 newly reconciled). 15 previously reconciled rows whose `plans/backlog/` status is now `done` or `dropped` were moved out of active `### <id> — verdict:` headings into the table below.
+- **2026-12-08 pass (`p-xwlnza4fsz`)**: every `proposed` row under `plans/backlog/` has a section (225 rows after the closures listed below; the check output holds the live count). Rows closed or dropped since carry no section and are listed in the table below.
 
 `node scripts/check-backlog-reconciliation.mjs` re-derives the `proposed` set from `plans/backlog/` on every run, so a newly added `proposed` row starts failing until it is reconciled here.
 
 ## Closed or dropped since prior reconciliation (2026-12-08)
 
-These 15 rows carried `### <id> — verdict:` sections from earlier passes, and their files in `plans/backlog/` now record status `done` or `dropped` (`check-backlog-reconciliation.mjs` requires active sections only for `proposed` rows):
+These 20 rows carried `### <id> — verdict:` sections from earlier passes, and their files in `plans/backlog/` now record status `done` or `dropped` (`check-backlog-reconciliation.mjs` requires active sections only for `proposed` rows):
 
 | Row ID | Current status | Prior verdict | Notes |
 |---|---|---|---|
@@ -43,6 +43,11 @@ These 15 rows carried `### <id> — verdict:` sections from earlier passes, and 
 | `p-b91d487a` | `done` | `resolved` | Closed in `plans/backlog/` |
 | `p-c3a41d07` | `done` | `open` | Closed in `plans/backlog/` |
 | `p-c7e90b52` | `done` | `open` | Closed in `plans/backlog/` |
+| `p-522xoxmaqm` | `done` | `open` | Closed in `plans/backlog/` |
+| `p-auypprszfz` | `done` | `open` | Closed in `plans/backlog/` |
+| `p-h4iivn52op` | `done` | `open` | Closed in `plans/backlog/` |
+| `p-jiiyn2oteu` | `done` | `open` | Closed in `plans/backlog/` |
+| `p-xwlnza4fsz` | `done` | `open` | Closed in `plans/backlog/` |
 
 ---
 
@@ -419,12 +424,6 @@ Split the identity directory store and the identity crate root by role (`plans/b
 
 **Why:** `src/identity/directory-store.mjs` and `packages/identity/rust/src/lib.rs` held layering exceptions after `261127-1247-component-authority-layerings`. **Done when:** Both held exceptions are removed with no violations in `fgos authority check --all`. **Status:** Row notes state the code split ran in `261202-1059`, while the crate-root T2 exception remains for the optional `fgos-git` Cargo edge (`q-o3phawkaug`); requires owner/model judgment to close.
 
-### p-522xoxmaqm — verdict: open
-
-Cut the time a land holds the merge slot: run heavy gates outside the slot, hold it only for fast-forward, skip heavy gates for doc-only lands (`plans/backlog/p-522xoxmaqm-cut-the-time-a-land-holds-the-merge-slot-run-the-heavy-gates-outside-the-slot-take-it-only-for-the-final-fast-forward-skip-heavy-gates-for-doc-only-lands.md`, P1, `supervision`).
-
-**Why:** Holding the merge slot across fetch, prepare, gates, regenerate, and commit blocks small lands and backlog writes (`merge-slot-busy`). **Done when:** Owner and shaper settle the design in a discussion linking `p-yiowsownsw`, `p-vyzy7isj3z`, and speed phase 17 (`261207-1357-branch-land-gates-outside-merge-slot`). **Status:** Needs settled discussion/plan verification.
-
 ### p-52fegurlvx — verdict: open
 
 Finished `RemoteFetch` and `RemotePush` journal chains are never compacted, so every git journal scan grows (`plans/backlog/p-52fegurlvx-finished-remotefetch-and-remotepush-journal-chains-are-never-compacted-so-every-git-journal-scan-grows-33-650-retained-chains-fgos-git-status-near-its-60-s-verb-limit.md`, P1, `git`).
@@ -598,12 +597,6 @@ Measure and bound the tree hashing `readCaseProjection` does for delivery milest
 The legacy `.fgos/gate-bypass.json` is still read when effective `gateBypass.level` comes from the standard alone (`plans/backlog/p-auqwzzpp4x-the-legacy-fgos-gate-bypass-json-is-still-read.md`, P2, `config`).
 
 **Why:** `src/state/gate-bypass.mjs` and the Rust work-state reader retain a fallback for `.fgos/gate-bypass.json`. **Done when:** All repositories are migrated to config, both fallbacks are deleted, and a test proves config alone decides. **Status:** Open; gated on migrating legacy repos.
-
-### p-auypprszfz — verdict: open
-
-A head that hits its account quota rotates onto another account of one pool shared by heads and workers (`plans/backlog/p-auypprszfz-a-head-that-hits-its-account-quota-rotates-onto-another-account.md`, P1, `session-host`).
-
-**Why:** Heads do not rotate off a quota stop onto another account in a shared pool (waiting on `p-kghvlvmj6s` and `p-hzzcgzhrv6`). **Done when:** Heads quarantine quota-stopped accounts and rotate like workers, sharing one Claude pool with workers, proven by a fixture. **Status:** Open.
 
 ### p-b74au44z64 — verdict: open
 
@@ -785,12 +778,6 @@ When to split a subcomponent and when to use a path exception (`plans/backlog/p-
 
 **Why:** Without an explicit rule, similar splits vs path exceptions are modeled inconsistently. **Done when:** `docs/platform/component-authority/spec.md` defines the rule, `fgos authority declare` enforces it, and existing rows comply or carry named exceptions. **Status:** Open.
 
-### p-h4iivn52op — verdict: open
-
-A `pi` seat that gets HTTP 402 exits 0 with no report, and requests excessive `max_tokens` (`plans/backlog/p-h4iivn52op-a-pi-seat-that-gets-http-402-ends-the-fallback-walk.md`, P1, `run-result`).
-
-**Why:** Plan `261201-1536-provider-stop-moves-the-walk-on` fixed the 402 fallback-walk stop; the remaining defect is `pi` requesting full-context `max_tokens` instead of bounding output tokens. **Done when:** `pi`'s `max_tokens` is bounded by output budget via launch flag or documented per-account `models.json` setting. **Status:** Open for the `max_tokens` bound remainder.
-
 ### p-hbpacxb3mw — verdict: open
 
 Mess found around agent start and ambient context, outside the start-door scope (`plans/backlog/p-hbpacxb3mw-mess-found-around-agent-start-and-ambient-context.md`, P2, `unplaced`).
@@ -886,12 +873,6 @@ Entry persona: a user who opens a session in an fgOS project always lands on one
 The standing order to finish November work first is part of the always-loaded product priority rule (`plans/backlog/p-jfa2jsuhil-standing-order-finish-november-first-in-priority-rule.md`, P1, `unplaced`).
 
 **Why:** The order sits only in `plans/standing-orders.md`, not in `core/instructions/product-priority-order.md` / `AGENTS.md`. **Done when:** The rule carries the order and exceptions with a decision narrative, rendered instructions are regenerated, and `standing-orders.md` points to it. **Status:** Open.
-
-### p-jiiyn2oteu — verdict: open
-
-CI runs macOS and Windows as a separate, non-blocking stage after Linux (`plans/backlog/p-jiiyn2oteu-ci-runs-macos-and-windows-as-a-separate-non-blocking-stage-after-linux-so-feature-lanes-keep-moving-on-linux-while-platform-compatibility-is-fixed-ci-priority-high-owner-2026-12-04.md`, P1, `unplaced`).
-
-**Why:** `.github/workflows/ci.yml` added non-blocking `cross-os-macos` and `cross-os-windows` (`be14cec3c3`), while Linux jobs failed in the initial run and macOS/Windows compile errors (`p-j3hk6ybfvs`, `p-255ethjzzt`, `p-uaodratg6d`) remain unfixed. **Done when:** Non-blocking behavior is proven on a green Linux run and the owner sets the promotion rule once legs pass. **Status:** Open.
 
 ### p-jjusaqtge3 — verdict: open
 
@@ -1414,12 +1395,6 @@ The Work arms and the Work REST and MCP argv still hold their own logic in `bin/
 Clean `architecture-map.md` and `component-boundary.md` (`plans/backlog/p-xtgvunuvxy-clean-architecture-map-and-component-boundary-by-cas-d26.md`, P2, `component-authority`).
 
 **Why:** `docs/platform/component-boundary.md` (~1249 lines, 79 incoming links) duplicates content owned by component/contract ledgers, and `architecture-map.md` needs the `ds-zfqskcns7j` layout and one-line `summary` fields. **Done when:** Both docs reflect the new layout/deduplication, every row has `summary`, and all 79 links resolve. **Status:** Open; depends on `summary` field from `261127-1247-component-authority-layerings`.
-
-### p-xwlnza4fsz — verdict: open
-
-277 backlog items are not reconciled, so the backlog reconciliation check stays red on main (`plans/backlog/p-xwlnza4fsz-277-backlog-items-are-not-reconciled-and-keep-main-red.md`, P1, `supervision`).
-
-**Why:** `scripts/check-backlog-reconciliation.mjs` failed on main (`226` problems at `base`: `211` unreconciled `proposed` rows + `15` closed/dropped rows still carrying active `###` headings), and owner answer `q-tvhmli3fns` kept the rule unweakened. **Done when:** Every `proposed` row is reconciled under the existing rule and `node scripts/check-backlog-reconciliation.mjs` exits 0 on main. **Status:** Being reconciled in `plans/261208-1033-full-gate-green-under-load/phase-09-backlog-reconciliation.md`; stays `proposed` until phase 10 / plan completion lands it on main.
 
 ### p-xz3rns7o52 — verdict: open
 

@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.2.0-rc.16] - 2026-12-08
+
+- Changed: `fgos init` refuses `$HOME`, `/` and their ancestors as a project root, through the same refusal `fgos uninstall` uses; `fgos doctor --fix --dry-run` lists the fixes it would run and writes nothing, a hook or config file a fix rewrites keeps a timestamped backup, and a file that does not parse is reported with file, line and column and left untouched.
+- Added: two doctor rows: `stranded-timer-units` warns about an fgOS-marked timer unit whose project directory or binary no longer exists (its fix removes exactly those units, reports only what it really removed and names any failure; an unmarked unit is never touched), and `agent-hooks-not-duplicated` reports a hook registered twice for one event in the Claude Code and Codex hook files (its fix removes only fgOS's own extra copies and only warns about another tool's).
+- Fixed: a scratch clone onboarded by `fgctl init` no longer arms live watcher and mailbox timers, managed timer units render the same on every host, a fresh clone of a project already on fgOS activates with `fgctl init --from <release>`, and an upgraded project no longer prints the `unexpected-shape` credential refresh notice on every run.
+- Fixed: `fgos session type` types into an idle Claude Code 2.1.339 head, tested against a frame recorded from a real 2.1.339 head; 2.1.337, 2.1.334 and 2.1.332 stay tested, and any other version is still refused by name as `untested-cli-version`.
+
 ## [v0.2.0-rc.15] - 2026-12-08
 
 - Changed: a branch land runs its gates outside the merge slot and holds the slot only to re-read the tip, re-merge, push and publish; other writers wait seconds, not minutes.

@@ -1247,3 +1247,18 @@ fn compaction_drains_settled_transfer_chains_and_keeps_an_interrupted_one_recove
         .iter()
         .any(|id| id.starts_with("settled")));
 }
+
+#[test]
+fn the_journal_counts_a_damaged_ledger_entry_without_opening_it_and_the_full_status_reports_it() {
+    let f = Fixture::new();
+    finished_land_as(&f, "kept-a", WRITER);
+    let ledger = f.repo.common_dir().join("fgos/git/compacted");
+    fs::create_dir_all(&ledger).unwrap();
+    fs::write(ledger.join("damaged"), b"not a receipt").unwrap();
+    let counts = fgos_git::incidents::journal_counts(&f.repo).unwrap();
+    assert_eq!(counts.ledger_entries, 1);
+    assert_eq!(counts.ledger_bytes, Some(13));
+    assert!(counts.errors.is_empty(), "{:?}", counts.errors);
+    let full = fgos_git::incidents::journal_facts(&f.repo).unwrap();
+    assert_eq!(full.errors.len(), 1, "{:?}", full.errors);
+}

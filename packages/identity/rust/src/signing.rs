@@ -279,9 +279,33 @@ fn check_armor(sig: &str) -> Result<(), Refusal> {
     }
 }
 
+/// Fingerprints already computed in this process, by public key. A fingerprint is a pure function of the key text,
+/// so a verifier folding many signatures of one machine asks `ssh-keygen` once per distinct key, not once per
+/// signature. Only a success is kept.
+static FINGERPRINTS: std::sync::Mutex<Option<std::collections::HashMap<String, String>>> =
+    std::sync::Mutex::new(None);
+
 /// `SHA256:<base64>` of a public key, as OpenSSH prints it.
 pub fn fingerprint(public_key: &str) -> Result<String, Refusal> {
     check_public_key(public_key)?;
+    let held = FINGERPRINTS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .and_then(|map| map.get(public_key).cloned());
+    if let Some(print) = held {
+        return Ok(print);
+    }
+    let print = fingerprint_by_keygen(public_key)?;
+    FINGERPRINTS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get_or_insert_with(Default::default)
+        .insert(public_key.to_owned(), print.clone());
+    Ok(print)
+}
+
+fn fingerprint_by_keygen(public_key: &str) -> Result<String, Refusal> {
     let output = ssh_keygen(
         &["-l".as_ref(), "-f".as_ref(), "-".as_ref()],
         format!("{public_key}\n").as_bytes(),

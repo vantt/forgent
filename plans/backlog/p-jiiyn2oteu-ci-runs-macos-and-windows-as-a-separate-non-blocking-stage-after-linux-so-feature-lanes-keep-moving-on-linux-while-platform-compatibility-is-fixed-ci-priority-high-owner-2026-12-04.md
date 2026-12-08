@@ -1,7 +1,7 @@
 ---
 id: p-jiiyn2oteu
 title: CI runs macOS and Windows as a separate, non-blocking stage after Linux so feature lanes keep moving on Linux while platform compatibility is fixed (CI, priority high; owner 2026-12-04)
-status: proposed
+status: done
 priority: P1
 area: unplaced
 created: 2026-12-04
@@ -25,3 +25,5 @@ Owner answer on p-ychq22hffn, 2026-12-04. Related: p-ffz65fjo6u (Windows runtime
 The phase-8 failure rows asked of the secretary on 2026-12-05, one per distinct leg failure (criterion 8, `debt-ok`): both failures already have rows, so the debt is recorded there rather than needing new ones. macOS: `fgos-run-supervisor` does not compile — `head_request.rs:2268` calls `Command::pre_exec` while `use std::os::unix::process::CommandExt` is gated `#[cfg(target_os = "linux")]` at line 18 — row p-j3hk6ybfvs. Windows: `fgos-git` does not compile — Unix-only APIs with no cfg gate, `std::os::unix::fs::MetadataExt` in `wal.rs` `same_entry` and `libc::EACCES`/`libc::EROFS` in `driver.rs:1771` — rows p-255ethjzzt and p-uaodratg6d (the secretary opened p-uaodratg6d on 2026-12-05 as a duplicate of p-255ethjzzt). Both predate this plan.
 
 Still open: a leg is promoted to required only when it is green on main for an agreed run count, which is the owner's pick.
+
+2026-12-08, plan 261208-1153: the missing proof landed as `test/repo/ci-workflow-advisory-legs.test.mjs` (each `cross-os-*` job has `continue-on-error: true`, needs `test` and `rust-workspace`, and no job needs it); the spec records the legs and the `!cancelled()` start decision under RUL16 (Windows is a native release target: same assets, an installer and launchers that need no POSIX shell). The leg failures stay on p-j3hk6ybfvs, p-255ethjzzt and p-uaodratg6d; promotion to required stays the owner's pick.

@@ -274,9 +274,23 @@ pub fn measure(sources: &Sources, wait: Duration) -> Option<Measure> {
             std::thread::sleep(POLL);
         }
     }
-    sources
+    let mut stale = sources
         .transcript
-        .and_then(|t| from_transcript(t, sources.window_size))
+        .and_then(|t| from_transcript(t, sources.window_size))?;
+    // The transcript carries no quota: keep the last one the status line wrote for this session, so a stop one
+    // turn behind still sees a spent week, unless its reset time has already passed.
+    stale.quota =
+        sidecar_opt.and_then(|s| last_known_quota(s, sources.session_id, sources.after_ms));
+    Some(stale)
+}
+
+/// The quota of the newest sidecar record of the session, whatever its age, while its `resetsAt` is still ahead
+/// of `now_ms`.
+fn last_known_quota(sidecar: &Path, session_id: Option<&str>, now_ms: u64) -> Option<QuotaRecord> {
+    let record = latest_sidecar_record(sidecar, session_id, 0)?;
+    let quota = record.get("quota").and_then(quota_of)?;
+    let resets = quota.resets_at.as_deref().and_then(parse_iso_millis)?;
+    (resets > now_ms as f64).then_some(quota)
 }
 
 #[cfg(test)]
@@ -444,6 +458,42 @@ mod tests {
             (m.source, m.stale, m.fraction),
             (Source::Transcript, true, 0.2)
         );
+    }
+
+    #[test]
+    fn a_stale_transcript_measure_keeps_the_last_sidecar_quota_that_has_not_yet_reset() {
+        let d = dir("stale-quota");
+        let mut old = rec(100, "s", 500_000, 1_000_000);
+        old["quota"] = json!({ "weeklyUsed": 0.93, "resetsAt": "2099-01-01T00:00:00Z" });
+        let mut reset = rec(90, "other", 1, 1_000_000);
+        reset["quota"] = json!({ "weeklyUsed": 0.99, "resetsAt": "2099-01-01T00:00:00Z" });
+        let sidecar = write(&d, "sq.jsonl", &[reset, old]);
+        let transcript = write(
+            &d,
+            "sq-t.jsonl",
+            &[
+                json!({ "type": "assistant", "message": { "id": "m1", "usage": usage(100_000, 0, 0) } }),
+            ],
+        );
+        let m = measure(
+            &sources(Some(&sidecar), Some(&transcript), 200),
+            Duration::ZERO,
+        )
+        .unwrap();
+        assert_eq!((m.source, m.stale), (Source::Transcript, true));
+        assert_eq!(m.quota.map(|q| q.weekly_used), Some(0.93));
+
+        // A quota whose reset time already passed no longer binds the account.
+        let mut past = rec(100, "s", 1, 1_000_000);
+        past["quota"] = json!({ "weeklyUsed": 0.95, "resetsAt": "2020-01-01T00:00:00Z" });
+        let sidecar = write(&d, "sq2.jsonl", &[past]);
+        let now = 1_800_000_000_000;
+        let m = measure(
+            &sources(Some(&sidecar), Some(&transcript), now),
+            Duration::ZERO,
+        )
+        .unwrap();
+        assert_eq!(m.quota, None);
     }
 
     #[test]

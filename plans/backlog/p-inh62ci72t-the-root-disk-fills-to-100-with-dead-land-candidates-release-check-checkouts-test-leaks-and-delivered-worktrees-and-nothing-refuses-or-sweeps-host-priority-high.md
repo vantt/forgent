@@ -1,7 +1,7 @@
 ---
 id: p-inh62ci72t
 title: The root disk fills to 100% with dead land candidates, release-check checkouts, test leaks and delivered worktrees, and nothing refuses or sweeps (host, priority high)
-status: proposed
+status: done
 priority: P1
 area: host-runtime
 created: 2026-12-08

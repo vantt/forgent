@@ -631,6 +631,18 @@ impl MailboxState {
         })
     }
 
+    /// When the oldest message still pending for the current generation of
+    /// `key` was recorded: how long the address has had mail it has not
+    /// drained. `None` when nothing is pending or the key is not bound.
+    pub fn oldest_pending_since(&self, key: &WriterKey) -> Option<Timestamp> {
+        let generation = self.current_generation(key)?;
+        self.messages
+            .iter()
+            .filter(|m| &m.to == key && m.to_generation == generation && crate::policy::pending(m))
+            .map(|m| m.recorded_at)
+            .min()
+    }
+
     /// Claims the eligible messages to `key`, oldest first, then its
     /// eligible notices, under one attempt token. A bounded step takes only
     /// what fits its budget (see [`Checkpoint`]); what it skips stays

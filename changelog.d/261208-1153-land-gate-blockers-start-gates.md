@@ -1,0 +1,1 @@
+- Fixed: `fgos land` and a release gate (`release check`, `release run`) on a machine below `supervisor.diskFreeFloorGb` are refused `capacity-held` at the start, naming the measured free disk and the floor, before any candidate or checkout is made.

@@ -26,8 +26,8 @@ Row: p-ancvomg2vt. Capability: `code:implement`. Criterion 1 (core). Owning proo
    One small function next to `partition_paths`; no new module, no language table beyond those three extensions.
 3. A file that fails the check yields `Self::failed(base, "syntax-invalid", ...)` naming each failing path and the
    first line of the parser error; nothing is committed. A `node` that cannot start or times out is not a verdict on
-   the work: it records a warning on the attempt and the commit proceeds (the check proves nothing, as in
-   `verify.rs`).
+   the work: the unit settles as an infrastructure `execution-failure` (commit `failed`, reason `writes-unchecked`),
+   nothing is committed and a resume retries the commit.
 4. Make sure the reason reaches the unit summary and the attempt outcome `execution-failure` without a new outcome
    (extend the one place `work-missing` is mapped, if a map exists). List the reason in the runner subcomponent spec.
 5. Test (one behaviour, one proof): a round that changed a `.mjs` file with an unterminated string is refused with

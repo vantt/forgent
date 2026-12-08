@@ -342,7 +342,7 @@ to refresh them.
 ### 4.7. Every row and its registered fix
 
 <!-- doctor-catalog:begin -->
-123 rows, in the order the doctor runs them.
+125 rows, in the order the doctor runs them.
 
 | Id | Checks | Fix |
 |---|---|---|
@@ -365,6 +365,7 @@ to refresh them.
 | `agy-hook-wired` | .agents/hooks.json PreToolUse hooks enforce fgos dispatch decide, the decision-question template and the main-checkout delete guard | `fgos doctor --fix --only agy-hook-wired` |
 | `omp-hook-wired` | .omp/extensions/fgos-hooks.ts in-process extension enforces fgos dispatch decide, the decision-question template and the main-checkout delete guard | `fgos doctor --fix --only omp-hook-wired` |
 | `pi-hook-wired` | .pi/extensions/fgos-hooks.ts in-process extension enforces fgos dispatch decide, the decision-question template and the main-checkout delete guard | `fgos doctor --fix --only pi-hook-wired` |
+| `agent-hooks-not-duplicated` | no hook registration of the project's Claude Code and Codex hook files repeats under one event with the same matcher; fails for an extra copy of an fgOS hook (the fix removes it, keeping one, after copying the file beside it); warns, never fails, for another tool's duplicates, which fgOS reports and never edits | `fgos doctor --fix --only agent-hooks-not-duplicated` |
 | `agent-shell-pinned` | each wired agent CLI's shell tool is pinned to an executable bash (Claude Code env.CLAUDE_CODE_SHELL in .claude/settings.local.json, pi shellPath in .pi/settings.json), reported with the first line of its --version; fails when a pin is absent, its path is not an executable bash, or no bash is on PATH; a CLI with no project-level shell setting (codex, agy, omp) is reported as covered by the trap-check fallback; repaired by the CLI's hook-row fix | `fgos doctor --fix --only dispatch-decide-hook-wired` |
 | `tool-registry-configured` | tool registry posture — inactive/degraded/full | none registered |
 | `agy-permissions-configured` | when agy is on PATH, the person's own agy settings.json lets headless agy run commands under a deny list; report only, fgOS never widens it (fgos wire-agents shows the edit) | none registered |
@@ -391,6 +392,7 @@ to refresh them.
 | `mailbox-sync-timer` | agent mailbox: when cross-machine mail is on, an OS timer runs the mailbox sync child every eventStore.sync.intervalSec, so mail is taken on a machine where no session runs a tool | `fgos doctor --fix --only mailbox-sync-timer` |
 | `account-probe-timer` | account health: when dispatch.probeAccount.intervalSec is set, an OS timer runs fgos dispatch probe-account --all --record --leg direct every that many seconds, so an exhausted or logged-out account is found between runs; off (0) by default | `fgos doctor --fix --only account-probe-timer` |
 | `watcher-timer` | project supervision: when watcher.enabled is true, an OS timer runs fgos watcher tick every watcher.activeIntervalSec and keeps a head it starts alive after the timer's run ends; off by default; a platform without a timer scheduler only warns | `fgos doctor --fix --only watcher-timer` |
+| `stranded-timer-units` | managed timers: an fgOS-marked timer unit on this machine whose project directory or binary no longer exists keeps waking a project nobody can turn off; warns and never fails; the fix removes exactly those units, reports only the removals that happened and names any failure, and never touches a unit without the fgOS marker | `fgos doctor --fix --only stranded-timer-units` |
 | `supervisor-events-unhandled` | project supervision: how many events the watcher raised are still unhandled; a pointer to fgos supervisor queue that warns and never fails | none registered |
 | `supervision-pace` | project supervision: runs the read-only pace definitions watcher-overdue and supervisor-idle-burn and warns with their rows, since a stopped watcher cannot report itself | none registered |
 | `land-gates-configured` | project supervision: when watcher.enabled is true, land.gates is not empty (every fgos land refuses land-gate-missing otherwise) | none registered |

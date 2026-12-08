@@ -424,7 +424,9 @@ function startFileWatchdog({ files, env, fileTimeoutMs, pollMs, tempDir, cleanDi
   const child = spawnAsync(
     process.execPath,
     [WATCHDOG_PATH, `--parent=${process.pid}`, `--parent-record=${JSON.stringify(parentRecord)}`, `--poll-ms=${pollMs}`, `--limits=${limitsFile}`, `--out=${outFile}`, `--clean=${JSON.stringify(cleanDirs)}`, `--repo=${repo}`],
-    { env, stdio: ['ignore', 'ignore', 'inherit'] },
+    // Without the run's temp roots: the `ps` it spawns on every poll inherits its environment, and a child that carried
+    // them would be a stray of the run for as long as it lives.
+    { env: Object.fromEntries(Object.entries(env).filter(([key]) => !STRAY_ENV_KEYS.includes(key))), stdio: ['ignore', 'ignore', 'inherit'] },
   );
   child.on('error', (err) => log(`run-tests: warning: per-file time limit not running: ${err.message}`));
   // A line the watchdog is still writing does not parse yet; it is read again at the next look.
@@ -1146,6 +1148,13 @@ if (isMainModule(import.meta.url)) {
       console.error(`run-tests: ${err.message}`);
       process.exit(1);
     }
+  }
+  // A positional that is not a test file would reach `node --test`, which loads it and fails late; refuse it by name now.
+  const valueFlags = new Set(['--test-name-pattern', '--test-skip-pattern', '--test-reporter', '--test-reporter-destination', '--test-concurrency', '--test-timeout', '--test-shard']);
+  const stray = argv.find((arg, i) => !arg.startsWith('-') && !arg.endsWith(TEST_FILE_SUFFIX) && !valueFlags.has(argv[i - 1]));
+  if (stray !== undefined) {
+    console.error(`run-tests: ${stray} is not a *.test.mjs file the runner can run (cargo tests run under cargo test, not through --test)`);
+    process.exit(1);
   }
   const chosen = argv.filter((arg) => arg.endsWith(TEST_FILE_SUFFIX));
   if (chosen.length > 0 && shard) {

@@ -365,7 +365,7 @@ land:
   regenerate:
     # @fgos:doc Shell command that regenerates the files.
     # @fgos:why [711df800-ada7-415e-b3e3-8bc371bf80db] the land regenerates the effective rules file from the rule units it carries, and the component views from the model (owner answer q-vzneisaq66 A)
-    run: npm run build:skills && node scripts/export-command-selectors.mjs && node scripts/git-one-door-scan.mjs --root . --write-census && fgos authority render
+    run: npm run build:skills && node scripts/export-command-selectors.mjs && node scripts/git-one-door-scan.mjs --root . --write-census && fgos authority render && cargo fmt --all
     # @fgos:doc Repo-relative files or globs the command rewrites; a glob covers every file it matches in the candidate before or after the run.
     # @fgos:why [711df800-ada7-415e-b3e3-8bc371bf80db] the land also regenerates the AGENTS.md rules block from the rule units it carries (owner approved 2026-12-02), and the seven component views (owner answer q-vzneisaq66 A)
     files:
@@ -384,6 +384,10 @@ land:
       - docs/platform/observe/spec.md
       - docs/platform/workflow/spec.md
       - docs/platform/architecture-map.md
+      # @fgos:why owner decision 2026-12-08 (Q2 option A): the land formats Rust so a branch that is only unformatted lands; the format gate stays as the backstop
+      - apps/**/*.rs
+      - packages/**/*.rs
+      - test/**/*.rs
     # @fgos:doc Path globs; the command runs only if a landed path matches one. Absent runs it on every landing.
     # @fgos:why [711df800-ada7-415e-b3e3-8bc371bf80db] the land regenerates the effective rules file from the rule units it carries
     when:
@@ -396,9 +400,10 @@ land:
       - domains/**
       - components/*/instructions/**
       - fgos/agents/**
+      - test/**/*.rs
 # @fgos:doc The project watcher: a no-LLM timer tick that runs detection definitions and records each raised event once.
 watcher:
-  # @fgos:doc Consecutive idle periods before a session-idle row is raised. Minimum: 0. Maximum: 1000. Default: 0.
+  # @fgos:doc Idle periods (each watcher.idleIntervalSec long) a session must have been silent before a session-idle row is raised, and the periods an idle head's unread mail and each nudge for it may wait before the next nudge and then an event; 0 raises a row for every session with recent activity and wakes no head. Minimum: 0. Maximum: 1000. Default: 4.
   # @fgos:why [ec7babd2-fd99-4d4f-97c9-4625f87523b8] five idle periods so a head between two tool calls does not wake the supervisor, but a lead idle for an hour does
   sessionIdleLimit: 5
   # @fgos:doc The action per row kind.
@@ -411,6 +416,9 @@ supervisor:
   # @fgos:doc Most plans that may be running at once: the wake door counts plans with status running, with or without a live lead, plus every live lead no running plan accounts for, and holds every further ready plan. It equals the default lane count and is not derived at read time. In plans. Minimum: 1. Default: 4.
   # @fgos:why [711df800-ada7-415e-b3e3-8bc371bf80db] owner order 2026-12-01 12:50: at most two plans run at once (plans/standing-orders.md)
   maxLeads: 2
+  # @fgos:doc Free-disk floor in GiB on the filesystem holding the project: below it the wake door holds a lead admission until the next wake and a worker seat start is refused with capacity-held, each naming the measured value and this floor. It is a start gate, apart from cleanup.diskFreeFloorGb (the threshold at which cleanup trims build targets); the default is low so a small disk (a CI runner, a tmpfs) is not held. 0 sets no floor; a filesystem that cannot be read is never held. Minimum: 0. Default: 2.
+  # @fgos:why [907480] disk floor accepted by the owner (Q1): 20, equal to the sweep trigger
+  diskFreeFloorGb: 20
 # @fgos:doc When a long-running head session is rotated into a fresh one, and what the successor rereads.
 sessionRotation:
   # @fgos:doc Per-persona overrides of soft and hard, and the portfolio paths its successor rereads, by bare persona name.

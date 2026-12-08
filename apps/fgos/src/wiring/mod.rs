@@ -6,6 +6,7 @@ pub mod authority;
 pub mod authority_git;
 pub mod authority_model_dir;
 pub mod authority_score;
+pub mod broad_root;
 pub mod can_i;
 pub mod context_engine;
 pub mod dispatch_decide;

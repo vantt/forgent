@@ -315,6 +315,73 @@ pub fn review_state_record(
     })).expect("the review snapshot has a fixed record shape")
 }
 
+/// What the tick has done so far for one head whose mail sat unread: how many nudges it asked for and when the
+/// last one was asked (epoch seconds).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct IdleNudge {
+    pub tries: u32,
+    pub last: i64,
+}
+
+/// What one tick does for one head with unread mail.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IdleNudgeStep {
+    /// Nothing: no mail, the head is not idle, the mail is not old enough, or the nudges are spent.
+    Leave,
+    /// Ask the mailbox to nudge the head's pane again.
+    Nudge,
+    /// Both nudges went unanswered for a full limit each: raise one event and stop.
+    Raise,
+}
+
+/// How many times a head with unread mail is nudged before the tick raises an event instead.
+pub const IDLE_NUDGE_TRIES: u32 = 2;
+
+/// The rule for one head: only a head the host reports `Idle` is woken, whose mail has waited at least `limit_sec`;
+/// `Busy`, `LoggedOut` and `Unknown` are left as they are. A head is nudged once, nudged once more when that nudge
+/// has been outstanding for `limit_sec` without the mail being read, and then raised once. A head with no mail
+/// forgets its history. Returns the step and the history to keep.
+pub fn idle_nudge_step(
+    kept: Option<IdleNudge>,
+    activity: crate::wake::Activity,
+    mail_age_sec: Option<i64>,
+    now: i64,
+    limit_sec: i64,
+) -> (IdleNudgeStep, Option<IdleNudge>) {
+    let Some(age) = mail_age_sec else {
+        return (IdleNudgeStep::Leave, None);
+    };
+    if activity != crate::wake::Activity::Idle || age < limit_sec {
+        return (IdleNudgeStep::Leave, kept);
+    }
+    match kept {
+        None => (
+            IdleNudgeStep::Nudge,
+            Some(IdleNudge {
+                tries: 1,
+                last: now,
+            }),
+        ),
+        Some(seen) if now - seen.last < limit_sec || seen.tries > IDLE_NUDGE_TRIES => {
+            (IdleNudgeStep::Leave, kept)
+        }
+        Some(seen) if seen.tries < IDLE_NUDGE_TRIES => (
+            IdleNudgeStep::Nudge,
+            Some(IdleNudge {
+                tries: seen.tries + 1,
+                last: now,
+            }),
+        ),
+        Some(seen) => (
+            IdleNudgeStep::Raise,
+            Some(IdleNudge {
+                tries: seen.tries + 1,
+                last: now,
+            }),
+        ),
+    }
+}
+
 /// Event id: the first 16 hex characters of sha256 of `kind|subject|ts`.
 pub fn event_id(kind: &str, subject: &str, ts: &str) -> String {
     let digest = Sha256::digest(format!("{kind}|{subject}|{ts}"));

@@ -6,6 +6,8 @@
 //! Fixtures are built in a fresh temp directory and `$ROOT` in a vector stands for it; the launch cases run under
 //! the one fixed root the recorder used, because the worker env (and so its digest) carries the state root.
 
+mod common;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -86,6 +88,7 @@ fn answered(result: Result<(), RequestError>) -> Value {
 }
 
 fn scratch(label: &str) -> PathBuf {
+    common::pin_recorded_umask();
     let dir = std::env::temp_dir().join(format!("fgos-cr-{label}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();

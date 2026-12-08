@@ -1939,6 +1939,54 @@ fn a_release_run_at_ceiling_one_with_the_seat_held_is_refused_gate_lane_busy_and
     let _ = holder.wait();
 }
 
+/// A floor no real disk meets, written into the served project's own config.
+fn set_impossible_disk_floor(dir: &Path) {
+    fs::create_dir_all(dir.join(".fgos")).unwrap();
+    fs::write(
+        dir.join(".fgos/config.yaml"),
+        "supervisor:\n  diskFreeFloorGb: 100000000\n",
+    )
+    .unwrap();
+}
+
+#[test]
+fn a_release_check_below_the_disk_floor_is_refused_capacity_held_and_makes_no_checkout() {
+    let (served, worktree) = serve_lead("gate-floor", &gate_recipe(1, "ran"));
+    set_impossible_disk_floor(&served.dir);
+    check_request(
+        &served.socket,
+        "gf1",
+        &json!({"worktree": worktree.to_string_lossy()}),
+    );
+    let settled = settled_ticket(
+        &served
+            .dir
+            .join(".fgos/runtime/head-tickets/lead-x/gf1.json"),
+    );
+    assert_eq!(settled["state"], "failed", "{settled}");
+    assert_eq!(settled["code"], "capacity-held", "{settled}");
+    let message = settled["message"].as_str().unwrap_or_default();
+    assert!(
+        message.contains("GiB free") && message.contains("floor 100000000 GiB"),
+        "names the measured value and the floor: {settled}"
+    );
+    assert!(
+        !served.dir.join("ran").exists(),
+        "a held gate runs no check"
+    );
+    let name = served.dir.file_name().unwrap().to_string_lossy();
+    let checkouts = served
+        .dir
+        .parent()
+        .unwrap()
+        .join(format!("{name}-worktrees"));
+    assert!(
+        !checkouts.join("release-check-chk-gf1").exists(),
+        "a held gate makes no checkout"
+    );
+    let _ = fs::remove_dir_all(&worktree);
+}
+
 #[test]
 fn two_gates_at_ceiling_two_both_run() {
     let (served, worktree) = serve_lead("gate-two", &gate_recipe(2, "ran"));
@@ -1961,6 +2009,361 @@ fn two_gates_at_ceiling_two_both_run() {
     assert!(served.dir.join("ran").exists());
     let _ = holder.kill();
     let _ = holder.wait();
+    let _ = fs::remove_dir_all(&worktree);
+}
+
+#[test]
+fn a_gate_child_and_head_request_host_scrub_calling_session_agent_variables() {
+    // The step environment as a head's controller hands it over: the attempt's own writer id plus the calling
+    // session's agent variables a gate child or host verb must not inherit.
+    fn caller_env(mut cfg: Config) -> Config {
+        for (k, v) in [
+            ("CLAUDE_CONFIG_DIR", "/nonexistent"),
+            ("CODEX_HOME", "/nonexistent-codex"),
+            ("PI_CODING_AGENT_DIR", "/nonexistent-pi"),
+            ("CLAUDE_PROJECT_DIR", "/caller-project"),
+            ("CLAUDE_CODE_SESSION_ID", "parent-claude"),
+            ("CODEX_THREAD_ID", "parent-codex"),
+            ("PI_SESSION_ID", "parent-pi"),
+            ("PI_SESSION_FILE", "/tmp/pi-session.jsonl"),
+            ("FGOS_SESSION_ID", "parent-fgos"),
+            ("FGOS_PARENT_WRITER_ID", "parent-writer"),
+            ("FGOS_HEAD_REQUEST_SOCKET", "/tmp/caller-req.sock"),
+            ("FGOS_CONFINED", "1"),
+            ("HERDR_ENV", "1"),
+            ("HERDR_SOCKET_PATH", "/tmp/caller-herdr.sock"),
+            ("KEEP_ME", "ok"),
+        ] {
+            cfg.env.insert(k.to_string(), v.to_string());
+        }
+        cfg
+    }
+    let recipe = json!({
+        "reversible": true,
+        "checks": [["sh", "-c", "env > \"$OUT/gate-env.txt\""]],
+        "apply": ["sh", "-c", "env > \"$OUT/apply-env.txt\""],
+        "probe": ["sh", "-c", "env > \"$OUT/probe-env.txt\"; false"],
+        "rollback": ["sh", "-c", "env > \"$OUT/rollback-env.txt\""]
+    });
+    let body = format!(
+        "if [ \"$1\" = \"config\" ]; then env > \"$OUT/verb-env.txt\"; fi\n{}",
+        release_host(&recipe, "free")
+    );
+    let served = serve_config(
+        "gate-env-scrub",
+        &body,
+        Ok(true),
+        Identity::default(),
+        &[],
+        Duration::from_secs(5),
+        |mut cfg| {
+            cfg.persona = "lead".to_string();
+            cfg.role = "head:lead-x".to_string();
+            caller_env(cfg)
+        },
+    );
+    commit_in(&served.dir);
+    let worktree = PathBuf::from(format!("{}-wt", served.dir.display()));
+    let _ = fs::remove_dir_all(&worktree);
+    assert!(std::process::Command::new("git")
+        .args(["worktree", "add", "-q", "--detach"])
+        .arg(&worktree)
+        .current_dir(&served.dir)
+        .status()
+        .unwrap()
+        .success());
+    let worktree = fs::canonicalize(worktree).unwrap();
+
+    let reply = check_request(
+        &served.socket,
+        "scrub-chk",
+        &json!({"worktree": worktree.to_string_lossy()}),
+    );
+    assert_eq!(reply["result"], "done", "{reply}");
+    let settled = settled_ticket(
+        &served
+            .dir
+            .join(".fgos/runtime/head-tickets/lead-x/scrub-chk.json"),
+    );
+    assert_eq!(settled["state"], "done", "{settled}");
+
+    // A release run (the secretary's door, not the lead's) takes the apply, probe and rollback steps.
+    let runner = serve_config(
+        "gate-env-scrub-run",
+        &body,
+        Ok(true),
+        Identity::default(),
+        &[],
+        Duration::from_secs(5),
+        caller_env,
+    );
+    commit_in(&runner.dir);
+    let run = request(
+        &runner.socket,
+        &json!({"type": "REQUEST", "id": "scrub-run", "verb": "release run", "args": {}}),
+    );
+    assert_eq!(run["result"], "done", "{run}");
+    let ran = settled_ticket(
+        &runner
+            .dir
+            .join(".fgos/runtime/head-tickets/secretary-miu/scrub-run.json"),
+    );
+    assert_eq!(ran["code"], "rolled-back", "{ran}");
+
+    let always_gone = [
+        "CLAUDE_CONFIG_DIR=",
+        "CODEX_HOME=",
+        "PI_CODING_AGENT_DIR=",
+        "CLAUDE_PROJECT_DIR=",
+        "FGOS_HEAD_REQUEST_SOCKET=",
+        "FGOS_CONFINED=",
+    ];
+    let session_ids = [
+        "CLAUDE_CODE_SESSION_ID=",
+        "CODEX_THREAD_ID=",
+        "PI_SESSION_ID=",
+        "PI_SESSION_FILE=",
+        "FGOS_PARENT_WRITER_ID=",
+    ];
+    // The unbound verb and the apply/probe/rollback steps keep the step environment, the attempt's own writer id
+    // included; the gate check loses every session id. (The verb keeps the other session ids only because this
+    // test injects them into the step environment, where the launcher has already removed them in production.)
+    for (dir, name, kept_id, drops_session_ids) in [
+        (&served.dir, "verb-env.txt", true, false),
+        (&runner.dir, "apply-env.txt", true, true),
+        (&runner.dir, "probe-env.txt", true, true),
+        (&runner.dir, "rollback-env.txt", true, true),
+        (&served.dir, "gate-env.txt", false, true),
+    ] {
+        let path = dir.join(name);
+        let env_text = fs::read_to_string(&path).unwrap();
+        assert!(
+            env_text.lines().any(|l| l == "KEEP_ME=ok"),
+            "{}: {env_text}",
+            path.display()
+        );
+        assert_eq!(
+            env_text.lines().any(|l| l == "FGOS_SESSION_ID=parent-fgos"),
+            kept_id,
+            "{} FGOS_SESSION_ID: {env_text}",
+            path.display()
+        );
+        let mut gone: Vec<&str> = always_gone.to_vec();
+        if drops_session_ids {
+            gone.extend(session_ids);
+        }
+        for scrubbed in gone {
+            assert!(
+                !env_text.lines().any(|l| l.starts_with(scrubbed)),
+                "{} leaked {scrubbed}: {env_text}",
+                path.display()
+            );
+        }
+    }
+    let gate_env = fs::read_to_string(served.dir.join("gate-env.txt")).unwrap();
+    for herdr in ["HERDR_ENV=", "HERDR_SOCKET_PATH="] {
+        assert!(
+            !gate_env.lines().any(|l| l.starts_with(herdr)),
+            "gate child leaked {herdr}: {gate_env}"
+        );
+    }
+    let _ = fs::remove_dir_all(&worktree);
+}
+
+#[test]
+fn a_gate_check_sees_the_tips_committed_fgos_bytes_in_a_checkout_the_worktree_door_stripped() {
+    let recipe = json!({
+        "reversible": false,
+        "checks": [["sh", "-c", "cat .fgos/rules.json > \"$OUT/seen-rules.txt\""]],
+        "apply": ["touch", "applied"]
+    });
+    let served = serve_config(
+        "gate-committed-fgos",
+        &release_host(&recipe, "free"),
+        Ok(true),
+        Identity::default(),
+        &[],
+        Duration::from_secs(5),
+        |mut cfg| {
+            cfg.persona = "lead".to_string();
+            cfg.role = "head:lead-x".to_string();
+            cfg
+        },
+    );
+    commit_in(&served.dir);
+    fs::create_dir_all(served.dir.join(".fgos")).unwrap();
+    fs::write(served.dir.join(".fgos/rules.json"), "committed-rules\n").unwrap();
+    for args in [
+        &["add", "-f", ".fgos/rules.json"][..],
+        &[
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t",
+            "commit",
+            "-q",
+            "-m",
+            "tracked fgos rules",
+        ][..],
+    ] {
+        assert!(std::process::Command::new("git")
+            .args(args)
+            .current_dir(&served.dir)
+            .status()
+            .unwrap()
+            .success());
+    }
+    let worktree = PathBuf::from(format!("{}-wt", served.dir.display()));
+    let _ = fs::remove_dir_all(&worktree);
+    assert!(std::process::Command::new("git")
+        .args(["worktree", "add", "-q", "--detach"])
+        .arg(&worktree)
+        .current_dir(&served.dir)
+        .status()
+        .unwrap()
+        .success());
+    let worktree = fs::canonicalize(worktree).unwrap();
+
+    let reply = check_request(
+        &served.socket,
+        "committed-fgos-chk",
+        &json!({"worktree": worktree.to_string_lossy()}),
+    );
+    assert_eq!(reply["result"], "done", "{reply}");
+    let settled = settled_ticket(
+        &served
+            .dir
+            .join(".fgos/runtime/head-tickets/lead-x/committed-fgos-chk.json"),
+    );
+    let seen = fs::read_to_string(served.dir.join("seen-rules.txt"))
+        .unwrap_or_else(|why| panic!("{why}: {settled}"));
+    assert_eq!(seen, "committed-rules\n");
+    let _ = fs::remove_dir_all(&worktree);
+}
+
+#[test]
+fn waiting_or_refused_gate_seat_names_the_holders_role_ticket_and_since_when() {
+    let holder_recipe = json!({
+        "reversible": false,
+        "gate": {"ceiling": 1, "waitSec": 1},
+        "checks": [[
+            "sh",
+            "-c",
+            "touch \"$OUT/holder-entered\"; n=0; while [ ! -e \"$OUT/release-holder\" ] && [ $n -lt 200 ]; do n=$((n+1)); sleep 0.05; done"
+        ]],
+        "apply": ["touch", "applied"]
+    });
+    let (lead, worktree) = serve_lead("gate-holder-named", &holder_recipe);
+    let shared_lock_root = lead.dir.join("gate-state/locks");
+
+    // Second head (secretary) shares the machine's gate lock root and project.
+    let sec_body = release_host(&gate_recipe(1, "sec-ran"), "free");
+    let secretary = serve_config(
+        "gate-waiter-named",
+        &sec_body,
+        Ok(true),
+        Identity::default(),
+        &[],
+        Duration::from_secs(5),
+        |mut cfg| {
+            cfg.lock_root = shared_lock_root.clone();
+            cfg
+        },
+    );
+    commit_in(&secretary.dir);
+
+    let hold_reply = check_request(
+        &lead.socket,
+        "hold-1",
+        &json!({"worktree": worktree.to_string_lossy()}),
+    );
+    assert_eq!(hold_reply["result"], "done", "{hold_reply}");
+    let entered = lead.dir.join("holder-entered");
+    let until = Instant::now() + Duration::from_secs(10);
+    while !entered.exists() {
+        assert!(Instant::now() < until, "holder never entered check");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+
+    let holder_record_path = shared_lock_root.join("gate/0.holder.json");
+    let holder_record: Value =
+        serde_json::from_str(&fs::read_to_string(&holder_record_path).unwrap()).unwrap();
+    assert_eq!(holder_record["role"], "head:lead-x", "{holder_record}");
+    assert_eq!(holder_record["ticket"], "hold-1", "{holder_record}");
+    let since = holder_record["since"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .expect("holder since timestamp")
+        .to_string();
+
+    let wait_reply = request(
+        &secretary.socket,
+        &json!({"type": "REQUEST", "id": "wait-2", "verb": "release run", "args": {}}),
+    );
+    assert_eq!(wait_reply["result"], "done", "{wait_reply}");
+
+    let wait_ticket_path = secretary
+        .dir
+        .join(".fgos/runtime/head-tickets/secretary-miu/wait-2.json");
+    let mut saw_waiting = false;
+    let wait_deadline = Instant::now() + Duration::from_millis(900);
+    while Instant::now() < wait_deadline {
+        if let Ok(text) = fs::read_to_string(&wait_ticket_path) {
+            if let Ok(t) = serde_json::from_str::<Value>(&text) {
+                if t["state"] == "running" && t["code"] == "gate-lane-busy" {
+                    let msg = t["message"].as_str().unwrap_or("");
+                    assert!(
+                        msg.contains("head:lead-x")
+                            && msg.contains("hold-1")
+                            && msg.contains(&since),
+                        "wait ticket message must name holder role, ticket and since: {t}"
+                    );
+                    saw_waiting = true;
+                    break;
+                }
+            }
+        }
+        std::thread::sleep(Duration::from_millis(15));
+    }
+    assert!(
+        saw_waiting,
+        "expected running wait ticket with holder details"
+    );
+
+    let settled_waiter = settled_ticket(&wait_ticket_path);
+    assert_eq!(settled_waiter["state"], "failed", "{settled_waiter}");
+    assert_eq!(settled_waiter["code"], "gate-lane-busy", "{settled_waiter}");
+    let refused_msg = settled_waiter["message"].as_str().unwrap_or("");
+    assert!(
+        refused_msg.contains("head:lead-x")
+            && refused_msg.contains("hold-1")
+            && refused_msg.contains(&since),
+        "refusal message must name holder role, ticket and since: {settled_waiter}"
+    );
+
+    fs::write(lead.dir.join("release-holder"), "go").unwrap();
+    let settled_holder = settled_ticket(
+        &lead
+            .dir
+            .join(".fgos/runtime/head-tickets/lead-x/hold-1.json"),
+    );
+    assert_eq!(settled_holder["state"], "done", "{settled_holder}");
+    assert!(
+        !holder_record_path.exists(),
+        "holder record must be cleared when gate seat drops"
+    );
+
+    let after_reply = request(
+        &secretary.socket,
+        &json!({"type": "REQUEST", "id": "after-3", "verb": "release run", "args": {}}),
+    );
+    assert_eq!(after_reply["result"], "done", "{after_reply}");
+    let settled_after = settled_ticket(
+        &secretary
+            .dir
+            .join(".fgos/runtime/head-tickets/secretary-miu/after-3.json"),
+    );
+    assert_eq!(settled_after["state"], "done", "{settled_after}");
     let _ = fs::remove_dir_all(&worktree);
 }
 

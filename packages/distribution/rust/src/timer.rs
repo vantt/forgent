@@ -15,7 +15,7 @@ use fgos_config::machine::{home_dir, project_snapshot};
 use fgos_config::snapshot::SnapshotError;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 /// A timer's scheduler calls are bounded: a hung service manager never holds a verb.
@@ -170,7 +170,7 @@ impl Schedule {
     fn command(self, found: &Found, project_root: &Path) -> Vec<Word> {
         let dir = Word::Named {
             name: "projectRoot",
-            value: absolute(project_root).to_string_lossy().into_owned(),
+            value: absolute(project_root),
         };
         match self {
             Self::MailboxSync => vec![
@@ -319,29 +319,70 @@ fn integer(value: &Value) -> Option<u64> {
         .filter(|n| *n > 0)
 }
 
-/// `path` made absolute against the process directory and lexically normalised (Node's `path.resolve`).
-fn absolute(path: &Path) -> PathBuf {
-    let joined = if path.is_absolute() {
-        path.to_path_buf()
+/// `path` made absolute against the process directory and lexically normalised (Node's `path.resolve`). The
+/// text is read by the rules of the platform it names, never the host's: a `/`-rooted path keeps `/`, a drive or
+/// UNC path keeps `\`, so a unit renders and hashes the same on every host.
+fn absolute(path: &Path) -> String {
+    let text = path.to_string_lossy();
+    let (root, rest, sep) = split_root(&text);
+    let (root, rest, sep) = if root.is_empty() {
+        let cwd = std::env::current_dir().unwrap_or_default();
+        let cwd = cwd.to_string_lossy().into_owned();
+        let (cwd_root, cwd_rest, cwd_sep) = split_root(&cwd);
+        (
+            cwd_root.to_string(),
+            format!("{cwd_rest}{cwd_sep}{rest}"),
+            cwd_sep,
+        )
     } else {
-        std::env::current_dir().unwrap_or_default().join(path)
+        (root.to_string(), rest.to_string(), sep)
     };
-    let mut out = PathBuf::new();
-    for component in joined.components() {
-        match component {
-            Component::CurDir => {}
-            Component::ParentDir => {
-                out.pop();
+    let mut parts: Vec<&str> = Vec::new();
+    // A `/`-rooted path is POSIX text, where a backslash is an ordinary character of a name.
+    let separators: &[char] = if sep == '/' { &['/'] } else { &['/', '\\'] };
+    for part in rest.split(separators) {
+        match part {
+            "" | "." => {}
+            ".." => {
+                parts.pop();
             }
-            other => out.push(other.as_os_str()),
+            other => parts.push(other),
         }
     }
-    out
+    format!("{root}{}", parts.join(&sep.to_string()))
+}
+
+/// The root of a path text (`/`, `C:\`, `\\server\share\`, or empty when relative), the rest, and the
+/// separator its platform uses.
+fn split_root(text: &str) -> (&str, &str, char) {
+    let bytes = text.as_bytes();
+    if text.starts_with("\\\\") {
+        let end = text[2..]
+            .match_indices('\\')
+            .nth(1)
+            .map_or(text.len(), |(i, _)| i + 3);
+        return (&text[..end], &text[end..], '\\');
+    }
+    if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+        let end = if matches!(bytes.get(2), Some(b'/' | b'\\')) {
+            3
+        } else {
+            2
+        };
+        return (&text[..end], &text[end..], '\\');
+    }
+    if text.starts_with('/') {
+        return ("/", &text[1..], '/');
+    }
+    if text.starts_with('\\') {
+        return ("\\", &text[1..], '\\');
+    }
+    ("", text, if cfg!(windows) { '\\' } else { '/' })
 }
 
 /// One short stable name per project root, so two projects never share a unit.
 pub fn unit_stem(project_root: &Path, schedule: Schedule) -> String {
-    let digest = Sha256::digest(absolute(project_root).to_string_lossy().as_bytes());
+    let digest = Sha256::digest(absolute(project_root).as_bytes());
     let hex: String = digest.iter().take(4).map(|b| format!("{b:02x}")).collect();
     format!("{}-{hex}", schedule.stem_prefix())
 }
@@ -618,11 +659,11 @@ impl Host {
     /// The folders a user-level CLI install lands in; a timer's service starts with a bare system PATH.
     fn probe_path(&self) -> String {
         let mut dirs = vec![
-            self.home
-                .join(".local")
-                .join("bin")
-                .to_string_lossy()
-                .into_owned(),
+            // The unit is a Unix file whatever host wrote it, so the folder is joined with `/`.
+            format!(
+                "{}/.local/bin",
+                self.home.to_string_lossy().trim_end_matches('/')
+            ),
             "/usr/local/bin".to_string(),
             "/usr/bin".to_string(),
             "/bin".to_string(),
@@ -800,15 +841,47 @@ impl Scheduler {
         }
     }
 
-    /// Removes every unit carrying `schedule`'s marker, whatever its project, whose binary or `--dir` project
-    /// no longer exists, except `keep_stem`. Units without the marker are never touched. Returns the stems removed.
-    fn sweep_stale(
-        &self,
-        host: &Host,
-        schedule: Schedule,
-        keep_stem: &str,
-        run: Run,
-    ) -> Vec<String> {
+    /// Removes every unit [`Self::stale_units`] lists. Returns what was really removed and what could not be,
+    /// with the error.
+    fn sweep_stale(&self, host: &Host, schedule: Schedule, keep_stem: &str, run: Run) -> Sweep {
+        let mut sweep = Sweep::default();
+        for unit in self.stale_units(schedule, keep_stem) {
+            let stem = unit.stem.clone();
+            // Not loaded: the files are still removed.
+            let _ = self.disable(host, &stem, run);
+            let main_file = self.dir.join(match self.kind {
+                Kind::Systemd => format!("{stem}.service"),
+                Kind::Launchd => format!("dev.fgos.{stem}.plist"),
+            });
+            // A file already gone counts as removed; any other error leaves the unit in place.
+            match std::fs::remove_file(&main_file) {
+                Ok(()) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => {
+                    let reason = format!("{}: {e}", main_file.display());
+                    sweep.failed.push((unit, reason));
+                    continue;
+                }
+            }
+            if self.kind == Kind::Systemd {
+                let timer = self.dir.join(format!("{stem}.timer"));
+                if std::fs::read_to_string(&timer).is_ok_and(|t| t.contains(schedule.marker())) {
+                    if let Err(e) = std::fs::remove_file(&timer) {
+                        let reason = format!("{}: {e}", timer.display());
+                        sweep.failed.push((unit, reason));
+                        continue;
+                    }
+                }
+            }
+            sweep.removed.push(unit);
+        }
+        sweep
+    }
+
+    /// The units carrying `schedule`'s marker, whatever their project, whose binary or `--dir` project no
+    /// longer exists, except `keep_stem`: the one judgement the doctor row and the sweep share. Units without
+    /// the marker are never listed.
+    fn stale_units(&self, schedule: Schedule, keep_stem: &str) -> Vec<StrandedUnit> {
         let Ok(entries) = std::fs::read_dir(&self.dir) else {
             return Vec::new();
         };
@@ -816,7 +889,7 @@ impl Scheduler {
             .filter_map(|e| e.ok()?.file_name().into_string().ok())
             .collect();
         names.sort();
-        let mut swept = Vec::new();
+        let mut stale = Vec::new();
         for name in names {
             let stem = match self.kind {
                 Kind::Systemd => name.strip_suffix(".service"),
@@ -835,22 +908,19 @@ impl Scheduler {
                 continue;
             }
             let (bin, dir) = unit_targets(&text, self.kind);
-            let gone = |p: &Option<String>| p.as_deref().is_some_and(|p| !Path::new(p).exists());
-            if !gone(&bin) && !gone(&dir) {
-                continue;
-            }
-            // Not loaded: the files are still removed.
-            let _ = self.disable(host, stem, run);
-            let _ = std::fs::remove_file(self.dir.join(&name));
-            if self.kind == Kind::Systemd {
-                let timer = self.dir.join(format!("{stem}.timer"));
-                if std::fs::read_to_string(&timer).is_ok_and(|t| t.contains(schedule.marker())) {
-                    let _ = std::fs::remove_file(timer);
-                }
-            }
-            swept.push(stem.to_string());
+            let gone = |p: &Option<String>| p.clone().filter(|p| !Path::new(p).exists());
+            let missing = match (gone(&dir), gone(&bin)) {
+                (Some(dir), _) => format!("project {dir}"),
+                (None, Some(bin)) => format!("binary {bin}"),
+                (None, None) => continue,
+            };
+            stale.push(StrandedUnit {
+                schedule,
+                stem: stem.to_string(),
+                missing,
+            });
         }
-        swept
+        stale
     }
 
     /// The unit files of this project's timer that carry the schedule's marker, by name.
@@ -1307,6 +1377,78 @@ pub fn remove_managed_timer(schedule: Schedule, project_root: &Path, env: &Timer
     fix_with(schedule, project_root, None, env)
 }
 
+/// An owned unit whose project directory or binary no longer exists, so nothing in that project can ever
+/// turn it off.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StrandedUnit {
+    pub schedule: Schedule,
+    pub stem: String,
+    /// What is gone, as `project <path>` or `binary <path>`.
+    pub missing: String,
+}
+
+/// Every owned unit of any schedule whose project or binary is gone: what the sweep inside [`fix_with`]
+/// removes, listed for the doctor row without sparing any project's own unit.
+pub fn stranded_units(env: &TimerEnv) -> Vec<StrandedUnit> {
+    let Some(chosen) = env.host.scheduler() else {
+        return Vec::new();
+    };
+    Schedule::ALL
+        .into_iter()
+        .flat_map(|schedule| chosen.stale_units(schedule, ""))
+        .collect()
+}
+
+/// What a sweep of stale units did: the units really removed, and the ones it could not remove with why.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct Sweep {
+    pub removed: Vec<StrandedUnit>,
+    pub failed: Vec<(StrandedUnit, String)>,
+}
+
+impl Sweep {
+    /// One clause naming only what was really removed and each failure; empty when the sweep found nothing.
+    pub fn describe(&self, what: &str) -> String {
+        let mut parts = Vec::new();
+        if !self.removed.is_empty() {
+            let stems: Vec<&str> = self.removed.iter().map(|u| u.stem.as_str()).collect();
+            parts.push(format!(
+                "removed {} stale {what} unit(s) whose project or binary is gone: {}",
+                stems.len(),
+                stems.join(", ")
+            ));
+        }
+        if !self.failed.is_empty() {
+            let each: Vec<String> = self
+                .failed
+                .iter()
+                .map(|(u, why)| format!("{} ({why})", u.stem))
+                .collect();
+            parts.push(format!(
+                "could not remove {} stale {what} unit(s): {}",
+                each.len(),
+                each.join(", ")
+            ));
+        }
+        parts.join("; ")
+    }
+}
+
+/// Removes every unit [`stranded_units`] lists, through the sweep [`fix_with`] runs. Returns what the sweep
+/// really removed and what failed.
+pub fn remove_stranded_units(env: &TimerEnv) -> Sweep {
+    let Some(chosen) = env.host.scheduler() else {
+        return Sweep::default();
+    };
+    let mut all = Sweep::default();
+    for schedule in Schedule::ALL {
+        let one = chosen.sweep_stale(&env.host, schedule, "", env.run);
+        all.removed.extend(one.removed);
+        all.failed.extend(one.failed);
+    }
+    all
+}
+
 /// [`fix_managed_timer`] with the config reading replaced by `found`.
 pub fn fix_with(
     schedule: Schedule,
@@ -1327,14 +1469,9 @@ pub fn fix_with(
         })
         .unwrap_or_default();
     let mut fix = fix_planned(schedule, project_root, found, env);
+    let swept = swept.describe(schedule.label());
     if !swept.is_empty() {
-        fix.message = format!(
-            "{}; removed {} stale {} unit(s) whose project or binary is gone: {}",
-            fix.message,
-            swept.len(),
-            schedule.label(),
-            swept.join(", ")
-        );
+        fix.message = format!("{}; {swept}", fix.message);
     }
     fix
 }
@@ -1501,8 +1638,6 @@ mod tests {
         w.with(Some(PathBuf::from(BIN)), body)
     }
 
-    // Only the Unix-only unit tests use it.
-    #[cfg_attr(not(unix), allow(dead_code))]
     fn schedule_by_name(name: &str) -> Schedule {
         Schedule::ALL
             .into_iter()
@@ -1510,8 +1645,6 @@ mod tests {
             .unwrap()
     }
 
-    // Systemd units and launchd plists are written for Unix hosts from host paths; a Windows host has no timer.
-    #[cfg(unix)]
     #[test]
     fn units_and_plists_have_the_bytes_node_wrote_on_both_platforms() {
         let vectors: Vec<Value> =
@@ -1551,8 +1684,53 @@ mod tests {
         }
     }
 
-    // Systemd units and launchd plists are written for Unix hosts from host paths; a Windows host has no timer.
-    #[cfg(unix)]
+    #[test]
+    fn the_doctor_row_lists_every_schedules_gone_project_units_and_its_fix_removes_them_while_a_live_project_keeps_its_unit(
+    ) {
+        let w = World::new();
+        let live = scratch("live-project");
+        let gone = PathBuf::from("/fgos-test-no-such-project/we \"ird");
+        // The sweep also judges the binary, so this one has to exist.
+        let bin = w.home.join("fgos");
+        std::fs::write(&bin, "").unwrap();
+        w.with(Some(bin), |env| {
+            for (root, schedule) in [
+                (&*live, Schedule::WatcherTick),
+                (&gone, Schedule::WatcherTick),
+                (&gone, Schedule::MailboxSync),
+            ] {
+                assert!(fix_with(schedule, root, on(schedule), env).fixed);
+            }
+            let mut stranded: Vec<_> = stranded_units(env)
+                .into_iter()
+                .map(|u| (u.schedule, u.stem, u.missing))
+                .collect();
+            stranded.sort_by_key(|u| u.0.id());
+            let missing = format!("project {}", gone.display());
+            assert_eq!(
+                stranded,
+                vec![
+                    (
+                        Schedule::MailboxSync,
+                        unit_stem(&gone, Schedule::MailboxSync),
+                        missing.clone()
+                    ),
+                    (
+                        Schedule::WatcherTick,
+                        unit_stem(&gone, Schedule::WatcherTick),
+                        missing
+                    ),
+                ]
+            );
+            let swept = remove_stranded_units(env);
+            assert_eq!(swept.removed.len(), 2);
+            assert!(swept.failed.is_empty(), "{:?}", swept.failed);
+            assert!(stranded_units(env).is_empty());
+            let stem = unit_stem(&live, Schedule::WatcherTick);
+            assert!(w.units().join(format!("{stem}.service")).exists());
+        });
+    }
+
     #[test]
     fn the_probe_path_adds_the_homebrew_folder_only_on_darwin() {
         let home = Path::new("/home/u");
@@ -1566,7 +1744,6 @@ mod tests {
         );
     }
 
-    #[cfg(unix)]
     #[test]
     fn the_watcher_unit_does_not_change_with_whoever_reads_or_rewrites_it() {
         for platform in ["linux", "darwin"] {
@@ -1574,7 +1751,6 @@ mod tests {
         }
     }
 
-    #[cfg(unix)]
     fn watcher_unit_is_caller_independent(platform: &str) {
         let w = World::new();
         let root = PathBuf::from("/p");
@@ -1855,8 +2031,6 @@ mod tests {
             .contains("refuses PATH"));
     }
 
-    // Systemd units and launchd plists are written for Unix hosts from host paths; a Windows host has no timer.
-    #[cfg(unix)]
     #[test]
     fn the_watcher_unit_runs_the_tick_with_the_head_start_environment_and_keeps_a_started_head_alive(
     ) {
@@ -2179,8 +2353,12 @@ mod tests {
         });
         assert!(fix.fixed, "{}", fix.message);
         assert!(
-            fix.message.contains("removed 2 stale mailbox sync unit(s)"),
-            "{}",
+            fix.message.contains("removed 2 stale mailbox sync unit(s)")
+                && fix
+                    .message
+                    .contains("fgos-mailbox-sync-aaaa0001, fgos-mailbox-sync-aaaa0002")
+                && !fix.message.contains("could not remove"),
+            "the message names only the units really removed: {}",
             fix.message
         );
         let has = |stem: &str, ext: &str| w.units().join(format!("{stem}.{ext}")).exists();
@@ -2263,8 +2441,6 @@ mod tests {
         assert!(check.message.contains("(disabled)"));
     }
 
-    // Systemd units and launchd plists are written for Unix hosts from host paths; a Windows host has no timer.
-    #[cfg(unix)]
     #[test]
     fn the_timer_names_the_activated_release_and_never_the_project_shim() {
         for schedule in Schedule::ALL {
@@ -2277,6 +2453,7 @@ mod tests {
                 .join("fgos");
             std::fs::create_dir_all(shim.parent().unwrap()).unwrap();
             std::fs::write(&shim, "#!/bin/sh\n").unwrap();
+            #[cfg(unix)]
             {
                 use std::os::unix::fs::PermissionsExt;
                 std::fs::set_permissions(&shim, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -2444,8 +2621,6 @@ mod tests {
         assert!(!w.units().exists(), "nothing was written");
     }
 
-    // Systemd units and launchd plists are written for Unix hosts from host paths; a Windows host has no timer.
-    #[cfg(unix)]
     #[test]
     fn the_launchd_enable_boots_out_then_bootstraps_the_plist_in_the_user_domain() {
         let w = World::new();
@@ -2474,7 +2649,8 @@ mod tests {
         assert!(fix.fixed, "{}", fix.message);
         let plist = w
             .home
-            .join("Library/LaunchAgents")
+            .join("Library")
+            .join("LaunchAgents")
             .join(format!("dev.fgos.{stem}.plist"));
         assert!(plist.exists());
         let calls = calls.borrow();

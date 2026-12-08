@@ -1,7 +1,5 @@
 # Phase 6: Integrate, gate, close the rows
 
-Parked: phases 1-5 are integrated on branch `stabilize-install-and-other-projects/w1` (tip `cf7636ff01`); its release check `c-7485-1796714346256` went red only from a full disk (ENOSPC; 7.1 GB free on 2026-12-08 14:53, the gate needs about 25 GB for 35 minutes); lifts: q-bnunzqxgqo
-
 Capability: `code:test`. Depends on phases 1-5.
 
 ## Files

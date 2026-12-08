@@ -26,6 +26,7 @@
       "mailbox-sync-timer",
       "account-probe-timer",
       "watcher-timer",
+      "stranded-timer-units",
       "supervisor-events-unhandled",
       "supervision-pace",
       "land-gates-configured",
@@ -80,6 +81,7 @@
       "agy-hook-wired",
       "omp-hook-wired",
       "pi-hook-wired",
+      "agent-hooks-not-duplicated",
       "agent-shell-pinned",
       "agy-permissions-configured",
       "curl-available",
@@ -135,6 +137,7 @@
       "mailbox-sync-timer",
       "account-probe-timer",
       "watcher-timer",
+      "stranded-timer-units",
       "config-refresh-docs",
       "config-remove-redundant",
       "config-chmod",
@@ -155,6 +158,7 @@
       "agy-hook-wired",
       "omp-hook-wired",
       "pi-hook-wired",
+      "agent-hooks-not-duplicated",
       "bin-discovery-cache",
       "confinement-backend-registry-readable",
       "confinement-orphaned-resources-reaped",
@@ -276,6 +280,11 @@
     {
       "id": "pi-hook-wired",
       "description": ".pi/extensions/fgos-hooks.ts in-process extension enforces fgos dispatch decide, the decision-question template and the main-checkout delete guard",
+      "owner": "rust:packaging"
+    },
+    {
+      "id": "agent-hooks-not-duplicated",
+      "description": "no hook registration of the project's Claude Code and Codex hook files repeats under one event with the same matcher; fails for an extra copy of an fgOS hook (the fix removes it, keeping one, after copying the file beside it); warns, never fails, for another tool's duplicates, which fgOS reports and never edits",
       "owner": "rust:packaging"
     },
     {
@@ -434,6 +443,11 @@
     {
       "id": "watcher-timer",
       "description": "project supervision: when watcher.enabled is true, an OS timer runs fgos watcher tick every watcher.activeIntervalSec and keeps a head it starts alive after the timer's run ends; off by default; a platform without a timer scheduler only warns",
+      "owner": "rust:packaging"
+    },
+    {
+      "id": "stranded-timer-units",
+      "description": "managed timers: an fgOS-marked timer unit on this machine whose project directory or binary no longer exists keeps waking a project nobody can turn off; warns and never fails; the fix removes exactly those units, reports only the removals that happened and names any failure, and never touches a unit without the fgOS marker",
       "owner": "rust:packaging"
     },
     {
@@ -811,6 +825,10 @@
       ]
     },
     {
+      "id": "agent-hooks-not-duplicated",
+      "owner": "rust:packaging"
+    },
+    {
       "id": "lock-dirs",
       "owner": "rust:holder-lock"
     },
@@ -828,6 +846,10 @@
     },
     {
       "id": "watcher-timer",
+      "owner": "rust:packaging"
+    },
+    {
+      "id": "stranded-timer-units",
       "owner": "rust:packaging"
     },
     {

@@ -129,6 +129,23 @@ pub fn take(
     }
 }
 
+/// The processes holding the seats of `pool`, when every one of its `ceiling` seats is held; `None` when a seat is
+/// free or a seat's holders cannot be listed. Read-only: nothing is created or locked for good.
+pub fn holders_of_full_pool(
+    lock_root: &Path,
+    pool: &str,
+    ceiling: u64,
+) -> Option<Vec<fgos_process::facts::ProcTuple>> {
+    let mut all = Vec::new();
+    for k in 0..ceiling {
+        match holders(&seat(lock_root, pool, k)) {
+            Ok(HoldersList::List(list)) if !list.is_empty() => all.extend(list),
+            _ => return None,
+        }
+    }
+    Some(all)
+}
+
 /// [`take`] of the worker pool, for the envelope's own settings.
 pub fn take_for(lock_root: &Path, envelope: &Value) -> Result<Lane, TakeError> {
     match config_of(envelope) {

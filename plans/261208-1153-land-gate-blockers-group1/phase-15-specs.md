@@ -1,5 +1,7 @@
 # Phase 15: Specs record the settled behaviour
 
+Done: documented phases 1, 2, 7, 8, 9, 14 in the four specs and the one line in the packaging spec. Phases 10 and 12 (and the land-machine gates of 11, 13, 16) are not documented because they did not ship.
+
 Capability: documentation. Definition of Done question 6: a settled fact goes into the exact area spec, and a settled
 decision narrative into its decision-history section. One writer for the four specs, after the code is settled, so no
 phase edits a spec while another does.

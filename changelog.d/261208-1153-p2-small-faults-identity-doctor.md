@@ -1,0 +1,1 @@
+- Changed: verifying many signatures of one machine key runs `ssh-keygen -l` once per distinct key per process instead of once per signature, which halves the `ssh-keygen` runs of the doctor row `identity-shared-directory`; every signature is still checked with its own `-Y verify`, and a signature by another key still fails.
