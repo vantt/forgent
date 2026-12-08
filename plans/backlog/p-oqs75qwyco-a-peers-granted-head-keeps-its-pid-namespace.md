@@ -1,7 +1,7 @@
 ---
 id: p-oqs75qwyco
 title: A peers-granted head keeps its pid namespace (agent confinement, priority medium)
-status: proposed
+status: done
 priority: P2
 area: agent-confinement
 created: 2026-11-18

@@ -1,0 +1,416 @@
+diff --cc docs/platform/agent-confinement/spec.md
+index d0b9d00fd9,10b9c5bb1a..0000000000
+--- a/docs/platform/agent-confinement/spec.md
++++ b/docs/platform/agent-confinement/spec.md
+@@@ -780,33 -780,29 +780,56 @@@ vector của chúng dùng đường d�
+  `261124-1853-confinement-to-rust` xoá chúng; cửa sống của cơ chế này là
+  `packages/execution/engine/src/confinement/policy/resolver.rs`.
+  
+- ### 9.5 Build directory của head — một thư mục cargo ghi được cho mỗi role
++ ### 9.5 Seat target — build ra đĩa dùng chung, không ra `/tmp` của lồng
++ 
++ Mỗi launch bị confine có `/tmp` tmpfs riêng nằm trong RAM; cargo của một seat không ghi được land target
++ nên rơi về một target dưới `/tmp` đó (2026-12-06: 14 GB, OOM killer giết một lần release check).
++ 
++ Resolver thêm resource `seat-cargo-target` cho **seat assignment có grant `workspace` ghi được**: bind
++ `<fgosDir>/runtime/seat/cargo-target` (`.fgos/runtime/seat/cargo-target` của project) đọc-ghi và đặt
++ `CARGO_TARGET_DIR` về đó. Biến của resource thắng biến của invocation, nên một `CARGO_TARGET_DIR` dưới
++ `/tmp` bị thay; kết quả ghi giá trị bị thay ở trường `replaces`. Resource xếp cuối cùng để mask nào phía
++ trên cũng không phủ được target, và bị bỏ qua nếu `.fgos` nằm trong một machine-private root. Phần còn lại
++ của lồng vẫn chỉ đọc.
++ 
++ - Cài đặt `runner.confinement.seatTarget` (mặc định `true`, owner chọn B' ở `q-447cqc3vz5`) tắt resource.
++ - **Land target không bao giờ vào lồng.** Output build của worker bị confine không được lọt vào target mà land
++   gate và release check tin. Seat target dùng chung giữa các seat nên build được tái dùng; ngân sách và
++   dọn do `cleanup.seatTargetBudgetGb` và `cleanup.diskFreeFloorGb` giữ.
++ - `point_cargo_at_seat_target` (`packages/execution/checkout/src/provision.rs`) trỏ `.cargo/config.toml`
++   của unit worktree vào cùng target, nên cargo chạy trong lồng và cargo chạy bởi host chia một thư mục.
++ - Cùng cài đặt `seatTarget` thêm resource `seat-host-binary`: host binary (`FGOS_HOST_BIN` của host, không có thì
++   executable đang chạy) bind **chỉ đọc** ở đường dẫn của nó và đặt `FGOS_HOST_BIN`, để Node test trong worktree
++   nạp native door qua dev-host. Không cần đổi `bwrap.rs`. Chưa chạy live trong lồng; xem báo cáo
++   `plans/261205-1653-stabilize-speed-resources-and-flaky-tests/reports/phase-15-seat-target.md`.
++ 
+++### 9.6 Build directory của head — một thư mục cargo ghi được cho mỗi role
+ +
+ +Lệnh verify mà head tự chạy (`cargo test --workspace`; `npm test` build node addon bằng cargo) cần một cây build ghi
+ +được. `.cargo/config.toml` (tracked) đặt `target-dir` vào `.fgos/runtime/land/cargo-target` của checkout chính, còn
+ +sandbox chỉ đọc project và không bao giờ mở `.fgos`, nên cargo chết `Read-only file system` ngay ở khoá
+ +`.cargo-build-lock` (chẩn đoán: `plans/261124-1853-confinement-to-rust/reports/cage-diagnosis.md`, nguyên nhân A; cùng
+ +thiết lập bind ghi + `CARGO_TARGET_DIR` đã chạy xanh `confinement_policy`, `confinement_driver`, `confinement_request`
+ +và link toàn workspace).
+ +
+ +Resolver thêm resource `head-cargo-target` **không cần grant** (cùng loại `toolchain-cache`): chỉ cho launch kiểu
+ +`session` (`assignmentLaunchContext.kind == "session"`), khoá theo `session.role`.
+ +
+ +- **Đường dẫn**: `<project>-worktrees/targets/head-<role>`, với `<project>` là cha của `fgosDir`. Đĩa thật, ngoài
+ +  `.fgos`, `.git`, release, mọi machine-private root và confinement root, không bao giờ là `/tmp` (tmpfs của sandbox),
+ +  không trùng `~/.cache/forgent-cargo-target` hay target của land door. Ký tự ngoài `[A-Za-z0-9-]` của role bị
+ +  thay bằng `_`, nên khoá chỉ là một tên thư mục, không bao giờ là bước đường dẫn. Resolver tạo từng thành phần một,
+ +  không qua symlink (symlink ở bất kỳ thành phần nào bị từ chối `confinement-grant-invalid`); đường dẫn rơi vào một
+ +  root mà grant không bao giờ mở thì không có resource.
+ +- **Bind** `--bind` ghi trên chính đường dẫn đó, và resource tự mang `CARGO_TARGET_DIR=<đường dẫn>` (env thắng
+ +  `.cargo/config.toml`). Xếp sau `toolchain-cache`; `CARGO_HOME`, `RUSTUP_HOME`, `ORT_LIB_PATH` giữ nguyên chỉ đọc.
+ +- **Ổn định qua các lần xoay head**: khoá theo role, không theo attempt hay thế hệ, nên head kế tiếp của role đó
+ +  gặp lại cây build đã ấm. Hai head đồng thời cùng role dùng chung và tuần tự hoá qua khoá build của cargo.
+ +- **Dọn**: dùng cửa sẵn có `fgos worktree targets [--reap]` (packages/distribution/rust/src/targets.rs): thư mục
+ +  nằm đúng chỗ nó liệt kê (`<worktrees>/targets/<lane>`), lane `head-<role>` không trùng worktree mở nào nên
+ +  `--reap` dọn bằng `cargo clean --target-dir` khi không tiến trình nào dùng. Không có cơ chế dọn mới; đổi lại cây
+ +  build nguội sau mỗi lần reap (build nguội của workspace chiếm khoảng 46 GB), không có ngân sách kích thước riêng.
+ +
+  ## 11. Proof và Definition of Done
+  
+  ### 11.1 Contract tests
+@@@ -939,5 -935,5 +962,5 @@@ Nguồn duy nhất của grant theo per
+  - `src/runner/dispatch/herdr-round.mjs`: enforcement session/home hiện tại. (retired; last at `85760c6f2`)
+  - `src/setup/registrations.mjs`: doctor checks liên quan.
+  - `.fgos/config.json`: các invocation bwrap (cli-spawn và herdr-spawn) khai `confinement.backend`; invocation confine có account khai thêm `credentialStore` (§13.1).
+- - `packages/execution/engine/src/confinement/policy/resolver.rs`: resource `head-cargo-target` (build directory cargo ghi được của mỗi role head, §9.5) và resource `toolchain-cache` — cargo home, rustup home và ort cache (`<home>/.cache/ort.pyke.io`) của chủ máy, chỉ đọc, kèm `CARGO_HOME`, `RUSTUP_HOME`, `CARGO_NET_OFFLINE`, `GIT_TERMINAL_PROMPT`, `ORT_LIB_PATH` (§9.4).
+ -- `packages/execution/engine/src/confinement/policy/resolver.rs`: resource `toolchain-cache` — cargo home, rustup home và ort cache (`<home>/.cache/ort.pyke.io`) của chủ máy, chỉ đọc, kèm `CARGO_HOME`, `RUSTUP_HOME`, `CARGO_NET_OFFLINE`, `GIT_TERMINAL_PROMPT`, `ORT_LIB_PATH` (§9.4).
+++- `packages/execution/engine/src/confinement/policy/resolver.rs`: resource `head-cargo-target` (build directory cargo ghi được của mỗi role head, §9.6), resource `seat-cargo-target` và `seat-host-binary` (seat target dùng chung và host binary của dev-host, §9.5) và resource `toolchain-cache` — cargo home, rustup home và ort cache (`<home>/.cache/ort.pyke.io`) của chủ máy, chỉ đọc, kèm `CARGO_HOME`, `RUSTUP_HOME`, `CARGO_NET_OFFLINE`, `GIT_TERMINAL_PROMPT`, `ORT_LIB_PATH` (§9.4).
+  - `docs/platform/runner/contracts/routing-handoff.md`: worktree containment không phải sandbox.
+diff --cc packages/execution/engine/src/confinement/cleanup/probes/ports.rs
+index 0917b7805b,607b1a520b..0000000000
+--- a/packages/execution/engine/src/confinement/cleanup/probes/ports.rs
++++ b/packages/execution/engine/src/confinement/cleanup/probes/ports.rs
+@@@ -42,12 -42,7 +42,13 @@@ impl ResourceResolver for PolicyResolve
+                  adapter: ctx("adapter"),
+                  launch_command: ctx("launchCommand"),
+                  launch_path: ctx("launchPath"),
+ +                head_key: {
+ +                    let launch = &context["assignmentLaunchContext"];
+ +                    (launch["kind"] == "session")
+ +                        .then(|| launch["session"]["role"].as_str().map(str::to_owned))
+ +                        .flatten()
+ +                },
++                 launch_cargo_target_dir: ctx("launchCargoTargetDir"),
+              },
+              grants: input["grants"]
+                  .as_array()
+diff --cc packages/execution/engine/src/confinement/policy/resolver.rs
+index bc354f8ed7,f70c05f2b6..0000000000
+--- a/packages/execution/engine/src/confinement/policy/resolver.rs
++++ b/packages/execution/engine/src/confinement/policy/resolver.rs
+@@@ -76,9 -79,8 +79,11 @@@ pub struct ResolveContext 
+      pub assignment_launch_context: bool,
+      pub launch_command: Option<String>,
+      pub launch_path: Option<String>,
+ +    /// A head session's role: the name its own cargo build directory is keyed by (a role outlives every attempt of it). `None` for
+ +    /// every launch that is not a head session.
+ +    pub head_key: Option<String>,
++     /// The `CARGO_TARGET_DIR` of the launch's own environment.
++     pub launch_cargo_target_dir: Option<String>,
+  }
+  
+  /// Everything a resolution reads: the grants, the launch context and every machine fact, passed in.
+diff --cc packages/execution/engine/tests/confinement_policy.rs
+index a464964fc1,5a3ebbf18a..0000000000
+--- a/packages/execution/engine/tests/confinement_policy.rs
++++ b/packages/execution/engine/tests/confinement_policy.rs
+@@@ -707,7 -723,7 +723,8 @@@ fn resolve_input(fixture: &Fixture, inp
+              assignment_launch_context: context["assignmentLaunchContext"].as_bool() == Some(true),
+              launch_command: opt(context, "launchCommand"),
+              launch_path: opt(context, "launchPath"),
+ +            head_key: opt(context, "headKey"),
++             launch_cargo_target_dir: opt(context, "launchCargoTargetDir"),
+          },
+          grants: input["grants"]
+              .as_array()
+@@@ -899,87 -916,115 +917,200 @@@ fn a_confined_launch_reads_the_owners_c
+          .all(|r| env_of(r).get("ORT_LIB_PATH").is_none()));
+  }
+  
+ +/// No existing test proves this: the recorded vectors carry no head role, so they never reach the build directory.
+ +#[test]
+ +fn a_head_gets_one_writable_cargo_build_directory_per_role_beside_the_worktrees_never_inside_the_project_state(
+ +) {
+ +    let template = mailbox_lock_template();
+-     let fixture = Fixture::new(&json!({ "dirs": ["proj/.fgos", "proj/.git", "home/.cache"] }));
+++    let fixture = Fixture::in_temp_dir(&json!({ "dirs": ["proj/.fgos", "proj/.git", "home/.cache"] }));
+ +    let root = fixture.root.clone();
+ +    let head = |dispatch: &str, role: Option<&str>| {
+ +        let mut context =
+ +            json!({ "fgosDir": format!("{root}/proj/.fgos"), "assignmentLaunchContext": true });
+ +        if let Some(role) = role {
+ +            context["headKey"] = json!(role);
+ +        }
+ +        let input = json!({
+ +            "dispatchId": dispatch,
+ +            "context": context,
+ +            "grants": [],
+ +            "homeDir": format!("{root}/home"),
+ +            "claudeSocketBase": format!("{root}/sock"),
+ +        });
+ +        resolve_confinement_resources(&resolve_input(&fixture, &input, &template))
+ +            .expect("a build directory never refuses a launch")
+ +            .into_iter()
+ +            .find(|r| r.resource == "head-cargo-target")
+ +    };
+ +
+ +    // Writable, on its own path, and cargo is pointed at it (the tracked target-dir names the main `.fgos`).
+ +    let build = head("attempt-1", Some("supervisor")).expect("a head role has a build directory");
+ +    let dir = format!("{root}/proj-worktrees/targets/head-supervisor");
+ +    assert_eq!(build.host_target.as_deref(), Some(&*dir));
+ +    assert!(build.delivery == "mount" && build.access == "read-write");
+ +    assert_eq!(
+ +        serde_json::to_value(&build.env).unwrap(),
+ +        json!({ "CARGO_TARGET_DIR": dir })
+ +    );
+ +    assert!(Path::new(&dir).is_dir());
+ +
+ +    // Never under `.fgos`, `.git` or the release, never the owner's or the land door's target.
+ +    for forbidden in [
+ +        format!("{root}/proj/.fgos"),
+ +        format!("{root}/proj/.git"),
+ +        format!("{root}/home/.local/state/fgos"),
+ +    ] {
+ +        assert!(
+ +            !is_inside_root(&dir, &forbidden),
+ +            "{dir} is inside {forbidden}"
+ +        );
+ +    }
+ +    assert_ne!(dir, format!("{root}/home/.cache/forgent-cargo-target"));
+ +    assert_ne!(dir, format!("{root}/proj/.fgos/runtime/land/cargo-target"));
+ +
+ +    // Keyed by role, not by attempt: the next attempt gets the same directory, another role its own, a non-head none.
+ +    let again = head("attempt-2", Some("supervisor")).unwrap();
+ +    assert_eq!(again.host_target, build.host_target);
+ +    let other = head("attempt-3", Some("secretary")).unwrap();
+ +    assert_eq!(
+ +        other.host_target.as_deref(),
+ +        Some(&*format!("{root}/proj-worktrees/targets/head-secretary"))
+ +    );
+ +    assert!(head("attempt-4", None).is_none());
+ +    let flattened = head("attempt-5", Some("../escape")).unwrap();
+ +    assert!(is_inside_root(
+ +        flattened.host_target.as_deref().unwrap(),
+ +        &format!("{root}/proj-worktrees/targets")
+ +    ));
+ +}
+ +
+ +#[test]
+ +fn the_default_seat_timeout_is_the_standard_runner_timeout() {
+ +    // `runner.timeoutMs` of the config standard: the one top-level (two-space) `timeoutMs` key of runner.yaml.
+ +    let standard = fs::read_to_string(
+ +        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../core/config-standard/runner.yaml"),
+ +    )
+ +    .unwrap();
+ +    let keys: Vec<&str> = standard
+ +        .lines()
+ +        .filter_map(|line| line.strip_prefix("  timeoutMs: "))
+ +        .collect();
+ +    assert_eq!(keys.len(), 1, "{keys:?}");
+ +    assert_eq!(
+ +        keys[0].trim().parse::<u64>().unwrap(),
+ +        DEFAULT_SEAT_TIMEOUT_MS
+ +    );
+ +}
+++
++ /// No existing test proves this: the seat target is a new resource of a write seat, never of a read-only one.
++ #[test]
++ fn a_write_seat_binds_the_seat_target_read_write_replaces_a_tmp_target_and_never_binds_the_land_target(
++ ) {
++     let template = mailbox_lock_template();
++     let fixture = Fixture::in_temp_dir(&json!({ "dirs": ["main/.fgos", "main/work"] }));
++     let fgos = format!("{}/main/.fgos", fixture.root);
++     let seat = |access: &str| {
++         let input = json!({
++             "dispatchId": "d1",
++             "context": {
++                 "fgosDir": fgos,
++                 "repoRoot": format!("{}/main/work", fixture.root),
++                 "assignmentLaunchContext": true,
++                 "launchCargoTargetDir": "/tmp/stray/target",
++             },
++             "grants": [{ "resource": "workspace", "access": access }],
++             "homeDir": format!("{}/home", fixture.root),
++             "claudeSocketBase": format!("{}/sock", fixture.root),
++         });
++         resolve_confinement_resources(&resolve_input(&fixture, &input, &template)).unwrap()
++     };
++     let wanted = format!("{fgos}/runtime/seat/cargo-target");
++ 
++     let found = seat("read-write");
++     let target: Vec<_> = found
++         .iter()
++         .filter(|r| r.resource == "seat-cargo-target")
++         .collect();
++     assert_eq!(target.len(), 1, "{found:?}");
++     assert_eq!(target[0].host_target.as_deref(), Some(&*wanted));
++     assert_eq!(
++         (target[0].delivery, target[0].access.as_str()),
++         ("mount", "read-write")
++     );
++     assert_eq!(
++         target[0].env.as_ref().unwrap().get("CARGO_TARGET_DIR"),
++         Some(&wanted)
++     );
++     assert!(Path::new(&wanted).is_dir());
++ 
++     // The land target is never bound, not even beside the seat target.
++     assert!(found.iter().all(|r| !r
++         .host_target
++         .as_deref()
++         .unwrap_or("")
++         .contains("land/cargo-target")));
++ 
++     // A read-only seat gets nothing.
++     assert!(seat("read")
++         .iter()
++         .all(|r| r.resource != "seat-cargo-target"));
++ 
++     // The resource's variable wins over the invocation's own, so a `/tmp` target the launch carried is replaced.
++     let resource_env = &target[0].env;
++     assert_eq!(
++         resource_env
++             .as_ref()
++             .and_then(|e| e.get("CARGO_TARGET_DIR")),
++         Some(&wanted)
++     );
++     assert_eq!(target[0].replaces.as_deref(), Some("/tmp/stray/target"));
++ }
++ 
++ /// No existing test proves this: the one `runner.confinement.seatTarget` setting gates both the seat target and the
++ /// dev-host binary bind; a write seat gets the binary read-only with `FGOS_HOST_BIN`, a switched-off project gets none.
++ #[test]
++ fn a_write_seat_gets_the_host_binary_bind_and_host_bin_when_the_setting_is_on_and_none_when_off() {
++     let template = mailbox_lock_template();
++     let fixture = Fixture::in_temp_dir(&json!({ "dirs": ["main/.fgos", "main/work"] }));
++     let fgos = format!("{}/main/.fgos", fixture.root);
++     let seat = || {
++         let input = json!({
++             "dispatchId": "d1",
++             "context": { "fgosDir": fgos, "repoRoot": format!("{}/main/work", fixture.root), "assignmentLaunchContext": true },
++             "grants": [{ "resource": "workspace", "access": "read-write" }],
++             "homeDir": format!("{}/home", fixture.root),
++             "claudeSocketBase": format!("{}/sock", fixture.root),
++         });
++         resolve_confinement_resources(&resolve_input(&fixture, &input, &template)).unwrap()
++     };
++     let host_binds = |found: &[ResolvedResource]| -> Vec<ResolvedResource> {
++         found
++             .iter()
++             .filter(|r| r.resource == "seat-host-binary")
++             .cloned()
++             .collect()
++     };
++ 
++     let on = seat();
++     let binds = host_binds(&on);
++     assert_eq!(binds.len(), 1, "{on:?}");
++     assert_eq!(
++         (binds[0].delivery, binds[0].access.as_str()),
++         ("mount", "read")
++     );
++     let bound = binds[0].host_target.clone().unwrap();
++     assert!(Path::new(&bound).is_file());
++     assert_eq!(
++         binds[0].env.as_ref().unwrap().get("FGOS_HOST_BIN"),
++         Some(&bound)
++     );
++ 
++     fs::write(
++         format!("{}/main/.fgos/config.yaml", fixture.root),
++         "runner:\n  confinement:\n    seatTarget: false\n",
++     )
++     .unwrap();
++     let off = seat();
++     assert!(host_binds(&off).is_empty(), "{off:?}");
++     assert!(off.iter().all(|r| r.resource != "seat-cargo-target"));
++ }
+diff --cc packages/git/contracts/mutation-census.v1.json
+index eecc74b6c1,625e5ceddd..0000000000
+--- a/packages/git/contracts/mutation-census.v1.json
++++ b/packages/git/contracts/mutation-census.v1.json
+@@@ -1,6 -1,6 +1,6 @@@
+  {
+    "schema": "mutation-census.v1",
+-   "payloadDigest": "c5892ccb2b8ba8f9e8428c06a078abe01a3dcdf1e0c469e610ab8bf744beed52",
+ -  "payloadDigest": "ad32b39da22b2bf42a4944f0bcbb68bbd18e55a501ebd944af488066ff77b36c",
+++  "payloadDigest": "e843cc68ef4225120931f52bf363b0518eaf9a0b51bc57396f684a8dfe07926c",
+    "files": {
+      ".githooks/pre-commit": "d8422a4ae9940f3a245a465483cfdbe73a679b66447de11ab034c312c2d4a77f",
+      "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
+@@@ -61,9 -64,9 +64,9 @@@
+      "apps/fgos/src/wiring/doctor/session_host.rs": "70152fa7aa51681994935fb0758432d020c943eedfd90e14e0034003bded80f7",
+      "apps/fgos/src/wiring/doctor/supervision.rs": "4581f3dd563da9135dce6c128d407a8d467a4206f1b98d85038fe5fc0e96ed05",
+      "apps/fgos/src/wiring/doctor/terminal.rs": "06200867a110f44a92cd97e4e243b6efede5d8734a1fe2d1bb7abca6ab8cd1c9",
+-     "apps/fgos/src/wiring/event_store_clone.rs": "923d718f7a6bd5705cbe6e4d4c8393672c1ef4a2142facc9ada314307a4d7574",
++     "apps/fgos/src/wiring/event_store_clone.rs": "807f238ee7198fdad9baa25158d46a1c4a0b44c2946e6d1aa0bb47bf8f7c0a78",
+      "apps/fgos/src/wiring/events.rs": "f190a147caa42bb2edba141819e2446f16ff8f214fbe7d44b83170fdeb14b4cb",
+-     "apps/fgos/src/wiring/execution_routes.rs": "e5641a1b67704d9aa48559b473d2aef8d44515a01c3cdae30a45dbea365fcd2b",
+ -    "apps/fgos/src/wiring/execution_routes.rs": "6f74e20eb3f245a2f5de0a6b417047a6594b7d0bfe014341df9253e53fab550b",
+++    "apps/fgos/src/wiring/execution_routes.rs": "65ac34882349b13bc84c417b70050de821d5ff9d58fb1775d38b586403baa97d",
+      "apps/fgos/src/wiring/gateway_control.rs": "dc56581a4c951ac8a82192dd88099546ee39f7abaef0def379dbc4c5813c0200",
+      "apps/fgos/src/wiring/git_incidents.rs": "ac9842a8786de2c16027f4b320464b34d557f54b4bf1a825cfd0dd94e69b86e7",
+      "apps/fgos/src/wiring/head_questions.rs": "600d2645a376e2e18b059342368576385652b7bd60d9dfb6053c1c23134640d7",
+@@@ -115,9 -118,9 +118,9 @@@
+      "apps/fgos/src/wiring/unit_run_host/accounts.rs": "aa6ddc61fc2591ec3a98a845929f029347cde1d6eb0438e7344c9aac205b3b5f",
+      "apps/fgos/src/wiring/unit_run_host/checks.rs": "399c7eb3c516135ce60412c9ff39def274f3a5a1cc6ca0a51345d55ff55300db",
+      "apps/fgos/src/wiring/unit_run_host/dispatch_plan.rs": "57e8271856b1086b6ed17e77e0508f1d924c688d6318caa036d6ec219c2244ac",
+ -    "apps/fgos/src/wiring/unit_run_host/execution.rs": "bb107b5fb9f02ff5867bc82f5bfa7d93384ae550f6beab42e1e5ddd38e5e3e52",
+ +    "apps/fgos/src/wiring/unit_run_host/execution.rs": "9e0dfcd95b36ee37c7f9950e43dad92eaafad6690e12babb2d09302ac26a2f0e",
+-     "apps/fgos/src/wiring/unit_run_host/host.rs": "417e9d1ad4f50e89bbdbca782c788e54118adb261d543fbce6a0713c609fb019",
+-     "apps/fgos/src/wiring/unit_run_host/machine.rs": "90d00cb4549d54fca9fe0885c17499d1fbace886869478747719beda37b1daee",
++     "apps/fgos/src/wiring/unit_run_host/host.rs": "3eb78b19baa565f1ba048880e873c057a9f900a80b29e878a2fd613a7f8c525a",
++     "apps/fgos/src/wiring/unit_run_host/machine.rs": "d02ac0c6bcf260e85d5cf254a2b16180647bc1eb28c1452c3b6e435d367d000e",
+      "apps/fgos/src/wiring/unit_run_host/mod.rs": "cbc391976d0930b2fce3b4bbed70899cbeef4ce01289bf164f5eee84d756cb16",
+      "apps/fgos/src/wiring/unit_run_host/persona.rs": "9fa751e9dda8c9c8adcb006a4489d5061bf9d782c042271fbd1a67b535a26313",
+      "apps/fgos/src/wiring/unit_run_host/records.rs": "0292f003ddc6eab3277f39a893777ec1fa73f6a4c5ce2454257e40b9861c13ed",
+@@@ -543,13 -564,13 +564,13 @@@
+      "packages/execution/engine/src/confinement/cleanup/probes/machine_private.rs": "bb558a19d3d481d4c6c77bdbfee0fcd176f76cd6af977258b05fa09428b9519f",
+      "packages/execution/engine/src/confinement/cleanup/probes/mod.rs": "97e71ac72b75318baca55029bf9e48c3559d913db29207453ee8e68047dbd84d",
+      "packages/execution/engine/src/confinement/cleanup/probes/peer.rs": "6b774e7405d1d1e9a0ec72bf8acc0608bddc028e9d91a93b15698a3cf2ac368b",
+-     "packages/execution/engine/src/confinement/cleanup/probes/ports.rs": "f38be179351cc8010105026d1d0007077d0a612e463011ea76fef91b6682bf4f",
+ -    "packages/execution/engine/src/confinement/cleanup/probes/ports.rs": "e3729ded9260ff106153f425f1d1c3b1969ca441db2f164310bde95459b6678a",
+++    "packages/execution/engine/src/confinement/cleanup/probes/ports.rs": "7a980ba55bea0cddd486621bdf6dbf81f921d9f7fc8069f2940e549bfaced2df",
+      "packages/execution/engine/src/confinement/cleanup/probes/sandbox.rs": "3453853530d1694e7a62d145bfc69fab73e2dad79fdff1aa82339c5b20fbb938",
+      "packages/execution/engine/src/confinement/cleanup/record.rs": "186df16c780e064e0ad74b8991d683eac6c17718066fab388fc092299896f27a",
+      "packages/execution/engine/src/confinement/cleanup/remove.rs": "1903103cd9863b77ddb863c32260d5cf6da47117b55503dd21f94e0c5b6b2929",
+      "packages/execution/engine/src/confinement/cleanup/resolve.rs": "daea21018d570945913f14b4da1f4bc3761c225d8c3eb11a5498b5689246a45e",
+      "packages/execution/engine/src/confinement/driver/attestation.rs": "6dde1c0beff5c85288b6e882666f42139b52bc07007e0eb8b16c132203ef9617",
+-     "packages/execution/engine/src/confinement/driver/bwrap.rs": "01cfaa58639b61fbda1009fd2f09745d1f3948bc313720be5525bc9f358ecb30",
+ -    "packages/execution/engine/src/confinement/driver/bwrap.rs": "0f61719a91a4710ba9e6129adf3f3e6186c8c52766232f9ae472feaaf3db568e",
+++    "packages/execution/engine/src/confinement/driver/bwrap.rs": "b5bff454decac2898a01c2104883e273ebc951cd1c4f6ef8f3d635f40f1aa027",
+      "packages/execution/engine/src/confinement/driver/contract.rs": "8906bc40a040950f7723843148ad11c60eff051da5787e72b8a07d8dedc5320a",
+      "packages/execution/engine/src/confinement/driver/error.rs": "ef745b1f465e88c079cfb874df207184d4dd41bf8d62fb4ae815d1d59b59abad",
+      "packages/execution/engine/src/confinement/driver/js.rs": "1fba6ae969e74be869370213996c6553af90cae47ba094654ee1f69d3b65d525",
+@@@ -560,10 -581,10 +581,10 @@@
+      "packages/execution/engine/src/confinement/policy/error.rs": "4c1ec9cbc06ad25ac43b85b10f05f5621fafd43c70f1d0ad7026cb31116fab46",
+      "packages/execution/engine/src/confinement/policy/js.rs": "095671a62477eb6196e37636822444fa5c575fb66305ba1d5871d96d221e5e5f",
+      "packages/execution/engine/src/confinement/policy/legacy.rs": "0962fa096f0582d175157baf2364c0d04a3c91cbb7bd89c66b41dc34e555a1c7",
+ -    "packages/execution/engine/src/confinement/policy/mod.rs": "e9bb22bd6da0ecd72aba56f710d7becac0d1d135e46478b28cef843354d6a62b",
+ +    "packages/execution/engine/src/confinement/policy/mod.rs": "5e16960880876c9ef0008f0156fcf931f5cfe1370a59f33fbcd3adc66b38af92",
+      "packages/execution/engine/src/confinement/policy/paths.rs": "2f2a10ab1fc200ae7960068f79295489dbc031b8b621fb4b3aa125f50b938c93",
+      "packages/execution/engine/src/confinement/policy/posture.rs": "6bb7ce55f27d88b10610c1e1d391e5b6dcec69df026b99653f3b5bb03be59612",
+-     "packages/execution/engine/src/confinement/policy/resolver.rs": "094413b230e8a442998b9e691c3e155d7b7e05508aed48f875cd9b4841e0a600",
+ -    "packages/execution/engine/src/confinement/policy/resolver.rs": "988f53a1b1648ada8b23918e5c2182571b8559f6d6d074a01f57505226d3fba6",
+++    "packages/execution/engine/src/confinement/policy/resolver.rs": "806df20314f4516312f19a344be428694317ccf4cecd71231003af9f5f479f7e",
+      "packages/execution/engine/src/confinement/policy/roots.rs": "f55dcdc0609b077187affe7c4326b26127494484154cb8e2eacebeebe625d664",
+      "packages/execution/engine/src/confinement/policy/shape.rs": "5302f8357deee2a4102518e8acc45f2de85b52d1b65d03e62004a7968684b4f8",
+      "packages/execution/engine/src/confinement/policy/workspace_paths.rs": "6d229fe0b1ec7e416da5fd6c8cde8360fc1f4fef1c3c21b9a3a5e1998bc2e5a5",
+@@@ -642,8 -663,8 +663,8 @@@
+      "packages/execution/engine/tests/assignment_runner.rs": "0f5c9ac54e0084905ba1208829b3abddd6e2cd70848f8f6079280824d5e72a30",
+      "packages/execution/engine/tests/common/mod.rs": "02ff04a5c4c5060f9b970ca1b08b8f5f069127eb5cfef40b42302db4402b5fb6",
+      "packages/execution/engine/tests/confinement_cleanup.rs": "1b2f853bacaf347fe4c0809f6479febf46ed17ada8c7b2973072137ba1885387",
+ -    "packages/execution/engine/tests/confinement_driver.rs": "6cf89733f5aec391188245117f60b6c1f63f047a87ca8cef11f46468c8cc3d3c",
+ -    "packages/execution/engine/tests/confinement_policy.rs": "91f97f24ece0a42204d508b6158bf04d9bb978879fb0221ac5840bc3950baad2",
+ +    "packages/execution/engine/tests/confinement_driver.rs": "095e96b5a7a308ede8a5062b4e835e717b615d446c989db5905211893e94204b",
+-     "packages/execution/engine/tests/confinement_policy.rs": "eb085516c6a6d6dd80d89175e3ebfdfffdf680f912def9fdb71b140b05c410f1",
+++    "packages/execution/engine/tests/confinement_policy.rs": "9f7bb468a92ab866e408c1a4bd9bcdaa72b249880142c3ecce9af93f8574b275",
+      "packages/execution/engine/tests/confinement_request.rs": "fccae18d8decb885a2a3ce22a3ab8943b6efc625da00673fbafe39b851bfd3dc",
+      "packages/execution/engine/tests/contract.rs": "fc9d1086d9409390a24ed28915bd0edfea4d57baf98c99ed26c70405416b5c22",
+      "packages/execution/engine/tests/credentials.rs": "7f5a19000eaa01ceacbdc8e089a863793b4c4672e550c10c7759dddfe01335c1",
+@@@ -3233,7 -3266,7 +3263,7 @@@
+      },
+      {
+        "path": "packages/execution/engine/src/confinement/driver/bwrap.rs",
+-       "line": 1272,
+ -      "line": 1275,
+++      "line": 1276,
+        "spawn": "Command::new <- packages/process/rust/src/spawn.rs:141",
+        "binary": "(env PATHEXT)",
+        "class": "configured-binary"
+diff --cc plans/261124-1853-confinement-to-rust/plan.md
+index d39c01ee8d,065fc59d03..0000000000
+--- a/plans/261124-1853-confinement-to-rust/plan.md
++++ b/plans/261124-1853-confinement-to-rust/plan.md
