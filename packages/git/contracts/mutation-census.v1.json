@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "80a563fc639fb23faac7cf46d7499878165e51f40728633021218f5ea921f673",
+  "payloadDigest": "4d76508645bb05569a55ec18e4aecbc363604293b975fdc4126fb45eff001eee",
   "files": {
     ".githooks/pre-commit": "d8422a4ae9940f3a245a465483cfdbe73a679b66447de11ab034c312c2d4a77f",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -663,11 +663,11 @@
     "packages/execution/engine/tests/accounts.rs": "88c09ac98c0ff104073a6c13cdf1a0c5fbcee551f7359a14a42c55696e8c3022",
     "packages/execution/engine/tests/assignment.rs": "0982e1bf4b30dd507b4d57fcd89ef5cb6ae2d7938b982349e5e8b1919d093aa3",
     "packages/execution/engine/tests/assignment_runner.rs": "5db6acb07cc343f9d3a16c1f8940e3fc21b643a78770ae73db884c0ac49008c2",
-    "packages/execution/engine/tests/common/mod.rs": "02ff04a5c4c5060f9b970ca1b08b8f5f069127eb5cfef40b42302db4402b5fb6",
+    "packages/execution/engine/tests/common/mod.rs": "a9102690bc43d7379825cdcd176483d19411758dea5b9c0795d6b731aebd30e1",
     "packages/execution/engine/tests/confinement_cleanup.rs": "1b2f853bacaf347fe4c0809f6479febf46ed17ada8c7b2973072137ba1885387",
     "packages/execution/engine/tests/confinement_driver.rs": "c1f555093923f9e64cb15330d429393e25c94c8dbb03130a68cd274b639fb595",
-    "packages/execution/engine/tests/confinement_policy.rs": "84f8aeba3ad4d4909224a46049fe35a780a80ea70f1e27f92f0f72fbbb3b0227",
-    "packages/execution/engine/tests/confinement_request.rs": "fccae18d8decb885a2a3ce22a3ab8943b6efc625da00673fbafe39b851bfd3dc",
+    "packages/execution/engine/tests/confinement_policy.rs": "d70ce62e13be62c1f34a08853ed157af729ccea0f98c8bfc5b47882bf8c1b26c",
+    "packages/execution/engine/tests/confinement_request.rs": "8a4b6df1d666a6a04f9baf7e597cf7f214318418a41d4730ffc734414a501ec8",
     "packages/execution/engine/tests/contract.rs": "fc9d1086d9409390a24ed28915bd0edfea4d57baf98c99ed26c70405416b5c22",
     "packages/execution/engine/tests/credentials.rs": "7f5a19000eaa01ceacbdc8e089a863793b4c4672e550c10c7759dddfe01335c1",
     "packages/execution/engine/tests/credentials_sqlite.rs": "1d3a17e00b64a2f9efcfb1b6c676e97b5dc1237d9a36b91be009e26002805c43",
