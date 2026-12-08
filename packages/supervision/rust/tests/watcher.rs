@@ -1149,7 +1149,7 @@ fn a_review_listing_more_findings_than_the_cap_raises_only_the_cap_and_names_the
 }
 
 #[test]
-fn a_finding_the_queue_refuses_keeps_the_review_unsettled_and_is_raised_once_the_queue_answers() {
+fn an_undeliverable_finding_settles_the_review_blocked_and_lets_the_next_review_start() {
     let (w, s) = review_due_world();
     at(&w, 1000);
     run(&w, None, &s);
@@ -1168,18 +1168,21 @@ fn a_finding_the_queue_refuses_keeps_the_review_unsettled_and_is_raised_once_the
         "no done without delivery"
     );
     assert!(coordination_help_events(&w).is_empty());
+    assert!(w.handled.borrow().is_empty(), "the trigger stays open");
+    assert_eq!(
+        *w.review_starts.borrow(),
+        [1000, 1060],
+        "clearing the blocked review lets the next periodic review start"
+    );
+    assert_eq!(w.state.borrow().unwrap().review_started, Some(1060));
 
+    // When the next periodic review settles and the queue answers, its findings are raised and done is recorded.
     *w.raise_refused.borrow_mut() = false;
     at(&w, 1120);
-    let retried = run(&w, None, &s);
-    assert_eq!(retried.errors, 0);
+    let recovered = run(&w, None, &s);
+    assert_eq!(recovered.errors, 0);
     assert_eq!(coordination_help_events(&w).len(), 1);
     assert_eq!(*w.reviews_done.borrow(), ["unit-review-1"]);
-    assert_eq!(
-        *w.reviews.borrow(),
-        1,
-        "no second review while retrying delivery"
-    );
 }
 
 #[test]

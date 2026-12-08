@@ -643,6 +643,53 @@ fn a_shaper_records_the_answer_to_a_question_of_its_own_discussion_and_no_other(
     );
 }
 
+#[test]
+fn a_shaper_on_another_discussions_branch_is_refused_for_a_question_another_role_asked() {
+    let (log, checkout) = (MemLog::default(), checkout());
+    let facts = OnBranch("discussion/ds-aaaaaaaaaa-d");
+
+    let mut alice = head("m-1/sh-alice", "head:shaper-alice");
+    alice.persona = Some("shaper".into());
+    let q_alice = wired_on(&log, &Fixed(Ok(alice.clone())), &checkout, &facts)
+        .ask(&input("discussion:d#Q1"))
+        .unwrap()
+        .value;
+
+    // A different shaper checks out Alice's discussion branch and tries to answer her question.
+    let mut bob = head("m-1/sh-bob", "head:shaper-bob");
+    bob.persona = Some("shaper".into());
+    let refusal = wired_on(&log, &Fixed(Ok(bob)), &checkout, &facts)
+        .answer(&q_alice, Some("A"), None, Some("shaper"))
+        .unwrap_err();
+    assert_eq!(refusal.code, "answer-not-owner");
+    assert_eq!(
+        wired_on(&log, &Fixed(Ok(alice.clone())), &checkout, &facts)
+            .show(&q_alice)
+            .unwrap()
+            .value
+            .state,
+        State::Open
+    );
+
+    // A non-head asker on the same discussion branch is also refused to a shaper.
+    let worker = caller("m-1/wk", "wk-handle", &["work:tsk-1"], true);
+    let q_worker = wired_on(&log, &Fixed(Ok(worker)), &checkout, &facts)
+        .ask(&input("discussion:d#Q2"))
+        .unwrap()
+        .value;
+    let mut alice_again = head("m-1/sh-alice-2", "head:shaper-alice");
+    alice_again.persona = Some("shaper".into());
+    let refusal = wired_on(&log, &Fixed(Ok(alice_again.clone())), &checkout, &facts)
+        .answer(&q_worker, Some("A"), None, Some("shaper"))
+        .unwrap_err();
+    assert_eq!(refusal.code, "answer-not-owner");
+
+    // The asking role itself (even a successor session holding `head:shaper-alice`) still answers its own question.
+    assert!(wired_on(&log, &Fixed(Ok(alice_again)), &checkout, &facts)
+        .answer(&q_alice, Some("A"), None, Some("shaper"))
+        .is_ok());
+}
+
 fn closing(asker: fgos_questions::caller::Caller, migrated: bool) -> (MemLog, Checkout, String) {
     let (log, checkout) = (MemLog::default(), checkout());
     let mut value = input("plan:p");

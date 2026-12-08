@@ -526,10 +526,11 @@ pub fn tick(ports: &Ports, settings: &Settings) -> TickReport {
                 findings,
             }) => {
                 if let Err(e) = raise_findings(ports, &unit_run_id, findings, &mut r) {
-                    // An undeliverable finding keeps the review unsettled: the next tick reads the
-                    // same claim and raises again, and the ids make a repeat a duplicate.
+                    // An undeliverable finding settles the unit blocked without recording done so
+                    // the watcher records the problem and the next periodic review can start.
                     r.errors += 1;
                     r.problems.push(format!("review-findings: {e}"));
+                    state.review_started = None;
                 } else if let Err(e) = ports.review.done(started, &unit_run_id) {
                     r.errors += 1;
                     r.problems.push(format!("review-done: {e}"));

@@ -1589,10 +1589,10 @@ fn report_refusal(
         .chars()
         .take(INCIDENT_REASON_CHARS)
         .collect();
-    if !raised
+    if raised
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .insert(reason.clone())
+        .contains(&reason)
     {
         return;
     }
@@ -1610,7 +1610,12 @@ fn report_refusal(
     .map(OsString::from)
     .collect();
     match run_verb(cfg, request, &words, None, None, None) {
-        Ok(BoundedOutcome::Exited(output)) if output.status.success() => {}
+        Ok(BoundedOutcome::Exited(output)) if output.status.success() => {
+            raised
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .insert(reason.clone());
+        }
         Ok(_) => (cfg.log)(&format!(
             "head-request {} incident not raised for {}",
             request.id,

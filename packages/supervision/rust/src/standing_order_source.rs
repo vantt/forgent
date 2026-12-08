@@ -18,7 +18,7 @@ use crate::{
     portfolio::{head_name, Plan},
     sources::{Source, SourceError},
 };
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// The owner's cap on running plans, whatever `supervisor.maxLeads` says (order of 2026-12-01 12:50).
 pub const PLAN_CAP: usize = 2;
@@ -179,7 +179,8 @@ enum Standpoint {
 }
 
 /// The facts one tick reads. `rows` maps each existing backlog row the order names to its status; `settled` holds the
-/// trunk's settled discussion directories; `live_planners` the Identity roles of live planner heads of this project.
+/// trunk's settled discussion directories; `live_planners` the Identity roles of live planner heads of this project
+/// plus any planners already started or emitted earlier in the same keeper pass.
 pub struct StandingOrders<'a> {
     pub order: &'a str,
     pub plans: &'a [Plan],
@@ -248,7 +249,8 @@ impl StandingOrders<'_> {
             return Standing::Idle(Idle::Exhausted);
         };
         let cap = self.max_leads.min(PLAN_CAP);
-        if self.lead_load + self.live_planners.len() >= cap {
+        let live_planners = self.live_planners.iter().collect::<BTreeSet<_>>().len();
+        if self.lead_load + live_planners >= cap {
             return Standing::Idle(Idle::AtCap);
         }
         let item = points.into_iter().find_map(|p| match p {

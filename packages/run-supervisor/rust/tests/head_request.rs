@@ -4234,6 +4234,12 @@ fn a_planner_mailing_a_head_outside_its_row_is_refused_recipient_not_allowed() {
 /// `head-request` route refuses a `questions ask` when `$OUT/refuse-ask` exists.
 const RECORDING_HOST: &str = r#"cat > "$OUT/in.$$"
 { echo "ARGV $*"; cat "$OUT/in.$$"; echo; } >> "$OUT/calls.log"
+if [ -e "$OUT/fail-raise" ] && [ "${1-}" = "supervisor" ] && [ "${2-}" = "raise" ]; then
+  rm -f "$OUT/in.$$"
+  : > "$OUT/raise-failed"
+  echo '{"result":"error","code":"store-unavailable","message":"raise failed"}'
+  exit 70
+fi
 if [ -e "$OUT/refuse-ask" ] && grep -q 'questions ask' "$OUT/in.$$"; then
   rm -f "$OUT/in.$$"
   echo '{"result":"error","code":"event-store-no-repository","message":"there is no repository"}'
@@ -4359,6 +4365,65 @@ fn a_door_that_refuses_a_shaper_raises_one_help_event_and_a_refused_question_is_
     );
     assert!(calls.contains("Which door?"), "{calls}");
     assert!(calls.contains("Recommendation: A."), "{calls}");
+}
+
+#[test]
+fn a_failed_incident_raise_for_a_refused_shaper_is_retried_until_it_succeeds() {
+    let served = serve_shaper("shaper-raise-retry");
+    fs::write(served.dir.join("fail-raise"), "").unwrap();
+
+    let refuse = |id: &str| {
+        let refused = request(
+            &served.socket,
+            &json!({"type": "REQUEST", "id": id, "verb": "session write", "args": {}}),
+        );
+        assert_eq!(refused["code"], "verb-not-granted", "{refused}");
+    };
+    refuse("w1");
+    let until = Instant::now() + Duration::from_secs(10);
+    loop {
+        if served
+            .log
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|line| line.contains("incident not raised"))
+        {
+            break;
+        }
+        assert!(
+            Instant::now() <= until,
+            "first failed raise did not log: {:?}",
+            served.log.lock().unwrap()
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+
+    // Once the raise door recovers, the next refusal retries and records the dedup key.
+    fs::remove_file(served.dir.join("fail-raise")).unwrap();
+    refuse("w2");
+    let until = Instant::now() + Duration::from_secs(10);
+    loop {
+        let calls = fs::read_to_string(served.dir.join("calls.log")).unwrap_or_default();
+        if calls.matches("ARGV supervisor raise").count() >= 2 {
+            break;
+        }
+        assert!(
+            Instant::now() <= until,
+            "retried raise did not run: {calls}"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+
+    // A third identical refusal after success is deduplicated.
+    refuse("w3");
+    let mail = ask_argv(
+        &served.socket,
+        &["mailbox", "send", "--to", "head:secretary-miu", "after-w3"],
+    );
+    assert_eq!(mail["result"], "done", "{mail}");
+    let calls = calls_after(&served, "after-w3");
+    assert_eq!(calls.matches("ARGV supervisor raise").count(), 2, "{calls}");
 }
 
 #[test]
