@@ -1099,12 +1099,12 @@ fn a_write_seat_binds_the_seat_target_read_write_replaces_a_tmp_target_and_never
     );
     assert!(Path::new(&wanted).is_dir());
 
-    // The land target is never bound, not even beside the seat target.
-    assert!(found.iter().all(|r| !r
-        .host_target
-        .as_deref()
-        .unwrap_or("")
-        .contains("land/cargo-target")));
+    // The land target is never bound, not even beside the seat target. The fixture's own directory may sit under a
+    // cargo target (its temp directory is the target's tmp), so the check names this fixture's land target exactly.
+    let land_target = format!("{fgos}/runtime/land/cargo-target");
+    assert!(found
+        .iter()
+        .all(|r| r.host_target.as_deref() != Some(land_target.as_str())));
 
     // A read-only seat gets nothing.
     assert!(seat("read")
