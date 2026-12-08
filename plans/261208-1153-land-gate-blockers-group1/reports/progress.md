@@ -17,3 +17,6 @@ Disk on this machine is at 99% (about 8 GB free); a cold Rust build needs far mo
 ## Owner answer to Q1 (2026-12-08)
 Floor 20 GiB, head budget 15 GiB. The head budget is the standard default already shipped. The floor is the only value left to write: the supervisor runs, on the machine that lands,
 `fgos config patch .fgos/config.yaml --reason "disk floor accepted by the owner (Q1): 20, equal to the sweep trigger"` with `supervisor.diskFreeFloorGb: 20`. It was not written on this branch because tracked `.fgos` files are skip-worktree in a worktree.
+
+## Phase 10 done (owner answered Q2: option A)
+`land.regenerate` in `.fgos/config.yaml` now ends with `&& cargo fmt --all` and rewrites `apps/**/*.rs`, `packages/**/*.rs`, `test/**/*.rs`; `test/**/*.rs` was added to its `when` globs. The edit is committed on this branch rather than written by `fgos config patch`, because the owner answered A and tracked `.fgos` files are skip-worktree in a worktree. Proof: `test/config/land-regenerate-formats-rust.test.mjs` (2 cases, pass). Also refreshed the committed `@fgos:doc` line of `watcher.sessionIdleLimit` to the new standard text, which the idle-wake change had left stale (`committed-config-render` was red and would have refused the land).

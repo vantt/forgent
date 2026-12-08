@@ -200,7 +200,7 @@ Each row names the component that owns the door it corrects; the survivor door i
 | 7 | [A lead start refuses a plan held elsewhere](phase-07-lead-start-refuses-held-plan.md) | - | src/session-host/head-start.mjs, test/session-host/head-start.test.mjs, changelog.d/261208-1153-land-gate-blockers-lead-start.md | 1 | done |
 | 8 | [The watcher tick sweeps the disk](phase-08-tick-sweeps-disk.md) | 1, 2 | apps/fgos/src/wiring/supervision.rs, apps/fgos/tests/supervision_verbs.rs, plans/261208-1153-land-gate-blockers-group1/reports/disk-sweep-measure.md, changelog.d/261208-1153-land-gate-blockers-disk-sweep.md | 2 | done |
 | 9 | [The gate seat refusal names its holder](phase-09-gate-seat-names-holder.md) | 1 | packages/run-supervisor/rust/src/head_request.rs, packages/run-supervisor/rust/src/lanes.rs, packages/run-supervisor/rust/tests/head_request.rs, changelog.d/261208-1153-land-gate-blockers-gate-seat.md | 2 | done |
-| 10 | [The land formats Rust](phase-10-land-formats-rust.md) | 2 | .fgos/config.yaml, test/config/land-regenerate-formats-rust.test.mjs, changelog.d/261208-1153-land-gate-blockers-land-format.md | 2 | draft |
+| 10 | [The land formats Rust](phase-10-land-formats-rust.md) | 2 | .fgos/config.yaml, test/config/land-regenerate-formats-rust.test.mjs, changelog.d/261208-1153-land-gate-blockers-land-format.md | 2 | done |
 | 11 | [Name the tests the full gate loses](phase-11-name-flaky-tests.md) | 3, 4, 5 | plans/261208-1153-land-gate-blockers-group1/reports/flaky-tests-named.md | 2 | draft |
 | 12 | [A land gate runs without the session's agent variables](phase-12-land-gate-environment.md) | - | packages/supervision/rust/src/land.rs, packages/supervision/rust/tests/land.rs, changelog.d/261208-1153-land-gate-blockers-gate-env.md | 2 | draft |
 | 13 | [Fix or bound each named flaky test](phase-13-fix-flaky-tests.md) | 11 | test/holder-lock/**, src/holder-lock/driver.mjs, apps/fgos/tests/cli_tests.rs, apps/fgos/tests/mailbox_routes.rs, test/scripts/mailbox-live-confined.test.mjs, scripts/run-tests.mjs, plans/261208-1153-land-gate-blockers-group1/reports/gate-twice-green.md, changelog.d/261208-1153-land-gate-blockers-flaky-tests.md | 3 | draft |
@@ -334,4 +334,4 @@ rebuilt, a removed worktree was delivered).
 
 Q2 above, not yet asked. Q1 is answered (see Beyond the rule).
 
-Q1 answered 2026-12-08: floor 20, head budget 15 (not the option A of the question: a floor of 40 above the sweep's trigger of 20 would refuse starts while no sweep runs). Q2 is still open.
+Q1 answered 2026-12-08: floor 20, head budget 15 (not the option A of the question: a floor of 40 above the sweep's trigger of 20 would refuse starts while no sweep runs). Q2 answered 2026-12-08: option A (the land formats Rust).
