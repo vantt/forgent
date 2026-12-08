@@ -64,6 +64,7 @@ test('sync borrow returns exit, stdout and stderr like the POSIX shape and remov
   try {
     const answer = borrowSync(hold, node("process.stdout.write('out-text'); process.stderr.write('err-text'); process.exit(3)"), { killWaitMs: 2000 });
     assert.equal(answer.result.exit, 3);
+    assert.equal(answer.result.error, undefined);
     assert.equal(answer.stdout, 'out-text');
     assert.equal(answer.stderr, 'err-text');
     assert.deepEqual(fs.readdirSync(hold.work).filter((f) => /^(req|started|out|err|result)-/.test(f)), []);

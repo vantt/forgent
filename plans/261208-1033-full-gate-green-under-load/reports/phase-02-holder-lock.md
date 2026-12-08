@@ -39,3 +39,4 @@ Where its time goes in the product path:
 - `cargo test -p fgos-holder-lock --test multiprocess`: 10 passed, 0 failed (`finished in 0.85s`).
 - `node scripts/run-tests.mjs test/holder-lock/facade-multiprocess.test.mjs`: exited 0 (single run, 54s including cargo dev build; 6 declared cases).
 - `node scripts/run-tests.mjs test/holder-lock/hold-transport-borrow.test.mjs`: exited 0 (single run after final edit, 37s including cargo dev build; 7 declared cases).
+- Restored `assert.equal(answer.result.error, undefined);` in `'sync borrow returns exit, stdout and stderr like the POSIX shape and removes its files'` (`test/holder-lock/hold-transport-borrow.test.mjs:67`).
