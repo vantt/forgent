@@ -12,13 +12,14 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-/// The host as a child of a test: a confined caller's variables never reach it, so the outcome does not depend on
-/// the environment the suite was started from.
+/// The host as a child of a test: a confined caller's variables and the caller's agent directory never reach it, so
+/// the outcome does not depend on the environment the suite was started from.
 fn host_command() -> Command {
     let mut command = Command::new(fgos_bin());
     command
         .env_remove("FGOS_CONFINED")
-        .env_remove("FGOS_HEAD_REQUEST_SOCKET");
+        .env_remove("FGOS_HEAD_REQUEST_SOCKET")
+        .env_remove("CLAUDE_CONFIG_DIR");
     command
 }
 
@@ -4608,7 +4609,19 @@ impl ExecutionWorld {
             .env("FGOS_STATE_ROOT", &self.state)
             .env("FGOS_ACTIVE_RELEASE_PATH", repo_root())
             .env("FGOS_ACTIVE_MANIFEST_PATH", &self.manifest)
-            .env_remove("CLAUDE_PROJECT_DIR");
+            .env_remove("CLAUDE_PROJECT_DIR")
+            .env_remove("CLAUDE_CONFIG_DIR");
+        // The calling session's terminal multiplexer pane is not part of the world the test builds.
+        for key in [
+            "HERDR_ENV",
+            "HERDR_SOCKET_PATH",
+            "HERDR_SESSION",
+            "HERDR_PANE_ID",
+            "HERDR_TAB_ID",
+            "HERDR_WORKSPACE_ID",
+        ] {
+            command.env_remove(key);
+        }
         command
     }
 
