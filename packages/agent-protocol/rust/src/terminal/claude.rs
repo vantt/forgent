@@ -5,8 +5,8 @@ use crate::Inspection;
 /// project is one the person created or trusts.
 pub const PROFILE: Profile = Profile {
     cli: "claude",
-    pinned_version: "2.1.337",
-    also_tested: &["2.1.334", "2.1.332"],
+    pinned_version: "2.1.339",
+    also_tested: &["2.1.337", "2.1.334", "2.1.332"],
     version_marker: Some("claude code v"),
     exit: ExitCommand::Text("/exit"),
     enter_gap_ms: 300,

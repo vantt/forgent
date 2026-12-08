@@ -866,6 +866,23 @@ fn a_footprint_listed_store_file_lands_and_an_unlisted_or_wildcard_covered_one_i
 }
 
 #[test]
+fn a_paths_land_commits_an_edited_tracked_store_file_it_names_literally() {
+    let f = Fixture::new();
+    f.topic("topic", &[(".fgos/config.yaml", "gate: 1\n")]);
+    let mut cmd = branch("topic");
+    cmd.footprint = Some(vec![".fgos/config.yaml".into()]);
+    let cfg = config(vec![gate("true")]);
+    f.land(&cmd, &cfg).unwrap();
+
+    fs::write(f.main.join(".fgos/config.yaml"), "gate: 2\n").unwrap();
+    f.land(&paths(&[".fgos/config.yaml"]), &cfg).unwrap();
+    assert_eq!(
+        git(&f.main, &["show", "trunk:.fgos/config.yaml"]),
+        "gate: 2"
+    );
+}
+
+#[test]
 fn an_unrelated_dirty_main_checkout_file_does_not_block_a_branch_land_with_a_footprint() {
     let f = Fixture::new();
     fs::create_dir_all(f.main.join("plans/p")).unwrap();
