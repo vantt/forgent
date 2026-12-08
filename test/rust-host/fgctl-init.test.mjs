@@ -496,7 +496,7 @@ test('init --override-pin activates a staged release other than the pinned one, 
   }
 });
 
-test('a fresh clone of a project already on fgOS activates with fgctl init --from <release> then fgos setup', () => {
+test('a fresh clone of a project already on fgOS activates the staged release with fgctl init --from <release> alone', () => {
   const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'fgctl-clone-'));
   const origin = path.join(tempRoot, 'origin');
   const clone = path.join(tempRoot, 'clone');
@@ -506,9 +506,14 @@ test('a fresh clone of a project already on fgOS activates with fgctl init --fro
     gitIn(origin, 'init');
     gitIn(origin, 'config', 'user.name', 'Test User');
     gitIn(origin, 'config', 'user.email', 'test@example.com');
+    // A state root is owner-only, as a real one is; the driver refuses a group- or world-writable one, so the
+    // directory must not depend on the umask of whoever runs the suite.
+    const originState = path.join(tempRoot, 'origin-state');
+    fs.mkdirSync(originState, { mode: 0o700 });
+    fs.chmodSync(originState, 0o700);
     const first = runFgctl(['init', '--from', fixture.releaseDir], {
       cwd: origin,
-      stateHome: path.join(tempRoot, 'origin-state'),
+      stateHome: originState,
       env: { HOME: path.join(tempRoot, 'origin-home') },
     });
     assert.equal(first.status, 0, `init of the origin project must succeed: ${first.stderr}`);
@@ -546,17 +551,11 @@ test('a fresh clone of a project already on fgOS activates with fgctl init --fro
     const cloneHome = path.join(tempRoot, 'clone-home');
     fs.mkdirSync(cloneHome);
     fs.mkdirSync(cloneState, { mode: 0o700 });
-    const init = runFgctl(['init', '--from', fixture.releaseDir], { cwd: clone, stateHome: cloneState, env: { HOME: cloneHome } });
+    fs.chmodSync(cloneState, 0o700);
+    const init =runFgctl(['init', '--from', fixture.releaseDir], { cwd: clone, stateHome: cloneState, env: { HOME: cloneHome } });
     assert.equal(init.status, 0, `fgctl init in the clone must succeed: ${init.stderr}`);
 
-    const shim = path.join(clone, '.fgos', 'installation', 'bin', 'fgos');
-    const setup = runShim(shim, ['setup'], {
-      cwd: clone,
-      env: { ...withoutActiveRelease(process.env), FGOS_STATE_HOME: cloneState, HOME: cloneHome },
-      encoding: 'utf8',
-    });
-    assert.ok(activated(setup), `fgos setup in the clone must go through: status=${setup.status} stderr=${setup.stderr}`);
-
+    assert.ok(fs.existsSync(path.join(clone, '.fgos', 'installation', 'bin', 'fgos')), 'init installs the shim in the clone');
     const activation = JSON.parse(fs.readFileSync(path.join(clone, '.fgos', 'installation', 'activation.json'), 'utf8'));
     assert.equal(activation.status, 'ready');
     assert.equal(activation.artifactDigest, fixture.digest);

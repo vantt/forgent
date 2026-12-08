@@ -117,6 +117,10 @@ unchanged by the merge: 112 native and 13 bridged checks, 32 native and 1 bridge
 how-to (regenerated, no diff) already match. The census was regenerated with `node scripts/git-one-door-scan.mjs
 --root . --write-census` (0 undeclared sites).
 
+**Review fixes.** The sweep now returns what it really removed and what failed (with the error), and both the doctor fix and `fix_with` report only real removals and name failures; the docs, registry and changelog state the real rule (an fgOS-marked unit whose project directory or binary no longer exists; unmarked units are never touched); the two overlapping tests each own one behaviour, and the fresh-clone test creates owner-only state directories and no longer runs the retired `setup` verb.
+
+**Debt (deferred, named).** An unreachable project path (unmounted volume, permission error) counts as gone, so any project's `doctor --fix` can remove that project's unit.
+
 **Observed this round.** `cargo fmt --all --check` clean. `cargo test -p fgos-distribution timer`: 27 pass.
 `cargo test -p fgos mailbox`: all pass (37 + 9 + 1 + 1). `test/setup/registrations.test.mjs`: 54 pass.
 `test/setup/git-mutation-census.test.mjs`: pass. `test/architecture.test.mjs`: 85 pass, 1 fail: the A4 boundary

@@ -152,15 +152,36 @@ fn stranded_fix(id: &str, env: &TimerEnv) -> FixResult {
             "skipped: no managed timer names a missing project",
         );
     }
-    let removed = remove_stranded_units(env);
+    let swept = remove_stranded_units(env);
+    // Only what the sweep really removed is reported as removed; each failure is named with its error.
+    let mut parts = Vec::new();
+    if !swept.removed.is_empty() {
+        parts.push(format!(
+            "removed {} stale managed timer unit(s) whose project or binary is gone: {}",
+            swept.removed.len(),
+            unit_names(&swept.removed).join(", ")
+        ));
+    }
+    if !swept.failed.is_empty() {
+        let each: Vec<String> = swept
+            .failed
+            .iter()
+            .map(|(u, why)| format!("{} {} ({why})", u.schedule.id(), u.stem))
+            .collect();
+        parts.push(format!(
+            "could not remove {} stale managed timer unit(s): {}",
+            each.len(),
+            each.join(", ")
+        ));
+    }
     FixResult {
         id: id.to_owned(),
-        changed: None,
-        message: Some(format!(
-            "removed {} stale managed timer unit(s) whose project or binary is gone: {}",
-            removed.len(),
-            unit_names(&removed).join(", ")
-        )),
+        changed: if swept.removed.is_empty() {
+            Some(false)
+        } else {
+            None
+        },
+        message: Some(parts.join("; ")),
     }
 }
 

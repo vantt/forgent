@@ -824,32 +824,41 @@ impl Scheduler {
         }
     }
 
-    /// Removes every unit [`Self::stale_units`] lists. Returns the stems removed.
-    fn sweep_stale(
-        &self,
-        host: &Host,
-        schedule: Schedule,
-        keep_stem: &str,
-        run: Run,
-    ) -> Vec<String> {
-        let mut swept = Vec::new();
+    /// Removes every unit [`Self::stale_units`] lists. Returns what was really removed and what could not be,
+    /// with the error.
+    fn sweep_stale(&self, host: &Host, schedule: Schedule, keep_stem: &str, run: Run) -> Sweep {
+        let mut sweep = Sweep::default();
         for unit in self.stale_units(schedule, keep_stem) {
-            let stem = unit.stem;
+            let stem = unit.stem.clone();
             // Not loaded: the files are still removed.
             let _ = self.disable(host, &stem, run);
-            let _ = std::fs::remove_file(match self.kind {
-                Kind::Systemd => self.dir.join(format!("{stem}.service")),
-                Kind::Launchd => self.dir.join(format!("dev.fgos.{stem}.plist")),
+            let main_file = self.dir.join(match self.kind {
+                Kind::Systemd => format!("{stem}.service"),
+                Kind::Launchd => format!("dev.fgos.{stem}.plist"),
             });
+            // A file already gone counts as removed; any other error leaves the unit in place.
+            match std::fs::remove_file(&main_file) {
+                Ok(()) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => {
+                    let reason = format!("{}: {e}", main_file.display());
+                    sweep.failed.push((unit, reason));
+                    continue;
+                }
+            }
             if self.kind == Kind::Systemd {
                 let timer = self.dir.join(format!("{stem}.timer"));
                 if std::fs::read_to_string(&timer).is_ok_and(|t| t.contains(schedule.marker())) {
-                    let _ = std::fs::remove_file(timer);
+                    if let Err(e) = std::fs::remove_file(&timer) {
+                        let reason = format!("{}: {e}", timer.display());
+                        sweep.failed.push((unit, reason));
+                        continue;
+                    }
                 }
             }
-            swept.push(stem);
+            sweep.removed.push(unit);
         }
-        swept
+        sweep
     }
 
     /// The units carrying `schedule`'s marker, whatever their project, whose binary or `--dir` project no
@@ -1366,16 +1375,54 @@ pub fn stranded_units(env: &TimerEnv) -> Vec<StrandedUnit> {
         .collect()
 }
 
-/// Removes every unit [`stranded_units`] lists, through the sweep [`fix_with`] runs. Returns what was removed.
-pub fn remove_stranded_units(env: &TimerEnv) -> Vec<StrandedUnit> {
-    let Some(chosen) = env.host.scheduler() else {
-        return Vec::new();
-    };
-    let found = stranded_units(env);
-    for schedule in Schedule::ALL {
-        chosen.sweep_stale(&env.host, schedule, "", env.run);
+/// What a sweep of stale units did: the units really removed, and the ones it could not remove with why.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct Sweep {
+    pub removed: Vec<StrandedUnit>,
+    pub failed: Vec<(StrandedUnit, String)>,
+}
+
+impl Sweep {
+    /// One clause naming only what was really removed and each failure; empty when the sweep found nothing.
+    pub fn describe(&self, what: &str) -> String {
+        let mut parts = Vec::new();
+        if !self.removed.is_empty() {
+            let stems: Vec<&str> = self.removed.iter().map(|u| u.stem.as_str()).collect();
+            parts.push(format!(
+                "removed {} stale {what} unit(s) whose project or binary is gone: {}",
+                stems.len(),
+                stems.join(", ")
+            ));
+        }
+        if !self.failed.is_empty() {
+            let each: Vec<String> = self
+                .failed
+                .iter()
+                .map(|(u, why)| format!("{} ({why})", u.stem))
+                .collect();
+            parts.push(format!(
+                "could not remove {} stale {what} unit(s): {}",
+                each.len(),
+                each.join(", ")
+            ));
+        }
+        parts.join("; ")
     }
-    found
+}
+
+/// Removes every unit [`stranded_units`] lists, through the sweep [`fix_with`] runs. Returns what the sweep
+/// really removed and what failed.
+pub fn remove_stranded_units(env: &TimerEnv) -> Sweep {
+    let Some(chosen) = env.host.scheduler() else {
+        return Sweep::default();
+    };
+    let mut all = Sweep::default();
+    for schedule in Schedule::ALL {
+        let one = chosen.sweep_stale(&env.host, schedule, "", env.run);
+        all.removed.extend(one.removed);
+        all.failed.extend(one.failed);
+    }
+    all
 }
 
 /// [`fix_managed_timer`] with the config reading replaced by `found`.
@@ -1398,14 +1445,9 @@ pub fn fix_with(
         })
         .unwrap_or_default();
     let mut fix = fix_planned(schedule, project_root, found, env);
+    let swept = swept.describe(schedule.label());
     if !swept.is_empty() {
-        fix.message = format!(
-            "{}; removed {} stale {} unit(s) whose project or binary is gone: {}",
-            fix.message,
-            swept.len(),
-            schedule.label(),
-            swept.join(", ")
-        );
+        fix.message = format!("{}; {swept}", fix.message);
     }
     fix
 }
@@ -1618,7 +1660,7 @@ mod tests {
     }
 
     #[test]
-    fn a_unit_whose_project_directory_is_gone_is_found_and_removed_while_a_live_project_keeps_its_unit(
+    fn the_doctor_row_lists_every_schedules_gone_project_units_and_its_fix_removes_them_while_a_live_project_keeps_its_unit(
     ) {
         let w = World::new();
         let live = scratch("live-project");
@@ -1655,7 +1697,9 @@ mod tests {
                     ),
                 ]
             );
-            assert_eq!(remove_stranded_units(env).len(), 2);
+            let swept = remove_stranded_units(env);
+            assert_eq!(swept.removed.len(), 2);
+            assert!(swept.failed.is_empty(), "{:?}", swept.failed);
             assert!(stranded_units(env).is_empty());
             let stem = unit_stem(&live, Schedule::WatcherTick);
             assert!(w.units().join(format!("{stem}.service")).exists());
@@ -2248,25 +2292,17 @@ mod tests {
             "fgos-mailbox-sync-aaaa0004",
             unit("unrelated", &gone, &gone),
         ); // not ours
-           // The doctor row lists exactly what the sweep below removes.
-        let listed = with_bin(&w, |env| stranded_units(env));
-        assert_eq!(
-            listed
-                .iter()
-                .map(|u| (u.stem.as_str(), u.missing.split(' ').next().unwrap()))
-                .collect::<Vec<_>>(),
-            vec![
-                ("fgos-mailbox-sync-aaaa0001", "project"),
-                ("fgos-mailbox-sync-aaaa0002", "binary")
-            ]
-        );
         let fix = with_bin(&w, |env| {
             fix_with(schedule, Path::new("/p"), on(schedule), env)
         });
         assert!(fix.fixed, "{}", fix.message);
         assert!(
-            fix.message.contains("removed 2 stale mailbox sync unit(s)"),
-            "{}",
+            fix.message.contains("removed 2 stale mailbox sync unit(s)")
+                && fix
+                    .message
+                    .contains("fgos-mailbox-sync-aaaa0001, fgos-mailbox-sync-aaaa0002")
+                && !fix.message.contains("could not remove"),
+            "the message names only the units really removed: {}",
             fix.message
         );
         let has = |stem: &str, ext: &str| w.units().join(format!("{stem}.{ext}")).exists();
