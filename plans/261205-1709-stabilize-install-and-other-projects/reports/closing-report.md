@@ -91,3 +91,34 @@ Run in this worktree with `CARGO_TARGET_DIR=.fgos/runtime/tmp/cargo-target`, ins
   name": this worktree has no ignored project identity config). One more, `context_engine::owners::the_real_model_...`,
   failed only until the scratch authority config was present, and passes with it. The `assignment_runner`
   end-to-end tests did not fail in this run.
+
+## Merge with main
+
+Textual conflicts: `managed-timer.yaml` (counts) and `mutation-census.v1.json` (regenerated, not merged by hand).
+
+**One stale-unit detection path.** Main's sweep (`ed79c236a9`) and this branch's `stranded_units` both looked for a
+managed unit whose project is gone. Now `Scheduler::stale_units` in `timer.rs` is the only judgement: a marked unit
+whose `--dir` project or binary no longer exists (read back by main's `unit_targets`). The sweep inside `fix_with`
+removes what it lists (sparing the fixing project's own stem); `stranded_units` lists the same units across every
+schedule for the doctor row, and `remove_stranded_units` removes them through the same sweep. Deleted:
+`project_dir_of_unit` and the old name-must-match-root test. `StrandedUnit` now carries `schedule`, `stem` and
+`missing` (`project <path>` or `binary <path>`), so the row also reports a gone binary. The doctor row stays a warning
+(it adds only the reporting side and a cross-project listing); its fix is the sweep. Main's behaviours are kept: a
+private state root installs no timer, and marked units with a gone project or binary are removed while live and unmarked
+ones stay.
+
+**One proof per behaviour.** Main's test of the sweep also asserts that `stranded_units` lists exactly the two units
+the sweep then removes. The branch's own test keeps only what is new: after `fix_with` installs units for a live and a
+gone project, `remove_stranded_units` removes the gone project's units (both schedules) and the live project keeps its
+unit. The doctor test in `doctor/mailbox.rs` keeps the warning-then-fix flow.
+
+**Counts.** `managed-timer.yaml`: `timer.rs` 20, `doctor/mailbox.rs` 4 (uninstall.rs 2 unchanged). Doctor registry
+unchanged by the merge: 112 native and 13 bridged checks, 32 native and 1 bridged fixes; the registry sentence and the
+how-to (regenerated, no diff) already match. The census was regenerated with `node scripts/git-one-door-scan.mjs
+--root . --write-census` (0 undeclared sites).
+
+**Observed this round.** `cargo fmt --all --check` clean. `cargo test -p fgos-distribution timer`: 27 pass.
+`cargo test -p fgos mailbox`: all pass (37 + 9 + 1 + 1). `test/setup/registrations.test.mjs`: 54 pass.
+`test/setup/git-mutation-census.test.mjs`: pass. `test/architecture.test.mjs`: 85 pass, 1 fail: the A4 boundary
+guard stops with `git-addon-unavailable: addon not shipped on this channel` (the native addon is not available here);
+the door-row test, which held the counts, passes. Not chased.

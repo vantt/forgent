@@ -824,8 +824,7 @@ impl Scheduler {
         }
     }
 
-    /// Removes every unit carrying `schedule`'s marker, whatever its project, whose binary or `--dir` project
-    /// no longer exists, except `keep_stem`. Units without the marker are never touched. Returns the stems removed.
+    /// Removes every unit [`Self::stale_units`] lists. Returns the stems removed.
     fn sweep_stale(
         &self,
         host: &Host,
@@ -833,6 +832,30 @@ impl Scheduler {
         keep_stem: &str,
         run: Run,
     ) -> Vec<String> {
+        let mut swept = Vec::new();
+        for unit in self.stale_units(schedule, keep_stem) {
+            let stem = unit.stem;
+            // Not loaded: the files are still removed.
+            let _ = self.disable(host, &stem, run);
+            let _ = std::fs::remove_file(match self.kind {
+                Kind::Systemd => self.dir.join(format!("{stem}.service")),
+                Kind::Launchd => self.dir.join(format!("dev.fgos.{stem}.plist")),
+            });
+            if self.kind == Kind::Systemd {
+                let timer = self.dir.join(format!("{stem}.timer"));
+                if std::fs::read_to_string(&timer).is_ok_and(|t| t.contains(schedule.marker())) {
+                    let _ = std::fs::remove_file(timer);
+                }
+            }
+            swept.push(stem);
+        }
+        swept
+    }
+
+    /// The units carrying `schedule`'s marker, whatever their project, whose binary or `--dir` project no
+    /// longer exists, except `keep_stem`: the one judgement the doctor row and the sweep share. Units without
+    /// the marker are never listed.
+    fn stale_units(&self, schedule: Schedule, keep_stem: &str) -> Vec<StrandedUnit> {
         let Ok(entries) = std::fs::read_dir(&self.dir) else {
             return Vec::new();
         };
@@ -840,7 +863,7 @@ impl Scheduler {
             .filter_map(|e| e.ok()?.file_name().into_string().ok())
             .collect();
         names.sort();
-        let mut swept = Vec::new();
+        let mut stale = Vec::new();
         for name in names {
             let stem = match self.kind {
                 Kind::Systemd => name.strip_suffix(".service"),
@@ -859,22 +882,19 @@ impl Scheduler {
                 continue;
             }
             let (bin, dir) = unit_targets(&text, self.kind);
-            let gone = |p: &Option<String>| p.as_deref().is_some_and(|p| !Path::new(p).exists());
-            if !gone(&bin) && !gone(&dir) {
-                continue;
-            }
-            // Not loaded: the files are still removed.
-            let _ = self.disable(host, stem, run);
-            let _ = std::fs::remove_file(self.dir.join(&name));
-            if self.kind == Kind::Systemd {
-                let timer = self.dir.join(format!("{stem}.timer"));
-                if std::fs::read_to_string(&timer).is_ok_and(|t| t.contains(schedule.marker())) {
-                    let _ = std::fs::remove_file(timer);
-                }
-            }
-            swept.push(stem.to_string());
+            let gone = |p: &Option<String>| p.clone().filter(|p| !Path::new(p).exists());
+            let missing = match (gone(&dir), gone(&bin)) {
+                (Some(dir), _) => format!("project {dir}"),
+                (None, Some(bin)) => format!("binary {bin}"),
+                (None, None) => continue,
+            };
+            stale.push(StrandedUnit {
+                schedule,
+                stem: stem.to_string(),
+                missing,
+            });
         }
-        swept
+        stale
     }
 
     /// The unit files of this project's timer that carry the schedule's marker, by name.
@@ -1324,79 +1344,36 @@ pub fn remove_managed_timer(schedule: Schedule, project_root: &Path, env: &Timer
     fix_with(schedule, project_root, None, env)
 }
 
-/// An owned unit whose project directory no longer exists.
+/// An owned unit whose project directory or binary no longer exists, so nothing in that project can ever
+/// turn it off.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StrandedUnit {
     pub schedule: Schedule,
-    pub project_root: PathBuf,
+    pub stem: String,
+    /// What is gone, as `project <path>` or `binary <path>`.
+    pub missing: String,
 }
 
-/// The project directory a unit file names after its `--dir` word, read back from the systemd service or
-/// launchd plist text this module rendered.
-fn project_dir_of_unit(text: &str) -> Option<String> {
-    if let Some(at) = text.find("--dir \"") {
-        let mut out = String::new();
-        let mut chars = text[at + 7..].chars();
-        while let Some(c) = chars.next() {
-            match c {
-                '\\' => out.push(chars.next()?),
-                '"' => return Some(out),
-                other => out.push(other),
-            }
-        }
-        return None;
-    }
-    let after = &text[text.find("<string>--dir</string>")? + "<string>--dir</string>".len()..];
-    let start = after.find("<string>")? + "<string>".len();
-    let end = after[start..].find("</string>")? + start;
-    Some(
-        after[start..end]
-            .replace("&lt;", "<")
-            .replace("&gt;", ">")
-            .replace("&amp;", "&"),
-    )
-}
-
-/// The owned units (marker present, named for the root they run) whose project directory is gone, so nothing
-/// in that directory can ever turn them off.
+/// Every owned unit of any schedule whose project or binary is gone: what the sweep inside [`fix_with`]
+/// removes, listed for the doctor row without sparing any project's own unit.
 pub fn stranded_units(env: &TimerEnv) -> Vec<StrandedUnit> {
     let Some(chosen) = env.host.scheduler() else {
         return Vec::new();
     };
-    let Ok(entries) = std::fs::read_dir(&chosen.dir) else {
+    Schedule::ALL
+        .into_iter()
+        .flat_map(|schedule| chosen.stale_units(schedule, ""))
+        .collect()
+}
+
+/// Removes every unit [`stranded_units`] lists, through the sweep [`fix_with`] runs. Returns what was removed.
+pub fn remove_stranded_units(env: &TimerEnv) -> Vec<StrandedUnit> {
+    let Some(chosen) = env.host.scheduler() else {
         return Vec::new();
     };
-    let mut names: Vec<_> = entries
-        .flatten()
-        .filter_map(|e| e.file_name().into_string().ok())
-        .collect();
-    names.sort_unstable();
-    let mut found: Vec<StrandedUnit> = Vec::new();
-    for name in names {
-        let Ok(text) = std::fs::read_to_string(chosen.dir.join(&name)) else {
-            continue;
-        };
-        for schedule in Schedule::ALL {
-            if !text.contains(schedule.marker()) {
-                continue;
-            }
-            let Some(root) = project_dir_of_unit(&text).map(PathBuf::from) else {
-                continue;
-            };
-            let named = format!("{}.service", unit_stem(&root, schedule));
-            let plist = format!("dev.fgos.{}.plist", unit_stem(&root, schedule));
-            if (name == named || name == plist)
-                && !root.exists()
-                && !found
-                    .iter()
-                    .any(|u| u.schedule == schedule && u.project_root == root)
-            {
-                found.push(StrandedUnit {
-                    schedule,
-                    project_root: root,
-                });
-            }
-        }
+    let found = stranded_units(env);
+    for schedule in Schedule::ALL {
+        chosen.sweep_stale(&env.host, schedule, "", env.run);
     }
     found
 }
@@ -1646,7 +1623,10 @@ mod tests {
         let w = World::new();
         let live = scratch("live-project");
         let gone = PathBuf::from("/fgos-test-no-such-project/we \"ird");
-        with_bin(&w, |env| {
+        // The sweep also judges the binary, so this one has to exist.
+        let bin = w.home.join("fgos");
+        std::fs::write(&bin, "").unwrap();
+        w.with(Some(bin), |env| {
             for (root, schedule) in [
                 (&*live, Schedule::WatcherTick),
                 (&gone, Schedule::WatcherTick),
@@ -1654,23 +1634,28 @@ mod tests {
             ] {
                 assert!(fix_with(schedule, root, on(schedule), env).fixed);
             }
-            let stranded = stranded_units(env);
+            let mut stranded: Vec<_> = stranded_units(env)
+                .into_iter()
+                .map(|u| (u.schedule, u.stem, u.missing))
+                .collect();
+            stranded.sort_by_key(|u| u.0.id());
+            let missing = format!("project {}", gone.display());
             assert_eq!(
                 stranded,
                 vec![
-                    StrandedUnit {
-                        schedule: Schedule::MailboxSync,
-                        project_root: gone.clone()
-                    },
-                    StrandedUnit {
-                        schedule: Schedule::WatcherTick,
-                        project_root: gone.clone()
-                    },
+                    (
+                        Schedule::MailboxSync,
+                        unit_stem(&gone, Schedule::MailboxSync),
+                        missing.clone()
+                    ),
+                    (
+                        Schedule::WatcherTick,
+                        unit_stem(&gone, Schedule::WatcherTick),
+                        missing
+                    ),
                 ]
             );
-            for unit in &stranded {
-                assert!(remove_managed_timer(unit.schedule, &unit.project_root, env).fixed);
-            }
+            assert_eq!(remove_stranded_units(env).len(), 2);
             assert!(stranded_units(env).is_empty());
             let stem = unit_stem(&live, Schedule::WatcherTick);
             assert!(w.units().join(format!("{stem}.service")).exists());
@@ -2263,6 +2248,18 @@ mod tests {
             "fgos-mailbox-sync-aaaa0004",
             unit("unrelated", &gone, &gone),
         ); // not ours
+           // The doctor row lists exactly what the sweep below removes.
+        let listed = with_bin(&w, |env| stranded_units(env));
+        assert_eq!(
+            listed
+                .iter()
+                .map(|u| (u.stem.as_str(), u.missing.split(' ').next().unwrap()))
+                .collect::<Vec<_>>(),
+            vec![
+                ("fgos-mailbox-sync-aaaa0001", "project"),
+                ("fgos-mailbox-sync-aaaa0002", "binary")
+            ]
+        );
         let fix = with_bin(&w, |env| {
             fix_with(schedule, Path::new("/p"), on(schedule), env)
         });

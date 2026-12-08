@@ -8,8 +8,8 @@ use crate::wiring::mailbox_verbs;
 use fgos_distribution::agent_hooks::{mailbox_opt_in, refused_config_name, MailboxOptIn};
 use fgos_distribution::doctor::{timed, FixResult, RowOutcome};
 use fgos_distribution::timer::{
-    check_managed_timer, fix_managed_timer, remove_managed_timer, stranded_units, Check, Fix,
-    Schedule, TimerEnv,
+    check_managed_timer, fix_managed_timer, remove_stranded_units, stranded_units, Check, Fix,
+    Schedule, StrandedUnit, TimerEnv,
 };
 use serde_json::Value;
 use std::path::Path;
@@ -117,26 +117,30 @@ fn timer_fix(id: &str, schedule: Schedule, root: &Path) -> FixResult {
     }
 }
 
-/// Owned timer units whose project directory is gone: the row fails naming them, the fix removes each through
-/// the same door a project that turned its schedule off uses.
+/// Owned timer units whose project directory or binary is gone: the row warns naming them, the fix removes
+/// them through the same sweep every timer fix runs.
 fn stranded_row(env: &TimerEnv) -> RowOutcome {
     let stranded = stranded_units(env);
     if stranded.is_empty() {
         return judged(true, "no managed timer names a missing project".to_owned());
     }
-    let names: Vec<String> = stranded
-        .iter()
-        .map(|u| format!("{} for {}", u.schedule.id(), u.project_root.display()))
-        .collect();
+    let names = unit_names(&stranded);
     // A warning, not a failure: a stranded unit belongs to no project, so it must not fail every project's doctor.
     judged(
         true,
         format!(
-            "warning: {} managed timer(s) name a project directory that is gone: {} (fgos doctor --fix removes them; only files with the fgos-managed marker are touched)",
+            "warning: {} managed timer(s) name a project or binary that is gone: {} (fgos doctor --fix removes them; only files with the fgos-managed marker are touched)",
             names.len(),
             names.join(", ")
         ),
     )
+}
+
+fn unit_names(units: &[StrandedUnit]) -> Vec<String> {
+    units
+        .iter()
+        .map(|u| format!("{} {} ({} is gone)", u.schedule.id(), u.stem, u.missing))
+        .collect()
 }
 
 fn stranded_fix(id: &str, env: &TimerEnv) -> FixResult {
@@ -148,14 +152,15 @@ fn stranded_fix(id: &str, env: &TimerEnv) -> FixResult {
             "skipped: no managed timer names a missing project",
         );
     }
-    let messages: Vec<String> = stranded
-        .iter()
-        .map(|u| remove_managed_timer(u.schedule, &u.project_root, env).message)
-        .collect();
+    let removed = remove_stranded_units(env);
     FixResult {
         id: id.to_owned(),
         changed: None,
-        message: Some(messages.join("; ")),
+        message: Some(format!(
+            "removed {} stale managed timer unit(s) whose project or binary is gone: {}",
+            removed.len(),
+            unit_names(&removed).join(", ")
+        )),
     }
 }
 
@@ -427,6 +432,7 @@ mod tests {
             xdg_config_home: Some(home.join("cfg").to_string_lossy().into_owned()),
             tool_dirs: Vec::new(),
             herdr_env: Vec::new(),
+            state_root: home.join(".local").join("state").join("fgos"),
         };
         let run = |_: &str, _: &[String]| -> Result<(), String> { Ok(()) };
         let bin = |_: &Path| Some(PathBuf::from("/opt/fgos/bin/fgos"));
