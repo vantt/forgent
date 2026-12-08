@@ -1,10 +1,10 @@
 ---
 contract: plan-v1
 title: "A full gate that is green in one run: fix or bound every test that fails only under full-suite load, a clean gate environment, cheap refusals before the gate, and a lead close step that makes a branch land-ready"
-status: ready
+status: running
 priority: P1
 blockedBy: []
-base: a5d1902d69007d613615a5ba9cbec6b320f23325
+base: 567e1765023955ad8b03d8f23cc4695d316a1bf3
 source:
   - p-llul5d2tzw
   - p-uasaspfcmd
@@ -52,6 +52,8 @@ footprint:
   - core/skills/fgos-lead/**
   - docs/history/backlog-execution-reconciliation/RECONCILIATION.md
   - changelog.d/261208-1033-full-gate-green-under-load.md
+lead: head:lead-forgent-261208-1033-full-g-42050
+host: fg-server2-jdp2bv
 ---
 
 # A full gate that is green in one run
