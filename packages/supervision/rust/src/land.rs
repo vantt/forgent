@@ -378,12 +378,25 @@ pub trait CommandRunner {
     fn run(&self, cwd: &Path, command: &str, output: &File) -> std::io::Result<bool>;
 }
 
-/// `sh -c` in `cwd` with the caller's environment.
+/// Variables that bind a process to the session that started it; a gate must behave the same
+/// whoever started the land, so the child never inherits them.
+const SESSION_ENV: [&str; 4] = [
+    "CLAUDE_CONFIG_DIR",
+    "CLAUDE_PROJECT_DIR",
+    "FGOS_HEAD_REQUEST_SOCKET",
+    "FGOS_CONFINED",
+];
+
+/// `sh -c` in `cwd` with the caller's environment minus the session-scoped variables.
 pub struct ShellRunner;
 
 impl CommandRunner for ShellRunner {
     fn run(&self, cwd: &Path, command: &str, output: &File) -> std::io::Result<bool> {
-        let status = Command::new("sh")
+        let mut shell = Command::new("sh");
+        for name in SESSION_ENV {
+            shell.env_remove(name);
+        }
+        let status = shell
             .arg("-c")
             .arg(command)
             .current_dir(cwd)

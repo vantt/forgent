@@ -23,3 +23,6 @@ Floor 20 GiB, head budget 15 GiB. The head budget is the standard default alread
 
 ## Correction to phase 7
 The lead-start check no longer runs `git fetch`: a raw Git spawn outside the driver was an undeclared site in the mutation census (`git-mutation-census` was red). It now reads the last known origin tip, which the clone's own fetches keep fresh; the door spawns no Git. Limit: a plan claimed on origin seconds ago and not yet fetched is not seen. The census file was regenerated (the land regenerates it too).
+
+## Phase 12 done
+`ShellRunner::run` drops `CLAUDE_CONFIG_DIR`, `CLAUDE_PROJECT_DIR`, `FGOS_HEAD_REQUEST_SOCKET`, `FGOS_CONFINED` from the gate child; owning proof in `packages/supervision/rust/tests/land.rs` (148 passed). No gate or regeneration command relied on an inherited agent variable. Disk fell to 236M free after the test run (others share the disk).
