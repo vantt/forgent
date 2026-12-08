@@ -26,4 +26,4 @@ The phase-8 failure rows asked of the secretary on 2026-12-05, one per distinct 
 
 Still open: a leg is promoted to required only when it is green on main for an agreed run count, which is the owner's pick.
 
-2026-12-08, plan 261208-1153: the missing proof landed as `test/repo/ci-workflow-advisory-legs.test.mjs` (each `cross-os-*` job has `continue-on-error: true`, needs `test` and `rust-workspace`, and no job needs it); the spec records the legs and the `!cancelled()` start decision under RUL16. The leg failures stay on p-j3hk6ybfvs, p-255ethjzzt and p-uaodratg6d; promotion to required stays the owner's pick.
+2026-12-08, plan 261208-1153: the missing proof landed as `test/repo/ci-workflow-advisory-legs.test.mjs` (each `cross-os-*` job has `continue-on-error: true`, needs `test` and `rust-workspace`, and no job needs it); the spec records the legs and the `!cancelled()` start decision under RUL16 (Windows is a native release target: same assets, an installer and launchers that need no POSIX shell). The leg failures stay on p-j3hk6ybfvs, p-255ethjzzt and p-uaodratg6d; promotion to required stays the owner's pick.
