@@ -4859,7 +4859,9 @@ fn a_gate_command_runs_without_the_session_variables_and_keeps_the_rest() {
         echo \"path=[$PATH] home=[$HOME]\"";
     let ok = {
         use fgos_supervision::land::CommandRunner;
-        ShellRunner.run(&dir, command, &File::create(&log).unwrap()).unwrap()
+        ShellRunner
+            .run(&dir, command, &File::create(&log).unwrap())
+            .unwrap()
     };
     let out = fs::read_to_string(&log).unwrap();
     let _ = fs::remove_dir_all(&dir);
@@ -4868,6 +4870,12 @@ fn a_gate_command_runs_without_the_session_variables_and_keeps_the_rest() {
         out.contains("claude_config=[] claude_project=[] socket=[] confined=[]"),
         "{out}"
     );
-    assert!(out.contains(&format!("path=[{}]", std::env::var("PATH").unwrap())), "{out}");
-    assert!(out.contains(&format!("home=[{}]", std::env::var("HOME").unwrap())), "{out}");
+    assert!(
+        out.contains(&format!("path=[{}]", std::env::var("PATH").unwrap())),
+        "{out}"
+    );
+    assert!(
+        out.contains(&format!("home=[{}]", std::env::var("HOME").unwrap())),
+        "{out}"
+    );
 }
