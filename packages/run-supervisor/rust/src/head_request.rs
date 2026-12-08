@@ -2323,13 +2323,13 @@ fn scrub_agent_env(cmd: &mut Command) {
         .env_remove(CLAIM_AT_ENV);
 }
 
-/// Removes the session-identity variables (`ENV_ORDER` and the launcher's scrubbed names), except any name in `keep`.
-fn scrub_session_ids(cmd: &mut Command, keep: &[&str]) {
+/// Removes the session-identity variables (`ENV_ORDER` and the launcher's scrubbed names), except the fgOS-minted session id (`ENV_ORDER[0]`) when `keep_minted`.
+fn scrub_session_ids(cmd: &mut Command, keep_minted: bool) {
     for name in ENV_ORDER
         .into_iter()
         .chain(fgos_identity::launcher::SCRUBBED)
     {
-        if !keep.contains(&name) {
+        if !(keep_minted && name == ENV_ORDER[0]) {
             cmd.env_remove(name);
         }
     }
@@ -2543,12 +2543,7 @@ impl HostRelease {
         scrub_agent_env(&mut cmd);
         // Apply, probe and rollback keep the step environment, the attempt's own `FGOS_SESSION_ID` included; a
         // check (it runs in a checkout, `FGOS_*` already dropped) loses every session id.
-        let keep: &[&str] = if dir.is_some() {
-            &[]
-        } else {
-            &["FGOS_SESSION_ID"]
-        };
-        scrub_session_ids(&mut cmd, keep);
+        scrub_session_ids(&mut cmd, dir.is_none());
         // The calling pane's terminal-host endpoint (`HERDR_*`, the prefix the attempt-intent contract names) is
         // no business of a gate step: a capability probe that sees it reads the caller's pane as its own.
         for name in self
@@ -4695,7 +4690,7 @@ fn run_verb(
         .current_dir(&root);
     scrub_agent_env(&mut cmd);
     if let Some(caller) = bound_caller {
-        scrub_session_ids(&mut cmd, &[]);
+        scrub_session_ids(&mut cmd, false);
         let launcher = fgos_identity::launcher_env(caller, None)
             .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
         cmd.envs(launcher.set);
