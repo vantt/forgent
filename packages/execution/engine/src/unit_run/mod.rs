@@ -7,6 +7,7 @@
 //!
 //! * [`commit_subject`]: the runner's commit subject and the sync subject.
 //! * [`sync`]: what a unit's `syncBase` record says (pure: scope, brief, summary, a sync-only pass).
+//! * [`syntax_check`]: a round's JavaScript writes must parse before the runner commits them.
 //! * [`verify`]: the verify command's verdict and what a loop's `verify` hook is told.
 //! * [`partial_writes`]: did a seat of a writing unit change the worktree before it stopped.
 //! * [`custody`]: a worktree's custody, over the run supervisor's lease.
@@ -46,4 +47,5 @@ pub mod run;
 pub use fgos_execution::run_unit_contract;
 pub mod start;
 pub mod sync;
+pub mod syntax_check;
 pub mod verify;

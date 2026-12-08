@@ -1936,6 +1936,35 @@ mod run_loop {
     }
 
     #[test]
+    fn a_writer_round_with_an_unparsable_script_settles_a_named_refusal_and_commits_nothing() {
+        let repo = Repo::new();
+        let before = repo.head_subject();
+        let host = Host::new(
+            &repo,
+            Some(Port::free()),
+            json!({ "loop": "solo", "params": {} }),
+            Box::new(|seat: &SeatDispatch<'_>| {
+                let tree = PathBuf::from(seat.unit_record["worktree"].as_str().unwrap());
+                fs::write(tree.join("broken.mjs"), "export const a = ;\n").unwrap();
+                passed(&["broken.mjs"])
+            }),
+        );
+        let unit = json!({ "id": "u1", "objective": "add a script", "capability": "code:implement",
+            "writes": ["broken.mjs"], "inputs": [] });
+        let result = run_unit(&host.options(unit), &host).unwrap();
+        assert_eq!(result["outcome"], "policy-refusal", "{result:#}");
+        let producer = &result["results"][0];
+        assert_eq!(producer["refused"]["reason"], "writes-unparsable", "{producer:#}");
+        let detail = producer["refused"]["detail"].as_str().unwrap();
+        assert!(
+            detail.starts_with("broken.mjs: ") && detail.contains("SyntaxError"),
+            "{detail}"
+        );
+        assert!(producer.get("commit").is_none(), "{producer:#}");
+        assert_eq!(repo.head_subject(), before, "nothing was committed");
+    }
+
+    #[test]
     fn every_bind_reads_the_runner_config_with_its_legacy_default_executor_mounted() {
         let repo = Repo::new();
         let mut host: Host<'_, Port> = Host::new(

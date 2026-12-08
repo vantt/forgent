@@ -52,6 +52,7 @@ use super::start::{
     admit_fresh_unit, left_by_dead_controller, load_resumed_unit, random_hex, truthy,
     writes_worktree, HeldCase, RunScope, StartBase, Started,
 };
+use super::syntax_check::unparsable_write;
 use super::sync::{
     effective_write_scope, owes_sync_only_pass, refused_sync_outcome, sync_brief, sync_only_pass,
     sync_summary,
@@ -1989,7 +1990,14 @@ impl<'h, 'c, H: UnitRunHost> Ctx<'h, 'c, H> {
         if !role.read_only && result["outcome"] == "pass" {
             assert_not_cancelled(self.host)?;
             let changed = strs(run_result.pointer("/evidence/changedFiles"));
-            match self.recheck(scope, &changed)? {
+            let gate = match self.recheck(scope, &changed)? {
+                Some(gate) => Some(gate),
+                None => {
+                    let (in_scope, _) = partition_paths(&changed, &role.scope_strings());
+                    unparsable_write(&self.worktree(), &in_scope)
+                }
+            };
+            match gate {
                 Some(gate) => {
                     result.insert("outcome".into(), json!("policy-refusal"));
                     result.insert("refused".into(), gate);
