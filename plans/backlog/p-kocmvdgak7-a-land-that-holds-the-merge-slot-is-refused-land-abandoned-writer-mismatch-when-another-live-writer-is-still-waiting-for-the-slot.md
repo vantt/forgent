@@ -1,7 +1,7 @@
 ---
 id: p-kocmvdgak7
 title: A land that holds the merge slot is refused land-abandoned-writer-mismatch when another live writer is still waiting for the slot
-status: proposed
+status: done
 priority: P1
 area: git
 created: 2026-12-06

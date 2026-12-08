@@ -43,8 +43,6 @@ import {
   resolveConfinementTempRoot,
 } from '../../src/runner/dispatch/confinement/cleanup.mjs';
 import { selfRecord } from '../../src/native/process-identity.mjs';
-import { prepareBwrap, prepareBwrapSync } from '../../src/runner/dispatch/confinement/drivers/bwrap.mjs';
-import { resolveConfinementResources } from '../../src/runner/dispatch/confinement/resources.mjs';
 import { CREDENTIAL_KEEP_MAX_ATTEMPTS, CREDENTIAL_KEEP_MIN_INTERVAL_MS } from '../../src/runner/dispatch/confinement/cleanup.mjs';
 import { rewriteOwnershipMarker } from '../helpers/ownership-marker.mjs';
 
@@ -710,62 +708,6 @@ test('with skipMissing the credential copy leaves out a path that does not exist
     fs.symlinkSync('no-such-target', path.join(w.home, 'dangling'));
     assert.throws(() => copyCredentialFiles(path.join(w.tmp, 'f'), w.home, ['dangling'], { makeError, skipMissing: true }), /"dangling" is missing/);
     assert.throws(() => copyCredentialFiles(path.join(w.tmp, 'g'), w.home, ['../x'], { makeError, skipMissing: true }), { code: 'credential-provisioning' });
-  } finally { w.cleanup(); }
-});
-
-test('prepare hands the write-back target of an opted-in attempt home to the host and never writes it into the home', async () => {
-  const w = workspace();
-  try {
-    writePi(w.home, piDoc(Date.now() + HOUR));
-    const tempRoot = path.join(w.tmp, 'fgos-confinement');
-    const make = (dispatchId, { withWriteBack, attemptId }) => {
-      const resources = resolveConfinementResources({ dispatchId, context: {}, grants: [{ resource: 'private-home', access: 'read-write', scope: 'dispatch' }], backendConfig: { tempRoot } });
-      const plan = { contract: 'confinement-plan.v1', dispatchId, decision: 'execute', coverage: {}, resources };
-      const request = {
-        dispatchId,
-        ...(attemptId ? { attemptId } : {}),
-        executorId: 'omp-bwrap',
-        invocation: { command: 'agent-cli', args: [], env: {}, credentialStore: { use: 'agent-cli', homeEnv: 'AGENT_HOME' } },
-        providerCapacity: {
-          provider: 'xai', accountId: 'acct', credentialSource: piSource(w.home),
-          ...(withWriteBack ? { credentialWriteBack: { runtimeDir: w.runtimeDir } } : {}),
-        },
-        context: { cwd: os.tmpdir(), runDir: path.join(w.tmp, 'run') },
-      };
-      return { plan, request, home: resources[0].hostTarget };
-    };
-    const backend = { id: 'bwrap', type: 'bwrap', config: {} };
-    const markerHasNoTarget = (home) => {
-      const text = fs.readFileSync(path.join(home, OWNERSHIP_MARKER_FILE), 'utf8');
-      assert.equal('credentialWriteBack' in JSON.parse(text), false);
-      assert.equal(text.includes(w.home), false, 'the marker names no login store');
-    };
-
-    const plain = make('disp_plain', { withWriteBack: false, attemptId: 'att-plain' });
-    const preparedPlain = prepareBwrapSync(plain.plan, plain.request, backend);
-    assert.equal(preparedPlain.credentialWriteBack, undefined);
-    markerHasNoTarget(plain.home);
-
-    // A dispatch outside the assignment door is never written back, even when its capacity asks.
-    const doorless = make('disp_doorless', { withWriteBack: true });
-    const preparedDoorless = prepareBwrapSync(doorless.plan, doorless.request, backend);
-    assert.equal(preparedDoorless.credentialWriteBack, undefined);
-    markerHasNoTarget(doorless.home);
-    await preparedDoorless.cleanup();
-
-    const opted = make('disp_opted', { withWriteBack: true, attemptId: 'att-opted' });
-    const preparedOpted = prepareBwrapSync(opted.plan, opted.request, backend);
-    assert.deepEqual(preparedOpted.credentialWriteBack, {
-      provider: 'xai', accountId: 'acct', kind: 'home-files', home: w.home, layout: 'pi-auth-json', runtimeDir: w.runtimeDir,
-    });
-    assert.equal(FAKE_FRAGMENTS.some((f) => JSON.stringify(preparedOpted.credentialWriteBack).includes(f)), false);
-    markerHasNoTarget(opted.home);
-    // The host's own record of the attempt home sits beside it, outside the home, and names the same target.
-    // It names where the attempt's descriptor is, never the target itself: that stays in the descriptor alone.
-    const record = JSON.parse(fs.readFileSync(path.join(path.dirname(opted.home), 'attempt-home.json'), 'utf8'));
-    assert.deepEqual({ attemptId: record.attemptId, home: record.home, launchCommandId: record.launchCommandId }, { attemptId: 'att-opted', home: opted.home, launchCommandId: 'att-opted' });
-    assert.equal(JSON.stringify(record).includes(w.home), false, 'the record names no login store');
-    assert.equal(fs.statSync(path.join(path.dirname(opted.home), 'attempt-home.json')).mode & 0o777, 0o600);
   } finally { w.cleanup(); }
 });
 
@@ -1869,50 +1811,6 @@ test('a refresh-ahead that skips because the entry is unidentified still clears 
     assert.equal(starts.length, 0);
     assert.deepEqual(pendingCopies(w), [], 'the malformed leftover was cleared on the skipped run');
   } finally { w.cleanup(); }
-});
-
-// ---------------------------------------------------------------------------------------------------
-// Codex provisioning fails closed
-// ---------------------------------------------------------------------------------------------------
-
-async function prepareCodexHome(codexHome, dispatchId) {
-  const tempRoot = path.join(os.tmpdir(), `fgos-codex-prov-${process.pid}`);
-  const resources = resolveConfinementResources({ dispatchId, context: {}, grants: [{ resource: 'private-home', access: 'read-write', scope: 'dispatch' }], backendConfig: { tempRoot } });
-  const plan = { contract: 'confinement-plan.v1', dispatchId, decision: 'execute', coverage: {}, resources };
-  const request = {
-    dispatchId,
-    executorId: 'codex-bwrap',
-    invocation: { command: 'agent-cli', args: [], env: {}, credentialStore: { use: 'agent-cli', homeEnv: 'AGENT_HOME' } },
-    providerCapacity: { provider: 'openai', accountId: 'acct', credentialSource: { kind: 'codex-home', home: codexHome } },
-    context: { cwd: os.tmpdir(), runDir: os.tmpdir() },
-  };
-  try {
-    const prepared = await prepareBwrap(plan, request, { id: 'bwrap', type: 'bwrap', config: {} });
-    await prepared.cleanup();
-    return null;
-  } catch (err) {
-    return err;
-  } finally {
-    fs.rmSync(tempRoot, { recursive: true, force: true });
-  }
-}
-
-test('a Codex auth.json that is a symlink leaving the home fails provisioning closed', async () => {
-  const w = workspace();
-  try {
-    const outside = path.join(w.tmp, 'outside.json');
-    fs.writeFileSync(outside, JSON.stringify(codexDoc(Date.now() + HOUR, Date.now())));
-    fs.symlinkSync(outside, path.join(w.home, 'auth.json'));
-    const err = await prepareCodexHome(w.home, 'disp_codex_link');
-    assert.equal(err?.code, 'credential-provisioning');
-    assert.match(err.message, /not a regular file inside the credential home/);
-  } finally { w.cleanup(); }
-});
-
-test('a relative Codex home fails provisioning closed', async () => {
-  const err = await prepareCodexHome('relative/codex-home', 'disp_codex_rel');
-  assert.equal(err?.code, 'credential-provisioning');
-  assert.match(err.message, /needs an absolute "home"/);
 });
 
 test('retained-copy inspection reports torn and over-limit pending copies kept per CLI store', () => {

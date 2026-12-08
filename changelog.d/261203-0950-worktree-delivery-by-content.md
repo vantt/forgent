@@ -1,1 +1,0 @@
-- Changed: `fgos worktree remove` and the land door now remove a clean worktree whose content reached the target under another hash (a squash land), and the refusal names the tip, its tree and the target it compared.

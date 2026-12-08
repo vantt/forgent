@@ -1,7 +1,7 @@
 ---
 id: p-tslryr3buq
 title: Run directories under `.fgos/assignments` are never removed
-status: proposed
+status: done
 priority: P2
 area: workflow
 created: 2026-11-04

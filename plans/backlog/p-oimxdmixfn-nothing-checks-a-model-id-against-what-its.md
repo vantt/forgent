@@ -1,7 +1,7 @@
 ---
 id: p-oimxdmixfn
 title: "Nothing checks a model id against what its transport serves, so a stale standard id fails only at probe time (runner, priority medium; source: `plans/261117-1435-solo-driving-trial/reports/measures-template.md` (phase 1 baseline))"
-status: proposed
+status: done
 priority: P2
 area: executor-model
 created: 2026-11-17
@@ -18,3 +18,5 @@ A check (doctor row or probe, read-only) lists every model cell an executor's in
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+Plan 261205-1653 (2026-12-07): landed in 58d082812c; a read-only doctor row names model ids their CLI does not serve.

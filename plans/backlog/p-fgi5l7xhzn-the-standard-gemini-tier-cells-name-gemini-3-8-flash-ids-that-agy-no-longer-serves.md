@@ -1,7 +1,7 @@
 ---
 id: p-fgi5l7xhzn
 title: The standard gemini tier cells name gemini-3.8-flash ids that agy no longer serves
-status: proposed
+status: done
 priority: P2
 area: runner
 created: 2026-12-01
@@ -19,3 +19,5 @@ Every gemini tier cell in core/config-standard/runner.yaml names a model id that
 # Notes
 
 Related: p-oimxdmixfn (a check that compares tier cells with the transport model list would have caught this before runs failed). The pool also did not fail over to the next member on infra-exec-failed; leads re-ran by hand.
+
+Plan 261205-1653 (2026-12-07): landed in 2fff80fdaf; core/config-standard/runner.yaml names no gemini-3.8-flash id. A live gemini unit on the new ids waits for the quota hold (2026-12-08); the machine-wide ~/.fgos/config.yaml gemini rows are the owner's.

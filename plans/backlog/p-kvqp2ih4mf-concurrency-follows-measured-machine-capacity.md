@@ -1,7 +1,7 @@
 ---
 id: p-kvqp2ih4mf
 title: "How many heads and workers run at once follows the machine's measured capacity, through one capacity gate, not a fixed count (supervision, priority high; source: owner decision that concurrency follows measured capacity, in ds-ipvis4jkpc, 2026-11-26 12:18)"
-status: proposed
+status: done
 priority: P1
 area: supervision
 created: 2026-11-26

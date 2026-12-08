@@ -1,7 +1,7 @@
 ---
 id: p-tgzw6xmsru
 title: 'test/workflow/case-close.test.mjs "concurrent prunes remove each directory once" fails about one run in three, also alone (tests, priority medium; source: lead:S6A, 2026-11-22 17:50)'
-status: proposed
+status: done
 priority: P2
 area: workflow
 created: 2026-11-22

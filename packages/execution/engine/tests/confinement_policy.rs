@@ -1,5 +1,5 @@
 //! Proof of the confinement policy module against the vectors the Node originals recorded
-//! (`packages/execution/contracts/confinement-policy/`, written by `test/golden-recorders/confinement-policy.recorder.mjs`).
+//! (`packages/execution/contracts/confinement-policy/`, a fixed corpus: its recorder and the Node modules it ran are deleted).
 //!
 //! One test per behaviour; each replays every recorded case of that behaviour and reports all that differ at once.
 //! Fixtures are built in a fresh temp directory and `$ROOT` in a vector stands for it.
@@ -723,6 +723,7 @@ fn resolve_input(fixture: &Fixture, input: &Value, lock_template: &str) -> Resol
             assignment_launch_context: context["assignmentLaunchContext"].as_bool() == Some(true),
             launch_command: opt(context, "launchCommand"),
             launch_path: opt(context, "launchPath"),
+            head_key: opt(context, "headKey"),
             launch_cargo_target_dir: opt(context, "launchCargoTargetDir"),
         },
         grants: input["grants"]
@@ -914,6 +915,135 @@ fn a_confined_launch_reads_the_owners_cargo_and_rustup_caches_read_only_and_runs
     assert!(found
         .iter()
         .all(|r| env_of(r).get("ORT_LIB_PATH").is_none()));
+}
+
+/// No existing test proves this: the recorded vectors carry no head role, so they never reach the build directory.
+#[test]
+fn a_head_gets_one_writable_cargo_build_directory_per_role_beside_the_worktrees_never_inside_the_project_state(
+) {
+    let template = mailbox_lock_template();
+    let fixture =
+        Fixture::in_temp_dir(&json!({ "dirs": ["proj/.fgos", "proj/.git", "home/.cache"] }));
+    let root = fixture.root.clone();
+    let head = |dispatch: &str, role: Option<&str>| {
+        let mut context =
+            json!({ "fgosDir": format!("{root}/proj/.fgos"), "assignmentLaunchContext": true });
+        if let Some(role) = role {
+            context["headKey"] = json!(role);
+        }
+        let input = json!({
+            "dispatchId": dispatch,
+            "context": context,
+            "grants": [],
+            "homeDir": format!("{root}/home"),
+            "claudeSocketBase": format!("{root}/sock"),
+        });
+        resolve_confinement_resources(&resolve_input(&fixture, &input, &template))
+            .expect("a build directory never refuses a launch")
+            .into_iter()
+            .find(|r| r.resource == "head-cargo-target")
+    };
+
+    // Writable, on its own path, and cargo is pointed at it (the tracked target-dir names the main `.fgos`).
+    let build = head("attempt-1", Some("supervisor")).expect("a head role has a build directory");
+    let dir = format!("{root}/proj-worktrees/targets/head-supervisor");
+    assert_eq!(build.host_target.as_deref(), Some(&*dir));
+    assert!(build.delivery == "mount" && build.access == "read-write");
+    assert_eq!(
+        serde_json::to_value(&build.env).unwrap(),
+        json!({ "CARGO_TARGET_DIR": dir })
+    );
+    assert!(Path::new(&dir).is_dir());
+
+    // Never under `.fgos`, `.git` or the release, never the owner's or the land door's target.
+    for forbidden in [
+        format!("{root}/proj/.fgos"),
+        format!("{root}/proj/.git"),
+        format!("{root}/home/.local/state/fgos"),
+    ] {
+        assert!(
+            !is_inside_root(&dir, &forbidden),
+            "{dir} is inside {forbidden}"
+        );
+    }
+    assert_ne!(dir, format!("{root}/home/.cache/forgent-cargo-target"));
+    assert_ne!(dir, format!("{root}/proj/.fgos/runtime/land/cargo-target"));
+
+    // Keyed by role, not by attempt: the next attempt gets the same directory, another role its own, a non-head none.
+    let again = head("attempt-2", Some("supervisor")).unwrap();
+    assert_eq!(again.host_target, build.host_target);
+    let other = head("attempt-3", Some("secretary")).unwrap();
+    assert_eq!(
+        other.host_target.as_deref(),
+        Some(&*format!("{root}/proj-worktrees/targets/head-secretary"))
+    );
+    assert!(head("attempt-4", None).is_none());
+    let flattened = head("attempt-5", Some("../escape")).unwrap();
+    assert!(is_inside_root(
+        flattened.host_target.as_deref().unwrap(),
+        &format!("{root}/proj-worktrees/targets")
+    ));
+
+    // A build directory that cannot be made is skipped, never a refused launch: the head still starts without one.
+    // The fixture root is the project's parent (`proj` sits under it) and goes back to its own mode before every
+    // assertion, so a failure never leaves an unwritable directory behind for the rest of the run.
+    #[cfg(unix)]
+    {
+        let parent = fixture.at("");
+        let parent_mode = mode_of(&fs::metadata(&parent).unwrap()) & 0o7777;
+        // Nothing of the chain exists, so making the build directory means creating it under the project's parent.
+        fs::remove_dir_all(fixture.at("proj-worktrees")).unwrap();
+        // Running as root ignores the mode, so the writability case can only be built as an ordinary user.
+        let root_user = std::process::Command::new("id")
+            .arg("-u")
+            .output()
+            .is_ok_and(|out| String::from_utf8_lossy(&out.stdout).trim() == "0");
+        if !root_user {
+            set_mode(&parent, 0o555);
+            let skipped = head("attempt-6", Some("supervisor"));
+            set_mode(&parent, parent_mode);
+            assert!(
+                skipped.is_none(),
+                "an unwritable project parent leaves the head without a build directory, not without a launch"
+            );
+            assert!(
+                !fixture.at("proj-worktrees").exists(),
+                "nothing was made under an unwritable parent"
+            );
+        }
+
+        // `<project>-worktrees` as a symlink is not a real directory, so the head goes without a build directory.
+        let worktrees = fixture.at("proj-worktrees");
+        let real = fixture.at("real-worktrees");
+        make_dirs(&real, 0o755);
+        symlink(&real.to_string_lossy(), &worktrees);
+        assert!(
+            head("attempt-7", Some("supervisor")).is_none(),
+            "a symlinked worktrees directory leaves the head without a build directory, not without a launch"
+        );
+        assert!(
+            !real.join("targets").exists(),
+            "nothing is created through the link"
+        );
+    }
+}
+
+#[test]
+fn the_default_seat_timeout_is_the_standard_runner_timeout() {
+    // `runner.timeoutMs` of the config standard: the one top-level (two-space) `timeoutMs` key of runner.yaml.
+    let standard = fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../core/config-standard/runner.yaml"),
+    )
+    .unwrap();
+    let keys: Vec<&str> = standard
+        .lines()
+        .filter_map(|line| line.strip_prefix("  timeoutMs: "))
+        .collect();
+    assert_eq!(keys.len(), 1, "{keys:?}");
+    assert_eq!(
+        keys[0].trim().parse::<u64>().unwrap(),
+        DEFAULT_SEAT_TIMEOUT_MS
+    );
 }
 
 /// No existing test proves this: the seat target is a new resource of a write seat, never of a read-only one.

@@ -1,0 +1,1 @@
+- Changed: a branch land runs its gates outside the merge slot and holds the slot only to re-read the tip, re-merge, push and publish; other writers wait seconds, not minutes.

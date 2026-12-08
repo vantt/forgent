@@ -1,7 +1,7 @@
 ---
 id: p-3cqqsdefmb
 title: Mapped spawn through Command can lose the exec-error pipe when a mapped slot is held by another thread's descriptor
-status: proposed
+status: done
 priority: P2
 area: process
 created: 2026-12-03

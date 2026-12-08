@@ -1,7 +1,7 @@
 ---
 id: p-ate7pcs23w
 title: "`fgos run` with the claude executor stops at Claude Code's directory-trust prompt even in a trusted repository (runner, priority high)"
-status: proposed
+status: done
 priority: P1
 area: runner
 created: 2026-11-17
@@ -20,3 +20,5 @@ A headless claude seat starts without a trust prompt in a trusted project: eithe
 Migrated from the legacy backlog table. Original status: proposed.
 
 2026-12-03 (supervisor): the same missing trust entry now blocks the hourly independent periodic review (`capability: review`, read-only, sandboxed) on fg-server2. Four runs in a row (05:14 execution-failure, 06:15, 07:16, 08:16 UTC blocked) ended without evidence: the gemini seat hit `provider-limit` and the claude fallback (sonnet) printed "Ignoring 18 permissions.allow entries from .claude/settings.json: this workspace has not been trusted", so every `fgos` read verb was refused for approval. Evidence: `.fgos/assignments/unit-run-1796285803540-025275a4/producer/1-fb2/runs/01/{stderr,stdout}.log`. Until this row is fixed, the periodic review proves nothing about keeper health.
+
+Plan 261205-1653 (2026-12-07): code landed in 0150b67dee (trust seeded in the bwrap private config store). The live no-prompt round waits for a release carrying it to be activated; recorded as named debt in the plan's closing report.
