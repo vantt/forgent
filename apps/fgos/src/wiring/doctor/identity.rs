@@ -643,6 +643,20 @@ mod tests {
     fn the_shared_directory_row_recognises_this_machines_own_events_by_the_state_root_and_spawns_no_ssh_keygen_for_them(
     ) {
         use std::os::unix::fs::PermissionsExt;
+        // The row runs in a child test process whose PATH holds only `git`, so no other test in this
+        // process ever sees the narrowed PATH.
+        if let (Some(state), Some(clone)) = (
+            std::env::var_os("FGOS_TEST_ROW_STATE"),
+            std::env::var_os("FGOS_TEST_ROW_CLONE"),
+        ) {
+            let (passed, text) =
+                message(shared_directory_row(Path::new(&state), Path::new(&clone)));
+            assert!(
+                passed && text.starts_with("0 machine(s), 0 entries") && !text.contains("dropped"),
+                "{text}"
+            );
+            return;
+        }
         let world = temp("shared-world");
         let (state, clone) = (world.join("state"), world.join("clone"));
         fs::create_dir_all(&state).unwrap();
@@ -664,16 +678,27 @@ mod tests {
             .find(|candidate| candidate.is_file())
             .expect("git is on PATH");
         std::os::unix::fs::symlink(git, git_only.join("git")).unwrap();
-        let path = std::env::var_os("PATH");
-        std::env::set_var("PATH", &git_only);
-        let outcome = shared_directory_row(&state, &clone);
-        if let Some(path) = path {
-            std::env::set_var("PATH", path);
-        }
-        let (passed, text) = message(outcome);
+        let test_name = std::thread::current()
+            .name()
+            .expect("test thread is named")
+            .to_string();
+        let child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                test_name.as_str(),
+                "--exact",
+                "--test-threads=1",
+                "--nocapture",
+            ])
+            .env("PATH", &git_only)
+            .env("FGOS_TEST_ROW_STATE", &state)
+            .env("FGOS_TEST_ROW_CLONE", &clone)
+            .output()
+            .unwrap();
         assert!(
-            passed && text.starts_with("0 machine(s), 0 entries") && !text.contains("dropped"),
-            "{text}"
+            child.status.success(),
+            "{}{}",
+            String::from_utf8_lossy(&child.stdout),
+            String::from_utf8_lossy(&child.stderr)
         );
         for stray in ["identity", "tmp"] {
             assert!(
