@@ -6,6 +6,8 @@ priority: P1
 area: unplaced
 created: 2026-12-08
 createdBy: secretary:fgos-3ew2@fg-server2
+planner: head:planner-p-llul5d2tzw
+host: fg-server2-jdp2bv
 ---
 
 # Why
