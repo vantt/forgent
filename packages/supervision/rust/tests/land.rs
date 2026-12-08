@@ -2803,7 +2803,8 @@ fn landing_a_plan_that_turns_done_commits_its_cited_items_as_done_and_the_regene
 }
 
 #[test]
-fn a_plan_land_that_turns_done_commits_only_the_named_paths_and_leaves_untracked_report_siblings_untracked() {
+fn a_plan_land_that_turns_done_commits_only_the_named_paths_and_leaves_untracked_report_siblings_untracked(
+) {
     let f = Fixture::new();
     running_plan_with_items(&f);
     fs::write(f.main.join(PLAN_PATH), plan_with_sources("done", &CITED)).unwrap();
@@ -2822,7 +2823,10 @@ fn a_plan_land_that_turns_done_commits_only_the_named_paths_and_leaves_untracked
     let glob = format!("{reports}/**");
     let out = land_with_index(&f, &lead_paths(&[&glob])).unwrap();
     for path in &files {
-        assert!(out.landed_paths.contains(path), "{path} is named by the glob");
+        assert!(
+            out.landed_paths.contains(path),
+            "{path} is named by the glob"
+        );
         assert_eq!(git(&f.main, &["ls-files", path]).trim(), path);
     }
 }
