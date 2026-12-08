@@ -1,0 +1,1 @@
+- Changed: the doctor's git journal rows count the compaction ledger from directory metadata instead of opening and verifying every entry, so a journal with a large ledger no longer costs a full decode per row; admission, recovery and `fgos git status` still verify every entry and refuse a damaged one.

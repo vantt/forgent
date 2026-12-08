@@ -159,7 +159,8 @@ pub fn journal_facts(repo: &RepoHandle) -> Result<JournalFacts, FactError> {
 }
 
 /// The same facts as counts only (ledger entries and bytes, retained count and bytes, oldest age): no retained
-/// chain is read, so a journal full of finished chains costs the doctor one scan.
+/// chain is read and no ledger entry is opened, so the ledger is counted, not verified; `fgos git compact` and
+/// admission verify it.
 pub fn journal_counts(repo: &RepoHandle) -> Result<JournalFacts, FactError> {
     journal_facts_with(repo, false)
 }
@@ -188,7 +189,12 @@ fn journal_facts_with(repo: &RepoHandle, per_chain: bool) -> Result<JournalFacts
         Err(error) => return Err(plain(error)),
     }
     let journal = Wal::open_existing(repo.common_dir(), wal::OsFileSystem).map_err(plain)?;
-    let scan = journal.scan(crate::wal::WAL_SCAN_BOUND).map_err(plain)?;
+    let scan = if per_chain {
+        journal.scan(crate::wal::WAL_SCAN_BOUND)
+    } else {
+        journal.scan_counts(crate::wal::WAL_SCAN_BOUND)
+    }
+    .map_err(plain)?;
     let now_ms = unix_millis(std::time::SystemTime::now()) as u64;
     let ledger_oldest_at_ms = scan.oldest_ledger.map(|time| unix_millis(time) as u64);
     let mut chains = Vec::new();

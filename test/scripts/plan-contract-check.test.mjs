@@ -12,6 +12,7 @@ import {
   BACKLOG_SOURCE_REQUIRED_FROM,
   FOOTPRINT_REQUIRED_FROM,
   IDENTITY,
+  KEEP_OPEN_REQUIRED_FROM,
   HOST_REFEREE,
   QUESTIONS,
   REFEREE,
@@ -88,6 +89,29 @@ test('a draft plan created on or after the footprint day needs a footprint; an o
   assert.equal(footprintErrors('new-empty').length, 1);
   assert.deepEqual(footprintErrors('new-with'), []);
   assert.deepEqual(footprintErrors('old-bare'), []);
+});
+
+test('a done plan whose closing report names a source row as named debt must list it in keepOpen; older plans and rows outside source are exempt', () => {
+  // The check never read a plan's reports, so no other test covers this.
+  const ROW = 'p-abcdef2345';
+  const OTHER = 'p-bcdefg2345';
+  const done = (created, keepOpen) => planText({ fm: { status: 'done', created, source: `[DISCUSSION.md, ${ROW}]`, keepOpen }, rows: ['| 1 | a | - | `src/a/` | 1 | done |'] });
+  const report = `# Closing\n\n## Rows\n\n- ${ROW} done\n\n## Named debt\n\n- Criterion 5: leftover (${ROW}).\n- unrelated ${OTHER}\n\n## Additions\n\n- ${ROW}\n`;
+  const r = root({
+    unlisted: done(KEEP_OPEN_REQUIRED_FROM), listed: done(KEEP_OPEN_REQUIRED_FROM, `[${ROW}]`),
+    older: done('2026-12-08'), 'outside-source': done(KEEP_OPEN_REQUIRED_FROM),
+    'no-closing-report': done(KEEP_OPEN_REQUIRED_FROM), 'no-heading': done(KEEP_OPEN_REQUIRED_FROM),
+  });
+  const writeReport = (name, file, text) => {
+    fs.mkdirSync(path.join(r, name, 'reports'));
+    fs.writeFileSync(path.join(r, name, 'reports', file), text);
+  };
+  for (const name of ['unlisted', 'listed', 'older']) writeReport(name, 'lead-closing-report.md', report);
+  writeReport('no-heading', 'closing.md', `# Closing\n\n- ${ROW}\n`);
+  writeReport('outside-source', 'closing.md', `## Named debt\n\n- ${OTHER}\n`);
+  const errorsFor = (name) => checkPlanDir(path.join(r, name)).errors;
+  assert.deepEqual(errorsFor('unlisted'), [`reports/lead-closing-report.md names source row ${ROW} under Named debt, but keepOpen does not list it`]);
+  for (const name of ['listed', 'older', 'outside-source', 'no-closing-report', 'no-heading']) assert.deepEqual(errorsFor(name), [], name);
 });
 
 test('a missing key and a missing section are each named', () => {
