@@ -583,6 +583,35 @@ fn a_failing_gate_refuses_and_publishes_nothing() {
 }
 
 #[test]
+fn a_red_check_gate_stops_the_gates_after_it_and_names_its_repair_without_check() {
+    let f = Fixture::new();
+    f.topic("topic", &[("a", "incoming\n")]);
+    let marker = f.temp.join("expensive-gate-ran");
+    let red = "sh -c 'echo needs formatting >&2; exit 1' --check";
+    let cfg = config(vec![
+        gate(red),
+        gate(&format!("touch {}", marker.display())),
+    ]);
+    let refusal = f.land(&branch("topic"), &cfg).unwrap_err();
+    assert_eq!(refusal.code, "land-gate-failed");
+    assert!(refusal.detail.contains(red));
+    assert!(refusal
+        .detail
+        .contains("\nrepair: sh -c 'echo needs formatting >&2; exit 1'"));
+    assert!(!refusal
+        .detail
+        .contains("repair: sh -c 'echo needs formatting >&2; exit 1' --check"));
+    assert!(!marker.exists(), "the expensive gate ran after a red one");
+
+    // A red gate without a `--check` token names no repair.
+    f.topic("topic2", &[("b", "incoming\n")]);
+    let plain = config(vec![gate("echo boom >&2; exit 1")]);
+    let refusal = f.land(&branch("topic2"), &plain).unwrap_err();
+    assert_eq!(refusal.code, "land-gate-failed");
+    assert!(!refusal.detail.contains("repair:"));
+}
+
+#[test]
 fn a_failing_gate_names_its_failing_test_keeps_the_full_log_and_settles_its_own_operation() {
     let f = Fixture::new();
     f.topic("topic", &[("a", "incoming\n")]);

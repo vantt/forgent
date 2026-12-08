@@ -962,6 +962,20 @@ fn ref_name(text: &str) -> Result<RefName, LandRefusal> {
     RefName::parse(text).map_err(|e| refuse("land-request-invalid", format!("{text}: {e}")))
 }
 
+/// The repair for a failing check-mode gate: its configured command with the `--check` argument removed.
+/// A gate without a `--check` token has none.
+fn check_repair_command(run: &str) -> Option<String> {
+    if !run.split_whitespace().any(|t| t == "--check") {
+        return None;
+    }
+    Some(
+        run.split_whitespace()
+            .filter(|t| *t != "--check")
+            .collect::<Vec<_>>()
+            .join(" "),
+    )
+}
+
 fn shell_quote(text: &str) -> String {
     format!("'{}'", text.replace('\'', "'\\''"))
 }
@@ -1711,7 +1725,14 @@ impl Lander<'_> {
                 .replace("{plans}", &quoted_plans)
                 .replace("{base}", &quoted_base)
                 .replace("{crates}", &quoted_crates);
-            let output = self.run_logged(cwd, &command, &gate.run, id, "land-gate-failed")?;
+            let output = self
+                .run_logged(cwd, &command, &gate.run, id, "land-gate-failed")
+                .map_err(|mut refusal| {
+                    if let Some(repair) = check_repair_command(&gate.run) {
+                        refusal.detail = format!("{}\nrepair: {repair}", refusal.detail);
+                    }
+                    refusal
+                })?;
             passed.reports.extend(
                 output
                     .lines()

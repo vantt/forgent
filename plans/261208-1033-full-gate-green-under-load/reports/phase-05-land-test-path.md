@@ -91,3 +91,18 @@ Cause chain, read from source. The test passes in this confined worktree (1 pass
 Isolation: dispatch_subs/tests.rs has no HOME or global-config helper. The only existing one is `hermetic` in apps/fgos/src/wiring/unit_run_host/tests/run_unit.rs:34, which re-runs the test in a child process with a scratch HOME. It is `pub(super)` to that module and tied to a bwrap/git scratch. In-process `set_var("HOME")` would race parallel tests. Reaching `hermetic` needs a write outside this scope; a second helper was forbidden.
 
 needsWrites: apps/fgos/src/wiring/unit_run_host/tests/run_unit.rs (line 34, visibility) and apps/fgos/src/wiring/unit_run_host/tests/mod.rs (re-export to dispatch_subs tests).
+
+## Criterion 14: a red check gate names its repair
+
+Problem: a land refused 35 minutes into the gates because `cargo fmt --all --check` was red, and the operator learned the repair only after reading the log.
+
+Design (`packages/supervision/rust/src/land.rs`, `run_gates` and `check_repair_command`):
+
+- `land.gates` already run in config order and stop at the first red one; the cheap-first order is set in `.fgos/config.yaml` by a later phase. The census is regenerated before gates, so it is not a gate concern.
+- When a gate fails and its configured `run` text has `--check` as a whole whitespace-separated argument, the `land-gate-failed` detail gains a last line `repair: <the same command with the --check token removed>` (`cargo fmt --all --check` gives `cargo fmt --all`). A gate without that token gets no repair line.
+- Why no config key, verb or `Gate` field: the criterion forbids a new mechanism. The repair is derived from the gate itself, so the configured command stays the one source and no command name is hardcoded in the door. The comparison is on the configured `run` text, before placeholder substitution.
+- `land-test-unrunnable` behaviour is unchanged.
+
+Proof: `a_red_check_gate_stops_the_gates_after_it_and_names_its_repair_without_check` in `packages/supervision/rust/tests/land.rs` (a red `--check` gate, then a gate that writes a marker: refused `land-gate-failed`, detail names the gate and the repair without `--check`, marker absent; a red gate without `--check` names no repair).
+
+Counts: `cargo test -p fgos-supervision --test land`: 148 passed, 0 failed, 0 ignored (147 before plus the new test). `cargo fmt -p fgos-supervision`: clean.
