@@ -1,7 +1,7 @@
 ---
 id: p-g3btj3bpqc
 title: "fgctl init or repair in a scratch clone or fixture installs live per-project watcher and mailbox timers that wake supervisor heads (packaging-distribution, priority high; source: lead:S6A canary, 2026-11-22 20:25)"
-status: done
+status: proposed
 priority: P1
 area: packaging-distribution
 created: 2026-11-22
@@ -18,5 +18,3 @@ A scratch clone, a canary or a fixture can be onboarded without arming live time
 # Notes
 
 Related: p-ces4w7vbsi (target reaping), p-6sd4fslxv7 (landed worktree removal).
-
-2026-12-08: done on the integration branch `stabilize-install-and-other-projects/w1` in fbaef87698 and a326d8bdbb. The `fgctl init` fixtures pin `watcher.enabled: false` and `mailbox.crossMachine.enabled: false` in the fixture's own global config, so a scratch clone arms no timer. New doctor row `stranded-timer-units` warns about an fgOS timer unit whose project directory is gone; its fix removes only units that carry an fgOS marker. The fixture's live unit `fgos-watcher-e2b8b5cc.timer` on fg-server is removed by `fgos doctor --fix --only stranded-timer-units` once that machine runs the new release (not run from here).
