@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "44a1e2f785300bfd3d3d64544151385f27ecaf91c1dc7eee506dfb154516e54f",
+  "payloadDigest": "80a563fc639fb23faac7cf46d7499878165e51f40728633021218f5ea921f673",
   "files": {
     ".githooks/pre-commit": "d8422a4ae9940f3a245a465483cfdbe73a679b66447de11ab034c312c2d4a77f",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -56,7 +56,7 @@
     "apps/fgos/src/wiring/doctor/execution.rs": "c582d7dd2dc1593eb10ea8cc0b5efb891c63007115dd48c230b1c6010a978b63",
     "apps/fgos/src/wiring/doctor/git.rs": "34e6beb21b934b7cd209aa2bfdbf643382ec4c189cc71b5685011b01d5ab0993",
     "apps/fgos/src/wiring/doctor/holder_lock.rs": "2a6d8f4513a042d4178cad1942782b63b4445ae558b6018dcdc8c93c80dfaff6",
-    "apps/fgos/src/wiring/doctor/identity.rs": "c6236fefe4d67241f5c65399aff4cde8e1dd0472ae5cbe31d05c8a07c38e9f59",
+    "apps/fgos/src/wiring/doctor/identity.rs": "160351e3f3388c98d670e73ec3cc9a3a30bbe11fcc850ee04ce81cf0e4144fa3",
     "apps/fgos/src/wiring/doctor/mailbox.rs": "362945f1702458ee39e36f1ccba3b103d553327ed468f4b28f1cfb371c6a6119",
     "apps/fgos/src/wiring/doctor/mod.rs": "29a0059571add45dcd561b0eaa1decdea917603e6996a8cfc46d667b1392ed89",
     "apps/fgos/src/wiring/doctor/observe.rs": "a91f721e558e5378a5bc305c8aaf617b2859fe3234088e66bcc20df06ae0741c",
@@ -200,7 +200,7 @@
     "core/skills/fgos-fanout/references/wave-dispatch-mechanics.md": "f07268489e1a9645b2e4b6fc6cb78ad7d0b53f808a0bb996be85cdd42cec250e",
     "core/skills/fgos-group-thinking/SKILL.md": "0d41ab5a3cb8680bdfe0ad0ad7a53c99debe0e5edc2de34857d3c6b1bc10d814",
     "core/skills/fgos-indexing/SKILL.md": "fdfbe78a25b7119e9dd82f30e03dc2cd41dfe44ce537a6978a3199ad78bc9772",
-    "core/skills/fgos-lead/SKILL.md": "de4b5bbf07f3d029bbba634bc80241843883b79f497bf7825d8f544590911eaf",
+    "core/skills/fgos-lead/SKILL.md": "22b5b1a37787efec1f9acc9d204905e96a49b2bf8e0d28ba9c3c7b06f60c8e6b",
     "core/skills/fgos-lock-fence/SKILL.md": "fd6ce6121bc8605162df2b1556b651e16a70aeb0c0404b81d6cbaa6ff0df0398",
     "core/skills/fgos-researching/SKILL.md": "54f1faa62eca2a691bfa807ac564f030701156455125757f74e5c33f3b1bfdd1",
     "core/skills/fgos-routing/SKILL.md": "45374f9ac15c9198783f22790352718d620f7182f04e5ca94055eda995989142",
