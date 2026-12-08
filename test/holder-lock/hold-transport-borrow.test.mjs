@@ -76,10 +76,10 @@ test('sync borrow returns exit, stdout and stderr like the POSIX shape and remov
 test('a timeout sends a cancel and the borrow returns the helper answer', () => {
   const hold = makeHold();
   try {
-    const started = Date.now();
     const answer = borrowSync(hold, { ...node('setInterval(() => {}, 1000)'), timeoutMs: 300 }, { killWaitMs: 2000 });
-    assert.ok(Date.now() - started < 3000, 'the cancel ended the child');
+    // The child never ends on its own, so an answer at all means the cancel ended it.
     assert.equal(answer.result.exit, 1);
+    assert.equal(answer.result.error, undefined, 'the cancel ended the child, nothing was left to force');
   } finally {
     endHold(hold);
   }
@@ -121,17 +121,17 @@ test('async borrow is ChildProcess-shaped: pid, streams, spawn, exit, close, kil
   }
 });
 
-test('kill() cancels a blocked child within a second', async () => {
+test('kill() cancels a blocked child and reports it ended, not forced', async () => {
   const hold = makeHold();
   try {
-    const child = borrowAsync(hold, node('setInterval(() => {}, 1000)'), { killWaitMs: 2000, onResult: () => {} });
-    const started = Date.now();
+    const results = [];
+    const child = borrowAsync(hold, node('setInterval(() => {}, 1000)'), { killWaitMs: 2000, onResult: (r) => results.push(r) });
     child.stdout.resume();
     child.stderr.resume();
     assert.equal(child.kill(), true);
     const code = await new Promise((resolve) => child.on('close', (c) => resolve(c)));
-    assert.ok(Date.now() - started < 1000, `cancelled in ${Date.now() - started} ms`);
     assert.equal(code, 1);
+    assert.equal(results[0]?.error, undefined, 'the cancel ended the child, nothing was left to force');
     assert.equal(child.kill(), false, 'kill after the end does nothing');
   } finally {
     endHold(hold);

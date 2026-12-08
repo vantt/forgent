@@ -140,8 +140,15 @@ fn probes_are_shared_and_never_obstruct_each_other() {
 }
 
 #[cfg(target_os = "linux")]
-fn gone(pid: u32) -> bool {
-    matches!(observe(ProcId(pid)), Observed::Absent | Observed::Zombie)
+fn gone(pid: u32, start_time: &str) -> bool {
+    // The process the gate was is gone when its pid is absent, a zombie, or
+    // taken by a newer process (another start time): the same judgement the
+    // predecessor rule makes, so a reused pid is never read as the gate.
+    match observe(ProcId(pid)) {
+        Observed::Absent | Observed::Zombie => true,
+        Observed::Live { start_time: now } => now != start_time,
+        Observed::Unreadable(_) => false,
+    }
 }
 
 /// predecessor-check: the holder dies with its declared gate alive; the next
@@ -158,13 +165,19 @@ fn predecessor_gate_is_killed_before_the_next_holder_proceeds() {
         let ready = dir.join(format!("ready-{round}"));
         let mut holder = spawn_role("gate-holder", &res.path, &ready, "");
         let gate: u32 = wait_ready(&ready, &mut holder).parse().unwrap();
-        assert!(!gone(gate), "gate must be running before the holder dies");
+        let gate_started = identity_of(ProcId(gate))
+            .expect("gate must be running before the holder dies")
+            .start_time;
+        assert!(
+            !gone(gate, &gate_started),
+            "gate must be running before the holder dies"
+        );
         kill_and_reap(&mut holder);
         let started = Instant::now();
         let handle = acquired(acquire(&res, Mode::Ex, Wait::Ms(5000), 2000));
         let took = started.elapsed();
         assert!(
-            gone(gate),
+            gone(gate, &gate_started),
             "round {round}: acquired while the gate {gate} was still alive"
         );
         assert!(
