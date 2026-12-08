@@ -827,6 +827,26 @@ test('a run fails when a stray cannot be stopped, and names the process with a n
   }
 });
 
+// The watchdog polls the process table by spawning `ps`; a child that inherited the run's temp roots would be
+// counted as a stray of the run while it is still alive.
+test("the run's watchdog does not carry the run's temp roots into the processes it spawns", () => {
+  const base = tempBase();
+  const seen = path.join(base, 'watchdog-env.json');
+  const preload = path.join(base, 'record-watchdog-env.mjs');
+  const watchdogPath = fileURLToPath(new URL('../../scripts/lib/test-file-watchdog.mjs', import.meta.url));
+  fs.writeFileSync(preload, `import fs from 'node:fs';\nif (process.argv[1] === ${JSON.stringify(watchdogPath)}) fs.writeFileSync(${JSON.stringify(seen)}, JSON.stringify({ tmp: process.env.TMPDIR ?? null, fixture: process.env.FGOS_TEST_FIXTURE_ROOT ?? null }));\n`);
+  const result = runSelectedTests(['a.test.mjs'], {
+    cwd: base,
+    env: { ...process.env, TMPDIR: base, NODE_OPTIONS: `--import=${pathToFileURL(preload).href}` },
+    log: () => {},
+    watchdog: true,
+    spawn: () => ({ status: 0 }),
+  });
+  assert.deepEqual(JSON.parse(fs.readFileSync(seen, 'utf8')), { tmp: null, fixture: null });
+  assert.deepEqual(result.strayProcesses, []);
+  fs.rmSync(base, { recursive: true, force: true });
+});
+
 // Without a time limit one hung file holds the run for hours; there is no safe way to run on, so no test starts.
 test('a run refuses before running any test when the per-file time limit cannot start', () => {
   const base = tempBase();

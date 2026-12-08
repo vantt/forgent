@@ -424,7 +424,9 @@ function startFileWatchdog({ files, env, fileTimeoutMs, pollMs, tempDir, cleanDi
   const child = spawnAsync(
     process.execPath,
     [WATCHDOG_PATH, `--parent=${process.pid}`, `--parent-record=${JSON.stringify(parentRecord)}`, `--poll-ms=${pollMs}`, `--limits=${limitsFile}`, `--out=${outFile}`, `--clean=${JSON.stringify(cleanDirs)}`, `--repo=${repo}`],
-    { env, stdio: ['ignore', 'ignore', 'inherit'] },
+    // Without the run's temp roots: the `ps` it spawns on every poll inherits its environment, and a child that carried
+    // them would be a stray of the run for as long as it lives.
+    { env: Object.fromEntries(Object.entries(env).filter(([key]) => !STRAY_ENV_KEYS.includes(key))), stdio: ['ignore', 'ignore', 'inherit'] },
   );
   child.on('error', (err) => log(`run-tests: warning: per-file time limit not running: ${err.message}`));
   // A line the watchdog is still writing does not parse yet; it is read again at the next look.
