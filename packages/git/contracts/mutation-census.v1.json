@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "c014750cd40cb1f714b0d9144f64c17a382868c208fc1bb3942c6a51829b7564",
+  "payloadDigest": "312321a94d8243d4a51a06e7a25b321aa188e5f6dd2a72c45484bd45ac66b671",
   "files": {
     ".githooks/pre-commit": "d8422a4ae9940f3a245a465483cfdbe73a679b66447de11ab034c312c2d4a77f",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -139,7 +139,7 @@
     "apps/fgos/tests/authority.rs": "036d5516e45ae4f84c66b82236c7910da58c031dc0d5e6db2e453b38f9a45694",
     "apps/fgos/tests/authority_check.rs": "c150b598f717cc4709877f86dc87736d4231c1bec95950abb8ac7e3b295b23b7",
     "apps/fgos/tests/backlog_add.rs": "52a48b76c535bd529a1a531b03b9fcc3193e6705410a270a1bfc61422ca9201b",
-    "apps/fgos/tests/cli_tests.rs": "264c542acee6499be4328ff3ab5bea10b8aa87d0676f73d91e5c59ee3daf779e",
+    "apps/fgos/tests/cli_tests.rs": "87e2069fbd4e45207ba476a4994d628c57b967f5809337e8ed2d46e7b30f5cd7",
     "apps/fgos/tests/context_engine.rs": "d16462021b544c194ca070a3af2ad0a03cfeafda36fc63a70bd1ed9170197aa0",
     "apps/fgos/tests/doc_locate.rs": "96f6b44203e68a196cddac862580f335317265d316b111625c9736e8dbdeacc1",
     "apps/fgos/tests/driving_definitions.rs": "5d42c24188b642cf09b9996f35bb1ea6e03717405b74fb4c0bd236b5b9621004",
@@ -917,11 +917,11 @@
     "packages/identity/rust/src/pins.rs": "8a76ca414a538e2f1f0018add8038f48c646cfa473ecdf07c4256ab464dcb60a",
     "packages/identity/rust/src/proc_tree.rs": "ab974545b492872403ba8bd3e12fd7a138385d27b31ee70a37acb81b187b5a6c",
     "packages/identity/rust/src/project.rs": "90724873956b2f66278ebe2f2a5ad61049169e60ee213a83cacc0d5d0a570524",
-    "packages/identity/rust/src/provider.rs": "3b0c677425d4baf9f757a7ac99aca8a45c9259cd6a9385df3fbedfbf24fc7c7d",
+    "packages/identity/rust/src/provider.rs": "73b7ebdac513e98b8f9dfc1b56335a1e130d06f33040bf82d25ea1a9074f712a",
     "packages/identity/rust/src/refusal.rs": "a3b412baddd1a6258a2110b56c7471bf9ef3832044f8f76761f2a345f82c4e14",
     "packages/identity/rust/src/resolve.rs": "bc07793e6c3a50d53e0331b310b0d461115f9b0aa9d7347e54506672510af9c1",
     "packages/identity/rust/src/session.rs": "c47d0ee2bc070e02979f702a17031d48799867de27dd0688c74d6477a255c5a2",
-    "packages/identity/rust/src/shared.rs": "24267221ffdb0a6add0213a43d972e44f57f4b832245cfae1d90f533147ac6c0",
+    "packages/identity/rust/src/shared.rs": "2e7c5be0e6417c018969e51801960cd51ea7192eed3d96b72f601004a1d84319",
     "packages/identity/rust/src/signing.rs": "cb696691d022fef641ff4bf5a02b129855b03462bf84a630287114f375150a7a",
     "packages/identity/rust/src/text.rs": "fb2e8ed8e9afbd63b8a074db59073d01d31ccffce59a538860133e799dd01440",
     "packages/identity/rust/tests/attempt_writer_id.rs": "4379502e1aef260e9f08c09e892b9dfe4a741528751aea8c340e76aadaf55b81",
@@ -933,7 +933,7 @@
     "packages/identity/rust/tests/project.rs": "f508dc303d927f017032ff1ded282d14fd2396606c2b7a6861addc439cbb5b49",
     "packages/identity/rust/tests/register_current.rs": "715ac8896bea8269feb71cd4650e8e514ad992ff904487f0ac22ad79d065f63e",
     "packages/identity/rust/tests/session.rs": "69e4a8c2d13e73748b54ae78d1344daad1cefa355d04e3775b7c7a8cb803e8d1",
-    "packages/identity/rust/tests/shared.rs": "564cbb8ca946ad6650abac0a783bef462c851d8d079cff57a36d04f14f2f632b",
+    "packages/identity/rust/tests/shared.rs": "bac48999c9f042e61c97181f38427b271cd90c9f70f0b15876929ac600744167",
     "packages/identity/rust/tests/signing.rs": "93b2f1cd993725e7be66cdb6d8ffc1c089e9f45c4c67fea2de05dcce78ade280",
     "packages/mailbox/rust/core/src/ack.rs": "5c615c9e7270d59b275a7aa74902b84c2d3784409fcb94ea32b667d39691cb11",
     "packages/mailbox/rust/core/src/counters.rs": "5a59a9908258111382df32952d8c77d5c62bcf71bdbc0cee917eaba3a3520973",
@@ -2518,105 +2518,105 @@
     },
     {
       "path": "apps/fgos/tests/cli_tests.rs",
-      "line": 2154,
+      "line": 2166,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"
     },
     {
       "path": "apps/fgos/tests/cli_tests.rs",
-      "line": 2436,
+      "line": 2448,
       "spawn": "Command::new",
       "binary": "/usr/bin/git",
       "class": "rust-test"
     },
     {
       "path": "apps/fgos/tests/cli_tests.rs",
-      "line": 3068,
+      "line": 3080,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"
     },
     {
       "path": "apps/fgos/tests/cli_tests.rs",
-      "line": 3143,
+      "line": 3155,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"
     },
     {
       "path": "apps/fgos/tests/cli_tests.rs",
-      "line": 3554,
+      "line": 3566,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"
     },
     {
       "path": "apps/fgos/tests/cli_tests.rs",
-      "line": 3626,
+      "line": 3638,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"
     },
     {
       "path": "apps/fgos/tests/cli_tests.rs",
-      "line": 3867,
+      "line": 3879,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"
     },
     {
       "path": "apps/fgos/tests/cli_tests.rs",
-      "line": 3988,
+      "line": 4000,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"
     },
     {
       "path": "apps/fgos/tests/cli_tests.rs",
-      "line": 4076,
+      "line": 4088,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"
     },
     {
       "path": "apps/fgos/tests/cli_tests.rs",
-      "line": 4576,
+      "line": 4588,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"
     },
     {
       "path": "apps/fgos/tests/cli_tests.rs",
-      "line": 4611,
+      "line": 4623,
       "spawn": "Command::new",
       "binary": "? self.host of command",
       "class": "rust-test"
     },
     {
       "path": "apps/fgos/tests/cli_tests.rs",
-      "line": 5486,
+      "line": 5498,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"
     },
     {
       "path": "apps/fgos/tests/cli_tests.rs",
-      "line": 6207,
+      "line": 6219,
       "spawn": "Command::new",
       "binary": "(env CARGO)",
       "class": "rust-test"
     },
     {
       "path": "apps/fgos/tests/cli_tests.rs",
-      "line": 6313,
+      "line": 6325,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"
     },
     {
       "path": "apps/fgos/tests/cli_tests.rs",
-      "line": 6340,
+      "line": 6352,
       "spawn": "Command::new",
       "binary": "sh",
       "class": "rust-test"
