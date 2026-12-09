@@ -1,7 +1,7 @@
 ---
 id: p-llul5d2tzw
 title: "The full gate is never green in one run: tests that pass alone fail under full-suite load, and each run costs 35 minutes (tests, priority high)"
-status: proposed
+status: done
 priority: P1
 area: unplaced
 created: 2026-12-08

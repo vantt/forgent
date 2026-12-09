@@ -1,7 +1,7 @@
 ---
 id: p-5d2e1c9a
 title: 18 tests fail on a clean main on a machine whose umask is 002
-status: proposed
+status: done
 priority: P3
 area: packaging-distribution
 created: 2026-10-22

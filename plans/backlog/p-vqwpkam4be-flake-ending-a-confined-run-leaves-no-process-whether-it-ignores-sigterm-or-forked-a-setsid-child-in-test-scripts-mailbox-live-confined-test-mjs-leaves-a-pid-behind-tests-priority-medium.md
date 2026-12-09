@@ -1,7 +1,7 @@
 ---
 id: p-vqwpkam4be
 title: "Flake: \"ending a confined run leaves no process, whether it ignores SIGTERM or forked a setsid child\" in test/scripts/mailbox-live-confined.test.mjs leaves a pid behind (tests, priority medium)"
-status: proposed
+status: done
 priority: P2
 area: agent-mailbox
 created: 2026-12-07

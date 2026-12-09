@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "A full gate that is green in one run: fix or bound every test that fails only under full-suite load, a clean gate environment, cheap refusals before the gate, and a lead close step that makes a branch land-ready"
-status: running
+status: done
 priority: P1
 blockedBy: []
 base: 567e1765023955ad8b03d8f23cc4695d316a1bf3
@@ -197,7 +197,7 @@ No new component, door or contract: every change extends an existing owner in pl
 | 7 | [a writer unit cannot pass with unparsable source](phase-07-unit-pass-syntax.md) | - | packages/execution/engine/src/unit_run/**, packages/execution/engine/tests/unit_run.rs | 1 | done |
 | 8 | [lead close step makes a branch land-ready](phase-08-lead-close-step.md) | - | core/skills/fgos-lead/**, `domains/coding/AGENTS.md`, `.agents/skills/fgos-lead/SKILL.md`, `plugins/fgOS/skills/fgos-lead/SKILL.md` | 1 | done |
 | 9 | [backlog reconciliation green](phase-09-backlog-reconciliation.md) | - | docs/history/backlog-execution-reconciliation/RECONCILIATION.md | 1 | done |
-| 10 | [integrate, two green gates, measure and close](phase-10-integrate-and-close.md) | 1, 2, 3, 4, 5, 6, 7, 8, 9 | plans/261208-1033-full-gate-green-under-load/**, changelog.d/261208-1033-full-gate-green-under-load.md, `.fgos/config.yaml`, `packages/git/contracts/mutation-census.v1.json`, `packages/host-runtime/contracts/command-routes.json`, `packages/host-runtime/contracts/command-manifest.json` | 2 | running |
+| 10 | [integrate, two green gates, measure and close](phase-10-integrate-and-close.md) | 1, 2, 3, 4, 5, 6, 7, 8, 9 | plans/261208-1033-full-gate-green-under-load/**, changelog.d/261208-1033-full-gate-green-under-load.md, `.fgos/config.yaml`, `packages/git/contracts/mutation-census.v1.json`, `packages/host-runtime/contracts/command-routes.json`, `packages/host-runtime/contracts/command-manifest.json` | 2 | done |
 
 Footprints were checked with `fgos resource-check --plan` and `--portfolio` before `ready` (results in
 `reports/resource-check.txt`). Phase 1's split files go under the new `test/runner/loop/` directory so they never overlap phase 6's `test/runner/dispatch.test.mjs`.

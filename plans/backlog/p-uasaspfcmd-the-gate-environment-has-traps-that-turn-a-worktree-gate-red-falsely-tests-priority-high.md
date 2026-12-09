@@ -1,7 +1,7 @@
 ---
 id: p-uasaspfcmd
 title: The gate environment has traps that turn a worktree gate red falsely (tests, priority high)
-status: proposed
+status: done
 priority: P1
 area: unplaced
 created: 2026-12-08

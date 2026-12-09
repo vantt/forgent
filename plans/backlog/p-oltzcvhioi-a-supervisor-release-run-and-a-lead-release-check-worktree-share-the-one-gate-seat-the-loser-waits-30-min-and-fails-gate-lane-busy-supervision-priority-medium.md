@@ -1,7 +1,7 @@
 ---
 id: p-oltzcvhioi
 title: A supervisor release run and a lead release check --worktree share the one gate seat; the loser waits 30 min and fails gate-lane-busy (supervision, priority medium)
-status: proposed
+status: done
 priority: P2
 area: supervision
 created: 2026-12-07
