@@ -217,7 +217,7 @@ fn compute_discussions(
             continue;
         }
         let unit = &summary.body;
-        let workflow_key = unit["workflow"]["runId"]
+        let workflow_key = unit["workflow"]["caseId"]
             .as_str()
             .unwrap_or("unlinked")
             .to_owned();

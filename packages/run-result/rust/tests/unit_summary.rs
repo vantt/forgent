@@ -144,7 +144,7 @@ fn seat(role: &str, kind: &str, choice: Option<&str>) -> Value {
 fn unit(id: &str, choices: &[Option<&str>]) -> Value {
     json!({
         "contract": {"id": "unit-summary", "version": 2}, "unitRunId": id,
-        "workflow": {"caseId": "workflow-synthetic", "runId": "workflow-synthetic", "activity": "discuss", "reservationId": null},
+        "workflow": {"caseId": "workflow-synthetic","activity": "discuss", "reservationId": null},
         "pattern": "panel", "capability": "analysis", "outcome": "pass",
         "startedAt": "2026-10-05T12:00:00.000Z", "settledAt": "2026-10-05T12:01:00.000Z",
         "seats": choices.iter().enumerate().map(|(i, choice)| seat(&format!("member-{}", i + 1), "panelist", *choice)).collect::<Vec<_>>(),
