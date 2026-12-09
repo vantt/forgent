@@ -1,7 +1,7 @@
 ---
 id: ds-y7ux45gnzk
 title: "Throwaway probe: a confined shaper records an owner question (live proof of plan 261208-1813)"
-status: paused
+status: withdrawn
 source:
   - p-a6uqmeqbvs
 created: 2026-12-09

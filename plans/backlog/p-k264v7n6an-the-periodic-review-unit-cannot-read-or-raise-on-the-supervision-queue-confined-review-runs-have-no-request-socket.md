@@ -1,7 +1,7 @@
 ---
 id: p-k264v7n6an
 title: "The periodic review unit cannot read or raise on the supervision queue: confined review runs have no request socket"
-status: proposed
+status: done
 priority: P1
 area: supervision
 created: 2026-12-01

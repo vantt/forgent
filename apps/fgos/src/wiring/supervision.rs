@@ -5901,7 +5901,10 @@ mod tests {
         assert_eq!(parsed_single["outcome"], "pass");
         assert_eq!(parsed_single["unitRunId"], "unit-run-single");
 
-        assert_eq!(run_answer("stderr only\n{\"status\": \"starting\"}\n"), None);
+        assert_eq!(
+            run_answer("stderr only\n{\"status\": \"starting\"}\n"),
+            None
+        );
         assert_eq!(run_answer(""), None);
     }
 
