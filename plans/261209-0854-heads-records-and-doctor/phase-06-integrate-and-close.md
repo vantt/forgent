@@ -11,12 +11,12 @@ own phase (design principle 8).
   stays proposed until the three record rows land, per its notes).
 - `plans/261207-1719-speed-stability-umbrella/plan.md` (cites p-eiwz6yypdg): read only.
 - `plans/261208-1033-full-gate-green-under-load/reports/lead-261209-0620-closing-report.md`: it marked p-oltzcvhioi
-  `done` for the holder half only; read only.
+  `done` for the holder half only; read only. Its remainder is p-lyyymkebsf.
 
 ## Footprint
 
 `plans/261209-0854-heads-records-and-doctor/reports/closing.md` and the row files
-`plans/backlog/p-oltzcvhioi-*.md`, `p-i3wtdpfeyk-*.md`, `p-eyasteoo6w-*.md`, `p-dy7wrhz5vr-*.md`, `p-pjg5arkr7q-*.md`,
+`plans/backlog/p-lyyymkebsf-*.md`, `p-i3wtdpfeyk-*.md`, `p-eyasteoo6w-*.md`, `p-dy7wrhz5vr-*.md`, `p-pjg5arkr7q-*.md`,
 `p-24dxhwq7zr-*.md`, `p-lkbkcthzmi-*.md`, `p-eiwz6yypdg-*.md`, `p-u4gmg3dqfx-*.md`.
 
 ## Steps
@@ -28,8 +28,7 @@ own phase (design principle 8).
    plan's criterion 11 requires.
 3. Write `reports/closing.md` with a row-by-row table (row, disposition, fixing commit or evidence) and a
    `## Named debt` section that lists, by backlog id, every source row that stays open: p-eiwz6yypdg unless doctor
-   reached 12 s, p-u4gmg3dqfx (the program board and the two drafts), p-oltzcvhioi if phase 3 was not landed (the row file then goes back to `proposed` with a note naming
-   the unbuilt half). Add the
+   reached 12 s, p-u4gmg3dqfx (the program board and the two drafts), p-lyyymkebsf if phase 3 was not landed. Add the
    same ids to `keepOpen` before the plan goes `done` (the check fails a `done` plan whose named debt is not listed).
    Dispositions to write: p-i3wtdpfeyk `done`, evidence commits `d06b613b3a` and `ee455dd153` and the two tests named
    in the plan's Prior art; p-eyasteoo6w, p-dy7wrhz5vr, p-pjg5arkr7q `done` citing phase 1's commit;
@@ -37,8 +36,8 @@ own phase (design principle 8).
    phase 2's report; then re-read p-24dxhwq7zr and either close it or note what remains of it.
 4. The umbrella still cites p-eiwz6yypdg, so its closing land could close a row this plan keeps open. Do not edit
    that plan: raise one coordination-help (Host steps) asking the supervisor to tell its lead that this plan's closing
-   report is authoritative for that row. For p-oltzcvhioi, already `done` on the row, add the phase 3 commit and
-   test as the evidence for the yield half.
+   report is authoritative for that row. Close p-lyyymkebsf `done` citing phase 3's commit
+   and test; p-oltzcvhioi is already `done` and is not edited.
 5. The lead runs `fgos land` once at the checkpoint with phase code, reports, row edits and `status: done` together.
 6. Pass condition: after the land `rg '^status:' plans/backlog/p-eiwz6yypdg-*.md plans/backlog/p-u4gmg3dqfx-*.md`
    still shows `proposed` (the kept rows), and the closed rows no longer do.

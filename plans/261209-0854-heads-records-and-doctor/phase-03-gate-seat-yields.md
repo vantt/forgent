@@ -1,6 +1,6 @@
 # Phase 3: A release run yields the gate seat to a waiting lead check
 
-Row: p-oltzcvhioi (remainder). Criterion 6 (debt-ok). Wave 2: shares `head_request.rs` with other active plans.
+Row: p-lyyymkebsf (the remainder of p-oltzcvhioi). Criterion 6 (debt-ok). Wave 2: shares `head_request.rs` with other active plans.
 Capability: `code:implement`.
 
 ## Inputs

@@ -2,6 +2,7 @@
 contract: plan-v1
 title: "Heads, records and doctor: a release run yields the gate seat to a waiting lead check, attempt records say why they failed and what they re-ran, the rotation cost is measured, doctor gets faster, and every plan is readable by the supervisor"
 status: draft
+base: 8f918fca3baa90cbfd55ed9ff0f86765e52f9a9d
 priority: P2
 blockedBy: []
 keepOpen:
@@ -46,7 +47,7 @@ footprint:
   - plans/261113-0124-docos-retrospective-claim-units/plan.md
   - plans/261114-2051-rust-verb-migration-program/plan.md
   - plans/261122-1238-docos-decision-role-fields/plan.md
-  - plans/backlog/p-oltzcvhioi-*.md
+  - plans/backlog/p-lyyymkebsf-*.md
   - plans/backlog/p-i3wtdpfeyk-*.md
   - plans/backlog/p-eyasteoo6w-*.md
   - plans/backlog/p-dy7wrhz5vr-*.md
@@ -60,7 +61,7 @@ footprint:
   - changelog.d/261209-0854-heads-records-doctor-doctor.md
   - changelog.d/261209-0854-heads-records-doctor-plans.md
 source:
-  - p-oltzcvhioi
+  - p-lyyymkebsf
   - p-i3wtdpfeyk
   - p-eyasteoo6w
   - p-dy7wrhz5vr
@@ -153,14 +154,15 @@ Checked on main at `19e8d18477` and with `git log -S`.
   stop door ...` and `a session stop with reason sleep carries wakeAt, plan and phase through to a stopped head` in
   `test/session-host/head-request.test.mjs`). Commits `d06b613b3a` and `ee455dd153`, both ancestors of main. The row
   closes with this evidence in phase 6.
-- **p-oltzcvhioi: half built.** `0b27413b57` made `gate-lane-busy` name the holder (`GateSeat`,
+- **p-oltzcvhioi: half built; the remainder is row p-lyyymkebsf.** `0b27413b57` made `gate-lane-busy` name the holder (`GateSeat`,
   `read_gate_holders`, `gate_busy_message` in `packages/run-supervisor/rust/src/head_request.rs`). The group-1
   closing report (`plans/261208-1153-land-gate-blockers-group1/reports/closing.md`) names the rest as debt:
   "a release run yielding to a waiting lead check is not built: needs a waiting marker and a per-caller rule in the
   shared seat code". Plan `261208-1033-full-gate-green-under-load` (now `done`, `2c9a355890`) listed the row in its source, recorded a
   queue in its phase 4 step 3 as "listed for the owner, not added", and its closing report marked the row `done` for
   the holder half only; the row's own "Done when" still asks that a release run not take the seat ahead of a queued
-  lead check. This plan builds only the marker and the rule, and phase 6 records the evidence on the row. Reused: `take_gate`, the holder file, `lanes::take`. Missing: the waiting marker and the per-caller rule.
+  lead check. This plan builds only the marker and the rule, The plan's source is the remainder row p-lyyymkebsf, opened on
+  2026-12-09 by this planner, not the closed row. Reused: `take_gate`, the holder file, `lanes::take`. Missing: the waiting marker and the per-caller rule.
 - **p-eyasteoo6w, p-dy7wrhz5vr, p-pjg5arkr7q: open, and one cause is a bug.** One writer builds each attempt object
   of the unit summary: the `project` closure in `build_unit_summary`
   (`packages/execution/rust/src/unit_record/mod.rs`); one reader projects it
@@ -220,7 +222,7 @@ Checked on main at `19e8d18477` and with `git log -S`.
 | 3 | [A release run yields the gate seat to a waiting lead check](phase-03-gate-seat-yields.md) | - | packages/run-supervisor/rust/src/head_request.rs, packages/run-supervisor/rust/tests/head_request.rs, docs/platform/run-supervisor/spec.md, changelog.d/261209-0854-heads-records-doctor-gate-seat.md | 2 | draft |
 | 4 | [Doctor: re-time, then fix the largest remaining causes](phase-04-doctor-time.md) | - | apps/fgos/src/wiring/doctor/**, src/setup/registrations.mjs, plans/261209-0854-heads-records-and-doctor/reports/doctor-measure.md, plans/261209-0854-heads-records-and-doctor/reports/doctor-final.md, changelog.d/261209-0854-heads-records-doctor-doctor.md | 2 | draft |
 | 5 | [Every plan is readable by the supervisor](phase-05-plans-readable.md) | - | plans/260925-documentation-authority-unification/plan.md, plans/261008-1017-approve-on-every-answer-door/plan.md, plans/261008-1353-decision-question-template-and-cleanup/plan.md, plans/261014-1033-dispatch-operator-improvements/plan.md, plans/261014-1045-dispatch-write-boundary/plan.md, plans/261014-1051-dispatch-usage-limit/plan.md, plans/261015-2102-identity-resolver-rust-crate/plan.md, plans/261018-0914-git-component-fgos-git/plan.md, plans/261018-2240-cook-path-cleanup-and-run-fixes/plan.md, plans/261123-0815-head-status-line-ak-land/plan.md, plans/261028-2324-pattern-catalog-config-fixes/plan.md, plans/261029-0150-pattern-catalog-config-fixes-2/plan.md, plans/261029-1025-pattern-catalog-config-fixes-3/plan.md, plans/261029-1250-pattern-catalog-config-fixes-4/plan.md, plans/261029-1650-pattern-catalog-config-fixes-5/plan.md, plans/261030-0323-mailbox-v9-wake-on-mail/plan.md, plans/261101-2138-cook-front-door-propose/plan.md, plans/261104-1325-retire-documentation-cutover-lease/plan.md, plans/261106-1216-doctor-readiness-only/plan.md, plans/261113-0124-docos-retrospective-claim-units/plan.md, plans/261114-2051-rust-verb-migration-program/plan.md, plans/261122-1238-docos-decision-role-fields/plan.md, changelog.d/261209-0854-heads-records-doctor-plans.md | 1 | draft |
-| 6 | [Integrate, full gate, close the rows](phase-06-integrate-and-close.md) | 1, 2, 3, 4, 5 | plans/261209-0854-heads-records-and-doctor/reports/closing.md, plans/backlog/p-oltzcvhioi-*.md, plans/backlog/p-i3wtdpfeyk-*.md, plans/backlog/p-eyasteoo6w-*.md, plans/backlog/p-dy7wrhz5vr-*.md, plans/backlog/p-pjg5arkr7q-*.md, plans/backlog/p-24dxhwq7zr-*.md, plans/backlog/p-lkbkcthzmi-*.md, plans/backlog/p-eiwz6yypdg-*.md, plans/backlog/p-u4gmg3dqfx-*.md | 3 | draft |
+| 6 | [Integrate, full gate, close the rows](phase-06-integrate-and-close.md) | 1, 2, 3, 4, 5 | plans/261209-0854-heads-records-and-doctor/reports/closing.md, plans/backlog/p-lyyymkebsf-*.md, plans/backlog/p-i3wtdpfeyk-*.md, plans/backlog/p-eyasteoo6w-*.md, plans/backlog/p-dy7wrhz5vr-*.md, plans/backlog/p-pjg5arkr7q-*.md, plans/backlog/p-24dxhwq7zr-*.md, plans/backlog/p-lkbkcthzmi-*.md, plans/backlog/p-eiwz6yypdg-*.md, plans/backlog/p-u4gmg3dqfx-*.md | 3 | draft |
 
 Order against the other active plans (front matter read on 2026-12-09):
 
@@ -238,9 +240,11 @@ Order against the other active plans (front matter read on 2026-12-09):
   wait on a release step this plan does not need. Phase 4 is in wave 2 because it must time `fgos doctor` on a release
   that already contains the earlier fixes; its first step checks that the activated release is newer than group 3's
   landing and stops with a named wait if it is not.
-- Phase 6's row files are cited by other plans (`261207-1719-speed-stability-umbrella` lists p-eiwz6yypdg;
-  `261208-1033-full-gate-green-under-load` lists p-oltzcvhioi as source). Phase 6 asks the supervisor to settle both
-  (Host steps) and does not edit those plans.
+- Phase 6's row file p-eiwz6yypdg is cited by `261207-1719-speed-stability-umbrella`. Phase 6 asks the supervisor to
+  settle it (Host steps) and does not edit that plan.
+- Phase 3 also shares `head_request.rs` and its test with the running `261209-0854-land-and-disk-reliability`, whose
+  phase 4 (checkout sweep) edits that file only if its reproduction puts the cause in the reaper. Different functions
+  (the sweep, not the seat); met at land by rebase.
 - `261208-1813-release-land-no-false-fail` and `261208-1813-confinement-live-after-rc` share no path with this plan.
 
 Reading check for this planner's machine (no fgOS referee was used): wave 1 holds phases 1, 2, 5 with disjoint
