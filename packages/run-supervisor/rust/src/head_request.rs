@@ -1540,7 +1540,8 @@ const FALLBACK_INPUT_CHARS: usize = 6000;
 /// `<door>: <refusal>`, and a refused `questions ask` is also mailed to the secretary to record in the five-part
 /// form. Both run as the host, after the reply was written. A refusal the shaper is expected to retry (`busy`,
 /// `lock-busy`, `role-pending-rotation`), a question already filed (`asked`) and a ticket read are not incidents.
-/// A repeat of the same door and refusal is raised and mailed once per attempt. A failure of either step is logged;
+/// A repeat of the same door and refusal is claimed before the raise runs, so it is raised and mailed once; a failed
+/// raise gives the claim back so a later attempt may raise it. A failure of either step is logged;
 /// the reply was already sent.
 fn report_refusal(
     cfg: &Config,
@@ -1589,10 +1590,12 @@ fn report_refusal(
         .chars()
         .take(INCIDENT_REASON_CHARS)
         .collect();
-    if raised
+    // Claim the reason before the raise child runs: the reply is already written, so a second identical refusal can
+    // arrive while this child is still running and must see the claim.
+    if !raised
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .contains(&reason)
+        .insert(reason.clone())
     {
         return;
     }
@@ -1609,22 +1612,29 @@ fn report_refusal(
     .iter()
     .map(OsString::from)
     .collect();
+    let release_claim = || {
+        raised
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&reason);
+    };
     match run_verb(cfg, request, &words, None, None, None) {
-        Ok(BoundedOutcome::Exited(output)) if output.status.success() => {
-            raised
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .insert(reason.clone());
+        Ok(BoundedOutcome::Exited(output)) if output.status.success() => {}
+        Ok(_) => {
+            release_claim();
+            (cfg.log)(&format!(
+                "head-request {} incident not raised for {}",
+                request.id,
+                loggable(&door)
+            ));
         }
-        Ok(_) => (cfg.log)(&format!(
-            "head-request {} incident not raised for {}",
-            request.id,
-            loggable(&door)
-        )),
-        Err(e) => (cfg.log)(&format!(
-            "head-request {} incident not raised: {e}",
-            request.id
-        )),
+        Err(e) => {
+            release_claim();
+            (cfg.log)(&format!(
+                "head-request {} incident not raised: {e}",
+                request.id
+            ));
+        }
     }
     if request.verb == "questions ask" {
         mail_refused_question(cfg, request, &reason);
@@ -2610,6 +2620,10 @@ impl HostRelease {
     /// with `CARGO_TARGET_DIR` at `<main checkout>/.fgos/runtime/release/cargo-target`, one fixed target that only
     /// release checks use (never the land door's shared target, whose builds would rewrite the rlibs a check's
     /// doc-tests read). Without `dir` the argv runs from the project root with the inherited environment.
+    /// That target directory is made here and returned open as the third element: the caller keeps it until the
+    /// child exits, because the shared-target trim reads an open handle on the directory as "in use", and cargo
+    /// holds no `.cargo-lock` while the test binaries run, so without it the trim deletes the binaries a waiting
+    /// step is about to execute.
     /// `extra_env` is set last, over every variable above (the stage directory, the apply's source).
     fn recipe_command(
         &self,
@@ -2617,7 +2631,7 @@ impl HostRelease {
         args: &[String],
         dir: Option<&Path>,
         extra_env: &[(String, String)],
-    ) -> io::Result<(Command, std::fs::File)> {
+    ) -> io::Result<(Command, std::fs::File, Option<std::fs::File>)> {
         use std::os::fd::AsRawFd;
         let tmp = match dir {
             Some(dir) => {
@@ -2663,12 +2677,15 @@ impl HostRelease {
         );
         let mut cmd = Command::new(&argv[0]);
         cmd.args(&argv[1..]).env_clear();
+        let mut target_handle = None;
         if let Some(tmp) = &tmp {
             let main = fgos_git::main_checkout_root(&self.cfg.cwd)
                 .ok()
                 .flatten()
                 .unwrap_or_else(|| self.cfg.cwd.clone());
             let cargo_target = main.join(RELEASE_CARGO_TARGET);
+            std::fs::create_dir_all(&cargo_target)?;
+            target_handle = Some(std::fs::File::open(&cargo_target)?);
             cmd.envs(
                 self.cfg
                     .env
@@ -2722,7 +2739,7 @@ impl HostRelease {
                 Ok(())
             });
         }
-        Ok((cmd, log))
+        Ok((cmd, log, target_handle))
     }
 
     fn question(
@@ -4034,7 +4051,7 @@ impl fgos_session_host::release::ReleasePorts for HostRelease {
         let Some((program, args)) = argv.split_first() else {
             return Err("an empty argv".to_string());
         };
-        let (command, _log) = self
+        let (command, _log, _target) = self
             .recipe_command(program, args, dir, env)
             .map_err(|e| format!("the run log is not writable: {e}"))?;
         match run_bounded_command(command, None, RELEASE_STEP_TIMEOUT, |_| ()) {

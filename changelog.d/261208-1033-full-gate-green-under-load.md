@@ -1,0 +1,6 @@
+- Changed: `fgos land` refuses a `--test` path the configured `{tests}` gate cannot run, by name, before any gate runs, and a red check-mode gate names its repair command.
+- Changed: when the gate seat refuses or makes a land wait, the message names the holder (role and ticket) and since when.
+- Fixed: release-gate children and host verbs start without the calling session's agent config and terminal-host variables, and a gate never runs on a checkout whose tracked `.fgos` files are stripped.
+- Fixed: a writer unit whose committed `.mjs` or `.js` file fails `node --check` can no longer settle as pass.
+- Fixed: the process judge reads a pid whose stat read fails while it is being reaped as absent instead of unreadable.
+- Changed: the lead loads the plan's domain doctrine and runs the plan's land-ready close step.
