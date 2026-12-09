@@ -69,6 +69,13 @@ Run by `plans/261208-1813-confinement-live-after-rc` in confined supervisor and 
 | `fgos friction record` | written | written | Pass (needs `--subject --layer --error-class --disposition --producer --detail-stdin`) |
 | `fgos mailbox send` | sent to the secretary | not sent: no supervisor head was live then | Pass one way; the reverse was not run |
 | `fgos questions answer` | denied as expected (`verb-not-granted`) | ask, answer, cancel all exit 0 | Pass |
-| Two-peer spike | not run end to end | - | Step 1 stand-in LIVE (outside the cage): inner pid 2, `kill -0` of a host pid gives ESRCH. Step 2 blocked: nested bwrap is refused inside the cage and the throwaway config dir has no Claude login. Step 3: `unreachable-namespace` count 4 in Claude Code 2.1.339. `p-oqs75qwyco` stays open. See [spike](../../261208-1813-confinement-live-after-rc/reports/two-peer-spike.md) |
+| Two-peer spike | LIVE, from a host shell (nested bwrap is refused inside the cage) | - | Run 2026-12-09 on Claude Code 2.1.340 with a throwaway logged-in `CLAUDE_CONFIG_DIR` pair sharing one `sessions` directory: with and without `--unshare-pid` B lists A and the message round trip works both ways (B's `pidDomain` differs under `--unshare-pid`). LIVE contradicts the CODE prediction; `unreachable-namespace` is still in the bundle (count 4). `p-oqs75qwyco` stays open until a rerun with the real peers head launch; verdict reported to the supervisor. See [spike](../../261208-1813-confinement-live-after-rc/reports/two-peer-spike.md) |
 
-Not closed: `p-dtvtgigpcf` and `p-mle4cta4rt` stay open because the npm smoke in the cage and the spike step 2 are unresolved.
+Named debt (owner answer to `q-wq56vloqrf`, 2026-12-09, option A): three rows close on recorded failures, each owned
+by its own fix row with its own recheck. The npm smoke in the cage (`EROFS` on `.fgos/runtime/git-addon`) and the
+secretary-to-supervisor mail are rechecked in confined heads by `p-sqoycz664j`; the five failed probe rows by
+`p-dmuwwx53qu` (probe gaps) and `p-u7t6ws4ezy` (the fixed 20 s identity lookup, which fails outside the cage too).
+
+Closed by plan `plans/261208-1813-confinement-live-after-rc`
+([closing report](../../261208-1813-confinement-live-after-rc/reports/lead-261209-1520-plan-close.md)):
+`p-dtvtgigpcf` and `p-mle4cta4rt` are done.

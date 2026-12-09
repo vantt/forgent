@@ -1,7 +1,5 @@
 # Phase 3: Live rows in the confined secretary
 
-Parked: rows ran; core criteria 2-4 unmet (npm smoke EROFS in the cage, probe gaps, reverse mail not sent): close as named debt or wait for p-sqoycz664j; lifts: q-wq56vloqrf
-
 Capability: `code:test` (live, in a head session; the lead starts none).
 
 ## Inputs
