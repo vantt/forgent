@@ -1,19 +1,30 @@
-# Phase 1 report: rename work-state row to work-item
+# Phase 1 report: rename the work-state row to work-item
 
-Changed:
-- `packages/component-authority/model/components.yaml`: row id and canonical are `work-item`; `work-state` and `work item record` are aliases; `decision-kind:work-state` kept; `meaning` and `summary` narrowed to the record; `packages/work-item/` added to `paths`; comment on `src/state/` naming p-ldv3buicjb and the frozen Work store.
-- `docs/platform/README.md`, `component-boundary.md`, `architecture-map.md`: component rows and the three summary bullets now say `work-item`, with `packages/work-item/` in paths.
+## Model changes
 
-Verification:
-- `node --test test/architecture.test.mjs`: 85 pass, 1 fail (A4 boundary guard, `git-addon-unavailable: addon not shipped`), raised by the YAML parser addon missing in this environment, not by the model.
-- `fgos authority model|locate` and `npm run fgos:dev` were refused by the sandbox permission gate, so the two `locate` checks were NOT run.
+- `packages/component-authority/model/components.yaml`: row id and canonical are `work-item`; `work-state` and `work item record` are aliases; `decision-kind:work-state` is kept; `meaning` and `summary` are narrowed to the record; a comment on `src/state/` names backlog row p-ldv3buicjb and the frozen Work store.
+- `packages/work-item/` is deliberately NOT in the row's `paths`: the directory does not exist yet, and phase 4 adds it when it creates it. `grep -rn packages/work-item docs packages/component-authority` finds no path entry.
+- `packages/component-authority/model/contracts.yaml`: every contract that named `work-state` as a component now names `work-item`, because the model resolves components by id only (`resolve_component` in `packages/component-authority/rust/src/model.rs`). That is 9 providers (`cli-io-contract` envelope row, the CTR002 row, `docs.work-state/cli-io-contract`, `knowledge-registry`, `non-transitioning-records`, and the four `work-state/*` machine contracts) and 3 consumers (`docs.runner/unit-run-result`, `run-result/run-result.read.v1`, `run-result/unit-summary.read.v3`). The "Provider work-state via package" phrase in the four machine-contract meanings now reads work-item. Contract ids, canonicals and paths (`docs/platform/work-state/`, `packages/work-state/`) are unchanged: they are file locations, not component references. No other file under `packages/component-authority/model/` references the component `work-state` (only the `decision-kind:work-state` alias and path strings remain).
 
-Concerns:
-- `packages/component-authority/model/contracts.yaml` still has `provider: work-state` (and `docs/platform/work-state/` paths) in about 10 rows; it is outside this phase's write scope. It resolves through the alias but should be repointed by an owner of that file.
-- The `owns` list and the `mustNotOwn` of the row were left unchanged (step 2 names only meaning and summary).
+## Rendered views
 
-## Follow-up: packages/work-item/ removed from paths
+`fgos authority render` was refused by the sandbox permission gate, so the blocks were edited by hand to what `render.rs` produces (rows sorted by id; `work-item` sorts before `workflow`, so row positions did not move). Re-run `fgos authority render` / `check` where allowed to confirm no diff.
 
-Lead decision: `packages/work-item/` does not exist yet, so it is no longer in the work-item row's `paths` in `components.yaml`, nor in the rendered rows of `docs/platform/README.md` and `docs/platform/component-boundary.md` (removed by hand). Phase 4 adds it when it creates the directory. `grep -rn packages/work-item docs packages/component-authority` is now empty.
+- `docs/platform/README.md`, `docs/platform/component-boundary.md`, `docs/platform/architecture-map.md` component rows: earlier commits.
+- `docs/platform/governance.md` holder table: scope cell is now `work-item<br>work-state<br>work item record<br>decision-kind:work-state<br>Work Lifecycle Engine` (id first, then ASCII aliases); read-first and narrative-home paths unchanged.
+- `docs/platform/system-overview/spec.md`: area map row `work-state` lists components `learning-docs-registry`, `work-item` with the new `meaning`; the seven shared-entity rows (lines 258-264) have owner `work-item`.
+- `docs/platform/architecture-map.md` contract registry: Provider column `work-item` on 9 rows (CTR rows at 674/676, three prose docs.work-state rows, four `work-state/*` rows) and Consumers `work-item` on 3 run-result rows; the four machine-contract Contract cells say "Provider work-item via package".
+- `observe-shared-entities` and `workflow-shared-entities` blocks do not mention the component and need no change.
 
-Not done: `fgos authority model` (regeneration) was refused by the sandbox permission gate (approval required), so the doc rows were edited by hand to match the model; re-run it where allowed to confirm no diff. `fgos authority locate` Verify steps and `scripts/doc-health.mjs` were likewise not run. `node --test test/architecture.test.mjs`: 85 pass, 1 fail (A4 boundary guard) from `git-addon-unavailable: addon not shipped` in this worktree, an environment limit, not from this change.
+## Prose
+
+- `docs/platform/workflow/spec.md:202` now names the `work-item` row of component-boundary.md.
+
+## Verify
+
+- `node --test test/architecture.test.mjs`: 85 pass, 1 fail (A4 boundary guard, `git-addon-unavailable: addon not shipped`), an environment limit (addon missing in this worktree), not caused by the model. Run in the earlier round; not re-run after the contract repoint.
+- `fgos authority render`, `fgos authority model|locate`, `npm run fgos:dev` and `scripts/doc-health.mjs`: refused by the sandbox gate or not run, so the two `locate` checks and the render diff check have NOT been run here.
+
+## Deferred
+
+The row's `owns` list (and `mustNotOwn`) and the aliases `vòng đời công việc` and `Work Lifecycle Engine` still describe the claim/gate lifecycle. Phase 10 must narrow them when Work's item authority retires. They were not changed now.
