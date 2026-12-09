@@ -6966,7 +6966,7 @@ fn write_waiting_marker(root: &Path, ticket: &str, since: &str) -> PathBuf {
 /// fresh for a whole gate wait whatever the scheduler does.
 struct MarkerRefresher {
     stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
-    handle: std::thread::JoinHandle<()>,
+    handle: Option<std::thread::JoinHandle<()>>,
 }
 
 impl MarkerRefresher {
@@ -6995,12 +6995,30 @@ impl MarkerRefresher {
                     .join(format!("{ticket}.waiting.json")),
             );
         });
-        MarkerRefresher { stop, handle }
+        MarkerRefresher {
+            stop,
+            handle: Some(handle),
+        }
     }
 
-    fn stop(self) {
+    fn stop(mut self) {
+        self.shutdown();
+    }
+
+    fn shutdown(&mut self) {
         self.stop.store(true, std::sync::atomic::Ordering::SeqCst);
-        self.handle.join().unwrap();
+        if let Some(handle) = self.handle.take() {
+            handle.join().unwrap();
+        }
+    }
+}
+
+impl Drop for MarkerRefresher {
+    fn drop(&mut self) {
+        self.stop.store(true, std::sync::atomic::Ordering::SeqCst);
+        if let Some(handle) = self.handle.take() {
+            let _ = handle.join();
+        }
     }
 }
 
@@ -7081,6 +7099,9 @@ fn a_release_run_waits_while_a_fresh_lead_check_waiting_marker_exists_takes_the_
             break;
         }
         // A ticket that already settled means the marker aged out before the run looked; the outcome below holds.
+        if t["state"] == "done" {
+            break;
+        }
         assert!(t["state"] == "running" || t.is_null(), "{t}");
         assert!(
             Instant::now() < until,
