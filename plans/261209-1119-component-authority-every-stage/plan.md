@@ -4,7 +4,7 @@ title: "Component authority acts at every stage: coding runs locate and check be
 status: ready
 base: 1b5507f44c6bd41783a3b68234986b59fe5e234e
 priority: P1
-host: fg-server2-jdp2bv
+host: fg-server-sqs7es
 blockedBy: []
 created: 2026-12-09
 source:
