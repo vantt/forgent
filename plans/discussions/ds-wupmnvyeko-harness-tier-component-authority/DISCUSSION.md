@@ -17,7 +17,7 @@ topic: backlog row p-54zqhvv3rd (standardize one agent-harness tier in component
 shaper: head:shaper-harness-tier
 opened: 2026-12-09; settled: 2026-12-09
 domain: coding (platform code; domains/coding/AGENTS.md read, it adds no rule for this topic)
-open owner questions: none (q-ooquuufdzj answered A by the owner in chat, 2026-12-09; the store copy still shows open until the owner runs the answer verb, which refuses an agent caller)
+open owner questions: none (q-ooquuufdzj answered A by the owner, 2026-12-09, recorded in the store and acked)
 ```
 
 ## Hand-off cho planner
@@ -96,8 +96,8 @@ có luật của nó) và lý do vì sao các cái khác không cần.
   + bảng ánh xạ. Một câu hỏi owner được đặt cho hàng 1 §3: q-ooquuufdzj.
 
 - **2026-12-09 vòng 2 (owner, trong chat).** Owner hỏi discussion đang bàn gì; shaper tóm tắt. Owner trả lời "A"
-  cho q-ooquuufdzj. `fgos questions answer` từ chối shaper (`answer-not-owner`), nên câu trả lời được ghi ở đây; bản
-  trong store chờ owner tự ghi. Scout thêm: alias component được `locate`, `render.rs` (bảng holder governance) và
+  cho q-ooquuufdzj. `fgos questions answer` từ chối shaper (`answer-not-owner`), nên câu trả lời được ghi ở đây; owner sau đó tự ghi A vào
+  store; shaper đã ack. Scout thêm: alias component được `locate`, `render.rs` (bảng holder governance) và
   `src/report/decision-index.mjs` dùng làm alias decision scope, nên thêm ràng buộc alias duy nhất. Mint HT-D1, HT-D2;
   settled.
 
