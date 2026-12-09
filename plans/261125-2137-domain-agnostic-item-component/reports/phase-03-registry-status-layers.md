@@ -42,3 +42,13 @@ GitNexus MCP tools were not available in this session, so this is a grep cross-c
 - No test owns "every runtime-read contract is shipped in `package.json` files"; `test/install-packaging.test.mjs` only checks the allowlist takes effect and has no generated hook files. None added.
 - Registering the new contract in `packages/component-authority/model/contracts.yaml` is left to phase 4, which edits that file.
 - Verify: `node scripts/run-tests.mjs test/workflow/definition.test.mjs` 21 pass; `test/install-packaging.test.mjs` 5 pass.
+
+## Close step
+
+Ran the land.regenerate steps in order at the branch tip:
+- `node scripts/export-command-selectors.mjs`: ran, changed no file.
+- `node scripts/git-one-door-scan.mjs --root . --write-census`: ran, 0 undeclared sites; rewrote `packages/git/contracts/mutation-census.v1.json` (7 lines changed). Kept.
+- `cargo fmt --all`: ran, changed no file.
+- `npm run build:skills` and `fgos authority render`: not run (outside this sandbox's scope; not attempted). They may still need running before land.
+
+Only file changed outside the report: `packages/git/contracts/mutation-census.v1.json`.
