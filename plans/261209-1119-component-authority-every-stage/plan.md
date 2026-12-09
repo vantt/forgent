@@ -1,7 +1,8 @@
 ---
 contract: plan-v1
 title: "Component authority acts at every stage: coding runs locate and check before land, the model matches the code, placement debt is cleared"
-status: draft
+status: ready
+base: 1b5507f44c6bd41783a3b68234986b59fe5e234e
 priority: P1
 blockedBy: []
 created: 2026-12-09
