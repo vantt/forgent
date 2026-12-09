@@ -41,7 +41,8 @@ spawns are there.
 
 ## Steps
 
-1. Measure on the activated release, load average and disk recorded, three runs of `fgos doctor --json` under
+1. Measure on the activated release (asked for through the plan's coordination-help Host step: no head persona holds
+   `doctor`), load average and disk recorded, three runs of `fgos doctor --json` under
    `systemd-run --user --scope -p MemoryMax=4G` (same method as the baseline so the numbers compare). Write
    `reports/doctor-measure.md`: wall time, peak RSS, per-row `elapsedMs` sorted by seconds, spawn counts by program
    from one `strace -f -c -e trace=execve` run, and the top three causes by seconds. Runs at a load average above 8 are
