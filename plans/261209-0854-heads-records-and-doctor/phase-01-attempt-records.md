@@ -1,5 +1,7 @@
 # Phase 1: Attempt records say why they failed, what they re-ran, and which workflow they belong to
 
+Parked: land door refuses the branch (E0463 crate not found in the gate's cargo test, ticket c-1151-1796808069055); branch heads-records-and-doctor/p01 tip 02fcbd84f0 is reviewed and ready; lifts: plans/261209-0854-land-and-disk-reliability
+
 Rows: p-eyasteoo6w, p-dy7wrhz5vr, p-pjg5arkr7q. Criteria 1 to 4. Wave 1, no dependency.
 Capability: `code:implement`.
 

@@ -1,5 +1,7 @@
 # Phase 4: Doctor, re-timed on a current release, then the largest remaining causes fixed
 
+Parked: no head persona may run the three timed fgos doctor runs; lifts: q-sejlmlut2v
+
 Row: p-eiwz6yypdg (remainder). Criteria 7 and 8 (7 core, 8 debt-ok). Wave 2.
 Capability: `code:implement` after a measurement step.
 
