@@ -1,5 +1,7 @@
 # Phase 4: Doctor, re-timed on a current release, then the largest remaining causes fixed
 
+Parked: no head persona may run the three timed fgos doctor runs; lifts: an unconfined lead:SUPERVISOR session live on fg-server2 (owner answered q-sejlmlut2v B, 2026-12-09 18:35: that session runs the three timed runs and the strace run of the question's option A command, outputs under .fgos/runtime/tmp/261209-0854-doctor-measure/; the supervisor mails it the job once it is live)
+
 Row: p-eiwz6yypdg (remainder). Criteria 7 and 8 (7 core, 8 debt-ok). Wave 2.
 Capability: `code:implement` after a measurement step.
 
@@ -41,7 +43,8 @@ spawns are there.
 
 ## Steps
 
-1. Measure on the activated release, load average and disk recorded, three runs of `fgos doctor --json` under
+1. Measure on the activated release (asked for through the plan's coordination-help Host step: no head persona holds
+   `doctor`), load average and disk recorded, three runs of `fgos doctor --json` under
    `systemd-run --user --scope -p MemoryMax=4G` (same method as the baseline so the numbers compare). Write
    `reports/doctor-measure.md`: wall time, peak RSS, per-row `elapsedMs` sorted by seconds, spawn counts by program
    from one `strace -f -c -e trace=execve` run, and the top three causes by seconds. Runs at a load average above 8 are

@@ -14,8 +14,8 @@ Live check on rc.15 (2026-12-08): in the confined supervisor and secretary heads
 
 # Done when
 
-In a confined head the declared npm smoke test runs and passes (26 pass), and a run in which no test ran exits non-zero.
+In a confined head the declared npm smoke test runs and passes (26 pass), and a run in which no test ran exits non-zero. On an activated release that carries the fix, the npm smoke (`npm test -- test/scripts/check-decision-citation-drift.test.mjs`) is rerun in a confined supervisor head and a confined secretary head, and `fgos mailbox send` is sent both ways between those two live heads (secretary to supervisor was never sent in plans/261208-1813-confinement-live-after-rc); results are added to the after table in plans/261124-1853-confinement-to-rust/reports/integration.md.
 
 # Notes
 
-Evidence: plans/261208-1813-confinement-live-after-rc/reports/live-rows-supervisor.md, plans/261208-1813-confinement-live-after-rc/reports/live-rows-secretary.md, plans/261208-1813-confinement-live-after-rc/reports/no-cage-baseline.md. Closes part of p-dtvtgigpcf and p-mle4cta4rt.
+Evidence: plans/261208-1813-confinement-live-after-rc/reports/live-rows-supervisor.md, plans/261208-1813-confinement-live-after-rc/reports/live-rows-secretary.md, plans/261208-1813-confinement-live-after-rc/reports/no-cage-baseline.md. Carries the named debt of p-dtvtgigpcf and p-mle4cta4rt (closed 2026-12-09, owner answer q-wq56vloqrf).

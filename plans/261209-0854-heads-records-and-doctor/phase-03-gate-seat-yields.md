@@ -1,6 +1,8 @@
 # Phase 3: A release run yields the gate seat to a waiting lead check
 
-Row: p-oltzcvhioi (remainder). Criterion 6 (debt-ok). Wave 2: shares `head_request.rs` with other active plans.
+Parked: land door refuses the branch (prepare: wal-record-too-large, ticket c-1639-1796808733531); branch heads-records-and-doctor/p03 tip a6f2a429af is reviewed and ready; lifts: plans/261209-0854-land-and-disk-reliability
+
+Row: p-lyyymkebsf (the remainder of p-oltzcvhioi). Criterion 6 (debt-ok). Wave 2: shares `head_request.rs` with other active plans.
 Capability: `code:implement`.
 
 ## Inputs
@@ -12,10 +14,10 @@ Capability: `code:implement`.
   `read_gate_holders`, `gate_busy_message`, `HostRelease::take_gate` (about lines 2600 to 2790) and its two callers
   (release run, about line 4212; release check, about line 4588). `packages/run-supervisor/rust/src/lanes.rs`
   (`take`, `GATE_POOL`).
-- The running plan `261208-1033-full-gate-green-under-load`, phase 4 (`phase-04-gate-env-and-seat.md`), same file:
-  read its branch or landed commits first so this phase rebases on them. Its step 3 decided a queue is not added;
-  this phase adds one marker and one rule only, which is below a queue (RUL104). If that plan's lead has already
-  landed something that orders callers, stop and record "already built" in the report.
+- Plan `261208-1033-full-gate-green-under-load` (`done`, closed at `2c9a355890`), phase 4
+  (`phase-04-gate-env-and-seat.md`), landed in the same file at `919ae53e2f`: read those commits first. Its step 3 decided a queue is not added;
+  this phase adds one marker and one rule only, which is below a queue (RUL104). If main already orders callers at the seat,
+  stop and record "already built" in the report.
 - `docs/platform/run-supervisor/spec.md` (gate pool section).
 - Events 0753f9a9125d6d80 and ed95a311ddce83b7 (a release run held the seat 30 minutes while a lead check waited and
   failed `gate-lane-busy`).
@@ -42,7 +44,7 @@ Capability: `code:implement`.
    `read_waiting` (one more function beside `read_gate_holders`) between its non-blocking `lanes::take(.., 0)`
    attempts. Search first (`rg 'holder.json|waiting' packages/run-supervisor`) and reuse any polling helper that
    exists before writing one.
-3. Do not touch the environment scrub, the checkout materialisation or the holder text that the running plan owns;
+3. Do not touch the environment scrub, the checkout materialisation or the holder text that plan landed;
    if the file moved under you, rebase and re-apply only the seat functions.
 4. Changelog fragment `changelog.d/261209-0854-heads-records-doctor-gate-seat.md`: one `- Changed:` bullet: a release
    run waits behind a lead release check queued for the gate seat.
@@ -58,7 +60,7 @@ holder naming) and a short `release.gate.waitSec`. No e2e test is added.
 ## Verify
 
 `cargo test -p fgos-run-supervisor --test head_request` exits 0. Pass: the new test fails on the old code.
-Land machine: with two heads available, one `fgos release check --worktree` waiting while a `release run` arrives
+Live check, after the phase lands in an activated release (a `release run` is the supervisor's verb): with two heads available, one `fgos release check --worktree` waiting while a `release run` arrives
 shows the check taking the seat first (read the two tickets with `fgos request result <ticket>`); record the result in
 the closing report (phase 6), or name why it was not run.
 
