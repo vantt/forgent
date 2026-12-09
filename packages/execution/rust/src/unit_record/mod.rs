@@ -317,6 +317,31 @@ pub fn build_unit_summary(input: &SummaryInput) -> Result<Value, SummaryError> {
             if let Some(o) = attempt.get("outcome") {
                 out.insert("outcome".into(), o.clone());
             }
+            // The run result's own category and reason, from the one derivation; absent when the result stored
+            // no classification (nothing to derive from, never a guessed value).
+            if let Some(classification) = result.get("classification").filter(|c| c.is_object()) {
+                let outcome = fgos_run_result::derive_outcome(classification);
+                out.insert("category".into(), json!(outcome.category));
+                out.insert("reason".into(), json!(outcome.reason));
+            }
+            // A later run of the same assignment re-runs the one before it: the resume path (the admission names
+            // the assignment's last committed run as its predecessor). A fallback is another assignment, so it
+            // never reads as a re-run.
+            let predecessor = attempts.iter().position(|a| a == attempt).and_then(|i| {
+                attempts[..i].iter().rev().find_map(|earlier| {
+                    if earlier.get("assignmentId") != attempt.get("assignmentId") {
+                        return None;
+                    }
+                    get(earlier, "runResult")
+                        .and_then(|r| get(r, "runId"))
+                        .and_then(Value::as_str)
+                        .filter(|id| !id.is_empty())
+                })
+            });
+            if let Some(earlier_run) = predecessor {
+                out.insert("rerunOf".into(), json!(earlier_run));
+                out.insert("rerunKind".into(), json!("resume"));
+            }
             put(
                 &mut out,
                 "fallbackFrom",
