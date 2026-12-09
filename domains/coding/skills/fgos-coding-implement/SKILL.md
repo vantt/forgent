@@ -126,7 +126,9 @@ Full mechanics: `references/implement-and-collaboration.md`.
 Skip entirely when mechanism was `out-of-process` (the worker already
 ran verify; it does not commit — the runner committed its edits inside the Unit's `writes`). Otherwise run the item's own `verify` command exactly as
 recorded; on failure, fix the root cause and rerun the exact command,
-never weaken it. Full mechanics: `references/verify-commit-and-iron-law.md`.
+never weaken it. Where the diff touches a coverage root of a project with a component authority model, also run
+`fgos authority check --diff <base>` in the worktree: rule `coding-verification-discipline`
+(`domains/coding/instructions/coding-verification-discipline.md`). Full mechanics: `references/verify-commit-and-iron-law.md`.
 
 ### Step 4: Commit, then check Iron Law evidence
 Commit the real implementation first, THEN classify the exact committed
