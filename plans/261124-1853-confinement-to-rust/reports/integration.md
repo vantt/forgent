@@ -54,3 +54,21 @@ branch or main (backlog `p-llul5d2tzw`).
 The live after-table rows of criterion 4 (declared verify commands, `friction record`, mail send and `questions answer`
 from Miu, each inside a confined head on the activated release) did not run: they need a confined head started on a
 release that contains `180703e57d`, and a lead never starts a session. They are recorded as debt in the closing report.
+
+## After table: live rows (2026-12-08, release v0.2.0-rc.15, contains `180703e57d`)
+
+Run by `plans/261208-1813-confinement-live-after-rc` in confined supervisor and secretary heads on fg-server. Evidence:
+[activation](../../261208-1813-confinement-live-after-rc/reports/activation.md),
+[no-cage baseline](../../261208-1813-confinement-live-after-rc/reports/no-cage-baseline.md).
+
+| Live item | Supervisor | Secretary | Reading |
+|---|---|---|---|
+| Head-grant probe, no `failed` row | 5 failed ([report](../../261208-1813-confinement-live-after-rc/reports/live-rows-supervisor.md)) | 5 failed ([report](../../261208-1813-confinement-live-after-rc/reports/live-rows-secretary.md)) | Same five in both heads: `session save`, `release check`, `supervisor widen` have no planned call in the probe (probe gap); `watcher tune` uses a non-tunable key (probe gap); `session start` identity timeout also happens outside the cage (20.2 s against a fixed 20 s limit), so not cage-caused |
+| `cargo test -p fgos-execution-engine --test confinement_request --locked` | exit 0, 11 passed | exit 0, 11 passed | Pass; each head writes its own `targets/head-head_<role>-live-after-rc` (not the `targets/head-<role>` the plan text names) |
+| `npm test -- test/scripts/check-decision-citation-drift.test.mjs` | exit 1, no test ran: `EROFS` on `.fgos/runtime/git-addon` | exit 0 but "no test was run": same `EROFS` | **Cage-caused**: outside the cage 26 pass. The runner needs a writable git-addon directory under `.fgos/runtime` |
+| `fgos friction record` | written | written | Pass (needs `--subject --layer --error-class --disposition --producer --detail-stdin`) |
+| `fgos mailbox send` | sent to the secretary | not sent: no supervisor head was live then | Pass one way; the reverse was not run |
+| `fgos questions answer` | denied as expected (`verb-not-granted`) | ask, answer, cancel all exit 0 | Pass |
+| Two-peer spike | not run end to end | - | Step 1 stand-in LIVE (outside the cage): inner pid 2, `kill -0` of a host pid gives ESRCH. Step 2 blocked: nested bwrap is refused inside the cage and the throwaway config dir has no Claude login. Step 3: `unreachable-namespace` count 4 in Claude Code 2.1.339. `p-oqs75qwyco` stays open. See [spike](../../261208-1813-confinement-live-after-rc/reports/two-peer-spike.md) |
+
+Not closed: `p-dtvtgigpcf` and `p-mle4cta4rt` stay open because the npm smoke in the cage and the spike step 2 are unresolved.
