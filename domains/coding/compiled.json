@@ -172,7 +172,7 @@
         {
           "id": "exploring",
           "title": "Exploring",
-          "phase": "discover",
+          "phase": "exploring",
           "skill": "fgos-coding-exploring",
           "operations": [
             {
@@ -636,7 +636,7 @@
         {
           "id": "exploring",
           "title": "Exploring",
-          "phase": "discover",
+          "phase": "exploring",
           "skill": "fgos-coding-exploring",
           "operations": [
             {

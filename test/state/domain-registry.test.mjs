@@ -22,7 +22,7 @@ import {
   statusCategoryFor,
   STATUS_LAYER_A,
   ROOT_STAGES,
-  rootStageForPhase,
+  layerBNames,
   layerAStatusForB,
   layerBForC,
   defaultCForPosition,
@@ -159,10 +159,10 @@ test('operationsForStep returns [] for a step with no operations and no skill, a
 
 // --- fixture domains prove the lifecycle reads phases generically, not a coding literal ---
 
-test('DOMAINS.triage maps clarify/plan/execute phases under non-coding step names', () => {
+test('DOMAINS.triage maps exploring/plan/execute phases under non-coding step names', () => {
   const triage = getDomain('triage');
   assert.deepEqual(domainSteps(triage), ['triage', 'shaping', 'assembling']);
-  assert.equal(stepForPhase(triage, 'clarify'), 'triage');
+  assert.equal(stepForPhase(triage, 'exploring'), 'triage');
   assert.equal(stepForPhase(triage, 'plan'), 'shaping');
   assert.equal(stepForPhase(triage, 'execute'), 'assembling');
   assert.deepEqual(discoverableSteps(triage), ['triage']);
@@ -197,11 +197,18 @@ test('statusCategoryFor reads one category per status from the fixed layer-a tab
   assert.equal(statusCategoryFor('retrospective'), undefined);
 });
 
-test('the root stage list is closed, never stores clarify, and maps the clarify phase onto exploring', () => {
+test('the root stage list is closed, never stores clarify, and is the one list the workflow loader checks', () => {
   assert.deepEqual([...ROOT_STAGES], ['init', 'discover', 'exploring', 'plan', 'execute', 'retrospective', 'cleanup']);
   assert.equal(ROOT_STAGES.includes('clarify'), false);
-  assert.equal(rootStageForPhase('clarify'), 'exploring');
-  assert.equal(rootStageForPhase('discover'), 'discover');
+});
+
+test('a layer-a status with no layer-b name falls back to its layer-a name in both layer helpers (fixture-marketing done)', () => {
+  const marketing = getDomain('fixture-marketing');
+  assert.equal(layerAStatusForB(marketing, 'done'), 'done');
+  assert.equal(layerBForC(marketing, 'feature', defaultCForPosition(marketing, 'feature', 'done')), 'done');
+  assert.equal(layerAStatusForB(marketing, 'todo'), 'todo');
+  assert.equal(layerAStatusForB(marketing, 'in-production'), 'todo');
+  assert.ok(layerBNames(marketing).includes('done'));
 });
 
 test("coding's layer b names point at layer-a statuses, and a domain without layer b reads layer a", () => {

@@ -24,7 +24,7 @@ steps:
         skills: [fgos-researching]
   - id: exploring
     title: Exploring
-    phase: discover
+    phase: exploring
     skill: fgos-coding-exploring
     operations:
       - id: lock-decisions

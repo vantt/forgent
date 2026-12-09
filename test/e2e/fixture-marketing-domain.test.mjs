@@ -222,6 +222,7 @@ test('e2e: a dependent item unblocks when its fixture-marketing dep enters "wont
   const beforeIds = before.map((item) => item.id);
   assert.ok(!beforeIds.includes('dependent-item'), 'dependent-item is not ready yet — its dep is still unresolved todo');
 
+  // Wiring proof only: that category beats the literal status is owned by the declined+canceled case in test/state/frontier.test.mjs.
   move(repoRoot, 'fx-dep', 'wontfix');
   const viewAfterBlock = stateView(repoRoot);
   assert.equal(viewAfterBlock.work['fx-dep'].status, 'wontfix');

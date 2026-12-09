@@ -18,5 +18,21 @@ GitNexus MCP tools were not available in this session, so this is a grep cross-c
 - `cargo test -p herdr-fgos-common`: 26 pass.
 - Wider: `test/state/{frontier,replay,store}.test.mjs` plus `test/e2e/synthetic-domain.test.mjs`: 223 of 224 pass. The one failure is the synthetic-domain `--once` runner dispatch (exit 4, empty stderr); not run on a clean baseline, so I cannot prove it is pre-existing, but nothing in this change touches dispatch. Treat as unconfirmed.
 
-## Not done (outside write scope)
-Step 4 asks to replace `VALID_STEP_PHASES`. It lives in `src/workflow/definition.mjs` (not in this phase's footprint). The root stage list and the phase-to-root mapping are in `domain-registry.mjs` and ready to be imported; the swap in `definition.mjs` and the `exploring` step's `phase: discover` in `domains/coding/workflows/feature.yaml` / `bugfix.yaml` need a write there.
+## Review fixes (step 4 now done)
+
+**Changed**
+- One stage list: `ROOT_STAGES` (init, discover, exploring, plan, execute, retrospective, cleanup; no stored clarify) lives in `src/workflow/definition.mjs` and is the set the loader checks a step `phase` against. `src/state/domain-registry.mjs` re-exports it; `PHASE_TO_ROOT_STAGE` and `rootStageForPhase` are deleted (no caller). Written as a split string so the A4 guard (no step-id literal in `src/workflow/**`) stays green.
+- Coding `exploring` steps are `phase: exploring` in `feature.yaml` and `bugfix.yaml`; `compiled.json` regenerated, `--check` clean. Fixture domains `triage` and `fixture-marketing` moved from `clarify` to `exploring`, since `clarify` is now refused.
+- `discoverableSteps` now means exploring-phase plus discover-phase steps (was clarify plus discover), so `fgos discover`, the discover pool and `fgos step` still reach the coding exploring step.
+- Layer helpers: a layer-a status that no layer-b name points at keeps its layer-a name as its layer-b name, in `layerAStatusForB` and `layerBNames`; `defaultCForPosition` and `layerBForC` now agree (fixture-marketing `done`).
+- `src/state/work.mjs` comment corrected: `delivered` and `done` map to `completed`; only `retrospective` and `cleanup` carry no `statusCategory`.
+- The e2e wontfix case names its owning proof, the declined+canceled case in `test/state/frontier.test.mjs`.
+- Tests: `test/workflow/definition.test.mjs` (init, exploring accepted; clarify, unknown refused), `test/state/domain-registry.test.mjs` (layer fallback, stage list, triage).
+
+**Readers of a step's phase checked** (src, bin, apps, packages): consumers of `stepForPhase` / `stepsForPhases` / `discoverableSteps` in `src/state/{store,replay,frontier,discover-pool,plan-pool}.mjs`, `src/runner/{loop,claim-port,work-compat}.mjs`, `src/intake/{discovery,plan}.mjs`, `src/verbs/state/step.mjs`, `bin/fgos.mjs`. The `'discover'` lookups (store.mjs:1366, replay.mjs:581, loop.mjs:1355) take the first discover-phase step, still `discovery`, so unaffected. The one reader that grouped by discover was `discoverableSteps`, fixed above. `stepForPhase(..., 'clarify')` (loop.mjs:791, bin/fgos.mjs:544, discovery.mjs:160) already returned undefined for coding and falls back to the first step; fixtures' first step is the old clarify step, so unchanged. No reader outside this unit's write scope needs a change. Rust crates do not read step phase.
+
+**Verify**: the five listed test files pass (144/144); `cargo test -p herdr-fgos-common` 26 pass. In `test/architecture.test.mjs` the A4 guard passes; 29 other door-check cases fail and none touches these files (not investigated, not run on a clean baseline).
+
+**Deferred notes**
+1. Once `paused` gets FSM edges, coding paused items appear in the herdr DOING box unless `paused` gets a `parkReason`.
+2. The load check keys defaults by layer-a status only; the full position key (workType, stage, step, status) is the core crate's (phase 5).

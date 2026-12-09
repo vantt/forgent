@@ -11,7 +11,7 @@
 // (also kernel) but nothing above it.
 
 import fs from 'node:fs';
-import { validateWorkflow } from '../workflow/definition.mjs';
+import { ROOT_STAGES, validateWorkflow } from '../workflow/definition.mjs';
 import { domainCatalog, readCompiledDomain } from '../util/domain-dirs.mjs';
 import {
   walkableSteps,
@@ -86,39 +86,23 @@ export const STATUS_LAYER_A = Object.freeze({
   done: 'completed',
 });
 
-/** The closed root stage list; Clarify belongs to intake and is never stored. */
-export const ROOT_STAGES = Object.freeze([
-  'init',
-  'discover',
-  'exploring',
-  'plan',
-  'execute',
-  'retrospective',
-  'cleanup',
-]);
+export { ROOT_STAGES };
 
-/** A workflow step `phase` mapped onto the root stage list (the old `clarify` phase is the root Exploring stage). */
-export const PHASE_TO_ROOT_STAGE = Object.freeze({
-  clarify: 'exploring',
-  discover: 'discover',
-  plan: 'plan',
-  execute: 'execute',
-});
-
-/** The root stage a workflow `phase` plays, or `undefined`. */
-export function rootStageForPhase(phase) {
-  return PHASE_TO_ROOT_STAGE[phase];
-}
-
-/** Layer-b names of `domain`: its `statusLayerB` keys, or the layer-a names when it declares none. */
+/** Layer-b names of `domain`: its `statusLayerB` keys plus every layer-a status no layer-b name points at. */
 export function layerBNames(domain) {
-  return Object.keys(domain?.statusLayerB ?? STATUS_LAYER_A);
+  const layerB = domain?.statusLayerB;
+  if (!layerB) return Object.keys(STATUS_LAYER_A);
+  const named = new Set(Object.values(layerB));
+  return [...Object.keys(layerB), ...Object.keys(STATUS_LAYER_A).filter((s) => !named.has(s))];
 }
 
 /** The layer-a status that layer-b name `bName` points at in `domain`, or `undefined`. */
 export function layerAStatusForB(domain, bName) {
-  if (!domain?.statusLayerB) return Object.hasOwn(STATUS_LAYER_A, bName) ? bName : undefined;
-  return Object.hasOwn(domain.statusLayerB, bName) ? domain.statusLayerB[bName] : undefined;
+  const layerB = domain?.statusLayerB;
+  if (layerB && Object.hasOwn(layerB, bName)) return layerB[bName];
+  // A layer-a status that no layer-b name points at keeps its layer-a name as its layer-b name.
+  if (Object.hasOwn(STATUS_LAYER_A, bName) && !(layerB && Object.values(layerB).includes(bName))) return bName;
+  return undefined;
 }
 
 /** The layer-b name that layer-c id `cId` of `workType` points at in `domain`; a workType with no layer c reads layer b. */
@@ -231,7 +215,7 @@ export const DOMAINS = Object.freeze({
       main: fixtureWorkflow(
         'triage/main',
         [
-          { id: 'triage', phase: 'clarify' },
+          { id: 'triage', phase: 'exploring' },
           { id: 'shaping', phase: 'plan' },
           { id: 'assembling', phase: 'execute' },
         ],
@@ -255,7 +239,7 @@ export const DOMAINS = Object.freeze({
       main: fixtureWorkflow(
         'fixture-marketing/main',
         [
-          { id: 'clarify', phase: 'clarify' },
+          { id: 'clarify', phase: 'exploring' },
           { id: 'decompose', phase: 'plan' },
           { id: 'executing', phase: 'execute' },
         ],
@@ -335,14 +319,14 @@ export function domainSteps(domain, kind) {
   return walkableSteps(resolveWorkflow(domain, kind));
 }
 
-/** The first step playing `phase` (clarify | discover | plan | execute) for a Work item of `kind`. */
+/** The first step playing `phase` (init | discover | exploring | plan | execute | retrospective | cleanup) for a Work item of `kind`. */
 export function stepForPhase(domain, phase, kind) {
   return workflowStepForPhase(resolveWorkflow(domain, kind), phase);
 }
 
-/** The steps `fgos discover` can act on: the clarify-phase step plus every discover-phase step. */
+/** The steps `fgos discover` can act on: the exploring-phase and discover-phase steps. */
 export function discoverableSteps(domain, kind) {
-  return stepsForPhases(resolveWorkflow(domain, kind), ['clarify', 'discover']);
+  return stepsForPhases(resolveWorkflow(domain, kind), ['exploring', 'discover']);
 }
 
 /**

@@ -138,17 +138,16 @@ export const FINAL_STATUSES = new Set(['awaiting-approval', 'blocked', 'delivere
  *
  * The full six-value set was declared upfront, Linear-style, back when
  * `backlog` and `completed` had no status mapped into either of them —
- * `backlog` now does (work-item-backlog-status D3 mapped the `backlog`
- * status into it); `completed` still has none. 0027's own reasoning is
+ * both now do (`backlog` maps into `backlog`; `delivered` and `done` map into
+ * `completed`). 0027's own reasoning is
  * exactly why that slot was already here to use: match Linear's pattern of a closed
  * category set defined up front, not "add a category only once a status
  * needs it" (which would make the set an implementation detail of whichever
  * domain happens to exist today, rather than a stable contract other
- * domains and domain-agnostic readers can rely on). The four tail-segment
- * statuses (`delivered`/`retrospective`/`cleanup`/`done`) never map into
- * any of these six — D1 holds literal status is sufficient for them
- * forever — so a move into one of those four carries no `statusCategory`
- * at all, rather than being forced into `completed` or any other value.
+ * domains and domain-agnostic readers can rely on). Of the tail-segment
+ * statuses, `delivered` and `done` map into `completed`; `retrospective` and
+ * `cleanup` still map into none of these six, so a move into one of those two
+ * carries no `statusCategory`.
  */
 export const STATUS_CATEGORIES = Object.freeze([
   'backlog',
