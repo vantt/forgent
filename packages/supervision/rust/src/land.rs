@@ -2762,6 +2762,10 @@ impl Lander<'_> {
                 let committed = self.blob_at(&candidate.candidate, file)?;
                 if now != committed {
                     differs = true;
+                    regenerated.push(LandFile {
+                        path: file.clone(),
+                        bytes: now,
+                    });
                     // Leave the candidate as committed so a later publish sees a clean tree.
                     let restored = match &committed {
                         Some(bytes) => {
@@ -2781,10 +2785,6 @@ impl Lander<'_> {
                     restored
                         .map_err(|e| refuse("land-regenerate-failed", format!("{file}: {e}")))?;
                 }
-                regenerated.push(LandFile {
-                    path: file.clone(),
-                    bytes: now,
-                });
             }
             return Ok(differs.then_some(regenerated));
         }
@@ -2846,6 +2846,10 @@ impl Lander<'_> {
             let committed = self.blob_at(&candidate.candidate, &file)?;
             if now != committed {
                 differs = true;
+                regenerated.push(LandFile {
+                    path: file.clone(),
+                    bytes: now,
+                });
                 // Leave the candidate as committed so a later publish sees a clean tree.
                 let restored = match &committed {
                     Some(bytes) => {
@@ -2864,10 +2868,6 @@ impl Lander<'_> {
                 };
                 restored.map_err(|e| refuse("land-regenerate-failed", format!("{file}: {e}")))?;
             }
-            regenerated.push(LandFile {
-                path: file,
-                bytes: now,
-            });
         }
         Ok(differs.then_some(regenerated))
     }
