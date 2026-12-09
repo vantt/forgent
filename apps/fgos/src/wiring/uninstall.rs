@@ -1129,6 +1129,7 @@ mod tests {
                     xdg_config_home: None,
                     state_root: self.home.join(".local/state/fgos"),
                     tool_dirs: Vec::new(),
+                    scratch_roots: Vec::new(),
                     herdr_env: Vec::new(),
                 },
                 config: &config,
