@@ -6,6 +6,8 @@ priority: P1
 area: supervision
 created: 2026-12-05
 createdBy: supervisor:fgos-mhh3@fg-server2
+planner: head:planner-forgent-p-6rrwwlke77
+host: fg-server2-jdp2bv
 ---
 
 # Why
