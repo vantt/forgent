@@ -1,6 +1,5 @@
 # Phase 3: A release run yields the gate seat to a waiting lead check
 
-Parked: land door refuses the branch (prepare: wal-record-too-large, ticket c-1639-1796808733531); branch heads-records-and-doctor/p03 tip a6f2a429af is reviewed and ready; lifts: plans/261209-0854-land-and-disk-reliability
 
 Row: p-lyyymkebsf (the remainder of p-oltzcvhioi). Criterion 6 (debt-ok). Wave 2: shares `head_request.rs` with other active plans.
 Capability: `code:implement`.
