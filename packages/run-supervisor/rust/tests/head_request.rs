@@ -6948,3 +6948,142 @@ fn a_dead_release_runner_of_another_boot_is_settled_without_signalling_its_sessi
         "a process of a session id from another boot was signalled"
     );
 }
+
+/// Write a waiting marker for a lead check into the served project's gate pool.
+fn write_waiting_marker(root: &Path, ticket: &str, since: &str) -> PathBuf {
+    let dir = root.join("locks/gate");
+    fs::create_dir_all(&dir).unwrap();
+    let file = dir.join(format!("{ticket}.waiting.json"));
+    fs::write(
+        &file,
+        json!({"role": "head:lead-x", "ticket": ticket, "since": since}).to_string(),
+    )
+    .unwrap();
+    file
+}
+
+/// An ISO instant `offset_secs` from now. A fresh marker is dated a few seconds ahead so it stays fresh for the
+/// whole one-second gate wait of the test, whatever the scheduler does.
+fn iso_at(offset_secs: i64) -> String {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64;
+    let secs = now + offset_secs;
+    let out = std::process::Command::new("date")
+        .args(["-u", "-d", &format!("@{secs}"), "+%Y-%m-%dT%H:%M:%S.000Z"])
+        .output()
+        .unwrap();
+    String::from_utf8(out.stdout).unwrap().trim().to_string()
+}
+
+#[test]
+fn a_release_run_waits_while_a_fresh_lead_check_waiting_marker_exists_takes_the_seat_once_it_is_gone_ignores_a_marker_older_than_the_gate_wait_and_a_check_or_rollback_ignores_the_rule(
+) {
+    // A free seat, a fresh marker: the run does not take the freed seat ahead of the waiting check, waits its
+    // configured second and is refused gate-lane-busy naming that check; it makes no checkout and applies nothing.
+    let body = release_host(&gate_recipe(1, "ran"), "free");
+    let served = serve("gate-yield", &body, Ok(true), &[], Duration::from_secs(5));
+    commit_in(&served.dir);
+    let root = served.dir.join("gate-state");
+    let tickets = served.dir.join(".fgos/runtime/head-tickets/secretary-miu");
+    let marker = write_waiting_marker(&root, "chk-waiting", &iso_at(5));
+    let started = Instant::now();
+    request(
+        &served.socket,
+        &json!({"type": "REQUEST", "id": "y1", "verb": "release run", "args": {}}),
+    );
+    let settled = settled_ticket(&tickets.join("y1.json"));
+    assert_eq!(settled["state"], "failed", "{settled}");
+    assert_eq!(settled["code"], "gate-lane-busy", "{settled}");
+    assert!(
+        settled["message"].as_str().unwrap().contains("chk-waiting"),
+        "the refusal names the waiting check: {settled}"
+    );
+    assert!(
+        started.elapsed() >= Duration::from_millis(900),
+        "the run waited its configured second instead of taking the free seat"
+    );
+    assert!(
+        !served.dir.join("ran").exists(),
+        "a refused run ran no check"
+    );
+
+    // The marker goes while the run waits: it takes the seat and releases.
+    let _ = marker;
+    let marker = write_waiting_marker(&root, "chk-waiting", &iso_at(5));
+    let remover = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(300));
+        let _ = fs::remove_file(marker);
+    });
+    request(
+        &served.socket,
+        &json!({"type": "REQUEST", "id": "y2", "verb": "release run", "args": {}}),
+    );
+    let settled = settled_ticket(&tickets.join("y2.json"));
+    remover.join().unwrap();
+    assert_eq!(settled["state"], "done", "{settled}");
+    assert!(served.dir.join("ran").exists());
+
+    // A marker older than the gate wait is a dead waiter's: ignored, the run takes the seat at once.
+    let _ = fs::remove_file(served.dir.join("ran"));
+    write_waiting_marker(&root, "chk-dead", &iso_at(-3600));
+    request(
+        &served.socket,
+        &json!({"type": "REQUEST", "id": "y3", "verb": "release run", "args": {}}),
+    );
+    let settled = settled_ticket(&tickets.join("y3.json"));
+    assert_eq!(settled["state"], "done", "{settled}");
+    assert!(served.dir.join("ran").exists());
+    let _ = fs::remove_file(root.join("locks/gate/chk-dead.waiting.json"));
+
+    // A rollback takes no seat and runs past a fresh marker.
+    write_waiting_marker(&root, "chk-waiting", &iso_at(5));
+    write_release_state(&served.dir, &json!({"step": "probing", "released": "abc"}));
+    request(
+        &served.socket,
+        &json!({"type": "REQUEST", "id": "y4", "verb": "release run", "args": {"rollback": true}}),
+    );
+    let settled = settled_ticket(&tickets.join("y4.json"));
+    assert_ne!(settled["code"], "gate-lane-busy", "{settled}");
+}
+
+#[test]
+fn a_release_check_does_not_yield_to_a_fresh_waiting_marker_and_leaves_none_behind() {
+    let (served, worktree) = serve_lead("gate-check-no-yield", &gate_recipe(1, "ran"));
+    let root = served.dir.join("gate-state");
+    write_waiting_marker(&root, "chk-other", &iso_at(5));
+    check_request(
+        &served.socket,
+        "cy1",
+        &json!({"worktree": worktree.to_string_lossy()}),
+    );
+    let settled = settled_ticket(
+        &served
+            .dir
+            .join(".fgos/runtime/head-tickets/lead-x/cy1.json"),
+    );
+    assert_eq!(settled["state"], "done", "{settled}");
+    assert!(served.dir.join("ran").exists());
+
+    // A check that queues writes its own marker and removes it when it gives up.
+    let mut holder = hold_gate_seat(&root, 0);
+    check_request(
+        &served.socket,
+        "cy2",
+        &json!({"worktree": worktree.to_string_lossy()}),
+    );
+    let settled = settled_ticket(
+        &served
+            .dir
+            .join(".fgos/runtime/head-tickets/lead-x/cy2.json"),
+    );
+    assert_eq!(settled["code"], "gate-lane-busy", "{settled}");
+    assert!(
+        !root.join("locks/gate/cy2.waiting.json").exists(),
+        "a check that gave up removes its marker"
+    );
+    let _ = holder.kill();
+    let _ = holder.wait();
+    let _ = fs::remove_dir_all(&worktree);
+}
