@@ -65,14 +65,24 @@ roleGraph:
 
 worktreeBacked: true
 
-statusLabels:
+# Layer b: the coding domain's own names, each pointing at one layer-a status.
+# Layer c is per workType (statusLayerC: stable ids, tombstones, a default per
+# position); a workType with none reads layer b, a domain with no layer b reads layer a.
+statusLayerB:
   backlog: backlog
+  proposed: backlog
+  parked: backlog
   todo: todo
-  doing: in-progress
-  blocked: in-progress
-  awaiting-human: in-progress
-  awaiting-approval: review
-  wontfix: canceled
+  in-flight: todo
+  doing: doing
+  awaiting-human: awaiting-human
+  awaiting-approval: awaiting-approval
+  blocked: blocked
+  paused: paused
+  wontfix: wontfix
+  dropped: wontfix
+  delivered: delivered
+  done: done
 
 parkReason:
   blocked: system-error

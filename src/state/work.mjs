@@ -123,7 +123,7 @@ export const FINAL_STATUSES = new Set(['awaiting-approval', 'blocked', 'delivere
  * workflow model D1-D3; pinned terms in `docs/history/phase-2-
  * status-category-schema/CONTEXT.md`) — a lossy compression of the six
  * front-segment statuses (`todo`/`doing`/`blocked`/`awaiting-human`/
- * `awaiting-approval`/`wontfix`; see `DOMAINS[domain].statusLabels`,
+ * `awaiting-approval`/`wontfix`; see `STATUS_LAYER_A`,
  * `domain-registry.mjs`) that lets every domain-agnostic mechanism of
  * fgOS (frontier's `ready` filter, rollup, outcome/friction,
  * discovery-judge — none of them migrated yet, that is tsk-38t-4's own
@@ -132,7 +132,7 @@ export const FINAL_STATUSES = new Set(['awaiting-approval', 'blocked', 'delivere
  * (`store.mjs`'s `addWork`/`moveWork`), NEVER derived on read: `docs/
  * platform-foundations.md`'s L3 replay-from-zero law requires that
  * replaying the same log twice always yields the same view, and a value
- * computed at read time from `DOMAINS[domain].statusLabels` (itself
+ * computed at read time from `STATUS_LAYER_A` (itself
  * ordinary, editable code) could replay differently after that table
  * changes — an outcome L3 forbids.
  *

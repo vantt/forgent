@@ -1,7 +1,7 @@
 // src/state/domain-registry.mjs — the Work-lifecycle domain registry
 //
 // A domain's registry.yaml declares what a Work item of that domain needs that is
-// NOT a sequence of steps: status labels, park reasons, classification
+// NOT a sequence of steps: status layer b/c names, park reasons, classification
 // vocabulary, role graph, worktree policy. The steps a Work item walks, the skill
 // and operations each step offers, and the legal step moves live in the domain's
 // Workflow definition (domains/<domain>/workflows/*.yaml, src/workflow/definition.mjs);
@@ -50,12 +50,129 @@ function deepFreezeEdges(roleGraph) {
 
 function freezeRegistryData(registryData) {
   deepFreezeEdges(registryData.roleGraph);
-  if (registryData.statusLabels) Object.freeze(registryData.statusLabels);
+  if (registryData.statusLayerB) Object.freeze(registryData.statusLayerB);
+  if (registryData.statusLayerC) {
+    for (const layerC of Object.values(registryData.statusLayerC)) {
+      for (const entry of Object.values(layerC.names ?? {})) Object.freeze(entry);
+      if (layerC.names) Object.freeze(layerC.names);
+      if (layerC.defaults) Object.freeze(layerC.defaults);
+      Object.freeze(layerC);
+    }
+    Object.freeze(registryData.statusLayerC);
+  }
   if (registryData.parkReason) Object.freeze(registryData.parkReason);
   if (registryData.classification) {
     if (Array.isArray(registryData.classification.kind)) Object.freeze(registryData.classification.kind);
     if (Array.isArray(registryData.classification.risk)) Object.freeze(registryData.classification.risk);
     Object.freeze(registryData.classification);
+  }
+}
+
+/**
+ * Layer a: the fixed platform status set, one category per status. No domain may regroup them.
+ * `doing` is derived from a claim and never written; it still has a category for display.
+ * The category is a stored snapshot, never a decision input.
+ */
+export const STATUS_LAYER_A = Object.freeze({
+  backlog: 'backlog',
+  todo: 'todo',
+  doing: 'in-progress',
+  'awaiting-human': 'in-progress',
+  'awaiting-approval': 'review',
+  blocked: 'in-progress',
+  paused: 'in-progress',
+  wontfix: 'canceled',
+  delivered: 'completed',
+  done: 'completed',
+});
+
+/** The closed root stage list; Clarify belongs to intake and is never stored. */
+export const ROOT_STAGES = Object.freeze([
+  'init',
+  'discover',
+  'exploring',
+  'plan',
+  'execute',
+  'retrospective',
+  'cleanup',
+]);
+
+/** A workflow step `phase` mapped onto the root stage list (the old `clarify` phase is the root Exploring stage). */
+export const PHASE_TO_ROOT_STAGE = Object.freeze({
+  clarify: 'exploring',
+  discover: 'discover',
+  plan: 'plan',
+  execute: 'execute',
+});
+
+/** The root stage a workflow `phase` plays, or `undefined`. */
+export function rootStageForPhase(phase) {
+  return PHASE_TO_ROOT_STAGE[phase];
+}
+
+/** Layer-b names of `domain`: its `statusLayerB` keys, or the layer-a names when it declares none. */
+export function layerBNames(domain) {
+  return Object.keys(domain?.statusLayerB ?? STATUS_LAYER_A);
+}
+
+/** The layer-a status that layer-b name `bName` points at in `domain`, or `undefined`. */
+export function layerAStatusForB(domain, bName) {
+  if (!domain?.statusLayerB) return Object.hasOwn(STATUS_LAYER_A, bName) ? bName : undefined;
+  return Object.hasOwn(domain.statusLayerB, bName) ? domain.statusLayerB[bName] : undefined;
+}
+
+/** The layer-b name that layer-c id `cId` of `workType` points at in `domain`; a workType with no layer c reads layer b. */
+export function layerBForC(domain, workType, cId) {
+  const names = domain?.statusLayerC?.[workType]?.names;
+  if (!names) return layerAStatusForB(domain, cId) === undefined ? undefined : cId;
+  return Object.hasOwn(names, cId) ? names[cId].b : undefined;
+}
+
+/** The default layer-c id for a position (layer-a `status`) of `workType`; with no layer c, the status name itself. */
+export function defaultCForPosition(domain, workType, status) {
+  const defaults = domain?.statusLayerC?.[workType]?.defaults;
+  return defaults ? defaults[status] : status;
+}
+
+function layerError(domainName, message) {
+  return new Error(`domain registry "${domainName}": ${message}`);
+}
+
+/**
+ * Load-time checks for a domain's layer b and c: every mapping key names a known status
+ * (layer a for b, layer b for c) and every position of a workType with layer c has a default c.
+ */
+export function validateStatusLayers(domainName, registryData) {
+  const { statusLayerB, statusLayerC } = registryData;
+  for (const [bName, status] of Object.entries(statusLayerB ?? {})) {
+    if (!Object.hasOwn(STATUS_LAYER_A, status)) {
+      throw layerError(domainName, `statusLayerB "${bName}" points at unknown status "${status}"`);
+    }
+  }
+  const bToStatus = (b) => layerAStatusForB({ statusLayerB }, b);
+  for (const [workType, layerC] of Object.entries(statusLayerC ?? {})) {
+    const names = layerC?.names ?? {};
+    const defaults = layerC?.defaults ?? {};
+    for (const [cId, entry] of Object.entries(names)) {
+      if (bToStatus(entry?.b) === undefined) {
+        throw layerError(domainName, `statusLayerC ${workType}/${cId} points at unknown layer-b name "${entry?.b}"`);
+      }
+    }
+    for (const key of Object.keys(defaults)) {
+      if (!Object.hasOwn(STATUS_LAYER_A, key)) {
+        throw layerError(domainName, `statusLayerC ${workType} default key "${key}" is not a known status`);
+      }
+    }
+    for (const status of Object.keys(STATUS_LAYER_A)) {
+      if (status === 'doing') continue; // derived from the claim, never a stored position
+      const cId = defaults[status];
+      if (cId === undefined) throw layerError(domainName, `statusLayerC ${workType} has no default c for position "${status}"`);
+      if (!Object.hasOwn(names, cId)) throw layerError(domainName, `statusLayerC ${workType} default for "${status}" names unknown c "${cId}"`);
+      if (names[cId].retired) throw layerError(domainName, `statusLayerC ${workType} default for "${status}" names retired c "${cId}"`);
+      if (bToStatus(names[cId].b) !== status) {
+        throw layerError(domainName, `statusLayerC ${workType} default "${cId}" does not map to status "${status}"`);
+      }
+    }
   }
 }
 
@@ -72,6 +189,7 @@ function loadDomainsFromDisk() {
     const workflows = {};
     for (const [workflowName, raw] of Object.entries(rawWorkflows)) workflows[workflowName] = validateWorkflow(raw);
 
+    validateStatusLayers(name, registryData);
     freezeRegistryData(registryData);
     domains[name] = Object.freeze({
       ...registryData,
@@ -130,8 +248,7 @@ export const DOMAINS = Object.freeze({
     workflowFor: Object.freeze({}),
     worktreeBacked: false,
   }),
-  // A second production-shaped domain: it carries its own statusLabels (where
-  // `blocked` means canceled, unlike coding), a retrospective status skill, and a
+  // A second production-shaped domain: it carries a retrospective status skill and a
   // fieldSchema, proving those generalize beyond coding.
   'fixture-marketing': Object.freeze({
     workflows: Object.freeze({
@@ -155,13 +272,16 @@ export const DOMAINS = Object.freeze({
     defaultWorkflow: 'main',
     workflowFor: Object.freeze({}),
     worktreeBacked: false,
-    statusLabels: Object.freeze({
+    // Layer b of its own: `rejected` and `cancelled` are its names for the platform `wontfix`.
+    statusLayerB: Object.freeze({
       todo: 'todo',
-      doing: 'in-progress',
-      blocked: 'canceled',
-      'awaiting-human': 'in-progress',
-      'awaiting-approval': 'review',
-      wontfix: 'canceled',
+      'in-production': 'todo',
+      'awaiting-human': 'awaiting-human',
+      'awaiting-approval': 'awaiting-approval',
+      blocked: 'blocked',
+      rejected: 'wontfix',
+      cancelled: 'wontfix',
+      wontfix: 'wontfix',
     }),
     fieldSchema: Object.freeze({ campaign: 'string', budget: 'number' }),
   }),
@@ -280,9 +400,9 @@ export function legalCallEdges(domain, step, fromRole) {
   return edgesForStep.filter((edge) => edge.from === fromRole);
 }
 
-/** The status category `status` maps to in `domain`'s statusLabels, or `undefined`. */
-export function statusCategoryFor(domain, status) {
-  return domain?.statusLabels?.[status];
+/** The category of layer-a `status` from the fixed table, or `undefined` for a name outside it. */
+export function statusCategoryFor(status) {
+  return Object.hasOwn(STATUS_LAYER_A, status) ? STATUS_LAYER_A[status] : undefined;
 }
 
 /** The stop-reason a park `status` represents in `domain`'s parkReason table, or `undefined`. */

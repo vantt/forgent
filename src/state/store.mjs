@@ -121,9 +121,9 @@ export function addWork(dir, work) {
     // stamped, per the same "don't invent one" rule moveWork below
     // follows) unless `item.status` — almost always the caller's default
     // `todo`, but a caller-declared `status` on `add` is legal and honored
-    // here too — falls in the six front-segment statuses `item`'s own
-    // domain declares a `statusLabels` entry for.
-    const addCategory = statusCategoryFor(getDomain(item.domain), item.status);
+    // here too — falls in the fixed layer-a table
+    // (STATUS_LAYER_A, domain-registry.mjs).
+    const addCategory = statusCategoryFor(item.status);
     if (addCategory !== undefined) {
       item.statusCategory = addCategory;
     }
@@ -596,18 +596,14 @@ function moveWorkOnce(dir, { id, to, expectedStatus, reason, ask, answer, role, 
   // transition already returned it, same post-transition pattern as `role`
   // immediately above and `writer` immediately below — status-fsm.mjs never
   // sees or validates this field (it stays domain-agnostic-consumer-only,
-  // never a move-legality input; see DOMAINS.coding.statusLabels's own
-  // comment on why category-level validation would be wrong). Computed
-  // from `work`'s OWN domain (never a global table), so a future
-  // second production domain with a different statusLabels map gets its
-  // own categories automatically, no branch here. Present only for the six
-  // front-segment statuses `to`'s domain actually declares a `statusLabels`
-  // entry for; the four tail-segment statuses (`delivered`/`retrospective`/
-  // `cleanup`/`done`) have none there by design (D1), so `category` is
-  // `undefined` and nothing is stamped — never invented, and never
+  // never a move-legality input; see STATUS_LAYER_A's own
+  // comment, domain-registry.mjs). Read from the fixed layer-a table (one
+  // category per status; no domain regroups it). A status outside that
+  // table (the retired `retrospective`/`cleanup`) gives `undefined` and
+  // nothing is stamped — never invented, and never
   // recomputed later at replay time (replay.mjs's work.move case only
   // folds whatever this event actually carries).
-  const category = statusCategoryFor(getDomain(work.domain), to);
+  const category = statusCategoryFor(to);
   if (category !== undefined) {
     rawEvent.payload.statusCategory = category;
   }
@@ -1124,7 +1120,7 @@ export function settleClaim(dir, {
         });
         move3Raw.payload.writer = writer;
         if (role !== undefined) move3Raw.payload.role = role;
-        const cat3 = statusCategoryFor(getDomain(work.domain), finalStatus);
+        const cat3 = statusCategoryFor(finalStatus);
         if (cat3 !== undefined) move3Raw.payload.statusCategory = cat3;
         const pr3 = parkReasonForStatus(getDomain(work.domain), finalStatus);
         if (pr3 !== undefined) move3Raw.payload.parkReason = pr3;

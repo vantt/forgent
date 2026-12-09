@@ -20,6 +20,13 @@ import {
   operationsForStep,
   parkReasonForStatus,
   statusCategoryFor,
+  STATUS_LAYER_A,
+  ROOT_STAGES,
+  rootStageForPhase,
+  layerAStatusForB,
+  layerBForC,
+  defaultCForPosition,
+  validateStatusLayers,
   classificationVocabulary,
   roleGraphFor,
   legalCallEdges,
@@ -182,10 +189,41 @@ test('adding fixture domains leaves DOMAINS.coding unchanged', () => {
   assert.equal(coding.defaultWorkflow, 'feature');
 });
 
-test('DOMAINS.fixture-marketing carries its own statusLabels where blocked means canceled', () => {
-  const fixture = getDomain('fixture-marketing');
-  assert.equal(statusCategoryFor(fixture, 'blocked'), 'canceled');
-  assert.equal(statusCategoryFor(getDomain('coding'), 'blocked'), 'in-progress');
+test('statusCategoryFor reads one category per status from the fixed layer-a table, the same for every domain', () => {
+  assert.equal(statusCategoryFor('blocked'), 'in-progress');
+  assert.equal(statusCategoryFor('paused'), 'in-progress');
+  assert.equal(statusCategoryFor('delivered'), 'completed');
+  assert.equal(statusCategoryFor('wontfix'), 'canceled');
+  assert.equal(statusCategoryFor('retrospective'), undefined);
+});
+
+test('the root stage list is closed, never stores clarify, and maps the clarify phase onto exploring', () => {
+  assert.deepEqual([...ROOT_STAGES], ['init', 'discover', 'exploring', 'plan', 'execute', 'retrospective', 'cleanup']);
+  assert.equal(ROOT_STAGES.includes('clarify'), false);
+  assert.equal(rootStageForPhase('clarify'), 'exploring');
+  assert.equal(rootStageForPhase('discover'), 'discover');
+});
+
+test("coding's layer b names point at layer-a statuses, and a domain without layer b reads layer a", () => {
+  const coding = getDomain('coding');
+  assert.equal(layerAStatusForB(coding, 'proposed'), 'backlog');
+  assert.equal(layerAStatusForB(coding, 'parked'), 'backlog');
+  assert.equal(layerAStatusForB(coding, 'in-flight'), 'todo');
+  assert.equal(layerAStatusForB(coding, 'dropped'), 'wontfix');
+  assert.equal(layerAStatusForB(getDomain('synthetic'), 'blocked'), 'blocked');
+  assert.equal(layerBForC(coding, 'feature', 'parked'), 'parked');
+  assert.equal(defaultCForPosition(coding, 'feature', 'todo'), 'todo');
+});
+
+test('load-time checks refuse an unknown layer-a target, an unknown layer-b target and a position without a default c', () => {
+  assert.throws(() => validateStatusLayers('x', { statusLayerB: { a: 'nonsense' } }), /unknown status/);
+  assert.throws(() => validateStatusLayers('x', { statusLayerC: { t: { names: { c1: { b: 'nonsense' } }, defaults: {} } } }), /unknown layer-b/);
+  assert.throws(() => validateStatusLayers('x', { statusLayerC: { t: { names: {}, defaults: {} } } }), /no default c/);
+  const names = Object.fromEntries(Object.keys(STATUS_LAYER_A).map((s) => [`c-${s}`, { b: s }]));
+  const defaults = Object.fromEntries(Object.keys(STATUS_LAYER_A).filter((s) => s !== 'doing').map((s) => [s, `c-${s}`]));
+  validateStatusLayers('x', { statusLayerC: { t: { names, defaults } } });
+  assert.throws(() => validateStatusLayers('x', { statusLayerC: { t: { names, defaults: { ...defaults, todo: 'c-done' } } } }), /does not map/);
+  assert.throws(() => validateStatusLayers('x', { statusLayerC: { t: { names: { ...names, 'c-todo': { b: 'todo', retired: true } }, defaults } } }), /retired/);
 });
 
 // --- domain resolution ---
