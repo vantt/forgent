@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "b3ba675ca33777375d9ccd439339902ac5f1f5451721f11a1942bb7f5e61b329",
+  "payloadDigest": "ecb7ffc561924485791e05dad9e0dc5a6e95483e52258f36c14ebe3c4e72c446",
   "files": {
     ".githooks/pre-commit": "d8422a4ae9940f3a245a465483cfdbe73a679b66447de11ab034c312c2d4a77f",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -112,7 +112,7 @@
     "apps/fgos/src/wiring/session_rotation_hook_unsupported.rs": "a02dbd8ee5af50c05f69b4aabbd5c4c4cbe36e0fe261e463997abd04176e4c4a",
     "apps/fgos/src/wiring/session_write_publish.rs": "d271b6191c068e90d8bcb99670d6d568c0f0ce3b63fd7171c53ba99694953cbe",
     "apps/fgos/src/wiring/start_context.rs": "7a24a7f0b0ce664ed77cb34d75ec5bb2625d31067f09ba249fecdefafc5feaf8",
-    "apps/fgos/src/wiring/supervision.rs": "8bdc55557eb589870c193d8ed02be0ece4a6c1a5597204ffaeb2beb5de3526fd",
+    "apps/fgos/src/wiring/supervision.rs": "2425504dbbebb464b336c10aee5a0522b77c9f7f4af99e27be5b5093df359646",
     "apps/fgos/src/wiring/terminal_route.rs": "e29a3ec670db995fbf7a3e00c70ed8bf3870fd772f298a01ebe9e4198096aed0",
     "apps/fgos/src/wiring/terminal_tabs.rs": "a519a4903b296a3f6bfd486f41ea93d1ceb1489c28a4e6dc6dcfe03223ce3130",
     "apps/fgos/src/wiring/uninstall.rs": "134be09c9df51e207e821b206d54d48a7eab8fdb939578f24daaacc5877a1e56",
@@ -2413,7 +2413,7 @@
     },
     {
       "path": "apps/fgos/src/wiring/supervision.rs",
-      "line": 6440,
+      "line": 6492,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"
@@ -4469,7 +4469,7 @@
       "spawn": "Command::new",
       "binary": "(self)",
       "class": "argv-runner",
-      "resolvedAt": "apps/fgos/src/wiring/supervision.rs:4186"
+      "resolvedAt": "apps/fgos/src/wiring/supervision.rs:4199"
     },
     {
       "path": "packages/supervision/rust/tests/discussion_source.rs",

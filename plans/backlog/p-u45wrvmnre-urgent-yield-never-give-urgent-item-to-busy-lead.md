@@ -1,7 +1,7 @@
 ---
 id: p-u45wrvmnre
 title: "Urgent yield: an urgent item is never given to a busy lead (plan 261129-0719 phase 6, criterion 12 debt-ok, closed without code)"
-status: proposed
+status: done
 priority: P2
 area: supervision
 created: 2026-11-30

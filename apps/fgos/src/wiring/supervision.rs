@@ -4037,14 +4037,27 @@ impl HostReview {
     }
 }
 
-/// The JSON object `fgos run --json` printed: the last log line that parses as an object
-/// carrying an outcome. Stderr lines around it are ignored.
+/// The JSON object `fgos run --json` printed: the last JSON object starting at column 0
+/// (single-line or pretty-printed) whose `data` field, or the object itself, carries an
+/// `outcome`. Non-JSON stderr lines before or after it are ignored.
 fn run_answer(log: &str) -> Option<Value> {
-    log.lines().rev().find_map(|line| {
-        let value = serde_json::from_str::<Value>(line.trim()).ok()?;
-        let data = value.get("data").unwrap_or(&value);
-        (data.is_object() && data.get("outcome").is_some()).then(|| data.clone())
-    })
+    let mut offset = 0;
+    let mut last = None;
+    for line in log.split_inclusive('\n') {
+        if line.starts_with('{') {
+            if let Some(Ok(value)) = serde_json::Deserializer::from_str(&log[offset..])
+                .into_iter::<Value>()
+                .next()
+            {
+                let data = value.get("data").unwrap_or(&value);
+                if data.is_object() && data.get("outcome").is_some() {
+                    last = Some(data.clone());
+                }
+            }
+        }
+        offset += line.len();
+    }
+    last
 }
 
 impl watcher::Review for HostReview {
@@ -5854,6 +5867,45 @@ mod tests {
         assert!(own_log.exists());
         assert_eq!(review.settled(1000, true).unwrap(), Failed);
         assert!(!own_log.exists());
+    }
+
+    #[test]
+    fn a_pretty_printed_run_answer_between_stderr_lines_is_read() {
+        let pretty = serde_json::to_string_pretty(&json!({
+            "contract": "fgos.v1",
+            "generated_at": "2026-12-09T02:11:55Z",
+            "data": {
+                "outcome": "pass",
+                "unitRunId": "unit-run-1796782059147-7e7e7dc5",
+                "results": []
+            }
+        }))
+        .unwrap();
+        let pretty_log =
+            format!("warning: noisy stderr\n{{not json\n{pretty}\ntrailing stderr line\n");
+        let parsed_pretty = run_answer(&pretty_log).expect("pretty-printed answer should parse");
+        assert_eq!(parsed_pretty["outcome"], "pass");
+        assert_eq!(
+            parsed_pretty["unitRunId"],
+            "unit-run-1796782059147-7e7e7dc5"
+        );
+
+        let single_line = json!({
+            "data": {
+                "outcome": "pass",
+                "unitRunId": "unit-run-single"
+            }
+        });
+        let single_log = format!("stderr before\n{single_line}\nstderr after\n");
+        let parsed_single = run_answer(&single_log).expect("single-line answer should parse");
+        assert_eq!(parsed_single["outcome"], "pass");
+        assert_eq!(parsed_single["unitRunId"], "unit-run-single");
+
+        assert_eq!(
+            run_answer("stderr only\n{\"status\": \"starting\"}\n"),
+            None
+        );
+        assert_eq!(run_answer(""), None);
     }
 
     #[test]

@@ -1,7 +1,7 @@
 ---
 id: p-jeiiqpugwc
 title: "`fgos session read` of a lead shows a supervisor seat's output (wake-report writes) mixed into the lead's screen, so on-site reads of that lead cannot be trusted"
-status: proposed
+status: done
 priority: P1
 area: supervision
 created: 2026-12-08

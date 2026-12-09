@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "No head and no lane waits on something the system can do itself: the next planner opens by itself, a shaper records its own question, a review unit raises its own finding, a read shows one pane, an urgent item skips a busy lead"
-status: running
+status: done
 lead: head:lead-forgent-261208-1813-no-wai-29c80
 priority: P1
 blockedBy:
@@ -74,6 +74,7 @@ footprint:
   - docs/platform/workflow/spec.md
   - docs/platform/architecture-map.md
   - .fgos/instructions/effective/rules.json
+  - plans/discussions/ds-y7ux45gnzk-no-waiting-probe/DISCUSSION.md
 base: 3a0c45b5e7a426d76ea084ed7b97d3ecae5b30c5
 source:
   - p-x27xexadzk
@@ -241,10 +242,10 @@ No `declare:` row: nothing new is created.
 | 6 | [Review unit: reproduce the real refusals](phase-06-review-unit-reproduce.md) | - | plans/261208-1813-no-waiting-on-people/reports/review-unit-refusals.md | 1 | done |
 | 3 | [Shaper: one working path for question, files, land and mail](phase-03-shaper-path.md) | 2 | packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/src/permissions.rs, packages/session-host/rust/tests/permissions.rs, packages/session-host/rust/tests/forwarder.rs, packages/run-supervisor/rust/src/head_request.rs, packages/run-supervisor/rust/tests/head_request.rs, packages/questions/rust/src/refcheck.rs, packages/questions/rust/tests/**, apps/fgos/tests/questions_head.rs, src/session-host/head-plan.mjs, test/session-host/head-plan.test.mjs, core/skills/fgos-shaping/SKILL.md, plugins/fgOS/skills/fgos-shaping/SKILL.md, docs/platform/session-host/spec.md, docs/platform/questions/spec.md, changelog.d/261208-1813-no-waiting-shaper.md, `packages/questions/rust/src/usecase.rs`, `apps/fgos/src/wiring/head_questions.rs`, `.agents/skills/fgos-shaping/SKILL.md` | 2 | done |
 | 4 | [Session read returns one pane](phase-04-session-read-one-pane.md) | 1 | apps/fgos/src/wiring/supervision.rs, apps/fgos/tests/supervision_verbs.rs, changelog.d/261208-1813-no-waiting-session-read.md | 2 | done |
-| 5 | [M1 close and rc A](phase-05-m1-close-rc-a.md) | 1, 3, 4 | plans/261208-1813-no-waiting-on-people/reports/live-m1.md, `packages/git/contracts/mutation-census.v1.json`, `packages/host-runtime/contracts/command-routes.json`, `packages/host-runtime/contracts/command-manifest.json`, `.agents/skills/**`, `.claude/skills/**`, `plugins/fgOS/skills/**`, `.fgos/instructions/effective/rules.json`, `AGENTS.md`, `docs/platform/component-boundary.md`, `docs/platform/README.md`, `docs/platform/governance.md`, `docs/platform/system-overview/spec.md`, `docs/platform/observe/spec.md`, `docs/platform/workflow/spec.md`, `docs/platform/architecture-map.md` | 3 | parked |
+| 5 | [M1 close and rc A](phase-05-m1-close-rc-a.md) | 1, 3, 4 | plans/261208-1813-no-waiting-on-people/reports/live-m1.md, `packages/git/contracts/mutation-census.v1.json`, `packages/host-runtime/contracts/command-routes.json`, `packages/host-runtime/contracts/command-manifest.json`, `.agents/skills/**`, `.claude/skills/**`, `plugins/fgOS/skills/**`, `.fgos/instructions/effective/rules.json`, `AGENTS.md`, `docs/platform/component-boundary.md`, `docs/platform/README.md`, `docs/platform/governance.md`, `docs/platform/system-overview/spec.md`, `docs/platform/observe/spec.md`, `docs/platform/workflow/spec.md`, `docs/platform/architecture-map.md`, `plans/discussions/ds-y7ux45gnzk-no-waiting-probe/DISCUSSION.md` | 3 | done |
 | 7 | [Review unit delivers findings; read-only verbs under read-only confinement](phase-07-review-unit-delivery.md) | 5, 6 | packages/supervision/rust/src/watcher.rs, packages/supervision/rust/tests/watcher.rs, apps/fgos/src/routing.rs, apps/fgos/src/wiring/supervision.rs, packages/event-store/rust/src/layout.rs, packages/event-store/rust/tests/**, core/watcher/briefs/periodic-review.md, docs/platform/event-store/spec.md, changelog.d/261208-1813-no-waiting-review-unit.md, `packages/event-store/rust/src/seal.rs`, `packages/event-store/rust/src/diagnostics.rs` | 4 | done |
 | 8 | [Urgent item skips a busy lead](phase-08-urgent-skips-busy-lead.md) | 5 | packages/supervision/rust/src/wake.rs, packages/supervision/rust/tests/wake.rs, packages/supervision/rust/src/sources.rs, docs/platform/supervision/spec.md, plans/261208-1813-no-waiting-on-people/reports/urgent-definition.md, changelog.d/261208-1813-no-waiting-urgent.md | 4 | done |
-| 9 | [M2 close, rc B and plan close](phase-09-m2-close-rc-b.md) | 7, 8 | plans/261208-1813-no-waiting-on-people/reports/live-m2.md, plans/261208-1813-no-waiting-on-people/reports/closing.md, plans/backlog/p-x27xexadzk-*.md, plans/backlog/p-u45wrvmnre-*.md, plans/backlog/p-a6uqmeqbvs-*.md, plans/backlog/p-6ock5utzfd-*.md, plans/backlog/p-k264v7n6an-*.md, plans/backlog/p-jeiiqpugwc-*.md | 5 | draft |
+| 9 | [M2 close, rc B and plan close](phase-09-m2-close-rc-b.md) | 7, 8 | plans/261208-1813-no-waiting-on-people/reports/live-m2.md, plans/261208-1813-no-waiting-on-people/reports/closing.md, plans/backlog/p-x27xexadzk-*.md, plans/backlog/p-u45wrvmnre-*.md, plans/backlog/p-a6uqmeqbvs-*.md, plans/backlog/p-6ock5utzfd-*.md, plans/backlog/p-k264v7n6an-*.md, plans/backlog/p-jeiiqpugwc-*.md | 5 | done |
 
 Milestones: M1 = waves 1-3, M2 = waves 4-5. Phases 2 and 6 are read-only reproductions and run in wave 1 beside
 phase 1, so their reports are in hand before the fix phases start. Phase 4 follows phase 1 (same
