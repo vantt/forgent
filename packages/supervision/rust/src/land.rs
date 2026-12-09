@@ -740,27 +740,47 @@ fn candidate_cargo_target(main: &Path, candidate: &Path) -> PathBuf {
     }
     let target = root.join(CANDIDATE_TARGETS).join(name);
     if std::fs::create_dir_all(&target).is_ok() {
-        let _ = std::fs::write(
-            target.join(CANDIDATE_TARGET_OWNER),
-            candidate.to_string_lossy().as_bytes(),
-        );
+        write_candidate_owner_once(&target, candidate);
     }
     target
 }
 
-/// Remove the Cargo target of every candidate whose checkout is gone, best-effort. A target with no owner file
-/// is left to the disk trim.
+/// Name the checkout a candidate target was built for, once: an existing owner file is never rewritten, and the
+/// file appears whole (written beside it, then renamed) so a reader never sees it empty or partial.
+fn write_candidate_owner_once(target: &Path, candidate: &Path) {
+    use std::os::unix::ffi::OsStrExt;
+    let owner = target.join(CANDIDATE_TARGET_OWNER);
+    if owner.exists() {
+        return;
+    }
+    let temp = target.join(format!("{CANDIDATE_TARGET_OWNER}.{}", std::process::id()));
+    let written = std::fs::write(&temp, candidate.as_os_str().as_bytes())
+        .and_then(|()| std::fs::rename(&temp, &owner));
+    if written.is_err() {
+        let _ = std::fs::remove_file(&temp);
+    }
+}
+
+/// Remove the Cargo target of every candidate whose checkout is gone, best-effort. An owner that is missing,
+/// empty or unreadable is unknown and keeps its directory; so does a checkout whose existence cannot be decided
+/// (only `Ok(false)` from `try_exists` means gone). A directory with no owner file stays until it is removed by
+/// hand or by a later change: the disk trim never reaches inside `candidates/<name>`.
 fn free_orphaned_candidate_targets(main: &Path) {
+    use std::os::unix::ffi::OsStrExt;
     let dir = main.join(LAND_CARGO_TARGET).join(CANDIDATE_TARGETS);
     let Ok(entries) = std::fs::read_dir(&dir) else {
         return;
     };
     for entry in entries.flatten() {
         let target = entry.path();
-        let Ok(owner) = std::fs::read_to_string(target.join(CANDIDATE_TARGET_OWNER)) else {
+        let Ok(owner) = std::fs::read(target.join(CANDIDATE_TARGET_OWNER)) else {
             continue;
         };
-        if !Path::new(&owner).exists() {
+        if owner.is_empty() {
+            continue;
+        }
+        let checkout = Path::new(std::ffi::OsStr::from_bytes(&owner));
+        if matches!(checkout.try_exists(), Ok(false)) {
             let _ = std::fs::remove_dir_all(&target);
         }
     }

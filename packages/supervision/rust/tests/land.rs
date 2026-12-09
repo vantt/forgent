@@ -784,6 +784,10 @@ fn two_land_candidates_gating_at_once_compile_against_different_cargo_targets() 
             target.display()
         );
     }
+    // A candidate directory whose owner is unknown (empty file) is kept.
+    let unknown = root.join("candidates/unknown-owner");
+    fs::create_dir_all(&unknown).unwrap();
+    fs::write(unknown.join(".candidate-worktree"), "").unwrap();
     // A caller that names its own target keeps it.
     f.topic("third", &[("c", "three\n")]);
     let third = land_printing_target("target-third", "third", CallerTarget(Some("/named/target")));
@@ -792,6 +796,10 @@ fn two_land_candidates_gating_at_once_compile_against_different_cargo_targets() 
     assert!(
         !Path::new(&first).exists(),
         "the target of a freed candidate stays on disk"
+    );
+    assert!(
+        unknown.exists(),
+        "a directory with an unknown owner was removed"
     );
 }
 

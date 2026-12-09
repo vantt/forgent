@@ -74,3 +74,13 @@ Choice: **A, a private target per candidate.**
 
 - The concurrent proof (two lands overlapped on this machine finish without a false E0425/E0463) is the lead's.
 - The C timing and the before/after `fgos worktree targets --json` are named debt (above).
+
+## Named debt
+
+- Owner-less candidate directories (`candidates/<name>` with no owner file, or an empty or unreadable one) are never
+  freed: the orphan sweep skips them and the disk trim does not reach inside `candidates/<name>`. A stranded candidate
+  directory stays until removed by hand or by a later change (the next trim does not remove it).
+- Candidate bytes count against `cleanup.landTargetBudgetGb`, but the trim cannot free them, so once candidates exceed
+  the budget each land trims all of the root's own outputs.
+- A re-gate under the merge slot now compiles cold (a new checkout gets a new private target).
+- Option C and the two `fgos worktree targets --json` listings were not measured.
