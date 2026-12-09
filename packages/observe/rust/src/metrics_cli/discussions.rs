@@ -426,9 +426,10 @@ mod tests {
             let mut s = summary(id, "2026-10-05T01:00:00Z");
             s.body.insert(
                 "workflow".into(),
-                case.map_or(Value::Null, |c| {
-                    json!({"caseId": c, "activity": "a", "reservationId": null})
-                }),
+                case.map_or(
+                    Value::Null,
+                    |c| json!({"caseId": c, "activity": "a", "reservationId": null}),
+                ),
             );
             s
         };
