@@ -35,7 +35,9 @@ No new status-line fields beyond the branch, no sidecar contract change, no chan
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | Review the branch against the acceptance criteria (read-only review unit), fix findings, land on main | - | apps/fgos/src/wiring/session_rotation_hook.rs, plans/reports/implementation-261123-0720-head-status-line-ak-layout.md | 1 | done: review clean, 15/15 hook tests green, landed on main as c447154e1 (reports/lead-261123-0822-head-status-line-ak-land.md) |
+| 1 | Review the branch against the acceptance criteria (read-only review unit), fix findings, land on main | - | apps/fgos/src/wiring/session_rotation_hook.rs, plans/reports/implementation-261123-0720-head-status-line-ak-layout.md | 1 | done |
+
+Phase 1 result: review clean, 15/15 hook tests green, landed on main as c447154e1 (reports/lead-261123-0822-head-status-line-ak-land.md).
 
 ## Owner questions
 None. A review finding that would change the sidecar contract or the exactness of ctx/quota is escalated, not fixed.
