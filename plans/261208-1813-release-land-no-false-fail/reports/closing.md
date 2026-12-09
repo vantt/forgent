@@ -1,6 +1,6 @@
 # Closing report: release-land-no-false-fail
 
-Branch `release-land-no-false-fail`, not landed. Land, `fgos release check` and the rc are left to fg-server2.
+Branch `release-land-no-false-fail` landed on main as `dc89a3fa04` (land ticket c-45801-1796796814751, 2026-12-09), after a green full gate on tip `90a5babc80` (release check c-34492-1796792594803: npm test, cargo test --workspace and authority check all exit 0). The land removed the worktree.
 
 ## Criteria
 
@@ -49,3 +49,27 @@ The worktree is not an activated workspace and its git-ignored `.fgos` state is 
   - `session_rotation_hook::..a_session_opened_by_hand..` still fails here ("rule-set-malformed", an empty ignored file) and passes on main: missing ignored state, not this branch.
 - `npm test`: 6570 tests, 98 failed under load. Every failing file (9 files: native-addon, e2e runner-loop, runner loop*, operation-choice, closing-block, fgos-mirror) passes when rerun alone (250 of 250), including `native-addon.test.mjs` (11/11), which this branch edited.
 - Per-phase proofs: supervision `land` 147 passed; distribution timer 27 passed and the full crate green; `fgos-git` all green; `release-tree` 4 passed; holder-lock `multiprocess` 20/20 with one earlier failing warm-up run (see criterion 1).
+
+## Close, 2026-12-09 (lead head:lead-forgent-261208-1813-releas-b7367)
+
+- Criterion 1 is now met. Plan 261208-1033 proved the cause and fixed it on main (`71bb95bc75`, `671344a489`, `packages/process/rust/src/platform/linux.rs`). After syncing main, `cargo test -p fgos-holder-lock --test multiprocess` passed 21 of 21 under load (`reports/holder-lock-round-13.md`), and the lead passed 3 more spot-check runs. Row p-7pkr6ojufv is closed.
+- Full gates on the integrated tree:
+  - c-58692: red on two transient failures, neither in this plan's code.
+  - c-8960: red on one transient failure (`mailbox_body`), which passed 5 of 5 alone and in two whole-crate reruns.
+  - c-34492: green.
+  - The two transient failures in c-58692 and c-8960 (`instruction-projections`, `mailbox_body`) are the same git spawn ENOENT under load, now row p-gh6ihriifc.
+  - The `Text file busy` doctor identity failure is row p-5hfbb6fdwk (opened by the supervisor).
+- Land:
+  - c-35693: refused `land-test-unrunnable`. My error: I passed a Rust test to `--test`.
+  - c-36068: refused `wal-record-too-large` (row p-emk3d4batf). Cleared by running the close step (census regenerated, `d6a29c667b`), with the footprint widened for the census under criterion 6 (c-44238).
+  - c-45801: landed.
+- Code review of `git diff origin/main...HEAD` found nothing blocking. Dispositions:
+  1. Scratch-root guard compares a resolved project root with unresolved scratch roots, so it never fires on macOS or under a symlinked TMPDIR: accepted as valid, deferred as named debt of the debt-ok criterion 5, row p-wpobsx44rc.
+  2. A timer installed before the guard, for a project that still exists, is not removed: deferred, same row; the older state-root skip behaves the same.
+  3. No test of the default scratch-root list, and a TMPDIR of `/` is accepted: deferred, same row.
+- Final row dispositions:
+  - p-em5ihsb2mq: done.
+  - p-mkhfs6wwbx: done, with the debt above.
+  - p-7pkr6ojufv: done.
+  - p-7ww4jlg745: open with the measured numbers (criterion 2, debt-ok).
+- rc: not requested by this plan; its host step is only the full gate.
