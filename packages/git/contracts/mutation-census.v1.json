@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "308f3f55ab5b5059ba045d80496514a0a5bb350aba63ec31b5121a89d281ad68",
+  "payloadDigest": "e0ac390f81dee95f621540d7622adf574b1595d0cf88cfe7687d3d91d21c3550",
   "files": {
     ".githooks/pre-commit": "be61bc40ee70777bce0137d1d9e9ee922226e652d3352930463329b37b6c45ed",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -30,7 +30,7 @@
     "apps/fgos/src/routing.rs": "425801e4aad0e4c9be6f677d480310ab09e0d4e88254730bb8b0485559c52af8",
     "apps/fgos/src/wiring/agents.rs": "d40cd43facea6c5d1e5a7b3363b8e69567f3ad7aa33b628eb269c935a88f06e4",
     "apps/fgos/src/wiring/attempt_step.rs": "5dade9079e7e99ca3f9bc2cf18d226583f96be2bf6cc590398ac93fded4b141f",
-    "apps/fgos/src/wiring/authority.rs": "1a69b6a4e9da4fbf75baa8ac2c7f1546f4576daac011d02d0df78ea5d9bf94b5",
+    "apps/fgos/src/wiring/authority.rs": "2f7b8f234a2d6d22c92b37bddbdeddf77c9a15214fe5f3491720c3cb4951eb72",
     "apps/fgos/src/wiring/authority_git.rs": "96ab529165b2383d54cffa9e086f2069b7d3e690bf61aa00b28fcb6078df0cc4",
     "apps/fgos/src/wiring/authority_model_dir.rs": "144000668e5c7f915a47a6c8a4b26675c89d0c1596b998535ae5abefe9a92500",
     "apps/fgos/src/wiring/authority_score.rs": "d7e096b565f4305a0a98d124879863db90c5852fd2638612b9ea4175cec38797",
@@ -303,10 +303,10 @@
     "packages/component-authority/rust/src/check/scan.rs": "38479404787c67c5f78872fffee1664392162197fe8e94a2d63f21cc1d76b9ee",
     "packages/component-authority/rust/src/check/score.rs": "4f6360ecd3855f80a24b7540feadfb92e549437a36c4d14fad8033df614751c6",
     "packages/component-authority/rust/src/check/tree.rs": "d105ab8d45ecc91dddfb9a28ee6dec9ecaa91884c68e00e6366f8ae15bd7abce",
-    "packages/component-authority/rust/src/declare.rs": "86604bb435c2df9ef476e448d417152663b5d709f933b6a72f77d024c34ca7c0",
+    "packages/component-authority/rust/src/declare.rs": "b78ef7a0b7b96b1823d066c29105605197652acbca9b4e60c6404b21cfc2e9a1",
     "packages/component-authority/rust/src/lib.rs": "ab27cd264f4bb6a6380c83049595e17492e5dcd756915597dd26ab0c5ffafcdd",
     "packages/component-authority/rust/src/locate.rs": "633b43d5b4489dc03851685a49122dd93512848a2b0565c9c0f0005c4b4d3190",
-    "packages/component-authority/rust/src/model.rs": "99218dd150fba5b8db6c486527aa7e2e58e12887da6fb833aa4b594f22a33d11",
+    "packages/component-authority/rust/src/model.rs": "606c8ba5b3f5ecfa4acf76801c40b1e389fccad7bd89168deb75723586c62b86",
     "packages/component-authority/rust/src/render.rs": "c18a6c5e67de801024bd26256415152daa68ff077d0338a53aea9ba532bd09c3",
     "packages/component-authority/rust/tests/check_edges.rs": "a1dad667180c540c32eeb31f641d0f7ddc870ecf497a0343d5f3e39a300de424",
     "packages/component-authority/rust/tests/check_rules.rs": "b1a918deb801acb3363c8a9acbaa7623d66677410ee21ecded92bbc160cd1202",
@@ -2283,7 +2283,7 @@
     },
     {
       "path": "apps/fgos/src/wiring/authority.rs",
-      "line": 1113,
+      "line": 1114,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"
