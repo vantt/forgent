@@ -73,7 +73,7 @@ Plan code landed as cc554ff5e9 (ticket c-46119-1796755759329; full gate c-37789-
 
 ## Left for cleanup
 
-- Branch `discussion/ds-y7ux45gnzk-no-waiting-probe` at 3ae6cfcb70 (unlanded probe log; the discussion is set
-  `withdrawn` in the closing land).
+- Branch `discussion/ds-y7ux45gnzk-no-waiting-probe` at 3ae6cfcb70 (unlanded probe log; the discussion stays
+  `paused`; a discussion has no withdrawn status).
 - Worktree and branch `no-waiting-on-people/p09-review-answer` (delivered by the closing land; the land door removes the worktree).
 - Branch `origin/no-waiting-on-people` (tip 23e66c6f6b, delivered to main in cc554ff5e9).

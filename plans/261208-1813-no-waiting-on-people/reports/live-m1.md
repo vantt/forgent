@@ -21,7 +21,8 @@ Release: v0.2.0-rc.18, `sha256:73f281a43104f085c3d445c00ae0296eae5b70e41fd1ee10e
      `discussion:no-waiting-probe#Q1` (the directory slug) was accepted. The ref grammar keys a discussion by slug,
      not by its minted id.
 - The shaper saved its round log on branch `discussion/ds-y7ux45gnzk-no-waiting-probe` at 3ae6cfcb70, which is not
-  landed. That branch is left for cleanup; the closing land sets the probe discussion `withdrawn`.
+  landed. That branch is left for cleanup; the probe discussion stays `paused` (a discussion has no withdrawn
+  status; the land door accepts only open, paused and settled).
 
 ## (c) `fgos session read <lead role>` shows only that lead's pane (criterion 4, live): PASS
 
