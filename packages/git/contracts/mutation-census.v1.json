@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "7507241bca37061c7104bf6676cdc2fd248fd89cf06f07991e9843fe6d65651e",
+  "payloadDigest": "9aad7c67e9c969ef8ec574656d56d773cbc8e4fa42f2fc2c0bc1eb2009d788b6",
   "files": {
     ".githooks/pre-commit": "d8422a4ae9940f3a245a465483cfdbe73a679b66447de11ab034c312c2d4a77f",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -934,7 +934,8 @@
     "packages/identity/rust/tests/register_current.rs": "715ac8896bea8269feb71cd4650e8e514ad992ff904487f0ac22ad79d065f63e",
     "packages/identity/rust/tests/session.rs": "69e4a8c2d13e73748b54ae78d1344daad1cefa355d04e3775b7c7a8cb803e8d1",
     "packages/identity/rust/tests/shared.rs": "bac48999c9f042e61c97181f38427b271cd90c9f70f0b15876929ac600744167",
-    "packages/identity/rust/tests/signing.rs": "93b2f1cd993725e7be66cdb6d8ffc1c089e9f45c4c67fea2de05dcce78ade280",
+    "packages/identity/rust/tests/signing.rs": "fbc526e3c7b1433c7106b97a26f38819b50ca17f719d7fffbbe7bbd79d6c9bc1",
+    "packages/identity/rust/tests/signing_fingerprint_once.rs": "335c6230bb15d056dd6c6182a0de0372d128ed7b77b193669a87714a6c8c8a2d",
     "packages/mailbox/rust/core/src/ack.rs": "5c615c9e7270d59b275a7aa74902b84c2d3784409fcb94ea32b667d39691cb11",
     "packages/mailbox/rust/core/src/counters.rs": "5a59a9908258111382df32952d8c77d5c62bcf71bdbc0cee917eaba3a3520973",
     "packages/mailbox/rust/core/src/delivery.rs": "f8c529d2a5847892e1faa13760ea17d13366f9c8f60403862140b7894b142993",
@@ -3777,8 +3778,8 @@
       "class": "rust-test"
     },
     {
-      "path": "packages/identity/rust/tests/signing.rs",
-      "line": 147,
+      "path": "packages/identity/rust/tests/signing_fingerprint_once.rs",
+      "line": 62,
       "spawn": "Command::new",
       "binary": "sh",
       "class": "rust-test"
