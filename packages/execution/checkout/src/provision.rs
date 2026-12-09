@@ -17,7 +17,7 @@ use std::time::Duration;
 /// only keeps a hung command from wedging a claim forever.
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 
-/// The skill root of each agent CLI, the list `src/util/agent-skill-dirs.mjs` keeps.
+/// The skill root of each agent CLI; `AGENT_SKILL_DIRS` in the Node payload was its twin and is gone.
 const SKILL_ROOTS: [&str; 5] = [
     ".claude/skills",
     ".agents/skills",
