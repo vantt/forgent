@@ -4,7 +4,7 @@ description: "Three landings: A (yaml namespace, js-yaml deleted, RUL101 superse
 status: running
 priority: P1
 effort: 147h
-branch: cfg/slice-c-yaml (A), cfg/slice-c-door (B), cfg/slice-c (C): linked worktrees; never the shared main checkout
+branch: "cfg/slice-c-yaml (A), cfg/slice-c-door (B), cfg/slice-c (C): linked worktrees; never the shared main checkout"
 tags: [config, yaml, node-door, cutover, migration, rust]
 lane: CFG
 spec: docs/platform/config/spec.md
