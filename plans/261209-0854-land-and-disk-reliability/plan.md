@@ -1,7 +1,9 @@
 ---
 contract: plan-v1
 title: "Land door correctness and disk reliability: a land writes only files that differ, candidates never reuse another candidate's build, and the disk sweeps reclaim what they claim"
-status: draft
+status: running
+lead: head:lead-forgent-261209-0854-land-and
+base: 8208b479ffdf7ab21172f868ddee828780dc4989
 priority: P1
 blockedBy: []
 footprint:

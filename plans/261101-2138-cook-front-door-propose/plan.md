@@ -1,5 +1,6 @@
 ---
 status: withdrawn
+priority: P2
 ---
 
 # Thi công cửa vào của cook (`fgos workflow propose`)

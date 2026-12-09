@@ -1,6 +1,6 @@
 # Phase 1: Gate: rc activated and contains the branch
 
-Parked: next rc not activated; lifts: lead:SUPERVISOR
+Done 2026-12-08: rc.15 activated and contains 180703e57d (reports/activation.md).
 
 Capability: `code:test` (read-only checks).
 
