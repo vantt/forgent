@@ -2096,6 +2096,18 @@ fn identity_register_publishes_and_resolve_answers_a_session_of_another_machine(
     let cache_file = alpha_root.join(".fgos/cache/identity-directory.json");
     let cache_before = fs::read(&cache_file).ok();
     let remote_session = identity_data(&run(&["resolve", "lead:MAIL", "--json"]));
+    let cache_after_first_read =
+        fs::read(&cache_file).expect("the first read keeps what it checked");
+    assert_ne!(
+        Some(cache_after_first_read.clone()),
+        cache_before,
+        "the cache did not yet hold the other machine's entry"
+    );
+    let cache: serde_json::Value = serde_json::from_slice(&cache_after_first_read).unwrap();
+    assert_eq!(
+        cache["entries"][0]["machine"]["id"], "bravo-bbbbbb",
+        "a read that checked another machine's signatures keeps the verified view in the cache"
+    );
     assert_eq!(remote_session["id"], "bravo-bbbbbb/sess");
     assert_eq!(remote_session["liveness"], "remote");
     assert_eq!(
@@ -2115,9 +2127,9 @@ fn identity_register_publishes_and_resolve_answers_a_session_of_another_machine(
     );
     let by_machine = identity_data(&run(&["list", "--machine", "bravo", "--json"]));
     assert_eq!(
-        fs::read(&cache_file).ok(),
-        cache_before,
-        "resolve and list answer another machine's session without writing the cache"
+        fs::read(&cache_file).unwrap(),
+        cache_after_first_read,
+        "reads the cache already covers leave it untouched"
     );
     let ids: Vec<&str> = by_machine["sessions"]
         .as_array()
