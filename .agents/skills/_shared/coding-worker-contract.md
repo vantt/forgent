@@ -97,7 +97,8 @@ cover that case instead.
    when you believe the work is actually done — never as a per-edit habit.
    Run it yourself; if it fails, fix the root cause and rerun the exact
    command. Never weaken it, swap in an easier check, or report `[DONE]` on
-   the strength of your own read of the diff.
+   the strength of your own read of the diff. The same rule also says when to run
+   `fgos authority check --diff <base>` before you claim done.
 3. **Edit files, then stop — never commit.** Rule: run-door-contract (in AGENTS.md; set in .fgos/instructions/effective/rules.json).
    Leave your changes in the item's worktree; the runner commits them after you return,
    with the item id in the message (a fenced JSON Result with a `summary`
