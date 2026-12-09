@@ -27,10 +27,10 @@ pub use edges::{
 };
 pub use node::NodeReader;
 pub use rules::{
-    changes_nothing_text, check_model_coverage, check_rule, exception_changes_nothing,
-    exceptions_changing_nothing, is_covered, isolation, layering_value_for_file, order_downward,
-    owner_of, port_wiring, Basis, CoverageGaps, Judge, Owner, RuleError, Violation, ISOLATION,
-    ORDER_DOWNWARD, PORT_WIRING,
+    changes_nothing_text, check_consumer_claims, check_model_coverage, check_rule,
+    check_status_claims, exception_changes_nothing, exceptions_changing_nothing, is_covered,
+    isolation, layering_value_for_file, order_downward, owner_of, port_wiring, Basis, ClaimGap,
+    CoverageGaps, Judge, Owner, RuleError, Violation, ISOLATION, ORDER_DOWNWARD, PORT_WIRING,
 };
 pub use run::{
     check_all, check_diff, check_plan, tree_edges, BacklogRows, Change, Counts, DiffInput,

@@ -787,6 +787,178 @@ fn a_file_the_change_adds_under_no_component_is_refused_and_an_old_unowned_file_
     assert!(report.problems[0].detail.starts_with("src/stray/new.mjs"));
 }
 
+fn whole_tree_problems(m: &Model, tree: &MemTree) -> Vec<(String, String)> {
+    let files = listed(tree);
+    let report = check_all(
+        m,
+        &Side {
+            tree,
+            listed: &files,
+        },
+    )
+    .unwrap();
+    report
+        .problems
+        .into_iter()
+        .map(|p| (p.code, p.detail))
+        .collect()
+}
+
+fn contract(id: &str, provider: &str, consumers: &[&str], path: &str, status: &str) -> Contract {
+    serde_json::from_value(json!({
+        "id": id,
+        "canonical": id,
+        "aliases": [],
+        "meaning": "m",
+        "provider": provider,
+        "consumers": consumers,
+        "path": path,
+        "evidence": [],
+        "status": status,
+    }))
+    .unwrap()
+}
+
+#[test]
+fn a_live_component_with_no_code_contract_or_door_is_refused_and_a_provided_contract_keeps_it_live()
+{
+    let ghost = || component("ghost", &["src/ghost/"], json!({}), json!([]));
+    let m = model(vec![], vec![ghost()], vec![]);
+    let tree = tree_of(&[("src/other/o.mjs", "export {};")]);
+    let problems = whole_tree_problems(&m, &tree);
+    assert!(
+        problems.contains(&(
+            "status-without-code".to_owned(),
+            "ghost: status is live but no covered file lies under its paths and it provides no contract and owns no door".to_owned()
+        )),
+        "{problems:?}"
+    );
+
+    let provides = model(
+        vec![],
+        vec![ghost()],
+        vec![contract("C1", "ghost", &[], "docs/c1.md", "live")],
+    );
+    assert!(whole_tree_problems(&provides, &tree)
+        .iter()
+        .all(|(code, _)| code != "status-without-code"));
+}
+
+#[test]
+fn a_designed_or_planned_component_with_code_under_its_paths_is_refused() {
+    for status in ["designed", "planned"] {
+        let m = model(
+            vec![],
+            vec![component(
+                "early",
+                &["src/early/"],
+                json!({"status": status}),
+                json!([]),
+            )],
+            vec![],
+        );
+        let tree = tree_of(&[("src/early/e.mjs", "export {};")]);
+        let problems = whole_tree_problems(&m, &tree);
+        assert_eq!(
+            problems,
+            [(
+                "code-without-live-status".to_owned(),
+                format!("early: status is {status} but src/early/e.mjs lies under its paths")
+            )]
+        );
+    }
+}
+
+#[test]
+fn a_live_contract_consumer_needs_an_import_into_the_provider_or_a_file_naming_the_contract_path() {
+    let m = model(
+        vec![],
+        vec![
+            component("provider", &["src/provider/"], json!({}), json!([])),
+            component("importer", &["src/importer/"], json!({}), json!([])),
+            component("namer", &["src/namer/"], json!({}), json!([])),
+            component("stranger", &["src/stranger/"], json!({}), json!([])),
+        ],
+        vec![
+            contract(
+                "C1",
+                "provider",
+                &["importer", "namer", "stranger"],
+                "src/provider/api.mjs",
+                "live",
+            ),
+            contract(
+                "C2",
+                "provider",
+                &["stranger"],
+                "src/provider/api.mjs",
+                "designed",
+            ),
+        ],
+    );
+    let tree = tree_of(&[
+        ("src/provider/api.mjs", "export const api = 1;"),
+        (
+            "src/importer/i.mjs",
+            "import { api } from '../provider/api.mjs';",
+        ),
+        ("src/namer/n.mjs", "// reads src/provider/api.mjs by exec"),
+        ("src/stranger/s.mjs", "export {};"),
+    ]);
+    let problems = whole_tree_problems(&m, &tree);
+    assert_eq!(
+        problems,
+        [(
+            "consumer-without-edge".to_owned(),
+            "C1: consumer stranger has no import or crate dependency into provider and names no contract path"
+                .to_owned()
+        )]
+    );
+}
+
+#[test]
+fn a_diff_refuses_a_status_or_consumer_claim_the_change_makes_false_and_not_one_the_base_already_had(
+) {
+    let claims = |status: &str, consumers: &[&str]| {
+        model(
+            vec![],
+            vec![
+                component("provider", &["src/provider/"], json!({}), json!([])),
+                component(
+                    "later",
+                    &["src/later/"],
+                    json!({"status": status}),
+                    json!([]),
+                ),
+                component("user", &["src/user/"], json!({}), json!([])),
+            ],
+            vec![contract(
+                "C1",
+                "provider",
+                consumers,
+                "src/provider/api.mjs",
+                "live",
+            )],
+        )
+    };
+    let provider = ("src/provider/api.mjs", "export const api = 1;");
+    let base = tree_of(&[provider, ("src/user/u.mjs", "export {};")]);
+    let head = tree_of(&[
+        provider,
+        ("src/user/u.mjs", "export {};"),
+        ("src/later/l.mjs", "export {};"),
+    ]);
+    // The base has no code under `later` and `user` consumes nothing: only the code the change adds is new.
+    let m = claims("designed", &["user"]);
+    let report = diff_report(&m, Some(&m), &base, &head, &[], &["src/later/l.mjs"], &[]);
+    let codes: Vec<&str> = report.problems.iter().map(|p| p.code.as_str()).collect();
+    assert_eq!(codes, ["code-without-live-status"]);
+    assert!(!report.ok);
+
+    let unchanged = diff_report(&m, Some(&m), &base, &base, &[], &[], &[]);
+    assert!(unchanged.problems.is_empty(), "{:?}", unchanged.problems);
+}
+
 fn exception(reason: &str) -> Value {
     json!([{"path": "src/low/special.mjs", "stack": "T3-event", "reason": reason}])
 }

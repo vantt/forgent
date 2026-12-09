@@ -154,7 +154,7 @@ Defined in `components.yaml`:
 - `spec`: Canonical specification path.
 - `decisions`: Where the component's decision narrative lives; default is the "Lịch sử quyết định" section of `spec`. An old decision scope id resolves through the `aliases` of the component row.
 - `aliases` also carry the id of every row merged into this one or deleted in its favour, so `locate` finds the old name.
-- `status`: Lifecycle state (`live`, `designed`, `planned`, `draft`). Status is checked against real code, not trusted from the field: a crate that runs makes the row `live`.
+- `status`: Lifecycle state (`live`, `designed`, `planned`, `draft`). Status is checked against real code, not trusted from the field: a crate that runs makes the row `live`. `fgos authority check` refuses a `live` row with no covered file under its `paths`, no contract it provides and no door it owns (`status-without-code`), and a `designed` or `planned` row with a covered file under its `paths` (`code-without-live-status`).
 
 **A component owns something.** A component row, subcomponent included, owns at least one of: code under `coverage.roots`, a contract it provides, a door; or it is `designed`/`planned` and points to the plan or backlog row that will make it. A row that owns nothing is a section of another component's document, not a component. Documentation under a component's directory is covered by adding the directory to that component's `paths`, not by a row of its own.
 
@@ -193,7 +193,7 @@ Defined in `contracts.yaml`:
 - `aliases`: Alternate names or legacy designations.
 - `meaning`: Clear sentence stating what interaction the contract governs.
 - `provider`: Exactly one component ID responsible for publishing and maintaining the contract.
-- `consumers`: Array of component IDs consuming the contract.
+- `consumers`: Array of component IDs consuming the contract. For a `live` contract each consumer must have an edge in the code: an import or crate dependency from a file under its `paths` into a file under the provider's `paths`, or a file under its `paths` that names the contract `path` as text; `fgos authority check` refuses a consumer with neither (`consumer-without-edge`). A consumer reached only through a process exec, an event stream or a data file is not listed until the check can read that edge; the gap is a backlog row.
 - `guards`: Optional array of guards or checking mechanisms.
 - `port`: Optional, present when the contract is a hexagon port: `{kind, implementers}`. `kind` is `driving` or `driven`; `implementers` is an array of component IDs that implement it. The provider is the side that declares the port, the side that needs the capability.
 - `version`: Version token or number.
@@ -260,6 +260,7 @@ Component Authority is invoked across the system lifecycle:
    - Each layering's rules hold, per rule kind, on the values the model declares, judged by one command, `fgos authority check`, with the same code at three points. At land, `--diff <base>` refuses an import edge the diff adds (present at head, absent at base) that breaks any rule of any layering, including a rule that still has old violations; an old violating edge on a touched file is only reported, and no baseline file or list of known violations exists. A new `exceptions` line needs a `reason` and the backlog row that will remove it, or it is refused; a valid one is listed in the land outcome. At plan review, `--plan` returns a layering value that is invalid or contradicts ring and stack, and an expected edge that breaks a rule. At release, `--all --record` scans the whole repository, records one measure event, says which count rose since the previous one and lists the worst components with the backlog row that fixes each. A file whose language has no reader is reported `unchecked`, never green. A violation that is old stays a named `exceptions` line or a backlog row; only a wrong model value is fixed in the model.
    - Guarded doors are respected (matching primitive invocations and aliases, never plain keyword blacklists).
    - Every file under `coverage.roots` maps to exactly one component.
+   - The model's claims match the code, by `check --all` and, for what the change makes newly false, `check --diff`: a component's `status` (`status-without-code`, `code-without-live-status`) and a `live` contract's consumers (`consumer-without-edge`), section 2.2 and section 2.5.
    - Every contract has exactly one provider component and an existing file.
 5. **Periodic review**: Automated reviews reconcile the model with codebase evolution.
 
@@ -303,6 +304,7 @@ With the establishment of Component Authority, previous disparate ownership ledg
 12. A layering is one view on the same system and ranks every `live` or `designed` component; a word shared by two layerings means exactly the same, declared with `sameAs`, except `hexagon.domain` (`distinctFrom`).
 13. A component owns code under `coverage.roots`, a contract it provides, a door, or points to the plan or backlog row that will make it; a `retired` row is deleted and its id becomes an alias of the successor.
 14. Four owners, one job each: structure here, rules in ACE (pointing here, never the reverse), decision history in D-ADR records, documentation as renders only.
+15. The model is checked against the code, not trusted: status and contract consumers are problems of `fgos authority check` like a coverage gap. They were measured over the tree in report mode first and the wrong rows fixed (two `designed` crates that run were made `live`, 26 consumers with no edge were removed), then the problems were turned on. There is no exception field for a consumer reached another way.
 
 ## 7. Lịch sử quyết định
 

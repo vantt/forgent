@@ -104,6 +104,7 @@ fn project() -> PathBuf {
     );
     write(&project, "docs/architecture-model/contracts.yaml", "[]\n");
     write(&project, "docs/architecture-model/doors/example.yaml", DOOR);
+    write(&project, "src/app/main.mjs", "export const main = 1;\n");
     write(&project, "src/core/rule.mjs", "export const rule = 1;\n");
     write(&project, "src/core/other.mjs", "export const other = 2;\n");
     write(
@@ -371,6 +372,65 @@ fn a_linked_worktree_without_a_fgos_directory_reads_the_configured_model_from_th
 }
 
 /// The event store of a repository: a directory beside its objects, named by the store layout.
+#[test]
+fn a_whole_tree_run_fails_naming_a_status_the_code_contradicts_and_a_consumer_with_no_edge() {
+    let project = project();
+    // `core` is marked designed while files lie under its paths; `app` is named a consumer of a live contract
+    // `core` provides, yet nothing under `src/app/` imports `src/core/` or names the contract path.
+    let rows = components("[]");
+    let at = rows.match_indices("status: live").nth(1).unwrap().0;
+    let contradicted = format!(
+        "{}status: designed{}",
+        &rows[..at],
+        &rows[at + "status: live".len()..]
+    );
+    write(
+        &project,
+        "docs/architecture-model/components.yaml",
+        &contradicted,
+    );
+    write(
+        &project,
+        "docs/architecture-model/contracts.yaml",
+        "- id: C1\n  canonical: C1\n  aliases: []\n  meaning: m\n  provider: adapter\n  consumers: [app]\n  \
+         path: src/adapter/fs.mjs\n  evidence: []\n  status: live\n",
+    );
+    git(&project, &["add", "docs"]);
+    git(
+        &project,
+        &["commit", "-q", "-m", "model contradicts the code"],
+    );
+
+    let output = run(&project, &["--all", "--json"], None);
+    assert_eq!(output.status.code(), Some(1), "{}", data(&output));
+    let report = data(&output);
+    let problems: Vec<String> = report["problems"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| {
+            format!(
+                "{} {}",
+                p["code"].as_str().unwrap(),
+                p["detail"].as_str().unwrap()
+            )
+        })
+        .collect();
+    assert!(
+        problems
+            .iter()
+            .any(|p| p.starts_with("code-without-live-status core:")),
+        "{problems:?}"
+    );
+    assert!(
+        problems
+            .iter()
+            .any(|p| p.starts_with("consumer-without-edge C1: consumer app")),
+        "{problems:?}"
+    );
+    let _ = fs::remove_dir_all(&project);
+}
+
 fn event_dir(project: &Path) -> PathBuf {
     project
         .join(String::from_utf8(vec![b'.', b'g', b'i', b't']).unwrap())

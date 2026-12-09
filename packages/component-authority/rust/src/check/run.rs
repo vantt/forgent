@@ -278,6 +278,24 @@ fn reason_rows(reason: &str) -> Vec<String> {
         .collect()
 }
 
+/// The problems of the model's claims against one tree: status and contract consumers.
+fn claim_problems(
+    tree: &dyn Tree,
+    listed: &[String],
+    files: &[String],
+    set: &EdgeSet,
+    model: &Model,
+) -> Vec<Problem> {
+    let edges: Vec<Edge> = set.all().cloned().collect();
+    super::rules::check_status_claims(files, model)
+        .into_iter()
+        .chain(super::rules::check_consumer_claims(
+            listed, &edges, model, tree,
+        ))
+        .map(|(code, detail)| Problem::new(code, detail))
+        .collect()
+}
+
 fn coverage_problems(gaps: super::rules::CoverageGaps) -> Vec<Problem> {
     gaps.unowned
         .into_iter()
@@ -358,7 +376,8 @@ pub fn check_all(model: &Model, side: &Side) -> Result<Report, RuleError> {
     let violations = judge_all(&judge, &set)?;
     let gaps = check_model_coverage(&files, &model.components);
     let counts = (gaps.unowned.len(), gaps.ambiguous.len());
-    let problems = coverage_problems(gaps);
+    let mut problems = coverage_problems(gaps);
+    problems.extend(claim_problems(side.tree, side.listed, &files, &set, model));
     let edges = set.all().count();
     let findings = violations
         .iter()
@@ -472,6 +491,24 @@ pub fn check_diff(input: &DiffInput) -> Result<Report, RuleError> {
     let gaps = check_model_coverage(&added, &model.components);
     let gap_counts = (gaps.unowned.len(), gaps.ambiguous.len());
     let mut problems = coverage_problems(gaps);
+
+    // A claim the code contradicts is this change's when the base tree did not contradict it already.
+    let (base_files, _) = (covered_files(input.base.listed, &model.layers.coverage), ());
+    let base_claims: HashSet<String> = claim_problems(
+        input.base.tree,
+        input.base.listed,
+        &base_files,
+        &base_set,
+        model,
+    )
+    .into_iter()
+    .map(|p| p.detail)
+    .collect();
+    problems.extend(
+        claim_problems(input.head.tree, input.head.listed, &files, &head_set, model)
+            .into_iter()
+            .filter(|p| !base_claims.contains(&p.detail)),
+    );
 
     let base_keys: HashSet<ExceptionKey> = input
         .base_model

@@ -1512,7 +1512,7 @@
   mustNotOwn:
     - domain-specific graph models
   spec: docs/platform/graph/spec.md
-  status: designed
+  status: live
 - id: resource-referee
   canonical: resource-referee
   aliases:
@@ -1533,7 +1533,7 @@
     - resource locking
     - filesystem state
   spec: docs/platform/resource-referee/spec.md
-  status: designed
+  status: live
 - id: secrets
   canonical: secrets
   aliases:
