@@ -1,1 +1,1 @@
-{"name":"council-attempts-by-outcome","requires":["fgos.run.attempt"],"minSample":5,"query":{"kind":["fgos.run.attempt"],"by":["fgos.seat.id","fgos.outcome"],"agg":["count","sum:gen_ai.usage.input_tokens"]}}
+{"name":"council-attempts-by-outcome","requires":["fgos.run.attempt"],"minSample":5,"query":{"kind":["fgos.run.attempt"],"where":[{"field":"fgos.workflow","op":"exists"}],"by":["fgos.seat.id","fgos.outcome","fgos.run.category"],"agg":["count","sum:gen_ai.usage.input_tokens"]}}

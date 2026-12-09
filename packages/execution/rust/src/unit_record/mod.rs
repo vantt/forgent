@@ -317,6 +317,22 @@ pub fn build_unit_summary(input: &SummaryInput) -> Result<Value, SummaryError> {
             if let Some(o) = attempt.get("outcome") {
                 out.insert("outcome".into(), o.clone());
             }
+            // The run result's own category and reason, from the one derivation; absent when the result stored
+            // no classification (nothing to derive from, never a guessed value).
+            if let Some(classification) = result.get("classification").filter(|c| c.is_object()) {
+                let outcome = fgos_run_result::derive_outcome(classification);
+                out.insert("category".into(), json!(outcome.category));
+                out.insert("reason".into(), json!(outcome.reason));
+            }
+            // A run that superseded another (the resume path) names it in its own record; the predecessor is read
+            // from there, never inferred from the attempts that happened to settle.
+            let predecessor = get(attempt, "supersedesRunId")
+                .and_then(Value::as_str)
+                .filter(|id| !id.is_empty());
+            if let Some(earlier_run) = predecessor {
+                out.insert("rerunOf".into(), json!(earlier_run));
+                out.insert("rerunKind".into(), json!("resume"));
+            }
             put(
                 &mut out,
                 "fallbackFrom",

@@ -217,7 +217,7 @@ fn compute_discussions(
             continue;
         }
         let unit = &summary.body;
-        let workflow_key = unit["workflow"]["runId"]
+        let workflow_key = unit["workflow"]["caseId"]
             .as_str()
             .unwrap_or("unlinked")
             .to_owned();
@@ -417,6 +417,39 @@ mod tests {
                 "{valid} valid of {voters} seats"
             );
         }
+    }
+
+    #[test]
+    fn by_workflow_groups_units_by_the_workflow_case_id() {
+        // Why no existing test proves it: the other cases carry no workflow link, so every unit lands in "unlinked".
+        let linked = |id: &str, case: Option<&str>| {
+            let mut s = summary(id, "2026-10-05T01:00:00Z");
+            s.body.insert(
+                "workflow".into(),
+                case.map_or(
+                    Value::Null,
+                    |c| json!({"caseId": c, "activity": "a", "reservationId": null}),
+                ),
+            );
+            s
+        };
+        let summaries = vec![
+            linked("u1", Some("case-1")),
+            linked("u2", Some("case-1")),
+            linked("u3", Some("case-2")),
+            linked("u4", None),
+        ];
+        let window = Window::default();
+        let report = compute_discussions(
+            &summaries,
+            "workflow",
+            &window,
+            &ParsedWindow::parse(&window).unwrap(),
+        );
+        let groups = &report["groups"];
+        assert_eq!(groups["case-1"]["unitRuns"], 2);
+        assert_eq!(groups["case-2"]["unitRuns"], 1);
+        assert_eq!(groups["unlinked"]["unitRuns"], 1);
     }
 
     #[test]

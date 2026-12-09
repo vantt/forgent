@@ -711,6 +711,122 @@ fn a_stored_unit_summary_is_reproduced_from_its_run_directory() {
     }
 }
 
+// ---------------------------------------------------------------------------------------------- attempt records
+
+fn classified(run_id: &str, exec: &str, verdict: &str, failure: Value) -> Value {
+    json!({
+        "runId": run_id,
+        "classification": {
+            "execution": { "status": exec },
+            "assessment": { "verdict": verdict },
+            "failure": failure,
+        },
+    })
+}
+
+fn attempt_of(assignment: &str, run_name: &str, run_result: Value, outcome: &str) -> Value {
+    json!({
+        "assignmentId": assignment, "runName": run_name, "fallbackNo": 0,
+        "runResult": run_result, "outcome": outcome, "supersedesRunId": null,
+    })
+}
+
+fn resumed(mut attempt: Value, predecessor: &str) -> Value {
+    attempt["supersedesRunId"] = json!(predecessor);
+    attempt
+}
+
+#[test]
+fn a_unit_summary_attempt_carries_the_failure_category_and_reason_of_its_run_result_and_the_re_run_mark_and_predecessor_when_it_re_ran_an_earlier_attempt(
+) {
+    // Why no existing test proves it: the replays above compare whole summaries to goldens that hold no
+    // failing or re-run attempt.
+    let assignment = "unit-run-9/producer/1";
+    let failed = attempt_of(
+        assignment,
+        "01",
+        classified(
+            "run-01",
+            "failed",
+            "inconclusive",
+            json!({ "family": "resource", "code": "exec-failed" }),
+        ),
+        "execution-failure",
+    );
+    // The second attempt resumed run-02, which never settled, so its predecessor is not an attempt in the list;
+    // it failed too, after the first.
+    let failed_again = resumed(
+        attempt_of(
+            assignment,
+            "03",
+            classified(
+                "run-03",
+                "failed",
+                "inconclusive",
+                json!({ "family": "resource", "code": "exec-failed" }),
+            ),
+            "execution-failure",
+        ),
+        "run-02",
+    );
+    let passed = resumed(
+        attempt_of(
+            assignment,
+            "04",
+            classified("run-04", "completed", "pass", Value::Null),
+            "pass",
+        ),
+        "run-03",
+    );
+    let record = json!({
+        "unit": { "id": "u", "objective": "x", "capability": "code:implement" },
+        "seatSchema": 2,
+        "seats": [{ "seat": "producer", "role": "producer",
+                    "posture": { "readOnly": false, "writer": true, "forceOutOfProcess": false,
+                                 "stance": false, "verdict": false } }],
+        "workflow": null,
+        "pattern": "solo",
+        "collaboration": { "effective": { "loop": "solo", "params": {} },
+                           "provenance": { "params": {}, "checkers": {} } },
+    });
+    let raw_seats = vec![json!({
+        "seat": "producer", "round": 1,
+        "attempts": [failed.clone(), failed_again.clone(), passed.clone()], "final": passed,
+    })];
+    let summary = unit_record::build_unit_summary(&SummaryInput {
+        record: &record,
+        unit_run_id: "unit-run-9",
+        raw_seats: &raw_seats,
+        shipped: None,
+        legacy_completion: None,
+        active: false,
+    })
+    .unwrap_or_else(|e| panic!("summary: {}", e.0));
+    let attempts = summary["seats"][0]["attempts"].as_array().unwrap();
+
+    assert_eq!(attempts[0]["category"], "infra");
+    assert_eq!(attempts[0]["reason"], "infra-exec-failed");
+    assert!(
+        attempts[0].get("rerunOf").is_none() && attempts[0].get("rerunKind").is_none(),
+        "a first run of an assignment re-runs nothing"
+    );
+    assert_eq!(attempts[1]["category"], "infra");
+    assert_eq!(attempts[1]["reason"], "infra-exec-failed");
+    assert_eq!(
+        attempts[1]["rerunOf"], "run-02",
+        "the predecessor is the run the attempt records, even though it never settled"
+    );
+    assert_eq!(attempts[1]["rerunKind"], "resume");
+    assert_eq!(attempts[2]["category"], "ok");
+    assert_eq!(attempts[2]["reason"], "completed-pass");
+    assert_eq!(attempts[2]["rerunOf"], "run-03");
+    assert_eq!(attempts[2]["rerunKind"], "resume");
+    assert_eq!(
+        summary["seats"][0]["final"]["rerunOf"], "run-03",
+        "the final selection carries the same mark as its attempt"
+    );
+}
+
 // ---------------------------------------------------------------------------------------------------- purity
 
 #[test]
