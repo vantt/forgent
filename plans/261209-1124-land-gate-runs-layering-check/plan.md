@@ -1,7 +1,8 @@
 ---
 contract: plan-v1
 title: "The land door runs the layering check on the diff again"
-status: draft
+status: ready
+base: 22441939b146466bfa1f094682f3ce59c7dd0ecc
 priority: P1
 blockedBy: []
 created: 2026-12-09
@@ -68,7 +69,7 @@ Standing rule.
 ### Beyond the rule
 | item | question |
 |---|---|
-| The phase changes `land.gates`, under the protected config key `land` | q-2afhok23um |
+| The phase changes `land.gates`, under the protected config key `land` | q-2afhok23um (answered A, 2026-12-09) |
 
 ### Split
 One phase: the change is one config entry with a one-hunk revert.
@@ -76,7 +77,7 @@ One phase: the change is one config entry with a one-hunk revert.
 ## Owner questions
 
 - q-2afhok23um: The land door has not run the layering check since 2026-12-07: may the plan put the gate back in
-  land.gates? Default without an answer: the plan stays `draft` and row `p-m6gudauaug` keeps it named.
+  land.gates? Answered A on 2026-12-09: put the gate back after a proof.
 
 ## Risks and rollback
 

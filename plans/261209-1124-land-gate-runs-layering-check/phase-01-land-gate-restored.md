@@ -1,6 +1,6 @@
 # Phase 1: Land gate runs the diff check again
 
-Parked: changes the protected `land` config key, and plan 261207-1719-speed-stability-umbrella holds .fgos/config.yaml; lifts: q-2afhok23um
+Parked: plan 261207-1719-speed-stability-umbrella holds .fgos/config.yaml; lifts: 261207-1719-speed-stability-umbrella
 
 ## Inputs
 
@@ -15,7 +15,7 @@ Parked: changes the protected `land` config key, and plan 261207-1719-speed-stab
 
 ## Steps
 
-1. Lift only when the owner answered the question and plan `261207-1719-speed-stability-umbrella` is `done` or no
+1. The owner answered q-2afhok23um with A (put the gate back after a proof). Lift only when plan `261207-1719-speed-stability-umbrella` is `done` or no
    longer lists `.fgos/config.yaml` in its footprint.
 2. Prove the activated host substitutes `{base}` and serves the verb: in a scratch linked worktree make one commit that
    adds a violating import and run `fgos authority check --diff <its parent>`; it must refuse naming the edge. If it
