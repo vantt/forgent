@@ -85,12 +85,13 @@ const ALLOW = () => [codexRelease(), path.dirname(path.dirname(process.execPath)
 
 // Every base world() made in this process. A base outside the run-tests per-run temp root (root '/tmp')
 // is covered by no leak check, so this file removes each one itself: at the end of the file, and on exit
-// when the process is killed first.
+// when the process is killed first. Each world copies the host binary under its base; without this a run
+// leaves about 1 GiB of tmpfs per world, and a few runs in a row end in EDQUOT (-122) on the next copy.
 const BASES = new Set();
 const removeBases = () => {
   for (const base of BASES) {
     try { sweepOrphans(base, { waitMs: 0 }); } catch { /* nothing left to sweep */ }
-    fs.rmSync(base, { recursive: true, force: true });
+    fs.rmSync(base, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
   }
 };
 process.once('exit', removeBases);
@@ -339,7 +340,7 @@ test('the orphan sweep kills a run the harness did not finish, even one whose la
 
   // The bare entry lost its launch facts but keeps the copy's: written before the spawn.
   fs.writeFileSync(bareFile, JSON.stringify({ ...JSON.parse(fs.readFileSync(bareFile, 'utf8')), login: entries[1].login }));
-  const { swept, left, asides } = sweepOrphans(w.base);
+  const { swept, left, asides } = sweepOrphans(w.base, { waitMs: LOADED_WAIT_MS });
   assert.deepEqual(swept, ['run-orphan-a', 'run-orphan-b']);
   assert.deepEqual(left, []);
   // An orphan's login copy is settled as a finished run's: the changed one set aside, the equal one removed.

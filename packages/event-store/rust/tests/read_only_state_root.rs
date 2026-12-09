@@ -37,3 +37,33 @@ fn the_event_store_opens_from_a_read_only_state_root() {
         "a verdict probed in temp scratch is never recorded"
     );
 }
+
+#[test]
+fn the_unsealed_age_reads_on_a_read_only_mount_without_taking_or_creating_the_append_lock() {
+    let repo = Repo::new();
+    repo.append(1);
+    let lock = repo.layout.root.join("locks/event-append.lock");
+    let locks_dir = lock.parent().unwrap().to_path_buf();
+    let _ = fs::remove_file(&lock);
+    fs::create_dir_all(&locks_dir).unwrap();
+    let restore = Restore(
+        locks_dir.clone(),
+        fs::metadata(&locks_dir).unwrap().permissions(),
+    );
+    fs::set_permissions(&locks_dir, fs::Permissions::from_mode(0o500)).unwrap();
+    if fs::File::create(locks_dir.join("probe")).is_ok() {
+        // A superuser ignores the mode; the mount is not read-only for it.
+        let _ = fs::remove_file(locks_dir.join("probe"));
+        return;
+    }
+    let age = fgos_event_store::seal::oldest_unsealed_age_sec(
+        &repo.layout,
+        std::slice::from_ref(&repo.stream),
+    )
+    .expect("a read needs no write access to the lock directory");
+    assert!(age > 0, "the appended event has an age");
+    fgos_event_store::diagnostics::maintenance(&repo.layout)
+        .expect("the maintenance read runs on a read-only lock directory");
+    assert!(!lock.exists(), "a read never creates the append lock");
+    drop(restore);
+}

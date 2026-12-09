@@ -1,7 +1,5 @@
 # Phase 6: fgctl fixtures: own PID namespace and explicit modes
 
-Parked: the umask 002/022 suite runs need an unconfined seat; the gc-in-own-PID-namespace half is named debt (reports/phase-06-fgctl.md in its worktree); lifts: q-7ecqswecdn (an unconfined lead:SUPERVISOR seat on fg-server2).
-
 Rows: p-k4tf5aerpc, p-5d2e1c9a.
 
 ## Inputs

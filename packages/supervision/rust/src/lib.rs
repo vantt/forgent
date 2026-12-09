@@ -11,6 +11,7 @@ pub mod portfolio;
 pub mod portfolio_verdict;
 pub mod queue;
 pub mod sources;
+pub mod standing_order_source;
 pub mod supervisor;
 pub mod wake;
 pub mod watcher;

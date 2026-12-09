@@ -334,21 +334,8 @@ land:
       when:
         - plans/backlog/**
         - docs/**
-    - run: node scripts/run-tests.mjs test/architecture.test.mjs test/setup/git-mutation-census.test.mjs test/scripts/doc-health.test.mjs test/scripts/check-decision-citation-drift.test.mjs test/scripts/mailbox-behaviour-v7n.test.mjs test/rust-host/command-routes.test.mjs test/cli/fgos-manifest.test.mjs {tests}
-      when:
-        - src/**
-        - apps/**
-        - packages/**
-        - bin/**
-        - scripts/**
-        - test/**
+    # Cheap checks run before the test gates, so a red one refuses the land in seconds and its refusal names the repair.
     - run: cargo fmt --all --check
-      when:
-        - apps/**/*.rs
-        - packages/**/*.rs
-        - test/**/*.rs
-    # @fgos:why owner decision q-4xaqvkcthy (option A): the land door runs cargo test on the Rust crates the land changes, so a broken crate fails the land and not the later release check
-    - run: cargo test {crates}
       when:
         - apps/**/*.rs
         - packages/**/*.rs
@@ -360,6 +347,20 @@ land:
         - packages/**
         - bin/**
         - scripts/**
+    - run: node scripts/run-tests.mjs test/architecture.test.mjs test/setup/git-mutation-census.test.mjs test/scripts/doc-health.test.mjs test/scripts/check-decision-citation-drift.test.mjs test/scripts/mailbox-behaviour-v7n.test.mjs test/rust-host/command-routes.test.mjs test/cli/fgos-manifest.test.mjs {tests}
+      when:
+        - src/**
+        - apps/**
+        - packages/**
+        - bin/**
+        - scripts/**
+        - test/**
+    # @fgos:why owner decision q-4xaqvkcthy (option A): the land door runs cargo test on the Rust crates the land changes, so a broken crate fails the land and not the later release check
+    - run: cargo test {crates}
+      when:
+        - apps/**/*.rs
+        - packages/**/*.rs
+        - test/**/*.rs
   # @fgos:doc The command that regenerates derived files after a landing, with the files it rewrites; null runs none.
   # @fgos:why [74bda49f-655f-46ea-b76a-7a230bb878a6] restore land.regenerate for code paths only (when globs, 0414ccf9b); heads have cargo on PATH (timer re-rendered)
   regenerate:

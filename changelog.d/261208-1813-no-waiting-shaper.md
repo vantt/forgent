@@ -1,0 +1,1 @@
+- Fixed: a confined shaper no longer waits on a refused door: it can record the owner's answer to a question of its own discussion (`fgos questions answer`, refused for any other discussion's question), a refusal of any of its requests raises one `coordination-help` incident for the supervisor, and a question the store refused is mailed to the secretary in the five-part form.

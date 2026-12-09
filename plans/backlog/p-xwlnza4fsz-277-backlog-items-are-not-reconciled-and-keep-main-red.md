@@ -1,7 +1,7 @@
 ---
 id: p-xwlnza4fsz
 title: "277 backlog items are not reconciled, so the backlog reconciliation check stays red on main (backlog, priority P1; source: owner answer to q-tvhmli3fns, 2026-11-23)"
-status: proposed
+status: done
 priority: P1
 area: supervision
 created: 2026-11-23

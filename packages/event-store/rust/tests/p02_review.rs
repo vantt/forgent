@@ -229,7 +229,7 @@ fn maintenance_reads_only_complete_header_snapshot() {
 }
 
 #[test]
-fn maintenance_waits_for_writer_mid_header() {
+fn maintenance_reads_beside_a_writer_mid_header_without_waiting_and_sees_no_age_yet() {
     use std::{io::Write, sync::mpsc, time::Duration};
     struct PausedWriter {
         partial: mpsc::Sender<()>,
@@ -274,13 +274,12 @@ fn maintenance_waits_for_writer_mid_header() {
             done.send(fgos_event_store::diagnostics::maintenance(&r.layout))
                 .unwrap();
         });
-        let early = observed.recv_timeout(Duration::from_millis(100));
+        // The read takes no append lock: it answers while the writer is paused, and an incomplete
+        // first line is not an observation yet.
+        let early = observed.recv_timeout(Duration::from_secs(5));
         resume.send(()).unwrap();
         writer.join().unwrap();
-        assert!(matches!(early, Err(mpsc::RecvTimeoutError::Timeout)));
-        assert!(observed
-            .recv_timeout(Duration::from_secs(5))
-            .unwrap()
-            .is_ok());
+        let rows = early.unwrap().unwrap();
+        assert_eq!(rows["streams"][0]["oldestUnsealedAgeSec"], 0);
     });
 }

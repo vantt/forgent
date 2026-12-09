@@ -110,7 +110,7 @@ impl Drop for Checkout {
     }
 }
 
-/// A repository with one commit holding `plans/p/plan.md`, `plans/p/phase-01-x.md` and a discussion `d`.
+/// A repository with one commit holding `plans/p/plan.md`, `plans/p/phase-01-x.md` and the discussions `d` and `other`.
 pub fn checkout() -> Checkout {
     pin_state_root();
     let root = scratch("repo");
@@ -120,6 +120,7 @@ pub fn checkout() -> Checkout {
         ("plans/p/plan.md", "plan\n"),
         ("plans/p/phase-01-x.md", "phase\n"),
         ("plans/discussions/ds-aaaaaaaaaa-d/QUESTIONS.md", "q\n"),
+        ("plans/discussions/ds-bbbbbbbbbb-other/QUESTIONS.md", "q\n"),
     ] {
         let file = root.join(path);
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
@@ -171,6 +172,46 @@ impl Facts for TestFacts {
     fn replace_file(&self, dir: &Path, file: &str, bytes: &[u8]) -> Result<(), String> {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
         std::fs::write(dir.join(file), bytes).map_err(|e| e.to_string())
+    }
+}
+
+/// `TestFacts` for a checkout that sits on the branch `.0` instead of `work`.
+pub struct OnBranch(pub &'static str);
+
+impl Facts for OnBranch {
+    fn now(&self) -> String {
+        FACTS.now()
+    }
+
+    fn mint_question_id(&self) -> Result<String, String> {
+        FACTS.mint_question_id()
+    }
+
+    fn role_problem(&self, role: &str) -> Option<&'static str> {
+        FACTS.role_problem(role)
+    }
+
+    fn checkout_head(&self, root: &Path) -> Result<(String, String), String> {
+        FACTS
+            .checkout_head(root)
+            .map(|(_, commit)| (self.0.to_owned(), commit))
+    }
+
+    fn replace_file(&self, dir: &Path, file: &str, bytes: &[u8]) -> Result<(), String> {
+        FACTS.replace_file(dir, file, bytes)
+    }
+}
+
+/// `wired`, with the checkout on the branch `facts` names.
+pub fn wired_on<'a>(
+    log: &'a dyn QuestionLog,
+    who: &'a Fixed,
+    checkout: &'a Checkout,
+    facts: &'a OnBranch,
+) -> Questions<'a> {
+    Questions {
+        facts,
+        ..wired(log, who, checkout)
     }
 }
 

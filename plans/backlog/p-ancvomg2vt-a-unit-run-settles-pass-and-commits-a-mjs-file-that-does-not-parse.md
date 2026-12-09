@@ -1,7 +1,7 @@
 ---
 id: p-ancvomg2vt
 title: A unit run settles pass and commits a .mjs file that does not parse
-status: proposed
+status: done
 priority: P2
 area: unplaced
 created: 2026-12-06

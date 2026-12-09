@@ -1,7 +1,7 @@
 ---
 id: p-zeudjtunww
 title: "A branch built on one machine reaches land not ready: it needs merge main, census regeneration and cargo fmt (land, priority high)"
-status: proposed
+status: done
 priority: P1
 area: unplaced
 created: 2026-12-08

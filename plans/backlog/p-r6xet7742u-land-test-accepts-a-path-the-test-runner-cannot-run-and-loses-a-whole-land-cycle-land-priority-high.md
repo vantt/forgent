@@ -1,7 +1,7 @@
 ---
 id: p-r6xet7742u
 title: land --test accepts a path the test runner cannot run and loses a whole land cycle (land, priority high)
-status: proposed
+status: done
 priority: P1
 area: unplaced
 created: 2026-12-08

@@ -9,8 +9,9 @@
 //! them has no effect. The answer is one line on stdout, `{ result: "done", data }` or `{ result: "error", code,
 //! message }`, with exit status 0 or 70.
 //!
-//! `answer` is recorded with source `secretary`; the question use case alone decides who may use that source and
-//! refuses any other head with `answer-not-owner`.
+//! `answer` is recorded with source `secretary`, or `shaper` for a shaper head; the question use case alone decides
+//! who may use that source (the secretary, or a shaper for a question of its own discussion) and refuses any other
+//! head with `answer-not-owner`.
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -122,7 +123,11 @@ fn required_id(args: &Value) -> Result<String, Refusal> {
 }
 
 /// The call a request names, with only the fields its verb defines; any other key is dropped.
-fn verb_of(verb: &str, args: &Value) -> Result<(Verb, Option<Vec<u8>>), Refusal> {
+fn verb_of(
+    verb: &str,
+    args: &Value,
+    persona: Option<&str>,
+) -> Result<(Verb, Option<Vec<u8>>), Refusal> {
     if !args.is_object() {
         return Err(Refusal::new("bad-args", "args must be an object"));
     }
@@ -164,7 +169,14 @@ fn verb_of(verb: &str, args: &Value) -> Result<(Verb, Option<Vec<u8>>), Refusal>
                 id: required_id(args)?,
                 option: text_arg(args, "option"),
                 text: text_arg(args, "text"),
-                source: Some("secretary".to_owned()),
+                source: Some(
+                    if persona == Some("shaper") {
+                        "shaper"
+                    } else {
+                        "secretary"
+                    }
+                    .to_owned(),
+                ),
             },
             None,
         )),
@@ -184,7 +196,7 @@ pub fn serve(
 ) -> (i32, Value) {
     let verb = request["verb"].as_str().unwrap_or("");
     let args = request.get("args").cloned().unwrap_or(Value::Null);
-    let (verb, stdin) = match verb_of(verb, &args) {
+    let (verb, stdin) = match verb_of(verb, &args, envelope.persona.as_deref()) {
         Ok(parsed) => parsed,
         Err(r) => return error(&r.code, r.detail),
     };

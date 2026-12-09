@@ -1,7 +1,7 @@
 ---
 id: p-3s3x2sjk7e
 title: merge-gate no-wait test asserts a 5 s wall-clock bound and fails the release check under full-suite load
-status: proposed
+status: done
 priority: P1
 area: git
 created: 2026-12-07

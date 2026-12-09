@@ -40,3 +40,11 @@ Where its time goes in the product path:
 - `node scripts/run-tests.mjs test/holder-lock/facade-multiprocess.test.mjs`: exited 0 (single run, 54s including cargo dev build; 6 declared cases).
 - `node scripts/run-tests.mjs test/holder-lock/hold-transport-borrow.test.mjs`: exited 0 (single run after final edit, 37s including cargo dev build; 7 declared cases).
 - Restored `assert.equal(answer.result.error, undefined);` in `'sync borrow returns exit, stdout and stderr like the POSIX shape and removes its files'` (`test/holder-lock/hold-transport-borrow.test.mjs:67`).
+
+## Cause (proved) and fix
+
+Cause: `round N: acquired while the gate G was still alive: Absent` (`packages/holder-lock/rust/tests/multiprocess.rs:175`). While a SIGKILLed gate is being reaped, reading `/proc/<pid>/stat` fails with ESRCH, whose `io::ErrorKind` is not `NotFound`. `LinuxPlatform::observe` mapped every error other than `NotFound`/`PermissionDenied` to `Observed::Unreadable(DriverMissing)`, so the test's `gone()` read "alive"; a moment later `observe` said `Absent`. Product admission was correct (it saw the zombie).
+
+Reproduction evidence: `plans/261208-1813-release-land-no-false-fail/reports/holder-lock-round-13.md` on branch `release-land-no-false-fail`: round 3 failed with `Absent` in the message.
+
+Fix (`packages/process/rust/src/platform/linux.rs` only): the read-error mapping is the pure `classify_stat_error(kind, exists)`. Any read error when the pid no longer exists (signal 0) is `Observed::Absent`; `NotFound`/`PermissionDenied` with an existing pid stays `Unreadable(Permission)`; other errors with an existing pid stay `Unreadable(DriverMissing)`. One unit test owns it.

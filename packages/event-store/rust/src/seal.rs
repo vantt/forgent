@@ -507,7 +507,8 @@ fn find_segment(
         cursor = page.next_cursor;
     }
 }
-/// Oldest local unsealed file age; no Git or gate work.
+/// Oldest local unsealed file age; no Git or gate work. A pure read: it takes no append lock and
+/// creates nothing, so it answers on a read-only mount while a writer appends.
 pub fn oldest_unsealed_age_sec(layout: &Layout, streams: &[StreamId]) -> Result<u64, Error> {
     if streams.is_empty()
         || !layout
@@ -517,9 +518,9 @@ pub fn oldest_unsealed_age_sec(layout: &Layout, streams: &[StreamId]) -> Result<
     {
         return Ok(0);
     }
-    // Serialize the header read with append recovery/truncation and rotation.
-    // Sealing may unlink an already-open closed file; its handle stays valid.
-    let _guard = crate::locks::acquire_append(layout, &[], &crate::fsio::OsFileSystem)?;
+    // No lock: each file's first line is read from one open handle. Recovery only truncates a torn
+    // tail and appends only add lines, so a complete first line never changes; sealing may unlink an
+    // already-open closed file, and its handle stays valid.
     let mut age = 0;
     for s in streams {
         let p = layout.stream(s);

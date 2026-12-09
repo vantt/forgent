@@ -1,7 +1,5 @@
 # Phase 6: Integrate, gate, close the rows
 
-Parked: phases 1-5 and their changelog are on main. The full gate has gone red five times from machine load, disk or shared temp space only, never from this plan's files. The last two: `c-1209-1796733944702` (tip `cb2f0672fb`; disk fell to 6 GB, 11 npm tests ENOSPC, one `run_supervisor` probe test at load 43) and `c-5766-1796742514080` (tip `31817aaa65`, worktree `…-p06` on branch `stabilize-install-and-other-projects/p06-gate`; started in a quiet window, load rose to 79 during the run; npm hit the gate's overall timeout, with one 5 s hot-lock timeout in `store-hardening.test.mjs`; cargo failed only `identity` `signing.rs` `pins_list_by_machine_…` on a vanished temp script, which passes alone, 14/14). Rows stay `proposed` until a gate is green; lifts: plan 261208-1033-full-gate-green-under-load done
-
 Capability: `code:test`. Depends on phases 1-5.
 
 ## Files

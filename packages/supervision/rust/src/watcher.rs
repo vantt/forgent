@@ -62,8 +62,58 @@ pub enum ReviewSettlement {
     Running,
     /// The run ended without a usable answer; start afresh.
     Failed,
-    /// The run passed and its report is stored; carries the unit run id.
-    Settled(String),
+    /// The run passed and its report is stored. Carries the unit run id and the findings its claim
+    /// listed; the watcher raises them before it records the review as done.
+    Settled {
+        unit_run_id: String,
+        findings: Vec<ReviewFinding>,
+    },
+}
+
+/// One finding a review unit listed in its claim. Both texts are untrusted data: they are carried
+/// into a queue event and never interpreted or run.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReviewFinding {
+    pub subject: String,
+    pub reason: String,
+}
+
+/// The most findings one review may raise; the rest are dropped and counted in the tick's problems.
+pub const MAX_REVIEW_FINDINGS: usize = 20;
+const FINDING_SUBJECT_CHARS: usize = 200;
+const FINDING_REASON_CHARS: usize = 2000;
+const FINDINGS_FENCE: &str = "```findings";
+
+/// The findings a review claim lists in its one fenced `findings` block: a JSON array of
+/// `{"subject","reason"}` objects. No block is no findings. A block that is not a well-formed array,
+/// or an entry without a subject or reason, is an `Err`: the unit claimed findings it did not
+/// deliver in the form the watcher can raise. Texts are cut to a fixed length; nothing is run.
+pub fn parse_review_findings(summary: &str) -> Result<Vec<ReviewFinding>, String> {
+    let Some(start) = summary.find(FINDINGS_FENCE) else {
+        return Ok(Vec::new());
+    };
+    let body = &summary[start + FINDINGS_FENCE.len()..];
+    let body = body.split_once('\n').map_or("", |(_, rest)| rest);
+    let end = body.find("```").ok_or("the findings block is not closed")?;
+    let entries: Vec<serde_json::Value> = serde_json::from_str(&body[..end])
+        .map_err(|e| format!("the findings block is not a JSON array: {e}"))?;
+    let text = |entry: &serde_json::Value, key: &str, cap: usize| {
+        entry
+            .get(key)
+            .and_then(serde_json::Value::as_str)
+            .map(|t| t.trim().chars().take(cap).collect::<String>())
+            .filter(|t| !t.is_empty())
+    };
+    entries
+        .iter()
+        .map(|entry| {
+            Some(ReviewFinding {
+                subject: text(entry, "subject", FINDING_SUBJECT_CHARS)?,
+                reason: text(entry, "reason", FINDING_REASON_CHARS)?,
+            })
+        })
+        .collect::<Option<Vec<_>>>()
+        .ok_or_else(|| "a finding lacks a subject or a reason".to_owned())
 }
 
 /// The row kind raised once per cause when no executor in the review pool can bind.
@@ -388,6 +438,55 @@ pub fn event_id(kind: &str, subject: &str, ts: &str) -> String {
     digest.iter().take(8).map(|b| format!("{b:02x}")).collect()
 }
 
+/// Raises each finding of a settled review as one `coordination-help` event, at most
+/// `MAX_REVIEW_FINDINGS`. The id comes from the finding's own text and the unit run, so a retry or a
+/// repeated finding is a duplicate, never a second event.
+fn raise_findings(
+    ports: &Ports,
+    unit_run_id: &str,
+    findings: Vec<ReviewFinding>,
+    r: &mut TickReport,
+) -> Result<(), String> {
+    if findings.is_empty() {
+        return Ok(());
+    }
+    let ts = fgos_identity::text::iso_utc_now();
+    let mut events: Vec<RaisedEvent> = Vec::new();
+    for finding in findings {
+        let id = event_id(
+            "coordination-help",
+            &format!("{}\n{}", finding.subject, finding.reason),
+            unit_run_id,
+        );
+        if events.iter().any(|e| e.id == id) {
+            continue;
+        }
+        events.push(RaisedEvent {
+            id,
+            kind: "coordination-help".to_owned(),
+            subject: finding.subject,
+            ts: ts.clone(),
+            reason: finding.reason,
+            next_command: "fgos supervisor queue --json".to_owned(),
+        });
+    }
+    if events.len() > MAX_REVIEW_FINDINGS {
+        r.problems.push(format!(
+            "review-findings-capped: {} findings dropped",
+            events.len() - MAX_REVIEW_FINDINGS
+        ));
+        events.truncate(MAX_REVIEW_FINDINGS);
+    }
+    let answers = ports.queue.raise(events).map_err(|e| e.to_string())?;
+    for answer in answers {
+        match answer {
+            Raised::New => r.raised += 1,
+            Raised::Duplicate => r.duplicate += 1,
+        }
+    }
+    Ok(())
+}
+
 /// One tick. Never panics on a port failure; failures are counted in the report.
 pub fn tick(ports: &Ports, settings: &Settings) -> TickReport {
     let mut r = TickReport {
@@ -422,8 +521,17 @@ pub fn tick(ports: &Ports, settings: &Settings) -> TickReport {
     if let Some(started) = state.review_started {
         let expired = now - started >= ports.review.in_flight_bound_sec();
         match ports.review.settled(started, expired) {
-            Ok(ReviewSettlement::Settled(unit_run_id)) => {
-                if let Err(e) = ports.review.done(started, &unit_run_id) {
+            Ok(ReviewSettlement::Settled {
+                unit_run_id,
+                findings,
+            }) => {
+                if let Err(e) = raise_findings(ports, &unit_run_id, findings, &mut r) {
+                    // An undeliverable finding settles the unit blocked without recording done so
+                    // the watcher records the problem and the next periodic review can start.
+                    r.errors += 1;
+                    r.problems.push(format!("review-findings: {e}"));
+                    state.review_started = None;
+                } else if let Err(e) = ports.review.done(started, &unit_run_id) {
                     r.errors += 1;
                     r.problems.push(format!("review-done: {e}"));
                 } else {

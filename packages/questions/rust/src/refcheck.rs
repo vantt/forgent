@@ -118,6 +118,22 @@ fn phase_file_exists(root: &Path, dir: &str, nn: &str) -> bool {
 /// The run-id prefix of the case ref the head request door mints for a window's own question.
 const HEAD_WINDOW_PREFIX: &str = "head-window-";
 
+/// Whether `origin` is a discussion ref of the discussion whose branch (`discussion/<dir>`) the caller's own checkout
+/// `root` is on, and was recorded on that same branch. A discussion that merely exists in the checkout (landed on
+/// main earlier) is not the caller's own.
+pub fn is_own_discussion(facts: &dyn Facts, root: &Path, origin: &Ref) -> bool {
+    let Ok(Target::Discussion { topic }) = parse(&origin.value) else {
+        return false;
+    };
+    let Ok((branch, _)) = facts.checkout_head(root) else {
+        return false;
+    };
+    origin.branch == branch
+        && branch
+            .strip_prefix("discussion/")
+            .is_some_and(|dir| topic_of_dir(dir) == topic)
+}
+
 /// Checks `value` against the three forms and against the files of the checkout `root`:
 /// `plans/discussions/ds-<id>-<topic>/`, `plans/<dir>/plan.md` (and its `phase-<nn>-*.md`), or the case run directory
 /// `.fgos/workflow-runs/<runId>`.
