@@ -1,7 +1,8 @@
 ---
 contract: plan-v1
 title: "Heads, records and doctor: a release run yields the gate seat to a waiting lead check, attempt records say why they failed and what they re-ran, the rotation cost is measured, doctor gets faster, and every plan is readable by the supervisor"
-status: ready
+status: running
+lead: head:lead-forgent-261209-0854-heads
 base: 8f918fca3baa90cbfd55ed9ff0f86765e52f9a9d
 priority: P2
 blockedBy: []
