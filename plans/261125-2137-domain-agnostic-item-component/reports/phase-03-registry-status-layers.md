@@ -36,3 +36,9 @@ GitNexus MCP tools were not available in this session, so this is a grep cross-c
 **Deferred notes**
 1. Once `paused` gets FSM edges, coding paused items appear in the herdr DOING box unless `paused` gets a `parkReason`.
 2. The load check keys defaults by layer-a status only; the full position key (workType, stage, step, status) is the core crate's (phase 5).
+
+**Third review fix: ship the vocabulary contract**
+- `package.json` `files` now lists `packages/work-item/contracts/work-item-vocabulary.v2.json` (one entry, next to `packages/work-state/contracts/event-streams.v1.json`), because `src/workflow/definition.mjs` reads it at load and a released payload would otherwise fail to load any workflow.
+- No test owns "every runtime-read contract is shipped in `package.json` files"; `test/install-packaging.test.mjs` only checks the allowlist takes effect and has no generated hook files. None added.
+- Registering the new contract in `packages/component-authority/model/contracts.yaml` is left to phase 4, which edits that file.
+- Verify: `node scripts/run-tests.mjs test/workflow/definition.test.mjs` 21 pass; `test/install-packaging.test.mjs` 5 pass.

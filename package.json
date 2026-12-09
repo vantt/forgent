@@ -29,6 +29,7 @@
     "docs/explanation",
     "docs/enduser-docs-index.json",
     "packages/event-store/contracts",
+    "packages/work-item/contracts/work-item-vocabulary.v2.json",
     "packages/work-state/contracts/event-streams.v1.json",
     "packages/work-state/contracts/porting-event-streams.v1.json",
     "packages/identity/contracts/identity-event-streams.v1.json",
