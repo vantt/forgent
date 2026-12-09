@@ -576,7 +576,7 @@ fn a_clean_release_check_checkout_of_a_settled_ticket_is_removed_by_one_sweep_wh
         return;
     }
     let scene = Scene::new("check-sweep", WATCHER_CONFIG);
-    let checkout = settled_check_checkout(&scene, "c-1307704-1796705507728");
+    let checkout = settled_check_checkout(&scene, "c-settled-1");
     // A second release is running: its runner is a live process.
     let mut runner = Command::new("sleep").arg("120").spawn().unwrap();
     let record = fgos_process::facts::identity_of(fgos_process::ProcId(runner.id()))
@@ -585,9 +585,9 @@ fn a_clean_release_check_checkout_of_a_settled_ticket_is_removed_by_one_sweep_wh
         .to_json();
     write_release_ticket(
         &scene.project(),
-        "c-1307704-1796705507999",
+        "c-running-1",
         &serde_json::json!({
-            "id": "c-1307704-1796705507999", "verb": "release run", "state": "running",
+            "id": "c-running-1", "verb": "release run", "state": "running",
             "runner": record, "startedAt": "2026-12-09T14:50:00.000Z",
         }),
     );

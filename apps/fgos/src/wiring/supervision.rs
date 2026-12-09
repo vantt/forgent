@@ -2053,6 +2053,18 @@ fn running_heads(root: &Path, records: &[keeper::Input]) -> BTreeSet<String> {
 /// the failure code, so a failure that repeats every tick raises once; `code` holds a status or exit text, never
 /// a token.
 fn raise_tending_failure(raise: &dyn keeper::Raise, rule: &str, subject: &str, code: &str) {
+    raise_tending_failure_with_detail(raise, rule, subject, code, None);
+}
+
+/// As `raise_tending_failure`, with a `detail` that only the reason carries: the id stays stable while the detail
+/// varies from tick to tick.
+fn raise_tending_failure_with_detail(
+    raise: &dyn keeper::Raise,
+    rule: &str,
+    subject: &str,
+    code: &str,
+    detail: Option<&str>,
+) {
     let decision = keeper::Decision {
         item: subject.to_owned(),
         step: rule.to_owned(),
@@ -2060,7 +2072,10 @@ fn raise_tending_failure(raise: &dyn keeper::Raise, rule: &str, subject: &str, c
             event: "needs-judgement".into(),
             id: format!("tend:{rule}:{code}"),
         },
-        reason: format!("{rule} failed: {code}"),
+        reason: match detail {
+            Some(detail) => format!("{rule} failed: {code}: {detail}"),
+            None => format!("{rule} failed: {code}"),
+        },
     };
     // A failed raise leaves the failure for the next tick's attempt; the wake never stops on it.
     let _ = raise.raise(&decision, now_secs());
@@ -2094,8 +2109,13 @@ fn tend_disk(root: &Path, raise: &dyn keeper::Raise) {
 
 fn run_sweep_steps(raise: &dyn keeper::Raise, steps: Vec<SweepStep<'_>>) {
     for (name, step) in steps {
-        if let Err(code) = step() {
-            raise_tending_failure(raise, "disk-sweep", name, &format!("{name}-{code}"));
+        if let Err(text) = step() {
+            let (code, detail) = match text.split_once(": ") {
+                Some((code, detail)) => (code, Some(detail)),
+                None => (text.as_str(), None),
+            };
+            let code = format!("{name}-{code}");
+            raise_tending_failure_with_detail(raise, "disk-sweep", name, &code, detail);
         }
     }
 }
@@ -5483,17 +5503,20 @@ impl OperationProvider for SupervisionProvider {
 mod tests {
     use super::*;
 
-    struct Raised(RefCell<Vec<String>>);
+    struct Raised(RefCell<Vec<String>>, RefCell<Vec<String>>);
     impl keeper::Raise for Raised {
         fn raise(&self, decision: &keeper::Decision, _now: i64) -> Result<(), String> {
             self.0.borrow_mut().push(decision.reason.clone());
+            if let keeper::Action::Raise { id, .. } = &decision.action {
+                self.1.borrow_mut().push(id.clone());
+            }
             Ok(())
         }
     }
 
     #[test]
     fn a_failing_sweep_step_raises_one_event_and_the_next_step_still_runs() {
-        let raised = Raised(RefCell::new(Vec::new()));
+        let raised = Raised(RefCell::new(Vec::new()), RefCell::new(Vec::new()));
         let ran = Cell::new(false);
         let steps: Vec<SweepStep<'_>> = vec![
             ("first", Box::new(|| Err("list-failed".to_owned()))),
@@ -5510,6 +5533,35 @@ mod tests {
         assert_eq!(
             raised.0.borrow().as_slice(),
             ["disk-sweep failed: first-list-failed"]
+        );
+    }
+
+    #[test]
+    fn a_step_failing_with_different_detail_raises_one_event_id_and_counts_the_rest() {
+        let raised = Raised(RefCell::new(Vec::new()), RefCell::new(Vec::new()));
+        let errors = |paths: &[&str]| {
+            paths
+                .iter()
+                .map(|p| format!("{p}: busy"))
+                .collect::<Vec<_>>()
+        };
+        let first = reap_failure(&errors(&["/a", "/b", "/c"]));
+        assert_eq!(
+            first.clone().unwrap_err(),
+            "reap-failed: /a: busy (+2 more)"
+        );
+        let second = reap_failure(&errors(&["/z"]));
+        for outcome in [first, second] {
+            let steps: Vec<SweepStep<'_>> =
+                vec![("check-checkouts", Box::new(move || outcome.clone()))];
+            run_sweep_steps(&raised, steps);
+        }
+        let ids = raised.1.borrow();
+        assert_eq!(ids[0], "tend:disk-sweep:check-checkouts-reap-failed");
+        assert_eq!(ids[0], ids[1]);
+        assert_eq!(
+            raised.0.borrow()[0],
+            "disk-sweep failed: check-checkouts-reap-failed: /a: busy (+2 more)"
         );
     }
 
