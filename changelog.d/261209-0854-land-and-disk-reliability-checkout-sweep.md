@@ -1,0 +1,1 @@
+- Fixed: a failed release-check checkout sweep names the checkout and the refusal in its `disk-sweep` event (`check-checkouts-reap-failed: <path>: <why>`, with `+N more` for further errors) instead of the bare `check-checkouts-reap-failed`.
