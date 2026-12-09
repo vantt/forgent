@@ -27,14 +27,14 @@ Only the front matter (or, for one plan, a phase status cell) of:
 `plans/261014-1033-dispatch-operator-improvements/plan.md`, `plans/261014-1045-dispatch-write-boundary/plan.md`,
 `plans/261014-1051-dispatch-usage-limit/plan.md`, `plans/261015-2102-identity-resolver-rust-crate/plan.md`,
 `plans/261018-0914-git-component-fgos-git/plan.md`, `plans/261018-2240-cook-path-cleanup-and-run-fixes/plan.md`,
-`plans/261123-0815-head-status-line-ak-land/plan.md`, `changelog.d/261209-0854-heads-records-doctor-plans.md`.
+`plans/261123-0815-head-status-line-ak-land/plan.md`, `plans/261028-2324-pattern-catalog-config-fixes/plan.md`, `plans/261029-0150-pattern-catalog-config-fixes-2/plan.md`, `plans/261029-1025-pattern-catalog-config-fixes-3/plan.md`, `plans/261029-1250-pattern-catalog-config-fixes-4/plan.md`, `plans/261029-1650-pattern-catalog-config-fixes-5/plan.md`, `plans/261030-0323-mailbox-v9-wake-on-mail/plan.md`, `plans/261101-2138-cook-front-door-propose/plan.md`, `plans/261104-1325-retire-documentation-cutover-lease/plan.md`, `plans/261106-1216-doctor-readiness-only/plan.md`, `plans/261113-0124-docos-retrospective-claim-units/plan.md`, `plans/261114-2051-rust-verb-migration-program/plan.md`, `plans/261122-1238-docos-decision-role-fields/plan.md`, `changelog.d/261209-0854-heads-records-doctor-plans.md`.
 The program board `plans/261017-1313-fgos-platform-program-board/plan.md` is not edited (see Steps 4): other lanes
 write it often and AGENTS.md routes lane updates through it. If the fresh list names a plan not above, widen the plan
 with `fgos supervisor widen` for it; do not edit it first.
 
 ## Steps
 
-1. Re-read both lists. Group the findings by refusal code. On 2026-12-09 they were:
+1. Re-read both lists, from the activated release and from the source reader. Group the findings by refusal code. On 2026-12-09 they were:
    - `plan-priority-unknown` (empty priority): `261008-1017-approve-on-every-answer-door`,
      `261014-1033-dispatch-operator-improvements`, `261014-1045-dispatch-write-boundary`,
      `261014-1051-dispatch-usage-limit`, `261015-2102-identity-resolver-rust-crate`. Add `priority: P0..P3` taken from
@@ -50,6 +50,16 @@ with `fgos supervisor widen` for it; do not edit it first.
      decide the real status from evidence (its own phases, `git log --oneline -- packages/git/rust` and its closing
      notes): `done` if delivered (then the reader accepts it), `withdrawn` if abandoned, and if neither can be
      proven, leave it and name it in the closing report. The status value is the only change.
+   - Re-read at 14:40 on 2026-12-09, the activated release's `fgos resource-check --portfolio` (same `read_plan`)
+     listed 12 other plans and read the ten above: `plan-priority-unknown` on `261028-2324`, `261029-0150`,
+     `261029-1025`, `261029-1250`, `261029-1650` (the five pattern-catalog fix rounds), `261030-0323`, `261101-2138`,
+     `261104-1325`, `261113-0124`, `261122-1238` (all `done` or `withdrawn`), and `phase-table-missing` on the
+     `running` plans `261106-1216-doctor-readiness-only` and `261114-2051-rust-verb-migration-program`. The source
+     vocabulary (`packages/supervision/contracts/plan-vocabulary.v1.json`) refuses an empty priority on every status,
+     so the activated release and the source disagree. Judge with the source reader (`npm run fgos:dev --
+     resource-check --portfolio`) and repair the union of both lists the same way: a priority from the plan's own
+     text, else `P2` listed as "priority assumed"; for the two `running` plans, the same evidence rule as the git
+     component plan (status value only, `done` or `withdrawn` when proven, else named in the closing report).
    - Contract error in `--all`: `261123-0815-head-status-line-ak-land` has a phase 1 status cell
      `done: review clean, 15/15 hook tests green, landed on main as c447154e1 (...)`; set the cell to `done` and keep
      the sentence as plain text after the table row if the file has no other place for it (cell text only moves,

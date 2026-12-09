@@ -1,7 +1,7 @@
 ---
 id: p-m6gudauaug
 title: "Component authority acts at every stage: coding runs locate and check before land, the model matches the code, placement debt is cleared (component-authority, P1; owner 2026-12-08)"
-status: proposed
+status: done
 priority: P1
 area: component-authority
 created: 2026-12-09

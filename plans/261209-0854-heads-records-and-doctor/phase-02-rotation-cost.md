@@ -10,7 +10,8 @@ Capability: `code:review` (measurement; the only edit is one spec line). Owning 
   2026-11-21).
 - Lineage folders `.fgos/runtime/session-rotation/<persona>-<name>/`: `latest.json`, the handoff files,
   `stop-trace.jsonl` (each line has `fraction`, `decision`, `reason`, `outcome`), `rotation.log`, `incidents.jsonl`.
-- The attempts of the heads: `fgos metrics query --kind fgos.run.settled --json` (usage per settled run) and each
+- The attempts of the heads: `fgos metrics query --kind fgos.run.settled --json` (usage per settled run; a lead gets
+  it through the coordination-help raise in the plan's Host steps, since no head persona holds that verb) and each
   head attempt's run directory (the session transcript the launch kept, `seatSessionDir`).
 - Row p-lkbkcthzmi, "Why": a rotation reloads the whole rule set and skill list, rereads the portfolio, with a cold cache.
 

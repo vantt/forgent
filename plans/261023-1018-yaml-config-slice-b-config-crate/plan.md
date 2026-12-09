@@ -9,7 +9,7 @@ tags: [config, rust, json-schema, locks, standard]
 lane: CFG
 spec: docs/platform/config/spec.md
 created: 2026-10-23
-amended: 2026-10-23 (owner decision 10:54: JSON Schema section schemas, existing validator crate, reduced budget; owner decision 11:45: shape and values in separate files, annotations reduced)
+amended: "2026-10-23 (owner decision 10:54: JSON Schema section schemas, existing validator crate, reduced budget; owner decision 11:45: shape and values in separate files, annotations reduced)"
 ---
 
 # YAML Document + Config, Slice B
