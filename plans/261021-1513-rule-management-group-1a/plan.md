@@ -4,7 +4,7 @@ status: draft
 priority: P2
 created: 2026-10-21 15:13 (Asia/Saigon)
 lane: INS
-source: plans/reports/handoff-261021-1446-rule-management-execution-and-decisions.md
+source: [plans/reports/handoff-261021-1446-rule-management-execution-and-decisions.md]
 ---
 
 # Rule management group 1A
