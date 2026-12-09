@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { PAYLOAD_ROOT, domainCatalog, listDomainDirs, readCompiledDomain } from '../../src/util/domain-dirs.mjs';
+import { PAYLOAD_ROOT, domainCatalog, listDomainDirs, readCompiledDomain } from '../../src/convention/domain-dirs.mjs';
 
 function tmpDir(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-domain-dirs-'));

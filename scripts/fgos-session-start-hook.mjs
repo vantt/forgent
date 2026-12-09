@@ -9,7 +9,7 @@
 // rather than blocking or noising up every session opened in this repo.
 
 import { resolveMainCheckoutRoot, resolveLogsDir, resolveSkillRoot } from '../src/runner/paths.mjs';
-import { fgosDirFromRoot } from '../src/util/fgos-file-registry.mjs';
+import { fgosDirFromRoot } from '../src/convention/fgos-file-registry.mjs';
 
 function main() {
   const repoRoot = resolveMainCheckoutRoot();

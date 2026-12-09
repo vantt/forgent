@@ -12,7 +12,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { readMachineConfig } from '../../src/config/facade.mjs';
-import { parseYaml } from '../../src/util/yaml.mjs';
+import { parseYaml } from '../../src/config/yaml.mjs';
 
 const CONFIG_FILE = 'config.yaml';
 const CONFIG_HEADER = '# @fgos:v1';

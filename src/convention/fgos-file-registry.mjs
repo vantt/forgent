@@ -1,6 +1,6 @@
 // fgos-file-registry.mjs — single source of truth for well-known FILE paths
 // under `.fgos/` (plans/260825-0842-fgos-logs-dir-bucketing, phase-03).
-// Lowest layer (src/util, tier 0): pure `path.join`/`path.basename` only, no
+// Lowest layer (a leaf of the convention door): pure `path.join`/`path.basename` only, no
 // fs, no git, no cwd knowledge -- every module of any tier that needs a
 // `.fgos/` path imports this without violating the one-directional-layer rule
 // (test/architecture.test.mjs). It also owns the one join of a project root

@@ -27,10 +27,10 @@ const TABLE = (() => {
   };
   return { personas: () => Object.keys(cages), grantOf: (persona) => cages[persona] ?? null };
 })();
-import { fgosDirFromRoot } from '../../src/util/fgos-file-registry.mjs';
+import { fgosDirFromRoot } from '../../src/convention/fgos-file-registry.mjs';
 import { headOf } from '../../src/native/execution-door.mjs';
 import { resolveInvocationRoot } from '../../src/runner/paths.mjs';
-import { parseYaml } from '../../src/util/yaml.mjs';
+import { parseYaml } from '../../src/config/yaml.mjs';
 import { quarantineProviderAccount } from '../../src/runner/dispatch/provider-capacity.mjs';
 
 ensureGitAddon();

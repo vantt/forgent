@@ -11,7 +11,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { fgosDirFromRoot } from '../util/fgos-file-registry.mjs';
+import { fgosDirFromRoot } from '../convention/fgos-file-registry.mjs';
 import crypto from 'node:crypto';
 import { DEFAULT_DOMAIN, resolveDomainName, getDomain, operationsForStep } from '../state/domain-registry.mjs';
 import { resolveContentRoot } from '../intake/plan.mjs';

@@ -7,7 +7,7 @@ import { workUnitFor } from './work-dispatch.mjs';
 import fs from 'node:fs';
 import { resolveActiveHostBin } from '../util/host-bin-path.mjs';
 import { isMainModule } from '../../scripts/lib/is-main-module.mjs';
-import { fgosDirFromRoot } from '../util/fgos-file-registry.mjs';
+import { fgosDirFromRoot } from '../convention/fgos-file-registry.mjs';
 
 /** The host that serves `fgos` for the project at `root`; none is a refusal, never another checkout's binary. */
 export function resolveBinFgos(root) {

@@ -11,7 +11,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readConfig } from '../../src/config/facade.mjs';
 import { plainConfig, writeProjectConfig } from './config-fixture.mjs';
-import { parseYaml } from '../../src/util/yaml.mjs';
+import { parseYaml } from '../../src/config/yaml.mjs';
 
 const FROZEN = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'fixtures', 'committed-config.yaml');
 

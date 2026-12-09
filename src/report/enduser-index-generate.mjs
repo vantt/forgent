@@ -10,7 +10,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { buildEnduserIndex, QUADRANTS, QUADRANT_DIR_ALIASES } from './enduser-index.mjs';
-import { describeYamlError, readFrontmatter, YamlParseError } from '../util/yaml.mjs';
+import { describeYamlError, readFrontmatter, YamlParseError } from '../config/yaml.mjs';
 import { listWork } from '../state/store.mjs';
 
 // Scans one on-disk dir for `.md` files and pushes each as a docEntry

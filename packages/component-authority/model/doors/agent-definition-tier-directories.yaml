@@ -11,7 +11,7 @@ patterns:
 allowed:
   - path: src/runner/agent-definitions.mjs
     count: 10
-  - path: src/util/domain-dirs.mjs
+  - path: src/convention/domain-dirs.mjs
     count: 2
     reason: defines the domain layout (a domain's agents/ folder) that the door reads
   - path: src/cli/command-registry.mjs

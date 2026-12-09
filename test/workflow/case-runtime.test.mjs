@@ -16,7 +16,7 @@ import { bindWorktree, readBinding } from '../../src/workflow/case-bindings.mjs'
 import { acquireSync, createLockScope } from '../../src/holder-lock/index.mjs';
 import { digestSubject, digestText, digestContextRefs } from '../../src/workflow/ref-digests.mjs';
 import { handoffRef } from '../../src/native/execution-door.mjs';
-import { readFrontmatter } from '../../src/util/yaml.mjs';
+import { readFrontmatter } from '../../src/config/yaml.mjs';
 import { makeFixtureDir } from '../helpers/fixture-dir.mjs';
 import { appendAll, append, eventsOf, FRAME, openCase, projectionOf, settle, withHold } from '../helpers/workflow-case-fixture.mjs';
 

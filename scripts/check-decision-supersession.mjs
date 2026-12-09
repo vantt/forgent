@@ -9,7 +9,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { ensureAddonForScript } from './lib/git-addon-stage.mjs';
-import { readFrontmatter, YamlParseError } from '../src/util/yaml.mjs';
+import { readFrontmatter, YamlParseError } from '../src/config/yaml.mjs';
 import { isMainModule } from './lib/is-main-module.mjs';
 
 const ID_PATTERN = /^\d{4}$/;

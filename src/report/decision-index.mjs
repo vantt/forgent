@@ -16,7 +16,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { listWork, StoreError } from '../state/store.mjs';
-import { writeFrontmatter } from '../util/yaml.mjs';
+import { writeFrontmatter } from '../config/yaml.mjs';
 import { invokeHost } from '../util/host-bin.mjs';
 
 export function indexPathFor(repoRoot) {

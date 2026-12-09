@@ -18,7 +18,7 @@ import { HEAD_SUPERVISOR_WIDEN_VERB, rotateHead, runHeadRequest, runStopSelf, ru
 import { discussionBranchOf, discussionWorktreeOf } from '../../src/session-host/head-plan.mjs';
 import { parseArgs } from '../../src/cli/parse-args.mjs';
 import { lineageDirOf, writeHeadPlacement } from '../../src/session-host/head-start.mjs';
-import { fgosDirFromRoot } from '../../src/util/fgos-file-registry.mjs';
+import { fgosDirFromRoot } from '../../src/convention/fgos-file-registry.mjs';
 import { HEAD_REQUEST_SOCKET_ENV } from '../../src/session-host/head-grants.mjs';
 
 ensureGitAddon();

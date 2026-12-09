@@ -10,7 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { checkAgentDefinition, AgentDefinitionError, findAgentYamlFiles, resolveAgentFiles, projectAll } from '../../scripts/project-agents.mjs';
-import { readFrontmatter } from '../../src/util/yaml.mjs';
+import { readFrontmatter } from '../../src/config/yaml.mjs';
 import { writeProjectConfig } from '../helpers/config-fixture.mjs';
 
 function mkTempDir() {

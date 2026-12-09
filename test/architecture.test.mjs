@@ -13,7 +13,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import os from 'node:os';
-import { parseYaml } from '../src/util/yaml.mjs';
+import { parseYaml } from '../src/config/yaml.mjs';
 import { invokeHost } from '../src/util/host-bin.mjs';
 import { lexSource } from '../scripts/lib/js-source-lexer.mjs';
 import { lexRust, rustTestRanges } from '../scripts/lib/rust-source.mjs';
@@ -1202,7 +1202,7 @@ const ENTRY_LEAF_IMPORTS = [
   '../src/cli/verb-exit.mjs',
   '../src/native/dispatch-depth.mjs',
   '../src/state/envelope.mjs',
-  '../src/util/store-error.mjs',
+  '../src/state/store-error.mjs',
 ];
 const ARM_STATIC_IMPORTS = [
   '../src/cli/flag-check.mjs',
@@ -1252,13 +1252,13 @@ const ARM_STATIC_IMPORTS = [
   '../src/state/store.mjs',
   '../src/state/work.mjs',
   '../src/state/work.mjs',
-  '../src/util/fgos-file-registry.mjs',
-  '../src/util/format-lock-duration.mjs',
-  '../src/util/git-paths.mjs',
+  '../src/convention/fgos-file-registry.mjs',
+  '../src/holder-lock/format-lock-duration.mjs',
+  '../src/git/git-paths.mjs',
   '../src/util/identity-mint.mjs',
   '../src/util/normalize-path.mjs',
   '../src/util/session-identity.mjs',
-  '../src/util/yaml.mjs',
+  '../src/config/yaml.mjs',
   '../src/verbs/state/edit.mjs',
   '../src/verbs/state/move.mjs',
   '../src/verbs/state/read.mjs',
@@ -2152,7 +2152,7 @@ test('door row for YAML parser loads catches each single-line way to load a pars
     assert.equal(outsideDoor('YAML parser loads', 'packages/p/rust/src/x.rs', `${source}\n`).length, 1, source);
   }
   const passed = [
-    "import { parseYaml } from '../util/yaml.mjs';",
+    "import { parseYaml } from '../config/yaml.mjs';",
     "import yamlish from 'yamlish';",
     "import x from './my-yaml.mjs';",
     "// import YAML from 'yaml';",

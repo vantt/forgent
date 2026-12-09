@@ -72,7 +72,7 @@ pub fn git_roots(cwd: &Path, allow_no_repository: bool) -> Result<GitRoots, Stri
     }
 }
 
-/// `fgosDirFromRoot` (`src/util/fgos-file-registry.mjs`): the project's `.fgos` under its main checkout.
+/// `fgosDirFromRoot` (`src/convention/fgos-file-registry.mjs`): the project's `.fgos` under its main checkout.
 pub fn fgos_dir(main_root: &Path) -> PathBuf {
     PathBuf::from(fgos_dir_from_root(&main_root.to_string_lossy()))
 }

@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { StoreError } from '../util/store-error.mjs';
+import { StoreError } from '../state/store-error.mjs';
 import { createLockScope, HolderLockError, acquireSync } from '../holder-lock/index.mjs';
 import crypto from 'node:crypto';
 import { nativeDoor } from '../native/door.mjs';
@@ -63,8 +63,8 @@ function restoreCheckout(repo, worktree, target, { baseline, reapplyLocalDelta =
 }
 export function resetDispatchWorktree(repo, worktree, target) { return restoreCheckout(repo, worktree, target, { discardLocalDelta: true }); }
 
-import { inspectEntries, inspectPath, statusPaths } from '../util/git-paths.mjs';
-import { fgosDirFromRoot } from '../util/fgos-file-registry.mjs';
+import { inspectEntries, inspectPath, statusPaths } from '../git/git-paths.mjs';
+import { fgosDirFromRoot } from '../convention/fgos-file-registry.mjs';
 
 /** Raised for any git worktree/branch operation failure. `errorClass`
  * reuses the vocabulary declared in `recovery.mjs`'s `ERROR_CLASSES` (per

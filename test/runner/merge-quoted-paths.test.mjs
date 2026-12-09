@@ -15,7 +15,7 @@ import {
   isIgnorableStatusPath,
 } from '../../src/runner/merge.mjs';
 import { createGitInspect, gitPortOptions } from '../../src/git/inspect.mjs';
-import { inspectEntries, inspectPath } from '../../src/util/git-paths.mjs';
+import { inspectEntries, inspectPath } from '../../src/git/git-paths.mjs';
 
 function safeGitStatusFiles(dir) {
   if (!dir) return [];

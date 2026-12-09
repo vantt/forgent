@@ -1,6 +1,6 @@
 // src/report/knowledge-projection.mjs
 // Pure projection generator for knowledge registry (JSON + Markdown).
-import { writeFrontmatter } from '../util/yaml.mjs';
+import { writeFrontmatter } from '../config/yaml.mjs';
 
 export function computeKnowledgeProjection(view) {
   const topics = view?.topics ?? {};

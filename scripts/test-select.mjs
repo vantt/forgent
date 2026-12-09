@@ -14,7 +14,7 @@ import { REPO_ROOT, DEFAULT_TEST_ROOT, discoverTestFiles, runSelectedTests, runT
 import { MANIFEST, FULL_TRIGGERS } from '../test/test-ownership.mjs';
 import { isMainModule } from './lib/is-main-module.mjs';
 import { inspectRepo } from './lib/git-ports.mjs';
-import { inspectEntries } from '../src/util/git-paths.mjs';
+import { inspectEntries } from '../src/git/git-paths.mjs';
 
 const KNOWN_RULE_FIELDS = new Set(['id', 'pattern', 'directTests', 'boundaryTests', 'allowMissing', 'status', 'quarantinedHash']);
 

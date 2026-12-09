@@ -14,7 +14,7 @@ import { createCheckout, removeWorktree, deleteBranchRef } from '../runner/workt
 import { RunnerConfigError, worktreeAdminScopeName, unitRunFacts, foldRunSetting, seatKeyOf, anonymousInputName, reportDigest, handoffRef, executionVocabulary } from '../native/execution-door.mjs';
 import { createLockScope } from '../holder-lock/index.mjs';
 import { stepSubjectDigest, unitRunsOf } from './ref-digests.mjs';
-import { fgosDirFromRoot } from '../util/fgos-file-registry.mjs';
+import { fgosDirFromRoot } from '../convention/fgos-file-registry.mjs';
 
 const GATE_ANSWER_NOTE_CHARS = 200;
 

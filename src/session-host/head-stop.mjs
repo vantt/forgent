@@ -8,7 +8,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { readConfig } from '../config/facade.mjs';
-import { fgosDirFromRoot } from '../util/fgos-file-registry.mjs';
+import { fgosDirFromRoot } from '../convention/fgos-file-registry.mjs';
 import { writeHandoff } from '../session-rotation/handoff-store.mjs';
 import { latestContextFraction } from '../session-rotation/rotate.mjs';
 import { requestCancel } from '../native/execution-door.mjs';

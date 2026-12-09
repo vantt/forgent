@@ -5,7 +5,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { YamlParseError, readFrontmatter } from '../../src/util/yaml.mjs';
+import { YamlParseError, readFrontmatter } from '../../src/config/yaml.mjs';
 
 /** The spawn-option key the sandbox door sets to its sandbox root; nothing else may set it. */
 export const SANDBOX_DOOR = Symbol.for('fgos.git.sandbox-door');

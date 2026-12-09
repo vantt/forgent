@@ -6,7 +6,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { readFrontmatter } from '../src/util/yaml.mjs';
+import { readFrontmatter } from '../src/config/yaml.mjs';
 import { ensureAddonForScript } from './lib/git-addon-stage.mjs';
 
 // The YAML door needs the native addon; a missing addon must fail loudly here,

@@ -17,8 +17,8 @@
 // guaranteed to exist by that point, so no main-checkout fallback is
 // needed here.
 
-import { resolveFgosFile, FGOS_FILE } from '../util/fgos-file-registry.mjs';
-import { appendFaultRecord } from '../util/capped-jsonl-log.mjs';
+import { resolveFgosFile, FGOS_FILE } from '../convention/fgos-file-registry.mjs';
+import { appendFaultRecord } from './capped-jsonl-log.mjs';
 
 /**
  * Append one record. Returns the path written, or `null` when nothing was

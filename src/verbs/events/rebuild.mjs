@@ -3,7 +3,7 @@ import path from 'node:path';
 import { consumers, loadRebuildModule } from '../../event-store/index.mjs';
 import { viewRevision } from '../../state/replay.mjs';
 import { eventsContext } from './context.mjs';
-import { fgosDirFromRoot } from '../../util/fgos-file-registry.mjs';
+import { fgosDirFromRoot } from '../../convention/fgos-file-registry.mjs';
 
 const sizeOf = value => Array.isArray(value) ? value.length : value && typeof value === 'object' ? Object.keys(value).length : undefined;
 

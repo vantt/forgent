@@ -23,10 +23,10 @@ import { resolveWriterIdentity } from '../util/session-identity.mjs';
 import { KnowledgeValidationError, applyKnowledgeEvent } from './knowledge-registry.mjs';
 import { resolveFriction, recordFriction } from '../observe/friction-client.mjs';
 export { recordFriction, resolveFriction };
-import { resolveFgosFile, FGOS_FILE, fgosDirFromRoot } from '../util/fgos-file-registry.mjs';
+import { resolveFgosFile, FGOS_FILE, fgosDirFromRoot } from '../convention/fgos-file-registry.mjs';
 import { readClaim, readClaims, releaseClaimTx, withMainState, getMainFgosDir, buildEffectiveView, getItemDurableRevision } from './runtime-coordination.mjs';
 
-import { StoreError, categoryOf } from '../util/store-error.mjs';
+import { StoreError, categoryOf } from './store-error.mjs';
 
 export { FsmError, WorkValidationError, EventLogError, KnowledgeValidationError };
 

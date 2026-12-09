@@ -7,7 +7,7 @@
 // stash/reflog/blob could recover it).
 
 import { randomUUID } from 'node:crypto';
-import { StoreError } from '../util/store-error.mjs';
+import { StoreError } from '../state/store-error.mjs';
 import { createLockScope } from '../holder-lock/index.mjs';
 import { gitPortOptions } from '../git/inspect.mjs';
 import { nativeError } from '../git/native.mjs';
@@ -15,7 +15,7 @@ import { createGitSafeRestore } from '../git/restore.mjs';
 import { isWorkingTreeClean } from './merge.mjs';
 import { withMainCheckout } from './repo-locks.mjs';
 import { inspectGit, isMainWorktree } from './worktree.mjs';
-import { fgosDirFromRoot } from '../util/fgos-file-registry.mjs';
+import { fgosDirFromRoot } from '../convention/fgos-file-registry.mjs';
 
 export class UnsafeMainCheckoutResetError extends Error {
   constructor(message) {

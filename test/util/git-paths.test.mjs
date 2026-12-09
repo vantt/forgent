@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { nulPaths, statusPaths, nameStatusPaths } from '../../src/util/git-paths.mjs';
+import { nulPaths, statusPaths, nameStatusPaths } from '../../src/git/git-paths.mjs';
 import { checkoutDirtyPaths, isCheckoutDirty } from '../../src/runner/worktree.mjs';
 
 const VIET = 'tài liệu/ghi chú.md';

@@ -3,7 +3,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { uniqueTmpTag } from './unique-tmp-tag.mjs';
+import { uniqueTmpTag } from '../util/unique-tmp-tag.mjs';
 
 /** Past this size the oldest half of the log is dropped. */
 export const FAULT_LOG_MAX_BYTES = 1024 * 1024;

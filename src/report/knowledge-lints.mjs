@@ -9,7 +9,7 @@ import { commitAt, pathExistsAt } from '../git/inspect.mjs';
 import { resolveDocPath } from './knowledge-resolver.mjs';
 import { isLiveDocLifecycle } from '../state/knowledge-registry.mjs';
 import { findDuplicateAuthoritativeClaims } from './authoritative-match.mjs';
-import { describeYamlError, readFrontmatter, YamlParseError } from '../util/yaml.mjs';
+import { describeYamlError, readFrontmatter, YamlParseError } from '../config/yaml.mjs';
 
 // Policy, not a fix (owner decision 2026-11-12, doc-checks spec 11.1): a provisional doc not touched for
 // 30 days is reported, never refused.

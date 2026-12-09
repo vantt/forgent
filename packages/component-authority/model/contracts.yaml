@@ -1712,7 +1712,7 @@
     - src/state/domain-registry.mjs
     - src/runner/work-dispatch.mjs
   status: planned
-  reason: "proposal §7 Work Driver -> Domain Registry edge; workflow (T6) reads domains through the T0 door src/util/domain-dirs.mjs (src/workflow/loader.mjs, src/workflow/propose-classify.mjs), not this registry, so no consumer sits below the provider's tier; no dedicated live contract file yet"
+  reason: "proposal §7 Work Driver -> Domain Registry edge; workflow (T6) reads domains through the T0 door src/convention/domain-dirs.mjs (src/workflow/loader.mjs, src/workflow/propose-classify.mjs), not this registry, so no consumer sits below the provider's tier; no dedicated live contract file yet"
 - id: group-thinking/protocol-public-request
   canonical: group-thinking/protocol-public-request
   aliases: []

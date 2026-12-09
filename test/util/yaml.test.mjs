@@ -7,7 +7,7 @@
 import '../helpers/process-tmp-root.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { YamlParseError, describeYamlError, parseYaml, readFrontmatter, cutFrontmatter, writeFrontmatter } from '../../src/util/yaml.mjs';
+import { YamlParseError, describeYamlError, parseYaml, readFrontmatter, cutFrontmatter, writeFrontmatter } from '../../src/config/yaml.mjs';
 
 test('a document reaches JavaScript as plain values, own __proto__ keys and restored non-finite floats', () => {
   assert.deepEqual(parseYaml('a: 1\nb: [x, .nan]\nc:\n  - d: true\n  - null\n'), { a: 1, b: ['x', NaN], c: [{ d: true }, null] });

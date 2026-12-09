@@ -6,7 +6,7 @@ patterns:
   - path\.join\((?!\s*(?:home|homeDir|os\.homedir\(\))\b)(?:[^()]|\([^()]*\))*['"]\.fgos/
   - "`[^`]*\\$\\{[^}]+\\}/\\.fgos\\b"
 allowed:
-  - path: src/util/fgos-file-registry.mjs
+  - path: src/convention/fgos-file-registry.mjs
     count: 1
   - path: src/util/host-bin-path.mjs
     count: 2

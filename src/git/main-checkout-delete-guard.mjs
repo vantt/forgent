@@ -49,7 +49,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fgosDirFromRoot } from '../util/fgos-file-registry.mjs';
+import { fgosDirFromRoot } from '../convention/fgos-file-registry.mjs';
 
 const RUNTIME_DIRS = new Set(['.fgos', '.claude', 'target', 'node_modules']);
 const UNKNOWN = null;

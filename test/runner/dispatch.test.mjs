@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { resolveInvocationRoot } from '../../src/runner/paths.mjs';
-import { parseYaml } from '../../src/util/yaml.mjs';
+import { parseYaml } from '../../src/config/yaml.mjs';
 
 // Live cases only: each reads committed project config and/or the standard
 // runner.yaml. No import from the dead Node dispatch/run-supervisor table in

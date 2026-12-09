@@ -7,7 +7,7 @@
 // returns `{ safe: true }` for a given member.
 
 import { branchExists, branchNameFor, checkoutPathForBranch, inspectGit, isCheckoutDirty, resolveRefSha } from './worktree.mjs';
-import { inspectPath } from '../util/git-paths.mjs';
+import { inspectPath } from '../git/git-paths.mjs';
 
 /**
  * D3(ii): true when `branch` is checked out in some worktree of `repoRoot`
