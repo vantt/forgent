@@ -716,7 +716,54 @@ fn free_retained_candidates(ports: &LandPorts<'_>) -> Option<String> {
             }
         }
     }
+    free_orphaned_candidate_targets(ports.repo.trusted_main_root());
     (!parts.is_empty()).then(|| parts.join("; "))
+}
+
+/// Directory under the land target that holds one Cargo target per candidate checkout.
+const CANDIDATE_TARGETS: &str = "candidates";
+/// File in a candidate's target that names the checkout it was built for.
+const CANDIDATE_TARGET_OWNER: &str = ".candidate-worktree";
+
+/// The one place that chooses the Cargo target a land command builds into: one target per candidate checkout,
+/// under the land target (so the disk trim and listing already see it), so a candidate never finds build
+/// output another candidate left newer than its own sources. A caller that names its own target keeps it
+/// (the command line only exports this one when `CARGO_TARGET_DIR` is empty).
+fn candidate_cargo_target(main: &Path, candidate: &Path) -> PathBuf {
+    let root = main.join(LAND_CARGO_TARGET);
+    let Some(name) = candidate.file_name() else {
+        return root;
+    };
+    // A paths land gates in the main checkout itself, which is no candidate; it keeps the land target.
+    if candidate == main {
+        return root;
+    }
+    let target = root.join(CANDIDATE_TARGETS).join(name);
+    if std::fs::create_dir_all(&target).is_ok() {
+        let _ = std::fs::write(
+            target.join(CANDIDATE_TARGET_OWNER),
+            candidate.to_string_lossy().as_bytes(),
+        );
+    }
+    target
+}
+
+/// Remove the Cargo target of every candidate whose checkout is gone, best-effort. A target with no owner file
+/// is left to the disk trim.
+fn free_orphaned_candidate_targets(main: &Path) {
+    let dir = main.join(LAND_CARGO_TARGET).join(CANDIDATE_TARGETS);
+    let Ok(entries) = std::fs::read_dir(&dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let target = entry.path();
+        let Ok(owner) = std::fs::read_to_string(target.join(CANDIDATE_TARGET_OWNER)) else {
+            continue;
+        };
+        if !Path::new(&owner).exists() {
+            let _ = std::fs::remove_dir_all(&target);
+        }
+    }
 }
 
 /// Remove any worktree that had the landed branch checked out, or record why it was kept.
@@ -1798,12 +1845,10 @@ impl Lander<'_> {
             Ok(file)
         };
         let file = open().map_err(|e| refuse(code, format!("{shown}: output log: {e}")))?;
-        // Every land builds against one Cargo target that outlives its candidate checkout, so the crates it
-        // already built are not built again; a caller that names its own target keeps it.
-        let shared = self.ports.repo.trusted_main_root().join(LAND_CARGO_TARGET);
+        let target = candidate_cargo_target(self.ports.repo.trusted_main_root(), cwd);
         let run = format!(
             "[ -n \"$CARGO_TARGET_DIR\" ] || export CARGO_TARGET_DIR={}; {command}",
-            shell_quote(&shared.to_string_lossy())
+            shell_quote(&target.to_string_lossy())
         );
         let ok = self
             .ports
@@ -2715,7 +2760,8 @@ impl Lander<'_> {
     }
 
     /// Run the regeneration command in the candidate worktree. `Some(files)` when a regenerated file
-    /// differs from the candidate's committed bytes; the worktree is restored to the committed bytes.
+    /// differs from the candidate's committed bytes, and then holds only the files whose bytes differ; the
+    /// worktree is restored to the committed bytes.
     fn regenerate(
         &self,
         candidate: &LandCandidate,
