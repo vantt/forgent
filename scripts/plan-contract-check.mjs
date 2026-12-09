@@ -20,7 +20,7 @@ import { isMainModule } from './lib/is-main-module.mjs';
 import { ensureAddonForScript } from './lib/git-addon-stage.mjs';
 import { PLAN_SECTIONS, acceptanceCriteriaLines, hasSection, readUnattendedRun } from '../src/portfolio/plan-sections.mjs';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { invokeHost, resolveHostBin } from '../src/util/host-bin.mjs';
+import { invokeHost, resolveHostBin } from '../src/native/host-bin.mjs';
 
 // The YAML door and the write-scope package both answer through the native addon; a checkout stages its own.
 ensureAddonForScript();

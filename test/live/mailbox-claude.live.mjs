@@ -76,7 +76,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import * as live from '../../scripts/lib/mailbox-live-cli.mjs';
 import { authRefusalAfterRun, removeRunDir } from '../../scripts/lib/codex-auth-guard.mjs';
-import { invokeHost } from '../../src/util/host-bin.mjs';
+import { invokeHost } from '../../src/native/host-bin.mjs';
 import { installHookThroughDoctor } from '../../scripts/lib/mailbox-live-confined.mjs';
 import { writeProjectConfig } from '../helpers/config-fixture.mjs';
 

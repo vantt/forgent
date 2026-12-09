@@ -30,7 +30,7 @@ import path from 'node:path';
 import { execFileSync, execSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { addWork, moveWork, settleClaim, editWork, resolveParkReason, addDecision, addOutcome, recordFriction, listWork, readyWork, isDepsAndLineageReady, footprintConflicts, computedSchedule, readRawEvents, putInAwaiting, answerAwaiting, setFocus, goalFocusShow, assertAcceptanceEvidence, assertPlanEvidence, assertValidDocType, recordGateApprove, recordCall, recordCallReturn,      parseDecisionRelation, parseDecisionValidFrom, decisionTextLooksLikeSupersession, registerTopicStore, renameTopicStore, splitTopicStore, mergeTopicStore, retireTopicStore, reserveDocStore, registerDocStore, markDocRenderedStore, promoteDocStore, demoteDocStore, supersedeDocStore, retireDocStore, moveDocPathStore, attestDocStore, handoffCaptureStore } from '../src/state/store.mjs';
-import { StoreError, categoryOf, withFaultClass } from '../src/state/store-error.mjs';
+import { StoreError, categoryOf, withFaultClass } from '../src/util/store-error.mjs';
 import { EXIT_CODES } from '../src/cli/exit-codes.mjs';
 import { exitCodeOf } from '../src/cli/verb-exit.mjs';
 import { resolveDocPath } from '../src/report/knowledge-resolver.mjs';
@@ -46,7 +46,7 @@ import { describeYamlError, readFrontmatter, YamlParseError } from '../src/confi
 import { EventLogError } from '../src/state/event-log.mjs';
 import { foldEvents, conflictsFor } from '../src/state/replay.mjs';
 import { deriveTitle, classify } from '../src/intake/classify.mjs';
-import { mintWorkId } from '../src/util/identity-mint.mjs';
+import { mintWorkId } from '../src/identity/identity-mint.mjs';
 import { wrapEnvelope } from '../src/state/envelope.mjs';
 import { loadRunnerConfigForDir, RunnerConfigError, parseRunTimeout } from '../src/native/execution-door.mjs';
 import { currentDispatchDepth } from '../src/native/dispatch-depth.mjs';
@@ -90,7 +90,7 @@ import { commitAt, pathExistsAt, readRepoFacts } from '../src/git/inspect.mjs';
 import { HolderLockError } from '../src/holder-lock/index.mjs';
 import { formatLockDurationMs } from '../src/holder-lock/format-lock-duration.mjs';
 import { clearBeaconIfOwn } from '../src/runner/main-checkout-activity.mjs';
-import { resolveWriterIdentity } from '../src/util/session-identity.mjs';
+import { resolveWriterIdentity } from '../src/identity/session-identity.mjs';
 import { visitCount } from '../src/runner/anti-loop.mjs';
 import { DEFAULTS } from '../src/state/work.mjs';
 import { DEFAULT_DOMAIN, getDomain, stepForPhase, domainSteps, effectiveStep, resolveDomainName } from '../src/state/domain-registry.mjs';
@@ -831,7 +831,7 @@ async function runVerb(verb, flags, positional, dir, rawArgv = process.argv.slic
       // --id is optional: an explicit id is still honored as-is (e.g. a
       // deliberately chosen or parent-lineage child id like "tsk-4vo-1");
       // omitting it mints a fresh "tsk-<10 base32>" id through the Identity
-      // mint door (src/util/identity-mint.mjs). Minting is a random draw, so
+      // mint door (src/identity/identity-mint.mjs). Minting is a random draw, so
       // the title is never part of the id and no existing-id check is needed.
       const idFlag = optionalField(positional[0] ?? flags.id, 'add --id requires a non-empty value; omit --id entirely to mint one.');
       if (flags.tier !== undefined) {
@@ -3431,7 +3431,7 @@ async function runVerb(verb, flags, positional, dir, rawArgv = process.argv.slic
 const HELP_TOKENS = ['--help', '-h'];
 
 async function forwardHelp() {
-  const { runHostInherited } = await import('../src/util/host-bin.mjs');
+  const { runHostInherited } = await import('../src/native/host-bin.mjs');
   const result = runHostInherited(process.argv.slice(2));
   if (result.status !== undefined) {
     process.exitCode = result.status;

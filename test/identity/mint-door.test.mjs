@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { mintWorkId } from '../../src/util/identity-mint.mjs';
+import { mintWorkId } from '../../src/identity/identity-mint.mjs';
 import { addWork, listWork } from '../../src/state/store.mjs';
 import { initializeWorkRepository } from '../helpers/work-store-release.mjs';
 

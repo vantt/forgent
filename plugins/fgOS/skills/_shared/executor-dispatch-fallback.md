@@ -173,7 +173,7 @@ written against this shape to be revisited later just to add them.
 
 `<scope>` inside `id` (D11): the id of the work item currently claimed, or
 — when there is none — `s` followed by the first 8 characters of
-`resolveWriterIdentity`'s own id (`src/util/session-identity.mjs`,
+`resolveWriterIdentity`'s own id (`src/identity/session-identity.mjs`,
 which answers from `identityDoor().resolve()`; never a new identity source). The `s` prefix only matters for the pid-sourced case:
 it keeps a scope from starting with a digit, since a pid alone is not
 even a stable identity across process restarts. Record which tier

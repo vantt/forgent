@@ -699,7 +699,7 @@ Không còn verb nào. `fgos tool <register|check|query|remove>` (bf1a44f8d) đ�
 ### Add Verb
 
 `add` không còn là cửa vào của câu chuyện public (đó là `submit`, per stage-intake) — vẫn hoạt động nguyên vẹn cho test/tooling nội bộ, đòi người
-gọi điền đủ các cờ bắt buộc `--title`, `--description`, `--kind`, `--risk` và `--verify`; `--id` tùy chọn, khi vắng thì cửa mint Identity (`src/util/identity-mint.mjs`)
+gọi điền đủ các cờ bắt buộc `--title`, `--description`, `--kind`, `--risk` và `--verify`; `--id` tùy chọn, khi vắng thì cửa mint Identity (`src/identity/identity-mint.mjs`)
 sinh id `tsk-<10 base32>` ngẫu nhiên, không suy từ title, khác UX "nộp rồi đi" của `submit`. **Đã quyết (STR22, per work-item-verb-surface): giữ `add`
 làm bề mặt nội bộ, không xóa** — bộ test hiện dùng `add` để tự điền id/field
 trực tiếp trong nhiều file tiếp tục dùng nguyên trạng (ví dụ `test/cli/fgos-intake-7.test.mjs` và `test/e2e/pr-gate.test.mjs`); tài liệu/spec không giới thiệu
@@ -735,7 +735,7 @@ trực tiếp trong nhiều file tiếp tục dùng nguyên trạng (ví dụ `t
   không phải sự kiện mới) vào nhật ký. Các trường được suy tự động từ mô tả:
   - **title** — câu/dòng đầu tiên của mô tả, hoặc một đoạn cắt gọn nếu mô tả
     không có ranh giới câu tự nhiên.
-  - **id** — lấy từ cửa mint Identity (`src/util/identity-mint.mjs`): `tsk-<10 base32>` (50 bit ngẫu nhiên), không suy từ title; id cũ giữ nguyên.
+  - **id** — lấy từ cửa mint Identity (`src/identity/identity-mint.mjs`): `tsk-<10 base32>` (50 bit ngẫu nhiên), không suy từ title; id cũ giữ nguyên.
   - **size, kind, risk** — mặc định suy bằng cách đếm các từ khóa rủi ro/loại-việc
     xuất hiện trong mô tả (quy tắc cơ học, không dùng model/AI) — không khớp
     từ khóa nào thì `size`/`risk` về mặc định `standard`, `kind` về mặc định

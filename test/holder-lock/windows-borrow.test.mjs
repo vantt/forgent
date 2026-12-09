@@ -11,7 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { resolveActiveHostBin } from '../../src/util/host-bin-path.mjs';
+import { resolveActiveHostBin } from '../../src/native/host-bin-path.mjs';
 import { acquireSync, runBorrowed, createLockScope, checkBorrowedDescription, resolveLock } from '../../src/holder-lock/index.mjs';
 import { runLockRouteSync, ROUTE_CALL_TIMEOUT_MS } from '../../src/holder-lock/driver.mjs';
 import { acquireAccountLock } from '../../src/runner/dispatch/provider-capacity.mjs';

@@ -5,7 +5,7 @@
 // port refusal (`unsupported`, `unknown`) is returned as the route gave it, never thrown.
 
 import { spawn, spawnSync } from 'node:child_process';
-import { resolveActiveHostBin, routeEnv } from '../util/host-bin-path.mjs';
+import { resolveActiveHostBin, routeEnv } from '../native/host-bin-path.mjs';
 
 const PROTOCOL = 1;
 // A launch waits for the pane's shell to be ready and the launched process to be identified.

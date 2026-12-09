@@ -12,7 +12,7 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
-import { RELEASE_TARGETS } from '../src/util/release-targets.mjs';
+import { RELEASE_TARGETS } from '../src/setup/release-targets.mjs';
 
 const [assetsDir, portFile] = process.argv.slice(2);
 if (!assetsDir || !portFile) {

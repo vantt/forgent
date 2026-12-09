@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync, spawn, execFileSync } from 'node:child_process';
 import { REPO_ROOT, releaseOutputDir } from '../../scripts/build-rust-distribution.mjs';
-import { releaseBinaryPath } from '../../src/util/release-binary-path.mjs';
+import { releaseBinaryPath } from '../../src/setup/release-binary-path.mjs';
 import { holdLock } from './fgctl-lock-holder.mjs';
 import { activated, pinInitTimers, useReleaseFixture, FGCTL_BIN, fixture, releaseDirName, runFgctl, runShim, waitForProcess, withoutActiveRelease, removeStateHome } from './fgctl-init-fixture.mjs';
 

@@ -15,7 +15,7 @@ import { makeFixtureDir } from '../helpers/fixture-dir.mjs';
 // Workers run confined (bwrap) as Unit runs; the runner child inherits this
 // file-local backend registry through its environment.
 seedFileLocalBwrapRegistry();
-import { resolveHostBin } from '../../src/util/host-bin.mjs';
+import { resolveHostBin } from '../../src/native/host-bin.mjs';
 import { writeProjectConfig } from '../helpers/config-fixture.mjs';
 import { spawnFgos } from '../helpers/cli-entry.mjs';
 

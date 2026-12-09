@@ -18,8 +18,8 @@ import { createGitInspect, gitPortOptions } from '../src/git/inspect.mjs';
 import { loadNativeAddon } from '../src/git/native.mjs';
 import { scan, writeMutationCensus } from './git-one-door-scan.mjs';
 import { fileURLToPath } from 'node:url';
-import { releaseBinaryPath } from '../src/util/release-binary-path.mjs';
-import { releaseTargetForHost, manifestTargetForHost } from '../src/util/release-targets.mjs';
+import { releaseBinaryPath } from '../src/setup/release-binary-path.mjs';
+import { releaseTargetForHost, manifestTargetForHost } from '../src/setup/release-targets.mjs';
 import { refuseSymlink } from '../src/util/refuse-symlink.mjs';
 
 const __filename = fileURLToPath(import.meta.url);

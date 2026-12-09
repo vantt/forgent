@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { removeWorktree } from '../../src/runner/worktree.mjs';
-import { activationFilePath } from '../../src/util/host-bin-path.mjs';
+import { activationFilePath } from '../../src/native/host-bin-path.mjs';
 import { makeFixtureDir } from '../helpers/fixture-dir.mjs';
 import { activateGitFixture } from '../helpers/git-fixture.mjs';
 import { classifyMutant, classifyOneMutant, relatedFilesForRule, runNightlyMutations, runRelatedCaptured as realRunRelated, symlinkSharedDirs, headCheckouts, placeFreshCloneFence, mutationRunsParent, createMutationRunDir } from '../../scripts/test-select-mutate.mjs';

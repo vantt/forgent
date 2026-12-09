@@ -16,7 +16,7 @@ import {
   hashFile,
   releaseOutputDir,
 } from '../../scripts/build-rust-distribution.mjs';
-import { releaseBinaryPath } from '../../src/util/release-binary-path.mjs';
+import { releaseBinaryPath } from '../../src/setup/release-binary-path.mjs';
 
 import {
   generateCoverageFloorCases,

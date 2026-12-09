@@ -4,7 +4,7 @@
 // reached through the native door; there is no second rule here. A rebuild drops
 // that cache, so the next identity read folds the stream again and checks every
 // signature again.
-import { identityDoor } from '../util/session-identity.mjs';
+import { identityDoor } from './session-identity.mjs';
 
 /** The consumer registry's rebuild port: the view is empty until an identity read refolds it. */
 export function rebuildFromStore({ fgosDir }) {

@@ -26,7 +26,7 @@ import { fileURLToPath } from 'node:url';
 
 import { domainCatalog } from '../convention/domain-dirs.mjs';
 import { fgosDirFromRoot } from '../convention/fgos-file-registry.mjs';
-import { checkCompiledDomains } from '../util/domain-compile.mjs';
+import { checkCompiledDomains } from '../state/domain-compile.mjs';
 import { readAgentDefinition, scanAgentTiers } from '../runner/agent-definitions.mjs';
 import { ownedSkillNames } from './skill-wrappers.mjs';
 import { declaredActivities, readWorkflowCatalog, withUnreadableDefinitions } from './workflow-catalog-reader.mjs';

@@ -4,7 +4,7 @@ name: Release assets
 # It publishes nothing: release.yml (tag trigger) calls it and owns publishing;
 # release-assets-check.yml and ci.yml call it to prove the same assets without one.
 #
-# Adding a platform is one matrix row here, one row in src/util/release-targets.mjs and
+# Adding a platform is one matrix row here, one row in src/setup/release-targets.mjs and
 # in the Rust host_target table, and an installer for it.
 
 on:

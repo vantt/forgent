@@ -2,8 +2,8 @@
 // boundaries, always outside every hot mutex. A trigger reads maintenance facts (the local open streams, their
 // oldest unsealed age and the last push attempt), never the integrity status: no ref walk and no legacy read, so
 // it costs a directory listing and a few first-line reads on every command.
-import { spawnDetachedCli } from '../util/spawn-detached-fgos.mjs';
-import { resolveHostBin } from '../util/host-bin.mjs';
+import { spawnDetachedCli } from '../native/spawn-detached-fgos.mjs';
+import { resolveHostBin } from '../native/host-bin.mjs';
 import { maintainStore, readEventStoreConfig } from './index.mjs';
 import { processSealCoalescer } from './seal-coalescing.mjs';
 

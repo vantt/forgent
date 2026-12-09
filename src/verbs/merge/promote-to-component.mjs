@@ -11,7 +11,7 @@
 // field parent"). Records one real decision summarizing every member's
 // outcome.
 import { listWork, addWork, editWork, addDecision, StoreError } from '../../state/store.mjs';
-import { mintWorkId } from '../../util/identity-mint.mjs';
+import { mintWorkId } from '../../identity/identity-mint.mjs';
 import { isMainWorktree } from '../../runner/worktree.mjs';
 import { resolveIntegrationBranch, retargetMember } from '../../runner/promote-engine.mjs';
 import { acknowledgeLand, landAcknowledgement } from '../../runner/merge.mjs';

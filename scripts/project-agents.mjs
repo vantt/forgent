@@ -34,7 +34,7 @@ import { RIGOR_VALUES } from '../src/runner/rigor.mjs';
 import { isMainModule } from './lib/is-main-module.mjs';
 import { ensureAddonForScript } from './lib/git-addon-stage.mjs';
 import { parseYaml } from '../src/config/yaml.mjs';
-import { composeStart, startText } from '../src/util/start-context.mjs';
+import { composeStart, startText } from '../src/session-host/start-context.mjs';
 import { scanAgentTiers } from '../src/runner/agent-definitions.mjs';
 import { identifierProblem } from '../src/convention/identifier-rules.mjs';
 

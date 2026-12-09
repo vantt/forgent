@@ -10,7 +10,7 @@ import {
   releaseTargetForHost,
   releaseTargetByTriple,
   manifestTargetForHost,
-} from '../../src/util/release-targets.mjs';
+} from '../../src/setup/release-targets.mjs';
 import { REPO_ROOT, buildRustDistribution, runnerShimContent } from '../../scripts/build-rust-distribution.mjs';
 
 test('the release target table names exactly the Linux and Windows triples', () => {

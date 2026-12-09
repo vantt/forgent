@@ -14,7 +14,7 @@ import { replaceDurably } from '../native/door.mjs';
 import { judge } from '../native/process-identity.mjs';
 import { acquireSync, createLockScope, probe } from '../holder-lock/index.mjs';
 import { HANDOFF_REASONS } from './handoff-store.mjs';
-import { resolveActiveHostBin, routeEnv } from '../util/host-bin-path.mjs';
+import { resolveActiveHostBin, routeEnv } from '../native/host-bin-path.mjs';
 import { fgosDirFromRoot } from '../convention/fgos-file-registry.mjs';
 
 // Sleep writes a handoff but stops the head; it must never launch a rotation successor.

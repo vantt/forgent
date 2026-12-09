@@ -9,7 +9,7 @@ import { REPO_ROOT, buildTestArgv, buildTestEnv } from './run-tests.mjs';
 import { ensureGitAddon, gitAddonRoot } from './lib/git-addon-stage.mjs';
 import { getFailedTestsFromJunit } from './test-select-compare.mjs';
 import { createVerifyCheckout, removeWorktree } from '../src/runner/worktree.mjs';
-import { activationFilePath } from '../src/util/host-bin-path.mjs';
+import { activationFilePath } from '../src/native/host-bin-path.mjs';
 import { repositoryDirs } from './lib/git-dir-layout.mjs';
 import { ensureScriptAddon } from './lib/git-ports.mjs';
 import { prepareActivatedGitFixture } from '../test/helpers/git-fixture.mjs';

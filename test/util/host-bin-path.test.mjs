@@ -8,8 +8,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { PROJECT_SHIM_RELATIVE, hostBinFromActivation, projectShimPath, readActivationFile, resolveActiveHostBin, routeEnv, stateRootFromEnv } from '../../src/util/host-bin-path.mjs';
-import { resolveHostBin } from '../../src/util/host-bin.mjs';
+import { PROJECT_SHIM_RELATIVE, hostBinFromActivation, projectShimPath, readActivationFile, resolveActiveHostBin, routeEnv, stateRootFromEnv } from '../../src/native/host-bin-path.mjs';
+import { resolveHostBin } from '../../src/native/host-bin.mjs';
 
 const DIGEST_A = `sha256:${'a'.repeat(64)}`;
 const DIGEST_B = `sha256:${'b'.repeat(64)}`;

@@ -54,23 +54,29 @@
     - docs/platform/packaging-distribution/
   exceptions:
     - path: src/setup/blind-steps-proven-pools.mjs
+      reason: doctor check that explains the seat binding of every blind workflow unit against the proven provider pairs; it sequences the Seat Binding door and the workflow catalog, so it is a use case
       hexagon: use-case
-      reason: "doctor check that explains the seat binding of every blind workflow unit against the proven provider pairs; it sequences the Seat Binding door and the workflow catalog, so it is a use case"
     - path: src/setup/workflow-catalog-reader.mjs
+      reason: doctor-side reader of the workflow catalog; it sequences the Workflow loader and main-checkout path resolution for the checks, so it is a use case
       hexagon: use-case
-      reason: "doctor-side reader of the workflow catalog; it sequences the Workflow loader and main-checkout path resolution for the checks, so it is a use case"
     - path: src/setup/seat-binding-checks.mjs
+      reason: doctor row seat-binding-dry-bind; it drives the Seat Binding client and the workflow catalog to dry-bind every unit, so it is a use case
       hexagon: use-case
-      reason: "doctor row seat-binding-dry-bind; it drives the Seat Binding client and the workflow catalog to dry-bind every unit, so it is a use case"
     - path: src/setup/checks.mjs
+      reason: thin re-export shim of the doctor check registry kept for existing importers; it does no adapter work and stands with registrations.mjs as a use case
       hexagon: use-case
-      reason: "thin re-export shim of the doctor check registry kept for existing importers; it does no adapter work and stands with registrations.mjs as a use case"
     - path: src/setup/doctor-bridge.mjs
+      reason: the one script the Rust host starts to run the doctor rows Node still owns; it sequences check bodies and reports their results, so it is a use case behind the host door
       hexagon: use-case
-      reason: "the one script the Rust host starts to run the doctor rows Node still owns; it sequences check bodies and reports their results, so it is a use case behind the host door"
     - path: src/setup/registrations.mjs
+      reason: the doctor check and fix registry; it sequences the registered check and fix bodies for doctor, so it is a use case
       hexagon: use-case
-      reason: "the doctor check and fix registry; it sequences the registered check and fix bodies for doctor, so it is a use case"
+    - path: src/setup/release-binary-path.mjs
+      hexagon: kernel
+      reason: "pure rule for the host binary file name per platform, no file access; kernel inside the infra packaging component (placement: p-3kjg52xfaa)"
+    - path: src/setup/release-targets.mjs
+      hexagon: kernel
+      reason: "the table of release platforms and the host-to-target lookup, pure data; kernel inside the infra packaging component (placement: p-3kjg52xfaa)"
   owns:
     - "packaging, release artifacts, and distribution"
     - doctor readiness registry and check execution
@@ -373,17 +379,23 @@
     - packages/identity/
   exceptions:
     - path: packages/identity/rust/src/proc_tree.rs
-      hexagon: infra
       reason: reads OS process tree via /proc and ps to resolve caller ancestry
+      hexagon: infra
     - path: packages/identity/rust/src/machine.rs
-      hexagon: infra
       reason: reads and persists host machine identity files and signing keys
-    - path: packages/identity/rust/src/cli_dirs.rs
       hexagon: infra
+    - path: packages/identity/rust/src/cli_dirs.rs
       reason: resolves OS and CLI data and state directories for identity storage
+      hexagon: infra
     - path: packages/identity/rust/src/lib.rs
+      reason: the identity crate still lists the git crate as an optional path dependency (feature directory, used by src/project.rs and src/mint.rs), and the stack rule reads that Cargo edge, and the module edges to those modules, on the crate root file; the root holds no fgos_git use, so this goes when the git-calling modules leave the crate
       stack: T2-workspace
-      reason: "the identity crate still lists the git crate as an optional path dependency (feature directory, used by src/project.rs and src/mint.rs), and the stack rule reads that Cargo edge, and the module edges to those modules, on the crate root file; the root holds no fgos_git use, so this goes when the git-calling modules leave the crate"
+    - path: src/identity/identity-mint.mjs
+      hexagon: infra
+      reason: "mints identities through the session-identity door and reads files (native and file work); it does this work itself, so it is an adapter (placement: p-3kjg52xfaa)"
+    - path: src/identity/session-identity.mjs
+      hexagon: infra
+      reason: "resolves the writer identity through the native door (native work); it does this work itself, so it is an adapter (placement: p-3kjg52xfaa)"
   owns:
     - writer identity minting and verification
     - machine and project id minting
@@ -722,9 +734,6 @@
     - path: src/state/knowledge-registry.mjs
       reason: knowledge registry reader; it plays no orchestration role, so it sits at none and every ring may read it
       orchestration-ring: none
-    - path: src/state/store-error.mjs
-      hexagon: kernel
-      reason: "the error class work state and its callers throw, with no imports; kernel inside the domain-layer work-state component (placement: p-3kjg52xfaa)"
   owns:
     - "work item identity, status, and stage"
     - claim and return lifecycle
@@ -912,41 +921,15 @@
   stack: T0-native
   orchestration-ring: none
   paths:
-    - src/util/
+    - src/util/normalize-path.mjs
+    - src/util/refuse-symlink.mjs
+    - src/util/slug.mjs
+    - src/util/store-error.mjs
+    - src/util/unique-tmp-tag.mjs
   exceptions:
-    - path: src/util/domain-compile.mjs
-      hexagon: infra
-      reason: "compiles each domain's YAML into compiled.json and judges whether the committed files are in step; it reads and writes files directly, so it reaches the filesystem adapter"
-    - path: src/util/host-bin.mjs
-      hexagon: infra
-      reason: "starts the host binary as a child process and reads its answer; it execs processes directly, so it is an infra adapter"
-    - path: src/util/start-context.mjs
-      hexagon: infra
-      reason: "a client of the host binary's start-context door, through host-bin"
-    - path: src/util/capped-jsonl-log.mjs
-      hexagon: infra
-      reason: "appends to a size-capped JSONL log through temp files on disk (file work); it does this work itself, so it is an adapter"
-    - path: src/util/host-bin-path.mjs
-      hexagon: infra
-      reason: "resolves the active host binary path by reading the filesystem (file work); it does this work itself, so it is an adapter"
-    - path: src/util/identity-mint.mjs
-      hexagon: infra
-      reason: "mints identities through the session-identity door and reads files (native and file work); it does this work itself, so it is an adapter"
-    - path: src/util/payload-root.mjs
-      hexagon: infra
-      reason: "locates the running payload's root by reading the filesystem (file work); it does this work itself, so it is an adapter"
     - path: src/util/refuse-symlink.mjs
+      reason: refuses a path that is a symlink by inspecting it with the filesystem (file work); it does this work itself, so it is an adapter
       hexagon: infra
-      reason: "refuses a path that is a symlink by inspecting it with the filesystem (file work); it does this work itself, so it is an adapter"
-    - path: src/util/session-identity.mjs
-      hexagon: infra
-      reason: "resolves the writer identity through the native door (native work); it does this work itself, so it is an adapter"
-    - path: src/util/spawn-detached-fgos.mjs
-      hexagon: infra
-      reason: "spawns a detached fgos child process (process work); it does this work itself, so it is an adapter"
-    - path: src/util/yaml.mjs
-      hexagon: infra
-      reason: "parses and writes YAML through the native yaml door (native work); it does this work itself, so it is an adapter"
   owns:
     - pure foundation utilities
     - common path and text helpers
@@ -1650,10 +1633,14 @@
   paths:
     - src/state/domain-registry.mjs
     - scripts/build-domain-registry.mjs
+    - src/state/domain-compile.mjs
   exceptions:
     - path: scripts/build-domain-registry.mjs
+      reason: build script that writes domains/<domain>/compiled.json from each domain's YAML, so it reaches the file system as an adapter
       hexagon: infra
-      reason: "build script that writes domains/<domain>/compiled.json from each domain's YAML, so it reaches the file system as an adapter"
+    - path: src/state/domain-compile.mjs
+      hexagon: infra
+      reason: "compiles each domain's YAML into compiled.json and judges whether the committed files are in step; it reads and writes files directly, so it reaches the filesystem adapter (placement: p-3kjg52xfaa)"
   owns:
     - "runtime definition registry, domain and workflow loader, workflow definition validation"
     - "workflow/stage/operation declarations, task-spec/skill references, roles"

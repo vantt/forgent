@@ -96,7 +96,7 @@ import { FALLBACK_VERIFY, resolveDiscovery, classificationPatchFromVerdict } fro
 import { resolvePlan, resolveContentRoot } from '../intake/plan.mjs';
 import { planVerdictFromPlanMd } from '../intake/plan-verdict-from-plan-md.mjs';
 import { classify } from '../intake/classify.mjs';
-import { mintWorkId } from '../util/identity-mint.mjs';
+import { mintWorkId } from '../identity/identity-mint.mjs';
 import { checkDispatchAttestation } from './attestation-guard.mjs';
 import { chooseStageOperation, executeDriverOperationChoice } from './operation-choice.mjs';
 import { executionOp, runOutcome } from '../native/execution-door.mjs';

@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync, spawn, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { releaseBinaryPath } from '../../src/util/release-binary-path.mjs';
+import { releaseBinaryPath } from '../../src/setup/release-binary-path.mjs';
 import { probe } from '../../src/holder-lock/index.mjs';
 
 import {

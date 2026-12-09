@@ -4,12 +4,12 @@
 // src/state/domain-registry.mjs loads the compiled file at import time, so one YAML typo cannot
 // take down every verb. The YAML stays the source of truth: `--check`, the doctor check
 // `domain-registry-compiled` and the test all judge drift with checkCompiledDomains
-// (src/util/domain-compile.mjs). This script only writes what that module compiles.
+// (src/state/domain-compile.mjs). This script only writes what that module compiles.
 
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { checkCompiledDomains, compileAllDomains, renderCompiledDomain } from '../src/util/domain-compile.mjs';
+import { checkCompiledDomains, compileAllDomains, renderCompiledDomain } from '../src/state/domain-compile.mjs';
 import { ensureAddonForScript } from './lib/git-addon-stage.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');

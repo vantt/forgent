@@ -19,7 +19,7 @@ allowed:
 debt:
   - path: apps/fgos/src/wiring/mailbox_root.rs
     reason: the mailbox picks its record root (the main checkout from CLAUDE_PROJECT_DIR or the cwd) separately from the invocation root, so a hook call needs no Git process; one door once the mailbox verbs move
-  - path: src/util/host-bin-path.mjs
+  - path: src/native/host-bin-path.mjs
     reason: walks up from cwd for .fgos/installation/activation.json with no Git ceiling and no home exclusion, a root decision of its own for finding the host binary; it is the bootstrap reader, running before any door can load, and retires with the Node payload (S7)
   - path: src/runner/worktree.mjs
     reason: isMainWorktree asks 'is this the main checkout' in Node while fgos-git store_admission asks it in Rust; six other Node callers (resolveMainCheckoutRoot and friends) keep it until their verbs move

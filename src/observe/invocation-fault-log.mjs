@@ -37,7 +37,7 @@
 
 import fs from 'node:fs';
 
-import { resolveWriterIdentity } from '../util/session-identity.mjs';
+import { resolveWriterIdentity } from '../identity/session-identity.mjs';
 import { resolveMainCheckoutRoot } from '../runner/paths.mjs';
 import { resolveFgosFile, FGOS_FILE, fgosDirFromRoot } from '../convention/fgos-file-registry.mjs';
 import { appendFaultRecord } from './capped-jsonl-log.mjs';

@@ -23,7 +23,7 @@ import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { REPO_ROOT, buildRustDistribution } from './build-rust-distribution.mjs';
-import { releaseTargetForHost } from '../src/util/release-targets.mjs';
+import { releaseTargetForHost } from '../src/setup/release-targets.mjs';
 
 const TAG_PATTERN = /^[A-Za-z0-9._+-]+$/;
 

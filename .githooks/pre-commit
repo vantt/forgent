@@ -26,7 +26,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { resolveActiveHostBin, routeEnv } from '../src/util/host-bin-path.mjs';
+import { resolveActiveHostBin, routeEnv } from '../src/native/host-bin-path.mjs';
 import { checkBorrowedDescription, resolveLock, LOCK_FD_ENV, LOCK_JOB_ENV } from '../src/holder-lock/index.mjs';
 import { runLockRouteSync, lockTransport, ROUTE_CALL_TIMEOUT_MS } from '../src/holder-lock/driver.mjs';
 import { readBeacon, judgeBeacon, writeBeacon, DEFAULT_BEACON_WINDOW_MS } from '../src/runner/main-checkout-activity.mjs';

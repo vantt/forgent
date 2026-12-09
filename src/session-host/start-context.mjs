@@ -4,7 +4,7 @@
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 
-import { resolveHostBin } from './host-bin.mjs';
+import { resolveHostBin } from '../native/host-bin.mjs';
 
 const PREFIX = '\u001eFGOS-START-CONTEXT ';
 const PROTOCOL = 1;

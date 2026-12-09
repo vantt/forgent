@@ -14,7 +14,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { hotPaths, readHotRecord, withStateTx } from '../../src/state/hot-lock.mjs';
-import { resolveWriterIdentity } from '../../src/util/session-identity.mjs';
+import { resolveWriterIdentity } from '../../src/identity/session-identity.mjs';
 import { IDENTITY_ENV_KEYS } from '../helpers/identity-env.mjs';
 import { uniqueTmpTag } from '../../src/util/unique-tmp-tag.mjs';
 import { makeFixtureDir } from '../helpers/fixture-dir.mjs';

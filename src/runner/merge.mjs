@@ -48,7 +48,7 @@ import { fgosDirFromRoot } from '../convention/fgos-file-registry.mjs';
 import { listWork, readAppliedEvents } from '../state/store.mjs';
 import { prepareWorkStore } from '../state/work-event-store.mjs';
 import { branchKey } from '../event-store/index.mjs';
-import { resolveWriterIdentity } from '../util/session-identity.mjs';
+import { resolveWriterIdentity } from '../identity/session-identity.mjs';
 import { openLeavesSharingTarget, classifyPostLandDrift } from '../state/graph-harness.mjs';
 import { withMainCheckout } from './repo-locks.mjs';
 import { LockScope, acquireSync, createLockScope, lockHolders, probe } from '../holder-lock/index.mjs';

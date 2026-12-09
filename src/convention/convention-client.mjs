@@ -1,4 +1,4 @@
-import { invokeHost } from '../util/host-bin.mjs';
+import { invokeHost } from '../native/host-bin.mjs';
 
 /**
  * Checks explicit repository-relative paths or every rule-declared scope through

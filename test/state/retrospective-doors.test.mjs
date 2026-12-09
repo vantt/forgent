@@ -21,7 +21,7 @@ import {
   runFourDoorChecks,
 } from '../../src/state/retrospective-doors.mjs';
 import { readRawEvents } from '../../src/state/store.mjs';
-import { invokeHost } from '../../src/util/host-bin.mjs';
+import { invokeHost } from '../../src/native/host-bin.mjs';
 import { spawnFgos } from '../helpers/cli-entry.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));

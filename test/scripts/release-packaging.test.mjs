@@ -8,7 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 import { assetName, checksumLines, releaseAssetNames, writeChecksums } from '../../scripts/package-release-assets.mjs';
-import { RELEASE_TARGETS } from '../../src/util/release-targets.mjs';
+import { RELEASE_TARGETS } from '../../src/setup/release-targets.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const workflows = path.join(repoRoot, '.github', 'workflows');

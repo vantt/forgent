@@ -14,7 +14,7 @@ import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import os from 'node:os';
 import { parseYaml } from '../src/config/yaml.mjs';
-import { invokeHost } from '../src/util/host-bin.mjs';
+import { invokeHost } from '../src/native/host-bin.mjs';
 import { lexSource } from '../scripts/lib/js-source-lexer.mjs';
 import { lexRust, rustTestRanges } from '../scripts/lib/rust-source.mjs';
 import { bridgeFailures } from './helpers/doctor-bridge-labels.mjs';
@@ -1202,7 +1202,7 @@ const ENTRY_LEAF_IMPORTS = [
   '../src/cli/verb-exit.mjs',
   '../src/native/dispatch-depth.mjs',
   '../src/state/envelope.mjs',
-  '../src/state/store-error.mjs',
+  '../src/util/store-error.mjs',
 ];
 const ARM_STATIC_IMPORTS = [
   '../src/cli/flag-check.mjs',
@@ -1255,9 +1255,9 @@ const ARM_STATIC_IMPORTS = [
   '../src/convention/fgos-file-registry.mjs',
   '../src/holder-lock/format-lock-duration.mjs',
   '../src/git/git-paths.mjs',
-  '../src/util/identity-mint.mjs',
+  '../src/identity/identity-mint.mjs',
   '../src/util/normalize-path.mjs',
-  '../src/util/session-identity.mjs',
+  '../src/identity/session-identity.mjs',
   '../src/config/yaml.mjs',
   '../src/verbs/state/edit.mjs',
   '../src/verbs/state/move.mjs',

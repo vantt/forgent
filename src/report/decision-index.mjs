@@ -17,7 +17,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { listWork, StoreError } from '../state/store.mjs';
 import { writeFrontmatter } from '../config/yaml.mjs';
-import { invokeHost } from '../util/host-bin.mjs';
+import { invokeHost } from '../native/host-bin.mjs';
 
 export function indexPathFor(repoRoot) {
   return path.join(repoRoot, 'docs', 'decisions', 'index.md');

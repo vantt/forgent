@@ -16,12 +16,12 @@
 // ordinary resolution applies and FGOS_HOST_BIN is honoured.
 
 import { spawnSync } from 'node:child_process';
-import { resolveActiveHostBin, routeEnv } from '../util/host-bin-path.mjs';
+import { resolveActiveHostBin, routeEnv } from '../native/host-bin-path.mjs';
 import { hotLockDepth } from '../holder-lock/hot-guard.mjs';
-import { OWN_PAYLOAD_ROOT, releasePayloadRoot, realpathOrNull } from '../util/payload-root.mjs';
+import { OWN_PAYLOAD_ROOT, releasePayloadRoot, realpathOrNull } from '../native/payload-root.mjs';
 
 export const PROTOCOL = 2;
-/** Same bound as the other short host routes (src/util/host-bin.mjs). */
+/** Same bound as the other short host routes (src/native/host-bin.mjs). */
 export const SEAT_BINDING_TIMEOUT_MS = 5_000;
 const MAX_OUTPUT_BYTES = 8 * 1024 * 1024;
 

@@ -24,8 +24,8 @@ import { grantOf, headPersonas } from './head-grants.mjs';
 import { readFrontmatter } from '../config/yaml.mjs';
 import { discussionBranchOf, discussionWorktreeOf, subjectOfDir, taskOfHead } from './head-plan.mjs';
 import { inspectEntries, inspectPath } from '../git/git-paths.mjs';
-import { installationDir, resolveActiveHostBin, routeEnv } from '../util/host-bin-path.mjs';
-import { readyActivation } from '../util/spawn-detached-fgos.mjs';
+import { installationDir, resolveActiveHostBin, routeEnv } from '../native/host-bin-path.mjs';
+import { readyActivation } from '../native/spawn-detached-fgos.mjs';
 import { fgosDirFromRoot } from '../convention/fgos-file-registry.mjs';
 import { bindHeadSeatInHost, listAssignmentRuns, loadRunnerConfigForDir, providerCapacityStatePathsInHost, quarantineAccountInHost, requestCancel, seatSessionDir } from '../native/execution-door.mjs';
 import { readConfig } from '../config/facade.mjs';
@@ -257,7 +257,7 @@ export function slotKeyOf(record) {
 /** The opening a head session is typed: its persona section, the skills line the persona carries, and the start ritual. */
 /** The opening a head receives, composed by the start-context composer (the one producer of start text). */
 async function defaultOpening({ projectRoot, request }) {
-  const { composeStart, startText } = await import('../util/start-context.mjs');
+  const { composeStart, startText } = await import('./start-context.mjs');
   return startText(composeStart(projectRoot, request));
 }
 
