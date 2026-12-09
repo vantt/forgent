@@ -1,4 +1,5 @@
 # Phase 2: Phase-size warning in the plan contract
+Parked: land refused wal-record-too-large twice (p-emk3d4batf); the branch needs trunk merged and `land.regenerate` run and committed, which no lead or worker sandbox can run; lifts: supervisor
 
 Status: ready. Capability: code:implement. Decision: ds-ubqlutna6r A8 (task-phase-size), kept by D37.
 
