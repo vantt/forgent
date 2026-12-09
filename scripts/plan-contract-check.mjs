@@ -242,6 +242,15 @@ function firstLineAfterH1(text) {
 }
 const HISTORICAL = new Set(['done', 'withdrawn']);
 
+/** The id, linked phase file and lower-cased status of each row of a phase table, read one way for every check. */
+function phaseRowsOf(table) {
+  const at = (name) => table.header.indexOf(name);
+  return table.rows.map((r) => ({
+    id: plain(r[at('id')] ?? ''), status: plain(r[at('status')] ?? '').toLowerCase(),
+    file: /\]\(([^)\s]+)\)/.exec(r[at('title')] ?? '')?.[1],
+  }));
+}
+
 /**
  * Checks the phase table, as the supervisor's reader refuses it: a table that exists is read strictly whatever the
  * plan's status (a column missing, no rows, several tables with a footprint column, a wave that is not an integer
@@ -256,10 +265,9 @@ function checkPhaseTable(body, errors, status, dir) {
   const missing = TABLE_COLUMNS.filter((c) => !table.header.includes(c));
   if (missing.length) { errors.push(`phase table lacks columns: ${missing.join(', ')}`); return; }
   const at = (name) => table.header.indexOf(name);
-  const phases = table.rows.map((r) => ({
-    id: plain(r[at('id')] ?? ''), deps: idList(r[at('dependson')] ?? ''), hasFootprint: hasEntries(r[at('footprint')] ?? ''),
-    wave: plain(r[at('wave')] ?? ''), status: plain(r[at('status')] ?? '').toLowerCase(),
-    file: /\]\(([^)\s]+)\)/.exec(r[at('title')] ?? '')?.[1],
+  const phases = phaseRowsOf(table).map((p, n) => ({
+    ...p, deps: idList(table.rows[n][at('dependson')] ?? ''), hasFootprint: hasEntries(table.rows[n][at('footprint')] ?? ''),
+    wave: plain(table.rows[n][at('wave')] ?? ''),
   }));
   if (!phases.length) { errors.push('phase table has no rows'); return; }
   const byId = new Map();
@@ -294,6 +302,35 @@ function checkPhaseTable(body, errors, status, dir) {
     }
     errors.push(...blockingErrorsOf(answer, 'phases'));
   } catch (e) { errors.push(`cannot judge the phases: ${e.message}`); }
+}
+
+export const PHASE_STEP_LIMIT = 8;
+
+/** Top-level numbered steps under a phase file's `## Steps` heading (fenced code and indented lines do not count). */
+export function countPhaseSteps(text) {
+  let inSteps = false, fenced = false, count = 0;
+  for (const line of text.split(/\r?\n/)) {
+    if (/^\s*(```|~~~)/.test(line)) { fenced = !fenced; continue; }
+    if (fenced) continue;
+    if (/^##\s/.test(line)) { inSteps = /^##\s+Steps\s*$/i.test(line); continue; }
+    if (inSteps && /^\d+\.\s/.test(line)) count += 1;
+  }
+  return count;
+}
+
+/** One warning per linked phase file with more than PHASE_STEP_LIMIT numbered steps; never an error. */
+function phaseSizeWarnings(body, status, dir) {
+  const table = findPhaseTable(body);
+  if (!table || table.ambiguous || !dir || HISTORICAL.has(status)) return [];
+  const warnings = [];
+  for (const { file, status: rowStatus } of phaseRowsOf(table)) {
+    if (HISTORICAL.has(rowStatus)) continue;
+    const text = file ? readIfFile(path.join(dir, file)) : undefined;
+    if (text === undefined) continue;
+    const steps = countPhaseSteps(text);
+    if (steps > PHASE_STEP_LIMIT) warnings.push(`phase file ${file} has ${steps} numbered steps (more than ${PHASE_STEP_LIMIT}): split the phase`);
+  }
+  return warnings;
 }
 
 /**
@@ -647,7 +684,7 @@ export function checkPlanDir(dir, { plansRoot = path.dirname(path.resolve(dir)) 
   const mapRequired = typeof meta.created === 'string' && meta.created >= AUTHORITY_MAP_REQUIRED_FROM;
   if ((meta.status === 'draft' || meta.status === 'ready') && mapRequired) checkAuthorityMap(body, errors);
   if (meta.status === 'ready' && typeof meta.created === 'string' && meta.created >= UNATTENDED_RUN_REQUIRED_FROM) checkUnattendedRun(body, errors);
-  const warnings = [];
+  const warnings = phaseSizeWarnings(body, meta.status, dir);
   if (hostWellFormed && (meta.status === 'ready' || meta.status === 'running')) {
     const warning = hostWarning(meta.host);
     if (warning) warnings.push(warning);
