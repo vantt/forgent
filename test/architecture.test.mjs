@@ -1298,7 +1298,7 @@ test('the shell entry loads dispatch depth, the Land release and the decision ci
 // blanked (rustTestRanges), whose brace count is fooled by a brace inside a string literal in that
 // region. `.sh/.ps1` drop lines that start with `#` (names and primitives also see quoted strings blanked: PowerShell backtick escapes and code inside quoted shell strings are blanked too). A pattern that does not compile fails the check.
 
-const DOOR_ROOTS = ['bin', 'src', 'scripts', 'apps', 'packages', '.githooks', 'core', 'domains'];
+const DOOR_ROOTS = ['bin', 'src', 'scripts', 'apps', 'packages', '.githooks', 'core', 'domains', 'plugins'];
 const DOOR_EXTENSIONS = new Set(['.mjs', '.js', '.cjs', '.rs', '.sh', '.ps1']);
 const DOOR_PRUNED_DIRS = new Set(['test', 'tests', 'upstreams', 'node_modules', 'target']);
 // Vendored and fixture trees are skipped only outside bin/ and src/, where a copied parser or a signal
@@ -1894,6 +1894,8 @@ test('door check: a stale allowed path, stale glob and stale debt entry each fai
   const text = new Map([['src/a.mjs', 'foo(1);']]);
   const base = { job: 'j', kind: 'door', patterns: ['foo\\('] };
   assert.match(checkDoors([{ ...base, allowed: ['src/a.mjs', 'src/gone.mjs'] }], text).join('\n'), /src\/gone\.mjs no longer matches/);
+  const clean = new Map([['src/a.mjs', 'foo(1);'], ['src/clean.mjs', 'bar(1);']]);
+  assert.match(checkDoors([{ ...base, allowed: ['src/a.mjs', 'src/clean.mjs'] }], clean).join('\n'), /\[j\] src\/clean\.mjs no longer matches \(stale\)/);
   assert.match(checkDoors([{ ...base, allowed: ['src/a.mjs', 'lib/**'] }], text).join('\n'), /lib\/\*\* no longer matches/);
   assert.deepEqual(checkDoors([{ ...base, allowed: ['src/**'] }], text), []);
   assert.match(checkDoors([{ ...base, allowed: ['src/a.mjs'], debt: [{ path: 'src/fixed.mjs', reason: 'was leaking' }] }], text).join('\n'), /src\/fixed\.mjs no longer matches/);
