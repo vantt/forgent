@@ -2148,9 +2148,15 @@ fn sweep_check_checkouts(main: &Path) -> Result<(), String> {
                 tip,
             )
         });
-    match report.errors.first() {
-        Some(_) => Err("reap-failed".to_owned()),
+    reap_failure(&report.errors)
+}
+
+/// The sweep's failure for a reaper's errors: the first one (`<path>: <why>`) and how many more there were.
+fn reap_failure(errors: &[String]) -> Result<(), String> {
+    match errors.split_first() {
         None => Ok(()),
+        Some((first, [])) => Err(format!("reap-failed: {first}")),
+        Some((first, rest)) => Err(format!("reap-failed: {first} (+{} more)", rest.len())),
     }
 }
 
