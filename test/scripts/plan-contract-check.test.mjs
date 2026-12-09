@@ -749,6 +749,20 @@ test('a parked phase row needs the Parked line directly under its phase file H1,
   assert.ok(errorsOf(planText({ fm: { status: 'parked' } })).some((e) => e.includes('status "parked" is not one of')));
 });
 
+// A phase file with more than 8 numbered steps draws a warning, never an error.
+test('a phase file with 9 numbered steps warns and one with 8 stays silent', () => {
+  const steps = (n) => `# Phase 1\n\n## Steps\n${Array.from({ length: n }, (_, i) => `${i + 1}. step\n   1. nested`).join('\n')}\n\n## Verify\n1. x\n`;
+  const of = (n) => {
+    const r = root({ p: planText({ rows: ['| 1 | [a](phase-01.md) | - | `src/a/` | 1 | ready |', '| 2 | b | - | `src/b/` | 1 | ready |'] }) });
+    fs.writeFileSync(path.join(r, 'p', 'phase-01.md'), steps(n));
+    return checkPlanDir(path.join(r, 'p'));
+  };
+  assert.deepEqual([of(8).errors, of(8).warnings], [[], []]);
+  const nine = of(9);
+  assert.deepEqual(nine.errors, []);
+  assert.ok(nine.warnings.some((w) => w.includes('phase-01.md') && w.includes('9 numbered steps')));
+});
+
 test('an acked question counts as answered and an open one does not, from one listing', () => {
   const raw = { questions: [{ id: 'q-abc123', state: 'acked' }, { id: 'q-def456', state: 'answered' }, { id: 'q-ghi789', state: 'open' }] };
   const states = answeredStatesOf(raw);

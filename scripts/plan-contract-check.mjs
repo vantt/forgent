@@ -296,6 +296,36 @@ function checkPhaseTable(body, errors, status, dir) {
   } catch (e) { errors.push(`cannot judge the phases: ${e.message}`); }
 }
 
+export const PHASE_STEP_LIMIT = 8;
+
+/** Top-level numbered steps under a phase file's `## Steps` heading (fenced code and indented lines do not count). */
+export function countPhaseSteps(text) {
+  let inSteps = false, fenced = false, count = 0;
+  for (const line of text.split(/\r?\n/)) {
+    if (/^\s*(```|~~~)/.test(line)) { fenced = !fenced; continue; }
+    if (fenced) continue;
+    if (/^##\s/.test(line)) { inSteps = /^##\s+Steps\s*$/i.test(line); continue; }
+    if (inSteps && /^\d+\.\s/.test(line)) count += 1;
+  }
+  return count;
+}
+
+/** One warning per linked phase file with more than PHASE_STEP_LIMIT numbered steps; never an error. */
+function phaseSizeWarnings(body, dir) {
+  const table = findPhaseTable(body);
+  if (!table || table.ambiguous || !dir) return [];
+  const titleAt = table.header.indexOf('title');
+  const warnings = [];
+  for (const row of table.rows) {
+    const file = /\]\(([^)\s]+)\)/.exec(row[titleAt] ?? '')?.[1];
+    const text = file ? readIfFile(path.join(dir, file)) : undefined;
+    if (text === undefined) continue;
+    const steps = countPhaseSteps(text);
+    if (steps > PHASE_STEP_LIMIT) warnings.push(`phase file ${file} has ${steps} numbered steps (more than ${PHASE_STEP_LIMIT}): split the phase`);
+  }
+  return warnings;
+}
+
 /**
  * Where the check gets the component authority model: the host's `fgos authority model --json`, never a model
  * file (only the Rust crate reads the model). The answer is `{ authority: 'inactive' }` where the project has no
@@ -647,7 +677,7 @@ export function checkPlanDir(dir, { plansRoot = path.dirname(path.resolve(dir)) 
   const mapRequired = typeof meta.created === 'string' && meta.created >= AUTHORITY_MAP_REQUIRED_FROM;
   if ((meta.status === 'draft' || meta.status === 'ready') && mapRequired) checkAuthorityMap(body, errors);
   if (meta.status === 'ready' && typeof meta.created === 'string' && meta.created >= UNATTENDED_RUN_REQUIRED_FROM) checkUnattendedRun(body, errors);
-  const warnings = [];
+  const warnings = phaseSizeWarnings(body, dir);
   if (hostWellFormed && (meta.status === 'ready' || meta.status === 'running')) {
     const warning = hostWarning(meta.host);
     if (warning) warnings.push(warning);
