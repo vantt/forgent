@@ -160,6 +160,8 @@ Defined in `components.yaml`:
 
 **No retired rows.** A `retired` row owns nothing and is deleted: no contract, consumer or path stays on it, every `live` contract has a `live` or `designed` provider, and the old id moves into the `aliases` of the successor. History stays in git and in the decision history. A retired component with no successor leaves no alias.
 
+**Subcomponent or path exception.** A part of a component becomes a subcomponent (a row with `parent`) when it owns something by name of its own: a contract it provides, a door, or its own spec. A part that differs from its component only in a layering value stays a path exception with a reason. A component whose exceptions span several roles is a split candidate: it is recorded as a backlog row, never forced at declare. `declare` refuses `exception-on-subcomponent-path` (an `exceptions` path under the `paths` of a subcomponent of the same component, which describes the part twice, whichever row is declared second) and warns `split-candidate` in its answer (an `exceptions` path that holds the `path` of a contract the component provides; the declare still succeeds).
+
 A **component** is the unit of ownership; a **module** is the unit of packaging (a crate, a package, a directory). Every module belongs to exactly one component, checked through `paths`, so the model has no module row. Reopen this only for a question that `paths` cannot answer.
 
 ### 2.3 Coverage
@@ -233,6 +235,7 @@ Checks at the door, on a new row and on an update alike:
 - A row that owns nothing is refused.
 - A `live` contract needs a `live` or `designed` provider.
 - A component row carries a `summary`.
+- An `exceptions` path under the `paths` of a subcomponent of the same component is refused (`exception-on-subcomponent-path`, section 2.2). An `exceptions` path that holds the `path` of a contract the component provides is not refused: the answer carries a `split-candidate` line in `declared.warnings`.
 
 - Reuses the admission model from Documentation H2 (`docs/platform/documentation/subcomponents/admission/spec.md`): an independent reviewer verifies the declaration within an approved frame.
 - **A new component always requires project owner approval**.
@@ -248,6 +251,10 @@ fgos authority locate "<sentence>"
 fgos authority declare --kind <kind> --row <json|file>
 fgos authority declare --kind component --update --row <json|file>
 ```
+
+### 3.3 Adding a field to the model
+
+The model parser is strict: every model struct refuses a field it does not know, so a typo is never read as valid. The model files are read by the activated host, including by the pre-commit rule-unit gate and the land regenerate step, so a branch that adds a field and also uses it is refused until a release that carries the new parser is activated. A new model field therefore lands in two steps: (1) land the parser change alone (`model.rs` and the schema); (2) release and activate it; (3) land the model rows and any rule unit that use the field. The refusal names this section. Reproduce the failure: with a worktree whose `components.yaml` carries a field no layering declares, `echo '{"root":"<worktree>"}' | fgos internal context-engine check --protocol 1 --paths core/instructions/design-principles.md` answers `model file invalid ... unknown field`. A tolerant parser was refused: it would let an old host read a typo as valid, and fields are added rarely.
 
 ## 4. Callers and enforcement points
 
@@ -313,6 +320,12 @@ With the establishment of Component Authority, previous disparate ownership ledg
 - **Ngày**: 2026-12-07
 - **Nguồn**: [discussion ds-qboehybkhj](../../../plans/discussions/ds-qboehybkhj-component-authority-active-gate/DISCUSSION.md); plan [261205-2102-component-authority-active-gate](../../../plans/261205-2102-component-authority-active-gate/plan.md); chủ dự án trả lời q-ibpo55wijp (A)
 - **Nội dung**: Quyết định chặn cạnh mới từ diff thay câu trả lời q-rvwbfgqkyh (A) ("một luật còn vi phạm chỉ báo cáo, guard tay cũ vẫn chặn"). Mọi luật của mọi layering chặn cạnh import mà diff thêm vào; cạnh cũ chỉ được báo cáo; không có baseline; một dòng `exceptions` mới phải có `reason` và backlog row sẽ gỡ nó. Guard tay trùng lặp trong `test/architecture.test.mjs` bị xoá cùng đợt bật cổng; 26 file từng bị giữ giá trị để guard tay không đỏ nay mang giá trị thật (adapter ở `infra`, verb và việc nối tiếp ở `use-case`), không còn lý do nào nhắc q-rvwbfgqkyh.
+
+### Subcomponent hay path exception, và thêm field model theo hai bước
+
+- **Ngày**: 2026-12-09
+- **Nguồn**: plan [261209-1119-component-authority-every-stage](../../../plans/261209-1119-component-authority-every-stage/plan.md) (quyết định P2, P3); backlog p-gyn72duyeg, p-5t2dc4k7va
+- **Nội dung**: Một phần trở thành subcomponent khi sở hữu thứ có tên riêng (contract nó cung cấp, một door, hoặc spec riêng); khác component chỉ ở một giá trị layering thì là path exception có lý do; component có exception trải nhiều vai là ứng viên tách, ghi thành backlog row, không ép tách lúc declare. Cửa `declare` từ chối `exception-on-subcomponent-path` và cảnh báo `split-candidate`. Thêm field vào model theo hai bước (parser trước, release và activate, rồi mới đến hàng và rule unit dùng field) thay vì parser dung thứ field lạ, vì parser dung thứ sẽ để host cũ đọc lỗi gõ thành hợp lệ và field được thêm hiếm; thông báo từ chối field lạ trỏ tới mục 3.3. Tái hiện trước khi viết: host đã activate từ chối model có field lạ ở bước `context-engine check`.
 
 ### Decision kind được gộp vào hàng component
 

@@ -402,6 +402,7 @@ pub fn answer(request: &AuthorityRequest) -> Result<serde_json::Value, String> {
                     "row": declared.row,
                     "files": files,
                     "createdModel": declared.created_model,
+                    "warnings": declared.warnings,
                 },
             });
             if carries_views(&request.tree) {

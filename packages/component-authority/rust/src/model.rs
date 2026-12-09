@@ -545,6 +545,67 @@ pub fn check_component_owns_something(
     }
 }
 
+/// Refuses an `exceptions` path that lies under the `paths` of a subcomponent of the same component: the part is
+/// then described twice, as its own row and as a departure, and only one of the two may stand.
+pub fn check_exceptions_off_subcomponent_paths(
+    model: &Model,
+    component: &Component,
+) -> Result<(), RuleViolation> {
+    // The row as the parent of the others, and as a subcomponent of its own parent.
+    let parent = component
+        .parent
+        .as_deref()
+        .and_then(|id| model.components.iter().find(|c| c.id == id));
+    let pairs = model
+        .components
+        .iter()
+        .filter(|c| c.parent.as_deref() == Some(component.id.as_str()) && c.id != component.id)
+        .map(|sub| (component, sub))
+        .chain(parent.map(|parent| (parent, component)));
+    for (holder, sub) in pairs {
+        for exception in &holder.exceptions {
+            if let Some(owned) = sub
+                .paths
+                .iter()
+                .find(|p| path_under_root(&exception.path, p))
+            {
+                return Err(RuleViolation {
+                    code: "exception-on-subcomponent-path",
+                    detail: format!(
+                        "component \"{}\": exception path \"{}\" lies under \"{owned}\", which its subcomponent \"{}\" owns; declare the departure on the subcomponent row instead (spec section 2.2, \"Subcomponent or path exception\")",
+                        holder.id, exception.path, sub.id
+                    ),
+                });
+            }
+        }
+    }
+    Ok(())
+}
+
+/// One line per `exceptions` path of `component` that holds the `path` of a contract the component provides: the
+/// part carries a contract of its own, so it is a split candidate (a warning, never a refusal).
+pub fn split_candidate_warnings(model: &Model, component: &Component) -> Vec<String> {
+    let mut warnings = Vec::new();
+    for exception in &component.exceptions {
+        for contract in model
+            .contracts
+            .iter()
+            .filter(|c| c.provider == component.id)
+        {
+            let Some(path) = contract.path.as_deref() else {
+                continue;
+            };
+            if path_under_root(path, &exception.path) {
+                warnings.push(format!(
+                    "split-candidate: component \"{}\": exception path \"{}\" holds the path of contract \"{}\" it provides; a part that owns a contract is a subcomponent, so record a backlog row to split it (spec section 2.2)",
+                    component.id, exception.path, contract.id
+                ));
+            }
+        }
+    }
+    warnings
+}
+
 /// Checks that a `live` contract's provider component has status `live` or `designed`.
 pub fn check_live_contract_provider(
     model: &Model,
@@ -620,7 +681,7 @@ fn validate_layering_map(
     for (key, val) in map {
         let Some(layering) = declared.get(key.as_str()) else {
             return Err(format!(
-                "{owner}: unknown field \"{key}\" (not a declared layering)"
+                "{owner}: unknown field \"{key}\" (not a declared layering); a new model field lands in two steps, parser first (spec docs/platform/component-authority/spec.md, section 3.3)"
             ));
         };
         if !layering.has_value(val) {
@@ -989,6 +1050,26 @@ allowed:
         let error = Model::load_dir(&dir).unwrap_err();
         assert!(matches!(error, ModelError::Invalid { .. }), "{error}");
         assert!(error.to_string().contains("surprise"), "{error}");
+
+        // A component field no layering declares is refused, and the refusal points to the two-step order.
+        write(
+            &dir,
+            "doors/one.yaml",
+            "job: j\nkind: door\nseverity: low\npatterns: []\nallowed: []\n",
+        );
+        let text = fs::read_to_string(dir.join("components.yaml")).unwrap();
+        write(
+            &dir,
+            "components.yaml",
+            &text.replacen("  status:", "  surprise: x\n  status:", 1),
+        );
+        let error = Model::load_dir(&dir).unwrap_err().to_string();
+        assert!(error.contains("surprise"), "{error}");
+        assert!(
+            error.contains("docs/platform/component-authority/spec.md")
+                && error.contains("section 3.3"),
+            "{error}"
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 
