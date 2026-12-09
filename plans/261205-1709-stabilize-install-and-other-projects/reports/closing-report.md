@@ -138,9 +138,12 @@ load, disk or shared temp space, never from this plan's files (`c-1960-179672531
 `c-3860-1796730928897`, `c-1209-1796733944702`, `c-5766-1796742514080`); plan 261208-1033-full-gate-green-under-load
 made the gate hold under load, and the next run was green.
 
-**Rows on main:** p-g3btj3bpqc, p-vhofak3qik and p-zoy4wbg5xx `done`; p-7lbid77g4g, p-68be2ae3, p-bssnrehp7e,
-p-7eb9e65b, p-lndtbwbjjl and p-4vd4wcbl5d stay `proposed`, each with a dated note naming what landed and what is
-left (the table under "Rows" above).
+**Rows on main:** all nine `source` rows are `done`: the land door closes every row a `done` plan lists in its
+`source`, so the six with open remainders were closed too. Each carries a dated note naming what landed and what is
+left, and the open part moved to a new row opened with `fgos backlog add`: p-3mncwkvnda (fresh clone with a plain
+init, from p-7lbid77g4g), p-tynv2dszal (key-level doctor edits, time limit, Node rows, from p-68be2ae3), p-432hghaagj
+(`ak` coexistence, from p-bssnrehp7e and p-7eb9e65b), p-sr57vj5afx (design-lap faults (a) and (e), from p-lndtbwbjjl)
+and p-t4tpvhqh7m (Windows launcher, from p-4vd4wcbl5d).
 
 **Changelog:** `changelog.d/261208-1100-stabilize-install-on-other-projects.md` already shipped in v0.2.0-rc.16
 (`f608c62119`); no new fragment.
@@ -153,4 +156,4 @@ left (the table under "Rows" above).
 **Named debt (debt-ok parts):** criterion 1, the stale fixture timer `fgos-watcher-e2b8b5cc.timer` on fg-server, to be
 removed by the supervisor with `fgos doctor --fix --only stranded-timer-units` after a release carries the fix;
 criterion 2, the clone on another machine and the pin's `releaseVersion` (owner); criterion 5, faults (a) and (e) on
-design-lap. All are recorded in their rows; no new row was opened.
+design-lap. All are recorded in the rows above.
