@@ -2822,9 +2822,13 @@ impl Drop for WaitingMarker {
     }
 }
 
-/// The fresh waiting markers (`since` within `wait_sec` of now) as `role, ticket, since` texts. An older marker
-/// is a crashed waiter's and is ignored.
-fn read_fresh_waiting(lock_root: &Path, wait_sec: u64) -> Vec<String> {
+/// How far a marker's `since` may lie ahead of this clock and still count as fresh.
+const WAITING_CLOCK_SKEW_MS: i64 = 5_000;
+
+/// The fresh waiting markers as `(ticket, "role, ticket X, since T")`. A marker is fresh when `since` is at most a
+/// few seconds ahead of now and at most `wait_sec` behind it; an older marker is a crashed waiter's and a marker
+/// dated in the future never expires, so both are ignored.
+fn read_fresh_waiting(lock_root: &Path, wait_sec: u64) -> Vec<(String, String)> {
     let Ok(entries) = std::fs::read_dir(lock_root.join(crate::lanes::GATE_POOL)) else {
         return Vec::new();
     };
@@ -2857,8 +2861,12 @@ fn read_fresh_waiting(lock_root: &Path, wait_sec: u64) -> Vec<String> {
         let Some(since_ms) = fgos_host_runtime::civil_time::parse_rfc3339_millis(since) else {
             continue;
         };
-        if now_ms.saturating_sub(since_ms) <= (wait_sec as i64).saturating_mul(1000) {
-            waiting.push(format!("{role}, ticket {ticket}, since {since}"));
+        let age_ms = now_ms.saturating_sub(since_ms);
+        if age_ms >= -WAITING_CLOCK_SKEW_MS && age_ms <= (wait_sec as i64).saturating_mul(1000) {
+            waiting.push((
+                ticket.to_string(),
+                format!("{role}, ticket {ticket}, since {since}"),
+            ));
         }
     }
     waiting
@@ -2906,19 +2914,41 @@ fn read_gate_holders(lock_root: &Path, ceiling: u64) -> Vec<String> {
     holders
 }
 
-fn gate_busy_message(lock_root: &Path, ceiling: u64, wait_sec: u64, waiting: bool) -> String {
+/// The text of a gate wait or refusal. `own_ticket` is the asking head's own ticket, never named as a waiting
+/// check; a release run that is yielding to a waiting check says so instead of claiming every seat is busy.
+fn gate_busy_message(
+    lock_root: &Path,
+    ceiling: u64,
+    wait_sec: u64,
+    waiting: bool,
+    caller: GateCaller,
+    own_ticket: &str,
+) -> String {
     let mut holders = read_gate_holders(lock_root, ceiling);
+    let checks: Vec<(String, String)> = read_fresh_waiting(lock_root, wait_sec)
+        .into_iter()
+        .filter(|(ticket, _)| ticket != own_ticket)
+        .collect();
+    let yielding = caller == GateCaller::Run && !checks.is_empty();
+    let yield_target = checks.first().map(|(t, _)| t.clone()).unwrap_or_default();
     holders.extend(
-        read_fresh_waiting(lock_root, wait_sec)
+        checks
             .into_iter()
-            .map(|w| format!("waiting check: {w}")),
+            .map(|(_, w)| format!("waiting check: {w}")),
     );
-    let prefix = if waiting {
-        format!(
+    let prefix = match (yielding, waiting) {
+        (true, true) => {
+            format!("waiting for release gate seat; yielding to waiting check {yield_target}")
+        }
+        (true, false) => {
+            format!("release gate seat yielded to waiting check {yield_target} for {wait_sec}s")
+        }
+        (false, true) => format!(
             "waiting for release gate seat; {ceiling} release gate seats of this machine are busy"
-        )
-    } else {
-        format!("all {ceiling} release gate seats of this machine stayed busy for {wait_sec}s")
+        ),
+        (false, false) => {
+            format!("all {ceiling} release gate seats of this machine stayed busy for {wait_sec}s")
+        }
     };
     if holders.is_empty() {
         prefix
@@ -3004,11 +3034,26 @@ impl HostRelease {
             if wait_sec == 0 || Instant::now() >= deadline {
                 return Err((
                     "gate-lane-busy",
-                    gate_busy_message(&self.cfg.lock_root, ceiling, wait_sec, false),
+                    gate_busy_message(
+                        &self.cfg.lock_root,
+                        ceiling,
+                        wait_sec,
+                        false,
+                        caller,
+                        &self.request.id,
+                    ),
                 ));
             }
             if !announced {
                 announced = true;
+                let wait_msg = gate_busy_message(
+                    &self.cfg.lock_root,
+                    ceiling,
+                    wait_sec,
+                    true,
+                    caller,
+                    &self.request.id,
+                );
                 if caller == GateCaller::Check {
                     _marker = write_gate_record(
                         gate_waiting_file(&self.cfg.lock_root, &self.request.id),
@@ -3017,7 +3062,6 @@ impl HostRelease {
                     )
                     .map(WaitingMarker);
                 }
-                let wait_msg = gate_busy_message(&self.cfg.lock_root, ceiling, wait_sec, true);
                 fgos_session_host::release::ReleasePorts::log(self, &wait_msg);
                 let mut waiting = running_ticket.clone();
                 waiting["code"] = json!("gate-lane-busy");

@@ -6962,8 +6962,49 @@ fn write_waiting_marker(root: &Path, ticket: &str, since: &str) -> PathBuf {
     file
 }
 
-/// An ISO instant `offset_secs` from now. A fresh marker is dated a few seconds ahead so it stays fresh for the
-/// whole one-second gate wait of the test, whatever the scheduler does.
+/// Keeps a waiting marker dated now (rewritten atomically) until the returned handle is stopped, so it stays
+/// fresh for a whole gate wait whatever the scheduler does.
+struct MarkerRefresher {
+    stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    handle: std::thread::JoinHandle<()>,
+}
+
+impl MarkerRefresher {
+    fn start(root: &Path, ticket: &str) -> Self {
+        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let flag = stop.clone();
+        let (root, ticket) = (root.to_path_buf(), ticket.to_string());
+        let handle = std::thread::spawn(move || {
+            let tmp = root
+                .join("locks/gate")
+                .join(format!("{ticket}.refresh.tmp"));
+            while !flag.load(std::sync::atomic::Ordering::SeqCst) {
+                let body = json!({"role": "head:lead-x", "ticket": ticket, "since": iso_at(0)});
+                fs::create_dir_all(tmp.parent().unwrap()).unwrap();
+                fs::write(&tmp, body.to_string()).unwrap();
+                fs::rename(
+                    &tmp,
+                    root.join("locks/gate")
+                        .join(format!("{ticket}.waiting.json")),
+                )
+                .unwrap();
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            let _ = fs::remove_file(
+                root.join("locks/gate")
+                    .join(format!("{ticket}.waiting.json")),
+            );
+        });
+        MarkerRefresher { stop, handle }
+    }
+
+    fn stop(self) {
+        self.stop.store(true, std::sync::atomic::Ordering::SeqCst);
+        self.handle.join().unwrap();
+    }
+}
+
+/// An ISO instant `offset_secs` from now.
 fn iso_at(offset_secs: i64) -> String {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -6982,12 +7023,14 @@ fn a_release_run_waits_while_a_fresh_lead_check_waiting_marker_exists_takes_the_
 ) {
     // A free seat, a fresh marker: the run does not take the freed seat ahead of the waiting check, waits its
     // configured second and is refused gate-lane-busy naming that check; it makes no checkout and applies nothing.
-    let body = release_host(&gate_recipe(1, "ran"), "free");
+    let mut recipe = gate_recipe(1, "ran");
+    recipe["gate"]["waitSec"] = json!(3);
+    let body = release_host(&recipe, "free");
     let served = serve("gate-yield", &body, Ok(true), &[], Duration::from_secs(5));
     commit_in(&served.dir);
     let root = served.dir.join("gate-state");
     let tickets = served.dir.join(".fgos/runtime/head-tickets/secretary-miu");
-    let marker = write_waiting_marker(&root, "chk-waiting", &iso_at(5));
+    let refresher = MarkerRefresher::start(&root, "chk-waiting");
     let started = Instant::now();
     request(
         &served.socket,
@@ -6996,32 +7039,57 @@ fn a_release_run_waits_while_a_fresh_lead_check_waiting_marker_exists_takes_the_
     let settled = settled_ticket(&tickets.join("y1.json"));
     assert_eq!(settled["state"], "failed", "{settled}");
     assert_eq!(settled["code"], "gate-lane-busy", "{settled}");
+    let message = settled["message"].as_str().unwrap();
     assert!(
-        settled["message"].as_str().unwrap().contains("chk-waiting"),
-        "the refusal names the waiting check: {settled}"
+        message.contains("yielded to waiting check chk-waiting"),
+        "the refusal says the run yielded to the waiting check: {settled}"
     );
     assert!(
-        started.elapsed() >= Duration::from_millis(900),
-        "the run waited its configured second instead of taking the free seat"
+        !message.contains("seats of this machine stayed busy"),
+        "a free seat is not reported as busy: {settled}"
+    );
+    assert!(
+        started.elapsed() >= Duration::from_millis(2900),
+        "the run waited its configured seconds instead of taking the free seat"
     );
     assert!(
         !served.dir.join("ran").exists(),
         "a refused run ran no check"
     );
+    refresher.stop();
 
-    // The marker goes while the run waits: it takes the seat and releases.
-    let _ = marker;
-    let marker = write_waiting_marker(&root, "chk-waiting", &iso_at(5));
-    let remover = std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(300));
-        let _ = fs::remove_file(marker);
-    });
+    // The marker goes once the run's ticket shows it is waiting: it takes the seat and releases.
+    write_waiting_marker(&root, "chk-waiting", &iso_at(0));
     request(
         &served.socket,
         &json!({"type": "REQUEST", "id": "y2", "verb": "release run", "args": {}}),
     );
+    let until = Instant::now() + Duration::from_secs(20);
+    loop {
+        let t: Value = fs::read_to_string(tickets.join("y2.json"))
+            .ok()
+            .and_then(|text| serde_json::from_str(&text).ok())
+            .unwrap_or(Value::Null);
+        if t["state"] == "running" && t["code"] == "gate-lane-busy" {
+            assert!(
+                t["message"]
+                    .as_str()
+                    .unwrap()
+                    .contains("yielding to waiting check chk-waiting"),
+                "{t}"
+            );
+            break;
+        }
+        // A ticket that already settled means the marker aged out before the run looked; the outcome below holds.
+        assert!(t["state"] == "running" || t.is_null(), "{t}");
+        assert!(
+            Instant::now() < until,
+            "the run never showed it was waiting"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let _ = fs::remove_file(root.join("locks/gate/chk-waiting.waiting.json"));
     let settled = settled_ticket(&tickets.join("y2.json"));
-    remover.join().unwrap();
     assert_eq!(settled["state"], "done", "{settled}");
     assert!(served.dir.join("ran").exists());
 
@@ -7038,7 +7106,7 @@ fn a_release_run_waits_while_a_fresh_lead_check_waiting_marker_exists_takes_the_
     let _ = fs::remove_file(root.join("locks/gate/chk-dead.waiting.json"));
 
     // A rollback takes no seat and runs past a fresh marker.
-    write_waiting_marker(&root, "chk-waiting", &iso_at(5));
+    write_waiting_marker(&root, "chk-waiting", &iso_at(0));
     write_release_state(&served.dir, &json!({"step": "probing", "released": "abc"}));
     request(
         &served.socket,
@@ -7052,7 +7120,7 @@ fn a_release_run_waits_while_a_fresh_lead_check_waiting_marker_exists_takes_the_
 fn a_release_check_does_not_yield_to_a_fresh_waiting_marker_and_leaves_none_behind() {
     let (served, worktree) = serve_lead("gate-check-no-yield", &gate_recipe(1, "ran"));
     let root = served.dir.join("gate-state");
-    write_waiting_marker(&root, "chk-other", &iso_at(5));
+    write_waiting_marker(&root, "chk-other", &iso_at(0));
     check_request(
         &served.socket,
         "cy1",
@@ -7073,12 +7141,30 @@ fn a_release_check_does_not_yield_to_a_fresh_waiting_marker_and_leaves_none_behi
         "cy2",
         &json!({"worktree": worktree.to_string_lossy()}),
     );
+    let marker = root.join("locks/gate/cy2.waiting.json");
+    let until = Instant::now() + Duration::from_secs(20);
+    let written = loop {
+        if let Some(doc) = fs::read_to_string(&marker)
+            .ok()
+            .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+        {
+            break doc;
+        }
+        assert!(Instant::now() < until, "the waiting check wrote no marker");
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    assert_eq!(written["role"], "head:lead-x", "{written}");
+    assert_eq!(written["ticket"], "cy2", "{written}");
     let settled = settled_ticket(
         &served
             .dir
             .join(".fgos/runtime/head-tickets/lead-x/cy2.json"),
     );
     assert_eq!(settled["code"], "gate-lane-busy", "{settled}");
+    assert!(
+        !settled["message"].as_str().unwrap().contains("cy2"),
+        "the refusal never names the check itself: {settled}"
+    );
     assert!(
         !root.join("locks/gate/cy2.waiting.json").exists(),
         "a check that gave up removes its marker"
