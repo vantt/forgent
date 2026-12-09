@@ -155,12 +155,7 @@ pub fn project_summary(summary: &Value, host: Option<&str>) -> Vec<Record> {
     }
 
     let mut attrs = BTreeMap::new();
-    if let Some(workflow) = text(&summary["workflow"]["runId"]) {
-        attrs.insert(
-            "fgos.workflow".to_owned(),
-            AttrValue::Str(workflow.to_owned()),
-        );
-    }
+    put_str(&mut attrs, "fgos.workflow", &summary["workflow"]["caseId"]);
     put_str(&mut attrs, "fgos.pattern", &summary["pattern"]);
     put_str(&mut attrs, "fgos.outcome", &summary["outcome"]);
     if let Some(infrastructure) = summary["infrastructure"].as_bool() {
@@ -213,6 +208,13 @@ fn attempt_record(
     put_str(&mut attrs, "fgos.executor.id", &attempt["executor"]);
     put_str(&mut attrs, "fgos.persona", &attempt["persona"]);
     put_str(&mut attrs, "fgos.outcome", &attempt["outcome"]);
+    put_str(&mut attrs, "fgos.run.category", &attempt["category"]);
+    put_str(&mut attrs, "fgos.run.reason", &attempt["reason"]);
+    put_str(&mut attrs, "fgos.rerun.kind", &attempt["rerunKind"]);
+    put_str(&mut attrs, "fgos.rerun.of", &attempt["rerunOf"]);
+    // The unit's workflow case and pattern, so a query over attempts can tell a workflow run from a plain one.
+    put_str(&mut attrs, "fgos.workflow", &summary["workflow"]["caseId"]);
+    put_str(&mut attrs, "fgos.pattern", &summary["pattern"]);
     if !seat_id.is_empty() {
         attrs.insert(
             "fgos.seat.id".to_owned(),

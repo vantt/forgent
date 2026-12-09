@@ -595,7 +595,7 @@ strings do not get renamed in historical decisions. The generated
 | session-rotation<br>session-rotation-mechanics<br>session-rotate-handoff | `docs/platform/session-host/spec.md` | `docs/platform/session-host/spec.md` |
 | supervision<br>project-supervision<br>plan-lane-pool | `docs/platform/supervision/spec.md` | `docs/platform/supervision/spec.md` |
 | terminal-control<br>pane-allocation-control<br>multiplexer-driver | `docs/platform/terminal-control/spec.md` | `docs/platform/terminal-control/spec.md` |
-| work-state<br>decision-kind:work-state<br>Work Lifecycle Engine | `docs/platform/work-state/spec.md` | `docs/platform/work-state/decisions/` |
+| work-item<br>work-state<br>work item record<br>decision-kind:work-state<br>Work Lifecycle Engine | `docs/platform/work-state/spec.md` | `docs/platform/work-state/decisions/` |
 | workflow<br>workflow-guide-ledger<br>admission-ledger-case<br>agent-coordination | `docs/platform/workflow/spec.md` | `docs/platform/workflow/spec.md` |
 | write-door<br>documentation-write-door-skill<br>doc-write-procedure | `docs/platform/documentation/subcomponents/write-door/spec.md` | `docs/platform/documentation/subcomponents/write-door/spec.md` |
 | write-scope<br>path-write-scope<br>scope-overlap-checker | `docs/platform/write-scope/spec.md` | `docs/platform/write-scope/spec.md` |

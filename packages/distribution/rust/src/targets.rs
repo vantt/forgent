@@ -18,7 +18,8 @@ pub enum TargetKind {
     /// The one target the seat shares; kept, trimmed to its own budget. Absent until the seat creates it.
     Seat,
     /// A head's own target (`<worktrees>/targets/head-<key>`), keyed by the head's role so a rotated head finds its
-    /// warm build; kept, trimmed to its own budget.
+    /// warm build; trimmed to its own budget, and reaped once no process uses it and nothing was built within the
+    /// idle age.
     Head,
     /// A lane's own target.
     Lane,
@@ -41,7 +42,7 @@ pub struct Target {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Outcome {
     Reaped,
-    /// Kept, with the reason: `land-target`, `head-target`, `lane-open` or `in-use`.
+    /// Kept, with the reason: `land-target`, `release-target`, `seat-target`, `head-recent`, `lane-open` or `in-use`.
     Kept(&'static str),
     /// `cargo clean` failed; the text is its error.
     Failed(String),
@@ -151,8 +152,56 @@ pub fn list(
     targets
 }
 
+/// Whether `dir` or anything under it was modified after `cutoff` (a symlink counts as itself, never followed);
+/// the walk stops at the first such entry. An entry that cannot be read counts as recent: doubt keeps the build.
+fn built_since(dir: &Path, cutoff: std::time::SystemTime) -> bool {
+    let Ok(meta) = std::fs::symlink_metadata(dir) else {
+        return true;
+    };
+    if meta.modified().is_ok_and(|modified| modified > cutoff) {
+        return true;
+    }
+    if !meta.is_dir() {
+        return false;
+    }
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return true;
+    };
+    entries
+        .flatten()
+        .any(|entry| built_since(&entry.path(), cutoff))
+}
+
+/// Writes the marker into a real, direct child directory of `<worktrees>/targets` named `head-*` when it has none,
+/// so `cargo clean --target-dir` accepts it. A symlink or anything else is left alone.
+fn mark_head_dir(dir: &Path) -> Result<(), String> {
+    let real_dir = std::fs::symlink_metadata(dir).is_ok_and(|meta| meta.is_dir());
+    let named_head = dir
+        .file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| name.starts_with(HEAD_TARGET_PREFIX));
+    let under_targets = dir
+        .parent()
+        .and_then(Path::file_name)
+        .is_some_and(|name| name == "targets");
+    if !(real_dir && named_head && under_targets) {
+        return Err(format!("{}: not a head target directory", dir.display()));
+    }
+    fgos_git::write_cachedir_tag(dir)
+        .map_err(|error| format!("{}: {error}", dir.join("CACHEDIR.TAG").display()))
+}
+
 /// Removes the target of every closed lane no process uses, through `clean` (which runs `cargo clean --target-dir`).
-pub fn reap(targets: Vec<Target>, clean: &dyn Fn(&Path) -> Result<(), String>) -> Vec<Reaped> {
+/// A head's directory is closed when no process uses it and nothing in it was built within `head_idle`; the marker
+/// `cargo clean` requires is written first, since a directory created by hand never got one from cargo.
+pub fn reap(
+    targets: Vec<Target>,
+    head_idle: std::time::Duration,
+    clean: &dyn Fn(&Path) -> Result<(), String>,
+) -> Vec<Reaped> {
+    let cutoff = std::time::SystemTime::now()
+        .checked_sub(head_idle)
+        .unwrap_or(std::time::UNIX_EPOCH);
     targets
         .into_iter()
         .map(|target| {
@@ -162,14 +211,19 @@ pub fn reap(targets: Vec<Target>, clean: &dyn Fn(&Path) -> Result<(), String>) -
                 Outcome::Kept("release-target")
             } else if target.kind == TargetKind::Seat {
                 Outcome::Kept("seat-target")
-            } else if target.kind == TargetKind::Head {
-                Outcome::Kept("head-target")
-            } else if target.lane_open {
+            } else if target.kind != TargetKind::Head && target.lane_open {
                 Outcome::Kept("lane-open")
             } else if target.in_use {
                 Outcome::Kept("in-use")
+            } else if target.kind == TargetKind::Head && built_since(&target.dir, cutoff) {
+                Outcome::Kept("head-recent")
             } else {
-                match clean(&target.dir) {
+                let marked = if target.kind == TargetKind::Head {
+                    mark_head_dir(&target.dir)
+                } else {
+                    Ok(())
+                };
+                match marked.and_then(|()| clean(&target.dir)) {
                     Ok(()) => Outcome::Reaped,
                     Err(error) => Outcome::Failed(error),
                 }
@@ -259,6 +313,9 @@ pub fn trim_shared_to_budget_and_floor(
 pub enum Trim {
     /// The directory is absent or already within the budget; nothing was removed.
     WithinBudget { bytes: u64 },
+    /// The directory exists but has no `CACHEDIR.TAG`, so nothing in it is trimmed (it is not known to be a cargo
+    /// target); the size is not measured.
+    Unmarked,
     /// Over budget, but a process uses the directory: kept whole, so a build in flight never loses an output.
     InUse { bytes: u64 },
     /// Oldest build outputs were removed: `before` and `after` are the sizes, `removed` the entries gone.
@@ -305,7 +362,11 @@ fn remove_entry(path: &Path) -> std::io::Result<()> {
 /// function takes no lock. The measure is taken from the files themselves, not from a stored figure.
 pub fn trim_to_budget(dir: &Path, budget: u64, in_use: &dyn Fn(&Path) -> bool) -> Trim {
     if !dir.join("CACHEDIR.TAG").is_file() {
-        return Trim::WithinBudget { bytes: 0 };
+        return if dir.is_dir() {
+            Trim::Unmarked
+        } else {
+            Trim::WithinBudget { bytes: 0 }
+        };
     }
     let before = match size_of(dir) {
         Ok(bytes) => bytes,

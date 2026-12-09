@@ -712,6 +712,9 @@ fn head_cargo_target_resource(
     {
         return None;
     }
+    // Cargo writes `CACHEDIR.TAG` only into a directory it creates, and `cargo clean --target-dir` refuses one without
+    // it, so the marker goes in here, also into a directory a rotated head left.
+    let _ = fgos_git::write_cachedir_tag(Path::new(&dir));
     let mut res = mount(
         "head-cargo-target",
         format!("head-cargo-target:{key}"),

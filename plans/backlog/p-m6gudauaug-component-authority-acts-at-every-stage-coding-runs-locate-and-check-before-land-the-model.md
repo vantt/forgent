@@ -6,6 +6,8 @@ priority: P1
 area: component-authority
 created: 2026-12-09
 createdBy: owner:tetcu
+planner: head:planner-p-m6gudauaug
+host: fg-server-sqs7es
 ---
 
 # Why

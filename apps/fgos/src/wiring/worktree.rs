@@ -316,6 +316,7 @@ fn trim_json(trim: fgos_distribution::targets::Trim) -> Value {
     use fgos_distribution::targets::Trim;
     match trim {
         Trim::WithinBudget { bytes } => json!({"state": "within-budget", "bytes": bytes}),
+        Trim::Unmarked => json!({"state": "kept: no CACHEDIR.TAG"}),
         Trim::InUse { bytes } => json!({"state": "kept: in-use", "bytes": bytes}),
         Trim::Trimmed {
             before,
@@ -347,8 +348,10 @@ pub(crate) fn trim_land_target(main: &Path) -> Value {
     if !dirs.iter().any(|dir| dir.is_dir()) {
         return Value::Null;
     }
-    // Every land gate builds into the land target while its branch's merge slot is held, so holding the slot here
-    // (without waiting) keeps the trim from removing an output a gate in flight uses.
+    // The slot protects a paths land: its gates still build into the land build root while the branch's merge slot
+    // is held, so holding the slot here (without waiting) keeps the trim from removing an output such a gate in
+    // flight uses. Branch-land gates run outside the slot and build into per-candidate directories below the
+    // level the trim lists (`<root>/<profile>/<kind>`), so the trim never reaches them.
     let _slot = match hold_land_slot(main) {
         Ok(slot) => slot,
         Err(state) => return json!({"state": state}),
@@ -469,7 +472,16 @@ fn run_targets(cwd: &Path, reap: bool) -> Result<Value, CategorisedRefusal> {
             Err(String::from_utf8_lossy(&output.stderr).trim().to_owned())
         }
     };
-    let done = fgos_distribution::targets::reap(targets, &clean);
+    // The default lives in the config standard; an unreadable value or 0 keeps every head (doubt keeps the build).
+    let head_idle = fgos_config::provider::effective_value(&main, "cleanup.ttlDays")
+        .ok()
+        .flatten()
+        .and_then(|value| value.as_u64())
+        .filter(|days| *days > 0)
+        .map_or(std::time::Duration::MAX, |days| {
+            std::time::Duration::from_secs(days.saturating_mul(24 * 3600))
+        });
+    let done = fgos_distribution::targets::reap(targets, head_idle, &clean);
     let rows: Vec<Value> = done
         .iter()
         .map(|reaped| {
