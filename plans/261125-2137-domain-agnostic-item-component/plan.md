@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "The work item record: an item's structured facts in the Event Store behind the one `fgos backlog` door, a fast view, three-layer status, goals; frontmatter and backlog.md rendered from it"
-status: ready
+status: running
 priority: P1
 blockedBy:
   - 261205-1709-stabilize-install-and-other-projects
@@ -56,13 +56,15 @@ footprint:
   - docs/**
   - changelog.d/261205-work-item-record.md
   - changelog.d/261205-work-goal-and-item-verbs-retired.md
-base: da3d13b672c2bc252fbc28a89cb7d2b8b1e29149
+base: 77f620ae5125a9abd3c40a7b9f8218560fa8ce5a
 source:
   - plans/discussions/ds-3in4yb5thk-work-item-record/DISCUSSION.md
   - plans/discussions/ds-ubqlutna6r-domain-agnostic-item-component/DISCUSSION.md
   - plans/discussions/ds-aj3jnoasai-merge-slot-hold-time/DISCUSSION.md
   - p-xz3rns7o52
 created: 2026-11-25
+lead: head:lead-forgent-261125-2137-domain-80dbe
+host: fg-server2-jdp2bv
 ---
 
 # The work item record
