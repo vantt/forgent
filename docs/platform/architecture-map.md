@@ -87,7 +87,7 @@ flowchart TD
 - `domain`: Business rules, invariants, and domain logic inside a component.
   - Distinct from `stack.T7-domain`, `domain-scope.domain`.
   - `convention`: Generates deterministic artifact names and checks repository path placement conformance.
-  - `work-state`: Maintains work item identity, event-sourced lifecycle transitions, claims, and human approval gates.
+  - `work-item`: Maintains work item identity and structured facts as Event Store events behind the one `fgos backlog` door, with a fast view and the status and stage design.
   - `learning-docs-registry`: Indexes end-user documentation, tracks retrospective knowledge captures, and generates decision and doc projections.
 - `kernel`: Pure shared primitives and core state/schema foundations of fgOS itself with no external I/O adapters.
   - `component-authority`: Maintains the single structural model of components, layerings, doors, contracts, and path ownership.
@@ -136,7 +136,7 @@ flowchart TD
   - `host-surface`: Exposes fgOS CLI entrypoints, verb dispatch, argument parsing, and exit envelopes.
   - `learning-docs-registry`: Indexes end-user documentation, tracks retrospective knowledge captures, and generates decision and doc projections.
 - `T8-delivery`: Work delivery lifecycle: choosing work, driving it to completion, and keeping it durable on main
-  - `work-state`: Maintains work item identity, event-sourced lifecycle transitions, claims, and human approval gates.
+  - `work-item`: Maintains work item identity and structured facts as Event Store events behind the one `fgos backlog` door, with a fast view and the status and stage design.
   - `supervision`: Schedules project plans across lane pools, watches running heads, and handles supervision events without human attendance.
   - `runner`: Orchestrates ready-work selection, stage routing, work dispatch, worktree management, and merge landing.
 - `T7-domain`: Skill and Domain: domain doctrines, domain workflows, and domain-specific capabilities; components domain-components, domain-registry-loader, coding-domain and group-thinking
@@ -203,7 +203,7 @@ flowchart TD
 - `orchestrator`: Selects which work runs next and babysits work already running until it ends (watching, spotting a stall, recovering, telling a person).
   - `supervision`: Schedules project plans across lane pools, watches running heads, and handles supervision events without human attendance.
 - `launcher`: Starts one work item that was already chosen; called by orchestrator or surface.
-  - `work-state`: Maintains work item identity, event-sourced lifecycle transitions, claims, and human approval gates.
+  - `work-item`: Maintains work item identity and structured facts as Event Store events behind the one `fgos backlog` door, with a fast view and the status and stage design.
   - `runner`: Orchestrates ready-work selection, stage routing, work dispatch, worktree management, and merge landing.
 - `router`: Chooses the domain or workflow based on the work item and its stage or status.
 - `driver`: Drives one work item step by step through a workflow to execute it.
@@ -626,7 +626,7 @@ Component registry rows from the model, one per component and subcomponent, sort
 | `session-rotation` | — | infra | T2-workspace | none | live | session rotation mechanics; session handoff contract | work lifecycle writes; identity minting | `docs/platform/session-host/spec.md` |
 | `supervision` | — | use-case | T8-delivery | orchestrator | live | project supervisor orchestration; plan admission and the pending footprint widen records; portfolio status and plan lane pool; the land door that merges a plan branch through the git and lock ports | work item state writes; git mutation primitives and the merge-slot lock (owned by git and holder-lock) | `docs/platform/supervision/spec.md` |
 | `terminal-control` | — | infra | T2-workspace | none | live | terminal pane allocation and lifecycle; multiplexer driver port | run supervision; containment; agent protocol | `docs/platform/terminal-control/spec.md` |
-| `work-state` | — | domain | T8-delivery | launcher | live | work item identity, status, and stage; claim and return lifecycle; lifecycle event truth; related refs, context refs, document refs; questions, human gates; lifecycle verbs; domain-agnostic Work event truth | unit execution; assignment membership; git merge and worktree mutation; Agent runtime; executor choice; evidence confidence; coding merge/worktree/technical approval | `docs/platform/work-state/spec.md` |
+| `work-item` | — | domain | T8-delivery | launcher | live | work item identity, status, and stage; claim and return lifecycle; lifecycle event truth; related refs, context refs, document refs; questions, human gates; lifecycle verbs; domain-agnostic Work event truth | unit execution; assignment membership; git merge and worktree mutation; Agent runtime; executor choice; evidence confidence; coding merge/worktree/technical approval | `docs/platform/work-state/spec.md` |
 | `workflow` | — | infra | T6-workflow | driver | live | workflow guide and case ledger; admission port implementation; reservations and route events | git mutation; work status; locks; unit execution | `docs/platform/workflow/spec.md` |
 | `write-door` | `documentation` | domain | T8-delivery | none | designed | documentation write procedure and template enforcement | document identity axes; admission policy | `docs/platform/documentation/subcomponents/write-door/spec.md` |
 | `write-scope` | — | kernel | T0-native | none | live | write scope parsing, overlap detection, and set-level collisions | git commit enforcement; filesystem access | `docs/platform/write-scope/spec.md` |
