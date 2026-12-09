@@ -1,6 +1,6 @@
 # Phase 4: Doctor, re-timed on a current release, then the largest remaining causes fixed
 
-Parked: no head persona may run the three timed fgos doctor runs; lifts: q-sejlmlut2v
+Parked: no head persona may run the three timed fgos doctor runs; lifts: an unconfined lead:SUPERVISOR session live on fg-server2 (owner answered q-sejlmlut2v B, 2026-12-09 18:35: that session runs the three timed runs and the strace run of the question's option A command, outputs under .fgos/runtime/tmp/261209-0854-doctor-measure/; the supervisor mails it the job once it is live)
 
 Row: p-eiwz6yypdg (remainder). Criteria 7 and 8 (7 core, 8 debt-ok). Wave 2.
 Capability: `code:implement` after a measurement step.
