@@ -470,11 +470,12 @@ fn run_targets(cwd: &Path, reap: bool) -> Result<Value, CategorisedRefusal> {
             Err(String::from_utf8_lossy(&output.stderr).trim().to_owned())
         }
     };
-    // The default lives in the config standard; an unreadable value keeps every head (doubt keeps the build).
+    // The default lives in the config standard; an unreadable value or 0 keeps every head (doubt keeps the build).
     let head_idle = fgos_config::provider::effective_value(&main, "cleanup.ttlDays")
         .ok()
         .flatten()
         .and_then(|value| value.as_u64())
+        .filter(|days| *days > 0)
         .map_or(std::time::Duration::MAX, |days| {
             std::time::Duration::from_secs(days.saturating_mul(24 * 3600))
         });

@@ -152,11 +152,6 @@ pub fn list(
     targets
 }
 
-/// The 43-byte signature every cargo target directory carries in `CACHEDIR.TAG`. The resolver in the execution
-/// engine writes the same text when it creates a head's directory (no crate below both reaches them, so each holds
-/// the standard string and a test in each pins it).
-pub const CACHEDIR_TAG_SIGNATURE: &str = "Signature: 8a477f597d28d172789f06886806bc55";
-
 /// Whether `dir` or anything under it was modified after `cutoff` (a symlink counts as itself, never followed);
 /// the walk stops at the first such entry. An entry that cannot be read counts as recent: doubt keeps the build.
 fn built_since(dir: &Path, cutoff: std::time::SystemTime) -> bool {
@@ -192,12 +187,8 @@ fn mark_head_dir(dir: &Path) -> Result<(), String> {
     if !(real_dir && named_head && under_targets) {
         return Err(format!("{}: not a head target directory", dir.display()));
     }
-    let tag = dir.join("CACHEDIR.TAG");
-    if tag.is_file() {
-        return Ok(());
-    }
-    std::fs::write(&tag, CACHEDIR_TAG_SIGNATURE)
-        .map_err(|error| format!("{}: {error}", tag.display()))
+    fgos_git::write_cachedir_tag(dir)
+        .map_err(|error| format!("{}: {error}", dir.join("CACHEDIR.TAG").display()))
 }
 
 /// Removes the target of every closed lane no process uses, through `clean` (which runs `cargo clean --target-dir`).

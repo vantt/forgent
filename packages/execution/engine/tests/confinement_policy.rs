@@ -946,11 +946,10 @@ fn a_heads_cargo_build_directory_is_created_with_the_cachedir_tag_cargo_requires
             .find(|r| r.resource == "head-cargo-target")
             .expect("a head role has a build directory")
     };
-    let signature = "Signature: 8a477f597d28d172789f06886806bc55";
-    let dir = format!("{root}/proj-worktrees/targets/head-supervisor");
+    let signature = fgos_git::CACHEDIR_TAG_SIGNATURE;
+    let resource = resolve_head("attempt-1");
+    let dir = resource.env.as_ref().unwrap()["CARGO_TARGET_DIR"].clone();
     let tag = Path::new(&dir).join("CACHEDIR.TAG");
-
-    resolve_head("attempt-1");
     assert_eq!(std::fs::read_to_string(&tag).unwrap(), signature);
 
     // A rotated head finds the directory the previous one left, possibly built before the marker existed.

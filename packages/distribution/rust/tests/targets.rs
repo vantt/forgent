@@ -402,7 +402,8 @@ fn age_tree(path: &Path, age: std::time::Duration) {
         .unwrap();
 }
 
-/// Owns the reap of head cargo directories (it replaces the test that pinned a head target as kept): the reap
+/// Owns the reap of head cargo directories (it replaces the test
+/// `a_head_target_is_listed_kept_by_reap_and_trimmed_to_its_own_budget_unless_a_process_uses_it`): the reap
 /// writes the marker `cargo clean` requires into a closed head's directory before cleaning it, so a directory
 /// created without one is removed too. No earlier test proves the age and use rules for heads.
 #[test]
@@ -464,9 +465,9 @@ fn a_reap_removes_the_cargo_directory_of_a_closed_head_that_no_process_uses_and_
         vec![targets.join("head-marked"), targets.join("head-unmarked")]
     );
     assert!(!root.0.join("elsewhere/CACHEDIR.TAG").exists());
-    // The marker the reap wrote is the standard signature the resolver also writes.
+    // The marker the reap wrote is the shared signature.
     assert_eq!(
         std::fs::read_to_string(targets.join("head-unmarked/CACHEDIR.TAG")).unwrap(),
-        "Signature: 8a477f597d28d172789f06886806bc55"
+        fgos_git::CACHEDIR_TAG_SIGNATURE
     );
 }

@@ -14,6 +14,25 @@ use std::{collections::BTreeMap, path::PathBuf};
 /// candidate or check checkout.
 pub const LAND_CARGO_TARGET: &str = ".fgos/runtime/land/cargo-target";
 
+/// The 43-byte signature every cargo target directory carries in `CACHEDIR.TAG`.
+pub const CACHEDIR_TAG_SIGNATURE: &str = "Signature: 8a477f597d28d172789f06886806bc55";
+
+/// Writes `CACHEDIR.TAG` into `dir` when the name is free, so `cargo clean --target-dir` accepts the directory.
+/// An existing name (a regular file, or a symlink even if dangling) is left alone and is not an error: the file is
+/// created exclusively, so nothing is overwritten or followed.
+pub fn write_cachedir_tag(dir: &std::path::Path) -> std::io::Result<()> {
+    use std::io::Write;
+    match std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(dir.join("CACHEDIR.TAG"))
+    {
+        Ok(mut file) => file.write_all(CACHEDIR_TAG_SIGNATURE.as_bytes()),
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => Ok(()),
+        Err(error) => Err(error),
+    }
+}
+
 /// The Cargo target a confined write seat and the unit worktrees it builds share, under the main checkout. The land
 /// target stays separate so a seat never writes where a land builds.
 pub const SEAT_CARGO_TARGET: &str = ".fgos/runtime/seat/cargo-target";
