@@ -36,3 +36,15 @@ phases 3 and 4. Asked of the supervisor as event 24df42cfc7dc0ef0.
 - `fgos land --test` accepts only JS/TS paths; Rust tests run through the configured `cargo test {crates}` gate.
 - `fgos worktree create` answered `git-timeout` twice (p03, p02) although the worktree was created.
 - Disk was at the 20 GiB floor; the lead freed its own head target (14 GiB) after writing its `CACHEDIR.TAG`.
+
+## Phases 3 and 4 landed (2026-12-10)
+
+- Phase 4 landed at 565609ef7b (ticket c-6022-1796839013199) on the release that predates phases 1 and 2. Two
+  tries failed first: `git-timeout` in prepare (c-3481-1796837293605) and `wal-record-too-large`
+  (c-4538-1796838088394), the phase 1 defect still live in that release. What cleared it: merge main into the branch
+  and run `land.regenerate.run` in the branch (c-5382-1796838796879), so the land's regeneration changed nothing.
+- Phase 3 got the same close step (c-6283-1796839475339). Its first land, on release 0fc3fba9baed which carries
+  phases 1 and 2, failed `git-output-limit` in prepare (c-7062-1796853350374) while two other lands were gating with
+  load near 19; the retry landed at 77b795ecb5 (c-8687-1796854164645, two internal retries as main moved).
+- Phase 4's land showed the head-target trim reporting 0 bytes for every head directory, the phase 3 defect, before
+  phase 3 landed.
