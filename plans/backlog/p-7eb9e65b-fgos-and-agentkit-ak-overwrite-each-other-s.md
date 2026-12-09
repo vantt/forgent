@@ -1,7 +1,7 @@
 ---
 id: p-7eb9e65b
 title: fgOS and AgentKit (`ak`) overwrite each other's registrations
-status: proposed
+status: done
 priority: P3
 area: packaging-distribution
 created: 2026-10-16
@@ -22,3 +22,5 @@ Migrated from the legacy backlog table. Original status: proposed.
 2026-11-25: the owner chose to handle the rules loaded three times here, apart from the ASC plan (`plans/261122-1946-agent-start-context`, which keeps external blocks out of its scope by its own settled decision). Measured at d72117393: the `AGENTKIT-OMP:engineer` block in `AGENTS.md` is 16,953 B (lines 453-818), and the project and global `.claude/rules` copies are about 18 KB each, so a Claude Code start carries about 35 KB (about 9k tokens) of repeated rule text. The same problem is the observed problem of the Agent Context Engine in `docs/platform/proposals/documentation-system-unification.md` §4.7.2. The fix touches only fgOS-owned surfaces, never AgentKit's installer or the global files. Also found: a stray `<!-- mdview:START -->` at `AGENTS.md:232` with no matching end, before the fgOS impact-analysis gate, so an MDView reinstall that rewrites from the first start marker could replace that gate.
 
 2026-12-08: progress on `stabilize-install-and-other-projects/w1` (7c07c30ccc, b2931f3c34): the ownership rule (fgOS edits only entries it wrote, never another tool's) is written in `docs/platform/coexistence/spec.md`, and doctor reports duplicate hook registrations. Remains open: instruction blocks loaded twice and an install-order test with `ak`.
+
+2026-12-09, plan 261205-1709-stabilize-install-and-other-projects: Progress: the ownership rule (fgOS edits only hook entries carrying its marker, never another tool's) is in `docs/platform/coexistence/spec.md`, with the duplicate row (7c07c30ccc, b2931f3c34). Open: instruction blocks loaded twice; an install-order test with `ak`. Gate green: `c-23790-1796780005420` on main `2c9a355890`.

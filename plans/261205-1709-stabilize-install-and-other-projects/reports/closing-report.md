@@ -1,7 +1,8 @@
 # Closing report: stabilize installing fgOS on other projects
 
 Plan: `plans/261205-1709-stabilize-install-and-other-projects/plan.md`. Integration branch
-`stabilize-install-and-other-projects/w1`, based on main 4904b70bcc. Nothing here is landed, released or pushed.
+`stabilize-install-and-other-projects/w1`, based on main 4904b70bcc. Landed on main as `cb2f0672fb`; the plan closed on
+2026-12-09 after a green full gate (see "Close" below).
 
 ## Rows
 
@@ -47,8 +48,8 @@ reports `changed` only when `install_hook` wrote a file), and the closing edits 
 - The clone test is titled "...then fgos setup" and still runs `setup`, a retired verb; it asserts only that the shim
   call goes through and that the activation is `ready` with the staged digest. The title is misleading; the test file
   was outside this round's scope.
-- `fgos release check --worktree` was not run: it answers only inside a head session. The same checks were run by hand
-  (below).
+- `fgos release check --worktree` was not run in the integration round: it answers only inside a head session. The
+  same checks were run by hand (below); the lead ran the full gate later (see "Close").
 - The architecture door check reads the model through `fgos authority model`, which answers `inactive` in a fresh
   worktree because `.fgos/config.yaml` is ignored and absent; the 30 door tests then fail on an empty list. A scratch
   `.fgos/config.yaml` (`authority.modelDir: packages/component-authority/model`) was written to run them for real and
@@ -128,3 +129,28 @@ guard stops with `git-addon-unavailable: addon not shipped on this channel` (the
 the door-row test, which held the counts, passes. Not chased.
 
 **Observed in the finishing round.** Census regenerated (3 lines changed, 0 undeclared sites); `test/setup/git-mutation-census.test.mjs` 1 pass; `test/architecture.test.mjs` 85 pass, 1 fail (the boundary guard case, which only needs the git addon this sandbox does not ship; the managed-timer counts hold). `test/rust-host/help-routes.test.mjs`: the four failing cases pass (8 pass) once the release-profile `fgos` that the test stages is rebuilt from this tree; the gate had staged a stale host (its `--help --json` was 17 characters shorter), and the manifest, routes and `export-command-selectors.mjs --check` were already in sync, so nothing was regenerated. `test/setup/registrations.test.mjs`: 54 pass. `test/rust-host/fgctl-init.test.mjs` with umask 002: 2 pass, 8 fail, all with `stage already in progress` (the fresh-clone case included), not the PID-namespace message; not diagnosed here: `StageError::Lock` prints that text for every lock error, so the real cause is hidden, and it needs a run outside this sandbox.
+
+## Close (2026-12-09)
+
+**Full gate green:** `fgos release check` ticket `c-23790-1796780005420` on main `2c9a355890` (`npm test`, `cargo test
+--workspace` and `authority check --all` all exit 0). Before it, five gates on this plan's tree went red only from machine
+load, disk or shared temp space, never from this plan's files (`c-1960-1796725314399`, `c-1241-1796727982457`,
+`c-3860-1796730928897`, `c-1209-1796733944702`, `c-5766-1796742514080`); plan 261208-1033-full-gate-green-under-load
+made the gate hold under load, and the next run was green.
+
+**Rows on main:** p-g3btj3bpqc, p-vhofak3qik and p-zoy4wbg5xx `done`; p-7lbid77g4g, p-68be2ae3, p-bssnrehp7e,
+p-7eb9e65b, p-lndtbwbjjl and p-4vd4wcbl5d stay `proposed`, each with a dated note naming what landed and what is
+left (the table under "Rows" above).
+
+**Changelog:** `changelog.d/261208-1100-stabilize-install-on-other-projects.md` already shipped in v0.2.0-rc.16
+(`f608c62119`); no new fragment.
+
+**Cleanup for the supervisor** (`fgos worktree remove --delivered-to main`): the worktrees
+`forgent-worktrees/261205-1709-stabilize-install-and-other-projects-w1`, `-w2` and `-p06`, and the branches
+`stabilize-install-and-other-projects/` `p01`, `p02`, `p03`, `p04`, `p05`, `p06`, `p06-gate`, `w1`, `w2` and
+`p06-close`, all contained in main. No unmerged branch or dirty worktree.
+
+**Named debt (debt-ok parts):** criterion 1, the stale fixture timer `fgos-watcher-e2b8b5cc.timer` on fg-server, to be
+removed by the supervisor with `fgos doctor --fix --only stranded-timer-units` after a release carries the fix;
+criterion 2, the clone on another machine and the pin's `releaseVersion` (owner); criterion 5, faults (a) and (e) on
+design-lap. All are recorded in their rows; no new row was opened.

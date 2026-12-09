@@ -1,7 +1,7 @@
 ---
 id: p-g3btj3bpqc
 title: "fgctl init or repair in a scratch clone or fixture installs live per-project watcher and mailbox timers that wake supervisor heads (packaging-distribution, priority high; source: lead:S6A canary, 2026-11-22 20:25)"
-status: proposed
+status: done
 priority: P1
 area: packaging-distribution
 created: 2026-11-22
@@ -18,3 +18,5 @@ A scratch clone, a canary or a fixture can be onboarded without arming live time
 # Notes
 
 Related: p-ces4w7vbsi (target reaping), p-6sd4fslxv7 (landed worktree removal).
+
+2026-12-09, plan 261205-1709-stabilize-install-and-other-projects: Fixed: scratch-clone fixtures pin `watcher.enabled: false` and `mailbox.crossMachine.enabled: false`; doctor row `stranded-timer-units` reports an fgOS-marked unit whose project or binary is gone and its fix removes it through the timer sweep (fbaef87698, a326d8bdbb, b4217ca26d). Remaining on fg-server: run `fgos doctor --fix --only stranded-timer-units` there to remove `fgos-watcher-e2b8b5cc.timer`. Debt: an unreachable project path (unmounted volume) counts as gone. Gate green: `c-23790-1796780005420` on main `2c9a355890`.
