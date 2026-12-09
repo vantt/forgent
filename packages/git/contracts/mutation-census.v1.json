@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "ecb7ffc561924485791e05dad9e0dc5a6e95483e52258f36c14ebe3c4e72c446",
+  "payloadDigest": "c014750cd40cb1f714b0d9144f64c17a382868c208fc1bb3942c6a51829b7564",
   "files": {
     ".githooks/pre-commit": "d8422a4ae9940f3a245a465483cfdbe73a679b66447de11ab034c312c2d4a77f",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -57,7 +57,7 @@
     "apps/fgos/src/wiring/doctor/git.rs": "34e6beb21b934b7cd209aa2bfdbf643382ec4c189cc71b5685011b01d5ab0993",
     "apps/fgos/src/wiring/doctor/holder_lock.rs": "2a6d8f4513a042d4178cad1942782b63b4445ae558b6018dcdc8c93c80dfaff6",
     "apps/fgos/src/wiring/doctor/identity.rs": "160351e3f3388c98d670e73ec3cc9a3a30bbe11fcc850ee04ce81cf0e4144fa3",
-    "apps/fgos/src/wiring/doctor/mailbox.rs": "362945f1702458ee39e36f1ccba3b103d553327ed468f4b28f1cfb371c6a6119",
+    "apps/fgos/src/wiring/doctor/mailbox.rs": "328e3009703fa440c8878b8e39240efef4b6a0403b1b447c27d2a8ddc1bacbe8",
     "apps/fgos/src/wiring/doctor/mod.rs": "29a0059571add45dcd561b0eaa1decdea917603e6996a8cfc46d667b1392ed89",
     "apps/fgos/src/wiring/doctor/observe.rs": "a91f721e558e5378a5bc305c8aaf617b2859fe3234088e66bcc20df06ae0741c",
     "apps/fgos/src/wiring/doctor/packaging.rs": "3d6c1d6ed610710dd9f2e910f00f5dad2e0d5cdb8234f38d9ab4ae480d1cfd50",
@@ -115,7 +115,7 @@
     "apps/fgos/src/wiring/supervision.rs": "2425504dbbebb464b336c10aee5a0522b77c9f7f4af99e27be5b5093df359646",
     "apps/fgos/src/wiring/terminal_route.rs": "e29a3ec670db995fbf7a3e00c70ed8bf3870fd772f298a01ebe9e4198096aed0",
     "apps/fgos/src/wiring/terminal_tabs.rs": "a519a4903b296a3f6bfd486f41ea93d1ceb1489c28a4e6dc6dcfe03223ce3130",
-    "apps/fgos/src/wiring/uninstall.rs": "134be09c9df51e207e821b206d54d48a7eab8fdb939578f24daaacc5877a1e56",
+    "apps/fgos/src/wiring/uninstall.rs": "759bc79af683997d6106edc8ecc8a4bfc325f1fc05a617c453b11cc9a19d45ab",
     "apps/fgos/src/wiring/unit_run_host/accounts.rs": "aa6ddc61fc2591ec3a98a845929f029347cde1d6eb0438e7344c9aac205b3b5f",
     "apps/fgos/src/wiring/unit_run_host/checks.rs": "399c7eb3c516135ce60412c9ff39def274f3a5a1cc6ca0a51345d55ff55300db",
     "apps/fgos/src/wiring/unit_run_host/dispatch_plan.rs": "57e8271856b1086b6ed17e77e0508f1d924c688d6318caa036d6ec219c2244ac",
@@ -408,7 +408,7 @@
     "packages/distribution/rust/src/suggest.rs": "a815408ea2f3a156a8be885cea7f6f1267433f4c586f0cb071abfc4dcf037c69",
     "packages/distribution/rust/src/targets.rs": "0743c326ed6506c3ac4c6ac5ff9c7d15cf238a43d7250a8ba8f9274c6f73e894",
     "packages/distribution/rust/src/test_scratch.rs": "7f54aae398aca8c0b0241f22a0155cc0ba9782a91430fba0ceddda0dc19297e3",
-    "packages/distribution/rust/src/timer.rs": "bc0f02f009f0eba62207e81569c916e26ee584d12db49de6207e301e2affe971",
+    "packages/distribution/rust/src/timer.rs": "13fbe3480dc53016603f753e88ddf81d828d258f41395195b400f648e0c3fdc1",
     "packages/distribution/rust/src/uninstall.rs": "c33250178e8d5c098b1c23b6fafe8a7a6bdb9eaad3828bd1a5f7f091924701b8",
     "packages/distribution/rust/src/verify.rs": "a0e053f32e869fb375bdd6d39ae2d6d8a9e28e2e70ad0e91295dc928a5c8c670",
     "packages/distribution/rust/src/workspace.rs": "a93aa05a6eb8c66203c4d6b7cd7799dbabd25d058f3db54bae2512a32e04b336",
@@ -1282,7 +1282,7 @@
     "packages/session-host/rust/tests/typed_wake.rs": "9f03417697295d42ede5bbed593c172b3a7ad68dbb5e6f2035d236c5989a564e",
     "packages/supervision/rust/src/discussion_source.rs": "6e0593e924f46877d552f0c59734cd8162cdfb42d4475c1d1a0dd4f8d75a801a",
     "packages/supervision/rust/src/keeper.rs": "65e0dbd5a17cb4977f6d6096a352bbe22073f61915295c74c82ccc576a7943bb",
-    "packages/supervision/rust/src/land.rs": "0a9d1aae0dda9f6f36a7693316a3ce6f3fe95b9433960078273339f69616c850",
+    "packages/supervision/rust/src/land.rs": "d395941dea6f7711390d2ed8a2269773159c882c7d4f50557df0a49e0e035457",
     "packages/supervision/rust/src/lib.rs": "1191ae89f3c7df7176e5e0ced3708bcac57161f76528c3d287f53cddc5d5ff9c",
     "packages/supervision/rust/src/notify.rs": "2a8ce19013396e3a31c915a903c4762889cc3f902137279e6378c3deb84e8edd",
     "packages/supervision/rust/src/pending.rs": "adf414568921f22a44d163628e5cae9f1f9f51a5ccc06d8a8cdf931828784e6c",
@@ -1297,7 +1297,7 @@
     "packages/supervision/rust/tests/definitions.rs": "ba2413d05a98f33081de86984f535b4a8541cc26406829f1f41bcc13025290fc",
     "packages/supervision/rust/tests/discussion_source.rs": "1f198be4b562846985bc059d2ab1d053af7adbeceba41148d2f2ccadc72c9c73",
     "packages/supervision/rust/tests/keeper.rs": "9faa1846d836ccef32d3e067d007430a06cd37e0c953d58d0b3acecf584342dc",
-    "packages/supervision/rust/tests/land.rs": "c56ede12ab01cdd7f953fc1d98a2b7bc3f7129a4c544788929b91884b1fda178",
+    "packages/supervision/rust/tests/land.rs": "fcb0b13f51d9494c16412688cafcd70e4783617a60c516b1b93382bc868e3ece",
     "packages/supervision/rust/tests/portfolio.rs": "a6dc774168512913d143cf5fd2fd2d550d03cf274f0334f06e612ad65b492766",
     "packages/supervision/rust/tests/portfolio_verdict.rs": "5ef05b88053899f980d4381ffe0719ff96edff35ff5a3be345e81c40b9bce696",
     "packages/supervision/rust/tests/queue.rs": "6f849f994389fd3f506943fca4dc41de72fc5a5b87341bcdd51289c9a9e10342",
@@ -2427,14 +2427,14 @@
     },
     {
       "path": "apps/fgos/src/wiring/uninstall.rs",
-      "line": 1158,
+      "line": 1159,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"
     },
     {
       "path": "apps/fgos/src/wiring/uninstall.rs",
-      "line": 1803,
+      "line": 1804,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"
@@ -3063,7 +3063,7 @@
     },
     {
       "path": "packages/distribution/rust/src/timer.rs",
-      "line": 726,
+      "line": 743,
       "spawn": "Command::new <- packages/process/rust/src/spawn.rs:141",
       "binary": "(uncalled run_scheduler_call)",
       "class": "uncalled-wrapper"
