@@ -6,7 +6,7 @@ Branch `release-land-no-false-fail`, not landed. Land, `fgos release check` and 
 
 | # | Mark | Result | Evidence |
 |---|---|---|---|
-| 1 | core | NOT MET, open | `reports/holder-lock-round-13.md`: the 1033 phase 2 report proved no cause; 20/20 under load, but the warm-up run failed with the original symptom (about 20/21). Needs coordination-help to the owner of the holder-lock fix. |
+| 1 | core | Met | `reports/holder-lock-round-13.md` (2026-12-09): cause proven and fixed on main (`71bb95bc75`, `671344a489`, `packages/process/rust/src/platform/linux.rs` `classify_stat_error` reads ESRCH on a reaped pid as `Absent`); `cargo test -p fgos-holder-lock --test multiprocess` passed 21/21 (1 warm-up + 20 consecutive runs) under host load (1m 9.16–10.18, 5m 38.68–40.87, 15m 38.20–38.87). |
 | 2 | core -> debt-ok (owner agreed 2026-12-08) | Debt | `reports/git-timeout-cause.md`: not reproducible at host load 30-110 (0.15-2.6 s over 10 runs); a refusal already names its step. Row stays open for the next real occurrence. |
 | 3 | core | Met | `test/distribution/native-addon.test.mjs` already owned the virgin-directory proof; one retry assertion added (second stage into the emptied directory). Placed there, not in `release-tree.test.mjs`, to keep one owning proof. |
 | 4 | core | Met | commit `67ea5177e6`: `leftover_reports` retired; test `a_plan_land_that_turns_done_commits_only_the_named_paths_and_leaves_untracked_report_siblings_untracked` (retired: `a_plan_land_that_turns_done_lands_and_names_the_untracked_files_under_its_reports_only`). |
@@ -18,7 +18,7 @@ Branch `release-land-no-false-fail`, not landed. Land, `fgos release check` and 
 - `p-em5ihsb2mq`: done (`67ea5177e6`).
 - `p-mkhfs6wwbx`: done (`6eb2986d1c`).
 - `p-7ww4jlg745`: open, diagnosis and numbers recorded (`8b7a435363`).
-- `p-7pkr6ojufv`: open, evidence recorded (`15032c5f6e`).
+- `p-7pkr6ojufv`: done (`71bb95bc75`, `671344a489`; verified 21/21 in `reports/holder-lock-round-13.md`).
 
 Commit hashes are branch hashes and may change at land.
 
@@ -36,7 +36,6 @@ See the "Local results" section appended below.
 
 ## Unresolved
 
-- Holder-lock round 13 cause (criterion 1).
 - A shared cargo target dir between the main checkout and a worktree let a build in main hide this branch's `Host.scratch_roots` field until sources were touched; worth a row if it recurs.
 
 ## Local results
