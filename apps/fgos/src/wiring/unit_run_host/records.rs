@@ -276,6 +276,7 @@ fn attempt_json(attempt: &SettledAttempt) -> Value {
         "runName": attempt.run_name,
         "runResult": attempt.run_result,
         "outcome": attempt.outcome,
+        "supersedesRunId": attempt.supersedes_run_id,
     })
 }
 

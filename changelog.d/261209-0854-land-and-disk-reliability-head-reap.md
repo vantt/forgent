@@ -1,0 +1,1 @@
+- Fixed: a head's cargo build directory is created with the `CACHEDIR.TAG` marker cargo requires, and `fgos worktree targets --reap` removes the cargo directory of a closed head (no process uses it, nothing built within `cleanup.ttlDays`), marker or not; a budget trim of a directory with no marker now says `kept: no CACHEDIR.TAG` instead of reporting it within budget.

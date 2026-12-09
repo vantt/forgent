@@ -1,0 +1,1 @@
+- Changed: a release run waits behind a lead release check queued for the gate seat.

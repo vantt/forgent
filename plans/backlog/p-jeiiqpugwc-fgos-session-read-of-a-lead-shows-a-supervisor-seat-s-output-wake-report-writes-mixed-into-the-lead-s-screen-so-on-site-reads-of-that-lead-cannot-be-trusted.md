@@ -1,7 +1,7 @@
 ---
 id: p-jeiiqpugwc
 title: "`fgos session read` of a lead shows a supervisor seat's output (wake-report writes) mixed into the lead's screen, so on-site reads of that lead cannot be trusted"
-status: done
+status: proposed
 priority: P1
 area: supervision
 created: 2026-12-08
@@ -19,3 +19,5 @@ On 2026-12-08 01:17, 01:50 and 01:58 (+07), `fgos session read head:lead-forgent
 # Notes
 
 Seen by supervisor wakes 01:17 (noted, no action), 01:50 and 01:58. Both leads were live and busy; no action was taken on the mixed screen.
+
+Reopened 2026-12-09 by the supervisor: the closing land of plan 261208-1813-no-waiting-on-people (99d2896b55) set this row done, but that plan's reports/closing.md names it open debt. Commit df09e1085a added the two-pane read test; the writer that mixes another seat's output into a lead's pane was never found.

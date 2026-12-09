@@ -2,6 +2,7 @@
 type: plan
 title: Decision units carry their role fields, projected from the decision events
 status: done
+priority: P2
 owner: lead:DOCOS
 created: 2026-11-22
 ---
