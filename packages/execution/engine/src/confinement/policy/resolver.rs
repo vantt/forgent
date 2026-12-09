@@ -712,6 +712,13 @@ fn head_cargo_target_resource(
     {
         return None;
     }
+    // Cargo writes `CACHEDIR.TAG` only into a directory it creates, and `cargo clean --target-dir` refuses one without
+    // it, so the marker goes in here, also into a directory a rotated head left. The string is the standard 43-byte
+    // signature `fgos_distribution::targets::CACHEDIR_TAG_SIGNATURE` writes (no crate below both reaches them).
+    let tag = Path::new(&dir).join("CACHEDIR.TAG");
+    if !tag.is_file() {
+        let _ = fs::write(&tag, "Signature: 8a477f597d28d172789f06886806bc55");
+    }
     let mut res = mount(
         "head-cargo-target",
         format!("head-cargo-target:{key}"),
