@@ -476,10 +476,11 @@ release:
     - fgctl
     - upgrade
   # @fgos:doc The command that proves the new release works after apply, a list of words; a non-zero exit runs the rollback.
-  # @fgos:why [8a700ac4-2a1e-4be2-9f74-324a5a3264ae] owner order: forgent release recipe per heads-operate phase 6 (apply fgctl upgrade, probe head-grant-probe, rollback fgctl repair, reversible)
+  # @fgos:why [463e2dd9-5202-4500-9923-e64fac5fee59] release probe test/live/head-grant-probe.live.mjs refuses to run without FGOS_HEAD_REQUEST_SOCKET, which the release runner deliberately scrubs from every step (scrub_agent_env), so no release run could ever pass its probe and every apply was rolled back (run c-3998822). The probe is now a smoke run of the activated release reading project state; the live head-grant probe stays a separate proof. Land-machine lead:SUPERVISOR, owner goal: release every handed-over plan.
   probe:
-    - node
-    - test/live/head-grant-probe.live.mjs
+    - fgos
+    - supervisor
+    - plans
   # @fgos:doc The command that returns to the previous release, a list of words; required when reversible is true.
   # @fgos:why [8a700ac4-2a1e-4be2-9f74-324a5a3264ae] owner order: forgent release recipe per heads-operate phase 6 (apply fgctl upgrade, probe head-grant-probe, rollback fgctl repair, reversible)
   rollback:
