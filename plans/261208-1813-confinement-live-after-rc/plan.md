@@ -1,7 +1,9 @@
 ---
 contract: plan-v1
 title: "Confinement live after-table: prove the confinement-to-Rust claims inside confined heads on the first activated rc that contains 180703e57d"
-status: draft
+status: running
+lead: head:lead-forgent-261208-1813-confinement
+base: 46267d50555d1db7449d1ad00c4060a6c49f1d57
 priority: P1
 blockedBy: []
 footprint:
@@ -84,10 +86,10 @@ both heads, and the two-peer spike has a LIVE answer. The after table in
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Gate: rc activated and contains the branch](phase-01-gate-rc-active.md) | - | plans/261208-1813-confinement-live-after-rc/reports/activation.md | 1 | parked |
-| 2 | [Live rows in the confined supervisor](phase-02-live-rows-supervisor.md) | 1 | plans/261208-1813-confinement-live-after-rc/reports/probe-supervisor.json, plans/261208-1813-confinement-live-after-rc/reports/live-rows-supervisor.md | 2 | draft |
-| 3 | [Live rows in the confined secretary](phase-03-live-rows-secretary.md) | 1 | plans/261208-1813-confinement-live-after-rc/reports/probe-secretary.json, plans/261208-1813-confinement-live-after-rc/reports/live-rows-secretary.md | 2 | draft |
-| 4 | [Two-peer spike, after table and close](phase-04-spike-after-table-close.md) | 2, 3 | plans/261208-1813-confinement-live-after-rc/reports/two-peer-spike.md, plans/261124-1853-confinement-to-rust/reports/integration.md, plans/backlog/p-dtvtgigpcf-*.md, plans/backlog/p-mle4cta4rt-*.md | 3 | draft |
+| 1 | [Gate: rc activated and contains the branch](phase-01-gate-rc-active.md) | - | plans/261208-1813-confinement-live-after-rc/reports/activation.md | 1 | done |
+| 2 | [Live rows in the confined supervisor](phase-02-live-rows-supervisor.md) | 1 | plans/261208-1813-confinement-live-after-rc/reports/probe-supervisor.json, plans/261208-1813-confinement-live-after-rc/reports/live-rows-supervisor.md | 2 | parked |
+| 3 | [Live rows in the confined secretary](phase-03-live-rows-secretary.md) | 1 | plans/261208-1813-confinement-live-after-rc/reports/probe-secretary.json, plans/261208-1813-confinement-live-after-rc/reports/live-rows-secretary.md | 2 | parked |
+| 4 | [Two-peer spike, after table and close](phase-04-spike-after-table-close.md) | 2, 3 | plans/261208-1813-confinement-live-after-rc/reports/two-peer-spike.md, plans/261124-1853-confinement-to-rust/reports/integration.md, plans/backlog/p-dtvtgigpcf-*.md, plans/backlog/p-mle4cta4rt-*.md | 3 | parked |
 
 Contract reading: required keys and sections are present, every phase sits in a later wave than its dependencies, and
 phases 2 and 3 (one wave) have disjoint footprints; `fgos resource-check --plan` and the check script confirm it.

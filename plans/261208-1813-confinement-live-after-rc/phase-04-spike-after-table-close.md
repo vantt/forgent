@@ -1,5 +1,7 @@
 # Phase 4: Two-peer spike, after table and close
 
+Parked: rows ran; core criteria 2-4 unmet (npm smoke EROFS in the cage, probe gaps, reverse mail not sent): close as named debt or wait for p-sqoycz664j; lifts: q-wq56vloqrf
+
 Capability: `code:test` (live spike), then documentation of results.
 
 ## Inputs
