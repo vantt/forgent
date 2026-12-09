@@ -39,3 +39,14 @@ either an interactive `/login` there or a token env var. That is an owner choice
 **Stays open.** Its Done-when (a peers-granted head under `--unshare-pid` lists peers alive and SendMessage arrives both
 ways) is not met: the CODE evidence (pid checks by `kill(2)`/SO_PEERCRED, `unreachable-namespace` still present in
 2.1.339) says it still fails, and this run produced no LIVE result against it.
+
+## Attempt on the host with the two real logins (2026-12-09 08:55, not a valid result)
+
+A ran on the host with `CLAUDE_CONFIG_DIR=~/.fgos/private/claude-vantt`, B under `bwrap … --unshare-pid` with
+`CLAUDE_CONFIG_DIR=~/.fgos/private/claude-tetcu`, shared temp `XDG_RUNTIME_DIR`. B's ListAgents returned four sessions of
+the claude-tetcu registry (the owner's own live sessions), never A, because the two config dirs have separate `sessions`
+directories. So the run did not isolate the pair, and A's absence says nothing about `--unshare-pid`. Worse, B's
+SendMessage ("spike ping from B") was delivered to a real session of the owner (forgent-71). The run was stopped after
+this variant; the without-`--unshare-pid` variant was not run. Both tmux sessions were killed and the temp dir removed.
+A valid run needs one throwaway `CLAUDE_CONFIG_DIR` pair that is logged in (interactive `/login` in each); `p-oqs75qwyco`
+stays open.
