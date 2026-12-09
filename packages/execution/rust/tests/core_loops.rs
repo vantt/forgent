@@ -727,8 +727,13 @@ fn classified(run_id: &str, exec: &str, verdict: &str, failure: Value) -> Value 
 fn attempt_of(assignment: &str, run_name: &str, run_result: Value, outcome: &str) -> Value {
     json!({
         "assignmentId": assignment, "runName": run_name, "fallbackNo": 0,
-        "runResult": run_result, "outcome": outcome,
+        "runResult": run_result, "outcome": outcome, "supersedesRunId": null,
     })
+}
+
+fn resumed(mut attempt: Value, predecessor: &str) -> Value {
+    attempt["supersedesRunId"] = json!(predecessor);
+    attempt
 }
 
 #[test]
@@ -748,11 +753,30 @@ fn a_unit_summary_attempt_carries_the_failure_category_and_reason_of_its_run_res
         ),
         "execution-failure",
     );
-    let passed = attempt_of(
-        assignment,
-        "02",
-        classified("run-02", "completed", "pass", Value::Null),
-        "pass",
+    // The second attempt resumed run-02, which never settled, so its predecessor is not an attempt in the list;
+    // it failed too, after the first.
+    let failed_again = resumed(
+        attempt_of(
+            assignment,
+            "03",
+            classified(
+                "run-03",
+                "failed",
+                "inconclusive",
+                json!({ "family": "resource", "code": "exec-failed" }),
+            ),
+            "execution-failure",
+        ),
+        "run-02",
+    );
+    let passed = resumed(
+        attempt_of(
+            assignment,
+            "04",
+            classified("run-04", "completed", "pass", Value::Null),
+            "pass",
+        ),
+        "run-03",
     );
     let record = json!({
         "unit": { "id": "u", "objective": "x", "capability": "code:implement" },
@@ -767,7 +791,7 @@ fn a_unit_summary_attempt_carries_the_failure_category_and_reason_of_its_run_res
     });
     let raw_seats = vec![json!({
         "seat": "producer", "round": 1,
-        "attempts": [failed.clone(), passed.clone()], "final": passed,
+        "attempts": [failed.clone(), failed_again.clone(), passed.clone()], "final": passed,
     })];
     let summary = unit_record::build_unit_summary(&SummaryInput {
         record: &record,
@@ -786,12 +810,19 @@ fn a_unit_summary_attempt_carries_the_failure_category_and_reason_of_its_run_res
         attempts[0].get("rerunOf").is_none() && attempts[0].get("rerunKind").is_none(),
         "a first run of an assignment re-runs nothing"
     );
-    assert_eq!(attempts[1]["category"], "ok");
-    assert_eq!(attempts[1]["reason"], "completed-pass");
-    assert_eq!(attempts[1]["rerunOf"], "run-01");
-    assert_eq!(attempts[1]["rerunKind"], "resume");
+    assert_eq!(attempts[1]["category"], "infra");
+    assert_eq!(attempts[1]["reason"], "infra-exec-failed");
     assert_eq!(
-        summary["seats"][0]["final"]["rerunOf"], "run-01",
+        attempts[1]["rerunOf"], "run-02",
+        "the predecessor is the run the attempt records, even though it never settled"
+    );
+    assert_eq!(attempts[1]["rerunKind"], "resume");
+    assert_eq!(attempts[2]["category"], "ok");
+    assert_eq!(attempts[2]["reason"], "completed-pass");
+    assert_eq!(attempts[2]["rerunOf"], "run-03");
+    assert_eq!(attempts[2]["rerunKind"], "resume");
+    assert_eq!(
+        summary["seats"][0]["final"]["rerunOf"], "run-03",
         "the final selection carries the same mark as its attempt"
     );
 }
