@@ -348,8 +348,10 @@ pub(crate) fn trim_land_target(main: &Path) -> Value {
     if !dirs.iter().any(|dir| dir.is_dir()) {
         return Value::Null;
     }
-    // Every land gate builds into the land target while its branch's merge slot is held, so holding the slot here
-    // (without waiting) keeps the trim from removing an output a gate in flight uses.
+    // The slot protects a paths land: its gates still build into the land build root while the branch's merge slot
+    // is held, so holding the slot here (without waiting) keeps the trim from removing an output such a gate in
+    // flight uses. Branch-land gates run outside the slot and build into per-candidate directories below the
+    // level the trim lists (`<root>/<profile>/<kind>`), so the trim never reaches them.
     let _slot = match hold_land_slot(main) {
         Ok(slot) => slot,
         Err(state) => return json!({"state": state}),
