@@ -50,3 +50,25 @@ SendMessage ("spike ping from B") was delivered to a real session of the owner (
 this variant; the without-`--unshare-pid` variant was not run. Both tmux sessions were killed and the temp dir removed.
 A valid run needs one throwaway `CLAUDE_CONFIG_DIR` pair that is logged in (interactive `/login` in each); `p-oqs75qwyco`
 stays open.
+
+## Valid run (2026-12-09 09:50-09:56): LIVE result, Claude Code 2.1.340
+
+Setup: throwaway `CLAUDE_CONFIG_DIR` pair `/tmp/spike-pair/a` (host, login vantt) and `/tmp/spike-pair/b` (login tetcu),
+shared `XDG_RUNTIME_DIR=/tmp/spike-pair/run`, and one shared `sessions` directory (`b/sessions` is a symlink to
+`a/sessions`; with separate directories the two never see each other even in the same pid namespace, which made the
+first control run invalid). B ran as `bwrap --ro-bind / / --dev /dev --proc /proc --bind <T> <T> --bind ~/.cache ~/.cache`.
+Each variant ran once; the real `~/.claude/sessions` listing was identical before and after.
+
+| Variant | B's registry record | ListAgents from B | SendMessage B to A |
+|---|---|---|---|
+| without `--unshare-pid` | pid 2099580-class host pid, same `pidDomain` as A (`pid:[4026531836]`) | A listed, idle | success; A replied |
+| with `--unshare-pid` | `pid: 2`, `pidDomain` `pid:[4026534521]` (differs from A's `[4026531836]`) | A listed, idle | success; A replied "cross-session channel works" |
+
+Verdict: **LIVE contradicts the CODE prediction** of `cage-pid-namespace-spike.md`. On 2.1.340 a session in its own pid
+namespace still lists the host peer and the message round trip works both ways, although the `unreachable-namespace`
+string is still in the bundle (count 4). Caveats: the setup shares one `sessions` directory and one runtime dir, and A is
+a plain host session, not a peers-granted head started by the fgOS driver. Whether `p-oqs75qwyco` can close is the
+owner's call: its Done-when (a peers-granted head under `--unshare-pid` lists peers alive and messages arrive both ways)
+holds in this setup, but should be re-run with the real peers head launch before closing.
+
+Cleanup: `.credentials.json` of both throwaway dirs removed; the owner removes the rest of `/tmp/spike-pair`.
