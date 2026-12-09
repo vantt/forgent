@@ -20,3 +20,5 @@ Owner report (2026-10-16): `--fix` hangs, and has damaged configs that were work
 Migrated from the legacy backlog table. Original status: proposed.
 
 2026-12-08: progress on `stabilize-install-and-other-projects/w1` (2581ea32ec, 7ddad70fe4, d45810653b): `fgos doctor --fix --dry-run` lists the fixes and writes nothing (the bridge calls no Node fix on a dry run), a hook or config rewrite keeps a timestamped backup, and a file that does not parse is reported with file, line and column and left untouched. Remains open: key-level minimal edits and golden tests on real config samples, a per-fix time limit, and dry-run coverage of the Node-judged fixes.
+
+2026-12-09, plan 261205-1709-stabilize-install-and-other-projects: Progress: `fgos doctor --fix --dry-run`, a timestamped backup of every file a Rust fix rewrites, and file:line:column on a parse failure (2581ea32ec, c5a44b1fb0, d45810653b). Open: key-level minimal edits and golden samples, a per-fix time limit, dry run for the 13 Node-judged rows and 1 Node fix (moving them to Rust). Gate green: `c-23790-1796780005420` on main `2c9a355890`.

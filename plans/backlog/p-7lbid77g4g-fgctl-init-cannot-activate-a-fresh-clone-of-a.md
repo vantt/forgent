@@ -20,3 +20,5 @@ A fresh clone of a project that uses fgOS activates with `fgctl init` (with and 
 Migrated from the legacy backlog table. Original status: proposed.
 
 2026-12-08: progress on `stabilize-install-and-other-projects/w1` (2e5d211fc7, 6da15314ed): `test/rust-host/fgctl-init.test.mjs` now clones a project already on fgOS and activates the clone with `fgctl init --from <staged release>`. Remains open: a plain `fgctl init` in a clone needs the pin's `releaseVersion` to name a downloadable release (owner decision), and `fgctl init` writes no ignore rules for machine-local `.fgos` paths, so the test supplies them.
+
+2026-12-09, plan 261205-1709-stabilize-install-and-other-projects: Progress: `test/rust-host/fgctl-init.test.mjs` activates a fresh clone with `fgctl init --from <staged release>` (2e5d211fc7, 6da15314ed). Open: how the pin's `releaseVersion` names a downloadable release for a plain init in a clone (owner); `fgctl init` writes no ignore rules for machine-local `.fgos` paths. Gate green: `c-23790-1796780005420` on main `2c9a355890`.

@@ -20,3 +20,5 @@ Each fault has a cause and a fix or a decision: (a) the documented build path pi
 Migrated from the legacy backlog table. Original status: proposed.
 
 2026-12-08: progress on `stabilize-install-and-other-projects/w1` (d17ff9760d, c402f5043d): faults (b), (c) and (d) are fixed or written down (the config spec states that a file writing `executors.<id>.invocations` replaces the whole list; `executor-family-unique` names the legacy executor to fold; the `unexpected-shape` refresh notice prints once per account). Remains open: (a) the toolchain pin outside a worktree and (e) the default pick through agy-herdr; both need a design-lap session.
+
+2026-12-09, plan 261205-1709-stabilize-install-and-other-projects: Progress: faults (b), (c), (d) fixed or written down: `unexpected-shape` reported once (`lease.rs`), the legacy executor named in `checks.rs`, invocation-list merging stated in `docs/platform/config/spec.md` (d17ff9760d, c402f5043d). Open: (a) toolchain pin outside a worktree and (e) default pick through agy-herdr, both need a design-lap session. Gate green: `c-23790-1796780005420` on main `2c9a355890`.
