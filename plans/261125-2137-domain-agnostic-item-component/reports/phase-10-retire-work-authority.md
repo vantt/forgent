@@ -76,3 +76,10 @@ The plan assigns this host step to the lead (`fgos supervisor raise --kind coord
 - `test/cli/fgos-read-2|3|4`, `fgos-intake-3`, `fgos-manifest`, `subcommand-flag-drift`, `test/direct/fgos-edit`, `fgos-merge`: 185 tests, 184 pass, 1 fail (item 2 above); the manifest drift failures of item 1 appear in a separate run of `fgos-manifest` and `command-routes`.
 - `test/cli/fgos-read-5`, `fgos-claim`, `test/intake/discovery`, `test/event-store/verbs`, `test/architecture`: 173 tests, 144 pass, 29 fail. All 29 failures are in `test/architecture.test.mjs` door-check tests (for example `door row "decide a dispatch" exists`); they name door rows that this phase does not touch, so I judge them unrelated to it, but I did not run the file on an untouched tree to prove it.
 - Not run: the full `npm test` and `cargo test --workspace` (the full gate belongs to phase 16).
+
+## Second unit
+
+- (a) src/verbs/state/edit.mjs: kept the uncommitted removal of the --goal-tier flag. No test in test/state, test/cli or src/state references it (grep goal-tier, goalTier, goal_tier: none). test/direct left alone.
+- (b) store-declaration-vectors.json: removed the two goal rows. envelope/version.json: goal removed from the verb lists; regenerated via writeVectors in test/rust-host/generate-vectors.mjs (projects the live registry), so compact_hash_input, data_hash and envelope_bytes agree. No other envelope vector changed.
+- (c) components.yaml row work-item: dropped aliases "vòng đời công việc" and "Work Lifecycle Engine"; owns now lists identity/status/stage, structured item facts as Event Store events, the fgos backlog door and view/queries, refs, questions/human gates; claim and return lifecycle plus lifecycle verbs and the retired Work item store moved to mustNotOwn. fgos authority render not run, as instructed.
+- Tests: node scripts/run-tests.mjs test/cli/fgos-manifest.test.mjs test/rust-host/envelope-contract.test.mjs test/state/work.test.mjs: 170 pass, 0 fail, including "store declarations resolve every shared vector row" and the envelope drift guard. Not run: test/architecture.test.mjs, so the components.yaml edit is not checked against it.

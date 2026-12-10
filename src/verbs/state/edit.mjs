@@ -115,9 +115,6 @@ export function parseEditFlags(flags, { id, dir, cwd = process.cwd(), repoRoot }
   if (flags['docs-ref'] !== undefined) {
     patch.docsRef = optionalField(flags['docs-ref'], 'edit --docs-ref requires a non-empty path.');
   }
-  if (flags['goal-tier'] !== undefined) {
-    patch.goalTier = optionalField(flags['goal-tier'], "edit --goal-tier requires a value ('mvp' or 'milestone').");
-  }
   if (flags['merge-after'] !== undefined) {
     patch.mergeAfter = parseListFlag(flags['merge-after']);
   }
