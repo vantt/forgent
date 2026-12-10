@@ -707,6 +707,7 @@
       "id": "outside-instruction-text",
       "description": "read-only pointer: instruction text other tools wrote into a file an agent CLI reads whole is held by the context engine; N outside units not held means run fgos init (a warning, never a failure)",
       "owner": "rust:packaging",
+      "scope": "machine",
       "pointer": true
     },
     {
