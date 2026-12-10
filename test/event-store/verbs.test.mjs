@@ -138,6 +138,9 @@ test('rebuild resolves shipped consumer contracts, preserves caches until consum
   const f = fixture(t); append(f.store, [{}]);
   const payload = path.join(f.temp, 'payload');
   fs.cpSync(path.join(root, 'src'), path.join(payload, 'src'), { recursive: true });
+  const vocab = 'packages/work-item/contracts/work-item-vocabulary.v2.json';
+  fs.mkdirSync(path.dirname(path.join(payload, vocab)), { recursive: true });
+  fs.copyFileSync(path.join(root, vocab), path.join(payload, vocab));
   const contracts = path.join(payload, 'packages/event-store/contracts'); fs.mkdirSync(contracts, { recursive: true });
   fs.writeFileSync(path.join(contracts, 'example.json'), JSON.stringify({ v: 1, types: [{ type: 'work.add', domain: 'work', schemaVersion: 1, scope: 'project', sealOnWrite: false }] }));
   const entries = ['first', 'second'].map(id => ({ id, contractFile: 'packages/event-store/contracts/example.json', cachePath: `.fgos/cache/${id}.json`, rebuildModule: `src/example-${id}.mjs` }));
