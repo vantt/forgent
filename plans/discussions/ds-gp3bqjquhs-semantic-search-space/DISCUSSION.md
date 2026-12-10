@@ -73,11 +73,11 @@ Tái dùng: model dir và doctor fix chung; luật "một pin hai crate"; cách 
 | # | Điểm | Trạng thái | Chặn |
 |---|---|---|---|
 | U1 | Nơi khai báo registry (q-lt67lzxqcw) | mở; tạm A (mô hình authority) | task khai báo |
-| U2 | Truy vấn xuyên space ((id: `fgos questions list`, ref #Q)) | mở; tạm A (cấm) | không chặn |
-| U3 | Đo trước hay dựng trước ((id: `fgos questions list`, ref #Q)) | mở; tạm đo trước | thứ tự |
-| U4 | Tên/tầng component ((id: `fgos questions list`, ref #Q)) | mở; tạm T0-native `semantic-search` | lệnh declare |
-| U5 | Ngưỡng riêng mỗi space ((id: `fgos questions list`, ref #Q)) | mở; tạm A, rows provisional 0.93 | gỡ ghép nối |
-| U6 | Hàng authority thành note ((id: `fgos questions list`, ref #Q)) | mở; tạm A, chỉ khi đo có lợi | chỉ space authority |
+| U2 | Truy vấn xuyên space (q-oploahyhep) | mở; tạm A (cấm) | không chặn |
+| U3 | Đo trước hay dựng trước (q-yi4a7tdsmv) | mở; tạm đo trước | thứ tự |
+| U4 | Tên/tầng component (q-ptc7phxteh) | mở; tạm T0-native `semantic-search` | lệnh declare |
+| U5 | Ngưỡng riêng mỗi space (q-3pvpogzsq3) | mở; tạm A, rows provisional 0.93 | gỡ ghép nối |
+| U6 | Hàng authority thành note (q-ol56udorsr) | mở; tạm A, chỉ khi đo có lợi | chỉ space authority |
 | U7 | Crate chung phải hỗ trợ worker ngoài và thread mà không rò ra ngoài | rủi ro thiết kế, planner xử lý; cần một cổng "kiểu worker" trong khai báo | task crate |
 | U8 | Kiểm lại F12 ở tag v0.7.1 | việc nhỏ cho planner/đo | Q6 |
 
@@ -90,6 +90,7 @@ Tái dùng: model dir và doctor fix chung; luật "một pin hai crate"; cách 
 ## 5. Q&A log
 
 - 2026-12-10 17:0x (Asia/Saigon), vòng 1. Shaper đọc: reading-map không cần (nguồn đã đủ chỉ rõ), hai spec, store.rs, pkm.rs, locate.rs, p-peokivdmox, kế hoạch 261130, lịch sử git của `nearest_rows`. Đặt sáu câu hỏi vào sổ owner (xem §1). Chưa có trả lời.
+- 2026-12-10 17:1x, head session khởi động: sáu câu vẫn open, chưa có trả lời; sửa bảng U2-U6 cho đúng q- id. Không có vòng mới.
 
 ## 6. Thiết kế đã chốt {#design}
 
