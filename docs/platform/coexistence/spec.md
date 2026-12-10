@@ -64,7 +64,7 @@ fgOS chuyển ra, giữ nguyên từng byte và chọn nạp theo persona (xem
 liên quan gì tới nhạc trưởng của phiên host.
 
 Với text hướng dẫn, fgOS chuyển khối của tool khác ra khỏi các file mà agent CLI đọc nguyên văn và giữ chúng không đổi
-(ds-2la64d7syu D1). Vẫn không bao giờ tiêm điều phối vào phiên của harness khác.
+(ds-2la64d7syu). Vẫn không bao giờ tiêm điều phối vào phiên của harness khác.
 
 ## Nhường-nhịn lúc init (marker detection)
 

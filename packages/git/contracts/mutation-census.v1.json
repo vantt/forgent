@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "d39e5d6bc6153faf6c443d49af8538822fe09c01ed2b0312251920137352fca6",
+  "payloadDigest": "acdfddb8fa2a2a83b4ca9e49da911224aa7a66ca60abe47b4a37116e30c9ae7c",
   "files": {
     ".githooks/pre-commit": "d8422a4ae9940f3a245a465483cfdbe73a679b66447de11ab034c312c2d4a77f",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -61,7 +61,7 @@
     "apps/fgos/src/wiring/doctor/holder_lock.rs": "2a6d8f4513a042d4178cad1942782b63b4445ae558b6018dcdc8c93c80dfaff6",
     "apps/fgos/src/wiring/doctor/identity.rs": "160351e3f3388c98d670e73ec3cc9a3a30bbe11fcc850ee04ce81cf0e4144fa3",
     "apps/fgos/src/wiring/doctor/mailbox.rs": "328e3009703fa440c8878b8e39240efef4b6a0403b1b447c27d2a8ddc1bacbe8",
-    "apps/fgos/src/wiring/doctor/mod.rs": "29a0059571add45dcd561b0eaa1decdea917603e6996a8cfc46d667b1392ed89",
+    "apps/fgos/src/wiring/doctor/mod.rs": "044343aedc6332862ac30e6ed6e595326fad6026ae4e0be50eb58a5837f7509a",
     "apps/fgos/src/wiring/doctor/observe.rs": "a91f721e558e5378a5bc305c8aaf617b2859fe3234088e66bcc20df06ae0741c",
     "apps/fgos/src/wiring/doctor/packaging.rs": "6775fccf899e4bb747593698399e717158d1d7a8c0ace516d3a40f7bab3c9750",
     "apps/fgos/src/wiring/doctor/run_supervisor.rs": "aff979d145c3d21520bc561ab9a87cb62ab3ef9d5a524bb8ff952932e5aeeb6e",
@@ -103,7 +103,7 @@
     "apps/fgos/src/wiring/observe_sources/plan_history.rs": "38cec91849c282960311c3f851e99ec50608ff253de753a798c3af79d03fb185",
     "apps/fgos/src/wiring/observe_sources/plan_text.rs": "a71317e73180193a53d3e7f9b4b19ad18aef8c989a6e8981ba41108e1b1438c3",
     "apps/fgos/src/wiring/observe_sources/tests/mod.rs": "f4c938298f52c24132acbec8186c89a1115c922c234e0b07bb463f5aea231c22",
-    "apps/fgos/src/wiring/outside_text.rs": "162ee043e94730853b8fadce01ef4959fcb998d10b7f300340ee3940015ac351",
+    "apps/fgos/src/wiring/outside_text.rs": "f81cf94bd494850268e1ba0bf42cd805ebc33f810e79c327a022d512749405e4",
     "apps/fgos/src/wiring/portfolio.rs": "1f318753ce6c05545811d23ad8b498673122c4f3980a3fa453a7fc0bc5e616bd",
     "apps/fgos/src/wiring/questions.rs": "cb1061edcf1351f1ca4657d680cbb71b16681684d291fc43918de23d1b8d87f1",
     "apps/fgos/src/wiring/questions_hook.rs": "4057833310d67c25cb508a2ee1dd46b334e23838df408b53058b22b29e98f304",
@@ -112,13 +112,13 @@
     "apps/fgos/src/wiring/run.rs": "bbcba49972b6952c575e0b37a8b3cba7db1f3b71b5e74032f148d6e27d3137de",
     "apps/fgos/src/wiring/run_dirs.rs": "eeeb494ebed2149dd9956c71af243556af1d91d65c067ed31d2a3f357bcb060c",
     "apps/fgos/src/wiring/seat_binding.rs": "1c4a0d6388dd7df7a3f57c29d99b9a3d7437008f8870890394ac186294a50c67",
-    "apps/fgos/src/wiring/session_rotation_hook.rs": "a8ff3bb68ce908a404c4f67a667af4e71ac700dfc31b87ef1a209eb96d512026",
+    "apps/fgos/src/wiring/session_rotation_hook.rs": "c26f4322b9cf05d54372c1460753caac4adf8177d2910568a786d4ae86b218b9",
     "apps/fgos/src/wiring/session_rotation_hook_unsupported.rs": "a02dbd8ee5af50c05f69b4aabbd5c4c4cbe36e0fe261e463997abd04176e4c4a",
     "apps/fgos/src/wiring/session_write_publish.rs": "9e3752d4d594a22233cd6f65079ffc42e4c9a31b90f28265c0449575a5fb404d",
     "apps/fgos/src/wiring/start_context.rs": "0ba25edc278494ef0f8b051078ee4b1ed9632eb26184b3bcab83f9ef36744a16",
-    "apps/fgos/src/wiring/start_context/outside.rs": "e2d6f0820eaecf13be9b5c3e3443943bb9da6ed111188c2aacb3d72b5cc25ff3",
+    "apps/fgos/src/wiring/start_context/outside.rs": "d5a5a8a7b11ac68bd9c8b91db541845f3bb1cdd57938698a0683d5a7feca5779",
     "apps/fgos/src/wiring/start_context/table.rs": "2939b49101faa0eab3a362d6b19ef531ac20e21dacd0441ab07df5ee83a92686",
-    "apps/fgos/src/wiring/supervision.rs": "ed4b0a8f8a243eeecbb464d27a69c5e9bf5bce9e4fbce9c9806d4aa1460be7d1",
+    "apps/fgos/src/wiring/supervision.rs": "5dd333279c5145406f83563819256db9bf20d9a1c992a1cd0d10498765e77b72",
     "apps/fgos/src/wiring/terminal_route.rs": "e29a3ec670db995fbf7a3e00c70ed8bf3870fd772f298a01ebe9e4198096aed0",
     "apps/fgos/src/wiring/terminal_tabs.rs": "a519a4903b296a3f6bfd486f41ea93d1ceb1489c28a4e6dc6dcfe03223ce3130",
     "apps/fgos/src/wiring/uninstall.rs": "759bc79af683997d6106edc8ecc8a4bfc325f1fc05a617c453b11cc9a19d45ab",
@@ -155,7 +155,7 @@
     "apps/fgos/tests/mailbox_routes.rs": "1a903c4d60b5f9bcc0260f5bda0c1d67b775854f23ee1bfe686bc0eec2cdc2c4",
     "apps/fgos/tests/mailbox_sync_child.rs": "047e70662085d6f91fa786c9000eb494711f610d37cd63a24f29dc884116763d",
     "apps/fgos/tests/migrate_portfolio.rs": "639efdec0264e16509e760d0d7e22f20d067fcae3331948c9b27ab519b7fd1ad",
-    "apps/fgos/tests/outside_text.rs": "9662a36cc551b174cb0c6b27f5275f968a4679d0b437462a6ddd62250fc260ca",
+    "apps/fgos/tests/outside_text.rs": "c0422c40b2861f8b66810b42a6d6c85b11d130899705156bb5c4b05dbf1fc3c9",
     "apps/fgos/tests/portfolio_check.rs": "a33d25fbf72323a35f63fd168f19d54f40fbba3f1859dca3cca961686f538faf",
     "apps/fgos/tests/questions_head.rs": "5a3d8f4816b24847574a63e68d7d6441bbd0aa159053e042afdc021ef2ce1cea",
     "apps/fgos/tests/questions_hook.rs": "0a7df1df2b161b36fb53e74d73c64cbd6b06df240cf2be73be8d8aac5459b61f",
@@ -1686,8 +1686,9 @@
     "src/setup/checks.mjs": "3b193399b45a62f7372cde5c6a771a963b3d9f42ecaf9a0d2d6549f6d82434ce",
     "src/setup/doctor-bridge.mjs": "816281c03d80ca4634f997cf8267726b1da06e009008ac88eaaa13d84bd0f315",
     "src/setup/git-hooks.mjs": "4a85ffcf4b6a9da44e620bf4cf340a37642f74701f300c5840546958b6525195",
-    "src/setup/instruction-projections.mjs": "80fbd36a07d376e2b2586303dbe4e3d75a17239d2be100b38734d99959670b51",
+    "src/setup/instruction-projections.mjs": "27f1b2e616455c6bb9540a5d0bb1318c228c210b157b5c859da63d97f4c6be1e",
     "src/setup/mailbox-limits.mjs": "b8ed2c018a71ee1a06582ea90c7a73ec1a7ebe29e3d931f9a2ba89108a763323",
+    "src/setup/outside-labels.mjs": "13a9034fc2addf33723fcde6132186460c152a6e8c0f458a27ce82a75353047d",
     "src/setup/registrations.mjs": "88edc27165f4468a75a647a91812e91e44ad69126abc9ab1947deb1c95472f22",
     "src/setup/seat-binding-checks.mjs": "caf11494333872b9b2e6c516bb5b84e44824e7a9aacbcdd6c0b42d7de2393085",
     "src/setup/skill-wrappers.mjs": "daade1293b6ef3ffd02ad796ccceb5bf5f42ebee85a248b2314a2811892eb742",
@@ -2478,7 +2479,7 @@
     },
     {
       "path": "apps/fgos/src/wiring/supervision.rs",
-      "line": 6550,
+      "line": 6558,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"
@@ -2821,7 +2822,7 @@
     },
     {
       "path": "apps/fgos/tests/outside_text.rs",
-      "line": 441,
+      "line": 442,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"
@@ -5272,8 +5273,22 @@
     },
     {
       "path": "src/setup/instruction-projections.mjs",
-      "line": 153,
+      "line": 154,
       "spawn": "spawnSync",
+      "binary": "(env FGOS_HOST_BIN)",
+      "class": "configured-binary"
+    },
+    {
+      "path": "src/setup/outside-labels.mjs",
+      "line": 170,
+      "spawn": "spawnHost -> src/setup/outside-labels.mjs:53",
+      "binary": "(env FGOS_HOST_BIN)",
+      "class": "configured-binary"
+    },
+    {
+      "path": "src/setup/outside-labels.mjs",
+      "line": 178,
+      "spawn": "labelOne -> src/setup/outside-labels.mjs:134",
       "binary": "(env FGOS_HOST_BIN)",
       "class": "configured-binary"
     },
