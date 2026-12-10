@@ -116,7 +116,9 @@ impl WidenLedger {
 /// `-p <package>` for each crate owning a changed `.rs` or `Cargo.toml` file, sorted and deduplicated.
 /// The package name is read from the nearest `Cargo.toml` above the file (inside `root`), never guessed
 /// from the path; a file with no such manifest, or a manifest with no package name, names no crate.
+/// A crate the root manifest lists under `exclude` is not a workspace package, so `-p` cannot name it.
 fn changed_crates(root: &Path, changed: &[String]) -> Vec<String> {
+    let excluded = excluded_workspace_paths(root);
     let mut names = BTreeSet::new();
     for path in changed {
         if !(path.ends_with(".rs") || path.ends_with("Cargo.toml")) {
@@ -126,11 +128,13 @@ fn changed_crates(root: &Path, changed: &[String]) -> Vec<String> {
         while let Some(d) = dir {
             let manifest = root.join(d).join("Cargo.toml");
             if manifest.is_file() {
-                if let Some(name) = std::fs::read_to_string(&manifest)
-                    .ok()
-                    .and_then(|t| package_name(&t))
-                {
-                    names.insert(name);
+                if !excluded.iter().any(|e| d.starts_with(e)) {
+                    if let Some(name) = std::fs::read_to_string(&manifest)
+                        .ok()
+                        .and_then(|t| package_name(&t))
+                    {
+                        names.insert(name);
+                    }
                 }
                 break;
             }
@@ -141,6 +145,31 @@ fn changed_crates(root: &Path, changed: &[String]) -> Vec<String> {
         .into_iter()
         .map(|n| format!("-p {}", shell_quote(&n)))
         .collect()
+}
+
+/// The paths the root manifest lists in its `exclude` array, relative to `root`.
+fn excluded_workspace_paths(root: &Path) -> Vec<PathBuf> {
+    let Ok(text) = std::fs::read_to_string(root.join("Cargo.toml")) else {
+        return Vec::new();
+    };
+    let mut paths = Vec::new();
+    let mut inside = false;
+    for line in text.lines() {
+        let line = line.split('#').next().unwrap_or("").trim();
+        if !inside {
+            match line.strip_prefix("exclude") {
+                Some(rest) if rest.trim_start().starts_with('=') => inside = true,
+                _ => continue,
+            }
+        }
+        for part in line.split('"').skip(1).step_by(2) {
+            paths.push(PathBuf::from(part));
+        }
+        if line.contains(']') {
+            inside = false;
+        }
+    }
+    paths
 }
 
 /// The `name` key of the `[package]` table of a manifest.

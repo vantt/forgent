@@ -1124,6 +1124,28 @@ fn a_land_changing_one_crate_renders_its_package_name_from_its_manifest() {
 }
 
 #[test]
+fn a_crate_the_root_manifest_excludes_from_the_workspace_is_not_named_to_the_crate_gate() {
+    let f = Fixture::new();
+    f.topic(
+        "topic",
+        &[
+            (
+                "Cargo.toml",
+                "[workspace]\nmembers = [\"member\"]\nexclude = [\n    \"outside\", # not a member\n]\n",
+            ),
+            ("member/Cargo.toml", "[package]\nname = \"member-crate\"\n"),
+            ("member/src/lib.rs", "// a\n"),
+            ("outside/Cargo.toml", "[package]\nname = \"outside-crate\"\n"),
+            ("outside/src/lib.rs", "// b\n"),
+        ],
+    );
+    let out_file = f.temp.join("crates.out");
+    f.land(&branch("topic"), &crates_gate_config(&out_file, true))
+        .unwrap();
+    assert_eq!(fs::read_to_string(out_file).unwrap(), "-p\nmember-crate\n");
+}
+
+#[test]
 fn a_red_crate_test_refuses_the_land_and_publishes_nothing() {
     let f = Fixture::new();
     f.topic(
