@@ -5,7 +5,7 @@ Capability: `code:implement`. Wave 3, after phases 2 and 3.
 ## Inputs
 
 - Phases 2 and 3 (ACE `outside` module and label door; distribution `outside_text` scan, cut, strip).
-- `apps/fgos/src/main.rs` (internal route dispatch near lines 283-296: `start-context`, `context-engine`),
+- `apps/fgos/src/main.rs` (internal route dispatch near lines 297-305: `start-context`, `context-engine`),
   `apps/fgos/src/wiring/mod.rs`, `apps/fgos/src/wiring/context_engine.rs` (route shape: `--protocol`, framed answer
   line).
 - `apps/fgos/src/wiring/init.rs` (the setup step on an installed project), `apps/fgos/src/wiring/doctor/packaging.rs`,
