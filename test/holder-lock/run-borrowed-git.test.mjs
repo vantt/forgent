@@ -83,6 +83,16 @@ function pidGone(pid) {
   }
 }
 
+// A killed process is gone a moment after the signal is sent, not at that instant, so wait for it.
+function pidGoneSoon(pid, withinMs = 5_000) {
+  const until = Date.now() + withinMs;
+  while (!pidGone(pid)) {
+    if (Date.now() > until) return false;
+    spawnSync('sleep', ['0.02']);
+  }
+  return true;
+}
+
 test('runBorrowed hands the description to git only, kills what the hook left behind, and leaves the lock free on release', { skip: SKIP }, () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'holder-lock-borrow-'));
   const fgosDir = path.join(dir, '.fgos');
@@ -149,7 +159,7 @@ fs.writeFileSync(process.env.HOOK_RESULT, JSON.stringify(result));
     const leftoverPid = Number(fs.readFileSync(leftoverPidFile, 'utf8').trim());
     assert.ok(Number.isInteger(leftoverPid) && leftoverPid > 0, 'the hook recorded its background process');
     assert.equal(borrowed.leftoversKilled, 1, 'exactly the hook\'s background process was killed (no gc daemon ran)');
-    assert.ok(pidGone(leftoverPid), `background process ${leftoverPid} survived runBorrowed`);
+    assert.ok(pidGoneSoon(leftoverPid), `background process ${leftoverPid} survived runBorrowed`);
     assert.deepEqual(holderPids(), [process.pid], 'only the holder keeps the description');
     assert.equal(pidGone(bystander.pid), false, 'a process that only opened the lock file was killed by the sweep');
 
