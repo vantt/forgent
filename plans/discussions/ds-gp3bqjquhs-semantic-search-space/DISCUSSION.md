@@ -10,14 +10,14 @@ created: 2026-12-10
 discussion: paused
 
 ```txt
-HAND-OFF (planner)  -- chưa settled; vòng 3: Q1/Q3/Q4/Q5 đã trả lời, Q2 một nửa; còn Q2 (trình tự), Q6, Q7, Q8
+HAND-OFF (planner)  -- chưa settled; vòng 5: Q1-Q5 đã trả lời; còn Q6, Q7, Q8
 discussion: paused
 source: owner 2026-12-10 (hướng C); p-peokivdmox giữ nguyên, không mở rộng (RUL104)
 outcome: component T0-native `semantic-search` là crate DUY NHẤT link pkm; nó tự giữ cấu hình khai báo space của mình (không ở component-authority); mỗi search space khai báo một lần (id, component chủ, mục đích, corpus, ngưỡng đo riêng, kiểu worker, cách giữ index tươi); đường dẫn index suy ra từ SpaceId, người gọi không truyền đường dẫn; chỉ model embedding dùng chung; truy vấn nhận một SpaceId.
 constraints: nguyên tắc 2 (authority T1 không phụ thuộc documentation T8); crate chung kéo pkm + ONNX tĩnh nên cần cargo feature gate chặt (test binary pkm 114-214 MB); pin pkm đổi một lần cho cả hai crate; C gom code, không gom dữ liệu (mỗi space vẫn một db); recall gate của doc locate không được hồi quy; RUL104 (tốt hơn, không to hơn); L10 (chuyển hết consumer, xoá đường cũ cùng đợt).
 non-goals: hàm truy vấn nhiều space hay xếp chung điểm (đã chốt Q2); đổi hàng p-peokivdmox; đổi pin pkm; mở rộng pkm sang nguồn không phải Markdown (Q6 C).
 acceptance: xem §6 và §7; tiêu chí [core]/[debt-ok] đánh dấu khi owner chốt.
-open (Q2, Q6, Q7, Q8; q- id ở §1): chặn phần nào xem §3.
+open (Q6, Q7, Q8; q- id ở §1): chặn phần nào xem §3.
 authority: component-authority (mô hình sở hữu); cần một `fgos authority declare` cho component mới (Q4, beyond-the-rule).
 ```
 
@@ -32,7 +32,7 @@ Câu trả lời trong chat chưa vào sổ câu hỏi owner: agent không đư�
 | Câu | q- id | Trạng thái | Chặn |
 |---|---|---|---|
 | Q1 Nơi khai báo space | q-lt67lzxqcw | owner trả lời: cấu hình riêng của semantic-search | hình dạng sổ (§6.1) |
-| Q2 Trình tự tìm qua nhiều space | q-vng5yaupnx | owner: chỉ truy vấn một space; còn hỏi ai giữ trình tự (§6.2) | nơi viết trình tự |
+| Q2 Trình tự tìm qua nhiều space | q-vng5yaupnx | owner: A + danh mục space (§6.2.1) | (gỡ) |
 | Q3 Đo trước | q-yi4a7tdsmv | owner: A | (đã gỡ) |
 | Q4 T0-native `semantic-search` | q-ptc7phxteh | owner: A | (đã gỡ) |
 | Q5 Ngưỡng riêng mỗi space | q-3pvpogzsq3 | owner: A | (đã gỡ) |
@@ -78,7 +78,7 @@ Tái dùng: model dir và doctor fix chung; luật "một pin hai crate"; cách 
 | # | Điểm | Trạng thái | Chặn |
 |---|---|---|---|
 | U1 | Nơi khai báo registry (q-lt67lzxqcw) | owner: cấu hình riêng của semantic-search; hình dạng cụ thể ở §6.1 (đề xuất của shaper) | task khai báo |
-| U2 | Trình tự tìm qua nhiều space (q-vng5yaupnx, thay q-oploahyhep) | API một space đã chốt; ai giữ trình tự còn mở, tạm A (bên hỏi) | nơi viết trình tự |
+| U2 | Trình tự tìm qua nhiều space (q-vng5yaupnx, thay q-oploahyhep) | owner: bên hỏi giữ trình tự; danh mục space sinh từ khai báo | (gỡ) |
 | U3 | Đo trước hay dựng trước (q-yi4a7tdsmv) | owner: đo trước | (gỡ) |
 | U4 | Tên/tầng component (q-ptc7phxteh) | owner: T0-native `semantic-search` | (gỡ) |
 | U5 | Ngưỡng riêng mỗi space (q-3pvpogzsq3) | owner: A; rows provisional 0.93 đến khi đo | (gỡ) |
@@ -97,11 +97,13 @@ Tái dùng: model dir và doctor fix chung; luật "một pin hai crate"; cách 
 | (D-ID mint lúc settle) | Q4: component mới T0-native, id `semantic-search`, là crate duy nhất link pkm | 2 | 2026-12-10 |
 | (D-ID mint lúc settle) | Q5: mỗi space khai ngưỡng riêng kèm bằng chứng đo hoặc nhãn provisional; rows hết mượn ngưỡng rules | 2 | 2026-12-10 |
 | (D-ID mint lúc settle) | Q2: crate chỉ có truy vấn một space; tìm nhiều space là gọi lần lượt từng space, không xếp chung điểm | 3 | 2026-12-10 |
+| (D-ID mint lúc settle) | Q2: trình tự tìm do bên hỏi (skill/workflow) giữ; mỗi space khai `question` và `door` (`internal` nếu chỉ cổng ghi dùng); cửa vòng đời liệt kê danh mục space từ cùng file khai báo; agent hỏi qua cửa của component chủ, không gọi semantic-search trực tiếp | 5 | 2026-12-10 |
 | (D-ID mint lúc settle) | Q1 (hướng): khai báo space không nằm ở component-authority; semantic-search tự giữ cấu hình của nó | 2 | 2026-12-10 |
 
 ## 5. Q&A log
 
 - 2026-12-10 17:0x (Asia/Saigon), vòng 1. Shaper đọc: reading-map không cần (nguồn đã đủ chỉ rõ), hai spec, store.rs, pkm.rs, locate.rs, p-peokivdmox, kế hoạch 261130, lịch sử git của `nearest_rows`. Đặt sáu câu hỏi vào sổ owner (xem §1). Chưa có trả lời.
+- 2026-12-10 18:1x, vòng 5. Owner: "ok theo đề xuất cho Q2". Chốt Q2 = A + §6.2.1. Danh mục nằm trên cửa vòng đời của Q7; nếu Q7 chọn B thì danh mục cần chỗ khác (planner hỏi lại). Owner tự ghi: `fgos questions answer q-vng5yaupnx --option A`.
 - 2026-12-10 18:0x, vòng 4. Owner: "Q2: làm sao bên dùng biết có thể hỏi gì?" Shaper đối chiếu help của `doc locate`/`authority locate` và chỗ skill nhắc verb; đề xuất danh mục space sinh từ khai báo (§6.2.1), gắn vào cửa Q7, không thêm cơ chế.
 - 2026-12-10 17:5x, vòng 3. Owner: "Q2: A hay B thì như nhau, B là gọi A theo trình tự thôi, quan trọng là trình tự nào." Shaper chốt API một space, tìm trình tự đang có (authority → doc trong skill), đặt lại Q2 thành câu về nơi giữ trình tự (§6.2), thay q-oploahyhep.
 - 2026-12-10 17:3x, vòng 2. Owner (chat): "Q1 không thể đặt trong component-authority vì đó không phải nhiệm vụ của nó; semantic search có thể có cấu hình riêng. Q3, Q4, Q5 ok. Chưa hiểu Q6. Q2 cần thảo luận thêm. Cần thảo luận về indexer: ai đang quản lý và kích hoạt index khi nào?" Shaper quét nguồn (F14-F18). Lệnh owner tự ghi vào sổ: `fgos questions answer q-yi4a7tdsmv --option A`, `... q-ptc7phxteh --option A`, `... q-3pvpogzsq3 --option A`, và Q1 bằng câu trả lời riêng.
@@ -196,4 +198,4 @@ Quan hệ: task đo độc lập; gom glue và sổ khai báo cùng nằm trên 
 
 ## Còn mở cho owner
 
-Q2 (ai giữ trình tự, §6.2), Q6 (đã giải thích lại, §5), Q7 và Q8 (§6.3). Mỗi câu có mặc định; im lặng thì áp mặc định và ghi tạm thời (provisional).
+Q6 (đã giải thích lại, §5), Q7 và Q8 (§6.3). Mỗi câu có mặc định; im lặng thì áp mặc định và ghi tạm thời (provisional).
