@@ -103,6 +103,7 @@ mod tests {
                 "fgos-observe-friction",
                 "fgos-observe-case",
                 "fgos-observe-snapshot",
+                "fgos-observe-eval",
                 "fgos-observe-transcripts",
                 "fgos-run-result",
                 "fgos-host-sources",
