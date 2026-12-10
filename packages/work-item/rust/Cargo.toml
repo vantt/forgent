@@ -9,3 +9,7 @@ fgos-graph = { path = "../../graph/rust" }
 regex = { version = "=1.13.1", default-features = false, features = ["std"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
+
+[[bench]]
+name = "query"
+harness = false
