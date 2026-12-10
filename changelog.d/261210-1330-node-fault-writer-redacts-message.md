@@ -1,0 +1,1 @@
+- Fixed: the Node invocation-fault writer now redacts the call's flag values from the recorded `message`, as the Rust writer already did, so an unknown-flag error that quotes `--token=<value>` no longer leaves the value in `.fgos/logs/invocation-faults.jsonl`. Both writers read the same `messageRedaction` rows of the shared vector file.
