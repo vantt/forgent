@@ -11,7 +11,7 @@ allowed:
   - path: packages/observe/rust/src/invocation_fault.rs
     count: 3
   - path: src/observe/invocation-fault-log.mjs
-    count: 2
+    count: 3
   - path: src/util/capped-jsonl-log.mjs
     count: 1
   - path: src/util/fgos-file-registry.mjs
