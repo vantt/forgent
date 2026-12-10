@@ -378,10 +378,17 @@ fn every_contract_plan_of_this_repo_reads() {
 fn the_observe_kinds_declaration_parses_and_accepts_a_tick_record() {
     use fgos_observe::record::registry::{EmbeddedDeclaration, Registry};
     use fgos_observe::record::types::Record;
-    let registry = Registry::from_embedded(&[EmbeddedDeclaration {
-        label: "supervision",
-        json: include_str!("../observe-kinds.json"),
-    }])
+    // The land-attempt kind names `fgos.duration`, which the run-result source declares.
+    let registry = Registry::from_embedded(&[
+        EmbeddedDeclaration {
+            label: "supervision",
+            json: include_str!("../observe-kinds.json"),
+        },
+        EmbeddedDeclaration {
+            label: "run-result",
+            json: include_str!("../../../run-result/rust/observe-kinds.json"),
+        },
+    ])
     .expect("declaration parses and merges with the shared names");
     let tick: Record = serde_json::from_str(
         r#"{"v": 2, "id": "tick-1", "kind": "fgos.watcher.tick",
