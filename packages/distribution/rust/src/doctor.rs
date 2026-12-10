@@ -171,12 +171,46 @@ impl Owner {
     }
 }
 
+/// What a row judges, which decides whether its failure stops a release (contract section 3, "Scope").
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Scope {
+    /// What the release itself can break: its binaries, activation, routes, hooks and state layout.
+    /// A failing row of this scope stops `fgctl init`, `upgrade` and `repair`.
+    Release,
+    /// This machine's environment (tools, trust stores, timers, incidents), which no release repairs.
+    Machine,
+    /// The project's own definitions and data (config, Workflow, Work items).
+    Project,
+}
+
+impl Scope {
+    pub fn parse(text: &str) -> Result<Self, String> {
+        match text {
+            "release" => Ok(Self::Release),
+            "machine" => Ok(Self::Machine),
+            "project" => Ok(Self::Project),
+            other => Err(format!(
+                "doctor registry: scope {other:?} is not release, machine or project"
+            )),
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Release => "release",
+            Self::Machine => "machine",
+            Self::Project => "project",
+        }
+    }
+}
+
 /// One row of the registry, groups expanded.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RegistryRow {
     pub id: String,
     pub description: String,
     pub owner: Owner,
+    pub scope: Scope,
     /// A read-only pointer to a component's own verb (contract section 3).
     pub pointer: bool,
 }
@@ -226,6 +260,10 @@ struct RawInRust {
 #[serde(rename_all = "camelCase")]
 struct RawGroup {
     owner: String,
+    scope: String,
+    /// A scope for one row of the group's contract where it differs from `scope`, keyed by the contract's row id.
+    #[serde(default)]
+    row_scopes: HashMap<String, String>,
     #[serde(default)]
     id_map: HashMap<String, String>,
     #[serde(default)]
@@ -244,6 +282,8 @@ struct RawEntry {
     description: Option<String>,
     #[serde(default)]
     owner: Option<String>,
+    #[serde(default)]
+    scope: Option<String>,
     #[serde(default)]
     pointer: bool,
     #[serde(default)]
@@ -281,7 +321,12 @@ impl Registry {
                 Some(name) => {
                     let (group, contract) = group_of(&raw, group_contracts, name)?;
                     let owner = Owner::parse(&group.owner)?;
+                    let group_scope = Scope::parse(&group.scope)?;
                     for row in &contract.rows {
+                        let scope = match group.row_scopes.get(&row.id) {
+                            Some(own) => Scope::parse(own)?,
+                            None => group_scope,
+                        };
                         rows.push(RegistryRow {
                             id: group.row_id(&row.id),
                             description: group
@@ -290,6 +335,7 @@ impl Registry {
                                 .cloned()
                                 .unwrap_or_else(|| row.description.clone()),
                             owner: owner.clone(),
+                            scope,
                             pointer: false,
                         });
                     }
@@ -308,6 +354,12 @@ impl Registry {
                                 .owner
                                 .as_deref()
                                 .ok_or_else(|| format!("doctor registry: row {id} has no owner"))?,
+                        )?,
+                        scope: Scope::parse(
+                            entry
+                                .scope
+                                .as_deref()
+                                .ok_or_else(|| format!("doctor registry: row {id} has no scope"))?,
                         )?,
                         pointer: entry.pointer,
                         id,
@@ -513,9 +565,20 @@ pub struct ReportRow {
     pub fix: Option<FixField>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub detail: Option<Value>,
+    /// What the row judges (`release`, `machine` or `project`); absent from a release older than the field.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scope: Option<String>,
     /// Whole milliseconds the row took, measured where it ran (0 for a row its owner could not judge).
     #[serde(default, rename = "elapsedMs", skip_serializing_if = "Option::is_none")]
     pub elapsed_ms: Option<u64>,
+}
+
+impl ReportRow {
+    /// Whether this row's failure stops a release. Only a scope that says `machine` or `project` exempts a row;
+    /// no scope, or one a newer doctor spells differently, fails closed.
+    pub fn stops_a_release(&self) -> bool {
+        !matches!(self.scope.as_deref(), Some("machine" | "project"))
+    }
 }
 
 /// The `fix` of a failing row: a command, or null.
@@ -572,6 +635,12 @@ impl Report {
             .iter()
             .flatten()
             .filter(|row| row.status.as_deref() == Some("fail"))
+    }
+
+    /// The failing rows that stop a release: scope `release`, or no scope at all (a doctor older than the field
+    /// cannot say, so every one of its failures counts).
+    pub fn failing_release(&self) -> impl Iterator<Item = &ReportRow> {
+        self.failing().filter(|row| row.stops_a_release())
     }
 
     /// `--strict` exits 1 when a row still fails; without it the exit is 0 whatever the rows say.
@@ -718,6 +787,7 @@ pub fn run(registry: &Registry, owners: &Owners, root: &Path, options: Options) 
                     message: result.message,
                     fix: repair,
                     detail: result.detail,
+                    scope: Some(entry.scope.as_str().to_owned()),
                     elapsed_ms: Some(result.elapsed_ms.unwrap_or(0)),
                 });
             }
@@ -736,6 +806,7 @@ pub fn run(registry: &Registry, owners: &Owners, root: &Path, options: Options) 
                     message: Some(message),
                     fix: Some(FixField::Nobody(())),
                     detail: None,
+                    scope: Some(entry.scope.as_str().to_owned()),
                     elapsed_ms: Some(0),
                 });
             }
@@ -854,16 +925,16 @@ mod tests {
 
     const REGISTRY: &str = r#"{
       "version": 1,
-      "groups": { "config": { "owner": "bridge:S5", "idMap": { "config-machine-files": "gateway-token-configured" },
+      "groups": { "config": { "owner": "bridge:S5", "scope": "release", "idMap": { "config-machine-files": "gateway-token-configured" },
         "fixIdMap": { "create-machine-files": "gateway-token-configured" }, "fixIdPrefix": "config-",
         "descriptionOverrides": { "config-machine-files": "the gateway token file exists" } } },
       "inRust": { "rows": ["alpha", "gamma"], "fixes": ["fix-alpha"] },
       "rows": [
-        { "id": "alpha", "description": "alpha is fine", "owner": "rust:identity" },
-        { "id": "beta", "description": "beta is fine", "owner": "bridge:S7" },
-        { "id": "ptr", "description": "read-only pointer: a count", "owner": "bridge:S7", "pointer": true },
+        { "id": "alpha", "description": "alpha is fine", "owner": "rust:identity", "scope": "release" },
+        { "id": "beta", "description": "beta is fine", "owner": "bridge:S7", "scope": "release" },
+        { "id": "ptr", "description": "read-only pointer: a count", "owner": "bridge:S7", "scope": "release", "pointer": true },
         { "group": "config" },
-        { "id": "gamma", "description": "gamma is fine", "owner": "rust:git" }
+        { "id": "gamma", "description": "gamma is fine", "owner": "rust:git", "scope": "release" }
       ],
       "fixes": [
         { "id": "fix-beta", "owner": "bridge:S7", "repairs": ["beta"] },
@@ -988,6 +1059,22 @@ mod tests {
                 ("gateway-token-configured", vec!["gateway-token-configured"]),
             ]
         );
+    }
+
+    #[test]
+    fn a_row_without_a_scope_is_refused_and_a_group_row_takes_its_own_scope_over_the_groups() {
+        let scopeless = REGISTRY.replacen(r#", "scope": "release" }"#, " }", 1);
+        assert!(Registry::parse(&scopeless, &[("config", CONFIG)])
+            .unwrap_err()
+            .contains("has no scope"));
+        let own = REGISTRY.replace(
+            r#""scope": "release", "idMap""#,
+            r#""scope": "release", "rowScopes": { "config-doc-drift": "project" }, "idMap""#,
+        );
+        let registry = Registry::parse(&own, &[("config", CONFIG)]).unwrap();
+        let scope_of = |id: &str| registry.rows.iter().find(|r| r.id == id).unwrap().scope;
+        assert_eq!(scope_of("config-doc-drift"), Scope::Project);
+        assert_eq!(scope_of("gateway-token-configured"), Scope::Release);
     }
 
     #[test]
@@ -1145,8 +1232,8 @@ mod tests {
             r#"{
               "version": 1,
               "rows": [
-                { "id": "delta", "description": "delta is fine", "owner": "bridge:S7" },
-                { "id": "epsilon", "description": "epsilon is fine", "owner": "bridge:S7" }
+                { "id": "delta", "description": "delta is fine", "owner": "bridge:S7", "scope": "release" },
+                { "id": "epsilon", "description": "epsilon is fine", "owner": "bridge:S7", "scope": "release" }
               ],
               "fixes": [ { "id": "delta", "owner": "bridge:S7" } ]
             }"#,
@@ -1484,6 +1571,7 @@ mod tests {
                 "status",
                 "message",
                 "fix",
+                "scope",
                 "elapsedMs"
             ]
         );
