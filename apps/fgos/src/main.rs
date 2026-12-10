@@ -559,8 +559,8 @@ fn main() {
             active_payload_root,
         )));
     }
-    service.register_provider(Arc::new(wiring::portfolio::BacklogAddProvider::new(
-        wiring::portfolio::BacklogAddEnv {
+    service.register_provider(Arc::new(
+        wiring::portfolio::BacklogAddProvider::new(wiring::portfolio::BacklogAddEnv {
             record: Arc::new(|root, row, caller| {
                 wiring::backlog_host::record_row(root, active_payload_root, row, caller)
             }),
@@ -569,8 +569,11 @@ fn main() {
                 model_dir: fgos_distribution::store::machine_model_root(),
                 embedder: fgos_agent_context_engine::store::EmbedderChoice::Model,
             }),
-        },
-    )));
+        })
+        .with_door(Arc::new(|root, call, caller| {
+            wiring::backlog_host::run_call(root, active_payload_root, call, caller)
+        })),
+    ));
     let tracker = service.tracker();
 
     match lane {

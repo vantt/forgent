@@ -826,3 +826,47 @@ fn a_head_bound_to_its_agent_session_still_opens_a_row_as_its_role() {
         "{item:?}"
     );
 }
+
+fn call(words: &[&str]) -> Result<portfolio::BacklogAddRequest, String> {
+    let args: Vec<std::ffi::OsString> = words.iter().map(std::ffi::OsString::from).collect();
+    portfolio::project_backlog_request(&args, std::path::PathBuf::from("."), None)
+        .map_err(|e| format!("{e:?}"))
+}
+
+#[test]
+fn the_door_verbs_read_their_flags_into_one_call_and_refuse_a_wrong_call() {
+    let set = call(&[
+        "backlog", "set", "p-1", "--status", "doing", "--goal-rank", "3", "--inactive", "--base",
+        "7", "--key", "k",
+    ])
+    .unwrap()
+    .door
+    .unwrap();
+    assert_eq!(set.sub, "set");
+    assert_eq!(set.positional, vec!["p-1".to_owned()]);
+    assert_eq!(
+        (set.status.as_deref(), set.goal_rank, set.active, set.base, set.key.as_deref()),
+        (Some("doing"), Some(3), Some(false), Some(7), Some("k"))
+    );
+
+    let link = call(&["backlog", "link", "p-1", "--depends-on", "p-2", "--remove"])
+        .unwrap()
+        .door
+        .unwrap();
+    assert_eq!(link.relations, vec![("dependsOn".to_owned(), "p-2".to_owned())]);
+    assert!(link.remove);
+
+    let query = call(&["backlog", "query", "what-if", "p-1"]).unwrap().door.unwrap();
+    assert_eq!(query.positional, vec!["what-if".to_owned(), "p-1".to_owned()]);
+    assert!(call(&["backlog", "add", "--input", "-"]).unwrap().door.is_none());
+
+    for wrong in [
+        &["backlog", "link", "p-1"][..],
+        &["backlog", "set"][..],
+        &["backlog", "set", "p-1", "--active", "--inactive"][..],
+        &["backlog", "set", "p-1", "--goal-rank", "x"][..],
+        &["backlog", "claim", "plan:x"][..],
+    ] {
+        assert!(call(wrong).is_err(), "{wrong:?} should be refused");
+    }
+}

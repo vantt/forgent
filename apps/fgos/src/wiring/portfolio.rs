@@ -1280,7 +1280,7 @@ pub fn check_portfolio(
 pub const ADD_OPERATION_ID: &str = "backlog.add";
 
 /// The sub-commands `backlog` serves.
-pub const BACKLOG_SUBCOMMANDS: &[&str] = &["add"];
+pub const BACKLOG_SUBCOMMANDS: &[&str] = &["add", "set", "link", "show", "query", "import"];
 
 pub const ADD_DESCRIPTOR: ProviderDescriptor = ProviderDescriptor {
     provider_id: Cow::Borrowed(ADD_OPERATION_ID),
@@ -1782,7 +1782,42 @@ pub struct BacklogAddRequest {
     pub root: PathBuf,
     pub input: Option<String>,
     pub stdin: Option<Vec<u8>>,
+    /// Set for the other verbs of the door (`set`, `link`, `show`, `query`, `import`).
+    pub door: Option<DoorCall>,
 }
+
+/// One call of a verb of the grown door, read from its flags. The positionals follow the verb word: the item id or
+/// artifact address (`set`, `link`, `show`), the query word and its argument (`query`), the file (`import`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DoorCall {
+    pub sub: String,
+    pub positional: Vec<String>,
+    pub base: Option<u64>,
+    pub key: Option<String>,
+    pub status: Option<String>,
+    pub reason: Option<String>,
+    pub lifts: Option<String>,
+    pub layer_c: Option<String>,
+    pub work_type: Option<String>,
+    pub ceiling: Option<String>,
+    pub goal_rank: Option<u64>,
+    pub reviewed: Option<String>,
+    pub active: Option<bool>,
+    pub not_before: Option<String>,
+    pub waiting_on: Option<String>,
+    /// `link`: the relation (`source`, `dependsOn`, `discoveredFrom`, `parent`, `mergedInto`) and its target.
+    pub relations: Vec<(String, String)>,
+    pub remove: bool,
+}
+
+/// The relation flags of `link` and the relation each names.
+const LINK_FLAGS: [(&str, &str); 5] = [
+    ("source", "source"),
+    ("depends-on", "dependsOn"),
+    ("discovered-from", "discoveredFrom"),
+    ("parent", "parent"),
+    ("merged-into", "mergedInto"),
+];
 
 /// Reads a call of `backlog add --input <file|->` (`args[0]` is the verb) through the shared parser.
 pub fn project_backlog_request(
@@ -1793,32 +1828,133 @@ pub fn project_backlog_request(
     let refuse = |message: String| CategorisedRefusal::new("validation", message);
     let parsed = parse_args(&args[1.min(args.len())..])
         .map_err(|e| refuse(format!("bad-args: backlog: {e:?}")))?;
-    match parsed.positional.as_slice() {
-        [sub] if sub == "add" => {}
-        [sub, ..] if !BACKLOG_SUBCOMMANDS.contains(&sub.as_str()) => {
+    let sub = match parsed.positional.first() {
+        Some(sub) if BACKLOG_SUBCOMMANDS.contains(&sub.as_str()) => sub.clone(),
+        Some(sub) => {
             return Err(refuse(format!(
                 "bad-args: unknown backlog subcommand \"{sub}\". Available: {}",
                 BACKLOG_SUBCOMMANDS.join(", ")
             )))
         }
-        _ => {
-            return Err(refuse(
-                "bad-args: backlog takes `add --input <file|->`".to_owned(),
-            ))
-        }
-    }
-    let input = match parsed.flag("input") {
-        Some(FlagValue::One(FlagScalar::Str(path))) => path.clone(),
-        _ => {
-            return Err(refuse(
-                "bad-args: backlog add needs --input <file|->".to_owned(),
-            ))
+        None => {
+            return Err(refuse(format!(
+                "bad-args: backlog takes a subcommand: {}",
+                BACKLOG_SUBCOMMANDS.join(", ")
+            )))
         }
     };
+    if sub == "add" {
+        if parsed.positional.len() != 1 {
+            return Err(refuse(
+                "bad-args: backlog takes `add --input <file|->`".to_owned(),
+            ));
+        }
+        let input = match parsed.flag("input") {
+            Some(FlagValue::One(FlagScalar::Str(path))) => path.clone(),
+            _ => {
+                return Err(refuse(
+                    "bad-args: backlog add needs --input <file|->".to_owned(),
+                ))
+            }
+        };
+        return Ok(BacklogAddRequest {
+            root,
+            input: Some(input).filter(|path| path != "-"),
+            stdin,
+            door: None,
+        });
+    }
+    let value = |name: &str| -> Result<Option<String>, CategorisedRefusal> {
+        match parsed.flag(name) {
+            None => Ok(None),
+            Some(FlagValue::One(FlagScalar::Str(text))) => Ok(Some(text.clone())),
+            Some(_) => Err(refuse(format!("bad-args: backlog {sub} --{name} needs a value"))),
+        }
+    };
+    let number = |name: &str| -> Result<Option<u64>, CategorisedRefusal> {
+        value(name)?
+            .map(|text| {
+                text.parse::<u64>().map_err(|_| {
+                    refuse(format!("bad-args: backlog {sub} --{name} needs a whole number"))
+                })
+            })
+            .transpose()
+    };
+    let switch = |name: &str| -> Result<bool, CategorisedRefusal> {
+        match parsed.flag(name) {
+            None => Ok(false),
+            Some(FlagValue::One(FlagScalar::Bool)) => Ok(true),
+            Some(_) => Err(refuse(format!("bad-args: backlog {sub} --{name} takes no value"))),
+        }
+    };
+    let positional: Vec<String> = parsed.positional[1..].to_vec();
+    let most = if sub == "query" { 2 } else { 1 };
+    if positional.is_empty() || positional.len() > most {
+        let what = match sub.as_str() {
+            "query" => "a query word (ready, order, what-if, stale-blocked, top-unblock, goal, goals) and at most one id",
+            "import" => "one file path",
+            _ => "one item id or artifact address",
+        };
+        return Err(refuse(format!("bad-args: backlog {sub} takes {what}")));
+    }
+    let mut call = DoorCall {
+        sub: sub.clone(),
+        positional,
+        base: number("base")?,
+        key: value("key")?,
+        ..DoorCall::default()
+    };
+    match sub.as_str() {
+        "set" => {
+            call.status = value("status")?;
+            call.reason = value("reason")?;
+            call.lifts = value("lifts")?;
+            call.layer_c = value("layer-c")?;
+            call.work_type = value("work-type")?;
+            call.ceiling = value("ceiling")?;
+            call.goal_rank = number("goal-rank")?;
+            call.reviewed = match parsed.flag("reviewed") {
+                None => None,
+                Some(FlagValue::One(FlagScalar::Bool)) => Some(today_utc()),
+                Some(FlagValue::One(FlagScalar::Str(date))) => Some(date.clone()),
+                Some(_) => {
+                    return Err(refuse("bad-args: backlog set --reviewed takes one date".to_owned()))
+                }
+            };
+            call.active = match (switch("active")?, switch("inactive")?) {
+                (true, true) => {
+                    return Err(refuse(
+                        "bad-args: backlog set: --active and --inactive exclude each other".to_owned(),
+                    ))
+                }
+                (true, false) => Some(true),
+                (false, true) => Some(false),
+                (false, false) => None,
+            };
+            call.not_before = value("not-before")?;
+            call.waiting_on = value("waiting-on")?;
+        }
+        "link" => {
+            call.remove = switch("remove")?;
+            for (flag, relation) in LINK_FLAGS {
+                if let Some(target) = value(flag)? {
+                    call.relations.push((relation.to_owned(), target));
+                }
+            }
+            if call.relations.is_empty() {
+                return Err(refuse(
+                    "bad-args: backlog link needs one of --source, --depends-on, --discovered-from, --parent, --merged-into"
+                        .to_owned(),
+                ));
+            }
+        }
+        _ => {}
+    }
     Ok(BacklogAddRequest {
         root,
-        input: Some(input).filter(|path| path != "-"),
+        input: None,
         stdin,
+        door: Some(call),
     })
 }
 
@@ -1852,14 +1988,26 @@ fn read_request_input(request: &BacklogAddRequest) -> Result<Vec<u8>, AddRefusal
 pub struct BacklogAddProvider {
     descriptor: ProviderDescriptor,
     env: BacklogAddEnv,
+    door: Option<std::sync::Arc<DoorRunner>>,
 }
+
+/// Runs one call of the grown door (`set`, `link`, `show`, `query`, `import`) as the caller.
+pub type DoorRunner =
+    dyn Fn(&Path, &DoorCall, &AddCaller) -> Result<serde_json::Value, AddRefusal> + Send + Sync;
 
 impl BacklogAddProvider {
     pub fn new(env: BacklogAddEnv) -> Self {
         Self {
             descriptor: ADD_DESCRIPTOR,
             env,
+            door: None,
         }
+    }
+
+    /// Serves the other verbs of the door through `runner`.
+    pub fn with_door(mut self, runner: std::sync::Arc<DoorRunner>) -> Self {
+        self.door = Some(runner);
+        self
     }
 }
 
@@ -1885,7 +2033,14 @@ impl OperationProvider for BacklogAddProvider {
                 })?
                 .clone();
             let env = self.env.clone();
+            let door = self.door.clone();
             let served = tokio::task::spawn_blocking(move || {
+                if let Some(call) = &request.door {
+                    let runner = door.ok_or_else(|| {
+                        AddRefusal::new("door-unavailable", "this host does not serve the backlog door")
+                    })?;
+                    return runner(&request.root, call, &resolve_caller()?);
+                }
                 let input = read_request_input(&request)?;
                 add_backlog_row(&request.root, &input, resolve_caller, &env, &today_utc())
             })

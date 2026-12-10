@@ -138,9 +138,63 @@
         "json",
         "help",
         "input"
+      ],
+      "import": [
+        "dir",
+        "json",
+        "help",
+        "base",
+        "key"
+      ],
+      "link": [
+        "dir",
+        "json",
+        "help",
+        "base",
+        "key",
+        "source",
+        "depends-on",
+        "discovered-from",
+        "parent",
+        "merged-into",
+        "remove"
+      ],
+      "query": [
+        "dir",
+        "json",
+        "help"
+      ],
+      "set": [
+        "dir",
+        "json",
+        "help",
+        "base",
+        "key",
+        "status",
+        "reason",
+        "lifts",
+        "layer-c",
+        "work-type",
+        "ceiling",
+        "goal-rank",
+        "reviewed",
+        "active",
+        "inactive",
+        "not-before",
+        "waiting-on"
+      ],
+      "show": [
+        "dir",
+        "json",
+        "help"
       ]
     },
-    "store": "none"
+    "store": "open",
+    "mutates_store": [
+      "set",
+      "link",
+      "import"
+    ]
   },
   "can-i": {
     "selector": "can-i",

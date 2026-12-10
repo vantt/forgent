@@ -138,3 +138,29 @@ production caller. Blast radius of what changed: low.
 - The `ClaimRef` for `add` is a refusing stub (`claims-unavailable`); `claim` is still not registered.
 - Docs: `docs/platform/supervision/spec.md` (2026-11-30 row, "lands the row in one commit") is now stale for `add`; outside this
   unit's write scope, so left to the doc owner.
+
+## Unit 4: `set`, `link`, `show`, `query`, `import` registered on the door
+
+- One operation, `backlog.add`, still serves the whole selector (no new catalog rows: `catalog.rs` unchanged). The request carries
+  an optional `DoorCall` (`portfolio.rs`: `BACKLOG_SUBCOMMANDS` now `add set link show query import`; `project_backlog_request` reads
+  `--base --key`, set's `--status --reason --lifts --layer-c --work-type --ceiling --goal-rank --reviewed --active/--inactive
+  --not-before --waiting-on`, link's `--source --depends-on --discovered-from --parent --merged-into --remove`). `claim` is not registered.
+- `BacklogAddProvider::with_door` takes a `DoorRunner`; `main.rs` wires it to `backlog_host::run_call`, which builds the door through
+  a shared `with_door` (also used by `record_row`) and runs `set` (an item, or `set_artifact` for `plan:`/`discussion:` addresses),
+  `link` (one event per relation flag), `show`, `query` and `import` (reads the file, takes the id from its frontmatter, last render =
+  `render_item_over` of the view over the file, then `Door::import`).
+- `command-routes.json`: `backlog.subcommand_flags` per verb, `store: open`, `mutates_store: [set, link, import]`.
+  `command-manifest.json`: the six sub-verbs with parameters/examples, `add`'s stale "lands a commit" text replaced, `externalEffect: false`.
+  `command-route-annotations.json` needed no change (same operation).
+- Test: `the_door_verbs_read_their_flags_into_one_call_and_refuse_a_wrong_call` in `apps/fgos/tests/backlog_add.rs`.
+
+### Test results (unit 4)
+
+- `cargo test -p fgos --test backlog_door --test backlog_add`: 11 and 17 passed. `cargo test -p fgos --bin fgos routing`: 41 passed. `cargo test -p fgos-host-runtime`: all passed.
+- `node scripts/run-tests.mjs test/rust-host/command-routes.test.mjs test/cli/fgos-manifest.test.mjs`: **5 failed** (store mode, backlog flags, three drift/projection checks). Cause: the two JSON files are generated from
+  `src/cli/command-registry.mjs` (the `backlog` entry, line ~1947), outside this unit's write scope, so the registry still says
+  `store: 'none'`, only `add`, and the old texts. Needed (not written): update that registry entry to match the JSON (subcommands
+  with `parameters`, `store: 'open'`, `mutatesStore: ['set','link','import']`, `externalEffect: false`, the new guide), regenerate the
+  two JSON files from it, and update `test/rust-host/command-routes.test.mjs:167-171` (backlog flags expectation, now six verbs).
+- Not run: the real binary (`fgos backlog show/query` against a live store); only the parser and the door are tested.
+- Docs `docs/platform/supervision/spec.md` still describes `add` as a landing commit (outside scope).

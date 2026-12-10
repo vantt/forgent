@@ -10,9 +10,10 @@ use fgos_work_item::model::event::Event;
 use fgos_work_item::{Caller, CallerInfo, ClaimHolder, ClaimRef, DomainSpec, ItemLog, Refusal, Registry};
 use serde_json::Value;
 
-use super::backlog_door::{refusal_text, CompiledRegistry, Door, NewRow, SystemClock, WriteOpts, VIEW_FILE};
+use super::backlog_door::{refusal_text, CompiledRegistry, Door, NewRow, SetItem, SystemClock, WriteOpts, VIEW_FILE};
 use super::identity_log::{StoreLog, StoreLogDoor};
-use super::portfolio::{AddCaller, AddRefusal, NewBacklogRow};
+use super::portfolio::{AddCaller, AddRefusal, DoorCall, NewBacklogRow};
+use fgos_work_item::render::render_item_over;
 
 /// The registered Event Store stream of the work-item record.
 pub const STREAM: &str = "project:work-item";
@@ -131,6 +132,31 @@ pub fn record_row(
     row: &NewBacklogRow,
     caller: &AddCaller,
 ) -> Result<Value, AddRefusal> {
+    with_door(root, payload_root, caller, |door| {
+        door.add(
+            &NewRow {
+                id: row.id.clone(),
+                title: row.title.clone(),
+                priority: row.priority.clone(),
+                area: row.area.clone(),
+                domain: ADD_DOMAIN.to_owned(),
+                work_type: ADD_WORK_TYPE.to_owned(),
+                path: row.path.clone(),
+                prose: row.prose.clone(),
+            },
+            &WriteOpts::default(),
+        )
+    })
+}
+
+/// Builds the door of the clone `root` as `caller` and runs `serve` on it; a refusal of the crate is answered as the
+/// verb's refusal with its code and text.
+fn with_door(
+    root: &Path,
+    payload_root: fn() -> Result<PathBuf, String>,
+    caller: &AddCaller,
+    serve: impl FnOnce(&Door) -> Result<Value, Refusal>,
+) -> Result<Value, AddRefusal> {
     let refuse = |refusal: Refusal| AddRefusal { code: refusal.code.clone(), detail: refusal_text(&refusal) };
     let log = StoreItemLog::open(root, &caller.writer).map_err(refuse)?;
     let who = Resolved(CallerInfo {
@@ -155,18 +181,75 @@ pub fn record_row(
         cache: &cache,
         pending: &pending,
     };
-    door.add(
-        &NewRow {
-            id: row.id.clone(),
-            title: row.title.clone(),
-            priority: row.priority.clone(),
-            area: row.area.clone(),
-            domain: ADD_DOMAIN.to_owned(),
-            work_type: ADD_WORK_TYPE.to_owned(),
-            path: row.path.clone(),
-            prose: row.prose.clone(),
-        },
-        &WriteOpts::default(),
-    )
-    .map_err(refuse)
+    serve(&door).map_err(refuse)
+}
+
+/// The id a rendered item file names in its frontmatter.
+fn id_of_file(text: &str) -> Option<String> {
+    let body = text.strip_prefix("---\n")?;
+    let front = body.split("\n---").next()?;
+    front.lines().find_map(|line| {
+        let id = line.strip_prefix("id:")?.trim().trim_matches(|c| c == '"' || c == '\'');
+        (!id.is_empty()).then(|| id.to_owned())
+    })
+}
+
+/// Serves `set`, `link`, `show`, `query` and `import` as `caller`: the read verbs read the view, the write verbs
+/// append events (no file written, no commit).
+pub fn run_call(
+    root: &Path,
+    payload_root: fn() -> Result<PathBuf, String>,
+    call: &DoorCall,
+    caller: &AddCaller,
+) -> Result<Value, AddRefusal> {
+    let opts = WriteOpts { base: call.base, key: call.key.clone() };
+    let first = call.positional.first().map(String::as_str).unwrap_or_default();
+    let input_error = |detail: String| AddRefusal { code: "input-invalid".to_owned(), detail };
+    // The file `import` reads is read before the door opens, so an unreadable path writes nothing.
+    let file = if call.sub == "import" {
+        let path = if Path::new(first).is_absolute() { PathBuf::from(first) } else { root.join(first) };
+        Some(std::fs::read_to_string(&path).map_err(|e| input_error(format!("cannot read {}: {e}", path.display())))?)
+    } else {
+        None
+    };
+    with_door(root, payload_root, caller, |door| match call.sub.as_str() {
+        "set" if first.starts_with("plan:") || first.starts_with("discussion:") => {
+            let status = call.status.as_deref().ok_or_else(|| Refusal::new("nothing-to-set").with("id", first))?;
+            door.set_artifact(first, status, call.reason.as_deref(), call.lifts.as_deref(), &opts)
+        }
+        "set" => door.set(
+            first,
+            &SetItem {
+                status: call.status.clone(),
+                reason: call.reason.clone(),
+                status_c: call.layer_c.clone(),
+                work_type: call.work_type.clone(),
+                ceiling: call.ceiling.clone(),
+                goal_rank: call.goal_rank,
+                reviewed: call.reviewed.clone(),
+                active: call.active,
+                not_before: call.not_before.clone(),
+                waiting_on: call.waiting_on.clone(),
+            },
+            &opts,
+        ),
+        "link" => {
+            let mut answer = Value::Null;
+            for (at, (relation, target)) in call.relations.iter().enumerate() {
+                // One key per relation so each write is its own replay-checked event.
+                let part = WriteOpts { base: if at == 0 { opts.base } else { None }, key: opts.key.as_ref().map(|k| format!("{k}@{at}")) };
+                answer = door.link(first, relation, target, call.remove, &part)?;
+            }
+            Ok(answer)
+        }
+        "show" => door.show(first),
+        "query" => door.query(first, call.positional.get(1).map(String::as_str)),
+        "import" => {
+            let text = file.as_deref().unwrap_or_default();
+            let id = id_of_file(text).ok_or_else(|| Refusal::new("invalid-field").with("detail", "the file names no id in its frontmatter"))?;
+            let last_render = render_item_over(&door.view()?, &id, text)?.text;
+            door.import(&id, &last_render, text, &opts)
+        }
+        other => Err(Refusal::new("unknown-subcommand").with("detail", other.to_owned())),
+    })
 }
