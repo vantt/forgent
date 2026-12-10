@@ -1,43 +1,49 @@
 # Phase 7 report: read-only check at session start and before land
 
-Status: NEEDS_CONTEXT. Nothing was edited.
+Status: done except the land test (see Gaps), not committed. Date 2026-12-10.
 
-## Why it stopped
+## What changed
 
-The phase calls phase 4's `check` function in-process, and its step 1 says the hook's check reads the project files only,
-with no ancestor walk. In `apps/fgos/src/wiring/outside_text.rs` (not in the footprint):
+- `apps/fgos/src/wiring/outside_text.rs`: one public door, `check_units(root, with_ancestors) -> Result<Vec<CheckedUnit>, String>`
+  (tool, file, bytes, digest, state `unheld|changed`; never held-but-present). `check_answer` (the `check` route) calls it
+  with ancestors; `pub fn check_lines(root) -> Vec<String>` (project files only) renders it for the hook and land: one line
+  per unit `outside text (<tool>, <state>): <file> <bytes> bytes <digest>`, then `run fgos init to hold them`; nothing when
+  clean; a check that cannot run is one line `outside text check failed: <why>`. Ancestors only add unselectable sources,
+  never units, so the unit list is the same either way.
+- `apps/fgos/src/wiring/start_context/outside.rs`: its private copies of `ancestors_of` and `scan_project` are deleted;
+  `OutsideAdapters::new` calls `outside_text::scan_project` (phase 4 deviation 2 closed).
+- `apps/fgos/src/wiring/session_rotation_hook.rs`: `with_outside_check` appends the lines to a SessionStart context.
+  Hand-opened sessions: `hand_opened_start` now returns the composed text (empty when no block is selected) and `run` appends the
+  check after it, so a refused or unconfigured start still shows the check; `start_output` builds the one
+  `additionalContext` object. Heads: `session_start` appends the check to the rotation instruction, or prints it alone
+  when no rotation waits. The existing hand-opened unit test calls `start_output(&hand_opened_start(..))`; its assertions are unchanged.
+- `apps/fgos/src/wiring/supervision.rs` (`run_land`): the check lines join the existing `warnings` array before `land(...)`
+  runs, so the outcome never changes and `--json` carries them as `warnings` entries. The human `Verb::Land` text now
+  prints every `warnings` entry as `warning: ...` (pending-widen warnings were not printed in text before).
+- `apps/fgos/tests/outside_text.rs`: `a_session_start_lists_the_changed_and_unheld_outside_units_and_a_clean_project_prints_nothing`
+  runs the hook as a process, hand-opened and as a head: unheld lines plus the hint, nothing once held, one `changed` line
+  plus the hint after a block is written back with other text. (A GitNexus stats-only rewrite is correctly not a change: the
+  stats line is skipped from the digest.)
 
-- `check_answer(root)` is private and calls `scan_project(root)`, which always passes `ancestors_of(root)` (folders above
-  the project, `HOME`, `CODEX_HOME`). There is no project-only variant.
-- `held_store`, `state_of` and `held_of` (how a scanned unit is compared with the held store) are private.
+## Callers evidence (rg; GitNexus absent, impact-analysis degraded, evidence weak)
 
-From the three footprint files the only way to a project-only check is to rebuild it: call `fgos_distribution::outside_text::scan`
-with an empty `Ancestors`, read `fgos_agent_context_engine::outside::read_held`, and copy `state_of`/`held_of`. That is a third
-copy of code phase 4 already duplicated (`scan_project`, `ancestors_of`), against one-door and L10. So the phase needs one more file.
+- `session_start`: caller `run` (hook) and 3 unit tests; return type unchanged.
+- `hand_opened_start`: caller `run` and one unit test; return type changed to `Result<String, String>`, both moved.
+- `ancestors_of` / `scan_project` of `start_context/outside.rs`: only caller was `OutsideAdapters::new` in the same file; deleted.
+- `check_answer`: private, caller `run` of the route; output unchanged.
+- `run_land`: callers `Verb::Land` and the pre-existing land paths; signature unchanged.
 
-## What is needed (smallest widening)
+## Verify (CARGO_TARGET_DIR=/var/tmp/fgos-work/target-p7)
 
-Add `apps/fgos/src/wiring/outside_text.rs` to the footprint, to add one public function there, e.g.
-`pub fn check_units(root: &Path, with_ancestors: bool) -> Result<Vec<CheckedUnit>, String>` (tool, file, bytes, digest, state),
-with `check_answer` (the route) and the new hook and land callers all going through it. Optionally in the same change,
-make `wiring/start_context/outside.rs` call `outside_text::scan_project` (phase 4 deviation 2).
+- `cargo test -p fgos --test outside_text`: 9 passed.
+- Full `cargo test --no-fail-fast -p fgos`: every target green (cli_tests 120, bin unit 677, supervision and the rest) except 2 tests of `tests/context_engine.rs` (`a_protocol_other_than_one_and_an_unknown_op_are_refused_by_name`, `paths_belongs_to_check_only`), which failed under parallel load and pass when `cargo test -p fgos --test context_engine` is run alone, with and without this change (7 passed).
 
-## Where the callers go (found, ready once widened)
+## Gaps and concerns
 
-- SessionStart, hand-opened sessions: `hand_opened_start` (`session_rotation_hook.rs:361`, called from `run` at 734) returns
-  the one `additionalContext` JSON; append the check lines to `text` before the empty test, and make the lines appear even when no block is selected.
-- SessionStart, heads: `session_start` (`:338`) returns `None` unless a rotation awaits; it needs the same append, merged
-  into the one `additionalContext` object.
-- Land: `run_land` (`supervision.rs:4348`) builds `outcome_json`; a `warnings` array already exists there for pending-widen
-  warnings (`:4478`), so the check lines join it (human text in the `Verb::Land` arm at `:5398`, next to `checkoutWarning`).
-  Run the check before `land(...)` so a check error is one warning and never changes the outcome. No supervision-crate widen is needed.
-
-## Callers evidence
-
-Not collected (no symbol changed). GitNexus absent, evidence weak.
-
-## Verify
-
-Not run.
-
-Known and unrelated: `wiring::doctor::tests::the_registry_splits_the_rows_and_fixes_between_rust_and_the_bridge_as_measured` (125 to 126, 112 to 113) stays red until the owner approves the two numbers; A4 boundary guard failure is environmental.
+- **Land test not written.** The land wiring is one line, but its proof needs a land scene (bare remote, gate config, state root),
+  which exists only in `apps/fgos/tests/supervision_verbs.rs` (`Scene`), outside this phase's footprint. Copying it into
+  `tests/outside_text.rs` would duplicate that fixture. Smallest fix: widen the footprint by `apps/fgos/tests/supervision_verbs.rs`
+  and add one test there: a project with a GitNexus block in `AGENTS.md`, `land topic --json` still lands and `warnings`
+  holds the unit line and the hint; a clean project has no `warnings`.
+- Land reads the project at `root` (the working directory's project), not the main checkout.
+- Known and unrelated: the A4 boundary-guard failure (native addon) is environmental.

@@ -3,7 +3,8 @@
 //! byte and cut from their files; a second run changes nothing; a re-written block keeps or pends its label; and
 //! hostile names, symlinks, a moving file and a crash between hold and cut are safe. The scan and the cut
 //! (`packages/distribution/rust`) and the held store (`packages/agent-context-engine/rust`) own their rules; this
-//! file proves the wiring of the binary over them.
+//! file proves the wiring of the binary over them. The read-only check also reaches the SessionStart hook (project
+//! files only), for a hand-opened session and for a head.
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -492,4 +493,81 @@ fn the_route_needs_its_protocol_and_a_known_op() {
     };
     assert_eq!(run(&["scan"]), 3);
     assert_eq!(run(&["frobnicate", "--protocol", "1"]), 2);
+}
+
+/// The SessionStart hook as a process over the project: the `additionalContext` it prints, or `None` for no output.
+/// `head` sets the environment of a head with no rotation waiting.
+fn session_start_context(project: &Path, head: bool) -> Option<String> {
+    fs::create_dir_all(project.join(".fgos")).unwrap();
+    let mut command = Command::new(env!("CARGO_BIN_EXE_fgos"));
+    command
+        .args(["hook", "session-rotation", "--event", "session-start"])
+        .current_dir(project)
+        .env("HOME", project.parent().unwrap().join("home"))
+        .env("CLAUDE_PROJECT_DIR", project)
+        .env_remove("CODEX_HOME")
+        .env_remove("FGOS_HEAD_ROLE")
+        .env_remove("FGOS_HEAD_PROJECT_ROOT");
+    if head {
+        command
+            .env("FGOS_HEAD_ROLE", "lead")
+            .env("FGOS_HEAD_PERSONA", "fgos-lead")
+            .env("FGOS_HEAD_NAME", "t");
+    }
+    let out = command.output().unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
+    let line = stdout.lines().find(|l| !l.trim().is_empty())?;
+    let answer: Value = serde_json::from_str(line).unwrap();
+    assert_eq!(
+        answer["hookSpecificOutput"]["hookEventName"],
+        "SessionStart"
+    );
+    Some(
+        answer["hookSpecificOutput"]["additionalContext"]
+            .as_str()
+            .unwrap()
+            .to_owned(),
+    )
+}
+
+#[test]
+fn a_session_start_lists_the_changed_and_unheld_outside_units_and_a_clean_project_prints_nothing() {
+    for head in [false, true] {
+        let project = fixture();
+        let context = session_start_context(&project, head).expect("unheld units are listed");
+        assert!(
+            context.contains("outside text (unknown:acme, unheld): AGENTS.md 10 bytes "),
+            "{context}"
+        );
+        assert!(
+            context.lines().last() == Some("run fgos init to hold them"),
+            "{context}"
+        );
+        assert_eq!(
+            context
+                .lines()
+                .filter(|l| l.starts_with("outside text"))
+                .count(),
+            11
+        );
+
+        ok(&project, "capture");
+        assert_eq!(session_start_context(&project, head), None, "held: clean");
+
+        // The acme block is written back with other text: the changed unit is listed again.
+        let text = fs::read_to_string(project.join("AGENTS.md")).unwrap();
+        let acme_v2 = ACME.replace("acme rule", "acme rule, second edition");
+        fs::write(project.join("AGENTS.md"), format!("{text}\n{acme_v2}")).unwrap();
+        let context = session_start_context(&project, head).expect("a re-written block is listed");
+        assert!(
+            context.contains("(unknown:acme, changed): AGENTS.md"),
+            "{context}"
+        );
+        assert_eq!(
+            context.lines().count(),
+            2,
+            "one unit and the hint: {context}"
+        );
+    }
 }

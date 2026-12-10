@@ -339,20 +339,81 @@ fn scan_answer(root: &Path) -> Result<Value, String> {
     }))
 }
 
-fn check_answer(root: &Path) -> Result<Value, String> {
-    let scanned = scan_project(root);
+/// One outside unit the check reports: not held, or held under another digest.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CheckedUnit {
+    pub tool: String,
+    pub file: String,
+    pub bytes: usize,
+    pub digest: String,
+    pub state: &'static str,
+}
+
+/// The one read-only check: the scanned units that are unheld or changed against the held store, never held-but-present.
+/// `with_ancestors` reads the folders above the project and the account folder too (they only add unselectable
+/// sources, never units); the SessionStart hook and land read the project files only.
+pub fn check_units(root: &Path, with_ancestors: bool) -> Result<Vec<CheckedUnit>, String> {
+    let scanned = if with_ancestors {
+        scan_project(root)
+    } else {
+        scan(
+            root,
+            &Readers::builtin(),
+            &Tools::builtin(),
+            &Ancestors::default(),
+            &FsPort,
+        )
+    };
     let held = held_store(root)?;
-    let units: Vec<Value> = scanned
+    Ok(scanned
         .units
         .iter()
-        .filter(|u| state_of(&held, u) != State::HeldButPresent)
+        .filter_map(|u| {
+            let state = state_of(&held, u);
+            (state != State::HeldButPresent).then(|| CheckedUnit {
+                tool: u.tool.clone(),
+                file: u
+                    .sources
+                    .first()
+                    .map(|s| s.path.clone())
+                    .unwrap_or_default(),
+                bytes: u.bytes.len(),
+                digest: u.digest.clone(),
+                state: state.as_str(),
+            })
+        })
+        .collect())
+}
+
+/// The lines the hook and land print for the check, project files only: one per unit (tool, file, bytes, digest), then
+/// the hint. Nothing when the check is clean; a check that cannot run is one line naming why, never an error.
+pub fn check_lines(root: &Path) -> Vec<String> {
+    match check_units(root, false) {
+        Ok(units) if units.is_empty() => Vec::new(),
+        Ok(units) => units
+            .iter()
+            .map(|u| {
+                format!(
+                    "outside text ({}, {}): {} {} bytes {}",
+                    u.tool, u.state, u.file, u.bytes, u.digest
+                )
+            })
+            .chain(std::iter::once("run fgos init to hold them".to_owned()))
+            .collect(),
+        Err(why) => vec![format!("outside text check failed: {why}")],
+    }
+}
+
+fn check_answer(root: &Path) -> Result<Value, String> {
+    let units: Vec<Value> = check_units(root, true)?
+        .iter()
         .map(|u| {
             json!({
                 "tool": u.tool,
-                "file": u.sources.first().map(|s| s.path.as_str()).unwrap_or(""),
-                "bytes": u.bytes.len(),
+                "file": u.file,
+                "bytes": u.bytes,
                 "digest": u.digest,
-                "state": state_of(&held, u).as_str(),
+                "state": u.state,
             })
         })
         .collect();

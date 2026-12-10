@@ -341,24 +341,36 @@ fn session_start(head: &Head, fgos_dir: &Path) -> Result<Option<String>, String>
         Some(gen) => awaits_answer(&lineage, gen).map_err(|e| e.to_string())?,
         None => false,
     };
-    if !awaiting {
-        return Ok(None);
-    }
     let root = fgos_dir.parent().unwrap_or(Path::new(""));
+    if !awaiting {
+        return Ok(start_output(&with_outside_check(String::new(), root)));
+    }
     let instruction = format!(
         "A rotation is waiting for this session's first answer; right after the start ritual's one line, in this same turn, answer by running printf '%s' '{{\"last_assistant_message\":\"<that line, with no quote characters>\"}}' | \"{}\" hook session-rotation --event stop ; use the installed path, not the fgos shell function; role-gated verbs wait until the role moves.",
         project_shim_path(root).display()
     );
-    Ok(Some(
-        json!({ "hookSpecificOutput": { "hookEventName": "SessionStart", "additionalContext": instruction } })
-            .to_string(),
-    ))
+    Ok(start_output(&with_outside_check(instruction, root)))
+}
+
+/// The read-only outside-text check (project files only, no ancestor walk) appended to a session start's context:
+/// nothing when clean, one line when it cannot run.
+fn with_outside_check(text: String, root: &Path) -> String {
+    let lines = super::outside_text::check_lines(root);
+    if lines.is_empty() {
+        return text;
+    }
+    let check = lines.join("\n");
+    if text.is_empty() {
+        check
+    } else {
+        format!("{text}\n\n{check}")
+    }
 }
 
 /// A session opened by hand (no head identity): its start composed by the start-context composer as a hand-opened
-/// Claude session of the project, under the configured entry persona, as the one `additionalContext` object; nothing
-/// when no block is selected. A refusal or an unreadable config is an error for stderr; it never blocks the session.
-fn hand_opened_start(fgos_dir: &Path) -> Result<Option<String>, String> {
+/// Claude session of the project, under the configured entry persona; empty when no block is selected. A refusal or
+/// an unreadable config is an error for stderr; it never blocks the session.
+fn hand_opened_start(fgos_dir: &Path) -> Result<String, String> {
     let root = fgos_dir
         .parent()
         .ok_or("the .fgos directory has no project")?;
@@ -394,13 +406,15 @@ fn hand_opened_start(fgos_dir: &Path) -> Result<Option<String>, String> {
         .filter_map(|b| b["text"].as_str())
         .collect::<Vec<_>>()
         .join("\n\n");
-    if text.is_empty() {
-        return Ok(None);
-    }
-    Ok(Some(
+    Ok(text)
+}
+
+/// The one `additionalContext` object of a session start, or nothing for an empty text.
+fn start_output(text: &str) -> Option<String> {
+    (!text.is_empty()).then(|| {
         json!({ "hookSpecificOutput": { "hookEventName": "SessionStart", "additionalContext": text } })
-            .to_string(),
-    ))
+            .to_string()
+    })
 }
 
 /// `<project>/.fgos` of the directory the head was started in: Claude Code's project directory when it names a
@@ -731,10 +745,14 @@ fn run(args: &[OsString]) {
     let Some(head) = head else {
         // A session opened by hand: no head identity, so it gets what the composer selects for its facts.
         if let (Event::SessionStart, Some(fgos_dir)) = (event, fgos_dir) {
-            match hand_opened_start(&fgos_dir) {
-                Ok(Some(out)) => println!("{out}"),
-                Ok(None) => {}
-                Err(why) => fail(why),
+            // The outside-text check does not depend on the composed start: a refused start still shows it.
+            let text = hand_opened_start(&fgos_dir).unwrap_or_else(|why| {
+                fail(why);
+                String::new()
+            });
+            let root = fgos_dir.parent().unwrap_or(Path::new(""));
+            if let Some(out) = start_output(&with_outside_check(text, root)) {
+                println!("{out}");
             }
         }
         return;
@@ -1434,7 +1452,8 @@ mod tests {
     ) {
         let fgos_dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../.fgos");
         let out: Value =
-            serde_json::from_str(&hand_opened_start(&fgos_dir).unwrap().unwrap()).unwrap();
+            serde_json::from_str(&start_output(&hand_opened_start(&fgos_dir).unwrap()).unwrap())
+                .unwrap();
         assert_eq!(out["hookSpecificOutput"]["hookEventName"], "SessionStart");
         let context = out["hookSpecificOutput"]["additionalContext"]
             .as_str()

@@ -7,9 +7,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use fgos_agent_start_context::{ToolPresence, Twin, UnselectableSources};
-use fgos_distribution::outside_text::{
-    scan, Ancestors, FsPort, Readers, Scan, Tools, Unselectable,
-};
+use fgos_distribution::outside_text::{Scan, Unselectable};
 use serde_json::Value;
 
 const TOOLS_JSON: &str =
@@ -81,32 +79,6 @@ impl ToolPresence for HostPresence {
     }
 }
 
-/// The folders above the project and the account folder, as the scan reads them.
-pub fn ancestors_of(root: &Path) -> Ancestors {
-    Ancestors {
-        folders: root
-            .ancestors()
-            .skip(1)
-            .map(Path::to_path_buf)
-            .filter(|p| !p.as_os_str().is_empty())
-            .collect(),
-        repository_root: root.join(".git").exists().then(|| root.to_path_buf()),
-        home: std::env::var_os("HOME").map(PathBuf::from),
-        codex_home: std::env::var_os("CODEX_HOME").map(PathBuf::from),
-    }
-}
-
-/// The outside-text scan of the project, read-only.
-pub fn scan_project(root: &Path) -> Scan {
-    scan(
-        root,
-        &Readers::builtin(),
-        &Tools::builtin(),
-        &ancestors_of(root),
-        &FsPort,
-    )
-}
-
 /// The units each CLI reads from files above the project and in the account folder.
 pub struct HostTwins {
     unselectable: Vec<Unselectable>,
@@ -146,7 +118,7 @@ pub struct OutsideAdapters {
 
 impl OutsideAdapters {
     pub fn new(root: &Path) -> OutsideAdapters {
-        let scan = scan_project(root);
+        let scan = crate::wiring::outside_text::scan_project(root);
         OutsideAdapters {
             presence: HostPresence::new(root),
             twins: HostTwins::new(&scan),
