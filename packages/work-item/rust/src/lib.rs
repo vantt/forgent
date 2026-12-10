@@ -8,7 +8,7 @@ pub mod model;
 pub mod query {}
 
 /// Render side (frontmatter and `plans/backlog.md` from the store); filled by a later phase.
-pub mod render {}
+pub mod render;
 
 use std::collections::BTreeMap;
 
