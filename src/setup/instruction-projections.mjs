@@ -10,6 +10,7 @@ import { spawnSync } from 'node:child_process';
 import { canonicalJson, replaceDurably } from '../native/door.mjs';
 import { resolveHostBin } from '../util/host-bin.mjs';
 import { composeStart } from '../util/start-context.mjs';
+import { relabelPending } from './outside-labels.mjs';
 
 export const INSTRUCTION_PROJECTION_SCHEMA_VERSION = 1;
 export const PROJECTION_LEDGER_RELATIVE_PATH = '.fgos/installation/projections/ledger.json';
@@ -424,6 +425,7 @@ export function computeInstructionProjection(projectRoot, options = {}) {
   // Outside text is held before anything composes or writes instruction files. A read-only inspection passes
   // `capture: false` and never moves a project file.
   const outside = options.capture === false ? undefined : captureOutsideText(projectRoot);
+  if (outside) relabelPending(projectRoot, outside);
   compileRuleSet(projectRoot);
   const effectiveSetContent = fs.readFileSync(path.join(projectRoot, EFFECTIVE_RULES_RELATIVE_PATH), 'utf8');
   const effectiveSet = readEffectiveRules(effectiveSetContent);
