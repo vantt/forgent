@@ -2359,7 +2359,7 @@ fn file_question(cfg: &Config, request: &Request, input: Value) -> Result<String
 }
 
 /// The longest one release step (a check, the apply, the probe, the rollback) may run.
-const RELEASE_STEP_TIMEOUT: Duration = Duration::from_secs(30 * 60);
+const RELEASE_STEP_TIMEOUT: Duration = Duration::from_secs(90 * 60);
 
 /// `YYYY-MM-DDTHH:MM:SS.mmmZ` for now (UTC), the form the ticket files carry.
 fn utc_now_iso() -> String {
