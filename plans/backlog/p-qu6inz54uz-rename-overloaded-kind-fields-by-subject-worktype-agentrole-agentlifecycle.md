@@ -1,7 +1,7 @@
 ---
 id: p-qu6inz54uz
 title: "Rename the overloaded `kind` fields by subject: `workType` for the kind of work, and ACE's start `kind` split into `sessionType` and `agentLifecycle` (ACE, domain registry, Work; source: owner via shaper of ds-que32ftgg6, 2026-11-26 16:29 and 16:40)"
-status: proposed
+status: done
 priority: P1
 area: agent-context-engine
 created: 2026-11-26
@@ -45,3 +45,12 @@ A shaped decision fixes the new names and how `agentRole` sits beside ACE's exis
 # Notes
 
 Source: `plans/discussions/ds-que32ftgg6-ready-plan-runs-unattended/DISCUSSION.md` §3 rows 15 and 17. It crosses ACE, the domain registry and the Work layer, so it is outside that discussion's scope and goes in its own item (RUL11 (mess seen outside the work in hand becomes a separate item)). The shaper raised it as a coordination-help event because it cannot write the backlog and could not reach the secretary.
+
+# Resolution 2026-12-10
+
+Checked against the code, every part of this item is closed:
+
+- `when:` key registry v2 (`workType`, `sessionType`, `agentFamily`, `agentCli`, `agentLifecycle`; `kind` and `cli` removed) shipped in plan `261126-1851-ace-when-keys-v2`; `agentRole` never entered the registry (`sessionType` took its place) and no reference to it is left.
+- Work item field: the live work-item crate (`packages/work-item`) already names it `workType` in its events, schema and checks. The legacy Node store that still says `kind` (work-state spec Data Dictionary row 3, `submit --kind`) is frozen history (D-ADR0082 (the portfolio data model), section 6) and retires whole with it; no migration of its log is needed.
+- The `role:` line of agent definitions is now `summary:` in all 18 definitions, the agent projection script, the start-context persona reader and the app's persona reader, with the tests moved in the same change.
+

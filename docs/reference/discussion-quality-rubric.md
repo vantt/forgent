@@ -56,7 +56,7 @@ scores into new records as if current setups had been judged.
 ## Recording and comparison
 
 The record shape is owned by
-[`observe.eval.v1`](../../packages/observe/contracts/observe.eval.v1.json);
+[`eval-kinds.json`](../../packages/observe/rust/eval-kinds.json);
 The store accepts free criterion names for other versioned rubrics. For
 `discussion-quality.v1`, write and read validation require **exactly all five
 keys** above; extras and missing keys are invalid. A missing criterion is not a

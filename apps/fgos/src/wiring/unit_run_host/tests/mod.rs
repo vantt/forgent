@@ -406,6 +406,47 @@ fn a_run_whose_run_json_names_a_predecessor_is_published_as_a_resume_rerun() {
 }
 
 #[test]
+fn a_settled_runs_records_stay_answerable_after_its_run_directory_is_removed() {
+    use fgos_observe::RecordSource;
+    let scratch = Scratch::new("kept-records");
+    let id = "unit-run-1795056603528-44eb3ca1";
+    let assignments = scratch.0.join(".fgos/assignments");
+    let unit = assignments.join(id);
+    copy_tree(&Path::new(CORPUS).join("v3-solo-settled"), &unit);
+    // Give the run a plan so the records carry the ref the per-plan definitions group by.
+    let mut record = read_json(&unit.join("unit.json"));
+    record["unit"]["plan"] = json!({ "dir": "plans/261209-1124-gate", "phase": "2" });
+    std::fs::write(unit.join("unit.json"), serde_json::to_vec(&record).unwrap()).unwrap();
+    std::fs::remove_file(unit.join("unit-summary.json")).unwrap();
+
+    records::publish_unit_summary(&unit, &machine::shipped_catalog()).unwrap();
+    let kept = |root: &Path| -> Vec<fgos_observe::record::types::Record> {
+        fgos_observe::record::store::RecordStoreSource
+            .records(root, &fgos_observe::Window::default())
+            .unwrap()
+    };
+    let before = kept(&scratch.0);
+    assert!(
+        before.iter().any(|r| r.kind == "fgos.run.attempt"),
+        "the settle writes the run's attempt records"
+    );
+    assert!(before.iter().all(|r| r
+        .refs
+        .iter()
+        .any(|x| x.kind == "plan" && x.id == "plans/261209-1124-gate")
+        || r.kind == "fgos.run.verify"));
+
+    // Retention removes the run directory; the records still answer, and a repeat of the settle adds none.
+    std::fs::remove_dir_all(&unit).unwrap();
+    assert_eq!(kept(&scratch.0).len(), before.len());
+    copy_tree(&Path::new(CORPUS).join("v3-solo-settled"), &unit);
+    std::fs::write(unit.join("unit.json"), serde_json::to_vec(&record).unwrap()).unwrap();
+    std::fs::remove_file(unit.join("unit-summary.json")).unwrap();
+    records::publish_unit_summary(&unit, &machine::shipped_catalog()).unwrap();
+    assert_eq!(kept(&scratch.0).len(), before.len());
+}
+
+#[test]
 fn a_unit_run_with_an_attempt_still_open_publishes_no_summary() {
     let scratch = Scratch::new("open");
     let unit = scratch.0.join("unit-run-1794987012087-5f3337a8");

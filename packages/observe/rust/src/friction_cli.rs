@@ -7,7 +7,7 @@ use crate::record::types::SubjectRef;
 use serde_json::json;
 
 pub const AVAILABLE_SUBCOMMANDS: &[&str] = &[
-    "record", "resolve", "migrate", "list", "show", "rank", "classes", "ping",
+    "record", "resolve", "migrate", "list", "show", "rank", "classes", "check", "ping",
 ];
 
 /// Whether the verb appends to the friction store.
@@ -156,6 +156,10 @@ pub fn dispatch(req: &ObserveRequest) -> Result<serde_json::Value, String> {
         "classes" => {
             parse(&[], &[], false)?;
             friction::classes(&req.root)
+        }
+        "check" => {
+            parse(&[], &[], false)?;
+            friction::check(&req.root)
         }
         "--help" | "-h" | "help" => Ok(json!({
             "ok": true,
