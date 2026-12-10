@@ -188,7 +188,7 @@ Contract: [outside-unit.v1.json](../../../packages/agent-context-engine/contract
 |---|---|
 | `<toolDir>/<unit>.md` | the unit byte-exact in canonical form; `toolDir` is the tool id, with `unknown:` written as `unknown-` |
 | `<toolDir>/<unit>.label.json` | the label of the unit's current digest |
-| `held.json` | one entry per unit: tool (the tool's row, else `unknown:<marker name slug>`), unit, version (null when the probe fails), digest, bytes, `heldPath`, sources (project files it was read from; one digest read from two files is held once with two sources) |
+| `held.json` | one entry per unit: tool (the tool's row, else `unknown:<marker name slug>`), unit, version (null when the probe fails), digest (over the tool's comparison form, passed in by capture), textDigest (over the held text, which ACE recomputes on every read), bytes, `heldPath`, sources (project files it was read from; one digest read from two files is held once with two sources) |
 
 Tool and unit names are slugs (`^[a-z0-9][a-z0-9._-]{0,63}$`); any other name gets a digest-derived slug and the raw
 text stays data, so a name read from outside bytes never becomes a path. The digest is sha256 of the comparison form:
@@ -211,7 +211,7 @@ does not match the schema, `writer` in the body included: the door takes `writer
 from the owner's own command, stdin from an agent being `agent`, never from the JSON), `outside-label-digest-stale`,
 `rule-when-key-unknown`, `rule-when-value-invalid` (the existing codes), `outside-label-clash-target-unknown` (the
 named rule is not in force) and `outside-label-standing-needs-owner`. The four `outside-label-*` codes join
-`refusals.v1.json` in the phase that builds the door; until then the contract lists them.
+`refusals.v1.json` and `RefusalCode::ALL`.
 
 **Compile.** Each held unit becomes one rule of the effective set beside the fgOS rules: id `outside:<toolDir>/<unit>`,
 owner `outside`, kind `preference`, `body` the held text, `sources` the held path, `when:` the label's (empty while
