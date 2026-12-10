@@ -1,6 +1,6 @@
 # Phase 6: Setup relabels a changed digest through the run door
 
-Capability: `code:implement`. Wave 4, after phases 2 and 4. Runs beside phase 7.
+Capability: `code:implement`. Wave 5, after phases 2 and 4. Runs beside phase 7.
 
 ## Inputs
 
@@ -24,7 +24,7 @@ widen by that one line through `fgos supervisor widen` (a direction, not an owne
 
 1. `relabelPending` takes the capture answer's pending units. It asks `decide` once for `review`. On `out-of-process`
    it runs one read-only `fgos run` per pending unit with the door's prompt, parses the label JSON from the summary,
-   and writes it through the label door. A refused or unparsable label leaves the unit pending and is reported. On
+   and writes it through the label door as the agent channel (never `--as owner`; an agent label cannot make a unit standing). The run is read-only and answers a fixed schema. A refused or unparsable label leaves the unit pending and is reported. On
    any other answer it writes nothing and prints one line per pending unit:
    `outside unit <tool>/<unit> awaits a label: fgos internal context-engine label --prompt <tool>/<unit>`. An agent
    session labels inline from that line.
@@ -44,3 +44,5 @@ widen by that one line through `fgos supervisor widen` (a direction, not an owne
 ## Rollback
 
 Revert the phase merge. Pending units keep loading as skill lines.
+
+<!-- Updated: Validation Session 1 - wave 5, agent channel only -->
