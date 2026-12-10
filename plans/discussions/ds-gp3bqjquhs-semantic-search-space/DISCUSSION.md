@@ -32,11 +32,11 @@ Câu hỏi đang chờ owner (sổ câu hỏi owner, đã gom một bộ):
 | Câu | q- id | Chặn |
 |---|---|---|
 | Q1 Nơi khai báo space | q-lt67lzxqcw | hình dạng sổ đăng ký |
-| Q2 Truy vấn xuyên space | (id: `fgos questions list`, ref #Q) | API crate (không chặn gì khác) |
-| Q3 Thứ tự: đo trước hay dựng trước | (id: `fgos questions list`, ref #Q) | thứ tự task |
-| Q4 Tên và tầng component mới | (id: `fgos questions list`, ref #Q) | lệnh declare |
-| Q5 Ngưỡng riêng mỗi space, hết mượn ngưỡng rules | (id: `fgos questions list`, ref #Q) | trường ngưỡng + gỡ ghép nối |
-| Q6 Ánh xạ hàng authority thành note pkm | (id: `fgos questions list`, ref #Q) | chỉ space authority |
+| Q2 Truy vấn xuyên space | q-oploahyhep | API crate (không chặn gì khác) |
+| Q3 Thứ tự: đo trước hay dựng trước | q-yi4a7tdsmv | thứ tự task |
+| Q4 Tên và tầng component mới | q-ptc7phxteh | lệnh declare |
+| Q5 Ngưỡng riêng mỗi space, hết mượn ngưỡng rules | q-3pvpogzsq3 | trường ngưỡng + gỡ ghép nối |
+| Q6 Ánh xạ hàng authority thành note pkm | q-ol56udorsr | chỉ space authority |
 
 Khuyến nghị thứ tự (cũng là mặc định nếu im lặng): (1) đo recall hàng authority trước, ngoài cây repo, quyết giữ hay bỏ p-peokivdmox; (2) gom glue hai consumer vào crate chung đi như một task đứng một mình (Q3 A); (3) khai báo space và gỡ ghép nối ngưỡng (Q1, Q5); (4) space authority chỉ khi (1) cho thấy lợi. Authority (T1) chỉ là consumer thứ ba nếu (1) dương.
 
