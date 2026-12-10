@@ -10,14 +10,14 @@ created: 2026-12-10
 discussion: paused
 
 ```txt
-HAND-OFF (planner)  -- chưa settled; vòng 6: Q1-Q6 đã trả lời; còn Q7, Q8
+HAND-OFF (planner)  -- chưa settled; vòng 9: Q1-Q6, Q8 đã trả lời; còn Q7
 discussion: paused
 source: owner 2026-12-10 (hướng C); p-peokivdmox giữ nguyên, không mở rộng (RUL104)
 outcome: component T0-native `semantic-search` là crate DUY NHẤT link pkm; nó tự giữ cấu hình khai báo space của mình (không ở component-authority); mỗi search space khai báo một lần (id, component chủ, mục đích, corpus, ngưỡng đo riêng, kiểu worker, cách giữ index tươi); đường dẫn index suy ra từ SpaceId, người gọi không truyền đường dẫn; chỉ model embedding dùng chung; truy vấn nhận một SpaceId.
 constraints: nguyên tắc 2 (authority T1 không phụ thuộc documentation T8); crate chung kéo pkm + ONNX tĩnh nên cần cargo feature gate chặt (test binary pkm 114-214 MB); pin pkm đổi một lần cho cả hai crate; C gom code, không gom dữ liệu (mỗi space vẫn một db); recall gate của doc locate không được hồi quy; RUL104 (tốt hơn, không to hơn); L10 (chuyển hết consumer, xoá đường cũ cùng đợt).
 non-goals: hàm truy vấn nhiều space hay xếp chung điểm (đã chốt Q2); đổi hàng p-peokivdmox; tự làm phần đọc YAML/JSON của pkm (việc của repo pkm); sinh note Markdown từ YAML (Q6).
 acceptance: xem §6 và §7; tiêu chí [core]/[debt-ok] đánh dấu khi owner chốt.
-open (Q7, Q8; q- id ở §1): chặn phần nào xem §3.
+open (Q7; q- id ở §1): chặn phần nào xem §3.
 authority: component-authority (mô hình sở hữu); cần một `fgos authority declare` cho component mới (Q4, beyond-the-rule).
 ```
 
@@ -38,7 +38,7 @@ Câu trả lời trong chat chưa vào sổ câu hỏi owner: agent không đư�
 | Q5 Ngưỡng riêng mỗi space | q-3pvpogzsq3 | owner: A | (đã gỡ) |
 | Q6 Hàng authority thành note | q-ol56udorsr | owner: pkm đang được mở để tìm YAML/JSON (gần B) | (gỡ) |
 | Q7 Ai sở hữu vòng đời index | q-mblyimhf4s | chờ | task gom glue, verb |
-| Q8 Index được dựng khi nào | q-gz42sjjjhf | chờ | task gom glue |
+| Q8 Index được dựng khi nào | q-gz42sjjjhf | owner: A | (gỡ) |
 
 Thứ tự task giữ như vòng 1 (Q3 A): đo recall authority trước; gom glue vào `semantic-search`; sổ khai báo + gỡ ngưỡng rows; space authority chỉ khi đo dương.
 
@@ -90,7 +90,7 @@ Tái dùng: model dir và doctor fix chung; luật "một pin hai crate"; cách 
 | U7 | Crate chung phải hỗ trợ worker ngoài và thread mà không rò ra ngoài | rủi ro thiết kế, planner xử lý; cần một cổng "kiểu worker" trong khai báo | task crate |
 | U8 | Kiểm lại F12 ở tag v0.7.1 | hết cần: pkm sẽ đọc YAML/JSON | (gỡ) |
 | U9 | Ai sở hữu vòng đời index (q-mblyimhf4s) | mở; tạm A: semantic-search, một cửa cho mọi space | task gom glue |
-| U10 | Index dựng khi nào (q-gz42sjjjhf) | mở; tạm A: giữ lười theo truy vấn, chính sách khai trong space | task gom glue |
+| U10 | Index dựng khi nào (q-gz42sjjjhf) | owner: A, kiểm thay đổi khi có người hỏi; `worker_idle` là trường khai báo của space | (gỡ) |
 | U11 | Luật cài đặt: khoá config mới phải vào `core/config-standard` | đối chiếu với Q1 ở §6.1: khai báo space là hợp đồng code của component, không phải khoá người dùng chỉnh | §6.1 |
 
 ## 4. Quyết định đã chốt
@@ -103,11 +103,13 @@ Tái dùng: model dir và doctor fix chung; luật "một pin hai crate"; cách 
 | (D-ID mint lúc settle) | Q2: crate chỉ có truy vấn một space; tìm nhiều space là gọi lần lượt từng space, không xếp chung điểm | 3 | 2026-12-10 |
 | (D-ID mint lúc settle) | Q2: trình tự tìm do bên hỏi (skill/workflow) giữ; mỗi space khai `question` và `door` (`internal` nếu chỉ cổng ghi dùng); cửa vòng đời liệt kê danh mục space từ cùng file khai báo; agent hỏi qua cửa của component chủ, không gọi semantic-search trực tiếp | 5 | 2026-12-10 |
 | (D-ID mint lúc settle) | Q6: không sinh note Markdown từ YAML; space authority index thẳng `components.yaml` khi pkm (đang làm ngoài repo này) đọc được YAML/JSON; nâng pin là phụ thuộc của riêng task space authority, chạy lại recall gate doc locate khi nâng | 6 | 2026-12-10 |
+| (D-ID mint lúc settle) | Q8: index chỉ được kiểm và cập nhật khi có người hỏi; không daemon, không watcher thường trực, không làm ấm sau land; mỗi space khai kiểu worker (external/thread) và thời gian rảnh (`worker_idle`) | 9 | 2026-12-10 |
 | (D-ID mint lúc settle) | Q1 (hướng): khai báo space không nằm ở component-authority; semantic-search tự giữ cấu hình của nó | 2 | 2026-12-10 |
 
 ## 5. Q&A log
 
 - 2026-12-10 17:0x (Asia/Saigon), vòng 1. Shaper đọc: reading-map không cần (nguồn đã đủ chỉ rõ), hai spec, store.rs, pkm.rs, locate.rs, p-peokivdmox, kế hoạch 261130, lịch sử git của `nearest_rows`. Đặt sáu câu hỏi vào sổ owner (xem §1). Chưa có trả lời.
+- 2026-12-10 19:0x, vòng 9. Owner: "ok A" cho Q8. Ghi vào sổ: `fgos questions answer q-gz42sjjjhf --option A`. Còn Q7.
 - 2026-12-10 18:5x, vòng 8. Owner: "nhưng chúng ta đâu có duy trì worker". Đúng (F22): ngoài 10 phút sau lần locate cuối, và với mọi lần gọi ACE, mỗi câu hỏi trả một vòng stat toàn phạm vi (vài chục ms cho vài nghìn file). Shaper sửa lại cách nói ở vòng 7 cho chính xác.
 - 2026-12-10 18:4x, vòng 7. Owner hỏi giải thích Q8, lần index thứ hai có nhanh như lần đầu, và pkm giữ danh sách index ở đâu. Shaper trả lời từ spec (dựng đầu 9-19 phút, gọi lạnh ~10 s, rules ~5 s) và mã pkm (tăng dần theo mtime/cỡ, dùng lại vector theo embed_hash; danh sách nằm trong db từng index, F21). Chưa kiểm: mỗi worktree có index riêng không (giao planner trong task đo). Q7, Q8 còn chờ.
 - 2026-12-10 18:2x, vòng 6. Owner: "Q6: đang làm pkm để cho phép search yaml/json." Chốt Q6 (gần phương án B, việc ở repo pkm). Owner hỏi thêm: index nhận thay đổi kiểu fgOS đẩy file hay pkm tự quét? Shaper đọc pkm v0.7.1 (F19, F20): pkm tự quét (đối soát mtime/cỡ + watcher + định kỳ 60 s khi worker còn sống); có cửa `sync(paths)` để đẩy file nhưng fgOS chưa dùng. Ghi vào sổ: `fgos questions answer q-ol56udorsr --option B`.
@@ -206,4 +208,4 @@ Quan hệ: task đo độc lập; gom glue và sổ khai báo cùng nằm trên 
 
 ## Còn mở cho owner
 
-Q7 và Q8 (§6.3). Mỗi câu có mặc định; im lặng thì áp mặc định và ghi tạm thời (provisional).
+Q7 (§6.3). Mỗi câu có mặc định; im lặng thì áp mặc định và ghi tạm thời (provisional).
