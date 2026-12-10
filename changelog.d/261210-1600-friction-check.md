@@ -1,0 +1,1 @@
+- Added: `fgos friction check` lists every line of the friction stores that cannot be used, each with its file, 1-based line and the reason, and reports `ok: false` when any exists, so a corrupt line can be found and repaired by hand. Reads see the same lines as before and still name them on stderr.

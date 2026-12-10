@@ -461,6 +461,11 @@ export const COMMAND_REGISTRY = [
         parameters: { type: 'object', properties: {}, required: [] },
         examples: ['fgos friction classes'],
       },
+      check: {
+        description: 'The lines of both friction stores that cannot be used, each with its file, line and reason, so a bad line can be found and repaired by hand; ok is false when any exists.',
+        parameters: { type: 'object', properties: {}, required: [] },
+        examples: ['fgos friction check'],
+      },
       ping: {
         description: 'Health check: echoes the resolved root.',
         parameters: { type: 'object', properties: {}, required: [] },

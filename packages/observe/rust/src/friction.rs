@@ -417,7 +417,34 @@ fn old_form(record: &Record) -> Option<Value> {
 /// Every usable friction event of both stores ordered by instant. A bad line, or a record whose stamp does not
 /// parse, is named on stderr and skipped; an unreadable store is an error.
 fn read_events(root: &Path) -> Result<Vec<Event>, String> {
+    let (events, skipped) = scan_events(root)?;
+    for (store, invalid) in &skipped {
+        shard::warn_skipped(store, invalid);
+    }
+    Ok(events)
+}
+
+/// The lines of both friction stores that cannot be used, each with its file, 1-based line and reason, so an
+/// operator can find and repair one by hand. An unreadable store is an error.
+pub fn check(root: &Path) -> Result<Value, String> {
+    let (events, skipped) = scan_events(root)?;
+    let invalid: Vec<Value> = skipped
+        .iter()
+        .flat_map(|(_, lines)| lines)
+        .map(|l| json!({ "file": l.file, "line": l.line, "reason": l.reason }))
+        .collect();
+    Ok(json!({
+        "ok": invalid.is_empty(),
+        "usable": events.len(),
+        "invalid": invalid,
+    }))
+}
+
+/// Both stores read once: the usable events ordered by instant, and per store the lines skipped.
+#[allow(clippy::type_complexity)]
+fn scan_events(root: &Path) -> Result<(Vec<Event>, Vec<(&'static str, Vec<shard::InvalidLine>)>), String> {
     let mut events = Vec::new();
+    let mut skipped = Vec::new();
     for store in [STORE, RECORDS_STORE] {
         let read = shard::read_store(root, store, UnsafeShard::Fail).map_err(|e| e.to_string())?;
         let mut invalid = read.invalid;
@@ -469,7 +496,7 @@ fn read_events(root: &Path) -> Result<Vec<Event>, String> {
                 record,
             });
         }
-        shard::warn_skipped(store, &invalid);
+        skipped.push((store, invalid));
     }
     // A migrated old line exists as a v2 record under its legacy id, and two writers may each have stored the same
     // v2 record: every friction counts once, the v2 record first.
@@ -482,7 +509,7 @@ fn read_events(root: &Path) -> Result<Vec<Event>, String> {
         event.record.is_some() || !seen.contains(&legacy_id(&event.shard, event.line))
     });
     events.sort_by_key(|event| event.millis);
-    Ok(events)
+    Ok((events, skipped))
 }
 
 /// The declared secrets of the project that owns `root`, read from its main checkout (a linked worktree holds no
@@ -1771,6 +1798,51 @@ mod tests {
             show(&tmp, "work:tsk-bad-stamp").unwrap()["totalRecorded"],
             0
         );
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn check_names_each_unusable_line_with_its_file_line_and_reason_and_passes_a_clean_store() {
+        let clean = temp_root("check-clean");
+        fs::write(
+            friction_dir(&clean).join("w.jsonl"),
+            format!("{}\n", recorded_line("tsk-good", "2026-10-01T10:00:00.000Z")),
+        )
+        .unwrap();
+        let report = check(&clean).unwrap();
+        assert_eq!(report["ok"], true);
+        assert_eq!(report["usable"], 1);
+        assert_eq!(report["invalid"].as_array().unwrap().len(), 0);
+        let _ = fs::remove_dir_all(&clean);
+
+        let tmp = temp_root("check-bad");
+        let lines = [
+            recorded_line("tsk-good", "2026-10-01T10:00:00.000Z"),
+            "{ this is not json".to_owned(),
+            recorded_line("tsk-bad-stamp", "yesterday"),
+        ];
+        fs::write(
+            friction_dir(&tmp).join("w.jsonl"),
+            format!("{}\n", lines.join("\n")),
+        )
+        .unwrap();
+        let report = check(&tmp).unwrap();
+        assert_eq!(report["ok"], false);
+        assert_eq!(report["usable"], 1);
+        let bad: Vec<(String, u64)> = report["invalid"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|b| {
+                (
+                    b["file"].as_str().unwrap().to_owned(),
+                    b["line"].as_u64().unwrap(),
+                )
+            })
+            .collect();
+        assert_eq!(bad.len(), 2, "{report}");
+        assert!(bad.iter().all(|(f, _)| f.ends_with("w.jsonl")));
+        assert_eq!(bad.iter().map(|(_, l)| *l).collect::<Vec<_>>(), [2, 3]);
         let _ = fs::remove_dir_all(&tmp);
     }
 
