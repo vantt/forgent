@@ -1,7 +1,7 @@
 ---
 id: p-gyn72duyeg
 title: "When to split a subcomponent and when to use a path exception: decide the rule, write it in the component-authority spec and enforce it at the declare door (component-authority, priority P2; source: owner via Miu, 2026-11-28)"
-status: proposed
+status: done
 priority: P2
 area: component-authority
 created: 2026-11-28

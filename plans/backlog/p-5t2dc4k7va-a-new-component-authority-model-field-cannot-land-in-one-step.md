@@ -1,7 +1,7 @@
 ---
 id: p-5t2dc4k7va
 title: A new component-authority model field cannot land in one step
-status: proposed
+status: done
 priority: P2
 area: component-authority
 created: 2026-12-02

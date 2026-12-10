@@ -1,7 +1,7 @@
 ---
 id: p-jue66ckosx
 title: "The door ledger and the contract ledger match the code: a check fails when a declared door or consumer has no real code edge, and the present mismatches are fixed (component-authority, priority P2; source: owner via Miu, 2026-11-28)"
-status: proposed
+status: done
 priority: P2
 area: component-authority
 created: 2026-11-28

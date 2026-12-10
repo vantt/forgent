@@ -2,7 +2,7 @@
 contract: plan-v1
 title: "Outside-tool instructions held and selected: text other tools write into AGENTS.md, CLAUDE.md and .claude/rules is held unchanged by the context engine, labelled once per digest, and loaded per persona and context by the start-context composer"
 description: "Settled discussion ds-2la64d7syu (D1-D11): any text in a file an agent CLI reads whole that fgOS did not render is outside text; it is cut at the tool's own boundaries, held byte-exact with tool, version and digest, labelled by an agent (job, kind, tool dependency, when:), selected at start like an fgOS rule (inline, as a skill line, or not at all), shown per persona and tool in the start table, and re-captured when an installer writes it back."
-status: running
+status: done
 priority: P1
 blockedBy: []
 base: 3fbeb872346e69e9f4b6123f37927d990194d1e7
