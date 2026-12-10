@@ -1,0 +1,52 @@
+{
+  "schemaVersion": 1,
+  "whenKeysVersion": 2,
+  "digest": "4f7faa4448cd6958a613d52c103a986b101c50de3e374adee8aad123dee425a9",
+  "rules": [
+    {
+      "id": "example-rule",
+      "owner": "core",
+      "kind": "procedure",
+      "scope": "repo",
+      "specificity": 10,
+      "title": "Example rule",
+      "body": "Do the thing.",
+      "sources": [
+        "core/instructions/example-rule.md"
+      ],
+      "when": {
+        "sessionType": [
+          "worker"
+        ]
+      }
+    },
+    {
+      "id": "outside:exampletool/exampletool",
+      "owner": "outside",
+      "kind": "preference",
+      "scope": "repo",
+      "specificity": 0,
+      "title": "Example outside unit",
+      "body": "# Example outside unit\n\nRun the example tool before editing.\n",
+      "sources": [
+        ".fgos/instructions/outside/exampletool/exampletool.md"
+      ],
+      "when": {
+        "workType": [
+          "feature",
+          "bug"
+        ]
+      },
+      "origin": {
+        "tool": "exampletool",
+        "version": "1.2.0",
+        "digest": "02bf4b3094c7ffcab4a4b5b6c8f68fa08557b5c74ef2e76eecad2ba5e05cf12c",
+        "load": "inline",
+        "job": "Tells an agent to run the example tool before it edits code.",
+        "heldPath": ".fgos/instructions/outside/exampletool/exampletool.md",
+        "kind": "how-to",
+        "requiresTool": "exampletool"
+      }
+    }
+  ]
+}

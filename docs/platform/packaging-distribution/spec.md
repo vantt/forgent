@@ -277,6 +277,71 @@ The hard contract is merge policy, not Markdown rendering. Composition must reso
 
 Exact instruction unit fields, rule force, composition order, conflict rules, effective instruction set, and doctor/fix obligations belong to `contracts/instruction-composition-and-projection.md`.
 
+### 9.1 Outside text: scan, capture and check
+
+Other tools write instruction text into the files agent CLIs read whole (`AGENTS.md`, `CLAUDE.md`, a project's
+`.claude/rules/`). Packaging-distribution finds that text, cuts it at the tool's own boundaries and hands it to the
+Agent Context Engine to hold (ACE spec, section 9); it never edits a tool's text or installer. A tool's own switch to
+write less (`writeLessSwitch` in `distribution/outside-tools.v1`) is shown as a hint, never used as the mechanism, since
+not every tool has one. Data: [instruction-readers.v1.json](../../../packages/distribution/contracts/instruction-readers.v1.json)
+(which files each CLI reads, with scope, walk, symlink rule and byte cut) and
+[outside-tools.v1.json](../../../packages/distribution/contracts/outside-tools.v1.json) (thin adapter rows for known tools:
+paths, markers, sub-boundaries, volatile lines, equivalent rewrites, version and presence probes). A tool with no row still
+works and is named `unknown:<marker name slug>`.
+
+**What is outside text.** In the files a CLI reads whole, text fgOS did not render: (a) a marker-delimited block whose
+markers are not fgOS's, and (b) a whole file in a read-whole folder (`.claude/rules/`) that fgOS did not render (no
+fgOS generated header). Unmarked text in `AGENTS.md` or `CLAUDE.md` (the project's own head, the `@AGENTS.md` import) is
+the project's own: it stays, and the check reports a change to it but never moves it.
+
+**Marker grammar (any tool, no adapter).** Own-line HTML comments, matched case-insensitively:
+`<!-- NAME:start -->` ... `<!-- NAME:end -->` and `<!-- BEGIN NAME -->` ... `<!-- END NAME -->`, with an optional `:label`
+after start or end (AgentKit writes `<!-- AGENTKIT-OMP:START:engineer -->`). `NAME` ends at the first colon-delimited field
+equal to `start` or `end`. A `NAME` that starts with `fgos:` is never outside text (fgOS's own blocks). Each end marker
+pairs with the nearest earlier start marker of the same `NAME`. A start marker left unpaired stays in place and is
+reported (a tool that rewrites from it could swallow a line it does not own). A duplicate start marker byte-identical to
+a paired start of the same `NAME` is removed by capture with that block.
+
+**Names and paths.** A tool or unit name is a slug `^[a-z0-9][a-z0-9._-]{0,63}$`; anything else gets a digest-derived
+slug and the raw text stays data, so a name read from outside bytes is never used as a path. Every path is `lstat`-checked:
+a symlink, or a path that resolves outside the project root, is a problem, never read or written, and ancestor and global
+files are read only as regular files in the reader rows' folders. A file that cannot be read is recorded as data, never
+raised.
+
+**Canonical unit form.** Trailing blank lines trimmed, one final newline. Digest, held bytes and comparison use it. The
+digest is taken after the tool's volatile lines are removed and its equivalent rewrites applied, so a re-index reads as
+unchanged and AgentKit's `.claude/rules` file (`/ak:`) and its `AGENTS.md` block slice (`/ak-`) are one unit with two
+sources.
+
+**Units.** A marker block is one unit; a tool's `subBoundaries` cut it further at the tool's own headings (AgentKit's block
+into its eight files); a file in `files` or an unknown whole file is one unit named by its stem. Never cut inside a text,
+never edited.
+
+**The route** `fgos internal outside-text` has three ops:
+
+| Op | Does |
+|---|---|
+| `scan` | read-only: every outside unit (tool, source, byte span, digest, state `unheld`, `held`, `held-but-present` or `pending`), outside bytes in ancestor and global files as unselectable sources with their size, problems (symlinks, unpaired starts, unreadable files), and the tool's write-less hint |
+| `capture` | for each unit: hold it (ACE store), fsync, read it back and verify the digest, re-read the project file and compare it with the digest the scan recorded (a changed file is refused and left untouched), then write the file without the unit through a temporary file and rename, keeping its mode. A crash in between leaves `held-but-present`, which the next capture converges. A gitignored or untracked source is removed only when a held unit equal to it after the tool's equivalent rewrites exists, and only by the exact path the scan names; otherwise it is reported and left. Idempotent by digest. |
+| `check` | read-only: outside text changed since the last capture, by tool, file, bytes and digest |
+
+A host without the route is a refusal named `outside-text-route-unavailable`, never a silent skip, so a gate cannot pass
+with outside text still in the files.
+
+**Setup steps.** `fgos init` (run again on an installed project) and `npm run build:skills` (this repository) capture; keep
+the label of an unchanged digest; mark a changed digest pending and relabel it; then write the files without outside text.
+Relabelling goes through the existing doors only: when an out-of-process executor serves `review`
+(`fgos dispatch decide --for review`) the step calls `fgos run --capability review` and ACE's label door; otherwise
+pending units stay skill lines and the step prints how to label them. The setup projection writes only what `compose`
+returns for a setup start (`outsideBlocks[]`).
+
+**Between setups.** `check` runs in the SessionStart hook of Claude Code heads and hand-opened sessions (one line per
+changed unit in the hook context; the other CLIs see it through the doctor row) and before `fgos land` (a warning,
+never a refusal).
+
+**Doctor.** One read-only pointer row `outside-instruction-text` (warn only, never repairs): "N outside units not held,
+run `fgos init`". The registry row is in `doctor-registry.v1.json`.
+
 ## Retired Setup Scenario
 
 `fgos setup` (12f8a187a) is retired (2026-11-16). The scenario it had keeps one holder, marked retired: [Setup and doctor registry — Setup](contracts/setup-doctor-registry.md#setup); the retirement itself is [section 4 of that contract](contracts/setup-doctor-registry.md#4-retired-fgos-setup). This spec does not keep a second copy.
@@ -816,6 +881,8 @@ of it).
 #### Lịch sử quyết định
 
 - **2026-12-05 — Agent shell tools in fgOS-wired projects run a pinned bash; a CLI that cannot pin gets a trap check (ds-4pvvm7mrig; section 6.5).** fgOS pins each CLI's shell tool through the project file it already writes and never changes a person's login shell or global config; only a CLI that cannot pin gets a trap check. The pinned shell is bash, and tracked scripts name `sh` or `bash` by shebang; the shebang check runs in `npm test` and shellcheck runs in CI only. The pin is an absolute bash path resolved on the machine when fgOS writes it, and doctor fails loudly when that bash is missing; the agent rule writes for the 3.2 floor. Pins: Claude Code `env.CLAUDE_CODE_SHELL` (`.claude/settings.local.json`), pi `shellPath` (`.pi/settings.json`); doctor row `agent-shell-pinned`. Fallback (codex, agy): zsh trap check in the delete guard; omp's plain tool is an embedded engine and is left alone. Rejected: writing `SHELL` for codex (its default comes from `pw_shell`) and counting omp's `shellPath` as a pin (it does not reach the plain tool). Reversal trigger (P7): a CLI gains a project setting for its tool interpreter, or a pinned CLI stops honouring its key; then pin it through that setting and drop its fallback row in the same change. Open: PowerShell-only Windows CLIs (p-ffz65fjo6u).
+
+- **2026-12-01 — Other tools' instruction text is found, cut and handed to ACE to hold (ds-2la64d7syu; section 9.1).** Any text in a file a CLI reads whole that fgOS did not render is outside text, known tool or not; capture moves it out unchanged and the composer selects it (`q-ih7l4xeldo` = A). The scan, capture and check are this component's; the store and labels are the Agent Context Engine's. This reverses "fgOS-owned text only" (2026-11-22) and gives the block read of AGENTS.md in `detect_harnesses` (coexistence) one owner: the outside-text scan.
 
 - **2026-11-29 — `fgctl upgrade --from <local path>` keeps the committed pin (ds-ikrebviq4h).** A local build is not a release another machine can fetch, so rewriting the tracked `.fgos/distribution.json` from it only dirtied the main checkout. The upgrade now writes no pin, activates the local release and records the reason `upgrade from a local build: pin left unchanged` as `pinOverrideReason`, the field the recovery override uses; `pin_drift` / `pin_note` already print that reason beside the drift. A URL or tagged source still writes the pin.
 

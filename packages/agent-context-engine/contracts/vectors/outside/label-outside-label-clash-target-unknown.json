@@ -1,0 +1,27 @@
+{
+  "description": "kind clash names a rule that is not in force.",
+  "unit": "exampletool/exampletool",
+  "channel": "agent",
+  "context": {
+    "inForceRules": [
+      "example-rule"
+    ],
+    "held": {
+      "exampletool/exampletool": {
+        "digest": "02bf4b3094c7ffcab4a4b5b6c8f68fa08557b5c74ef2e76eecad2ba5e05cf12c"
+      }
+    }
+  },
+  "label": {
+    "forDigest": "02bf4b3094c7ffcab4a4b5b6c8f68fa08557b5c74ef2e76eecad2ba5e05cf12c",
+    "job": "Tells an agent to run the example tool before it edits code.",
+    "kind": "clash",
+    "requiresTool": "exampletool",
+    "when": {},
+    "load": "off",
+    "clashesWith": "no-such-rule"
+  },
+  "expect": {
+    "refusal": "outside-label-clash-target-unknown"
+  }
+}

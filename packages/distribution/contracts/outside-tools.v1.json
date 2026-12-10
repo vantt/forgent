@@ -1,0 +1,91 @@
+{
+  "contract": "outside-tools.v1",
+  "note": "Thin adapter data for tools known to write instruction text into files an agent CLI reads (the outside-text scan, capture and the start composer). A tool with no row still works: the scan names it unknown:<marker name slug>. A row exists only for a tool quirk. Row fields: id (a slug, never starting with 'unknown'); markerNames (marker NAMEs it writes, compared case-insensitively); writes (path, form: marker-block | file | skills, and note; only marker-block and file forms are outside text, skills are loaded on demand and are not); markers (the literal lines it writes, for reference); files (a folder whose whole *.md files are the tool's units, with the names it writes); subBoundaries (the tool's own cut points inside one block: headingLevel and headingUnits, heading text to unit name; an unlisted heading gets a digest-derived slug); volatileLines (regular expressions of whole lines skipped when the digest is computed, so a re-index reads as unchanged); equivalentRewrites (from to to, applied to both sides before a digest or twin comparison: a folder copy and a block copy are one unit only after them); version (argv to run in the project root and a pattern whose first group is the version; null version when it fails); presence (probes, any-of: command on PATH, or projectFile under the project root; the ToolPresence port reads these); writeLessSwitch (the tool's own way to write less, shown as a hint only, never the mechanism). Facts: F4, F10, F11, F12, F13 of plans/discussions/ds-2la64d7syu-outside-tool-instructions-held-and-loaded-by-context/DISCUSSION.md.",
+  "digest": "sha256 hex of the comparison form of a unit: canonical form (trailing blank lines trimmed, one final newline), volatile lines removed, equivalent rewrites applied. Held bytes are the canonical form of the first source read, otherwise unchanged.",
+  "tools": [
+    {
+      "id": "gitnexus",
+      "markerNames": ["gitnexus"],
+      "writes": [
+        { "path": "AGENTS.md", "form": "marker-block" },
+        { "path": "CLAUDE.md", "form": "marker-block" },
+        { "path": ".claude/skills/gitnexus-*", "form": "skills", "note": "F12: six tracked skills, loaded by description." }
+      ],
+      "markers": { "start": "<!-- gitnexus:start -->", "end": "<!-- gitnexus:end -->" },
+      "files": null,
+      "subBoundaries": null,
+      "volatileLines": [
+        {
+          "pattern": "^This project is indexed by GitNexus as \\*\\*.+\\*\\* \\([0-9]+ symbols, [0-9]+ relationships, [0-9]+ execution flows\\)\\..*$",
+          "note": "The stats line gitnexus analyze rewrites on every index run (F11)."
+        }
+      ],
+      "equivalentRewrites": [],
+      "version": { "argv": ["gitnexus", "--version"], "pattern": "([0-9]+\\.[0-9]+\\.[0-9]+[^\\s]*)" },
+      "presence": [{ "command": "gitnexus" }, { "projectFile": ".gitnexus/run.cjs" }],
+      "writeLessSwitch": "gitnexus analyze --skip-agents-md writes neither AGENTS.md nor CLAUDE.md; <!-- gitnexus:keep --> keeps a trimmed block and refreshes only the stats line; --index-only indexes without rewriting files (F4, F13)."
+    },
+    {
+      "id": "agentkit",
+      "markerNames": ["AGENTKIT-OMP"],
+      "writes": [
+        { "path": "AGENTS.md", "form": "marker-block", "note": "One block, markers <!-- AGENTKIT-OMP:START:<label> --> and <!-- AGENTKIT-OMP:END:<label> -->, holding the eight rule files back to back." },
+        { "path": ".claude/rules/*.md", "form": "file", "note": "F12: the eight rule files, gitignored; each file is one unit." },
+        { "path": ".omp/rules/*.md", "form": "file", "note": "Read by no CLI here (F3), so never scanned as outside text." },
+        { "path": ".codex/AGENTS.md", "form": "file", "note": "Read only when CODEX_HOME points at the project's .codex (F12)." },
+        { "path": ".claude/skills/ak-*", "form": "skills", "note": "Loaded by description, not outside text." }
+      ],
+      "markers": { "start": "<!-- AGENTKIT-OMP:START:engineer -->", "end": "<!-- AGENTKIT-OMP:END:engineer -->" },
+      "files": {
+        "folder": ".claude/rules",
+        "names": [
+          "development-rules",
+          "documentation-management",
+          "orchestration-protocol",
+          "primary-workflow",
+          "process-management",
+          "review-audit-self-decision",
+          "skill-domain-routing",
+          "skill-workflow-routing"
+        ]
+      },
+      "subBoundaries": {
+        "headingLevel": 1,
+        "outsideCodeFences": true,
+        "headingUnits": {
+          "Development Rules": "development-rules",
+          "Project Documentation Management": "documentation-management",
+          "Orchestration Protocol": "orchestration-protocol",
+          "Primary Workflow": "primary-workflow",
+          "Process and Resource Management": "process-management",
+          "Review, Audit, and Decision Rules": "review-audit-self-decision",
+          "Skill Domain Routing": "skill-domain-routing",
+          "Skill Workflow Routing": "skill-workflow-routing"
+        },
+        "note": "F10: the block is eight concatenated files, each starting at its own level-1 heading and matching one .claude/rules file; cutting there is selection, not editing."
+      },
+      "volatileLines": [],
+      "equivalentRewrites": [
+        { "from": "/ak:", "to": "/ak-", "note": "omp naming (F2): the block uses /ak-, the .claude/rules files /ak:." }
+      ],
+      "version": { "argv": ["ak", "--version"], "pattern": "([0-9]+\\.[0-9]+\\.[0-9]+[^\\s]*)" },
+      "presence": [{ "command": "ak" }],
+      "writeLessSwitch": "ak kit install --target <emitters> picks the emitters (default claude-code); ak kit refresh removes stale generated files; no flag skips the AGENTS.md block (F4, F13)."
+    },
+    {
+      "id": "mdview",
+      "markerNames": ["mdview"],
+      "writes": [
+        { "path": "AGENTS.md", "form": "marker-block" }
+      ],
+      "markers": { "start": "<!-- mdview:START -->", "end": "<!-- mdview:END -->" },
+      "files": null,
+      "subBoundaries": null,
+      "volatileLines": [],
+      "equivalentRewrites": [],
+      "version": { "argv": ["mdview", "--version"], "pattern": "([0-9]+\\.[0-9]+\\.[0-9]+[^\\s]*)" },
+      "presence": [{ "command": "mdview" }],
+      "writeLessSwitch": null
+    }
+  ]
+}

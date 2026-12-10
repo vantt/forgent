@@ -1,0 +1,134 @@
+{
+  "contract": "agent-context-engine-outside-unit.v1",
+  "description": "A unit of outside text (text another tool wrote into a file an agent CLI reads whole) as ACE holds it. Store layout under .fgos/instructions/outside/: <toolDir>/<unit>.md is the unit byte-exact in canonical form (trailing blank lines trimmed, one final newline); <toolDir>/<unit>.label.json is its label; held.json at the store root lists every held unit (heldFile). toolDir is the tool id with a leading 'unknown:' written as 'unknown-'; tool and unit names are slugs, anything else gets a digest-derived slug and the raw text stays data. A unit with no label whose forDigest equals its held digest is pending (a state, never stored). The label door takes writer from the channel (label --as owner from the owner's command; stdin from an agent is agent), never from the submitted body, and checks a label in the order given by labelRefusals. Vectors: vectors/outside/.",
+  "slug": {
+    "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$",
+    "note": "A name outside this pattern (empty, '.', '..', a separator, a leading dot or any other character) is never used as a path: it gets a digest-derived slug and the raw text stays data."
+  },
+  "heldFile": {
+    "path": ".fgos/instructions/outside/held.json",
+    "schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schemaVersion", "units"],
+      "properties": {
+        "schemaVersion": { "const": 1 },
+        "units": { "type": "array", "items": { "$ref": "#/heldEntry/schema" } }
+      }
+    }
+  },
+  "heldEntry": {
+    "schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tool", "unit", "version", "digest", "bytes", "heldPath", "sources"],
+      "properties": {
+        "tool": {
+          "type": "string",
+          "pattern": "^(unknown:)?[a-z0-9][a-z0-9._-]{0,63}$",
+          "description": "From the tool's row of outside-tools.v1.json, else unknown:<marker name slug>."
+        },
+        "unit": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$" },
+        "version": {
+          "type": ["string", "null"],
+          "description": "The tool's version from its version probe; null when the tool has no row or the probe failed."
+        },
+        "digest": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$",
+          "description": "sha256 hex of the comparison form: canonical unit form, the tool's volatile lines removed, its equivalent rewrites applied (outside-tools.v1.json)."
+        },
+        "bytes": { "type": "integer", "minimum": 0, "description": "UTF-8 length of the held canonical text." },
+        "heldPath": {
+          "type": "string",
+          "pattern": "^\\.fgos/instructions/outside/[a-z0-9][a-z0-9._-]*/[a-z0-9][a-z0-9._-]*\\.md$"
+        },
+        "sources": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "type": "string", "description": "Repo-relative path of a project file the unit was read from; one digest read from two files is held once with two sources." }
+        }
+      }
+    }
+  },
+  "labelInput": {
+    "description": "What a labeller submits. No writer: a body that carries one is refused outside-label-invalid.",
+    "schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["forDigest", "job", "kind", "when", "load"],
+      "properties": {
+        "forDigest": { "type": "string", "pattern": "^[0-9a-f]{64}$", "description": "The held digest the label was written for." },
+        "job": { "type": "string", "minLength": 1, "maxLength": 240, "pattern": "^[^\\n\\r]+$", "description": "What the unit does for an agent, one line." },
+        "kind": { "enum": ["always-on", "how-to", "reference", "clash"] },
+        "clashesWith": { "type": "string", "minLength": 1, "description": "Id of the in-force fgOS rule the unit states differently. Required for kind clash, absent for every other kind." },
+        "requiresTool": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$", "description": "The tool the unit is useless without; the composer places the unit only where that tool is present (ToolPresence port)." },
+        "when": {
+          "type": "object",
+          "additionalProperties": { "type": "array", "items": { "type": "string" } },
+          "description": "Keys of when-keys.v2.json, any-of values, as in a rule unit. Empty means always."
+        },
+        "load": {
+          "enum": ["inline", "skill", "off"],
+          "description": "How the label asks the composer to place the unit once when: and the tool match: inline text, one skill line read on demand, or not at all. A unit the labeller is unsure about is skill. kind clash is off."
+        }
+      }
+    }
+  },
+  "label": {
+    "description": "The stored <unit>.label.json: labelInput plus the writer the door took from the channel. An owner label is kept across relabels while the digest is unchanged; a new digest makes the unit pending.",
+    "schema": {
+      "allOf": [
+        { "$ref": "#/labelInput/schema" },
+        {
+          "type": "object",
+          "required": ["writer"],
+          "properties": { "writer": { "enum": ["agent", "owner"] } }
+        }
+      ]
+    }
+  },
+  "standing": "A label is standing when kind is always-on, load is inline, when is empty and requiresTool is absent. Only writer owner may store one.",
+  "labelRefusals": [
+    {
+      "order": 1,
+      "code": "outside-label-invalid",
+      "category": "validation",
+      "when": "The body does not match labelInput: an unknown key (writer included), a missing field, a job with a line break, a clash without clashesWith, clashesWith on another kind, a clash whose load is not off."
+    },
+    {
+      "order": 2,
+      "code": "outside-label-digest-stale",
+      "category": "conflict",
+      "when": "forDigest differs from the digest held for the unit now: the label was written for other text."
+    },
+    {
+      "order": 3,
+      "code": "rule-when-key-unknown",
+      "category": "validation",
+      "reuses": "agent-context-engine-refusals.v1",
+      "when": "A when: key is not in when-keys.v2.json."
+    },
+    {
+      "order": 4,
+      "code": "rule-when-value-invalid",
+      "category": "validation",
+      "reuses": "agent-context-engine-refusals.v1",
+      "when": "A when: value is not allowed by the key's value source."
+    },
+    {
+      "order": 5,
+      "code": "outside-label-clash-target-unknown",
+      "category": "precondition",
+      "when": "clashesWith is not the id of a rule in force."
+    },
+    {
+      "order": 6,
+      "code": "outside-label-standing-needs-owner",
+      "category": "validation",
+      "when": "The label is standing and the channel is agent."
+    }
+  ],
+  "labelRefusalsNote": "The four outside-label-* codes join refusals.v1.json, RefusalCode and one vector each under vectors/refusals/ in the phase that builds the door (the crate test compares that list with RefusalCode::ALL, so they are not listed there before the door exists). The two rule-when-* codes already are."
+}

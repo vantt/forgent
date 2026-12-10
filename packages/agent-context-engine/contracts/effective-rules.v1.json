@@ -82,6 +82,64 @@
                   "type": "string"
                 }
               }
+            },
+            "origin": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "tool",
+                "version",
+                "digest",
+                "load",
+                "job",
+                "heldPath"
+              ],
+              "description": "Present only on a rule compiled from a held outside unit (outside-unit.v1.json); absent on an fgOS rule. id is outside:<toolDir>/<unit>, owner outside, kind preference, body the held canonical text, sources the held path, when the label's when (empty for a pending unit). load is the label's, skill while the unit is pending.",
+              "properties": {
+                "tool": {
+                  "type": "string"
+                },
+                "version": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "digest": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$"
+                },
+                "load": {
+                  "enum": [
+                    "inline",
+                    "skill",
+                    "off"
+                  ]
+                },
+                "job": {
+                  "type": "string"
+                },
+                "heldPath": {
+                  "type": "string"
+                },
+                "kind": {
+                  "enum": [
+                    "always-on",
+                    "how-to",
+                    "reference",
+                    "clash"
+                  ],
+                  "description": "The label's kind; absent while the unit is pending. ASC gates a clash unit by start kind."
+                },
+                "clashesWith": {
+                  "type": "string",
+                  "description": "The in-force rule id a clash unit names."
+                },
+                "requiresTool": {
+                  "type": "string",
+                  "description": "The tool the unit needs; ASC asks its ToolPresence port."
+                }
+              }
             }
           }
         }
