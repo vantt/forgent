@@ -1217,33 +1217,6 @@
   path: packages/observe/contracts/observe.record.v2.json
   evidence: []
   status: live
-- id: portfolio/backlog-item.schema.v1
-  canonical: portfolio/backlog-item.schema.v1
-  aliases: []
-  meaning: Machine-readable contract file backlog-item.schema.v1.json owned under packages/portfolio/contracts/. Provider supervision via package.
-  provider: supervision
-  consumers: []
-  path: packages/portfolio/contracts/backlog-item.schema.v1.json
-  evidence: []
-  status: live
-- id: portfolio/discussion.schema.v1
-  canonical: portfolio/discussion.schema.v1
-  aliases: []
-  meaning: Machine-readable contract file discussion.schema.v1.json owned under packages/portfolio/contracts/. Provider supervision via package.
-  provider: supervision
-  consumers: []
-  path: packages/portfolio/contracts/discussion.schema.v1.json
-  evidence: []
-  status: live
-- id: portfolio/portfolio-vocabulary.v1
-  canonical: portfolio/portfolio-vocabulary.v1
-  aliases: []
-  meaning: Machine-readable contract file portfolio-vocabulary.v1.json owned under packages/portfolio/contracts/. Provider supervision via package.
-  provider: supervision
-  consumers: []
-  path: packages/portfolio/contracts/portfolio-vocabulary.v1.json
-  evidence: []
-  status: live
 - id: process/containment.port.v1
   canonical: process/containment.port.v1
   aliases: []
@@ -1655,6 +1628,54 @@
   path: packages/terminal-control/contracts/terminal-control.port.v1.json
   evidence:
     - packages/terminal-control/contracts/policy-fixtures/**
+  status: live
+- id: work-item/backlog-item.schema.v2
+  canonical: work-item/backlog-item.schema.v2
+  aliases:
+    - portfolio/backlog-item.schema.v1
+  meaning: Machine-readable contract file backlog-item.schema.v2.json owned under packages/work-item/contracts/. Provider work-item via package.
+  provider: work-item
+  consumers: []
+  path: packages/work-item/contracts/backlog-item.schema.v2.json
+  evidence: []
+  status: live
+- id: work-item/discussion.schema.v1
+  canonical: work-item/discussion.schema.v1
+  aliases:
+    - portfolio/discussion.schema.v1
+  meaning: Machine-readable contract file discussion.schema.v1.json owned under packages/work-item/contracts/. Provider work-item via package.
+  provider: work-item
+  consumers: []
+  path: packages/work-item/contracts/discussion.schema.v1.json
+  evidence: []
+  status: live
+- id: work-item/work-item-events.v1
+  canonical: work-item/work-item-events.v1
+  aliases: []
+  meaning: Machine-readable contract file work-item-events.v1.json owned under packages/work-item/contracts/. Provider work-item via package.
+  provider: work-item
+  consumers: []
+  path: packages/work-item/contracts/work-item-events.v1.json
+  evidence: []
+  status: live
+- id: work-item/work-item-refusals.v1
+  canonical: work-item/work-item-refusals.v1
+  aliases: []
+  meaning: Machine-readable contract file work-item-refusals.v1.json owned under packages/work-item/contracts/. Provider work-item via package.
+  provider: work-item
+  consumers: []
+  path: packages/work-item/contracts/work-item-refusals.v1.json
+  evidence: []
+  status: live
+- id: work-item/work-item-vocabulary.v2
+  canonical: work-item/work-item-vocabulary.v2
+  aliases:
+    - portfolio/portfolio-vocabulary.v1
+  meaning: Machine-readable contract file work-item-vocabulary.v2.json owned under packages/work-item/contracts/. Provider work-item via package.
+  provider: work-item
+  consumers: []
+  path: packages/work-item/contracts/work-item-vocabulary.v2.json
+  evidence: []
   status: live
 - id: work-state/domain-entry-steps
   canonical: work-state/domain-entry-steps
