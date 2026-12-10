@@ -7,6 +7,7 @@
 //! files only), for a hand-opened session and for a head.
 
 use std::fs;
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -118,6 +119,7 @@ fn agents_text(stats: &str, acme: &str) -> String {
 fn fixture() -> PathBuf {
     let project = temp_project();
     fs::write(project.join("AGENTS.md"), agents_text(STATS_A, ACME)).unwrap();
+    #[cfg(unix)]
     fs::set_permissions(project.join("AGENTS.md"), fs::Permissions::from_mode(0o640)).unwrap();
     fs::write(
         project.join("CLAUDE.md"),
@@ -208,6 +210,7 @@ fn capture_holds_every_unit_byte_for_byte_and_cuts_it_from_the_project_files() {
     ] {
         assert!(!agents.contains(gone), "{gone} is still in {agents:?}");
     }
+    #[cfg(unix)]
     assert_eq!(
         fs::metadata(project.join("AGENTS.md"))
             .unwrap()
@@ -347,6 +350,7 @@ fn a_rewritten_block_keeps_its_label_when_unchanged_and_pends_it_when_its_text_c
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn a_hostile_name_stays_inside_the_held_store_and_a_symlinked_file_is_reported_and_left_alone() {
     let project = temp_project();

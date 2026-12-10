@@ -63,6 +63,14 @@ pub mod head_client;
 #[cfg(unix)]
 #[cfg(feature = "supervise")]
 pub mod head_request;
+#[cfg(not(unix))]
+#[cfg(feature = "supervise")]
+#[path = "head_request_unsupported.rs"]
+pub mod head_request;
+
+/// The names the head request socket and its tickets share, spelled once for every platform.
+#[cfg(feature = "supervise")]
+pub mod head_request_names;
 
 /// The supervisor's door to terminal-control, and the `release-slot` step built on it.
 #[cfg(feature = "supervise")]

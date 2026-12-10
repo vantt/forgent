@@ -1922,6 +1922,7 @@ fn idle_limit_sec(root: &Path) -> i64 {
 /// of the watcher's own. Each head's history (nudges asked, when) is kept under `.fgos/runtime/keeper`, and
 /// [`watcher::idle_nudge_step`] decides what one tick does. A head with no mail forgets its history; one whose
 /// two nudges went unanswered raises one event. Best-effort: an unreadable mailbox or identity leaves the heads.
+#[cfg(unix)]
 fn nudge_idle_heads(root: &Path, heads: &BTreeSet<String>, raise: &dyn keeper::Raise) {
     use wake::StopSession;
     let limit = idle_limit_sec(root);
@@ -2023,6 +2024,10 @@ fn nudge_idle_heads(root: &Path, heads: &BTreeSet<String>, raise: &dyn keeper::R
         );
     }
 }
+
+/// The mailbox record exists only on unix, so there is no unread mail to wake a head for.
+#[cfg(not(unix))]
+fn nudge_idle_heads(_root: &Path, _heads: &BTreeSet<String>, _raise: &dyn keeper::Raise) {}
 
 /// Every running head of this project: those Identity lists as holding a `head:` role here (the source
 /// `session list` reads), and those an open keeper record names. A head Identity cannot judge is left out;
@@ -5058,12 +5063,14 @@ fn type_into_session(
         record_coordination(root, payload_root, "type", subject, "held");
         return Ok(json!({"session": session.handle, "held": true}));
     }
+    #[cfg_attr(not(unix), allow(unused_variables))]
     let cli = fgos_mailbox_core::Cli::new(&session.cli)
         .ok()
         .filter(|cli| !cli.as_str().is_empty());
     let core = backend.core();
     // The process to version is the one in the pane this verb types into, not the identity record's:
     // a confined head's record carries no CLI pid.
+    #[cfg(unix)]
     let version = cli.as_ref().and_then(|cli| {
         let foreground = core
             .inspect_parts(
@@ -5083,6 +5090,9 @@ fn type_into_session(
         let versions = super::mailbox_verbs::version_sources(MAX_VERSION_READ_BYTES);
         fgos_mailbox::adapters::version::recipient_version(cli, &head, &versions)
     });
+    // The CLI version is read from process ancestry and the mailbox's version sources, which exist only on unix.
+    #[cfg(not(unix))]
+    let version: Option<String> = None;
     let answer = PaneIo::new(&core, &pane).typed_wake(&session.cli, version.as_deref(), text);
     record_coordination(root, payload_root, "type", subject, answer.cause());
     match answer {
@@ -5111,24 +5121,29 @@ fn type_into_session(
     }
 }
 
+#[cfg(unix)]
 /// The largest CLI session file the version read takes, the mailbox hook's default bound.
 const MAX_VERSION_READ_BYTES: u64 = 1_048_576;
 
 // ---------------------------------------------------------------------------------------------
 // A confined caller's door
 
+#[cfg(unix)]
 /// The socket a confined head asks its own supervisor through.
 pub const HEAD_SOCKET_ENV: &str = "FGOS_HEAD_REQUEST_SOCKET";
 
+#[cfg(unix)]
 /// Whether this process is a confined worker, by the marker the launch driver sets.
 pub fn is_confined() -> bool {
     fgos_config::session::session_class(|key| std::env::var(key).ok())
         == fgos_config::snapshot::SessionClass::Confined
 }
 
+#[cfg(unix)]
 /// The most stdin a confined `metrics record` reads; the request frame carries a few records only.
 const MAX_RECORD_INPUT_BYTES: u64 = 256 * 1024;
 
+#[cfg(unix)]
 /// The records a confined `metrics record` holds on stdin: one object or an array of them.
 fn records_on_stdin() -> Result<Value, String> {
     use std::io::Read;

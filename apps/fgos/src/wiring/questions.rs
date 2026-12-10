@@ -210,6 +210,7 @@ impl LogOpener for HostLogOpener {
     }
 }
 
+#[cfg(unix)]
 /// The receipt hook folds a checkpointed stream read, never the potentially stale question view.
 /// Its rebuildable checkpoint lives in machine state so reads leave project state untouched.
 pub(super) fn receipt_fold(dir: &Path) -> Option<fgos_questions::store::Fold> {

@@ -1,6 +1,7 @@
 //! The Codex nudge against a stand-in `codex` program: the command line the
 //! queue gets, the account home read from the head's own process, and the
 //! three ways it fails (refused, too slow, head unknown).
+#![cfg(unix)]
 use fgos_mailbox::adapters::{NudgeChannel, TestedClis};
 use fgos_mailbox::nudge::{Nudge, SystemNudge, NUDGE_LINE};
 use fgos_mailbox_core::{Cli, NudgeReport, RemoteWake, WriterKey};
@@ -448,7 +449,6 @@ fn a_claude_head_without_the_accept_gets_no_write_and_a_socket_outside_its_runti
     let _ = std::fs::remove_dir_all(outside.dir);
 }
 
-#[allow(dead_code)]
 mod common;
 
 /// A record holding one registered Codex head named by `writer`; returns its name.

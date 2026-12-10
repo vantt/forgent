@@ -2197,9 +2197,9 @@ impl OperationProvider for BacklogProvider {
 /// file because several test binaries compile it standalone and need the caller door without the rest of the
 /// wiring.
 pub mod question_ports {
-    use fgos_identity::{
-        current_session, directory, machine_info, session_for, CurrentSession, WriterKey,
-    };
+    use fgos_identity::{current_session, directory, machine_info, CurrentSession};
+    #[cfg(unix)]
+    use fgos_identity::{session_for, WriterKey};
     use fgos_questions::caller::{Caller, CallerSource};
     use fgos_questions::Refusal;
     use std::path::{Path, PathBuf};
@@ -2226,6 +2226,7 @@ pub mod question_ports {
         }
     }
 
+    #[cfg(unix)]
     /// The caller a hook payload names: the session key the agent CLI put in the payload (`source` is one of the
     /// writer-id rule's env variables, such as `CODEX_THREAD_ID`), for a hook process whose own environment does
     /// not carry it. Same id, handle and roles as [`IdentityCaller`] gives a process whose environment holds the
@@ -2237,6 +2238,7 @@ pub mod question_ports {
         pub value: String,
     }
 
+    #[cfg(unix)]
     impl CallerSource for PayloadKeyCaller {
         fn caller(&self) -> Result<Caller, Refusal> {
             let key = WriterKey {

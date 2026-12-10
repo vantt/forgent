@@ -11,6 +11,7 @@
 //! `fgos_event_store::lifecycle`, the Event Store section in `fgos_config::event_store`. This module only orders
 //! them.
 
+#[cfg(any(unix, test))]
 use crate::legacy_exec::RECURSION_GUARD_VAR;
 use crate::routing::{check_call, declared, Call, CommandRouteDescriptor};
 use fgos_event_store::lifecycle::{self, Policy, Request, Timers};
@@ -89,6 +90,7 @@ impl Lifecycle for EventStoreLifecycle {
     }
 }
 
+#[cfg(any(unix, test))]
 /// The arguments of the detached publish child after the host's own executable.
 fn sync_child_args(main: &Path) -> Vec<OsString> {
     vec![
@@ -100,6 +102,7 @@ fn sync_child_args(main: &Path) -> Vec<OsString> {
     ]
 }
 
+#[cfg(any(unix, test))]
 /// The variables the publish child must not inherit: the recursion guard (a host started under a legacy payload
 /// inherits it, and the child, an `events` call served by that payload, would end at once).
 const SYNC_CHILD_ENV_REMOVE: [&str; 1] = [RECURSION_GUARD_VAR];

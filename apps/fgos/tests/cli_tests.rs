@@ -488,6 +488,7 @@ fn test_native_version_zero_node_child_process_spy() {
     fs::create_dir_all(&temp_dir).unwrap();
 
     let spy_log = temp_dir.join("spy_log.txt");
+    #[cfg_attr(not(unix), allow(unused_variables))]
     let real_node = {
         let which_out = Command::new("which")
             .arg("node")
@@ -499,6 +500,7 @@ fn test_native_version_zero_node_child_process_spy() {
         PathBuf::from(path_str)
     };
 
+    #[cfg_attr(not(unix), allow(unused_variables))]
     let spy_script = temp_dir.join("node");
     #[cfg(unix)]
     {
@@ -650,6 +652,7 @@ fn test_native_gate_bypass_zero_node_child_process_spy() {
     let spy_dir = temp_dir.join("spy");
     fs::create_dir_all(&spy_dir).unwrap();
     let spy_log = spy_dir.join("spy_log.txt");
+    #[cfg_attr(not(unix), allow(unused_variables))]
     let real_node = {
         let which_out = Command::new("which")
             .arg("node")
@@ -661,6 +664,7 @@ fn test_native_gate_bypass_zero_node_child_process_spy() {
         PathBuf::from(path_str)
     };
 
+    #[cfg_attr(not(unix), allow(unused_variables))]
     let spy_script = spy_dir.join("node");
     #[cfg(unix)]
     {

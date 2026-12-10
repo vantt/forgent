@@ -5,6 +5,7 @@
 //! process record standing in for a live head, contract limits and the
 //! shared id source. Only a CLI the adapters contract lists as tested is
 //! drained; the rest must stay quiet.
+#![cfg(unix)]
 mod common;
 
 use common::{

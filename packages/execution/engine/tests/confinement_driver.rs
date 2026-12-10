@@ -1239,7 +1239,9 @@ fn a_prepared_invocation_keeps_the_requests_keys_in_place_and_overrides_command_
 // ---- the launch over this machine's own ports ----------------------------------------------------------------------
 
 /// The login copy over the credentials module itself (no SQLite engine), as the host wires it, and no life problem.
+#[cfg(unix)]
 struct CopyingCredentials;
+#[cfg(unix)]
 impl Credentials for CopyingCredentials {
     fn login_life_problem(&self, _source: &Value, _timeout_ms: u64) -> Option<String> {
         None

@@ -977,6 +977,7 @@ fn a_settled_attempt_releases_what_it_owns_and_the_lease_follows_the_result() {
 
 /// A script written and executed while another thread forks inherits the writer's descriptor and fails to exec
 /// (`ETXTBSY`); tests that write a script then start it take this lock from the write to the exec.
+#[cfg(unix)]
 static SCRIPT_EXEC: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 #[cfg(unix)]

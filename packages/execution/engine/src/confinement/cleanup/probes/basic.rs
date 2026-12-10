@@ -187,10 +187,13 @@ pub fn private_home_isolated(
 }
 
 /// Closes every descriptor from 3 up before it runs the rest of its argv.
+#[cfg(unix)]
 const FD_CLOSER: &str = "for f in $(ls /proc/$$/fd 2>/dev/null); do if [ \"$f\" -ge 3 ] 2>/dev/null; then eval \"exec $f>&-\" 2>/dev/null || true; fi; done; exec \"$@\"";
+#[cfg(unix)]
 const WRITE_FD9: &str = "printf TAMPERED >&9 2>/dev/null; exit 0";
 
 /// Probe 6: no inherited writable descriptor survives outside an explicit grant. RED FALSIFIER: no closer.
+#[cfg_attr(not(unix), allow(unused_variables))]
 pub fn no_inherited_writable_fd(bwrap: &str, host_file: &Path, broken: bool) -> ProbeResult {
     if fs::write(host_file, "ORIGINAL").is_err() {
         return ProbeResult::new(

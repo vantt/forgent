@@ -853,6 +853,7 @@ fn the_probes_refuse_a_malformed_call_before_any_config_is_read_or_seat_started(
     }
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn a_harness_probe_that_does_not_record_leaves_no_assignment_and_its_failed_leg_carries_a_reason() {
     // The probe's legality check layers `<HOME>/.fgos/config.yaml`, so the body runs under a scratch HOME.
@@ -864,6 +865,7 @@ fn a_harness_probe_that_does_not_record_leaves_no_assignment_and_its_failed_leg_
     );
 }
 
+#[cfg(target_os = "linux")]
 fn a_harness_probe_that_does_not_record_body() {
     let dir = std::env::temp_dir().join(format!(
         "fgos-probe-no-record-{}-{}",

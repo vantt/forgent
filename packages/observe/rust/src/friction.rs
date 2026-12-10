@@ -1444,6 +1444,7 @@ mod tests {
         assert!(stored.contains(fgos_secrets::MASK));
     }
 
+    #[cfg(unix)]
     fn every_file_text(dir: &Path, out: &mut String) {
         for entry in fs::read_dir(dir).unwrap().flatten() {
             let path = entry.path();

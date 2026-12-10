@@ -4,6 +4,7 @@
 //! answered, so a fake route proves each of them.
 //!
 //! Every row reads. `terminal-allocations` is a pointer: it counts, names the verb, and closes nothing.
+#![cfg_attr(not(unix), allow(dead_code, unused_imports))]
 
 use super::{judged, project_root_refusal, Rows};
 use crate::wiring::dispatch_decide::HostWorkspace;
