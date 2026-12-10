@@ -61,3 +61,29 @@ will need the same chore after phase 2 lands.
 - The lead sandbox and the worker sandbox both hide the tracked `.fgos` files and cannot write the shared cargo
   target, so `npm run build:skills`, `fgos authority render`, `node scripts/run-tests.mjs` and cargo tests do not run
   here; the land gates and the final `fgos release check` carry those proofs.
+
+## Phase 8 review dispositions (2026-12-10)
+
+Two reviews of the branch after units 1-6 and 5b. The lead checked the two blocking door findings against the code
+(`backlog_host.rs` numbers envelopes by position; `Door::envelope` checks base and key outside any lock, and
+`View::apply` does not check them again). Accepted: A1 positional sequence, A2 checks outside the critical section,
+A3 `cargo fmt`; B1-B9 (pending clear, pending store copy, add ordering and duplicate id, `set` retry, `set` flag drop,
+near-duplicate search over pending rows, lenient reader, reads needing a head, duplicate id in the index); C1-C6 nits.
+C7 is accepted as a rename. The two-clone claim test is deferred with the git claim adapter until q-zgdzw5lgfm is
+answered. The brief is `phase-08-review-fixes.md`, dispatched as unit 7 (`fgos run`, capability code:implement).
+Footprint: the widen for criterion 1 (event-store consumers, host-runtime routes, annotations, catalog,
+test/rust-host) answered every path `unchanged`.
+
+Recheck of units 7-9 (2026-12-10): A1-C7 fixed (A3 by the unit's claim; the gate runs fmt). Units 8-9 replaced the
+borrowed identity-directory lock with a `work-item-record` registry row and did B6 after widens for criteria 11 and 14.
+New findings: count-based base versions accept a dependent of a lost event across machines (accepted, base = last
+accepted key); the near-duplicate search and mirror run unlocked (accepted); machine-scope lock (accepted, repo scope);
+moving `sequences` in answers (accepted); stale view.rs comments (accepted); B4/B5 tests (accepted). Deferred:
+`StoreLog::append` passes no held ranks (the Event Store's port, outside this plan); a cross-process lock test (a
+thread test exists). Unit 10 carries the accepted ones.
+
+## Phase 8 closed (2026-12-10 18:30)
+
+Phase 8 landed as `13fe2bd868`. The claim adapter over the Git Remote port and the `claim` registration wait on
+q-zgdzw5lgfm; they move to phase 8b (parked, lifts q-zgdzw5lgfm), and phase 17 now depends on 8b. Phase 9's
+same-file precondition holds (261207-1357 phase 2 and 261205-1653 phase 9 are `done` on main). Wave 8 (9, 10, 12) starts.
