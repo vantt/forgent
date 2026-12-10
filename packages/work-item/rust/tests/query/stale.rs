@@ -18,3 +18,15 @@ fn stale_blocked_lists_old_blocked_and_awaiting_human_items_only() {
     assert_eq!(ids, vec!["a", "b"]);
     assert_eq!(rows[0].status, "awaiting-human");
 }
+
+#[test]
+fn stale_blocked_excludes_an_item_created_exactly_at_the_cutoff() {
+    let mut at = item("at", "blocked");
+    at.created = "2026-12-05T00:00:00Z".into();
+    let mut before = item("before", "blocked");
+    before.created = "2026-12-04T23:59:59Z".into();
+    let v = view(vec![at, before]);
+    let rows = stale_blocked(&v, "2026-12-05T00:00:00Z");
+    let ids: Vec<_> = rows.iter().map(|r| r.id.as_str()).collect();
+    assert_eq!(ids, vec!["before"]);
+}

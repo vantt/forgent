@@ -6,12 +6,13 @@ use super::{is_resolved, known_deps};
 use crate::model::view::View;
 
 /// Layers of open item ids: layer 0 waits on no open item, each later layer waits on an earlier one.
-/// When the `dependsOn` links of the open items form a cycle there is no order: `cyclic` is set and `layers`
-/// is empty.
+/// When the `dependsOn` links of the open items form a cycle there is no order: `cyclic` is set, `layers`
+/// is empty and `cycle_members` names every item on a cycle (sorted by id).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Order {
     pub layers: Vec<Vec<String>>,
     pub cyclic: bool,
+    pub cycle_members: Vec<String>,
 }
 
 pub fn order(view: &View) -> Result<Order, fgos_graph::Refusal> {
@@ -30,10 +31,21 @@ pub fn order(view: &View) -> Result<Order, fgos_graph::Refusal> {
         Some(layers) => Order {
             layers: layers.into_iter().map(|l| l.nodes).collect(),
             cyclic: false,
+            cycle_members: Vec::new(),
         },
-        None => Order {
-            layers: Vec::new(),
-            cyclic: true,
-        },
+        None => {
+            let mut cycle_members: Vec<String> = analysis
+                .cycles
+                .into_iter()
+                .flat_map(|c| c.members)
+                .collect();
+            cycle_members.sort();
+            cycle_members.dedup();
+            Order {
+                layers: Vec::new(),
+                cyclic: true,
+                cycle_members,
+            }
+        }
     })
 }

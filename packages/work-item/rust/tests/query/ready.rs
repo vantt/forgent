@@ -56,3 +56,36 @@ fn what_if_lists_only_items_that_the_done_item_newly_frees() {
     assert_eq!(what_if(&v, NOW, "a"), vec!["c"]);
     assert!(what_if(&v, NOW, "missing").is_empty());
 }
+
+#[test]
+fn what_if_on_an_item_that_is_already_done_frees_nothing() {
+    let v = view(vec![
+        item("a", "done"),
+        depends(item("b", "todo"), &["a"]),
+        depends(item("c", "todo"), &["b"]),
+    ]);
+    assert!(what_if(&v, NOW, "a").is_empty());
+}
+
+#[test]
+fn ready_ignores_the_ceiling_when_the_stage_is_outside_the_root_stage_list() {
+    let mut odd = item("odd", "todo");
+    odd.stage = Some("not-a-root-stage".into());
+    odd.ceiling = Some("plan".into());
+    let mut unstaged = item("unstaged", "todo");
+    unstaged.ceiling = Some("plan".into());
+    let v = view(vec![odd, unstaged]);
+    assert_eq!(ready(&v, NOW), vec!["odd", "unstaged"]);
+}
+
+#[test]
+fn ready_compares_a_full_not_before_timestamp_against_now() {
+    let mut past = item("past", "todo");
+    past.not_before = Some("2026-12-09T23:59:59Z".into());
+    let mut exact = item("exact", "todo");
+    exact.not_before = Some(NOW.into());
+    let mut future = item("future", "todo");
+    future.not_before = Some("2026-12-10T00:00:01Z".into());
+    let v = view(vec![past, exact, future]);
+    assert_eq!(ready(&v, NOW), vec!["exact", "past"]);
+}

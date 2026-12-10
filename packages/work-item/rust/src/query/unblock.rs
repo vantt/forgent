@@ -1,8 +1,10 @@
 //! Which open item, once done, frees the most work; and the goal scope that ranking can be limited to.
+//! Both walk the view over dense integer indices (ids mapped once, adjacency as `Vec<Vec<usize>>`) so a
+//! query over a thousand items stays well inside a few milliseconds.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
-use super::{is_resolved, known_deps, open_dependents};
+use super::is_resolved;
 use crate::model::view::View;
 
 /// One pick: finishing `id` frees `unblocks` open items (its transitive dependents), of which
@@ -14,86 +16,129 @@ pub struct Pick {
     pub newly_unblocks: usize,
 }
 
-/// Ids of the items whose `goal` is `goal_id`, plus everything they wait on (the `dependsOn` closure), in id
-/// order. Empty for a goal no item names.
-pub fn goal_scope(view: &View, goal_id: &str) -> Vec<String> {
-    let mut scope: BTreeSet<&str> = view
-        .items
-        .values()
-        .filter(|i| i.goal.as_deref() == Some(goal_id))
-        .map(|i| i.id.as_str())
-        .collect();
-    let mut stack: Vec<&str> = scope.iter().copied().collect();
-    while let Some(id) = stack.pop() {
-        if let Some(item) = view.items.get(id) {
-            for dep in known_deps(view, item) {
-                if scope.insert(dep) {
-                    stack.push(dep);
+/// The view's items as dense indices in id order, with the `dependsOn` edges that land on a known item.
+struct Dense<'a> {
+    ids: Vec<&'a str>,
+    deps: Vec<Vec<usize>>,
+}
+
+impl<'a> Dense<'a> {
+    fn new(view: &'a View) -> Self {
+        let ids: Vec<&str> = view.items.keys().map(String::as_str).collect();
+        let index: BTreeMap<&str, usize> = ids.iter().enumerate().map(|(n, id)| (*id, n)).collect();
+        let deps = view
+            .items
+            .values()
+            .map(|item| {
+                item.links
+                    .depends_on
+                    .iter()
+                    .filter_map(|d| index.get(d.as_str()).copied())
+                    .collect()
+            })
+            .collect();
+        Dense { ids, deps }
+    }
+
+    /// Items naming `goal_id` plus the closure of what they wait on, as a membership mask.
+    fn goal_mask(&self, view: &View, goal_id: &str) -> Vec<bool> {
+        let mut scope: Vec<bool> = view
+            .items
+            .values()
+            .map(|i| i.goal.as_deref() == Some(goal_id))
+            .collect();
+        let mut stack: Vec<usize> = (0..scope.len()).filter(|&n| scope[n]).collect();
+        while let Some(n) = stack.pop() {
+            for &d in &self.deps[n] {
+                if !scope[d] {
+                    scope[d] = true;
+                    stack.push(d);
                 }
             }
         }
+        scope
     }
-    scope.into_iter().map(str::to_string).collect()
+}
+
+/// Ids of the items whose `goal` is `goal_id`, plus everything they wait on (the `dependsOn` closure), in id
+/// order. Empty for a goal no item names. The goal item itself is not in the scope: it is the container, not
+/// a member, unless an item in the scope depends on it.
+pub fn goal_scope(view: &View, goal_id: &str) -> Vec<String> {
+    let dense = Dense::new(view);
+    let mask = dense.goal_mask(view, goal_id);
+    (0..mask.len())
+        .filter(|&n| mask[n])
+        .map(|n| dense.ids[n].to_string())
+        .collect()
 }
 
 /// Greedy cover: take the open item with the largest marginal gain, then the next over what is left, up to
 /// `k` picks or until nothing adds coverage; ties go to the smaller id. With `goal` the candidates and the
 /// counted dependents are limited to that goal's scope.
 pub fn top_unblock(view: &View, goal: Option<&str>, k: usize) -> Vec<Pick> {
-    let scope: Option<BTreeSet<String>> = goal.map(|g| goal_scope(view, g).into_iter().collect());
-    let in_scope = |id: &str| scope.as_ref().is_none_or(|s| s.contains(id));
-    let candidates: Vec<&str> = view
+    let dense = Dense::new(view);
+    let n = dense.ids.len();
+    let open: Vec<bool> = view
         .items
         .values()
-        .filter(|i| !is_resolved(&i.status) && in_scope(&i.id))
-        .map(|i| i.id.as_str())
+        .map(|i| !is_resolved(&i.status))
         .collect();
-    let dependents = open_dependents(view);
-    let mut downstream: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
-    for &id in &candidates {
-        downstream.insert(id, reach(id, &dependents, &in_scope));
+    let keep: Vec<bool> = match goal {
+        Some(g) => dense.goal_mask(view, g),
+        None => vec![true; n],
+    };
+    let live: Vec<bool> = (0..n).map(|i| open[i] && keep[i]).collect();
+
+    // dependents[d] = the open items that wait on open item d.
+    let mut dependents: Vec<Vec<usize>> = vec![Vec::new(); n];
+    for i in (0..n).filter(|&i| open[i]) {
+        for &d in &dense.deps[i] {
+            if open[d] {
+                dependents[d].push(i);
+            }
+        }
     }
-    let mut covered: BTreeSet<&str> = BTreeSet::new();
-    let mut picks = Vec::new();
-    for _ in 0..k {
-        let mut best: Option<(&str, usize)> = None;
-        for &id in &candidates {
-            if covered.contains(id) {
+
+    let candidates: Vec<usize> = (0..n).filter(|&i| live[i]).collect();
+    let mut downstream: Vec<Vec<usize>> = vec![Vec::new(); n];
+    let mut seen = vec![usize::MAX; n];
+    let mut stack = Vec::new();
+    for &c in &candidates {
+        seen[c] = c;
+        stack.extend(dependents[c].iter().copied());
+        while let Some(next) = stack.pop() {
+            if !live[next] || seen[next] == c {
                 continue;
             }
-            let gain = 1 + downstream[id]
-                .iter()
-                .filter(|d| !covered.contains(*d))
-                .count();
+            seen[next] = c;
+            downstream[c].push(next);
+            stack.extend(dependents[next].iter().copied());
+        }
+    }
+
+    let mut covered = vec![false; n];
+    let mut picks = Vec::new();
+    for _ in 0..k {
+        let mut best: Option<(usize, usize)> = None;
+        for &c in &candidates {
+            if covered[c] {
+                continue;
+            }
+            let gain = 1 + downstream[c].iter().filter(|&&d| !covered[d]).count();
             if best.is_none_or(|(_, g)| gain > g) {
-                best = Some((id, gain));
+                best = Some((c, gain));
             }
         }
-        let Some((id, gain)) = best else { break };
+        let Some((c, gain)) = best else { break };
         picks.push(Pick {
-            id: id.to_string(),
-            unblocks: downstream[id].len(),
+            id: dense.ids[c].to_string(),
+            unblocks: downstream[c].len(),
             newly_unblocks: gain,
         });
-        covered.insert(id);
-        covered.extend(downstream[id].iter().copied());
+        covered[c] = true;
+        for &d in &downstream[c] {
+            covered[d] = true;
+        }
     }
     picks
-}
-
-/// The open items that transitively depend on `id`, limited by `keep`.
-fn reach<'a>(
-    id: &'a str,
-    dependents: &BTreeMap<&'a str, Vec<&'a str>>,
-    keep: &dyn Fn(&str) -> bool,
-) -> Vec<&'a str> {
-    let mut seen: BTreeSet<&str> = BTreeSet::new();
-    let mut stack: Vec<&str> = dependents.get(id).cloned().unwrap_or_default();
-    while let Some(next) = stack.pop() {
-        if next == id || !keep(next) || !seen.insert(next) {
-            continue;
-        }
-        stack.extend(dependents.get(next).into_iter().flatten().copied());
-    }
-    seen.into_iter().collect()
 }

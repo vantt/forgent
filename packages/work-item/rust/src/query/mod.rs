@@ -1,5 +1,8 @@
 //! The read side of the item set: each query reads a [`View`] and returns only the rows asked for (ids, and
 //! the fields the query names), never the view itself. Queries do not write, and keep no state between calls.
+//!
+//! Time arguments (`now`, cutoffs) are full UTC timestamps such as `2026-12-10T00:00:00Z`, compared as plain
+//! strings; a bare date also works as a prefix of a timestamp on that day.
 
 mod goals;
 mod order;
@@ -12,8 +15,6 @@ pub use order::{order, Order};
 pub use ready::{ready, what_if};
 pub use stale::{stale_blocked, StaleRow};
 pub use unblock::{goal_scope, top_unblock, Pick};
-
-use std::collections::BTreeMap;
 
 use crate::model::item::Item;
 use crate::model::view::View;
@@ -35,17 +36,4 @@ pub(crate) fn known_deps<'a>(view: &'a View, item: &'a Item) -> impl Iterator<It
         .iter()
         .map(String::as_str)
         .filter(|d| view.items.contains_key(*d))
-}
-
-/// Item id -> the open items that depend on it, in id order. Only edges between open items count.
-pub(crate) fn open_dependents(view: &View) -> BTreeMap<&str, Vec<&str>> {
-    let mut map: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
-    for item in view.items.values().filter(|i| !is_resolved(&i.status)) {
-        for dep in known_deps(view, item) {
-            if view.items.get(dep).is_some_and(|d| !is_resolved(&d.status)) {
-                map.entry(dep).or_default().push(item.id.as_str());
-            }
-        }
-    }
-    map
 }

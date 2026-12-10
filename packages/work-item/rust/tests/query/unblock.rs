@@ -52,3 +52,33 @@ fn top_unblock_under_a_goal_counts_only_scoped_items() {
     let got: Vec<_> = picks.iter().map(|p| (p.id.as_str(), p.unblocks)).collect();
     assert_eq!(got, vec![("a", 0)]);
 }
+
+#[test]
+fn top_unblock_breaks_a_tie_toward_the_smaller_id() {
+    let v = view(vec![
+        item("p", "todo"),
+        depends(item("p2", "todo"), &["p"]),
+        item("m", "todo"),
+        depends(item("m2", "todo"), &["m"]),
+    ]);
+    let picks = top_unblock(&v, None, 2);
+    let got: Vec<_> = picks
+        .iter()
+        .map(|p| (p.id.as_str(), p.newly_unblocks))
+        .collect();
+    assert_eq!(got, vec![("m", 2), ("p", 2)]);
+}
+
+#[test]
+fn top_unblock_terminates_on_a_cycle_and_counts_each_member_once() {
+    let v = view(vec![
+        depends(item("a", "todo"), &["c"]),
+        depends(item("b", "todo"), &["a"]),
+        depends(item("c", "todo"), &["b"]),
+    ]);
+    let picks = top_unblock(&v, None, 5);
+    assert_eq!(picks.len(), 1);
+    assert_eq!(picks[0].id, "a");
+    assert_eq!(picks[0].unblocks, 2);
+    assert_eq!(picks[0].newly_unblocks, 3);
+}

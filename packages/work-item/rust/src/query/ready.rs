@@ -8,7 +8,7 @@ use crate::model::view::View;
 use crate::model::vocabulary::vocabulary;
 
 /// Ids of the `todo` items every `dependsOn` of which is `done` or `delivered`, whose `notBefore` has passed
-/// at `now` and which are not past their `ceiling`. The order is stated and plain: `created`, then id.
+/// at `now` (a full UTC timestamp) and which are not past their `ceiling`. The order is stated and plain: `created`, then id.
 pub fn ready(view: &View, now: &str) -> Vec<String> {
     ready_assuming(view, now, None)
 }
@@ -45,8 +45,8 @@ fn deps_met(view: &View, item: &Item, assumed_done: Option<&str>) -> bool {
     })
 }
 
-/// `notBefore` is a date or instant (a date is a prefix of an instant on the same day, so a plain string
-/// compare orders both); `ceiling` is a root stage, inclusive.
+/// `notBefore` is a date or a full timestamp (a date is a prefix of a timestamp on the same day, so a plain
+/// string compare orders both; a bare date means the start of that day); `ceiling` is a root stage, inclusive.
 fn eligible(item: &Item, now: &str) -> bool {
     if item.not_before.as_deref().is_some_and(|nb| nb > now) {
         return false;

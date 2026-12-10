@@ -25,3 +25,16 @@ fn order_reports_a_cycle_without_layers() {
     assert!(o.cyclic);
     assert!(o.layers.is_empty());
 }
+
+#[test]
+fn order_names_the_items_on_a_cycle_and_leaves_bystanders_out() {
+    let v = view(vec![
+        depends(item("c", "todo"), &["b"]),
+        depends(item("b", "todo"), &["a"]),
+        depends(item("a", "todo"), &["c"]),
+        depends(item("tail", "todo"), &["a"]),
+    ]);
+    let o = order(&v).unwrap();
+    assert!(o.cyclic);
+    assert_eq!(o.cycle_members, vec!["a", "b", "c"]);
+}

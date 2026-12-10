@@ -65,28 +65,45 @@ fn main() {
     }
 }
 
-/// 1000 items; each of the 3000 links points at a lower-numbered item, so the graph is acyclic.
+/// Deterministic linear congruential generator, so every run times the same graph.
+struct Lcg(u64);
+
+impl Lcg {
+    fn next(&mut self, bound: usize) -> usize {
+        self.0 = self
+            .0
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        ((self.0 >> 33) as usize) % bound
+    }
+}
+
+/// 1000 items, 3 `dependsOn` each (3 distinct items among the 20 numbered just below it, so chains run
+/// deep and the graph is acyclic), about 15% `done`, the rest spread over the open statuses.
 fn synthetic() -> View {
-    let statuses = [
-        "todo",
-        "todo",
-        "done",
-        "blocked",
-        "awaiting-human",
-        "backlog",
-    ];
+    let open = ["todo", "todo", "blocked", "awaiting-human", "backlog"];
+    let mut rng = Lcg(42);
     let mut items = Vec::new();
     for n in 0..1000usize {
-        let mut it = support::item(&format!("i{:04}", n), statuses[n % statuses.len()]);
+        let status = if rng.next(100) < 15 {
+            "done"
+        } else {
+            open[rng.next(open.len())]
+        };
+        let mut it = support::item(&format!("i{:04}", n), status);
         it.created = format!("2026-12-{:02}", 1 + n % 9);
         if n % 10 == 0 {
             it.goal = Some("g1".into());
         }
-        if n >= 3 {
-            it.links.depends_on = (1..=3usize)
-                .map(|k| format!("i{:04}", (n * (k * 7 + 3) + k) % n))
-                .collect();
+        let window = n.min(20);
+        let mut picked: Vec<usize> = Vec::new();
+        while picked.len() < window.min(3) {
+            let target = n - 1 - rng.next(window);
+            if !picked.contains(&target) {
+                picked.push(target);
+            }
         }
+        it.links.depends_on = picked.iter().map(|t| format!("i{:04}", t)).collect();
         items.push(it);
     }
     let mut g = support::item("g1", "todo");
