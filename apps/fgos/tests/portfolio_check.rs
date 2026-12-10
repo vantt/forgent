@@ -11,8 +11,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use portfolio::{
-    check_portfolio, create_item, format_backlog_item, generate_backlog_index, parse_backlog_item,
-    parse_discussion, BacklogItem, BacklogItemFields, CheckOptions, CreateItemRequest, Discussion,
+    check_portfolio, create_item, format_backlog_item, generate_backlog_index,
+    parse_discussion, read_backlog_item,BacklogItem, BacklogItemFields, CheckOptions, CreateItemRequest, Discussion,
     PlanRef, PortfolioRefusal,
 };
 
@@ -69,7 +69,7 @@ Check passes.
 Pre-plan detail.
 "#;
 
-    let item = parse_backlog_item(Path::new("plans/backlog/p-rw5iadsp2p-item.md"), text).unwrap();
+    let item = read_backlog_item(Path::new("plans/backlog/p-rw5iadsp2p-item.md"), text).unwrap();
     assert_eq!(item.id, "p-rw5iadsp2p");
     assert_eq!(item.title, "Item contract, check and generated index");
     assert_eq!(item.status, "proposed");
@@ -90,7 +90,7 @@ Pre-plan detail.
         ),
     ] {
         let legacy_text = text.replace("p-rw5iadsp2p", legacy);
-        let parsed = parse_backlog_item(Path::new(file), &legacy_text).unwrap();
+        let parsed = read_backlog_item(Path::new(file), &legacy_text).unwrap();
         assert_eq!(parsed.id, legacy);
     }
 }
@@ -113,7 +113,7 @@ done
 notes
 "#;
 
-    let res = parse_backlog_item(Path::new("bad.md"), text);
+    let res = read_backlog_item(Path::new("bad.md"), text);
     assert!(matches!(res, Err(PortfolioRefusal::KeyMissing(m)) if m.contains("'title'")));
 }
 
@@ -136,14 +136,14 @@ done
 notes
 "#;
 
-    let res1 = parse_backlog_item(Path::new("bad.md"), text_bad_status);
+    let res1 = read_backlog_item(Path::new("bad.md"), text_bad_status);
     assert!(matches!(res1, Err(PortfolioRefusal::StatusUnknown(m)) if m.contains("in-progress")));
 
     let text_bad_priority = text_bad_status
         .replace("status: in-progress", "status: proposed")
         .replace("priority: P1", "priority: P9");
 
-    let res2 = parse_backlog_item(Path::new("bad.md"), &text_bad_priority);
+    let res2 = read_backlog_item(Path::new("bad.md"), &text_bad_priority);
     assert!(matches!(res2, Err(PortfolioRefusal::PriorityUnknown(m)) if m.contains("P9")));
 }
 
@@ -164,7 +164,7 @@ why
 done
 "#;
 
-    let res = parse_backlog_item(Path::new("bad.md"), text_missing_notes);
+    let res = read_backlog_item(Path::new("bad.md"), text_missing_notes);
     assert!(matches!(res, Err(PortfolioRefusal::BodySectionMissing(m)) if m.contains("Notes")));
 }
 
@@ -232,7 +232,7 @@ fn test_create_item() {
     assert_eq!(created.filename, "p-234567abcd-test-item.md");
     assert!(created.full_path.exists());
     let created_text = fs::read_to_string(&created.full_path).unwrap();
-    let created_item = parse_backlog_item(&created.rel_path, &created_text).unwrap();
+    let created_item = read_backlog_item(&created.rel_path, &created_text).unwrap();
     assert_eq!(created_item.title, "Test Create Item");
     assert_eq!(created_item.status, "proposed");
     // The caller names the creation date and the author; the row records both as given.

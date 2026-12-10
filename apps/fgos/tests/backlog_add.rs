@@ -277,7 +277,7 @@ fn one_created_row_is_one_event_and_one_pending_file_and_no_commit() {
     let pending = scene.pending();
     assert_eq!(pending.len(), 1, "{pending:?}");
     assert_eq!(pending[0].path, path);
-    let item = portfolio::parse_backlog_item(Path::new(path), &scene.pending_text(path)).unwrap();
+    let item = portfolio::read_backlog_item(Path::new(path), &scene.pending_text(path)).unwrap();
     assert_eq!(item.status, "proposed");
     assert_eq!(item.created, TODAY);
     assert_eq!(item.created_by.as_deref(), Some("shaper:sam"));
@@ -445,7 +445,7 @@ fn a_created_by_in_the_input_is_ignored_and_the_callers_role_and_handle_are_writ
     let answer = scene.add(&input, "supervisor").unwrap();
     assert_ne!(answer["id"], "p-bbbbbbbbbb");
     let path = answer["path"].as_str().unwrap();
-    let item = portfolio::parse_backlog_item(Path::new(path), &scene.pending_text(path)).unwrap();
+    let item = portfolio::read_backlog_item(Path::new(path), &scene.pending_text(path)).unwrap();
     assert_eq!(item.created_by.as_deref(), Some("supervisor:sam"));
     assert_eq!(scene.events()[0]["createdBy"], "supervisor:sam");
     assert_eq!(item.created, TODAY);
@@ -462,7 +462,7 @@ fn shell_metacharacters_in_the_title_reach_the_file_as_text() {
     );
     let answer = scene.add(&row(&title), "planner").unwrap();
     let path = answer["path"].as_str().unwrap();
-    let item = portfolio::parse_backlog_item(Path::new(path), &scene.pending_text(path)).unwrap();
+    let item = portfolio::read_backlog_item(Path::new(path), &scene.pending_text(path)).unwrap();
     assert_eq!(item.title, title);
     assert_eq!(scene.events()[0]["title"], title.as_str());
     assert!(!marker.exists(), "no part of the title ran");
@@ -726,7 +726,7 @@ fn the_real_verb_run_with_a_shaper_heads_environment_reads_stdin_and_records_the
         &answer
     };
     let path = data["path"].as_str().expect(&stdout);
-    let item = portfolio::parse_backlog_item(Path::new(path), &scene.pending_text(path)).unwrap();
+    let item = portfolio::read_backlog_item(Path::new(path), &scene.pending_text(path)).unwrap();
     assert!(
         item.created_by
             .as_deref()
@@ -813,7 +813,7 @@ fn a_head_bound_to_its_agent_session_still_opens_a_row_as_its_role() {
     );
     let pending = scene.pending();
     assert_eq!(pending.len(), 1, "{pending:?}");
-    let item = portfolio::parse_backlog_item(
+    let item = portfolio::read_backlog_item(
         Path::new(&pending[0].path),
         &scene.pending_text(&pending[0].path),
     )

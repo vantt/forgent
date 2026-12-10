@@ -190,4 +190,30 @@ production caller. Blast radius of what changed: low.
 - Open point: `add` writes an event too but is not in `mutatesStore` (unit 4's choice, kept); the disconnected-worktree guard lets `add` through.
 - Not run: the real binary against a live store.
 
+## Unit 6: parse, format and index repointed to the work-item render
+
+- Blast radius (rg cross-check, GitNexus not run): `parse_backlog_item` had callers in `portfolio.rs` (check_portfolio and one more reader),
+  `migrate.rs` (4), `session_write_publish.rs` (1) and the tests `portfolio_check.rs`, `backlog_add.rs`. `format_backlog_item_by` was called
+  only by `format_backlog_item` and `create_item`. `generate_backlog_index` by `generate_backlog_index_for_commit`, the drift check in
+  `check_portfolio`, `migrate.rs` and the tests. `land.rs` untouched; the `BacklogPort` closures still call `backlog_index` unchanged.
+- `parse_backlog_item` is deleted; `read_backlog_item` replaces it. It reads the file through `fgos_work_item::render::{prose_of,
+  item_fields_of_text}` (no `fgos-yaml-doc` parse) and keeps only the door's contract: id shape, status and priority vocabulary, required
+  keys, body sections. Every caller (portfolio, migrate, session_write_publish, tests) moved to it.
+- `format_backlog_item_by` is deleted; the private `render_backlog_item` builds a one-item `View` and calls `render_item` (the hand-built
+  emit and fence code is gone). `format_backlog_item` and `create_item` go through it.
+- `generate_backlog_index` keeps its name and signature as an adapter: it builds a `View` and the citing lists and calls `render_index`; the
+  table, sort and cell code is deleted. The name stays only because the commit path and tests share it; rename if wanted.
+- Output differences: none observed. Every existing byte-level assertion (index text, created item text, drift checks) passes unchanged.
+  Not run: a byte comparison of `plans/backlog.md` on the real repository. Behaviour change: the crate reader is lenient on malformed YAML
+  (keeps raw entries) where `fgos-yaml-doc` returned `frontmatter-invalid`; no test depended on it. A duplicate id now collapses to one index
+  row (the view is keyed by id), but a duplicate is already refused before an index is written.
+
+### Test results (unit 6)
+
+- `cargo test -p fgos --test backlog_add --test backlog_door --test portfolio_check --test migrate_portfolio`: 17, 11, 18, 23 passed.
+- `cargo test -p fgos --no-fail-fast`: every backlog-related target passes. **12 failures elsewhere**, none in backlog code: 9 in the bin unit
+  tests (`doctor::confinement` x7, `context_engine::owners`, `session_rotation_hook`), 1 `authority_render_check_finds_every_view...`,
+  2 `quiesce_scan_*`. They look environmental (confinement homes, component model dir, process scan in this worktree); no baseline run on
+  the unmodified tree, so that is unproven.
+
 Unit 5b: backlog add joins mutates_store (add, set, link, import) in src/cli/command-registry.mjs; routes regenerated; command-routes test and store-declaration-vectors.json updated (add/set/link/import mutate, show/query do not). Passing: command-routes, fgos-manifest, export-command-selectors --check, backlog_door, backlog_add, host-runtime, work-item, event-store. The named routing cargo test target does not exist in package fgos (skipped).

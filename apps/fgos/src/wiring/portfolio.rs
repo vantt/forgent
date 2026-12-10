@@ -23,7 +23,7 @@ use fgos_host_runtime::{
 };
 use fgos_identity::mint::{random, RandomKind};
 use fgos_questions::caller::CallerSource;
-use fgos_yaml_doc::{emit, parse, Profile, Value};
+use fgos_yaml_doc::{parse, Profile, Value};
 use question_ports::IdentityCaller;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -304,29 +304,23 @@ pub fn check_body_sections(body: &str) -> Vec<&'static str> {
     missing
 }
 
-/// Parses a backlog item markdown file.
-pub fn parse_backlog_item(rel_path: &Path, text: &str) -> Result<BacklogItem, PortfolioRefusal> {
+/// Reads a backlog item file through the work-item crate's frontmatter reader and holds it to the door's
+/// contract: id shape, status and priority vocabulary, required keys and body sections.
+pub fn read_backlog_item(rel_path: &Path, text: &str) -> Result<BacklogItem, PortfolioRefusal> {
+    use fgos_work_item::render::{item_fields_of_text, prose_of, Field};
     let path_str = rel_path.to_string_lossy().to_string();
-    let (front, body) = split_frontmatter(text).ok_or_else(|| {
+    let body = prose_of(text).map_err(|_| {
         PortfolioRefusal::FrontmatterMissing(format!("{path_str}: no frontmatter"))
     })?;
-
-    let doc = parse(front.as_bytes(), Profile::Tool, &path_str)
-        .map_err(|e| PortfolioRefusal::FrontmatterInvalid(format!("{path_str}: {e:?}")))?;
-
-    let Value::Map(entries) = doc.value() else {
-        return Err(PortfolioRefusal::FrontmatterInvalid(format!(
-            "{path_str}: frontmatter is not a mapping"
-        )));
-    };
-
-    let get = |key: &str| entries.iter().find(|(k, _)| k == key).map(|(_, v)| v);
-    let scalar = |key: &str| match get(key) {
-        Some(Value::Str(s)) => Some(s.clone()),
-        Some(Value::Int(i)) => Some(i.to_string()),
-        Some(Value::Float(f)) => Some(f.to_string()),
-        Some(Value::Bool(b)) => Some(b.to_string()),
-        _ => None,
+    let fields = item_fields_of_text(text)
+        .map_err(|e| PortfolioRefusal::FrontmatterInvalid(format!("{path_str}: {e}")))?;
+    let scalar = |key: &str| {
+        fields.get(key).and_then(|field| match field {
+            Field::Str(s) => Some(s.clone()),
+            Field::Int(i) => Some(i.to_string()),
+            Field::Bool(b) => Some(b.to_string()),
+            _ => None,
+        })
     };
 
     let id = scalar("id").ok_or_else(|| {
@@ -550,12 +544,55 @@ pub struct BacklogItemFields<'a> {
 
 /// Formats a backlog item with YAML frontmatter and no recorded author.
 pub fn format_backlog_item(item: &BacklogItemFields) -> Result<String, PortfolioRefusal> {
-    format_backlog_item_by(item, None)
+    render_backlog_item(item, None)
 }
 
-/// Formats a backlog item with YAML frontmatter; `created_by` (role and handle of whoever opened the row) is written
-/// as `createdBy` when given.
-pub fn format_backlog_item_by(
+/// The work-item crate's record for the fields a backlog file carries: the one shape both the item file and the
+/// index render from. The file's status is shown as is, whichever layer names it.
+fn crate_item(
+    id: &str,
+    title: &str,
+    status: &str,
+    priority: &str,
+    area: &str,
+    created: &str,
+    created_by: Option<&str>,
+) -> fgos_work_item::model::item::Item {
+    fgos_work_item::model::item::Item {
+        id: id.to_owned(),
+        title: title.to_owned(),
+        domain: fgos_work_item::render::DEFAULT_DOMAIN.to_owned(),
+        work_type: fgos_work_item::render::DEFAULT_WORK_TYPE.to_owned(),
+        priority: priority.to_owned(),
+        area: area.to_owned(),
+        status: status.to_owned(),
+        status_b: None,
+        status_c: None,
+        status_category: String::new(),
+        reason: None,
+        stage: None,
+        step: None,
+        workflow: None,
+        workflow_digest: None,
+        goal: None,
+        goal_rank: None,
+        reviewed: None,
+        active: None,
+        ceiling: None,
+        park_reason: None,
+        not_before: None,
+        waiting_on: None,
+        links: fgos_work_item::model::event::Links::default(),
+        origin: None,
+        created: created.to_owned(),
+        created_by: created_by.map(str::to_owned),
+        imported_blob: None,
+    }
+}
+
+/// Formats a backlog item file through the work-item crate's render; `created_by` (role and handle of whoever
+/// opened the row) is written as `createdBy` when given.
+fn render_backlog_item(
     item: &BacklogItemFields,
     created_by: Option<&str>,
 ) -> Result<String, PortfolioRefusal> {
@@ -586,46 +623,28 @@ pub fn format_backlog_item_by(
         )));
     }
 
-    let mut meta_json = json!({
-        "id": id,
-        "title": title,
-        "status": status,
-        "priority": priority,
-        "area": area,
-        "created": created,
-    });
-    if let Some(by) = created_by {
-        meta_json["createdBy"] = json!(by);
-    }
-
-    let doc_val = Value::from_json(&meta_json);
-    let bytes = emit(&doc_val, Profile::Tool, "item.md")
-        .map_err(|e| PortfolioRefusal::FrontmatterInvalid(format!("{e:?}")))?;
-    let yaml_str = String::from_utf8(bytes)
-        .map_err(|e| PortfolioRefusal::FrontmatterInvalid(format!("{e:?}")))?;
-
-    let why_body = if why.trim().is_empty() {
-        "..."
-    } else {
-        why.trim()
+    let section = |text: &str| {
+        if text.trim().is_empty() {
+            "..."
+        } else {
+            text.trim()
+        }
+        .to_owned()
     };
-    let done_body = if done_when.trim().is_empty() {
-        "..."
-    } else {
-        done_when.trim()
-    };
-    let notes_body = if notes.trim().is_empty() {
-        "..."
-    } else {
-        notes.trim()
-    };
-
-    const FENCE: &str = concat!("-", "-", "-");
-    let formatted = format!(
-        "{FENCE}\n{}{FENCE}\n\n# Why\n\n{}\n\n# Done when\n\n{}\n\n# Notes\n\n{}\n",
-        yaml_str, why_body, done_body, notes_body
+    let prose = format!(
+        "\n# Why\n\n{}\n\n# Done when\n\n{}\n\n# Notes\n\n{}\n",
+        section(why),
+        section(done_when),
+        section(notes)
     );
-    Ok(formatted)
+    let mut view = fgos_work_item::model::view::View::default();
+    view.items.insert(
+        id.to_owned(),
+        crate_item(id, title, status, priority, area, created, created_by),
+    );
+    fgos_work_item::render::render_item(&view, id, &prose)
+        .map(|rendered| rendered.text)
+        .map_err(|e| PortfolioRefusal::FrontmatterInvalid(format!("{e:?}")))
 }
 
 /// Safely creates a new backlog item file.
@@ -669,7 +688,7 @@ pub fn create_item(
     let done_when = req.done_when.as_deref().unwrap_or("...");
     let notes = req.notes.as_deref().unwrap_or("...");
 
-    let content = format_backlog_item_by(
+    let content = render_backlog_item(
         &BacklogItemFields {
             id: &id,
             title: &req.title,
@@ -867,83 +886,43 @@ pub fn generate_backlog_index(
     discussions: &[Discussion],
     plans: &[PlanRef],
 ) -> String {
-    let mut sorted_items = items.to_vec();
-    sorted_items.sort_by(|a, b| {
-        let rank = |prio: &str| {
-            ITEM_PRIORITIES
-                .iter()
-                .position(|p| *p == prio)
-                .unwrap_or(usize::MAX)
-        };
-        let r_a = rank(&a.priority);
-        let r_b = rank(&b.priority);
-        if r_a != r_b {
-            return r_a.cmp(&r_b);
-        }
-        if a.created != b.created {
-            return a.created.cmp(&b.created);
-        }
-        a.id.cmp(&b.id)
-    });
-
-    let mut out = String::new();
-    out.push_str("# Product Backlog\n\n");
-    out.push_str("| ID | Title | Status | Priority | Area | Citing |\n");
-    out.push_str("|---|---|---|---|---|---|\n");
-
-    for item in sorted_items {
-        let mut citing_discussions: Vec<String> = discussions
-            .iter()
-            .filter(|d| d.source.contains(&item.id))
-            .map(|d| {
-                format!(
-                    "[{id}](discussions/{dir}/DISCUSSION.md) ({status})",
-                    id = d.id,
-                    dir = d.dir,
-                    status = d.status
-                )
-            })
-            .collect();
-        citing_discussions.sort();
-
-        let mut citing_plans: Vec<String> = plans
-            .iter()
-            .filter(|p| p.source.contains(&item.id))
-            .map(|p| {
-                format!(
-                    "[{dir}]({dir}/plan.md) ({status})",
-                    dir = p.dir,
-                    status = p.status
-                )
-            })
-            .collect();
-        citing_plans.sort();
-
-        let mut all_citing = citing_discussions;
-        all_citing.extend(citing_plans);
-
-        let citing_col = if all_citing.is_empty() {
-            "-".to_string()
-        } else {
-            all_citing.join(", ")
-        };
-
-        let title_clean = item.title.replace('|', "\\|").replace('\n', " ");
-        let area_clean = item.area.replace('|', "\\|").replace('\n', " ");
-
-        out.push_str(&format!(
-            "| [{id}](backlog/{file}) | {title} | {status} | {priority} | {area} | {citing} |\n",
-            id = item.id,
-            file = item.filename,
-            title = title_clean.trim(),
-            status = item.status,
-            priority = item.priority,
-            area = area_clean.trim(),
-            citing = citing_col
-        ));
+    use fgos_work_item::render::{render_index, CitingDiscussion, CitingPlan};
+    let mut view = fgos_work_item::model::view::View::default();
+    let mut paths = std::collections::BTreeMap::new();
+    for item in items {
+        view.items.insert(
+            item.id.clone(),
+            crate_item(
+                &item.id,
+                &item.title,
+                &item.status,
+                &item.priority,
+                &item.area,
+                &item.created,
+                None,
+            ),
+        );
+        paths.insert(item.id.clone(), format!("backlog/{}", item.filename));
     }
-
-    out
+    let discussions: Vec<CitingDiscussion> = discussions
+        .iter()
+        .map(|d| CitingDiscussion {
+            id: d.id.clone(),
+            dir: d.dir.clone(),
+            status: d.status.clone(),
+            source: d.source.clone(),
+        })
+        .collect();
+    let plans: Vec<CitingPlan> = plans
+        .iter()
+        .map(|p| CitingPlan {
+            dir: p.dir.clone(),
+            status: p.status.clone(),
+            source: p.source.clone(),
+        })
+        .collect();
+    render_index(&view, &paths, &discussions, &plans)
+        .expect("every item of the view has a path in the map")
 }
 
 /// Runs the portfolio contract check against a repo root directory.
@@ -973,7 +952,7 @@ pub fn check_portfolio(
             }
             let rel = path.strip_prefix(repo_root).unwrap_or(&path);
             let text = fs::read_to_string(&path)?;
-            match parse_backlog_item(rel, &text) {
+            match read_backlog_item(rel, &text) {
                 Ok(item) => items.push(item),
                 Err(e) => errors.push(format!("{}: {}", rel.display(), e)),
             }
@@ -1636,7 +1615,7 @@ fn tracked_rows(root: &Path) -> Result<Vec<BacklogItem>, String> {
             if !in_dir || !file.ends_with(".md") || file.starts_with('.') {
                 return None;
             }
-            parse_backlog_item(&rel, &fs::read_to_string(root.join(&rel)).ok()?).ok()
+            read_backlog_item(&rel,&fs::read_to_string(root.join(&rel)).ok()?).ok()
         })
         .collect())
 }

@@ -523,7 +523,7 @@ fn check_backlog_item(checkout: &Checkout, path: &str) -> Result<(), PublishRefu
     let invalid = |detail: String| refusal("write-item-invalid", detail);
     let text = std::fs::read_to_string(checkout.main.join(path))
         .map_err(|e| refusal("write-path-unreadable", format!("{path}: {e}")))?;
-    let item = portfolio::parse_backlog_item(Path::new(path), &text)
+    let item = portfolio::read_backlog_item(Path::new(path), &text)
         .map_err(|e| invalid(e.to_string()))?;
     let slug = item
         .filename
