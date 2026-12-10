@@ -54,6 +54,7 @@ pub const ROWS: &[&str] = &[
     "active-release-matches-checkout",
     "activation-matches-pin",
     "shell-rc-source-lines-live",
+    "outside-instruction-text",
 ];
 
 pub const FIXES: &[&str] = &[
@@ -153,6 +154,7 @@ fn judge(root: &Path, ids: &[&str]) -> Vec<RowOutcome> {
                 }
                 "activation-matches-pin" => RowOutcome::Judged(check_activation_matches_pin(root)),
                 "shell-rc-source-lines-live" => shell_rc_row(&env),
+                "outside-instruction-text" => outside_text_row(root),
                 other => unreachable!("packaging group asked for row {other}"),
             })
         })
@@ -373,6 +375,24 @@ fn duplicate_hooks_fix(root: &Path, id: &str) -> FixResult {
             };
             said(id, format!("{removed}{backup}{}", foreign_tail(&done)))
         }
+    }
+}
+
+/// Outside instruction text still in a project file: a pointer that warns and never fails; `fgos init` holds it.
+fn outside_text_row(root: &Path) -> RowOutcome {
+    match crate::wiring::outside_text::not_held_count(root) {
+        Ok(0) => judged(
+            true,
+            "no outside instruction text is left in a project file",
+        ),
+        Ok(count) => judged(
+            true,
+            format!("warning: {count} outside units not held, run `fgos init`"),
+        ),
+        Err(why) => judged(
+            true,
+            format!("warning: the held outside text cannot be read: {why}"),
+        ),
     }
 }
 

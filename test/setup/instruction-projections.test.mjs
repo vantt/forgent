@@ -119,6 +119,102 @@ test('materializeInstructionProjection leaves out a rule that carries a when res
   assert.deepEqual(compiled.rules.map((rule) => rule.id).sort(), ['projection-law', 'worker-rule']);
 });
 
+// A project whose AGENTS.md carries a block no adapter knows (`acme`). The home folder is an empty one, so no
+// account file is read as a twin of the held text.
+const ACME_BLOCK = '<!-- acme:start -->\n# Acme rule\n\nUse acme before every commit.\n<!-- acme:end -->\n';
+
+function outsideProject(t, prefix) {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), `${prefix}home-`));
+  const savedHome = process.env.HOME;
+  process.env.HOME = home;
+  t.after(() => {
+    if (savedHome === undefined) delete process.env.HOME;
+    else process.env.HOME = savedHome;
+  });
+  const root = mkTempDir(prefix);
+  projectionLaw(root);
+  fs.writeFileSync(path.join(root, 'AGENTS.md'), `# Mine\n\nOwn words.\n\n${ACME_BLOCK}`, 'utf8');
+  return root;
+}
+
+function labelAsOwner(root, unit, body) {
+  const run = spawnSync(process.env.FGOS_HOST_BIN, ['internal', 'context-engine', 'label', '--as', 'owner', '--protocol', '1'], {
+    input: `${JSON.stringify({ root, unit, label: body })}\n`,
+    encoding: 'utf8',
+  });
+  assert.equal(run.status, 0, `${run.stdout}${run.stderr}`);
+}
+
+test('the managed block renders an outside standing unit inline and a pending unit as one skill line, and capture runs before compile', (t) => {
+  const root = outsideProject(t, 'fgos-instruction-projection-outside-');
+
+  materializeInstructionProjection(root);
+  let agents = fs.readFileSync(path.join(root, 'AGENTS.md'), 'utf8');
+  // Capture cut the block from the file and the same call compiled and rendered it: the unit is a skill line.
+  assert.doesNotMatch(agents, /acme:start/);
+  assert.match(agents, /^# Mine\n\nOwn words\./);
+  assert.match(agents, /### Outside tools\n\n- Acme rule \(held outside text of unknown:acme; read \.fgos\/instructions\/outside\/unknown-acme\/acme\.md when it applies\)\n/);
+  assert.doesNotMatch(agents, /Use acme before every commit/);
+
+  // The owner labels it standing: the text is then inline, once, and the skill line is gone.
+  const held = JSON.parse(fs.readFileSync(path.join(root, '.fgos/instructions/outside/held.json'), 'utf8'));
+  labelAsOwner(root, 'unknown-acme/acme', {
+    forDigest: held.units[0].digest, job: 'Acme rule', kind: 'always-on', when: {}, load: 'inline',
+  });
+  materializeInstructionProjection(root);
+  agents = fs.readFileSync(path.join(root, 'AGENTS.md'), 'utf8');
+  assert.equal(agents.split('Use acme before every commit.').length - 1, 1, 'the unit is rendered once');
+  assert.doesNotMatch(agents, /held outside text of unknown:acme/);
+  assert.match(agents, /### Outside tools\n\n# Acme rule\n\nUse acme before every commit\.\n\n<!-- fgos:instruction-projection:end -->/);
+});
+
+test('a compiled set whose outside rules carry origin passes readEffectiveRules and its digest check', (t) => {
+  const root = outsideProject(t, 'fgos-instruction-projection-origin-');
+  const { computed } = materializeInstructionProjection(root);
+  const set = readEffectiveRules(computed.effectiveSetContent);
+  const outside = set.rules.find((rule) => rule.origin !== undefined);
+  assert.equal(outside.id, 'outside:unknown-acme/acme');
+  assert.equal(outside.origin.tool, 'unknown:acme');
+  const tampered = JSON.parse(computed.effectiveSetContent);
+  tampered.rules.find((rule) => rule.origin !== undefined).origin.load = 'inline';
+  assert.throws(() => readEffectiveRules(JSON.stringify(tampered)), /digest does not match/, 'origin is under the digest');
+});
+
+test('an outside rule is never rendered by the kind loop, only through the composer\'s outside blocks', () => {
+  const rule = (id, extra = {}) => ({
+    id, owner: 'core', kind: 'procedure', scope: 'repo', specificity: 10, title: id,
+    body: `text of ${id}`, sources: [`core/instructions/${id}.md`], when: {}, ...extra,
+  });
+  const set = { rules: [rule('plain'), rule('outside:t/u', { owner: 'outside', origin: { tool: 't', load: 'inline' } })] };
+  const selected = new Set(['plain', 'outside:t/u']);
+  const without = renderPortableAgentsProjection(set, selected);
+  assert.doesNotMatch(without, /outside:t\/u/);
+  assert.doesNotMatch(without, /### Outside tools/);
+  const blocks = [
+    { id: 'outside:t/u', source: 'outside:t/u', load: 'inline', text: 'held text\n', bytes: 10 },
+    { id: 'outside:t/a', source: 'outside:t/a', load: 'skill', text: '- first line\n', bytes: 13 },
+    { id: 'outside:t/b', source: 'outside:t/b', load: 'skill', text: '- second line\n', bytes: 14 },
+  ];
+  const withBlocks = renderPortableAgentsProjection(set, selected, blocks);
+  assert.match(withBlocks, /### Outside tools\n\nheld text\n\n- first line\n- second line\n\n<!-- fgos:instruction-projection:end -->/);
+  assert.equal(withBlocks.split('text of outside:t/u').length - 1, 0);
+});
+
+test('capture is refused by name when the host has no outside-text route, and nothing is compiled', (t) => {
+  const root = outsideProject(t, 'fgos-instruction-projection-no-route-');
+  const stub = path.join(root, 'old-host.sh');
+  fs.writeFileSync(stub, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+  const saved = process.env.FGOS_HOST_BIN;
+  process.env.FGOS_HOST_BIN = stub;
+  t.after(() => { process.env.FGOS_HOST_BIN = saved; });
+  assert.throws(
+    () => materializeInstructionProjection(root),
+    (err) => err.code === 'outside-text-route-unavailable' && /no outside-text route/.test(err.message),
+  );
+  assert.equal(fs.existsSync(path.join(root, EFFECTIVE_RULES_RELATIVE_PATH)), false, 'nothing is compiled before capture');
+  assert.match(fs.readFileSync(path.join(root, 'AGENTS.md'), 'utf8'), /acme:start/, 'the file is untouched');
+});
+
 test('computeInstructionProjection names the missing host when no fgos host binary resolves', () => {
   const root = mkTempDir('fgos-instruction-projection-no-host-');
   projectionLaw(root);

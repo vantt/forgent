@@ -6,7 +6,7 @@ patterns:
   - '\bfn version_row\(\) -> RowOutcome'
   - '\bfn launcher_row\(env: &\[\(String, String\)\]\) -> RowOutcome'
   - '\bfn curl_row\(env: &\[\(String, String\)\]\) -> RowOutcome'
-  - \bfn (?:launcher_fix|agent_hook_row|agent_hook_fix|agy_permissions_row|mailbox_accept_row|bwrap_row|bin_cache_fix|shell_rc_row)\b
+  - \bfn (?:launcher_fix|agent_hook_row|agent_hook_fix|agy_permissions_row|mailbox_accept_row|bwrap_row|bin_cache_fix|shell_rc_row|outside_text_row)\b
 names:
   - launcher_fix
   - agent_hook_row
@@ -16,7 +16,8 @@ names:
   - bwrap_row
   - bin_cache_fix
   - shell_rc_row
+  - outside_text_row
 allowed:
   - path: apps/fgos/src/wiring/doctor/packaging.rs
-    count: 19
+    count: 21
 reason: "the version, launcher, hook-wiring, agent-config report, curl, bwrap and global path cache rows and fixes are judged in process by the host over the packaging modules (agent_hooks, agent_config, launcher, bin_cache), never by a Node body; the named functions are pinned by their full signature, so a second judge of the same row must be declared. Not covered, by design of a pattern check: a differently named body."
