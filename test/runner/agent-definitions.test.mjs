@@ -35,8 +35,8 @@ const finance = { owningDomain: 'finance', workflowDir: null };
 
 test('the workspace layer shadows an owning domain, which shadows core, as a whole file', (t) => {
   const { root, write } = makeProject(t);
-  write('core/agents/planner.yaml', definition('planner', 'role: core-only-field\n'));
-  write('domains/finance/agents/planner.yaml', definition('planner', 'role: domain-field\n'));
+  write('core/agents/planner.yaml', definition('planner', 'summary: core-only-field\n'));
+  write('domains/finance/agents/planner.yaml', definition('planner', 'summary: domain-field\n'));
   assert.equal(resolveAgentDefinition('planner', { projectRoot: root, installRoot: root, workflow: finance }).tier, 'domain');
   assert.equal(resolveAgentDefinition('planner', { projectRoot: root, installRoot: root, workflow: finance }).source, 'domains/finance/agents/planner.yaml');
 
@@ -185,9 +185,9 @@ test('every installed core definition resolves through the lookup', (t) => {
 
 test('an adjacent persona shadows only its own workflow, ahead of the domain and core', (t) => {
   const { root, write } = makeProject(t);
-  write('core/agents/critic.yaml', definition('critic', 'role: core\n'));
-  write('domains/finance/agents/critic.yaml', definition('critic', 'role: domain\n'));
-  write('domains/finance/workflows/audit/agent.critic.yaml', definition('critic', 'role: adjacent\n'));
+  write('core/agents/critic.yaml', definition('critic', 'summary: core\n'));
+  write('domains/finance/agents/critic.yaml', definition('critic', 'summary: domain\n'));
+  write('domains/finance/workflows/audit/agent.critic.yaml', definition('critic', 'summary: adjacent\n'));
   const audit = { owningDomain: 'finance', workflowDir: path.join(root, 'domains/finance/workflows/audit') };
   const other = { owningDomain: 'finance', workflowDir: path.join(root, 'domains/finance/workflows/close') };
 
@@ -198,7 +198,7 @@ test('an adjacent persona shadows only its own workflow, ahead of the domain and
   assert.equal(resolveAgentDefinition('critic', { projectRoot: root, installRoot: root, workflow: other }).identity, 'domain:domains/finance/agents/critic');
   assert.equal(resolveAgentDefinition('critic', { projectRoot: root, installRoot: root }).identity, 'core:core/agents/critic');
   // The workspace still wins over everything beside a workflow.
-  write('fgos/agents/critic.yaml', definition('critic', 'role: workspace\n'));
+  write('fgos/agents/critic.yaml', definition('critic', 'summary: workspace\n'));
   assert.equal(resolveAgentDefinition('critic', { projectRoot: root, installRoot: root, workflow: audit }).identity, 'workspace:fgos/agents/critic');
 });
 
