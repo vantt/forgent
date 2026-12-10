@@ -1,78 +1,61 @@
-# Doctor measure: three timed runs on the current release
+# Doctor measurement on the activated release
 
-Phase 4, step 1. Criterion 7.
+Release `sha256:0fc3fba9baed`, built from main `d3d7b1d2a9`, which contains group 3's commits, so the dependency
+check passes. Method as in the baseline: three runs of `fgos doctor --json` under
+`systemd-run --user --scope -p MemoryMax=4G`, plus one `strace -f -c -e trace=execve` run. Raw files:
+`.fgos/runtime/tmp/261209-0854-doctor-measure/` (outputs of the supervisor-run host steps).
 
-## Method and conditions
+Host at start (2026-12-10T00:01:20Z): load 4.68 / 15.58 / 19.14, disk free 47 G.
 
-- Release: `sha256:0fc3fba9baed…` (activated 2026-12-09T21:51Z). That is after group 3 landed its count-only journal
-  read and per-key `ssh-keygen` reuse (`9b6150386e` and `f807f60531`, 2026-12-08), so the release contains the
-  earlier fixes.
-- An unconfined `lead:SUPERVISOR` session ran the measurement from the main checkout on fg-server2, as the owner
-  answered on q-sejlmlut2v (option B). It ran three times
-  `systemd-run --user --scope -q -p MemoryMax=4G fgos doctor --json`, then once under `strace -f -c -e trace=execve`.
-  Raw outputs are in `.fgos/runtime/tmp/261209-0854-doctor-measure/` (untracked, on fg-server2).
-- Started at 2026-12-10T00:01:20Z, with 47 GB of disk free. The load averages (1, 5 and 15 minutes) at the start of
-  each run were 4.19 / 13.79 / 18.34, 3.50 / 12.01 / 17.47 and 11.74 / 12.96 / 17.51.
-- Run 3 started at a 1-minute load above 8, so it is marked unreliable. Its row times match runs 1 and 2 within
-  noise. It was not repeated: no head persona holds `doctor`.
+## Wall time and memory
 
-## Totals
+| run | wall | peak RSS | load (1 / 5 / 15 min) | exit |
+|-----|------|----------|-----------------------|------|
+| 1 | 48.88 s | 1.27 GB (1 269 288 kB) | 4.19 / 13.79 / 18.34 | 0 |
+| 2 | 52.94 s | 1.26 GB (1 260 108 kB) | 3.50 / 12.01 / 17.47 | 0 |
+| 3 | 52.64 s | 1.26 GB (1 257 224 kB) | 11.74 / 12.96 / 17.51 | 0 |
 
-| run | wall | user + sys | peak RSS | sum of rows | rows failed |
-|---|---|---|---|---|---|
-| 1 | 48.9 s | 26.7 + 19.3 s | 1.27 GB | 48.6 s | 1 |
-| 2 | 52.9 s | 27.8 + 21.2 s | 1.26 GB | 52.6 s | 4 |
-| 3 (unreliable) | 52.6 s | 25.6 + 18.9 s | 1.26 GB | 52.3 s | 4 |
-
-All 125 rows ran, and the rows run one after another (the sum of rows is the wall time). Memory stays far under the
-4 GB cap. The failing rows are machine-state findings, not doctor cost: `active-release-matches-checkout` in every
-run, and `workflow-capabilities-configured`, `seat-binding-dry-bind` and `blind-steps-use-proven-pools` in runs 2
-and 3.
-
-Spawns: the strace run counted 10 190 `execve` calls, 2 094 of them failed (PATH probes). That run took 171 s of row
-time under strace. The run recorded only the total, not a count per program, so the split per program is missing
-from this measurement. The bisect in step 2 counts the spawns per row instead.
+Mean wall 51.5 s. Every run stayed under `MemoryMax=4G`. Runs 1 and 2 started below the load-8 line the brief sets.
+Run 3 began at a one-minute load of 11.74, so it is marked unreliable; it differs from run 2 by 0.3 s, so the
+figure is steady. Against the baseline the memory problem is gone (1.27 GB, was a 16 GB blow-up); the time is not.
 
 ## Rows by seconds (mean of three runs)
 
-| row | mean | runs |
-|---|---|---|
-| event-store-machine-id | 22.77 s | 21.12, 22.54, 24.65 |
-| delivered-not-on-trunk | 5.90 s | 5.34, 6.77, 5.59 |
-| event-store-open-root | 4.06 s | 2.95, 6.12, 3.10 |
-| git-repository-config | 3.09 s | 3.27, 2.99, 3.01 |
-| blind-steps-use-proven-pools | 1.81 s | 1.72, 1.75, 1.95 |
-| observe-write-health | 1.59 s | 1.58, 1.52, 1.66 |
-| git-operation-journal | 1.58 s | 1.56, 1.61, 1.57 |
-| work-classification-vocabulary | 1.27 s | |
-| seat-binding-dry-bind | 1.20 s | |
-| every other row | under 0.8 s each | |
+| mean | row | runs (s) |
+|------|-----|----------|
+| 22.77 | event-store-machine-id | 21.12, 22.54, 24.65 |
+| 5.90 | delivered-not-on-trunk | 5.34, 6.77, 5.59 |
+| 4.06 | event-store-open-root | 2.95, 6.12, 3.10 |
+| 3.09 | git-repository-config | 3.27, 2.99, 3.01 |
+| 1.81 | blind-steps-use-proven-pools | 1.72, 1.75, 1.95 |
+| 1.59 | observe-write-health | 1.58, 1.52, 1.66 |
+| 1.58 | git-operation-journal | 1.56, 1.61, 1.57 |
+| 1.27 | work-classification-vocabulary | 1.28, 1.29, 1.24 |
+| 1.20 | seat-binding-dry-bind | 1.33, 1.09, 1.19 |
+| 0.78 | supervision-pace | 0.78, 0.77, 0.79 |
+| 0.75 | doc-locate-index | 1.05, 0.13, 1.08 |
+| 0.67 | root-drift | 0.66, 0.56, 0.78 |
 
-The rows `identity-ssh-keygen` (0.05 s) and `identity-shared-directory` (0.15 s) are no longer causes, which
-confirms that group 3's `ssh-keygen` reuse took effect.
+Every remaining row is under 0.8 s (full list: `rows-by-seconds.txt` in the raw directory).
+
+## Spawns
+
+One `strace -f -c -e trace=execve` run: 10 190 `execve` calls, 2 094 of them errors, 2.32 s inside `execve`.
+Per-program counts were not captured, so the split by program (`git`, `ssh-keygen`, `bwrap`) is not in this report.
 
 ## Top three causes
 
-1. **The event store's status snapshot, about 22 s.** `event-store-machine-id` calls `ctx.status()`
-   (`apps/fgos/src/wiring/doctor/event_store.rs`) only to read `machineRefShared`. The snapshot is computed once and
-   cached for the run (`OnceCell`), so `event-store-incidents` reads it at 0 ms. Making the machine-id row cheap
-   alone would only move the 22 s to the incidents row. The cost is in `fgos_event_store::diagnostics::status`
-   (`packages/event-store/rust/src/diagnostics.rs`):
-   - a verified walk of every `refs/fgos/**/events/*` ref to discover stream names (2 482 refs under `refs/fgos/`
-     on this checkout);
-   - a full verified read of every stream (`read_without_concurrent_pairs`);
-   - a second verified walk of the mirror tip, which yields `machineRefShared`.
+(a) `event-store-machine-id`, 22.8 s (44 % of the wall time). The row reads `ctx.status()`, the event store's full
+status snapshot, only to take `machineRefShared`. The snapshot walks and verifies every event ref, reads every
+stream and walks the mirror tip again.
 
-   A fix that shrinks the snapshot touches the event-store crate, outside this phase's footprint, so it needs a
-   widen.
-2. **`delivered-not-on-trunk`, about 6 s.** This checkout has no `fgw/*` branch (`git for-each-ref refs/heads/fgw/`
-   lists 0). The row still folds the whole work view and asks git per item. Producers of `fgw/<id>` still exist
-   (`src/intake/plan.mjs`, `src/state/drift-status.mjs`), so the row's subject is live: skip or batch it, do not
-   retire it.
-3. **Building the event-store context, about 4 s.** The first row of the group (`event-store-open-root`) pays for it:
-   `diagnostics::facts` for the remote, plus repository resolution.
+(b) `delivered-not-on-trunk`, 5.9 s. `unmergedDeliveries` resolves a `fgw/<id>` ref per delivered item, one Git run
+each, and skips the item when the ref does not exist; this checkout holds no `fgw/*` branch, so all of that is
+wasted.
 
-Fourth, outside the top three: `git-repository-config`, about 3 s.
+(c) `event-store-open-root`, 4.1 s. This is the first row to ask for the event store context, so it pays for
+`build_context`: `diagnostics::facts` runs the Git floor verdict, fetch refspecs, push refspecs, remote URL and the
+fetch-mapping provenance (several Git runs), and runs them a second time when the configured remote is not `origin`.
 
-The goal is 12 s. Removing causes 1 and 2 entirely would leave about 20 s, so reaching 12 s also needs cause 3 and the
-rows between 1 and 3 s.
+Cause (c) of the brief (`identity-shared-directory`, the 962 `ssh-keygen -Y verify` checks) is gone: that row now
+takes 0.15 s, so it is not in the list above and needs no cache.
