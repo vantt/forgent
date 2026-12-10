@@ -23,7 +23,6 @@ use fgos_host_runtime::{
 };
 use fgos_identity::mint::{random, RandomKind};
 use fgos_questions::caller::CallerSource;
-use fgos_run_supervisor::route::{CatchUpRefusal, WritePublisher};
 use fgos_yaml_doc::{emit, parse, Profile, Value};
 use question_ports::IdentityCaller;
 use serde::{Deserialize, Serialize};
@@ -216,20 +215,7 @@ pub struct CreateItemRequest {
     pub notes: Option<String>,
 }
 
-/// Request to edit an existing backlog item.
-#[derive(Debug, Clone)]
-pub struct EditItemRequest {
-    pub id: String,
-    pub title: Option<String>,
-    pub status: Option<String>,
-    pub priority: Option<String>,
-    pub area: Option<String>,
-    pub why: Option<String>,
-    pub done_when: Option<String>,
-    pub notes: Option<String>,
-}
-
-/// Result of creating or editing an item.
+/// Result of creating an item.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ItemResult {
     pub id: String,
@@ -704,74 +690,6 @@ pub fn create_item(
 
     Ok(ItemResult {
         id,
-        filename,
-        rel_path,
-        full_path,
-        content,
-    })
-}
-
-/// Safely edits an existing backlog item file.
-pub fn edit_item(repo_root: &Path, req: &EditItemRequest) -> Result<ItemResult, PortfolioRefusal> {
-    let backlog_dir = repo_root.join("plans").join("backlog");
-    if !backlog_dir.exists() {
-        return Err(PortfolioRefusal::ItemNotFound(
-            "plans/backlog directory not found".to_string(),
-        ));
-    }
-
-    let entries = fs::read_dir(&backlog_dir)?;
-    let mut target_file = None;
-    for entry in entries {
-        let entry = entry?;
-        let name = entry.file_name().to_string_lossy().to_string();
-        if name == format!("{}.md", req.id) || name.starts_with(&format!("{}-", req.id)) {
-            target_file = Some(name);
-            break;
-        }
-    }
-
-    let filename = target_file
-        .ok_or_else(|| PortfolioRefusal::ItemNotFound(format!("item '{}' not found", req.id)))?;
-
-    let full_path = backlog_dir.join(&filename);
-    let rel_path = PathBuf::from("plans").join("backlog").join(&filename);
-    let existing_text = fs::read_to_string(&full_path)?;
-    let parsed = parse_backlog_item(&rel_path, &existing_text)?;
-
-    let title = req.title.as_deref().unwrap_or(&parsed.title);
-    let status = req.status.as_deref().unwrap_or(&parsed.status);
-    let priority = req.priority.as_deref().unwrap_or(&parsed.priority);
-    let area = req.area.as_deref().unwrap_or(&parsed.area);
-    let why = req.why.as_deref().unwrap_or(&parsed.why);
-    let done_when = req.done_when.as_deref().unwrap_or(&parsed.done_when);
-    let notes = req.notes.as_deref().unwrap_or(&parsed.notes);
-
-    let content = format_backlog_item_by(
-        &BacklogItemFields {
-            id: &parsed.id,
-            title,
-            status,
-            priority,
-            area,
-            created: &parsed.created,
-            why,
-            done_when,
-            notes,
-        },
-        parsed.created_by.as_deref(),
-    )?;
-
-    let tmp_path = backlog_dir.join(format!(
-        ".tmp-edit-{}-{}.tmp",
-        parsed.id,
-        std::process::id()
-    ));
-    fs::write(&tmp_path, &content)?;
-    fs::rename(&tmp_path, &full_path)?;
-
-    Ok(ItemResult {
-        id: parsed.id,
         filename,
         rel_path,
         full_path,
@@ -1457,6 +1375,10 @@ pub struct AddCaller {
     pub persona: String,
     pub handle: String,
     pub writer: String,
+    /// The machine id Identity gives this process.
+    pub machine: String,
+    /// An agent CLI is among the caller's process ancestors.
+    pub is_agent: bool,
 }
 
 impl AddCaller {
@@ -1484,6 +1406,8 @@ pub fn resolve_caller() -> Result<AddCaller, AddRefusal> {
         persona,
         handle: caller.handle,
         writer: caller.session_id,
+        machine: caller.machine,
+        is_agent: caller.is_agent,
     })
 }
 
@@ -1526,10 +1450,28 @@ pub fn model_search(search: RowSearch) -> std::sync::Arc<NearRows> {
     std::sync::Arc::new(move |root, id, rel_path| near_duplicate(root, &search, id, rel_path))
 }
 
-/// Everything the door reaches outside the row text: the publisher that lands one path and the row search.
+/// A new row as the backlog door records it: its facts and the text of its file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewBacklogRow {
+    pub id: String,
+    pub title: String,
+    pub priority: String,
+    pub area: String,
+    /// Repo-relative path of the row file.
+    pub path: String,
+    /// The text of the row file.
+    pub prose: String,
+}
+
+/// Records one new row through the backlog door (one `created` event and a pending portfolio file); answers what
+/// the verb prints.
+pub type RowRecorder =
+    dyn Fn(&Path, &NewBacklogRow, &AddCaller) -> Result<serde_json::Value, AddRefusal> + Send + Sync;
+
+/// Everything the verb reaches outside the row text: the door that records the row and the row search.
 #[derive(Clone)]
 pub struct BacklogAddEnv {
-    pub publisher: WritePublisher,
+    pub record: std::sync::Arc<RowRecorder>,
     pub near: std::sync::Arc<NearRows>,
 }
 
@@ -1742,9 +1684,10 @@ fn near_duplicate(
 }
 
 /// Opens one backlog row end to end: check the text, resolve the caller, mint the id, write the file, refuse a near
-/// duplicate of an open row (taking the file back), and land that one path (the land door regenerates
-/// `plans/backlog.md` in the same commit; a refusal takes the file back). Answers `{id, path, commit, warnings}`.
-/// Nothing of the input reaches a shell or an argv.
+/// duplicate of an open row (taking the file back), and record the row through the backlog door: one `created` event
+/// plus the row's file as a pending portfolio file. No commit and no merge-slot wait; the next portfolio land renders
+/// the file and the index. Answers `{id, path, sequence, pending, warnings}`. The near-duplicate search reads the
+/// tree, so a row recorded but not yet landed is not seen by it. Nothing of the input reaches a shell or an argv.
 pub fn add_backlog_row(
     root: &Path,
     input: &[u8],
@@ -1763,12 +1706,7 @@ pub fn add_backlog_row(
     if let Some(refusal) = area_refusal(root, &row.area) {
         return Err(refusal);
     }
-    // The checkout reads what origin holds before a row is written beside the rows it holds.
-    (env.publisher.catch_up)(root, &caller.writer).map_err(|why| match why {
-        CatchUpRefusal::BranchAhead(detail) => AddRefusal::new("write-branch-ahead", detail),
-        CatchUpRefusal::Busy { code, detail } => AddRefusal::new(&code, detail),
-        CatchUpRefusal::Refused(refusal) => AddRefusal::new(&refusal.code, refusal.detail),
-    })?;
+    let (title, priority, area) = (row.title.clone(), row.priority.clone(), row.area.clone());
     let created = create_item(
         root,
         &CreateItemRequest {
@@ -1820,18 +1758,22 @@ pub fn add_backlog_row(
         Ok(None) => {}
         Err(why) => warnings.push(format!("dup-check-skipped: {why}")),
     }
-    match (env.publisher.publish)(root, &path, &caller.persona, &caller.writer) {
-        Ok(commit) => Ok(serde_json::json!({
-            "id": created.id,
-            "path": path,
-            "commit": commit,
-            "warnings": warnings,
-        })),
-        Err(refusal) => {
-            take_back();
-            Err(AddRefusal::new(&refusal.code, refusal.detail))
-        }
-    }
+    // The row's file leaves the tree: it waits as a pending file until the next portfolio land renders it.
+    take_back();
+    let mut answer = (env.record)(
+        root,
+        &NewBacklogRow {
+            id: created.id.clone(),
+            title,
+            priority,
+            area,
+            path,
+            prose: created.content.clone(),
+        },
+        &caller,
+    )?;
+    answer["warnings"] = json!(warnings);
+    Ok(answer)
 }
 
 /// One `fgos backlog add` call, as the projector read it. `input` is the `--input` file; `None` reads `stdin`.
@@ -1906,7 +1848,7 @@ fn read_request_input(request: &BacklogAddRequest) -> Result<Vec<u8>, AddRefusal
     Ok(bytes)
 }
 
-/// The provider of `backlog add`: the composition root hands it the publisher and the row search.
+/// The provider of `backlog add`: the composition root hands it the row recorder and the row search.
 pub struct BacklogAddProvider {
     descriptor: ProviderDescriptor,
     env: BacklogAddEnv,

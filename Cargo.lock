@@ -555,6 +555,7 @@ dependencies = [
  "fgos-session-host",
  "fgos-supervision",
  "fgos-terminal-control",
+ "fgos-work-item",
  "fgos-work-state",
  "fgos-write-scope",
  "fgos-yaml-doc",

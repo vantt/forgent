@@ -57,6 +57,8 @@ pub mod observe_declarations;
 pub mod observe_query;
 pub mod observe_sources;
 #[allow(dead_code)]
+pub mod backlog_door;
+pub mod backlog_host;
 pub mod portfolio;
 pub mod questions;
 #[cfg(unix)]

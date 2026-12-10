@@ -1,0 +1,140 @@
+# Phase 8 report: the grown backlog door
+
+Status: partial. The door's logic, the pending-file store and their tests landed and are green. The host wiring
+(Event Store adapter, verb registration, `add` switched over, deletion of the moved code) did not land; one blocker
+is a write outside this unit's scope.
+
+## What landed
+
+- `packages/supervision/rust/src/pending.rs`: `PendingFile`, `PendingFileStore` (record, list, find, clear), one file
+  per entry under `.fgos/runtime/pending-files`, written with the widen's durable-file door and naming; a later entry
+  for a path supersedes an earlier one. Four unit tests beside the code.
+- `apps/fgos/src/wiring/backlog_door.rs` (new, standalone-compilable): `Door` over the crate's ports.
+  - view: cached events at `.fgos/cache/work-items.json` with the last sequence, plus the stream tail. A missing or
+    corrupt cache is rebuilt from zero.
+  - `add` (one `created` event plus a pending file, no commit), `set` (status, layer-c id, workType, ceiling, goal
+    rank, reviewed, active, notBefore, waitingOn; derives the stage), `link` (add or remove), `set_artifact`,
+    `claim` and `release`, `import`, `show` (names the pending file), `query` (ready, order, what-if, stale-blocked,
+    top-unblock, goal, goals; `ready` drops items a claim already works on, `stale-blocked` cuts off 14 days before now).
+  - `--base`/`--key` semantics: no base takes the current version, a stale base gives `stale-base-version`, a replayed key
+    gives `replayed-key`, and a missing key is generated.
+  - adapters: `SystemClock`, `CompiledRegistry` (reads `domains/<d>/compiled.json`), `GitClaims`.
+- `apps/fgos/tests/backlog_door.rs`: 11 tests, green: `view_rebuilds_from_replay`, `fact_write_makes_no_commit`,
+  `second_session_sees_write`, `stale_base_refused`, `replayed_key_refused`, `goal_list_round_trip`,
+  `add_makes_no_commit`, `artifact_fact_write_makes_no_commit`, `two_machine_claims_end_with_one_holder` (two clones
+  of one bare origin, two threads: one wins, the other gets `held-other-machine`), plus release and clock.
+- L10: `edit_item` and `EditItemRequest` are deleted from `portfolio.rs` (no production caller; `set` replaces it);
+  `portfolio_check.rs` no longer exercises them.
+- `apps/fgos/Cargo.toml` gains `fgos-work-item`.
+
+## Impact (step 1)
+
+GitNexus was not run. `rg` over `apps` and `packages` shows `add_backlog_row`, `create_item` and
+`generate_backlog_index` are used only by `portfolio.rs`, `migrate.rs` and the two test files; `edit_item` had no
+production caller. Blast radius of what changed: low.
+
+## Test results
+
+- `cargo test -p fgos-supervision --lib pending_file`: 4 passed.
+- `cargo test -p fgos --test backlog_door`: 11 passed.
+- `cargo test -p fgos --test backlog_add --test portfolio_check --test migrate_portfolio`: 19, 23, 18 passed.
+- `fgos backlog --help --json` listing six verbs was **not** met (see below).
+
+## Not done, and why
+
+1. **Event Store stream not registered (needs a write outside scope).** Stream `project:work-item` needs a consumer
+   entry in `packages/event-store/contracts/consumers.v1.json` and a type list file (for example
+   `packages/work-item/contracts/event-streams.v1.json`, one entry per `work-item.*` type, `domain: "work-item"`,
+   `scope: "project"`, `sealOnWrite: true`, as `packages/questions/contracts/question-event-streams.v1.json`). Until it
+   exists the host adapter cannot append. The door is tested against an in-memory `ItemLog`.
+2. **Host adapter, verb registration and routing** (`BACKLOG_SUBCOMMANDS`, `routing.rs`, `cli_projector.rs`,
+   `main.rs`, command manifest) were not written: they depend on 1, and registering verbs that cannot write would be
+   wrong. The six verbs are therefore not in `fgos backlog --help --json`.
+3. **`add_backlog_row` still lands a commit.** It still writes the row and publishes through the land door;
+   switching it to `Door::add` needs 1, and `backlog_add.rs` would be rewritten around it. `add_makes_no_commit` proves
+   the door's `add`, not the verb.
+4. **Step 3 (repoint parse/format/index to the crate's render and delete the old code)** was not done:
+   `parse_backlog_item`, `format_backlog_item_by`, `generate_backlog_index` remain, as the land door's `BacklogPort`
+   and `migrate.rs` still use them.
+5. **Carrying pending files into the next portfolio land** is the land door's work (`land.rs`, phase 9).
+
+## Deviations
+
+- The view cache stores the folded events (with sequences), not a folded `View`: `View` derives `Serialize` only and
+  the crate is outside this unit's scope. A read still folds only the tail past the cached sequence; folding the cached
+  events is in-process and cheap at this size.
+- `GitClaims` runs the system `git` with a plain, non-force push rather than the `fgos-git` Remote port: the port's
+  grants (`HolderAuthority`, granted fetch mappings) do not cover `refs/fgos/claims/*`, and `fgos-git` is outside scope.
+  Exclusion and the refusal codes (`held-other-machine`, `held-claimed`) follow the plan; move the adapter onto the port
+  when its grants are extended.
+- A claim refusal carries its host as a field (`held-other-machine` with `host`), not as `held-other-machine:<host>` text.
+- The registry reads the layer-b map (`statusLayerB`) and `classification.kind`; the compiled file has no layer-c lists
+  yet, so layer c defaults to the b names.
+
+## Notes for the next phase
+
+- Phase 9 needs `PendingFileStore::list`/`clear` to carry and clear pending rows at a portfolio land.
+
+## Second unit: what landed now
+
+- Event Store stream registered: `packages/work-item/contracts/work-item-event-streams.v1.json` (13 `work-item.*` types, project
+  scope, seal on write), consumer `work-item` in `packages/event-store/contracts/consumers.v1.json`, its row in
+  `packages/component-authority/model/contracts.yaml`, its path in `package.json` `files`, and its row in
+  `docs/platform/architecture-map.md`.
+- View cache is now the folded `View` with its last sequence (`View`, `Item`, `Claim`, `Artifact` derive `Deserialize`); a read folds
+  only the stream tail. The earlier deviation (cache of raw events) is gone.
+- The system-git `GitClaims` adapter is deleted. The claim logic stays in the door behind `ClaimRef`: a lost compare-and-swap
+  (`create` answers `claim-exists`) makes the door read the holder and refuse `held-other-machine` (host) or `held-claimed` (role);
+  `refusal_text` prints them as `held-other-machine:<host>` / `held-claimed:<role>`. The claim tests run against an in-memory
+  `ClaimRef` (`two_machine_claims_end_with_one_holder`, `a_released_claim_frees_the_ref_for_another_holder`).
+
+## Test results (second unit)
+
+- `cargo test -p fgos --test backlog_door --test backlog_add --test portfolio_check --test migrate_portfolio`: 11, 19, 23, 18 passed.
+- `cargo test -p fgos-work-item`: all passed. `cargo test -p fgos-supervision --lib`: passed. `cargo test -p fgos-event-store`: all passed (registry included).
+- `fgos backlog --help --json` was **not** run: the new verbs are not registered.
+
+## Still not done (this unit ran out of time)
+
+- Host `ItemLog` adapter over `project:work-item` and `Caller` through Identity: not written. Design: position in `StoreLog::envelopes()`
+  order is the sequence (a fetch that inserts earlier events from another machine would need a cache rebuild), payload is the event
+  JSON without its `kind`.
+- `backlog add` is still the land-door verb (`add_backlog_row`); `backlog_add.rs` is not rewritten. The near-duplicate search reads the
+  row file from the tree, so the door's `add` must write the file transiently for the search or the search must take bytes.
+- Verb registration (`set`, `link`, `show`, `query`, `import`): `BACKLOG_SUBCOMMANDS`, `routing.rs`, `cli_projector.rs`, `main.rs`, the command
+  manifest. New operation ids need catalog rows in `packages/host-runtime/rust/src/catalog.rs` and routes in `command-routes.json`
+  and `command-route-annotations.json`, all outside this unit's write scope; the cheaper path is to fan the subs out under the
+  existing `backlog.add` operation.
+- Step 3 (repoint parse/format/index to the crate's render, delete the moved code): not done; `check_portfolio`, `migrate.rs` and the land door's
+  `BacklogPort` still use `parse_backlog_item`, `format_backlog_item_by`, `generate_backlog_index`.
+- `claim` is not registered; it waits on the owner's answer on whether the git publication port may push `refs/fgos/claims/*`.
+
+## Unit 3: host adapter and `add` on the door
+
+- `apps/fgos/src/wiring/backlog_host.rs` (new, in `wiring/mod.rs`): `StoreItemLog` is the `ItemLog` over stream
+  `project:work-item` (`StoreLogDoor::open_store`, written as the caller's session id). The position of an envelope in the
+  store's order is its sequence; the payload is the event JSON without `kind`, `kind` being the event type. `record_row`
+  builds the `Door` (caller from the Identity-resolved `AddCaller`: handle, persona as role, machine, is-agent; registry
+  from the project's `domains/` else the active release's; pending store under the main checkout) and calls `Door::add`.
+- `add_backlog_row` (`portfolio.rs`) now: checks text, caller, P0, area; writes the row file transiently for the
+  near-duplicate search; takes the file back; hands the row to `env.record`. Answers `{id, path, sequence, pending, warnings}`.
+  Deleted (L10): the catch-up and publish steps, `BacklogAddEnv.publisher` (now `record`), and `main.rs` builds the recorder.
+  `AddCaller` gains `machine` and `is_agent` (both from Identity's caller).
+- `backlog_add.rs` rewritten: the first test asserts one `work-item.created` event (id, title, status, createdBy, writer),
+  one pending file at the row's path whose text parses, no row file in the tree, `plans/backlog.md` untouched, and HEAD,
+  commit count and origin tip unchanged. The other tests read the row from the pending file; the land-refused test is deleted
+  (no land); the untracked-row test commits the row itself. Scenes create the Event Store lock dir as doctor leaves it.
+  The two real-binary tests keep the coding domain in the project (the spawned binary has no active release).
+
+### Test results (unit 3)
+
+- `cargo test -p fgos --test backlog_add --test backlog_door --test portfolio_check`: 16, 11, 23 passed.
+- `cargo build -p fgos`: clean.
+
+### Notes and limits
+
+- The near-duplicate search reads the tree, so a recorded row not yet landed is invisible to it until a portfolio land.
+- A project with no `domains/coding` and no active release gets `unknown-domain` from `add`; `coding`/`task` are fixed for `add`.
+- The `ClaimRef` for `add` is a refusing stub (`claims-unavailable`); `claim` is still not registered.
+- Docs: `docs/platform/supervision/spec.md` (2026-11-30 row, "lands the row in one commit") is now stale for `add`; outside this
+  unit's write scope, so left to the doc owner.

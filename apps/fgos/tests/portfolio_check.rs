@@ -11,9 +11,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use portfolio::{
-    check_portfolio, create_item, edit_item, format_backlog_item, generate_backlog_index,
-    parse_backlog_item, parse_discussion, BacklogItem, BacklogItemFields, CheckOptions,
-    CreateItemRequest, Discussion, EditItemRequest, PlanRef, PortfolioRefusal,
+    check_portfolio, create_item, format_backlog_item, generate_backlog_index, parse_backlog_item,
+    parse_discussion, BacklogItem, BacklogItemFields, CheckOptions, CreateItemRequest, Discussion,
+    PlanRef, PortfolioRefusal,
 };
 
 /// A temporary directory removed when it goes out of scope, passed or failed, so a test leaves no tree behind.
@@ -211,7 +211,7 @@ created: 2026-11-20
 }
 
 #[test]
-fn test_create_and_edit_item() {
+fn test_create_item() {
     let dir = temp_dir("portfolio-create-edit");
     let req = CreateItemRequest {
         id: Some("p-234567abcd".to_string()),
@@ -243,29 +243,7 @@ fn test_create_and_edit_item() {
         "{created_text}"
     );
 
-    // Edit item
-    let edit_req = EditItemRequest {
-        id: "p-234567abcd".to_string(),
-        title: None,
-        status: Some("in-flight".to_string()),
-        priority: Some("P0".to_string()),
-        area: None,
-        why: None,
-        done_when: None,
-        notes: Some("Updated notes".to_string()),
-    };
-
-    let edited = edit_item(&dir, &edit_req).unwrap();
-    assert_eq!(edited.id, "p-234567abcd");
-
-    let read_back = fs::read_to_string(&edited.full_path).unwrap();
-    let parsed = parse_backlog_item(&edited.rel_path, &read_back).unwrap();
-    assert_eq!(parsed.title, "Test Create Item");
-    assert_eq!(parsed.status, "in-flight");
-    assert_eq!(parsed.priority, "P0");
-    assert_eq!(parsed.notes, "Updated notes");
-    assert_eq!(parsed.created_by.as_deref(), Some("shaper:sam"));
-
+    // A later edit of an item's facts is the door's `set` (backlog_door.rs); no file edit remains.
     let _ = fs::remove_dir_all(&dir);
 }
 

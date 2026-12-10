@@ -1,0 +1,346 @@
+//! The grown `fgos backlog` door (`wiring/backlog_door.rs`, compiled here from its source): the view folded from the
+//! work-item stream, the writes that make no commit, and the cross-machine claim ref. The stream is the crate's
+//! `ItemLog` port; the Event Store adapter of that port and Identity's answer for a process are proved where they
+//! live. What the door does with them is proved here.
+#![cfg(target_os = "linux")]
+
+#[allow(dead_code)]
+#[path = "../src/wiring/backlog_door.rs"]
+mod backlog_door;
+
+use backlog_door::{CompiledRegistry, Door, NewRow, SetItem, SystemClock, WriteOpts};
+use fgos_supervision::pending::PendingFileStore;
+use fgos_work_item::{Caller, CallerInfo, ClaimHolder, ClaimRef, Clock, Event, ItemLog, Refusal};
+use serde_json::Value;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::{Arc, Mutex};
+
+const PLAN: &str = "plan:261201-0000-example";
+
+fn git(dir: &Path, args: &[&str]) -> String {
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(args)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+    String::from_utf8(out.stdout).unwrap().trim().to_owned()
+}
+
+#[derive(Clone, Default)]
+struct MemoryLog(Arc<Mutex<Vec<(u64, Event)>>>);
+
+impl ItemLog for MemoryLog {
+    fn append(&self, event: &Event) -> Result<u64, Refusal> {
+        let mut events = self.0.lock().unwrap();
+        let sequence = events.len() as u64 + 1;
+        events.push((sequence, event.clone()));
+        Ok(sequence)
+    }
+    fn read_since(&self, sequence: u64) -> Result<Vec<(u64, Event)>, Refusal> {
+        Ok(self.0.lock().unwrap().iter().filter(|(s, _)| *s > sequence).cloned().collect())
+    }
+}
+
+/// The claim refs of one origin, held in memory: `create` is the compare-and-swap (the first holder wins, a second
+/// creator is told the ref exists). The git push that realises it on origin is the publication port's, not the door's.
+#[derive(Clone, Default)]
+struct MemoryClaims(Arc<Mutex<std::collections::HashMap<String, ClaimHolder>>>);
+
+impl ClaimRef for MemoryClaims {
+    fn create(&self, artifact: &str, holder: &str, host: &str, base: &str) -> Result<ClaimHolder, Refusal> {
+        let mut held = self.0.lock().unwrap();
+        if held.contains_key(artifact) {
+            return Err(Refusal::new(backlog_door::CLAIM_EXISTS));
+        }
+        let claim = ClaimHolder { holder: holder.into(), host: host.into(), base: base.into(), claim_ref: format!("refs/fgos/claims/{artifact}") };
+        held.insert(artifact.into(), claim.clone());
+        Ok(claim)
+    }
+    fn advance(&self, artifact: &str, holder: &str, base: &str) -> Result<ClaimHolder, Refusal> {
+        let mut held = self.0.lock().unwrap();
+        let claim = held.get_mut(artifact).ok_or_else(|| Refusal::new("claim-not-held"))?;
+        claim.holder = holder.into();
+        claim.base = base.into();
+        Ok(claim.clone())
+    }
+    fn read_holder(&self, artifact: &str) -> Result<Option<ClaimHolder>, Refusal> {
+        Ok(self.0.lock().unwrap().get(artifact).cloned())
+    }
+    fn delete(&self, artifact: &str, holder: &str) -> Result<(), Refusal> {
+        let mut held = self.0.lock().unwrap();
+        match held.get(artifact) {
+            Some(c) if c.holder != holder => Err(Refusal::new("claim-not-held")),
+            _ => {
+                held.remove(artifact);
+                Ok(())
+            }
+        }
+    }
+}
+
+struct Who(CallerInfo);
+
+impl Caller for Who {
+    fn caller(&self) -> Result<CallerInfo, Refusal> {
+        Ok(self.0.clone())
+    }
+}
+
+fn who(machine: &str, agent: bool) -> Who {
+    Who(CallerInfo { handle: "sam".into(), roles: vec!["lead".into()], machine: machine.into(), is_agent: agent })
+}
+
+fn scratch(label: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("fgos-backlog-door-{label}-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    fs::canonicalize(dir).unwrap()
+}
+
+/// A repository with a bare origin, one commit pushed.
+struct Scene {
+    base: PathBuf,
+    project: PathBuf,
+    remote: PathBuf,
+    log: MemoryLog,
+    claims: MemoryClaims,
+    registry: CompiledRegistry,
+}
+
+impl Scene {
+    fn new(label: &str) -> Self {
+        let base = scratch(label);
+        let (project, remote) = (base.join("project"), base.join("remote.git"));
+        git(&base, &["init", "-q", "--bare", "--initial-branch=trunk", "remote.git"]);
+        git(&base, &["init", "-q", "--initial-branch=trunk", "project"]);
+        git(&project, &["config", "user.name", "Fixture"]);
+        git(&project, &["config", "user.email", "fixture@example.invalid"]);
+        // The runtime directory is ignored in a real project, as it is here.
+        fs::write(project.join(".git/info/exclude"), ".fgos/\n").unwrap();
+        fs::write(project.join("README"), "x\n").unwrap();
+        git(&project, &["add", "."]);
+        git(&project, &["commit", "-qm", "base"]);
+        git(&project, &["remote", "add", "origin", remote.to_str().unwrap()]);
+        git(&project, &["push", "-q", "-u", "origin", "trunk"]);
+        Self {
+            base,
+            project,
+            remote,
+            log: MemoryLog::default(),
+            claims: MemoryClaims::default(),
+            registry: CompiledRegistry { root: Path::new(env!("CARGO_MANIFEST_DIR")).join("../..") },
+        }
+    }
+
+    fn door<'a>(&'a self, caller: &'a Who, claims: &'a MemoryClaims, cache: &'a Path, pending: &'a PendingFileStore) -> Door<'a> {
+        Door { log: &self.log, caller, registry: &self.registry, clock: &SystemClock, claims, cache, pending }
+    }
+
+    fn claims(&self) -> MemoryClaims {
+        self.claims.clone()
+    }
+
+    fn head(&self) -> String {
+        git(&self.project, &["rev-parse", "HEAD"])
+    }
+}
+
+impl Drop for Scene {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.base);
+    }
+}
+
+fn row(id: &str) -> NewRow {
+    NewRow {
+        id: id.into(),
+        title: "A row".into(),
+        priority: "P2".into(),
+        area: "supervision".into(),
+        domain: "coding".into(),
+        work_type: "task".into(),
+        path: format!("plans/backlog/{id}-a-row.md"),
+        prose: "# Why\n\nbecause\n".into(),
+    }
+}
+
+#[test]
+fn view_rebuilds_from_replay() {
+    let scene = Scene::new("replay");
+    let (me, claims, pending) = (who("m1", false), scene.claims(), PendingFileStore::under(&scene.project));
+    let cache = scene.base.join("work-items.json");
+    let door = scene.door(&me, &claims, &cache, &pending);
+    door.add(&row("p-aaaaaaaaaa"), &WriteOpts::default()).unwrap();
+    door.set("p-aaaaaaaaaa", &SetItem { status: Some("todo".into()), ..Default::default() }, &WriteOpts::default()).unwrap();
+    let live = serde_json::to_value(door.view().unwrap()).unwrap();
+    let cached: Value = serde_json::from_slice(&fs::read(&cache).unwrap()).unwrap();
+    assert_eq!(cached["sequence"], 2,"the cache records the last folded sequence");
+    fs::remove_file(&cache).unwrap();
+    assert_eq!(serde_json::to_value(door.view().unwrap()).unwrap(), live, "a view rebuilt from zero equals the live one");
+    fs::write(&cache, b"{broken").unwrap();
+    assert_eq!(serde_json::to_value(door.view().unwrap()).unwrap(), live, "a corrupt cache is rebuilt");
+}
+
+#[test]
+fn fact_write_makes_no_commit() {
+    let scene = Scene::new("fact");
+    let (me, claims, pending) = (who("m1", false), scene.claims(), PendingFileStore::under(&scene.project));
+    let cache = scene.base.join("work-items.json");
+    let door = scene.door(&me, &claims, &cache, &pending);
+    door.add(&row("p-aaaaaaaaaa"), &WriteOpts::default()).unwrap();
+    let (head, remote) = (scene.head(), git(&scene.remote, &["rev-parse", "refs/heads/trunk"]));
+    door.set("p-aaaaaaaaaa", &SetItem { status: Some("todo".into()), ..Default::default() }, &WriteOpts::default()).unwrap();
+    door.link("p-aaaaaaaaaa", "source", "a note", false, &WriteOpts::default()).unwrap();
+    assert_eq!(scene.head(), head);
+    assert_eq!(git(&scene.remote, &["rev-parse", "refs/heads/trunk"]), remote);
+    assert_eq!(git(&scene.project, &["status", "--porcelain"]), "", "the working tree stays clean");
+    assert_eq!(door.show("p-aaaaaaaaaa").unwrap()["status"], "todo");
+}
+
+#[test]
+fn second_session_sees_write() {
+    let scene = Scene::new("second");
+    let (me, claims, pending) = (who("m1", false), scene.claims(), PendingFileStore::under(&scene.project));
+    let (cache_a, cache_b) = (scene.base.join("a.json"), scene.base.join("b.json"));
+    scene.door(&me, &claims, &cache_a, &pending).add(&row("p-aaaaaaaaaa"), &WriteOpts::default()).unwrap();
+    let other = scene.door(&me, &claims, &cache_b, &pending);
+    assert_eq!(other.show("p-aaaaaaaaaa").unwrap()["title"], "A row");
+    scene.door(&me, &claims, &cache_a, &pending).set("p-aaaaaaaaaa", &SetItem { status: Some("todo".into()), ..Default::default() }, &WriteOpts::default()).unwrap();
+    assert_eq!(other.show("p-aaaaaaaaaa").unwrap()["status"], "todo", "the second session folds only the tail");
+}
+
+#[test]
+fn stale_base_refused() {
+    let scene = Scene::new("stale");
+    let (me, claims, pending) = (who("m1", false), scene.claims(), PendingFileStore::under(&scene.project));
+    let cache = scene.base.join("c.json");
+    let door = scene.door(&me, &claims, &cache, &pending);
+    door.add(&row("p-aaaaaaaaaa"), &WriteOpts::default()).unwrap();
+    door.set("p-aaaaaaaaaa", &SetItem { ceiling: Some("plan".into()), ..Default::default() }, &WriteOpts::default()).unwrap();
+    let refused = door.set("p-aaaaaaaaaa", &SetItem { ceiling: Some("execute".into()), ..Default::default() }, &WriteOpts { base: Some(1), key: None }).unwrap_err();
+    assert_eq!(refused.code, "stale-base-version");
+    assert_eq!(door.show("p-aaaaaaaaaa").unwrap()["ceiling"], "plan");
+}
+
+#[test]
+fn replayed_key_refused() {
+    let scene = Scene::new("replay-key");
+    let (me, claims, pending) = (who("m1", false), scene.claims(), PendingFileStore::under(&scene.project));
+    let cache = scene.base.join("c.json");
+    let door = scene.door(&me, &claims, &cache, &pending);
+    door.add(&row("p-aaaaaaaaaa"), &WriteOpts::default()).unwrap();
+    let opts = WriteOpts { base: None, key: Some("once".into()) };
+    door.link("p-aaaaaaaaaa", "source", "n", false, &opts).unwrap();
+    let refused = door.link("p-aaaaaaaaaa", "source", "n", false, &opts).unwrap_err();
+    assert_eq!(refused.code, "replayed-key");
+}
+
+#[test]
+fn goal_list_round_trip() {
+    let scene = Scene::new("goals");
+    let (me, claims, pending) = (who("m1", false), scene.claims(), PendingFileStore::under(&scene.project));
+    let cache = scene.base.join("c.json");
+    let door = scene.door(&me, &claims, &cache, &pending);
+    let mut goal = row("p-gggggggggg");
+    goal.work_type = "goal".into();
+    door.add(&goal, &WriteOpts::default()).unwrap();
+    door.set("p-gggggggggg", &SetItem { goal_rank: Some(1), reviewed: Some("2026-12-10".into()), active: Some(true), ..Default::default() }, &WriteOpts::default()).unwrap();
+    let goals = door.query("goals", None).unwrap();
+    assert_eq!(goals["goals"][0]["id"], "p-gggggggggg");
+    assert_eq!(goals["goals"][0]["goalRank"], 1);
+    assert_eq!(goals["goals"][0]["active"], true);
+}
+
+#[test]
+fn add_makes_no_commit() {
+    let scene = Scene::new("add");
+    let (me, claims, pending) = (who("m1", false), scene.claims(), PendingFileStore::under(&scene.project));
+    let (cache_a, cache_b) = (scene.base.join("a.json"), scene.base.join("b.json"));
+    let head = scene.head();
+    let out = scene.door(&me, &claims, &cache_a, &pending).add(&row("p-aaaaaaaaaa"), &WriteOpts::default()).unwrap();
+    assert_eq!(out["pending"], true);
+    assert_eq!(scene.head(), head, "no new commit on main");
+    assert!(!scene.project.join("plans/backlog/p-aaaaaaaaaa-a-row.md").exists(), "no row file in the working tree");
+    let shown = scene.door(&me, &claims, &cache_b, &pending).show("p-aaaaaaaaaa").unwrap();
+    assert_eq!(shown["title"], "A row", "the row is visible to a second session");
+    assert_eq!(shown["pendingFile"], "plans/backlog/p-aaaaaaaaaa-a-row.md", "show names the pending file");
+    let held = pending.find("plans/backlog/p-aaaaaaaaaa-a-row.md").unwrap().unwrap();
+    assert_eq!(held.bytes, b"# Why\n\nbecause\n");
+}
+
+#[test]
+fn artifact_fact_write_makes_no_commit() {
+    let scene = Scene::new("artifact");
+    let (me, claims, pending) = (who("m1", false), scene.claims(), PendingFileStore::under(&scene.project));
+    let cache = scene.base.join("c.json");
+    let door = scene.door(&me, &claims, &cache, &pending);
+    let head = scene.head();
+    door.set_artifact(PLAN, "ready", None, None, &WriteOpts::default()).unwrap();
+    door.set_artifact("discussion:ds-abc", "settled", None, None, &WriteOpts::default()).unwrap();
+    assert_eq!(scene.head(), head);
+    assert_eq!(git(&scene.project, &["status", "--porcelain"]), "");
+    assert_eq!(door.show(PLAN).unwrap()["status"], "ready");
+    let refused = door.set_artifact(PLAN, "running", None, None, &WriteOpts::default()).unwrap_err();
+    assert_eq!(refused.code, "claim-not-held", "a plan runs only under a claim");
+}
+
+#[test]
+fn two_machine_claims_end_with_one_holder() {
+    let scene = Scene::new("claims");
+    // Two machines share one origin (one claim table) and each runs its own door over its own checkout.
+    let results: Vec<Result<Value, Refusal>> = std::thread::scope(|s| {
+        let handles: Vec<_> = [("m1", scene.project.clone(), "a.json"), ("m2", scene.base.join("second"), "b.json")]
+            .into_iter()
+            .map(|(machine, root, cache)| {
+                let (log, registry, base) = (scene.log.clone(), &scene.registry, &scene.base);
+                let origin = scene.claims.clone();
+                s.spawn(move || {
+                    let (me, claims, pending) = (who(machine, true), origin, PendingFileStore::under(&root));
+                    let cache = base.join(cache);
+                    let door = Door { log: &log, caller: &me, registry, clock: &SystemClock, claims: &claims, cache: &cache, pending: &pending };
+                    door.claim(PLAN, "lead", Some("abc"), &WriteOpts::default())
+                })
+            })
+            .collect();
+        handles.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    let won = results.iter().filter(|r| r.is_ok()).count();
+    assert_eq!(won, 1, "exactly one claim succeeds: {results:?}");
+    let refused = results.iter().find_map(|r| r.as_ref().err()).unwrap();
+    assert_eq!(refused.code, "held-other-machine");
+    assert!(refused.carries["host"] == "m1" || refused.carries["host"] == "m2");
+    let (me, claims, pending) = (who("m1", true), scene.claims(), PendingFileStore::under(&scene.project));
+    let cache = scene.base.join("c.json");
+    let view = scene.door(&me, &claims, &cache, &pending).show(PLAN).unwrap();
+    assert_eq!(view["claim"]["holder"], "lead", "one claim fact in the store");
+    assert!(claims.read_holder(PLAN).unwrap().is_some(), "one claim ref on origin");
+    let host = refused.carries["host"].as_str().unwrap();
+    assert_eq!(backlog_door::refusal_text(refused), format!("held-other-machine:{host}"));
+}
+
+#[test]
+fn a_released_claim_frees_the_ref_for_another_holder() {
+    let scene = Scene::new("release");
+    let (me, claims, pending) = (who("m1", true), scene.claims(), PendingFileStore::under(&scene.project));
+    let cache = scene.base.join("c.json");
+    let door = scene.door(&me, &claims, &cache, &pending);
+    door.claim(PLAN, "lead", None, &WriteOpts::default()).unwrap();
+    let same_machine_other = door.claim(PLAN, "planner", None, &WriteOpts::default()).unwrap_err();
+    assert_eq!(same_machine_other.code, "held-claimed");
+    assert_eq!(backlog_door::refusal_text(&same_machine_other), "held-claimed:lead");
+    assert_eq!(door.release(PLAN, "planner", None, &WriteOpts::default()).unwrap_err().code, "claim-not-held");
+    door.release(PLAN, "lead", Some("done"), &WriteOpts::default()).unwrap();
+    assert!(claims.read_holder(PLAN).unwrap().is_none(), "the released ref is gone");
+    door.claim(PLAN, "planner", None, &WriteOpts::default()).unwrap();
+}
+
+#[test]
+fn the_clock_gives_a_utc_timestamp() {
+    assert!(SystemClock.now().ends_with('Z'));
+}
