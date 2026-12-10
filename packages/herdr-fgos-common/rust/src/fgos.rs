@@ -484,7 +484,7 @@ mod tests {
         "data": [
             {
                 "id": "tsk-mvp-test-1",
-                "title": "MVP goalTier test item",
+                "title": "MVP test item",
                 "status": "wontfix",
                 "blocks": 0,
                 "blockedBy": [],
@@ -785,7 +785,7 @@ mod tests {
         "data": {
             "work": {
                 "tsk-mvp-test-1": {
-                    "title": "MVP goalTier test item",
+                    "title": "MVP test item",
                     "status": "wontfix"
                 },
                 "tsk-awaiting-human": {

@@ -94,3 +94,9 @@ Review fixes, all accepted by the lead.
 - N1: test/cli/fgos-read-2.test.mjs 'goal is retired' asserts exit 4, empty stdout and `unknown verb "goal"`.
 - N3: removed the unread `goal_tier` field and goalTier fixture lines in packages/herdr-fgos-common/rust/src/fgos.rs; `cargo test -p herdr-fgos-common` 26 passed, cargo fmt run.
 - Proof: node --test over the five test files above: 128 pass, 0 fail.
+
+## Fourth unit
+
+- `packages/herdr-fgos-common/rust/src/fgos.rs`: dropped `goalTier` from the two `"MVP goalTier test item"` fixture titles (`TRIAGE_FIXTURE` line 487 and `MISSING_STAGE_FIXTURE` line 788, now `"MVP test item"`). `cargo test -p herdr-fgos-common` passed (26 passed, 0 failed); `cargo fmt --check -p herdr-fgos-common` exited 0.
+- `fgos authority render`, `npm run fgos:dev -- authority render`, and `fgos authority render --check --dir /home/vantt/projects/forgent`: all exited 1 with `model file missing: /home/vantt/projects/forgent/.fgos/authority/model/layers.yaml`. No files under `docs/platform/` were changed.
+- The views are rendered by the land: land.regenerate in .fgos/config.yaml runs fgos authority render on the candidate. In a linked worktree that holds .fgos/runtime but no .fgos/config.yaml, authority_model_dir::model_dir reads the worktree root config and falls back to .fgos/authority/model, so render fails there with model file missing (recorded for the lead).
