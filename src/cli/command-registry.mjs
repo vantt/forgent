@@ -462,7 +462,7 @@ export const COMMAND_REGISTRY = [
         examples: ['fgos friction classes'],
       },
       check: {
-        description: 'The lines of both friction stores that cannot be used, each with its file, line and reason, so a bad line can be found and repaired by hand; ok is false when any exists.',
+        description: 'The lines of both friction stores that cannot be used, each with its file, line and reason, so a bad line can be found and repaired by hand. A clean store answers ok: true; any unusable line fails the call (non-zero exit) with every line named in the message.',
         parameters: { type: 'object', properties: {}, required: [] },
         examples: ['fgos friction check'],
       },

@@ -424,20 +424,31 @@ fn read_events(root: &Path) -> Result<Vec<Event>, String> {
     Ok(events)
 }
 
-/// The lines of both friction stores that cannot be used, each with its file, 1-based line and reason, so an
-/// operator can find and repair one by hand. An unreadable store is an error.
+/// Whether both friction stores are fully usable. A clean store answers `{ ok: true, usable }`; any unusable line
+/// is the verb's failure, its message naming each one as `file:line: reason` (the first 50, then a count of the
+/// rest), so an operator can find and repair it by hand and a script sees a non-zero exit. An unreadable store is
+/// also an error.
 pub fn check(root: &Path) -> Result<Value, String> {
+    const NAMED: usize = 50;
     let (events, skipped) = scan_events(root)?;
-    let invalid: Vec<Value> = skipped
+    let invalid: Vec<&shard::InvalidLine> = skipped.iter().flat_map(|(_, lines)| lines).collect();
+    if invalid.is_empty() {
+        return Ok(json!({ "ok": true, "usable": events.len() }));
+    }
+    let mut named: Vec<String> = invalid
         .iter()
-        .flat_map(|(_, lines)| lines)
-        .map(|l| json!({ "file": l.file, "line": l.line, "reason": l.reason }))
+        .take(NAMED)
+        .map(|l| format!("{}:{}: {}", l.file, l.line, l.reason))
         .collect();
-    Ok(json!({
-        "ok": invalid.is_empty(),
-        "usable": events.len(),
-        "invalid": invalid,
-    }))
+    if invalid.len() > NAMED {
+        named.push(format!("and {} more", invalid.len() - NAMED));
+    }
+    Err(format!(
+        "friction-check-failed: {} unusable line(s), {} usable: {}",
+        invalid.len(),
+        events.len(),
+        named.join("; ")
+    ))
 }
 
 /// Both stores read once: the usable events ordered by instant, and per store the lines skipped.
@@ -1802,7 +1813,7 @@ mod tests {
     }
 
     #[test]
-    fn check_names_each_unusable_line_with_its_file_line_and_reason_and_passes_a_clean_store() {
+    fn check_passes_a_clean_store_and_fails_naming_each_unusable_line_with_file_line_and_reason() {
         let clean = temp_root("check-clean");
         fs::write(
             friction_dir(&clean).join("w.jsonl"),
@@ -1810,9 +1821,7 @@ mod tests {
         )
         .unwrap();
         let report = check(&clean).unwrap();
-        assert_eq!(report["ok"], true);
-        assert_eq!(report["usable"], 1);
-        assert_eq!(report["invalid"].as_array().unwrap().len(), 0);
+        assert_eq!((report["ok"].clone(), report["usable"].clone()), (json!(true), json!(1)));
         let _ = fs::remove_dir_all(&clean);
 
         let tmp = temp_root("check-bad");
@@ -1826,23 +1835,10 @@ mod tests {
             format!("{}\n", lines.join("\n")),
         )
         .unwrap();
-        let report = check(&tmp).unwrap();
-        assert_eq!(report["ok"], false);
-        assert_eq!(report["usable"], 1);
-        let bad: Vec<(String, u64)> = report["invalid"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|b| {
-                (
-                    b["file"].as_str().unwrap().to_owned(),
-                    b["line"].as_u64().unwrap(),
-                )
-            })
-            .collect();
-        assert_eq!(bad.len(), 2, "{report}");
-        assert!(bad.iter().all(|(f, _)| f.ends_with("w.jsonl")));
-        assert_eq!(bad.iter().map(|(_, l)| *l).collect::<Vec<_>>(), [2, 3]);
+        let failure = check(&tmp).unwrap_err();
+        assert!(failure.starts_with("friction-check-failed: 2 unusable line(s), 1 usable: "), "{failure}");
+        assert!(failure.contains("w.jsonl:2: "), "{failure}");
+        assert!(failure.contains("w.jsonl:3: ts is not an RFC 3339 instant"), "{failure}");
         let _ = fs::remove_dir_all(&tmp);
     }
 
