@@ -3,8 +3,7 @@ id: ds-gp3bqjquhs
 title: "Search space là khái niệm chung cho mọi tìm kiếm dựa trên pkm (hướng C của owner)"
 status: paused
 source:
-  - owner, 2026-12-10 (hướng C)
-  - p-peokivdmox (người dùng đầu tiên cần đánh giá, KHÔNG phải phạm vi của discussion này)
+  - p-peokivdmox
 created: 2026-12-10
 ---
 
