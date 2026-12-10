@@ -2,6 +2,8 @@
 // test-affected.mjs -- run only the tests a change can affect.
 //
 //   node scripts/test-affected.mjs build --from <deps.jsonl> [--out <map>]   fold a recorded full run into the map
+//   node scripts/test-affected.mjs refresh [-- <run-tests args>]             run the whole suite recording dependencies, then
+//                                                                            rebuild the map from it (the check of record)
 //   node scripts/test-affected.mjs plan  [--base main] [--json]              what a change selects, and why
 //   node scripts/test-affected.mjs run   [--base main] [--only node|rust] [-- <run-tests args>]
 //                                                                            run it: the selected node test files
@@ -58,10 +60,13 @@ export function affectedCrates(paths, crates) {
   return { artifacts: [...artifacts].sort(), tests: [...tests].sort() };
 }
 
-function plan({ base, cwd = REPO_ROOT, mapPath = path.join(mainCheckoutRoot(cwd), DEP_MAP_PATH) }) {
+export function plan({ base, cwd = REPO_ROOT, mapPath = path.join(mainCheckoutRoot(cwd), DEP_MAP_PATH), collect = collectChangedPaths }) {
   const allTests = repoRelativeTests(cwd, discoverTestFiles(DEFAULT_TEST_ROOT));
-  const collected = collectChangedPaths({ cwd, base });
+  const collected = collect({ cwd, base });
   if (collected.error) return { full: true, why: collected.error, allTests };
+  // Nothing differs from the base: this is the trunk tip itself (a release check runs in a clean checkout of it), which is
+  // the check of record and runs everything.
+  if (collected.changes.length === 0) return { full: true, why: `no change against ${base}: the trunk tip itself, so the whole suite`, allTests };
   const { map, error } = readDepMap(mapPath);
   if (error) return { full: true, why: error, allTests };
   const paths = [...new Set(collected.changes.map((c) => c.path))];
@@ -126,6 +131,27 @@ function run({ base, only, rest }) {
   return status;
 }
 
+/** Runs the whole suite with every test file recording what it touches, then rebuilds the map from that record. */
+function refresh({ rest }) {
+  const scratch = path.join(mainCheckoutRoot(REPO_ROOT), '.fgos', 'runtime', 'tmp');
+  fs.mkdirSync(scratch, { recursive: true });
+  const record = path.join(scratch, `test-deps-${process.pid}.jsonl`);
+  try {
+    const status = spawnSync(process.execPath, [path.join(REPO_ROOT, 'scripts', 'run-tests.mjs'), ...rest], {
+      cwd: REPO_ROOT, stdio: 'inherit', env: { ...process.env, FGOS_TEST_DEP_RECORD_TO: record },
+    }).status ?? 1;
+    if (!fs.existsSync(record)) { console.error('test-affected refresh: the run recorded nothing, the map is unchanged'); return status || 1; }
+    const sha = inspectRepo(REPO_ROOT).resolveCommit({ name: 'HEAD' });
+    const map = buildDepMap(readRecords(record), { sha });
+    const out = path.join(mainCheckoutRoot(REPO_ROOT), DEP_MAP_PATH);
+    fs.writeFileSync(out, `${JSON.stringify(map)}\n`);
+    console.log(`test-affected refresh: wrote ${out}: ${Object.keys(map.tests).length} test files at ${sha}${status === 0 ? '' : ` (the run exited ${status}: a failing file records only what it reached before failing)`}`);
+    return status;
+  } finally {
+    fs.rmSync(record, { force: true });
+  }
+}
+
 if (isMainModule(import.meta.url)) {
   let args;
   try { args = parseArgs(process.argv.slice(2)); } catch (err) { console.error(`test-affected: ${err.message}`); process.exit(2); }
@@ -141,8 +167,10 @@ if (isMainModule(import.meta.url)) {
     printPlan(plan({ base: args.base }), args.json);
   } else if (args.command === 'run') {
     process.exitCode = run(args);
+  } else if (args.command === 'refresh') {
+    process.exitCode = refresh(args);
   } else {
-    console.error('usage: test-affected.mjs build --from <deps.jsonl> [--out <map>] | plan [--base <ref>] [--json] | run [--base <ref>] [-- <run-tests args>]');
+    console.error('usage: test-affected.mjs build --from <deps.jsonl> [--out <map>] | refresh [-- <run-tests args>] | plan [--base <ref>] [--json] | run [--base <ref>] [-- <run-tests args>]');
     process.exit(2);
   }
 }

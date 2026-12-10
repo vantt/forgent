@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { pathToFileURL } from 'node:url';
-import { affectedCrates } from '../../scripts/test-affected.mjs';
+import { affectedCrates, plan } from '../../scripts/test-affected.mjs';
 import { buildDepMap, changedCrateDirs, importerGraph, normalizeDep, readDepMap, readRecords, selectAffected, withImporters } from '../../scripts/lib/test-deps.mjs';
 
 const RECORDER = path.resolve('scripts/lib/test-dep-recorder.mjs');
@@ -118,6 +118,26 @@ test('a missing or foreign dependency map is reported, never read as an empty se
     assert.match(readDepMap(path.join(dir, 'absent.json')).error, /no readable dependency map/);
     fs.writeFileSync(path.join(dir, 'old.json'), '{"version":0,"tests":{}}');
     assert.match(readDepMap(path.join(dir, 'old.json')).error, /not a version 1/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('the plan runs everything, and says why, when the base does not resolve, the map is missing, or nothing differs from the base', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'test-deps-plan-'));
+  try {
+    const mapPath = path.join(dir, 'map.json');
+    const some = [{ path: 'docs/x.md', status: 'M', source: 'committed' }];
+    assert.match(plan({ base: 'main', mapPath, collect: () => ({ error: 'invalid or unresolvable base "main"' }) }).why, /unresolvable base/);
+    assert.match(plan({ base: 'main', mapPath, collect: () => ({ mergeBase: 'a', changes: some }) }).why, /no readable dependency map/);
+    const every = plan({ base: 'main', mapPath, collect: () => ({ error: 'x' }) }).allTests;
+    fs.writeFileSync(mapPath, JSON.stringify(buildDepMap(every.map((owner, i) => ({ owner, deps: i === 0 ? ['docs/x.md'] : [] })))));
+    const trunkTip = plan({ base: 'main', mapPath, collect: () => ({ mergeBase: 'a', changes: [] }) });
+    assert.equal(trunkTip.full, true);
+    assert.match(trunkTip.why, /no change against main: the trunk tip itself/);
+    const docsOnly = plan({ base: 'main', mapPath, collect: () => ({ mergeBase: 'a', changes: some }) });
+    assert.equal(docsOnly.full, false);
+    assert.deepEqual(docsOnly.selected, [every[0]], 'a docs-only change selects only the test that reads that file');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
