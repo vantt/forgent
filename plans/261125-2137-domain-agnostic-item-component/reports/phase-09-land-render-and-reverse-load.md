@@ -70,3 +70,41 @@ Status: DONE_WITH_CONCERNS. Precondition read: `261207-1357-branch-land-gates-ou
 - Step 7: `fgos backlog show` reporting an unrendered sha lives in `backlog_door.rs`/`backlog_host.rs`, outside scope.
 - Node-side copies of the convention rules (if any) were not searched beyond `packages/convention`.
 - GitNexus `impact` / `detect_changes` could not run (no MCP here).
+
+## Second unit (review fixes)
+
+Status: DONE_WITH_CONCERNS. Impact: GitNexus MCP not reachable; `rg` cross-check of `land`, `run_land`, `publish_within`,
+`BacklogPort` callers: `supervision.rs` `run_land`, `session_write_publish.rs` `publish_within`, `land.rs` tests. All moved.
+
+1. **One door.** `land_with_checkpoint` is gone. `BacklogPort` has `checkpoint: Option<CheckpointPort>`; `land` is the only entry and settles
+   the checkpoint after publish (`LandOutcome.checkpoint_warning`). `with_backlog_port` (`session_write_publish.rs`) is the one wiring both
+   `run_land` (paths and branch lands) and `publish_within` call. Branch lands run the checkpoint inside `candidate_door_files` (outside and
+   under-slot attempts). Tests: land side `checkpoint::*` in `tests/land.rs`.
+2. **Stale pending bytes.** `pending` is a function read under the slot; a pending file the store knows is always rendered (never raw), the
+   checkout's landed file wins over older pending bytes. Settle errors (clear, record, replay) come back as `checkpoint_warning`
+   (`checkpointWarning` in `fgos land`, stderr for a head's publish). Test: `a_pending_row_the_checkpoint_renders_is_committed_rendered_never_as_its_raw_bytes`.
+   NOT done: the two-publishes test through `publish_within`.
+3. **Index sees pending rows.** Paths land: checkpoint before the index; branch land: checkpoint files are laid into the candidate before the
+   generator. Test: `a_pending_row_is_counted_by_the_index_in_the_land_that_carries_it`. NOT done: the `backlog add` + real-generator variant.
+4. **Archive.** `close_cited_items` looks in `plans/backlog-archive/` too; `backlog_item_name` accepts it (so `tracked_item_paths` and
+   `check_backlog_item` do). NOT done: a test of a plan citing an archived item turning done.
+5. **No store writes before publish.** `checkpoint_load` runs imports, artifact facts and item closes on an in-memory `OverlayLog` (the render
+   sees them) and returns them as `after_publish`; `checkpoint_settle` replays them after the push. `checkpoint_close_items` is a dry run.
+   Test: `the_land_settles_its_checkpoint_only_after_publishing_and_reports_a_failed_settle` (refused land settles nothing) and the
+   `checkpoint::*` tests over the real record. NOT done: a gate-refused-after-import test through the real record.
+6. **Owner-question ref.** `plan:<dir>` or `discussion:<dir>#Q<next ordinal>` from the land's own plan/discussion; an item-only land is
+   refused `land-question-ref-missing` naming the file and field (the question store accepts no backlog-item ref). Test:
+   `reverse_load_asks_on_both_sides_once_and_keeps_the_stores_value`.
+7. **Shared baseline.** With no entry in this machine's ledger the baseline is the file as the target tip holds it (`CheckpointRequest.base`);
+   a field whose store value moved off that baseline is both-sides, never overwritten. NOT done: the empty-cache second-clone test.
+8. **`backlog show`.** `backlog_host.rs` reports `unrenderedSha`/`unrenderedPath` when the file differs from the recorded last render; imports
+   nothing. NOT done: a test.
+9. **Proofs.** Land-side tests renamed (`land_commits_checkpoint_answer_and_passes_the_writer`, `land_refused_by_checkpoint_leaves_tips_and_files`,
+   `land_commits_the_checkpoint_render_over_a_hand_edit`); criterion 2's proof pointer moved to the `reverse_load_*` tests in
+   `apps/fgos/tests/session_write_publish.rs`, whose harness now calls the real `checkpoint_settle`. NOT done: driving `publish_within`
+   itself, the lost-race (`Ok(None)`) case and a branch-land case.
+10. **Writer.** Imports are attributed to `CheckpointRequest.writer`; `let _ = env;` removed.
+11. **Doc comments.** `overlay` and `already_in` each have their own.
+
+Runs: `cargo test -p fgos-supervision --test land` 160 passed; `cargo test -p fgos --test session_write_publish` 15 passed;
+`--test backlog_door --test backlog_add` pass; `cargo fmt --all -- --check` clean.

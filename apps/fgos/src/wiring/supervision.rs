@@ -20,7 +20,7 @@ use fgos_host_runtime::{
 };
 use fgos_observe::record::store::RecordDoor;
 use fgos_observe::record::types::{AttrValue, Basis, Origin, Record, SubjectRef, RECORD_VERSION};
-use fgos_supervision::land::{land, BacklogPort, LandCommand, LandPorts, ShellRunner};
+use fgos_supervision::land::{land, LandCommand, LandPorts, ShellRunner};
 use fgos_supervision::notify::MailboxNotifier;
 use fgos_supervision::pending::{PendingStore, PendingWiden};
 use fgos_supervision::portfolio::{self, Plan};
@@ -4402,23 +4402,6 @@ fn run_land(
     // Identity's proof, the one `fgos git recover` trusts: a session counts as dead only when Identity holds it and
     // its agent head and CLI process are judged gone.
     let writer_is_dead = super::git_incidents::writer_is_dead(&state);
-    let ports = LandPorts {
-        git: &driver,
-        repo: &repo,
-        remote: &grant,
-        writer: &writer,
-        operation_id: &next,
-        runner: &ShellRunner,
-        writer_is_dead: &writer_is_dead,
-        log_dir: &log_dir,
-        wait_ms: 30_000,
-        slot_wait_ms,
-        backlog_index: Some(BacklogPort {
-            classify: &super::portfolio::classify_backlog_ref,
-            index: &index,
-        }),
-        worktree_removal: Some(&remove_worktree),
-    };
     // The widens waiting for their phase ride into the plan.md this land commits; they are cleared only once
     // the land is published, so a refused land leaves them where every footprint reader still finds them.
     let store = pending_store(&main);
@@ -4427,8 +4410,26 @@ fn run_land(
         .read_all_with_warnings()
         .map_err(|e| refused("pending-widen-unreadable", e))?;
     command.pending_widens = pending_widens;
-    let landed = land(&command, &config, &ports)
-        .map_err(|why| refused(&why.code, why.detail_with_note()))?;
+    // The backlog port is composed once for every land (`fgos land --paths`, a branch land, a head's publish): the
+    // index generator and the portfolio checkpoint.
+    let landed = super::session_write_publish::with_backlog_port(&main, &writer, &index, |port| {
+        let ports = LandPorts {
+            git: &driver,
+            repo: &repo,
+            remote: &grant,
+            writer: &writer,
+            operation_id: &next,
+            runner: &ShellRunner,
+            writer_is_dead: &writer_is_dead,
+            log_dir: &log_dir,
+            wait_ms: 30_000,
+            slot_wait_ms,
+            backlog_index: Some(port),
+            worktree_removal: Some(&remove_worktree),
+        };
+        land(&command, &config, &ports)
+    })
+    .map_err(|why| refused(&why.code, why.detail_with_note()))?;
     for plan in &landed.widens_settled {
         // The land is published; a clear that fails leaves an entry the next land finds already covered.
         let _ = store.clear(&plan.dir, &plan.widens);
@@ -4460,6 +4461,9 @@ fn run_land(
     }
     if let Some(note) = &landed.retained_note {
         outcome_json["retainedNote"] = json!(note);
+    }
+    if let Some(warning) = &landed.checkpoint_warning {
+        outcome_json["checkpointWarning"] = json!(warning);
     }
     // A lead recreates a deleted branch from the tip the land names, and reads why a branch was kept.
     if let Some(deleted) = &landed.branch_deleted {

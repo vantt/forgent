@@ -946,10 +946,10 @@ fn a_new_backlog_item_is_created_validated_and_indexed_in_one_commit(scene: &Sce
 mod checkpoint {
     use super::backlog_door::{CompiledRegistry, Door, NewRow, SetItem, SystemClock, WriteOpts};
     use super::session_write_publish::{
-        checkpoint_close_items, checkpoint_load, owner_question_input, CheckpointEnv,
-        OwnerQuestion, RenderLedger,
+        checkpoint_close_items, checkpoint_load, checkpoint_settle, owner_question_input,
+        CheckpointEnv, OwnerQuestion, RenderLedger,
     };
-    use fgos_supervision::land::{Checkpoint, CheckpointRequest};
+    use fgos_supervision::land::{Checkpoint, CheckpointRequest, Settlement};
     use fgos_supervision::pending::{PendingFile, PendingFileStore};
     use fgos_work_item::{Caller, CallerInfo, ClaimHolder, ClaimRef, Event, ItemLog, Refusal};
     use std::cell::RefCell;
@@ -1096,9 +1096,19 @@ mod checkpoint {
         /// One land: the checkpoint over `committing`, its files written into the checkout, the pending files
         /// cleared and the ledger recorded, as the publish step does after the push.
         fn land(&self, committing: &[&str]) -> Result<Checkpoint, String> {
+            self.land_closing(committing, &[])
+        }
+
+        /// [`Scene::land`] for a land whose plan turns done citing `closing` (items the store knows).
+        fn land_closing(
+            &self,
+            committing: &[&str],
+            closing: &[String],
+        ) -> Result<Checkpoint, String> {
             let pending = self.pending.list().unwrap();
             let mut all: Vec<String> = committing.iter().map(|s| s.to_string()).collect();
             all.extend(pending.iter().map(|f| f.path.clone()));
+            let base = |_: &str| None;
             let answer = self.with_door(|_, env| {
                 checkpoint_load(
                     env,
@@ -1106,7 +1116,9 @@ mod checkpoint {
                         root: &self.main,
                         committing: &all,
                         pending: &pending,
+                        closing,
                         writer: "fixture",
+                        base: &base,
                     },
                 )
             });
@@ -1123,8 +1135,19 @@ mod checkpoint {
                     }
                 }
             }
-            self.pending.clear(&pending).unwrap();
-            RenderLedger::record(&self.main, &answer.rendered).unwrap();
+            // The publish step's own settle: the deferred store writes, the pending files, the render record.
+            self.with_door(|_, env| {
+                checkpoint_settle(
+                    env,
+                    &self.pending,
+                    &Settlement {
+                        writer: "fixture",
+                        files: &pending,
+                        rendered: &answer.rendered,
+                        after_publish: &answer.after_publish,
+                    },
+                )
+            })?;
             Ok(answer)
         }
 
@@ -1242,10 +1265,10 @@ mod checkpoint {
         scene.land(&[PATH]).unwrap();
         assert_eq!(scene.item().title, "A better row");
         assert!(scene.asked.borrow().is_empty());
-        // The event carries the caller the door resolved for the commit's writer.
+        // The event is attributed to the commit's writer (the request's), not to the landing process.
         let events = scene.log.0.lock().unwrap();
         let last = &events.last().unwrap().1;
-        assert_eq!(last.envelope().writer.handle, "sam");
+        assert_eq!(last.envelope().writer.handle, "fixture");
         drop(events);
         assert!(scene.read(PATH).contains("title: A better row"));
     }
@@ -1290,7 +1313,18 @@ mod checkpoint {
         let rendered = scene.read(PATH);
         let edited = rendered.replace("\n---\n", "\nwaitingOn: the file\n---\n");
         scene.write(PATH, &edited);
-        scene.land(&[PATH]).unwrap();
+        // An item-only land has no plan or discussion to file the question under: it is refused by name, nothing asked.
+        let refusal = scene.land(&[PATH]).unwrap_err();
+        assert!(
+            refusal.starts_with("land-question-ref-missing"),
+            "{refusal}"
+        );
+        assert!(scene.asked.borrow().is_empty());
+        // Landed with its plan, the question is filed under the plan's ref.
+        scene
+            .land(&[PATH, "plans/260101-0000-demo/plan.md"])
+            .unwrap();
+        assert_eq!(scene.asked.borrow()[0].reference, "plan:260101-0000-demo");
         assert_eq!(scene.asked.borrow().len(), 1, "one question");
         assert_eq!(scene.asked.borrow()[0].store_value, "the store");
         assert_eq!(scene.asked.borrow()[0].file_value, "the file");
@@ -1384,28 +1418,33 @@ mod checkpoint {
             })
             .unwrap();
         assert_eq!(unknown, vec!["p-zzzzzzzzzz".to_owned()]);
+        assert_eq!(
+            scene.item().status,
+            "delivered",
+            "the query writes nothing: the close waits for the publish"
+        );
+        // The checkpoint renders the new status into the file (a closed item's file then sits in the archive), and
+        // the store is written once the land is published.
+        let events = scene.log.0.lock().unwrap().len();
+        scene.land_closing(&[], &[ID.to_owned()]).unwrap();
         assert_eq!(scene.item().status, "done");
-        // The checkpoint renders the new status into the file (a closed item's file then sits in the archive).
-        scene.land(&[]).unwrap();
         assert!(scene
             .read("plans/backlog-archive/p-aaaaaaaaaa-a-row.md")
             .contains("status: done"));
         // Already closed: nothing more is written.
-        let events = scene.log.0.lock().unwrap().len();
+        let events_after = scene.log.0.lock().unwrap().len();
+        assert!(events_after > events);
         scene
             .with_door(|_, env| checkpoint_close_items(env, &[ID.to_owned()]))
             .unwrap();
-        assert_eq!(scene.log.0.lock().unwrap().len(), events);
+        assert_eq!(scene.log.0.lock().unwrap().len(), events_after);
     }
 
     #[test]
     fn a_closed_item_moves_to_the_archive_with_the_land() {
         let scene = rendered_row("archive");
         deliver(&scene);
-        scene
-            .with_door(|_, env| checkpoint_close_items(env, &[ID.to_owned()]))
-            .unwrap();
-        let answer = scene.land(&[]).unwrap();
+        let answer = scene.land_closing(&[], &[ID.to_owned()]).unwrap();
         let archived = "plans/backlog-archive/p-aaaaaaaaaa-a-row.md";
         assert!(answer
             .files

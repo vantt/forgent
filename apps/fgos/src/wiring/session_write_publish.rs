@@ -24,9 +24,9 @@ use fgos_git::{
 };
 use fgos_run_supervisor::route::{CatchUpRefusal, PublishRefusal, WritePublisher};
 use fgos_supervision::land::{
-    catch_up, land_with_checkpoint, BacklogPort, Checkpoint, CheckpointFile, CheckpointPort,
+    catch_up, land, BacklogIndexFn, BacklogPort, Checkpoint, CheckpointFile, CheckpointPort,
     CheckpointRefusal, CheckpointRequest, Gate, LandCommand, LandConfig, LandPorts, RefusedItem,
-    Regenerate, RenderedBlob, ShellRunner,
+    Regenerate, RenderedBlob, Settlement, ShellRunner,
 };
 use fgos_supervision::pending::PendingFileStore;
 use fgos_work_item::model::event::Event;
@@ -37,7 +37,7 @@ use fgos_work_item::render::{
     render_artifact, render_index, render_item_over, Change, CitingDiscussion, CitingPlan,
     Classified, Field, Scope, Verdict,
 };
-use fgos_work_item::{Caller, CallerInfo, ClaimHolder, ClaimRef};
+use fgos_work_item::{Caller, CallerInfo, ClaimHolder, ClaimRef, ItemLog};
 use serde_json::Value;
 
 use super::backlog_door::{SetItem, WriteOpts};
@@ -602,92 +602,49 @@ fn publish_within(
     };
     let (state, _) = fgos_holder_lock::state_root();
     let writer_is_dead = writer_is_dead(&state);
-    let ports = LandPorts {
-        git: &checkout.driver,
-        repo: &checkout.repo,
-        remote: &grant,
-        writer,
-        operation_id: &operation_id,
-        runner: &ShellRunner,
-        writer_is_dead: &writer_is_dead,
-        log_dir: &checkout.main.join(".fgos").join("runtime").join("land"),
-        wait_ms,
-        slot_wait_ms: wait_ms,
-        backlog_index: Some(BacklogPort {
-            classify: &portfolio::classify_backlog_ref,
-            index: &index,
-        }),
-        worktree_removal: None,
-    };
     let command = LandCommand {
         target: Some(checked_out_branch(&checkout)?),
         paths: Some(vec![path.to_owned()]),
         message: format!("docs({role}): write {path}"),
         ..LandCommand::default()
     };
-    // The portfolio checkpoint, when this clone keeps the work-item record: a clone with no Event Store stream lands
-    // as it always did.
-    let log = super::backlog_host::StoreItemLog::open(&checkout.main, writer).ok();
-    let caller = checkpoint_caller(writer);
-    let registry = super::backlog_door::CompiledRegistry {
-        root: checkout.main.clone(),
-    };
-    let pending_store = PendingFileStore::under(&checkout.main);
-    let pending_files = pending_store.list().unwrap_or_default();
-    let door = log.as_ref().map(|log| super::backlog_door::Door {
-        log,
-        caller: &caller,
-        registry: &registry,
-        clock: &super::backlog_door::SystemClock,
-        claims: &NoClaims,
-        pending: &pending_store,
-    });
-    let env = door.as_ref().map(|door| CheckpointEnv {
-        door,
-        main: &checkout.main,
-        ask: &ask_through_cli,
-    });
-    let held = |env: &CheckpointEnv<'_>| {
-        let _ = env;
-        super::backlog_host::hold_write(&checkout.main)
-            .map_err(|e| checkpoint_refusal(&e.code, e.detail))
-    };
-    let load = |request: &CheckpointRequest<'_>| {
-        let env = env.as_ref().expect("a port is built only with an env");
-        let _guard = held(env)?;
-        checkpoint_load(env, request)
-    };
-    let close = |ids: &[String]| {
-        let env = env.as_ref().expect("a port is built only with an env");
-        let _guard = held(env)?;
-        checkpoint_close_items(env, ids)
-    };
-    let port = env.as_ref().map(|_| CheckpointPort {
-        pending_files: &pending_files,
-        load: &load,
-        close_items: &close,
-    });
-    land_with_checkpoint(&command, &config, &ports, port.as_ref())
-        .inspect(|landed| {
-            // Published: the pending files it carried are cleared and its renders become the last render. A failed
-            // clear leaves entries the next land carries again (same bytes, nothing to commit).
-            let _ = pending_store.clear(&landed.files_settled);
-            let _ = RenderLedger::record(&checkout.main, &landed.checkpoint_rendered);
-        })
-        .map(|landed| landed.main_sha)
-        .map_err(|why| {
-            let detail = why.detail_with_note();
-            // A row the index refuses is the request's own invalid file; any other index failure is a write failure.
-            let code = match why.code.as_str() {
-                "land-backlog-index-failed" if why.row_invalid => "write-item-invalid",
-                "land-backlog-index-failed" => "write-index-failed",
-                other => other,
-            };
-            PublishFailure {
-                refusal: refusal(code, detail),
-                items: why.items,
-            }
-        })
+    with_backlog_port(&checkout.main, writer, &index, |port| {
+        let ports = LandPorts {
+            git: &checkout.driver,
+            repo: &checkout.repo,
+            remote: &grant,
+            writer,
+            operation_id: &operation_id,
+            runner: &ShellRunner,
+            writer_is_dead: &writer_is_dead,
+            log_dir: &checkout.main.join(".fgos").join("runtime").join("land"),
+            wait_ms,
+            slot_wait_ms: wait_ms,
+            backlog_index: Some(port),
+            worktree_removal: None,
+        };
+        land(&command, &config, &ports)
+    })
+    .inspect(|landed| {
+        // The land is published; what settling its checkpoint could not do is the land's own warning.
+        if let Some(warning) = &landed.checkpoint_warning {
+            eprintln!("warning: {warning}");
+        }
+    })
+    .map(|landed| landed.main_sha)
+    .map_err(|why| {
+        let detail = why.detail_with_note();
+        // A row the index refuses is the request's own invalid file; any other index failure is a write failure.
+        let code = match why.code.as_str() {
+            "land-backlog-index-failed" if why.row_invalid => "write-item-invalid",
+            "land-backlog-index-failed" => "write-index-failed",
+            other => other,
+        };
+        PublishFailure {
+            refusal: refusal(code, detail),
+            items: why.items,
+        }
+    })
 }
 
 // ---- the portfolio checkpoint ----------------------------------------------------------------------------------
@@ -816,7 +773,7 @@ impl RenderLedger {
 }
 
 /// A question for the owner about a field the store and a landed file both changed since the last render.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct OwnerQuestion {
     pub reference: String,
     pub headline: String,
@@ -932,40 +889,128 @@ fn with_reverted(text: &str, reverted: &[&Change]) -> String {
     )
 }
 
-fn question_ref(committing: &[String]) -> String {
+/// The ref an owner question about a file of this land is filed under: the land's own plan or discussion, in a form
+/// the question store accepts (`discussion:<dir>#Q<n>`, `plan:<dir>`). A land of items alone has none, and the
+/// checkpoint refuses it by name rather than invent one. `asked` is how many questions the ledger already holds, so
+/// `n` is the next ordinal.
+fn question_ref(committing: &[String], asked: usize) -> Option<String> {
     for path in committing {
         let rest = path.strip_prefix("plans/").unwrap_or("");
         if let Some(dir) = rest
             .strip_prefix("discussions/")
             .and_then(|r| r.split('/').next())
         {
-            return format!("discussion:{dir}#Q1");
+            return Some(format!("discussion:{dir}#Q{}", asked + 1));
         }
         if let Some(dir) = rest.strip_suffix("/plan.md") {
-            return format!("plan:{dir}");
+            return Some(format!("plan:{dir}"));
         }
     }
-    "plan:unknown".to_owned()
+    None
 }
 
-/// The checkpoint of a land: reverse load, then render. See the section header.
+/// A store write the checkpoint's view assumed and the land's publish makes real, kept as the land's opaque
+/// `after_publish` payload (JSON).
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+enum Deferred {
+    Import {
+        target: String,
+        was: String,
+        now: String,
+    },
+    SetArtifact {
+        address: String,
+        status: String,
+    },
+    Close {
+        id: String,
+    },
+    Ask {
+        key: String,
+        question: OwnerQuestion,
+    },
+}
+
+/// The events the checkpoint's own view sees on top of the real stream: a dry run of the door's writes, so the render
+/// reflects them while the real stream stays untouched until the land is published.
+struct OverlayLog<'a> {
+    base: &'a dyn ItemLog,
+    last: u64,
+    extra: std::sync::Mutex<Vec<(u64, Event)>>,
+}
+
+impl<'a> OverlayLog<'a> {
+    fn new(base: &'a dyn ItemLog, events: &[(u64, Event)]) -> Self {
+        Self {
+            base,
+            last: events.last().map_or(0, |(seq, _)| *seq),
+            extra: std::sync::Mutex::default(),
+        }
+    }
+}
+
+impl ItemLog for OverlayLog<'_> {
+    fn append(&self, event: &Event) -> Result<(), fgos_work_item::Refusal> {
+        let mut extra = self.extra.lock().expect("overlay lock");
+        let seq = self.last + extra.len() as u64 + 1;
+        extra.push((seq, event.clone()));
+        Ok(())
+    }
+    fn read_since(&self, sequence: u64) -> Result<Vec<(u64, Event)>, fgos_work_item::Refusal> {
+        let mut events = self.base.read_since(sequence)?;
+        events.extend(
+            self.extra
+                .lock()
+                .expect("overlay lock")
+                .iter()
+                .filter(|(seq, _)| *seq > sequence)
+                .cloned(),
+        );
+        Ok(events)
+    }
+}
+
+/// `door` with another caller and stream (the other fields are shared).
+fn door_with<'a>(
+    door: &super::backlog_door::Door<'a>,
+    caller: &'a dyn Caller,
+    log: &'a dyn ItemLog,
+) -> super::backlog_door::Door<'a> {
+    super::backlog_door::Door {
+        log,
+        caller,
+        registry: door.registry,
+        clock: door.clock,
+        claims: door.claims,
+        pending: door.pending,
+    }
+}
+
+/// The checkpoint of a land: reverse load, then render. See the section header. It reads the store and the files and
+/// writes nothing to the store: what the land's files imply (imports, artifact facts, item closes, questions) is
+/// applied to a dry-run overlay for the render and handed back as `after_publish`, for `checkpoint_settle` to replay
+/// once the land is published.
 pub fn checkpoint_load(
     env: &CheckpointEnv<'_>,
     request: &CheckpointRequest<'_>,
 ) -> Result<Checkpoint, CheckpointRefusal> {
-    let door = env.door;
-    let mut ledger = RenderLedger::read(env.main);
-    let events = door.log.read_since(0).map_err(|e| from_record(&e))?;
+    let ledger = RenderLedger::read(env.main);
+    let base_events = env.door.log.read_since(0).map_err(|e| from_record(&e))?;
+    let caller = checkpoint_caller(request.writer);
+    let overlay = OverlayLog::new(env.door.log, &base_events);
+    let door = door_with(env.door, &caller, &overlay);
+    let events = base_events;
     let view = View::fold_converging(events.clone());
-    let who = door.caller.caller().map_err(|e| from_record(&e))?;
+    let who = caller.caller().map_err(|e| from_record(&e))?;
     let ctx = TransitionCtx {
         caller_is_person: !who.is_agent,
         ..TransitionCtx::default()
     };
+    let mut deferred: Vec<Deferred> = Vec::new();
 
     // 1. Reverse load: every portfolio file this land commits that differs from its last render.
     let mut refusals = Vec::new();
-    let mut applies: Vec<(String, Scope, String, String, Vec<Classified>)> = Vec::new();
+    let mut applies: Vec<(String, Scope, String, String, String, Vec<Classified>)> = Vec::new();
     let mut questions = Vec::new();
     for path in request.committing {
         let Ok(text) = std::fs::read_to_string(request.root.join(path)) else {
@@ -977,21 +1022,52 @@ pub fn checkpoint_load(
         if scope == Scope::Item && !view.items.contains_key(&target) {
             continue;
         }
-        let Some(last) = ledger.renders.get(&target).cloned() else {
-            continue;
+        // The last render: this machine's record, else the file as the target tip holds it, which every clone shares.
+        let (last_text, last_sha, since, shared_baseline) = match ledger.renders.get(&target) {
+            Some(last) => (
+                last.text.clone(),
+                last.sha.clone(),
+                events
+                    .iter()
+                    .skip(usize::try_from(last.position).unwrap_or(usize::MAX))
+                    .map(|(_, e)| e.clone())
+                    .collect::<Vec<Event>>(),
+                false,
+            ),
+            None => match (request.base)(path) {
+                Some(tip_text) => (tip_text.clone(), blob_sha(&tip_text), Vec::new(), true),
+                None => continue,
+            },
         };
-        if blob_sha(&text) == last.sha {
+        if blob_sha(&text) == last_sha {
             continue;
         }
-        let changes = diff(scope, &last.text, &text)
+        let changes = diff(scope, &last_text, &text)
             .map_err(|e| checkpoint_refusal("invalid-field", format!("{path}: {}", e.0)))?;
-        let since: Vec<Event> = events
-            .iter()
-            .skip(usize::try_from(last.position).unwrap_or(usize::MAX))
-            .map(|(_, e)| e.clone())
-            .collect();
-        let classified = classify(&view, door.registry, &target, &changes, &since, &ctx)
+        let mut classified = classify(&view, door.registry, &target, &changes, &since, &ctx)
             .map_err(|e| from_record(&e))?;
+        if shared_baseline {
+            // No record of what the store changed since that render: a field whose store value is no longer the one
+            // the file started from is a both-sides change, never silently overwritten.
+            for c in &mut classified {
+                let now = c
+                    .change
+                    .now
+                    .as_ref()
+                    .map(Field::display)
+                    .unwrap_or_default();
+                let was = c
+                    .change
+                    .was
+                    .as_ref()
+                    .map(Field::display)
+                    .unwrap_or_default();
+                let stored = stored_value(&view, &target, scope, &c.change.field);
+                if c.verdict == Verdict::Import && stored != was && stored != now {
+                    c.verdict = Verdict::BothSides;
+                }
+            }
+        }
         for c in &classified {
             match &c.verdict {
                 Verdict::Refuse(why) => refusals.push(format!(
@@ -999,8 +1075,8 @@ pub fn checkpoint_load(
                     c.change.field,
                     super::backlog_door::refusal_text(why)
                 )),
-                Verdict::BothSides => questions.push(OwnerQuestion {
-                    reference: question_ref(request.committing),
+                Verdict::BothSides => questions.push((path.clone(), OwnerQuestion {
+                    reference: String::new(),
                     headline: format!("{target}: {} changed in the file and in the store", c.change.field),
                     what: format!(
                         "{path} changed `{}` by hand while the store changed it too since the last render; the land keeps the store's value.",
@@ -1009,11 +1085,11 @@ pub fn checkpoint_load(
                     cause: "Both sides changed the same rendered field after the last checkpoint, so neither can be taken without losing the other.".to_owned(),
                     store_value: stored_value(&view, &target, scope, &c.change.field),
                     file_value: c.change.now.as_ref().map(Field::display).unwrap_or_default(),
-                }),
+                })),
                 Verdict::Import => {}
             }
         }
-        applies.push((path.clone(), scope, target, text, classified));
+        applies.push((path.clone(), scope, target, last_text, text, classified));
     }
     if !refusals.is_empty() {
         return Err(checkpoint_refusal(
@@ -1021,7 +1097,8 @@ pub fn checkpoint_load(
             refusals.join("; "),
         ));
     }
-    for question in &questions {
+    // A both-sides field is asked about once (after the publish): under the land's own plan or discussion ref.
+    for (path, mut question) in questions {
         let key = format!(
             "{}|{}|{}",
             question.headline, question.store_value, question.file_value
@@ -1029,14 +1106,19 @@ pub fn checkpoint_load(
         if ledger.asked.contains(&key) {
             continue;
         }
-        (env.ask)(question).map_err(|why| checkpoint_refusal("land-question-unfiled", why))?;
-        ledger.asked.insert(key);
-        ledger
-            .save(env.main)
-            .map_err(|why| checkpoint_refusal("land-ledger-unwritable", why))?;
+        question.reference =
+            question_ref(request.committing, ledger.asked.len()).ok_or_else(|| {
+                checkpoint_refusal(
+                    "land-question-ref-missing",
+                    format!(
+                        "{path}: {}; land it with its plan or discussion so the question has a ref, or settle the field with `fgos backlog set`",
+                        question.headline
+                    ),
+                )
+            })?;
+        deferred.push(Deferred::Ask { key, question });
     }
-    for (_, scope, target, text, classified) in &applies {
-        let last = ledger.renders[target].clone();
+    for (_, scope, target, last_text, text, classified) in &applies {
         let imported = |c: &&Classified| {
             c.verdict == Verdict::Import
                 && stored_value(&view, target, *scope, &c.change.field)
@@ -1053,13 +1135,14 @@ pub fn checkpoint_load(
                     .filter(|c| c.verdict != Verdict::Import)
                     .map(|c| &c.change)
                     .collect();
-                door.import(
-                    target,
-                    &last.text,
-                    &with_reverted(text, &held),
-                    &WriteOpts::default(),
-                )
-                .map_err(|e| from_record(&e))?;
+                let now = with_reverted(text, &held);
+                door.import(target, last_text, &now, &WriteOpts::default())
+                    .map_err(|e| from_record(&e))?;
+                deferred.push(Deferred::Import {
+                    target: target.clone(),
+                    was: last_text.clone(),
+                    now,
+                });
             }
             continue;
         }
@@ -1074,10 +1157,35 @@ pub fn checkpoint_load(
             };
             door.set_artifact(&address, status, None, None, &WriteOpts::default())
                 .map_err(|e| from_record(&e))?;
+            deferred.push(Deferred::SetArtifact {
+                address,
+                status: status.to_owned(),
+            });
+        }
+    }
+    // The items a plan turning done cites close in the same dry run: the table's own refusal stops the land, and the
+    // render below writes `done` into the file.
+    for id in request.closing {
+        let item_view = door.view().map_err(|e| from_record(&e))?;
+        if item_view
+            .items
+            .get(id)
+            .is_some_and(|item| !matches!(item.status.as_str(), "done" | "wontfix"))
+        {
+            door.set(
+                id,
+                &SetItem {
+                    status: Some("done".to_owned()),
+                    ..SetItem::default()
+                },
+                &WriteOpts::default(),
+            )
+            .map_err(|e| from_record(&e))?;
+            deferred.push(Deferred::Close { id: id.clone() });
         }
     }
 
-    // 2. Render what changed in the store since the last checkpoint.
+    // 2. Render what changed in the store since the last checkpoint, with the dry run's writes in the view.
     let events = door.log.read_since(0).map_err(|e| from_record(&e))?;
     let view = View::fold_converging(events.clone());
     let position = events.len() as u64;
@@ -1117,10 +1225,14 @@ pub fn checkpoint_load(
                 }
             }
         }
+        // A pending file is the row's text only until a land has committed it: once the checkout holds the item, that
+        // file (the landed one) is what the store renders over, never the older pending bytes.
         for file in request.pending {
             if let Ok(text) = String::from_utf8(file.bytes.clone()) {
                 if let Some(id) = item_id_of(&text) {
-                    item_files.insert(id, (file.path.clone(), text));
+                    item_files
+                        .entry(id)
+                        .or_insert_with(|| (file.path.clone(), text));
                 }
             }
         }
@@ -1131,13 +1243,16 @@ pub fn checkpoint_load(
             continue;
         };
         let version = view.version(&item.id).to_owned();
+        // A pending row is always rendered from the store at this land: the store has moved on from the bytes the
+        // pending file holds as often as not, and those bytes are never what a land commits.
+        let pending_row = request.pending.iter().any(|f| &f.path == path);
         let unchanged = ledger.renders.get(id).is_some_and(|l| l.version == version);
         let out = render_item_over(&view, id, text).map_err(|e| from_record(&e))?;
         item_texts.insert(id.clone(), (path.clone(), out.text.clone()));
-        if unchanged {
+        if unchanged && !pending_row {
             continue;
         }
-        if out.text != *text || request.pending.iter().any(|f| &f.path == path) {
+        if out.text != *text || pending_row {
             put(&mut files, path, Some(out.text.clone().into_bytes()));
         }
         rendered.push(blob(id, path, &out.text, version));
@@ -1191,7 +1306,141 @@ pub fn checkpoint_load(
     if let Some(index) = checkpoint_index(&view, request.root, &index_paths) {
         put(&mut files, "plans/backlog.md", Some(index.into_bytes()));
     }
-    Ok(Checkpoint { files, rendered })
+    let after_publish = deferred
+        .iter()
+        .map(|write| {
+            serde_json::to_string(write)
+                .map_err(|e| checkpoint_refusal("land-checkpoint-encode", e.to_string()))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(Checkpoint {
+        files,
+        rendered,
+        after_publish,
+    })
+}
+
+/// Once the land is published: replays the store writes the checkpoint deferred (imports, artifact facts, item
+/// closes, owner questions) attributed to the land's writer, clears the pending files the land carried and records
+/// its renders as the last render. Everything is attempted; what failed comes back together as the land's warning,
+/// and the next checkpoint reads the files and the store again, so none of it is lost.
+pub fn checkpoint_settle(
+    env: &CheckpointEnv<'_>,
+    pending: &PendingFileStore,
+    settlement: &Settlement<'_>,
+) -> Result<(), String> {
+    let mut problems = Vec::new();
+    let caller = checkpoint_caller(settlement.writer);
+    let door = door_with(env.door, &caller, env.door.log);
+    for raw in settlement.after_publish {
+        let write: Deferred = match serde_json::from_str(raw) {
+            Ok(write) => write,
+            Err(e) => {
+                problems.push(format!("a deferred store write could not be read: {e}"));
+                continue;
+            }
+        };
+        let done = match write {
+            Deferred::Import { target, was, now } => door
+                .import(&target, &was, &now, &WriteOpts::default())
+                .map(|_| ())
+                .map_err(|e| format!("import {target}: {}", super::backlog_door::refusal_text(&e))),
+            Deferred::SetArtifact { address, status } => door
+                .set_artifact(&address, &status, None, None, &WriteOpts::default())
+                .map(|_| ())
+                .map_err(|e| format!("set {address}: {}", super::backlog_door::refusal_text(&e))),
+            Deferred::Close { id } => door
+                .set(
+                    &id,
+                    &SetItem {
+                        status: Some("done".to_owned()),
+                        ..SetItem::default()
+                    },
+                    &WriteOpts::default(),
+                )
+                .map(|_| ())
+                .map_err(|e| format!("close {id}: {}", super::backlog_door::refusal_text(&e))),
+            Deferred::Ask { key, question } => (env.ask)(&question)
+                .map_err(|why| format!("question `{}`: {why}", question.headline))
+                .and_then(|()| {
+                    let mut ledger = RenderLedger::read(env.main);
+                    ledger.asked.insert(key);
+                    ledger.save(env.main)
+                }),
+        };
+        if let Err(why) = done {
+            problems.push(why);
+        }
+    }
+    if let Err(why) = pending.clear(settlement.files) {
+        problems.push(format!("pending files not cleared: {why}"));
+    }
+    if let Err(why) = RenderLedger::record(env.main, settlement.rendered) {
+        problems.push(format!("render record not written: {why}"));
+    }
+    if problems.is_empty() {
+        Ok(())
+    } else {
+        Err(problems.join("; "))
+    }
+}
+
+/// The backlog port every land composition root passes to the land door (`fgos land --paths`, a branch land, a
+/// head's publish): the caller's index generator, the backlog id classifier and, when this clone keeps the work-item
+/// record, the portfolio checkpoint. A clone with no Event Store stream lands with no checkpoint, as it always did.
+pub fn with_backlog_port<'a, T>(
+    main: &Path,
+    writer: &str,
+    index: &'a BacklogIndexFn<'a>,
+    run: impl FnOnce(BacklogPort<'_>) -> T,
+) -> T {
+    let log = super::backlog_host::StoreItemLog::open(main, writer).ok();
+    let caller = checkpoint_caller(writer);
+    let registry = super::backlog_door::CompiledRegistry {
+        root: main.to_path_buf(),
+    };
+    let pending_store = PendingFileStore::under(main);
+    let door = log.as_ref().map(|log| super::backlog_door::Door {
+        log,
+        caller: &caller,
+        registry: &registry,
+        clock: &super::backlog_door::SystemClock,
+        claims: &NoClaims,
+        pending: &pending_store,
+    });
+    let env = door.as_ref().map(|door| CheckpointEnv {
+        door,
+        main,
+        ask: &ask_through_cli,
+    });
+    let held =
+        || super::backlog_host::hold_write(main).map_err(|e| checkpoint_refusal(&e.code, e.detail));
+    let pending = || pending_store.list().unwrap_or_default();
+    let load = |request: &CheckpointRequest<'_>| {
+        let env = env.as_ref().expect("a port is built only with an env");
+        let _guard = held()?;
+        checkpoint_load(env, request)
+    };
+    let close = |ids: &[String]| {
+        let env = env.as_ref().expect("a port is built only with an env");
+        checkpoint_close_items(env, ids)
+    };
+    let settle = |settlement: &Settlement<'_>| {
+        let env = env.as_ref().expect("a port is built only with an env");
+        let _guard = held().map_err(|e| e.detail)?;
+        checkpoint_settle(env, &pending_store, settlement)
+    };
+    let checkpoint = env.as_ref().map(|_| CheckpointPort {
+        pending: &pending,
+        load: &load,
+        close_items: &close,
+        settle: &settle,
+    });
+    run(BacklogPort {
+        classify: &portfolio::classify_backlog_ref,
+        index,
+        checkpoint,
+    })
 }
 
 fn stored_value(view: &View, target: &str, scope: Scope, field: &str) -> String {
@@ -1293,13 +1542,18 @@ fn citing_of(root: &Path) -> (Vec<CitingDiscussion>, Vec<CitingPlan>) {
     (discussions, plans)
 }
 
-/// A plan turning done closes the backlog items it cites as `status set done` events; answers the ids the store does
-/// not know, which still close through their file.
+/// A plan turning done closes the backlog items it cites in the store once the land is published (the checkpoint is
+/// handed them as `closing`); answers the ids the store does not know, which still close through their file. Writes
+/// nothing: the status table's verdict is taken on a dry-run overlay, so an item the table will not close refuses the
+/// land with the table's own code, never a closed file the store disagrees with.
 pub fn checkpoint_close_items(
     env: &CheckpointEnv<'_>,
     ids: &[String],
 ) -> Result<Vec<String>, CheckpointRefusal> {
-    let view = env.door.view().map_err(|e| from_record(&e))?;
+    let events = env.door.log.read_since(0).map_err(|e| from_record(&e))?;
+    let overlay = OverlayLog::new(env.door.log, &events);
+    let door = door_with(env.door, env.door.caller, &overlay);
+    let view = View::fold_converging(events);
     let mut unknown = Vec::new();
     for id in ids {
         let Some(item) = view.items.get(id) else {
@@ -1309,18 +1563,15 @@ pub fn checkpoint_close_items(
         if matches!(item.status.as_str(), "done" | "wontfix") {
             continue;
         }
-        // The status table owns whether `done` is reachable (only from `delivered`): an item the table will not close
-        // refuses the land with the table's own code, never a closed file the store disagrees with.
-        env.door
-            .set(
-                id,
-                &SetItem {
-                    status: Some("done".to_owned()),
-                    ..SetItem::default()
-                },
-                &WriteOpts::default(),
-            )
-            .map_err(|e| from_record(&e))?;
+        door.set(
+            id,
+            &SetItem {
+                status: Some("done".to_owned()),
+                ..SetItem::default()
+            },
+            &WriteOpts::default(),
+        )
+        .map_err(|e| from_record(&e))?;
     }
     Ok(unknown)
 }

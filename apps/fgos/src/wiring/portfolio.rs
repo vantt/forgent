@@ -829,9 +829,12 @@ pub fn classify_backlog_ref(src: &str) -> fgos_supervision::land::BacklogRef {
     }
 }
 
-/// The file name when `path` is a backlog item path, `plans/backlog/<name>.md`, one level beneath the directory.
+/// The file name when `path` is a backlog item path, `plans/backlog/<name>.md` or, once archived,
+/// `plans/backlog-archive/<name>.md`, one level beneath the directory.
 pub(super) fn backlog_item_name(path: &str) -> Option<&str> {
-    path.strip_prefix("plans/backlog/")
+    ["plans/backlog/", "plans/backlog-archive/"]
+        .iter()
+        .find_map(|dir| path.strip_prefix(dir))
         .filter(|name| name.ends_with(".md") && !name.contains('/'))
 }
 
