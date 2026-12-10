@@ -120,6 +120,9 @@ export const CASE_COUNT_LOG_ENV = 'FGOS_TEST_CASE_COUNT_LOG';
 // (scripts/lib/test-dep-recorder.mjs) into that JSONL; scripts/lib/test-deps.mjs builds the dependency map from it.
 export const DEP_RECORD_ENV = 'FGOS_TEST_DEP_RECORD_TO';
 export const TEST_DEP_RECORDER_PATH = path.join(REPO_ROOT, 'scripts', 'lib', 'test-dep-recorder.mjs');
+// Set FGOS_TEST_FAILED_FILES_TO=<file> to have the reporter append the absolute path of every test file with a failing
+// test (one line each, possibly repeated) to it: scripts/test-affected.mjs reads which files failed from this, not from text.
+export const FAILED_FILES_ENV = 'FGOS_TEST_FAILED_FILES_TO';
 const CASE_REPORTER_PATH = fileURLToPath(import.meta.url);
 
 /**
@@ -133,6 +136,9 @@ export default async function* caseCountReporter(source) {
     for await (const event of source) {
       if ((event.type === 'test:pass' || event.type === 'test:fail') && event.data.details?.type !== 'suite' && event.data.file) {
         counts[event.data.file] = (counts[event.data.file] ?? 0) + 1;
+      }
+      if (event.type === 'test:fail' && event.data.file && process.env[FAILED_FILES_ENV]) {
+        try { fs.appendFileSync(process.env[FAILED_FILES_ENV], `${event.data.file}\n`); } catch { /* no record: the caller treats the run as unattributed */ }
       }
       yield event;
     }

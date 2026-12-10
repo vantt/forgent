@@ -12,7 +12,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { REPO_ROOT } from '../run-tests.mjs';
-import { inspectRepo } from './git-ports.mjs';
+import { ensureScriptAddon, inspectRepo } from './git-ports.mjs';
+import { replaceDurably } from '../../src/native/door.mjs';
+import { observe } from '../../src/native/process-identity.mjs';
 import { inspectEntries } from '../../src/util/git-paths.mjs';
 
 const JS_FILE = /\.(mjs|js|cjs)$/;
@@ -52,11 +54,12 @@ export function normalizeDep(dep) {
   return dep;
 }
 
-/** Folds recorder records (`{ owner, deps }` per process) into the dependency map. */
-export function buildDepMap(records, { sha = null, generatedAt = new Date().toISOString() } = {}) {
+/** Folds recorder records (`{ owner, deps }` per process) into `{ <test>: Set<dep> }`, each test listing itself. */
+function foldRecords(records, only = null) {
   const byTest = new Map();
   for (const record of records) {
     if (!record || typeof record.owner !== 'string' || !Array.isArray(record.deps)) continue;
+    if (only !== null && !only.has(record.owner)) continue;
     const set = byTest.get(record.owner) ?? new Set();
     for (const dep of record.deps) {
       const normal = normalizeDep(dep);
@@ -65,12 +68,70 @@ export function buildDepMap(records, { sha = null, generatedAt = new Date().toIS
     set.add(record.owner);
     byTest.set(record.owner, set);
   }
-  // Every path is stored once in `paths`; a test lists indexes into it (the map is read by `readDepMap`).
-  const paths = [...new Set([...byTest.values()].flatMap((set) => [...set]))].sort();
+  return byTest;
+}
+
+/** The stored map for `tests` (`{ <test>: Iterable<dep> }`): every path once in `paths`, each test listing indexes into it. */
+function packMap(tests, { sha, generatedAt, recorded }) {
+  const names = Object.keys(tests).sort();
+  const paths = [...new Set(names.flatMap((name) => [...tests[name]]))].sort();
   const index = new Map(paths.map((p, i) => [p, i]));
-  const tests = {};
-  for (const owner of [...byTest.keys()].sort()) tests[owner] = [...byTest.get(owner)].map((p) => index.get(p)).sort((a, b) => a - b);
-  return { version: DEP_MAP_VERSION, sha, generatedAt, paths, tests };
+  const packed = {};
+  for (const name of names) packed[name] = [...new Set(tests[name])].map((p) => index.get(p)).sort((a, b) => a - b);
+  return { version: DEP_MAP_VERSION, sha, generatedAt, recorded, paths, tests: packed };
+}
+
+/** Folds recorder records into the dependency map; every test is recorded at `generatedAt`. */
+export function buildDepMap(records, { sha = null, generatedAt = new Date().toISOString() } = {}) {
+  const tests = Object.fromEntries(foldRecords(records));
+  return packMap(tests, { sha, generatedAt, recorded: Object.fromEntries(Object.keys(tests).map((name) => [name, generatedAt])) });
+}
+
+/**
+ * `base` (a map as `readDepMap` returns it) with the entry of each test file in `passed` replaced by what `records`
+ * say; every other entry stays as it was, and `sha` stays the full-run baseline. A test absent from `base` is added.
+ * Each replaced test is stamped `recordedAt` in `recorded`.
+ */
+export function mergeDepMap(base, records, { passed, recordedAt = new Date().toISOString() }) {
+  const tests = { ...base.tests };
+  const recorded = { ...base.recorded };
+  for (const [name, deps] of foldRecords(records, new Set(passed))) { tests[name] = deps; recorded[name] = recordedAt; }
+  return { ...packMap(tests, { sha: base.sha, generatedAt: base.generatedAt, recorded }), updatedAt: recordedAt };
+}
+
+/** Writes the map through the durable-file door (a temporary file, a rename), so a reader never sees half of it. */
+export function writeDepMapAtomic(mapPath, map) {
+  ensureScriptAddon();
+  fs.mkdirSync(path.dirname(mapPath), { recursive: true });
+  replaceDurably(path.dirname(mapPath), path.basename(mapPath), `${JSON.stringify(map)}\n`, 0o644);
+}
+
+const sleepMs = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+// Only a process the door proves absent (or a zombie) is gone; an unreadable one counts as alive.
+const pidAlive = (pid) => { ensureScriptAddon(); return !['absent', 'zombie'].includes(observe(pid).kind); };
+
+/**
+ * Runs `fn` while holding `<mapPath>.lock`, created exclusively and holding the owner's pid: a second writer waits for it,
+ * and a lock whose owner no longer runs is taken over. `fn` reads the map afresh, so two writers never lose each other's entries.
+ */
+export function withDepMapLock(mapPath, fn, { waitMs = 15000 } = {}) {
+  const lock = `${mapPath}.lock`;
+  fs.mkdirSync(path.dirname(mapPath), { recursive: true });
+  const deadline = Date.now() + waitMs;
+  for (;;) {
+    try {
+      fs.writeFileSync(lock, String(process.pid), { flag: 'wx' });
+      break;
+    } catch (err) {
+      if (err.code !== 'EEXIST') throw err;
+      let owner = 0;
+      try { owner = Number(fs.readFileSync(lock, 'utf8').trim()); } catch { continue; }
+      if (!(owner > 0) || !pidAlive(owner)) { fs.rmSync(lock, { force: true }); continue; }
+      if (Date.now() > deadline) throw new Error(`${lock} is held by process ${owner}`);
+      sleepMs(50);
+    }
+  }
+  try { return fn(); } finally { fs.rmSync(lock, { force: true }); }
 }
 
 export function readRecords(jsonlPath) {
@@ -87,7 +148,9 @@ export function readDepMap(mapPath) {
   try {
     const map = JSON.parse(fs.readFileSync(mapPath, 'utf8'));
     if (map?.version !== DEP_MAP_VERSION || typeof map.tests !== 'object' || map.tests === null || !Array.isArray(map.paths)) return { error: `${mapPath} is not a version ${DEP_MAP_VERSION} dependency map` };
-    return { map: { ...map, tests: Object.fromEntries(Object.entries(map.tests).map(([test, ids]) => [test, ids.map((i) => map.paths[i])])) } };
+    // A map written before entries carried their own time has every entry at the time of its full run.
+    const recorded = Object.fromEntries(Object.keys(map.tests).map((test) => [test, map.recorded?.[test] ?? map.generatedAt ?? null]));
+    return { map: { ...map, recorded, tests: Object.fromEntries(Object.entries(map.tests).map(([test, ids]) => [test, ids.map((i) => map.paths[i])])) } };
   } catch (err) {
     return { error: `no readable dependency map at ${mapPath}: ${err.code ?? err.message}` };
   }
@@ -279,4 +342,93 @@ export function collectChangedPaths({ cwd = REPO_ROOT, base = 'main' } = {}) {
   }
 
   return { mergeBase, changes: Array.from(byPathSource.values()) };
+}
+
+/** Every path that differs between the commits `from` and `to` (a rename lists both halves), or `{ error }`. */
+export function collectRangeChanges({ cwd = REPO_ROOT, from, to }) {
+  try {
+    const inspect = inspectRepo(cwd);
+    const before = inspect.resolveCommit({ name: from });
+    const after = inspect.resolveCommit({ name: to });
+    if (typeof before !== 'string' || typeof after !== 'string') throw new Error('unresolved');
+    const rows = inspectEntries((page) => inspect.diff({ ...page, before, after, renames: true }));
+    const changes = rows.flatMap((e) => [
+      { path: text(e.path), status: String.fromCharCode(e.change), source: 'range' },
+      ...(e.from ? [{ path: text(e.from), status: 'D', source: 'range' }] : []),
+    ]);
+    return { changes };
+  } catch (err) {
+    return { error: `cannot read the changes from ${from} to ${to}: ${String(err.message).split('\n')[0]}` };
+  }
+}
+
+// -- measuring the selection ----------------------------------------------
+
+/**
+ * What the OLD map's selection would have skipped. `changes` are the paths changed since the old map's commit (importers
+ * already added), `failed` the test files that failed in a full run, `newMap` what that run recorded.
+ * `selected`: what the old map selects, deferral off. `misses`: failing files outside it. `drift`: files whose new
+ * dependencies reach a changed path although the old map did not select them, with the reason the new map gives.
+ */
+export function auditSelection({ oldMap, newMap, changes, allTests, rustCrates, failed }) {
+  const before = selectAffected({ map: oldMap, changes, allTests, rustCrates });
+  const chosen = new Set(before.selected);
+  const after = selectAffected({ map: newMap, changes, allTests, rustCrates });
+  return {
+    selected: before.selected,
+    misses: failed.filter((test) => !chosen.has(test)),
+    drift: after.selected.filter((test) => !chosen.has(test) && test in newMap.tests).map((test) => ({ test, via: after.reasons[test] })),
+  };
+}
+
+// -- run metrics ------------------------------------------------------------
+
+export const RUN_METRICS_PATH = '.fgos/runtime/test-affected-runs.jsonl';
+export const AUDIT_PATH = '.fgos/runtime/test-affected-audit.jsonl';
+
+/** Appends one JSON line; a failure is one warning and never changes the caller's outcome. */
+export function appendJsonLine(file, entry, warn = (m) => console.error(m)) {
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.appendFileSync(file, `${JSON.stringify(entry)}\n`);
+  } catch (err) {
+    warn(`test-affected: could not write ${file}: ${err.message}`);
+  }
+}
+
+const quantile = (sorted, q) => (sorted.length === 0 ? null : sorted[Math.min(sorted.length - 1, Math.ceil(q * sorted.length) - 1)]);
+const round = (n, digits = 1) => (n === null ? null : Number(n.toFixed(digits)));
+
+/** What the metrics lines say: runs, share run full and why, wall median and p90, median selected share, deferred files. */
+export function summarizeRuns(entries) {
+  const full = entries.filter((e) => e.mode === 'full');
+  const selectedRuns = entries.filter((e) => e.mode === 'selected' && e.counts?.all > 0);
+  const reasons = new Map();
+  for (const e of full) {
+    const kind = String(e.why ?? 'unknown').replace(/\/[^\s:]+/g, '<path>').split(':')[0];
+    reasons.set(kind, (reasons.get(kind) ?? 0) + 1);
+  }
+  const walls = entries.map((e) => (e.nodeSeconds ?? 0) + (e.cargoSeconds ?? 0)).sort((a, b) => a - b);
+  const shares = selectedRuns.map((e) => e.counts.selected / e.counts.all).sort((a, b) => a - b);
+  return {
+    runs: entries.length,
+    fullShare: entries.length === 0 ? null : round(full.length / entries.length, 3),
+    fullReasons: [...reasons].sort((a, b) => b[1] - a[1]).map(([why, count]) => ({ why, count })),
+    wallMedian: round(quantile(walls, 0.5)),
+    wallP90: round(quantile(walls, 0.9)),
+    selectedShareMedian: round(quantile(shares, 0.5), 3),
+    deferredTotal: entries.reduce((sum, e) => sum + (e.counts?.deferred ?? 0), 0),
+  };
+}
+
+/** The lines of a JSONL file that parse; a torn or foreign line is skipped. Absent file: no lines. */
+export function readJsonLines(file) {
+  let raw;
+  try { raw = fs.readFileSync(file, 'utf8'); } catch { return []; }
+  const out = [];
+  for (const line of raw.split('\n')) {
+    if (!line.trim()) continue;
+    try { out.push(JSON.parse(line)); } catch { /* torn line */ }
+  }
+  return out;
 }

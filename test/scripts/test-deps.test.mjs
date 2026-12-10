@@ -3,10 +3,10 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import test from 'node:test';
+import test, { after } from 'node:test';
 import { pathToFileURL } from 'node:url';
-import { affectedCrates, plan } from '../../scripts/test-affected.mjs';
-import { buildDepMap, changedCrateDirs, deferHeavy, importerGraph, normalizeDep, readDepMap, readRecords, selectAffected, withImporters } from '../../scripts/lib/test-deps.mjs';
+import { affectedCrates, audit, plan } from '../../scripts/test-affected.mjs';
+import { appendJsonLine, auditSelection, buildDepMap, changedCrateDirs, deferHeavy, importerGraph, mergeDepMap, normalizeDep, readDepMap, readJsonLines, readRecords, selectAffected, summarizeRuns, withDepMapLock, withImporters, writeDepMapAtomic } from '../../scripts/lib/test-deps.mjs';
 
 const RECORDER = path.resolve('scripts/lib/test-dep-recorder.mjs');
 
@@ -193,6 +193,130 @@ test('the recorder writes the repository files a test process loads, reads, list
     assert.ok(deps.every((d) => !d.startsWith('/') && !d.startsWith('..')), 'a path outside the root is never recorded');
     const child = readRecords(log).filter((r) => r.owner === 'x.test.mjs');
     assert.ok(child.length >= 2, 'the child process the test started records under the same test file');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+const spelled = (tests, extra = {}) => ({ version: 1, sha: 'S', generatedAt: 'T0', tests, ...extra });
+const allOf = (tests) => Object.keys(tests);
+
+test('the audit counts a failing file the old map would not have selected as a miss, and a file whose new dependencies reach a changed path as drift', () => {
+  const oldMap = spelled({ 'test/a.test.mjs': ['src/a.mjs', 'test/a.test.mjs'], 'test/b.test.mjs': ['src/b.mjs', 'test/b.test.mjs'], 'test/c.test.mjs': ['src/c.mjs', 'test/c.test.mjs'] });
+  const newMap = spelled({ 'test/a.test.mjs': ['src/a.mjs', 'test/a.test.mjs'], 'test/b.test.mjs': ['src/b.mjs', 'test/b.test.mjs'], 'test/c.test.mjs': ['src/c.mjs', 'src/a.mjs', 'test/c.test.mjs'] });
+  const out = auditSelection({ oldMap, newMap, changes: [change('src/a.mjs')], allTests: allOf(oldMap.tests), rustCrates: [], failed: ['test/a.test.mjs', 'test/b.test.mjs'] });
+  assert.deepEqual(out.selected, ['test/a.test.mjs']);
+  assert.deepEqual(out.misses, ['test/b.test.mjs'], 'b failed and the old map would not have run it');
+  assert.deepEqual(out.drift.map((d) => d.test), ['test/c.test.mjs']);
+  assert.match(out.drift[0].via, /src\/a\.mjs/);
+});
+
+test('the audit judges the old map by the paths changed since its commit, importers and Rust crates included, and skips with a reason when it cannot', () => {
+  const allTests = ['test/a.test.mjs'];
+  const oldMap = spelled({ 'test/a.test.mjs': ['src/a.mjs', 'test/a.test.mjs'] }, { recorded: { 'test/a.test.mjs': 'T0' } });
+  const empty = fs.mkdtempSync(path.join(os.tmpdir(), 'test-deps-audit-'));
+  after(() => fs.rmSync(empty, { recursive: true, force: true }));
+  const base = { oldMap, newMap: oldMap, to: 'T', failed: ['test/a.test.mjs'], allTests, cwd: empty, crateGraph: () => [] };
+  assert.equal(audit({ ...base, oldMap: null, readChanges: () => assert.fail('not read') }).skipped, 'no previous map');
+  assert.match(audit({ ...base, readChanges: () => ({ error: 'cannot read the changes' }) }).skipped, /cannot read/);
+  const hit = audit({ ...base, readChanges: ({ from, to }) => ({ changes: from === 'S' && to === 'T' ? [change('src/a.mjs')] : [] }) });
+  assert.deepEqual([hit.changedPaths, hit.selected, hit.misses, hit.drift], [1, 1, [], []]);
+  const none = audit({ ...base, readChanges: () => ({ changes: [change('docs/x.md')] }) });
+  assert.deepEqual(none.misses, ['test/a.test.mjs'], 'a failure no change explains is a miss');
+});
+
+test('a merged map replaces the entries of passing files only, keeps its full-run commit, and stamps what it replaced', () => {
+  const base = readFromMapSpelled(buildDepMap([
+    { owner: 'test/a.test.mjs', deps: ['src/a.mjs'] }, { owner: 'test/b.test.mjs', deps: ['src/b.mjs'] }, { owner: 'test/c.test.mjs', deps: ['src/c.mjs'] },
+  ], { sha: 'S', generatedAt: 'T0' }));
+  const merged = mergeDepMap(base, [
+    { owner: 'test/a.test.mjs', deps: ['src/a2.mjs'] }, { owner: 'test/b.test.mjs', deps: ['src/b2.mjs'] }, { owner: 'test/new.test.mjs', deps: ['src/n.mjs'] },
+  ], { passed: ['test/a.test.mjs', 'test/new.test.mjs'], recordedAt: 'T1' });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'test-deps-merge-'));
+  try {
+    const mapPath = path.join(dir, 'map.json');
+    writeDepMapAtomic(mapPath, merged);
+    assert.deepEqual(fs.readdirSync(dir), ['map.json'], 'no temporary file is left');
+    const { map } = readDepMap(mapPath);
+    assert.deepEqual(map.tests['test/a.test.mjs'], ['src/a2.mjs', 'test/a.test.mjs']);
+    assert.deepEqual(map.tests['test/b.test.mjs'], ['src/b.mjs', 'test/b.test.mjs'], 'a failing file keeps its old entry');
+    assert.deepEqual(map.tests['test/c.test.mjs'], ['src/c.mjs', 'test/c.test.mjs']);
+    assert.ok(map.tests['test/new.test.mjs']);
+    assert.equal(map.sha, 'S');
+    assert.deepEqual([map.recorded['test/a.test.mjs'], map.recorded['test/b.test.mjs'], map.recorded['test/new.test.mjs']], ['T1', 'T0', 'T1']);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+const readFromMapSpelled = (stored) => { const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'test-deps-spell-')); try { writeDepMapAtomic(path.join(dir, 'm.json'), stored); return readDepMap(path.join(dir, 'm.json')).map; } finally { fs.rmSync(dir, { recursive: true, force: true }); } };
+
+test('a map written before entries carried their own time reads with every entry at its full run', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'test-deps-old-'));
+  try {
+    fs.writeFileSync(path.join(dir, 'old.json'), JSON.stringify({ version: 1, sha: 'S', generatedAt: 'T0', paths: ['a'], tests: { 't': [0] } }));
+    assert.deepEqual(readDepMap(path.join(dir, 'old.json')).map.recorded, { t: 'T0' });
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a second map writer waits for the lock, and a lock left by a process that is gone is taken over', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'test-deps-lock-'));
+  try {
+    const mapPath = path.join(dir, 'map.json');
+    const lock = `${mapPath}.lock`;
+    fs.writeFileSync(lock, '2147483646');
+    assert.equal(withDepMapLock(mapPath, () => 'ran'), 'ran', 'a dead owner does not block');
+    assert.equal(fs.existsSync(lock), false, 'the lock is released');
+    fs.writeFileSync(lock, String(process.pid));
+    assert.throws(() => withDepMapLock(mapPath, () => 'ran', { waitMs: 100 }), /is held by process/, 'a live owner is waited for, then refused by name');
+    assert.equal(fs.existsSync(lock), true, 'a lock held by another is never removed');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a full run names the test files that failed through the reporter, and a passing file is not named', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'test-failed-files-'));
+  try {
+    fs.writeFileSync(path.join(dir, 'bad.test.mjs'), "import test from 'node:test';\ntest('fails', () => { throw new Error('x'); });\n");
+    fs.writeFileSync(path.join(dir, 'good.test.mjs'), "import test from 'node:test';\ntest('passes', () => {});\n");
+    const log = path.join(dir, 'failed.txt');
+    const reporter = pathToFileURL(path.resolve('scripts/run-tests.mjs')).href;
+    const run = spawnSync(process.execPath, ['--test', `--test-reporter=${reporter}`, path.join(dir, 'bad.test.mjs'), path.join(dir, 'good.test.mjs')], {
+      cwd: dir, encoding: 'utf8', env: { PATH: process.env.PATH, FGOS_TEST_FAILED_FILES_TO: log },
+    });
+    assert.notEqual(run.status, 0);
+    const named = [...new Set(fs.readFileSync(log, 'utf8').split('\n').filter(Boolean))];
+    assert.deepEqual(named, [path.join(dir, 'bad.test.mjs')]);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('run metrics are summarised into runs, full share and reasons, wall times, selected share and deferred files; a metrics write that fails only warns', () => {
+  const full = (why) => ({ mode: 'full', why, counts: { all: 100, selected: 100, run: 100, deferred: 0, unmapped: 0 }, nodeSeconds: 100, cargoSeconds: 20 });
+  const sel = (selected, deferred, nodeSeconds) => ({ mode: 'selected', counts: { all: 100, selected, run: selected - deferred, deferred, unmapped: 0 }, nodeSeconds, cargoSeconds: null });
+  const out = summarizeRuns([full('no readable dependency map at /x/y.json: ENOENT'), full('no readable dependency map at /z.json: ENOENT'), sel(10, 2, 10), sel(30, 0, 30)]);
+  assert.equal(out.runs, 4);
+  assert.equal(out.fullShare, 0.5);
+  assert.deepEqual(out.fullReasons, [{ why: 'no readable dependency map at <path>', count: 2 }]);
+  assert.equal(out.deferredTotal, 2);
+  assert.equal(out.wallMedian, 30);
+  assert.equal(out.wallP90, 120);
+  assert.equal(out.selectedShareMedian, 0.1);
+  assert.equal(summarizeRuns([]).fullShare, null);
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'test-deps-metrics-'));
+  try {
+    const file = path.join(dir, 'runs.jsonl');
+    appendJsonLine(file, { a: 1 });
+    fs.appendFileSync(file, 'torn{\n');
+    appendJsonLine(file, { a: 2 });
+    assert.deepEqual(readJsonLines(file), [{ a: 1 }, { a: 2 }]);
+    const warnings = [];
+    appendJsonLine(path.join(file, 'cannot', 'be-a-dir'), { a: 3 }, (m) => warnings.push(m));
+    assert.equal(warnings.length, 1);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

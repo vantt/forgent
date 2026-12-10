@@ -47,6 +47,20 @@ is listed as deferred and runs in the full run on main (`refresh` or `npm test`)
 A changed test file and a test the map has not seen always run. Pass
 `--defer-over 0` to run them all.
 
+Keep the map fresh without the 20-minute full run by adding `--record` to
+`run`: it records dependencies for the node test files it runs and, after the
+run, replaces the map entry of each file that passed. Failed files keep their old
+entry, and the map's commit stays the last full run's. `refresh` also audits the
+map it replaces: it prints how many failing files the old map would have skipped
+(misses) and which files drifted onto a changed path, and appends the result to
+`.fgos/runtime/test-affected-audit.jsonl` of the main checkout. Every `run`
+appends a line to `.fgos/runtime/test-affected-runs.jsonl`; read them with:
+
+```sh
+node scripts/test-affected.mjs run --record
+node scripts/test-affected.mjs report
+```
+
 **This is what the release check runs for a branch; it is not the check of
 record.** `npm test` on `main` stays the check of record and regenerates the
 map. A test the full run fails that the selection would have skipped is a miss
