@@ -48,7 +48,7 @@ pub fn emit(value: &Value, profile: Profile, file: &str) -> Result<Vec<u8>, Refu
 
 /// A frontmatter block for the mapping `meta`, then `body`: `emit`'s text between two `---` fences, so the block
 /// parses back to `meta` or the call refuses. The Rust writer of a frontmatter block (the Node one is
-/// `src/util/yaml.mjs` `writeFrontmatter`, over the same `emit`).
+/// `src/config/yaml.mjs` `writeFrontmatter`, over the same `emit`).
 pub fn write_frontmatter(
     meta: Vec<(String, Value)>,
     body: &str,

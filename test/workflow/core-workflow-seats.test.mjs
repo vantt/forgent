@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { parseYaml } from '../../src/util/yaml.mjs';
+import { parseYaml } from '../../src/config/yaml.mjs';
 import { validateWorkflowChecked } from '../../src/workflow/checked.mjs';
 import { translateUnitsToWorkflow } from '../../src/workflow/units-source.mjs';
 import { expandWorkflowSeats } from '../../src/workflow/seats.mjs';

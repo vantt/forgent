@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { execSync } from 'node:child_process';
 import { sandboxGit } from './lib/sandbox-git.mjs';
 import { rebuild } from '../src/state/store.mjs';
-import { writeFrontmatter } from '../src/util/yaml.mjs';
+import { writeFrontmatter } from '../src/config/yaml.mjs';
 
 export function runKnowledgeCanary(repoRoot) {
   // The canary exercises a DISPOSABLE sandbox repo passed as `repoRoot`

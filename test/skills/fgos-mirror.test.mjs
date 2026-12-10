@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { generateWrapperContent, ownedSkillNames } from '../../src/setup/skill-wrappers.mjs';
-import { readFrontmatter } from '../../src/util/yaml.mjs';
+import { readFrontmatter } from '../../src/config/yaml.mjs';
 import { ownedFileSet } from '../../scripts/lib/git-ports.mjs';
 
 // tsk-1qi (D5/D7, docs/history/install-setup-external-project-reliability/

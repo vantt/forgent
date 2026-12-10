@@ -1,7 +1,7 @@
 import '../helpers/process-tmp-root.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { formatLockDurationMs } from '../../src/util/format-lock-duration.mjs';
+import { formatLockDurationMs } from '../../src/holder-lock/format-lock-duration.mjs';
 
 test('formatLockDurationMs renders seconds-only under a minute', () => {
   assert.equal(formatLockDurationMs(45_000), '45s');

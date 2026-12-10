@@ -12,11 +12,11 @@
 // It also serves the Execution Core helpers a caller above the tier asks in process (case paths, the unit-run
 // record, the runner config, patterns, the unit and plan checks, hand-off names and digests, cancel and sweep),
 // each one call of the native addon's `execution` namespace under the Node name it had.
-// Besides Node built-ins it imports only the tier-0 host lookup (`src/util/host-bin-path.mjs`) and the tier-0
+// Besides Node built-ins it imports only the tier-0 host lookup (`src/native/host-bin-path.mjs`) and the tier-0
 // addon door (`src/native/door.mjs`).
 import { spawn, spawnSync } from 'node:child_process';
 import readline from 'node:readline';
-import { resolveActiveHostBin, routeEnv } from '../util/host-bin-path.mjs';
+import { resolveActiveHostBin, routeEnv } from './host-bin-path.mjs';
 import { DispatchError } from './dispatch-error.mjs';
 import { withLegacyView } from './legacy-view.mjs';
 

@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { resolveActiveHostBin } from '../../src/util/host-bin-path.mjs';
+import { resolveActiveHostBin } from '../../src/native/host-bin-path.mjs';
 import { IDENTITY_ENV_KEYS } from '../helpers/identity-env.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');

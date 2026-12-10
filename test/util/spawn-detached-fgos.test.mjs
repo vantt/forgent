@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnDetachedCli } from '../../src/util/spawn-detached-fgos.mjs';
+import { spawnDetachedCli } from '../../src/native/spawn-detached-fgos.mjs';
 
 test('a detached fgos child never carries the containment watch token', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-detached-'));

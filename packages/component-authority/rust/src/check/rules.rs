@@ -5,6 +5,7 @@
 //! owns it, which contracts are ports). [`Judge`] builds the basis from a loaded [`Model`].
 
 use super::edges::Edge;
+use super::tree::Tree;
 use crate::model::{Component, Contract, Coverage, Layering, Model};
 use serde::Serialize;
 use std::cell::RefCell;
@@ -399,6 +400,101 @@ pub fn check_model_coverage(files: &[String], components: &[Component]) -> Cover
                 "Multiple components claiming same longest prefix for \"{file}\": {}",
                 ids.join(", ")
             )),
+        }
+    }
+    gaps
+}
+
+/// A claim of the model the code contradicts: a problem `code` and what it says.
+pub type ClaimGap = (&'static str, String);
+
+fn under_path(file: &str, path: &str) -> bool {
+    if path.ends_with('/') {
+        file.starts_with(path)
+    } else {
+        file == path
+    }
+}
+
+fn owns_file(component: &Component, file: &str) -> bool {
+    component.paths.iter().any(|path| under_path(file, path))
+}
+
+/// Status against code: a `live` component needs a covered file under its `paths`, a contract it provides or a
+/// door it owns; a `designed` or `planned` one must have no covered file under its `paths`. `files` are the
+/// covered files of the tree.
+pub fn check_status_claims(files: &[String], model: &Model) -> Vec<ClaimGap> {
+    let mut gaps = Vec::new();
+    for component in &model.components {
+        let code = files.iter().find(|file| owns_file(component, file));
+        match (component.status.as_str(), code) {
+            ("live", None) => {
+                let provides = model.contracts.iter().any(|c| c.provider == component.id);
+                let door = model
+                    .doors
+                    .iter()
+                    .any(|d| d.owner.as_deref() == Some(component.id.as_str()));
+                if !provides && !door {
+                    gaps.push((
+                        "status-without-code",
+                        format!(
+                            "{}: status is live but no covered file lies under its paths and it provides no contract and owns no door",
+                            component.id
+                        ),
+                    ));
+                }
+            }
+            ("designed" | "planned", Some(file)) => gaps.push((
+                "code-without-live-status",
+                format!(
+                    "{}: status is {} but {file} lies under its paths",
+                    component.id, component.status
+                ),
+            )),
+            _ => {}
+        }
+    }
+    gaps
+}
+
+/// Consumers against code: each consumer of a `live` contract has an edge from a file under its `paths` into
+/// a file under the provider's `paths`, or a file under its `paths` that names the contract `path` as text.
+/// `listed` are the tracked files of the tree, `edges` its dependency edges.
+pub fn check_consumer_claims(
+    listed: &[String],
+    edges: &[Edge],
+    model: &Model,
+    tree: &dyn Tree,
+) -> Vec<ClaimGap> {
+    let mut gaps = Vec::new();
+    for contract in model.contracts.iter().filter(|c| c.status == "live") {
+        let Some(provider) = model.components.iter().find(|c| c.id == contract.provider) else {
+            continue;
+        };
+        for consumer_id in contract.consumers.iter().filter(|id| **id != provider.id) {
+            let Some(consumer) = model.components.iter().find(|c| c.id == *consumer_id) else {
+                continue;
+            };
+            let edge = edges
+                .iter()
+                .any(|e| owns_file(consumer, &e.from) && owns_file(provider, &e.to));
+            let names_path = || {
+                contract.path.as_deref().is_some_and(|path| {
+                    listed
+                        .iter()
+                        .filter(|file| owns_file(consumer, file))
+                        .any(|file| tree.read(file).is_some_and(|text| text.contains(path)))
+                })
+            };
+            if !edge && !names_path() {
+                gaps.push((
+                    "consumer-without-edge",
+                    format!(
+                        "{}: consumer {} has no import or crate dependency into {} and names no contract path",
+                        contract.id, consumer.id, provider.id
+                    ),
+                ));
+            }
         }
     }
     gaps

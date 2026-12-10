@@ -11,7 +11,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fgosDirFromRoot } from '../util/fgos-file-registry.mjs';
+import { fgosDirFromRoot } from '../convention/fgos-file-registry.mjs';
 import { NO_GIT_DOOR_CODES, createGitInspect, gitPortOptions, readRepoFacts, worktreeDoor } from '../git/inspect.mjs';
 import { branchNameFor, checkoutPathForBranch, realpathOrSelf } from './worktree.mjs';
 
@@ -267,7 +267,7 @@ export function resolveContentRoot(stateRoot, id, docsRef) {
 
 // Well-known FILE paths under `.fgos/` (state.json, diagnostic
 // logs...) moved to
-// src/util/fgos-file-registry.mjs (kernel layer, tsk phase-03): this
+// src/convention/fgos-file-registry.mjs (kernel layer, tsk phase-03): this
 // module (infra) reads git, so a domain/kernel-layer caller
 // importing FGOS_FILE/resolveFgosFile from here would violate the
 // one-directional-layer rule (test/architecture.test.mjs). Import from
