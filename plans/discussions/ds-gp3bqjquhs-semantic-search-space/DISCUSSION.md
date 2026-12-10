@@ -10,14 +10,14 @@ created: 2026-12-10
 discussion: paused
 
 ```txt
-HAND-OFF (planner)  -- chưa settled; điền khi owner trả lời Q1-Q6
+HAND-OFF (planner)  -- chưa settled; vòng 2: Q1/Q3/Q4/Q5 đã trả lời, còn Q2, Q6, Q7, Q8
 discussion: paused
 source: owner 2026-12-10 (hướng C); p-peokivdmox giữ nguyên, không mở rộng (RUL104)
-outcome: một crate tầng thấp (tên tạm fgos-semantic-search) là crate DUY NHẤT link pkm; mỗi search space khai báo một lần (id, component chủ, mục đích, corpus, ngưỡng và cách chấm riêng, kiểu worker); đường dẫn index suy ra từ SpaceId, người gọi không truyền đường dẫn; chỉ model embedding dùng chung; truy vấn nhận một SpaceId.
+outcome: component T0-native `semantic-search` là crate DUY NHẤT link pkm; nó tự giữ cấu hình khai báo space của mình (không ở component-authority); mỗi search space khai báo một lần (id, component chủ, mục đích, corpus, ngưỡng đo riêng, kiểu worker, cách giữ index tươi); đường dẫn index suy ra từ SpaceId, người gọi không truyền đường dẫn; chỉ model embedding dùng chung; truy vấn nhận một SpaceId.
 constraints: nguyên tắc 2 (authority T1 không phụ thuộc documentation T8); crate chung kéo pkm + ONNX tĩnh nên cần cargo feature gate chặt (test binary pkm 114-214 MB); pin pkm đổi một lần cho cả hai crate; C gom code, không gom dữ liệu (mỗi space vẫn một db); recall gate của doc locate không được hồi quy; RUL104 (tốt hơn, không to hơn); L10 (chuyển hết consumer, xoá đường cũ cùng đợt).
 non-goals: truy vấn xuyên space (Q2, thiên về cấm); đổi hàng p-peokivdmox; đổi pin pkm; mở rộng pkm sang nguồn không phải Markdown (Q6 C).
 acceptance: xem §6 và §7; tiêu chí [core]/[debt-ok] đánh dấu khi owner chốt.
-open (Q1-Q6, mỗi q- id ở §1): chặn phần nào xem §3.
+open (Q2, Q6, Q7, Q8; q- id ở §1): chặn phần nào xem §3.
 authority: component-authority (mô hình sở hữu); cần một `fgos authority declare` cho component mới (Q4, beyond-the-rule).
 ```
 
@@ -25,22 +25,22 @@ authority: component-authority (mô hình sở hữu); cần một `fgos authori
 
 ## 1. Trạng thái hiện tại
 
-Vòng 1 (2026-12-10): đã quét nguồn, ghi sự thật có nguồn (§3), đề xuất hình dạng (§6) và đặt sáu câu hỏi cho owner. Chưa có quyết định nào chốt (§4 trống: không mint D-ID từ một vòng).
+Vòng 2 (2026-12-10): owner trả lời trong chat. Q1: không đặt ở component-authority (không phải việc của nó); semantic-search tự quản cấu hình của mình. Q3, Q4, Q5: đồng ý A. Q2: cần thảo luận thêm (phân tích ở §6.2). Q6: owner chưa hiểu câu hỏi, đã giải thích lại bằng lời thường (§5). Owner mở thêm chủ đề indexer: ai quản lý và khi nào index được dựng; shaper đã quét nguồn (F14-F18) và đặt Q7, Q8.
 
-Câu hỏi đang chờ owner (sổ câu hỏi owner, đã gom một bộ):
+Câu trả lời trong chat chưa vào sổ câu hỏi owner: agent không được ghi câu trả lời thay owner (`fgos questions answer` từ chối khi có agent CLI trong cây tiến trình). Owner tự trả lời bằng lệnh ở §5 hoặc qua secretary.
 
-| Câu | q- id | Chặn |
-|---|---|---|
-| Q1 Nơi khai báo space | q-lt67lzxqcw | hình dạng sổ đăng ký |
-| Q2 Truy vấn xuyên space | q-oploahyhep | API crate (không chặn gì khác) |
-| Q3 Thứ tự: đo trước hay dựng trước | q-yi4a7tdsmv | thứ tự task |
-| Q4 Tên và tầng component mới | q-ptc7phxteh | lệnh declare |
-| Q5 Ngưỡng riêng mỗi space, hết mượn ngưỡng rules | q-3pvpogzsq3 | trường ngưỡng + gỡ ghép nối |
-| Q6 Ánh xạ hàng authority thành note pkm | q-ol56udorsr | chỉ space authority |
+| Câu | q- id | Trạng thái | Chặn |
+|---|---|---|---|
+| Q1 Nơi khai báo space | q-lt67lzxqcw | owner trả lời: cấu hình riêng của semantic-search | hình dạng sổ (§6.1) |
+| Q2 Truy vấn xuyên space | q-oploahyhep | đang thảo luận | API crate |
+| Q3 Đo trước | q-yi4a7tdsmv | owner: A | (đã gỡ) |
+| Q4 T0-native `semantic-search` | q-ptc7phxteh | owner: A | (đã gỡ) |
+| Q5 Ngưỡng riêng mỗi space | q-3pvpogzsq3 | owner: A | (đã gỡ) |
+| Q6 Hàng authority thành note | q-ol56udorsr | giải thích lại, chờ | chỉ space authority |
+| Q7 Ai sở hữu vòng đời index | q-mblyimhf4s | chờ | task gom glue, verb |
+| Q8 Index được dựng khi nào | q-gz42sjjjhf | chờ | task gom glue |
 
-Khuyến nghị thứ tự (cũng là mặc định nếu im lặng): (1) đo recall hàng authority trước, ngoài cây repo, quyết giữ hay bỏ p-peokivdmox; (2) gom glue hai consumer vào crate chung đi như một task đứng một mình (Q3 A); (3) khai báo space và gỡ ghép nối ngưỡng (Q1, Q5); (4) space authority chỉ khi (1) cho thấy lợi. Authority (T1) chỉ là consumer thứ ba nếu (1) dương.
-
-authority: `fgos authority locate` cho câu mô tả này không có hàng nào sở hữu một "crate tìm kiếm ngữ nghĩa dùng chung" (26 kết quả, đều là cửa/hợp đồng không liên quan); nên cần `fgos authority declare` cho component mới sau khi Q4 được trả lời.
+Thứ tự task giữ như vòng 1 (Q3 A): đo recall authority trước; gom glue vào `semantic-search`; sổ khai báo + gỡ ngưỡng rows; space authority chỉ khi đo dương.
 
 ## 2. Mục tiêu & đề bài
 
@@ -64,6 +64,11 @@ Sự thật đã kiểm với nguồn (đọc 2026-12-10):
 | F10 | Cargo.toml gốc ghi: closure của pkm làm test binary 214 MB -> 114 MB sau khi cắt debug info; ACE đã chặn pkm sau feature `store` | `Cargo.toml` dòng 64; ACE Cargo.toml |
 | F11 | doc locate có recall gate trên corpus ghim (91.7% / 95.8% và 67.0% / 92.0% tại top 3 / 10 trên pkm v0.7.0); đổi tầng thấp của nó có rủi ro hồi quy | spec document-identity mục "Regression set" |
 | F12 | pkm index Markdown: crate đọc chỉ nhận đuôi `.md` (cần kiểm lại ở đúng tag v0.7.1 trước khi dựa vào) | `~/.cargo/git/checkouts/pkm-*/*/crates/pkm-core/src/vault/resolve.rs` dòng 47 |
+| F14 | Index doc-locate: worker là tiến trình tách rời `fgos doc index run --dir <root>` (`spawn_detached`, log `worker.log`), pkm `writer.lock` giữ một worker mỗi corpus. Người kích hoạt: MỖI lần `fgos doc locate` gọi `ensure_worker` (khởi động nếu không có worker đang chạy), cùng `doc locate --eval` khi index chưa ready và `doc index status --wait`. Worker chạy tới khi rảnh thì thoát. Không có watcher, không dựng lúc commit/land | `apps/fgos/src/wiring/doc_locate.rs` dòng 256-295, 360, 630; `packages/documentation/rust/src/locate.rs` dòng 39, 193 |
+| F15 | doc-locate có cửa vòng đời riêng: `fgos doc index status|stop|reset|run` và một hàng doctor con trỏ `doc-locate-index` (chỉ cảnh báo) cùng `doc-locate-model` + fix `doc-locate-model-fetch` | `src/cli/command-registry.mjs` dòng 2718; `packages/distribution/contracts/doctor-registry.v1.json` dòng 783-792 |
+| F16 | Index rules của ACE: worker là THREAD trong tiến trình gọi (`worker_idle` 0), `refresh_every` 0 nên mỗi truy vấn dựng lại tăng dần trước. Người kích hoạt: `fgos internal context-engine check`, mà pre-commit gọi khi commit có rule unit (`core/instructions/`, `components/*/instructions/`, `domains/*/instructions/`); lần đầu dựng chờ tối đa `BUILD_WAIT` 120 s ngay trong commit. Index ở `.fgos/runtime/context-engine/rules.db` + `search.db` | `store.rs` dòng 250-275, 485; `apps/fgos/src/wiring/context_engine.rs` dòng 62-63, 244-280; `.githooks/pre-commit` dòng 666-729 |
+| F17 | Index rows của ACE: cũng thread trong tiến trình, mở mỗi lần mở một hàng backlog (`near_duplicate` trong cửa portfolio, sau khi ghi file); ở `.fgos/runtime/context-engine/rows/` | `apps/fgos/src/wiring/portfolio.rs` dòng 1394, 1526, 1720-1745; `store.rs` dòng 665-680 |
+| F18 | Hai index ACE không có verb status/stop/reset, không có hàng doctor; chỉ doc-locate có. Ba index, ba nơi kích hoạt, hai kiểu worker, một bộ cửa vòng đời | F14-F17 |
 | F13 | Prior art về "search space": `git log -S'row_thresholds'`/`'nearest_rows'` chỉ ra `5aa1ac01b2` (thêm tìm rows) và `bd54bb0168` (sửa rows bị hàng đóng chen). Không tìm thấy một khái niệm "space"/registry nào từng tồn tại rồi bị bỏ | git log |
 
 Tái dùng: model dir và doctor fix chung; luật "một pin hai crate"; cách chặn feature `store` của ACE (mẫu cho feature gate); ý "hỏi theo note, không theo text" của `nearest_rows`. Còn thiếu: không có chỗ nào khai báo mục đích/corpus/ngưỡng của một index; không có test kiến trúc chặn crate khác link pkm; chưa đo recall hàng authority; chưa đo ngưỡng rows.
@@ -72,24 +77,33 @@ Tái dùng: model dir và doctor fix chung; luật "một pin hai crate"; cách 
 
 | # | Điểm | Trạng thái | Chặn |
 |---|---|---|---|
-| U1 | Nơi khai báo registry (q-lt67lzxqcw) | mở; tạm A (mô hình authority) | task khai báo |
-| U2 | Truy vấn xuyên space ((id: `fgos questions list`, ref #Q)) | mở; tạm A (cấm) | không chặn |
-| U3 | Đo trước hay dựng trước ((id: `fgos questions list`, ref #Q)) | mở; tạm đo trước | thứ tự |
-| U4 | Tên/tầng component ((id: `fgos questions list`, ref #Q)) | mở; tạm T0-native `semantic-search` | lệnh declare |
-| U5 | Ngưỡng riêng mỗi space ((id: `fgos questions list`, ref #Q)) | mở; tạm A, rows provisional 0.93 | gỡ ghép nối |
-| U6 | Hàng authority thành note ((id: `fgos questions list`, ref #Q)) | mở; tạm A, chỉ khi đo có lợi | chỉ space authority |
+| U1 | Nơi khai báo registry (q-lt67lzxqcw) | owner: cấu hình riêng của semantic-search; hình dạng cụ thể ở §6.1 (đề xuất của shaper) | task khai báo |
+| U2 | Truy vấn xuyên space (q-oploahyhep) | đang thảo luận (§6.2); chờ owner nêu ca dùng | API crate |
+| U3 | Đo trước hay dựng trước (q-yi4a7tdsmv) | owner: đo trước | (gỡ) |
+| U4 | Tên/tầng component (q-ptc7phxteh) | owner: T0-native `semantic-search` | (gỡ) |
+| U5 | Ngưỡng riêng mỗi space (q-3pvpogzsq3) | owner: A; rows provisional 0.93 đến khi đo | (gỡ) |
+| U6 | Hàng authority thành note (q-ol56udorsr) | owner chưa hiểu; giải thích lại ở §5 | chỉ space authority |
 | U7 | Crate chung phải hỗ trợ worker ngoài và thread mà không rò ra ngoài | rủi ro thiết kế, planner xử lý; cần một cổng "kiểu worker" trong khai báo | task crate |
 | U8 | Kiểm lại F12 ở tag v0.7.1 | việc nhỏ cho planner/đo | Q6 |
+| U9 | Ai sở hữu vòng đời index (q-mblyimhf4s) | mở; tạm A: semantic-search, một cửa cho mọi space | task gom glue |
+| U10 | Index dựng khi nào (q-gz42sjjjhf) | mở; tạm A: giữ lười theo truy vấn, chính sách khai trong space | task gom glue |
+| U11 | Luật cài đặt: khoá config mới phải vào `core/config-standard` | đối chiếu với Q1 ở §6.1: khai báo space là hợp đồng code của component, không phải khoá người dùng chỉnh | §6.1 |
 
 ## 4. Quyết định đã chốt
 
 | D-ID | Quyết định | Vòng | Ngày |
 |---|---|---|---|
-| (chưa có) | | | |
+| (D-ID mint lúc settle) | Q3: đo recall hàng authority trước, ngoài cây repo, rồi mới quyết space authority | 2 | 2026-12-10 |
+| (D-ID mint lúc settle) | Q4: component mới T0-native, id `semantic-search`, là crate duy nhất link pkm | 2 | 2026-12-10 |
+| (D-ID mint lúc settle) | Q5: mỗi space khai ngưỡng riêng kèm bằng chứng đo hoặc nhãn provisional; rows hết mượn ngưỡng rules | 2 | 2026-12-10 |
+| (D-ID mint lúc settle) | Q1 (hướng): khai báo space không nằm ở component-authority; semantic-search tự giữ cấu hình của nó | 2 | 2026-12-10 |
 
 ## 5. Q&A log
 
 - 2026-12-10 17:0x (Asia/Saigon), vòng 1. Shaper đọc: reading-map không cần (nguồn đã đủ chỉ rõ), hai spec, store.rs, pkm.rs, locate.rs, p-peokivdmox, kế hoạch 261130, lịch sử git của `nearest_rows`. Đặt sáu câu hỏi vào sổ owner (xem §1). Chưa có trả lời.
+- 2026-12-10 17:3x, vòng 2. Owner (chat): "Q1 không thể đặt trong component-authority vì đó không phải nhiệm vụ của nó; semantic search có thể có cấu hình riêng. Q3, Q4, Q5 ok. Chưa hiểu Q6. Q2 cần thảo luận thêm. Cần thảo luận về indexer: ai đang quản lý và kích hoạt index khi nào?" Shaper quét nguồn (F14-F18). Lệnh owner tự ghi vào sổ: `fgos questions answer q-yi4a7tdsmv --option A`, `... q-ptc7phxteh --option A`, `... q-3pvpogzsq3 --option A`, và Q1 bằng câu trả lời riêng.
+  - Q6 nói lại bằng lời thường: pkm chỉ đọc file Markdown `.md`. Danh sách component (51 hàng) nằm trong MỘT file YAML (`components.yaml`), không phải Markdown. Muốn tìm hàng authority theo nghĩa thì phải biến mỗi hàng thành một "trang" pkm đọc được. A: fgOS tự sinh mỗi hàng thành một file `.md` nhỏ trong `.fgos/runtime/` (ngoài Git, sinh lại khi YAML đổi), rồi cho pkm index thư mục đó. B: dạy pkm đọc thẳng YAML (sửa pkm, đổi pin; ngoài phạm vi). Câu hỏi chỉ có nghĩa nếu bước đo (Q3) cho thấy tìm theo nghĩa giúp ích; nếu đo âm thì bỏ luôn.
+- 2026-12-10 17:1x, head session khởi động: sáu câu vẫn open, chưa có trả lời; sửa bảng U2-U6 cho đúng q- id. Không có vòng mới.
 
 ## 6. Thiết kế đã chốt {#design}
 
@@ -115,6 +129,36 @@ flowchart TD
 - Hợp nhất code, không hợp nhất dữ liệu: vẫn một db mỗi space. Db đã có sẵn đổi vị trí khi chuyển consumer thì index dựng lại (là view, L3).
 - Vì sao khác "một index lớn": cosine chỉ có nghĩa trong corpus đã đo; trộn corpus làm ngưỡng mất nghĩa (F7 là ví dụ).
 
+### 6.1 Cấu hình space thuộc semantic-search (Q1)
+
+Đề xuất của shaper trong hướng owner chọn: danh sách space là dữ liệu do component `semantic-search` sở hữu, một file khai báo nằm cạnh crate (vd `packages/semantic-search/spaces.yaml`), crate đọc và kiểm khi khởi động; component chủ của từng space (documentation, ACE, sau này authority) thêm hàng của mình vào file đó qua review, không giữ bản sao. Đây là hợp đồng code (mục đích, corpus, ngưỡng đo, kiểu worker), không phải khoá người dùng chỉnh, nên không vào `core/config-standard` (luật cài đặt chỉ bắt khoá config mới vào đó). Nếu sau này có núm người dùng chỉnh thật (vd tắt tìm theo nghĩa), núm đó mới vào config-standard dưới nhánh `semanticSearch`. `docLocate.modelSource` hiện có chuyển thành khoá của semantic-search khi gom glue (L10: chuyển mọi chỗ dùng, xoá tên cũ).
+
+### 6.2 Truy vấn xuyên space (Q2, đang thảo luận)
+
+Vì sao mặc định cấm: điểm cosine chỉ so được trong cùng một corpus đã đo. 0.93 ở rules không cùng nghĩa với 0.93 ở rows hay docs, nên "trộn rồi xếp theo điểm" là sai về toán, không chỉ là rủi ro. Có ba mức:
+
+- A. Cấm: hàm truy vấn nhận đúng một SpaceId. Ai cần hai nơi gọi hai lần.
+- B. Fan-out tách nhóm: một hàm nhận nhiều SpaceId, trả về từng nhóm riêng theo space, mỗi nhóm lọc bằng ngưỡng riêng; không bao giờ có một danh sách xếp chung. Ranh giới vẫn giữ, chỉ tiện hơn cho người gọi.
+- C. Gộp xếp hạng (rank fusion, không dùng điểm): một danh sách chung. Nhoè mục đích; không đề xuất.
+
+Ca dùng thật có thể cần B: một agent hỏi "chỗ nào nói về X" mà không biết X là doc, rule hay component. Hôm nay chưa có cửa nào hỏi kiểu đó. Shaper nghiêng A cho đợt này (RUL104), nhưng nếu owner có ca dùng cụ thể thì B an toàn vì không trộn điểm. Câu hỏi cho owner: ca dùng nào khiến anh nghĩ tới truy vấn xuyên space?
+
+### 6.3 Indexer: hiện trạng và hướng (Q7, Q8)
+
+Hiện trạng (F14-F18): không ai "quản lý" index theo nghĩa chung. Mỗi consumer tự mở index đúng lúc nó cần trả lời:
+
+| Index | Kiểu worker | Ai kích hoạt, khi nào | Cửa vòng đời |
+|---|---|---|---|
+| doc-locate | tiến trình tách rời `fgos doc index run` | mỗi `fgos doc locate` khởi động worker nếu chưa chạy; worker bắt kịp rồi thoát khi rảnh | `fgos doc index status/stop/reset`, doctor con trỏ |
+| ACE rules | thread trong tiến trình gọi | pre-commit khi commit có rule unit (`context-engine check`), dựng tăng dần mỗi lần | không có |
+| ACE rows | thread trong tiến trình gọi | mỗi lần mở một hàng backlog | không có |
+
+Không có watcher, không dựng sau land, không dựng sẵn. Cái giá: lần dựng đầu (hoặc sau `reset`, sau đổi pin) rơi vào đúng lúc người dùng đang chờ, trong commit (tới 120 s) hay trong lệnh mở hàng; và hai index ACE không xem/dừng/dựng lại được.
+
+Hướng đề xuất (chờ Q7, Q8):
+- Q7: `semantic-search` sở hữu vòng đời index của MỌI space: một cửa `status/stop/reset/run --space <id>` thay `fgos doc index ...` (L10: chuyển người gọi, xoá verb cũ, có changelog), một hàng doctor con trỏ cho mọi space. Consumer chỉ gọi truy vấn.
+- Q8: giữ kích hoạt lười theo truy vấn như hôm nay (không thêm daemon hay watcher, RUL104); cách giữ tươi là một trường của khai báo space: `worker: external` (corpus lớn, như doc-locate) hay `thread` (corpus nhỏ, như rules/rows). Nếu sau này lần dựng đầu trong commit thành phiền, thêm "làm ấm" như một quyết định riêng.
+
 ## 7. Danh mục hạng mục / task {#tasks}
 
 Đều là đề xuất; hàng backlog do owner chọn, shaper không ghi. Tất cả KHÔNG thuộc p-peokivdmox.
@@ -123,10 +167,10 @@ flowchart TD
 Mục tiêu: bộ câu hỏi vàng trên 51 hàng, so locate chữ với hybrid trên profile tạm ngoài cây repo; kết luận giữ hay bỏ p-peokivdmox. D-ID: chờ Q3, Q6. Verify nháp: báo cáo đo có top-3/top-10 cạnh nhau. Là đầu vào cho các task sau.
 
 ### Task: gom glue hai consumer vào crate chung {#task-gather-pkm-glue}
-Mục tiêu: crate T0-native chỉ nó link pkm; documentation và ACE chuyển sang; xoá glue trùng; recall gate doc locate giữ nguyên số. Chờ Q4 (declare), Q1. Verify nháp: `cargo test --workspace`, `fgos doc locate --eval` trên corpus ghim không giảm, test kiến trúc mới. Hàng backlog đề xuất: "Gom mọi glue pkm vào một crate semantic-search; documentation và ACE là consumer (area: component-authority hoặc documentation)".
+Mục tiêu: crate T0-native `semantic-search` chỉ nó link pkm; documentation và ACE chuyển sang; xoá glue trùng; recall gate doc locate giữ nguyên số; nếu Q7 A thì cửa vòng đời index chung thay `fgos doc index`. Q4 đã trả lời (declare được); chờ Q7, Q8. Verify nháp: `cargo test --workspace`, `fgos doc locate --eval` trên corpus ghim không giảm, test kiến trúc mới. Hàng backlog đề xuất: "Gom mọi glue pkm vào một crate semantic-search; documentation và ACE là consumer (area: component-authority hoặc documentation)".
 
 ### Task: sổ khai báo space và test kiến trúc {#task-space-registry}
-Mục tiêu: file khai báo + loader + luật "không crate nào khác link pkm / mở db". Chờ Q1, Q2. Hàng đề xuất: "Khai báo search space một lần, đường dẫn index suy từ id".
+Mục tiêu: file khai báo do semantic-search sở hữu (§6.1) + loader + luật "không crate nào khác link pkm / mở db". Q1 đã có hướng; chờ Q2. Hàng đề xuất: "Khai báo search space một lần, đường dẫn index suy từ id".
 
 ### Task: gỡ ghép nối ngưỡng rows-dùng-rules và đo rows {#task-row-threshold}
 Mục tiêu: rows khai ngưỡng riêng (provisional 0.93 đến khi đo), `nearest_rows` hết đọc profile rules. Chờ Q5. Hàng đề xuất: "Đo ngưỡng near-duplicate của backlog rows trên backlog thật và gỡ mượn ngưỡng rules".
@@ -138,4 +182,4 @@ Quan hệ: task đo độc lập; gom glue và sổ khai báo cùng nằm trên 
 
 ## Còn mở cho owner
 
-Q1-Q6 như §1. Mỗi câu có mặc định; im lặng thì áp mặc định và ghi tạm thời (provisional).
+Q2 (ca dùng, §6.2), Q6 (đã giải thích lại, §5), Q7 và Q8 (§6.3). Mỗi câu có mặc định; im lặng thì áp mặc định và ghi tạm thời (provisional).
