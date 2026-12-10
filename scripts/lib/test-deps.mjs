@@ -22,6 +22,9 @@ const SPECIFIER = /(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)['"](\.{1,2}
 const EXTENSIONS = ['', '.mjs', '.js', '.cjs', '/index.mjs', '/index.js'];
 
 export const DEP_MAP_VERSION = 1;
+// A test selected only through a dependency, whose suite-baseline cost is at least this many CPU seconds, is left to the
+// full run on main. 69 of 493 files are this heavy and carry 69% of the suite's CPU.
+export const DEFER_OVER_SECONDS = 20;
 // Where the map lives, relative to the MAIN checkout (a linked worktree and a land candidate read the same one): run
 // output of this machine, never a tracked file, so regenerating it adds no commit to main.
 export const DEP_MAP_PATH = '.fgos/runtime/test-deps.json';
@@ -144,6 +147,18 @@ export function changedCrateDirs(paths, crateDirs) {
     for (const dir of members) dirs.add(dir);
   }
   return [...dirs];
+}
+
+/**
+ * Splits a selection into the tests the check runs now and the heavy ones it leaves to the full run on main. A test is
+ * deferred only when it is selected through a dependency and its recorded cost is at least `deferOverSeconds`: a changed
+ * test file, and a test the map has never seen, always run. `weights` is repo-relative path -> seconds of CPU.
+ */
+export function deferHeavy({ selected, reasons, weights, deferOverSeconds }) {
+  if (!(deferOverSeconds > 0)) return { run: selected, deferred: [] };
+  const mustRun = (test) => /^the test file itself changed|^not in the dependency map/.test(reasons[test] ?? '');
+  const deferred = selected.filter((test) => !mustRun(test) && (weights[test] ?? 0) >= deferOverSeconds);
+  return { run: selected.filter((test) => !deferred.includes(test)), deferred };
 }
 
 export const repoRelativeTests = (root, files) => files.map((file) => path.relative(root, file).split(path.sep).join('/'));

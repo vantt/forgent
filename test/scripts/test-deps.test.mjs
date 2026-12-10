@@ -6,7 +6,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { affectedCrates, plan } from '../../scripts/test-affected.mjs';
-import { buildDepMap, changedCrateDirs, importerGraph, normalizeDep, readDepMap, readRecords, selectAffected, withImporters } from '../../scripts/lib/test-deps.mjs';
+import { buildDepMap, changedCrateDirs, deferHeavy, importerGraph, normalizeDep, readDepMap, readRecords, selectAffected, withImporters } from '../../scripts/lib/test-deps.mjs';
 
 const RECORDER = path.resolve('scripts/lib/test-dep-recorder.mjs');
 
@@ -121,6 +121,22 @@ test('a missing or foreign dependency map is reported, never read as an empty se
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('a heavy test selected through a dependency is deferred, and a changed or never-seen test always runs', () => {
+  const selected = ['test/heavy-dep.test.mjs', 'test/heavy-changed.test.mjs', 'test/heavy-new.test.mjs', 'test/light.test.mjs'];
+  const reasons = {
+    'test/heavy-dep.test.mjs': 'reads src/a.mjs, changed: src/a.mjs',
+    'test/heavy-changed.test.mjs': 'the test file itself changed',
+    'test/heavy-new.test.mjs': 'not in the dependency map',
+    'test/light.test.mjs': 'reads src/a.mjs, changed: src/a.mjs',
+  };
+  const weights = { 'test/heavy-dep.test.mjs': 90, 'test/heavy-changed.test.mjs': 90, 'test/heavy-new.test.mjs': 90, 'test/light.test.mjs': 3 };
+  assert.deepEqual(deferHeavy({ selected, reasons, weights, deferOverSeconds: 20 }), {
+    run: ['test/heavy-changed.test.mjs', 'test/heavy-new.test.mjs', 'test/light.test.mjs'],
+    deferred: ['test/heavy-dep.test.mjs'],
+  });
+  assert.deepEqual(deferHeavy({ selected, reasons, weights, deferOverSeconds: 0 }), { run: selected, deferred: [] }, 'a zero threshold defers nothing');
 });
 
 test('the plan runs everything, and says why, when the base does not resolve, the map is missing, or nothing differs from the base', () => {

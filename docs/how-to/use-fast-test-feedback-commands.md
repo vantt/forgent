@@ -41,6 +41,12 @@ which runs the whole suite once. Without a map, with a base that does not
 resolve, or with no change against the base (a clean checkout of the trunk
 tip), `plan` and `run` choose the whole suite and the whole workspace.
 
+Heavy tests are left out of the check: a test selected only through a
+dependency whose cost in `test/suite-baseline.json` is at least 20 CPU seconds
+is listed as deferred and runs in the full run on main (`refresh` or `npm test`).
+A changed test file and a test the map has not seen always run. Pass
+`--defer-over 0` to run them all.
+
 **This is what the release check runs for a branch; it is not the check of
 record.** `npm test` on `main` stays the check of record and regenerates the
 map. A test the full run fails that the selection would have skipped is a miss

@@ -5,7 +5,7 @@
 //   node scripts/test-affected.mjs refresh [-- <run-tests args>]             run the whole suite recording dependencies, then
 //                                                                            rebuild the map from it (the check of record)
 //   node scripts/test-affected.mjs plan  [--base main] [--json]              what a change selects, and why
-//   node scripts/test-affected.mjs run   [--base main] [--only node|rust] [-- <run-tests args>]
+//   node scripts/test-affected.mjs run   [--base main] [--only node|rust] [--defer-over <s>] [-- <run-tests args>]
 //                                                                            run it: the selected node test files
 //                                                                            and `cargo test -p` for the touched crates
 //
@@ -18,8 +18,9 @@ import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { REPO_ROOT, DEFAULT_TEST_ROOT, discoverTestFiles } from './run-tests.mjs';
 import { isMainModule } from './lib/is-main-module.mjs';
+import { readSuiteBaseline } from './test-proof-inventory.mjs';
 import { inspectRepo, mainCheckoutRoot } from './lib/git-ports.mjs';
-import { DEP_MAP_PATH, buildDepMap, changedCrateDirs, collectChangedPaths, importerGraph, isRustSource, readDepMap, readRecords, repoRelativeTests, selectAffected, withImporters } from './lib/test-deps.mjs';
+import { DEP_MAP_PATH, DEFER_OVER_SECONDS, buildDepMap, changedCrateDirs, collectChangedPaths, deferHeavy, importerGraph, isRustSource, readDepMap, readRecords, repoRelativeTests, selectAffected, withImporters } from './lib/test-deps.mjs';
 
 /**
  * Workspace crates as `{ name, dir, deps, devDeps }`: `dir` relative to the root, `deps` the workspace crates it links
@@ -59,7 +60,7 @@ export function affectedCrates(paths, crates) {
   return { artifacts: [...artifacts].sort(), tests: [...tests].sort() };
 }
 
-export function plan({ base, cwd = REPO_ROOT, mapPath = path.join(mainCheckoutRoot(cwd), DEP_MAP_PATH), collect = collectChangedPaths }) {
+export function plan({ base, deferOverSeconds = DEFER_OVER_SECONDS, weights = readSuiteBaseline().fileCpu, cwd = REPO_ROOT, mapPath = path.join(mainCheckoutRoot(cwd), DEP_MAP_PATH), collect = collectChangedPaths }) {
   const allTests = repoRelativeTests(cwd, discoverTestFiles(DEFAULT_TEST_ROOT));
   const collected = collect({ cwd, base });
   if (collected.error) return { full: true, why: collected.error, allTests };
@@ -84,11 +85,12 @@ export function plan({ base, cwd = REPO_ROOT, mapPath = path.join(mainCheckoutRo
   const reached = withImporters(paths.filter((p) => /\.(mjs|js|cjs)$/.test(p)), importerGraph(cwd));
   const changes = [...collected.changes, ...reached.filter((p) => !paths.includes(p)).map((p) => ({ path: p, status: 'M', source: 'importer' }))];
   const selection = selectAffected({ map, changes, allTests, rustCrates: crates === null ? null : crates.artifacts });
-  return { full: false, allTests, paths, mapSha: map.sha, ...selection, crates, rustWhy };
+  const { run, deferred } = deferHeavy({ selected: selection.selected, reasons: selection.reasons, weights, deferOverSeconds });
+  return { full: false, allTests, paths, mapSha: map.sha, ...selection, run, deferred, crates, rustWhy };
 }
 
 function parseArgs(argv) {
-  const out = { command: argv[0], base: 'main', json: false, from: null, out: null, only: null, rest: [] };
+  const out = { command: argv[0], base: 'main', json: false, from: null, out: null, only: null, deferOver: null, rest: [] };
   const split = argv.indexOf('--');
   const own = split === -1 ? argv.slice(1) : argv.slice(1, split);
   out.rest = split === -1 ? [] : argv.slice(split + 1);
@@ -98,6 +100,7 @@ function parseArgs(argv) {
     else if (own[i] === '--from') out.from = own[++i];
     else if (own[i] === '--out') out.out = own[++i];
     else if (own[i] === '--only') out.only = own[++i];
+    else if (own[i] === '--defer-over') out.deferOver = Number(own[++i]);
     else throw new Error(`unknown argument ${own[i]}`);
   }
   return out;
@@ -107,18 +110,19 @@ function printPlan(result, json) {
   if (json) { console.log(JSON.stringify(result, null, 2)); return; }
   if (result.full) { console.log(`full run: ${result.why}`); return; }
   console.log(`changed paths: ${result.paths.length}; map built at ${result.mapSha ?? 'unknown commit'}`);
-  console.log(`node tests: ${result.selected.length} of ${result.allTests.length} selected (${result.unmapped.length} only because the map has not seen them)`);
+  console.log(`node tests: ${result.selected.length} of ${result.allTests.length} selected (${result.unmapped.length} only because the map has not seen them); ${result.run.length} run now, ${result.deferred.length} heavy deferred to the full run`);
+  if (result.deferred.length > 0) console.log(`  deferred (each costs at least ${DEFER_OVER_SECONDS} s of CPU in the suite baseline): ${result.deferred.join(', ')}`);
   for (const test of result.selected.slice(0, 40)) console.log(`  ${test}  <- ${result.reasons[test]}`);
   if (result.selected.length > 40) console.log(`  ... and ${result.selected.length - 40} more`);
   console.log(`rust: ${result.crates === null ? 'whole workspace' : result.crates.tests.length === 0 ? 'none' : `cargo test -p ${result.crates.tests.join(' -p ')}`} (${result.rustWhy})`);
 }
 
-function run({ base, only, rest }) {
-  const result = plan({ base });
+function run({ base, only, deferOver, rest }) {
+  const result = plan({ base, ...(deferOver === null ? {} : { deferOverSeconds: deferOver }) });
   printPlan(result, false);
   let status = 0;
-  const nodeArgs = result.full ? [...rest] : [...result.selected, ...rest];
-  if (only !== 'rust' && (result.full || result.selected.length > 0)) {
+  const nodeArgs = result.full ? [...rest] : [...result.run, ...rest];
+  if (only !== 'rust' && (result.full || result.run.length > 0)) {
     status = spawnSync(process.execPath, [path.join(REPO_ROOT, 'scripts', 'run-tests.mjs'), ...nodeArgs], { cwd: REPO_ROOT, stdio: 'inherit' }).status ?? 1;
   }
   const rustNone = !result.full && result.crates !== null && result.crates.tests.length === 0;
@@ -163,7 +167,7 @@ if (isMainModule(import.meta.url)) {
     fs.writeFileSync(out, `${JSON.stringify(map)}\n`);
     console.log(`wrote ${out}: ${Object.keys(map.tests).length} test files at ${sha}`);
   } else if (args.command === 'plan') {
-    printPlan(plan({ base: args.base }), args.json);
+    printPlan(plan({ base: args.base, ...(args.deferOver === null ? {} : { deferOverSeconds: args.deferOver }) }), args.json);
   } else if (args.command === 'run') {
     process.exitCode = run(args);
   } else if (args.command === 'refresh') {
