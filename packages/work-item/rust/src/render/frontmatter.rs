@@ -93,7 +93,10 @@ pub fn split(text: &str) -> Option<Split<'_>> {
 pub struct Entry {
     pub key: String,
     pub start: usize,
+    /// End of the entry's lines including the blank and comment lines that follow it.
     pub end: usize,
+    /// End of the entry's own lines: `end` less the trailing blank and comment lines, which belong to no entry.
+    pub body_end: usize,
     pub field: Field,
 }
 
@@ -135,11 +138,28 @@ pub fn entries(front: &str) -> Vec<Entry> {
     groups
         .into_iter()
         .map(|(key, start, end, rest)| {
-            let field = read_field(&front[start..end], &rest);
+            let block = &front[start..end];
+            let mut body_end = end;
+            for line in block
+                .split_inclusive('\n')
+                .skip(1)
+                .collect::<Vec<_>>()
+                .into_iter()
+                .rev()
+            {
+                let t = line.trim();
+                if t.is_empty() || t.starts_with('#') {
+                    body_end -= line.len();
+                } else {
+                    break;
+                }
+            }
+            let field = read_field(&front[start..body_end], &rest);
             Entry {
                 key,
                 start,
                 end,
+                body_end,
                 field,
             }
         })
@@ -202,24 +222,96 @@ pub fn parse_scalar(text: &str) -> Option<Field> {
     }
     if text.is_empty()
         || text.contains(" #")
-        || text.contains('\t')
+        || text.contains("\t#")
         || text.starts_with(|c| ",[]{}#&*!|>%@`".contains(c))
     {
         return None;
     }
+    match plain_kind(text) {
+        Plain::Str => Some(Field::Str(text.to_string())),
+        // Only the canonical spellings are modelled; any other form of the same meaning stays raw.
+        Plain::Bool if text == "true" || text == "false" => Some(Field::Bool(text == "true")),
+        Plain::Int => text
+            .parse::<i64>()
+            .ok()
+            .filter(|i| i.to_string() == text)
+            .map(Field::Int),
+        _ => None,
+    }
+}
+
+/// What a plain scalar means in the YAML 1.2 core schema, the table `fgos-yaml-doc` resolves by (its
+/// `profile::resolve_plain`): `Other` is a null, float or non-decimal integer form.
+#[derive(PartialEq)]
+enum Plain {
+    Str,
+    Bool,
+    Int,
+    Other,
+}
+
+fn plain_kind(text: &str) -> Plain {
     match text {
-        "true" => return Some(Field::Bool(true)),
-        "false" => return Some(Field::Bool(false)),
-        "~" | "null" | "Null" | "NULL" | "True" | "TRUE" | "False" | "FALSE" => return None,
+        "" | "~" | "null" | "Null" | "NULL" => return Plain::Other,
+        "true" | "True" | "TRUE" | "false" | "False" | "FALSE" => return Plain::Bool,
+        ".nan" | ".NaN" | ".NAN" | ".inf" | ".Inf" | ".INF" | "+.inf" | "+.Inf" | "+.INF"
+        | "-.inf" | "-.Inf" | "-.INF" => return Plain::Other,
         _ => {}
     }
-    if let Ok(int) = text.parse::<i64>() {
-        return (int.to_string() == text).then_some(Field::Int(int));
+    let body = text.strip_prefix(['-', '+']).unwrap_or(text);
+    if !body.is_empty() && body.bytes().all(|b| b.is_ascii_digit()) {
+        return if text.starts_with('-') && body.bytes().all(|b| b == b'0') {
+            Plain::Other
+        } else {
+            Plain::Int
+        };
     }
-    if text.parse::<f64>().is_ok() || text.starts_with("0x") || text.starts_with("0o") {
-        return None;
+    for (prefix, radix) in [("0x", 16), ("0o", 8)] {
+        if let Some(digits) = text.strip_prefix(prefix) {
+            if !digits.is_empty() && digits.chars().all(|c| c.is_digit(radix)) {
+                return Plain::Other;
+            }
+        }
     }
-    Some(Field::Str(text.to_string()))
+    if is_float_form(body) && text.parse::<f64>().is_ok() {
+        Plain::Other
+    } else {
+        Plain::Str
+    }
+}
+
+/// `(\.[0-9]+ | [0-9]+(\.[0-9]*)?) ([eE][-+]?[0-9]+)?` with a dot or an exponent present.
+fn is_float_form(body: &str) -> bool {
+    let bytes = body.as_bytes();
+    let digits = |from: usize| {
+        bytes[from..]
+            .iter()
+            .take_while(|b| b.is_ascii_digit())
+            .count()
+    };
+    let mut at = digits(0);
+    let whole = at;
+    let mut dotted = false;
+    let mut fraction = 0;
+    if bytes.get(at) == Some(&b'.') {
+        dotted = true;
+        fraction = digits(at + 1);
+        at += 1 + fraction;
+    }
+    if whole == 0 && fraction == 0 {
+        return false;
+    }
+    let mut exponent = false;
+    if matches!(bytes.get(at), Some(b'e' | b'E')) {
+        let sign = usize::from(matches!(bytes.get(at + 1), Some(b'-' | b'+')));
+        let count = digits(at + 1 + sign);
+        if count == 0 {
+            return false;
+        }
+        exponent = true;
+        at += 1 + sign + count;
+    }
+    at == bytes.len() && (dotted || exponent)
 }
 
 fn double_quoted_body(inner: &str) -> Option<String> {
@@ -253,13 +345,22 @@ fn hidden(c: char) -> bool {
             | '\u{2029}'
             | '\u{FEFF}'
             | '\u{200B}'..='\u{200F}'
+            | '\u{2060}'
+            | '\u{061C}'
             | '\u{202A}'..='\u{202E}'
             | '\u{2066}'..='\u{2069}'
     )
 }
 
+/// A plain scalar that reads back as the same string; the rules of `fgos-yaml-doc`'s plain writer (a tab
+/// inside a value is allowed, every other control character is not).
 fn plain_ok(text: &str) -> bool {
-    if text.is_empty() || text != text.trim() || text.chars().any(|c| c.is_control() || hidden(c)) {
+    if text.is_empty()
+        || text != text.trim()
+        || text
+            .chars()
+            .any(|c| (c.is_control() && c != '\t') || hidden(c))
+    {
         return false;
     }
     let mut chars = text.chars();
@@ -267,18 +368,20 @@ fn plain_ok(text: &str) -> bool {
     if ",[]{}#&*!|>'\"%@`".contains(first) {
         return false;
     }
-    if matches!(first, '-' | '?' | ':') && matches!(chars.next(), None | Some(' ')) {
+    if matches!(first, '-' | '?' | ':') && matches!(chars.next(), None | Some(' ' | '\t')) {
         return false;
     }
     if text.contains(": ")
+        || text.contains(":\t")
         || text.contains(" #")
+        || text.contains("\t#")
         || text.ends_with(':')
         || text.starts_with("---")
         || text.starts_with("...")
     {
         return false;
     }
-    parse_scalar(text) == Some(Field::Str(text.to_string()))
+    plain_kind(text) == Plain::Str
 }
 
 fn double_quoted(text: &str) -> String {
@@ -324,4 +427,60 @@ pub fn emit_entry(key: &str, field: &Field) -> String {
         }
         Field::Raw(raw) => format!("{key}:{raw}"),
     }
+}
+
+fn with_eol(text: String, crlf: bool) -> String {
+    if crlf {
+        text.replace('\n', "\r\n")
+    } else {
+        text
+    }
+}
+
+/// Edit the entries of a front text in place. `edits` lists keys in `order`: `Some(field)` sets the key (an
+/// entry that already reads as `field` is left as written), `None` drops it. A key the front lacks is inserted
+/// before the entry of the next key of `order` the front has, else at the end. Every other byte stays: entries
+/// the edits do not name, blank and comment lines after an entry, and the front's line ending (CRLF when the
+/// front uses it).
+///
+/// Every replacement is located against the original text and applied from the last byte to the first, so a
+/// replacement that changes length never shifts a range still to be applied.
+pub fn patch_front(front: &str, order: &[&str], edits: &[(&str, Option<&Field>)]) -> String {
+    let present = entries(front);
+    let crlf = front.contains("\r\n");
+    // (start, end, text); an insert has start == end.
+    let mut ops: Vec<(usize, usize, String)> = Vec::new();
+    for (key, want) in edits {
+        let at = present.iter().find(|e| e.key == *key);
+        match (at, want) {
+            (Some(e), Some(field)) if &e.field != *field => {
+                ops.push((e.start, e.body_end, with_eol(emit_entry(key, field), crlf)));
+            }
+            (Some(_), Some(_)) | (None, None) => {}
+            (Some(e), None) => ops.push((e.start, e.body_end, String::new())),
+            (None, Some(field)) => {
+                let index = order.iter().position(|k| k == key).unwrap_or(order.len());
+                let pos = order
+                    .iter()
+                    .skip(index + 1)
+                    .filter(|next| !edits.iter().any(|(k, w)| k == *next && w.is_none()))
+                    .find_map(|next| present.iter().find(|e| e.key == *next))
+                    .map_or(front.len(), |e| e.start);
+                ops.push((pos, pos, with_eol(emit_entry(key, field), crlf)));
+            }
+        }
+    }
+    // Last start first. At one start an entry's replacement goes before an insert in front of it, and inserts
+    // at one position keep the order the edits listed them in.
+    let mut indexed: Vec<(usize, (usize, usize, String))> = ops.into_iter().enumerate().collect();
+    indexed.sort_by(|(ia, a), (ib, b)| {
+        b.0.cmp(&a.0)
+            .then((a.0 == a.1).cmp(&(b.0 == b.1)))
+            .then(ib.cmp(ia))
+    });
+    let mut out = front.to_string();
+    for (_, (start, end, text)) in indexed {
+        out.replace_range(start..end, &text);
+    }
+    out
 }

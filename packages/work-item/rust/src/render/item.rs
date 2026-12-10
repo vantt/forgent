@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use super::blob::blob_sha;
-use super::frontmatter::{emit_entry, entries, split, Field, ParseError};
+use super::frontmatter::{emit_entry, entries, patch_front, split, Field, ParseError};
 use crate::model::item::Item;
 use crate::model::refusal::{code, Refusal};
 use crate::model::view::View;
@@ -46,6 +46,24 @@ pub const ITEM_KEYS: [&str; 25] = [
 pub const DERIVED_KEYS: [&str; 3] = ["stage", "step", "statusCategory"];
 
 pub type Fields = BTreeMap<String, Field>;
+
+/// The priority names, in rank order, from the vocabulary contract the model embeds (the model's
+/// `Vocabulary` does not carry the list yet, so this reads the same document).
+pub fn priorities() -> &'static [String] {
+    static CELL: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    CELL.get_or_init(|| {
+        let doc: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../contracts/work-item-vocabulary.v2.json"
+        ))
+        .expect("work-item-vocabulary.v2.json parses");
+        doc["priorities"]
+            .as_array()
+            .expect("vocabulary lists priorities")
+            .iter()
+            .filter_map(|p| p.as_str().map(str::to_string))
+            .collect()
+    })
+}
 
 /// The rendered fields of an item. The status is the layer-b name when the item has one, the layer-a name
 /// otherwise; an unset optional fact has no line.
@@ -127,11 +145,46 @@ pub struct RenderedItem {
 /// The item file: rendered frontmatter, then `prose` byte for byte (what follows the closing fence of the
 /// file today, see [`prose_of`]). `unknown-item` for an id the view does not hold.
 pub fn render_item(view: &View, id: &str, prose: &str) -> Result<RenderedItem, Refusal> {
+    render_item_over(view, id, &format!("---\n---\n{prose}"))
+}
+
+/// The item file patched from the file `text` already is: each rendered key is set to the view's value (a
+/// value the file already reads as is left as written) or dropped when the view does not hold it, a key the
+/// file lacks is inserted in file order, and every other byte stays: frontmatter entries this module does not
+/// render (a `planner:` or `host:` line, say), comments, the prose. A `domain` or `workType` line naming the
+/// default is kept. A text without frontmatter is taken as prose. `unknown-item` for an id the view does not
+/// hold.
+pub fn render_item_over(view: &View, id: &str, text: &str) -> Result<RenderedItem, Refusal> {
     let item = view
         .items
         .get(id)
         .ok_or_else(|| Refusal::new(code::UNKNOWN_ITEM).with("id", id))?;
-    let text = format!("---\n{}---\n{prose}", render_frontmatter(item));
+    let (head, front, close, body) = match split(text) {
+        Some(p) => (p.head, p.front, p.close, p.body),
+        None => ("---\n", "", "---\n", text),
+    };
+    let wanted = item_fields(item);
+    let present = entries(front);
+    let edits: Vec<(&str, Option<&Field>)> = ITEM_KEYS
+        .iter()
+        .filter_map(|key| {
+            let want = wanted.get(*key);
+            let default_line = want.is_none()
+                && present
+                    .iter()
+                    .find(|e| e.key == *key)
+                    .is_some_and(|e| match (*key, &e.field) {
+                        ("domain", Field::Str(v)) => v == DEFAULT_DOMAIN,
+                        ("workType", Field::Str(v)) => v == DEFAULT_WORK_TYPE,
+                        _ => false,
+                    });
+            (!default_line).then_some((*key, want))
+        })
+        .collect();
+    let text = format!(
+        "{head}{}{close}{body}",
+        patch_front(front, &ITEM_KEYS, &edits)
+    );
     let blob_sha = blob_sha(&text);
     Ok(RenderedItem { text, blob_sha })
 }

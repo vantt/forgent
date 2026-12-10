@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 use std::ops::Range;
 
-use super::frontmatter::{emit_entry, entries, split, Entry, Field, ParseError};
+use super::frontmatter::{entries, patch_front, split, Field, ParseError};
 use super::item::Fields;
 use crate::model::artifact::{kind_of, ArtifactKind};
 use crate::model::refusal::{code, Refusal};
@@ -42,12 +42,15 @@ fn holder_key(scope: Scope) -> &'static str {
     }
 }
 
-/// A row of the phase table: its id, the status cell's text and the byte range of that cell in the file.
+/// A row of the phase table: its id, its status (the leading token of the status cell; a note after it is not
+/// part of the status), the byte range of that cell and the byte range of the token in the file. The token
+/// range is empty at the cell's start when the cell is blank.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PhaseRow {
     pub id: String,
     pub status: String,
     pub cell: Range<usize>,
+    pub token: Range<usize>,
 }
 
 fn cells(line: &str) -> Vec<Range<usize>> {
@@ -107,10 +110,17 @@ pub fn phase_rows(text: &str) -> Vec<PhaseRow> {
                 continue;
             }
             let cell = c[col].clone();
+            let text = &line[cell.clone()];
+            let lead = text.len() - text.trim_start().len();
+            let token_len = text[lead..]
+                .find(char::is_whitespace)
+                .unwrap_or(text.len() - lead);
+            let token_at = line_at + cell.start + lead;
             rows.push(PhaseRow {
                 id,
-                status: line[cell.clone()].trim().to_string(),
+                status: text[lead..lead + token_len].to_string(),
                 cell: line_at + cell.start..line_at + cell.end,
+                token: token_at..token_at + token_len,
             });
             continue;
         }
@@ -211,7 +221,7 @@ pub fn render_artifact(view: &View, address: &str, text: &str) -> Result<String,
     let scope =
         scope_of(address).ok_or_else(|| Refusal::new(code::UNKNOWN_ITEM).with("id", address))?;
     let wanted = artifact_fields(view, address);
-    let patched = patch_frontmatter(scope, &wanted, text);
+    let patched = patch_frontmatter(view, address, scope, &wanted, text);
     Ok(if scope == Scope::Plan {
         patch_phase_table(&wanted, &patched)
     } else {
@@ -219,25 +229,29 @@ pub fn render_artifact(view: &View, address: &str, text: &str) -> Result<String,
     })
 }
 
-fn patch_frontmatter(scope: Scope, wanted: &Fields, text: &str) -> String {
+/// The frontmatter with the view's values set. A fact the view does not hold leaves its line alone, except a
+/// claim fact when the view knows the artifact and holds no claim for it: those lines are stale and go.
+fn patch_frontmatter(
+    view: &View,
+    address: &str,
+    scope: Scope,
+    wanted: &Fields,
+    text: &str,
+) -> String {
     let Some(parts) = split(text) else {
         return text.to_string();
     };
-    let present: Vec<Entry> = entries(parts.front);
-    let mut front = parts.front.to_string();
-    let mut inserts = String::new();
-    // Back to front so earlier byte ranges stay valid.
-    for key in keys_of(scope).iter().rev() {
-        let Some(want @ Field::Str(_)) = wanted.get(*key) else {
-            continue;
-        };
-        match present.iter().find(|e| e.key == *key) {
-            Some(e) if &e.field == want => {}
-            Some(e) => front.replace_range(e.start..e.end, &emit_entry(key, want)),
-            None => inserts = emit_entry(key, want) + &inserts,
-        }
-    }
-    front.push_str(&inserts);
+    // The claim facts are the view's alone once it knows the artifact: one it does not hold has no line.
+    let known = view.artifacts.contains_key(address);
+    let edits: Vec<(&str, Option<&Field>)> = keys_of(scope)
+        .iter()
+        .filter_map(|key| match wanted.get(*key) {
+            Some(field) => Some((*key, Some(field))),
+            None if known && *key != "status" => Some((*key, None)),
+            None => None,
+        })
+        .collect();
+    let front = patch_front(parts.front, keys_of(scope), &edits);
     format!("{}{front}{}{}", parts.head, parts.close, parts.body)
 }
 
@@ -250,15 +264,12 @@ fn patch_phase_table(wanted: &Fields, text: &str) -> String {
         if *status == row.status {
             continue;
         }
-        let cell = &text[row.cell.clone()];
-        let lead = cell.len() - cell.trim_start().len();
-        let trail = cell.len() - cell.trim_end().len();
-        let replacement = if cell.trim().is_empty() {
-            format!(" {status} ")
+        // Only the leading status token changes; a note after it, and the cell's padding, stay.
+        if row.token.is_empty() {
+            out.replace_range(row.cell, &format!(" {status} "));
         } else {
-            format!("{}{status}{}", &cell[..lead], &cell[cell.len() - trail..])
-        };
-        out.replace_range(row.cell, &replacement);
+            out.replace_range(row.token, status);
+        }
     }
     out
 }

@@ -4,6 +4,8 @@ use fgos_work_item::model::event::{
     ArtifactClaimSet, ArtifactStatusSet, Created, Envelope, Event, Links, Writer,
 };
 use fgos_work_item::model::view::View;
+use fgos_work_item::{DomainSpec, Registry};
+use std::collections::BTreeMap;
 
 pub fn envelope(key: &str) -> Envelope {
     Envelope {
@@ -88,4 +90,38 @@ pub fn claim(address: &str, holder: &str, host: &str, base: Option<&str>, key: &
         claim_ref: None,
         envelope: envelope(key),
     })
+}
+
+fn map(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
+    pairs
+        .iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect()
+}
+
+/// Two domains: `coding` (the layer-a names are its layer b; features have a layer c) and `design` (its own
+/// layer b).
+pub struct TestRegistry;
+
+impl Registry for TestRegistry {
+    fn domain(&self, domain: &str) -> Option<DomainSpec> {
+        match domain {
+            "coding" => Some(DomainSpec {
+                work_types: vec!["feature".into(), "bug".into()],
+                layer_c: [(
+                    "feature".to_string(),
+                    map(&[("queued", "todo"), ("in-review", "awaiting-approval")]),
+                )]
+                .into_iter()
+                .collect(),
+                ..Default::default()
+            }),
+            "design" => Some(DomainSpec {
+                work_types: vec!["asset".into()],
+                layer_b: map(&[("drafting", "todo"), ("reviewing", "awaiting-approval")]),
+                ..Default::default()
+            }),
+            _ => None,
+        }
+    }
 }

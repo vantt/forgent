@@ -1,7 +1,7 @@
 //! The item file: today's byte layout, the facts a legacy file never had, and the diff of a file.
 
 use fgos_work_item::model::refusal::code;
-use fgos_work_item::render::{diff, prose_of, render_item, Field, Scope};
+use fgos_work_item::render::{diff, prose_of, render_item, render_item_over, Field, Scope};
 
 use crate::support::*;
 
@@ -94,4 +94,45 @@ fn a_default_domain_or_work_type_line_is_no_change() {
         "area: work\ndomain: coding\nworkType: feature\n",
     );
     assert!(diff(Scope::Item, &last, &explicit).unwrap().is_empty());
+    // And rendering over that file keeps the lines as written.
+    assert_eq!(
+        render_item_over(&view, "p-a", &explicit).unwrap().text,
+        explicit
+    );
+}
+
+#[test]
+fn a_render_over_a_file_keeps_frontmatter_entries_it_does_not_model_where_they_are() {
+    // A file claim-planner wrote: planner and host lines between modeled ones, a comment after one.
+    let file = "---\nid: p-a\ntitle: \"old title\"\nstatus: todo\nplanner: planner-7\nhost: fg-server2\n# claimed on 2026-12-09\npriority: P2\narea: work\ncreated: 2026-12-10\n---\nprose stays\n";
+    let mut c = created("p-a", "a much longer new title", "todo");
+    c.priority = "P1".into();
+    let out = render_item_over(&item_view(c), "p-a", file).unwrap().text;
+    assert_eq!(
+        out,
+        "---\nid: p-a\ntitle: a much longer new title\nstatus: todo\nplanner: planner-7\nhost: fg-server2\n# claimed on 2026-12-09\npriority: P1\narea: work\ncreated: 2026-12-10\n---\nprose stays\n"
+    );
+}
+
+#[test]
+fn a_render_over_a_file_inserts_a_missing_fact_in_file_order_and_drops_one_the_view_lost() {
+    let file = "---\nid: p-a\ntitle: t\nstatus: todo\nceiling: plan\nplanner: x\npriority: P2\narea: work\ncreated: 2026-12-10\n---\n";
+    let mut c = created("p-a", "t", "todo");
+    c.goal_rank = Some(4);
+    let out = render_item_over(&item_view(c), "p-a", file).unwrap().text;
+    assert_eq!(
+        out,
+        "---\nid: p-a\ntitle: t\nstatus: todo\nplanner: x\npriority: P2\narea: work\ngoalRank: 4\ncreated: 2026-12-10\n---\n"
+    );
+}
+
+#[test]
+fn a_render_over_a_crlf_file_inserts_crlf_lines() {
+    let file = "---\r\nid: p-a\r\ntitle: t\r\nstatus: todo\r\npriority: P2\r\narea: work\r\ncreated: 2026-12-10\r\n---\r\nbody\r\n";
+    let mut c = created("p-a", "t", "todo");
+    c.goal_rank = Some(1);
+    assert_eq!(
+        render_item_over(&item_view(c), "p-a", file).unwrap().text,
+        "---\r\nid: p-a\r\ntitle: t\r\nstatus: todo\r\npriority: P2\r\narea: work\r\ngoalRank: 1\r\ncreated: 2026-12-10\r\n---\r\nbody\r\n"
+    );
 }

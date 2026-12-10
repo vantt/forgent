@@ -40,6 +40,57 @@ fn strings_that_would_read_back_as_something_else_are_quoted() {
             "{text:?} written as {written}"
         );
     }
+    // The core-schema forms fgos-yaml-doc reads as a null, bool, number or infinity are quoted; "NaN" and
+    // "inf" are plain strings there and stay plain.
+    for text in [
+        "~",
+        "Null",
+        "NULL",
+        "True",
+        "FALSE",
+        ".inf",
+        ".Inf",
+        "+.INF",
+        "-.inf",
+        ".nan",
+        ".NaN",
+        "+1",
+        "-3",
+        "-0",
+        "0o17",
+        "0x1F",
+        "1e3",
+        "1.",
+        ".5",
+        "-2.5E-3",
+        "99999999999999999999",
+        "a\t#b",
+        "- \tx",
+        "k:\tv",
+    ] {
+        let written = emit_scalar(text);
+        assert!(written.starts_with('"'), "{text:?} written as {written}");
+        assert_eq!(parse_scalar(&written), Some(Field::Str(text.to_string())));
+    }
+    for text in [
+        "NaN",
+        "inf",
+        "Infinity",
+        "1_000",
+        "0xZZ",
+        "1e",
+        "tab\there",
+        "v1.2.3",
+    ] {
+        assert_eq!(emit_scalar(text), text, "{text:?}");
+        assert_eq!(parse_scalar(text), Some(Field::Str(text.to_string())));
+    }
+    // Only canonical spellings read as a bool or an integer; other forms of the same meaning stay raw.
+    assert_eq!(parse_scalar("true"), Some(Field::Bool(true)));
+    assert_eq!(parse_scalar("True"), None);
+    assert_eq!(parse_scalar("7"), Some(Field::Int(7)));
+    assert_eq!(parse_scalar("+7"), None);
+    assert_eq!(parse_scalar(".inf"), None);
     assert_eq!(emit_scalar("2026-12-10"), "2026-12-10");
     assert_eq!(
         emit_scalar("plain words (and more)"),

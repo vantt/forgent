@@ -8,8 +8,8 @@ use fgos_work_item::model::event::Links;
 use fgos_work_item::model::view::View;
 use fgos_work_item::render::frontmatter::{entries, split};
 use fgos_work_item::render::{
-    artifact_fields_of_text, diff, item_fields_of_text, prose_of, render_artifact, render_item,
-    Field, Scope,
+    artifact_fields_of_text, diff, item_fields_of_text, prose_of, render_artifact,
+    render_item_over, Field, Scope,
 };
 
 use crate::support::*;
@@ -88,24 +88,34 @@ fn view_of_item_file(text: &str) -> View {
 fn every_backlog_file_parses_renders_and_diffs_empty() {
     let paths = files("plans/backlog", None);
     assert!(paths.len() > 100, "found {} backlog files", paths.len());
-    let mut same_bytes = 0;
+    let mut churned = Vec::new();
     for path in &paths {
         let text = fs::read_to_string(path).unwrap();
         let view = view_of_item_file(&text);
         let id = view.items.keys().next().unwrap().clone();
-        let rendered = render_item(&view, &id, prose_of(&text).unwrap()).unwrap();
+        let rendered = render_item_over(&view, &id, &text).unwrap();
         let changes = diff(Scope::Item, &rendered.text, &text).unwrap();
         assert!(changes.is_empty(), "{}: {changes:?}", path.display());
         assert_eq!(prose_of(&rendered.text).unwrap(), prose_of(&text).unwrap());
-        same_bytes += usize::from(rendered.text == text);
+        if rendered.text != text {
+            churned.push(path.file_name().unwrap().to_string_lossy().to_string());
+        }
     }
-    // A file already in today's layout comes back byte for byte: nothing churns.
+    // A render over a file keeps every byte the view agrees with: only the files named in
+    // `BACKLOG_FILES_THAT_CHURN` may come back different.
+    let unexpected: Vec<&String> = churned
+        .iter()
+        .filter(|name| !BACKLOG_FILES_THAT_CHURN.iter().any(|(n, _)| n == name))
+        .collect();
     assert!(
-        same_bytes * 10 >= paths.len() * 9,
-        "{same_bytes} of {} backlog files keep their bytes",
-        paths.len()
+        unexpected.is_empty(),
+        "backlog files that churn: {unexpected:?}"
     );
 }
+
+/// Backlog files a render over is allowed to change, each with the reason. Empty when every file is already
+/// in the layout the render writes.
+const BACKLOG_FILES_THAT_CHURN: &[(&str, &str)] = &[];
 
 /// The artifact events a plan or discussion file implies: its status, claim facts and phase statuses.
 fn view_of_artifact_file(address: &str, scope: Scope, text: &str) -> View {
@@ -127,13 +137,14 @@ fn view_of_artifact_file(address: &str, scope: Scope, text: &str) -> View {
             "planner"
         },
     );
-    if let Some(holder) = holder {
-        let host = str_of(&f, "host").unwrap_or_default();
+    let host = str_of(&f, "host");
+    let base = str_of(&f, "base");
+    if holder.is_some() || host.is_some() || base.is_some() {
         events.push(claim(
             address,
-            &holder,
-            &host,
-            str_of(&f, "base").as_deref(),
+            &holder.unwrap_or_default(),
+            &host.unwrap_or_default(),
+            base.as_deref(),
             &key(),
         ));
     }

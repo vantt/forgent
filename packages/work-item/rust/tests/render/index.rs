@@ -26,6 +26,8 @@ fn the_index_keeps_todays_columns_and_orders_rows_by_priority_created_id() {
         "p-b".to_string(),
         "backlog-archive/p-b-urgent.md".to_string(),
     );
+    paths.insert("p-a".to_string(), "backlog/p-a.md".to_string());
+    paths.insert("p-c".to_string(), "backlog/p-c.md".to_string());
     let discussions = [CitingDiscussion {
         id: "ds-1".into(),
         dir: "ds-1-x".into(),
@@ -37,7 +39,7 @@ fn the_index_keeps_todays_columns_and_orders_rows_by_priority_created_id() {
         status: "ready".into(),
         source: vec!["p-a".into()],
     }];
-    let text = render_index(&view, &paths, &discussions, &plans);
+    let text = render_index(&view, &paths, &discussions, &plans).unwrap();
     assert_eq!(
         text,
         "# Product Backlog\n\n\
@@ -47,6 +49,32 @@ fn the_index_keeps_todays_columns_and_orders_rows_by_priority_created_id() {
 | [p-c](backlog/p-c.md) | Older | proposed | P1 | work | - |\n\
 | [p-a](backlog/p-a.md) | Pipe \\| title | proposed | P1 | work | [ds-1](discussions/ds-1-x/DISCUSSION.md) (open), [alpha](alpha/plan.md) (running) |\n"
     );
+}
+
+#[test]
+fn an_item_with_no_file_path_is_an_error_not_a_guessed_link() {
+    let view = item_view(created("p-a", "a", "todo"));
+    let err = render_index(&view, &BTreeMap::new(), &[], &[]).unwrap_err();
+    assert_eq!(err.code, fgos_work_item::model::refusal::code::UNKNOWN_ITEM);
+    assert_eq!(err.carries["id"], "p-a");
+}
+
+#[test]
+fn rows_rank_by_the_vocabulary_priority_list() {
+    let mut late = created("p-a", "late", "todo");
+    late.priority = "P3".into();
+    let mut early = created("p-b", "early", "todo");
+    early.priority = "P0".into();
+    let view = view_of(vec![
+        fgos_work_item::Event::Created(Box::new(late)),
+        fgos_work_item::Event::Created(Box::new(early)),
+    ]);
+    let paths = [("p-a", "backlog/p-a.md"), ("p-b", "backlog/p-b.md")]
+        .into_iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect();
+    let text = render_index(&view, &paths, &[], &[]).unwrap();
+    assert!(text.find("p-b").unwrap() < text.find("p-a").unwrap());
 }
 
 #[test]

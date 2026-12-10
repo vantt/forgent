@@ -2,6 +2,8 @@
 
 use std::collections::BTreeMap;
 
+use super::item::priorities;
+use crate::model::refusal::{code, Refusal};
 use crate::model::view::View;
 
 /// A discussion that may cite items, as its file says; its status is the view's when the view holds it.
@@ -21,25 +23,24 @@ pub struct CitingPlan {
     pub source: Vec<String>,
 }
 
-const PRIORITIES: [&str; 4] = ["P0", "P1", "P2", "P3"];
-
 fn cell(text: &str) -> String {
     text.replace('|', "\\|").replace('\n', " ")
 }
 
 /// The index. Columns are ID, Title, Status, Priority, Area and Citing; rows sort by priority, created, id.
 /// `paths` maps an item id to its file path relative to `plans/` (`backlog/<file>` or `backlog-archive/<file>`);
-/// an item with no entry links `backlog/<id>.md`. The status column is the item's rendered status.
+/// an item with no entry has no file to link and is an `unknown-item` error, never a guessed path. The status
+/// column is the item's rendered status; rows rank by the vocabulary's priority list.
 pub fn render_index(
     view: &View,
     paths: &BTreeMap<String, String>,
     discussions: &[CitingDiscussion],
     plans: &[CitingPlan],
-) -> String {
+) -> Result<String, Refusal> {
     let rank = |p: &str| {
-        PRIORITIES
+        priorities()
             .iter()
-            .position(|x| *x == p)
+            .position(|x| x == p)
             .unwrap_or(usize::MAX)
     };
     let mut items: Vec<_> = view.items.values().collect();
@@ -93,8 +94,7 @@ pub fn render_index(
         };
         let path = paths
             .get(&item.id)
-            .cloned()
-            .unwrap_or_else(|| format!("backlog/{}.md", item.id));
+            .ok_or_else(|| Refusal::new(code::UNKNOWN_ITEM).with("id", item.id.as_str()))?;
         out.push_str(&format!(
             "| [{}]({path}) | {} | {} | {} | {} | {citing} |\n",
             item.id,
@@ -104,7 +104,7 @@ pub fn render_index(
             cell(&item.area).trim(),
         ));
     }
-    out
+    Ok(out)
 }
 
 /// A closed item's file that still sits in the open directory, and where it belongs.
