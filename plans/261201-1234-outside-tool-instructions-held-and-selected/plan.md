@@ -52,6 +52,10 @@ footprint:
   - .fgos/instructions/outside/**
   - .fgos/instructions/effective/**
   - changelog.d/261201-1234-outside-tool-instructions-held-and-selected.md
+  - apps/fgos/src/wiring/authority_model_dir.rs
+  - apps/fgos/tests/authority_check.rs
+  - docs/platform/architecture-map.md
+  - docs/platform/system-overview/spec.md
 lead: head:lead-forgent-261201-1234-outsid-9ad31
 host: fg-server2-jdp2bv
 ---
@@ -213,14 +217,14 @@ spec §1), so the scan and the capture are its own. No new component or decision
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Specs, contracts and the reversed scope decision](phase-01-specs-and-contracts.md) | - | docs/platform/agent-context-engine/spec.md, docs/platform/agent-start-context/spec.md, docs/platform/packaging-distribution/spec.md, docs/platform/coexistence/spec.md, packages/agent-context-engine/contracts/**, packages/agent-start-context/contracts/**, packages/distribution/contracts/instruction-readers.v1.json, packages/distribution/contracts/outside-tools.v1.json, packages/component-authority/model/contracts.yaml | 1 | ready |
-| 2 | [ACE holds outside units: store, label door, compile with origin](phase-02-ace-held-units-and-labels.md) | 1 | packages/agent-context-engine/rust/**, apps/fgos/src/wiring/context_engine.rs, apps/fgos/src/wiring/context_engine/**, apps/fgos/tests/context_engine.rs | 2 | ready |
-| 3 | [Scan and cut outside text for any tool](phase-03-scan-and-cut.md) | 1 | packages/distribution/rust/src/outside_text.rs, packages/distribution/rust/src/lib.rs, packages/distribution/rust/tests/outside_text.rs | 2 | ready |
-| 4 | [Capture route, setup steps and doctor pointer](phase-04-capture-route-and-setup.md) | 2, 3 | apps/fgos/src/main.rs, apps/fgos/src/wiring/mod.rs, apps/fgos/src/wiring/outside_text.rs, apps/fgos/src/wiring/init.rs, apps/fgos/src/wiring/doctor/packaging.rs, apps/fgos/tests/outside_text.rs, packages/distribution/contracts/doctor-registry.v1.json, packages/distribution/rust/tests/goldens/doctor-base-release.json, packages/git/contracts/mutation-census.v1.json, src/setup/instruction-projections.mjs, test/setup/instruction-projections.test.mjs | 3 | ready |
-| 5 | [The composer places outside units; start table](phase-05-compose-places-outside-units.md) | 2 | packages/agent-start-context/rust/**, packages/agent-start-context/goldens/**, apps/fgos/src/wiring/start_context.rs, apps/fgos/tests/start_context.rs | 3 | ready |
-| 6 | [Setup relabels a changed digest through the run door](phase-06-setup-relabel.md) | 2, 4 | apps/fgos/src/wiring/outside_text.rs, apps/fgos/src/wiring/outside_text/**, apps/fgos/tests/outside_relabel.rs | 4 | ready |
-| 7 | [Read-only check at session start and before land](phase-07-check-between-setups.md) | 4 | apps/fgos/src/wiring/session_rotation_hook.rs, apps/fgos/src/wiring/supervision.rs, apps/fgos/tests/outside_text.rs | 4 | ready |
-| 8 | [Hold this repository's outside text, label it, integrate and gate](phase-08-hold-label-integrate.md) | 1, 2, 3, 4, 5, 6, 7 | AGENTS.md, CLAUDE.md, .fgos/instructions/outside/**, .fgos/instructions/effective/**, changelog.d/261201-1234-outside-tool-instructions-held-and-selected.md, plans/261201-1234-outside-tool-instructions-held-and-selected/reports/** | 5 | ready |
+| 1 | [Specs, contracts and the reversed scope decision](phase-01-specs-and-contracts.md) | - | docs/platform/agent-context-engine/spec.md, docs/platform/agent-start-context/spec.md, docs/platform/packaging-distribution/spec.md, docs/platform/coexistence/spec.md, packages/agent-context-engine/contracts/**, packages/agent-start-context/contracts/**, packages/distribution/contracts/instruction-readers.v1.json, packages/distribution/contracts/outside-tools.v1.json, packages/component-authority/model/contracts.yaml, `apps/fgos/src/wiring/authority_model_dir.rs`, `apps/fgos/tests/authority_check.rs`, `docs/platform/architecture-map.md`, `docs/platform/system-overview/spec.md` | 1 | parked |
+| 2 | [ACE holds outside units: store, label door, compile with origin](phase-02-ace-held-units-and-labels.md) | 1 | packages/agent-context-engine/rust/**, apps/fgos/src/wiring/context_engine.rs, apps/fgos/src/wiring/context_engine/**, apps/fgos/tests/context_engine.rs | 2 | parked |
+| 3 | [Scan and cut outside text for any tool](phase-03-scan-and-cut.md) | 1 | packages/distribution/rust/src/outside_text.rs, packages/distribution/rust/src/lib.rs, packages/distribution/rust/tests/outside_text.rs | 2 | parked |
+| 4 | [Capture route, setup steps and doctor pointer](phase-04-capture-route-and-setup.md) | 2, 3 | apps/fgos/src/main.rs, apps/fgos/src/wiring/mod.rs, apps/fgos/src/wiring/outside_text.rs, apps/fgos/src/wiring/init.rs, apps/fgos/src/wiring/doctor/packaging.rs, apps/fgos/tests/outside_text.rs, packages/distribution/contracts/doctor-registry.v1.json, packages/distribution/rust/tests/goldens/doctor-base-release.json, packages/git/contracts/mutation-census.v1.json, src/setup/instruction-projections.mjs, test/setup/instruction-projections.test.mjs | 3 | parked |
+| 5 | [The composer places outside units; start table](phase-05-compose-places-outside-units.md) | 2 | packages/agent-start-context/rust/**, packages/agent-start-context/goldens/**, apps/fgos/src/wiring/start_context.rs, apps/fgos/tests/start_context.rs | 3 | parked |
+| 6 | [Setup relabels a changed digest through the run door](phase-06-setup-relabel.md) | 2, 4 | apps/fgos/src/wiring/outside_text.rs, apps/fgos/src/wiring/outside_text/**, apps/fgos/tests/outside_relabel.rs | 4 | parked |
+| 7 | [Read-only check at session start and before land](phase-07-check-between-setups.md) | 4 | apps/fgos/src/wiring/session_rotation_hook.rs, apps/fgos/src/wiring/supervision.rs, apps/fgos/tests/outside_text.rs | 4 | parked |
+| 8 | [Hold this repository's outside text, label it, integrate and gate](phase-08-hold-label-integrate.md) | 1, 2, 3, 4, 5, 6, 7 | AGENTS.md, CLAUDE.md, .fgos/instructions/outside/**, .fgos/instructions/effective/**, changelog.d/261201-1234-outside-tool-instructions-held-and-selected.md, plans/261201-1234-outside-tool-instructions-held-and-selected/reports/** | 5 | parked |
 
 Phases 2 and 3 share no file and run at once: ACE's held store and the distribution scan meet only in phase 4's host
 wiring, so neither crate depends on the other (ACE ← ASC ← packaging-distribution stays as it is). Phase 5 needs only

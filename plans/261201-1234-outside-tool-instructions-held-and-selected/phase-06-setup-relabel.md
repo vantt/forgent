@@ -1,5 +1,7 @@
 # Phase 6: Setup relabels a changed digest through the run door
 
+Parked: owner answer q-bymeisyqf3, this plan is run by fg-server, not fg-server2, so its lead here was stopped; lifts: secretary
+
 Capability: `code:implement`. Wave 4, after phases 2 and 4. Runs beside phase 7.
 
 Written in Rust, inside the host's outside-text route. The guard of plan `261201-1155-no-new-node-files-guard`

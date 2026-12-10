@@ -1,5 +1,7 @@
 # Phase 1: Specs, contracts and the reversed scope decision
 
+Parked: owner answer q-bymeisyqf3, this plan is run by fg-server, not fg-server2, so its lead here was stopped; lifts: secretary
+
 Capability: `docs:write`. Wave 1.
 
 ## Inputs
