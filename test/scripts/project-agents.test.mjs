@@ -26,7 +26,7 @@ const VALID_YAML = `
 name: test-agent
 version: 0.1.0
 description: A test agent.
-role: Test Role
+summary: Test Role
 persona:
   voice: Direct
   style: Terse
@@ -64,8 +64,8 @@ test('each forbidden platform name (claude/codex/anthropic) is refused, case-ins
 });
 
 test('a missing required field is refused, not silently defaulted', () => {
-  const missingRole = VALID_YAML.replace('role: Test Role\n', '');
-  assert.throws(() => checkAgentDefinition('test-agent', missingRole), AgentDefinitionError);
+  const missingSummary = VALID_YAML.replace('summary: Test Role\n', '');
+  assert.throws(() => checkAgentDefinition('test-agent', missingSummary), AgentDefinitionError);
 });
 
 test('an empty tool-scope is refused -- an agent-type with no declared tools is a config error, not an implicit deny-all', () => {

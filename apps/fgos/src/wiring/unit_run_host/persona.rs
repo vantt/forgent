@@ -359,7 +359,7 @@ pub fn persona_lookup(
         can_decide: text_list(section("decision_boundary").and_then(|b| b.get("can_decide"))),
         must_escalate: text_list(section("decision_boundary").and_then(|b| b.get("must_escalate"))),
         on_wake: scalar_text(data.get("on_wake")),
-        role: scalar_text(data.get("role")),
+        summary: scalar_text(data.get("summary")),
         tools: text_list(data.get("tool-scope")),
         source,
     })
