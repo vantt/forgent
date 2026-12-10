@@ -116,6 +116,10 @@ export const FGOS_WRITE_WITNESS_PATH = path.join(REPO_ROOT, 'scripts', 'lib', 'f
 export const FGOS_WRITE_WITNESS_LOG_ENV = 'FGOS_TEST_FGOS_WRITE_WITNESS_LOG';
 export const FGOS_WRITE_WITNESS_DIR_ENV = 'FGOS_TEST_FGOS_WRITE_WITNESS_DIR';
 export const CASE_COUNT_LOG_ENV = 'FGOS_TEST_CASE_COUNT_LOG';
+// Set FGOS_TEST_DEP_RECORD_TO=<file> to have every test file's processes record the repository paths they touch
+// (scripts/lib/test-dep-recorder.mjs) into that JSONL; scripts/lib/test-deps.mjs builds the dependency map from it.
+export const DEP_RECORD_ENV = 'FGOS_TEST_DEP_RECORD_TO';
+export const TEST_DEP_RECORDER_PATH = path.join(REPO_ROOT, 'scripts', 'lib', 'test-dep-recorder.mjs');
 const CASE_REPORTER_PATH = fileURLToPath(import.meta.url);
 
 /**
@@ -250,14 +254,16 @@ export function cappedRunCommand(execPath, argv, { systemdRun = null, percent = 
   return [systemdRun, ['--user', '--scope', '--collect', '--quiet', `--unit=${unit}`, '-p', 'OOMPolicy=continue', '-p', `MemoryMax=${percent}%`, '--expand-environment=no', '--', execPath, ...argv]];
 }
 
-export function buildTestArgv(files, forwardedArgs = []) {
+export function buildTestArgv(files, forwardedArgs = [], { recordDeps = false } = {}) {
   // The guard is preloaded into every test file's process: a `git config` write that would land in
   // this checkout's own repository is refused there, before it can rewrite the owner's identity.
   // The spy records every `git` or hook spawn product code (src, bin, scripts) starts (one-door gate).
   // The witness records which `.fgos` paths the test processes write, so the leak check judges only those.
   // Our reporter stands in for Node's default one; a reporter the caller forwards keeps the run as asked.
   const reporter = forwardedArgs.some((arg) => arg.startsWith('--test-reporter')) ? [] : [`--test-reporter=${pathToFileURL(CASE_REPORTER_PATH).href}`];
-  return ['--test', ...reporter, `--import=${pathToFileURL(GIT_CONFIG_GUARD_PATH).href}`, `--import=${pathToFileURL(GIT_SPAWN_SPY_PATH).href}`, `--import=${pathToFileURL(FGOS_WRITE_WITNESS_PATH).href}`, ...forwardedArgs, ...files];
+  // The dependency recorder loads first, so it wraps child_process beneath the spawn spy and the spy still sees the real caller.
+  const recorder = recordDeps ? [`--import=${pathToFileURL(TEST_DEP_RECORDER_PATH).href}`] : [];
+  return ['--test', ...reporter, ...recorder, `--import=${pathToFileURL(GIT_CONFIG_GUARD_PATH).href}`, `--import=${pathToFileURL(GIT_SPAWN_SPY_PATH).href}`, `--import=${pathToFileURL(FGOS_WRITE_WITNESS_PATH).href}`, ...forwardedArgs, ...files];
 }
 
 /** The product Git/hook spawns the spy recorded during a run, one entry per distinct site. */
@@ -838,7 +844,12 @@ export function runSelectedTests(files, {
     } else {
       const started = Date.now();
       const cpuBefore = waitedCpuSeconds();
-      const [command, commandArgs] = cappedRunCommand(execPath, buildTestArgv(relFiles, forwardedArgs), { systemdRun: runner, percent });
+      const recordDeps = Boolean(env[DEP_RECORD_ENV]);
+      if (recordDeps) {
+        childEnv.FGOS_TEST_DEP_LOG = path.resolve(env[DEP_RECORD_ENV]);
+        childEnv.FGOS_TEST_DEP_ROOT = cwd;
+      }
+      const [command, commandArgs] = cappedRunCommand(execPath, buildTestArgv(relFiles, forwardedArgs, { recordDeps }), { systemdRun: runner, percent });
       const spawnResult = spawn(command, commandArgs, { cwd, env: childEnv, stdio });
       const cpuAfter = waitedCpuSeconds();
       spawned = true;

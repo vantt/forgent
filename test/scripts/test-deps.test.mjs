@@ -1,0 +1,163 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { pathToFileURL } from 'node:url';
+import { affectedCrates } from '../../scripts/test-affected.mjs';
+import { buildDepMap, changedCrateDirs, importerGraph, normalizeDep, readDepMap, readRecords, selectAffected, withImporters } from '../../scripts/lib/test-deps.mjs';
+
+const RECORDER = path.resolve('scripts/lib/test-dep-recorder.mjs');
+
+const mapOf = (tests) => ({ version: 1, sha: 'abc', tests });
+// What `readDepMap` hands back for a stored map: every test's paths spelled out.
+const readFromMap = (stored) => Object.fromEntries(Object.entries(stored.tests).map(([test, ids]) => [test, ids.map((i) => stored.paths[i])]));
+const change = (p, status = 'M') => ({ path: p, status, source: 'committed' });
+
+test('a run-produced path is no dependency and a built artifact becomes a dependency on the cargo package that builds it', () => {
+  assert.equal(normalizeDep('.fgos/runtime/tmp/x'), null);
+  assert.equal(normalizeDep('.fgos/runtime/git-addon/h1/h2/fgos'), 'rust:fgos');
+  assert.equal(normalizeDep('.fgos/runtime/git-addon/h1/h2/fgos.node'), 'rust:fgos-node-addon');
+  assert.equal(normalizeDep('.fgos/runtime/git-addon/h1/h2/manifest.json'), null);
+  assert.equal(normalizeDep('target/debug/libfgos_node_addon.so'), 'rust:fgos-node-addon');
+  assert.equal(normalizeDep('rust:bin:fgctl'), 'rust:fgctl');
+  assert.equal(normalizeDep('cmd:cargo'), 'rust:workspace');
+  assert.equal(normalizeDep('src/a.mjs'), 'src/a.mjs');
+});
+
+test('records of one test file from several processes merge into one sorted dependency list that includes the file itself', () => {
+  const map = buildDepMap([
+    { owner: 'test/a.test.mjs', deps: ['src/b.mjs', 'src/a.mjs'] },
+    { owner: 'test/a.test.mjs', deps: ['src/c.mjs', '.fgos/runtime/x'] },
+    { owner: 'test/b.test.mjs', deps: [] },
+    { nonsense: true },
+  ], { sha: 's1' });
+  assert.deepEqual(readFromMap(map)['test/a.test.mjs'], ['src/a.mjs', 'src/b.mjs', 'src/c.mjs', 'test/a.test.mjs']);
+  assert.deepEqual(Object.keys(map.tests), ['test/a.test.mjs', 'test/b.test.mjs']);
+  assert.equal(map.sha, 's1');
+});
+
+test('a change selects exactly the tests whose recorded dependencies it touches, and says why', () => {
+  const map = mapOf({
+    'test/a.test.mjs': ['src/a.mjs', 'test/a.test.mjs'],
+    'test/b.test.mjs': ['src/b.mjs', 'test/b.test.mjs'],
+    'test/c.test.mjs': ['core/skills/', 'test/c.test.mjs'],
+  });
+  const allTests = Object.keys(map.tests);
+  const one = selectAffected({ map, changes: [change('src/a.mjs')], allTests });
+  assert.deepEqual(one.selected, ['test/a.test.mjs']);
+  assert.match(one.reasons['test/a.test.mjs'], /src\/a\.mjs/);
+  assert.equal(one.untouched, 2);
+  const dir = selectAffected({ map, changes: [change('core/skills/new/SKILL.md', 'A')], allTests });
+  assert.deepEqual(dir.selected, ['test/c.test.mjs'], 'a file created inside a directory a test listed reaches that test');
+  assert.deepEqual(selectAffected({ map, changes: [change('docs/readme.md')], allTests }).selected, [], 'a path no test reads selects nothing');
+});
+
+test('a changed test file and a test the map has never seen are always selected', () => {
+  const map = mapOf({ 'test/a.test.mjs': ['src/a.mjs', 'test/a.test.mjs'] });
+  const out = selectAffected({ map, changes: [change('test/a.test.mjs')], allTests: ['test/a.test.mjs', 'test/new.test.mjs'] });
+  assert.deepEqual(out.selected, ['test/a.test.mjs', 'test/new.test.mjs']);
+  assert.deepEqual(out.unmapped, ['test/new.test.mjs']);
+});
+
+test('a Rust change selects only the tests that use an artifact built from a touched crate', () => {
+  const map = mapOf({
+    'test/host.test.mjs': ['rust:fgos', 'test/host.test.mjs'],
+    'test/addon.test.mjs': ['rust:fgos-node-addon', 'test/addon.test.mjs'],
+    'test/cargo.test.mjs': ['rust:workspace', 'test/cargo.test.mjs'],
+    'test/pure.test.mjs': ['src/a.mjs', 'test/pure.test.mjs'],
+  });
+  const allTests = Object.keys(map.tests);
+  const sel = (rustCrates, changes = [change('packages/x/src/lib.rs')]) => selectAffected({ map, changes, allTests, rustCrates }).selected;
+  assert.deepEqual(sel(['fgos']), ['test/host.test.mjs', 'test/cargo.test.mjs'], 'a change reaching only the host skips the addon tests');
+  assert.deepEqual(sel(['fgos-node-addon']), ['test/addon.test.mjs', 'test/cargo.test.mjs']);
+  assert.deepEqual(sel(['unrelated']), ['test/cargo.test.mjs'], 'a test that builds with cargo reruns on any Rust change');
+  assert.deepEqual(sel([], [change('src/a.mjs')]), ['test/pure.test.mjs'], 'no Rust change selects no Rust test');
+  assert.deepEqual(sel(null, [change('Cargo.lock')]), ['test/host.test.mjs', 'test/addon.test.mjs', 'test/cargo.test.mjs'], 'the whole workspace reaches every Rust user');
+});
+
+test('a crate change reaches the crates that link it into their artifact, and the crates whose tests link it', () => {
+  const crates = [
+    { name: 'base', dir: 'packages/base', deps: [], devDeps: [] },
+    { name: 'mid', dir: 'packages/mid', deps: ['base'], devDeps: [] },
+    { name: 'app', dir: 'apps/app', deps: ['mid'], devDeps: [] },
+    { name: 'other', dir: 'packages/other', deps: [], devDeps: [] },
+    { name: 'harness', dir: 'packages/harness', deps: [], devDeps: ['mid'] },
+    { name: 'user-of-harness', dir: 'packages/user', deps: ['harness'], devDeps: [] },
+  ];
+  assert.deepEqual(affectedCrates(['packages/base/src/lib.rs'], crates), {
+    artifacts: ['app', 'base', 'mid'],
+    tests: ['app', 'base', 'harness', 'mid'],
+  }, 'a dev-dependency adds its crate to the tests to run, not to the artifacts, and does not spread further');
+  assert.deepEqual(affectedCrates(['packages/other/Cargo.toml'], crates), { artifacts: ['other'], tests: ['other'] });
+  assert.equal(affectedCrates(['Cargo.lock'], crates), null);
+  assert.equal(changedCrateDirs(['packages/unknown/src/x.rs'], ['packages/base']), null, 'a Rust path owned by no known crate widens to the workspace');
+  assert.deepEqual(changedCrateDirs(['packages/base/contracts/c.json'], ['packages/base/rust', 'packages/other/rust']), ['packages/base/rust'], 'a contract beside a crate belongs to that package');
+  assert.deepEqual(affectedCrates(['src/a.mjs'], crates), { artifacts: [], tests: [] });
+});
+
+test('a changed module also reaches the files that import it, directly or through others, by the current import graph', () => {
+  const sources = {
+    'src/leaf.mjs': 'export const x = 1;\n',
+    'src/mid.mjs': "import { x } from './leaf.mjs';\nexport const y = x;\n",
+    'src/top.mjs': "import('./mid');\n",
+    'src/dir/index.mjs': "export * from '../leaf.mjs';\n",
+    'src/consumer.mjs': "import './dir';\nconst fs = require('./absent.cjs');\n",
+    'src/unrelated.mjs': 'export const z = 3;\n',
+  };
+  const files = Object.keys(sources);
+  const graph = importerGraph('/nowhere', files, (rel) => sources[rel]);
+  assert.deepEqual(withImporters(['src/leaf.mjs'], graph).sort(), ['src/consumer.mjs', 'src/dir/index.mjs', 'src/leaf.mjs', 'src/mid.mjs', 'src/top.mjs']);
+  assert.deepEqual(withImporters(['src/unrelated.mjs'], graph), ['src/unrelated.mjs']);
+});
+
+test('a missing or foreign dependency map is reported, never read as an empty selection', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'test-deps-'));
+  try {
+    assert.match(readDepMap(path.join(dir, 'absent.json')).error, /no readable dependency map/);
+    fs.writeFileSync(path.join(dir, 'old.json'), '{"version":0,"tests":{}}');
+    assert.match(readDepMap(path.join(dir, 'old.json')).error, /not a version 1/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('the recorder writes the repository files a test process loads, reads, lists and starts, and nothing outside the root', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'test-dep-recorder-'));
+  try {
+    fs.mkdirSync(path.join(dir, 'lib'));
+    fs.mkdirSync(path.join(dir, 'data'));
+    fs.writeFileSync(path.join(dir, 'lib', 'helper.mjs'), 'export const h = 1;\n');
+    fs.writeFileSync(path.join(dir, 'data', 'note.txt'), 'n');
+    fs.writeFileSync(path.join(dir, 'data', 'listed.txt'), 'l');
+    fs.writeFileSync(path.join(dir, 'tool.mjs'), 'process.exit(0);\n');
+    fs.writeFileSync(path.join(dir, 'x.test.mjs'), [
+      "import fs from 'node:fs';",
+      "import { spawnSync } from 'node:child_process';",
+      "import './lib/helper.mjs';",
+      "fs.readFileSync(new URL('./data/note.txt', import.meta.url));",
+      "fs.readdirSync(new URL('./data/', import.meta.url).pathname.replace(/\\/$/, ''));",
+      "fs.existsSync(new URL('./absent.json', import.meta.url));",
+      "fs.readFileSync('/etc/hostname');",
+      "spawnSync(process.execPath, [new URL('./tool.mjs', import.meta.url).pathname]);",
+      '',
+    ].join('\n'));
+    const log = path.join(dir, 'deps.jsonl');
+    const run = spawnSync(process.execPath, [`--import=${pathToFileURL(RECORDER).href}`, path.join(dir, 'x.test.mjs')], {
+      // Without the outer run's own recorder state: this process is a fresh test file, not a child of the one running here.
+      cwd: dir, encoding: 'utf8', env: { ...process.env, NODE_OPTIONS: '', FGOS_TEST_DEP_OWNER: '', FGOS_TEST_DEP_LOG: log, FGOS_TEST_DEP_ROOT: dir },
+    });
+    assert.equal(run.status, 0, run.stderr);
+    const deps = readFromMap(buildDepMap(readRecords(log)))['x.test.mjs'];
+    assert.ok(deps, 'the record is owned by the test file');
+    for (const expected of ['lib/helper.mjs', 'data/note.txt', 'data/', 'absent.json', 'tool.mjs', 'x.test.mjs']) {
+      assert.ok(deps.includes(expected), `${expected} recorded in ${JSON.stringify(deps)}`);
+    }
+    assert.ok(deps.every((d) => !d.startsWith('/') && !d.startsWith('..')), 'a path outside the root is never recorded');
+    const child = readRecords(log).filter((r) => r.owner === 'x.test.mjs');
+    assert.ok(child.length >= 2, 'the child process the test started records under the same test file');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
