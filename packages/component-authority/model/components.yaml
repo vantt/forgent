@@ -714,10 +714,12 @@
     - "structured item facts as Event Store events"
     - "the `fgos backlog` door and the item view and its queries"
     - "related refs, context refs, document refs"
-    - "questions, human gates"
+    - "human gates on an item"
+    - "plan and discussion claim facts and the `fgos backlog claim` verb"
+    - "the frozen Work store (read-only until the item-record plans delete it)"
   mustNotOwn:
-    - claim and return lifecycle
-    - lifecycle verbs and the retired Work item store
+    - "Work's frozen runner claim and return"
+    - Work lifecycle verbs
     - unit execution
     - assignment membership
     - git merge and worktree mutation

@@ -817,15 +817,6 @@ test('merge next merges the single ready item through approve, and the item reac
   assert.equal(stateView(cwd).work.solo.status, 'delivered');
 });
 
-test('merge next picks the higher-ranked (mvp goalTier) item first when two are ready', async () => {
-  const cwd = tmpCwdFast();
-  addItem(cwd, 'plain');
-  addItem(cwd, 'important', { goalTier: 'mvp' });
-  for (const id of ['plain', 'important']) assert.equal(moveOk(cwd, id, 'awaiting-approval').status, 0);
-
-  assert.equal((await next(cwd)).picked, 'important', 'the mvp-goalTier item outranks the plain one per rankImpact');
-});
-
 // The picker SKIPS a provably Iron-Law-required candidate instead of
 // returning it as "picked" and merging nothing -- classifyIronLaw is pure,
 // so this is decided before any merge is attempted. A SOLE ready item that

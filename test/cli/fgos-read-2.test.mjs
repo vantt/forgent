@@ -103,8 +103,9 @@ test('goal is retired: the verb is unknown and nothing is written (the goal list
   const before = eventLines(cwd).length;
   for (const args of [['goal', 'show'], ['goal', 'set', 'any-id']]) {
     const result = run(cwd, args);
-    assert.notEqual(result.status, 0);
-    assert.match(result.stderr + result.stdout, /unknown|not a command|no such/i);
+    assert.equal(result.status, 4);
+    assert.equal(result.stdout, '');
+    assert.match(result.stderr, /unknown verb "goal"/);
   }
   assert.equal(eventLines(cwd).length, before);
 });

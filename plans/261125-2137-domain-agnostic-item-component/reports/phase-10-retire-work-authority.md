@@ -83,3 +83,14 @@ The plan assigns this host step to the lead (`fgos supervisor raise --kind coord
 - (b) store-declaration-vectors.json: removed the two goal rows. envelope/version.json: goal removed from the verb lists; regenerated via writeVectors in test/rust-host/generate-vectors.mjs (projects the live registry), so compact_hash_input, data_hash and envelope_bytes agree. No other envelope vector changed.
 - (c) components.yaml row work-item: dropped aliases "vòng đời công việc" and "Work Lifecycle Engine"; owns now lists identity/status/stage, structured item facts as Event Store events, the fgos backlog door and view/queries, refs, questions/human gates; claim and return lifecycle plus lifecycle verbs and the retired Work item store moved to mustNotOwn. fgos authority render not run, as instructed.
 - Tests: node scripts/run-tests.mjs test/cli/fgos-manifest.test.mjs test/rust-host/envelope-contract.test.mjs test/state/work.test.mjs: 170 pass, 0 fail, including "store declarations resolve every shared vector row" and the envelope drift guard. Not run: test/architecture.test.mjs, so the components.yaml edit is not checked against it.
+
+## Third unit
+
+Review fixes, all accepted by the lead.
+
+- B1: ran `node scripts/export-command-selectors.mjs`; command-routes.json and command-manifest.json regenerated; `--check` is clean. test/rust-host/command-routes.test.mjs and test/cli/fgos-post-merge-2.test.mjs pass.
+- S1/S2/S3: work-item row in components.yaml. `claim and return lifecycle` left mustNotOwn (now `Work's frozen runner claim and return` plus `Work lifecycle verbs`); owns gains the plan/discussion claim facts with the `fgos backlog claim` verb, and `the frozen Work store (read-only until the item-record plans delete it)` (the contradicting mustNotOwn entry is gone); `questions, human gates` became `human gates on an item`. Authority views not rendered (the land does it).
+- S5: retired the merge-next test that proved the removed goalTier ranking (behaviour removed) in test/direct/fgos-merge.test.mjs; dropped goalTier fixtures in test/direct/fgos-edit.test.mjs (3 places).
+- N1: test/cli/fgos-read-2.test.mjs 'goal is retired' asserts exit 4, empty stdout and `unknown verb "goal"`.
+- N3: removed the unread `goal_tier` field and goalTier fixture lines in packages/herdr-fgos-common/rust/src/fgos.rs; `cargo test -p herdr-fgos-common` 26 passed, cargo fmt run.
+- Proof: node --test over the five test files above: 128 pass, 0 fail.

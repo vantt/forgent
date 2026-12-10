@@ -438,11 +438,11 @@ test('generateVerifyFromChildren and generateVerifyFromTargets generate jq comma
   );
 
   addTestWork(dir, 'target-1');
-  addTestWork(dir, 'mvp-x', { goalTier: 'mvp', targets: ['target-1'] });
+  addTestWork(dir, 'mvp-x', { targets: ['target-1'] });
   const targetVerify = generateVerifyFromTargets(dir, 'mvp-x', { cwd, repoRoot: cwd });
   assert.match(targetVerify, /target-1/);
 
-  addTestWork(dir, 'targetless-mvp', { goalTier: 'mvp' });
+  addTestWork(dir, 'targetless-mvp');
   assert.throws(
     () => generateVerifyFromTargets(dir, 'targetless-mvp', { cwd, repoRoot: cwd }),
     /no targets/i,
@@ -490,7 +490,7 @@ test('edit --verify-from-children/--verify-from-targets run from a linked worktr
   addTestWork(dir, 'parent-x');
   addTestWork(dir, 'child-1', { parent: 'parent-x' });
   addTestWork(dir, 'target-1');
-  addTestWork(dir, 'mvp-x', { goalTier: 'mvp', targets: ['target-1'] });
+  addTestWork(dir, 'mvp-x', { targets: ['target-1'] });
 
   for (const [id, flags] of [['parent-x', { 'verify-from-children': true }], ['mvp-x', { 'verify-from-targets': true }]]) {
     const { verify } = parseEditFlags(flags, { id, dir, cwd: worktreePath });
