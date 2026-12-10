@@ -62,6 +62,9 @@ footprint:
   - test/workflow/definition.test.mjs
   - package.json
   - packages/git/contracts/mutation-census.v1.json
+  - test/event-store/verbs.test.mjs
+  - test/intake/discovery.test.mjs
+  - src/intake/discovery.mjs
 base: 77f620ae5125a9abd3c40a7b9f8218560fa8ce5a
 source:
   - plans/discussions/ds-3in4yb5thk-work-item-record/DISCUSSION.md
@@ -299,11 +302,11 @@ Numbers follow the discussion's exit block (3, 4, 5 moved to sets B and C).
 | 3 | [Layer b/c in the domain registry; statusLabels retired](phase-03-registry-status-layers.md) | - | domains/coding/registry.yaml, domains/coding/compiled.json, domains/marketing/**, src/state/domain-registry.mjs, src/state/store.mjs, src/state/frontier.mjs, src/state/work.mjs, packages/herdr-fgos-common/rust/src/fgos.rs, test/state/domain-registry.test.mjs, test/state/status-category.test.mjs, test/e2e/fixture-marketing-domain.test.mjs, `src/workflow/definition.mjs`, `domains/coding/workflows/feature.yaml`, `domains/coding/workflows/bugfix.yaml`, `test/workflow/definition.test.mjs`, `package.json`, `packages/git/contracts/mutation-census.v1.json` | 3 | done |
 | 4 | [Record contracts v2](phase-04-record-contracts.md) | 1, 3 | packages/work-item/contracts/**, packages/portfolio/**, packages/component-authority/model/contracts.yaml | 4 | done |
 | 5 | [Core crate: facts, transitions, stages, mapping, checks, fold](phase-05-core-crate.md) | 4 | packages/work-item/rust/src/lib.rs, packages/work-item/rust/src/model/**, packages/work-item/rust/Cargo.toml, packages/work-item/rust/tests/model/**, Cargo.toml, Cargo.lock | 5 | done |
-| 6 | [Queries over the view](phase-06-queries.md) | 5 | packages/work-item/rust/src/query/**, packages/work-item/rust/tests/query/**, packages/work-item/rust/benches/** | 6 | ready |
-| 7 | [Render and reverse-load diff](phase-07-render-and-diff.md) | 5 | packages/work-item/rust/src/render/**, packages/work-item/rust/tests/render/** | 6 | ready |
+| 6 | [Queries over the view](phase-06-queries.md) | 5 | packages/work-item/rust/src/query/**, packages/work-item/rust/tests/query/**, packages/work-item/rust/benches/** | 6 | done |
+| 7 | [Render and reverse-load diff](phase-07-render-and-diff.md) | 5 | packages/work-item/rust/src/render/**, packages/work-item/rust/tests/render/** | 6 | done |
 | 8 | [The grown fgos backlog door](phase-08-backlog-door.md) | 6, 7 | apps/fgos/**, packages/host-runtime/contracts/command-manifest.json, packages/supervision/rust/src/pending.rs | 7 | ready |
 | 9 | [Checkpoint render, pending rows and reverse load at land](phase-09-land-render-and-reverse-load.md) | 8 | packages/supervision/rust/src/land.rs, packages/supervision/rust/tests/land.rs, apps/fgos/src/wiring/session_write_publish.rs, apps/fgos/tests/session_write_publish.rs, packages/convention/contracts/** | 8 | ready |
-| 10 | [Retire Work's item authority and goal verbs](phase-10-retire-work-authority.md) | 8 | src/state/**, src/cli/command-registry.mjs, bin/fgos.mjs, test/state/**, test/cli/**, test/e2e/**, test/node-files-baseline.txt, core/skills/_shared/owner-communication.md, changelog.d/261205-work-goal-and-item-verbs-retired.md | 8 | ready |
+| 10 | [Retire Work's item authority and goal verbs](phase-10-retire-work-authority.md) | 8 | src/state/**, src/cli/command-registry.mjs, bin/fgos.mjs, test/state/**, test/cli/**, test/e2e/**, test/node-files-baseline.txt, core/skills/_shared/owner-communication.md, changelog.d/261205-work-goal-and-item-verbs-retired.md, `test/event-store/verbs.test.mjs`, `test/intake/discovery.test.mjs`, `src/intake/discovery.mjs` | 8 | ready |
 | 11 | [Heads record their own facts](phase-11-holders-record-facts.md) | 8, 17 | core/skills/**, domains/coding/skills/**, core/instructions/writes-to-main.md, AGENTS.md, .fgos/instructions/**, packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/**, src/session-host/head-grants.mjs, test/session-host/**, .agents/skills/**, plugins/fgOS/skills/**, .claude/skills/** | 11 | ready |
 | 12 | [Integration kit: schema and guide block](phase-12-integration-kit.md) | 8 | packages/work-item/contracts/backlog-door.v1.json, core/instructions/work-item-door.md, core/instructions/index.yaml, AGENTS.md, .fgos/instructions/** | 8 | ready |
 | 13 | [Initial load and the 298 frozen items](phase-13-initial-load-and-frozen-import.md) | 9, 10 | plans/backlog/**, plans/261125-2137-domain-agnostic-item-component/reports/frozen-work-triage.md | 9 | ready |
