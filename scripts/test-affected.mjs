@@ -17,10 +17,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { REPO_ROOT, DEFAULT_TEST_ROOT, discoverTestFiles } from './run-tests.mjs';
-import { collectChangedPaths } from './test-select.mjs';
 import { isMainModule } from './lib/is-main-module.mjs';
 import { inspectRepo, mainCheckoutRoot } from './lib/git-ports.mjs';
-import { DEP_MAP_PATH, buildDepMap, changedCrateDirs, importerGraph, isRustSource, readDepMap, readRecords, repoRelativeTests, selectAffected, withImporters } from './lib/test-deps.mjs';
+import { DEP_MAP_PATH, buildDepMap, changedCrateDirs, collectChangedPaths, importerGraph, isRustSource, readDepMap, readRecords, repoRelativeTests, selectAffected, withImporters } from './lib/test-deps.mjs';
 
 /**
  * Workspace crates as `{ name, dir, deps, devDeps }`: `dir` relative to the root, `deps` the workspace crates it links

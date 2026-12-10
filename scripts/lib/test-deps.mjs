@@ -11,6 +11,9 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { REPO_ROOT } from '../run-tests.mjs';
+import { inspectRepo } from './git-ports.mjs';
+import { inspectEntries } from '../../src/util/git-paths.mjs';
 
 const JS_FILE = /\.(mjs|js|cjs)$/;
 const SKIP_DIRS = new Set(['node_modules', 'target', '.git', '.fgos']);
@@ -188,4 +191,77 @@ export function withImporters(paths, importers) {
     }
   }
   return [...out];
+}
+
+// -- what changed ---------------------------------------------------------
+
+// Same worktree-shared-dependency symlink entries scripts/test-timing.mjs
+// already excludes (its own SYMLINKED_BUILD_ARTIFACT_ENTRIES): a worktree
+// that symlinks in node_modules/target for fast dependency reuse reports
+// them as a bare untracked path (no trailing slash, unlike a genuinely
+// untracked real directory) -- without this exclusion, EVERY selector run in
+// ANY such worktree would see a spurious "unknown" changed path and escalate
+// to full every single time, silently defeating the selector's whole purpose
+// in exactly the worktree setup this repo's own tooling encourages. Found via
+// P05 shadow evaluation.
+const SYMLINKED_BUILD_ARTIFACT_PATHS = new Set(['node_modules', 'target']);
+
+const text = (bytes) => Buffer.from(bytes).toString('utf8');
+
+/**
+ * Collects every changed path since `base` (default `main`), from four
+ * independent sources, each tagged so `--explain` can show provenance:
+ * committed (merge-base..HEAD), staged, unstaged, untracked. Renames are
+ * detected on every diff and keep BOTH old and new paths (the old path as
+ * its own row, `renameOf` pointing forward); a rename's old path is never
+ * silently dropped. Returns `{ error }` (never throws) when the base cannot
+ * be resolved -- a missing or invalid `--base` is a selection-time
+ * condition, not a crash.
+ */
+export function collectChangedPaths({ cwd = REPO_ROOT, base = 'main' } = {}) {
+  let inspect;
+  let head;
+  let mergeBase;
+  try {
+    inspect = inspectRepo(cwd);
+    head = inspect.resolveCommit({ name: 'HEAD' });
+    const baseCommit = inspect.resolveCommit({ name: base });
+    if (typeof head !== 'string' || typeof baseCommit !== 'string') throw new Error('unresolved');
+    mergeBase = inspect.compareCommits({ left: baseCommit, right: head }).mergeBase;
+    if (!mergeBase) throw new Error('no merge base');
+  } catch {
+    return { error: `invalid or unresolvable base "${base}"` };
+  }
+
+  const rows = [];
+  const tag = (list, source) => list.forEach((r) => rows.push({ ...r, source }));
+  const diff = (sides) => inspectEntries((page) => inspect.diff({ ...page, ...sides, renames: true }))
+    .map((e) => ({ status: String.fromCharCode(e.change), path: text(e.path), ...(e.from && { oldPath: text(e.from) }) }));
+
+  try {
+    tag(diff({ before: mergeBase, after: head }), 'committed');
+    tag(diff({ before: head, index: true }), 'staged');
+    tag(diff({ index: true, worktree: true }), 'unstaged');
+    tag(inspectEntries((page) => inspect.status({ ...page, untracked: 'all' }))
+      .filter((e) => e.untracked)
+      .map((e) => ({ status: 'A', path: text(e.path) }))
+      .filter((r) => !SYMLINKED_BUILD_ARTIFACT_PATHS.has(r.path)), 'untracked');
+  } catch (err) {
+    return { error: `git read failed: ${err.message}` };
+  }
+
+  // Flatten renames into two independent path entries (old + new) so
+  // downstream matching never has to special-case a two-path row; dedupe
+  // by (path, source) while keeping every distinct source label.
+  const byPathSource = new Map();
+  for (const row of rows) {
+    if (row.oldPath) {
+      const oldKey = `${row.oldPath}::${row.source}`;
+      if (!byPathSource.has(oldKey)) byPathSource.set(oldKey, { path: row.oldPath, status: 'D', source: row.source, renamedTo: row.path });
+    }
+    const key = `${row.path}::${row.source}`;
+    if (!byPathSource.has(key)) byPathSource.set(key, { path: row.path, status: row.status, source: row.source, renamedFrom: row.oldPath ?? null });
+  }
+
+  return { mergeBase, changes: Array.from(byPathSource.values()) };
 }

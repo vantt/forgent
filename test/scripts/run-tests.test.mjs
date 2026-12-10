@@ -1587,8 +1587,8 @@ test('the suite report module does not import the launcher back, or the launcher
   const launcher = path.join(REPO_ROOT, 'scripts', 'run-tests.mjs');
   const report = staticImportClosure(path.join(REPO_ROOT, 'scripts', 'test-proof-inventory.mjs'));
   assert.equal(report.has(launcher), false, 'test-proof-inventory.mjs reaches run-tests.mjs through static imports');
-  // The check sees a cycle when there is one: test-select.mjs imports the launcher directly.
-  assert.equal(staticImportClosure(path.join(REPO_ROOT, 'scripts', 'test-select.mjs')).has(launcher), true);
+  // The check sees a cycle when there is one: test-affected.mjs imports the launcher directly.
+  assert.equal(staticImportClosure(path.join(REPO_ROOT, 'scripts', 'test-affected.mjs')).has(launcher), true);
 });
 
 for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP']) {

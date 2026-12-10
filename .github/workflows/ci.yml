@@ -10,8 +10,7 @@ on:
     paths-ignore: ['plans/**']
   # Lets a branch that has no pull request run the suite by hand (`gh workflow run ci.yml --ref <branch>`).
   workflow_dispatch:
-  # release.yml runs the whole suite before it publishes. The selector jobs only tune
-  # pull-request feedback and the compare job writes issues, so a release skips them.
+  # release.yml runs the whole suite before it publishes.
   workflow_call:
     inputs:
       release-gate:
@@ -52,7 +51,7 @@ jobs:
           # sha>` to materialize a real pre-schema-3 source tree, which needs
           # that commit's object present locally -- a shallow clone only has
           # the tip, so `git archive` failed "not a tree object" on all three
-          # OSes. Full history, matching selector-plan's own checkout below.
+          # OSes. Full history.
           fetch-depth: 0
 
       - name: Install Linux test tools
@@ -169,12 +168,10 @@ jobs:
           exit "$status"
 
   # The check the rest of the workflow reads: id `test`, name `test (ubuntu-latest)`, artifact
-  # `full-results-ubuntu-latest` (compare and the base-run download use that name). `!cancelled()` runs it
+  # `full-results-ubuntu-latest`. `!cancelled()` runs it
   # after a failed shard so the failure shows here, and skips it only when the whole run is cancelled
   # (a skipped check never reads as green: the last step fails unless every shard succeeded).
   # A shard that never reported (cancelled, timed out, no artifact) fails the merge by name.
-  # `compare` reads the merged file exactly as it read the single report: its verdict on a commit equals the
-  # verdict computed from the shard reports of that commit (proved in test/scripts/test-shards.test.mjs).
   test:
     name: test (ubuntu-latest)
     needs: test-shard
@@ -240,158 +237,6 @@ jobs:
   # job needs no third-party action beyond the checkout this repo already
   # trusts. A failed install fails the step instead of letting a missing or
   # older toolchain read as a passing job.
-  selector-plan:
-    name: selector-plan
-    if: ${{ !inputs.release-gate }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    outputs:
-      decision: ${{ steps.plan.outputs.decision }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-          cache: npm
-      - run: npm install
-
-      - name: Generate plan
-        id: plan
-        run: |
-          npm run test:ownership:lint
-          npm run test:select:plan -- --base origin/main --plan-out selector-plan.json
-          DECISION=$(node -p "require('./selector-plan.json').decision")
-          echo "decision=$DECISION" >> $GITHUB_OUTPUT
-
-      - name: Upload plan
-        uses: actions/upload-artifact@v4
-        with:
-          name: selector-plan
-          path: selector-plan.json
-          retention-days: 14
-
-  related:
-    name: related
-    needs: selector-plan
-    if: needs.selector-plan.outputs.decision == 'related'
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Download plan
-        uses: actions/download-artifact@v4
-        with:
-          name: selector-plan
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-          cache: npm
-      - run: npm install
-
-      - name: Rust toolchain
-        run: |
-          rustup toolchain install
-          rustup show
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-
-      - uses: ./.github/actions/pkm-build-env
-        with:
-          pkm-read-token: ${{ secrets.PKM_READ_TOKEN }}
-      - name: Build Rust host binary for tests
-        run: cargo build --locked -p fgos
-
-      - name: Run related tests
-        id: run-tests
-        shell: bash
-        run: |
-          mkdir -p test-results
-          set +e
-          node scripts/test-select-run-plan.mjs --files-from selector-plan.json --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=test-results/related.xml
-          code=$?
-          echo "exit_code=$code" >> "$GITHUB_OUTPUT"
-          exit $code
-        env:
-          FORCE_COLOR: 1
-          NODE_V8_COVERAGE: coverage/related
-
-      - name: Write test marker
-        if: always()
-        run: node scripts/write-test-marker.mjs --type related --xml test-results/related.xml --plan selector-plan.json --exit-code "${{ steps.run-tests.outputs.exit_code }}"
-        env:
-          JOB_STATUS: ${{ job.status }}
-
-      - name: Upload related results
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: related-results
-          path: test-results/
-          retention-days: 14
-
-  compare:
-    name: compare
-    needs: [selector-plan, related, test]
-    if: ${{ always() && !inputs.release-gate }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    permissions:
-      issues: write
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-          cache: npm
-      - run: npm install
-
-      - name: Download artifacts
-        uses: actions/download-artifact@v4
-        with:
-          path: artifacts/
-
-      - name: Download base artifact
-        if: github.event_name == 'pull_request'
-        run: |
-          BASE_SHA=${{ github.event.pull_request.base.sha }}
-          RUN_ID=$(gh run list --commit $BASE_SHA --workflow CI --json databaseId --jq '.[0].databaseId' || true)
-          if [ -z "$RUN_ID" ] || [ "$RUN_ID" == "null" ]; then
-            RUN_ID=$(gh run list --branch ${{ github.event.pull_request.base.ref }} --workflow CI --status success --json databaseId --jq '.[0].databaseId' || true)
-          fi
-          if [ -n "$RUN_ID" ] && [ "$RUN_ID" != "null" ]; then
-            gh run download $RUN_ID --name full-results-ubuntu-latest --dir artifacts/base-results/test-results || echo "Failed to download base artifact"
-            if [ -f artifacts/base-results/test-results/full.xml ]; then
-              mv artifacts/base-results/test-results/full.xml artifacts/base-results/test-results/base.xml
-            fi
-          fi
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Run compare
-        run: npm run test:select:compare
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      # test:select:compare exits before writing ledger.json when the
-      # selector's own decision was 'full' (no comparison to make) -- the
-      # file only exists on a genuine 'related' run. Without this upload,
-      # every real compare ledger this repo ever produced was discarded the
-      # instant the job container tore down: promoteRules (test-select-
-      # promote.mjs) had no durable evidence to ever read, on any rule, ever.
-      - name: Upload compare ledger
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: compare-ledger-${{ github.run_id }}
-          path: ledger.json
-          if-no-files-found: ignore
-          retention-days: 90
-
   herdr-plugin:
     name: cargo test --locked (herdr-dashboard)
     runs-on: ubuntu-latest

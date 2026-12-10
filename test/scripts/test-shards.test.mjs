@@ -10,7 +10,6 @@ import { discoverTestFiles, REPO_ROOT } from '../../scripts/run-tests.mjs';
 import { readSuiteBaseline } from '../../scripts/test-proof-inventory.mjs';
 import { countXmlCases } from '../../scripts/write-test-marker.mjs';
 import { acceptedLine, mergeShards, shardManifest } from '../../scripts/merge-test-shards.mjs';
-import { runCompare } from '../../scripts/test-select-compare.mjs';
 import { checkShardSet, junitFiles, junitSeconds, junitUnattributable, measuredImbalance, mergeJunit, parseShard, partitionFiles, repoRelative, shardLoads } from '../../scripts/lib/test-shards.mjs';
 
 const MERGE_CLI = fileURLToPath(new URL('../../scripts/merge-test-shards.mjs', import.meta.url));
@@ -131,38 +130,6 @@ test('merged junit is one flat testsuites root holding every case of every shard
   assert.deepEqual([...junitFiles(merged, dir)].sort(), Object.keys(FIXTURES).sort());
   assert.throws(() => mergeJunit(['<nope/>']), /no <testsuites> root/);
   assert.equal(mergeJunit(['<testsuites/>']).includes('<testcase'), false);
-  fs.rmSync(dir, { recursive: true, force: true });
-});
-
-test('the compare job reaches the same verdict from the merged shard reports as from one unsharded report of the same run', async () => {
-  const dir = fixtureDir();
-  writeFixtures(dir);
-  const names = Object.keys(FIXTURES).sort();
-  const whole = realJunit(dir, names);
-  const merged = mergeJunit([realJunit(dir, names.slice(0, 2)), realJunit(dir, names.slice(2))]);
-  const marker = path.join(dir, 'marker.json');
-  fs.writeFileSync(marker, JSON.stringify({ completed: true, reportedCases: 5, exitCode: 1 }));
-  const verdict = async (xml) => {
-    const full = path.join(dir, `full-${xml.length}.xml`);
-    fs.writeFileSync(full, xml);
-    const { ledger } = await runCompare({
-      plan: { decision: 'related', selectedFiles: ['fails.test.mjs'], matchedRules: [], changedPaths: [] },
-      baseJunit: path.join(dir, 'absent-base.xml'),
-      fullJunitUbuntu: full,
-      fullJunitMacos: full,
-      fullJunitWindows: full,
-      relatedJunit: path.join(dir, 'absent-related.xml'),
-      fullMarkerUbuntu: marker,
-      fullMarkerMacos: marker,
-      fullMarkerWindows: marker,
-      ledgerOut: path.join(dir, 'ledger.json'),
-      noExit: true,
-    });
-    return ledger.caseResults;
-  };
-  const expected = await verdict(whole);
-  assert.ok(Object.keys(expected).includes('breaks'), 'the failing case is classified at all');
-  assert.deepEqual(await verdict(merged), expected);
   fs.rmSync(dir, { recursive: true, force: true });
 });
 

@@ -84,15 +84,7 @@ scripts/run-test-canary.mjs
 scripts/run-tests.mjs
 scripts/stress-test-files.mjs
 scripts/test-affected.mjs # reason: the door that starts scripts/run-tests.mjs on the selected files; it goes with the Node test runner until that runner itself moves
-scripts/test-ownership-lint.mjs
 scripts/test-proof-inventory.mjs
-scripts/test-select-compare.mjs
-scripts/test-select-coverage-map.mjs
-scripts/test-select.mjs
-scripts/test-select-mutate.mjs
-scripts/test-select-promote.mjs
-scripts/test-select-promote-report.mjs
-scripts/test-select-run-plan.mjs
 scripts/test-timing.mjs
 scripts/verify-fanout-overlap.mjs
 scripts/write-test-marker.mjs
