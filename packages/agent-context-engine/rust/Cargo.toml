@@ -13,6 +13,7 @@ store = ["dep:pkm-core", "dep:fgos-yaml-doc"]
 
 [dependencies]
 fgos-canonical-json = { path = "../../canonical-json/rust" }
+fgos-durable-file = { path = "../../durable-file/rust" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = { workspace = true }

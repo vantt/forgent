@@ -91,6 +91,30 @@
       "category": "corrupt",
       "phase": "read",
       "when": "A reader finds the set file is not valid JSON or does not match effective-rules.v1."
+    },
+    {
+      "code": "outside-label-invalid",
+      "category": "validation",
+      "phase": "write",
+      "when": "A submitted label does not match outside-unit.v1 labelInput: an unknown key (writer included, since the door takes the writer from the channel), a missing field, a job with a line break, a clash without clashesWith, clashesWith on another kind, a clash whose load is not off."
+    },
+    {
+      "code": "outside-label-digest-stale",
+      "category": "conflict",
+      "phase": "write",
+      "when": "A label's forDigest differs from the digest held for the unit now: the label was written for other text."
+    },
+    {
+      "code": "outside-label-clash-target-unknown",
+      "category": "precondition",
+      "phase": "write",
+      "when": "A label's clashesWith is not the id of a rule in force."
+    },
+    {
+      "code": "outside-label-standing-needs-owner",
+      "category": "validation",
+      "phase": "write",
+      "when": "A standing label (always-on, load inline, empty when:, no requiresTool) comes through the agent channel; only the owner may store one."
     }
   ]
 }

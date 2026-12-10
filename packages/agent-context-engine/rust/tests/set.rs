@@ -15,6 +15,7 @@ fn rule(id: &str) -> EffectiveRule {
         body: format!("{id} body"),
         sources: vec![format!("core/instructions/{id}.md")],
         when: Default::default(),
+        origin: None,
     }
 }
 

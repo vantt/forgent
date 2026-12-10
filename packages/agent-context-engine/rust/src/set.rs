@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
+use crate::outside::Origin;
 use crate::refusal::{Refusal, RefusalCode};
 use crate::rule::{Kind, RuleFile, Scope};
 use crate::when_keys;
@@ -31,6 +32,10 @@ pub struct EffectiveRule {
     /// Repository paths of the unit files.
     pub sources: Vec<String>,
     pub when: BTreeMap<String, Vec<String>>,
+    /// Present only on a rule compiled from a held outside unit; an fgOS rule has none, so a set with no held unit
+    /// is byte-identical to one written before outside units existed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<Origin>,
 }
 
 impl EffectiveRule {
@@ -45,6 +50,7 @@ impl EffectiveRule {
             body: file.body.clone(),
             sources: vec![file.source.clone()],
             when: file.unit.when.clone(),
+            origin: None,
         }
     }
 }
@@ -59,17 +65,22 @@ pub struct EffectiveSet {
     pub rules: Vec<EffectiveRule>,
 }
 
-/// The digest of a `rules` array, as JSON.
-pub fn digest_of(rules: &Value) -> String {
-    let canonical = fgos_canonical_json::canonical_json(rules)
-        .expect("a value parsed from JSON has no non-finite number");
+/// The sha256 of `bytes` as 64 lower-case hex characters.
+pub fn sha256_hex(bytes: &[u8]) -> String {
     let mut hasher = Sha256::new();
-    hasher.update(canonical.as_bytes());
+    hasher.update(bytes);
     hasher
         .finalize()
         .iter()
         .map(|b| format!("{b:02x}"))
         .collect()
+}
+
+/// The digest of a `rules` array, as JSON.
+pub fn digest_of(rules: &Value) -> String {
+    let canonical = fgos_canonical_json::canonical_json(rules)
+        .expect("a value parsed from JSON has no non-finite number");
+    sha256_hex(canonical.as_bytes())
 }
 
 fn malformed(message: impl Into<String>) -> Refusal {
@@ -174,7 +185,7 @@ impl EffectiveSet {
     }
 }
 
-fn is_digest(text: &str) -> bool {
+pub(crate) fn is_digest(text: &str) -> bool {
     text.len() == 64
         && text
             .bytes()

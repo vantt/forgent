@@ -19,8 +19,16 @@
 //!   set to `.fgos/instructions/effective/rules.json`. Result `{ ok, refusals, rules, digest?, path? }`; exit 1, and
 //!   nothing written, when `ok` is false.
 //!
+//! * `label [--as agent|owner] [--prompt <toolDir>/<unit>]`: the label door of the held outside units
+//!   (`.fgos/instructions/outside/`). With `--prompt` it answers `{ ok, prompt }`, the text an agent answers to label
+//!   that unit (the unit text as quoted data, the registry, the nearest in-force rules as clash candidates). Without
+//!   it the request also carries `unit` (`<toolDir>/<unit>`) and `label` (the label object), and the door validates
+//!   the label and stores it beside the unit; result `{ ok, refusals, unit, stored, kept?, label? }`, exit 1 when
+//!   refused. The writer of the stored label is the `--as` channel (default `agent`), never a field of the body.
+//!
 //! The pkm index at `.fgos/runtime/context-engine/rules.db` is a view of the unit files and is rebuilt when stale.
 
+mod label;
 mod owners;
 pub(crate) mod values;
 
@@ -29,6 +37,7 @@ use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 
 use fgos_agent_context_engine::check::Advisory;
+use fgos_agent_context_engine::outside::Writer;
 use fgos_agent_context_engine::refusal::Refusal;
 use fgos_agent_context_engine::store::{
     check_repository, compile_repository, EmbedderChoice, Nearest, SearchPaths, StorePaths, PROFILE,
@@ -55,7 +64,7 @@ pub const EXIT_INVALID_REQUEST: i32 = 65;
 pub const EXIT_FAILED: i32 = 70;
 
 /// The operations this route serves.
-pub const OPS: [&str; 2] = ["compile", "check"];
+pub const OPS: [&str; 3] = ["compile", "check", "label"];
 
 const COMPILED: &str = "instructions/effective";
 const COMPILED_FILE: &str = "rules.json";
@@ -91,11 +100,11 @@ pub fn run(args: &[String], mut input: Box<dyn BufRead>) -> (i32, Value) {
             EXIT_USAGE,
         );
     }
-    if let Some((name, _)) = parsed
-        .flags
-        .iter()
-        .find(|(name, _)| name != "protocol" && !(name == "paths" && op == "check"))
-    {
+    if let Some((name, _)) = parsed.flags.iter().find(|(name, _)| {
+        name != "protocol"
+            && !(name == "paths" && op == "check")
+            && !((name == "as" || name == "prompt") && op == "label")
+    }) {
         return error(
             op,
             "usage",
@@ -120,6 +129,23 @@ pub fn run(args: &[String], mut input: Box<dyn BufRead>) -> (i32, Value) {
                 EXIT_USAGE,
             )
         }
+    };
+    let text_flag = |name: &str| match parsed.flag(name) {
+        None => Ok(None),
+        Some(FlagValue::One(FlagScalar::Str(value))) => Ok(Some(value.clone())),
+        Some(_) => Err(format!("--{name} needs a value")),
+    };
+    let channel = match text_flag("as") {
+        Ok(None) => Writer::Agent,
+        Ok(Some(name)) => match Writer::parse(&name) {
+            Some(writer) => writer,
+            None => return error(op, "usage", "--as is agent or owner", EXIT_USAGE),
+        },
+        Err(message) => return error(op, "usage", &message, EXIT_USAGE),
+    };
+    let prompt = match text_flag("prompt") {
+        Ok(prompt) => prompt,
+        Err(message) => return error(op, "usage", &message, EXIT_USAGE),
     };
     let protocol = match parsed.flag("protocol") {
         None => None,
@@ -154,7 +180,16 @@ pub fn run(args: &[String], mut input: Box<dyn BufRead>) -> (i32, Value) {
         Ok(read) => read,
         Err(message) => return invalid(op, &message),
     };
-    match judge(op == "compile", &root, &as_of, paths.as_deref()) {
+    let judged = if op == "label" {
+        match label::run(&root, &as_of, &request, channel, prompt.as_deref()) {
+            Err(label::Failure::Invalid(message)) => return invalid(op, &message),
+            Err(label::Failure::Failed(message)) => Err(message),
+            Ok(result) => Ok(result),
+        }
+    } else {
+        judge(op == "compile", &root, &as_of, paths.as_deref())
+    };
+    match judged {
         Ok(result) => {
             let ok = result["ok"] == json!(true);
             (
@@ -239,9 +274,15 @@ fn profile_of(root: &Path) -> Result<PathBuf, String> {
     }
 }
 
-/// Checks the project's rule units and, when `write` is set and the check is clean, writes the compiled set.
-/// `units` are the paths the nearest-rule search looks at; `None` is every unit.
-fn judge(write: bool, root: &Path, as_of: &str, units: Option<&[String]>) -> Result<Value, String> {
+/// A project opened for the rule store: its root, the owners and live `when:` values read from it, and the store paths.
+struct Project {
+    owners: ModelOwners,
+    live: LiveValues,
+    fgos: PathBuf,
+    paths: StorePaths,
+}
+
+fn open_project(root: &Path) -> Result<Project, String> {
     let root = std::fs::canonicalize(root).map_err(|error| {
         format!(
             "{}: the project root cannot be read: {error}",
@@ -266,6 +307,24 @@ fn judge(write: bool, root: &Path, as_of: &str, units: Option<&[String]>) -> Res
             embedder: EmbedderChoice::Model,
         },
     };
+    Ok(Project {
+        owners,
+        live,
+        fgos,
+        paths,
+    })
+}
+
+/// Checks the project's rule units and, when `write` is set and the check is clean, writes the compiled set.
+/// `units` are the paths the nearest-rule search looks at; `None` is every unit.
+fn judge(write: bool, root: &Path, as_of: &str, units: Option<&[String]>) -> Result<Value, String> {
+    let Project {
+        owners,
+        live,
+        fgos,
+        paths,
+        ..
+    } = open_project(root)?;
     if !write {
         let scope = units.map_or(Nearest::All, Nearest::Units);
         return Ok(
