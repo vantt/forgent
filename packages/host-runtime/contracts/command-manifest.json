@@ -4080,7 +4080,7 @@
               },
               "reviewed": {
                 "type": "string",
-                "description": "Mark reviewed on this date; bare, today (UTC)."
+                "description": "Mark reviewed on this date (YYYY-MM-DD); always takes a date, a bare flag is refused."
               },
               "active": {
                 "type": "boolean",

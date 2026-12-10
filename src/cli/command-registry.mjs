@@ -1973,7 +1973,7 @@ export const COMMAND_REGISTRY = [
             'work-type': { type: 'string', description: 'The work type.' },
             ceiling: { type: 'string', description: 'The ceiling.' },
             'goal-rank': { type: 'number', description: 'The goal rank.' },
-            reviewed: { type: 'string', description: 'Mark reviewed on this date; bare, today (UTC).' },
+            reviewed: { type: 'string', description: 'Mark reviewed on this date (YYYY-MM-DD); always takes a date, a bare flag is refused.' },
             active: { type: 'boolean', description: 'Mark the item active.' },
             inactive: { type: 'boolean', description: 'Mark the item inactive.' },
             'not-before': { type: 'string', description: 'Not to start before this date.' },

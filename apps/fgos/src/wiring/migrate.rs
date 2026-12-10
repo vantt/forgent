@@ -1246,7 +1246,8 @@ pub fn migrate_portfolio(request: &MigrateRequest) -> Result<MigrateReport, Migr
         )
         .map_err(|e| MigrateError::Io(e.to_string()))?;
         report.check_errors.extend(checked.errors.iter().cloned());
-        let index = generate_backlog_index(&checked.items, &checked.discussions, &checked.plans);
+        let index = generate_backlog_index(&checked.items, &checked.discussions, &checked.plans)
+            .map_err(|e| MigrateError::Io(e.to_string()))?;
         if fs::read_to_string(&index_path).ok().as_deref() != Some(index.as_str()) {
             write_atomic(&index_path, &index)?;
             report.index_written = true;

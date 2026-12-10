@@ -32,6 +32,33 @@ impl View {
         view
     }
 
+    /// The fold of a stream the store ordered across machines: an event whose base version is not its target's
+    /// version at that point, or whose key the target already recorded, lost a race with an earlier event and is
+    /// dropped, so every machine converges on one winner. The stream is folded whole on every read: a position in
+    /// it is not an identity, since an event fetched later can sort before events already read.
+    pub fn fold_converging<I: IntoIterator<Item = (u64, Event)>>(events: I) -> Self {
+        let mut view = Self::default();
+        for (sequence, event) in events {
+            view.apply_converging(sequence, &event);
+        }
+        view
+    }
+
+    /// Applies `event` unless it lost a race (see [`Self::fold_converging`]); answers whether it was applied.
+    pub fn apply_converging(&mut self, sequence: u64, event: &Event) -> bool {
+        let target = event.target();
+        let envelope = event.envelope();
+        if envelope.base_version != self.version(target)
+            || self.key_seen(target, &envelope.idempotency_key)
+        {
+            self.sequence = self.sequence.max(sequence);
+            return false;
+        }
+        let before = self.version(target);
+        self.apply(sequence, event);
+        self.version(target) != before
+    }
+
     pub fn version(&self, target: &str) -> u64 {
         self.versions.get(target).copied().unwrap_or(0)
     }
@@ -74,7 +101,9 @@ impl View {
         };
         if touched {
             let target = event.target().to_string();
-            self.versions.insert(target.clone(), sequence);
+            // A version is the count of accepted events on the target in the store's order, never a position in
+            // the stream: every machine folding the same events computes the same versions.
+            *self.versions.entry(target.clone()).or_insert(0) += 1;
             self.keys
                 .entry(target)
                 .or_default()

@@ -7,10 +7,14 @@ use std::path::{Path, PathBuf};
 use fgos_identity::shared::EntryLog;
 use fgos_supervision::pending::PendingFileStore;
 use fgos_work_item::model::event::Event;
-use fgos_work_item::{Caller, CallerInfo, ClaimHolder, ClaimRef, DomainSpec, ItemLog, Refusal, Registry};
+use fgos_work_item::{
+    Caller, CallerInfo, ClaimHolder, ClaimRef, DomainSpec, ItemLog, Refusal, Registry,
+};
 use serde_json::Value;
 
-use super::backlog_door::{refusal_text, CompiledRegistry, Door, NewRow, SetItem, SystemClock, WriteOpts, VIEW_FILE};
+use super::backlog_door::{
+    refusal_text, CompiledRegistry, Door, NewRow, SetItem, SystemClock, WriteOpts,
+};
 use super::identity_log::{StoreLog, StoreLogDoor};
 use super::portfolio::{AddCaller, AddRefusal, DoorCall, NewBacklogRow};
 use fgos_work_item::render::render_item_over;
@@ -26,7 +30,8 @@ fn passed(refusal: fgos_identity::Refusal) -> Refusal {
 }
 
 /// The crate's log port over the clone's Event Store stream. The position of an envelope in the store's order is
-/// its sequence.
+/// only the order the door folds in: the store orders events across machines, so a position is no identity and
+/// moves when another machine's event is fetched. The door folds the whole stream on every read.
 pub struct StoreItemLog {
     log: StoreLog,
 }
@@ -37,7 +42,9 @@ impl StoreItemLog {
         let log = StoreLogDoor
             .open_store(dir, writer, STREAM)
             .map_err(passed)?
-            .ok_or_else(|| Refusal::new("event-store-unavailable").with("detail", "not in a repository"))?;
+            .ok_or_else(|| {
+                Refusal::new("event-store-unavailable").with("detail", "not in a repository")
+            })?;
         Ok(Self { log })
     }
 
@@ -53,7 +60,9 @@ impl StoreItemLog {
                 }
                 serde_json::from_value::<Event>(payload)
                     .map(|event| (at as u64 + 1, event))
-                    .map_err(|e| Refusal::new("work-item-event-unreadable").with("detail", e.to_string()))
+                    .map_err(|e| {
+                        Refusal::new("work-item-event-unreadable").with("detail", e.to_string())
+                    })
             })
             .collect()
     }
@@ -61,8 +70,9 @@ impl StoreItemLog {
 
 impl ItemLog for StoreItemLog {
     fn append(&self, event: &Event) -> Result<u64, Refusal> {
-        let mut payload = serde_json::to_value(event)
-            .map_err(|e| Refusal::new("work-item-event-unwritable").with("detail", e.to_string()))?;
+        let mut payload = serde_json::to_value(event).map_err(|e| {
+            Refusal::new("work-item-event-unwritable").with("detail", e.to_string())
+        })?;
         let kind = payload
             .as_object_mut()
             .and_then(|map| map.remove("kind"))
@@ -81,7 +91,11 @@ impl ItemLog for StoreItemLog {
     }
 
     fn read_since(&self, sequence: u64) -> Result<Vec<(u64, Event)>, Refusal> {
-        Ok(self.events()?.into_iter().filter(|(at, _)| *at > sequence).collect())
+        Ok(self
+            .events()?
+            .into_iter()
+            .filter(|(at, _)| *at > sequence)
+            .collect())
     }
 }
 
@@ -120,7 +134,9 @@ struct ProjectRegistry {
 
 impl Registry for ProjectRegistry {
     fn domain(&self, domain: &str) -> Option<DomainSpec> {
-        self.own.domain(domain).or_else(|| self.shipped.as_ref().and_then(|r| r.domain(domain)))
+        self.own
+            .domain(domain)
+            .or_else(|| self.shipped.as_ref().and_then(|r| r.domain(domain)))
     }
 }
 
@@ -132,7 +148,7 @@ pub fn record_row(
     row: &NewBacklogRow,
     caller: &AddCaller,
 ) -> Result<Value, AddRefusal> {
-    with_door(root, payload_root, caller, |door| {
+    with_door(root, payload_root, caller, true, |door| {
         door.add(
             &NewRow {
                 id: row.id.clone(),
@@ -149,15 +165,50 @@ pub fn record_row(
     })
 }
 
+/// How long a write waits for another session's write to finish.
+const WRITE_WAIT_MS: u64 = 10_000;
+
+/// Holds the machine's holder-lock door for one write: the read, the checks and the append of a write run as one
+/// critical section, so two sessions on this machine never both pass the same base-version or key check. (The
+/// fold settles the same race across machines.) Taken through the registry's `LockScope`, never a lock of this
+/// file's own.
+fn serialize_write() -> Result<fgos_holder_lock::LockScope<'static>, Refusal> {
+    let busy = |detail: String| Refusal::new("lock-busy").with("detail", detail);
+    let mut scope =
+        fgos_holder_lock::LockScope::seeded(Vec::new()).map_err(|e| busy(e.to_string()))?;
+    let lock_root = fgos_holder_lock::state_root().0.join("locks");
+    let params = std::collections::BTreeMap::from([(
+        "lockRoot".to_owned(),
+        lock_root.to_string_lossy().into_owned(),
+    )]);
+    scope
+        .acquire(
+            "identity-directory",
+            &params,
+            fgos_holder_lock::Wait::Ms(WRITE_WAIT_MS),
+        )
+        .map_err(|e| busy(e.to_string()))?;
+    Ok(scope)
+}
+
 /// Builds the door of the clone `root` as `caller` and runs `serve` on it; a refusal of the crate is answered as the
-/// verb's refusal with its code and text.
+/// verb's refusal with its code and text. A `write` runs under the write lock.
 fn with_door(
     root: &Path,
     payload_root: fn() -> Result<PathBuf, String>,
     caller: &AddCaller,
+    write: bool,
     serve: impl FnOnce(&Door) -> Result<Value, Refusal>,
 ) -> Result<Value, AddRefusal> {
-    let refuse = |refusal: Refusal| AddRefusal { code: refusal.code.clone(), detail: refusal_text(&refusal) };
+    let refuse = |refusal: Refusal| AddRefusal {
+        code: refusal.code.clone(),
+        detail: refusal_text(&refusal),
+    };
+    let _held = if write {
+        Some(serialize_write().map_err(refuse)?)
+    } else {
+        None
+    };
     let log = StoreItemLog::open(root, &caller.writer).map_err(refuse)?;
     let who = Resolved(CallerInfo {
         handle: caller.handle.clone(),
@@ -165,20 +216,23 @@ fn with_door(
         machine: caller.machine.clone(),
         is_agent: caller.is_agent,
     });
-    let main = fgos_git::main_checkout_root(root).ok().flatten().unwrap_or_else(|| root.to_path_buf());
+    let main = fgos_git::main_checkout_root(root)
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| root.to_path_buf());
     let pending = PendingFileStore::under(&main);
     let registry = ProjectRegistry {
-        own: CompiledRegistry { root: root.to_path_buf() },
+        own: CompiledRegistry {
+            root: root.to_path_buf(),
+        },
         shipped: payload_root().ok().map(|root| CompiledRegistry { root }),
     };
-    let cache = root.join(VIEW_FILE);
     let door = Door {
         log: &log,
         caller: &who,
         registry: &registry,
         clock: &SystemClock,
         claims: &NoClaims,
-        cache: &cache,
         pending: &pending,
     };
     serve(&door).map_err(refuse)
@@ -189,7 +243,10 @@ fn id_of_file(text: &str) -> Option<String> {
     let body = text.strip_prefix("---\n")?;
     let front = body.split("\n---").next()?;
     front.lines().find_map(|line| {
-        let id = line.strip_prefix("id:")?.trim().trim_matches(|c| c == '"' || c == '\'');
+        let id = line
+            .strip_prefix("id:")?
+            .trim()
+            .trim_matches(|c| c == '"' || c == '\'');
         (!id.is_empty()).then(|| id.to_owned())
     })
 }
@@ -202,54 +259,89 @@ pub fn run_call(
     call: &DoorCall,
     caller: &AddCaller,
 ) -> Result<Value, AddRefusal> {
-    let opts = WriteOpts { base: call.base, key: call.key.clone() };
-    let first = call.positional.first().map(String::as_str).unwrap_or_default();
-    let input_error = |detail: String| AddRefusal { code: "input-invalid".to_owned(), detail };
+    let opts = WriteOpts {
+        base: call.base,
+        key: call.key.clone(),
+    };
+    let first = call
+        .positional
+        .first()
+        .map(String::as_str)
+        .unwrap_or_default();
+    let input_error = |detail: String| AddRefusal {
+        code: "input-invalid".to_owned(),
+        detail,
+    };
     // The file `import` reads is read before the door opens, so an unreadable path writes nothing.
     let file = if call.sub == "import" {
-        let path = if Path::new(first).is_absolute() { PathBuf::from(first) } else { root.join(first) };
-        Some(std::fs::read_to_string(&path).map_err(|e| input_error(format!("cannot read {}: {e}", path.display())))?)
+        let path = if Path::new(first).is_absolute() {
+            PathBuf::from(first)
+        } else {
+            root.join(first)
+        };
+        Some(
+            std::fs::read_to_string(&path)
+                .map_err(|e| input_error(format!("cannot read {}: {e}", path.display())))?,
+        )
     } else {
         None
     };
-    with_door(root, payload_root, caller, |door| match call.sub.as_str() {
-        "set" if first.starts_with("plan:") || first.starts_with("discussion:") => {
-            let status = call.status.as_deref().ok_or_else(|| Refusal::new("nothing-to-set").with("id", first))?;
-            door.set_artifact(first, status, call.reason.as_deref(), call.lifts.as_deref(), &opts)
-        }
-        "set" => door.set(
-            first,
-            &SetItem {
-                status: call.status.clone(),
-                reason: call.reason.clone(),
-                status_c: call.layer_c.clone(),
-                work_type: call.work_type.clone(),
-                ceiling: call.ceiling.clone(),
-                goal_rank: call.goal_rank,
-                reviewed: call.reviewed.clone(),
-                active: call.active,
-                not_before: call.not_before.clone(),
-                waiting_on: call.waiting_on.clone(),
-            },
-            &opts,
-        ),
-        "link" => {
-            let mut answer = Value::Null;
-            for (at, (relation, target)) in call.relations.iter().enumerate() {
-                // One key per relation so each write is its own replay-checked event.
-                let part = WriteOpts { base: if at == 0 { opts.base } else { None }, key: opts.key.as_ref().map(|k| format!("{k}@{at}")) };
-                answer = door.link(first, relation, target, call.remove, &part)?;
+    let write = !matches!(call.sub.as_str(), "show" | "query");
+    with_door(root, payload_root, caller, write, |door| {
+        match call.sub.as_str() {
+            "set" if first.starts_with("plan:") || first.starts_with("discussion:") => {
+                let status = call
+                    .status
+                    .as_deref()
+                    .ok_or_else(|| Refusal::new("nothing-to-set").with("id", first))?;
+                door.set_artifact(
+                    first,
+                    status,
+                    call.reason.as_deref(),
+                    call.lifts.as_deref(),
+                    &opts,
+                )
             }
-            Ok(answer)
+            "set" => door.set(
+                first,
+                &SetItem {
+                    status: call.status.clone(),
+                    reason: call.reason.clone(),
+                    status_c: call.layer_c.clone(),
+                    work_type: call.work_type.clone(),
+                    ceiling: call.ceiling.clone(),
+                    goal_rank: call.goal_rank,
+                    reviewed: call.reviewed.clone(),
+                    active: call.active,
+                    not_before: call.not_before.clone(),
+                    waiting_on: call.waiting_on.clone(),
+                },
+                &opts,
+            ),
+            "link" => {
+                let mut answer = Value::Null;
+                for (at, (relation, target)) in call.relations.iter().enumerate() {
+                    // One key per relation so each write is its own replay-checked event.
+                    let part = WriteOpts {
+                        base: if at == 0 { opts.base } else { None },
+                        key: opts.key.as_ref().map(|k| format!("{k}@{at}")),
+                    };
+                    answer = door.link(first, relation, target, call.remove, &part)?;
+                }
+                Ok(answer)
+            }
+            "show" => door.show(first),
+            "query" => door.query(first, call.positional.get(1).map(String::as_str)),
+            "import" => {
+                let text = file.as_deref().unwrap_or_default();
+                let id = id_of_file(text).ok_or_else(|| {
+                    Refusal::new("invalid-field")
+                        .with("detail", "the file names no id in its frontmatter")
+                })?;
+                let last_render = render_item_over(&door.view()?, &id, text)?.text;
+                door.import(&id, &last_render, text, &opts)
+            }
+            other => Err(Refusal::new("unknown-subcommand").with("detail", other.to_owned())),
         }
-        "show" => door.show(first),
-        "query" => door.query(first, call.positional.get(1).map(String::as_str)),
-        "import" => {
-            let text = file.as_deref().unwrap_or_default();
-            let id = id_of_file(text).ok_or_else(|| Refusal::new("invalid-field").with("detail", "the file names no id in its frontmatter"))?;
-            let last_render = render_item_over(&door.view()?, &id, text)?.text;
-            door.import(&id, &last_render, text, &opts)
-        }
-        other => Err(Refusal::new("unknown-subcommand").with("detail", other.to_owned())),
     })
 }

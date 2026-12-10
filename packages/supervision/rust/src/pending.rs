@@ -46,6 +46,69 @@ fn plain_dir(plan_dir: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// One store entry's name: sorts by write time, then process and a process-local counter.
+fn entry_name() -> String {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    let seq = SEQUENCE.fetch_add(1, Ordering::Relaxed);
+    format!("{nanos:040}-{:08}-{seq:08}.json", std::process::id())
+}
+
+/// Writes `value` as a new entry of `dir`: the durable-file door syncs the bytes and the directory and never
+/// replaces an existing name. It keeps a failed write's temporary for diagnosis; nothing reads it, so it is
+/// removed here. `tag` prefixes a failure (`pending-widen-write-failed`).
+fn install_entry<T: Serialize>(dir: &Path, value: &T, tag: &str) -> Result<(), String> {
+    std::fs::create_dir_all(dir).map_err(|e| format!("{tag}: {e}"))?;
+    let bytes = serde_json::to_vec(value).map_err(|e| e.to_string())?;
+    fgos_durable_file::install_once(dir, &entry_name(), &bytes)
+        .map(|_| ())
+        .map_err(|e| {
+            if let Some(tmp) = &e.temporary {
+                let _ = std::fs::remove_file(tmp);
+            }
+            format!("{tag}: {e}")
+        })
+}
+
+/// The readable entries of `dir` in name order, and a warning for each one that could not be read (left in place
+/// for a person). A missing directory is an empty store. `store` names the store in failures and warnings;
+/// `hint` ends each warning.
+#[allow(clippy::type_complexity)]
+fn read_entries<T: serde::de::DeserializeOwned>(
+    dir: &Path,
+    store: &str,
+    hint: &str,
+) -> Result<(Vec<(PathBuf, T)>, Vec<String>), String> {
+    let listing = match std::fs::read_dir(dir) {
+        Ok(listing) => listing,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok((Vec::new(), Vec::new())),
+        Err(e) => return Err(format!("{store}-unreadable: {e}")),
+    };
+    let mut files = Vec::new();
+    for entry in listing {
+        let path = entry
+            .map_err(|e| format!("{store}-unreadable: {e}"))?
+            .path();
+        let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        if name.ends_with(".json") && !name.starts_with('.') {
+            files.push(path);
+        }
+    }
+    files.sort();
+    let (mut entries, mut warnings) = (Vec::new(), Vec::new());
+    for path in files {
+        let read = std::fs::read(&path)
+            .map_err(|e| e.to_string())
+            .and_then(|bytes| serde_json::from_slice::<T>(&bytes).map_err(|e| e.to_string()));
+        match read {
+            Ok(value) => entries.push((path, value)),
+            Err(why) => warnings.push(format!("{store}-skipped: {}: {why}{hint}", path.display())),
+        }
+    }
+    Ok((entries, warnings))
+}
+
 impl PendingStore {
     /// The store under `main_root`, the main checkout every worktree of the project shares.
     pub fn under(main_root: &Path) -> Self {
@@ -60,24 +123,11 @@ impl PendingStore {
         if widen.paths.is_empty() {
             return Ok(());
         }
-        let dir = self.dir.join(plan_dir);
-        std::fs::create_dir_all(&dir).map_err(|e| format!("pending-widen-write-failed: {e}"))?;
-        let nanos = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_nanos());
-        let seq = SEQUENCE.fetch_add(1, Ordering::Relaxed);
-        let name = format!("{nanos:040}-{:08}-{seq:08}.json", std::process::id());
-        let bytes = serde_json::to_vec(widen).map_err(|e| e.to_string())?;
-        // The durable-file door syncs the bytes and the directory and never replaces an existing name. It keeps a
-        // failed write's temporary for diagnosis; nothing reads it, so it is removed here.
-        fgos_durable_file::install_once(&dir, &name, &bytes)
-            .map(|_| ())
-            .map_err(|e| {
-                if let Some(tmp) = &e.temporary {
-                    let _ = std::fs::remove_file(tmp);
-                }
-                format!("pending-widen-write-failed: {e}")
-            })
+        install_entry(
+            &self.dir.join(plan_dir),
+            widen,
+            "pending-widen-write-failed",
+        )
     }
 
     /// The pending widens of one plan, oldest first; a plan with none (or no store yet) has an empty list.
@@ -154,40 +204,11 @@ impl PendingStore {
         &self,
         plan_dir: &str,
     ) -> Result<(Vec<(PathBuf, PendingWiden)>, Vec<String>), String> {
-        let dir = self.dir.join(plan_dir);
-        let listing = match std::fs::read_dir(&dir) {
-            Ok(listing) => listing,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                return Ok((Vec::new(), Vec::new()))
-            }
-            Err(e) => return Err(format!("pending-widen-unreadable: {e}")),
-        };
-        let mut files = Vec::new();
-        for entry in listing {
-            let path = entry
-                .map_err(|e| format!("pending-widen-unreadable: {e}"))?
-                .path();
-            let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
-            if name.ends_with(".json") && !name.starts_with('.') {
-                files.push(path);
-            }
-        }
-        files.sort();
-        let mut entries = Vec::new();
-        let mut warnings = Vec::new();
-        for path in files {
-            let read = std::fs::read(&path)
-                .map_err(|e| e.to_string())
-                .and_then(|bytes| serde_json::from_slice(&bytes).map_err(|e| e.to_string()));
-            match read {
-                Ok(widen) => entries.push((path, widen)),
-                Err(why) => warnings.push(format!(
-                    "pending-widen-skipped: {}: {why}; its paths stay out of the effective footprint until a person fixes or removes the file",
-                    path.display()
-                )),
-            }
-        }
-        Ok((entries, warnings))
+        read_entries(
+            &self.dir.join(plan_dir),
+            "pending-widen",
+            "; its paths stay out of the effective footprint until a person fixes or removes the file",
+        )
     }
 }
 
@@ -232,22 +253,7 @@ impl PendingFileStore {
     /// Records one file; a later entry for the same path supersedes an earlier one in [`Self::list`].
     pub fn record(&self, file: &PendingFile) -> Result<(), String> {
         plain_path(&file.path)?;
-        std::fs::create_dir_all(&self.dir)
-            .map_err(|e| format!("pending-file-write-failed: {e}"))?;
-        let nanos = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_nanos());
-        let seq = SEQUENCE.fetch_add(1, Ordering::Relaxed);
-        let name = format!("{nanos:040}-{:08}-{seq:08}.json", std::process::id());
-        let bytes = serde_json::to_vec(file).map_err(|e| e.to_string())?;
-        fgos_durable_file::install_once(&self.dir, &name, &bytes)
-            .map(|_| ())
-            .map_err(|e| {
-                if let Some(tmp) = &e.temporary {
-                    let _ = std::fs::remove_file(tmp);
-                }
-                format!("pending-file-write-failed: {e}")
-            })
+        install_entry(&self.dir, file, "pending-file-write-failed")
     }
 
     /// The pending files, one per path (the newest entry of a path), in path order, with a warning for each entry
@@ -271,11 +277,23 @@ impl PendingFileStore {
         Ok(self.list()?.into_iter().find(|file| file.path == path))
     }
 
-    /// Removes every entry equal to one of `settled`, keeping any entry recorded since they were read.
+    /// Removes every entry equal to one of `settled`, and every older entry of the same path (a superseded entry
+    /// would otherwise come back once the settled one is gone), keeping any entry recorded since they were read.
     pub fn clear(&self, settled: &[PendingFile]) -> Result<(), String> {
-        for (path, file) in self.entries()?.0 {
-            if settled.contains(&file) {
-                std::fs::remove_file(&path)
+        let entries = self.entries()?.0;
+        // Entries are in name (write) order: the last settled entry of a path bounds what is cleared for it.
+        let mut bound: std::collections::BTreeMap<&str, usize> = Default::default();
+        for (at, (_, file)) in entries.iter().enumerate() {
+            if settled.contains(file) {
+                bound.insert(file.path.as_str(), at);
+            }
+        }
+        for (at, (path, file)) in entries.iter().enumerate() {
+            if bound
+                .get(file.path.as_str())
+                .is_some_and(|last| at <= *last)
+            {
+                std::fs::remove_file(path)
                     .map_err(|e| format!("pending-file-clear-failed: {e}"))?;
             }
         }
@@ -284,40 +302,7 @@ impl PendingFileStore {
 
     #[allow(clippy::type_complexity)]
     fn entries(&self) -> Result<(Vec<(PathBuf, PendingFile)>, Vec<String>), String> {
-        let listing = match std::fs::read_dir(&self.dir) {
-            Ok(listing) => listing,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                return Ok((Vec::new(), Vec::new()))
-            }
-            Err(e) => return Err(format!("pending-file-unreadable: {e}")),
-        };
-        let mut files = Vec::new();
-        for entry in listing {
-            let path = entry
-                .map_err(|e| format!("pending-file-unreadable: {e}"))?
-                .path();
-            let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
-            if name.ends_with(".json") && !name.starts_with('.') {
-                files.push(path);
-            }
-        }
-        files.sort();
-        let (mut entries, mut warnings) = (Vec::new(), Vec::new());
-        for path in files {
-            let read = std::fs::read(&path)
-                .map_err(|e| e.to_string())
-                .and_then(|bytes| {
-                    serde_json::from_slice::<PendingFile>(&bytes).map_err(|e| e.to_string())
-                });
-            match read {
-                Ok(file) => entries.push((path, file)),
-                Err(why) => warnings.push(format!(
-                    "pending-file-skipped: {}: {why}",
-                    path.display()
-                )),
-            }
-        }
-        Ok((entries, warnings))
+        read_entries(&self.dir, "pending-file", "")
     }
 }
 
@@ -367,6 +352,25 @@ mod pending_file_tests {
         store.record(&later).unwrap();
         store.clear(&[read]).unwrap();
         assert_eq!(store.list().unwrap(), vec![later]);
+    }
+
+    #[test]
+    fn clearing_a_settled_entry_clears_the_older_entries_of_its_path() {
+        let root = scratch("clear-superseded");
+        let store = PendingFileStore::under(&root);
+        store
+            .record(&file("plans/backlog/a.md", "first\n"))
+            .unwrap();
+        let settled = file("plans/backlog/a.md", "second\n");
+        store.record(&settled).unwrap();
+        let later = file("plans/backlog/a.md", "third\n");
+        store.record(&later).unwrap();
+        store.clear(&[settled]).unwrap();
+        assert_eq!(store.list().unwrap(), vec![later]);
+        let left = std::fs::read_dir(root.join(PENDING_FILES_DIR))
+            .unwrap()
+            .count();
+        assert_eq!(left, 1, "the superseded entry is gone too");
     }
 
     #[test]

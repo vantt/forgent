@@ -54,6 +54,8 @@ pub enum PortfolioRefusal {
     BodySectionMissing(String),
     #[error("item-not-found: {0}")]
     ItemNotFound(String),
+    #[error("duplicate-id: {0}")]
+    DuplicateId(String),
     #[error("io-error: {0}")]
     IoError(String),
 }
@@ -264,20 +266,7 @@ pub fn is_valid_discussion_id(id: &str) -> bool {
 
 /// Splits the leading `---` frontmatter block from body text.
 pub fn split_frontmatter(text: &str) -> Option<(&str, &str)> {
-    let text = text.strip_prefix('\u{FEFF}').unwrap_or(text);
-    let mut lines = text.split_inclusive('\n');
-    if lines.next()?.trim_end() != "---" {
-        return None;
-    }
-    let start = text.find('\n')? + 1;
-    let mut at = start;
-    for line in lines {
-        if line.trim_end() == "---" {
-            return Some((&text[start..at], &text[at + line.len()..]));
-        }
-        at += line.len();
-    }
-    None
+    fgos_work_item::render::split(text).map(|parts| (parts.front, parts.body))
 }
 
 /// Checks whether markdown body contains the required section headings.
@@ -309,9 +298,20 @@ pub fn check_body_sections(body: &str) -> Vec<&'static str> {
 pub fn read_backlog_item(rel_path: &Path, text: &str) -> Result<BacklogItem, PortfolioRefusal> {
     use fgos_work_item::render::{item_fields_of_text, prose_of, Field};
     let path_str = rel_path.to_string_lossy().to_string();
-    let body = prose_of(text).map_err(|_| {
+    let body = prose_of(text)
+        .map_err(|_| PortfolioRefusal::FrontmatterMissing(format!("{path_str}: no frontmatter")))?;
+    // The strict parse is the validity check: a duplicate key, a junk line or a broken value is refused here, then
+    // the fields are read from the crate.
+    let (front, _) = split_frontmatter(text).ok_or_else(|| {
         PortfolioRefusal::FrontmatterMissing(format!("{path_str}: no frontmatter"))
     })?;
+    let strict = parse(front.as_bytes(), Profile::Tool, &path_str)
+        .map_err(|e| PortfolioRefusal::FrontmatterInvalid(format!("{path_str}: {e:?}")))?;
+    if !matches!(strict.value(), Value::Map(_)) {
+        return Err(PortfolioRefusal::FrontmatterInvalid(format!(
+            "{path_str}: frontmatter is not a mapping"
+        )));
+    }
     let fields = item_fields_of_text(text)
         .map_err(|e| PortfolioRefusal::FrontmatterInvalid(format!("{path_str}: {e}")))?;
     let scalar = |key: &str| {
@@ -797,11 +797,12 @@ pub fn generate_backlog_index_for_commit(
             items: refused,
         });
     }
-    Ok(generate_backlog_index(
-        &items,
-        &report.discussions,
-        &report.plans,
-    ))
+    generate_backlog_index(&items, &report.discussions, &report.plans).map_err(|e| {
+        CommitIndexError::Invalid {
+            detail: e.to_string(),
+            items: Vec::new(),
+        }
+    })
 }
 
 /// How a plan `source` entry reads to the land door: the one place the id shapes are decided.
@@ -885,11 +886,20 @@ pub fn generate_backlog_index(
     items: &[BacklogItem],
     discussions: &[Discussion],
     plans: &[PlanRef],
-) -> String {
+) -> Result<String, PortfolioRefusal> {
     use fgos_work_item::render::{render_index, CitingDiscussion, CitingPlan};
     let mut view = fgos_work_item::model::view::View::default();
     let mut paths = std::collections::BTreeMap::new();
     for item in items {
+        // Two files with one id would leave the index to whichever the directory listed last.
+        if view.items.contains_key(&item.id) {
+            return Err(PortfolioRefusal::DuplicateId(format!(
+                "backlog id '{}' is in more than one file (backlog/{} and {})",
+                item.id,
+                item.filename,
+                paths.get(&item.id).map_or("another file", String::as_str)
+            )));
+        }
         view.items.insert(
             item.id.clone(),
             crate_item(
@@ -921,8 +931,8 @@ pub fn generate_backlog_index(
             source: p.source.clone(),
         })
         .collect();
-    render_index(&view, &paths, &discussions, &plans)
-        .expect("every item of the view has a path in the map")
+    Ok(render_index(&view, &paths, &discussions, &plans)
+        .expect("every item of the view has a path in the map"))
 }
 
 /// Runs the portfolio contract check against a repo root directory.
@@ -1226,7 +1236,13 @@ pub fn check_portfolio(
     if options.check_index {
         let index_path = plans_root.join("backlog.md");
         if !items.is_empty() || index_path.exists() {
-            let expected = generate_backlog_index(&items, &discussions, &plans);
+            let expected = match generate_backlog_index(&items, &discussions, &plans) {
+                Ok(index) => index,
+                Err(e) => {
+                    errors.push(e.to_string());
+                    String::new()
+                }
+            };
             if !index_path.exists() {
                 errors.push("index-missing: plans/backlog.md does not exist".to_string());
             } else {
@@ -1420,6 +1436,17 @@ pub fn resolve_caller() -> Result<AddCaller, AddRefusal> {
     })
 }
 
+/// The caller of a read verb: it writes nothing, so no head and no Identity answer is needed.
+fn reader_caller() -> AddCaller {
+    AddCaller {
+        persona: "reader".to_owned(),
+        handle: "reader".to_owned(),
+        writer: "backlog-reader".to_owned(),
+        machine: String::new(),
+        is_agent: false,
+    }
+}
+
 /// The persona the caller acts as, taken from the head roles it holds. `FGOS_HEAD_PERSONA` (`named`) counts only when
 /// it is the persona of one of those roles, so a process cannot claim a persona its session does not hold; with none
 /// named, the first held role that spells a persona decides.
@@ -1474,8 +1501,9 @@ pub struct NewBacklogRow {
 
 /// Records one new row through the backlog door (one `created` event and a pending portfolio file); answers what
 /// the verb prints.
-pub type RowRecorder =
-    dyn Fn(&Path, &NewBacklogRow, &AddCaller) -> Result<serde_json::Value, AddRefusal> + Send + Sync;
+pub type RowRecorder = dyn Fn(&Path, &NewBacklogRow, &AddCaller) -> Result<serde_json::Value, AddRefusal>
+    + Send
+    + Sync;
 
 /// Everything the verb reaches outside the row text: the door that records the row and the row search.
 #[derive(Clone)]
@@ -1615,7 +1643,7 @@ fn tracked_rows(root: &Path) -> Result<Vec<BacklogItem>, String> {
             if !in_dir || !file.ends_with(".md") || file.starts_with('.') {
                 return None;
             }
-            read_backlog_item(&rel,&fs::read_to_string(root.join(&rel)).ok()?).ok()
+            read_backlog_item(&rel, &fs::read_to_string(root.join(&rel)).ok()?).ok()
         })
         .collect())
 }
@@ -1787,7 +1815,7 @@ pub fn add_backlog_row(
 
 /// One `fgos backlog add` call, as the projector read it. `input` is the `--input` file; `None` reads `stdin`.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct BacklogAddRequest {
+pub struct BacklogRequest {
     pub root: PathBuf,
     pub input: Option<String>,
     pub stdin: Option<Vec<u8>>,
@@ -1833,7 +1861,7 @@ pub fn project_backlog_request(
     args: &[OsString],
     root: PathBuf,
     stdin: Option<Vec<u8>>,
-) -> Result<BacklogAddRequest, CategorisedRefusal> {
+) -> Result<BacklogRequest, CategorisedRefusal> {
     let refuse = |message: String| CategorisedRefusal::new("validation", message);
     let parsed = parse_args(&args[1.min(args.len())..])
         .map_err(|e| refuse(format!("bad-args: backlog: {e:?}")))?;
@@ -1866,7 +1894,7 @@ pub fn project_backlog_request(
                 ))
             }
         };
-        return Ok(BacklogAddRequest {
+        return Ok(BacklogRequest {
             root,
             input: Some(input).filter(|path| path != "-"),
             stdin,
@@ -1877,14 +1905,18 @@ pub fn project_backlog_request(
         match parsed.flag(name) {
             None => Ok(None),
             Some(FlagValue::One(FlagScalar::Str(text))) => Ok(Some(text.clone())),
-            Some(_) => Err(refuse(format!("bad-args: backlog {sub} --{name} needs a value"))),
+            Some(_) => Err(refuse(format!(
+                "bad-args: backlog {sub} --{name} needs a value"
+            ))),
         }
     };
     let number = |name: &str| -> Result<Option<u64>, CategorisedRefusal> {
         value(name)?
             .map(|text| {
                 text.parse::<u64>().map_err(|_| {
-                    refuse(format!("bad-args: backlog {sub} --{name} needs a whole number"))
+                    refuse(format!(
+                        "bad-args: backlog {sub} --{name} needs a whole number"
+                    ))
                 })
             })
             .transpose()
@@ -1893,7 +1925,9 @@ pub fn project_backlog_request(
         match parsed.flag(name) {
             None => Ok(false),
             Some(FlagValue::One(FlagScalar::Bool)) => Ok(true),
-            Some(_) => Err(refuse(format!("bad-args: backlog {sub} --{name} takes no value"))),
+            Some(_) => Err(refuse(format!(
+                "bad-args: backlog {sub} --{name} takes no value"
+            ))),
         }
     };
     let positional: Vec<String> = parsed.positional[1..].to_vec();
@@ -1924,16 +1958,18 @@ pub fn project_backlog_request(
             call.goal_rank = number("goal-rank")?;
             call.reviewed = match parsed.flag("reviewed") {
                 None => None,
-                Some(FlagValue::One(FlagScalar::Bool)) => Some(today_utc()),
                 Some(FlagValue::One(FlagScalar::Str(date))) => Some(date.clone()),
                 Some(_) => {
-                    return Err(refuse("bad-args: backlog set --reviewed takes one date".to_owned()))
+                    return Err(refuse(
+                        "bad-args: backlog set --reviewed takes one date".to_owned(),
+                    ))
                 }
             };
             call.active = match (switch("active")?, switch("inactive")?) {
                 (true, true) => {
                     return Err(refuse(
-                        "bad-args: backlog set: --active and --inactive exclude each other".to_owned(),
+                        "bad-args: backlog set: --active and --inactive exclude each other"
+                            .to_owned(),
                     ))
                 }
                 (true, false) => Some(true),
@@ -1959,7 +1995,7 @@ pub fn project_backlog_request(
         }
         _ => {}
     }
-    Ok(BacklogAddRequest {
+    Ok(BacklogRequest {
         root,
         input: None,
         stdin,
@@ -1969,7 +2005,7 @@ pub fn project_backlog_request(
 
 /// The bytes of the row: the file `--input` names, or the stdin the call carried. A confined head's path never gets
 /// here: its client reads the file in its own cage and the forwarder lets only `--input -` through.
-fn read_request_input(request: &BacklogAddRequest) -> Result<Vec<u8>, AddRefusal> {
+fn read_request_input(request: &BacklogRequest) -> Result<Vec<u8>, AddRefusal> {
     let bytes = match &request.input {
         Some(path) => {
             let mut bytes = Vec::new();
@@ -1994,7 +2030,7 @@ fn read_request_input(request: &BacklogAddRequest) -> Result<Vec<u8>, AddRefusal
 }
 
 /// The provider of `backlog add`: the composition root hands it the row recorder and the row search.
-pub struct BacklogAddProvider {
+pub struct BacklogProvider {
     descriptor: ProviderDescriptor,
     env: BacklogAddEnv,
     door: Option<std::sync::Arc<DoorRunner>>,
@@ -2004,7 +2040,7 @@ pub struct BacklogAddProvider {
 pub type DoorRunner =
     dyn Fn(&Path, &DoorCall, &AddCaller) -> Result<serde_json::Value, AddRefusal> + Send + Sync;
 
-impl BacklogAddProvider {
+impl BacklogProvider {
     pub fn for_descriptor(descriptor: ProviderDescriptor, env: BacklogAddEnv) -> Self {
         Self {
             descriptor,
@@ -2020,7 +2056,7 @@ impl BacklogAddProvider {
     }
 }
 
-impl OperationProvider for BacklogAddProvider {
+impl OperationProvider for BacklogProvider {
     fn descriptor(&self) -> &ProviderDescriptor {
         &self.descriptor
     }
@@ -2036,19 +2072,41 @@ impl OperationProvider for BacklogAddProvider {
             events.record_event(&format!("{}.invoked", self.descriptor.operation_id));
             let request = request
                 .input
-                .downcast_ref::<BacklogAddRequest>()
+                .downcast_ref::<BacklogRequest>()
                 .ok_or_else(|| {
-                    ProviderError::SemanticValidation("input is not BacklogAddRequest".into())
+                    ProviderError::SemanticValidation("input is not BacklogRequest".into())
                 })?
                 .clone();
+            // The descriptor this provider answers to must be the one the verb's operation names: a read provider
+            // never serves a write verb, and the other way round.
+            let sub = request
+                .door
+                .as_ref()
+                .map_or("add", |call| call.sub.as_str());
+            if operation_for(sub) != self.descriptor.operation_id.0.as_ref() {
+                return Err(ProviderError::SemanticValidation(format!(
+                    "backlog {sub} is operation {}, not {}",
+                    operation_for(sub),
+                    self.descriptor.operation_id.0
+                )));
+            }
             let env = self.env.clone();
             let door = self.door.clone();
             let served = tokio::task::spawn_blocking(move || {
                 if let Some(call) = &request.door {
                     let runner = door.ok_or_else(|| {
-                        AddRefusal::new("door-unavailable", "this host does not serve the backlog door")
+                        AddRefusal::new(
+                            "door-unavailable",
+                            "this host does not serve the backlog door",
+                        )
                     })?;
-                    return runner(&request.root, call, &resolve_caller()?);
+                    // Only a write names a head: a read declared Read and Safe runs from any shell.
+                    let caller = if READ_SUBCOMMANDS.contains(&call.sub.as_str()) {
+                        reader_caller()
+                    } else {
+                        resolve_caller()?
+                    };
+                    return runner(&request.root, call, &caller);
                 }
                 let input = read_request_input(&request)?;
                 add_backlog_row(&request.root, &input, resolve_caller, &env, &today_utc())

@@ -30,14 +30,14 @@ fn items(ids: &[&str]) -> View {
 }
 
 #[test]
-fn base_version_must_equal_the_current_sequence() {
+fn base_version_must_equal_the_count_of_events_on_the_target() {
     let view = items(&["p-aaaaaaaa", "p-bbbbbbbb"]);
-    check_base_version(&view, "p-bbbbbbbb", 2).unwrap();
+    check_base_version(&view, "p-bbbbbbbb", 1).unwrap();
     check_base_version(&view, "p-new", 0).unwrap();
-    let refusal = check_base_version(&view, "p-bbbbbbbb", 1).unwrap_err();
+    let refusal = check_base_version(&view, "p-bbbbbbbb", 0).unwrap_err();
     assert_eq!(refusal.code, code::STALE_BASE_VERSION);
-    assert_eq!(refusal.carries["expected"], json!(1));
-    assert_eq!(refusal.carries["actual"], json!(2));
+    assert_eq!(refusal.carries["expected"], json!(0));
+    assert_eq!(refusal.carries["actual"], json!(1));
 }
 
 #[test]

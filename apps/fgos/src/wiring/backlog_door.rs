@@ -8,11 +8,13 @@
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use fgos_supervision::pending::{PendingFile, PendingFileStore};
-use fgos_work_item::model::artifact::{check_artifact_status, check_claim_fact_path, kind_of, WritePath};
+use fgos_work_item::model::artifact::{
+    check_artifact_status, check_claim_fact_path, kind_of, WritePath,
+};
 use fgos_work_item::model::checks::{
     check_base_version, check_classification, check_idempotency, check_item_exists, check_link,
 };
@@ -26,12 +28,19 @@ use fgos_work_item::model::transition::{check_status_transition, TransitionCtx};
 use fgos_work_item::model::view::View;
 use fgos_work_item::model::vocabulary::vocabulary;
 use fgos_work_item::render::{blob_sha, classify, diff, render_item, Scope, Verdict};
-use fgos_work_item::{query, Caller, CallerInfo, ClaimHolder, ClaimRef, Clock, ItemLog, Refusal, Registry};
+use fgos_work_item::{
+    query, Caller, CallerInfo, ClaimHolder, ClaimRef, Clock, ItemLog, Refusal, Registry,
+};
 use serde_json::{json, Value};
 
-pub const VIEW_FILE: &str = ".fgos/cache/work-items.json";
 /// The relations `link` adds or removes.
-pub const RELATIONS: [&str; 5] = ["source", "dependsOn", "discoveredFrom", "parent", "mergedInto"];
+pub const RELATIONS: [&str; 5] = [
+    "source",
+    "dependsOn",
+    "discoveredFrom",
+    "parent",
+    "mergedInto",
+];
 /// A `stale-blocked` item has waited at least this many days (measured from `created`).
 pub const STALE_DAYS: u64 = 14;
 
@@ -76,8 +85,6 @@ pub struct Door<'a> {
     pub registry: &'a dyn Registry,
     pub clock: &'a dyn Clock,
     pub claims: &'a dyn ClaimRef,
-    /// The view file.
-    pub cache: &'a Path,
     pub pending: &'a PendingFileStore,
 }
 
@@ -86,43 +93,28 @@ static KEYS: AtomicU64 = AtomicU64::new(0);
 impl Door<'_> {
     // ---- the view -------------------------------------------------------------------------------------------
 
-    /// The view: the cached folded view (with its last sequence), then only the stream's tail past that sequence.
-    /// A cache that is missing or cannot be read is rebuilt from the whole stream; the cache is rewritten when the
-    /// tail was not empty.
+    /// The view: the whole stream folded on every read, with the events that lost a race dropped. No position in the
+    /// stream is kept between reads: the store orders events across machines, so an event fetched later can sort
+    /// before events already read.
     pub fn view(&self) -> Result<View, Refusal> {
-        let mut view: View = fs::read(self.cache)
-            .ok()
-            .and_then(|bytes| serde_json::from_slice::<View>(&bytes).ok())
-            .unwrap_or_default();
-        let tail = self.log.read_since(view.sequence)?;
-        let grew = !tail.is_empty();
-        for (sequence, event) in &tail {
-            view.apply(*sequence, event);
-        }
-        if grew {
-            self.save(&view);
-        }
-        Ok(view)
-    }
-
-    /// The cache is a convenience: a write that fails leaves the next read to fold the tail again.
-    fn save(&self, view: &View) {
-        let Ok(bytes) = serde_json::to_vec(view) else {
-            return;
-        };
-        if let Some(dir) = self.cache.parent() {
-            let _ = fs::create_dir_all(dir);
-        }
-        let tmp = self.cache.with_extension(format!("tmp-{}-{}", std::process::id(), KEYS.fetch_add(1, Ordering::Relaxed)));
-        if fs::write(&tmp, bytes).is_ok() && fs::rename(&tmp, self.cache).is_err() {
-            let _ = fs::remove_file(&tmp);
-        }
+        Ok(View::fold_converging(self.log.read_since(0)?))
     }
 
     // ---- the envelope ---------------------------------------------------------------------------------------
 
     fn writer(&self) -> Result<CallerInfo, Refusal> {
         self.caller.caller()
+    }
+
+    /// The caller's key of write part `part`: the key itself for the first, `<key>#<part>` after it.
+    fn part_key(opts: &WriteOpts, part: usize) -> Option<String> {
+        opts.key.as_ref().map(|key| {
+            if part == 0 {
+                key.clone()
+            } else {
+                format!("{key}#{part}")
+            }
+        })
     }
 
     /// The envelope of one event about `target`, after the base-version and replay checks. A write that names no
@@ -137,16 +129,14 @@ impl Door<'_> {
     ) -> Result<Envelope, Refusal> {
         let base = opts.base.unwrap_or_else(|| view.version(target));
         check_base_version(view, target, base)?;
-        let key = match &opts.key {
-            Some(key) if part == 0 => key.clone(),
-            Some(key) => format!("{key}#{part}"),
-            None => format!(
+        let key = Self::part_key(opts, part).unwrap_or_else(|| {
+            format!(
                 "{}-{}-{}",
                 who.handle,
                 self.clock.now(),
                 KEYS.fetch_add(1, Ordering::Relaxed)
-            ),
-        };
+            )
+        });
         check_idempotency(view, target, &key)?;
         Ok(Envelope {
             writer: Writer {
@@ -167,7 +157,9 @@ impl Door<'_> {
     }
 
     /// Appends `events` one after another; each sees the version the one before left, so only the first carries the
-    /// caller's base.
+    /// caller's base. After each append the stream is read again: an event that lost a race with another writer's
+    /// (the fold drops it) is refused as a stale base. A multi-part write retried under the same key skips the parts
+    /// already recorded, so a failure after part 0 can be retried; a retry with nothing left to write is a replay.
     fn append_all(
         &self,
         target: &str,
@@ -176,20 +168,39 @@ impl Door<'_> {
     ) -> Result<Value, Refusal> {
         let who = self.writer()?;
         let mut view = self.view()?;
-        let mut sequences = Vec::new();
+        let (parts, mut sequences) = (build.len(), Vec::new());
         for (part, make) in build.into_iter().enumerate() {
+            if parts > 1 {
+                if let Some(key) = Self::part_key(opts, part) {
+                    if view.key_seen(target, &key) {
+                        continue;
+                    }
+                }
+            }
+            // Only the first part carries the caller's base; a later part takes the version the one before left.
             let step_opts = if part == 0 {
                 opts.clone()
             } else {
-                WriteOpts { base: None, key: opts.key.clone() }
+                WriteOpts {
+                    base: None,
+                    key: opts.key.clone(),
+                }
             };
             let event = make(self.envelope(&view, &who, target, &step_opts, part)?);
+            let key = event.envelope().idempotency_key.clone();
             let sequence = self.log.append(&event)?;
-            view.apply(sequence, &event);
+            view = self.view()?;
+            if !view.key_seen(target, &key) {
+                return Err(Refusal::new(code::STALE_BASE_VERSION)
+                    .with("expected", event.envelope().base_version)
+                    .with("actual", view.version(target)));
+            }
             sequences.push(sequence);
         }
-        // The view is refreshed from the stream so the next read folds nothing it already has.
-        let _ = self.view();
+        if sequences.is_empty() {
+            return Err(Refusal::new(code::REPLAYED_KEY)
+                .with("idempotencyKey", opts.key.clone().unwrap_or_default()));
+        }
         Ok(json!({ "target": target, "sequences": sequences }))
     }
 
@@ -199,14 +210,25 @@ impl Door<'_> {
     pub fn add(&self, row: &NewRow, opts: &WriteOpts) -> Result<Value, Refusal> {
         let who = self.writer()?;
         let view = self.view()?;
+        if view.items.contains_key(&row.id) {
+            return Err(Refusal::new("item-exists").with("id", row.id.clone()));
+        }
         check_classification(self.registry, &row.domain, &row.work_type, None)?;
         let spec = self.registry.domain(&row.domain).unwrap_or_default();
-        let status = spec.a_of_b("proposed").unwrap_or_else(|| "backlog".to_owned());
-        let status_b = Some(if spec.layer_b.is_empty() { status.clone() } else { "proposed".to_owned() });
+        let status = spec
+            .a_of_b("proposed")
+            .unwrap_or_else(|| "backlog".to_owned());
+        let status_b = Some(if spec.layer_b.is_empty() {
+            status.clone()
+        } else {
+            "proposed".to_owned()
+        });
         let category = category_of(&status);
         let now = self.clock.now();
         let stage = derive_stage(
-            spec.workflows.get(&row.work_type).unwrap_or(&spec.default_workflow),
+            spec.workflows
+                .get(&row.work_type)
+                .unwrap_or(&spec.default_workflow),
             &StageInput {
                 domain: &row.domain,
                 work_type: &row.work_type,
@@ -241,15 +263,40 @@ impl Door<'_> {
             links: None,
             origin: None,
             created: now.get(..10).unwrap_or(&now).to_owned(),
-            created_by: Some(format!("{}:{}", who.roles.first().map_or("", String::as_str), who.handle)),
+            created_by: Some(format!(
+                "{}:{}",
+                who.roles.first().map_or("", String::as_str),
+                who.handle
+            )),
             envelope,
         }));
-        let sequence = self.log.append(&event)?;
-        let file = PendingFile { path: row.path.clone(), bytes: row.prose.clone().into_bytes() };
+        // The file first: a failed pending write leaves no item without its file, and a failed append takes the
+        // file back.
+        let file = PendingFile {
+            path: row.path.clone(),
+            bytes: row.prose.clone().into_bytes(),
+        };
         if let Err(why) = self.pending.record(&file) {
             return Err(Refusal::new("pending-file-write-failed").with("detail", why));
         }
-        let _ = self.view();
+        let appended = self.log.append(&event).and_then(|sequence| {
+            // A concurrent add of the same id wins in the fold; this one is then a stale write.
+            if self
+                .view()?
+                .key_seen(&row.id, &event.envelope().idempotency_key)
+            {
+                Ok(sequence)
+            } else {
+                Err(Refusal::new(code::STALE_BASE_VERSION).with("id", row.id.clone()))
+            }
+        });
+        let sequence = match appended {
+            Ok(sequence) => sequence,
+            Err(refusal) => {
+                let _ = self.pending.clear(&[file]);
+                return Err(refusal);
+            }
+        };
         Ok(json!({ "id": row.id, "path": row.path, "sequence": sequence, "pending": true }))
     }
 
@@ -259,7 +306,9 @@ impl Door<'_> {
         let view = self.view()?;
         check_item_exists(&view, id)?;
         let item = view.items[id].clone();
-        let spec = self.registry.domain(&item.domain).ok_or_else(|| Refusal::new(code::UNKNOWN_DOMAIN).with("domain", item.domain.clone()))?;
+        let spec = self.registry.domain(&item.domain).ok_or_else(|| {
+            Refusal::new(code::UNKNOWN_DOMAIN).with("domain", item.domain.clone())
+        })?;
         let id_s = id.to_owned();
         let mut build: Vec<Box<dyn FnOnce(Envelope) -> Event + '_>> = Vec::new();
         let mut status_now = item.status.clone();
@@ -268,7 +317,18 @@ impl Door<'_> {
             check_classification(self.registry, &item.domain, work_type, None)?;
             let (id, work_type) = (id_s.clone(), work_type.clone());
             build.push(Box::new(move |envelope| {
-                Event::FactsSet(FactsSet { id, title: None, domain: None, work_type: Some(work_type), priority: None, area: None, park_reason: None, not_before: None, waiting_on: None, envelope })
+                Event::FactsSet(FactsSet {
+                    id,
+                    title: None,
+                    domain: None,
+                    work_type: Some(work_type),
+                    priority: None,
+                    area: None,
+                    park_reason: None,
+                    not_before: None,
+                    waiting_on: None,
+                    envelope,
+                })
             }));
         }
         if let Some(wanted) = &what.status {
@@ -278,8 +338,14 @@ impl Door<'_> {
                     .with("to", wanted.clone())
                     .with("condition", Value::Null)
             })?;
-            let workflow = spec.workflows.get(&item.work_type).unwrap_or(&spec.default_workflow);
-            let after_last = item.stage.as_deref().is_some_and(|s| is_last_stage(workflow, s));
+            let workflow = spec
+                .workflows
+                .get(&item.work_type)
+                .unwrap_or(&spec.default_workflow);
+            let after_last = item
+                .stage
+                .as_deref()
+                .is_some_and(|s| is_last_stage(workflow, s));
             check_status_transition(
                 &item.status,
                 &to,
@@ -309,7 +375,12 @@ impl Door<'_> {
                     ..StageInput::default()
                 },
             )?;
-            let (id, wanted, to_s, reason) = (id_s.clone(), wanted.clone(), to.clone(), what.reason.clone());
+            let (id, wanted, to_s, reason) = (
+                id_s.clone(),
+                wanted.clone(),
+                to.clone(),
+                what.reason.clone(),
+            );
             let (not_before, waiting_on) = (what.not_before.clone(), what.waiting_on.clone());
             build.push(Box::new(move |envelope| {
                 Event::StatusSet(StatusSet {
@@ -328,32 +399,83 @@ impl Door<'_> {
             if item.stage.as_deref() != Some(derived.stage.as_str()) || item.step != derived.step {
                 let id = id_s.clone();
                 build.push(Box::new(move |envelope| {
-                    Event::StageSet(StageSet { id, stage: derived.stage, step: derived.step, workflow: None, workflow_digest: None, envelope })
+                    Event::StageSet(StageSet {
+                        id,
+                        stage: derived.stage,
+                        step: derived.step,
+                        workflow: None,
+                        workflow_digest: None,
+                        envelope,
+                    })
                 }));
             }
             status_now = to;
-        } else if let Some(c) = &what.status_c {
-            spec.check_layer_c(&item.work_type, c, &status_now)?;
-            let (id, c) = (id_s.clone(), c.clone());
-            build.push(Box::new(move |envelope| {
-                Event::LayerCSet(LayerCSet { id, status_c: c, status_b: None, status: None, envelope })
-            }));
-        } else if what.not_before.is_some() || what.waiting_on.is_some() {
-            let (id, not_before, waiting_on) = (id_s.clone(), what.not_before.clone(), what.waiting_on.clone());
-            build.push(Box::new(move |envelope| {
-                Event::FactsSet(FactsSet { id, title: None, domain: None, work_type: None, priority: None, area: None, park_reason: None, not_before: not_before.map(Some), waiting_on: waiting_on.map(Some), envelope })
-            }));
+        } else {
+            if let Some(c) = &what.status_c {
+                spec.check_layer_c(&item.work_type, c, &status_now)?;
+                let (id, c) = (id_s.clone(), c.clone());
+                build.push(Box::new(move |envelope| {
+                    Event::LayerCSet(LayerCSet {
+                        id,
+                        status_c: c,
+                        status_b: None,
+                        status: None,
+                        envelope,
+                    })
+                }));
+            }
+            // With no status change the dates and the waiting-on ride their own facts event, whether or not a
+            // layer-c name was given with them.
+            if what.not_before.is_some() || what.waiting_on.is_some() {
+                let (id, not_before, waiting_on) = (
+                    id_s.clone(),
+                    what.not_before.clone(),
+                    what.waiting_on.clone(),
+                );
+                build.push(Box::new(move |envelope| {
+                    Event::FactsSet(FactsSet {
+                        id,
+                        title: None,
+                        domain: None,
+                        work_type: None,
+                        priority: None,
+                        area: None,
+                        park_reason: None,
+                        not_before: not_before.map(Some),
+                        waiting_on: waiting_on.map(Some),
+                        envelope,
+                    })
+                }));
+            }
         }
         let _ = status_now;
         if let Some(ceiling) = &what.ceiling {
             check_ceiling(ceiling)?;
             let (id, ceiling) = (id_s.clone(), ceiling.clone());
-            build.push(Box::new(move |envelope| Event::CeilingSet(CeilingSet { id, ceiling: Some(ceiling), envelope })));
+            build.push(Box::new(move |envelope| {
+                Event::CeilingSet(CeilingSet {
+                    id,
+                    ceiling: Some(ceiling),
+                    envelope,
+                })
+            }));
         }
         if what.goal_rank.is_some() || what.reviewed.is_some() || what.active.is_some() {
-            let (id, rank, reviewed, active) = (id_s.clone(), what.goal_rank, what.reviewed.clone(), what.active);
+            let (id, rank, reviewed, active) = (
+                id_s.clone(),
+                what.goal_rank,
+                what.reviewed.clone(),
+                what.active,
+            );
             build.push(Box::new(move |envelope| {
-                Event::GoalListSet(GoalListSet { id, goal: None, goal_rank: rank.map(Some), reviewed, active, envelope })
+                Event::GoalListSet(GoalListSet {
+                    id,
+                    goal: None,
+                    goal_rank: rank.map(Some),
+                    reviewed,
+                    active,
+                    envelope,
+                })
             }));
         }
         if build.is_empty() {
@@ -363,10 +485,17 @@ impl Door<'_> {
     }
 
     /// `link <id>`: add or remove one relation.
-    pub fn link(&self, id: &str, relation: &str, target: &str, remove: bool, opts: &WriteOpts) -> Result<Value, Refusal> {
+    pub fn link(
+        &self,
+        id: &str,
+        relation: &str,
+        target: &str,
+        remove: bool,
+        opts: &WriteOpts,
+    ) -> Result<Value, Refusal> {
         let view = self.view()?;
         if !RELATIONS.contains(&relation) {
-            return Err(Refusal::new(code::UNKNOWN_ITEM).with("id", relation));
+            return Err(Refusal::new("unknown-relation").with("relation", relation));
         }
         if remove {
             check_item_exists(&view, id)?;
@@ -378,32 +507,71 @@ impl Door<'_> {
             id,
             opts,
             vec![Box::new(move |envelope| {
-                let change = LinkChange { id: id_s, relation: relation_s, target: target_s, envelope };
-                if remove { Event::LinkRemoved(change) } else { Event::LinkAdded(change) }
+                let change = LinkChange {
+                    id: id_s,
+                    relation: relation_s,
+                    target: target_s,
+                    envelope,
+                };
+                if remove {
+                    Event::LinkRemoved(change)
+                } else {
+                    Event::LinkAdded(change)
+                }
             })],
         )
     }
 
     /// `set plan:<dir>|plan:<dir>#phase-<id>|discussion:<ds-id> --status`: one artifact status event.
-    pub fn set_artifact(&self, address: &str, status: &str, reason: Option<&str>, lifts: Option<&str>, opts: &WriteOpts) -> Result<Value, Refusal> {
+    pub fn set_artifact(
+        &self,
+        address: &str,
+        status: &str,
+        reason: Option<&str>,
+        lifts: Option<&str>,
+        opts: &WriteOpts,
+    ) -> Result<Value, Refusal> {
         let view = self.view()?;
         check_artifact_status(&view, address, status, reason, lifts)?;
-        let (a, s, r, l) = (address.to_owned(), status.to_owned(), reason.map(str::to_owned), lifts.map(str::to_owned));
+        let (a, s, r, l) = (
+            address.to_owned(),
+            status.to_owned(),
+            reason.map(str::to_owned),
+            lifts.map(str::to_owned),
+        );
         self.append_all(
             address,
             opts,
-            vec![Box::new(move |envelope| Event::ArtifactStatusSet(ArtifactStatusSet { artifact: a, status: s, reason: r, lifts: l, envelope }))],
+            vec![Box::new(move |envelope| {
+                Event::ArtifactStatusSet(ArtifactStatusSet {
+                    artifact: a,
+                    status: s,
+                    reason: r,
+                    lifts: l,
+                    envelope,
+                })
+            })],
         )
     }
 
     /// `claim`: take the cross-machine claim ref first, then record the claim fact. A refusal of the ref (held by
     /// another machine or role) writes no fact.
-    pub fn claim(&self, address: &str, holder: &str, base: Option<&str>, opts: &WriteOpts) -> Result<Value, Refusal> {
-        if !matches!(kind_of(address), Some(k) if k != fgos_work_item::model::artifact::ArtifactKind::Phase) {
+    pub fn claim(
+        &self,
+        address: &str,
+        holder: &str,
+        base: Option<&str>,
+        opts: &WriteOpts,
+    ) -> Result<Value, Refusal> {
+        if !matches!(kind_of(address), Some(k) if k != fgos_work_item::model::artifact::ArtifactKind::Phase)
+        {
             return Err(Refusal::new(code::UNKNOWN_ITEM).with("id", address));
         }
         let who = self.writer()?;
-        let held = match self.claims.create(address, holder, &who.machine, base.unwrap_or("")) {
+        let held = match self
+            .claims
+            .create(address, holder, &who.machine, base.unwrap_or(""))
+        {
             Ok(held) => held,
             Err(lost) if lost.code == CLAIM_EXISTS => {
                 return Err(match self.claims.read_holder(address)? {
@@ -432,34 +600,73 @@ impl Door<'_> {
     }
 
     /// `claim --release`: only the holder, only after the claim ref is deleted.
-    pub fn release(&self, address: &str, holder: &str, reason: Option<&str>, opts: &WriteOpts) -> Result<Value, Refusal> {
+    pub fn release(
+        &self,
+        address: &str,
+        holder: &str,
+        reason: Option<&str>,
+        opts: &WriteOpts,
+    ) -> Result<Value, Refusal> {
         let who = self.writer()?;
         let view = self.view()?;
         view.check_claim_release(address, holder)?;
         self.claims.delete(address, holder)?;
-        let (a, h, host, r) = (address.to_owned(), holder.to_owned(), who.machine.clone(), reason.map(str::to_owned));
+        let (a, h, host, r) = (
+            address.to_owned(),
+            holder.to_owned(),
+            who.machine.clone(),
+            reason.map(str::to_owned),
+        );
         self.append_all(
             address,
             opts,
-            vec![Box::new(move |envelope| Event::ArtifactClaimReleased(ArtifactClaimReleased { artifact: a, holder: h, host, reason: r, envelope }))],
+            vec![Box::new(move |envelope| {
+                Event::ArtifactClaimReleased(ArtifactClaimReleased {
+                    artifact: a,
+                    holder: h,
+                    host,
+                    reason: r,
+                    envelope,
+                })
+            })],
         )
     }
 
     /// `import <path>`: one file's rendered fields, classified against the view; the valid ones become one
     /// `imported` event attributed to the caller. Answers each field's verdict.
-    pub fn import(&self, id: &str, last_render: &str, file_text: &str, opts: &WriteOpts) -> Result<Value, Refusal> {
+    pub fn import(
+        &self,
+        id: &str,
+        last_render: &str,
+        file_text: &str,
+        opts: &WriteOpts,
+    ) -> Result<Value, Refusal> {
         let who = self.writer()?;
         let view = self.view()?;
-        let scope = if view.items.contains_key(id) { Scope::Item } else { return Err(Refusal::new(code::UNKNOWN_ITEM).with("id", id)) };
-        let changes = diff(scope, last_render, file_text).map_err(|e| Refusal::new("invalid-field").with("detail", e.0))?;
-        let ctx = TransitionCtx { caller_is_person: !who.is_agent, ..TransitionCtx::default() };
+        let scope = if view.items.contains_key(id) {
+            Scope::Item
+        } else {
+            return Err(Refusal::new(code::UNKNOWN_ITEM).with("id", id));
+        };
+        let changes = diff(scope, last_render, file_text)
+            .map_err(|e| Refusal::new("invalid-field").with("detail", e.0))?;
+        let ctx = TransitionCtx {
+            caller_is_person: !who.is_agent,
+            ..TransitionCtx::default()
+        };
         let classified = classify(&view, self.registry, id, &changes, &[], &ctx)?;
         let mut fields: BTreeMap<String, Value> = BTreeMap::new();
         let mut verdicts = Vec::new();
         for c in &classified {
             let (name, word) = match &c.verdict {
                 Verdict::Import => {
-                    fields.insert(c.change.field.clone(), c.change.now.as_ref().map_or(Value::Null, |f| Value::String(f.display())));
+                    fields.insert(
+                        c.change.field.clone(),
+                        c.change
+                            .now
+                            .as_ref()
+                            .map_or(Value::Null, |f| Value::String(f.display())),
+                    );
                     (&c.change.field, "import".to_owned())
                 }
                 Verdict::Refuse(r) => (&c.change.field, format!("refused:{}", r.code)),
@@ -473,7 +680,14 @@ impl Door<'_> {
                 id,
                 opts,
                 vec![Box::new(move |envelope| {
-                    Event::Imported(Imported { target, source: "file".to_owned(), fields, blob_sha: Some(sha), legacy_id: None, envelope })
+                    Event::Imported(Imported {
+                        target,
+                        source: "file".to_owned(),
+                        fields,
+                        blob_sha: Some(sha),
+                        legacy_id: None,
+                        envelope,
+                    })
                 })],
             )?;
         }
@@ -490,7 +704,12 @@ impl Door<'_> {
             let mut out = serde_json::to_value(item).unwrap_or(Value::Null);
             out["version"] = json!(view.version(id));
             out["claimed"] = json!(false);
-            let pending = self.pending.list().unwrap_or_default().into_iter().find(|f| f.path.contains(id));
+            let pending = self
+                .pending
+                .list()
+                .unwrap_or_default()
+                .into_iter()
+                .find(|f| file_names_id(f, id));
             if let Some(file) = pending {
                 out["pendingFile"] = json!(file.path);
             }
@@ -512,11 +731,16 @@ impl Door<'_> {
         let known = |id: &str| check_item_exists(&view, id);
         Ok(match which {
             "ready" => {
-                let ids: Vec<String> = query::ready(&view, &now).into_iter().filter(|id| !claimed(&view, id)).collect();
+                let ids: Vec<String> = query::ready(&view, &now)
+                    .into_iter()
+                    .filter(|id| !claimed(&view, id))
+                    .collect();
                 json!({ "ready": ids })
             }
             "order" => match query::order(&view) {
-                Ok(o) => json!({ "layers": o.layers, "cyclic": o.cyclic, "cycleMembers": o.cycle_members }),
+                Ok(o) => {
+                    json!({ "layers": o.layers, "cyclic": o.cyclic, "cycleMembers": o.cycle_members })
+                }
                 Err(e) => return Err(Refusal::new("cycle").with("detail", format!("{e:?}"))),
             },
             "what-if" => {
@@ -526,7 +750,10 @@ impl Door<'_> {
             }
             "stale-blocked" => {
                 let cutoff = days_before(&now, STALE_DAYS);
-                let rows: Vec<Value> = query::stale_blocked(&view, &cutoff).into_iter().map(|r| json!({"id": r.id, "status": r.status, "created": r.created})).collect();
+                let rows: Vec<Value> = query::stale_blocked(&view, &cutoff)
+                    .into_iter()
+                    .map(|r| json!({"id": r.id, "status": r.status, "created": r.created}))
+                    .collect();
                 json!({ "staleBlocked": rows })
             }
             "top-unblock" => {
@@ -559,7 +786,9 @@ impl Door<'_> {
 /// printed as `held-other-machine:<host>`), the same machine's gives `held-claimed` (`held-claimed:<role>`).
 fn refuse_held(held: &ClaimHolder, host: &str) -> Refusal {
     if held.host != host {
-        Refusal::new("held-other-machine").with("host", held.host.clone()).with("holder", held.holder.clone())
+        Refusal::new("held-other-machine")
+            .with("host", held.host.clone())
+            .with("holder", held.holder.clone())
     } else {
         Refusal::new("held-claimed").with("holder", held.holder.clone())
     }
@@ -567,7 +796,13 @@ fn refuse_held(held: &ClaimHolder, host: &str) -> Refusal {
 
 /// The text a refusal prints: the door-owned claim refusals carry their host or role after a colon.
 pub fn refusal_text(refusal: &Refusal) -> String {
-    let field = |name: &str| refusal.carries.get(name).and_then(Value::as_str).map(str::to_owned);
+    let field = |name: &str| {
+        refusal
+            .carries
+            .get(name)
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+    };
     match refusal.code.as_str() {
         "held-other-machine" => format!("held-other-machine:{}", field("host").unwrap_or_default()),
         "held-claimed" => format!("held-claimed:{}", field("holder").unwrap_or_default()),
@@ -578,21 +813,62 @@ pub fn refusal_text(refusal: &Refusal) -> String {
 /// What a `ClaimRef::create` answers when another holder's ref already exists (a lost compare-and-swap).
 pub const CLAIM_EXISTS: &str = "claim-exists";
 
-/// Whether an active claim of a plan or discussion cites the item: a `todo` item a claim already works on is not ready.
+/// Whether a pending file is the item's own: its frontmatter names the id exactly, or its file name is the row's
+/// (`<id>-<slug>.md` or `<id>.md`, the name `add` gives a row file).
+fn file_names_id(file: &PendingFile, id: &str) -> bool {
+    let name = file.path.rsplit('/').next().unwrap_or_default();
+    if name == format!("{id}.md") || name.starts_with(&format!("{id}-")) {
+        return true;
+    }
+    let Ok(text) = std::str::from_utf8(&file.bytes) else {
+        return false;
+    };
+    let Some(front) = text
+        .strip_prefix("---\n")
+        .and_then(|body| body.split("\n---").next())
+    else {
+        return false;
+    };
+    front.lines().any(|line| {
+        line.strip_prefix("id:")
+            .is_some_and(|v| v.trim().trim_matches(|c| c == '"' || c == '\'') == id)
+    })
+}
+
+/// Whether an active claim of a plan or discussion cites the item: a `todo` item a claim already works on is not
+/// ready. A claim cites an item when the item is the claimed plan or discussion's own: `plan:<id>` or
+/// `discussion:<id>` with the item's id exactly (a phase address `plan:<id>#phase-<n>` cites its plan's item).
 fn claimed(view: &View, id: &str) -> bool {
-    view.artifacts.values().any(|a| a.claim.is_some() && a.address.ends_with(id))
+    view.artifacts.values().any(|a| {
+        a.claim.is_some() && {
+            let item = a
+                .address
+                .split_once(':')
+                .map_or(a.address.as_str(), |(_, rest)| rest);
+            item.split('#').next() == Some(id)
+        }
+    })
 }
 
 fn category_of(status: &str) -> String {
-    vocabulary().layer_a_statuses.get(status).map_or_else(|| "todo".to_owned(), |l| l.category.clone())
+    vocabulary()
+        .layer_a_statuses
+        .get(status)
+        .map_or_else(|| "todo".to_owned(), |l| l.category.clone())
 }
 
 /// `now` minus `days`, as a UTC timestamp, by civil-day arithmetic on the date part.
 fn days_before(now: &str, days: u64) -> String {
     let parse = |s: &str| -> Option<(i64, i64, i64)> {
-        Some((s.get(0..4)?.parse().ok()?, s.get(5..7)?.parse().ok()?, s.get(8..10)?.parse().ok()?))
+        Some((
+            s.get(0..4)?.parse().ok()?,
+            s.get(5..7)?.parse().ok()?,
+            s.get(8..10)?.parse().ok()?,
+        ))
     };
-    let Some((y, m, d)) = parse(now) else { return now.to_owned() };
+    let Some((y, m, d)) = parse(now) else {
+        return now.to_owned();
+    };
     // days from civil (Howard Hinnant) and back.
     let (yy, mm) = if m <= 2 { (y - 1, m + 9) } else { (y, m - 3) };
     let era = yy.div_euclid(400);
@@ -609,7 +885,10 @@ fn days_before(now: &str, days: u64) -> String {
     let day = doy - (153 * mp + 2) / 5 + 1;
     let month = if mp < 10 { mp + 3 } else { mp - 9 };
     let year = yoe + era * 400 + i64::from(month <= 2);
-    format!("{year:04}-{month:02}-{day:02}T{}", now.get(11..).unwrap_or("00:00:00Z"))
+    format!(
+        "{year:04}-{month:02}-{day:02}T{}",
+        now.get(11..).unwrap_or("00:00:00Z")
+    )
 }
 
 // ---- adapters -----------------------------------------------------------------------------------------------
@@ -638,7 +917,13 @@ impl Registry for CompiledRegistry {
         let doc: Value = serde_json::from_slice(&bytes).ok()?;
         let registry = doc.get("registry")?;
         let strings = |v: Option<&Value>| -> Vec<String> {
-            v.and_then(Value::as_array).map(|a| a.iter().filter_map(|s| s.as_str().map(str::to_owned)).collect()).unwrap_or_default()
+            v.and_then(Value::as_array)
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|s| s.as_str().map(str::to_owned))
+                        .collect()
+                })
+                .unwrap_or_default()
         };
         let mut work_types = strings(registry.pointer("/classification/kind"));
         if !work_types.iter().any(|w| w == "goal") {
@@ -647,8 +932,16 @@ impl Registry for CompiledRegistry {
         let layer_b = registry
             .get("statusLayerB")
             .and_then(Value::as_object)
-            .map(|m| m.iter().filter_map(|(k, v)| v.as_str().map(|v| (k.clone(), v.to_owned()))).collect())
+            .map(|m| {
+                m.iter()
+                    .filter_map(|(k, v)| v.as_str().map(|v| (k.clone(), v.to_owned())))
+                    .collect()
+            })
             .unwrap_or_default();
-        Some(fgos_work_item::DomainSpec { work_types, layer_b, ..Default::default() })
+        Some(fgos_work_item::DomainSpec {
+            work_types,
+            layer_b,
+            ..Default::default()
+        })
     }
 }

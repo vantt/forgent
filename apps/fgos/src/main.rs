@@ -565,7 +565,7 @@ fn main() {
         wiring::portfolio::WRITE_DESCRIPTOR,
     ] {
         service.register_provider(Arc::new(
-            wiring::portfolio::BacklogAddProvider::for_descriptor(
+            wiring::portfolio::BacklogProvider::for_descriptor(
                 descriptor,
                 wiring::portfolio::BacklogAddEnv {
                     record: Arc::new(|root, row, caller| {

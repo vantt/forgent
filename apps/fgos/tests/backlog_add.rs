@@ -11,8 +11,11 @@
 #[path = "../src/wiring/authority_model_dir.rs"]
 mod authority_model_dir;
 #[allow(dead_code)]
-#[path = "../src/wiring/portfolio.rs"]
-mod portfolio;
+#[path = "../src/wiring/backlog_door.rs"]
+mod backlog_door;
+#[allow(dead_code)]
+#[path = "../src/wiring/backlog_host.rs"]
+mod backlog_host;
 #[allow(dead_code)]
 #[path = "../src/wiring/event_store_clone.rs"]
 mod event_store_clone;
@@ -20,11 +23,8 @@ mod event_store_clone;
 #[path = "../src/wiring/identity_log.rs"]
 mod identity_log;
 #[allow(dead_code)]
-#[path = "../src/wiring/backlog_door.rs"]
-mod backlog_door;
-#[allow(dead_code)]
-#[path = "../src/wiring/backlog_host.rs"]
-mod backlog_host;
+#[path = "../src/wiring/portfolio.rs"]
+mod portfolio;
 
 use fgos_agent_context_engine::store::EmbedderChoice;
 use portfolio::{AddCaller, AddRefusal, BacklogAddEnv, NearRows, RowSearch};
@@ -187,7 +187,9 @@ impl Scene {
 
     /// The pending portfolio files, by path.
     fn pending(&self) -> Vec<fgos_supervision::pending::PendingFile> {
-        fgos_supervision::pending::PendingFileStore::under(&self.project).list().unwrap()
+        fgos_supervision::pending::PendingFileStore::under(&self.project)
+            .list()
+            .unwrap()
     }
 
     /// The text of the pending file at `path`.
@@ -257,7 +259,10 @@ fn one_created_row_is_one_event_and_one_pending_file_and_no_commit() {
     let answer = scene
         .add(&row("Open a row without mail"), "shaper")
         .unwrap();
-    let (id, path) = (answer["id"].as_str().unwrap(), answer["path"].as_str().unwrap());
+    let (id, path) = (
+        answer["id"].as_str().unwrap(),
+        answer["path"].as_str().unwrap(),
+    );
     assert!(portfolio::is_valid_backlog_id(id), "{id}");
     assert_eq!(
         path,
@@ -287,7 +292,11 @@ fn one_created_row_is_one_event_and_one_pending_file_and_no_commit() {
         "old\n",
         "the index is rendered by the next portfolio land"
     );
-    assert_eq!((scene.head(), scene.commit_count(), scene.remote_tip()), (head, commits, tip), "no commit");
+    assert_eq!(
+        (scene.head(), scene.commit_count(), scene.remote_tip()),
+        (head, commits, tip),
+        "no commit"
+    );
 }
 
 #[test]
@@ -498,7 +507,11 @@ fn a_row_that_restates_an_open_row_is_refused_naming_it_and_leaves_no_file() {
     assert!(again.detail.contains("session write"), "{again:?}");
     assert_eq!(scene.row_files(), before, "the refused row was taken back");
     assert_eq!(scene.events().len(), 1, "the refused row wrote no event");
-    assert_eq!(scene.pending().len(), 1, "the refused row left no pending file");
+    assert_eq!(
+        scene.pending().len(),
+        1,
+        "the refused row left no pending file"
+    );
 }
 
 #[test]
@@ -734,7 +747,10 @@ fn the_real_verb_run_with_a_shaper_heads_environment_reads_stdin_and_records_the
             .starts_with("shaper:"),
         "{item:?}"
     );
-    assert!(scene.row_files().is_empty(), "the real verb leaves no row file in the tree");
+    assert!(
+        scene.row_files().is_empty(),
+        "the real verb leaves no row file in the tree"
+    );
 
     // An unconfined head (no request socket) passes its own file and the verb reads it.
     let file = scene.project.parent().unwrap().join("row.json");
@@ -827,7 +843,7 @@ fn a_head_bound_to_its_agent_session_still_opens_a_row_as_its_role() {
     );
 }
 
-fn call(words: &[&str]) -> Result<portfolio::BacklogAddRequest, String> {
+fn call(words: &[&str]) -> Result<portfolio::BacklogRequest, String> {
     let args: Vec<std::ffi::OsString> = words.iter().map(std::ffi::OsString::from).collect();
     portfolio::project_backlog_request(&args, std::path::PathBuf::from("."), None)
         .map_err(|e| format!("{e:?}"))
@@ -836,8 +852,18 @@ fn call(words: &[&str]) -> Result<portfolio::BacklogAddRequest, String> {
 #[test]
 fn the_door_verbs_read_their_flags_into_one_call_and_refuse_a_wrong_call() {
     let set = call(&[
-        "backlog", "set", "p-1", "--status", "doing", "--goal-rank", "3", "--inactive", "--base",
-        "7", "--key", "k",
+        "backlog",
+        "set",
+        "p-1",
+        "--status",
+        "doing",
+        "--goal-rank",
+        "3",
+        "--inactive",
+        "--base",
+        "7",
+        "--key",
+        "k",
     ])
     .unwrap()
     .door
@@ -845,7 +871,13 @@ fn the_door_verbs_read_their_flags_into_one_call_and_refuse_a_wrong_call() {
     assert_eq!(set.sub, "set");
     assert_eq!(set.positional, vec!["p-1".to_owned()]);
     assert_eq!(
-        (set.status.as_deref(), set.goal_rank, set.active, set.base, set.key.as_deref()),
+        (
+            set.status.as_deref(),
+            set.goal_rank,
+            set.active,
+            set.base,
+            set.key.as_deref()
+        ),
         (Some("doing"), Some(3), Some(false), Some(7), Some("k"))
     );
 
@@ -853,12 +885,24 @@ fn the_door_verbs_read_their_flags_into_one_call_and_refuse_a_wrong_call() {
         .unwrap()
         .door
         .unwrap();
-    assert_eq!(link.relations, vec![("dependsOn".to_owned(), "p-2".to_owned())]);
+    assert_eq!(
+        link.relations,
+        vec![("dependsOn".to_owned(), "p-2".to_owned())]
+    );
     assert!(link.remove);
 
-    let query = call(&["backlog", "query", "what-if", "p-1"]).unwrap().door.unwrap();
-    assert_eq!(query.positional, vec!["what-if".to_owned(), "p-1".to_owned()]);
-    assert!(call(&["backlog", "add", "--input", "-"]).unwrap().door.is_none());
+    let query = call(&["backlog", "query", "what-if", "p-1"])
+        .unwrap()
+        .door
+        .unwrap();
+    assert_eq!(
+        query.positional,
+        vec!["what-if".to_owned(), "p-1".to_owned()]
+    );
+    assert!(call(&["backlog", "add", "--input", "-"])
+        .unwrap()
+        .door
+        .is_none());
 
     for wrong in [
         &["backlog", "link", "p-1"][..],

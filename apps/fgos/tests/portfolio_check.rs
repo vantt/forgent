@@ -11,8 +11,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use portfolio::{
-    check_portfolio, create_item, format_backlog_item, generate_backlog_index,
-    parse_discussion, read_backlog_item,BacklogItem, BacklogItemFields, CheckOptions, CreateItemRequest, Discussion,
+    check_portfolio, create_item, format_backlog_item, generate_backlog_index, parse_discussion,
+    read_backlog_item, BacklogItem, BacklogItemFields, CheckOptions, CreateItemRequest, Discussion,
     PlanRef, PortfolioRefusal,
 };
 
@@ -93,6 +93,39 @@ Pre-plan detail.
         let parsed = read_backlog_item(Path::new(file), &legacy_text).unwrap();
         assert_eq!(parsed.id, legacy);
     }
+}
+
+#[test]
+fn a_duplicate_frontmatter_key_is_refused() {
+    let text = "---\nid: p-rw5iadsp2p\ntitle: T\nstatus: proposed\nstatus: done\npriority: P1\narea: portfolio\ncreated: 2026-11-21\n---\n\n# Why\nwhy\n# Done when\ndone\n# Notes\nnotes\n";
+    let res = read_backlog_item(Path::new("dup.md"), text);
+    assert!(
+        matches!(res, Err(PortfolioRefusal::FrontmatterInvalid(_))),
+        "{res:?}"
+    );
+}
+
+#[test]
+fn two_files_with_one_id_refuse_the_index() {
+    let item = |filename: &str| BacklogItem {
+        id: "p-nsngcpgoi2".to_string(),
+        title: "Item".to_string(),
+        status: "proposed".to_string(),
+        priority: "P1".to_string(),
+        area: "portfolio".to_string(),
+        created: "2026-11-21".to_string(),
+        created_by: None,
+        filename: filename.to_string(),
+        rel_path: PathBuf::from("plans/backlog").join(filename),
+        why: String::new(),
+        done_when: String::new(),
+        notes: String::new(),
+    };
+    let res = generate_backlog_index(&[item("a.md"), item("b.md")], &[], &[]);
+    assert!(
+        matches!(res, Err(PortfolioRefusal::DuplicateId(_))),
+        "{res:?}"
+    );
 }
 
 #[test]
@@ -298,7 +331,7 @@ fn test_generate_backlog_index() {
         rel_path: PathBuf::from("plans/261120-1200-plan/plan.md"),
     }];
 
-    let index = generate_backlog_index(&items, &discussions, &plans);
+    let index = generate_backlog_index(&items, &discussions, &plans).unwrap();
     assert!(index.contains("| ID | Title | Status | Priority | Area | Citing |"));
 
     let pos_p0 = index.find("p-nsngcpgoi2").unwrap();
@@ -398,7 +431,7 @@ Plan outcome
         rel_path: PathBuf::from("plans/261120-0625-plan/plan.md"),
     }];
 
-    let index = generate_backlog_index(&items, &discussions, &plans);
+    let index = generate_backlog_index(&items, &discussions, &plans).unwrap();
     fs::write(dir.join("plans").join("backlog.md"), index).unwrap();
 
     let report = check_portfolio(&dir, &CheckOptions::default()).unwrap();

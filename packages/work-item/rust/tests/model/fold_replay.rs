@@ -111,8 +111,8 @@ fn fold_replay_skips_an_event_already_folded() {
 #[test]
 fn fold_replay_tracks_versions_keys_links_and_claims() {
     let view = View::fold(stream());
-    assert_eq!(view.version("p-aaaaaaaa"), 9);
-    assert_eq!(view.version("p-bbbbbbbb"), 4);
+    assert_eq!(view.version("p-aaaaaaaa"), 3, "created, status, status");
+    assert_eq!(view.version("p-bbbbbbbb"), 2, "created, link");
     assert!(view.key_seen("p-aaaaaaaa", "k1"));
     assert!(!view.key_seen("p-bbbbbbbb", "k1"));
     assert_eq!(
@@ -123,6 +123,35 @@ fn fold_replay_tracks_versions_keys_links_and_claims() {
     assert_eq!(plan.status.as_deref(), Some("running"));
     assert!(plan.claim.is_none(), "released");
     assert_eq!(view.sequence, 9);
+}
+
+#[test]
+fn a_converging_fold_drops_the_event_that_lost_a_race_and_ignores_stream_positions() {
+    let winner = status_set("p-aaaaaaaa", "todo", 1, "k-win");
+    let loser = status_set("p-aaaaaaaa", "paused", 1, "k-lose");
+    let replay = status_set("p-aaaaaaaa", "paused", 2, "k-win");
+    let events = vec![created("p-aaaaaaaa", "backlog"), winner, loser, replay];
+    let view = View::fold_converging(sequenced(events.clone()));
+    assert_eq!(
+        view.items["p-aaaaaaaa"].status, "todo",
+        "the first event on a base wins"
+    );
+    assert_eq!(
+        view.version("p-aaaaaaaa"),
+        2,
+        "the loser and the replayed key are not counted"
+    );
+    // The same events under other positions fold to the same view: a position is no identity.
+    let shifted: Vec<_> = events
+        .into_iter()
+        .enumerate()
+        .map(|(at, e)| (at as u64 * 10 + 7, e))
+        .collect();
+    let moved = View::fold_converging(shifted);
+    assert_eq!(
+        (&moved.items, &moved.versions, &moved.keys),
+        (&view.items, &view.versions, &view.keys)
+    );
 }
 
 #[test]

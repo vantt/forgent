@@ -217,3 +217,41 @@ production caller. Blast radius of what changed: low.
   the unmodified tree, so that is unproven.
 
 Unit 5b: backlog add joins mutates_store (add, set, link, import) in src/cli/command-registry.mjs; routes regenerated; command-routes test and store-declaration-vectors.json updated (add/set/link/import mutate, show/query do not). Passing: command-routes, fgos-manifest, export-command-selectors --check, backlog_door, backlog_add, host-runtime, work-item, event-store. The named routing cargo test target does not exist in package fgos (skipped).
+
+## Unit 7: review fixes
+
+Done: A1, A2 (fold and gate), A3, B1, B2, B3, B4, B5, B7, B8, B9, C1-C7. Not done: B6 (needs a write outside this unit's scope).
+
+- A1. `View` versions are now the count of accepted events on the target (`view.rs`), never a stream position. `Door::view` folds the whole
+  stream on every read (`View::fold_converging`); the per-machine view file and `VIEW_FILE` are deleted. Tests: `an_event_ordered_before_events_already_read_leaves_the_view_equal_to_a_fresh_fold`
+  (`ReorderingLog` inserts an event before already-read ones), `a_converging_fold_drops_...` (fold_replay.rs); `base_version_must_equal_the_count_of_events_on_the_target` updated.
+- A2. Fold: `View::apply_converging` drops an event whose base is not the target's version at that point or whose key the target already holds.
+  Door: `append_all` and `add` re-read after each append and refuse `stale-base-version` when their event was dropped. Machine: `backlog_host::with_door`
+  holds a `LockScope` lock for every write verb (read, check, append in one section). Test: `two_writers_with_one_base_end_with_one_winner`
+  (second writer refused at write time, then a raced loser event in the stream is dropped by the fold). Gap: the Work gate (`state`, a hot-mutex) has no
+  Rust door yet, and the registry has no lock for this record, so the write lock reuses `identity-directory` (machine-wide, rank 80). A registry row
+  for the work-item record (packages/holder-lock) is the proper owner; it is outside this unit's scope. The lock itself has no concurrent-process test.
+- A3. `cargo fmt --all` run last; `--check` clean.
+- B1. `PendingFileStore::clear` removes every entry of the path at or before the last settled one. Test `clearing_a_settled_entry_clears_the_older_entries_of_its_path`.
+- B2. `pending.rs`: one `entry_name`, `install_entry`, `read_entries` shared by both stores (generic over entry type, parameterised by directory and tag).
+- B3. `Door::add` refuses an id the view holds (`item-exists`), records the pending file first and clears it if the append fails or loses the race.
+- B4. A multi-part `set` retried under one `--key` skips the parts whose `key#part` is recorded; a retry with nothing left is `replayed-key`. No separate failure-injection test.
+- B5. `set --layer-c X --not-before Y` now writes both (the `else if` chain is two independent steps when no status is given). No new test.
+- B6. NOT DONE. The near-duplicate search is `nearest_rows` in `packages/agent-context-engine/rust/src/store.rs`, which reads the new row's file by path from the
+  tree, so passing bytes in and searching pending rows changes that crate (outside scope). Needs the crate to take row text, then `add_backlog_row` can drop the
+  write-then-take-back.
+- B7. `read_backlog_item` runs `fgos_yaml_doc::parse(.., Profile::Tool)` first, then reads fields from the crate. Test `a_duplicate_frontmatter_key_is_refused`.
+- B8. `show` and `query` run with a reader caller; only write verbs call `resolve_caller()`.
+- B9. `generate_backlog_index` returns `Result` and refuses a duplicate id (`PortfolioRefusal::DuplicateId`); callers in portfolio.rs and migrate.rs updated. Test `two_files_with_one_id_refuse_the_index`.
+- C1. Removed with the cache (nothing is written).
+- C2. `show` matches a pending file by its frontmatter id or its `<id>-` / `<id>.md` file name; `claimed()` compares the claim's item exactly.
+- C3. Unknown `link` relation is `unknown-relation`.
+- C4. `render_new` returns a `Result`; a failed frontmatter write is `frontmatter-invalid`.
+- C5. `BacklogProvider::invoke` refuses a subcommand whose operation is not its descriptor's.
+- C6. Publisher comments fixed; `BacklogProvider` / `BacklogRequest`; `--reviewed` always takes a date (registry text updated, manifest regenerated); `split_frontmatter` wraps the crate's `split`.
+- C7. Test renamed `concurrent_claims_on_one_ref_end_with_one_holder`; `claim` stays unregistered.
+
+Commands: `cargo test -p fgos --test backlog_door --test backlog_add --test portfolio_check --test migrate_portfolio` ok (13, 17, 25, 18);
+`cargo test -p fgos-work-item` ok (58 model, 19 query, 47 render); `cargo test -p fgos-supervision --lib` ok (8);
+`cargo fmt --all -- --check` clean; `node scripts/export-command-selectors.mjs --check` clean;
+`node scripts/run-tests.mjs test/rust-host/command-routes.test.mjs test/cli/fgos-manifest.test.mjs` 34 pass, 0 fail.
