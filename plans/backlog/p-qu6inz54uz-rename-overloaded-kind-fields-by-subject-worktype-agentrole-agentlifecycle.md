@@ -51,6 +51,6 @@ Source: `plans/discussions/ds-que32ftgg6-ready-plan-runs-unattended/DISCUSSION.m
 Checked against the code, every part of this item is closed:
 
 - `when:` key registry v2 (`workType`, `sessionType`, `agentFamily`, `agentCli`, `agentLifecycle`; `kind` and `cli` removed) shipped in plan `261126-1851-ace-when-keys-v2`; `agentRole` never entered the registry (`sessionType` took its place) and no reference to it is left.
-- Work item field: the live work-item crate (`packages/work-item`) already names it `workType` in its events, schema and checks. The legacy Node store that still says `kind` (work-state spec Data Dictionary row 3, `submit --kind`) is frozen history (D-ADR0082 section 6) and retires whole with it; no migration of its log is needed.
+- Work item field: the live work-item crate (`packages/work-item`) already names it `workType` in its events, schema and checks. The legacy Node store that still says `kind` (work-state spec Data Dictionary row 3, `submit --kind`) is frozen history (D-ADR0082 (the portfolio data model), section 6) and retires whole with it; no migration of its log is needed.
 - The `role:` line of agent definitions is now `summary:` in all 18 definitions, the agent projection script, the start-context persona reader and the app's persona reader, with the tests moved in the same change.
 
