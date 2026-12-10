@@ -878,4 +878,14 @@ fn a_status_snapshot_verifies_each_event_ref_history_once() {
     let before = walk::verified_walks_run();
     status();
     assert_eq!(walk::verified_walks_run() - before, 1);
+    // A ref of another machine at the very same tip is verified under its own
+    // machine, not served from the own machine's entry. It fails verification
+    // (the seal names another machine), so nothing is cached for it either.
+    plant_foreign_mirror(&f, "test-bb", &tip);
+    let before = walk::verified_walks_run();
+    status();
+    assert!(
+        walk::verified_walks_run() - before > 1,
+        "a ref of another machine at the same tip walks on its own"
+    );
 }

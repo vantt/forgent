@@ -102,7 +102,7 @@ pub fn walk(
 }
 type MemoKey = (std::path::PathBuf, String, String, String);
 thread_local! {
-    static MEMO: std::cell::RefCell<Option<std::collections::HashMap<MemoKey, Walked>>> =
+    static MEMO: std::cell::RefCell<Option<std::collections::HashMap<MemoKey, std::rc::Rc<Walked>>>> =
         const { std::cell::RefCell::new(None) };
     static RUNS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
@@ -130,6 +130,8 @@ impl Drop for WalkMemo {
         }
     }
 }
+/// Owned result for callers that consume the walk. A memo hit is copied out
+/// here; a caller that only reads should use `walk_verified_shared`.
 pub fn walk_verified(
     port: &dyn Inspect,
     repo: &RepoHandle,
@@ -139,6 +141,19 @@ pub fn walk_verified(
     machine: &str,
     scope: Scope,
 ) -> Result<Walked, Error> {
+    let shared = walk_verified_shared(port, repo, tip, cover, certified, machine, scope)?;
+    Ok(std::rc::Rc::try_unwrap(shared).unwrap_or_else(|rc| (*rc).clone()))
+}
+/// Shares the memoized result: a hit costs a reference count, not a copy.
+pub fn walk_verified_shared(
+    port: &dyn Inspect,
+    repo: &RepoHandle,
+    tip: &Oid,
+    cover: &Positions,
+    certified: &BTreeSet<String>,
+    machine: &str,
+    scope: Scope,
+) -> Result<std::rc::Rc<Walked>, Error> {
     let key = (cover.is_empty() && certified.is_empty()).then(|| {
         (
             repo.common_dir().to_path_buf(),
@@ -153,11 +168,13 @@ pub fn walk_verified(
         }
     }
     RUNS.with(|r| r.set(r.get() + 1));
-    let walked = walk_verified_uncached(port, repo, tip, cover, certified, machine, scope)?;
+    let walked = std::rc::Rc::new(walk_verified_uncached(
+        port, repo, tip, cover, certified, machine, scope,
+    )?);
     if let Some(k) = key {
         MEMO.with(|m| {
             if let Some(m) = m.borrow_mut().as_mut() {
-                m.insert(k, walked.clone());
+                m.insert(k, std::rc::Rc::clone(&walked));
             }
         });
     }
