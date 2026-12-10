@@ -4,8 +4,7 @@
 
 pub mod model;
 
-/// Read side of the item set (ready list, dependency order, what-if, ...); filled by a later phase.
-pub mod query {}
+pub mod query;
 
 /// Render side (frontmatter and `plans/backlog.md` from the store); filled by a later phase.
 pub mod render {}
