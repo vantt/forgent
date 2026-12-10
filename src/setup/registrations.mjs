@@ -41,6 +41,7 @@ import {
 import { detectTrunk } from '../runner/worktree.mjs';
 import { listWork } from '../state/store.mjs';
 import { driftStatus, unmergedDeliveries } from '../state/drift-status.mjs';
+import { createGitInspect, gitPortOptions } from '../git/inspect.mjs';
 import { isResolvedStatus } from '../state/frontier.mjs';
 import { getDomain, resolveDomainName, effectiveStep, domainSteps } from '../state/domain-registry.mjs';
 import { checkConfig, globalFgosDir, readConfig, readMachineConfig, readProjectConfigSource } from '../config/facade.mjs';
@@ -108,9 +109,10 @@ export function registerCheck({ id, check }) {
  * computes it, the rest reuse it, and a failure is remembered too, so a store that cannot be read is tried once.
  * A row called without a run (a test, a one-off) gets a private one and shares nothing.
  */
-export function createDoctorRun() {
+export function createDoctorRun({ gitInspect } = {}) {
   const facts = new Map();
   return {
+    gitInspect,
     once(key, compute) {
       if (!facts.has(key)) {
         try { facts.set(key, { value: compute() }); } catch (error) { facts.set(key, { error }); }
@@ -902,7 +904,16 @@ function checkDeliveredNotOnTrunk(cwd, run) {
     return { passed: true, message: 'not inside a git checkout — nothing to check' };
   }
   const view = doctorWorkView(mainCheckout, run) ?? foldEvents([]);
-  const stranded = unmergedDeliveries(mainCheckout, view, { trunk: detectTrunk(mainCheckout) });
+  // One for-each-ref names every local fgw/* branch. unmergedDeliveries resolves a branch per delivered item,
+  // one git run each, and an item without a branch is skipped, so only items that have one are handed over.
+  const inspect = run.gitInspect?.(mainCheckout) ?? createGitInspect(gitPortOptions(mainCheckout));
+  const branches = new Set(inspect.listBranches({ prefix: 'refs/heads/fgw/' }));
+  const work = Object.fromEntries(
+    Object.entries(view?.work ?? {}).filter(([, item]) => branches.has(`refs/heads/fgw/${item.id}`)),
+  );
+  const stranded = Object.keys(work).length === 0
+    ? {}
+    : unmergedDeliveries(mainCheckout, { ...view, work }, { trunk: detectTrunk(mainCheckout) });
   const entries = Object.entries(stranded);
   if (entries.length === 0) {
     return { passed: true, message: "every handed-over item's content is on the trunk" };

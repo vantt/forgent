@@ -1,0 +1,1 @@
+- Changed: `fgos doctor`'s `delivered-not-on-trunk` check now lists `fgw/*` branches with one Git run instead of one per delivered work item (estimated under 0.5 s, was 5.9 s). A full doctor run measured 51.5 s on the activated release; the event store status snapshot behind `event-store-machine-id` (22.8 s) is the next cause.

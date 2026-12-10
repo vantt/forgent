@@ -30,6 +30,8 @@ import {
   spawnSync,
   withHome,
 } from './helpers/setup-checks-harness.mjs';
+import { createGitInspect, gitPortOptions } from '../../src/git/inspect.mjs';
+import { createDoctorRun } from '../../src/setup/checks.mjs';
 import { activateGitFixture } from '../helpers/git-fixture.mjs';
 import { ensureScriptAddon } from '../../scripts/lib/git-ports.mjs';
 
@@ -152,6 +154,29 @@ test('root-drift stays silent for a wontfix root whose branch is ahead — aband
   assert.equal(passed, true);
   assert.match(message, /no root branch is drifted/);
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+// The row tests above assert the verdict, not the cost; this one owns the cost. Each delivered item used to cost a
+// git run to look for its branch even when the checkout holds no fgw/* branch at all.
+test('the delivered-not-on-trunk check runs a bounded number of git commands however many work items there are', () => {
+  const countGitRuns = (itemCount) => {
+    const dir = initRepo(`checks-delivered-bounded-${itemCount}-`);
+    const fgosDir = path.join(dir, '.fgos');
+    initStore(fgosDir);
+    for (let index = 0; index < itemCount; index += 1) {
+      addWork(fgosDir, { id: `item-${index}`, title: 'item', kind: 'feature', risk: 'light', verify: 'true', status: 'delivered', deps: [], refs: [] });
+    }
+    // Every Git port call the check makes goes through the run's port, so the count is the number of git runs.
+    const real = createGitInspect(gitPortOptions(dir));
+    let calls = 0;
+    const counting = Object.fromEntries(Object.keys(real).map((name) => [name, (...args) => { calls += 1; return real[name](...args); }]));
+    const result = checkById('delivered-not-on-trunk').check(dir, createDoctorRun({ gitInspect: () => counting }));
+    assert.equal(result.passed, true, result.message);
+    fs.rmSync(dir, { recursive: true, force: true });
+    return calls;
+  };
+  assert.equal(countGitRuns(12), 1, 'no fgw/* branch: one listing and nothing per item');
+  assert.equal(countGitRuns(2), 1);
 });
 
 // ─── work-classification-vocabulary (tsk-6ax) ──────────────────────────────
