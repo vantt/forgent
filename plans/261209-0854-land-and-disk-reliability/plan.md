@@ -36,6 +36,7 @@ footprint:
   - packages/git/rust/src/lib.rs
   - packages/git/contracts/mutation-census.v1.json
   - .fgos/installation/projections/ledger.json
+  - .fgos/config.yaml
 source:
   - p-emk3d4batf
   - p-pxkuwxapom
@@ -129,7 +130,7 @@ new Node file, no new verb, no new store.
 | 2 | [A land candidate compiles against its own target](phase-02-candidate-target-isolation.md) | 1 | packages/supervision/rust/src/land.rs, packages/supervision/rust/tests/land.rs, plans/261209-0854-land-and-disk-reliability/reports/target-isolation-measure.md, changelog.d/261209-0854-land-and-disk-reliability-isolation.md, `packages/git/contracts/mutation-census.v1.json` | 2 | done |
 | 3 | [Head cargo directories carry the marker and a closed one is reaped](phase-03-head-target-marker-and-reap.md) | - | packages/execution/engine/src/confinement/policy/resolver.rs, packages/execution/engine/tests/confinement_policy.rs, packages/distribution/rust/src/targets.rs, packages/distribution/rust/tests/targets.rs, apps/fgos/src/wiring/worktree.rs, changelog.d/261209-0854-land-and-disk-reliability-head-reap.md, `packages/git/rust/src/land.rs`, `core/config-standard/cleanup.yaml`, `core/config-schema/cleanup.schema.yaml`, `packages/git/rust/src/lib.rs` | 1 | done |
 | 4 | [The checkout sweep names its failure and removes a settled checkout](phase-04-checkout-sweep.md) | - | apps/fgos/src/wiring/supervision.rs, apps/fgos/tests/supervision_verbs.rs, packages/run-supervisor/rust/src/head_request.rs, packages/run-supervisor/rust/tests/head_request.rs, changelog.d/261209-0854-land-and-disk-reliability-checkout-sweep.md | 1 | done |
-| 5 | [Specs, row closes and integration](phase-05-integration-and-closing.md) | 1, 2, 3, 4 | docs/platform/supervision/spec.md, docs/platform/packaging-distribution/spec.md, docs/platform/run-supervisor/spec.md, plans/261209-0854-land-and-disk-reliability/reports/closing.md, plans/backlog/p-emk3d4batf-*.md, plans/backlog/p-pxkuwxapom-*.md, plans/backlog/p-sejldapfcy-*.md, plans/backlog/p-zq4qwimpfz-*.md, plans/backlog/p-ljaclc576t-*.md, plans/backlog/p-y36wy2jlhv-*.md, `docs/platform/agent-confinement/spec.md`, `.fgos/installation/projections/ledger.json` | 3 | done |
+| 5 | [Specs, row closes and integration](phase-05-integration-and-closing.md) | 1, 2, 3, 4 | docs/platform/supervision/spec.md, docs/platform/packaging-distribution/spec.md, docs/platform/run-supervisor/spec.md, plans/261209-0854-land-and-disk-reliability/reports/closing.md, plans/backlog/p-emk3d4batf-*.md, plans/backlog/p-pxkuwxapom-*.md, plans/backlog/p-sejldapfcy-*.md, plans/backlog/p-zq4qwimpfz-*.md, plans/backlog/p-ljaclc576t-*.md, plans/backlog/p-y36wy2jlhv-*.md, `docs/platform/agent-confinement/spec.md`, `.fgos/installation/projections/ledger.json`, `.fgos/config.yaml` | 3 | done |
 
 Waves. Wave 1 holds the three disjoint phases (land regeneration, head cargo directories, checkout sweep) and they run
 in parallel. Phase 2 writes the same land file and test as phase 1 and so waits for it (one writer per hot file per
