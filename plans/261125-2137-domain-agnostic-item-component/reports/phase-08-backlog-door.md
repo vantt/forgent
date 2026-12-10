@@ -316,3 +316,7 @@ Commands (all ran): `cargo test -p fgos --test backlog_door --test backlog_add -
 `cargo test -p fgos-work-item` ok; `cargo test -p fgos-agent-context-engine` ok; `cargo test -p fgos-holder-lock` ok;
 `node scripts/run-tests.mjs test/holder-lock/registry-contract.test.mjs test/rust-host/command-routes.test.mjs test/cli/fgos-manifest.test.mjs` ok (57 pass);
 `node scripts/export-command-selectors.mjs --check` clean; `cargo fmt --all -- --check` clean.
+
+## Unit 11
+
+`days_before` in `apps/fgos/src/wiring/backlog_door.rs` now calls the civil_time door (`days_from_civil`, `civil_from_days`) instead of its own day-count algorithm: `cargo test -p fgos --test backlog_door` ok (15), `cargo fmt --all -- --check` clean, `test/architecture.test.mjs` "every door row holds" ok; 29 other door-check subtests in that file fail on retired-names rows, none touching this file.

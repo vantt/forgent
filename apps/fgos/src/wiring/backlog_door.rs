@@ -869,22 +869,15 @@ fn days_before(now: &str, days: u64) -> String {
     let Some((y, m, d)) = parse(now) else {
         return now.to_owned();
     };
-    // days from civil (Howard Hinnant) and back.
-    let (yy, mm) = if m <= 2 { (y - 1, m + 9) } else { (y, m - 3) };
-    let era = yy.div_euclid(400);
-    let yoe = yy - era * 400;
-    let doy = (153 * mm + 2) / 5 + d - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    let z = era * 146_097 + doe - 719_468 - days as i64;
-    let z2 = z + 719_468;
-    let era = z2.div_euclid(146_097);
-    let doe = z2 - era * 146_097;
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = doy - (153 * mp + 2) / 5 + 1;
-    let month = if mp < 10 { mp + 3 } else { mp - 9 };
-    let year = yoe + era * 400 + i64::from(month <= 2);
+    let Some(today) = u32::try_from(m)
+        .ok()
+        .zip(u32::try_from(d).ok())
+        .and_then(|(m, d)| fgos_host_runtime::civil_time::days_from_civil(y, m, d))
+    else {
+        return now.to_owned();
+    };
+    let (year, month, day) =
+        fgos_host_runtime::civil_time::civil_from_days(today - i64::try_from(days).unwrap_or(0));
     format!(
         "{year:04}-{month:02}-{day:02}T{}",
         now.get(11..).unwrap_or("00:00:00Z")
