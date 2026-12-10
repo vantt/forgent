@@ -445,23 +445,32 @@ sessionRotation:
 # @fgos:doc The project's release recipe that `fgos release run` follows: checks, the rollout command, its probe and its rollback.
 release:
   # @fgos:doc Commands that must all exit 0 before the release applies, each a list of words run with no shell in a clean checkout of the trunk tip being released (made and removed by the release run), not from the project root, with `TMPDIR` inside that checkout and no inherited `FGOS_*` variable, so a recipe needs no `env TMPDIR=...` or `env -u FGOS_STATE_ROOT` wrapper. Default: [].
-  # @fgos:why [ec7babd2-fd99-4d4f-97c9-4625f87523b8] npm test runs with TMPDIR=/var/tmp/r on the disk because /tmp is a tmpfs with a user quota of about 12.25 GiB that the full suite fills (EDQUOT -122 at 12546 MB, proven 2026-12-07); cargo test keeps /tmp/r because fgos-git's 10k-op WAL test fsyncs 5.3 ms each on the disk and the step then passes its time limit (release check c-1749), while cargo's temp use stays small
+  # @fgos:why [500b5710-ab7f-4765-8e80-eb1492bf1d7b] the release check runs the tests a change can affect (scripts/test-affected.mjs); a missing map or an unresolvable base runs the whole suite and workspace as before
   checks:
     - - env
       - -u
       - FGOS_STATE_ROOT
       - TMPDIR=/var/tmp/r
-      - npm
-      - test
+      - node
+      - scripts/test-affected.mjs
+      - run
+      - --base
+      - main
+      - --only
+      - node
       - --
       - --test-concurrency=6
     - - env
       - -u
       - FGOS_STATE_ROOT
       - TMPDIR=/tmp/r
-      - cargo
-      - test
-      - --workspace
+      - node
+      - scripts/test-affected.mjs
+      - run
+      - --base
+      - main
+      - --only
+      - rust
     - - npm
       - run
       - fgos:dev

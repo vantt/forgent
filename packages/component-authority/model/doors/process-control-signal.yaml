@@ -30,9 +30,6 @@ allowed:
   - path: scripts/stress-test-files.mjs
     count: 1
     reason: kills the process group of the test child it just spawned
-  - path: scripts/test-select-coverage-map.mjs
-    count: 1
-    reason: kills the process group of the test child it just spawned
 debt:
   - path: scripts/lib/mailbox-live-confined.mjs
     reason: frozen V7n measurement module; moves onto the process door when V7n is re-measured (MAIL)

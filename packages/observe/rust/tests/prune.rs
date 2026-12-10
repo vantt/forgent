@@ -23,6 +23,12 @@ const EMBEDDED_SUPERVISION: EmbeddedDeclaration = EmbeddedDeclaration {
     json: include_str!("../../../supervision/rust/observe-kinds.json"),
 };
 
+// The supervision kinds name measures the run-result source declares (`fgos.duration`), so the registry needs both.
+const EMBEDDED_RUN_RESULT: EmbeddedDeclaration = EmbeddedDeclaration {
+    label: "run-result",
+    json: include_str!("../../../run-result/rust/observe-kinds.json"),
+};
+
 fn temp_root(tag: &str) -> PathBuf {
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -37,7 +43,11 @@ fn temp_root(tag: &str) -> PathBuf {
 }
 
 fn door(root: &Path) -> RecordDoor {
-    RecordDoor::new(root.to_path_buf(), vec![EMBEDDED_SUPERVISION], None)
+    RecordDoor::new(
+        root.to_path_buf(),
+        vec![EMBEDDED_SUPERVISION, EMBEDDED_RUN_RESULT],
+        None,
+    )
 }
 
 fn coordination_record(id: &str, ts: &str, subject_id: &str) -> Record {
@@ -116,7 +126,7 @@ fn wake_record(id: &str, ts: &str, subject_id: &str) -> Record {
 
 #[test]
 fn registry_prunable_and_retention_metadata() {
-    let registry = Registry::from_embedded(&[EMBEDDED_SUPERVISION]).unwrap();
+    let registry = Registry::from_embedded(&[EMBEDDED_SUPERVISION, EMBEDDED_RUN_RESULT]).unwrap();
     assert!(registry.is_prunable("fgos.coordination.act"));
     assert_eq!(registry.retention("fgos.coordination.act"), Some("30d"));
 
@@ -298,7 +308,7 @@ fn held_lock_fails_open_without_partial_writes() {
     let lock_guard = acquire_store_lock_within(&tmp, Duration::from_secs(2)).expect("acquire lock");
 
     // Prune with a very short timeout (50ms)
-    let registry = Registry::from_embedded(&[EMBEDDED_SUPERVISION]).unwrap();
+    let registry = Registry::from_embedded(&[EMBEDDED_SUPERVISION, EMBEDDED_RUN_RESULT]).unwrap();
     let res = prune_with_lock_wait(&tmp, &registry, &[], true, Duration::from_millis(50));
 
     match res {

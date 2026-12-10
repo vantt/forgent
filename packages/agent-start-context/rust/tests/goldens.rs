@@ -154,7 +154,7 @@ impl Personas for RepoPersonas {
             can_decide: list(d.pointer("/decision_boundary/can_decide")),
             must_escalate: list(d.pointer("/decision_boundary/must_escalate")),
             on_wake: text(d.get("on_wake")),
-            role: text(d.get("role")),
+            summary: text(d.get("summary")),
             tools: list(d.get("tool-scope")),
             source,
         })

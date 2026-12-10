@@ -417,7 +417,47 @@ fn old_form(record: &Record) -> Option<Value> {
 /// Every usable friction event of both stores ordered by instant. A bad line, or a record whose stamp does not
 /// parse, is named on stderr and skipped; an unreadable store is an error.
 fn read_events(root: &Path) -> Result<Vec<Event>, String> {
+    let (events, skipped) = scan_events(root)?;
+    for (store, invalid) in &skipped {
+        shard::warn_skipped(store, invalid);
+    }
+    Ok(events)
+}
+
+/// Whether both friction stores are fully usable. A clean store answers `{ ok: true, usable }`; any unusable line
+/// is the verb's failure, its message naming each one as `file:line: reason` (the first 50, then a count of the
+/// rest), so an operator can find and repair it by hand and a script sees a non-zero exit. An unreadable store is
+/// also an error.
+pub fn check(root: &Path) -> Result<Value, String> {
+    const NAMED: usize = 50;
+    let (events, skipped) = scan_events(root)?;
+    let invalid: Vec<&shard::InvalidLine> = skipped.iter().flat_map(|(_, lines)| lines).collect();
+    if invalid.is_empty() {
+        return Ok(json!({ "ok": true, "usable": events.len() }));
+    }
+    let mut named: Vec<String> = invalid
+        .iter()
+        .take(NAMED)
+        .map(|l| format!("{}:{}: {}", l.file, l.line, l.reason))
+        .collect();
+    if invalid.len() > NAMED {
+        named.push(format!("and {} more", invalid.len() - NAMED));
+    }
+    Err(format!(
+        "friction-check-failed: {} unusable line(s), {} usable: {}",
+        invalid.len(),
+        events.len(),
+        named.join("; ")
+    ))
+}
+
+/// Both stores read once: the usable events ordered by instant, and per store the lines skipped.
+#[allow(clippy::type_complexity)]
+fn scan_events(
+    root: &Path,
+) -> Result<(Vec<Event>, Vec<(&'static str, Vec<shard::InvalidLine>)>), String> {
     let mut events = Vec::new();
+    let mut skipped = Vec::new();
     for store in [STORE, RECORDS_STORE] {
         let read = shard::read_store(root, store, UnsafeShard::Fail).map_err(|e| e.to_string())?;
         let mut invalid = read.invalid;
@@ -469,7 +509,7 @@ fn read_events(root: &Path) -> Result<Vec<Event>, String> {
                 record,
             });
         }
-        shard::warn_skipped(store, &invalid);
+        skipped.push((store, invalid));
     }
     // A migrated old line exists as a v2 record under its legacy id, and two writers may each have stored the same
     // v2 record: every friction counts once, the v2 record first.
@@ -482,7 +522,7 @@ fn read_events(root: &Path) -> Result<Vec<Event>, String> {
         event.record.is_some() || !seen.contains(&legacy_id(&event.shard, event.line))
     });
     events.sort_by_key(|event| event.millis);
-    Ok(events)
+    Ok((events, skipped))
 }
 
 /// The declared secrets of the project that owns `root`, read from its main checkout (a linked worktree holds no
@@ -1770,6 +1810,48 @@ mod tests {
         assert_eq!(
             show(&tmp, "work:tsk-bad-stamp").unwrap()["totalRecorded"],
             0
+        );
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn check_passes_a_clean_store_and_fails_naming_each_unusable_line_with_file_line_and_reason() {
+        let clean = temp_root("check-clean");
+        fs::write(
+            friction_dir(&clean).join("w.jsonl"),
+            format!(
+                "{}\n",
+                recorded_line("tsk-good", "2026-10-01T10:00:00.000Z")
+            ),
+        )
+        .unwrap();
+        let report = check(&clean).unwrap();
+        assert_eq!(
+            (report["ok"].clone(), report["usable"].clone()),
+            (json!(true), json!(1))
+        );
+        let _ = fs::remove_dir_all(&clean);
+
+        let tmp = temp_root("check-bad");
+        let lines = [
+            recorded_line("tsk-good", "2026-10-01T10:00:00.000Z"),
+            "{ this is not json".to_owned(),
+            recorded_line("tsk-bad-stamp", "yesterday"),
+        ];
+        fs::write(
+            friction_dir(&tmp).join("w.jsonl"),
+            format!("{}\n", lines.join("\n")),
+        )
+        .unwrap();
+        let failure = check(&tmp).unwrap_err();
+        assert!(
+            failure.starts_with("friction-check-failed: 2 unusable line(s), 1 usable: "),
+            "{failure}"
+        );
+        assert!(failure.contains("w.jsonl:2: "), "{failure}");
+        assert!(
+            failure.contains("w.jsonl:3: ts is not an RFC 3339 instant"),
+            "{failure}"
         );
         let _ = fs::remove_dir_all(&tmp);
     }

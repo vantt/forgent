@@ -1922,11 +1922,18 @@ impl GitDriver {
 
 /// An I/O failure of the scratch filesystem (full, failing, read-only, unwritable, over quota): the
 /// probe's answer says nothing about Git and is never kept as the shared floor record.
+#[cfg(unix)]
 fn is_storage_error(e: &std::io::Error) -> bool {
     matches!(
         e.raw_os_error(),
         Some(libc::EACCES | libc::EROFS | libc::ENOSPC | libc::EIO | libc::EDQUOT)
     )
+}
+/// Win32 codes for the same set: access denied, write protected, disk full (file and handle), I/O device error,
+/// and a user quota that ran out.
+#[cfg(windows)]
+fn is_storage_error(e: &std::io::Error) -> bool {
+    matches!(e.raw_os_error(), Some(5 | 19 | 39 | 112 | 1117 | 1816))
 }
 fn stderr_names_storage_error(stderr: &[u8]) -> bool {
     let text = String::from_utf8_lossy(stderr).to_ascii_lowercase();
@@ -3446,18 +3453,23 @@ mod tests {
     }
     #[test]
     fn storage_errors_are_never_a_persistent_verdict() {
-        for errno in [
-            libc::ENOSPC,
-            libc::EIO,
-            libc::EDQUOT,
-            libc::EROFS,
-            libc::EACCES,
-        ] {
+        #[cfg(unix)]
+        let (storage, other) = (
+            [
+                libc::ENOSPC,
+                libc::EIO,
+                libc::EDQUOT,
+                libc::EROFS,
+                libc::EACCES,
+            ],
+            libc::ENOENT,
+        );
+        #[cfg(windows)]
+        let (storage, other) = ([112, 1117, 1816, 19, 5], 2);
+        for errno in storage {
             assert!(is_storage_error(&std::io::Error::from_raw_os_error(errno)));
         }
-        assert!(!is_storage_error(&std::io::Error::from_raw_os_error(
-            libc::ENOENT
-        )));
+        assert!(!is_storage_error(&std::io::Error::from_raw_os_error(other)));
         assert!(stderr_names_storage_error(
             b"fatal: No space left on device\n"
         ));

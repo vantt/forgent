@@ -1,13 +1,38 @@
-//! Append-only rubric evaluations in `.fgos/observe/evals/<writerId>.jsonl`.
+//! Rubric evaluations as `fgos.eval.recorded` records through the record door. The subject is the eval
+//! (`eval:<evalId>`), each run it judged is a `run` ref, so scores join to runs with `fgos metrics query`. The record
+//! id is `fgos.eval.recorded:<evalId>`, which keeps `evalId` unique. `migrate_to_records` copies the old shards of
+//! `.fgos/observe/evals/` once; nothing writes them any more.
 
-use crate::shard::{self, StoredRecord, TornTail, UnsafeShard};
+use crate::case_journal::origin;
+use crate::record::registry::EmbeddedDeclaration;
+use crate::record::store::{RecordDoor, WriteOutcome, RECORDS_STORE};
+use crate::record::types::{AttrValue, Basis, Record, SubjectRef, RECORD_VERSION};
+use crate::shard::{self, StoredRecord, UnsafeShard};
 use crate::store_lock::acquire_store_lock;
 use crate::time::now_iso;
 use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
 
-const STORE: &str = "evals";
+/// The declaration of the eval kind, for the composition root's embedded list.
+pub const EVAL_DECLARATION: EmbeddedDeclaration = EmbeddedDeclaration {
+    label: "fgos-observe-eval",
+    json: include_str!("../eval-kinds.json"),
+};
+
+pub const EVAL_KIND: &str = "fgos.eval.recorded";
+const HARNESS_ATTR: &str = "fgos.eval.harness";
+const QUESTION_ATTR: &str = "fgos.eval.question";
+const SETUP_ATTR: &str = "fgos.eval.setup";
+const RUBRIC_ATTR: &str = "fgos.eval.rubric";
+const JUDGE_ATTR: &str = "fgos.eval.judge";
+const SCORES_ATTR: &str = "fgos.eval.scores";
+const TOTAL_MEASURE: &str = "fgos.eval.score_total";
+const WRITE_ORIGIN: &str = "fgos metrics eval";
+const LEGACY_ORIGIN: &str = "legacy-eval-shard";
+/// The old shard store the migration reads.
+const LEGACY_STORE: &str = "evals";
 const DISCUSSION_QUALITY_CRITERIA: [&str; 5] = [
     "perspective-spread",
     "decision-clarity",
@@ -47,20 +72,6 @@ pub struct EvalRecord {
     pub judge: String,
     #[serde(rename = "runRefs")]
     pub run_refs: Vec<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct InvalidEvalLine {
-    pub file: String,
-    pub line: usize,
-    pub error: String,
-}
-
-#[derive(Debug, Default, Serialize, Deserialize)]
-pub struct EvalList {
-    pub evals: Vec<EvalRecord>,
-    /// Invalid tracked data must remain visible, never be trusted or silently lost.
-    pub invalid: Vec<InvalidEvalLine>,
 }
 
 fn validate_fields(
@@ -138,9 +149,93 @@ fn validate_record(record: &EvalRecord) -> Result<(), String> {
     )
 }
 
+fn record_id(eval_id: &str) -> String {
+    format!("{EVAL_KIND}:{eval_id}")
+}
+
+fn eval_door(root: &Path) -> RecordDoor {
+    RecordDoor::new(root.to_path_buf(), vec![EVAL_DECLARATION], None)
+}
+
+fn text(value: &str) -> AttrValue {
+    AttrValue::Str(value.to_owned())
+}
+
+/// The eval as a record: the scores are one JSON text attr and their sum is the measure.
+fn eval_record(eval: &EvalRecord, source: &str) -> Record {
+    let total: i64 = eval.scores.values().sum();
+    Record {
+        v: RECORD_VERSION,
+        id: record_id(&eval.eval_id),
+        kind: EVAL_KIND.to_owned(),
+        ts: eval.ts.clone(),
+        end_ts: None,
+        subject: SubjectRef {
+            kind: "eval".to_owned(),
+            id: eval.eval_id.clone(),
+        },
+        refs: eval
+            .run_refs
+            .iter()
+            .map(|id| SubjectRef {
+                kind: "run".to_owned(),
+                id: id.clone(),
+            })
+            .collect(),
+        attrs: BTreeMap::from([
+            (HARNESS_ATTR.to_owned(), text(&eval.harness)),
+            (QUESTION_ATTR.to_owned(), text(&eval.question)),
+            (SETUP_ATTR.to_owned(), text(&eval.setup)),
+            (RUBRIC_ATTR.to_owned(), text(&eval.rubric)),
+            (JUDGE_ATTR.to_owned(), text(&eval.judge)),
+            (
+                SCORES_ATTR.to_owned(),
+                AttrValue::Str(json!(eval.scores).to_string()),
+            ),
+        ]),
+        measures: BTreeMap::from([(TOTAL_MEASURE.to_owned(), total.into())]),
+        basis: Basis::Reported,
+        origin: origin(source),
+        detail: None,
+        redaction: None,
+    }
+}
+
+/// The eval a record holds, in the shape the verb has always shown; `None` for a record of another kind or one that
+/// does not carry the eval's attrs.
+fn eval_of(record: &Record) -> Option<EvalRecord> {
+    if record.kind != EVAL_KIND {
+        return None;
+    }
+    let attr = |name: &str| match record.attrs.get(name) {
+        Some(AttrValue::Str(value)) => Some(value.clone()),
+        _ => None,
+    };
+    Some(EvalRecord {
+        v: 1,
+        kind: "eval".into(),
+        ts: record.ts.clone(),
+        eval_id: record.subject.id.clone(),
+        harness: attr(HARNESS_ATTR)?,
+        question: attr(QUESTION_ATTR)?,
+        setup: attr(SETUP_ATTR)?,
+        scores: serde_json::from_str(&attr(SCORES_ATTR)?).ok()?,
+        rubric: attr(RUBRIC_ATTR)?,
+        judge: attr(JUDGE_ATTR)?,
+        run_refs: record
+            .refs
+            .iter()
+            .filter(|r| r.kind == "run")
+            .map(|r| r.id.clone())
+            .collect(),
+    })
+}
+
+/// Records one eval. An `evalId` that is already stored is refused, whether it came from this verb or from the
+/// migration of the old shards.
 pub fn record(root: &Path, input: EvalInput) -> Result<EvalRecord, String> {
     validate_input(&input)?;
-    let record = EvalRecord {
+    let eval = EvalRecord {
         v: 1,
         kind: "eval".into(),
         ts: now_iso(),
@@ -153,96 +248,101 @@ pub fn record(root: &Path, input: EvalInput) -> Result<EvalRecord, String> {
         judge: input.judge,
         run_refs: input.run_refs,
     };
-    validate_record(&record)?;
-    let line = shard::encode_line(&record)?;
-    // Same global Observe lock, shard door and fsync as case/friction. The store
-    // directories are checked and created before the lock is taken.
-    shard::shard_path(root, STORE).map_err(|e| e.to_string())?;
-    let _guard = acquire_store_lock(root).map_err(|e| e.to_string())?;
-    // Check every shard under the same lock as append. Invalid tracked records
-    // may conceal an identity, so fail closed until the store is repaired.
-    let existing = list(root, None, None)?;
-    if existing
-        .evals
-        .iter()
-        .any(|eval| eval.eval_id == record.eval_id)
+    validate_record(&eval)?;
+    let lock = acquire_store_lock(root).map_err(|e| e.to_string())?;
+    match eval_door(root)
+        .write_all_held(&lock, vec![eval_record(&eval, WRITE_ORIGIN)])
+        .into_iter()
+        .next()
     {
-        return Err(format!("duplicate evalId: {}", record.eval_id));
+        Some(WriteOutcome::Written) => Ok(eval),
+        Some(WriteOutcome::Duplicate) => Err(format!("duplicate evalId: {}", eval.eval_id)),
+        Some(WriteOutcome::Rejected(e) | WriteOutcome::Failed(e)) => {
+            Err(format!("cannot write eval: {e}"))
+        }
+        None => Err("cannot write eval: the door stored nothing".to_owned()),
     }
-    if !existing.invalid.is_empty() {
-        return Err(invalid_store_error(&existing.invalid));
-    }
-    shard::append_lines(root, STORE, TornTail::Refuse, &[line]).map_err(|e| e.to_string())?;
-    Ok(record)
 }
 
-/// Names each offending shard line so the operator can repair the append-only
-/// store by hand; the writer never rewrites existing records itself.
-fn invalid_store_error(invalid: &[InvalidEvalLine]) -> String {
-    const SHOWN: usize = 5;
-    let mut locations = invalid
-        .iter()
-        .take(SHOWN)
-        .map(|item| format!("{}:{} ({})", item.file, item.line, item.error))
-        .collect::<Vec<_>>()
-        .join("; ");
-    if invalid.len() > SHOWN {
-        locations.push_str(&format!("; and {} more", invalid.len() - SHOWN));
-    }
-    format!(
-        "cannot establish evalId uniqueness while the eval store contains invalid records: {locations}; \
-         repair or remove those lines by hand (`metrics eval list` reports every invalid line), then record again"
-    )
-}
-
-/// Reads all shards, validates before filtering, and reports each invalid line.
+/// Every stored eval, oldest first (instant, then id), filtered by exact harness and question. An unreadable store
+/// is an error; a bad line is named on stderr and skipped by the shard reader.
 pub fn list(
     root: &Path,
     harness: Option<&str>,
     question: Option<&str>,
-) -> Result<EvalList, String> {
-    let store = shard::read_store(root, STORE, UnsafeShard::Report).map_err(|e| e.to_string())?;
-    let mut result = EvalList {
-        evals: Vec::new(),
-        invalid: store
-            .invalid
-            .into_iter()
-            .map(|item| InvalidEvalLine {
-                file: item.file,
-                line: item.line,
-                error: item.reason,
-            })
-            .collect(),
-    };
-    let mut seen_ids = HashSet::new();
-    for StoredRecord { value, shard, line } in store.records {
-        let file = format!(".fgos/observe/{STORE}/{shard}.jsonl");
-        let parsed = serde_json::from_value::<EvalRecord>(value)
-            .map_err(|e| e.to_string())
-            .and_then(|record| {
-                validate_record(&record)?;
-                Ok(record)
-            });
-        match parsed {
-            Ok(record) if !seen_ids.insert(record.eval_id.clone()) => {
-                let error = format!("duplicate evalId: {}", record.eval_id);
-                result.invalid.push(InvalidEvalLine { file, line, error });
+) -> Result<Vec<EvalRecord>, String> {
+    let store =
+        shard::read_store(root, RECORDS_STORE, UnsafeShard::Fail).map_err(|e| e.to_string())?;
+    shard::warn_skipped(RECORDS_STORE, &store.invalid);
+    let mut evals: Vec<EvalRecord> = store
+        .records
+        .into_iter()
+        .filter_map(|stored| serde_json::from_value::<Record>(stored.value).ok())
+        .filter_map(|record| eval_of(&record))
+        .filter(|eval| {
+            harness.is_none_or(|h| eval.harness == h) && question.is_none_or(|q| eval.question == q)
+        })
+        .collect();
+    evals.sort_by(|a, b| a.ts.cmp(&b.ts).then_with(|| a.eval_id.cmp(&b.eval_id)));
+    Ok(evals)
+}
+
+/// The record of one old shard line, or why the line cannot become one.
+fn migrated_record(value: &Value) -> Result<Record, String> {
+    let eval: EvalRecord = serde_json::from_value(value.clone()).map_err(|e| e.to_string())?;
+    validate_record(&eval)?;
+    Ok(eval_record(&eval, LEGACY_ORIGIN))
+}
+
+/// Copies every old eval shard line into the record store through the record door, each under the id
+/// `fgos.eval.recorded:<evalId>`, so a second run writes nothing already there and a later `record` of the same
+/// `evalId` is refused. The whole run holds the observe lock; the old shards are not touched. A line that cannot
+/// become a valid record, or repeats an `evalId` an earlier line already holds, is counted and named.
+pub fn migrate_to_records(root: &Path) -> Result<Value, String> {
+    let lock = acquire_store_lock(root).map_err(|e| e.to_string())?;
+    let stored =
+        shard::read_store(root, RECORDS_STORE, UnsafeShard::Fail).map_err(|e| e.to_string())?;
+    let mut existing: HashSet<String> = stored
+        .records
+        .iter()
+        .filter_map(|s| s.value.get("id").and_then(Value::as_str).map(str::to_owned))
+        .collect();
+    let old =
+        shard::read_store(root, LEGACY_STORE, UnsafeShard::Fail).map_err(|e| e.to_string())?;
+
+    let (mut already, mut unusable, mut lines_in) = (0usize, Vec::new(), 0usize);
+    let (mut records, mut places) = (Vec::new(), Vec::new());
+    for StoredRecord { value, shard, line } in &old.records {
+        lines_in += 1;
+        let place = format!("{shard}:{line}");
+        match migrated_record(value) {
+            Ok(record) if existing.insert(record.id.clone()) => {
+                records.push(record);
+                places.push(place);
             }
-            Ok(record) => {
-                if harness.is_none_or(|h| record.harness == h)
-                    && question.is_none_or(|q| record.question == q)
-                {
-                    result.evals.push(record);
-                }
-            }
-            Err(error) => result.invalid.push(InvalidEvalLine { file, line, error }),
+            Ok(_) => already += 1,
+            Err(reason) => unusable.push(format!("{place}: {reason}")),
         }
     }
-    result
-        .invalid
-        .sort_by(|a, b| (&a.file, a.line).cmp(&(&b.file, b.line)));
-    result
-        .evals
-        .sort_by(|a, b| a.ts.cmp(&b.ts).then_with(|| a.eval_id.cmp(&b.eval_id)));
-    Ok(result)
+
+    let mut written = 0usize;
+    for (outcome, place) in eval_door(root)
+        .write_all_held(&lock, records)
+        .into_iter()
+        .zip(&places)
+    {
+        match outcome {
+            WriteOutcome::Written => written += 1,
+            WriteOutcome::Duplicate => already += 1,
+            WriteOutcome::Rejected(e) => unusable.push(format!("{place}: {e}")),
+            WriteOutcome::Failed(e) => return Err(format!("{place}: {e}")),
+        }
+    }
+    Ok(json!({
+        "ok": unusable.is_empty(),
+        "in": lines_in,
+        "written": written,
+        "alreadyMigrated": already,
+        "unusable": unusable,
+    }))
 }

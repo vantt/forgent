@@ -324,6 +324,49 @@ fn attempt_left_open(unit_dir: &Path) -> bool {
 /// `unit.json` and the settled seats, and publish `unit-summary.json` through the durable-file door when it can be
 /// published (no attempt open, an outcome and a settlement time known) and its bytes changed.
 pub fn publish_unit_summary(unit_dir: &Path, shipped: &Value) -> Result<(), String> {
+    let published = write_unit_summary(unit_dir, shipped)?;
+    if let Some(summary) = published {
+        keep_run_records(unit_dir, &summary);
+    }
+    Ok(())
+}
+
+/// The settled run's records, written once through the Observe record door beside the summary file, so the run's
+/// attempts, durations and plan ref stay answerable after retention removes the run directory. The ids are the ones the
+/// live projection gives the same summary, so a query that reads both counts each record once, and a repeat of the
+/// settle writes nothing new. A failed write never changes the run: the summary file still answers while it exists.
+fn keep_run_records(unit_dir: &Path, summary: &Value) {
+    // Only a run directory in its own place, `<root>/.fgos/assignments/<id>`, belongs to a project's store.
+    let assignments = unit_dir.parent();
+    let fgos = assignments.and_then(Path::parent);
+    let (Some(assignments), Some(fgos), Some(root)) =
+        (assignments, fgos, fgos.and_then(Path::parent))
+    else {
+        return;
+    };
+    if assignments.file_name().is_none_or(|n| n != "assignments")
+        || fgos.file_name().is_none_or(|n| n != ".fgos")
+    {
+        return;
+    }
+    let host = fgos_process::facts::host();
+    let records = fgos_run_result::projection::project_summary(summary, Some(&host));
+    if records.is_empty() {
+        return;
+    }
+    let door = fgos_observe::record::store::RecordDoor::new(
+        root.to_path_buf(),
+        crate::wiring::observe_declarations::embedded_declarations(),
+        None,
+    );
+    for record in records {
+        let _ = door.write(record);
+    }
+}
+
+/// Publishes the unit summary file and answers the summary it settled on, `None` when the run has none to publish
+/// (still active).
+fn write_unit_summary(unit_dir: &Path, shipped: &Value) -> Result<Option<Value>, String> {
     let record: Value = std::fs::read(unit_dir.join("unit.json"))
         .map_err(|e| e.to_string())
         .and_then(|bytes| serde_json::from_slice(&bytes).map_err(|e| e.to_string()))?;
@@ -347,12 +390,13 @@ pub fn publish_unit_summary(unit_dir: &Path, shipped: &Value) -> Result<(), Stri
     })
     .map_err(|e| e.0)?;
     if unit_summary_skip_reason(&summary, active).is_some() {
-        return Ok(());
+        return Ok(None);
     }
     let content = serialize_unit_summary(&summary);
+    let value: Value = serde_json::from_str(&content).map_err(|e| e.to_string())?;
     let stored = std::fs::read(unit_dir.join("unit-summary.json")).ok();
     if stored.as_deref() == Some(content.as_bytes()) {
-        return Ok(());
+        return Ok(Some(value));
     }
     fgos_durable_file::replace_durably_with_mode(
         unit_dir,
@@ -360,6 +404,6 @@ pub fn publish_unit_summary(unit_dir: &Path, shipped: &Value) -> Result<(), Stri
         content.as_bytes(),
         0o644,
     )
-    .map(|_| ())
+    .map(|_| Some(value))
     .map_err(|e| e.to_string())
 }

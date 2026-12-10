@@ -60,6 +60,37 @@ export function argvShape(argv, { sub } = {}) {
 }
 
 /**
+ * `message` with every appearance of a call token that `argvShape` changes replaced by that token's shape, longest
+ * token first (by UTF-8 bytes, as the Rust writer counts), so a flag value quoted in an error text keeps only its
+ * length. Cleaning against the argv, not the message's own words, also covers malformed tokens no word rule
+ * recognizes. A very short value also replaces unrelated matches of that text: that garbles the message but cannot
+ * leak, the side to err on. The Rust writer holds the same rule; both read `messageRedaction` of the vector file.
+ */
+export function redactMessage(message, argv, sub) {
+  if (typeof message !== 'string' || !Array.isArray(argv)) return message;
+  const shapes = argvShape(argv, { sub });
+  const swaps = argv
+    .map((token, i) => [token, shapes[i]])
+    .slice(1)
+    .filter(([token, shape]) => typeof token === 'string' && token !== '' && token !== shape)
+    .sort((a, b) => Buffer.byteLength(b[0]) - Buffer.byteLength(a[0]));
+  let out = '';
+  for (let i = 0; i < message.length;) {
+    const swap = swaps.find(([token]) => message.startsWith(token, i));
+    if (swap) {
+      out += swap[1];
+      i += swap[0].length;
+    } else {
+      const cp = message.codePointAt(i);
+      const ch = String.fromCodePoint(cp);
+      out += ch;
+      i += ch.length;
+    }
+  }
+  return out;
+}
+
+/**
  * Where a fault record would go, or null when there is nowhere to put it.
  * Prefers the store the CLI already resolved; falls back to the main
  * checkout's store when that one is absent (the wrong-cwd fault, which is
@@ -103,7 +134,7 @@ export function recordInvocationFault({ fgosDir, cwd, verb, sub, faultClass, mes
       ts: new Date().toISOString(),
       faultClass,
       verb: verb ?? null,
-      message,
+      message: redactMessage(message, argv, sub),
       cwd,
       argv: argvShape(argv, { sub }),
       writer,

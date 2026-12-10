@@ -1169,18 +1169,6 @@
   path: packages/observe/contracts/observe-names.json
   evidence: []
   status: live
-- id: observe/observe.eval.v1
-  canonical: observe/observe.eval.v1
-  aliases: []
-  meaning: Machine-readable contract file observe.eval.v1.json owned under packages/observe/contracts/. Provider observe via package.
-  provider: observe
-  consumers:
-    - host-surface
-    - runner
-    - execution-core
-  path: packages/observe/contracts/observe.eval.v1.json
-  evidence: []
-  status: live
 - id: observe/observe.friction.v1
   canonical: observe/observe.friction.v1
   aliases: []
