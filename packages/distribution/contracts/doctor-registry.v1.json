@@ -190,7 +190,7 @@
     "src/state/frontier.mjs": "S7",
     "src/state/replay.mjs": "S7",
     "src/state/store.mjs": "S7",
-    "src/util/domain-compile.mjs": "S7",
+    "src/state/domain-compile.mjs": "S7",
     "src/workflow/case-bindings.mjs": "S6b",
     "src/workflow/loader.mjs": "S6b",
     "src/workflow/steps.mjs": "S6b"
@@ -269,7 +269,7 @@
       "owner": "bridge:S7",
       "scope": "release",
       "judge": [
-        "src/util/domain-compile.mjs"
+        "src/state/domain-compile.mjs"
       ],
       "note": "its judge is a tier-0 file that holds the Node-only YAML compile of the domain registry"
     },

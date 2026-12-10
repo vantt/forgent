@@ -11,9 +11,10 @@
 use crate::locate::fold;
 use crate::model::{
     check_component_owns_something, check_component_ring_stack_order,
-    check_contract_ring_stack_order, check_declared_layerings, check_live_contract_provider,
-    check_not_retired, check_same_as, refuse_old_component_fields, Component, Contract, Coverage,
-    Door, Layers, Model, ModelError, RuleViolation,
+    check_contract_ring_stack_order, check_declared_layerings,
+    check_exceptions_off_subcomponent_paths, check_live_contract_provider, check_not_retired,
+    check_same_as, refuse_old_component_fields, split_candidate_warnings, Component, Contract,
+    Coverage, Door, Layers, Model, ModelError, RuleViolation,
 };
 use fgos_yaml_doc::model::{Profile, Segment, Value};
 use fgos_yaml_doc::{emit, parse, CommentLoss};
@@ -174,6 +175,8 @@ pub struct Declared {
     pub files: Vec<PathBuf>,
     pub created_model: bool,
     pub row: serde_json::Value,
+    /// Findings that do not refuse the declare, one line each (`split-candidate`).
+    pub warnings: Vec<String>,
 }
 
 struct FileWrite {
@@ -243,6 +246,7 @@ pub fn declare(
         files,
         created_model: !present,
         row: planned.row,
+        warnings: planned.warnings,
     })
 }
 
@@ -252,6 +256,7 @@ struct Planned {
     /// The model file the row lands in (a path relative to the model directory).
     target: String,
     write: FileWrite,
+    warnings: Vec<String>,
 }
 
 fn empty_model() -> Model {
@@ -531,6 +536,7 @@ fn list_planned(
             name: file.to_owned(),
             bytes,
         },
+        warnings: Vec::new(),
     })
 }
 
@@ -580,7 +586,12 @@ fn check_layering_values(
     Ok(())
 }
 
-fn check_component(model: &Model, root: &Path, component: &Component) -> Result<(), Refusal> {
+/// Checks one component row; the lines it returns are warnings, not refusals.
+fn check_component(
+    model: &Model,
+    root: &Path,
+    component: &Component,
+) -> Result<Vec<String>, Refusal> {
     if !is_id(&component.id) {
         return Err(invalid(format!(
             "id \"{}\" does not match {ID_PATTERN}",
@@ -612,6 +623,7 @@ fn check_component(model: &Model, root: &Path, component: &Component) -> Result<
         return Err(rule_refusal(violation));
     }
     check_component_owns_something(model, component).map_err(rule_refusal)?;
+    check_exceptions_off_subcomponent_paths(model, component).map_err(rule_refusal)?;
     require_paths(root, "paths", component.paths.iter().map(String::as_str))?;
     require_paths(root, "spec", [component.spec.as_str()])?;
     require_paths(
@@ -622,7 +634,7 @@ fn check_component(model: &Model, root: &Path, component: &Component) -> Result<
             .iter()
             .map(|exception| exception.path.as_str()),
     )?;
-    Ok(())
+    Ok(split_candidate_warnings(model, component))
 }
 
 fn plan_component(
@@ -642,15 +654,17 @@ fn plan_component(
             format!("component \"{}\" already exists", component.id),
         ));
     }
-    check_component(model, root, &component)?;
-    list_planned(
+    let warnings = check_component(model, root, &component)?;
+    let mut planned = list_planned(
         dir,
         present,
         COMPONENTS,
         component.id.clone(),
         row.clone(),
         ordered_component(row, &model.layers),
-    )
+    )?;
+    planned.warnings = warnings;
+    Ok(planned)
 }
 
 fn plan_component_update(
@@ -722,7 +736,7 @@ fn plan_component_update(
 
     let mut model_without = model.clone();
     model_without.components.remove(index);
-    check_component(&model_without, root, &merged_component)?;
+    let warnings = check_component(&model_without, root, &merged_component)?;
     let mut merged_model = model_without;
     merged_model.components.push(merged_component.clone());
     for contract in &merged_model.contracts {
@@ -811,6 +825,7 @@ fn plan_component_update(
             name: COMPONENTS.to_owned(),
             bytes,
         },
+        warnings,
     })
 }
 
@@ -959,6 +974,7 @@ fn plan_door(
             name,
             bytes,
         },
+        warnings: Vec::new(),
     })
 }
 
@@ -2070,6 +2086,84 @@ coverage:
             Some("q"),
         )
         .unwrap();
+    }
+
+    #[test]
+    fn an_exception_on_a_subcomponent_path_is_refused_whichever_row_is_declared_second() {
+        let (root, model) = four_layering_project("exception-on-sub");
+        write(&root, "src/a/inner/lib.rs", "");
+        let exception = json!([{
+            "path": "src/a/inner/", "hexagon": "kernel", "reason": "p-1234567890 departs"
+        }]);
+        let sub = json!({
+            "id": "s", "canonical": "sigma", "aliases": [], "meaning": "m",
+            "summary": "Summarizes s.", "parent": "a",
+            "hexagon": "kernel", "stack": "T6-workflow", "orchestration-ring": "driver",
+            "paths": ["src/a/inner/"], "owns": [], "mustNotOwn": [], "spec": "docs/b.md",
+            "status": "live"
+        });
+        // The exception first, then the subcomponent that owns the same path: refused.
+        run_update(
+            &model,
+            &root,
+            Kind::Component,
+            &json!({"id": "a", "exceptions": exception}),
+        )
+        .unwrap();
+        let refused = run(&model, &root, Kind::Component, &sub, Some("q")).unwrap_err();
+        assert_eq!(refused.code, "exception-on-subcomponent-path");
+        assert!(refused.detail.contains("section 2.2"), "{refused}");
+
+        // The subcomponent first, then an exception on its path: refused.
+        run_update(
+            &model,
+            &root,
+            Kind::Component,
+            &json!({"id": "a", "exceptions": null}),
+        )
+        .unwrap();
+        run(&model, &root, Kind::Component, &sub, Some("q")).unwrap();
+        let refused = run_update(
+            &model,
+            &root,
+            Kind::Component,
+            &json!({"id": "a", "exceptions": exception}),
+        )
+        .unwrap_err();
+        assert_eq!(refused.code, "exception-on-subcomponent-path");
+    }
+
+    #[test]
+    fn an_exception_holding_a_provided_contract_path_warns_split_candidate_without_refusing() {
+        let (root, model) = four_layering_project("split-candidate");
+        // `a` provides C1 at docs/a.md; the exception path docs/ holds it.
+        let declared = run_update(
+            &model,
+            &root,
+            Kind::Component,
+            &json!({"id": "a", "exceptions": [{
+                "path": "docs/", "hexagon": "kernel", "reason": "p-1234567890 departs"
+            }]}),
+        )
+        .unwrap();
+        assert_eq!(declared.warnings.len(), 1, "{:?}", declared.warnings);
+        assert!(
+            declared.warnings[0].starts_with("split-candidate:")
+                && declared.warnings[0].contains("C1"),
+            "{:?}",
+            declared.warnings
+        );
+        // An exception that holds no provided contract path warns nothing.
+        let quiet = run_update(
+            &model,
+            &root,
+            Kind::Component,
+            &json!({"id": "a", "exceptions": [{
+                "path": "src/a/", "hexagon": "kernel", "reason": "p-1234567890 departs"
+            }]}),
+        )
+        .unwrap();
+        assert!(quiet.warnings.is_empty(), "{:?}", quiet.warnings);
     }
 
     #[test]

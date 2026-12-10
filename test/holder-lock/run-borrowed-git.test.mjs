@@ -12,7 +12,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { resolveActiveHostBin } from '../../src/util/host-bin-path.mjs';
+import { resolveActiveHostBin } from '../../src/native/host-bin-path.mjs';
 import { acquireSync, probe, runBorrowed, lockHolders, createLockScope, HolderLockError } from '../../src/holder-lock/index.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');

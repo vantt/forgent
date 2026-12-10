@@ -29,7 +29,7 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { inspectRepo } from './lib/git-ports.mjs';
-import { resolveActiveHostBin } from '../src/util/host-bin-path.mjs';
+import { resolveActiveHostBin } from '../src/native/host-bin-path.mjs';
 
 // Not imported from run-tests.mjs: that module imports this one for the summary it prints.
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');

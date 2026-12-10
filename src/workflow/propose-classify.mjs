@@ -14,8 +14,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { parseYaml } from '../util/yaml.mjs';
-import { domainCatalog } from '../util/domain-dirs.mjs';
+import { parseYaml } from '../config/yaml.mjs';
+import { domainCatalog } from '../convention/domain-dirs.mjs';
 import { RunnerConfigError } from '../native/execution-door.mjs';
 import { nativeDoor } from '../native/door.mjs';
 import { RIGOR_ORDER } from './guide-schema.mjs';

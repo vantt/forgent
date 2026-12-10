@@ -24,7 +24,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { fgosDirFromRoot } from '../util/fgos-file-registry.mjs';
+import { fgosDirFromRoot } from '../convention/fgos-file-registry.mjs';
 
 /** The prefix of a result line; anything else on stdout is not a result. */
 export const RESULT_PREFIX = '\u001eFGOS-DOCTOR-BRIDGE ';

@@ -13,7 +13,7 @@
 
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { resolveActiveHostBin, routeEnv } from '../util/host-bin-path.mjs';
+import { resolveActiveHostBin, routeEnv } from '../native/host-bin-path.mjs';
 import { nativeDoor, nativeHelperExe } from '../native/door.mjs';
 import { HolderLockError, PROTOCOL, parseRouteLine } from './protocol.mjs';
 

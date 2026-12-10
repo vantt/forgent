@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { composeStart, startText } from '../../src/util/start-context.mjs';
+import { composeStart, startText } from '../../src/session-host/start-context.mjs';
 
 // A head's start text and the rendered skills teach the two doors of one
 // runUnit: `fgos run "<prompt>"` for one task, `fgos workflow start --units`

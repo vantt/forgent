@@ -12,9 +12,9 @@ allowed:
     count: 3
   - path: src/observe/invocation-fault-log.mjs
     count: 3
-  - path: src/util/capped-jsonl-log.mjs
+  - path: src/observe/capped-jsonl-log.mjs
     count: 1
-  - path: src/util/fgos-file-registry.mjs
+  - path: src/convention/fgos-file-registry.mjs
     count: 1
 debt: []
 retiredBy: "S7: the Node twin retires with the last Node verb"

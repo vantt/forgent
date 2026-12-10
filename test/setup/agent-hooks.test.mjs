@@ -11,9 +11,9 @@ import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { readProjectConfig, writeProjectConfig } from '../helpers/config-fixture.mjs';
 import { mailboxHookTimeoutSec } from '../../src/setup/mailbox-limits.mjs';
-import { invokeHost } from '../../src/util/host-bin.mjs';
-import { projectShimPath } from '../../src/util/host-bin-path.mjs';
-import { mintAttemptWriterId } from '../../src/util/session-identity.mjs';
+import { invokeHost } from '../../src/native/host-bin.mjs';
+import { projectShimPath } from '../../src/native/host-bin-path.mjs';
+import { mintAttemptWriterId } from '../../src/identity/session-identity.mjs';
 
 const FIX_ID = {
   claude: 'dispatch-decide-hook-wired',

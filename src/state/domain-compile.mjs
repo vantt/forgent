@@ -4,8 +4,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { describeYamlError, parseYaml } from './yaml.mjs';
-import { DOMAIN_COMPILED_CONTRACT, domainCatalog } from './domain-dirs.mjs';
+import { describeYamlError, parseYaml } from '../config/yaml.mjs';
+import { DOMAIN_COMPILED_CONTRACT, domainCatalog } from '../convention/domain-dirs.mjs';
 
 // Parses one domain YAML file; a failure names the file as domains/<domain>/<name> with the
 // parser's line and column.

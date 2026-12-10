@@ -1,7 +1,7 @@
 // Data only. Consumers retain ownership of their contracts and rebuild code.
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { OWN_PAYLOAD_ROOT } from '../util/payload-root.mjs';
+import { OWN_PAYLOAD_ROOT } from '../native/payload-root.mjs';
 import { createRequire } from 'node:module';
 
 // The module loader reads the shipped manifest (it sits in the same payload tree), so this module does no file work.

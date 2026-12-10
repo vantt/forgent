@@ -14,12 +14,12 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { hostBinFromActivation, installationDir } from '../util/host-bin-path.mjs';
+import { hostBinFromActivation, installationDir } from '../native/host-bin-path.mjs';
 import { globalFgosDir } from '../config/facade.mjs';
 
 /**
  * Tier 0: the Rust host binary the workspace's fgctl activation runs, by the
- * same rule as the fgctl shim (src/util/host-bin-path.mjs): a ready
+ * same rule as the fgctl shim (src/native/host-bin-path.mjs): a ready
  * `<cwd>/.fgos/installation/activation.json`, binary at
  * `<releasePath>/bin/fgos`, executable and really inside the release (a
  * symlink escaping it is refused).

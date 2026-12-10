@@ -12,7 +12,7 @@
 
 import fs from 'node:fs';
 import { ROOT_STAGES, validateWorkflow } from '../workflow/definition.mjs';
-import { domainCatalog, readCompiledDomain } from '../util/domain-dirs.mjs';
+import { domainCatalog, readCompiledDomain } from '../convention/domain-dirs.mjs';
 import {
   walkableSteps,
   stepForPhase as workflowStepForPhase,

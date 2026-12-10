@@ -7,10 +7,10 @@
 // it is logged to invocation-faults.jsonl and warned on stderr, never thrown into
 // the workflow that recorded the friction.
 
-import { invokeHost } from '../util/host-bin.mjs';
+import { invokeHost } from '../native/host-bin.mjs';
 import { recordInvocationFault } from './invocation-fault-log.mjs';
 import { resolveMainCheckoutRoot } from '../runner/paths.mjs';
-import { fgosDirFromRoot } from '../util/fgos-file-registry.mjs';
+import { fgosDirFromRoot } from '../convention/fgos-file-registry.mjs';
 
 const INPUT_REFUSAL = /^fgos: error: invocation failed: provider failed: friction-invalid-input:\s*/;
 

@@ -1,7 +1,7 @@
 // Typed read facade; policy, parsing and byte paths belong to fgos-git.
 import fs from 'node:fs';
 import { resolveStateRoot } from '../holder-lock/index.mjs';
-import { resolveWriterIdentity } from '../util/session-identity.mjs';
+import { resolveWriterIdentity } from '../identity/session-identity.mjs';
 import { failIfInside } from '../holder-lock/hot-guard.mjs';
 import { loadNativeAddon } from './native.mjs';
 import { RunnerConfigError } from '../native/execution-door.mjs';

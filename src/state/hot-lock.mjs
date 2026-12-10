@@ -23,7 +23,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { judge, selfRecord as doorSelfRecord } from '../native/process-identity.mjs';
 import { nativeDoor } from '../native/door.mjs';
-import { resolveWriterIdentity } from '../util/session-identity.mjs';
+import { resolveWriterIdentity } from '../identity/session-identity.mjs';
 import { HotLockError, hotLockDepth, enterHotLock } from '../holder-lock/hot-guard.mjs';
 export { HotLockError, hotLockDepth } from '../holder-lock/hot-guard.mjs';
 import { uniqueTmpTag } from '../util/unique-tmp-tag.mjs';

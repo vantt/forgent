@@ -53,7 +53,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { lexSource } from '../../scripts/lib/js-source-lexer.mjs';
-import { fgosDirFromRoot } from '../../src/util/fgos-file-registry.mjs';
+import { fgosDirFromRoot } from '../../src/convention/fgos-file-registry.mjs';
 
 const root = path.resolve(fileURLToPath(new URL('../..', import.meta.url)));
 const LAYOUT_OWNER = 'src/runner/dispatch/assignment-layout.mjs';
