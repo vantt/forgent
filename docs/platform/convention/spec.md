@@ -354,8 +354,7 @@ Following the owner's commit-gate answer of 2026-11-06 ([doc-checks 6.5](../docu
 - No current JavaScript source generates report names from a duplicated
   template. `scripts/measure-verify-cost.mjs` writes a fixed historical name;
   `scripts/measure-p08-performance.mjs` targets an archived plan path and is a
-  separate dead-write cleanup; `scripts/test-select-promote.mjs` writes a JSON
-  ledger outside Convention's artifact kinds. None moves in this change.
+  separate dead-write cleanup. None moves in this change.
 - External `ak plan create` and ak/ck hooks remain external callers. Checking
   accepts the forms they currently emit.
 - Stateful id allocation and `branchNameFor` remain deferred candidates.

@@ -8,7 +8,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spawn, spawnSync, execFileSync } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 import { parseEtime, parsePs, treeOf, findOverdue, reapRunDirs } from '../../scripts/lib/test-file-watchdog.mjs';
-import { ensureReleaseArtifacts, withRunRoot, discoverTestFiles, buildTestArgv, GIT_CONFIG_GUARD_PATH, GIT_SPAWN_SPY_PATH, FGOS_WRITE_WITNESS_PATH, snapshotGitIdentity, diffGitIdentity, buildTestEnv, runTests as runTestsRaw, runChosenTests as runChosenTestsRaw, runSelectedTests as runSelectedTestsRaw, KEEP_TMP_ENV, REPO_ROOT, DEFAULT_TEST_ROOT, diffFgosWrites, SENSITIVE_FGOS_FILES, leftoverTempPrefixes, describeLeftoverTemps, strayFgosAbove, RUN_OWNER_MARKER, sweepDeadRunTemps, runOwnerRecord, RUNNER_OWN_FILES, declaredTestCases, vanishedCases, cappedRunCommand, configuredMemoryPercent } from '../../scripts/run-tests.mjs';
+import { ensureReleaseArtifacts, withRunRoot, discoverTestFiles, buildTestArgv, TEST_DEP_RECORDER_PATH, GIT_CONFIG_GUARD_PATH, GIT_SPAWN_SPY_PATH, FGOS_WRITE_WITNESS_PATH, snapshotGitIdentity, diffGitIdentity, buildTestEnv, runTests as runTestsRaw, runChosenTests as runChosenTestsRaw, runSelectedTests as runSelectedTestsRaw, KEEP_TMP_ENV, REPO_ROOT, DEFAULT_TEST_ROOT, diffFgosWrites, SENSITIVE_FGOS_FILES, leftoverTempPrefixes, describeLeftoverTemps, strayFgosAbove, RUN_OWNER_MARKER, sweepDeadRunTemps, runOwnerRecord, RUNNER_OWN_FILES, declaredTestCases, vanishedCases, cappedRunCommand, configuredMemoryPercent } from '../../scripts/run-tests.mjs';
 import { observe, selfRecord } from '../../src/native/process-identity.mjs';
 import { asWitnessedSpawn } from '../../scripts/lib/fgos-write-witness.mjs';
 import { writeRawProjectConfig } from '../helpers/config-fixture.mjs';
@@ -145,6 +145,12 @@ test('buildTestArgv places forwarded flags before the full file list, both after
 
 test('buildTestArgv with no forwarded args is just --test plus the files', () => {
   assert.deepEqual(buildTestArgv(['x.test.mjs']), ['--test', REPORTER_ARG, GUARD_ARG, SPY_ARG, WITNESS_ARG, 'x.test.mjs']);
+});
+
+test('buildTestArgv loads the dependency recorder before the git spawn spy only when a run records dependencies', () => {
+  const recorder = `--import=${pathToFileURL(TEST_DEP_RECORDER_PATH).href}`;
+  assert.deepEqual(buildTestArgv(['x.test.mjs'], [], { recordDeps: true }), ['--test', REPORTER_ARG, recorder, GUARD_ARG, SPY_ARG, WITNESS_ARG, 'x.test.mjs']);
+  assert.equal(buildTestArgv(['x.test.mjs']).includes(recorder), false);
 });
 
 // --- runTests: env merge, argv shape, zero-file refusal ---------------------
@@ -1581,8 +1587,8 @@ test('the suite report module does not import the launcher back, or the launcher
   const launcher = path.join(REPO_ROOT, 'scripts', 'run-tests.mjs');
   const report = staticImportClosure(path.join(REPO_ROOT, 'scripts', 'test-proof-inventory.mjs'));
   assert.equal(report.has(launcher), false, 'test-proof-inventory.mjs reaches run-tests.mjs through static imports');
-  // The check sees a cycle when there is one: test-select.mjs imports the launcher directly.
-  assert.equal(staticImportClosure(path.join(REPO_ROOT, 'scripts', 'test-select.mjs')).has(launcher), true);
+  // The check sees a cycle when there is one: test-affected.mjs imports the launcher directly.
+  assert.equal(staticImportClosure(path.join(REPO_ROOT, 'scripts', 'test-affected.mjs')).has(launcher), true);
 });
 
 for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP']) {
