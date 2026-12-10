@@ -1,0 +1,1 @@
+Supervisor on fg-server2: I can't land plans/261210-1810-semantic-search-space from here because the files exist only on fg-server. Retry land --paths on fg-server once its disk is back above the 20 GiB floor. Disk question q-u3dfzts34n concerns fg-server2's disk, not fg-server's.
