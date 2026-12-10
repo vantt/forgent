@@ -10,14 +10,14 @@ created: 2026-12-10
 discussion: paused
 
 ```txt
-HAND-OFF (planner)  -- chưa settled; vòng 5: Q1-Q5 đã trả lời; còn Q6, Q7, Q8
+HAND-OFF (planner)  -- chưa settled; vòng 6: Q1-Q6 đã trả lời; còn Q7, Q8
 discussion: paused
 source: owner 2026-12-10 (hướng C); p-peokivdmox giữ nguyên, không mở rộng (RUL104)
 outcome: component T0-native `semantic-search` là crate DUY NHẤT link pkm; nó tự giữ cấu hình khai báo space của mình (không ở component-authority); mỗi search space khai báo một lần (id, component chủ, mục đích, corpus, ngưỡng đo riêng, kiểu worker, cách giữ index tươi); đường dẫn index suy ra từ SpaceId, người gọi không truyền đường dẫn; chỉ model embedding dùng chung; truy vấn nhận một SpaceId.
 constraints: nguyên tắc 2 (authority T1 không phụ thuộc documentation T8); crate chung kéo pkm + ONNX tĩnh nên cần cargo feature gate chặt (test binary pkm 114-214 MB); pin pkm đổi một lần cho cả hai crate; C gom code, không gom dữ liệu (mỗi space vẫn một db); recall gate của doc locate không được hồi quy; RUL104 (tốt hơn, không to hơn); L10 (chuyển hết consumer, xoá đường cũ cùng đợt).
-non-goals: hàm truy vấn nhiều space hay xếp chung điểm (đã chốt Q2); đổi hàng p-peokivdmox; đổi pin pkm; mở rộng pkm sang nguồn không phải Markdown (Q6 C).
+non-goals: hàm truy vấn nhiều space hay xếp chung điểm (đã chốt Q2); đổi hàng p-peokivdmox; tự làm phần đọc YAML/JSON của pkm (việc của repo pkm); sinh note Markdown từ YAML (Q6).
 acceptance: xem §6 và §7; tiêu chí [core]/[debt-ok] đánh dấu khi owner chốt.
-open (Q6, Q7, Q8; q- id ở §1): chặn phần nào xem §3.
+open (Q7, Q8; q- id ở §1): chặn phần nào xem §3.
 authority: component-authority (mô hình sở hữu); cần một `fgos authority declare` cho component mới (Q4, beyond-the-rule).
 ```
 
@@ -36,7 +36,7 @@ Câu trả lời trong chat chưa vào sổ câu hỏi owner: agent không đư�
 | Q3 Đo trước | q-yi4a7tdsmv | owner: A | (đã gỡ) |
 | Q4 T0-native `semantic-search` | q-ptc7phxteh | owner: A | (đã gỡ) |
 | Q5 Ngưỡng riêng mỗi space | q-3pvpogzsq3 | owner: A | (đã gỡ) |
-| Q6 Hàng authority thành note | q-ol56udorsr | giải thích lại, chờ | chỉ space authority |
+| Q6 Hàng authority thành note | q-ol56udorsr | owner: pkm đang được mở để tìm YAML/JSON (gần B) | (gỡ) |
 | Q7 Ai sở hữu vòng đời index | q-mblyimhf4s | chờ | task gom glue, verb |
 | Q8 Index được dựng khi nào | q-gz42sjjjhf | chờ | task gom glue |
 
@@ -69,6 +69,8 @@ Sự thật đã kiểm với nguồn (đọc 2026-12-10):
 | F16 | Index rules của ACE: worker là THREAD trong tiến trình gọi (`worker_idle` 0), `refresh_every` 0 nên mỗi truy vấn dựng lại tăng dần trước. Người kích hoạt: `fgos internal context-engine check`, mà pre-commit gọi khi commit có rule unit (`core/instructions/`, `components/*/instructions/`, `domains/*/instructions/`); lần đầu dựng chờ tối đa `BUILD_WAIT` 120 s ngay trong commit. Index ở `.fgos/runtime/context-engine/rules.db` + `search.db` | `store.rs` dòng 250-275, 485; `apps/fgos/src/wiring/context_engine.rs` dòng 62-63, 244-280; `.githooks/pre-commit` dòng 666-729 |
 | F17 | Index rows của ACE: cũng thread trong tiến trình, mở mỗi lần mở một hàng backlog (`near_duplicate` trong cửa portfolio, sau khi ghi file); ở `.fgos/runtime/context-engine/rows/` | `apps/fgos/src/wiring/portfolio.rs` dòng 1394, 1526, 1720-1745; `store.rs` dòng 665-680 |
 | F18 | Hai index ACE không có verb status/stop/reset, không có hàng doctor; chỉ doc-locate có. Ba index, ba nơi kích hoạt, hai kiểu worker, một bộ cửa vòng đời | F14-F17 |
+| F19 | pkm tự quét, fgOS không đẩy file. Worker search khi khởi động đối soát toàn bộ (stat mọi file, chỉ băm lại file đổi mtime hoặc cỡ), rồi theo dõi bằng `notify` (gom sự kiện theo lô, bão sự kiện thì đối soát lại) và đối soát định kỳ 60 s (30 s khi không đặt được watch). Worker chỉ theo dõi khi còn sống; nó thoát khi rảnh, lần khởi động sau đối soát lại (rẻ vì chỉ stat). Index graph (Session) dựng tăng dần theo `refresh_every`; ACE đặt 0 nên đối soát trước mỗi truy vấn | `~/.cargo/git/checkouts/pkm-*/e4ff89b/crates/pkm-vault/src/watch.rs` dòng 1-14; `~/.cargo/git/checkouts/pkm-*/e4ff89b/crates/pkm-search/src/worker/run.rs` dòng 7-28; `~/.cargo/git/checkouts/pkm-*/e4ff89b/crates/pkm-core/src/index.rs` dòng 18-21, `service.rs` dòng 871-885 |
+| F20 | pkm có sẵn cửa đẩy file: `Search::sync(paths, wait)`, cho bên vừa ghi file đọc được ngay điều vừa ghi (worker nhận đường dẫn, phần chữ trước, nhúng sau). fgOS chưa gọi nó ở đâu | `~/.cargo/git/checkouts/pkm-*/e4ff89b/crates/pkm-core/src/search/mod.rs` dòng 283-295; `~/.cargo/git/checkouts/pkm-*/e4ff89b/crates/pkm-search/src/worker/sync.rs` dòng 1-12; `rg '\.sync\(' packages apps` không có lời gọi pkm |
 | F13 | Prior art về "search space": `git log -S'row_thresholds'`/`'nearest_rows'` chỉ ra `5aa1ac01b2` (thêm tìm rows) và `bd54bb0168` (sửa rows bị hàng đóng chen). Không tìm thấy một khái niệm "space"/registry nào từng tồn tại rồi bị bỏ | git log |
 
 Tái dùng: model dir và doctor fix chung; luật "một pin hai crate"; cách chặn feature `store` của ACE (mẫu cho feature gate); ý "hỏi theo note, không theo text" của `nearest_rows`. Còn thiếu: không có chỗ nào khai báo mục đích/corpus/ngưỡng của một index; không có test kiến trúc chặn crate khác link pkm; chưa đo recall hàng authority; chưa đo ngưỡng rows.
@@ -82,9 +84,9 @@ Tái dùng: model dir và doctor fix chung; luật "một pin hai crate"; cách 
 | U3 | Đo trước hay dựng trước (q-yi4a7tdsmv) | owner: đo trước | (gỡ) |
 | U4 | Tên/tầng component (q-ptc7phxteh) | owner: T0-native `semantic-search` | (gỡ) |
 | U5 | Ngưỡng riêng mỗi space (q-3pvpogzsq3) | owner: A; rows provisional 0.93 đến khi đo | (gỡ) |
-| U6 | Hàng authority thành note (q-ol56udorsr) | owner chưa hiểu; giải thích lại ở §5 | chỉ space authority |
+| U6 | Hàng authority thành note (q-ol56udorsr) | owner: pkm tự đọc YAML/JSON; space authority index thẳng `components.yaml` sau khi nâng pin | task space authority chờ bản pkm đó |
 | U7 | Crate chung phải hỗ trợ worker ngoài và thread mà không rò ra ngoài | rủi ro thiết kế, planner xử lý; cần một cổng "kiểu worker" trong khai báo | task crate |
-| U8 | Kiểm lại F12 ở tag v0.7.1 | việc nhỏ cho planner/đo | Q6 |
+| U8 | Kiểm lại F12 ở tag v0.7.1 | hết cần: pkm sẽ đọc YAML/JSON | (gỡ) |
 | U9 | Ai sở hữu vòng đời index (q-mblyimhf4s) | mở; tạm A: semantic-search, một cửa cho mọi space | task gom glue |
 | U10 | Index dựng khi nào (q-gz42sjjjhf) | mở; tạm A: giữ lười theo truy vấn, chính sách khai trong space | task gom glue |
 | U11 | Luật cài đặt: khoá config mới phải vào `core/config-standard` | đối chiếu với Q1 ở §6.1: khai báo space là hợp đồng code của component, không phải khoá người dùng chỉnh | §6.1 |
@@ -98,11 +100,13 @@ Tái dùng: model dir và doctor fix chung; luật "một pin hai crate"; cách 
 | (D-ID mint lúc settle) | Q5: mỗi space khai ngưỡng riêng kèm bằng chứng đo hoặc nhãn provisional; rows hết mượn ngưỡng rules | 2 | 2026-12-10 |
 | (D-ID mint lúc settle) | Q2: crate chỉ có truy vấn một space; tìm nhiều space là gọi lần lượt từng space, không xếp chung điểm | 3 | 2026-12-10 |
 | (D-ID mint lúc settle) | Q2: trình tự tìm do bên hỏi (skill/workflow) giữ; mỗi space khai `question` và `door` (`internal` nếu chỉ cổng ghi dùng); cửa vòng đời liệt kê danh mục space từ cùng file khai báo; agent hỏi qua cửa của component chủ, không gọi semantic-search trực tiếp | 5 | 2026-12-10 |
+| (D-ID mint lúc settle) | Q6: không sinh note Markdown từ YAML; space authority index thẳng `components.yaml` khi pkm (đang làm ngoài repo này) đọc được YAML/JSON; nâng pin là phụ thuộc của riêng task space authority, chạy lại recall gate doc locate khi nâng | 6 | 2026-12-10 |
 | (D-ID mint lúc settle) | Q1 (hướng): khai báo space không nằm ở component-authority; semantic-search tự giữ cấu hình của nó | 2 | 2026-12-10 |
 
 ## 5. Q&A log
 
 - 2026-12-10 17:0x (Asia/Saigon), vòng 1. Shaper đọc: reading-map không cần (nguồn đã đủ chỉ rõ), hai spec, store.rs, pkm.rs, locate.rs, p-peokivdmox, kế hoạch 261130, lịch sử git của `nearest_rows`. Đặt sáu câu hỏi vào sổ owner (xem §1). Chưa có trả lời.
+- 2026-12-10 18:2x, vòng 6. Owner: "Q6: đang làm pkm để cho phép search yaml/json." Chốt Q6 (gần phương án B, việc ở repo pkm). Owner hỏi thêm: index nhận thay đổi kiểu fgOS đẩy file hay pkm tự quét? Shaper đọc pkm v0.7.1 (F19, F20): pkm tự quét (đối soát mtime/cỡ + watcher + định kỳ 60 s khi worker còn sống); có cửa `sync(paths)` để đẩy file nhưng fgOS chưa dùng. Ghi vào sổ: `fgos questions answer q-ol56udorsr --option B`.
 - 2026-12-10 18:1x, vòng 5. Owner: "ok theo đề xuất cho Q2". Chốt Q2 = A + §6.2.1. Danh mục nằm trên cửa vòng đời của Q7; nếu Q7 chọn B thì danh mục cần chỗ khác (planner hỏi lại). Owner tự ghi: `fgos questions answer q-vng5yaupnx --option A`.
 - 2026-12-10 18:0x, vòng 4. Owner: "Q2: làm sao bên dùng biết có thể hỏi gì?" Shaper đối chiếu help của `doc locate`/`authority locate` và chỗ skill nhắc verb; đề xuất danh mục space sinh từ khai báo (§6.2.1), gắn vào cửa Q7, không thêm cơ chế.
 - 2026-12-10 17:5x, vòng 3. Owner: "Q2: A hay B thì như nhau, B là gọi A theo trình tự thôi, quan trọng là trình tự nào." Shaper chốt API một space, tìm trình tự đang có (authority → doc trong skill), đặt lại Q2 thành câu về nơi giữ trình tự (§6.2), thay q-oploahyhep.
@@ -169,7 +173,7 @@ Hiện trạng (F14-F18): không ai "quản lý" index theo nghĩa chung. Mỗi 
 | ACE rules | thread trong tiến trình gọi | pre-commit khi commit có rule unit (`context-engine check`), dựng tăng dần mỗi lần | không có |
 | ACE rows | thread trong tiến trình gọi | mỗi lần mở một hàng backlog | không có |
 
-Không có watcher, không dựng sau land, không dựng sẵn. Cái giá: lần dựng đầu (hoặc sau `reset`, sau đổi pin) rơi vào đúng lúc người dùng đang chờ, trong commit (tới 120 s) hay trong lệnh mở hàng; và hai index ACE không xem/dừng/dựng lại được.
+fgOS không có watcher, không dựng sau land, không dựng sẵn; nhưng bên trong worker search, pkm tự theo dõi file và đối soát định kỳ khi worker còn sống (F19). pkm có cửa `sync(paths)` để bên vừa ghi đẩy file cho đọc ngay (F20), fgOS chưa dùng; cổng mở hàng backlog (ghi file rồi hỏi gần nghĩa) là chỗ dùng tự nhiên nếu sau này cần. Cái giá: lần dựng đầu (hoặc sau `reset`, sau đổi pin) rơi vào đúng lúc người dùng đang chờ, trong commit (tới 120 s) hay trong lệnh mở hàng; và hai index ACE không xem/dừng/dựng lại được.
 
 Hướng đề xuất (chờ Q7, Q8):
 - Q7: `semantic-search` sở hữu vòng đời index của MỌI space: một cửa `status/stop/reset/run --space <id>` thay `fgos doc index ...` (L10: chuyển người gọi, xoá verb cũ, có changelog), một hàng doctor con trỏ cho mọi space. Consumer chỉ gọi truy vấn.
@@ -180,7 +184,7 @@ Hướng đề xuất (chờ Q7, Q8):
 Đều là đề xuất; hàng backlog do owner chọn, shaper không ghi. Tất cả KHÔNG thuộc p-peokivdmox.
 
 ### Task: đo recall hàng authority {#task-measure-authority-recall}
-Mục tiêu: bộ câu hỏi vàng trên 51 hàng, so locate chữ với hybrid trên profile tạm ngoài cây repo; kết luận giữ hay bỏ p-peokivdmox. D-ID: chờ Q3, Q6. Verify nháp: báo cáo đo có top-3/top-10 cạnh nhau. Là đầu vào cho các task sau.
+Mục tiêu: bộ câu hỏi vàng trên 51 hàng, so locate chữ với hybrid trên profile tạm ngoài cây repo (trước khi pkm đọc YAML thì dùng bản Markdown tạm sinh ngoài repo làm vật thay, không thành code sản phẩm); kết luận giữ hay bỏ p-peokivdmox. D-ID: chờ Q3, Q6. Verify nháp: báo cáo đo có top-3/top-10 cạnh nhau. Là đầu vào cho các task sau.
 
 ### Task: gom glue hai consumer vào crate chung {#task-gather-pkm-glue}
 Mục tiêu: crate T0-native `semantic-search` chỉ nó link pkm; documentation và ACE chuyển sang; xoá glue trùng; recall gate doc locate giữ nguyên số; nếu Q7 A thì cửa vòng đời index chung thay `fgos doc index`. Q4 đã trả lời (declare được); chờ Q7, Q8. Verify nháp: `cargo test --workspace`, `fgos doc locate --eval` trên corpus ghim không giảm, test kiến trúc mới. Hàng backlog đề xuất: "Gom mọi glue pkm vào một crate semantic-search; documentation và ACE là consumer (area: component-authority hoặc documentation)".
@@ -192,10 +196,10 @@ Mục tiêu: file khai báo do semantic-search sở hữu (§6.1) + loader + lu�
 Mục tiêu: rows khai ngưỡng riêng (provisional 0.93 đến khi đo), `nearest_rows` hết đọc profile rules. Chờ Q5. Hàng đề xuất: "Đo ngưỡng near-duplicate của backlog rows trên backlog thật và gỡ mượn ngưỡng rules".
 
 ### Task: space authority-rows {#task-authority-space}
-Mục tiêu: nếu đo dương, sinh note từ mô hình (Q6 A), space thứ tư, `authority locate` hybrid. Đây chính là p-peokivdmox làm trên nền C; chỉ làm khi task đo dương. Chờ Q3, Q6.
+Mục tiêu: nếu đo dương và pkm đã đọc được YAML, nâng pin (một lần, chỉ crate semantic-search), space thứ tư index thẳng `components.yaml`, `authority locate` hybrid; recall gate doc locate chạy lại sau nâng pin. Đây chính là p-peokivdmox làm trên nền C; chỉ làm khi task đo dương. Chờ Q3, Q6.
 
 Quan hệ: task đo độc lập; gom glue và sổ khai báo cùng nằm trên crate, chạy theo thứ tự crate trước, sổ sau; ngưỡng rows sau sổ; space authority cuối. Pin pkm không đổi ở bất kỳ task nào.
 
 ## Còn mở cho owner
 
-Q6 (đã giải thích lại, §5), Q7 và Q8 (§6.3). Mỗi câu có mặc định; im lặng thì áp mặc định và ghi tạm thời (provisional).
+Q7 và Q8 (§6.3). Mỗi câu có mặc định; im lặng thì áp mặc định và ghi tạm thời (provisional).
