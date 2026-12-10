@@ -151,7 +151,7 @@ Flags, defaults and contracts live in `packages/supervision/contracts/` and `cor
 | `fgos session start\|stop\|rotate` | supervisor | Start, stop or replace a head (Session Host; `stop` also takes `--reason sleep`, see [session-host/spec.md](../session-host/spec.md) 8.10). |
 | `fgos slots` | any | Lane pool: ceiling, live, free, seats. |
 | `fgos questions ask` | supervisor | The owner channel ([questions/spec.md](../questions/spec.md)). |
-| `fgos backlog add --input <file\|->` | any head | Opens one backlog row: caps and checks the text, searches the open rows for a near duplicate, mints the id and lands the row with the regenerated index (section 4.3). |
+| `fgos backlog add --input <file\|->` | any agent (a head under its role, any other session as `agent`) | Opens one backlog row: caps and checks the text, searches the open rows for a near duplicate, mints the id and lands the row with the regenerated index (section 4.3). |
 
 A confined caller reaches every socket verb through one host rule: the host hands a confined (`FGOS_CONFINED=1`) call of a verb named in the head-request contract to its one confined arm (`confined_request` in `apps/fgos/src/wiring/supervision.rs`: the head's request socket, with a bounded retry of `busy`), which sends it through the head request (PS-20). A confined `questions` write (`ask`, `ack`, `cancel`, `answer`) uses that same arm; the questions route keeps no socket routing of its own. Long verbs answer with a ticket because request verbs are bounded to 60 s and served one at a time.
 
@@ -190,7 +190,7 @@ Executable authority: `apps/fgos/src/wiring/supervision.rs` (arguments, the `foo
 
 ### 4.3 The backlog row door
 
-A row is created through one verb, by every head persona, with no session of another persona in between: `fgos backlog add --input <file|->`.
+A row is created through one verb, by any agent (a head under its persona, any other session as `agent`), with no session of another persona in between: `fgos backlog add --input <file|->`.
 
 - **Input and caps.** One JSON object `{title, why, doneWhen, notes, area, priority, status?}`: `title`, `why`, `doneWhen`, `notes`, `area` and `priority` are required. `title` is one line of 1-200 characters; `why`, `doneWhen` and `notes` are 1 byte to 8 KiB each after trimming; the rendered row file is at most 24 KiB and the input at most 64 KiB. `status` is `proposed` or absent. `id`, `created` and `createdBy` are dropped unread: the door writes them. A call whose `--input` file the host cannot read is refused `input-invalid`; a confined head never reaches that, because its own client reads the file in its cage.
 - **What the door writes.** `status: proposed`, `created` as today in UTC, and `createdBy` as `<persona>:<handle>` from the caller's own held head roles and Identity record, never from its text. `priority` is P1-P3; a P0 row is the owner's, so only the `secretary` persona may open one.
