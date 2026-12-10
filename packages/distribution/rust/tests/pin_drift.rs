@@ -87,6 +87,7 @@ fn a_local_build_upgrade_reads_as_an_explained_override_not_unexplained_drift() 
 /// A release tree with the minimum a stage, preflight and publish accept: a
 /// host entry that is a shell script, a legacy-node entry and a manifest whose
 /// digest is the canonical digest of its own body.
+#[cfg(unix)]
 fn write_local_build(root: &std::path::Path) {
     use sha2::{Digest, Sha256};
     use std::os::unix::fs::PermissionsExt;
@@ -129,6 +130,7 @@ fn write_local_build(root: &std::path::Path) {
 
 /// A git workspace whose activation names an older release, with or without a
 /// committed pin; returns the workspace root.
+#[cfg(unix)]
 fn workspace_with_activation(
     base: &std::path::Path,
     name: &str,
@@ -155,6 +157,7 @@ fn workspace_with_activation(
     ws
 }
 
+#[cfg(unix)]
 #[test]
 fn a_local_build_upgrade_never_writes_the_pin_whether_it_is_present_or_absent() {
     let base = std::env::temp_dir().join(format!("fgos_local_upgrade_pin_{}", std::process::id()));
@@ -253,6 +256,7 @@ fn a_local_build_upgrade_never_writes_the_pin_whether_it_is_present_or_absent() 
     let _ = std::fs::remove_dir_all(&base);
 }
 
+#[cfg(unix)]
 fn activation_of_ws(ws: &std::path::Path) -> Value {
     serde_json::from_slice(&std::fs::read(ws.join(".fgos/installation/activation.json")).unwrap())
         .unwrap()

@@ -2948,9 +2948,9 @@ mod tests {
             // the one bash an install can find on this fixture's PATH
             let bin = base.join("bin");
             std::fs::create_dir_all(&bin).unwrap();
-            let bash = bin.join("bash");
+            #[cfg(unix)]
             fgos_process::test_support::install_script(
-                &bash,
+                &bin.join("bash"),
                 b"#!/bin/sh\necho 'GNU bash, version 5.test'\n",
             );
             Fixture { base, root, home }
@@ -3005,13 +3005,16 @@ mod tests {
         }
 
         fn with_shim(&self, on: bool) {
-            let shim = project_shim_path(&self.root);
             if !on {
                 let _ = std::fs::remove_dir_all(self.root.join(".fgos").join("installation"));
                 return;
             }
-            std::fs::create_dir_all(shim.parent().unwrap()).unwrap();
-            fgos_process::test_support::install_script(&shim, b"#!/bin/sh\nexit 0\n");
+            #[cfg(unix)]
+            {
+                let shim = project_shim_path(&self.root);
+                std::fs::create_dir_all(shim.parent().unwrap()).unwrap();
+                fgos_process::test_support::install_script(&shim, b"#!/bin/sh\nexit 0\n");
+            }
         }
 
         fn env(&self) -> impl Fn(&str) -> Option<String> + '_ {

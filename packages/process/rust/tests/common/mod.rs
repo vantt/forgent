@@ -145,6 +145,18 @@ pub fn win_spec(role: &str, dir: &Path, extra: &[(&str, &str)]) -> SpawnSpec {
     s
 }
 
+/// Starts `cmd` and deliberately leaves the child running, returning its pid.
+/// The containment tests assert that the job object, not this process, reaps
+/// these children, so waiting on or killing them here would defeat the check.
+/// Forgetting the handle is the single, explicit hand-off clippy accepts.
+#[cfg(windows)]
+fn spawn_unreaped(cmd: &mut std::process::Command) -> u32 {
+    let child = cmd.spawn().unwrap();
+    let pid = child.id();
+    std::mem::forget(child);
+    pid
+}
+
 #[cfg(windows)]
 fn write_pid(dir: &Path, name: &str, pid: u32) {
     let tmp = dir.join(format!("{name}.tmp"));
@@ -165,26 +177,23 @@ pub fn run_helper_role() {
             std::thread::sleep(Duration::from_secs(3600));
         },
         "tree" => {
-            let child = helper_command().creation_flags(0).spawn().unwrap();
-            write_pid(&dir, "child.pid", child.id());
-            let detached = helper_command()
-                .creation_flags(0x0000_0008)
-                .spawn()
-                .unwrap();
-            write_pid(&dir, "detached.pid", detached.id());
-            let nest = helper_command()
-                .env("FGOS_TEST_ROLE", "nest")
-                .env("FGOS_TEST_DIR", &dir)
-                .spawn()
-                .unwrap();
-            write_pid(&dir, "nest.pid", nest.id());
+            let child = spawn_unreaped(helper_command().creation_flags(0));
+            write_pid(&dir, "child.pid", child);
+            let detached = spawn_unreaped(helper_command().creation_flags(0x0000_0008));
+            write_pid(&dir, "detached.pid", detached);
+            let nest = spawn_unreaped(
+                helper_command()
+                    .env("FGOS_TEST_ROLE", "nest")
+                    .env("FGOS_TEST_DIR", &dir),
+            );
+            write_pid(&dir, "nest.pid", nest);
             loop {
                 std::thread::sleep(Duration::from_secs(3600));
             }
         }
         "nest" => {
-            let grandchild = helper_command().creation_flags(0).spawn().unwrap();
-            write_pid(&dir, "grandchild.pid", grandchild.id());
+            let grandchild = spawn_unreaped(helper_command().creation_flags(0));
+            write_pid(&dir, "grandchild.pid", grandchild);
             loop {
                 std::thread::sleep(Duration::from_secs(3600));
             }
@@ -228,8 +237,8 @@ pub fn run_helper_role() {
                 &std::env::var("FGOS_TEST_JOB").unwrap(),
             )
             .unwrap();
-            let agent = helper_command().creation_flags(0).spawn().unwrap();
-            write_pid(&dir, "agent.pid", agent.id());
+            let agent = spawn_unreaped(helper_command().creation_flags(0));
+            write_pid(&dir, "agent.pid", agent);
             write_pid(&dir, "gate.pid", std::process::id());
             loop {
                 std::thread::sleep(Duration::from_secs(3600));
