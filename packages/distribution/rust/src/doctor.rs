@@ -261,6 +261,9 @@ struct RawInRust {
 struct RawGroup {
     owner: String,
     scope: String,
+    /// A scope for one row of the group's contract where it differs from `scope`, keyed by the contract's row id.
+    #[serde(default)]
+    row_scopes: HashMap<String, String>,
     #[serde(default)]
     id_map: HashMap<String, String>,
     #[serde(default)]
@@ -318,8 +321,12 @@ impl Registry {
                 Some(name) => {
                     let (group, contract) = group_of(&raw, group_contracts, name)?;
                     let owner = Owner::parse(&group.owner)?;
-                    let scope = Scope::parse(&group.scope)?;
+                    let group_scope = Scope::parse(&group.scope)?;
                     for row in &contract.rows {
+                        let scope = match group.row_scopes.get(&row.id) {
+                            Some(own) => Scope::parse(own)?,
+                            None => group_scope,
+                        };
                         rows.push(RegistryRow {
                             id: group.row_id(&row.id),
                             description: group
@@ -566,6 +573,14 @@ pub struct ReportRow {
     pub elapsed_ms: Option<u64>,
 }
 
+impl ReportRow {
+    /// Whether this row's failure stops a release. Only a scope that says `machine` or `project` exempts a row;
+    /// no scope, or one a newer doctor spells differently, fails closed.
+    pub fn stops_a_release(&self) -> bool {
+        !matches!(self.scope.as_deref(), Some("machine" | "project"))
+    }
+}
+
 /// The `fix` of a failing row: a command, or null.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
@@ -625,8 +640,7 @@ impl Report {
     /// The failing rows that stop a release: scope `release`, or no scope at all (a doctor older than the field
     /// cannot say, so every one of its failures counts).
     pub fn failing_release(&self) -> impl Iterator<Item = &ReportRow> {
-        self.failing()
-            .filter(|row| matches!(row.scope.as_deref(), None | Some("release")))
+        self.failing().filter(|row| row.stops_a_release())
     }
 
     /// `--strict` exits 1 when a row still fails; without it the exit is 0 whatever the rows say.
@@ -1045,6 +1059,22 @@ mod tests {
                 ("gateway-token-configured", vec!["gateway-token-configured"]),
             ]
         );
+    }
+
+    #[test]
+    fn a_row_without_a_scope_is_refused_and_a_group_row_takes_its_own_scope_over_the_groups() {
+        let scopeless = REGISTRY.replacen(r#", "scope": "release" }"#, " }", 1);
+        assert!(Registry::parse(&scopeless, &[("config", CONFIG)])
+            .unwrap_err()
+            .contains("has no scope"));
+        let own = REGISTRY.replace(
+            r#""scope": "release", "idMap""#,
+            r#""scope": "release", "rowScopes": { "config-doc-drift": "project" }, "idMap""#,
+        );
+        let registry = Registry::parse(&own, &[("config", CONFIG)]).unwrap();
+        let scope_of = |id: &str| registry.rows.iter().find(|r| r.id == id).unwrap().scope;
+        assert_eq!(scope_of("config-doc-drift"), Scope::Project);
+        assert_eq!(scope_of("gateway-token-configured"), Scope::Release);
     }
 
     #[test]

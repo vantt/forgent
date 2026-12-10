@@ -69,11 +69,11 @@ Every registry row names one `scope`, and a row without one is refused when the 
 
 | Scope | The row judges | Examples |
 | --- | --- | --- |
-| `release` | What a release itself can break: host binary, activation, routes, hooks, state layout, config files | `rust-host-binary-present`, `run-supervisor-route`, `git-operation-journal`, the `config` group |
-| `machine` | This machine's environment and incident pointers, which no release repairs | `bwrap-available`, `provider-capacity-state`, `credential-copies-retained`, the timers, `git-incidents` |
-| `project` | The project's own definitions and data | `tier-fallback`, `work-step-vocabulary`, `delivered-not-on-trunk`, `seat-binding-dry-bind` |
+| `release` | What a release itself can break: host binary, activation, routes, hooks, state layout, the capabilities and Workflow units it ships, config shape and migration | `rust-host-binary-present`, `run-supervisor-route`, `git-operation-journal`, `seat-binding-dry-bind`, `confinement-blind-read`, `config-schema` |
+| `machine` | This machine's environment and incident pointers, which no release repairs | `bwrap-available`, `provider-capacity-state`, `credential-copies-retained`, the timers, `git-incidents`, `config-global-permissions` |
+| `project` | The project's own definitions and data | `tier-fallback`, `executor-confinement`, `work-step-vocabulary`, `delivered-not-on-trunk`, `config-comment-missing-why` |
 
-`fgos doctor` reports every row whatever its scope, and its `ok`, `next` and `--strict` are unchanged. The scope only decides what stops a release: the closing step of `fgctl init`, `upgrade` and `repair` (so a release run's apply step) fails with exit 2 only when a `release` row fails. A failing `machine` or `project` row is named in one `Note:` line of the closing block. A report row with no scope (a doctor older than the field) counts as `release`, so an older release keeps today's behaviour. A new row picks its scope by asking whether a release can make it fail.
+`fgos doctor` reports every row whatever its scope, and its `ok`, `next` and `--strict` are unchanged. The scope only decides what stops a release: the closing step of `fgctl init`, `upgrade` and `repair` (so a release run's apply step) fails with exit 2 only when a `release` row fails. A failing `machine` or `project` row is named in one `Note:` line of the closing block. A group (the `config` group) names one scope and may override it per row with `rowScopes`, keyed by the group contract's row id. Only a report row that says `machine` or `project` is exempt: a row with no scope (a doctor older than the field) or a scope this release does not know counts as `release`, so an older or newer doctor keeps the stricter behaviour. A new row picks its scope by asking whether a release can make it fail.
 
 ### Pointer rows
 

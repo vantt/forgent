@@ -15,7 +15,20 @@
       "descriptionOverrides": {
         "config-machine-files": "the gateway token file ~/.fgos/private/gateway-token exists, is 0600 and holds one line"
       },
-      "scope": "release"
+      "scope": "release",
+      "rowScopes": {
+        "config-doc-drift": "project",
+        "config-comment-missing-doc": "project",
+        "config-comment-missing-why": "project",
+        "config-comment-migrated-why": "project",
+        "config-redundant-value": "project",
+        "config-key-in-wrong-file": "project",
+        "config-global-permissions": "machine",
+        "config-secret-outside-private": "machine",
+        "config-empty-provider-accounts": "machine",
+        "config-migrate-backup-stale": "machine",
+        "config-machine-files": "machine"
+      }
     }
   },
   "inRust": {
@@ -521,7 +534,7 @@
       "id": "workflow-capabilities-configured",
       "description": "no core/domain Workflow unit names a tool ability (a capability a kind: tool executor lists in for) whose tool is not present; any other capability is a label and passes",
       "owner": "bridge:S6b",
-      "scope": "project",
+      "scope": "release",
       "judge": [
         "src/runner/capability-config.mjs",
         "src/workflow/loader.mjs",
@@ -532,7 +545,7 @@
       "id": "capability-serves-valid",
       "description": "runner.capabilities' \"serves\" attribute sets are mutually distinct (I19); the schema states their shape",
       "owner": "rust:execution",
-      "scope": "project"
+      "scope": "release"
     },
     {
       "id": "worker-slots-ceiling-usable",
@@ -624,7 +637,7 @@
       "id": "seat-binding-dry-bind",
       "description": "every seat of every Workflow unit, and every core capability (execute, code:implement, any capability declaring an agent pool) as a writing producer, binds under the committed config in a fixed headless session (no lease, nothing started); a policy refusal or a pool with no executor able to carry the confinement posture fails, no pool, account state, tier caps and shared families are information",
       "owner": "bridge:S6b",
-      "scope": "project",
+      "scope": "release",
       "judge": [
         "src/runner/execution/bind.mjs",
         "src/seat-binding/client.mjs",
@@ -635,7 +648,7 @@
       "id": "blind-steps-use-proven-pools",
       "description": "every blind Workflow unit can only bind executors whose provider family and transport were proven to keep a worker blind (read-only, no model call)",
       "owner": "bridge:S6b",
-      "scope": "project",
+      "scope": "release",
       "judge": [
         "src/runner/execution/bind.mjs",
         "src/seat-binding/client.mjs"
@@ -693,7 +706,7 @@
       "id": "confinement-policies-declared",
       "description": "confinement policies referenced by capabilities exist in built-ins or runner.confinementPolicies",
       "owner": "rust:execution",
-      "scope": "project"
+      "scope": "release"
     },
     {
       "id": "confinement-backend-registry-readable",
@@ -729,7 +742,7 @@
       "id": "confinement-blind-read",
       "description": "a blind unit can be enforced: the registered bwrap backend hides peer run state, homes and processes from a worker",
       "owner": "rust:execution",
-      "scope": "machine"
+      "scope": "release"
     },
     {
       "id": "confinement-strict-readiness",
