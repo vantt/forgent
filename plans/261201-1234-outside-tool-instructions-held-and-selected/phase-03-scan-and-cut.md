@@ -24,20 +24,17 @@ Capability: `code:implement`. Wave 2, after phase 1. Runs beside phase 2.
 1. A pure module, with no writes and no process spawn. `scan(root, readers, tools, ancestors) -> Scan`, where the
    caller supplies file contents through a small read port so tests use fixtures. A `Scan` carries `units[]` (tool,
    unit name, source path, byte span, bytes, digest, digestSkipped lines), `unselectable[]` (ancestor and global
-   files: path, CLI, bytes, units found in them), `projectText[]` (digest of unmarked text per project file), and
-   `problems[]` (unreadable file, unpaired marker).
-2. Detection per assumption 1. Marker blocks use the generic grammar plus adapter markers, with nearest-start pairing.
+   files: path, CLI, bytes, units found in them), `projectText[]` (digest of unmarked text per project file), and `problems[]` (unreadable file, unpaired marker, symlink, path outside the root, name that needed a slug). Each source carries its path, byte span and the digest of the whole file it was read from (`fileDigest`).
+2. Detection per assumption 1. Marker blocks use the generic grammar of phase 1 (`NAME:START[:label]` shapes, `fgos:` names excluded) plus adapter markers, with nearest-start pairing. Every path is `lstat`-checked; a symlink or a path outside the root is a problem and is never read.
    An unpaired start line is left in place and reported (the F5 shape). Whole files in a read-whole folder count when
    they carry no fgOS generated header.
 3. Cut at the tool's own boundary. A block is split at an adapter `subBoundaries` rule (AgentKit: one unit per own
    `#` file heading, eight units) and nowhere else. A tool with no row is held whole as `unknown:<marker name>`.
-4. Digest: sha256 over the unit bytes, with the adapter's `volatileLines` removed for the digest only (held bytes stay
-   whole). The same digest from two files is one unit with two sources.
-5. `strip(file_text, spans) -> String`: the file without the given spans. One blank line is left where a block was,
-   and no other byte changes. A property test proves `strip` plus the held spans rebuilds the original text.
+4. Digest: sha256 over the unit's canonical form (trailing blank lines trimmed, one final newline; the block slice and the folder file of one AgentKit unit therefore agree after the adapter's equivalent rewrites), with the adapter's `volatileLines` removed for the digest only (held bytes stay whole).  The same digest from two files is one unit with two sources.
+5. `strip(file_text, scanned_file_digest, spans) -> Result<String, FileChanged>`: refuses when the digest of `file_text` is not the one the scan recorded, so stale byte spans never cut the wrong bytes. Otherwise it returns the file without the given spans (and without a duplicate start marker byte-identical to a paired one); one blank line is left where a block was, and no other byte changes. A property test proves `strip` plus the held spans rebuilds the original text.
 6. Tests in `tests/outside_text.rs`, from fixtures built in the test (no repo files read): the three known tools'
    blocks in the F10 shape; the eight AgentKit units; the GitNexus stats line change keeps the digest; an unknown
-   `acme` block; the F5 double start; the CLAUDE.md and AGENTS.md shared GitNexus block held once; an ancestor
+   `acme` block; the F5 double start; the CLAUDE.md and AGENTS.md shared GitNexus block held once; the real `<!-- AGENTKIT-OMP:START:engineer -->` shape (`AGENTS.md:571`) and fgOS's own markers (not outside text); a hostile NAME (`../../x`, an over-long name) that becomes a slug; a symlinked `CLAUDE.md` and `.claude/rules/x.md`; the block slice and the folder file of one unit that differ by trailing blank lines (one unit, two sources); a fixture with no `.claude/rules` at all (a fresh worktree); a file that changes between scan and strip (refused); an ancestor
    `.claude/rules` reported as unselectable with its size; the strip round trip.
 
 ## Verify
@@ -48,3 +45,5 @@ both.
 ## Rollback
 
 Revert the phase merge. The module has no caller until phase 4.
+
+<!-- Updated: Validation Session 1 - grammar, symlinks, slugs, canonical digest, compare before strip -->

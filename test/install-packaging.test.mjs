@@ -3,9 +3,8 @@
 // Proves the packaging surface built in distribution-packaging-1 (package.json
 // `version`/`files`) actually works end to end via real spawned processes: no
 // fixtures or mocks of npm or the install mechanism, per critical-patterns.md
-// "Claim hành-vi cần enforcement THẬT". Mirrors the real-process assertion shape
-// already used by test/e2e/coexistence-canary.test.mjs
-// (spawnSync(process.execPath, [FGOS, 'init'], { cwd: fx, encoding: 'utf8' })).
+// "Claim hành-vi cần enforcement THẬT". Uses the real-process assertion shape
+// of the init tests (spawnSync(process.execPath, [FGOS, 'init'], { cwd: fx, encoding: 'utf8' })).
 import './helpers/process-tmp-root.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -25,7 +24,7 @@ function mkTemp(prefix) {
 // REPO_ROOT/.fgos is this workshop's own tracked dogfood data (confirmed in
 // plan.md's discovery notes) — it legitimately exists already, so the
 // "source repo untouched" proof must be a byte-snapshot diff, not an
-// existence check. Mirrors coexistence-canary.test.mjs's snapshotTree idiom.
+// existence check. Uses a snapshotTree idiom.
 // A leaked path can only appear in a file written during the test, so only files whose mtime is at or after
 // `sinceMs` are read; a long-lived main checkout's .fgos holds tens of gigabytes that no write here touched.
 // Symlinks are never followed: a link to a directory is not a file to read.

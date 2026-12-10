@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use fgos_agent_context_engine::outside::{hold, HoldInput};
 use fgos_agent_context_engine::set::EffectiveSet;
 use serde_json::{json, Value};
 
@@ -216,4 +217,135 @@ fn paths_belongs_to_check_only() {
     let (code, answer) = door_with("compile", &["--paths", "x"], &[], &request(&project));
     assert_eq!(code, 2, "{answer}");
     assert_eq!(answer["error"]["code"], json!("usage"));
+    // --as and --prompt belong to label only.
+    let (code, answer) = door_with("check", &["--as", "owner"], &[], &request(&project));
+    assert_eq!(code, 2, "{answer}");
+    let (code, answer) = door_with("label", &["--as", "nobody"], &[], &request(&project));
+    assert_eq!(code, 2, "{answer}");
+}
+
+#[test]
+fn label_stores_the_channel_as_writer_refuses_agent_standing_text_and_compile_carries_the_unit() {
+    let project = temp_project();
+    write_unit(
+        &project,
+        &vector("valid-unit.json"),
+        "core/instructions/example-rule.md",
+    );
+    let held = vector("outside/held-entry.json");
+    hold(
+        &project,
+        &HoldInput {
+            tool: "exampletool",
+            unit: "exampletool",
+            text: held["text"].as_str().unwrap(),
+            digest: held["entry"]["digest"].as_str().unwrap(),
+            version: Some("1.2.0"),
+            sources: &["AGENTS.md".to_string()],
+        },
+    )
+    .unwrap();
+    let digest = held["entry"]["digest"].clone();
+    let with = |label: Value| {
+        let mut body = request(&project);
+        body["unit"] = json!("exampletool/exampletool");
+        body["label"] = label;
+        body
+    };
+    let how_to = json!({
+        "forDigest": digest, "job": "Run the example tool before editing.", "kind": "how-to",
+        "requiresTool": "exampletool", "when": {}, "load": "inline"
+    });
+    let standing = json!({
+        "forDigest": digest, "job": "States the one rule.", "kind": "always-on", "when": {}, "load": "inline"
+    });
+
+    let (code, answer) = door_with("label", &[], &[], &with(how_to));
+    assert_eq!(code, 0, "{answer}");
+    assert_eq!(answer["result"]["label"]["writer"], json!("agent"));
+    let (code, answer) = door_with("label", &[], &[], &with(standing.clone()));
+    assert_eq!(code, 1, "{answer}");
+    assert_eq!(
+        answer["result"]["refusals"][0]["code"],
+        json!("outside-label-standing-needs-owner")
+    );
+    let (code, answer) = door_with("label", &["--as", "owner"], &[], &with(standing));
+    assert_eq!(code, 0, "{answer}");
+    assert_eq!(answer["result"]["label"]["writer"], json!("owner"));
+    let mut writer_in_body = skill_label(&digest);
+    writer_in_body["writer"] = json!("owner");
+    let (code, answer) = door_with("label", &[], &[], &with(writer_in_body));
+    assert_eq!(code, 1, "{answer}");
+    assert_eq!(
+        answer["result"]["refusals"][0]["code"],
+        json!("outside-label-invalid")
+    );
+
+    let (code, answer) = door("compile", &request(&project));
+    assert_eq!(code, 0, "{answer}");
+    let bytes = fs::read(project.join(".fgos/instructions/effective/rules.json")).unwrap();
+    let set = EffectiveSet::read(&bytes).expect("the written set verifies its digest");
+    let ids: Vec<&str> = set.rules.iter().map(|r| r.id.as_str()).collect();
+    assert_eq!(ids, ["example-rule", "outside:exampletool/exampletool"]);
+    assert_eq!(
+        set.rules[1].origin.as_ref().unwrap().job,
+        "States the one rule."
+    );
+}
+
+fn skill_label(digest: &Value) -> Value {
+    json!({
+        "forDigest": digest, "job": "Run the example tool.", "kind": "how-to",
+        "requiresTool": "exampletool", "when": {}, "load": "skill"
+    })
+}
+
+#[test]
+fn label_prompt_quotes_the_held_unit_and_names_why_the_search_could_not_run() {
+    let project = temp_project();
+    write_unit(
+        &project,
+        &vector("valid-unit.json"),
+        "core/instructions/example-rule.md",
+    );
+    let held = vector("outside/held-entry.json");
+    hold(
+        &project,
+        &HoldInput {
+            tool: "exampletool",
+            unit: "exampletool",
+            text: held["text"].as_str().unwrap(),
+            digest: held["entry"]["digest"].as_str().unwrap(),
+            version: None,
+            sources: &["AGENTS.md".to_string()],
+        },
+    )
+    .unwrap();
+    // A machine state folder with no model in it: the candidates cannot be searched and the prompt says so.
+    let state = project.join("machine-state");
+    fs::create_dir_all(&state).unwrap();
+    fs::set_permissions(&state, fs::Permissions::from_mode(0o700)).unwrap();
+    let env = [("FGOS_STATE_HOME", state.as_path())];
+
+    let (code, answer) = door_with(
+        "label",
+        &["--prompt", "exampletool/exampletool"],
+        &env,
+        &request(&project),
+    );
+
+    assert_eq!(code, 0, "{answer}");
+    let prompt = answer["result"]["prompt"].as_str().unwrap();
+    assert!(
+        prompt.contains("Run the example tool before editing."),
+        "{prompt}"
+    );
+    assert!(prompt.contains("cannot run"), "{prompt}");
+    let (code, answer) = door_with(
+        "label",
+        &["--prompt", "exampletool/missing"],
+        &env,
+        &request(&project),
+    );
+    assert_eq!(code, 1, "{answer}");
 }

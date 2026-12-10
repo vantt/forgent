@@ -47,21 +47,7 @@ output.txt
 # untracked local secret environment variables (tsk-gb3)
 .fgos/secrets.local.env
 
-# BEE:START
-.bee/state.json
-.bee/reservations.json
-.bee/workers/
-.bee/logs/
-.bee/capture-queue.jsonl
-.bee/feedback-digest.json
-.bee/.inject-cache.json
-.bee/HANDOFF.json
-.bee/spikes/
-.bee/manifest-hash.json
-# BEE:END
-
 # Workshop tree — untracked in the product repo (repo divorce)
-/.bee/
 /.claude/*
 !/.claude/skills/
 !/.claude/settings.json

@@ -6,6 +6,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use fgos_agent_context_engine::check::OwnerList;
+use fgos_agent_context_engine::outside::{hold, set_label, HoldInput, Writer};
 use fgos_agent_context_engine::refusal::RefusalCode;
 use fgos_agent_context_engine::set::EffectiveSet;
 use fgos_agent_context_engine::store::{
@@ -377,6 +378,55 @@ fn a_clean_repository_checks_clean_and_compiles_to_a_set_a_reader_accepts() {
     let ordered: Vec<&str> = set.rules.iter().map(|r| r.id.as_str()).collect();
     assert_eq!(ordered, ["core-rule", "domain-rule"]);
     assert_eq!(EffectiveSet::read(&set.to_bytes()).unwrap(), set);
+}
+
+#[test]
+fn held_outside_units_follow_the_fgos_rules_in_the_compiled_set_and_a_label_naming_no_rule_in_force_refuses_it(
+) {
+    let repo = Repo::new();
+    repo.core("core-rule", "");
+    let digest = "a".repeat(64);
+    hold(
+        repo.root(),
+        &HoldInput {
+            tool: "exampletool",
+            unit: "exampletool",
+            text: "# Example\n\nRun it.\n",
+            digest: &digest,
+            version: None,
+            sources: &["AGENTS.md".to_string()],
+        },
+    )
+    .unwrap();
+    let clash = serde_json::json!({
+        "forDigest": digest, "job": "Opposes core-rule.", "kind": "clash",
+        "clashesWith": "core-rule", "when": {}, "load": "off"
+    });
+    let in_force: std::collections::BTreeSet<String> = ["core-rule".to_string()].into();
+    set_label(
+        repo.root(),
+        "exampletool/exampletool",
+        &clash,
+        Writer::Agent,
+        &in_force,
+        &NoLiveValues,
+    )
+    .unwrap();
+
+    let set = compile_repository(&repo.paths(), "2026-11-26", &owners(), &NoLiveValues).unwrap();
+    let ordered: Vec<&str> = set.rules.iter().map(|r| r.id.as_str()).collect();
+    assert_eq!(ordered, ["core-rule", "outside:exampletool/exampletool"]);
+    assert_eq!(EffectiveSet::read(&set.to_bytes()).unwrap(), set);
+
+    // The clash target leaves the rules in force: the label is refused and nothing compiles.
+    repo.write(
+        "core/instructions/core-rule.md",
+        &unit_text("core-rule", "core", "repo", "")
+            .replace("lifecycle: live", "lifecycle: retracted"),
+    );
+    let err =
+        compile_repository(&repo.paths(), "2026-11-26", &owners(), &NoLiveValues).unwrap_err();
+    assert_eq!(codes(&err), [RefusalCode::OutsideLabelClashTargetUnknown]);
 }
 
 #[test]

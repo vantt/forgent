@@ -1,0 +1,28 @@
+# Closing report
+
+Branch `plan/261201-1234-outside-tool-instructions-held-and-selected`, phases 1-9 committed, not landed. Evidence per phase is in `phase-NN-report.md`; results below are as recorded there.
+
+| # | Mark | Status | Evidence |
+|---|---|---|---|
+| A1 | core | met on the integration worktree; main-checkout part **waiting** | `scan` before capture: 10 unheld (AgentKit 8, GitNexus 1, MDView 1); after capture and `npm run build:skills`: 0 units, 0 problems; held bytes found byte-for-byte in the pre-capture `AGENTS.md` (phase-08-report). Waiting: host step 11 (`fgos internal outside-text capture --root <main checkout>`), which needs a head-permission row for the supervisor (`fgos supervisor raise --kind coordination-help`). Not marked met. |
+| A2 | core | met by fixtures; live run **not done** | `cargo test -p fgos --test outside_text`, `node --test test/setup/outside-labels.test.mjs`. Live: GitNexus absent; `ak kit install` needs a remote registry; `mdview doctor --fix` edits global settings and deletes files outside the worktree, so only `--dry-run` ran. |
+| A3 | core | met | `cargo test -p fgos --test outside_text`, `cargo test -p fgos-agent-start-context` (phase 3, 5 reports) |
+| A4 | core | met except the GitNexus half on this table | shaper places no unit in any CLI row; GitNexus not installed so the composer skips it everywhere; the "not placed for shaper" half is proven by the fixture (`cargo test -p fgos --test start_context`). `start-table.md` written. |
+| A5 | core | met | `cargo test -p fgos --test start_context`; every row in the table counts each unit at most once |
+| A6 | debt-ok | partly met | SessionStart hook line proven by a process-level test (`cargo test -p fgos --test outside_text`, 9 pass). Land warning is built (`run_land` warnings) but has **no test**: the land fixture is in `apps/fgos/tests/supervision_verbs.rs`, outside the footprint. Named debt: add one case there. |
+| A7 | debt-ok | met | three `clash` units labelled with their in-force rule, two `reference`/`skill`; clash units placed in 0 of 105 table rows |
+| A8 | core | met by fixtures | `cargo test -p fgos --test outside_text`, `cargo test -p fgos-distribution --test outside_text` (21 pass) |
+| A9 | core | met as narrowed (owner decision 1A, 2026-12-10) | bee detection row, `AGENTS.md` marker read, canary and its baseline entry, `.gitignore` block removed; false claims in `work-state/spec.md` fixed. The literal `rg` still matches historical logs and bee's own state-file references in `docs/platform/**` (18 files); those are not claims about fgOS behaviour and were left. |
+| 10 | core | **not met: no green gate run** | `fgos release check --worktree` answered exit 4 (only a confined head can run it). `cargo test --workspace --no-fail-fast`: 487 test binaries ok, 1 test red under parallel load (`wiring::doctor::identity::tests::the_shared_directory_row_recognises_this_machines_own_events...`; `identity.rs` untouched by this branch; passes alone and with `--test-threads=1`). `npm test`: 6506 pass, 97 fail. Plan-caused failures found and fixed in this branch afterwards: doctor row count pins and Data Dictionary #7 (`test/setup/registrations.test.mjs`, `setup-doctor-registry.md`), the how-to doctor catalog, `test/node-files-baseline.txt` (new `src/setup/outside-labels.mjs`), the "join .fgos" door allowance, decision-citation drift (spec lines that cited discussion D-ids), and the regenerated mutation census. Re-verified after the fixes: `registrations`, `check-decision-citation-drift`, `architecture` (only the A4 boundary guard remains red). Not re-run after the fixes: the whole `npm test`. Remaining red there is environmental: disk quota in `/tmp` (`EIO`, `-122`) breaking the init, upgrade, release and lock tests, no native addon in this shell for `test/setup/instruction-projections.test.mjs` (`git-addon-unavailable`; phase 4 ran it green through a launcher), `doc-health` (empty JSON). Someone with a clean environment must run `fgos release check`. |
+
+## Waiting and debt
+
+- Host step 11 (main-checkout capture of gitignored `.claude/rules`): waiting, needs the permission row for the supervisor.
+- A6 land test: named debt, the secretary should open the backlog row.
+- A10 gate: must be run by the supervisor or secretary head (or the owner with a built host and native addon).
+- Conflicts expected at land with plan 261209-1119-component-authority-every-stage: `contracts.yaml`, door YAMLs (`read-a-yaml-frontmatter-block.yaml`, `packaging-doctor-judgments.yaml`), `test/architecture.test.mjs`. Left unresolved on purpose.
+- `p-7eb9e65b` may narrow to hooks and `settings.json` (D11), for the secretary.
+
+## Footprint deviations (owner-approved)
+
+Door row for `outside_text.rs` in the frontmatter door; two numbers in the doctor registry-size test; `relabelPending` call in `instruction-projections.mjs`; `check_units` in `outside_text.rs` and `start_context/outside.rs`; `architecture-map.md` regenerated by `authority declare`; the packaging, ASC, ACE and work-state spec lines.

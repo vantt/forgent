@@ -226,6 +226,7 @@ src/setup/doctor-bridge.mjs
 src/setup/git-hooks.mjs
 src/setup/instruction-projections.mjs
 src/setup/mailbox-limits.mjs
+src/setup/outside-labels.mjs  # reason: relabels held outside units through the review run door; reads the held store and calls the host, no Rust caller exists yet
 src/setup/registrations.mjs
 src/setup/seat-binding-checks.mjs
 src/setup/skill-wrappers.mjs

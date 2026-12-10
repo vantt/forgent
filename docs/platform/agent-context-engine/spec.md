@@ -15,20 +15,23 @@ Writer type: Human + agent coauthor
 Canonical for: Rule units, owners, when: keys, write-time checks, the compiled effective rule set and its digest
 Use this when: Adding or changing a rule unit, a when: key, or the effective set that ASC reads
 Do not use this for: Selecting rules for a start or gathering contributor context (agent start context); writing host files (packaging-distribution)
-Last reviewed: 2026-12-02
+Last reviewed: 2026-12-10
 Related:
 - docs/platform/packaging-distribution/contracts/instruction-composition-and-projection.md
 - docs/platform/packaging-distribution/spec.md
 - docs/platform/component-boundary.md
 - plans/discussions/ds-e26zcar63f-agent-context-engine/DISCUSSION.md
 - plans/discussions/ds-2d55ty37zz-agent-start-door-and-context-seam/DISCUSSION.md
+- plans/discussions/ds-2la64d7syu-outside-tool-instructions-held-and-loaded-by-context/DISCUSSION.md
 ```
 
 ## 1. Purpose and scope
 
 ACE (Agent Context Engine) is the one place that organizes, stores and manages every fgOS-owned rule, and keeps them
-free of duplicates and conflicts. Scope is fgOS-owned rule text only; AgentKit, GitNexus and MDView text is
-outside it. ACE knows no agent, writes no host file and selects nothing for a start.
+free of duplicates and conflicts. Scope is fgOS rule units plus the outside units it holds (section 9): text another
+tool (AgentKit, GitNexus, MDView or any other) wrote into a file an agent CLI reads whole, held unchanged beside the
+rules and labelled so the composer can select it. ACE never edits outside text, knows no agent, writes no host file
+and selects nothing for a start.
 
 Three roles, dependency order ACE ← ASC ← packaging-distribution:
 
@@ -36,7 +39,7 @@ Three roles, dependency order ACE ← ASC ← packaging-distribution:
 |---|---|---|
 | ACE | rule units, owners, `when:` metadata and key registry, duplicate and conflict checks, the compiled set | write a file for a host, know which agent starts |
 | ASC (agent start context) | taking start facts, selecting rules from ACE, gathering contributor context, ordering blocks | write a host file, own the keys |
-| packaging-distribution | which file for which CLI, block markers, other tools' blocks, doctor drift rows | select a rule |
+| packaging-distribution | which file for which CLI, block markers, the scan and cut of other tools' blocks, doctor drift rows | select a rule |
 
 ACE never depends on ASC or on the documentation component. ACE links pkm directly and keeps its own rule
 schema, apart from document identity.
@@ -168,7 +171,55 @@ A reader (ASC) opens one JSON file. It needs no pkm and no embedding model. It r
 `rule-set-digest-mismatch`, or with `rule-set-version-unsupported` when `schemaVersion` or `whenKeysVersion` is not
 supported. A reader never re-checks rules; checking is the writer's job.
 
-## 9. Lịch sử quyết định
+## 9. Outside units
+
+An outside unit is text in a file an agent CLI reads whole that fgOS did not render: a marker block another tool
+wrote, or a whole file such as AgentKit's `.claude/rules/*.md`. Which files a CLI reads is data
+(`distribution/instruction-readers.v1`); the scan and the cut are packaging-distribution's (its spec, section 9.1).
+ACE holds what the cut hands over. The unit is never edited: held bytes are the unit in canonical form (trailing blank
+lines trimmed, one final newline) and nothing else. The project's own unmarked text is not outside text.
+Contract: [outside-unit.v1.json](../../../packages/agent-context-engine/contracts/outside-unit.v1.json), vectors
+`contracts/vectors/outside/`.
+
+**Store.** `.fgos/instructions/outside/`, the third input of the compile beside the three rule roots (no new port:
+`RuleStore` reads it):
+
+| File | Holds |
+|---|---|
+| `<toolDir>/<unit>.md` | the unit byte-exact in canonical form; `toolDir` is the tool id, with `unknown:` written as `unknown-` |
+| `<toolDir>/<unit>.label.json` | the label of the unit's current digest |
+| `held.json` | one entry per unit: tool (the tool's row, else `unknown:<marker name slug>`), unit, version (null when the probe fails), digest (over the tool's comparison form, passed in by capture), textDigest (over the held text, which ACE recomputes on every read), bytes, `heldPath`, sources (project files it was read from; one digest read from two files is held once with two sources) |
+
+Tool and unit names are slugs (`^[a-z0-9][a-z0-9._-]{0,63}$`); any other name gets a digest-derived slug and the raw
+text stays data, so a name read from outside bytes never becomes a path. The digest is sha256 of the comparison form:
+canonical form, the tool's volatile lines removed, its equivalent rewrites applied (`distribution/outside-tools.v1`),
+so a re-index or a rewrite of `/ak:` to `/ak-` reads as unchanged and a folder copy and a block copy of one text are
+one unit.
+
+**Label.** Written by an agent beside the unit, once per digest: `job` (one line), `kind` (`always-on`, `how-to`,
+`reference` or `clash`), `clashesWith` (the in-force rule id a `clash` unit states differently, found with the
+nearest-rule search of section 6.1 and the `conflicts_with` edges), `requiresTool`, `when:` over the key registry,
+`load` (`inline`, `skill` or `off`; unsure is `skill`, a `clash` is `off`), `forDigest` (the held digest the label was
+written for) and `writer` (`agent` or `owner`). A unit with no label whose `forDigest` equals its held digest is
+`pending`; it is placed as a skill line and is never standing. A label is standing when its kind is `always-on`, its
+load `inline`, its `when:` empty and it names no tool; only the owner may store one, so injected text cannot make
+itself standing. An owner label is kept across relabels while the digest is unchanged; a new digest makes the unit
+pending.
+
+**The label door** validates a submitted label in this order and refuses by name: `outside-label-invalid` (a body that
+does not match the schema, `writer` in the body included: the door takes `writer` from the channel, `label --as owner`
+from the owner's own command, stdin from an agent being `agent`, never from the JSON), `outside-label-digest-stale`,
+`rule-when-key-unknown`, `rule-when-value-invalid` (the existing codes), `outside-label-clash-target-unknown` (the
+named rule is not in force) and `outside-label-standing-needs-owner`. The four `outside-label-*` codes join
+`refusals.v1.json` and `RefusalCode::ALL`.
+
+**Compile.** Each held unit becomes one rule of the effective set beside the fgOS rules: id `outside:<toolDir>/<unit>`,
+owner `outside`, kind `preference`, `body` the held text, `sources` the held path, `when:` the label's (empty while
+pending), and an `origin` object (`tool`, `version`, `digest`, `load`, `job`, `heldPath`, plus `kind`, `clashesWith`
+and `requiresTool` from the label), which an fgOS rule never has. The set digest covers `origin` like any other field.
+ASC applies the placement rules (its spec, section 3.1); ACE only compiles.
+
+## 10. Lịch sử quyết định
 
 | Topic | Decision | Date | Source |
 |---|---|---|---|
@@ -181,4 +232,6 @@ supported. A reader never re-checks rules; checking is the writer's job.
 | Semantic part of the write-time check is advisory below the threshold | `rule-near-duplicate` refuses at 0.93 and above (pkm's default); between 0.84 and the threshold the top three hits are printed as candidates and never refuse; without the embedding model the check refuses with `rule-search-unavailable` and the model-fetch fix, never skipping silently. The probe found paraphrase recall weak (one of seven pairs at 0.93, four of seven in the top three), so the contract does not promise paraphrase detection. | 2026-11-26 | `plans/261125-1631-agent-context-engine/reports/pkm-fit.md` |
 | Hook gate for rule units | The pre-commit hook checks staged rule units through the host door and fails closed when the host lacks it. | 2026-11-26 | same |
 | RUL102 (composition belongs to ACE, delivery stays in packaging-distribution) | Composition belongs to ACE, delivery stays in packaging-distribution, with a weight guard: the seed moves to its own module when the first budget or tiering slice lands. The own-component decision of 2026-11-25 is that move; a successor decision is recorded when the component is registered. | 2026-10-17 | [packaging-distribution spec](../packaging-distribution/spec.md) |
+| fgOS-owned text only (2026-11-22, owner 17:15; kept in the ASC history) | Scope was fgOS-owned rule text only; AgentKit, GitNexus and MDView text was outside it. **Superseded by the next row.** | 2026-11-22 | [ds-2d55ty37zz](../../../plans/discussions/ds-2d55ty37zz-agent-start-door-and-context-seam/DISCUSSION.md) |
+| Outside text held and labelled by ACE | ACE holds the text other tools write into files a CLI reads whole, unchanged and with tool, version and digest, labels it once per digest and compiles it into the effective set beside the fgOS rules; it still never edits that text. Supersedes "fgOS-owned text only" (2026-11-22). | 2026-12-01 | [ds-2la64d7syu](../../../plans/discussions/ds-2la64d7syu-outside-tool-instructions-held-and-loaded-by-context/DISCUSSION.md); owner answer `q-ih7l4xeldo` = A |
 | when-key registry v2 | The registry has three groups. `workType`, `sessionType`, `agentFamily`, `agentCli` and `agentLifecycle` are added; `kind` and `cli` are removed (`setup` and `hook` are deliveries, not moments). `role` narrows to the part in a workflow step, from the domain `roleGraph`. `agentCli` values are the agent-protocol adapter ids, `agentFamily` is a static list extended by editing data. A set compiled with registry v1 is refused until recompiled. | 2026-11-26 | [ds-k435vz65l2](../../../plans/discussions/ds-k435vz65l2-when-key-rename/DISCUSSION.md) |

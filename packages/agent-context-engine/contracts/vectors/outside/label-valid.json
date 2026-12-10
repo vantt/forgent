@@ -1,0 +1,43 @@
+{
+  "description": "A valid label submitted by an agent: the digest it was written for, a one-line job, kind how-to, the tool it needs, a when: over the registry, load inline. The door adds writer: agent from the channel.",
+  "unit": "exampletool/exampletool",
+  "channel": "agent",
+  "context": {
+    "inForceRules": [
+      "example-rule"
+    ],
+    "held": {
+      "exampletool/exampletool": {
+        "digest": "02bf4b3094c7ffcab4a4b5b6c8f68fa08557b5c74ef2e76eecad2ba5e05cf12c"
+      }
+    }
+  },
+  "label": {
+    "forDigest": "02bf4b3094c7ffcab4a4b5b6c8f68fa08557b5c74ef2e76eecad2ba5e05cf12c",
+    "job": "Tells an agent to run the example tool before it edits code.",
+    "kind": "how-to",
+    "requiresTool": "exampletool",
+    "when": {
+      "workType": [
+        "feature",
+        "bug"
+      ]
+    },
+    "load": "inline"
+  },
+  "expect": "valid",
+  "stored": {
+    "forDigest": "02bf4b3094c7ffcab4a4b5b6c8f68fa08557b5c74ef2e76eecad2ba5e05cf12c",
+    "job": "Tells an agent to run the example tool before it edits code.",
+    "kind": "how-to",
+    "requiresTool": "exampletool",
+    "when": {
+      "workType": [
+        "feature",
+        "bug"
+      ]
+    },
+    "load": "inline",
+    "writer": "agent"
+  }
+}

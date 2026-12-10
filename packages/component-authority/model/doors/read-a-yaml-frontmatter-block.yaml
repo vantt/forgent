@@ -22,6 +22,9 @@ allowed:
   - path: apps/fgos/src/wiring/uninstall.rs
     count: 2
     reason: caller of `skill_stamp::cut_frontmatter` for a skill file's declared version; holds no cut of its own
+  - path: packages/distribution/rust/src/outside_text.rs
+    count: 2
+    reason: caller of `skill_stamp::cut_frontmatter` to tell a file fgOS rendered from outside text; holds no cut of its own
   - path: packages/agent-context-engine/rust/src/store.rs
     count: 2
     reason: rule-unit reader of the context engine, a separate file format with its own CRLF and trailing-space rules

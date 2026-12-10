@@ -1,0 +1,1812 @@
+{
+  "tokensPerByte": "1/4",
+  "rows": [
+    {
+      "start": "head",
+      "persona": "code-reviewer",
+      "role": null,
+      "agentCli": "agy",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "head",
+      "persona": "council-assumptions",
+      "role": null,
+      "agentCli": "agy",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "head",
+      "persona": "council-feedback-loops",
+      "role": null,
+      "agentCli": "agy",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "head",
+      "persona": "council-ship-maintain",
+      "role": null,
+      "agentCli": "agy",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "head",
+      "persona": "debugger",
+      "role": null,
+      "agentCli": "agy",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "head",
+      "persona": "docs-manager",
+      "role": null,
+      "agentCli": "agy",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "head",
+      "persona": "fgos-placeholder",
+      "role": null,
+      "agentCli": "agy",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "head",
+      "persona": "fullstack-developer",
+      "role": null,
+      "agentCli": "agy",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "head",
+      "persona": "lead",
+      "role": null,
+      "agentCli": "agy",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "head",
+      "persona": "planner",
+      "role": null,
+      "agentCli": "agy",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "head",
+      "persona": "researcher",
+      "role": null,
+      "agentCli": "agy",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "head",
+      "persona": "secretary",
+      "role": null,
+      "agentCli": "agy",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "head",
+      "persona": "shaper",
+      "role": null,
+      "agentCli": "agy",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "head",
+      "persona": "supervisor",
+      "role": null,
+      "agentCli": "agy",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "worker",
+      "persona": null,
+      "role": "advisor",
+      "agentCli": "agy",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "worker",
+      "persona": null,
+      "role": "helper",
+      "agentCli": "agy",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "worker",
+      "persona": null,
+      "role": "implementer",
+      "agentCli": "agy",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "worker",
+      "persona": null,
+      "role": "researcher",
+      "agentCli": "agy",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "worker",
+      "persona": null,
+      "role": "reviewer",
+      "agentCli": "agy",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "hand-opened",
+      "persona": null,
+      "role": null,
+      "agentCli": "agy",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "setup",
+      "persona": null,
+      "role": null,
+      "agentCli": "agy",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "head",
+      "persona": "code-reviewer",
+      "role": null,
+      "agentCli": "claude",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "head",
+      "persona": "council-assumptions",
+      "role": null,
+      "agentCli": "claude",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "head",
+      "persona": "council-feedback-loops",
+      "role": null,
+      "agentCli": "claude",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "head",
+      "persona": "council-ship-maintain",
+      "role": null,
+      "agentCli": "claude",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "head",
+      "persona": "debugger",
+      "role": null,
+      "agentCli": "claude",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "head",
+      "persona": "docs-manager",
+      "role": null,
+      "agentCli": "claude",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "head",
+      "persona": "fgos-placeholder",
+      "role": null,
+      "agentCli": "claude",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "head",
+      "persona": "fullstack-developer",
+      "role": null,
+      "agentCli": "claude",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "head",
+      "persona": "lead",
+      "role": null,
+      "agentCli": "claude",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "head",
+      "persona": "planner",
+      "role": null,
+      "agentCli": "claude",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "head",
+      "persona": "researcher",
+      "role": null,
+      "agentCli": "claude",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "head",
+      "persona": "secretary",
+      "role": null,
+      "agentCli": "claude",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "head",
+      "persona": "shaper",
+      "role": null,
+      "agentCli": "claude",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "head",
+      "persona": "supervisor",
+      "role": null,
+      "agentCli": "claude",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "worker",
+      "persona": null,
+      "role": "advisor",
+      "agentCli": "claude",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "worker",
+      "persona": null,
+      "role": "helper",
+      "agentCli": "claude",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "worker",
+      "persona": null,
+      "role": "implementer",
+      "agentCli": "claude",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "worker",
+      "persona": null,
+      "role": "researcher",
+      "agentCli": "claude",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "worker",
+      "persona": null,
+      "role": "reviewer",
+      "agentCli": "claude",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "hand-opened",
+      "persona": null,
+      "role": null,
+      "agentCli": "claude",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "setup",
+      "persona": null,
+      "role": null,
+      "agentCli": "claude",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "head",
+      "persona": "code-reviewer",
+      "role": null,
+      "agentCli": "codex",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "head",
+      "persona": "council-assumptions",
+      "role": null,
+      "agentCli": "codex",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "head",
+      "persona": "council-feedback-loops",
+      "role": null,
+      "agentCli": "codex",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "head",
+      "persona": "council-ship-maintain",
+      "role": null,
+      "agentCli": "codex",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "head",
+      "persona": "debugger",
+      "role": null,
+      "agentCli": "codex",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "head",
+      "persona": "docs-manager",
+      "role": null,
+      "agentCli": "codex",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "head",
+      "persona": "fgos-placeholder",
+      "role": null,
+      "agentCli": "codex",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "head",
+      "persona": "fullstack-developer",
+      "role": null,
+      "agentCli": "codex",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "head",
+      "persona": "lead",
+      "role": null,
+      "agentCli": "codex",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "head",
+      "persona": "planner",
+      "role": null,
+      "agentCli": "codex",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "head",
+      "persona": "researcher",
+      "role": null,
+      "agentCli": "codex",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "head",
+      "persona": "secretary",
+      "role": null,
+      "agentCli": "codex",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "head",
+      "persona": "shaper",
+      "role": null,
+      "agentCli": "codex",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "head",
+      "persona": "supervisor",
+      "role": null,
+      "agentCli": "codex",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "worker",
+      "persona": null,
+      "role": "advisor",
+      "agentCli": "codex",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "worker",
+      "persona": null,
+      "role": "helper",
+      "agentCli": "codex",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "worker",
+      "persona": null,
+      "role": "implementer",
+      "agentCli": "codex",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "worker",
+      "persona": null,
+      "role": "researcher",
+      "agentCli": "codex",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "worker",
+      "persona": null,
+      "role": "reviewer",
+      "agentCli": "codex",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "hand-opened",
+      "persona": null,
+      "role": null,
+      "agentCli": "codex",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "setup",
+      "persona": null,
+      "role": null,
+      "agentCli": "codex",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "head",
+      "persona": "code-reviewer",
+      "role": null,
+      "agentCli": "omp",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "head",
+      "persona": "council-assumptions",
+      "role": null,
+      "agentCli": "omp",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "head",
+      "persona": "council-feedback-loops",
+      "role": null,
+      "agentCli": "omp",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "head",
+      "persona": "council-ship-maintain",
+      "role": null,
+      "agentCli": "omp",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "head",
+      "persona": "debugger",
+      "role": null,
+      "agentCli": "omp",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "head",
+      "persona": "docs-manager",
+      "role": null,
+      "agentCli": "omp",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "head",
+      "persona": "fgos-placeholder",
+      "role": null,
+      "agentCli": "omp",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "head",
+      "persona": "fullstack-developer",
+      "role": null,
+      "agentCli": "omp",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "head",
+      "persona": "lead",
+      "role": null,
+      "agentCli": "omp",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "head",
+      "persona": "planner",
+      "role": null,
+      "agentCli": "omp",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "head",
+      "persona": "researcher",
+      "role": null,
+      "agentCli": "omp",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "head",
+      "persona": "secretary",
+      "role": null,
+      "agentCli": "omp",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "head",
+      "persona": "shaper",
+      "role": null,
+      "agentCli": "omp",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "head",
+      "persona": "supervisor",
+      "role": null,
+      "agentCli": "omp",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "worker",
+      "persona": null,
+      "role": "advisor",
+      "agentCli": "omp",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "worker",
+      "persona": null,
+      "role": "helper",
+      "agentCli": "omp",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "worker",
+      "persona": null,
+      "role": "implementer",
+      "agentCli": "omp",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "worker",
+      "persona": null,
+      "role": "researcher",
+      "agentCli": "omp",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "worker",
+      "persona": null,
+      "role": "reviewer",
+      "agentCli": "omp",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "hand-opened",
+      "persona": null,
+      "role": null,
+      "agentCli": "omp",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "setup",
+      "persona": null,
+      "role": null,
+      "agentCli": "omp",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "head",
+      "persona": "code-reviewer",
+      "role": null,
+      "agentCli": "pi",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "head",
+      "persona": "council-assumptions",
+      "role": null,
+      "agentCli": "pi",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "head",
+      "persona": "council-feedback-loops",
+      "role": null,
+      "agentCli": "pi",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "head",
+      "persona": "council-ship-maintain",
+      "role": null,
+      "agentCli": "pi",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "head",
+      "persona": "debugger",
+      "role": null,
+      "agentCli": "pi",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "head",
+      "persona": "docs-manager",
+      "role": null,
+      "agentCli": "pi",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "head",
+      "persona": "fgos-placeholder",
+      "role": null,
+      "agentCli": "pi",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "head",
+      "persona": "fullstack-developer",
+      "role": null,
+      "agentCli": "pi",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "head",
+      "persona": "lead",
+      "role": null,
+      "agentCli": "pi",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "head",
+      "persona": "planner",
+      "role": null,
+      "agentCli": "pi",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "head",
+      "persona": "researcher",
+      "role": null,
+      "agentCli": "pi",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "head",
+      "persona": "secretary",
+      "role": null,
+      "agentCli": "pi",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "head",
+      "persona": "shaper",
+      "role": null,
+      "agentCli": "pi",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "head",
+      "persona": "supervisor",
+      "role": null,
+      "agentCli": "pi",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "worker",
+      "persona": null,
+      "role": "advisor",
+      "agentCli": "pi",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "worker",
+      "persona": null,
+      "role": "helper",
+      "agentCli": "pi",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "worker",
+      "persona": null,
+      "role": "implementer",
+      "agentCli": "pi",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "worker",
+      "persona": null,
+      "role": "researcher",
+      "agentCli": "pi",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "worker",
+      "persona": null,
+      "role": "reviewer",
+      "agentCli": "pi",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "hand-opened",
+      "persona": null,
+      "role": null,
+      "agentCli": "pi",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    },
+    {
+      "start": "setup",
+      "persona": null,
+      "role": null,
+      "agentCli": "pi",
+      "tools": [],
+      "total": {
+        "before": {
+          "bytes": 0,
+          "tokens": 0
+        },
+        "after": {
+          "bytes": 0,
+          "tokens": 0
+        }
+      }
+    }
+  ],
+  "skipped": [
+    {
+      "start": "head",
+      "persona": "buyer-channel-skeptic",
+      "reason": "persona-unresolved: no agent definition names it"
+    },
+    {
+      "start": "head",
+      "persona": "offer-pricing-critic",
+      "reason": "persona-unresolved: no agent definition names it"
+    },
+    {
+      "start": "head",
+      "persona": "solo-capacity-checker",
+      "reason": "persona-unresolved: no agent definition names it"
+    },
+    {
+      "start": "head",
+      "persona": "value-chain-strategist",
+      "reason": "persona-unresolved: no agent definition names it"
+    }
+  ]
+}

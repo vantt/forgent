@@ -6,7 +6,7 @@
 //! rotation successor's handoff text comes after them, from the registered handoff contributor.
 //! The layout slots are rule ids: `head-start-ritual` and `head-first-step-<persona>`.
 
-use crate::compose::{block, selects, Candidate};
+use crate::compose::{block, rule_candidate, selects, Candidate};
 use crate::persona::{persona_section, PersonaLookup};
 use crate::ports::Ports;
 use crate::request::{Payload, StartRequest};
@@ -47,10 +47,12 @@ pub(crate) fn opening(request: &StartRequest, ports: &Ports<'_>) -> (Vec<Candida
         .rules
         .rules()
         .iter()
-        .filter(|r| selects(r, request))
+        .map(|r| (r, selects(r, request, ports)))
+        .filter(|(_, placement)| placement.placed())
         .collect();
     let first_step = rules
         .iter()
+        .map(|(r, _)| *r)
         .find(|r| r.id == format!("{FIRST_STEP}{persona}"));
     let task = request.payloads.iter().find_map(|p| match p {
         Payload::Task { path, .. } => Some(path.clone()),
@@ -72,7 +74,7 @@ pub(crate) fn opening(request: &StartRequest, ports: &Ports<'_>) -> (Vec<Candida
         Payload::Handoff { path, .. } => path.clone(),
         _ => None,
     });
-    if let Some(ritual) = rules.iter().find(|r| r.id == RITUAL) {
+    if let Some(ritual) = rules.iter().map(|(r, _)| *r).find(|r| r.id == RITUAL) {
         matched.push(ritual.id.clone());
         let first = match &handoff {
             Some(path) => format!("1. Read the latest handoff of this session first: it is the last section of this text (its file is {path}). It describes state as it was; verify it against the repo before acting."),
@@ -84,15 +86,12 @@ pub(crate) fn opening(request: &StartRequest, ports: &Ports<'_>) -> (Vec<Candida
             format!("# Start ritual\n{first}\n{}", ritual.body.trim_end()),
         )));
     }
-    for rule in rules
+    for (rule, placement) in rules
         .iter()
-        .filter(|r| r.id != RITUAL && !r.id.starts_with(FIRST_STEP))
+        .filter(|(r, _)| r.id != RITUAL && !r.id.starts_with(FIRST_STEP))
     {
         matched.push(rule.id.clone());
-        out.push(Candidate {
-            block: block(&rule.id, format!("rule:{}", rule.id), rule.body.clone()),
-            required: rule.kind == "law",
-        });
+        out.push(rule_candidate(rule, *placement));
     }
     for payload in &request.payloads {
         if let Payload::ForQuestion { .. } | Payload::Assignment { .. } = payload {

@@ -574,6 +574,7 @@ name = "fgos-agent-context-engine"
 version = "0.2.0"
 dependencies = [
  "fgos-canonical-json",
+ "fgos-durable-file",
  "fgos-yaml-doc",
  "pkm-core",
  "serde",

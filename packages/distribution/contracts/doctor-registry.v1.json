@@ -108,6 +108,7 @@
       "active-release-matches-checkout",
       "activation-matches-pin",
       "shell-rc-source-lines-live",
+      "outside-instruction-text",
       "confinement-policies-declared",
       "confinement-backend-registry-readable",
       "confinement-orphaned-resources-reaped",
@@ -701,6 +702,13 @@
       "description": "no shell rc file sources an fgOS integration script that no longer exists (warns; deleting the line is yours)",
       "owner": "rust:packaging",
       "scope": "machine"
+    },
+    {
+      "id": "outside-instruction-text",
+      "description": "read-only pointer: instruction text other tools wrote into a file an agent CLI reads whole is held by the context engine; N outside units not held means run fgos init (a warning, never a failure)",
+      "owner": "rust:packaging",
+      "scope": "machine",
+      "pointer": true
     },
     {
       "id": "confinement-policies-declared",

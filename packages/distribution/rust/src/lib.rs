@@ -16,6 +16,7 @@ pub mod init;
 pub mod launcher;
 pub mod lock;
 pub mod manifest;
+pub mod outside_text;
 pub mod path_links;
 pub mod rc_lines;
 pub mod release_rows;

@@ -30,7 +30,7 @@ Bộ nhớ công việc tự quản của forgent: nơi duy nhất ghi nhận "�
 
 ## 2. Entry Points And Triggers
 
-- `fgos init` → khởi tạo kho work-state rỗng tại thư mục làm việc hiện hành (mã máy và thư mục khóa mà Event Store cần để mở + bản chiếu rỗng; chưa có sự kiện nào, và không có file nhật ký nào được tạo); đồng thời quét READ-ONLY project tìm marker của harness agent khác đã có mặt (thư mục dấu ấn như `.bee/`, `.claude/`, `.codex/`, `.cursor/`, và khối managed trong `AGENTS.md` khi file đó tồn tại — `init` không bao giờ tạo/sửa `AGENTS.md`), ghi kết quả phát hiện ra output + vào manifest `.fgos/coexistence.json`; lỗi phát hiện không bao giờ chặn `init` (fail-safe), re-init lặp lại ghi manifest nhất quán (idempotent) — doctrine đầy đủ: `docs/platform/coexistence/spec.md`
+- `fgos init` → khởi tạo kho work-state rỗng tại thư mục làm việc hiện hành (mã máy và thư mục khóa mà Event Store cần để mở + bản chiếu rỗng; chưa có sự kiện nào, và không có file nhật ký nào được tạo); đồng thời quét READ-ONLY project tìm marker của harness agent khác đã có mặt (thư mục dấu ấn `.claude/`, `.codex/`, `.cursor/`; khối của tool khác trong `AGENTS.md` do quét outside-text lo, không phải bước này), ghi kết quả phát hiện ra output + vào manifest `.fgos/coexistence.json`; lỗi phát hiện không bao giờ chặn `init` (fail-safe), re-init lặp lại ghi manifest nhất quán (idempotent) — doctrine đầy đủ: `docs/platform/coexistence/spec.md`
 - `fgos submit "<mô tả tự do>" [--async|--unattended] [--deps <id1,id2,...>]` → **cửa vào công khai duy nhất** cho việc mới: khai một work item từ một câu mô tả văn xuôi duy nhất — id, title, kind, risk, size đều TỰ SUY (không cần người submit tự đặt); toàn văn mô tả gốc được giữ nguyên trên trường `description` (Data Dictionary #17, per discovery-context STR30) — nguồn ngữ cảnh đầy đủ cho context-discovery đọc lại sau, không bị cắt gọn như `title`; `verify` nhận placeholder cố định chờ bổ sung sau; `--deps` (tùy chọn, mirror hệt `add`'s `deps` sẵn có) ghi trực tiếp danh sách id phụ thuộc, đi qua ĐÚNG cửa ghi/kiểm chu trình mà mọi verb khác dùng — vắng cờ này thì `deps` rỗng, byte-identical hành vi trước đây (per str83-fgos-slash-commands / 757e5dd7); kết quả in ra bọc trong một phong bì máy-đọc chuẩn (xem "Phong bì output" dưới)
 - `fgos move` → chuyển trạng thái một item, kèm `--expect` (kỳ vọng, chống ghi đè mù); cạnh từ-chối-đề-xuất bắt buộc `--reason`
 - `fgos decision --text "..."` → ghi một quyết định vào nhật ký
@@ -674,9 +674,9 @@ Không còn verb nào. `fgos tool <register|check|query|remove>` (bf1a44f8d) đ�
   phát hiện harness không chặn `init` (per install-coexistence / f1715488).
 - **What changes:** tạo `.fgos/` rỗng (nhật ký rỗng + bản chiếu rỗng) tại cwd
   nếu chưa có; quét READ-ONLY project tìm marker của harness agent khác đã có
-  mặt (thư mục dấu ấn — `.bee/`, `.claude/`, `.codex/`, `.cursor/` là tập khởi
-  đầu, mở rộng được — và khối managed trong `AGENTS.md` của host nếu file đó
-  tồn tại); ghi kết quả phát hiện vào `.fgos/coexistence.json` (manifest v1:
+  mặt (thư mục dấu ấn — `.claude/`, `.codex/`, `.cursor/` là tập khởi
+  đầu, mở rộng được; khối của tool khác trong `AGENTS.md` do quét outside-text
+  lo, không phải bước này); ghi kết quả phát hiện vào `.fgos/coexistence.json` (manifest v1:
   `territory` {data, worktrees {descriptor, resolved}, branches} +
   `detected_harnesses`), và in ra output những gì phát hiện được.
 - Cộng thêm, phi-chặn: `init` còn tự kiểm project directory có phải một repo

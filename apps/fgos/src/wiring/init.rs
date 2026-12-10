@@ -5,12 +5,14 @@
 //! 2. the legacy JSON config an older release left, moved to the files the Config component reads (`fgos-config`);
 //! 3. on platforms with an Event Store: the lock directories, then the Work store (the one step Node still owns,
 //!    asked of the payload through the Node rows bridge until the Work layer moves);
-//! 4. the harness coexistence manifest;
-//! 5. the header-only config files of the project and the machine;
-//! 6. the headless-repository notice;
-//! 7. the Git WAL of the repository, created and trusted (`fgos-git`), so a fresh project's first doctor finds the
+//! 4. the outside instruction text of the project, held and cut from its files before anything composes or
+//!    writes instruction files (`wiring::outside_text`); its summary is in the answer;
+//! 5. the harness coexistence manifest;
+//! 6. the header-only config files of the project and the machine;
+//! 7. the headless-repository notice;
+//! 8. the Git WAL of the repository, created and trusted (`fgos-git`), so a fresh project's first doctor finds the
 //!    journal ready;
-//! 8. the recovery of an interrupted Git operation (`fgos-git`).
+//! 9. the recovery of an interrupted Git operation (`fgos-git`).
 //!
 //! Only the first three steps refuse; every later one is fail-safe, so a quirk there still leaves `.fgos/`
 //! initialised. The order lives in [`run`], over the [`Steps`] port; [`Live`] is the port's one adapter.
@@ -119,6 +121,9 @@ pub trait Steps {
     fn create_work_store(&self, root: &Path) -> Result<(), StepFailure>;
     /// The signal that ended the Work step early, once one did.
     fn interrupted(&self) -> Option<i32>;
+    /// Holds the outside instruction text of the project and cuts it from its files, before anything composes or
+    /// writes instruction files. `Ok(None)` when there was nothing to report.
+    fn capture_outside_text(&self, root: &Path) -> Result<Option<Value>, String>;
     /// The harnesses the coexistence manifest names; a failure to write it is never an error.
     fn write_coexistence(&self, root: &Path, data_dir: &Path) -> Vec<Value>;
     /// `{ project, global }` of the created or found config files, or `{ warning }`.
@@ -147,6 +152,10 @@ pub struct InitData {
     pub work_store: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub work_store_note: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub outside_text: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub outside_text_warning: Option<String>,
     pub config: Value,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub git_headless: Option<bool>,
@@ -186,6 +195,15 @@ pub fn run(steps: &dyn Steps, root: &Path) -> Result<Done, CategorisedRefusal> {
             };
         }
     }
+    let (outside_text, outside_text_warning) = match steps.capture_outside_text(root) {
+        Ok(summary) => (summary, None),
+        Err(cause) => (
+            None,
+            Some(format!(
+                "Outside instruction text not captured: {cause}; run `fgos init` again"
+            )),
+        ),
+    };
     let detected_harnesses = steps.write_coexistence(root, &data_dir);
     let config = steps.create_config_files(root);
     let git_headless = steps.headless(root).then_some(true);
@@ -210,6 +228,8 @@ pub fn run(steps: &dyn Steps, root: &Path) -> Result<Done, CategorisedRefusal> {
         legacy_config_warning: legacy.warning,
         work_store: (!work_store).then_some("unsupported-platform"),
         work_store_note: (!work_store).then_some(WORK_STORE_NOTE),
+        outside_text,
+        outside_text_warning,
         config,
         git_headless,
         git_wal_warning,
@@ -295,6 +315,10 @@ impl Steps for Live {
 
     fn interrupted(&self) -> Option<i32> {
         RowOwner::interrupted(&self.bridge)
+    }
+
+    fn capture_outside_text(&self, root: &Path) -> Result<Option<Value>, String> {
+        super::outside_text::init_summary(root)
     }
 
     fn write_coexistence(&self, root: &Path, data_dir: &Path) -> Vec<Value> {
@@ -695,6 +719,10 @@ mod tests {
         fn interrupted(&self) -> Option<i32> {
             self.interrupted
         }
+        fn capture_outside_text(&self, _: &Path) -> Result<Option<Value>, String> {
+            self.calls.borrow_mut().push("outside-text");
+            Ok(None)
+        }
         fn write_coexistence(&self, _: &Path, _: &Path) -> Vec<Value> {
             self.calls.borrow_mut().push("coexistence");
             self.harnesses.clone()
@@ -738,6 +766,7 @@ mod tests {
                 "legacy-config",
                 "lock-dirs",
                 "work-store",
+                "outside-text",
                 "coexistence",
                 "config-files",
                 "head",
@@ -772,6 +801,7 @@ mod tests {
             [
                 "machine-id",
                 "legacy-config",
+                "outside-text",
                 "coexistence",
                 "config-files",
                 "head",

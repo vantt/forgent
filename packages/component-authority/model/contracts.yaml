@@ -1834,3 +1834,37 @@
   path: packages/supervision/contracts/scheduling-record.v1.json
   evidence: []
   status: live
+- id: agent-context-engine/outside-unit.v1
+  canonical: agent-context-engine/outside-unit.v1
+  aliases: []
+  meaning: "Hold outside instruction units, the held entry and label schema of text another tool wrote into a file an agent CLI reads whole (store layout, label fields, label door refusals), with vectors under vectors/outside/."
+  provider: agent-context-engine
+  consumers:
+    - agent-start-context
+    - host-surface
+    - packaging-distribution
+  path: packages/agent-context-engine/contracts/outside-unit.v1.json
+  evidence: []
+  status: live
+- id: distribution/instruction-readers.v1
+  canonical: distribution/instruction-readers.v1
+  aliases: []
+  meaning: Which files each agent CLI reads whole (project, ancestor and global scope, walk, byte cut, symlink rule), as data for the outside-text scan and the start composer's unselectable-twin rule.
+  provider: packaging-distribution
+  consumers:
+    - agent-start-context
+    - host-surface
+  path: packages/distribution/contracts/instruction-readers.v1.json
+  evidence: []
+  status: live
+- id: distribution/outside-tools.v1
+  canonical: distribution/outside-tools.v1
+  aliases: []
+  meaning: "Per outside tool adapter data, the paths it writes, marker syntax, sub-boundaries, volatile lines, equivalent rewrites, version and presence probes and its own write-less switch."
+  provider: packaging-distribution
+  consumers:
+    - agent-start-context
+    - host-surface
+  path: packages/distribution/contracts/outside-tools.v1.json
+  evidence: []
+  status: live

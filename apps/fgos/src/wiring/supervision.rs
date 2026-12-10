@@ -4427,6 +4427,9 @@ fn run_land(
         .read_all_with_warnings()
         .map_err(|e| refused("pending-widen-unreadable", e))?;
     command.pending_widens = pending_widens;
+    // Outside text that changed or is not held is a warning, read before the land: it never changes the outcome.
+    let mut pending_warnings = pending_warnings;
+    pending_warnings.extend(super::outside_text::check_lines(root));
     let landed = land(&command, &config, &ports)
         .map_err(|why| refused(&why.code, why.detail_with_note()))?;
     for plan in &landed.widens_settled {
@@ -5489,6 +5492,11 @@ pub fn answer(
             let mut text = format!("landed {}", data["mainSha"].as_str().unwrap_or(""));
             if let Some(warning) = data["checkoutWarning"].as_str() {
                 text.push_str(&format!("\nwarning: {warning}"));
+            }
+            for warning in data["warnings"].as_array().into_iter().flatten() {
+                if let Some(warning) = warning.as_str() {
+                    text.push_str(&format!("\nwarning: {warning}"));
+                }
             }
             Ok(done(data, text))
         }

@@ -59,6 +59,7 @@ pub mod migrate;
 pub mod observe_declarations;
 pub mod observe_query;
 pub mod observe_sources;
+pub mod outside_text;
 pub mod portfolio;
 pub mod questions;
 #[cfg(unix)]
