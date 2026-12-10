@@ -183,7 +183,7 @@ fn serialize_write() -> Result<fgos_holder_lock::LockScope<'static>, Refusal> {
     )]);
     scope
         .acquire(
-            "identity-directory",
+            "work-item-record",
             &params,
             fgos_holder_lock::Wait::Ms(WRITE_WAIT_MS),
         )

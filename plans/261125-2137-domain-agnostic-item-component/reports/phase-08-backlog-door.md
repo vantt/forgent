@@ -255,3 +255,30 @@ Commands: `cargo test -p fgos --test backlog_door --test backlog_add --test port
 `cargo test -p fgos-work-item` ok (58 model, 19 query, 47 render); `cargo test -p fgos-supervision --lib` ok (8);
 `cargo fmt --all -- --check` clean; `node scripts/export-command-selectors.mjs --check` clean;
 `node scripts/run-tests.mjs test/rust-host/command-routes.test.mjs test/cli/fgos-manifest.test.mjs` 34 pass, 0 fail.
+
+## Unit 8: the record's own write lock, and B6
+
+- Lock. `lock-registry.v1.json` gains `work-item-record` (mutex, scope machine, owner `work-item`, rank 65, v3Path `<lockRoot>/work-item-record.lock`) and a rank-65 row
+  in the rank table (kinds mutex). Rank 65 is below `event-append` (70): the Event Store append runs inside the record write, and `LockScope::acquire` refuses a lock whose
+  rank is not above every held one. It is above `state` (60), the hot gate the door does not take yet. `backlog_host::serialize_write` now acquires
+  `work-item-record`, not `identity-directory`. The Rust side reads lock names only from the embedded registry JSON, so no other place registers the name.
+  Test: `concurrent_writers_through_the_record_lock_end_with_one_accepted_and_the_rest_refused` (backlog_add.rs): six threads set one row with the same base;
+  one accepted, five `stale-base-version`, the stream holds created plus the one write. Registry pin: `the work-item record lock is a machine mutex ranked below event-append...`.
+- BLOCKED part: `lock-registry.schema.v1.json` lists the allowed `owner` values and has no `work-item`; the schema is outside this unit's write scope.
+  Until `"work-item"` is added to that enum, `registry validates against its schema` fails (22 of 23 pass). One-word fix, listed in `needsWrites`.
+- B6. `nearest_rows(paths, candidate_path, candidate_text, open_rows: &[RowFile])` takes the candidate's bytes and each open row's `{id, path, text}`; the read-by-path
+  form is deleted. The pkm index only reads files of a tree, so the engine keeps a mirror of exactly the listed files under `paths.dir/tree` (rewriting only changed
+  files, removing the rest) and indexes that; the project tree is never written. `RowSearchPaths.repo_root` is gone (unused). `add_backlog_row` renders the row with
+  the new `render_new_item` (no write; `create_item` = render + write, kept for portfolio_check), passes the bytes to `env.near`, and has no take-back left.
+  `open_rows` now returns `RowFile`s: tracked open rows plus pending files under `plans/backlog/` (a pending file stands in for a tracked row at its path).
+  The `NearRows` closure takes the row text as a fourth argument. Retired: `closed_rows_nearer_than_an_open_row_never_hide_it...` (closed rows are never listed now, so
+  the hazard cannot arise); its place is taken by `a_row_given_only_as_text_is_found_and_a_row_dropped_from_the_list_is_not`. Test:
+  `a_second_near_duplicate_of_a_pending_row_is_refused_and_no_row_file_ever_appears` (real search, pkm's deterministic embedder, so `apps/fgos/Cargo.toml` gets pkm-core
+  as a dev-dependency with `test-embedder`; `Cargo.lock` changes by one line, outside scope, in `needsWrites`): first add pending, second refused naming it, `plans/backlog/` empty throughout.
+
+Commands (sandbox ran all of them):
+- `cargo test -p fgos --test backlog_door --test backlog_add --test portfolio_check`: ok (13, 19, 25).
+- `cargo test -p fgos-agent-context-engine`: ok (all suites pass).
+- `cargo test -p fgos-holder-lock`: ok (all suites pass).
+- `node scripts/run-tests.mjs test/holder-lock/registry-contract.test.mjs`: 22 pass, 1 fail (schema owner enum, see above).
+- `cargo fmt --all -- --check`: clean.

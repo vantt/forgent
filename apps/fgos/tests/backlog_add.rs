@@ -487,13 +487,14 @@ fn a_row_that_restates_an_open_row_is_refused_naming_it_and_leaves_no_file() {
         first["id"].as_str().unwrap().to_owned(),
         first["path"].as_str().unwrap().to_owned(),
     );
-    // The search answers the first row for the next one; the candidate is on disk at its final path when asked.
+    // The search answers the first row for the next one; it gets the candidate's text and no file exists for it.
     let answer = (near_id.clone(), near_path.clone());
-    let scene = scene.with_near(Arc::new(move |root, id, path| {
+    let scene = scene.with_near(Arc::new(move |root, id, path, text| {
         assert!(
-            root.join(path).is_file(),
-            "{path} is written before it is searched"
+            !root.join(path).exists(),
+            "{path} is never written into the tree"
         );
+        assert!(String::from_utf8_lossy(text).contains(id));
         assert!(path.contains(id));
         Ok(Some(answer.clone()))
     }));
@@ -515,8 +516,99 @@ fn a_row_that_restates_an_open_row_is_refused_naming_it_and_leaves_no_file() {
 }
 
 #[test]
+fn a_second_near_duplicate_of_a_pending_row_is_refused_and_no_row_file_ever_appears() {
+    // The real search over the fake embedder: identical text is as near as text gets, and the first row is only
+    // pending (recorded, not landed), so only the pending listing can show it to the second add.
+    let mut scene = Scene::new("pending-near-duplicate");
+    scene.env.near = portfolio::model_search(RowSearch {
+        payload_root: shipped_payload,
+        model_dir: scene.project.parent().unwrap().join("models"),
+        embedder: EmbedderChoice::Fake,
+    });
+    let first = scene
+        .add(&row("Open a row without mail"), "shaper")
+        .unwrap();
+    assert_eq!(first["warnings"], json!([]), "{first}");
+    assert!(
+        scene.row_files().is_empty(),
+        "no row file after the first add"
+    );
+    let again = scene
+        .add(&row("Open a row without mail"), "lead")
+        .expect_err("the same row again is a near duplicate of the pending one");
+    assert_eq!(again.code, "near-duplicate", "{again:?}");
+    assert!(
+        again.detail.contains(first["id"].as_str().unwrap()),
+        "{again:?}"
+    );
+    assert!(
+        scene.row_files().is_empty(),
+        "no row file after the refusal"
+    );
+    assert_eq!(scene.events().len(), 1, "the refused row wrote no event");
+    assert_eq!(
+        scene.pending().len(),
+        1,
+        "the refused row left no pending file"
+    );
+}
+
+#[test]
+fn concurrent_writers_through_the_record_lock_end_with_one_accepted_and_the_rest_refused() {
+    // Six writers read the same base (the row's one `created` event) and race to set it. The record's write lock
+    // makes each one's read, check and append a single section, so exactly one is accepted and every other is
+    // refused `stale-base-version`; the stream then holds the created event plus only the accepted write.
+    let scene = Scene::new("record-lock").with_near(Arc::new(|_, _, _, _| Ok(None)));
+    let id = scene
+        .add(&row("Open a row without mail"), "shaper")
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let barrier = std::sync::Barrier::new(6);
+    let results: Vec<Result<Value, AddRefusal>> = std::thread::scope(|threads| {
+        let handles: Vec<_> = (1..=6u64)
+            .map(|rank| {
+                let (project, id, barrier) = (&scene.project, &id, &barrier);
+                threads.spawn(move || {
+                    let call = portfolio::DoorCall {
+                        sub: "set".to_owned(),
+                        positional: vec![id.clone()],
+                        base: Some(1),
+                        goal_rank: Some(rank),
+                        ..Default::default()
+                    };
+                    let caller = AddCaller {
+                        persona: "shaper".to_owned(),
+                        handle: "sam".to_owned(),
+                        writer: "att-own".to_owned(),
+                        machine: "m-test".to_owned(),
+                        is_agent: true,
+                    };
+                    barrier.wait();
+                    backlog_host::run_call(project, shipped_payload, &call, &caller)
+                })
+            })
+            .collect();
+        handles.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    let accepted = results.iter().filter(|r| r.is_ok()).count();
+    let refused: Vec<&str> = results
+        .iter()
+        .filter_map(|r| r.as_ref().err().map(|e| e.code.as_str()))
+        .collect();
+    assert_eq!(accepted, 1, "{results:?}");
+    assert_eq!(refused, ["stale-base-version"; 5], "{results:?}");
+    assert_eq!(
+        scene.events().len(),
+        2,
+        "the stream holds the created event and the one accepted write"
+    );
+}
+
+#[test]
 fn a_row_unlike_every_open_row_is_created_without_a_warning() {
-    let scene = Scene::new("distinct").with_near(Arc::new(|_, _, _| Ok(None)));
+    let scene = Scene::new("distinct").with_near(Arc::new(|_, _, _, _| Ok(None)));
     let answer = scene
         .add(&row("Open a row without mail"), "shaper")
         .unwrap();
@@ -587,7 +679,7 @@ fn an_untracked_row_file_is_not_an_open_row() {
     git(&scene.project, &["commit", "-qm", "land the row"]);
     fs::write(&leftover, tracked_text.replace(&tracked, "p-zzzzzzzzzz")).unwrap();
     let open = portfolio::open_rows(&scene.project, "p-none").unwrap();
-    let ids: Vec<&str> = open.iter().map(|(id, _)| id.as_str()).collect();
+    let ids: Vec<&str> = open.iter().map(|row| row.id.as_str()).collect();
     assert_eq!(ids, [tracked.as_str()], "{open:?}");
 }
 
@@ -597,8 +689,13 @@ fn a_directory_whose_tracked_files_cannot_be_listed_answers_the_search_failed_no
     let not_a_repository = shared_root().join("open-rows-unlistable-plain");
     fs::create_dir_all(&not_a_repository).unwrap();
     assert!(portfolio::open_rows(&not_a_repository, "p-none").is_err());
-    let why = (scene.env.near)(&not_a_repository, "p-none", "plans/backlog/p-none-x.md")
-        .expect_err("a listing that failed is not an empty list of rows");
+    let why = (scene.env.near)(
+        &not_a_repository,
+        "p-none",
+        "plans/backlog/p-none-x.md",
+        b"",
+    )
+    .expect_err("a listing that failed is not an empty list of rows");
     assert!(why.contains("cannot list the open rows"), "{why}");
     let _ = fs::remove_dir_all(&not_a_repository);
 }

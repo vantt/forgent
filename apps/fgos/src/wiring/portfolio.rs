@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::pin::Pin;
 
 use fgos_agent_context_engine::store::{
-    nearest_rows, row_thresholds, EmbedderChoice, RowSearchPaths, PROFILE,
+    nearest_rows, row_thresholds, EmbedderChoice, RowFile, RowSearchPaths, PROFILE,
 };
 use fgos_component_authority::{locate, MatchKind, Model};
 use fgos_host_runtime::cli_args::{parse_args, FlagScalar, FlagValue};
@@ -647,8 +647,24 @@ fn render_backlog_item(
         .map_err(|e| PortfolioRefusal::FrontmatterInvalid(format!("{e:?}")))
 }
 
-/// Safely creates a new backlog item file.
+/// Safely creates a new backlog item file. The verbs record a row without writing it (`render_new_item`); this writer
+/// is for a caller that wants the file itself, and `tests/portfolio_check.rs` proves it.
+#[allow(dead_code)]
 pub fn create_item(
+    repo_root: &Path,
+    req: &CreateItemRequest,
+) -> Result<ItemResult, PortfolioRefusal> {
+    let item = render_new_item(repo_root, req)?;
+    let full_dir = repo_root.join("plans").join("backlog");
+    fs::create_dir_all(&full_dir)?;
+    let tmp_path = full_dir.join(format!(".tmp-{}-{}.tmp", item.id, std::process::id()));
+    fs::write(&tmp_path, &item.content)?;
+    fs::rename(&tmp_path, &item.full_path)?;
+    Ok(item)
+}
+
+/// Mints the id and renders the file of a new backlog item without writing anything; refuses a path that is taken.
+pub fn render_new_item(
     repo_root: &Path,
     req: &CreateItemRequest,
 ) -> Result<ItemResult, PortfolioRefusal> {
@@ -669,10 +685,8 @@ pub fn create_item(
 
     let filename = format!("{id}-{slug}.md");
     let rel_path = PathBuf::from("plans").join("backlog").join(&filename);
-    let full_dir = repo_root.join("plans").join("backlog");
-    let full_path = full_dir.join(&filename);
+    let full_path = repo_root.join(&rel_path);
 
-    fs::create_dir_all(&full_dir)?;
     if full_path.exists() {
         return Err(PortfolioRefusal::IoError(format!(
             "file already exists: {}",
@@ -702,10 +716,6 @@ pub fn create_item(
         },
         req.created_by.as_deref(),
     )?;
-
-    let tmp_path = full_dir.join(format!(".tmp-{id}-{}.tmp", std::process::id()));
-    fs::write(&tmp_path, &content)?;
-    fs::rename(&tmp_path, &full_path)?;
 
     Ok(ItemResult {
         id,
@@ -1476,14 +1486,17 @@ pub struct RowSearch {
     pub embedder: EmbedderChoice,
 }
 
-/// The near-duplicate search over open rows, as the door asks it: `(repository root, new row id, new row path)` to the
-/// `(id, path)` of the open row at or above the refusal threshold, none, or why the search cannot run.
+/// The near-duplicate search over open rows, as the door asks it: `(repository root, new row id, new row path, new row
+/// file text)` to the `(id, path)` of the open row at or above the refusal threshold, none, or why the search cannot
+/// run. The new row's file is not written anywhere.
 pub type NearRows =
-    dyn Fn(&Path, &str, &str) -> Result<Option<(String, String)>, String> + Send + Sync;
+    dyn Fn(&Path, &str, &str, &[u8]) -> Result<Option<(String, String)>, String> + Send + Sync;
 
 /// The real search: the row index over the project's rows and the embedding model.
 pub fn model_search(search: RowSearch) -> std::sync::Arc<NearRows> {
-    std::sync::Arc::new(move |root, id, rel_path| near_duplicate(root, &search, id, rel_path))
+    std::sync::Arc::new(move |root, id, rel_path, text| {
+        near_duplicate(root, &search, id, rel_path, text)
+    })
 }
 
 /// A new row as the backlog door records it: its facts and the text of its file.
@@ -1648,14 +1661,62 @@ fn tracked_rows(root: &Path) -> Result<Vec<BacklogItem>, String> {
         .collect())
 }
 
-/// The `(id, repository path)` of every backlog row whose status is not `done` or `dropped`, but the row `except`.
-pub fn open_rows(root: &Path, except: &str) -> Result<Vec<(String, String)>, String> {
-    let mut rows: Vec<(String, String)> = tracked_rows(root)?
-        .into_iter()
-        .filter(|item| !matches!(item.status.as_str(), "done" | "dropped") && item.id != except)
-        .map(|item| (item.id, item.rel_path.to_string_lossy().into_owned()))
-        .collect();
-    rows.sort();
+/// Every backlog row whose status is not `done` or `dropped`, but the row `except`: the tracked ones and the rows
+/// recorded but not yet landed (pending files under `plans/backlog/`), each with its file text. A pending file
+/// stands in for a tracked row at the same path. Sorted by id.
+pub fn open_rows(root: &Path, except: &str) -> Result<Vec<RowFile>, String> {
+    let is_open = |item: &BacklogItem| {
+        !matches!(item.status.as_str(), "done" | "dropped") && item.id != except
+    };
+    let mut by_path: std::collections::BTreeMap<String, RowFile> =
+        std::collections::BTreeMap::new();
+    for item in tracked_rows(root)?.into_iter().filter(is_open) {
+        let path = item.rel_path.to_string_lossy().into_owned();
+        let text =
+            fs::read(root.join(&item.rel_path)).map_err(|e| format!("cannot read {path}: {e}"))?;
+        by_path.insert(
+            path.clone(),
+            RowFile {
+                id: item.id,
+                path,
+                text,
+            },
+        );
+    }
+    let main = fgos_git::main_checkout_root(root)
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| root.to_path_buf());
+    let pending = fgos_supervision::pending::PendingFileStore::under(&main)
+        .list()
+        .map_err(|e| format!("cannot list the pending rows: {e}"))?;
+    for file in pending {
+        let rel = PathBuf::from(&file.path);
+        let in_dir = rel.parent() == Some(Path::new("plans/backlog"));
+        if !in_dir || !file.path.ends_with(".md") {
+            continue;
+        }
+        let Ok(text) = String::from_utf8(file.bytes.clone()) else {
+            continue;
+        };
+        let Ok(item) = read_backlog_item(&rel, &text) else {
+            continue;
+        };
+        if is_open(&item) {
+            by_path.insert(
+                file.path.clone(),
+                RowFile {
+                    id: item.id,
+                    path: file.path,
+                    text: file.bytes,
+                },
+            );
+        } else {
+            by_path.remove(&file.path);
+        }
+    }
+    let mut rows: Vec<RowFile> = by_path.into_values().collect();
+    rows.sort_by(|a, b| a.id.cmp(&b.id));
     Ok(rows)
 }
 
@@ -1694,37 +1755,40 @@ fn rule_profile(root: &Path, search: &RowSearch) -> Result<PathBuf, String> {
     }
 }
 
-/// The open row nearest in meaning to the row written at `rel_path`, when it is at or above the refusal threshold:
-/// `Ok(None)` when none is; `Err` with the reason when the search cannot run.
+/// The open row nearest in meaning to the row `rel_path` whose file text is `text` (not written anywhere), when it is
+/// at or above the refusal threshold: `Ok(None)` when none is; `Err` with the reason when the search cannot run.
+/// Rows recorded but not yet landed are searched too.
 fn near_duplicate(
     root: &Path,
     search: &RowSearch,
     id: &str,
     rel_path: &str,
+    text: &[u8],
 ) -> Result<Option<(String, String)>, String> {
     let profile = rule_profile(root, search)?;
     let (refuse_min, _) = row_thresholds(&profile).map_err(|e| e.to_string())?;
     let open = open_rows(root, id).map_err(|why| format!("cannot list the open rows: {why}"))?;
     let paths = RowSearchPaths {
-        repo_root: root.to_path_buf(),
         rule_profile: profile,
         dir: root.join(ROW_INDEX_DIR),
         model_dir: search.model_dir.clone(),
         embedder: search.embedder,
     };
-    let hits = nearest_rows(&paths, rel_path, &open).map_err(|e| e.0)?;
+    let hits = nearest_rows(&paths, rel_path, text, &open).map_err(|e| e.0)?;
     Ok(hits
         .into_iter()
         .filter(|hit| hit.score >= refuse_min)
         .max_by(|a, b| a.score.total_cmp(&b.score))
-        .and_then(|hit| open.into_iter().find(|(row, _)| *row == hit.id)))
+        .and_then(|hit| open.into_iter().find(|row| row.id == hit.id))
+        .map(|row| (row.id, row.path)))
 }
 
-/// Opens one backlog row end to end: check the text, resolve the caller, mint the id, write the file, refuse a near
-/// duplicate of an open row (taking the file back), and record the row through the backlog door: one `created` event
-/// plus the row's file as a pending portfolio file. No commit and no merge-slot wait; the next portfolio land renders
-/// the file and the index. Answers `{id, path, sequence, pending, warnings}`. The near-duplicate search reads the
-/// tree, so a row recorded but not yet landed is not seen by it. Nothing of the input reaches a shell or an argv.
+/// Opens one backlog row end to end: check the text, resolve the caller, mint the id, render the file text, refuse a near
+/// duplicate of an open row, and record the row through the backlog door: one `created` event plus the row's file as
+/// a pending portfolio file. No file is written into the tree, no commit, no merge-slot wait; the next portfolio land
+/// renders the file and the index. Answers `{id, path, sequence, pending, warnings}`. The near-duplicate search
+/// reads the new row's text and sees the tracked rows and the pending ones. Nothing of the input reaches a shell or
+/// an argv.
 pub fn add_backlog_row(
     root: &Path,
     input: &[u8],
@@ -1744,7 +1808,7 @@ pub fn add_backlog_row(
         return Err(refusal);
     }
     let (title, priority, area) = (row.title.clone(), row.priority.clone(), row.area.clone());
-    let created = create_item(
+    let created = render_new_item(
         root,
         &CreateItemRequest {
             id: None,
@@ -1761,30 +1825,15 @@ pub fn add_backlog_row(
         },
     )?;
     let path = created.rel_path.to_string_lossy().into_owned();
-    let take_back = || {
-        let _ = fs::remove_file(&created.full_path);
-    };
-    let written = match fs::metadata(&created.full_path) {
-        Ok(meta) => meta.len(),
-        Err(e) => {
-            take_back();
-            return Err(AddRefusal::new(
-                "write-failed",
-                format!("cannot read the size of the row file just written: {e}"),
-            ));
-        }
-    };
-    if written > FILE_MAX_BYTES as u64 {
-        take_back();
+    if created.content.len() > FILE_MAX_BYTES {
         return Err(AddRefusal::new(
             "text-over-cap",
             format!("the row file is over {FILE_MAX_BYTES} bytes"),
         ));
     }
     let mut warnings = Vec::new();
-    match (env.near)(root, &created.id, &path) {
+    match (env.near)(root, &created.id, &path, created.content.as_bytes()) {
         Ok(Some((row_id, row_path))) => {
-            take_back();
             return Err(AddRefusal::new(
                 "near-duplicate",
                 format!(
@@ -1795,8 +1844,7 @@ pub fn add_backlog_row(
         Ok(None) => {}
         Err(why) => warnings.push(format!("dup-check-skipped: {why}")),
     }
-    // The row's file leaves the tree: it waits as a pending file until the next portfolio land renders it.
-    take_back();
+    // The row's file is never written into the tree: it waits as a pending file until the next portfolio land renders it.
     let mut answer = (env.record)(
         root,
         &NewBacklogRow {
