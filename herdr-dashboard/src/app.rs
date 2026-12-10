@@ -48,7 +48,6 @@ impl ButtonRect {
 pub struct WorkItem {
     pub id: String,
     pub title: String,
-    pub goal_tier: String,
     /// Gates the detail modal's Discover button — see `discover_eligible`
     /// below for the actual enablement rule.
     pub stage: String,
@@ -432,7 +431,7 @@ impl App {
     }
 
     /// Full row for the currently selected work item — the detail modal
-    /// needs the title and goal tier, not just the id `selected_id` gives.
+    /// needs the title, not just the id `selected_id` gives.
     pub fn selected_work_item(&self) -> Option<&WorkItem> {
         let items = self.visible_work_items();
         self.selected.and_then(|i| items.get(i).copied())
@@ -611,7 +610,6 @@ impl App {
                 WorkItem {
                     id: "tsk-19y-1".into(),
                     title: "Herdr plugin scaffold + mock/static dashboard TUI".into(),
-                    goal_tier: "mvp".into(),
                     stage: "discovery".into(),
                     status: "todo".into(),
                     blocked_by: Vec::new(),
@@ -621,7 +619,6 @@ impl App {
                 WorkItem {
                     id: "tsk-19y-2".into(),
                     title: "Wire real fgOS data into the dashboard".into(),
-                    goal_tier: "mvp".into(),
                     stage: "planning".into(),
                     status: "doing".into(),
                     blocked_by: Vec::new(),
@@ -631,7 +628,6 @@ impl App {
                 WorkItem {
                     id: "tsk-19y-3".into(),
                     title: "Pick orchestration action".into(),
-                    goal_tier: "milestone".into(),
                     stage: "executing".into(),
                     status: "awaiting-approval".into(),
                     blocked_by: vec!["tsk-19y-2".into()],
@@ -720,7 +716,6 @@ impl App {
                     .map(|row| WorkItem {
                         id: row.id,
                         title: row.title,
-                        goal_tier: row.goal_tier.unwrap_or_else(|| "none".into()),
                         stage: row.stage,
                         status: row.status,
                         blocked_by: row.blocked_by,
@@ -1078,7 +1073,6 @@ mod tests {
         TriageRow {
             id: id.into(),
             title: format!("Title for {id}"),
-            goal_tier: None,
             stage: "executing".into(),
             status: status.into(),
             blocked_by: Vec::new(),
