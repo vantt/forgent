@@ -37,8 +37,8 @@ Câu trả lời trong chat chưa vào sổ câu hỏi owner: agent không đư�
 | Q4 T0-native `semantic-search` | q-ptc7phxteh | owner: A | (đã gỡ) |
 | Q5 Ngưỡng riêng mỗi space | q-3pvpogzsq3 | owner: A | (đã gỡ) |
 | Q6 Hàng authority thành note | q-ol56udorsr | giải thích lại, chờ | chỉ space authority |
-| Q7 Ai sở hữu vòng đời index | (xem §5) | chờ | task gom glue, verb |
-| Q8 Index được dựng khi nào | (xem §5) | chờ | task gom glue |
+| Q7 Ai sở hữu vòng đời index | q-mblyimhf4s | chờ | task gom glue, verb |
+| Q8 Index được dựng khi nào | q-gz42sjjjhf | chờ | task gom glue |
 
 Thứ tự task giữ như vòng 1 (Q3 A): đo recall authority trước; gom glue vào `semantic-search`; sổ khai báo + gỡ ngưỡng rows; space authority chỉ khi đo dương.
 
@@ -85,8 +85,8 @@ Tái dùng: model dir và doctor fix chung; luật "một pin hai crate"; cách 
 | U6 | Hàng authority thành note (q-ol56udorsr) | owner chưa hiểu; giải thích lại ở §5 | chỉ space authority |
 | U7 | Crate chung phải hỗ trợ worker ngoài và thread mà không rò ra ngoài | rủi ro thiết kế, planner xử lý; cần một cổng "kiểu worker" trong khai báo | task crate |
 | U8 | Kiểm lại F12 ở tag v0.7.1 | việc nhỏ cho planner/đo | Q6 |
-| U9 | Ai sở hữu vòng đời index (Q7) | mở; tạm A: semantic-search, một cửa cho mọi space | task gom glue |
-| U10 | Index dựng khi nào (Q8) | mở; tạm A: giữ lười theo truy vấn, chính sách khai trong space | task gom glue |
+| U9 | Ai sở hữu vòng đời index (q-mblyimhf4s) | mở; tạm A: semantic-search, một cửa cho mọi space | task gom glue |
+| U10 | Index dựng khi nào (q-gz42sjjjhf) | mở; tạm A: giữ lười theo truy vấn, chính sách khai trong space | task gom glue |
 | U11 | Luật cài đặt: khoá config mới phải vào `core/config-standard` | đối chiếu với Q1 ở §6.1: khai báo space là hợp đồng code của component, không phải khoá người dùng chỉnh | §6.1 |
 
 ## 4. Quyết định đã chốt
