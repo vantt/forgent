@@ -1,0 +1,78 @@
+{
+  "contract": "backlog-door.v1",
+  "description": "The verbs of `fgos backlog`, their arguments, the shape of their JSON answer and the refusal codes each can give. The verb list must equal the one `fgos backlog --help --json` prints; a test holds the two together.",
+  "refusals": "packages/work-item/contracts/work-item-refusals.v1.json",
+  "commonFlags": {
+    "--json": "print the answer as JSON",
+    "--base": "the version the write is made on (the idempotency key of the last accepted event on the target); omitted means the current version",
+    "--key": "idempotency key of this write; generated when omitted"
+  },
+  "verbs": [
+    {
+      "verb": "add",
+      "access": "write",
+      "arguments": { "--input": "file path or - for stdin; one JSON row" },
+      "answer": { "id": "the minted item id", "pendingFile": "path of the rendered file still to land" },
+      "refusals": ["replayed-key", "unknown-layer-c", "stage-not-derivable", "hand-written-stage", "unknown-domain", "unknown-work-type", "invalid-ceiling", "writer-unresolved"]
+    },
+    {
+      "verb": "set",
+      "access": "write",
+      "positional": ["item id or artifact address"],
+      "arguments": {
+        "--status": "layer-a status",
+        "--reason": "reason, required by transitions that need one",
+        "--lifts": "the hold the change lifts",
+        "--layer-c": "domain status id",
+        "--work-type": "work type",
+        "--ceiling": "ceiling",
+        "--goal-rank": "whole number",
+        "--reviewed": "date",
+        "--active|--inactive": "mutually exclusive switches",
+        "--not-before": "date",
+        "--waiting-on": "what the item waits on"
+      },
+      "answer": { "id": "item id", "version": "idempotency key of the accepted event", "stage": "derived stage" },
+      "refusals": ["stale-base-version", "replayed-key", "transition-not-allowed", "unknown-item", "unknown-layer-c", "stage-not-derivable", "hand-written-stage", "held-other-machine", "held-claimed", "claim-not-held", "writer-unresolved", "unknown-domain", "unknown-work-type", "invalid-ceiling"]
+    },
+    {
+      "verb": "link",
+      "access": "write",
+      "positional": ["item id"],
+      "arguments": {
+        "--source": "relation target",
+        "--depends-on": "relation target",
+        "--discovered-from": "relation target",
+        "--parent": "relation target",
+        "--merged-into": "relation target",
+        "--remove": "remove the relation instead of adding it"
+      },
+      "answer": { "id": "item id", "version": "idempotency key of the accepted event" },
+      "refusals": ["stale-base-version", "replayed-key", "unknown-item", "cycle", "writer-unresolved"]
+    },
+    {
+      "verb": "show",
+      "access": "read",
+      "positional": ["item id or artifact address"],
+      "arguments": {},
+      "answer": { "item": "the folded item", "pendingFile": "the pending file that names it, when one exists" },
+      "refusals": ["unknown-item"]
+    },
+    {
+      "verb": "query",
+      "access": "read",
+      "positional": ["query word: ready | order | what-if | stale-blocked | top-unblock | goal | goals", "optional item id"],
+      "arguments": {},
+      "answer": { "items": "the answer rows of the query word" },
+      "refusals": []
+    },
+    {
+      "verb": "import",
+      "access": "write",
+      "positional": ["file path"],
+      "arguments": {},
+      "answer": { "applied": "events written for the file's changes" },
+      "refusals": ["stale-base-version", "replayed-key", "transition-not-allowed", "unknown-item", "unknown-layer-c", "stage-not-derivable", "hand-written-stage", "cycle", "both-sides-changed", "writer-unresolved", "unknown-domain", "unknown-work-type", "invalid-ceiling"]
+    }
+  ]
+}

@@ -566,6 +566,22 @@ Standing process law for every plan, recorded with no per-plan owner approval. W
 - Where it comes from: the owner drew it from the angle "cost of waiting vs cost of being wrong" that the agents raised in ds-jxoz3h2qgk, and from the evidence that 193 hours went to waiting, much of it on side work of this kind.
 - It is a lens, not a rule that forces. It is one consideration when choosing; the owner said so explicitly (ds-jxoz3h2qgk §5 round 11, 14:28: "a mindset used while deciding, not a large technical expectation"). Where the cost of being wrong is high and no reliable reverse path exists, staged releases stay a valid choice. The plan says which split it chose and why.
 
+#### Work-item door
+
+- id: `work-item-door`
+- source: `core/instructions/work-item-door.md`
+
+# Work-item door
+
+Items (backlog rows and the facts on them) live in the event record; the markdown files are rendered from it.
+
+- Read facts with `fgos backlog show <id>` and `fgos backlog query <ready|order|what-if|stale-blocked|top-unblock|goal|goals> [id]`.
+- Write facts with `fgos backlog set <id> --status ... ` and `fgos backlog link <id> --depends-on ...`; create with `fgos backlog add --input <file|->`. Pass `--base` to write on a known version, `--key` to make a retry safe.
+- Never hand-edit rendered fields (stage, version, derived order); the door derives them and refuses a hand-written stage.
+- Without fgOS, edit the markdown; the reverse load imports the change at land and refuses with `both-sides-changed` when both sides moved.
+
+Verbs, arguments, answers and refusal codes: `packages/work-item/contracts/backlog-door.v1.json`.
+
 <!-- fgos:instruction-projection:end -->
 
 <!-- AGENTKIT-OMP:START:engineer -->
