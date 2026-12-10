@@ -134,6 +134,7 @@ impl Scene {
             project,
             remote,
             env: BacklogAddEnv {
+                hold: Arc::new(|root| backlog_host::hold_write(root)),
                 record: Arc::new(|root, row, caller| {
                     backlog_host::record_row(root, shipped_payload, row, caller)
                 }),
@@ -554,27 +555,65 @@ fn a_second_near_duplicate_of_a_pending_row_is_refused_and_no_row_file_ever_appe
 }
 
 #[test]
+fn two_adds_of_one_idea_at_once_record_one_row_and_refuse_the_other_as_a_near_duplicate() {
+    // The search and the record share one hold of the write lock: without it both adds search before either row is
+    // pending, both pass, and the search's own index rebuild deletes the other's working files.
+    let mut scene = Scene::new("concurrent-near-duplicate");
+    scene.env.near = portfolio::model_search(RowSearch {
+        payload_root: shipped_payload,
+        model_dir: scene.project.parent().unwrap().join("models"),
+        embedder: EmbedderChoice::Fake,
+    });
+    let barrier = std::sync::Barrier::new(2);
+    let results: Vec<Result<Value, AddRefusal>> = std::thread::scope(|threads| {
+        let handles: Vec<_> = ["shaper", "lead"]
+            .into_iter()
+            .map(|persona| {
+                let (scene, barrier) = (&scene, &barrier);
+                threads.spawn(move || {
+                    barrier.wait();
+                    scene.add(&row("Open a row without mail"), persona)
+                })
+            })
+            .collect();
+        handles.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    let recorded: Vec<&Value> = results.iter().filter_map(|r| r.as_ref().ok()).collect();
+    let refusals: Vec<&AddRefusal> = results.iter().filter_map(|r| r.as_ref().err()).collect();
+    assert_eq!(recorded.len(), 1, "{results:?}");
+    assert_eq!(refusals.len(), 1, "{results:?}");
+    assert_eq!(refusals[0].code, "near-duplicate", "{refusals:?}");
+    assert_eq!(
+        recorded[0]["warnings"],
+        json!([]),
+        "the search ran: {recorded:?}"
+    );
+    assert_eq!(scene.events().len(), 1, "one created event");
+    assert_eq!(scene.pending().len(), 1, "one pending file");
+}
+
+#[test]
 fn concurrent_writers_through_the_record_lock_end_with_one_accepted_and_the_rest_refused() {
     // Six writers read the same base (the row's one `created` event) and race to set it. The record's write lock
     // makes each one's read, check and append a single section, so exactly one is accepted and every other is
     // refused `stale-base-version`; the stream then holds the created event plus only the accepted write.
     let scene = Scene::new("record-lock").with_near(Arc::new(|_, _, _, _| Ok(None)));
-    let id = scene
+    let added = scene
         .add(&row("Open a row without mail"), "shaper")
-        .unwrap()["id"]
-        .as_str()
-        .unwrap()
-        .to_owned();
+        .unwrap();
+    let id = added["id"].as_str().unwrap().to_owned();
+    let created_key = added["version"].as_str().unwrap().to_owned();
     let barrier = std::sync::Barrier::new(6);
     let results: Vec<Result<Value, AddRefusal>> = std::thread::scope(|threads| {
         let handles: Vec<_> = (1..=6u64)
             .map(|rank| {
-                let (project, id, barrier) = (&scene.project, &id, &barrier);
+                let (project, id, barrier, created_key) =
+                    (&scene.project, &id, &barrier, &created_key);
                 threads.spawn(move || {
                     let call = portfolio::DoorCall {
                         sub: "set".to_owned(),
                         positional: vec![id.clone()],
-                        base: Some(1),
+                        base: Some(created_key.clone()),
                         goal_rank: Some(rank),
                         ..Default::default()
                     };
@@ -958,7 +997,7 @@ fn the_door_verbs_read_their_flags_into_one_call_and_refuse_a_wrong_call() {
         "3",
         "--inactive",
         "--base",
-        "7",
+        "k-last",
         "--key",
         "k",
     ])
@@ -972,10 +1011,16 @@ fn the_door_verbs_read_their_flags_into_one_call_and_refuse_a_wrong_call() {
             set.status.as_deref(),
             set.goal_rank,
             set.active,
-            set.base,
+            set.base.as_deref(),
             set.key.as_deref()
         ),
-        (Some("doing"), Some(3), Some(false), Some(7), Some("k"))
+        (
+            Some("doing"),
+            Some(3),
+            Some(false),
+            Some("k-last"),
+            Some("k")
+        )
     );
 
     let link = call(&["backlog", "link", "p-1", "--depends-on", "p-2", "--remove"])

@@ -1518,9 +1518,14 @@ pub type RowRecorder = dyn Fn(&Path, &NewBacklogRow, &AddCaller) -> Result<serde
     + Send
     + Sync;
 
-/// Everything the verb reaches outside the row text: the door that records the row and the row search.
+/// Takes the write lock of the work-item record for the clone at the path; the lock is held until the guard drops.
+pub type WriteHold = dyn Fn(&Path) -> Result<Box<dyn std::any::Any>, AddRefusal> + Send + Sync;
+
+/// Everything the verb reaches outside the row text: the write lock, the door that records the row and the row search.
 #[derive(Clone)]
 pub struct BacklogAddEnv {
+    /// Held once around the near-duplicate search and the record step, which never takes it themselves.
+    pub hold: std::sync::Arc<WriteHold>,
     pub record: std::sync::Arc<RowRecorder>,
     pub near: std::sync::Arc<NearRows>,
 }
@@ -1786,7 +1791,7 @@ fn near_duplicate(
 /// Opens one backlog row end to end: check the text, resolve the caller, mint the id, render the file text, refuse a near
 /// duplicate of an open row, and record the row through the backlog door: one `created` event plus the row's file as
 /// a pending portfolio file. No file is written into the tree, no commit, no merge-slot wait; the next portfolio land
-/// renders the file and the index. Answers `{id, path, sequence, pending, warnings}`. The near-duplicate search
+/// renders the file and the index. Answers `{id, path, version, pending, warnings}`. The near-duplicate search
 /// reads the new row's text and sees the tracked rows and the pending ones. Nothing of the input reaches a shell or
 /// an argv.
 pub fn add_backlog_row(
@@ -1831,6 +1836,9 @@ pub fn add_backlog_row(
             format!("the row file is over {FILE_MAX_BYTES} bytes"),
         ));
     }
+    // One hold covers the search and the record: two adds of one idea cannot both pass the search, and no other
+    // write rebuilds the search index while this one reads it.
+    let _held = (env.hold)(root)?;
     let mut warnings = Vec::new();
     match (env.near)(root, &created.id, &path, created.content.as_bytes()) {
         Ok(Some((row_id, row_path))) => {
@@ -1877,7 +1885,8 @@ pub struct BacklogRequest {
 pub struct DoorCall {
     pub sub: String,
     pub positional: Vec<String>,
-    pub base: Option<u64>,
+    /// `--base`: the version the write is made on, the key of the last accepted event on the target.
+    pub base: Option<String>,
     pub key: Option<String>,
     pub status: Option<String>,
     pub reason: Option<String>,
@@ -1991,7 +2000,7 @@ pub fn project_backlog_request(
     let mut call = DoorCall {
         sub: sub.clone(),
         positional,
-        base: number("base")?,
+        base: value("base")?,
         key: value("key")?,
         ..DoorCall::default()
     };

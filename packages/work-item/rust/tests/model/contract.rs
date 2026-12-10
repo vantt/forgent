@@ -68,7 +68,7 @@ fn every_refusal_the_crate_builds_carries_exactly_the_fields_its_contract_row_li
     let view = View::fold(crate::support::sequenced(vec![
         crate::support::created("p-aaaaaaaa", "todo"),
         crate::support::created("p-bbbbbbbb", "todo"),
-        crate::support::link("p-aaaaaaaa", "dependsOn", "p-bbbbbbbb", 1, "k1"),
+        crate::support::link("p-aaaaaaaa", "dependsOn", "p-bbbbbbbb", "", "k1"),
     ]));
     let layer = DomainSpec {
         work_types: vec!["feature".into()],
@@ -79,7 +79,7 @@ fn every_refusal_the_crate_builds_carries_exactly_the_fields_its_contract_row_li
         ..StageInput::default()
     };
     let produced = [
-        check_base_version(&view, "p-aaaaaaaa", 0).unwrap_err(),
+        check_base_version(&view, "p-aaaaaaaa", "").unwrap_err(),
         check_idempotency(&view, "p-aaaaaaaa", "k1").unwrap_err(),
         check_artifact_status(&view, "plan:a", "parked", None, None).unwrap_err(),
         check_item_exists(&view, "p-gone").unwrap_err(),
@@ -124,7 +124,7 @@ fn every_event_kind_of_the_events_contract_has_a_variant_that_round_trips() {
     let env = |mut v: Value| {
         let o = v.as_object_mut().unwrap();
         o.insert("writer".into(), writer.clone());
-        o.insert("baseVersion".into(), json!(0));
+        o.insert("baseVersion".into(), json!(""));
         o.insert("idempotencyKey".into(), json!("k"));
         o.insert("at".into(), json!("2026-12-10T00:00:00Z"));
         v

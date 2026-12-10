@@ -1949,7 +1949,7 @@ export const COMMAND_REGISTRY = [
     description: 'Backlog work items on the work-item event stream (served natively by the Rust host): "add" opens a row, "set" and "link" change its facts and relations, "import" takes the edits made in a row file, "show" and "query" read the view. The writes are recorded as events (no commit); the reads need no write authority.',
     subcommands: {
       add: {
-        description: 'Create one backlog row: the host caps and checks the text, refuses a near duplicate of an open row by naming it, mints the id, and records one work-item.created event (status proposed, today (UTC) as created, the caller\'s role and handle as createdBy) plus a pending file for the row; nothing is committed and plans/backlog.md is untouched until a later land carries the pending file. Answers {id, path, sequence, pending, warnings}; a search that cannot run keeps the row and adds the warning dup-check-skipped. Any id, created or createdBy in the input is dropped. Refusals: section-missing, text-over-cap, status-not-proposed, priority-owner-only (P0 is the secretary\'s), near-duplicate, caller-unresolved.',
+        description: 'Create one backlog row: the host caps and checks the text, refuses a near duplicate of an open row by naming it, mints the id, and records one work-item.created event (status proposed, today (UTC) as created, the caller\'s role and handle as createdBy) plus a pending file for the row; nothing is committed and plans/backlog.md is untouched until a later land carries the pending file. Answers {id, path, version, pending, warnings}; a search that cannot run keeps the row and adds the warning dup-check-skipped. Any id, created or createdBy in the input is dropped. Refusals: section-missing, text-over-cap, status-not-proposed, priority-owner-only (P0 is the secretary\'s), near-duplicate, caller-unresolved.',
         parameters: {
           type: 'object',
           properties: {
@@ -1964,7 +1964,7 @@ export const COMMAND_REGISTRY = [
         parameters: {
           type: 'object',
           properties: {
-            base: { type: 'number', description: 'The sequence of the event the caller last read; the write is refused when the item changed since.' },
+            base: { type: 'string', description: 'The version the caller last read: the key of the last accepted event on the item, as every write and show prints it (empty before its first event); the write is refused when the item changed since.' },
             key: { type: 'string', description: 'An idempotency key: a repeat of the same key answers the first write.' },
             status: { type: 'string', description: 'The new status.' },
             reason: { type: 'string', description: 'Why the status changes.' },
@@ -1988,7 +1988,7 @@ export const COMMAND_REGISTRY = [
         parameters: {
           type: 'object',
           properties: {
-            base: { type: 'number', description: 'The sequence of the event the caller last read; the write is refused when the item changed since.' },
+            base: { type: 'string', description: 'The version the caller last read: the key of the last accepted event on the item, as every write and show prints it (empty before its first event); the write is refused when the item changed since.' },
             key: { type: 'string', description: 'An idempotency key: a repeat of the same key answers the first write.' },
             source: { type: 'string', description: 'The source of the item.' },
             'depends-on': { type: 'string', description: 'The item it depends on.' },
@@ -2016,7 +2016,7 @@ export const COMMAND_REGISTRY = [
         parameters: {
           type: 'object',
           properties: {
-            base: { type: 'number', description: 'The sequence of the event the caller last read; the write is refused when the item changed since.' },
+            base: { type: 'string', description: 'The version the caller last read: the key of the last accepted event on the item, as every write and show prints it (empty before its first event); the write is refused when the item changed since.' },
             key: { type: 'string', description: 'An idempotency key: a repeat of the same key answers the first write.' },
           },
           required: [],

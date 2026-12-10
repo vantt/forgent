@@ -136,11 +136,11 @@
     {
       "name": "work-item-record",
       "kind": "mutex",
-      "scope": "machine",
+      "scope": "repo",
       "rank": 65,
-      "v3Path": "<lockRoot>/work-item-record.lock",
+      "v3Path": "<fgosDir>/locks/work-item-record.lock",
       "owner": "work-item",
-      "note": "serialises the read, the checks and the append of one work-item write on this machine, so two sessions never both pass the same base-version or key check (apps/fgos/src/wiring/backlog_host.rs); ranks below event-append because the Event Store append runs inside it"
+      "note": "serialises the read, the checks and the append of one work-item write in a repository (the near-duplicate search of backlog add runs inside it), so two sessions never both pass the same base-version, key or near-duplicate check and writes in unrelated repositories never wait on each other (apps/fgos/src/wiring/backlog_host.rs); ranks below event-append because the Event Store append runs inside it"
     },
     {
       "name": "identity-pins",

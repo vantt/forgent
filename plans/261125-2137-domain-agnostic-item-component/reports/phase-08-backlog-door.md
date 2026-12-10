@@ -284,3 +284,35 @@ Commands (sandbox ran all of them):
 - `cargo fmt --all -- --check`: clean.
 
 Unit 9: added "work-item" to the lock-registry schema owner enum; Cargo.lock pkm-core line kept. registry-contract.test.mjs 23/23 pass; cargo test -p fgos-holder-lock all pass (no failures).
+
+## Unit 10
+
+Recheck review of units 7-9. Each item: what changed, test.
+
+1. Base version as the key of the last accepted event, not a count. `View::versions` is `target -> idempotency key` of the last accepted event
+   (`""` before the first); `View::version` returns `&str`; `Envelope.base_version`, `check_base_version`, `--base`, `WriteOpts.base` and `DoorCall.base`
+   are strings; the events contract types `baseVersion` as a string and the stale-base refusal carries the keys (`expected`, `actual`). `apply_converging`
+   already dropped an event whose base is not the target's version, so an event written on top of a dropped one names a version that is never reached and
+   is dropped too (a multi-part `set` whose StatusSet lost no longer lands its StageSet on the winner). The fold stays deterministic: the keys depend only on
+   the accepted events in order. Test: `a_dependent_of_a_dropped_event_is_dropped_too` (fold_replay.rs) is exactly R, A, B (B dropped, version stays R's key);
+   `base_version_must_equal_the_key_of_the_last_event_on_the_target` (checks.rs), `fold_replay_tracks_versions_keys_links_and_claims`, the converging-fold
+   test and the contract round trip use keys. Registry text for `--base` and the manifest/registry descriptions updated.
+2. The near-duplicate search and the record step now run inside one hold of the work-item-record lock. `BacklogAddEnv` gains `hold` (`backlog_host::hold_write`);
+   `add_backlog_row` takes it once before the search; `record_row` no longer locks (the scope refuses a nested second hold). Test:
+   `two_adds_of_one_idea_at_once_record_one_row_and_refuse_the_other_as_a_near_duplicate` (backlog_add.rs, real search over the fake embedder): one recorded
+   with no `dup-check-skipped`, one `near-duplicate`, one event, one pending file. With the hold replaced by a no-op the test fails (two rows recorded, and
+   one `dup-check-skipped` from the index rebuild deleting the other's files), so it guards the fix.
+3. `work-item-record` is scope `repo`, rank 65, v3Path `<fgosDir>/locks/work-item-record.lock`; the lock is taken under the main checkout's `.fgos`.
+   Registry pin in `registry-contract.test.mjs` updated.
+4. Answers carry keys, not stream positions: a write answers `{target, versions: [key, ...]}` (each accepted event's key, the last is the new version), `add`
+   answers `version` in place of `sequence`. `ItemLog::append` returns `()`; the re-read of envelopes in `StoreItemLog::append` is deleted. Test: the two
+   concurrent-writer and retry tests read the `version`/`versions` answers; `view_rebuilds_from_replay` pins a version to the last key.
+5. Comments fixed: view.rs header and the `versions` field no longer describe positions or incremental folding; `ItemLog::append` doc, `serialize_write` doc.
+6. Tests in backlog_door.rs: `a_multi_part_set_retried_under_one_key_after_a_failed_part_writes_the_rest_and_nothing_twice` (an `ItemLog` that fails the
+   second append once; retry writes only `retry#1`, the stream holds `retry` and `retry#1` once each, a further retry is `replayed-key`);
+   `a_layer_c_and_a_date_set_without_a_status_write_both_facts` (set `--layer-c X --not-before Y` without `--status` writes a layer-c event and a facts event).
+
+Commands (all ran): `cargo test -p fgos --test backlog_door --test backlog_add --test portfolio_check --test migrate_portfolio` ok (15, 20, 25, 18);
+`cargo test -p fgos-work-item` ok; `cargo test -p fgos-agent-context-engine` ok; `cargo test -p fgos-holder-lock` ok;
+`node scripts/run-tests.mjs test/holder-lock/registry-contract.test.mjs test/rust-host/command-routes.test.mjs test/cli/fgos-manifest.test.mjs` ok (57 pass);
+`node scripts/export-command-selectors.mjs --check` clean; `cargo fmt --all -- --check` clean.

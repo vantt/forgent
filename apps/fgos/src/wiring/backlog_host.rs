@@ -69,7 +69,7 @@ impl StoreItemLog {
 }
 
 impl ItemLog for StoreItemLog {
-    fn append(&self, event: &Event) -> Result<u64, Refusal> {
+    fn append(&self, event: &Event) -> Result<(), Refusal> {
         let mut payload = serde_json::to_value(event).map_err(|e| {
             Refusal::new("work-item-event-unwritable").with("detail", e.to_string())
         })?;
@@ -78,16 +78,8 @@ impl ItemLog for StoreItemLog {
             .and_then(|map| map.remove("kind"))
             .and_then(|kind| kind.as_str().map(str::to_owned))
             .ok_or_else(|| Refusal::new("work-item-event-unwritable").with("detail", "no kind"))?;
-        let key = payload.pointer("/idempotencyKey").cloned();
         EntryLog::append(&self.log, &kind, payload).map_err(passed)?;
-        // The event's position: the last envelope that carries this write's key (another machine's writes may have
-        // been fetched in between).
-        let (envelopes, _) = self.log.envelopes().map_err(passed)?;
-        let at = envelopes
-            .iter()
-            .rposition(|e| key.is_some() && e.payload.pointer("/idempotencyKey") == key.as_ref())
-            .map_or(envelopes.len(), |at| at + 1);
-        Ok(at as u64)
+        Ok(())
     }
 
     fn read_since(&self, sequence: u64) -> Result<Vec<(u64, Event)>, Refusal> {
@@ -140,15 +132,16 @@ impl Registry for ProjectRegistry {
     }
 }
 
-/// The recorder of `backlog add`: opens the stream as the caller's session and runs the door's `add`.
-/// `payload_root` names the active release, whose domains a project without its own falls back to.
+/// The recorder of `backlog add`: opens the stream as the caller's session and runs the door's `add`, under the
+/// write lock its caller already holds (`hold_write`). `payload_root` names the active release, whose domains a
+/// project without its own falls back to.
 pub fn record_row(
     root: &Path,
     payload_root: fn() -> Result<PathBuf, String>,
     row: &NewBacklogRow,
     caller: &AddCaller,
 ) -> Result<Value, AddRefusal> {
-    with_door(root, payload_root, caller, true, |door| {
+    with_door(root, payload_root, caller, false, |door| {
         door.add(
             &NewRow {
                 id: row.id.clone(),
@@ -168,18 +161,25 @@ pub fn record_row(
 /// How long a write waits for another session's write to finish.
 const WRITE_WAIT_MS: u64 = 10_000;
 
-/// Holds the machine's holder-lock door for one write: the read, the checks and the append of a write run as one
-/// critical section, so two sessions on this machine never both pass the same base-version or key check. (The
+/// The clone's main checkout: the root its pending files, its Event Store and its lock directory belong to.
+fn main_root(root: &Path) -> PathBuf {
+    fgos_git::main_checkout_root(root)
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| root.to_path_buf())
+}
+
+/// Holds the repository's work-item record lock for one write: the read, the checks and the append of a write run as
+/// one critical section, so two sessions never both pass the same base-version, key or near-duplicate check. (The
 /// fold settles the same race across machines.) Taken through the registry's `LockScope`, never a lock of this
-/// file's own.
-fn serialize_write() -> Result<fgos_holder_lock::LockScope<'static>, Refusal> {
+/// file's own; the scope refuses a second hold, so a section takes it once.
+fn serialize_write(root: &Path) -> Result<fgos_holder_lock::LockScope<'static>, Refusal> {
     let busy = |detail: String| Refusal::new("lock-busy").with("detail", detail);
     let mut scope =
         fgos_holder_lock::LockScope::seeded(Vec::new()).map_err(|e| busy(e.to_string()))?;
-    let lock_root = fgos_holder_lock::state_root().0.join("locks");
     let params = std::collections::BTreeMap::from([(
-        "lockRoot".to_owned(),
-        lock_root.to_string_lossy().into_owned(),
+        "fgosDir".to_owned(),
+        main_root(root).join(".fgos").to_string_lossy().into_owned(),
     )]);
     scope
         .acquire(
@@ -191,8 +191,20 @@ fn serialize_write() -> Result<fgos_holder_lock::LockScope<'static>, Refusal> {
     Ok(scope)
 }
 
+/// Holds the write lock of the clone `root` until the returned guard drops: `backlog add` takes it around its
+/// near-duplicate search and its record step together, so two adds of one idea never both pass the search.
+pub fn hold_write(root: &Path) -> Result<Box<dyn std::any::Any>, AddRefusal> {
+    serialize_write(root)
+        .map(|scope| Box::new(scope) as Box<dyn std::any::Any>)
+        .map_err(|refusal| AddRefusal {
+            code: refusal.code.clone(),
+            detail: refusal_text(&refusal),
+        })
+}
+
 /// Builds the door of the clone `root` as `caller` and runs `serve` on it; a refusal of the crate is answered as the
-/// verb's refusal with its code and text. A `write` runs under the write lock.
+/// verb's refusal with its code and text. A `write` runs under the write lock; the caller of a door that passes
+/// `false` either only reads or already holds it.
 fn with_door(
     root: &Path,
     payload_root: fn() -> Result<PathBuf, String>,
@@ -205,7 +217,7 @@ fn with_door(
         detail: refusal_text(&refusal),
     };
     let _held = if write {
-        Some(serialize_write().map_err(refuse)?)
+        Some(serialize_write(root).map_err(refuse)?)
     } else {
         None
     };
@@ -216,11 +228,7 @@ fn with_door(
         machine: caller.machine.clone(),
         is_agent: caller.is_agent,
     });
-    let main = fgos_git::main_checkout_root(root)
-        .ok()
-        .flatten()
-        .unwrap_or_else(|| root.to_path_buf());
-    let pending = PendingFileStore::under(&main);
+    let pending = PendingFileStore::under(&main_root(root));
     let registry = ProjectRegistry {
         own: CompiledRegistry {
             root: root.to_path_buf(),
@@ -260,7 +268,7 @@ pub fn run_call(
     caller: &AddCaller,
 ) -> Result<Value, AddRefusal> {
     let opts = WriteOpts {
-        base: call.base,
+        base: call.base.clone(),
         key: call.key.clone(),
     };
     let first = call
@@ -323,7 +331,7 @@ pub fn run_call(
                 for (at, (relation, target)) in call.relations.iter().enumerate() {
                     // One key per relation so each write is its own replay-checked event.
                     let part = WriteOpts {
-                        base: if at == 0 { opts.base } else { None },
+                        base: if at == 0 { opts.base.clone() } else { None },
                         key: opts.key.as_ref().map(|k| format!("{k}@{at}")),
                     };
                     answer = door.link(first, relation, target, call.remove, &part)?;

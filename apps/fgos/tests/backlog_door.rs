@@ -40,11 +40,11 @@ fn git(dir: &Path, args: &[&str]) -> String {
 struct MemoryLog(Arc<Mutex<Vec<(u64, Event)>>>);
 
 impl ItemLog for MemoryLog {
-    fn append(&self, event: &Event) -> Result<u64, Refusal> {
+    fn append(&self, event: &Event) -> Result<(), Refusal> {
         let mut events = self.0.lock().unwrap();
         let sequence = events.len() as u64 + 1;
         events.push((sequence, event.clone()));
-        Ok(sequence)
+        Ok(())
     }
     fn read_since(&self, sequence: u64) -> Result<Vec<(u64, Event)>, Refusal> {
         Ok(self
@@ -253,10 +253,12 @@ fn view_rebuilds_from_replay() {
     )
     .unwrap();
     let live = serde_json::to_value(door.view().unwrap()).unwrap();
+    let status_key = door.view().unwrap().version("p-aaaaaaaaaa").to_owned();
     assert_eq!(
-        live["versions"]["p-aaaaaaaaaa"], 2,
-        "a version counts the events on the target (created, status)"
+        live["versions"]["p-aaaaaaaaaa"], status_key,
+        "a version is the key of the last accepted event on the target"
     );
+    assert!(!status_key.is_empty());
     let fresh = backlog_door_view_of(&scene.log);
     assert_eq!(
         serde_json::to_value(fresh).unwrap(),
@@ -279,10 +281,9 @@ fn backlog_door_view_of(log: &MemoryLog) -> fgos_work_item::model::view::View {
 struct ReorderingLog(Arc<Mutex<Vec<Event>>>);
 
 impl ItemLog for ReorderingLog {
-    fn append(&self, event: &Event) -> Result<u64, Refusal> {
-        let mut events = self.0.lock().unwrap();
-        events.push(event.clone());
-        Ok(events.len() as u64)
+    fn append(&self, event: &Event) -> Result<(), Refusal> {
+        self.0.lock().unwrap().push(event.clone());
+        Ok(())
     }
     fn read_since(&self, sequence: u64) -> Result<Vec<(u64, Event)>, Refusal> {
         let events = self.0.lock().unwrap();
@@ -368,7 +369,7 @@ fn two_writers_with_one_base_end_with_one_winner() {
     let door = scene.door(&me, &claims, &cache, &pending);
     door.add(&row("p-aaaaaaaaaa"), &WriteOpts::default())
         .unwrap();
-    let base = door.view().unwrap().version("p-aaaaaaaaaa");
+    let base = door.view().unwrap().version("p-aaaaaaaaaa").to_owned();
     let first = door.set(
         "p-aaaaaaaaaa",
         &SetItem {
@@ -376,7 +377,7 @@ fn two_writers_with_one_base_end_with_one_winner() {
             ..Default::default()
         },
         &WriteOpts {
-            base: Some(base),
+            base: Some(base.clone()),
             key: None,
         },
     );
@@ -526,7 +527,7 @@ fn stale_base_refused() {
                 ..Default::default()
             },
             &WriteOpts {
-                base: Some(1),
+                base: Some("not-the-last-key".into()),
                 key: None,
             },
         )
@@ -557,6 +558,135 @@ fn replayed_key_refused() {
         .link("p-aaaaaaaaaa", "source", "n", false, &opts)
         .unwrap_err();
     assert_eq!(refused.code, "replayed-key");
+}
+
+/// A log that refuses one append when the count of appends it still lets through reaches zero.
+struct FailingLog {
+    inner: MemoryLog,
+    lets_through: Mutex<Option<usize>>,
+}
+
+impl ItemLog for FailingLog {
+    fn append(&self, event: &Event) -> Result<(), Refusal> {
+        let mut armed = self.lets_through.lock().unwrap();
+        match *armed {
+            Some(0) => {
+                *armed = None;
+                return Err(Refusal::new("event-store-unavailable"));
+            }
+            Some(n) => *armed = Some(n - 1),
+            None => {}
+        }
+        drop(armed);
+        self.inner.append(event)
+    }
+    fn read_since(&self, sequence: u64) -> Result<Vec<(u64, Event)>, Refusal> {
+        self.inner.read_since(sequence)
+    }
+}
+
+#[test]
+fn a_multi_part_set_retried_under_one_key_after_a_failed_part_writes_the_rest_and_nothing_twice() {
+    let scene = Scene::new("retry-parts");
+    let (me, claims, pending) = (
+        who("m1", false),
+        scene.claims(),
+        PendingFileStore::under(&scene.project),
+    );
+    let log = FailingLog {
+        inner: MemoryLog::default(),
+        lets_through: Mutex::new(None),
+    };
+    let door = Door {
+        log: &log,
+        caller: &me,
+        registry: &scene.registry,
+        clock: &SystemClock,
+        claims: &claims,
+        pending: &pending,
+    };
+    door.add(&row("p-aaaaaaaaaa"), &WriteOpts::default())
+        .unwrap();
+    // Two parts (a ceiling, a goal rank); the second append fails once, after part 0 is recorded.
+    let what = SetItem {
+        ceiling: Some("plan".into()),
+        goal_rank: Some(2),
+        ..Default::default()
+    };
+    let opts = WriteOpts {
+        base: None,
+        key: Some("retry".into()),
+    };
+    *log.lets_through.lock().unwrap() = Some(1);
+    door.set("p-aaaaaaaaaa", &what, &opts)
+        .expect_err("part 1 fails to append");
+    let view = door.view().unwrap();
+    assert_eq!(view.items["p-aaaaaaaaaa"].ceiling.as_deref(), Some("plan"));
+    assert_eq!(view.items["p-aaaaaaaaaa"].goal_rank, None);
+
+    let answer = door.set("p-aaaaaaaaaa", &what, &opts).unwrap();
+    assert_eq!(
+        answer["versions"],
+        serde_json::json!(["retry#1"]),
+        "only the part not yet recorded is written, and its key is the new version"
+    );
+    let view = door.view().unwrap();
+    assert_eq!(view.items["p-aaaaaaaaaa"].goal_rank, Some(2));
+    assert_eq!(view.version("p-aaaaaaaaaa"), "retry#1");
+    let keys: Vec<String> = log
+        .read_since(0)
+        .unwrap()
+        .iter()
+        .map(|(_, e)| e.envelope().idempotency_key.clone())
+        .collect();
+    assert_eq!(keys.len(), 3, "created, part 0 and part 1, nothing twice");
+    assert_eq!(&keys[1..], ["retry", "retry#1"]);
+    assert_eq!(
+        door.set("p-aaaaaaaaaa", &what, &opts).unwrap_err().code,
+        "replayed-key",
+        "a retry with nothing left to write is a replay"
+    );
+}
+
+#[test]
+fn a_layer_c_and_a_date_set_without_a_status_write_both_facts() {
+    let scene = Scene::new("layer-c-and-date");
+    let (me, claims, pending) = (
+        who("m1", false),
+        scene.claims(),
+        PendingFileStore::under(&scene.project),
+    );
+    let cache = scene.base.join("c.json");
+    let door = scene.door(&me, &claims, &cache, &pending);
+    door.add(&row("p-aaaaaaaaaa"), &WriteOpts::default())
+        .unwrap();
+    let item = door.view().unwrap().items["p-aaaaaaaaaa"].clone();
+    use fgos_work_item::Registry;
+    let layer_c = scene
+        .registry
+        .domain("coding")
+        .unwrap()
+        .default_layer_c(&item.work_type, &item.status);
+    let before = scene.log.read_since(0).unwrap().len();
+    door.set(
+        "p-aaaaaaaaaa",
+        &SetItem {
+            status_c: Some(layer_c.clone()),
+            not_before: Some("2026-12-31".into()),
+            ..Default::default()
+        },
+        &WriteOpts::default(),
+    )
+    .unwrap();
+    let after = door.view().unwrap();
+    let item = &after.items["p-aaaaaaaaaa"];
+    assert_eq!(item.status_c.as_deref(), Some(layer_c.as_str()));
+    assert_eq!(item.not_before.as_deref(), Some("2026-12-31"));
+    assert_eq!(
+        scene.log.read_since(0).unwrap().len() - before,
+        2,
+        "a layer-c event and a facts event"
+    );
 }
 
 #[test]

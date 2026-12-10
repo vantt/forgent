@@ -30,14 +30,14 @@ fn items(ids: &[&str]) -> View {
 }
 
 #[test]
-fn base_version_must_equal_the_count_of_events_on_the_target() {
+fn base_version_must_equal_the_key_of_the_last_event_on_the_target() {
     let view = items(&["p-aaaaaaaa", "p-bbbbbbbb"]);
-    check_base_version(&view, "p-bbbbbbbb", 1).unwrap();
-    check_base_version(&view, "p-new", 0).unwrap();
-    let refusal = check_base_version(&view, "p-bbbbbbbb", 0).unwrap_err();
+    check_base_version(&view, "p-bbbbbbbb", "create-p-bbbbbbbb").unwrap();
+    check_base_version(&view, "p-new", "").unwrap();
+    let refusal = check_base_version(&view, "p-bbbbbbbb", "").unwrap_err();
     assert_eq!(refusal.code, code::STALE_BASE_VERSION);
-    assert_eq!(refusal.carries["expected"], json!(0));
-    assert_eq!(refusal.carries["actual"], json!(1));
+    assert_eq!(refusal.carries["expected"], json!(""));
+    assert_eq!(refusal.carries["actual"], json!("create-p-bbbbbbbb"));
 }
 
 #[test]
@@ -82,8 +82,8 @@ fn a_dependency_that_closes_a_cycle_is_refused_with_the_cycle() {
         created("p-aaaaaaaa", "todo"),
         created("p-bbbbbbbb", "todo"),
         created("p-cccccccc", "todo"),
-        link("p-aaaaaaaa", "dependsOn", "p-bbbbbbbb", 1, "k1"),
-        link("p-bbbbbbbb", "dependsOn", "p-cccccccc", 2, "k2"),
+        link("p-aaaaaaaa", "dependsOn", "p-bbbbbbbb", "", "k1"),
+        link("p-bbbbbbbb", "dependsOn", "p-cccccccc", "", "k2"),
     ]));
     check_link(&view, "p-aaaaaaaa", "dependsOn", "p-cccccccc").unwrap();
     let refusal = check_link(&view, "p-cccccccc", "dependsOn", "p-aaaaaaaa").unwrap_err();
@@ -101,7 +101,7 @@ fn a_parent_that_closes_a_cycle_is_refused() {
     let view = View::fold(sequenced(vec![
         created("p-aaaaaaaa", "todo"),
         created("p-bbbbbbbb", "todo"),
-        link("p-aaaaaaaa", "parent", "p-bbbbbbbb", 1, "k1"),
+        link("p-aaaaaaaa", "parent", "p-bbbbbbbb", "", "k1"),
     ]));
     let refusal = check_link(&view, "p-bbbbbbbb", "parent", "p-aaaaaaaa").unwrap_err();
     assert_eq!(refusal.code, code::CYCLE);

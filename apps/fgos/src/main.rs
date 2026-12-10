@@ -568,6 +568,7 @@ fn main() {
             wiring::portfolio::BacklogProvider::for_descriptor(
                 descriptor,
                 wiring::portfolio::BacklogAddEnv {
+                    hold: Arc::new(|root| wiring::backlog_host::hold_write(root)),
                     record: Arc::new(|root, row, caller| {
                         wiring::backlog_host::record_row(root, active_payload_root, row, caller)
                     }),

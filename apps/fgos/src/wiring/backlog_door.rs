@@ -47,7 +47,8 @@ pub const STALE_DAYS: u64 = 14;
 /// What the caller's flags say about the write's version and replay protection.
 #[derive(Debug, Clone, Default)]
 pub struct WriteOpts {
-    pub base: Option<u64>,
+    /// The key of the last accepted event on the target, as `show` and every write answer print it.
+    pub base: Option<String>,
     pub key: Option<String>,
 }
 
@@ -127,8 +128,11 @@ impl Door<'_> {
         opts: &WriteOpts,
         part: usize,
     ) -> Result<Envelope, Refusal> {
-        let base = opts.base.unwrap_or_else(|| view.version(target));
-        check_base_version(view, target, base)?;
+        let base = opts
+            .base
+            .clone()
+            .unwrap_or_else(|| view.version(target).to_owned());
+        check_base_version(view, target, &base)?;
         let key = Self::part_key(opts, part).unwrap_or_else(|| {
             format!(
                 "{}-{}-{}",
@@ -168,7 +172,7 @@ impl Door<'_> {
     ) -> Result<Value, Refusal> {
         let who = self.writer()?;
         let mut view = self.view()?;
-        let (parts, mut sequences) = (build.len(), Vec::new());
+        let (parts, mut versions) = (build.len(), Vec::new());
         for (part, make) in build.into_iter().enumerate() {
             if parts > 1 {
                 if let Some(key) = Self::part_key(opts, part) {
@@ -188,20 +192,21 @@ impl Door<'_> {
             };
             let event = make(self.envelope(&view, &who, target, &step_opts, part)?);
             let key = event.envelope().idempotency_key.clone();
-            let sequence = self.log.append(&event)?;
+            self.log.append(&event)?;
             view = self.view()?;
             if !view.key_seen(target, &key) {
                 return Err(Refusal::new(code::STALE_BASE_VERSION)
-                    .with("expected", event.envelope().base_version)
+                    .with("expected", event.envelope().base_version.clone())
                     .with("actual", view.version(target)));
             }
-            sequences.push(sequence);
+            versions.push(key);
         }
-        if sequences.is_empty() {
+        if versions.is_empty() {
             return Err(Refusal::new(code::REPLAYED_KEY)
                 .with("idempotencyKey", opts.key.clone().unwrap_or_default()));
         }
-        Ok(json!({ "target": target, "sequences": sequences }))
+        // Each accepted event's key is the version it left the target at; the last is the target's version now.
+        Ok(json!({ "target": target, "versions": versions }))
     }
 
     // ---- writes ---------------------------------------------------------------------------------------------
@@ -279,25 +284,20 @@ impl Door<'_> {
         if let Err(why) = self.pending.record(&file) {
             return Err(Refusal::new("pending-file-write-failed").with("detail", why));
         }
-        let appended = self.log.append(&event).and_then(|sequence| {
+        let key = event.envelope().idempotency_key.clone();
+        let appended = self.log.append(&event).and_then(|()| {
             // A concurrent add of the same id wins in the fold; this one is then a stale write.
-            if self
-                .view()?
-                .key_seen(&row.id, &event.envelope().idempotency_key)
-            {
-                Ok(sequence)
+            if self.view()?.key_seen(&row.id, &key) {
+                Ok(())
             } else {
                 Err(Refusal::new(code::STALE_BASE_VERSION).with("id", row.id.clone()))
             }
         });
-        let sequence = match appended {
-            Ok(sequence) => sequence,
-            Err(refusal) => {
-                let _ = self.pending.clear(&[file]);
-                return Err(refusal);
-            }
-        };
-        Ok(json!({ "id": row.id, "path": row.path, "sequence": sequence, "pending": true }))
+        if let Err(refusal) = appended {
+            let _ = self.pending.clear(&[file]);
+            return Err(refusal);
+        }
+        Ok(json!({ "id": row.id, "path": row.path, "version": key, "pending": true }))
     }
 
     /// `set <id>`: one event per fact changed, in a fixed order. Never a stage: the door derives it.

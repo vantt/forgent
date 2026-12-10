@@ -1,5 +1,5 @@
-//! The fold: events -> view state. Deterministic and total: an accepted event never fails to apply, so a view
-//! rebuilt from zero equals one folded incrementally (`read_since` the last sequence).
+//! The fold: events -> view state. Deterministic and total: an accepted event never fails to apply. A reader folds
+//! the whole stream on every read; a position in the stream is no identity, only the order the fold applies in.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -14,8 +14,9 @@ use super::refusal::{code, Refusal};
 pub struct View {
     pub items: BTreeMap<String, Item>,
     pub artifacts: BTreeMap<String, Artifact>,
-    /// Target -> sequence of the last event that touched it: the base version a writer must present.
-    pub versions: BTreeMap<String, u64>,
+    /// Target -> idempotency key of the last accepted event on it: the base version a writer must present. A
+    /// target with no accepted event has none (the empty version).
+    pub versions: BTreeMap<String, String>,
     /// Target -> idempotency keys already recorded.
     pub keys: BTreeMap<String, BTreeSet<String>>,
     /// Sequence of the last event applied.
@@ -54,13 +55,14 @@ impl View {
             self.sequence = self.sequence.max(sequence);
             return false;
         }
-        let before = self.version(target);
+        let before = self.version(target).to_owned();
         self.apply(sequence, event);
         self.version(target) != before
     }
 
-    pub fn version(&self, target: &str) -> u64 {
-        self.versions.get(target).copied().unwrap_or(0)
+    /// The target's version: the key of the last accepted event on it, empty before the first.
+    pub fn version(&self, target: &str) -> &str {
+        self.versions.get(target).map_or("", String::as_str)
     }
 
     pub fn key_seen(&self, target: &str, key: &str) -> bool {
@@ -101,13 +103,11 @@ impl View {
         };
         if touched {
             let target = event.target().to_string();
-            // A version is the count of accepted events on the target in the store's order, never a position in
-            // the stream: every machine folding the same events computes the same versions.
-            *self.versions.entry(target.clone()).or_insert(0) += 1;
-            self.keys
-                .entry(target)
-                .or_default()
-                .insert(event.envelope().idempotency_key.clone());
+            // A version is the key of the last accepted event on the target, never a count or a position: an event
+            // written on top of one that lost the race names a version that is never reached, so it is dropped too.
+            let key = event.envelope().idempotency_key.clone();
+            self.versions.insert(target.clone(), key.clone());
+            self.keys.entry(target).or_default().insert(key);
         }
     }
 
