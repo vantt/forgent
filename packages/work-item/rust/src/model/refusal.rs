@@ -20,7 +20,8 @@ pub mod code {
     pub const INVALID_CEILING: &str = "invalid-ceiling";
     pub const WRITER_UNRESOLVED: &str = "writer-unresolved";
 
-    /// Every code this crate produces.
+    /// Every code the model owns: the contract's codes minus the pass-through ones and the door's own
+    /// (`both-sides-changed`, `held-claimed`, `held-other-machine`). `writer-unresolved` is listed but built by the door.
     pub const ALL: [&str; 13] = [
         STALE_BASE_VERSION,
         REPLAYED_KEY,

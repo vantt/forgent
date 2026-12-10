@@ -1,13 +1,17 @@
-//! Artifact facts: the status of a plan, a plan's phase row and a discussion, with their transitions; claim
-//! facts and the rule that a claim fact is written only by the door's claim path.
+//! Artifact facts: the status of a plan, a plan's phase row and a discussion; claim facts and the rule that a
+//! claim fact is written only by the door's claim path.
 //!
-//! The vocabulary lists the statuses of each artifact kind; the edges between them are the table below.
+//! The vocabulary lists the statuses and the address pattern of each artifact kind. It declares no edges between
+//! statuses, so any move between declared statuses is allowed; only the sourced rules below are enforced.
 
+use std::sync::OnceLock;
+
+use regex::Regex;
 use serde_json::Value;
 
 use super::refusal::{code, Refusal};
 use super::view::View;
-use super::vocabulary::vocabulary;
+use super::vocabulary::{vocabulary, Condition};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ArtifactKind {
@@ -26,41 +30,26 @@ impl ArtifactKind {
     }
 }
 
-fn name_ok(s: &str) -> bool {
-    !s.is_empty()
-        && s.chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
-}
-
-/// The kind an artifact address names, `None` for an address outside the vocabulary's formats.
+/// The kind an artifact address names, `None` for an address outside the vocabulary's address patterns.
 pub fn kind_of(address: &str) -> Option<ArtifactKind> {
-    if let Some(rest) = address.strip_prefix("plan:") {
-        return match rest.split_once("#phase-") {
-            Some((dir, id)) if name_ok(dir) && name_ok(id) => Some(ArtifactKind::Phase),
-            None if name_ok(rest) => Some(ArtifactKind::Plan),
-            _ => None,
-        };
-    }
-    address
-        .strip_prefix("discussion:")
-        .filter(|id| name_ok(id))
-        .map(|_| ArtifactKind::Discussion)
-}
-
-/// The edges between the statuses of each artifact kind.
-fn allowed(kind: ArtifactKind, from: &str, to: &str) -> bool {
-    let terminal_ok = matches!(from, "draft" | "ready" | "running" | "parked");
-    match (kind, from, to) {
-        (ArtifactKind::Discussion, "open", "paused" | "settled") => true,
-        (ArtifactKind::Discussion, "paused", "open" | "settled") => true,
-        (ArtifactKind::Discussion, _, _) => false,
-        (_, "draft", "ready") | (_, "ready", "draft") | (_, "ready", "running") => true,
-        (_, "running", "ready" | "done") => true,
-        (_, _, "withdrawn") => terminal_ok,
-        (ArtifactKind::Phase, "draft" | "ready" | "running", "parked") => true,
-        (ArtifactKind::Phase, "parked", "draft" | "ready") => true,
-        _ => false,
-    }
+    static PATTERNS: OnceLock<Vec<(ArtifactKind, Regex)>> = OnceLock::new();
+    PATTERNS
+        .get_or_init(|| {
+            [
+                ArtifactKind::Plan,
+                ArtifactKind::Phase,
+                ArtifactKind::Discussion,
+            ]
+            .into_iter()
+            .map(|kind| {
+                let pattern = &vocabulary().artifacts[kind.key()].address_pattern;
+                (kind, Regex::new(pattern).expect("addressPattern compiles"))
+            })
+            .collect()
+        })
+        .iter()
+        .find(|(_, re)| re.is_match(address))
+        .map(|(kind, _)| *kind)
 }
 
 fn refuse(from: &str, to: &str) -> Refusal {
@@ -70,9 +59,10 @@ fn refuse(from: &str, to: &str) -> Refusal {
         .with("condition", Value::Null)
 }
 
-/// Write-time check of an artifact status change. `reason` and `lifts` are what the writer gave. A plan goes
-/// `running` only with a claim fact in the view; `parked` needs a reason and a lifter. A first status may be any
-/// the kind declares (an artifact enters the store at whatever status its file already has).
+/// Write-time check of an artifact status change. `reason` and `lifts` are what the writer gave. A status the
+/// kind does not declare is refused; between declared statuses any move is allowed (an artifact enters the store
+/// at whatever status its file already has). A plan goes `running` only with a claim fact in the view; `parked`
+/// needs a reason and a lifter, and an unmet one is refused with the `reason-required` condition.
 pub fn check_artifact_status(
     view: &View,
     address: &str,
@@ -84,24 +74,17 @@ pub fn check_artifact_status(
         kind_of(address).ok_or_else(|| Refusal::new(code::UNKNOWN_ITEM).with("id", address))?;
     let spec = &vocabulary().artifacts[kind.key()];
     let current = view.artifacts.get(address);
-    let from = current.and_then(|a| a.status.as_deref());
+    let from = current.and_then(|a| a.status.as_deref()).unwrap_or("");
     if !spec.statuses.iter().any(|s| s == to) {
-        return Err(refuse(from.unwrap_or(""), to));
-    }
-    if let Some(from) = from {
-        if !allowed(kind, from, to) {
-            return Err(refuse(from, to));
-        }
+        return Err(refuse(from, to));
     }
     if to == "parked" {
         let given = |name: &str| match name {
             "reason" => reason.is_some_and(|r| !r.trim().is_empty()),
             _ => lifts.is_some_and(|l| !l.trim().is_empty()),
         };
-        if let Some(missing) = spec.parked_requires.iter().find(|n| !given(n)) {
-            return Err(
-                refuse(from.unwrap_or(""), to).with("condition", format!("{missing}-required"))
-            );
+        if spec.parked_requires.iter().any(|n| !given(n)) {
+            return Err(refuse(from, to).with("condition", Condition::ReasonRequired.name()));
         }
     }
     if kind == ArtifactKind::Plan

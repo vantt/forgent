@@ -26,6 +26,19 @@ fn input<'a>(status: &'a str) -> StageInput<'a> {
 }
 
 #[test]
+fn a_step_declared_in_two_stages_is_not_resolved_to_the_first() {
+    let mut decls = coding();
+    decls[3] = StageDecl::new("execute", &["executing", "planning"]);
+    let with_step = |step| StageInput {
+        step: Some(step),
+        ..input("todo")
+    };
+    let refusal = derive_stage(&decls, &with_step("planning")).unwrap_err();
+    assert_eq!(refusal.code, code::STAGE_NOT_DERIVABLE);
+    assert!(derive_stage(&decls, &with_step("executing")).is_ok());
+}
+
+#[test]
 fn a_step_gives_its_stage() {
     let d = derive_stage(
         &coding(),

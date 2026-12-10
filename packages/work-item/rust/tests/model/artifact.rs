@@ -27,40 +27,45 @@ fn addresses_name_their_kind() {
 }
 
 #[test]
-fn plan_follows_draft_ready_running_done_and_may_be_withdrawn() {
-    let ok = |from: &str, to: &str, claimed: bool| {
-        let mut events = vec![artifact_status(PLAN, from, "a")];
-        if claimed {
-            events.push(claim(PLAN, "b"));
-        }
-        check_artifact_status(&view(events), PLAN, to, None, None).is_ok()
+fn any_move_between_statuses_the_kind_declares_is_allowed() {
+    // The vocabulary declares statuses and no edges, so no edge is invented: a settled discussion may reopen and
+    // a done plan may be withdrawn.
+    let statuses = |kind: &str| -> Vec<String> {
+        fgos_work_item::model::vocabulary::vocabulary().artifacts[kind]
+            .statuses
+            .clone()
     };
-    assert!(ok("draft", "ready", false));
-    assert!(ok("ready", "running", true));
-    assert!(ok("running", "done", true));
-    assert!(ok("running", "ready", true));
-    assert!(ok("ready", "draft", false));
-    for from in ["draft", "ready", "running"] {
-        assert!(ok(from, "withdrawn", true), "{from} -> withdrawn");
+    for (address, kind) in [(PLAN, "plan"), (DISCUSSION, "discussion")] {
+        for from in statuses(kind) {
+            for to in statuses(kind) {
+                let v = view(vec![
+                    artifact_status(address, &from, "a"),
+                    claim(address, "b"),
+                ]);
+                check_artifact_status(&v, address, &to, Some("r"), Some("l"))
+                    .unwrap_or_else(|e| panic!("{address} {from} -> {to}: {e}"));
+            }
+        }
     }
 }
 
 #[test]
-fn plan_edges_outside_the_table_are_refused() {
-    for (from, to) in [
-        ("draft", "running"),
-        ("draft", "done"),
-        ("ready", "done"),
-        ("done", "ready"),
-        ("done", "withdrawn"),
-        ("withdrawn", "draft"),
-        ("draft", "parked"),
-        ("draft", "settled"),
+fn a_status_the_kind_does_not_declare_is_refused() {
+    for (address, to) in [
+        (PLAN, "parked"),
+        (PLAN, "settled"),
+        (PHASE, "open"),
+        (DISCUSSION, "running"),
+        (DISCUSSION, "nonsense"),
     ] {
-        let v = view(vec![artifact_status(PLAN, from, "a"), claim(PLAN, "b")]);
-        let refusal =
-            check_artifact_status(&v, PLAN, to, None, None).expect_err(&format!("{from} -> {to}"));
-        assert_eq!(refusal.code, code::TRANSITION_NOT_ALLOWED, "{from} -> {to}");
+        let v = view(vec![artifact_status(address, "draft", "a")]);
+        let refusal = check_artifact_status(&v, address, to, Some("r"), Some("l"))
+            .expect_err(&format!("{address} -> {to}"));
+        assert_eq!(
+            refusal.code,
+            code::TRANSITION_NOT_ALLOWED,
+            "{address} -> {to}"
+        );
     }
 }
 
@@ -94,6 +99,7 @@ fn phase_parks_only_with_reason_and_lifter() {
     for (reason, lifts) in [(None, None), (Some("why"), None), (None, Some("lead"))] {
         let refusal = check_artifact_status(&v, PHASE, "parked", reason, lifts).unwrap_err();
         assert_eq!(refusal.code, code::TRANSITION_NOT_ALLOWED);
+        assert_eq!(refusal.carries["condition"], "reason-required");
     }
     check_artifact_status(&v, PHASE, "parked", Some("waits on p-x"), Some("secretary")).unwrap();
 }
@@ -105,30 +111,29 @@ fn parked_phase_returns_to_draft_or_ready_or_is_withdrawn_and_a_plan_cannot_park
         check_artifact_status(&v, PHASE, to, None, None)
             .unwrap_or_else(|e| panic!("parked -> {to}: {e}"));
     }
-    assert!(check_artifact_status(&v, PHASE, "done", None, None).is_err());
     let plan = view(vec![artifact_status(PLAN, "ready", "a")]);
     assert!(check_artifact_status(&plan, PLAN, "parked", Some("r"), Some("l")).is_err());
 }
 
 #[test]
-fn discussion_opens_pauses_and_settles() {
-    let ok = |from: &str, to: &str| {
-        check_artifact_status(
-            &view(vec![artifact_status(DISCUSSION, from, "a")]),
-            DISCUSSION,
-            to,
-            None,
-            None,
-        )
-        .is_ok()
-    };
-    assert!(ok("open", "paused"));
-    assert!(ok("paused", "open"));
-    assert!(ok("open", "settled"));
-    assert!(ok("paused", "settled"));
-    assert!(!ok("settled", "open"));
-    assert!(!ok("open", "running"));
-    assert!(!ok("open", "open"));
+fn a_claim_is_released_only_by_its_holder() {
+    let v = view(vec![claim(PLAN, "a")]);
+    v.check_claim_release(PLAN, "lead").unwrap();
+    let refusal = v.check_claim_release(PLAN, "someone-else").unwrap_err();
+    assert_eq!(refusal.code, code::CLAIM_NOT_HELD);
+    assert_eq!(refusal.carries["ref"], PLAN);
+    assert_eq!(refusal.carries["holder"], "someone-else");
+
+    let unclaimed = view(vec![artifact_status(PLAN, "ready", "a")]);
+    assert_eq!(
+        unclaimed
+            .check_claim_release(PLAN, "lead")
+            .unwrap_err()
+            .code,
+        code::CLAIM_NOT_HELD
+    );
+    let released = view(vec![claim(PLAN, "a"), release(PLAN, "b")]);
+    assert!(released.check_claim_release(PLAN, "lead").is_err());
 }
 
 #[test]

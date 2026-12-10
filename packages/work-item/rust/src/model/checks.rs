@@ -67,6 +67,8 @@ pub fn check_link(view: &View, id: &str, relation: &str, target: &str) -> Result
     let kind = match relation {
         "dependsOn" => "depends-on",
         "parent" => "parent-child",
+        "mergedInto" => return check_merged_into(view, id, target),
+        "discoveredFrom" => return check_not_self(relation, id, target),
         _ => return Ok(()),
     };
     // An edge points from the item to what it waits for: `id` depends on `target`; `id` is the child of `target`.
@@ -81,30 +83,31 @@ pub fn check_link(view: &View, id: &str, relation: &str, target: &str) -> Result
     }
     edges.push(json!({"from": id, "to": target, "kind": kind}));
     let nodes: Vec<Value> = view.items.keys().map(|k| json!({ "id": k })).collect();
-    let graph =
-        fgos_graph::Graph::from_value(&json!({"nodes": nodes, "edges": edges})).map_err(|e| {
-            Refusal::new(code::CYCLE)
-                .with("relation", relation)
-                .with("target", e.to_string())
-        })?;
-    match graph.cycle_through(id) {
-        Ok(Some(steps)) => Err(Refusal::new(code::CYCLE)
+    // The graph refuses only when it cannot hold the link's items (a size limit, an id it does not know); no
+    // contract code names that, and the nearest fact is that the link's target cannot be resolved in it.
+    let unresolved = |_| Refusal::new(code::UNKNOWN_ITEM).with("id", target);
+    let graph = fgos_graph::Graph::from_value(&json!({"nodes": nodes, "edges": edges}))
+        .map_err(unresolved)?;
+    match graph.cycle_through(id).map_err(unresolved)? {
+        Some(steps) => Err(Refusal::new(code::CYCLE)
             .with("relation", relation)
             .with("target", target)
             .with("cycle", steps.into_iter().map(|s| s.id).collect::<Vec<_>>())),
-        Ok(None) => Ok(()),
-        Err(e) => Err(Refusal::new(code::CYCLE)
-            .with("relation", relation)
-            .with("target", e.to_string())),
+        None => Ok(()),
     }
 }
 
 /// `mergedInto` points at an item that exists and is not the item itself.
 pub fn check_merged_into(view: &View, id: &str, target: &str) -> Result<(), Refusal> {
     check_item_exists(view, target)?;
+    check_not_self("mergedInto", id, target)
+}
+
+/// A relation that points an item at itself is a one-step cycle.
+fn check_not_self(relation: &str, id: &str, target: &str) -> Result<(), Refusal> {
     if id == target {
         return Err(Refusal::new(code::CYCLE)
-            .with("relation", "mergedInto")
+            .with("relation", relation)
             .with("target", target)
             .with("cycle", vec![id.to_string()]));
     }

@@ -8,6 +8,7 @@ use serde_json::Value;
 
 use super::event::{Event, Links};
 use super::item::{Artifact, Claim, Item};
+use super::refusal::{code, Refusal};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct View {
@@ -150,7 +151,14 @@ impl View {
             patch(&mut item.area, "area");
             patch(&mut item.domain, "domain");
             patch(&mut item.work_type, "workType");
+            patch(&mut item.status, "status");
+            patch(&mut item.status_category, "statusCategory");
             for (key, slot) in [
+                ("statusB", &mut item.status_b),
+                ("statusC", &mut item.status_c),
+                ("goal", &mut item.goal),
+                ("ceiling", &mut item.ceiling),
+                ("reviewed", &mut item.reviewed),
                 ("notBefore", &mut item.not_before),
                 ("waitingOn", &mut item.waiting_on),
                 ("parkReason", &mut item.park_reason),
@@ -161,18 +169,47 @@ impl View {
                     _ => {}
                 }
             }
+            match e.fields.get("goalRank") {
+                Some(Value::Null) => item.goal_rank = None,
+                Some(v) => item.goal_rank = v.as_u64().or(item.goal_rank),
+                None => {}
+            }
+            match e.fields.get("active") {
+                Some(Value::Null) => item.active = None,
+                Some(v) => item.active = v.as_bool().or(item.active),
+                None => {}
+            }
+            if let Some(links) = e
+                .fields
+                .get("links")
+                .and_then(|v| serde_json::from_value::<Links>(v.clone()).ok())
+            {
+                item.links = links;
+            }
             if e.blob_sha.is_some() {
                 item.imported_blob = e.blob_sha.clone();
             }
             return true;
         }
-        if let Some(artifact) = self.artifacts.get_mut(&e.target) {
+        // An artifact enters the view at its first event, which may be this import.
+        if super::artifact::kind_of(&e.target).is_some() {
+            let artifact = self.artifact_mut(&e.target);
             if e.blob_sha.is_some() {
                 artifact.imported_blob = e.blob_sha.clone();
             }
             return true;
         }
         false
+    }
+
+    /// A claim is released only by its current holder.
+    pub fn check_claim_release(&self, address: &str, holder: &str) -> Result<(), Refusal> {
+        match self.artifacts.get(address).and_then(|a| a.claim.as_ref()) {
+            Some(claim) if claim.holder == holder => Ok(()),
+            _ => Err(Refusal::new(code::CLAIM_NOT_HELD)
+                .with("ref", address)
+                .with("holder", holder)),
+        }
     }
 
     fn edit_item(&mut self, event: &Event) -> bool {

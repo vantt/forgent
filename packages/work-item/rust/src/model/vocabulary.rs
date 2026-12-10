@@ -45,6 +45,7 @@ pub struct LayerA {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ArtifactKind {
+    pub address_pattern: String,
     pub statuses: Vec<String>,
     #[serde(default)]
     pub parked_requires: Vec<String>,

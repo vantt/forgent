@@ -86,10 +86,12 @@ pub fn derive_stage(decls: &[StageDecl], input: &StageInput<'_>) -> Result<Deriv
     let index_of = |stage: &str| decls.iter().position(|d| d.stage == stage);
 
     let (stage, step) = if let Some(step) = input.step {
-        let decl = decls
-            .iter()
-            .find(|d| d.steps.iter().any(|s| s == step))
-            .ok_or_else(|| not_derivable(input))?;
+        // A step name must belong to exactly one stage; naming two is ambiguous, never resolved to the first.
+        let mut owners = decls.iter().filter(|d| d.steps.iter().any(|s| s == step));
+        let decl = match (owners.next(), owners.next()) {
+            (Some(decl), None) => decl,
+            _ => return Err(not_derivable(input)),
+        };
         (decl.stage.clone(), Some(step.to_string()))
     } else if let Some(done) = input.between_after {
         // A wait between stages belongs to the stage it waits to enter.

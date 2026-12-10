@@ -19,19 +19,101 @@ fn vocabulary_declares_the_closed_lists_the_model_relies_on() {
     }
 }
 
-#[test]
-fn every_refusal_code_the_crate_produces_is_in_the_refusal_contract() {
+fn contract_refusals() -> Vec<Value> {
     let contract: Value = serde_json::from_str(CONTRACT).unwrap();
-    let declared: Vec<&str> = contract["refusals"]
-        .as_array()
-        .unwrap()
+    contract["refusals"].as_array().unwrap().clone()
+}
+
+#[test]
+fn the_crate_codes_are_the_contract_codes_that_are_neither_passed_through_nor_the_doors() {
+    // The door decides these from the claim ref on origin and from reverse load, outside the model.
+    const DOOR_OWNED: [&str; 3] = ["both-sides-changed", "held-claimed", "held-other-machine"];
+    let mut contract: Vec<String> = contract_refusals()
         .iter()
-        .map(|r| r["code"].as_str().unwrap())
+        .filter(|r| r["passThrough"] != json!(true))
+        .filter(|r| !DOOR_OWNED.contains(&r["code"].as_str().unwrap()))
+        .map(|r| r["code"].as_str().unwrap().to_string())
         .collect();
+    let mut ours: Vec<String> = code::ALL.iter().map(|c| c.to_string()).collect();
+    contract.sort();
+    ours.sort();
+    assert_eq!(ours, contract);
+}
+
+#[test]
+fn every_refusal_the_crate_builds_carries_exactly_the_fields_its_contract_row_lists() {
+    use fgos_work_item::model::artifact::{
+        check_artifact_status, check_claim_fact_path, WritePath,
+    };
+    use fgos_work_item::model::checks::*;
+    use fgos_work_item::model::stage::{derive_stage, reject_hand_written, StageDecl, StageInput};
+    use fgos_work_item::model::view::View;
+    use fgos_work_item::DomainSpec;
+
+    struct NoDomain;
+    impl fgos_work_item::Registry for NoDomain {
+        fn domain(&self, _: &str) -> Option<DomainSpec> {
+            None
+        }
+    }
+    struct Coding;
+    impl fgos_work_item::Registry for Coding {
+        fn domain(&self, _: &str) -> Option<DomainSpec> {
+            Some(DomainSpec {
+                work_types: vec!["bug".into()],
+                ..DomainSpec::default()
+            })
+        }
+    }
+    let view = View::fold(crate::support::sequenced(vec![
+        crate::support::created("p-aaaaaaaa", "todo"),
+        crate::support::created("p-bbbbbbbb", "todo"),
+        crate::support::link("p-aaaaaaaa", "dependsOn", "p-bbbbbbbb", 1, "k1"),
+    ]));
+    let layer = DomainSpec {
+        work_types: vec!["feature".into()],
+        ..DomainSpec::default()
+    };
+    let stage_input = StageInput {
+        step: Some("nope"),
+        ..StageInput::default()
+    };
+    let produced = [
+        check_base_version(&view, "p-aaaaaaaa", 0).unwrap_err(),
+        check_idempotency(&view, "p-aaaaaaaa", "k1").unwrap_err(),
+        check_artifact_status(&view, "plan:a", "parked", None, None).unwrap_err(),
+        check_item_exists(&view, "p-gone").unwrap_err(),
+        layer.check_layer_c("feature", "x", "todo").unwrap_err(),
+        derive_stage(&[StageDecl::new("execute", &["go"])], &stage_input).unwrap_err(),
+        check_link(&view, "p-bbbbbbbb", "dependsOn", "p-aaaaaaaa").unwrap_err(),
+        reject_hand_written(Some("plan")).unwrap_err(),
+        check_claim_fact_path("plan:a", "lead", WritePath::Other).unwrap_err(),
+        check_classification(&NoDomain, "x", "bug", None).unwrap_err(),
+        check_classification(&Coding, "coding", "epic", None).unwrap_err(),
+        check_classification(&Coding, "coding", "bug", Some("clarify")).unwrap_err(),
+    ];
+    let rows = contract_refusals();
+    let mut seen = std::collections::BTreeSet::new();
+    for refusal in &produced {
+        let row = rows
+            .iter()
+            .find(|r| r["code"] == json!(refusal.code))
+            .unwrap_or_else(|| panic!("{} is not in the contract", refusal.code));
+        let mut want: Vec<&str> = row["carries"]
+            .as_array()
+            .map(|a| a.iter().map(|f| f.as_str().unwrap()).collect())
+            .unwrap_or_default();
+        let mut got: Vec<&str> = refusal.carries.keys().map(String::as_str).collect();
+        want.sort();
+        got.sort();
+        assert_eq!(got, want, "fields of {}", refusal.code);
+        seen.insert(refusal.code.clone());
+    }
+    // `writer-unresolved` is the door's refusal (no identity session); the crate holds only its code.
     for c in code::ALL {
         assert!(
-            declared.contains(&c),
-            "{c} is not in work-item-refusals.v1.json"
+            c == code::WRITER_UNRESOLVED || seen.contains(c),
+            "{c} not built above"
         );
     }
 }

@@ -1051,6 +1051,7 @@ name = "fgos-work-item"
 version = "0.2.0"
 dependencies = [
  "fgos-graph",
+ "regex",
  "serde",
  "serde_json",
 ]

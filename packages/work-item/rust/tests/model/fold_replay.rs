@@ -19,6 +19,63 @@ fn stream() -> Vec<(u64, fgos_work_item::Event)> {
     ])
 }
 
+fn imported(
+    target: &str,
+    fields: serde_json::Value,
+    blob: Option<&str>,
+    key: &str,
+) -> fgos_work_item::Event {
+    fgos_work_item::Event::Imported(fgos_work_item::model::event::Imported {
+        target: target.into(),
+        source: "reverse-load".into(),
+        fields: fields.as_object().unwrap().clone().into_iter().collect(),
+        blob_sha: blob.map(str::to_string),
+        legacy_id: None,
+        envelope: envelope(0, key),
+    })
+}
+
+#[test]
+fn an_import_applies_every_field_it_carries() {
+    let sha = "a".repeat(40);
+    let fields = json!({
+        "status": "todo", "statusCategory": "todo", "statusB": "b1", "statusC": "c1",
+        "goal": "g", "goalRank": 3, "ceiling": "plan",
+        "links": {"dependsOn": ["p-bbbbbbbb"], "parent": "p-cccccccc"}
+    });
+    let view = View::fold(sequenced(vec![
+        created("p-aaaaaaaa", "backlog"),
+        imported("p-aaaaaaaa", fields, Some(&sha), "k1"),
+    ]));
+    let item = &view.items["p-aaaaaaaa"];
+    assert_eq!(item.status, "todo");
+    assert_eq!(item.status_category, "todo");
+    assert_eq!(item.status_b.as_deref(), Some("b1"));
+    assert_eq!(item.status_c.as_deref(), Some("c1"));
+    assert_eq!(item.goal.as_deref(), Some("g"));
+    assert_eq!(item.goal_rank, Some(3));
+    assert_eq!(item.ceiling.as_deref(), Some("plan"));
+    assert_eq!(item.links.depends_on, vec!["p-bbbbbbbb".to_string()]);
+    assert_eq!(item.links.parent.as_deref(), Some("p-cccccccc"));
+    assert_eq!(item.imported_blob.as_deref(), Some(sha.as_str()));
+}
+
+#[test]
+fn an_import_of_an_artifact_not_yet_in_the_view_keeps_its_blob_sha() {
+    let sha = "b".repeat(40);
+    let view = View::fold(sequenced(vec![imported(
+        "plan:alpha",
+        json!({"status": "ready"}),
+        Some(&sha),
+        "k1",
+    )]));
+    assert_eq!(
+        view.artifacts["plan:alpha"].imported_blob.as_deref(),
+        Some(sha.as_str())
+    );
+    assert_eq!(view.version("plan:alpha"), 1);
+}
+
 #[test]
 fn fold_replay_incremental_equals_from_zero_at_every_cut() {
     let events = stream();

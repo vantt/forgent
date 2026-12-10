@@ -127,6 +127,18 @@ fn merged_into_needs_an_existing_other_item() {
 }
 
 #[test]
+fn discovered_from_and_merged_into_cannot_point_at_the_item_itself() {
+    let view = items(&["p-aaaaaaaa", "p-bbbbbbbb"]);
+    for relation in ["discoveredFrom", "mergedInto"] {
+        check_link(&view, "p-aaaaaaaa", relation, "p-bbbbbbbb").unwrap();
+        let refusal = check_link(&view, "p-aaaaaaaa", relation, "p-aaaaaaaa").unwrap_err();
+        assert_eq!(refusal.code, code::CYCLE, "{relation}");
+        assert_eq!(refusal.carries["relation"], json!(relation));
+        assert_eq!(refusal.carries["target"], json!("p-aaaaaaaa"));
+    }
+}
+
+#[test]
 fn domain_work_type_and_ceiling_are_checked() {
     check_classification(&OneDomain, "coding", "bug", Some("plan")).unwrap();
     check_classification(&OneDomain, "coding", "feature", None).unwrap();
