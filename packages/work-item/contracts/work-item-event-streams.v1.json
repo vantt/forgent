@@ -1,0 +1,96 @@
+{
+  "v": 1,
+  "types": [
+    {
+      "type": "work-item.created",
+      "domain": "work-item",
+      "schemaVersion": 1,
+      "scope": "project",
+      "sealOnWrite": true
+    },
+    {
+      "type": "work-item.status-set",
+      "domain": "work-item",
+      "schemaVersion": 1,
+      "scope": "project",
+      "sealOnWrite": true
+    },
+    {
+      "type": "work-item.stage-set",
+      "domain": "work-item",
+      "schemaVersion": 1,
+      "scope": "project",
+      "sealOnWrite": true
+    },
+    {
+      "type": "work-item.layer-c-set",
+      "domain": "work-item",
+      "schemaVersion": 1,
+      "scope": "project",
+      "sealOnWrite": true
+    },
+    {
+      "type": "work-item.link-added",
+      "domain": "work-item",
+      "schemaVersion": 1,
+      "scope": "project",
+      "sealOnWrite": true
+    },
+    {
+      "type": "work-item.link-removed",
+      "domain": "work-item",
+      "schemaVersion": 1,
+      "scope": "project",
+      "sealOnWrite": true
+    },
+    {
+      "type": "work-item.goal-list-set",
+      "domain": "work-item",
+      "schemaVersion": 1,
+      "scope": "project",
+      "sealOnWrite": true
+    },
+    {
+      "type": "work-item.ceiling-set",
+      "domain": "work-item",
+      "schemaVersion": 1,
+      "scope": "project",
+      "sealOnWrite": true
+    },
+    {
+      "type": "work-item.facts-set",
+      "domain": "work-item",
+      "schemaVersion": 1,
+      "scope": "project",
+      "sealOnWrite": true
+    },
+    {
+      "type": "work-item.imported",
+      "domain": "work-item",
+      "schemaVersion": 1,
+      "scope": "project",
+      "sealOnWrite": true
+    },
+    {
+      "type": "work-item.artifact-status-set",
+      "domain": "work-item",
+      "schemaVersion": 1,
+      "scope": "project",
+      "sealOnWrite": true
+    },
+    {
+      "type": "work-item.artifact-claim-set",
+      "domain": "work-item",
+      "schemaVersion": 1,
+      "scope": "project",
+      "sealOnWrite": true
+    },
+    {
+      "type": "work-item.artifact-claim-released",
+      "domain": "work-item",
+      "schemaVersion": 1,
+      "scope": "project",
+      "sealOnWrite": true
+    }
+  ]
+}

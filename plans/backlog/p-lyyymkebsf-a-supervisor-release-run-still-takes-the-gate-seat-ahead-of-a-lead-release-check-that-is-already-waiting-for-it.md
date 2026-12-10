@@ -1,7 +1,7 @@
 ---
 id: p-lyyymkebsf
 title: A supervisor release run still takes the gate seat ahead of a lead release check that is already waiting for it
-status: proposed
+status: done
 priority: P2
 area: supervision
 created: 2026-12-09
@@ -19,3 +19,5 @@ A release run that finds a lead release check waiting for the gate seat does not
 # Notes
 
 Remainder of p-oltzcvhioi. Planned as phase 3 of plans/261209-0854-heads-records-and-doctor: extend take_gate and the holder file in packages/run-supervisor/rust/src/head_request.rs with one waiting marker and one per-caller rule, no queue (better, not bigger).
+
+Closed by `f55cc61e6d`. Owning test: `a_release_run_waits_while_a_fresh_lead_check_waiting_marker_exists_takes_the_seat_once_it_is_gone_ignores_a_marker_older_than_the_gate_wait_and_a_check_or_rollback_ignores_the_rule` in `packages/run-supervisor/rust/tests/head_request.rs`.

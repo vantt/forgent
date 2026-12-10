@@ -32,7 +32,7 @@ use std::pin::Pin;
 
 use super::portfolio::{
     check_portfolio, format_backlog_item, generate_backlog_index, is_legacy_backlog_id,
-    is_valid_discussion_id, parse_backlog_item, parse_discussion, slugify, split_frontmatter,
+    is_valid_discussion_id, parse_discussion, read_backlog_item, slugify, split_frontmatter,
     BacklogItemFields, CheckOptions,
 };
 
@@ -603,7 +603,7 @@ fn item_of_row(
     })
     .map_err(|e| MigrateError::RowInvalid(format!("{}: {e}", row.id)))?;
     // The item must pass the contract before it is written.
-    parse_backlog_item(Path::new(&format!("{id}.md")), &content)
+    read_backlog_item(Path::new(&format!("{id}.md")), &content)
         .map_err(|e| MigrateError::RowInvalid(format!("{}: {e}", row.id)))?;
     Ok((format!("{id}-{}.md", short_slug(&title)), content))
 }
@@ -1246,7 +1246,8 @@ pub fn migrate_portfolio(request: &MigrateRequest) -> Result<MigrateReport, Migr
         )
         .map_err(|e| MigrateError::Io(e.to_string()))?;
         report.check_errors.extend(checked.errors.iter().cloned());
-        let index = generate_backlog_index(&checked.items, &checked.discussions, &checked.plans);
+        let index = generate_backlog_index(&checked.items, &checked.discussions, &checked.plans)
+            .map_err(|e| MigrateError::Io(e.to_string()))?;
         if fs::read_to_string(&index_path).ok().as_deref() != Some(index.as_str()) {
             write_atomic(&index_path, &index)?;
             report.index_written = true;
@@ -1279,7 +1280,7 @@ fn known_item_ids(
         ids.insert(id_of_stem(stem, dir));
     }
     for (name, content) in pending {
-        if let Ok(item) = parse_backlog_item(Path::new(name), content) {
+        if let Ok(item) = read_backlog_item(Path::new(name), content) {
             ids.insert(item.id);
         }
     }
@@ -1291,7 +1292,7 @@ fn id_of_stem(stem: &str, dir: &Path) -> String {
     let path = dir.join(format!("{stem}.md"));
     fs::read_to_string(&path)
         .ok()
-        .and_then(|text| parse_backlog_item(Path::new(&format!("{stem}.md")), &text).ok())
+        .and_then(|text| read_backlog_item(Path::new(&format!("{stem}.md")), &text).ok())
         .map_or_else(|| stem.to_owned(), |item| item.id)
 }
 

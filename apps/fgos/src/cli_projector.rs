@@ -249,8 +249,9 @@ pub fn project_cli_invocation(
             ContractRef::from_static("can-i.decide.request", "1.0.0"),
             Box::new(crate::wiring::can_i::project_request(args)),
         ),
-        crate::wiring::portfolio::ADD_OPERATION_ID => (
-            ContractRef::from_static("backlog.add.request", "1.0.0"),
+        crate::wiring::portfolio::READ_OPERATION_ID
+        | crate::wiring::portfolio::WRITE_OPERATION_ID => (
+            ContractRef::new(format!("{operation_id_str}.request"), "1.0.0"),
             Box::new(crate::wiring::portfolio::project_backlog_request(
                 args, root?, stdin,
             )?),
@@ -331,6 +332,12 @@ pub fn native_operation_id(
     if route_operation == crate::wiring::questions::READ_OPERATION_ID {
         let request = project_questions_request(args, std::path::PathBuf::new(), None)?;
         return Ok(request.operation_id().to_string());
+    }
+    if route_operation == crate::wiring::portfolio::READ_OPERATION_ID {
+        let call = crate::routing::Call::new(args);
+        return Ok(
+            crate::wiring::portfolio::operation_for(call.sub_word().unwrap_or("add")).to_owned(),
+        );
     }
     if route_operation == crate::wiring::supervision::SUPERVISOR_READ_OPERATION_ID
         || route_operation == crate::wiring::supervision::TICK_OPERATION_ID

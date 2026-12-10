@@ -46,7 +46,7 @@ fn native_invocation_reads_stdin(op_id: &str, cli_args: &[std::ffi::OsString]) -
                     == Some(&FlagValue::One(FlagScalar::Str("-".to_owned())))
         }
         // `backlog add --input -` carries the row on stdin.
-        "backlog.add" => {
+        "backlog.write" => {
             use fgos_host_runtime::cli_args::{FlagScalar, FlagValue};
             Call::new(cli_args).parsed().flag("input")
                 == Some(&FlagValue::One(FlagScalar::Str("-".to_owned())))
@@ -207,7 +207,8 @@ static COMPOSITION_PROVIDERS: &[ProviderDescriptor] = &[
     wiring::authority::DESCRIPTOR,
     wiring::doc_locate::LOCATE_DESCRIPTOR,
     wiring::doc_locate::INDEX_DESCRIPTOR,
-    wiring::portfolio::ADD_DESCRIPTOR,
+    wiring::portfolio::READ_DESCRIPTOR,
+    wiring::portfolio::WRITE_DESCRIPTOR,
 ];
 
 /// The legacy payload root of the running release, for the verbs that read what it ships (its skills, its scripts).
@@ -559,25 +560,30 @@ fn main() {
             active_payload_root,
         )));
     }
-    service.register_provider(Arc::new(wiring::portfolio::BacklogAddProvider::new(
-        wiring::portfolio::BacklogAddEnv {
-            // A call the request forwarder runs for a head carries the head role in its environment; the forwarder
-            // kills it after its verb budget, so it keeps the publisher's short catch-up and gets a clean
-            // merge-slot-busy instead of a kill mid-publish. A plain CLI caller waits the land door's ceiling.
-            publisher: if std::env::var_os(fgos_run_supervisor::head_request::HEAD_ROLE_ENV)
-                .is_some()
-            {
-                wiring::session_write_publish::publisher()
-            } else {
-                wiring::session_write_publish::publisher_waiting(fgos_holder_lock::BUSY_CEILING_MS)
-            },
-            near: wiring::portfolio::model_search(wiring::portfolio::RowSearch {
-                payload_root: active_payload_root,
-                model_dir: fgos_distribution::store::machine_model_root(),
-                embedder: fgos_agent_context_engine::store::EmbedderChoice::Model,
-            }),
-        },
-    )));
+    for descriptor in [
+        wiring::portfolio::READ_DESCRIPTOR,
+        wiring::portfolio::WRITE_DESCRIPTOR,
+    ] {
+        service.register_provider(Arc::new(
+            wiring::portfolio::BacklogProvider::for_descriptor(
+                descriptor,
+                wiring::portfolio::BacklogAddEnv {
+                    hold: Arc::new(|root| wiring::backlog_host::hold_write(root)),
+                    record: Arc::new(|root, row, caller| {
+                        wiring::backlog_host::record_row(root, active_payload_root, row, caller)
+                    }),
+                    near: wiring::portfolio::model_search(wiring::portfolio::RowSearch {
+                        payload_root: active_payload_root,
+                        model_dir: fgos_distribution::store::machine_model_root(),
+                        embedder: fgos_agent_context_engine::store::EmbedderChoice::Model,
+                    }),
+                },
+            )
+            .with_door(Arc::new(|root, call, caller| {
+                wiring::backlog_host::run_call(root, active_payload_root, call, caller)
+            })),
+        ));
+    }
     let tracker = service.tracker();
 
     match lane {

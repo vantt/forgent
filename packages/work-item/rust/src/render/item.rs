@@ -151,12 +151,12 @@ pub fn render_item(view: &View, id: &str, prose: &str) -> Result<RenderedItem, R
         .items
         .get(id)
         .ok_or_else(|| Refusal::new(code::UNKNOWN_ITEM).with("id", id))?;
-    Ok(render_new(item, prose))
+    render_new(item, prose)
 }
 
 /// A new item file: the frontmatter block written by `fgos-yaml-doc`, so its quoting is the crate's, then
 /// `prose` byte for byte.
-fn render_new(item: &Item, prose: &str) -> RenderedItem {
+fn render_new(item: &Item, prose: &str) -> Result<RenderedItem, Refusal> {
     let fields = item_fields(item);
     let meta: Vec<(String, YamlValue)> = ITEM_KEYS
         .iter()
@@ -172,10 +172,13 @@ fn render_new(item: &Item, prose: &str) -> RenderedItem {
             Some((key.to_string(), value))
         })
         .collect();
-    let text = write_frontmatter(meta, prose, "item.md")
-        .expect("item fields are strings, integers, booleans and lists of strings");
+    let text = write_frontmatter(meta, prose, "item.md").map_err(|e| {
+        Refusal::new("frontmatter-invalid")
+            .with("id", item.id.clone())
+            .with("detail", format!("{e:?}"))
+    })?;
     let blob_sha = blob_sha(&text);
-    RenderedItem { text, blob_sha }
+    Ok(RenderedItem { text, blob_sha })
 }
 
 /// The item file patched from the file `text` already is: each rendered key is set to the view's value (a
@@ -190,7 +193,7 @@ pub fn render_item_over(view: &View, id: &str, text: &str) -> Result<RenderedIte
         .get(id)
         .ok_or_else(|| Refusal::new(code::UNKNOWN_ITEM).with("id", id))?;
     let Some(parts) = split(text) else {
-        return Ok(render_new(item, text));
+        return render_new(item, text);
     };
     let (head, front, close, body) = (parts.head, parts.front, parts.close, parts.body);
     let wanted = item_fields(item);

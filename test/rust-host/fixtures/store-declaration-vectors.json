@@ -67,6 +67,12 @@
     {"verb":"questions","argv":["ask","--input","-"],"mutates":true,"landsWork":false,"eventStoreChild":false},
     {"verb":"questions","argv":["answer","q-1","--option","A"],"mutates":true,"landsWork":false,"eventStoreChild":false},
     {"verb":"questions","argv":["ack","q-1"],"mutates":true,"landsWork":false,"eventStoreChild":false},
-    {"verb":"questions","argv":["cancel","q-1","--reason","x"],"mutates":true,"landsWork":false,"eventStoreChild":false}
+    {"verb":"questions","argv":["cancel","q-1","--reason","x"],"mutates":true,"landsWork":false,"eventStoreChild":false},
+    {"verb":"backlog","argv":["add","--input","-"],"mutates":true,"landsWork":false,"eventStoreChild":false},
+    {"verb":"backlog","argv":["set","p-1","--status","ready"],"mutates":true,"landsWork":false,"eventStoreChild":false},
+    {"verb":"backlog","argv":["link","p-1","--parent","p-2"],"mutates":true,"landsWork":false,"eventStoreChild":false},
+    {"verb":"backlog","argv":["import","plans/backlog/p-1-x.md"],"mutates":true,"landsWork":false,"eventStoreChild":false},
+    {"verb":"backlog","argv":["show","p-1"],"mutates":false,"landsWork":false,"eventStoreChild":false},
+    {"verb":"backlog","argv":["query","ready"],"mutates":false,"landsWork":false,"eventStoreChild":false}
   ]
 }
