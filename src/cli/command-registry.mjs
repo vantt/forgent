@@ -715,8 +715,7 @@ export const COMMAND_REGISTRY = [
         parent: { type: 'string', description: 'Optional id of the item this one is a decomposed child of (lineage, not a dependency); omit to leave unset.' },
         'docs-ref': { type: 'string', description: 'Optional relative path to this item\'s docs/history/<feature>/ directory (its own CONTEXT.md/plan.md).' },
         acceptance: { type: 'string', description: 'Optional JSON-encoded array of {text, evidence} Condition-of-Satisfaction clauses (NOT comma-separated — clause text may contain commas).', multiValueFormat: 'json-array' },
-        'goal-tier': { type: 'string', description: "Optional goal tier ('mvp' or 'milestone'); omit to leave unset (not a goal)." },
-        targets: { type: 'string', description: 'Optional comma-separated list of ids this goal item considers "part of" it (an MVP\'s targets are milestone ids; a milestone\'s targets are ordinary work ids).', multiValueFormat: 'csv' },
+        targets: { type: 'string', description: 'Optional comma-separated list of ids this goal item considers "part of" it.', multiValueFormat: 'csv' },
         urgent: { type: 'string', description: 'Optional urgency level: one of low/medium/high/critical, human-entered. Omit to leave unset — the priority formula reads an absent value as medium, never stored as a default here.' },
       },
       positional: ['id'],
@@ -747,7 +746,6 @@ export const COMMAND_REGISTRY = [
         footprint: { type: 'string', description: "Comma-separated file paths the item is expected to touch." },
         targets: { type: 'string', description: "Comma-separated target ids." },
         urgent: { type: 'string', description: "Urgency: low/medium/high/critical." },
-        'goal-tier': { type: 'string', description: "Goal tier: mvp or milestone." },
         text: { type: 'string', description: 'Free-text description of the work (positional).' },
         async: { type: 'boolean', description: 'Mark as async/unattended (submitter does not stay to collaborate). Alias: --unattended.' },
         backlog: { type: 'boolean', description: 'Create the item directly at status "backlog" (an idea not yet committed to) instead of the default "todo". Promoting it to todo later is a human-only decision.' },
@@ -930,7 +928,6 @@ export const COMMAND_REGISTRY = [
         role: { type: 'string', description: "Acting role: human (default) or session." },
         duplicates: { type: 'string', description: "Comma-separated ids this item duplicates (empty string clears)." },
         'domain-fields': { type: 'string', description: "JSON-encoded object ({ [domainName]: {...} }) of domain-specific fields." },
-        'goal-tier': { type: 'string', description: "Goal tier: mvp or milestone." },
         'superseded-by': { type: 'string', description: "Id of the item that supersedes this one (empty string clears)." },
         'verify-from-children': { type: 'boolean', description: "Derive the verify command from the children items." },
         'verify-from-targets': { type: 'boolean', description: "Derive the verify command from the item targets." },
@@ -2387,7 +2384,7 @@ export const COMMAND_REGISTRY = [
   {
     name: 'rollup',
     invoke: 'fgos rollup',
-    description: "Rollup view of a root item's direct children and a goalTier item's targets: a done/total count and each member's status, counted separately per relationship.",
+    description: "Rollup view of a root item's direct children and an item's targets: a done/total count and each member's status, counted separately per relationship.",
     parameters: {
       type: 'object',
       properties: {
@@ -2645,7 +2642,7 @@ export const COMMAND_REGISTRY = [
   {
     name: 'triage',
     invoke: 'fgos triage',
-    description: 'Rank open work by blocking fan-out over the unified deps+parent graph (how many other open items it unblocks), one flat row per item with stage, goalTier, and its dependency/lineage component (componentId, componentSize, isIsolated) — declared goals (mvp, then milestone) sort first. Done/wontfix items are excluded by default; pass --all to append them after the ranked rows (each with blocks: 0, componentSize: 0 — a resolved item can never block anything). --cursor/--limit paginate the result (opaque cursor, per D5/D35): omit both to get the full array unchanged; pass either to get {items, nextCursor} instead.',
+    description: 'Rank open work by blocking fan-out over the unified deps+parent graph (how many other open items it unblocks), one flat row per item with stage and its dependency/lineage component (componentId, componentSize, isIsolated). Done/wontfix items are excluded by default; pass --all to append them after the ranked rows (each with blocks: 0, componentSize: 0 — a resolved item can never block anything). --cursor/--limit paginate the result (opaque cursor, per D5/D35): omit both to get the full array unchanged; pass either to get {items, nextCursor} instead.',
     parameters: {
       type: 'object',
       properties: {
@@ -3017,35 +3014,6 @@ export const COMMAND_REGISTRY = [
     paginated: false,
     deprecated: null,
     native: true,
-  }),
-  withSubcommands({
-    name: 'goal',
-    invoke: 'fgos goal <set|show>',
-    description: 'Persisted-focus pointer (str67-goal-directed-planning D3/D4/D6/D7): "set" points focus at an existing goalTier item; "show" (read-only) returns the current focus plus its goal-scoped ranking.',
-    subcommands: {
-      set: {
-        description: 'Point focus at an existing goalTier item; rejects a non-goal id.',
-        parameters: {
-          type: 'object',
-          properties: { id: { type: 'string', description: 'Positional: the goal item id.' } },
-          positional: ['id'],
-          required: ['id'],
-        },
-        examples: ['fgos goal set <id>'],
-      },
-      show: {
-        description: 'Read-only: the current focus plus its goal-scoped ranking, or {focus: null} when nothing is set.',
-        parameters: { type: 'object', properties: {}, required: [] },
-        examples: ['fgos goal show'],
-      },
-    },
-    examples: ['fgos goal set <id>', 'fgos goal show'],
-    touchesState: true,
-    store: 'require',
-    mutatesStore: ['set'],
-    externalEffect: false,
-    paginated: false,
-    deprecated: null,
   }),
   withSubcommands({
     name: 'agents',

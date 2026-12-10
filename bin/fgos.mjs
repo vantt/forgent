@@ -29,7 +29,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, execSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { addWork, moveWork, settleClaim, editWork, resolveParkReason, addDecision, addOutcome, recordFriction, listWork, readyWork, isDepsAndLineageReady, footprintConflicts, computedSchedule, readRawEvents, putInAwaiting, answerAwaiting, setFocus, goalFocusShow, assertAcceptanceEvidence, assertPlanEvidence, assertValidDocType, recordGateApprove, recordCall, recordCallReturn,      parseDecisionRelation, parseDecisionValidFrom, decisionTextLooksLikeSupersession, registerTopicStore, renameTopicStore, splitTopicStore, mergeTopicStore, retireTopicStore, reserveDocStore, registerDocStore, markDocRenderedStore, promoteDocStore, demoteDocStore, supersedeDocStore, retireDocStore, moveDocPathStore, attestDocStore, handoffCaptureStore } from '../src/state/store.mjs';
+import { addWork, moveWork, settleClaim, editWork, resolveParkReason, addDecision, addOutcome, recordFriction, listWork, readyWork, isDepsAndLineageReady, footprintConflicts, computedSchedule, readRawEvents, putInAwaiting, answerAwaiting, assertAcceptanceEvidence, assertPlanEvidence, assertValidDocType, recordGateApprove, recordCall, recordCallReturn,      parseDecisionRelation, parseDecisionValidFrom, decisionTextLooksLikeSupersession, registerTopicStore, renameTopicStore, splitTopicStore, mergeTopicStore, retireTopicStore, reserveDocStore, registerDocStore, markDocRenderedStore, promoteDocStore, demoteDocStore, supersedeDocStore, retireDocStore, moveDocPathStore, attestDocStore, handoffCaptureStore } from '../src/state/store.mjs';
 import { StoreError, categoryOf, withFaultClass } from '../src/util/store-error.mjs';
 import { EXIT_CODES } from '../src/cli/exit-codes.mjs';
 import { exitCodeOf } from '../src/cli/verb-exit.mjs';
@@ -660,7 +660,7 @@ function childrenOf(view, id) {
 
 // The second membership edge a rollup has to read (tsk-1ug): `targets`
 // (str67-goal-directed-planning D2, src/state/work.mjs:567-588) is the set
-// of items a goalTier milestone/MVP considers part of it. Unlike `parent`
+// of items an item considers part of it. Unlike `parent`
 // it never goes through `resolveRoot`, so each target keeps its own root
 // and merges independently onto main -- a genuinely DIFFERENT relationship
 // from a decomposed root's children, not a second way of spelling the same
@@ -791,10 +791,9 @@ function submitWork(dir, text, opts = {}) {
     docsRef: opts.docsRef,
     // Per tsk-5fs D1: same field-parity flags `add`'s own work object
     // already carries — present-or-absent shape (never default-to-[]),
-    // matching `add`'s own footprint/goalTier/targets precedent exactly.
+    // matching `add`'s own footprint/targets precedent exactly.
     parent: opts.parent,
     footprint: opts.footprint,
-    goalTier: opts.goalTier,
     targets: opts.targets,
     urgent: opts.urgent,
     // Per D8: every item entering through the public door starts at its
@@ -910,15 +909,6 @@ async function runVerb(verb, flags, positional, dir, rawArgv = process.argv.slic
         // validateWorkShape is the single source for the {text, evidence}
         // shape rule; a malformed JSON value is rejected here, before that.
         acceptance: parseAcceptanceFlag(flags.acceptance, 'add --acceptance requires a JSON-encoded array of {text, evidence} clauses.'),
-        // Per str67-goal-directed-planning D1: --goal-tier is optional, same
-        // omitted-leaves-undefined shape as --tier/--domain/--discovered-from
-        // above. A goal item is always created fresh with goalTier set at
-        // add time (never retrofitted via edit). An out-of-domain value
-        // (not mvp/milestone) passes through unrejected here — work.mjs's
-        // validateWorkShape is the single source for the GOAL_TIERS domain
-        // and rejects it as validation, so that rule is never duplicated
-        // here (same discipline as --tier/TIERS and --domain/DOMAINS).
-        goalTier: optionalField(flags['goal-tier'], "add --goal-tier requires a value ('mvp' or 'milestone'); omit --goal-tier entirely to leave unset."),
         // Per str67-goal-directed-planning D2: --targets is an optional list
         // of ids (existing or not-yet-created) this goal item considers
         // "part of" it. Same present-or-absent shape as --footprint above,
@@ -990,7 +980,6 @@ async function runVerb(verb, flags, positional, dir, rawArgv = process.argv.slic
         refs: parseListFlag(flags.refs),
         parent: optionalField(flags.parent, 'submit --parent requires a non-empty id; omit --parent entirely to leave unset.'),
         footprint: flags.footprint === undefined ? undefined : parseListFlag(flags.footprint),
-        goalTier: optionalField(flags['goal-tier'], "submit --goal-tier requires a value ('mvp' or 'milestone'); omit --goal-tier entirely to leave unset."),
         targets: flags.targets === undefined ? undefined : parseListFlag(flags.targets),
         urgent: optionalField(flags.urgent, "submit --urgent requires a value ('low'/'medium'/'high'/'critical'); omit --urgent entirely to leave unset."),
       };
@@ -3224,10 +3213,6 @@ async function runVerb(verb, flags, positional, dir, rawArgv = process.argv.slic
       return paginateVerbResult(rankImpact(listWork(dir), { includeDone: Boolean(flags.all) }), flags, 'triage-v1', 'triage');
     }
 
-    // Persisted-focus CLI surface (str67-goal-directed-planning D3/D4/D6/D7):
-    // reads/writes go through the setFocus/goalFocusShow facades only, never
-    // graph-metrics.mjs directly. Only `set`/`show` exist here — `clear`/
-    // `list` are explicitly deferred (CONTEXT.md Deferred Ideas).
     // Head sessions: a thin arm over the use cases that own the behaviour. Exit codes: a malformed argument is
     // validation (4), a refusal or a request that did not start anything is precondition (2), a rotation already
     // running is conflict (3).
@@ -3340,21 +3325,6 @@ async function runVerb(verb, flags, positional, dir, rawArgv = process.argv.slic
       } catch (err) {
         throw new StoreError(HEAD_ARGUMENT_CODES.has(err?.code) ? 'validation' : 'precondition', `${err?.code ?? 'internal'}: ${String(err?.message ?? err).slice(0, 500)}`);
       }
-    }
-
-    case 'goal': {
-      const sub = requireField(positional[0], 'goal requires a sub-verb: fgos goal <set|show> ...');
-      if (sub === 'set') {
-        const id = requireField(positional[1], 'goal set requires an id: fgos goal set <id>');
-        const { view } = setFocus(dir, { id });
-        // Explicit projection, not a spread: decouples the public envelope
-        // from setFocus's internal {event, view} return shape.
-        return { focus: view.focus };
-      }
-      if (sub === 'show') {
-        return goalFocusShow(dir);
-      }
-      throw new StoreError('validation', `unknown goal sub-verb "${sub}". Usage: fgos goal <set|show> ...`);
     }
 
     case 'unclaim': {

@@ -12,7 +12,6 @@ import {
   addAdHocWorktree,
   addBareOrigin,
   addDiscovery,
-  addGoalItem,
   addOk,
   addOutcome,
   addWork,
@@ -99,69 +98,16 @@ test('list prints the current view as parseable envelope data, exit 0', () => {
 });
 
 
-test('goal set on a real goal item succeeds, exit 0, and a following goal show reflects it', () => {
-  const cwd = tmpCwdFromTemplate();
-  addGoalItem(cwd, 'goal-target-1');
-  const setResult = run(cwd, ['goal', 'set', 'goal-target-1']);
-  assert.equal(setResult.status, 0);
-  assert.equal(envelopeData(setResult.stdout).focus, 'goal-target-1');
-
-  const showResult = run(cwd, ['goal', 'show']);
-  assert.equal(showResult.status, 0);
-  assert.equal(envelopeData(showResult.stdout).focus, 'goal-target-1');
-});
-
-
-test('goal set on a non-existent id is rejected as validation, exit 4, no event written', () => {
+test('goal is retired: the verb is unknown and nothing is written (the goal list lives behind fgos backlog query goal|goals)', () => {
   const cwd = tmpCwdFromTemplate();
   const before = eventLines(cwd).length;
-  const result = run(cwd, ['goal', 'set', 'does-not-exist']);
-  assert.equal(result.status, 4);
+  for (const args of [['goal', 'show'], ['goal', 'set', 'any-id']]) {
+    const result = run(cwd, args);
+    assert.equal(result.status, 4);
+    assert.equal(result.stdout, '');
+    assert.match(result.stderr, /unknown verb "goal"/);
+  }
   assert.equal(eventLines(cwd).length, before);
-});
-
-
-test('goal set on an existing item without goalTier is rejected as validation, exit 4, no event written', () => {
-  const cwd = tmpCwdFromTemplate();
-  addOk(cwd, 'non-goal-item');
-  const before = eventLines(cwd).length;
-  const result = run(cwd, ['goal', 'set', 'non-goal-item']);
-  assert.equal(result.status, 4);
-  assert.equal(eventLines(cwd).length, before);
-});
-
-
-test('goal show with no focus ever set returns focus: null, exit 0, not an error', () => {
-  const cwd = tmpCwdFromTemplate();
-  const result = run(cwd, ['goal', 'show']);
-  assert.equal(result.status, 0);
-  assert.equal(envelopeData(result.stdout).focus, null);
-});
-
-
-test('goal show after a successful set returns the focus id plus goal-scoped ranking data', () => {
-  const cwd = tmpCwdFromTemplate();
-  addGoalItem(cwd, 'goal-target-2');
-  run(cwd, ['goal', 'set', 'goal-target-2']);
-  const data = envelopeData(run(cwd, ['goal', 'show']).stdout);
-  assert.equal(data.focus, 'goal-target-2');
-  assert.ok('criticalPath' in data);
-  assert.ok('topUnblock' in data);
-});
-
-
-test('goal focus is not auto-cleared when the focused item reaches status done', () => {
-  const cwd = tmpCwdFromTemplate();
-  addGoalItem(cwd, 'goal-target-done');
-  run(cwd, ['goal', 'set', 'goal-target-done']);
-  run(cwd, ['move', 'goal-target-done', '--to', 'doing']);
-  run(cwd, ['move', 'goal-target-done', '--to', 'awaiting-approval', '--skip-return-guard', "test fixture setup, not exercising return's own guard"]);
-  const moveResult = toDoneViaChain(cwd, 'goal-target-done');
-  assert.equal(moveResult.status, 0);
-  assert.equal(stateView(cwd).work['goal-target-done'].status, 'done');
-
-  const data = envelopeData(run(cwd, ['goal', 'show']).stdout);
-  assert.equal(data.focus, 'goal-target-done');
 });
 
 

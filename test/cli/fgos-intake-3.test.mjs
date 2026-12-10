@@ -12,7 +12,6 @@ import {
   addAdHocWorktree,
   addBareOrigin,
   addDiscovery,
-  addGoalItem,
   addOk,
   addViaCli,
   addOutcome,
@@ -216,27 +215,25 @@ test('add --discovered-from persists discoveredFrom on the new item, exit 0', ()
 });
 
 
-// --- str67-goal-directed-planning D1/D2: --goal-tier and --targets on `add` ---
+// --- str67-goal-directed-planning D1/D2: --targets on `add` ---
 
-test('add without --goal-tier/--targets leaves both fields unset, exit 0', () => {
+test('add without --targets leaves the field unset, exit 0', () => {
   const cwd = tmpCwdFromTemplate();
   const result = addViaCli(cwd, 'no-goal-item');
   assert.equal(result.status, 0);
-  assert.equal(stateView(cwd).work['no-goal-item'].goalTier, undefined);
   assert.equal(stateView(cwd).work['no-goal-item'].targets, undefined);
 });
 
 
-test('add --goal-tier mvp --targets a,b persists both fields, exit 0', () => {
+test('add --targets a,b persists the field, exit 0', () => {
   const cwd = tmpCwdFromTemplate();
   const result = run(cwd, [
     'add', 'goal-item',
     '--title', 'T', '--kind', 'task', '--risk', 'light', '--verify', 'x',
-    '--goal-tier', 'mvp', '--targets', 'a,b', '--description', 'tsk-535 fixture description.',
+    '--targets', 'a,b', '--description', 'tsk-535 fixture description.',
   ]);
   assert.equal(result.status, 0);
   const item = stateView(cwd).work['goal-item'];
-  assert.equal(item.goalTier, 'mvp');
   assert.deepEqual(item.targets, ['a', 'b']);
 });
 
