@@ -560,6 +560,7 @@ dependencies = [
  "fgos-write-scope",
  "fgos-yaml-doc",
  "libc",
+ "pkm-core",
  "serde",
  "serde_json",
  "sha2",

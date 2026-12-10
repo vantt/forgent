@@ -282,3 +282,5 @@ Commands (sandbox ran all of them):
 - `cargo test -p fgos-holder-lock`: ok (all suites pass).
 - `node scripts/run-tests.mjs test/holder-lock/registry-contract.test.mjs`: 22 pass, 1 fail (schema owner enum, see above).
 - `cargo fmt --all -- --check`: clean.
+
+Unit 9: added "work-item" to the lock-registry schema owner enum; Cargo.lock pkm-core line kept. registry-contract.test.mjs 23/23 pass; cargo test -p fgos-holder-lock all pass (no failures).
