@@ -72,7 +72,7 @@ Area rows from the model: one row per area listing its top-level components. Spe
 | `session-host` | `session-host`, `session-rotation` | Authority for placing an agent session, worker or head: start, alive, front, retire.; Session handoff and rotation mechanics across session boundaries. | `docs/platform/session-host/spec.md` |
 | `supervision` | `supervision` | Coordinates the plans of a project with no person sitting by. | `docs/platform/supervision/spec.md` |
 | `terminal-control` | `terminal-control` | Foundation component for terminal multiplexer pane allocation and key addressing. | `docs/platform/terminal-control/spec.md` |
-| `work-state` | `learning-docs-registry`, `work-state` | Retrospective knowledge capture, doc registry, Diataxis index, and evolve signals.; Domain-agnostic work-unit lifecycle, status board, claim/return, and human gates. | `docs/platform/work-state/contracts/knowledge-registry.md`, `docs/platform/work-state/spec.md` |
+| `work-state` | `learning-docs-registry`, `work-item` | Retrospective knowledge capture, doc registry, Diataxis index, and evolve signals.; The domain-agnostic work item record: identity, structured facts in the Event Store, the `fgos backlog` door, the view and its queries, and the status and stage design. | `docs/platform/work-state/contracts/knowledge-registry.md`, `docs/platform/work-state/spec.md` |
 | `workflow` | `workflow` | Workflow guide schema, case ledger, reservations, admission, and worktree binding. | `docs/platform/workflow/spec.md` |
 | `write-scope` | `write-scope` | Authority for what a declared path scope means and whether two scopes overlap. | `docs/platform/write-scope/spec.md` |
 | `yaml-document` | `yaml-document` | Lossless reading, editing, and merging of YAML documents with positions. | `docs/platform/yaml-document/spec.md` |
@@ -255,13 +255,13 @@ Ownership rows across every area: each thing a component declares it owns, with 
 | the land door that merges a plan branch through the git and lock ports | `supervision` | `docs/platform/supervision/spec.md` |
 | terminal pane allocation and lifecycle | `terminal-control` | `docs/platform/terminal-control/spec.md` |
 | multiplexer driver port | `terminal-control` | `docs/platform/terminal-control/spec.md` |
-| work item identity, status, and stage | `work-state` | `docs/platform/work-state/spec.md` |
-| claim and return lifecycle | `work-state` | `docs/platform/work-state/spec.md` |
-| lifecycle event truth | `work-state` | `docs/platform/work-state/spec.md` |
-| related refs, context refs, document refs | `work-state` | `docs/platform/work-state/spec.md` |
-| questions, human gates | `work-state` | `docs/platform/work-state/spec.md` |
-| lifecycle verbs | `work-state` | `docs/platform/work-state/spec.md` |
-| domain-agnostic Work event truth | `work-state` | `docs/platform/work-state/spec.md` |
+| work item identity, status, and stage | `work-item` | `docs/platform/work-state/spec.md` |
+| claim and return lifecycle | `work-item` | `docs/platform/work-state/spec.md` |
+| lifecycle event truth | `work-item` | `docs/platform/work-state/spec.md` |
+| related refs, context refs, document refs | `work-item` | `docs/platform/work-state/spec.md` |
+| questions, human gates | `work-item` | `docs/platform/work-state/spec.md` |
+| lifecycle verbs | `work-item` | `docs/platform/work-state/spec.md` |
+| domain-agnostic Work event truth | `work-item` | `docs/platform/work-state/spec.md` |
 | workflow guide and case ledger | `workflow` | `docs/platform/workflow/spec.md` |
 | admission port implementation | `workflow` | `docs/platform/workflow/spec.md` |
 | reservations and route events | `workflow` | `docs/platform/workflow/spec.md` |

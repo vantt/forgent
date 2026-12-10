@@ -453,6 +453,10 @@ fn a_cached_fold_skips_the_signature_checks_that_held_and_still_catches_a_re_key
     );
     let cold_time = started.elapsed();
     assert_eq!(cold.len(), 12);
+    assert!(
+        cold.learned_new_checks(),
+        "a fold with no cache checked signatures"
+    );
 
     let path = shared::cache_path(&viewer);
     shared::write_cache(&path, &cold.cache()).unwrap();
@@ -468,6 +472,10 @@ fn a_cached_fold_skips_the_signature_checks_that_held_and_still_catches_a_re_key
         Some(&cache),
     );
     let warm_time = started.elapsed();
+    assert!(
+        !warm.learned_new_checks(),
+        "a fold the cache fully covers checks nothing, so there is nothing to keep"
+    );
     assert_eq!(
         warm.cache(),
         cold.cache(),

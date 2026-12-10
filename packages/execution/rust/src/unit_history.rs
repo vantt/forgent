@@ -68,6 +68,8 @@ pub struct SettledAttempt {
     pub run_name: String,
     pub run_result: Value,
     pub outcome: &'static str,
+    /// The run this one superseded, as the run's own `run.json` records it (`supersedesRunId`); `None` for a first run.
+    pub supersedes_run_id: Option<String>,
 }
 
 /// A seat's round: every settled attempt, and the final one the history stands on.
@@ -188,6 +190,13 @@ pub fn read_seat_directory(unit_dir: &Path, seat_id: &str) -> std::io::Result<Ve
                         fallback_no,
                         run_name: run_name.clone(),
                         outcome: outcome_of_run_result(&run_result),
+                        supersedes_run_id: read_json(&runs_dir.join(run_name).join("run.json"))
+                            .and_then(|r| {
+                                r.get("supersedesRunId")
+                                    .and_then(Value::as_str)
+                                    .filter(|id| !id.is_empty())
+                                    .map(str::to_string)
+                            }),
                         run_result,
                     }
                 });

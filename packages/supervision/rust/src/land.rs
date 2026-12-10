@@ -716,7 +716,74 @@ fn free_retained_candidates(ports: &LandPorts<'_>) -> Option<String> {
             }
         }
     }
+    free_orphaned_candidate_targets(ports.repo.trusted_main_root());
     (!parts.is_empty()).then(|| parts.join("; "))
+}
+
+/// Directory under the land target that holds one Cargo target per candidate checkout.
+const CANDIDATE_TARGETS: &str = "candidates";
+/// File in a candidate's target that names the checkout it was built for.
+const CANDIDATE_TARGET_OWNER: &str = ".candidate-worktree";
+
+/// The one place that chooses the Cargo target a land command builds into: one target per candidate checkout,
+/// under the land target (so the disk trim and listing already see it), so a candidate never finds build
+/// output another candidate left newer than its own sources. A caller that names its own target keeps it
+/// (the command line only exports this one when `CARGO_TARGET_DIR` is empty).
+fn candidate_cargo_target(main: &Path, candidate: &Path) -> PathBuf {
+    let root = main.join(LAND_CARGO_TARGET);
+    let Some(name) = candidate.file_name() else {
+        return root;
+    };
+    // A paths land gates in the main checkout itself, which is no candidate; it keeps the land target.
+    if candidate == main {
+        return root;
+    }
+    let target = root.join(CANDIDATE_TARGETS).join(name);
+    if std::fs::create_dir_all(&target).is_ok() {
+        write_candidate_owner_once(&target, candidate);
+    }
+    target
+}
+
+/// Name the checkout a candidate target was built for, once: an existing owner file is never rewritten, and the
+/// file appears whole (written beside it, then renamed) so a reader never sees it empty or partial.
+fn write_candidate_owner_once(target: &Path, candidate: &Path) {
+    use std::os::unix::ffi::OsStrExt;
+    let owner = target.join(CANDIDATE_TARGET_OWNER);
+    if owner.exists() {
+        return;
+    }
+    let temp = target.join(format!("{CANDIDATE_TARGET_OWNER}.{}", std::process::id()));
+    let written = std::fs::write(&temp, candidate.as_os_str().as_bytes())
+        .and_then(|()| std::fs::rename(&temp, &owner));
+    if written.is_err() {
+        let _ = std::fs::remove_file(&temp);
+    }
+}
+
+/// Remove the Cargo target of every candidate whose checkout is gone, best-effort. An owner that is missing,
+/// empty or unreadable is unknown and keeps its directory; so does a checkout whose existence cannot be decided
+/// (only `Ok(false)` from `try_exists` means gone). A directory with no owner file stays until it is removed by
+/// hand or by a later change: the disk trim never reaches inside `candidates/<name>`.
+fn free_orphaned_candidate_targets(main: &Path) {
+    use std::os::unix::ffi::OsStrExt;
+    let dir = main.join(LAND_CARGO_TARGET).join(CANDIDATE_TARGETS);
+    let Ok(entries) = std::fs::read_dir(&dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let target = entry.path();
+        let Ok(owner) = std::fs::read(target.join(CANDIDATE_TARGET_OWNER)) else {
+            continue;
+        };
+        if owner.is_empty() {
+            continue;
+        }
+        let checkout = Path::new(std::ffi::OsStr::from_bytes(&owner));
+        if matches!(checkout.try_exists(), Ok(false)) {
+            let _ = std::fs::remove_dir_all(&target);
+        }
+    }
 }
 
 /// Remove any worktree that had the landed branch checked out, or record why it was kept.
@@ -1798,12 +1865,10 @@ impl Lander<'_> {
             Ok(file)
         };
         let file = open().map_err(|e| refuse(code, format!("{shown}: output log: {e}")))?;
-        // Every land builds against one Cargo target that outlives its candidate checkout, so the crates it
-        // already built are not built again; a caller that names its own target keeps it.
-        let shared = self.ports.repo.trusted_main_root().join(LAND_CARGO_TARGET);
+        let target = candidate_cargo_target(self.ports.repo.trusted_main_root(), cwd);
         let run = format!(
             "[ -n \"$CARGO_TARGET_DIR\" ] || export CARGO_TARGET_DIR={}; {command}",
-            shell_quote(&shared.to_string_lossy())
+            shell_quote(&target.to_string_lossy())
         );
         let ok = self
             .ports
@@ -2715,7 +2780,8 @@ impl Lander<'_> {
     }
 
     /// Run the regeneration command in the candidate worktree. `Some(files)` when a regenerated file
-    /// differs from the candidate's committed bytes; the worktree is restored to the committed bytes.
+    /// differs from the candidate's committed bytes, and then holds only the files whose bytes differ; the
+    /// worktree is restored to the committed bytes.
     fn regenerate(
         &self,
         candidate: &LandCandidate,
@@ -2762,6 +2828,10 @@ impl Lander<'_> {
                 let committed = self.blob_at(&candidate.candidate, file)?;
                 if now != committed {
                     differs = true;
+                    regenerated.push(LandFile {
+                        path: file.clone(),
+                        bytes: now,
+                    });
                     // Leave the candidate as committed so a later publish sees a clean tree.
                     let restored = match &committed {
                         Some(bytes) => {
@@ -2781,10 +2851,6 @@ impl Lander<'_> {
                     restored
                         .map_err(|e| refuse("land-regenerate-failed", format!("{file}: {e}")))?;
                 }
-                regenerated.push(LandFile {
-                    path: file.clone(),
-                    bytes: now,
-                });
             }
             return Ok(differs.then_some(regenerated));
         }
@@ -2846,6 +2912,10 @@ impl Lander<'_> {
             let committed = self.blob_at(&candidate.candidate, &file)?;
             if now != committed {
                 differs = true;
+                regenerated.push(LandFile {
+                    path: file.clone(),
+                    bytes: now,
+                });
                 // Leave the candidate as committed so a later publish sees a clean tree.
                 let restored = match &committed {
                     Some(bytes) => {
@@ -2864,10 +2934,6 @@ impl Lander<'_> {
                 };
                 restored.map_err(|e| refuse("land-regenerate-failed", format!("{file}: {e}")))?;
             }
-            regenerated.push(LandFile {
-                path: file,
-                bytes: now,
-            });
         }
         Ok(differs.then_some(regenerated))
     }
@@ -3384,16 +3450,6 @@ impl Lander<'_> {
         }
         let named = writes.clone();
         writes.extend(extra.into_iter().filter(|d| !named.contains(d)));
-        match self.leftover_reports(paths, &tip, held) {
-            Ok(leftovers) => {
-                let fresh: Vec<String> = leftovers
-                    .into_iter()
-                    .filter(|d| !writes.contains(d))
-                    .collect();
-                writes.extend(fresh);
-            }
-            Err(refusal) => return Err(door.restore_into(refusal)),
-        }
         let kept = Cell::new(false);
         let attempt = self.paths_commit(
             command,
@@ -3418,70 +3474,6 @@ impl Lander<'_> {
                 Some(note) => Err(refuse("land-backlog-restore-failed", note)),
             },
         }
-    }
-
-    /// Every untracked file under `plans/<dir>/reports/` of each plan this land turns `done` (its `plan.md`
-    /// is in `paths` and was not done at the target tip), so the plan's patches and handoffs land with it
-    /// instead of staying behind. Files anywhere else, and tracked files, are left alone; nothing is removed.
-    fn leftover_reports<'h>(
-        &self,
-        paths: &[String],
-        tip: &Oid,
-        held: &dyn Fn() -> Held<'h>,
-    ) -> Result<Vec<String>, LandRefusal> {
-        let root = self.ports.repo.trusted_main_root();
-        let scope = fgos_write_scope::canonicalize_all(paths)
-            .map_err(|e| refuse("land-request-invalid", e.to_string()))?;
-        let unreadable = |e: std::io::Error| refuse("land-plan-unreadable", e.to_string());
-        let Ok(entries) = std::fs::read_dir(root.join("plans")) else {
-            return Ok(Vec::new());
-        };
-        let mut prefixes = Vec::new();
-        for entry in entries {
-            let name = entry
-                .map_err(unreadable)?
-                .file_name()
-                .to_string_lossy()
-                .into_owned();
-            let file = format!("plans/{name}/plan.md");
-            if !root.join(&file).is_file()
-                || !fgos_write_scope::matches(file.as_bytes(), &scope)
-                    .map_err(|e| refuse("land-request-invalid", e.to_string()))?
-            {
-                continue;
-            }
-            let bytes = std::fs::read(root.join(&file))
-                .map_err(|e| refuse("land-plan-unreadable", format!("{file}: {e}")))?;
-            if status_in(&file, &bytes).as_deref() != Some("done") {
-                continue;
-            }
-            if self
-                .blob_at(tip.as_str(), &file)?
-                .is_some_and(|before| status_in(&file, &before).as_deref() == Some("done"))
-            {
-                continue;
-            }
-            prefixes.push(format!("plans/{name}/reports/"));
-        }
-        if prefixes.is_empty() {
-            return Ok(Vec::new());
-        }
-        let p = self.ports;
-        let baseline = p
-            .git
-            .preflight_commit(p.repo, held()?, None)
-            .map_err(from_git)?;
-        let mut out = Vec::new();
-        for (changed, _) in &baseline.dirty {
-            if prefixes
-                .iter()
-                .any(|prefix| changed.starts_with(prefix.as_str()))
-                && self.blob_at(tip.as_str(), changed)?.is_none()
-            {
-                out.push(changed.clone());
-            }
-        }
-        Ok(out)
     }
 
     /// A paths land that names a plan's `plan.md` writes that plan's pending widens into it in the main

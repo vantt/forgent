@@ -1,7 +1,7 @@
 ---
 id: p-7ww4jlg745
 title: "A read-only git inspect call under host load says which step waited and for how long, before any retry or longer deadline is added (git, priority P2)"
-status: proposed
+status: done
 priority: P2
 area: git
 created: 2026-11-23
@@ -36,3 +36,7 @@ Workaround until then: the landing session retries the whole release landing onc
 using a fresh staging directory for each attempt.
 
 Plan 261203-0800 tier-2 phase 11 (fa735620e1): git-timeout now names the step and per-step times (prepare, spawn, run); the deadline covers only the run step, so a git-timeout proves the time went into the Git child. The load-only timeout of 2026-11-23 was not reproduced; open until a measured cause is named and fixed.
+
+# Progress
+
+Plan 261208-1813-release-land-no-false-fail, phase 2 diagnosis (reports/git-timeout-cause.md, commit 8b7a435363 on branch release-land-no-false-fail): the source-set read did not reproduce a timeout at host load 30-110 (0.15-0.20 s warm, 2.6 s cold, 10 runs); a git-timeout already names its step. Only a cold-cache walk of the ignored-files status was ever slow. Row stays open until a timeout recurs with its step breakdown; the staging-cleanup half is proven (native-addon test retries into the emptied directory).

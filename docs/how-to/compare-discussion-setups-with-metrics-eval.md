@@ -7,7 +7,7 @@ protocol or provider generally superior. One judge and one question are
 labels and repeat judging before drawing a general conclusion.
 
 Contract owners:
-[`observe.eval.v1`](../../packages/observe/contracts/observe.eval.v1.json),
+[`eval-kinds.json`](../../packages/observe/rust/eval-kinds.json),
 [`eval_journal`](../../packages/observe/rust/src/eval_journal.rs), and
 [`metrics eval`](../../packages/observe/rust/src/metrics_cli/eval.rs).
 Use [discussion-quality.v1](../reference/discussion-quality-rubric.md) without

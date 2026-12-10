@@ -1,0 +1,16 @@
+[package]
+name = "fgos-work-item"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+fgos-graph = { path = "../../graph/rust" }
+fgos-yaml-doc = { path = "../../yaml-doc/rust" }
+regex = { version = "=1.13.1", default-features = false, features = ["std"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+[[bench]]
+name = "query"
+harness = false

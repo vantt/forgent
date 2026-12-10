@@ -126,7 +126,7 @@
   "backlog": {
     "selector": "backlog",
     "route_kind": "native",
-    "operation_id": "backlog.add",
+    "operation_id": "backlog.read",
     "owner_path": "apps/fgos",
     "compatibility_tests": [
       "test/rust-host/command-routes.test.mjs"
@@ -138,9 +138,64 @@
         "json",
         "help",
         "input"
+      ],
+      "import": [
+        "dir",
+        "json",
+        "help",
+        "base",
+        "key"
+      ],
+      "link": [
+        "dir",
+        "json",
+        "help",
+        "base",
+        "key",
+        "source",
+        "depends-on",
+        "discovered-from",
+        "parent",
+        "merged-into",
+        "remove"
+      ],
+      "query": [
+        "dir",
+        "json",
+        "help"
+      ],
+      "set": [
+        "dir",
+        "json",
+        "help",
+        "base",
+        "key",
+        "status",
+        "reason",
+        "lifts",
+        "layer-c",
+        "work-type",
+        "ceiling",
+        "goal-rank",
+        "reviewed",
+        "active",
+        "inactive",
+        "not-before",
+        "waiting-on"
+      ],
+      "show": [
+        "dir",
+        "json",
+        "help"
       ]
     },
-    "store": "none"
+    "store": "open",
+    "mutates_store": [
+      "add",
+      "set",
+      "link",
+      "import"
+    ]
   },
   "can-i": {
     "selector": "can-i",
@@ -654,6 +709,11 @@
     ],
     "subcommands": true,
     "subcommand_flags": {
+      "check": [
+        "dir",
+        "json",
+        "help"
+      ],
       "classes": [
         "dir",
         "json",

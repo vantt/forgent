@@ -561,56 +561,19 @@ mod tests {
     }
 
     #[test]
-    fn a_flag_value_in_the_message_keeps_only_its_length() {
-        let argv =
-            |tokens: &[&str]| -> Vec<String> { tokens.iter().map(|t| t.to_string()).collect() };
-        let cases: [(&[&str], &str, &str); 9] = [
-            (
-                &["list", "--key=secret"],
-                "unknown flag --key=secret for verb list",
-                "unknown flag --key=<6> for verb list",
-            ),
-            (
-                &["list", "--key=secret"],
-                "unknown flag \"--key=secret\".",
-                "unknown flag \"--key=<6>\".",
-            ),
-            (&["list", "--dir"], "bad --dir", "bad --dir"),
-            (&["list", "a=b"], "a=b is not a flag", "<3> is not a flag"),
-            (
-                &["list", "--k=v"],
-                "  spaced\t--k=v  ",
-                "  spaced\t--k=<1>  ",
-            ),
-            (
-                &["list", "--token=abc def ghi"],
-                "unknown flag \"--token=abc def ghi\"",
-                "unknown flag \"--token=<11>\"",
-            ),
-            (
-                &["list", "--api_key=XYZ123"],
-                "unknown flag --api_key=XYZ123",
-                "unknown flag <16>",
-            ),
-            (
-                &["list", "--=XYZ123"],
-                "unknown flag --=XYZ123",
-                "unknown flag <9>",
-            ),
-            (
-                &[
-                    "list",
-                    "--aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa=XYZ123",
-                ],
-                "unknown flag --aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa=XYZ123",
-                "unknown flag <56>",
-            ),
-        ];
-        for (tokens, message, expected) in cases {
+    fn message_redaction_follows_the_shared_vectors() {
+        for row in vectors()["messageRedaction"].as_array().unwrap() {
+            let argv: Vec<String> = row["argv"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|t| t.as_str().unwrap().to_owned())
+                .collect();
             assert_eq!(
-                redact_message(message, &argv(tokens), None),
-                expected,
-                "{message}"
+                redact_message(row["message"].as_str().unwrap(), &argv, None),
+                row["expectedMessage"].as_str().unwrap(),
+                "{}",
+                row["name"]
             );
         }
     }

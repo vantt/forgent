@@ -1,7 +1,7 @@
 ---
 id: p-dy7wrhz5vr
 title: A resume or reopen is not marked on the attempt it re-runs, so retry share cannot be measured
-status: proposed
+status: done
 priority: P2
 area: observe
 created: 2026-12-08
@@ -19,3 +19,5 @@ An attempt that re-runs earlier work (resume, reopen, retry) says so and names t
 # Notes
 
 Source: `plans/261208-1153-p1-stability-and-ci-group2/reports/council-instability.md`, gaps list. Follow-on of p-24dxhwq7zr. Owning component: observe / run attempt record.
+
+Closed by `2fc660b6eb` (plan 261209-0854-heads-records-and-doctor, phase 1): an attempt that re-runs a predecessor carries the mark and names it, and `council-retry-share` counts it. Only `resume` has a real re-run path; `reopen` and `retry` were named non-goals and are not marked.

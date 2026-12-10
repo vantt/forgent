@@ -1,0 +1,65 @@
+{
+  "contract": { "id": "work-item-vocabulary", "version": 2 },
+  "note": "Platform vocabulary of the work item. clarify belongs to intake and is never stored, so it is not a root stage.",
+  "rootStages": ["init", "discover", "exploring", "plan", "execute", "retrospective", "cleanup"],
+  "itemLevels": ["initiative", "phase"],
+  "priorities": ["P0", "P1", "P2", "P3"],
+  "bodySections": ["Why", "Done when", "Notes"],
+  "linkRelations": ["source", "dependsOn", "discoveredFrom", "parent", "mergedInto"],
+  "statusCategories": ["backlog", "todo", "in-progress", "review", "completed", "canceled"],
+  "layerAStatuses": {
+    "backlog": { "category": "backlog", "derived": false },
+    "todo": { "category": "todo", "derived": false },
+    "doing": { "category": "in-progress", "derived": true },
+    "awaiting-human": { "category": "in-progress", "derived": false },
+    "awaiting-approval": { "category": "review", "derived": false },
+    "blocked": { "category": "in-progress", "derived": false },
+    "paused": { "category": "in-progress", "derived": false },
+    "wontfix": { "category": "canceled", "derived": false },
+    "delivered": { "category": "completed", "derived": false },
+    "done": { "category": "completed", "derived": false }
+  },
+  "transitionConditions": ["holder-only", "reason-required", "person-only", "after-last-stage"],
+  "transitions": [
+    { "from": "backlog", "to": "todo" },
+    { "from": "backlog", "to": "wontfix" },
+    { "from": "todo", "to": "awaiting-human" },
+    { "from": "todo", "to": "awaiting-approval" },
+    { "from": "todo", "to": "blocked" },
+    { "from": "todo", "to": "paused" },
+    { "from": "todo", "to": "wontfix" },
+    { "from": "todo", "to": "delivered", "condition": "holder-only" },
+    { "from": "awaiting-human", "to": "todo" },
+    { "from": "awaiting-human", "to": "paused" },
+    { "from": "awaiting-human", "to": "wontfix" },
+    { "from": "awaiting-approval", "to": "delivered" },
+    { "from": "awaiting-approval", "to": "todo", "condition": "reason-required" },
+    { "from": "awaiting-approval", "to": "blocked", "condition": "reason-required" },
+    { "from": "awaiting-approval", "to": "paused" },
+    { "from": "blocked", "to": "todo" },
+    { "from": "blocked", "to": "awaiting-approval" },
+    { "from": "blocked", "to": "paused" },
+    { "from": "blocked", "to": "wontfix" },
+    { "from": "paused", "to": "todo", "condition": "person-only" },
+    { "from": "paused", "to": "wontfix", "condition": "person-only" },
+    { "from": "delivered", "to": "done", "condition": "after-last-stage" }
+  ],
+  "artifacts": {
+    "plan": {
+      "addressFormat": "plan:<dir>",
+      "addressPattern": "^plan:[A-Za-z0-9._-]+$",
+      "statuses": ["draft", "ready", "running", "done", "withdrawn"]
+    },
+    "phase": {
+      "addressFormat": "plan:<dir>#phase-<id>",
+      "addressPattern": "^plan:[A-Za-z0-9._-]+#phase-[A-Za-z0-9._-]+$",
+      "statuses": ["draft", "ready", "running", "done", "withdrawn", "parked"],
+      "parkedRequires": ["reason", "lifts"]
+    },
+    "discussion": {
+      "addressFormat": "discussion:<ds-id>",
+      "addressPattern": "^discussion:[A-Za-z0-9._-]+$",
+      "statuses": ["open", "paused", "settled"]
+    }
+  }
+}

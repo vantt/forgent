@@ -406,6 +406,15 @@ fn refresh_cache(
     Ok(view)
 }
 
+/// A read that had to check signatures the cache did not hold keeps the unfiltered view, so the next read does not
+/// pay for them again. Best effort: a tree that cannot be written, or a concurrent writer, never fails the read
+/// (the write is atomic, the last one wins, and the cache is only ever a copy of what the store says).
+fn keep_new_checks(main_root: &Path, view: &SharedView) {
+    if view.learned_new_checks() {
+        let _ = shared::write_cache(&shared::cache_path(main_root), &view.cache());
+    }
+}
+
 /// The other machines' sessions of the clone's project, folded from its log;
 /// `None` when there is nothing to ask (no door, no project id, no migrated
 /// store) or the log cannot be read (one stderr line says why).
@@ -424,6 +433,7 @@ fn remote_view(
             return Ok(None);
         };
         let mut view = shared::read_view(root, &main_root, log.as_ref())?;
+        keep_new_checks(&main_root, &view);
         view.retain_project(&project.id);
         Ok(Some(view))
     };

@@ -1,5 +1,7 @@
 # Phase 8: Hold this repository's outside text, label it, integrate and gate
 
+Parked: owner answer q-bymeisyqf3, this plan is run by fg-server, not fg-server2, so its lead here was stopped; lifts: secretary
+
 Capability: `code:test`. Wave 5, after phases 1-7.
 
 ## Inputs

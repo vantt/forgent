@@ -18,3 +18,5 @@ M
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+Update (plan 261209-0854-heads-records-and-doctor, phase 5): the odd statuses were mapped by `186371db02`, and front matter was repaired in `40bb595cca` and `9a507f8470`; `plan-contract-check --all` now fails one plan. What remains is body gaps and owner choices, listed with a proposed disposition each in that plan's `reports/closing.md`: the two drafts `261118-1117-external-ui-integration-multica` and `261124-1026-harden-next-round`, and the platform program board `261017-1313-fgos-platform-program-board`. Stays proposed until the owner decides them.

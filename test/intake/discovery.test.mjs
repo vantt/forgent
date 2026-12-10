@@ -400,17 +400,16 @@ test('resolveDiscovery DOES record a clarify-pass settlement for a clear verdict
 
 test('resolveDiscovery keeps park-in-place for an unclear verdict outside discovery (tsk-30v D6: scoped to discovery only, using the triage domain-agnostic fixture)', () => {
   const storeDir = tmpStoreDir();
-  // triage domain's own Clarify-mapped stage is literally named 'triage'
-  // (stepMap.triage = 'Clarify', domain-registry.mjs) -- matches the
-  // existing domain-agnostic test's own fixture shape (line ~308 above).
-  addWork(storeDir, sampleWork({ domain: 'triage', workflowStep: 'triage' }));
+  // The triage fixture's 'triage' step is phase exploring (a discover step);
+  // its 'shaping' step is phase plan, so it sits outside the discovery stage.
+  addWork(storeDir, sampleWork({ domain: 'triage', workflowStep: 'shaping' }));
 
   const result = resolveDiscovery(storeDir, 'item-x', {}, 'session', { clear: false, question: '## Chuyện gì đang xảy ra\n\nThe migration script needs a concrete target to run against.\n\n## Nguyên nhân\n\nThis directly affects the outcome: Which target?\n\n## Các lựa chọn\n\n(a) giữ cách hiện tại; (b) đổi sang cách đã đề xuất ở trên.\n\n## Khuyến nghị\n\n(b), vì nó giải quyết đúng vấn đề đã nêu.\n\n## Phạm vi của câu trả lời\n\nĐồng ý chỉ cho phép làm đúng thay đổi này, không gì thêm.' });
   assert.equal(result.outcome, 'unclear');
 
   const view = listWork(storeDir);
   assert.equal(view.work['item-x'].status, 'awaiting-human');
-  assert.equal(view.work['item-x'].workflowStep, 'triage', 'a non-discovery stage must keep parking in place, unaffected by tsk-30v');
+  assert.equal(view.work['item-x'].workflowStep, 'shaping', 'a non-discovery stage must keep parking in place, unaffected by tsk-30v');
 });
 
 test('resolveDiscovery caller-supplied verdict takes precedence over the readLockedContext trust signal (D2)', () => {

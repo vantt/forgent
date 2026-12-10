@@ -570,6 +570,53 @@ fn settle(
     })
 }
 
+/// The borrower test of a process that may be a member of a borrow job (a
+/// git hook). All four must hold: (a) `fgos_lock_job` (`<lock name>:<job
+/// name>`) names a job; (b) the predecessor record next to `lock_path` names
+/// that job and a holder; (c) this process is in the job; (d) the recorded
+/// holder (pid and creation time) is one of this process's ancestors, and the
+/// lock is held.
+pub fn borrowed_check_job(
+    lock_path: &std::path::Path,
+    fgos_lock_job: Option<&str>,
+) -> BorrowedCheck {
+    let fail = |reason| BorrowedCheck::NotBorrower(reason);
+    let Some((name, job)) = fgos_lock_job
+        .and_then(|value| value.split_once(':'))
+        .filter(|(name, job)| !name.is_empty() && !job.is_empty())
+    else {
+        return fail(NotBorrowerReason::JobMissing);
+    };
+    let record = std::fs::read_to_string(predecessor::record_path(lock_path))
+        .ok()
+        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
+        .and_then(|value| predecessor::parse_record(&value));
+    let Some(Domain::WindowsJob(domain)) = record else {
+        return fail(NotBorrowerReason::RecordMismatch);
+    };
+    if domain.job != job {
+        return fail(NotBorrowerReason::RecordMismatch);
+    }
+    let in_job = open_job(job)
+        .ok()
+        .and_then(|opened| opened.contains(std::process::id()))
+        .unwrap_or(false);
+    if !in_job {
+        return fail(NotBorrowerReason::NotInJob);
+    }
+    let holder_start = domain.holder.start_time.parse::<u64>().ok();
+    let is_ancestor = ancestor_chain()
+        .iter()
+        .any(|(pid, created)| *pid == domain.holder.pid.0 && Some(*created) == holder_start);
+    if !is_ancestor {
+        return fail(NotBorrowerReason::HolderNotAncestor);
+    }
+    match probe(&Resource::new(name, lock_path)) {
+        Ok(Probe::Held) => BorrowedCheck::Borrower,
+        _ => fail(NotBorrowerReason::LockNotHeld),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -628,52 +675,5 @@ mod tests {
         assert!(bytes.len() <= 4);
         assert!(matches!(failure, Some(BorrowError::OutputLimit("stdout"))));
         assert!(fault.load(Ordering::SeqCst));
-    }
-}
-
-/// The borrower test of a process that may be a member of a borrow job (a
-/// git hook). All four must hold: (a) `fgos_lock_job` (`<lock name>:<job
-/// name>`) names a job; (b) the predecessor record next to `lock_path` names
-/// that job and a holder; (c) this process is in the job; (d) the recorded
-/// holder (pid and creation time) is one of this process's ancestors, and the
-/// lock is held.
-pub fn borrowed_check_job(
-    lock_path: &std::path::Path,
-    fgos_lock_job: Option<&str>,
-) -> BorrowedCheck {
-    let fail = |reason| BorrowedCheck::NotBorrower(reason);
-    let Some((name, job)) = fgos_lock_job
-        .and_then(|value| value.split_once(':'))
-        .filter(|(name, job)| !name.is_empty() && !job.is_empty())
-    else {
-        return fail(NotBorrowerReason::JobMissing);
-    };
-    let record = std::fs::read_to_string(predecessor::record_path(lock_path))
-        .ok()
-        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
-        .and_then(|value| predecessor::parse_record(&value));
-    let Some(Domain::WindowsJob(domain)) = record else {
-        return fail(NotBorrowerReason::RecordMismatch);
-    };
-    if domain.job != job {
-        return fail(NotBorrowerReason::RecordMismatch);
-    }
-    let in_job = open_job(job)
-        .ok()
-        .and_then(|opened| opened.contains(std::process::id()))
-        .unwrap_or(false);
-    if !in_job {
-        return fail(NotBorrowerReason::NotInJob);
-    }
-    let holder_start = domain.holder.start_time.parse::<u64>().ok();
-    let is_ancestor = ancestor_chain()
-        .iter()
-        .any(|(pid, created)| *pid == domain.holder.pid.0 && Some(*created) == holder_start);
-    if !is_ancestor {
-        return fail(NotBorrowerReason::HolderNotAncestor);
-    }
-    match probe(&Resource::new(name, lock_path)) {
-        Ok(Probe::Held) => BorrowedCheck::Borrower,
-        _ => fail(NotBorrowerReason::LockNotHeld),
     }
 }

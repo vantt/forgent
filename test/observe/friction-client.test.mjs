@@ -81,7 +81,7 @@ test('a write the door could not store is returned as answered, logged as a faul
   process.env.STAND_IN_ANSWER = JSON.stringify({ contract: 'fgos.v1', data: answer });
   const warnings = [];
   t.mock.method(console, 'error', (line) => warnings.push(line));
-  assert.deepEqual(recordFriction(host.root, { id: 'tsk-1', layer: 'state', errorClass: 'e', disposition: 'advisory' }), answer);
+  assert.deepEqual(recordFriction(host.root, { id: 'tsk-1', layer: 'state', errorClass: 'store-write-failed', disposition: 'advisory' }), answer);
   assert.match(warnings.join('\n'), /friction write failed \[failed\]: observe-lock-timeout/);
   const faults = fs.readFileSync(resolveFaultLogPath(path.join(host.root, '.fgos')), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
   assert.equal(faults.length, 1);

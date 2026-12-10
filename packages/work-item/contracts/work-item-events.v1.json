@@ -1,0 +1,416 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fgos.invalid/work-item/work-item-events.v1.json",
+  "title": "Work item event payloads v1",
+  "description": "Event payloads for the work-item Event Store stream. Written only through the fgos backlog door (and reverse load at land); every event carries writer identity, baseVersion, idempotencyKey, and UTC timestamp.",
+  "$defs": {
+    "text": { "type": "string", "minLength": 1 },
+    "instant": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$"
+    },
+    "date": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+    },
+    "itemId": {
+      "type": "string",
+      "pattern": "^(p-([a-z2-7]{10}|[0-9a-f]{8})|STR[A-Za-z0-9]+|wf-[a-z0-9-]+)$"
+    },
+    "artifactRef": {
+      "type": "string",
+      "pattern": "^(plan:[A-Za-z0-9._-]+(#phase-[A-Za-z0-9._-]+)?|discussion:[A-Za-z0-9._-]+)$"
+    },
+    "claimableRef": {
+      "type": "string",
+      "pattern": "^(plan:[A-Za-z0-9._-]+|discussion:[A-Za-z0-9._-]+)$"
+    },
+    "rootStage": {
+      "type": "string",
+      "enum": ["init", "discover", "exploring", "plan", "execute", "retrospective", "cleanup"]
+    },
+    "layerAStatus": {
+      "type": "string",
+      "enum": [
+        "backlog",
+        "todo",
+        "awaiting-human",
+        "awaiting-approval",
+        "blocked",
+        "paused",
+        "wontfix",
+        "delivered",
+        "done"
+      ],
+      "description": "Stored layer-a status; 'doing' is derived from an active claim and is never written."
+    },
+    "statusCategory": {
+      "type": "string",
+      "enum": ["backlog", "todo", "in-progress", "review", "completed", "canceled"]
+    },
+    "priority": {
+      "type": "string",
+      "enum": ["P0", "P1", "P2", "P3"]
+    },
+    "linkRelation": {
+      "type": "string",
+      "enum": ["source", "dependsOn", "discoveredFrom", "parent", "mergedInto"]
+    },
+    "writer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["handle", "machine"],
+      "properties": {
+        "kind": { "enum": ["session", "commit"] },
+        "sessionId": { "$ref": "#/$defs/text" },
+        "handle": { "$ref": "#/$defs/text" },
+        "roles": { "type": "array", "items": { "$ref": "#/$defs/text" } },
+        "persona": { "$ref": "#/$defs/text" },
+        "pane": { "$ref": "#/$defs/text" },
+        "machine": { "$ref": "#/$defs/text" },
+        "author": { "$ref": "#/$defs/text" },
+        "commit": { "type": "string", "pattern": "^[0-9a-f]{7,64}$" }
+      }
+    },
+    "links": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "source": { "type": "array", "items": { "$ref": "#/$defs/text" } },
+        "dependsOn": { "type": "array", "items": { "$ref": "#/$defs/itemId" } },
+        "discoveredFrom": { "$ref": "#/$defs/itemId" },
+        "parent": { "$ref": "#/$defs/itemId" },
+        "mergedInto": { "$ref": "#/$defs/itemId" }
+      }
+    },
+    "baseVersion": { "type": "string", "description": "The idempotency key of the last accepted event on the target when the writer read it; empty before the first." },
+    "origin": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source"],
+      "properties": {
+        "source": { "enum": ["door", "reverse-load", "work-store"] },
+        "legacyId": { "$ref": "#/$defs/text" }
+      }
+    }
+  },
+  "oneOf": [
+    {
+      "title": "work-item.created",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "id",
+        "title",
+        "domain",
+        "workType",
+        "priority",
+        "area",
+        "status",
+        "statusCategory",
+        "created",
+        "writer",
+        "baseVersion",
+        "idempotencyKey",
+        "at"
+      ],
+      "properties": {
+        "kind": { "const": "work-item.created" },
+        "id": { "$ref": "#/$defs/itemId" },
+        "title": { "$ref": "#/$defs/text" },
+        "domain": { "$ref": "#/$defs/text" },
+        "workType": { "$ref": "#/$defs/text" },
+        "priority": { "$ref": "#/$defs/priority" },
+        "area": { "$ref": "#/$defs/text" },
+        "status": { "$ref": "#/$defs/layerAStatus" },
+        "statusB": { "$ref": "#/$defs/text" },
+        "statusC": { "$ref": "#/$defs/text" },
+        "statusCategory": { "$ref": "#/$defs/statusCategory" },
+        "stage": { "$ref": "#/$defs/rootStage" },
+        "step": { "$ref": "#/$defs/text" },
+        "workflow": { "$ref": "#/$defs/text" },
+        "workflowDigest": { "type": "string", "pattern": "^[0-9a-f]{7,64}$" },
+        "goal": { "$ref": "#/$defs/itemId" },
+        "goalRank": { "type": "integer", "minimum": 1 },
+        "reviewed": { "$ref": "#/$defs/date" },
+        "active": { "type": "boolean" },
+        "ceiling": { "$ref": "#/$defs/rootStage" },
+        "parkReason": { "$ref": "#/$defs/text" },
+        "notBefore": { "$ref": "#/$defs/text" },
+        "waitingOn": { "$ref": "#/$defs/text" },
+        "links": { "$ref": "#/$defs/links" },
+        "origin": { "$ref": "#/$defs/origin" },
+        "created": { "$ref": "#/$defs/date" },
+        "createdBy": { "$ref": "#/$defs/text" },
+        "writer": { "$ref": "#/$defs/writer" },
+        "baseVersion": { "$ref": "#/$defs/baseVersion" },
+        "idempotencyKey": { "$ref": "#/$defs/text" },
+        "at": { "$ref": "#/$defs/instant" }
+      }
+    },
+    {
+      "title": "work-item.status-set",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "id", "status", "statusCategory", "writer", "baseVersion", "idempotencyKey", "at"],
+      "properties": {
+        "kind": { "const": "work-item.status-set" },
+        "id": { "$ref": "#/$defs/itemId" },
+        "status": { "$ref": "#/$defs/layerAStatus" },
+        "statusB": { "$ref": "#/$defs/text" },
+        "statusC": { "$ref": "#/$defs/text" },
+        "statusCategory": { "$ref": "#/$defs/statusCategory" },
+        "reason": { "$ref": "#/$defs/text" },
+        "parkReason": { "$ref": "#/$defs/text" },
+        "notBefore": { "type": ["string", "null"] },
+        "waitingOn": { "type": ["string", "null"] },
+        "writer": { "$ref": "#/$defs/writer" },
+        "baseVersion": { "$ref": "#/$defs/baseVersion" },
+        "idempotencyKey": { "$ref": "#/$defs/text" },
+        "at": { "$ref": "#/$defs/instant" }
+      }
+    },
+    {
+      "title": "work-item.stage-set",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "id", "stage", "writer", "baseVersion", "idempotencyKey", "at"],
+      "properties": {
+        "kind": { "const": "work-item.stage-set" },
+        "id": { "$ref": "#/$defs/itemId" },
+        "stage": { "$ref": "#/$defs/rootStage" },
+        "step": { "$ref": "#/$defs/text" },
+        "workflow": { "$ref": "#/$defs/text" },
+        "workflowDigest": { "type": "string", "pattern": "^[0-9a-f]{7,64}$" },
+        "writer": { "$ref": "#/$defs/writer" },
+        "baseVersion": { "$ref": "#/$defs/baseVersion" },
+        "idempotencyKey": { "$ref": "#/$defs/text" },
+        "at": { "$ref": "#/$defs/instant" }
+      }
+    },
+    {
+      "title": "work-item.layer-c-set",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "id", "statusC", "writer", "baseVersion", "idempotencyKey", "at"],
+      "properties": {
+        "kind": { "const": "work-item.layer-c-set" },
+        "id": { "$ref": "#/$defs/itemId" },
+        "statusC": { "$ref": "#/$defs/text" },
+        "statusB": { "$ref": "#/$defs/text" },
+        "status": { "$ref": "#/$defs/layerAStatus" },
+        "writer": { "$ref": "#/$defs/writer" },
+        "baseVersion": { "$ref": "#/$defs/baseVersion" },
+        "idempotencyKey": { "$ref": "#/$defs/text" },
+        "at": { "$ref": "#/$defs/instant" }
+      }
+    },
+    {
+      "title": "work-item.link-added",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "id", "relation", "target", "writer", "baseVersion", "idempotencyKey", "at"],
+      "properties": {
+        "kind": { "const": "work-item.link-added" },
+        "id": { "$ref": "#/$defs/itemId" },
+        "relation": { "$ref": "#/$defs/linkRelation" },
+        "target": { "$ref": "#/$defs/text" },
+        "writer": { "$ref": "#/$defs/writer" },
+        "baseVersion": { "$ref": "#/$defs/baseVersion" },
+        "idempotencyKey": { "$ref": "#/$defs/text" },
+        "at": { "$ref": "#/$defs/instant" }
+      }
+    },
+    {
+      "title": "work-item.link-removed",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "id", "relation", "target", "writer", "baseVersion", "idempotencyKey", "at"],
+      "properties": {
+        "kind": { "const": "work-item.link-removed" },
+        "id": { "$ref": "#/$defs/itemId" },
+        "relation": { "$ref": "#/$defs/linkRelation" },
+        "target": { "$ref": "#/$defs/text" },
+        "writer": { "$ref": "#/$defs/writer" },
+        "baseVersion": { "$ref": "#/$defs/baseVersion" },
+        "idempotencyKey": { "$ref": "#/$defs/text" },
+        "at": { "$ref": "#/$defs/instant" }
+      }
+    },
+    {
+      "title": "work-item.goal-list-set",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "id", "writer", "baseVersion", "idempotencyKey", "at"],
+      "anyOf": [
+        { "required": ["goal"] },
+        { "required": ["goalRank"] },
+        { "required": ["reviewed"] },
+        { "required": ["active"] }
+      ],
+      "properties": {
+        "kind": { "const": "work-item.goal-list-set" },
+        "id": { "$ref": "#/$defs/itemId" },
+        "goal": { "type": ["string", "null"] },
+        "goalRank": { "type": ["integer", "null"], "minimum": 1 },
+        "reviewed": { "$ref": "#/$defs/date" },
+        "active": { "type": "boolean" },
+        "writer": { "$ref": "#/$defs/writer" },
+        "baseVersion": { "$ref": "#/$defs/baseVersion" },
+        "idempotencyKey": { "$ref": "#/$defs/text" },
+        "at": { "$ref": "#/$defs/instant" }
+      }
+    },
+    {
+      "title": "work-item.ceiling-set",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "id", "ceiling", "writer", "baseVersion", "idempotencyKey", "at"],
+      "properties": {
+        "kind": { "const": "work-item.ceiling-set" },
+        "id": { "$ref": "#/$defs/itemId" },
+        "ceiling": {
+          "oneOf": [
+            { "$ref": "#/$defs/rootStage" },
+            { "type": "null" }
+          ]
+        },
+        "writer": { "$ref": "#/$defs/writer" },
+        "baseVersion": { "$ref": "#/$defs/baseVersion" },
+        "idempotencyKey": { "$ref": "#/$defs/text" },
+        "at": { "$ref": "#/$defs/instant" }
+      }
+    },
+    {
+      "title": "work-item.facts-set",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "id", "writer", "baseVersion", "idempotencyKey", "at"],
+      "anyOf": [
+        { "required": ["title"] },
+        { "required": ["domain"] },
+        { "required": ["workType"] },
+        { "required": ["priority"] },
+        { "required": ["area"] },
+        { "required": ["parkReason"] },
+        { "required": ["notBefore"] },
+        { "required": ["waitingOn"] }
+      ],
+      "properties": {
+        "kind": { "const": "work-item.facts-set" },
+        "id": { "$ref": "#/$defs/itemId" },
+        "title": { "$ref": "#/$defs/text" },
+        "domain": { "$ref": "#/$defs/text" },
+        "workType": { "$ref": "#/$defs/text" },
+        "priority": { "$ref": "#/$defs/priority" },
+        "area": { "$ref": "#/$defs/text" },
+        "parkReason": { "type": ["string", "null"] },
+        "notBefore": { "type": ["string", "null"] },
+        "waitingOn": { "type": ["string", "null"] },
+        "writer": { "$ref": "#/$defs/writer" },
+        "baseVersion": { "$ref": "#/$defs/baseVersion" },
+        "idempotencyKey": { "$ref": "#/$defs/text" },
+        "at": { "$ref": "#/$defs/instant" }
+      }
+    },
+    {
+      "title": "work-item.imported",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "target", "source", "fields", "writer", "baseVersion", "idempotencyKey", "at"],
+      "properties": {
+        "kind": { "const": "work-item.imported" },
+        "target": {
+          "type": "string",
+          "pattern": "^(p-([a-z2-7]{10}|[0-9a-f]{8})|STR[A-Za-z0-9]+|wf-[a-z0-9-]+|plan:[A-Za-z0-9._-]+(#phase-[A-Za-z0-9._-]+)?|discussion:[A-Za-z0-9._-]+)$"
+        },
+        "source": { "enum": ["markdown-frontmatter", "reverse-load", "work-store"] },
+        "fields": {
+          "type": "object",
+          "minProperties": 1,
+          "additionalProperties": true
+        },
+        "blobSha": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
+        "legacyId": { "$ref": "#/$defs/text" },
+        "writer": { "$ref": "#/$defs/writer" },
+        "baseVersion": { "$ref": "#/$defs/baseVersion" },
+        "idempotencyKey": { "$ref": "#/$defs/text" },
+        "at": { "$ref": "#/$defs/instant" }
+      }
+    },
+    {
+      "title": "work-item.artifact-status-set",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "ref", "status", "writer", "baseVersion", "idempotencyKey", "at"],
+      "properties": {
+        "kind": { "const": "work-item.artifact-status-set" },
+        "ref": { "$ref": "#/$defs/artifactRef" },
+        "status": {
+          "type": "string",
+          "enum": ["draft", "ready", "running", "done", "withdrawn", "parked", "open", "paused", "settled"]
+        },
+        "reason": { "$ref": "#/$defs/text" },
+        "lifts": { "$ref": "#/$defs/text" },
+        "writer": { "$ref": "#/$defs/writer" },
+        "baseVersion": { "$ref": "#/$defs/baseVersion" },
+        "idempotencyKey": { "$ref": "#/$defs/text" },
+        "at": { "$ref": "#/$defs/instant" }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "ref": { "pattern": "^plan:[A-Za-z0-9._-]+$" } } },
+          "then": { "properties": { "status": { "enum": ["draft", "ready", "running", "done", "withdrawn"] } } }
+        },
+        {
+          "if": { "properties": { "ref": { "pattern": "#phase-" } } },
+          "then": { "properties": { "status": { "enum": ["draft", "ready", "running", "done", "withdrawn", "parked"] } } }
+        },
+        {
+          "if": { "properties": { "ref": { "pattern": "^discussion:" } } },
+          "then": { "properties": { "status": { "enum": ["open", "paused", "settled"] } } }
+        },
+        {
+          "if": { "properties": { "status": { "const": "parked" } } },
+          "then": { "required": ["reason", "lifts"] }
+        }
+      ]
+    },
+    {
+      "title": "work-item.artifact-claim-set",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "ref", "holder", "host", "writer", "baseVersion", "idempotencyKey", "at"],
+      "properties": {
+        "kind": { "const": "work-item.artifact-claim-set" },
+        "ref": { "$ref": "#/$defs/claimableRef" },
+        "holder": { "type": "string", "enum": ["lead", "planner"], "description": "Identity role of the holder." },
+        "host": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{1,62}$" },
+        "base": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
+        "claimRef": { "type": "string", "pattern": "^refs/fgos/claims/(plan|discussion)/[A-Za-z0-9._-]+$" },
+        "writer": { "$ref": "#/$defs/writer" },
+        "baseVersion": { "$ref": "#/$defs/baseVersion" },
+        "idempotencyKey": { "$ref": "#/$defs/text" },
+        "at": { "$ref": "#/$defs/instant" }
+      }
+    },
+    {
+      "title": "work-item.artifact-claim-released",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "ref", "holder", "host", "writer", "baseVersion", "idempotencyKey", "at"],
+      "properties": {
+        "kind": { "const": "work-item.artifact-claim-released" },
+        "ref": { "$ref": "#/$defs/claimableRef" },
+        "holder": { "$ref": "#/$defs/text" },
+        "host": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{1,62}$" },
+        "reason": { "$ref": "#/$defs/text" },
+        "writer": { "$ref": "#/$defs/writer" },
+        "baseVersion": { "$ref": "#/$defs/baseVersion" },
+        "idempotencyKey": { "$ref": "#/$defs/text" },
+        "at": { "$ref": "#/$defs/instant" }
+      }
+    }
+  ]
+}

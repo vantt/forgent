@@ -1,5 +1,6 @@
 ---
 status: done
+priority: P2
 ---
 
 # Retire the documentation-cutover lease

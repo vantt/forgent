@@ -16,7 +16,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { StoreError, withFaultClass } from '../../src/util/store-error.mjs';
-import { argvShape, recordInvocationFault, resolveFaultLogPath } from '../../src/observe/invocation-fault-log.mjs';
+import { argvShape, recordInvocationFault, redactMessage, resolveFaultLogPath } from '../../src/observe/invocation-fault-log.mjs';
 import { appendFaultRecord, FAULT_LOG_MAX_BYTES } from '../../src/observe/capped-jsonl-log.mjs';
 import { recordApprovePostSuccessFault } from '../../src/observe/approve-fault-log.mjs';
 import { spawnFgos } from '../helpers/cli-entry.mjs';
@@ -234,6 +234,12 @@ test('a recorded call keeps the verb, sub-verb and flag names and only the lengt
     assert.deepEqual(argvShape(row.argv, { sub: row.sub ?? undefined }), row.expectedArgvShape, row.name);
   }
   assert.deepEqual(argvShape(undefined), [], 'a call without an argv array has no shape');
+});
+
+test('a flag value quoted in the message keeps only its length, as the vector rows say', () => {
+  for (const row of VECTORS.messageRedaction) {
+    assert.equal(redactMessage(row.message, row.argv, undefined), row.expectedMessage, row.name);
+  }
 });
 
 test('the fault log goes where the vector rows say: the resolved store, else the main checkout store, else nowhere', () => {

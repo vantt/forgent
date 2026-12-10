@@ -588,6 +588,9 @@ pub struct Host {
     pub tool_dirs: Vec<String>,
     /// `HERDR_SOCKET_PATH` and `HERDR_SESSION` of the installing environment, when set and non-empty.
     pub herdr_env: Vec<(String, String)>,
+    /// Folders whose projects are throwaway (`/tmp`, `/var/tmp`, `$TMPDIR`): a project there installs no timer
+    /// unless it also sits under `home`.
+    pub scratch_roots: Vec<PathBuf>,
 }
 
 /// The binaries a watcher wake launches: the payload's Node, herdr and the agent CLIs the runner starts, and
@@ -631,7 +634,21 @@ impl Host {
                         .map(|v| (k.to_string(), v))
                 })
                 .collect(),
+            scratch_roots: ["/tmp".to_string(), "/var/tmp".to_string()]
+                .into_iter()
+                .chain(lookup("TMPDIR").filter(|v| !v.is_empty()))
+                .map(PathBuf::from)
+                .collect(),
         })
+    }
+
+    /// Whether a project lives in a throwaway folder (a scratch or benchmark checkout) and not under `home`.
+    fn is_scratch_project(&self, project_root: &Path) -> bool {
+        !project_root.starts_with(&self.home)
+            && self
+                .scratch_roots
+                .iter()
+                .any(|r| project_root.starts_with(r))
     }
 
     /// The state root a scheduler-started unit resolves: `<home>/.local/state/fgos`.
@@ -1112,6 +1129,13 @@ fn plan(schedule: Schedule, project_root: &Path, found: Option<Found>, env: &Tim
             env.host.unit_state_root().display()
         ));
     }
+    // A project in a scratch folder is throwaway, so a timer for it would outlive it and fail on every tick.
+    if env.host.is_scratch_project(project_root) {
+        return Plan::Skip(format!(
+            "this project {} is in a scratch folder (/tmp, /var/tmp or $TMPDIR), so no timer is installed for it",
+            project_root.display()
+        ));
+    }
     // The activated release for this project, chosen by the launcher's rule: `<state root>/releases/
     // <artifactDigest>`, with a disagreeing `releasePath` refused, so the timer runs the release plain `fgos`
     // runs; never the project's tier-0 shim.
@@ -1551,6 +1575,7 @@ mod tests {
             state_root: home.join(".local").join("state").join("fgos"),
             tool_dirs: Vec::new(),
             herdr_env: Vec::new(),
+            scratch_roots: Vec::new(),
         }
     }
 
@@ -2252,6 +2277,37 @@ mod tests {
                 check.message
             );
             assert!(!w.units().exists(), "no unit folder is created");
+        }
+    }
+
+    #[test]
+    fn a_project_in_a_scratch_folder_installs_no_timer_but_one_under_home_does() {
+        for schedule in Schedule::ALL {
+            let w = World::new();
+            let scratch_project = Path::new("/var/tmp/r/cli-bench-2");
+            let home_project = w.home.join("work").join("proj");
+            w.with(Some(PathBuf::from(BIN)), |env| {
+                let mut host = env.host.clone();
+                host.scratch_roots = vec![PathBuf::from("/tmp"), PathBuf::from("/var/tmp")];
+                let env = &TimerEnv {
+                    host,
+                    config: env.config,
+                    host_bin: env.host_bin,
+                    run: env.run,
+                };
+                let skipped = fix_with(schedule, scratch_project, on(schedule), env);
+                assert!(!skipped.fixed);
+                assert!(
+                    skipped.message.starts_with(
+                        "skipped: this project /var/tmp/r/cli-bench-2 is in a scratch folder"
+                    ),
+                    "{}",
+                    skipped.message
+                );
+                assert!(!w.units().exists(), "no unit folder is created");
+                let installed = fix_with(schedule, &home_project, on(schedule), env);
+                assert!(installed.fixed, "{}", installed.message);
+            });
         }
     }
 

@@ -1,5 +1,6 @@
 ---
 status: withdrawn
+priority: P2
 ---
 
 # Nhận diện hết hạn mức (usage limit) ở cửa dispatch

@@ -1,0 +1,18 @@
+{
+  "stage": "implementing",
+  "ref": "plan:261125-2137-domain-agnostic-item-component#phase-08",
+  "headline": "Let the git publication port push refs/fgos/claims/* for the cross-machine plan claim?",
+  "blocks": "Only the `claim` verb of phase 8 (criterion 16) and later phase 17. The rest of phase 8 goes on.",
+  "parts": {
+    "what": "Phase 8 adds `fgos backlog claim`: it pushes a create-only claim ref refs/fgos/claims/<kind>/<id> to origin, and the first machine to push wins. The plan said no new grant was needed, because the Event Store already pushes through the same port.",
+    "cause": "That fact was wrong. The git publication port (packages/git/rust/src/publication.rs, own_ref) pushes only refs/fgos/events/, local-events/, branch-events/ and mail-bodies/. A claims prefix is a wider push grant, which the plan's 'Beyond the rule' says needs your answer. The worker worked around it with a plain system `git push`, outside the one git door.",
+    "options": [
+      {"label": "A: add refs/fgos/claims/ to the port", "does": "Adds the claims prefix to the port's own refs: create-only push, fast-forward by a successor on the holder's machine, delete on release. Widens phase 8 to publication.rs and the fetch refspec.", "gain": "The claim goes through the one git door with its WAL and timeouts, as the plan designed.", "harm": "One more ref family that heads may push to origin.", "cost": "About one more unit in phase 8.", "recommended": true},
+      {"label": "B: keep the system-git adapter", "does": "Keeps the worker's plain `git push` adapter for claims only.", "gain": "No change to the git component.", "harm": "A second git path that bypasses the git door's journal and recovery, against design principle 1.", "cost": "None now; debt later."},
+      {"label": "C: no cross-machine claim ref", "does": "Drops criterion 16's claim ref. Claims are store events, exclusive only on one machine.", "gain": "No new grant at all.", "harm": "Two machines can both start a lead for one plan until their stores sync (the risk the plan rated high).", "cost": "Criterion 16 becomes debt."}
+    ],
+    "recommendation": "A. The design already routes every origin push through the git port. Adding one prefix keeps one door, and the harm is small because only the holder's machine moves or deletes its ref.",
+    "default": "If no answer comes by the time the rest of phase 8 is reviewed, I land phase 8 without the `claim` verb and without the system-git adapter. Phase 17, which needs the claim, waits on this answer.",
+    "scope": {"allows": "Pushing refs/fgos/claims/* through the git publication port, for this plan's claim verb only.", "forbids": "Any other new ref family, force pushes, and taking over another machine's claim."}
+  }
+}

@@ -1,6 +1,6 @@
 # Phase 3: Layer b/c in the domain registry; statusLabels retired
 
-Status: ready. Capability: code:implement. Decisions: D9, D13, D19, §6 3.2, 3.5, 3.8 (mapping in `domain-registry-loader`, row 43; `statusLabels` retired with every caller in one change).
+Status: done. Capability: code:implement. Decisions: D9, D13, D19, §6 3.2, 3.5, 3.8 (mapping in `domain-registry-loader`, row 43; `statusLabels` retired with every caller in one change).
 
 ## Inputs
 - `plans/discussions/ds-3in4yb5thk-work-item-record/DISCUSSION.md` §6 "Thiết kế status" 3.1-3.8 and plan.md "Layer b of coding".

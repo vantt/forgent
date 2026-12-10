@@ -1,6 +1,7 @@
 ---
 title: "Identity I5: machine signing key, sign and verify, pinned machine keys"
 status: done
+priority: P2
 lane: IDENT
 spec: docs/platform/identity/spec.md
 created: 2026-10-23

@@ -1,6 +1,7 @@
 ---
 title: "Agent mailbox V8: cross-machine delivery"
 status: withdrawn
+priority: P2
 lane: MAIL
 owner-approval: pending (scope and budget, section "Decisions for the owner")
 created: 2026-10-27

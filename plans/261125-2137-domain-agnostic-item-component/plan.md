@@ -56,6 +56,26 @@ footprint:
   - docs/**
   - changelog.d/261205-work-item-record.md
   - changelog.d/261205-work-goal-and-item-verbs-retired.md
+  - src/workflow/definition.mjs
+  - domains/coding/workflows/feature.yaml
+  - domains/coding/workflows/bugfix.yaml
+  - test/workflow/definition.test.mjs
+  - package.json
+  - packages/git/contracts/mutation-census.v1.json
+  - test/event-store/verbs.test.mjs
+  - test/intake/discovery.test.mjs
+  - src/intake/discovery.mjs
+  - packages/event-store/contracts/consumers.v1.json
+  - packages/host-runtime/contracts/command-routes.json
+  - packages/host-runtime/contracts/command-route-annotations.json
+  - packages/host-runtime/rust/src/catalog.rs
+  - test/rust-host/command-routes.test.mjs
+  - test/rust-host/fixtures/store-declaration-vectors.json
+  - packages/holder-lock/contracts/lock-registry.v1.json
+  - test/holder-lock/registry-contract.test.mjs
+  - packages/agent-context-engine/rust/src/store.rs
+  - packages/agent-context-engine/rust/tests/store.rs
+  - packages/holder-lock/contracts/lock-registry.schema.v1.json
 base: 77f620ae5125a9abd3c40a7b9f8218560fa8ce5a
 source:
   - plans/discussions/ds-3in4yb5thk-work-item-record/DISCUSSION.md
@@ -288,23 +308,24 @@ Numbers follow the discussion's exit block (3, 4, 5 moved to sets B and C).
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Rename the work-state row to work-item](phase-01-rename-authority-row.md) | - | packages/component-authority/model/components.yaml, docs/platform/architecture-map.md, docs/platform/README.md, docs/platform/component-boundary.md | 1 | ready |
-| 2 | [Phase-size warning in the plan contract](phase-02-phase-size-warning.md) | - | core/skills/_shared/plan-contract.md, scripts/plan-contract-check.mjs, test/scripts/plan-contract-check.test.mjs, .agents/skills/**, plugins/fgOS/skills/**, .claude/skills/** | 1 | ready |
-| 3 | [Layer b/c in the domain registry; statusLabels retired](phase-03-registry-status-layers.md) | - | domains/coding/registry.yaml, domains/coding/compiled.json, domains/marketing/**, src/state/domain-registry.mjs, src/state/store.mjs, src/state/frontier.mjs, src/state/work.mjs, packages/herdr-fgos-common/rust/src/fgos.rs, test/state/domain-registry.test.mjs, test/state/status-category.test.mjs, test/e2e/fixture-marketing-domain.test.mjs | 1 | ready |
-| 4 | [Record contracts v2](phase-04-record-contracts.md) | 1, 3 | packages/work-item/contracts/**, packages/portfolio/**, packages/component-authority/model/contracts.yaml | 2 | ready |
-| 5 | [Core crate: facts, transitions, stages, mapping, checks, fold](phase-05-core-crate.md) | 4 | packages/work-item/rust/src/lib.rs, packages/work-item/rust/src/model/**, packages/work-item/rust/Cargo.toml, packages/work-item/rust/tests/model/**, Cargo.toml, Cargo.lock | 3 | ready |
-| 6 | [Queries over the view](phase-06-queries.md) | 5 | packages/work-item/rust/src/query/**, packages/work-item/rust/tests/query/**, packages/work-item/rust/benches/** | 4 | ready |
-| 7 | [Render and reverse-load diff](phase-07-render-and-diff.md) | 5 | packages/work-item/rust/src/render/**, packages/work-item/rust/tests/render/** | 4 | ready |
-| 8 | [The grown fgos backlog door](phase-08-backlog-door.md) | 6, 7 | apps/fgos/**, packages/host-runtime/contracts/command-manifest.json, packages/supervision/rust/src/pending.rs | 5 | ready |
-| 9 | [Checkpoint render, pending rows and reverse load at land](phase-09-land-render-and-reverse-load.md) | 8 | packages/supervision/rust/src/land.rs, packages/supervision/rust/tests/land.rs, apps/fgos/src/wiring/session_write_publish.rs, apps/fgos/tests/session_write_publish.rs, packages/convention/contracts/** | 6 | ready |
-| 10 | [Retire Work's item authority and goal verbs](phase-10-retire-work-authority.md) | 8 | src/state/**, src/cli/command-registry.mjs, bin/fgos.mjs, test/state/**, test/cli/**, test/e2e/**, test/node-files-baseline.txt, core/skills/_shared/owner-communication.md, changelog.d/261205-work-goal-and-item-verbs-retired.md | 6 | ready |
-| 11 | [Heads record their own facts](phase-11-holders-record-facts.md) | 8, 17 | core/skills/**, domains/coding/skills/**, core/instructions/writes-to-main.md, AGENTS.md, .fgos/instructions/**, packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/**, src/session-host/head-grants.mjs, test/session-host/**, .agents/skills/**, plugins/fgOS/skills/**, .claude/skills/** | 9 | ready |
-| 12 | [Integration kit: schema and guide block](phase-12-integration-kit.md) | 8 | packages/work-item/contracts/backlog-door.v1.json, core/instructions/work-item-door.md, core/instructions/index.yaml, AGENTS.md, .fgos/instructions/** | 6 | ready |
-| 13 | [Initial load and the 298 frozen items](phase-13-initial-load-and-frozen-import.md) | 9, 10 | plans/backlog/**, plans/261125-2137-domain-agnostic-item-component/reports/frozen-work-triage.md | 7 | ready |
-| 14 | [Closed items move to the archive](phase-14-closed-items-archive.md) | 13 | plans/backlog/**, plans/backlog-archive/**, plans/**/*.md, docs/** | 8 | ready |
-| 15 | [Spec, decision record, changelog](phase-15-docs-and-decision.md) | 9, 10 | docs/platform/work-state/**, docs/platform/system-overview/spec.md, docs/decisions/index.md, docs/reading-map.md, docs/platform/supervision/spec.md, docs/platform/event-store/spec.md, changelog.d/261205-work-item-record.md | 7 | ready |
-| 16 | [Integration](phase-16-integration.md) | 11, 12, 14, 15, 17 | plans/261125-2137-domain-agnostic-item-component/reports/** | 10 | ready |
-| 17 | [Admission, planner claim and plan readers on the record](phase-17-admission-and-claims-on-the-record.md) | 9, 13 | packages/supervision/rust/src/portfolio.rs, packages/supervision/rust/src/wake.rs, packages/supervision/rust/tests/portfolio.rs, packages/supervision/rust/tests/wake.rs, apps/fgos/src/wiring/supervision.rs, apps/fgos/tests/supervision_verbs.rs | 8 | ready |
+| 1 | [Rename the work-state row to work-item](phase-01-rename-authority-row.md) | - | packages/component-authority/model/components.yaml, docs/platform/architecture-map.md, docs/platform/README.md, docs/platform/component-boundary.md, `packages/git/contracts/mutation-census.v1.json` | 1 | done |
+| 2 | [Phase-size warning in the plan contract](phase-02-phase-size-warning.md) | - | core/skills/_shared/plan-contract.md, scripts/plan-contract-check.mjs, test/scripts/plan-contract-check.test.mjs, .agents/skills/**, plugins/fgOS/skills/**, .claude/skills/**, `packages/git/contracts/mutation-census.v1.json` | 2 | done |
+| 3 | [Layer b/c in the domain registry; statusLabels retired](phase-03-registry-status-layers.md) | - | domains/coding/registry.yaml, domains/coding/compiled.json, domains/marketing/**, src/state/domain-registry.mjs, src/state/store.mjs, src/state/frontier.mjs, src/state/work.mjs, packages/herdr-fgos-common/rust/src/fgos.rs, test/state/domain-registry.test.mjs, test/state/status-category.test.mjs, test/e2e/fixture-marketing-domain.test.mjs, `src/workflow/definition.mjs`, `domains/coding/workflows/feature.yaml`, `domains/coding/workflows/bugfix.yaml`, `test/workflow/definition.test.mjs`, `package.json`, `packages/git/contracts/mutation-census.v1.json` | 3 | done |
+| 4 | [Record contracts v2](phase-04-record-contracts.md) | 1, 3 | packages/work-item/contracts/**, packages/portfolio/**, packages/component-authority/model/contracts.yaml | 4 | done |
+| 5 | [Core crate: facts, transitions, stages, mapping, checks, fold](phase-05-core-crate.md) | 4 | packages/work-item/rust/src/lib.rs, packages/work-item/rust/src/model/**, packages/work-item/rust/Cargo.toml, packages/work-item/rust/tests/model/**, Cargo.toml, Cargo.lock | 5 | done |
+| 6 | [Queries over the view](phase-06-queries.md) | 5 | packages/work-item/rust/src/query/**, packages/work-item/rust/tests/query/**, packages/work-item/rust/benches/** | 6 | done |
+| 7 | [Render and reverse-load diff](phase-07-render-and-diff.md) | 5 | packages/work-item/rust/src/render/**, packages/work-item/rust/tests/render/** | 6 | done |
+| 8 | [The grown fgos backlog door](phase-08-backlog-door.md) | 6, 7 | apps/fgos/**, packages/host-runtime/contracts/command-manifest.json, packages/supervision/rust/src/pending.rs, `packages/event-store/contracts/consumers.v1.json`, `packages/host-runtime/contracts/command-routes.json`, `packages/host-runtime/contracts/command-route-annotations.json`, `packages/host-runtime/rust/src/catalog.rs`, `test/rust-host/command-routes.test.mjs`, `test/rust-host/fixtures/store-declaration-vectors.json`, `packages/holder-lock/contracts/lock-registry.v1.json`, `test/holder-lock/registry-contract.test.mjs`, `packages/agent-context-engine/rust/src/store.rs`, `packages/agent-context-engine/rust/tests/store.rs`, `packages/holder-lock/contracts/lock-registry.schema.v1.json` | 7 | done |
+| 8b | [The `claim` verb over the Git Remote port](phase-08b-claim-verb.md) | 8 | apps/fgos/src/wiring/backlog_door.rs, apps/fgos/src/wiring/backlog_host.rs, apps/fgos/tests/backlog_door.rs, apps/fgos/src/cli_projector.rs, apps/fgos/src/routing.rs, packages/host-runtime/contracts/command-manifest.json | 9 | parked |
+| 9 | [Checkpoint render, pending rows and reverse load at land](phase-09-land-render-and-reverse-load.md) | 8 | packages/supervision/rust/src/land.rs, packages/supervision/rust/tests/land.rs, apps/fgos/src/wiring/session_write_publish.rs, apps/fgos/tests/session_write_publish.rs, packages/convention/contracts/** | 8 | ready |
+| 10 | [Retire Work's item authority and goal verbs](phase-10-retire-work-authority.md) | 8 | src/state/**, src/cli/command-registry.mjs, bin/fgos.mjs, test/state/**, test/cli/**, test/e2e/**, test/node-files-baseline.txt, core/skills/_shared/owner-communication.md, changelog.d/261205-work-goal-and-item-verbs-retired.md, `test/event-store/verbs.test.mjs`, `test/intake/discovery.test.mjs`, `src/intake/discovery.mjs` | 8 | ready |
+| 11 | [Heads record their own facts](phase-11-holders-record-facts.md) | 8, 17 | core/skills/**, domains/coding/skills/**, core/instructions/writes-to-main.md, AGENTS.md, .fgos/instructions/**, packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/**, src/session-host/head-grants.mjs, test/session-host/**, .agents/skills/**, plugins/fgOS/skills/**, .claude/skills/** | 11 | ready |
+| 12 | [Integration kit: schema and guide block](phase-12-integration-kit.md) | 8 | packages/work-item/contracts/backlog-door.v1.json, core/instructions/work-item-door.md, core/instructions/index.yaml, AGENTS.md, .fgos/instructions/** | 8 | ready |
+| 13 | [Initial load and the 298 frozen items](phase-13-initial-load-and-frozen-import.md) | 9, 10 | plans/backlog/**, plans/261125-2137-domain-agnostic-item-component/reports/frozen-work-triage.md | 9 | ready |
+| 14 | [Closed items move to the archive](phase-14-closed-items-archive.md) | 13 | plans/backlog/**, plans/backlog-archive/**, plans/**/*.md, docs/** | 10 | ready |
+| 15 | [Spec, decision record, changelog](phase-15-docs-and-decision.md) | 9, 10 | docs/platform/work-state/**, docs/platform/system-overview/spec.md, docs/decisions/index.md, docs/reading-map.md, docs/platform/supervision/spec.md, docs/platform/event-store/spec.md, changelog.d/261205-work-item-record.md | 9 | ready |
+| 16 | [Integration](phase-16-integration.md) | 11, 12, 14, 15, 17 | plans/261125-2137-domain-agnostic-item-component/reports/** | 12 | ready |
+| 17 | [Admission, planner claim and plan readers on the record](phase-17-admission-and-claims-on-the-record.md) | 8b, 9, 13 | packages/supervision/rust/src/portfolio.rs, packages/supervision/rust/src/wake.rs, packages/supervision/rust/tests/portfolio.rs, packages/supervision/rust/tests/wake.rs, apps/fgos/src/wiring/supervision.rs, apps/fgos/tests/supervision_verbs.rs | 10 | ready |
 
 Phase 11's grants were answered by the owner on q-2ce655f3sc (2026-12-05: A, grant at head level); no phase waits
 on an owner answer except phase 15's mint (Host steps).
@@ -319,14 +340,16 @@ switch after them, so no head writes a fact that the supervisor does not yet rea
 
 Hot files: `Cargo.toml`/`Cargo.lock` only phase 5. `packages/host-runtime/contracts/command-manifest.json` phase 8
 only (phase 10 removes `goal` from the Node registry, whose manifest row the host regenerates; if it needs a manifest
-edit the phase records it and does it, being alone on that file in wave 6). Generated skill renders: phases 2
-(wave 1) and 11 (wave 9) only; phase 10 edits `core/skills/_shared/owner-communication.md` and therefore must not
-run `build:skills` in wave 6 — it leaves the render to phase 11, or, if phase 11 is still parked, phase 16 runs
-`npm run build:skills` once on the integrated tree. `apps/fgos/**`: phase 8 (wave 5), phase 9 (wave 6, two
-files only) and phase 17 (wave 8, two files only). `AGENTS.md` and `.fgos/instructions/**`: phase 12 (wave 6) and
-phase 11 (wave 9). `packages/supervision/rust/src/land.rs`: phase 9 only, after the two other plans' phases (see
-"Order on `land.rs`"). `src/state/**`: phase 3 (wave 1) and phase 10 (wave 6). `docs/**`: phase 1 (three files, wave 1),
-phase 15 (wave 7), phase 14 (wave 8). `plans/backlog/**`: phases 13 (wave 7), 14 (wave 8).
+edit the phase records it and does it, being alone on that file in wave 8). Generated skill renders: phases 2
+(wave 2) and 11 (wave 11) only; phase 10 edits `core/skills/_shared/owner-communication.md` and therefore must not
+run `build:skills` in wave 8 — it leaves the render to phase 11, or, if phase 11 is still parked, phase 16 runs
+`npm run build:skills` once on the integrated tree. `apps/fgos/**`: phase 8 (wave 7), phase 9 (wave 8, two
+files only) and phase 17 (wave 10, two files only). `AGENTS.md` and `.fgos/instructions/**`: phase 12 (wave 8) and
+phase 11 (wave 11). `packages/supervision/rust/src/land.rs`: phase 9 only, after the two other plans' phases (see
+"Order on `land.rs`"). `src/state/**`: phase 3 (wave 3) and phase 10 (wave 8). `docs/**`: phase 1 (three files, wave 1),
+phase 15 (wave 9), phase 14 (wave 10). `plans/backlog/**`: phases 13 (wave 9), 14 (wave 10).
+Waves 1-3 hold one phase each (1, 2, 3): their lands each widen `packages/git/contracts/mutation-census.v1.json`
+(criterion 13), so no two of them may share a wave.
 
 Plan-contract reading: required keys and sections are present; every phase sits in a later wave than its
 dependencies; no two phases in one wave share a footprint (`node scripts/plan-contract-check.mjs --plan` and

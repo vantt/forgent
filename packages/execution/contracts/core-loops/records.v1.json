@@ -3376,6 +3376,8 @@
        "persona": null,
        "model": "sonnet",
        "outcome": "pass",
+       "category": "ok",
+       "reason": "completed-pass",
        "fallbackFrom": null,
        "usage": {
         "inputTokens": null,
@@ -3400,6 +3402,8 @@
         "persona": null,
         "model": "sonnet",
         "outcome": "pass",
+        "category": "ok",
+        "reason": "completed-pass",
         "fallbackFrom": null,
         "usage": {
          "inputTokens": null,
@@ -3424,7 +3428,7 @@
      }
     }
    },
-   "serialized": "{\n  \"contract\": {\n    \"id\": \"unit-summary\",\n    \"version\": 3\n  },\n  \"unitRunId\": \"v3-solo-settled\",\n  \"workflow\": null,\n  \"pattern\": \"solo\",\n  \"capability\": \"code:implement\",\n  \"outcome\": \"pass\",\n  \"infrastructure\": false,\n  \"infrastructureReason\": null,\n  \"refused\": [],\n  \"startedAt\": \"2026-11-19T02:50:03.539Z\",\n  \"settledAt\": \"2026-11-19T02:51:35.039Z\",\n  \"stanceOptions\": [],\n  \"seats\": [\n    {\n      \"seat\": \"producer\",\n      \"role\": \"producer\",\n      \"kind\": \"producer\",\n      \"round\": 1,\n      \"final\": {\n        \"assignmentId\": \"unit-run-1795056603528-44eb3ca1/producer/1\",\n        \"runId\": \"run_unit-run-1795056603528-44eb3ca1/producer/1_01\",\n        \"executor\": \"claude\",\n        \"provider\": \"claude\",\n        \"persona\": null,\n        \"model\": \"sonnet\",\n        \"outcome\": \"pass\",\n        \"fallbackFrom\": null,\n        \"usage\": {\n          \"inputTokens\": null,\n          \"outputTokens\": null,\n          \"totalTokens\": null,\n          \"cacheReadTokens\": null,\n          \"cacheCreationTokens\": null,\n          \"reasoningTokens\": null,\n          \"source\": \"transcript\",\n          \"reason\": \"SCRUBBED\"\n        },\n        \"stance\": {\n          \"status\": \"missing\"\n        }\n      },\n      \"attempts\": [\n        {\n          \"assignmentId\": \"unit-run-1795056603528-44eb3ca1/producer/1\",\n          \"runId\": \"run_unit-run-1795056603528-44eb3ca1/producer/1_01\",\n          \"executor\": \"claude\",\n          \"provider\": \"claude\",\n          \"persona\": null,\n          \"model\": \"sonnet\",\n          \"outcome\": \"pass\",\n          \"fallbackFrom\": null,\n          \"usage\": {\n            \"inputTokens\": null,\n            \"outputTokens\": null,\n            \"totalTokens\": null,\n            \"cacheReadTokens\": null,\n            \"cacheCreationTokens\": null,\n            \"reasoningTokens\": null,\n            \"source\": \"transcript\",\n            \"reason\": \"SCRUBBED\"\n          }\n        }\n      ]\n    }\n  ],\n  \"collaboration\": {\n    \"loop\": \"solo\",\n    \"params\": {},\n    \"provenance\": {\n      \"params\": {},\n      \"checkers\": {}\n    }\n  }\n}\n"
+   "serialized": "{\n  \"contract\": {\n    \"id\": \"unit-summary\",\n    \"version\": 3\n  },\n  \"unitRunId\": \"v3-solo-settled\",\n  \"workflow\": null,\n  \"pattern\": \"solo\",\n  \"capability\": \"code:implement\",\n  \"outcome\": \"pass\",\n  \"infrastructure\": false,\n  \"infrastructureReason\": null,\n  \"refused\": [],\n  \"startedAt\": \"2026-11-19T02:50:03.539Z\",\n  \"settledAt\": \"2026-11-19T02:51:35.039Z\",\n  \"stanceOptions\": [],\n  \"seats\": [\n    {\n      \"seat\": \"producer\",\n      \"role\": \"producer\",\n      \"kind\": \"producer\",\n      \"round\": 1,\n      \"final\": {\n        \"assignmentId\": \"unit-run-1795056603528-44eb3ca1/producer/1\",\n        \"runId\": \"run_unit-run-1795056603528-44eb3ca1/producer/1_01\",\n        \"executor\": \"claude\",\n        \"provider\": \"claude\",\n        \"persona\": null,\n        \"model\": \"sonnet\",\n        \"outcome\": \"pass\",\n        \"category\": \"ok\",\n        \"reason\": \"completed-pass\",\n        \"fallbackFrom\": null,\n        \"usage\": {\n          \"inputTokens\": null,\n          \"outputTokens\": null,\n          \"totalTokens\": null,\n          \"cacheReadTokens\": null,\n          \"cacheCreationTokens\": null,\n          \"reasoningTokens\": null,\n          \"source\": \"transcript\",\n          \"reason\": \"SCRUBBED\"\n        },\n        \"stance\": {\n          \"status\": \"missing\"\n        }\n      },\n      \"attempts\": [\n        {\n          \"assignmentId\": \"unit-run-1795056603528-44eb3ca1/producer/1\",\n          \"runId\": \"run_unit-run-1795056603528-44eb3ca1/producer/1_01\",\n          \"executor\": \"claude\",\n          \"provider\": \"claude\",\n          \"persona\": null,\n          \"model\": \"sonnet\",\n          \"outcome\": \"pass\",\n          \"category\": \"ok\",\n          \"reason\": \"completed-pass\",\n          \"fallbackFrom\": null,\n          \"usage\": {\n            \"inputTokens\": null,\n            \"outputTokens\": null,\n            \"totalTokens\": null,\n            \"cacheReadTokens\": null,\n            \"cacheCreationTokens\": null,\n            \"reasoningTokens\": null,\n            \"source\": \"transcript\",\n            \"reason\": \"SCRUBBED\"\n          }\n        }\n      ]\n    }\n  ],\n  \"collaboration\": {\n    \"loop\": \"solo\",\n    \"params\": {},\n    \"provenance\": {\n      \"params\": {},\n      \"checkers\": {}\n    }\n  }\n}\n"
   },
   {
    "id": "corpus v3-open-attempt",
@@ -6252,6 +6256,8 @@
         "persona": null,
         "model": "sonnet",
         "outcome": "pass",
+        "category": "ok",
+        "reason": "completed-pass",
         "fallbackFrom": null,
         "usage": {
          "inputTokens": null,
@@ -6276,6 +6282,8 @@
          "persona": null,
          "model": "sonnet",
          "outcome": "pass",
+         "category": "ok",
+         "reason": "completed-pass",
          "fallbackFrom": null,
          "usage": {
           "inputTokens": null,
@@ -9076,6 +9084,8 @@
         "persona": null,
         "model": "sonnet",
         "outcome": "pass",
+        "category": "ok",
+        "reason": "completed-pass",
         "fallbackFrom": null,
         "usage": {
          "inputTokens": null,
@@ -9100,6 +9110,8 @@
          "persona": null,
          "model": "sonnet",
          "outcome": "pass",
+         "category": "ok",
+         "reason": "completed-pass",
          "fallbackFrom": null,
          "usage": {
           "inputTokens": null,
@@ -11900,6 +11912,8 @@
         "persona": null,
         "model": "sonnet",
         "outcome": "pass",
+        "category": "ok",
+        "reason": "completed-pass",
         "fallbackFrom": null,
         "usage": {
          "inputTokens": null,
@@ -11924,6 +11938,8 @@
          "persona": null,
          "model": "sonnet",
          "outcome": "pass",
+         "category": "ok",
+         "reason": "completed-pass",
          "fallbackFrom": null,
          "usage": {
           "inputTokens": null,
@@ -14735,6 +14751,8 @@
         "persona": null,
         "model": "sonnet",
         "outcome": "pass",
+        "category": "ok",
+        "reason": "completed-pass",
         "fallbackFrom": null,
         "usage": {
          "inputTokens": null,
@@ -14759,6 +14777,8 @@
          "persona": null,
          "model": "sonnet",
          "outcome": "pass",
+         "category": "ok",
+         "reason": "completed-pass",
          "fallbackFrom": null,
          "usage": {
           "inputTokens": null,
@@ -20274,6 +20294,8 @@
         "persona": null,
         "model": "sonnet",
         "outcome": "pass",
+        "category": "ok",
+        "reason": "completed-pass",
         "fallbackFrom": null,
         "usage": {
          "inputTokens": null,
@@ -20298,6 +20320,8 @@
          "persona": null,
          "model": "sonnet",
          "outcome": "pass",
+         "category": "ok",
+         "reason": "completed-pass",
          "fallbackFrom": null,
          "usage": {
           "inputTokens": null,
@@ -24304,6 +24328,8 @@
         "persona": null,
         "model": "sonnet",
         "outcome": "pass",
+        "category": "ok",
+        "reason": "completed-pass",
         "fallbackFrom": null,
         "usage": {
          "inputTokens": null,
@@ -24328,6 +24354,8 @@
          "persona": null,
          "model": "sonnet",
          "outcome": "pass",
+         "category": "ok",
+         "reason": "completed-pass",
          "fallbackFrom": null,
          "usage": {
           "inputTokens": null,
@@ -24355,6 +24383,8 @@
         "persona": null,
         "model": "sonnet",
         "outcome": "pass",
+        "category": "ok",
+        "reason": "completed-pass",
         "fallbackFrom": null,
         "usage": {
          "inputTokens": null,
@@ -24379,6 +24409,8 @@
          "persona": null,
          "model": "sonnet",
          "outcome": "pass",
+         "category": "ok",
+         "reason": "completed-pass",
          "fallbackFrom": null,
          "usage": {
           "inputTokens": null,
@@ -27201,6 +27233,8 @@
         "persona": null,
         "model": "sonnet",
         "outcome": "pass",
+        "category": "ok",
+        "reason": "completed-pass",
         "fallbackFrom": null,
         "usage": {
          "inputTokens": null,
@@ -27225,6 +27259,8 @@
          "persona": null,
          "model": "sonnet",
          "outcome": "pass",
+         "category": "ok",
+         "reason": "completed-pass",
          "fallbackFrom": null,
          "usage": {
           "inputTokens": null,
@@ -30031,6 +30067,8 @@
         "persona": null,
         "model": "sonnet",
         "outcome": "pass",
+        "category": "ok",
+        "reason": "completed-pass",
         "fallbackFrom": null,
         "usage": {
          "inputTokens": null,
@@ -30055,6 +30093,8 @@
          "persona": null,
          "model": "sonnet",
          "outcome": "pass",
+         "category": "ok",
+         "reason": "completed-pass",
          "fallbackFrom": null,
          "usage": {
           "inputTokens": null,

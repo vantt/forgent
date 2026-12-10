@@ -5,9 +5,9 @@
   },
   "unitRunId": "unit-run-p3",
   "workflow": {
-    "runId": "wf-1",
-    "stepId": "s",
-    "unitId": "unit-run-p3"
+    "caseId": "wf-1",
+    "activity": "s",
+    "reservationId": "unit-run-p3"
   },
   "pattern": "solo",
   "capability": "execute",

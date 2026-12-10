@@ -1,0 +1,29 @@
+{
+  "contract": "observe-kinds.v1",
+  "subjectKinds": ["eval", "run"],
+  "attrs": {
+    "fgos.eval.harness": { "type": "string" },
+    "fgos.eval.question": { "type": "string" },
+    "fgos.eval.setup": { "type": "string" },
+    "fgos.eval.rubric": { "type": "string" },
+    "fgos.eval.judge": { "type": "string" },
+    "fgos.eval.scores": { "type": "string" }
+  },
+  "measures": {
+    "fgos.eval.score_total": { "unit": "point", "aggs": ["sum", "max", "p50", "p90"] }
+  },
+  "kinds": {
+    "fgos.eval.recorded": {
+      "subjects": ["eval"],
+      "attrs": [
+        "fgos.eval.harness",
+        "fgos.eval.question",
+        "fgos.eval.setup",
+        "fgos.eval.rubric",
+        "fgos.eval.judge",
+        "fgos.eval.scores"
+      ],
+      "measures": ["fgos.eval.score_total"]
+    }
+  }
+}

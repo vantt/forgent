@@ -359,6 +359,93 @@ fn the_current_attempt_and_the_summary_of_a_node_settled_unit_run_read_back_byte
     );
 }
 
+// The corpus run has supersedesRunId null, so no other test proves the summary reads it from run.json.
+#[test]
+fn a_run_whose_run_json_names_a_predecessor_is_published_as_a_resume_rerun() {
+    let scratch = Scratch::new("rerun");
+    let unit = scratch.0.join("unit-run-1795056603528-44eb3ca1");
+    copy_tree(&Path::new(CORPUS).join("v3-solo-settled"), &unit);
+    let runs = unit.join("producer/1/runs");
+    let first_id = read_json(&runs.join("01/run.json"))["runId"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let second_id = first_id.replace("_01", "_02");
+    std::fs::create_dir_all(runs.join("02")).unwrap();
+    let mut run = read_json(&runs.join("01/run.json"));
+    run["runId"] = json!(second_id);
+    run["attempt"] = json!(2);
+    run["supersedesRunId"] = json!(first_id);
+    std::fs::write(runs.join("02/run.json"), serde_json::to_vec(&run).unwrap()).unwrap();
+    let mut result = read_json(&runs.join("01/result.json"));
+    result["runId"] = json!(second_id);
+    std::fs::write(
+        runs.join("02/result.json"),
+        serde_json::to_vec(&result).unwrap(),
+    )
+    .unwrap();
+
+    std::fs::remove_file(unit.join("unit-summary.json")).unwrap();
+    records::publish_unit_summary(&unit, &machine::shipped_catalog()).unwrap();
+    let summary = read_json(&unit.join("unit-summary.json"));
+    let attempts = summary["seats"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|a| a["attempts"].as_array().cloned().unwrap_or_default())
+        .collect::<Vec<_>>();
+    let first = attempts.iter().find(|a| a["runId"] == json!(first_id));
+    let second = attempts.iter().find(|a| a["runId"] == json!(second_id));
+    let (first, second) = (
+        first.expect("first attempt"),
+        second.expect("second attempt"),
+    );
+    assert_eq!(second["rerunOf"], json!(first_id));
+    assert_eq!(second["rerunKind"], json!("resume"));
+    assert!(first.get("rerunOf").is_none() && first.get("rerunKind").is_none());
+}
+
+#[test]
+fn a_settled_runs_records_stay_answerable_after_its_run_directory_is_removed() {
+    use fgos_observe::RecordSource;
+    let scratch = Scratch::new("kept-records");
+    let id = "unit-run-1795056603528-44eb3ca1";
+    let assignments = scratch.0.join(".fgos/assignments");
+    let unit = assignments.join(id);
+    copy_tree(&Path::new(CORPUS).join("v3-solo-settled"), &unit);
+    // Give the run a plan so the records carry the ref the per-plan definitions group by.
+    let mut record = read_json(&unit.join("unit.json"));
+    record["unit"]["plan"] = json!({ "dir": "plans/261209-1124-gate", "phase": "2" });
+    std::fs::write(unit.join("unit.json"), serde_json::to_vec(&record).unwrap()).unwrap();
+    std::fs::remove_file(unit.join("unit-summary.json")).unwrap();
+
+    records::publish_unit_summary(&unit, &machine::shipped_catalog()).unwrap();
+    let kept = |root: &Path| -> Vec<fgos_observe::record::types::Record> {
+        fgos_observe::record::store::RecordStoreSource
+            .records(root, &fgos_observe::Window::default())
+            .unwrap()
+    };
+    let before = kept(&scratch.0);
+    assert!(
+        before.iter().any(|r| r.kind == "fgos.run.attempt"),
+        "the settle writes the run's attempt records"
+    );
+    assert!(before.iter().all(|r| r
+        .refs
+        .iter()
+        .any(|x| x.kind == "plan" && x.id == "plans/261209-1124-gate")
+        || r.kind == "fgos.run.verify"));
+
+    // Retention removes the run directory; the records still answer, and a repeat of the settle adds none.
+    std::fs::remove_dir_all(&unit).unwrap();
+    assert_eq!(kept(&scratch.0).len(), before.len());
+    copy_tree(&Path::new(CORPUS).join("v3-solo-settled"), &unit);
+    std::fs::write(unit.join("unit.json"), serde_json::to_vec(&record).unwrap()).unwrap();
+    std::fs::remove_file(unit.join("unit-summary.json")).unwrap();
+    records::publish_unit_summary(&unit, &machine::shipped_catalog()).unwrap();
+    assert_eq!(kept(&scratch.0).len(), before.len());
+}
+
 #[test]
 fn a_unit_run_with_an_attempt_still_open_publishes_no_summary() {
     let scratch = Scratch::new("open");

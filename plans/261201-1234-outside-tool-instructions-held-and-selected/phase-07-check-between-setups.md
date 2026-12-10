@@ -1,5 +1,7 @@
 # Phase 7: Read-only check at session start and before land
 
+Parked: owner answer q-bymeisyqf3, this plan is run by fg-server, not fg-server2, so its lead here was stopped; lifts: secretary
+
 Capability: `code:implement`. Wave 4, after phase 4. Runs beside phase 6.
 
 ## Inputs

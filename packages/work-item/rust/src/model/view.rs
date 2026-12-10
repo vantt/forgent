@@ -1,0 +1,356 @@
+//! The fold: events -> view state. Deterministic and total: an accepted event never fails to apply. A reader folds
+//! the whole stream on every read; a position in the stream is no identity, only the order the fold applies in.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use super::event::{Event, Links};
+use super::item::{Artifact, Claim, Item};
+use super::refusal::{code, Refusal};
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct View {
+    pub items: BTreeMap<String, Item>,
+    pub artifacts: BTreeMap<String, Artifact>,
+    /// Target -> idempotency key of the last accepted event on it: the base version a writer must present. A
+    /// target with no accepted event has none (the empty version).
+    pub versions: BTreeMap<String, String>,
+    /// Target -> idempotency keys already recorded.
+    pub keys: BTreeMap<String, BTreeSet<String>>,
+    /// Sequence of the last event applied.
+    pub sequence: u64,
+}
+
+impl View {
+    /// A view rebuilt from zero.
+    pub fn fold<I: IntoIterator<Item = (u64, Event)>>(events: I) -> Self {
+        let mut view = Self::default();
+        for (sequence, event) in events {
+            view.apply(sequence, &event);
+        }
+        view
+    }
+
+    /// The fold of a stream the store ordered across machines: an event whose base version is not its target's
+    /// version at that point, or whose key the target already recorded, lost a race with an earlier event and is
+    /// dropped, so every machine converges on one winner. The stream is folded whole on every read: a position in
+    /// it is not an identity, since an event fetched later can sort before events already read.
+    pub fn fold_converging<I: IntoIterator<Item = (u64, Event)>>(events: I) -> Self {
+        let mut view = Self::default();
+        for (sequence, event) in events {
+            view.apply_converging(sequence, &event);
+        }
+        view
+    }
+
+    /// Applies `event` unless it lost a race (see [`Self::fold_converging`]); answers whether it was applied.
+    pub fn apply_converging(&mut self, sequence: u64, event: &Event) -> bool {
+        let target = event.target();
+        let envelope = event.envelope();
+        if envelope.base_version != self.version(target)
+            || self.key_seen(target, &envelope.idempotency_key)
+        {
+            self.sequence = self.sequence.max(sequence);
+            return false;
+        }
+        let before = self.version(target).to_owned();
+        self.apply(sequence, event);
+        self.version(target) != before
+    }
+
+    /// The target's version: the key of the last accepted event on it, empty before the first.
+    pub fn version(&self, target: &str) -> &str {
+        self.versions.get(target).map_or("", String::as_str)
+    }
+
+    pub fn key_seen(&self, target: &str, key: &str) -> bool {
+        self.keys.get(target).is_some_and(|keys| keys.contains(key))
+    }
+
+    /// Apply one event. An event at or before the view's sequence is already folded and is skipped, so reading
+    /// a stream twice cannot double-apply.
+    pub fn apply(&mut self, sequence: u64, event: &Event) {
+        if sequence <= self.sequence {
+            return;
+        }
+        self.sequence = sequence;
+        let touched = match event {
+            Event::Created(e) => self.create(e),
+            Event::ArtifactStatusSet(e) => {
+                let a = self.artifact_mut(&e.artifact);
+                a.status = Some(e.status.clone());
+                a.reason = e.reason.clone();
+                a.lifts = e.lifts.clone();
+                true
+            }
+            Event::ArtifactClaimSet(e) => {
+                self.artifact_mut(&e.artifact).claim = Some(Claim {
+                    holder: e.holder.clone(),
+                    host: e.host.clone(),
+                    base: e.base.clone(),
+                    claim_ref: e.claim_ref.clone(),
+                });
+                true
+            }
+            Event::ArtifactClaimReleased(e) => {
+                self.artifact_mut(&e.artifact).claim = None;
+                true
+            }
+            Event::Imported(e) => self.import(e),
+            other => self.edit_item(other),
+        };
+        if touched {
+            let target = event.target().to_string();
+            // A version is the key of the last accepted event on the target, never a count or a position: an event
+            // written on top of one that lost the race names a version that is never reached, so it is dropped too.
+            let key = event.envelope().idempotency_key.clone();
+            self.versions.insert(target.clone(), key.clone());
+            self.keys.entry(target).or_default().insert(key);
+        }
+    }
+
+    fn artifact_mut(&mut self, address: &str) -> &mut Artifact {
+        self.artifacts
+            .entry(address.to_string())
+            .or_insert_with(|| Artifact {
+                address: address.to_string(),
+                status: None,
+                reason: None,
+                lifts: None,
+                claim: None,
+                imported_blob: None,
+            })
+    }
+
+    fn create(&mut self, e: &super::event::Created) -> bool {
+        if self.items.contains_key(&e.id) {
+            return false;
+        }
+        let item = Item {
+            id: e.id.clone(),
+            title: e.title.clone(),
+            domain: e.domain.clone(),
+            work_type: e.work_type.clone(),
+            priority: e.priority.clone(),
+            area: e.area.clone(),
+            status: e.status.clone(),
+            status_b: e.status_b.clone(),
+            status_c: e.status_c.clone(),
+            status_category: e.status_category.clone(),
+            reason: None,
+            stage: e.stage.clone(),
+            step: e.step.clone(),
+            workflow: e.workflow.clone(),
+            workflow_digest: e.workflow_digest.clone(),
+            goal: e.goal.clone(),
+            goal_rank: e.goal_rank,
+            reviewed: e.reviewed.clone(),
+            active: e.active,
+            ceiling: e.ceiling.clone(),
+            park_reason: e.park_reason.clone(),
+            not_before: e.not_before.clone(),
+            waiting_on: e.waiting_on.clone(),
+            links: e.links.clone().unwrap_or_default(),
+            origin: e.origin.clone(),
+            created: e.created.clone(),
+            created_by: e.created_by.clone(),
+            imported_blob: None,
+        };
+        self.items.insert(e.id.clone(), item);
+        true
+    }
+
+    fn import(&mut self, e: &super::event::Imported) -> bool {
+        if let Some(item) = self.items.get_mut(&e.target) {
+            let text = |key: &str| {
+                e.fields
+                    .get(key)
+                    .and_then(Value::as_str)
+                    .map(str::to_string)
+            };
+            let patch = |slot: &mut String, key: &str| {
+                if let Some(v) = text(key) {
+                    *slot = v;
+                }
+            };
+            patch(&mut item.title, "title");
+            patch(&mut item.priority, "priority");
+            patch(&mut item.area, "area");
+            patch(&mut item.domain, "domain");
+            patch(&mut item.work_type, "workType");
+            patch(&mut item.status, "status");
+            patch(&mut item.status_category, "statusCategory");
+            for (key, slot) in [
+                ("statusB", &mut item.status_b),
+                ("statusC", &mut item.status_c),
+                ("goal", &mut item.goal),
+                ("ceiling", &mut item.ceiling),
+                ("reviewed", &mut item.reviewed),
+                ("notBefore", &mut item.not_before),
+                ("waitingOn", &mut item.waiting_on),
+                ("parkReason", &mut item.park_reason),
+            ] {
+                match e.fields.get(key) {
+                    Some(Value::Null) => *slot = None,
+                    Some(Value::String(v)) => *slot = Some(v.clone()),
+                    _ => {}
+                }
+            }
+            match e.fields.get("goalRank") {
+                Some(Value::Null) => item.goal_rank = None,
+                Some(v) => item.goal_rank = v.as_u64().or(item.goal_rank),
+                None => {}
+            }
+            match e.fields.get("active") {
+                Some(Value::Null) => item.active = None,
+                Some(v) => item.active = v.as_bool().or(item.active),
+                None => {}
+            }
+            if let Some(links) = e
+                .fields
+                .get("links")
+                .and_then(|v| serde_json::from_value::<Links>(v.clone()).ok())
+            {
+                item.links = links;
+            }
+            if e.blob_sha.is_some() {
+                item.imported_blob = e.blob_sha.clone();
+            }
+            return true;
+        }
+        // An artifact enters the view at its first event, which may be this import.
+        if super::artifact::kind_of(&e.target).is_some() {
+            let artifact = self.artifact_mut(&e.target);
+            if e.blob_sha.is_some() {
+                artifact.imported_blob = e.blob_sha.clone();
+            }
+            return true;
+        }
+        false
+    }
+
+    /// A claim is released only by its current holder.
+    pub fn check_claim_release(&self, address: &str, holder: &str) -> Result<(), Refusal> {
+        match self.artifacts.get(address).and_then(|a| a.claim.as_ref()) {
+            Some(claim) if claim.holder == holder => Ok(()),
+            _ => Err(Refusal::new(code::CLAIM_NOT_HELD)
+                .with("ref", address)
+                .with("holder", holder)),
+        }
+    }
+
+    fn edit_item(&mut self, event: &Event) -> bool {
+        let Some(item) = self.items.get_mut(event.target()) else {
+            return false;
+        };
+        match event {
+            Event::StatusSet(e) => {
+                item.status = e.status.clone();
+                item.status_b = e.status_b.clone();
+                item.status_c = e.status_c.clone();
+                item.status_category = e.status_category.clone();
+                item.reason = e.reason.clone();
+                if e.park_reason.is_some() {
+                    item.park_reason = e.park_reason.clone();
+                }
+                if let Some(v) = &e.not_before {
+                    item.not_before = v.clone();
+                }
+                if let Some(v) = &e.waiting_on {
+                    item.waiting_on = v.clone();
+                }
+            }
+            Event::StageSet(e) => {
+                item.stage = Some(e.stage.clone());
+                item.step = e.step.clone();
+                if e.workflow.is_some() {
+                    item.workflow = e.workflow.clone();
+                    item.workflow_digest = e.workflow_digest.clone();
+                }
+            }
+            Event::LayerCSet(e) => {
+                item.status_c = Some(e.status_c.clone());
+                if e.status_b.is_some() {
+                    item.status_b = e.status_b.clone();
+                }
+            }
+            Event::LinkAdded(e) => add_link(&mut item.links, &e.relation, &e.target),
+            Event::LinkRemoved(e) => remove_link(&mut item.links, &e.relation, &e.target),
+            Event::GoalListSet(e) => {
+                if let Some(v) = &e.goal {
+                    item.goal = v.clone();
+                }
+                if let Some(v) = &e.goal_rank {
+                    item.goal_rank = *v;
+                }
+                if e.reviewed.is_some() {
+                    item.reviewed = e.reviewed.clone();
+                }
+                if e.active.is_some() {
+                    item.active = e.active;
+                }
+            }
+            Event::CeilingSet(e) => item.ceiling = e.ceiling.clone(),
+            Event::FactsSet(e) => {
+                let set = |slot: &mut String, v: &Option<String>| {
+                    if let Some(v) = v {
+                        *slot = v.clone();
+                    }
+                };
+                set(&mut item.title, &e.title);
+                set(&mut item.domain, &e.domain);
+                set(&mut item.work_type, &e.work_type);
+                set(&mut item.priority, &e.priority);
+                set(&mut item.area, &e.area);
+                if let Some(v) = &e.park_reason {
+                    item.park_reason = v.clone();
+                }
+                if let Some(v) = &e.not_before {
+                    item.not_before = v.clone();
+                }
+                if let Some(v) = &e.waiting_on {
+                    item.waiting_on = v.clone();
+                }
+            }
+            _ => return false,
+        }
+        true
+    }
+}
+
+fn add_link(links: &mut Links, relation: &str, target: &str) {
+    let target = target.to_string();
+    match relation {
+        "source" => push_unique(&mut links.source, target),
+        "dependsOn" => push_unique(&mut links.depends_on, target),
+        "discoveredFrom" => links.discovered_from = Some(target),
+        "parent" => links.parent = Some(target),
+        "mergedInto" => links.merged_into = Some(target),
+        _ => {}
+    }
+}
+
+fn remove_link(links: &mut Links, relation: &str, target: &str) {
+    match relation {
+        "source" => links.source.retain(|t| t != target),
+        "dependsOn" => links.depends_on.retain(|t| t != target),
+        "discoveredFrom" => clear_if(&mut links.discovered_from, target),
+        "parent" => clear_if(&mut links.parent, target),
+        "mergedInto" => clear_if(&mut links.merged_into, target),
+        _ => {}
+    }
+}
+
+fn push_unique(list: &mut Vec<String>, value: String) {
+    if !list.contains(&value) {
+        list.push(value);
+    }
+}
+
+fn clear_if(slot: &mut Option<String>, target: &str) {
+    if slot.as_deref() == Some(target) {
+        *slot = None;
+    }
+}

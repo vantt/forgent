@@ -1,7 +1,7 @@
 ---
 id: p-lkbkcthzmi
 title: "The secretary session rotates every one to two hours and no owner-visible threshold explains it (session rotation, priority medium; source: owner via Miu, 2026-11-23)"
-status: proposed
+status: done
 priority: P2
 area: session-rotation
 created: 2026-11-23
@@ -18,3 +18,5 @@ The rotation log records the reason and the context level of each rotation. The 
 # Notes
 
 Do not change the threshold before the measurement exists. Related: `p-bakpfrvigb`, `p-vbv57yc4d5`.
+
+Closed by `2c10a76a48` (every stop logs its measured fraction, decision, reason and outcome to `stop-trace.jsonl`), the threshold named in `docs/platform/session-host/spec.md` section 8.3 and set in `core/config-standard/sessionRotation.yaml`, and phase 2 `97c10fa809` (plan 261209-0854-heads-records-and-doctor; `reports/rotation-cost.md` measures one rotation). Whether the threshold changes stays the owner's call.

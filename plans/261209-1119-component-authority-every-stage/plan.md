@@ -4,7 +4,7 @@ title: "Component authority acts at every stage: coding runs locate and check be
 status: ready
 base: 1b5507f44c6bd41783a3b68234986b59fe5e234e
 priority: P1
-host: fg-server2-jdp2bv
+host: fg-server-sqs7es
 blockedBy: []
 created: 2026-12-09
 source:
@@ -187,7 +187,7 @@ answer q-ibpo55wijp A). The owner did not pass `--yagni`: the full scope of grou
 | `release-binary-path.mjs` moves to packaging-distribution | packaging-distribution | survivor: packaging-distribution; retired: src/util/release-binary-path.mjs; at: src/setup/release-binary-path.mjs |
 | `release-targets.mjs` moves to packaging-distribution | packaging-distribution | survivor: packaging-distribution; retired: src/util/release-targets.mjs; at: src/setup/release-targets.mjs |
 | `start-context.mjs` moves to session-host | session-host | survivor: session-host; retired: src/util/start-context.mjs; at: src/session-host/start-context.mjs |
-| `store-error.mjs` moves to work-state | work-state | survivor: work-state; retired: src/util/store-error.mjs; at: src/state/store-error.mjs |
+| `store-error.mjs` moves to work-item | work-item | survivor: work-item; retired: src/util/store-error.mjs; at: src/state/store-error.mjs |
 | `yaml.mjs` moves to config | config | survivor: config; retired: src/util/yaml.mjs; at: src/config/yaml.mjs |
 | `agent-skill-dirs.mjs`, `format-bytes.mjs`, `format-duration.mjs` deleted (no importer but their own tests) | platform-foundations | survivor: none; retired: src/util/agent-skill-dirs.mjs, src/util/format-bytes.mjs, src/util/format-duration.mjs |
 

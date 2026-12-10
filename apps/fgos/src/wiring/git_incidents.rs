@@ -517,7 +517,7 @@ fn fit_tail(text: &str, room: usize) -> &str {
 const RECOVER_SLOT_POLL: std::time::Duration = std::time::Duration::from_millis(250);
 
 /// How long `fgos git recover` waits for a merge slot another writer holds: the land door's own ceiling, the one
-/// `fgos backlog add` and a second land wait. A head's call runs under the request forwarder's verb budget, which
+/// a second land waits. A head's call runs under the request forwarder's verb budget, which
 /// kills it, so it keeps the answer at once (`merge-slot-busy`, retryable) instead of a kill mid-recovery.
 fn recover_slot_wait_ms() -> u64 {
     if std::env::var_os(fgos_run_supervisor::head_request::HEAD_ROLE_ENV).is_some() {

@@ -5,9 +5,9 @@
   },
   "unitRunId": "unit-run-p2-retry",
   "workflow": {
-    "runId": "wf-1",
-    "stepId": "s",
-    "unitId": "unit-run-p2-retry"
+    "caseId": "wf-1",
+    "activity": "s",
+    "reservationId": "unit-run-p2-retry"
   },
   "pattern": "solo",
   "capability": "execute",

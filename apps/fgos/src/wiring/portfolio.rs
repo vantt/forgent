@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::pin::Pin;
 
 use fgos_agent_context_engine::store::{
-    nearest_rows, row_thresholds, EmbedderChoice, RowSearchPaths, PROFILE,
+    nearest_rows, row_thresholds, EmbedderChoice, RowFile, RowSearchPaths, PROFILE,
 };
 use fgos_component_authority::{locate, MatchKind, Model};
 use fgos_host_runtime::cli_args::{parse_args, FlagScalar, FlagValue};
@@ -23,8 +23,7 @@ use fgos_host_runtime::{
 };
 use fgos_identity::mint::{random, RandomKind};
 use fgos_questions::caller::CallerSource;
-use fgos_run_supervisor::route::{CatchUpRefusal, WritePublisher};
-use fgos_yaml_doc::{emit, parse, Profile, Value};
+use fgos_yaml_doc::{parse, Profile, Value};
 use question_ports::IdentityCaller;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -55,6 +54,8 @@ pub enum PortfolioRefusal {
     BodySectionMissing(String),
     #[error("item-not-found: {0}")]
     ItemNotFound(String),
+    #[error("duplicate-id: {0}")]
+    DuplicateId(String),
     #[error("io-error: {0}")]
     IoError(String),
 }
@@ -216,20 +217,7 @@ pub struct CreateItemRequest {
     pub notes: Option<String>,
 }
 
-/// Request to edit an existing backlog item.
-#[derive(Debug, Clone)]
-pub struct EditItemRequest {
-    pub id: String,
-    pub title: Option<String>,
-    pub status: Option<String>,
-    pub priority: Option<String>,
-    pub area: Option<String>,
-    pub why: Option<String>,
-    pub done_when: Option<String>,
-    pub notes: Option<String>,
-}
-
-/// Result of creating or editing an item.
+/// Result of creating an item.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ItemResult {
     pub id: String,
@@ -278,20 +266,7 @@ pub fn is_valid_discussion_id(id: &str) -> bool {
 
 /// Splits the leading `---` frontmatter block from body text.
 pub fn split_frontmatter(text: &str) -> Option<(&str, &str)> {
-    let text = text.strip_prefix('\u{FEFF}').unwrap_or(text);
-    let mut lines = text.split_inclusive('\n');
-    if lines.next()?.trim_end() != "---" {
-        return None;
-    }
-    let start = text.find('\n')? + 1;
-    let mut at = start;
-    for line in lines {
-        if line.trim_end() == "---" {
-            return Some((&text[start..at], &text[at + line.len()..]));
-        }
-        at += line.len();
-    }
-    None
+    fgos_work_item::render::split(text).map(|parts| (parts.front, parts.body))
 }
 
 /// Checks whether markdown body contains the required section headings.
@@ -318,29 +293,34 @@ pub fn check_body_sections(body: &str) -> Vec<&'static str> {
     missing
 }
 
-/// Parses a backlog item markdown file.
-pub fn parse_backlog_item(rel_path: &Path, text: &str) -> Result<BacklogItem, PortfolioRefusal> {
+/// Reads a backlog item file through the work-item crate's frontmatter reader and holds it to the door's
+/// contract: id shape, status and priority vocabulary, required keys and body sections.
+pub fn read_backlog_item(rel_path: &Path, text: &str) -> Result<BacklogItem, PortfolioRefusal> {
+    use fgos_work_item::render::{item_fields_of_text, prose_of, Field};
     let path_str = rel_path.to_string_lossy().to_string();
-    let (front, body) = split_frontmatter(text).ok_or_else(|| {
+    let body = prose_of(text)
+        .map_err(|_| PortfolioRefusal::FrontmatterMissing(format!("{path_str}: no frontmatter")))?;
+    // The strict parse is the validity check: a duplicate key, a junk line or a broken value is refused here, then
+    // the fields are read from the crate.
+    let (front, _) = split_frontmatter(text).ok_or_else(|| {
         PortfolioRefusal::FrontmatterMissing(format!("{path_str}: no frontmatter"))
     })?;
-
-    let doc = parse(front.as_bytes(), Profile::Tool, &path_str)
+    let strict = parse(front.as_bytes(), Profile::Tool, &path_str)
         .map_err(|e| PortfolioRefusal::FrontmatterInvalid(format!("{path_str}: {e:?}")))?;
-
-    let Value::Map(entries) = doc.value() else {
+    if !matches!(strict.value(), Value::Map(_)) {
         return Err(PortfolioRefusal::FrontmatterInvalid(format!(
             "{path_str}: frontmatter is not a mapping"
         )));
-    };
-
-    let get = |key: &str| entries.iter().find(|(k, _)| k == key).map(|(_, v)| v);
-    let scalar = |key: &str| match get(key) {
-        Some(Value::Str(s)) => Some(s.clone()),
-        Some(Value::Int(i)) => Some(i.to_string()),
-        Some(Value::Float(f)) => Some(f.to_string()),
-        Some(Value::Bool(b)) => Some(b.to_string()),
-        _ => None,
+    }
+    let fields = item_fields_of_text(text)
+        .map_err(|e| PortfolioRefusal::FrontmatterInvalid(format!("{path_str}: {e}")))?;
+    let scalar = |key: &str| {
+        fields.get(key).and_then(|field| match field {
+            Field::Str(s) => Some(s.clone()),
+            Field::Int(i) => Some(i.to_string()),
+            Field::Bool(b) => Some(b.to_string()),
+            _ => None,
+        })
     };
 
     let id = scalar("id").ok_or_else(|| {
@@ -564,12 +544,55 @@ pub struct BacklogItemFields<'a> {
 
 /// Formats a backlog item with YAML frontmatter and no recorded author.
 pub fn format_backlog_item(item: &BacklogItemFields) -> Result<String, PortfolioRefusal> {
-    format_backlog_item_by(item, None)
+    render_backlog_item(item, None)
 }
 
-/// Formats a backlog item with YAML frontmatter; `created_by` (role and handle of whoever opened the row) is written
-/// as `createdBy` when given.
-pub fn format_backlog_item_by(
+/// The work-item crate's record for the fields a backlog file carries: the one shape both the item file and the
+/// index render from. The file's status is shown as is, whichever layer names it.
+fn crate_item(
+    id: &str,
+    title: &str,
+    status: &str,
+    priority: &str,
+    area: &str,
+    created: &str,
+    created_by: Option<&str>,
+) -> fgos_work_item::model::item::Item {
+    fgos_work_item::model::item::Item {
+        id: id.to_owned(),
+        title: title.to_owned(),
+        domain: fgos_work_item::render::DEFAULT_DOMAIN.to_owned(),
+        work_type: fgos_work_item::render::DEFAULT_WORK_TYPE.to_owned(),
+        priority: priority.to_owned(),
+        area: area.to_owned(),
+        status: status.to_owned(),
+        status_b: None,
+        status_c: None,
+        status_category: String::new(),
+        reason: None,
+        stage: None,
+        step: None,
+        workflow: None,
+        workflow_digest: None,
+        goal: None,
+        goal_rank: None,
+        reviewed: None,
+        active: None,
+        ceiling: None,
+        park_reason: None,
+        not_before: None,
+        waiting_on: None,
+        links: fgos_work_item::model::event::Links::default(),
+        origin: None,
+        created: created.to_owned(),
+        created_by: created_by.map(str::to_owned),
+        imported_blob: None,
+    }
+}
+
+/// Formats a backlog item file through the work-item crate's render; `created_by` (role and handle of whoever
+/// opened the row) is written as `createdBy` when given.
+fn render_backlog_item(
     item: &BacklogItemFields,
     created_by: Option<&str>,
 ) -> Result<String, PortfolioRefusal> {
@@ -600,50 +623,48 @@ pub fn format_backlog_item_by(
         )));
     }
 
-    let mut meta_json = json!({
-        "id": id,
-        "title": title,
-        "status": status,
-        "priority": priority,
-        "area": area,
-        "created": created,
-    });
-    if let Some(by) = created_by {
-        meta_json["createdBy"] = json!(by);
-    }
-
-    let doc_val = Value::from_json(&meta_json);
-    let bytes = emit(&doc_val, Profile::Tool, "item.md")
-        .map_err(|e| PortfolioRefusal::FrontmatterInvalid(format!("{e:?}")))?;
-    let yaml_str = String::from_utf8(bytes)
-        .map_err(|e| PortfolioRefusal::FrontmatterInvalid(format!("{e:?}")))?;
-
-    let why_body = if why.trim().is_empty() {
-        "..."
-    } else {
-        why.trim()
+    let section = |text: &str| {
+        if text.trim().is_empty() {
+            "..."
+        } else {
+            text.trim()
+        }
+        .to_owned()
     };
-    let done_body = if done_when.trim().is_empty() {
-        "..."
-    } else {
-        done_when.trim()
-    };
-    let notes_body = if notes.trim().is_empty() {
-        "..."
-    } else {
-        notes.trim()
-    };
-
-    const FENCE: &str = concat!("-", "-", "-");
-    let formatted = format!(
-        "{FENCE}\n{}{FENCE}\n\n# Why\n\n{}\n\n# Done when\n\n{}\n\n# Notes\n\n{}\n",
-        yaml_str, why_body, done_body, notes_body
+    let prose = format!(
+        "\n# Why\n\n{}\n\n# Done when\n\n{}\n\n# Notes\n\n{}\n",
+        section(why),
+        section(done_when),
+        section(notes)
     );
-    Ok(formatted)
+    let mut view = fgos_work_item::model::view::View::default();
+    view.items.insert(
+        id.to_owned(),
+        crate_item(id, title, status, priority, area, created, created_by),
+    );
+    fgos_work_item::render::render_item(&view, id, &prose)
+        .map(|rendered| rendered.text)
+        .map_err(|e| PortfolioRefusal::FrontmatterInvalid(format!("{e:?}")))
 }
 
-/// Safely creates a new backlog item file.
+/// Safely creates a new backlog item file. The verbs record a row without writing it (`render_new_item`); this writer
+/// is for a caller that wants the file itself, and `tests/portfolio_check.rs` proves it.
+#[allow(dead_code)]
 pub fn create_item(
+    repo_root: &Path,
+    req: &CreateItemRequest,
+) -> Result<ItemResult, PortfolioRefusal> {
+    let item = render_new_item(repo_root, req)?;
+    let full_dir = repo_root.join("plans").join("backlog");
+    fs::create_dir_all(&full_dir)?;
+    let tmp_path = full_dir.join(format!(".tmp-{}-{}.tmp", item.id, std::process::id()));
+    fs::write(&tmp_path, &item.content)?;
+    fs::rename(&tmp_path, &item.full_path)?;
+    Ok(item)
+}
+
+/// Mints the id and renders the file of a new backlog item without writing anything; refuses a path that is taken.
+pub fn render_new_item(
     repo_root: &Path,
     req: &CreateItemRequest,
 ) -> Result<ItemResult, PortfolioRefusal> {
@@ -664,10 +685,8 @@ pub fn create_item(
 
     let filename = format!("{id}-{slug}.md");
     let rel_path = PathBuf::from("plans").join("backlog").join(&filename);
-    let full_dir = repo_root.join("plans").join("backlog");
-    let full_path = full_dir.join(&filename);
+    let full_path = repo_root.join(&rel_path);
 
-    fs::create_dir_all(&full_dir)?;
     if full_path.exists() {
         return Err(PortfolioRefusal::IoError(format!(
             "file already exists: {}",
@@ -683,7 +702,7 @@ pub fn create_item(
     let done_when = req.done_when.as_deref().unwrap_or("...");
     let notes = req.notes.as_deref().unwrap_or("...");
 
-    let content = format_backlog_item_by(
+    let content = render_backlog_item(
         &BacklogItemFields {
             id: &id,
             title: &req.title,
@@ -698,80 +717,8 @@ pub fn create_item(
         req.created_by.as_deref(),
     )?;
 
-    let tmp_path = full_dir.join(format!(".tmp-{id}-{}.tmp", std::process::id()));
-    fs::write(&tmp_path, &content)?;
-    fs::rename(&tmp_path, &full_path)?;
-
     Ok(ItemResult {
         id,
-        filename,
-        rel_path,
-        full_path,
-        content,
-    })
-}
-
-/// Safely edits an existing backlog item file.
-pub fn edit_item(repo_root: &Path, req: &EditItemRequest) -> Result<ItemResult, PortfolioRefusal> {
-    let backlog_dir = repo_root.join("plans").join("backlog");
-    if !backlog_dir.exists() {
-        return Err(PortfolioRefusal::ItemNotFound(
-            "plans/backlog directory not found".to_string(),
-        ));
-    }
-
-    let entries = fs::read_dir(&backlog_dir)?;
-    let mut target_file = None;
-    for entry in entries {
-        let entry = entry?;
-        let name = entry.file_name().to_string_lossy().to_string();
-        if name == format!("{}.md", req.id) || name.starts_with(&format!("{}-", req.id)) {
-            target_file = Some(name);
-            break;
-        }
-    }
-
-    let filename = target_file
-        .ok_or_else(|| PortfolioRefusal::ItemNotFound(format!("item '{}' not found", req.id)))?;
-
-    let full_path = backlog_dir.join(&filename);
-    let rel_path = PathBuf::from("plans").join("backlog").join(&filename);
-    let existing_text = fs::read_to_string(&full_path)?;
-    let parsed = parse_backlog_item(&rel_path, &existing_text)?;
-
-    let title = req.title.as_deref().unwrap_or(&parsed.title);
-    let status = req.status.as_deref().unwrap_or(&parsed.status);
-    let priority = req.priority.as_deref().unwrap_or(&parsed.priority);
-    let area = req.area.as_deref().unwrap_or(&parsed.area);
-    let why = req.why.as_deref().unwrap_or(&parsed.why);
-    let done_when = req.done_when.as_deref().unwrap_or(&parsed.done_when);
-    let notes = req.notes.as_deref().unwrap_or(&parsed.notes);
-
-    let content = format_backlog_item_by(
-        &BacklogItemFields {
-            id: &parsed.id,
-            title,
-            status,
-            priority,
-            area,
-            created: &parsed.created,
-            why,
-            done_when,
-            notes,
-        },
-        parsed.created_by.as_deref(),
-    )?;
-
-    let tmp_path = backlog_dir.join(format!(
-        ".tmp-edit-{}-{}.tmp",
-        parsed.id,
-        std::process::id()
-    ));
-    fs::write(&tmp_path, &content)?;
-    fs::rename(&tmp_path, &full_path)?;
-
-    Ok(ItemResult {
-        id: parsed.id,
         filename,
         rel_path,
         full_path,
@@ -860,11 +807,12 @@ pub fn generate_backlog_index_for_commit(
             items: refused,
         });
     }
-    Ok(generate_backlog_index(
-        &items,
-        &report.discussions,
-        &report.plans,
-    ))
+    generate_backlog_index(&items, &report.discussions, &report.plans).map_err(|e| {
+        CommitIndexError::Invalid {
+            detail: e.to_string(),
+            items: Vec::new(),
+        }
+    })
 }
 
 /// How a plan `source` entry reads to the land door: the one place the id shapes are decided.
@@ -948,84 +896,53 @@ pub fn generate_backlog_index(
     items: &[BacklogItem],
     discussions: &[Discussion],
     plans: &[PlanRef],
-) -> String {
-    let mut sorted_items = items.to_vec();
-    sorted_items.sort_by(|a, b| {
-        let rank = |prio: &str| {
-            ITEM_PRIORITIES
-                .iter()
-                .position(|p| *p == prio)
-                .unwrap_or(usize::MAX)
-        };
-        let r_a = rank(&a.priority);
-        let r_b = rank(&b.priority);
-        if r_a != r_b {
-            return r_a.cmp(&r_b);
+) -> Result<String, PortfolioRefusal> {
+    use fgos_work_item::render::{render_index, CitingDiscussion, CitingPlan};
+    let mut view = fgos_work_item::model::view::View::default();
+    let mut paths = std::collections::BTreeMap::new();
+    for item in items {
+        // Two files with one id would leave the index to whichever the directory listed last.
+        if view.items.contains_key(&item.id) {
+            return Err(PortfolioRefusal::DuplicateId(format!(
+                "backlog id '{}' is in more than one file (backlog/{} and {})",
+                item.id,
+                item.filename,
+                paths.get(&item.id).map_or("another file", String::as_str)
+            )));
         }
-        if a.created != b.created {
-            return a.created.cmp(&b.created);
-        }
-        a.id.cmp(&b.id)
-    });
-
-    let mut out = String::new();
-    out.push_str("# Product Backlog\n\n");
-    out.push_str("| ID | Title | Status | Priority | Area | Citing |\n");
-    out.push_str("|---|---|---|---|---|---|\n");
-
-    for item in sorted_items {
-        let mut citing_discussions: Vec<String> = discussions
-            .iter()
-            .filter(|d| d.source.contains(&item.id))
-            .map(|d| {
-                format!(
-                    "[{id}](discussions/{dir}/DISCUSSION.md) ({status})",
-                    id = d.id,
-                    dir = d.dir,
-                    status = d.status
-                )
-            })
-            .collect();
-        citing_discussions.sort();
-
-        let mut citing_plans: Vec<String> = plans
-            .iter()
-            .filter(|p| p.source.contains(&item.id))
-            .map(|p| {
-                format!(
-                    "[{dir}]({dir}/plan.md) ({status})",
-                    dir = p.dir,
-                    status = p.status
-                )
-            })
-            .collect();
-        citing_plans.sort();
-
-        let mut all_citing = citing_discussions;
-        all_citing.extend(citing_plans);
-
-        let citing_col = if all_citing.is_empty() {
-            "-".to_string()
-        } else {
-            all_citing.join(", ")
-        };
-
-        let title_clean = item.title.replace('|', "\\|").replace('\n', " ");
-        let area_clean = item.area.replace('|', "\\|").replace('\n', " ");
-
-        out.push_str(&format!(
-            "| [{id}](backlog/{file}) | {title} | {status} | {priority} | {area} | {citing} |\n",
-            id = item.id,
-            file = item.filename,
-            title = title_clean.trim(),
-            status = item.status,
-            priority = item.priority,
-            area = area_clean.trim(),
-            citing = citing_col
-        ));
+        view.items.insert(
+            item.id.clone(),
+            crate_item(
+                &item.id,
+                &item.title,
+                &item.status,
+                &item.priority,
+                &item.area,
+                &item.created,
+                None,
+            ),
+        );
+        paths.insert(item.id.clone(), format!("backlog/{}", item.filename));
     }
-
-    out
+    let discussions: Vec<CitingDiscussion> = discussions
+        .iter()
+        .map(|d| CitingDiscussion {
+            id: d.id.clone(),
+            dir: d.dir.clone(),
+            status: d.status.clone(),
+            source: d.source.clone(),
+        })
+        .collect();
+    let plans: Vec<CitingPlan> = plans
+        .iter()
+        .map(|p| CitingPlan {
+            dir: p.dir.clone(),
+            status: p.status.clone(),
+            source: p.source.clone(),
+        })
+        .collect();
+    Ok(render_index(&view, &paths, &discussions, &plans)
+        .expect("every item of the view has a path in the map"))
 }
 
 /// Runs the portfolio contract check against a repo root directory.
@@ -1055,7 +972,7 @@ pub fn check_portfolio(
             }
             let rel = path.strip_prefix(repo_root).unwrap_or(&path);
             let text = fs::read_to_string(&path)?;
-            match parse_backlog_item(rel, &text) {
+            match read_backlog_item(rel, &text) {
                 Ok(item) => items.push(item),
                 Err(e) => errors.push(format!("{}: {}", rel.display(), e)),
             }
@@ -1329,7 +1246,13 @@ pub fn check_portfolio(
     if options.check_index {
         let index_path = plans_root.join("backlog.md");
         if !items.is_empty() || index_path.exists() {
-            let expected = generate_backlog_index(&items, &discussions, &plans);
+            let expected = match generate_backlog_index(&items, &discussions, &plans) {
+                Ok(index) => index,
+                Err(e) => {
+                    errors.push(e.to_string());
+                    String::new()
+                }
+            };
             if !index_path.exists() {
                 errors.push("index-missing: plans/backlog.md does not exist".to_string());
             } else {
@@ -1359,26 +1282,56 @@ pub fn check_portfolio(
 // ---------------------------------------------------------------------------------------------
 // `fgos backlog add`: the one door a head opens its own backlog row through.
 
-pub const ADD_OPERATION_ID: &str = "backlog.add";
+pub const WRITE_OPERATION_ID: &str = "backlog.write";
+pub const READ_OPERATION_ID: &str = "backlog.read";
 
 /// The sub-commands `backlog` serves.
-pub const BACKLOG_SUBCOMMANDS: &[&str] = &["add"];
+pub const BACKLOG_SUBCOMMANDS: &[&str] = &["add", "set", "link", "show", "query", "import"];
 
-pub const ADD_DESCRIPTOR: ProviderDescriptor = ProviderDescriptor {
-    provider_id: Cow::Borrowed(ADD_OPERATION_ID),
-    operation_id: OperationId::from_static(ADD_OPERATION_ID),
-    component_class: Cow::Borrowed("supervision"),
-    mechanism: Cow::Borrowed("builtin"),
-    lifecycle: ProviderLifecycle::Singleton,
-    request_contract: ContractRef::from_static("backlog.add.request", "1.0.0"),
-    outcome_contract: ContractRef::from_static("backlog.add.outcome", "1.0.0"),
-    allowed_hosts: &["cli"],
-    allowed_modes: &["sync"],
-    capabilities: &[],
-    replacement: None,
-    concurrency: None,
-    health: None,
-};
+/// The sub-commands that only read; the others write, and only a write needs write authority.
+const READ_SUBCOMMANDS: &[&str] = &["show", "query"];
+
+/// The operation a call of `sub` runs.
+pub fn operation_for(sub: &str) -> &'static str {
+    if READ_SUBCOMMANDS.contains(&sub) {
+        READ_OPERATION_ID
+    } else {
+        WRITE_OPERATION_ID
+    }
+}
+
+const fn backlog_descriptor(
+    operation_id: &'static str,
+    request: &'static str,
+    outcome: &'static str,
+) -> ProviderDescriptor {
+    ProviderDescriptor {
+        provider_id: Cow::Borrowed(operation_id),
+        operation_id: OperationId::from_static(operation_id),
+        component_class: Cow::Borrowed("supervision"),
+        mechanism: Cow::Borrowed("builtin"),
+        lifecycle: ProviderLifecycle::Singleton,
+        request_contract: ContractRef::from_static(request, "1.0.0"),
+        outcome_contract: ContractRef::from_static(outcome, "1.0.0"),
+        allowed_hosts: &["cli"],
+        allowed_modes: &["sync"],
+        capabilities: &[],
+        replacement: None,
+        concurrency: None,
+        health: None,
+    }
+}
+
+pub const READ_DESCRIPTOR: ProviderDescriptor = backlog_descriptor(
+    READ_OPERATION_ID,
+    "backlog.read.request",
+    "backlog.read.outcome",
+);
+pub const WRITE_DESCRIPTOR: ProviderDescriptor = backlog_descriptor(
+    WRITE_OPERATION_ID,
+    "backlog.write.request",
+    "backlog.write.outcome",
+);
 
 /// Longest title, in characters.
 const TITLE_MAX_CHARS: usize = 200;
@@ -1457,6 +1410,10 @@ pub struct AddCaller {
     pub persona: String,
     pub handle: String,
     pub writer: String,
+    /// The machine id Identity gives this process.
+    pub machine: String,
+    /// An agent CLI is among the caller's process ancestors.
+    pub is_agent: bool,
 }
 
 impl AddCaller {
@@ -1466,8 +1423,12 @@ impl AddCaller {
     }
 }
 
-/// The caller as Identity knows this process; `caller-unresolved` when it cannot be told from any other or is not a
-/// head (a row is opened by a head, under its role).
+/// The persona recorded for a caller that holds no head role: any agent may open a row it meets, so a session that is
+/// not a head still goes through the door, as `agent`. It is not a head persona, so it never reaches a P0 row.
+const AGENT_PERSONA: &str = "agent";
+
+/// The caller as Identity knows this process; `caller-unresolved` when Identity cannot tell it from any other process.
+/// A head acts under its role; any other agent acts as `agent`.
 pub fn resolve_caller() -> Result<AddCaller, AddRefusal> {
     let unresolved = |why: String| AddRefusal::new("caller-unresolved", why);
     let (state_root, _) = fgos_holder_lock::state_root();
@@ -1484,7 +1445,20 @@ pub fn resolve_caller() -> Result<AddCaller, AddRefusal> {
         persona,
         handle: caller.handle,
         writer: caller.session_id,
+        machine: caller.machine,
+        is_agent: caller.is_agent,
     })
+}
+
+/// The caller of a read verb: it writes nothing, so no head and no Identity answer is needed.
+fn reader_caller() -> AddCaller {
+    AddCaller {
+        persona: "reader".to_owned(),
+        handle: "reader".to_owned(),
+        writer: "backlog-reader".to_owned(),
+        machine: String::new(),
+        is_agent: false,
+    }
 }
 
 /// The persona the caller acts as, taken from the head roles it holds. `FGOS_HEAD_PERSONA` (`named`) counts only when
@@ -1500,10 +1474,10 @@ pub fn held_persona(named: Option<&str>, head_roles: &[&String]) -> Result<Strin
         Some(named) => Err(format!(
             "the persona named in the environment ({named}) is not one the caller's head roles hold"
         )),
-        None => held
+        None => Ok(held
             .first()
-            .map(|persona| (*persona).to_owned())
-            .ok_or_else(|| "the caller holds no head role".to_owned()),
+            .map_or(AGENT_PERSONA, |persona| *persona)
+            .to_owned()),
     }
 }
 
@@ -1516,20 +1490,47 @@ pub struct RowSearch {
     pub embedder: EmbedderChoice,
 }
 
-/// The near-duplicate search over open rows, as the door asks it: `(repository root, new row id, new row path)` to the
-/// `(id, path)` of the open row at or above the refusal threshold, none, or why the search cannot run.
+/// The near-duplicate search over open rows, as the door asks it: `(repository root, new row id, new row path, new row
+/// file text)` to the `(id, path)` of the open row at or above the refusal threshold, none, or why the search cannot
+/// run. The new row's file is not written anywhere.
 pub type NearRows =
-    dyn Fn(&Path, &str, &str) -> Result<Option<(String, String)>, String> + Send + Sync;
+    dyn Fn(&Path, &str, &str, &[u8]) -> Result<Option<(String, String)>, String> + Send + Sync;
 
 /// The real search: the row index over the project's rows and the embedding model.
 pub fn model_search(search: RowSearch) -> std::sync::Arc<NearRows> {
-    std::sync::Arc::new(move |root, id, rel_path| near_duplicate(root, &search, id, rel_path))
+    std::sync::Arc::new(move |root, id, rel_path, text| {
+        near_duplicate(root, &search, id, rel_path, text)
+    })
 }
 
-/// Everything the door reaches outside the row text: the publisher that lands one path and the row search.
+/// A new row as the backlog door records it: its facts and the text of its file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewBacklogRow {
+    pub id: String,
+    pub title: String,
+    pub priority: String,
+    pub area: String,
+    /// Repo-relative path of the row file.
+    pub path: String,
+    /// The text of the row file.
+    pub prose: String,
+}
+
+/// Records one new row through the backlog door (one `created` event and a pending portfolio file); answers what
+/// the verb prints.
+pub type RowRecorder = dyn Fn(&Path, &NewBacklogRow, &AddCaller) -> Result<serde_json::Value, AddRefusal>
+    + Send
+    + Sync;
+
+/// Takes the write lock of the work-item record for the clone at the path; the lock is held until the guard drops.
+pub type WriteHold = dyn Fn(&Path) -> Result<Box<dyn std::any::Any>, AddRefusal> + Send + Sync;
+
+/// Everything the verb reaches outside the row text: the write lock, the door that records the row and the row search.
 #[derive(Clone)]
 pub struct BacklogAddEnv {
-    pub publisher: WritePublisher,
+    /// Held once around the near-duplicate search and the record step, which never takes it themselves.
+    pub hold: std::sync::Arc<WriteHold>,
+    pub record: std::sync::Arc<RowRecorder>,
     pub near: std::sync::Arc<NearRows>,
 }
 
@@ -1664,19 +1665,67 @@ fn tracked_rows(root: &Path) -> Result<Vec<BacklogItem>, String> {
             if !in_dir || !file.ends_with(".md") || file.starts_with('.') {
                 return None;
             }
-            parse_backlog_item(&rel, &fs::read_to_string(root.join(&rel)).ok()?).ok()
+            read_backlog_item(&rel, &fs::read_to_string(root.join(&rel)).ok()?).ok()
         })
         .collect())
 }
 
-/// The `(id, repository path)` of every backlog row whose status is not `done` or `dropped`, but the row `except`.
-pub fn open_rows(root: &Path, except: &str) -> Result<Vec<(String, String)>, String> {
-    let mut rows: Vec<(String, String)> = tracked_rows(root)?
-        .into_iter()
-        .filter(|item| !matches!(item.status.as_str(), "done" | "dropped") && item.id != except)
-        .map(|item| (item.id, item.rel_path.to_string_lossy().into_owned()))
-        .collect();
-    rows.sort();
+/// Every backlog row whose status is not `done` or `dropped`, but the row `except`: the tracked ones and the rows
+/// recorded but not yet landed (pending files under `plans/backlog/`), each with its file text. A pending file
+/// stands in for a tracked row at the same path. Sorted by id.
+pub fn open_rows(root: &Path, except: &str) -> Result<Vec<RowFile>, String> {
+    let is_open = |item: &BacklogItem| {
+        !matches!(item.status.as_str(), "done" | "dropped") && item.id != except
+    };
+    let mut by_path: std::collections::BTreeMap<String, RowFile> =
+        std::collections::BTreeMap::new();
+    for item in tracked_rows(root)?.into_iter().filter(is_open) {
+        let path = item.rel_path.to_string_lossy().into_owned();
+        let text =
+            fs::read(root.join(&item.rel_path)).map_err(|e| format!("cannot read {path}: {e}"))?;
+        by_path.insert(
+            path.clone(),
+            RowFile {
+                id: item.id,
+                path,
+                text,
+            },
+        );
+    }
+    let main = fgos_git::main_checkout_root(root)
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| root.to_path_buf());
+    let pending = fgos_supervision::pending::PendingFileStore::under(&main)
+        .list()
+        .map_err(|e| format!("cannot list the pending rows: {e}"))?;
+    for file in pending {
+        let rel = PathBuf::from(&file.path);
+        let in_dir = rel.parent() == Some(Path::new("plans/backlog"));
+        if !in_dir || !file.path.ends_with(".md") {
+            continue;
+        }
+        let Ok(text) = String::from_utf8(file.bytes.clone()) else {
+            continue;
+        };
+        let Ok(item) = read_backlog_item(&rel, &text) else {
+            continue;
+        };
+        if is_open(&item) {
+            by_path.insert(
+                file.path.clone(),
+                RowFile {
+                    id: item.id,
+                    path: file.path,
+                    text: file.bytes,
+                },
+            );
+        } else {
+            by_path.remove(&file.path);
+        }
+    }
+    let mut rows: Vec<RowFile> = by_path.into_values().collect();
+    rows.sort_by(|a, b| a.id.cmp(&b.id));
     Ok(rows)
 }
 
@@ -1715,36 +1764,40 @@ fn rule_profile(root: &Path, search: &RowSearch) -> Result<PathBuf, String> {
     }
 }
 
-/// The open row nearest in meaning to the row written at `rel_path`, when it is at or above the refusal threshold:
-/// `Ok(None)` when none is; `Err` with the reason when the search cannot run.
+/// The open row nearest in meaning to the row `rel_path` whose file text is `text` (not written anywhere), when it is
+/// at or above the refusal threshold: `Ok(None)` when none is; `Err` with the reason when the search cannot run.
+/// Rows recorded but not yet landed are searched too.
 fn near_duplicate(
     root: &Path,
     search: &RowSearch,
     id: &str,
     rel_path: &str,
+    text: &[u8],
 ) -> Result<Option<(String, String)>, String> {
     let profile = rule_profile(root, search)?;
     let (refuse_min, _) = row_thresholds(&profile).map_err(|e| e.to_string())?;
     let open = open_rows(root, id).map_err(|why| format!("cannot list the open rows: {why}"))?;
     let paths = RowSearchPaths {
-        repo_root: root.to_path_buf(),
         rule_profile: profile,
         dir: root.join(ROW_INDEX_DIR),
         model_dir: search.model_dir.clone(),
         embedder: search.embedder,
     };
-    let hits = nearest_rows(&paths, rel_path, &open).map_err(|e| e.0)?;
+    let hits = nearest_rows(&paths, rel_path, text, &open).map_err(|e| e.0)?;
     Ok(hits
         .into_iter()
         .filter(|hit| hit.score >= refuse_min)
         .max_by(|a, b| a.score.total_cmp(&b.score))
-        .and_then(|hit| open.into_iter().find(|(row, _)| *row == hit.id)))
+        .and_then(|hit| open.into_iter().find(|row| row.id == hit.id))
+        .map(|row| (row.id, row.path)))
 }
 
-/// Opens one backlog row end to end: check the text, resolve the caller, mint the id, write the file, refuse a near
-/// duplicate of an open row (taking the file back), and land that one path (the land door regenerates
-/// `plans/backlog.md` in the same commit; a refusal takes the file back). Answers `{id, path, commit, warnings}`.
-/// Nothing of the input reaches a shell or an argv.
+/// Opens one backlog row end to end: check the text, resolve the caller, mint the id, render the file text, refuse a near
+/// duplicate of an open row, and record the row through the backlog door: one `created` event plus the row's file as
+/// a pending portfolio file. No file is written into the tree, no commit, no merge-slot wait; the next portfolio land
+/// renders the file and the index. Answers `{id, path, version, pending, warnings}`. The near-duplicate search
+/// reads the new row's text and sees the tracked rows and the pending ones. Nothing of the input reaches a shell or
+/// an argv.
 pub fn add_backlog_row(
     root: &Path,
     input: &[u8],
@@ -1763,13 +1816,8 @@ pub fn add_backlog_row(
     if let Some(refusal) = area_refusal(root, &row.area) {
         return Err(refusal);
     }
-    // The checkout reads what origin holds before a row is written beside the rows it holds.
-    (env.publisher.catch_up)(root, &caller.writer).map_err(|why| match why {
-        CatchUpRefusal::BranchAhead(detail) => AddRefusal::new("write-branch-ahead", detail),
-        CatchUpRefusal::Busy { code, detail } => AddRefusal::new(&code, detail),
-        CatchUpRefusal::Refused(refusal) => AddRefusal::new(&refusal.code, refusal.detail),
-    })?;
-    let created = create_item(
+    let (title, priority, area) = (row.title.clone(), row.priority.clone(), row.area.clone());
+    let created = render_new_item(
         root,
         &CreateItemRequest {
             id: None,
@@ -1786,30 +1834,18 @@ pub fn add_backlog_row(
         },
     )?;
     let path = created.rel_path.to_string_lossy().into_owned();
-    let take_back = || {
-        let _ = fs::remove_file(&created.full_path);
-    };
-    let written = match fs::metadata(&created.full_path) {
-        Ok(meta) => meta.len(),
-        Err(e) => {
-            take_back();
-            return Err(AddRefusal::new(
-                "write-failed",
-                format!("cannot read the size of the row file just written: {e}"),
-            ));
-        }
-    };
-    if written > FILE_MAX_BYTES as u64 {
-        take_back();
+    if created.content.len() > FILE_MAX_BYTES {
         return Err(AddRefusal::new(
             "text-over-cap",
             format!("the row file is over {FILE_MAX_BYTES} bytes"),
         ));
     }
+    // One hold covers the search and the record: two adds of one idea cannot both pass the search, and no other
+    // write rebuilds the search index while this one reads it.
+    let _held = (env.hold)(root)?;
     let mut warnings = Vec::new();
-    match (env.near)(root, &created.id, &path) {
+    match (env.near)(root, &created.id, &path, created.content.as_bytes()) {
         Ok(Some((row_id, row_path))) => {
-            take_back();
             return Err(AddRefusal::new(
                 "near-duplicate",
                 format!(
@@ -1820,69 +1856,217 @@ pub fn add_backlog_row(
         Ok(None) => {}
         Err(why) => warnings.push(format!("dup-check-skipped: {why}")),
     }
-    match (env.publisher.publish)(root, &path, &caller.persona, &caller.writer) {
-        Ok(commit) => Ok(serde_json::json!({
-            "id": created.id,
-            "path": path,
-            "commit": commit,
-            "warnings": warnings,
-        })),
-        Err(refusal) => {
-            take_back();
-            Err(AddRefusal::new(&refusal.code, refusal.detail))
-        }
-    }
+    // The row's file is never written into the tree: it waits as a pending file until the next portfolio land renders it.
+    let mut answer = (env.record)(
+        root,
+        &NewBacklogRow {
+            id: created.id.clone(),
+            title,
+            priority,
+            area,
+            path,
+            prose: created.content.clone(),
+        },
+        &caller,
+    )?;
+    answer["warnings"] = json!(warnings);
+    Ok(answer)
 }
 
 /// One `fgos backlog add` call, as the projector read it. `input` is the `--input` file; `None` reads `stdin`.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct BacklogAddRequest {
+pub struct BacklogRequest {
     pub root: PathBuf,
     pub input: Option<String>,
     pub stdin: Option<Vec<u8>>,
+    /// Set for the other verbs of the door (`set`, `link`, `show`, `query`, `import`).
+    pub door: Option<DoorCall>,
 }
+
+/// One call of a verb of the grown door, read from its flags. The positionals follow the verb word: the item id or
+/// artifact address (`set`, `link`, `show`), the query word and its argument (`query`), the file (`import`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DoorCall {
+    pub sub: String,
+    pub positional: Vec<String>,
+    /// `--base`: the version the write is made on, the key of the last accepted event on the target.
+    pub base: Option<String>,
+    pub key: Option<String>,
+    pub status: Option<String>,
+    pub reason: Option<String>,
+    pub lifts: Option<String>,
+    pub layer_c: Option<String>,
+    pub work_type: Option<String>,
+    pub ceiling: Option<String>,
+    pub goal_rank: Option<u64>,
+    pub reviewed: Option<String>,
+    pub active: Option<bool>,
+    pub not_before: Option<String>,
+    pub waiting_on: Option<String>,
+    /// `link`: the relation (`source`, `dependsOn`, `discoveredFrom`, `parent`, `mergedInto`) and its target.
+    pub relations: Vec<(String, String)>,
+    pub remove: bool,
+}
+
+/// The relation flags of `link` and the relation each names.
+const LINK_FLAGS: [(&str, &str); 5] = [
+    ("source", "source"),
+    ("depends-on", "dependsOn"),
+    ("discovered-from", "discoveredFrom"),
+    ("parent", "parent"),
+    ("merged-into", "mergedInto"),
+];
 
 /// Reads a call of `backlog add --input <file|->` (`args[0]` is the verb) through the shared parser.
 pub fn project_backlog_request(
     args: &[OsString],
     root: PathBuf,
     stdin: Option<Vec<u8>>,
-) -> Result<BacklogAddRequest, CategorisedRefusal> {
+) -> Result<BacklogRequest, CategorisedRefusal> {
     let refuse = |message: String| CategorisedRefusal::new("validation", message);
     let parsed = parse_args(&args[1.min(args.len())..])
         .map_err(|e| refuse(format!("bad-args: backlog: {e:?}")))?;
-    match parsed.positional.as_slice() {
-        [sub] if sub == "add" => {}
-        [sub, ..] if !BACKLOG_SUBCOMMANDS.contains(&sub.as_str()) => {
+    let sub = match parsed.positional.first() {
+        Some(sub) if BACKLOG_SUBCOMMANDS.contains(&sub.as_str()) => sub.clone(),
+        Some(sub) => {
             return Err(refuse(format!(
                 "bad-args: unknown backlog subcommand \"{sub}\". Available: {}",
                 BACKLOG_SUBCOMMANDS.join(", ")
             )))
         }
-        _ => {
-            return Err(refuse(
-                "bad-args: backlog takes `add --input <file|->`".to_owned(),
-            ))
-        }
-    }
-    let input = match parsed.flag("input") {
-        Some(FlagValue::One(FlagScalar::Str(path))) => path.clone(),
-        _ => {
-            return Err(refuse(
-                "bad-args: backlog add needs --input <file|->".to_owned(),
-            ))
+        None => {
+            return Err(refuse(format!(
+                "bad-args: backlog takes a subcommand: {}",
+                BACKLOG_SUBCOMMANDS.join(", ")
+            )))
         }
     };
-    Ok(BacklogAddRequest {
+    if sub == "add" {
+        if parsed.positional.len() != 1 {
+            return Err(refuse(
+                "bad-args: backlog takes `add --input <file|->`".to_owned(),
+            ));
+        }
+        let input = match parsed.flag("input") {
+            Some(FlagValue::One(FlagScalar::Str(path))) => path.clone(),
+            _ => {
+                return Err(refuse(
+                    "bad-args: backlog add needs --input <file|->".to_owned(),
+                ))
+            }
+        };
+        return Ok(BacklogRequest {
+            root,
+            input: Some(input).filter(|path| path != "-"),
+            stdin,
+            door: None,
+        });
+    }
+    let value = |name: &str| -> Result<Option<String>, CategorisedRefusal> {
+        match parsed.flag(name) {
+            None => Ok(None),
+            Some(FlagValue::One(FlagScalar::Str(text))) => Ok(Some(text.clone())),
+            Some(_) => Err(refuse(format!(
+                "bad-args: backlog {sub} --{name} needs a value"
+            ))),
+        }
+    };
+    let number = |name: &str| -> Result<Option<u64>, CategorisedRefusal> {
+        value(name)?
+            .map(|text| {
+                text.parse::<u64>().map_err(|_| {
+                    refuse(format!(
+                        "bad-args: backlog {sub} --{name} needs a whole number"
+                    ))
+                })
+            })
+            .transpose()
+    };
+    let switch = |name: &str| -> Result<bool, CategorisedRefusal> {
+        match parsed.flag(name) {
+            None => Ok(false),
+            Some(FlagValue::One(FlagScalar::Bool)) => Ok(true),
+            Some(_) => Err(refuse(format!(
+                "bad-args: backlog {sub} --{name} takes no value"
+            ))),
+        }
+    };
+    let positional: Vec<String> = parsed.positional[1..].to_vec();
+    let most = if sub == "query" { 2 } else { 1 };
+    if positional.is_empty() || positional.len() > most {
+        let what = match sub.as_str() {
+            "query" => "a query word (ready, order, what-if, stale-blocked, top-unblock, goal, goals) and at most one id",
+            "import" => "one file path",
+            _ => "one item id or artifact address",
+        };
+        return Err(refuse(format!("bad-args: backlog {sub} takes {what}")));
+    }
+    let mut call = DoorCall {
+        sub: sub.clone(),
+        positional,
+        base: value("base")?,
+        key: value("key")?,
+        ..DoorCall::default()
+    };
+    match sub.as_str() {
+        "set" => {
+            call.status = value("status")?;
+            call.reason = value("reason")?;
+            call.lifts = value("lifts")?;
+            call.layer_c = value("layer-c")?;
+            call.work_type = value("work-type")?;
+            call.ceiling = value("ceiling")?;
+            call.goal_rank = number("goal-rank")?;
+            call.reviewed = match parsed.flag("reviewed") {
+                None => None,
+                Some(FlagValue::One(FlagScalar::Str(date))) => Some(date.clone()),
+                Some(_) => {
+                    return Err(refuse(
+                        "bad-args: backlog set --reviewed takes one date".to_owned(),
+                    ))
+                }
+            };
+            call.active = match (switch("active")?, switch("inactive")?) {
+                (true, true) => {
+                    return Err(refuse(
+                        "bad-args: backlog set: --active and --inactive exclude each other"
+                            .to_owned(),
+                    ))
+                }
+                (true, false) => Some(true),
+                (false, true) => Some(false),
+                (false, false) => None,
+            };
+            call.not_before = value("not-before")?;
+            call.waiting_on = value("waiting-on")?;
+        }
+        "link" => {
+            call.remove = switch("remove")?;
+            for (flag, relation) in LINK_FLAGS {
+                if let Some(target) = value(flag)? {
+                    call.relations.push((relation.to_owned(), target));
+                }
+            }
+            if call.relations.is_empty() {
+                return Err(refuse(
+                    "bad-args: backlog link needs one of --source, --depends-on, --discovered-from, --parent, --merged-into"
+                        .to_owned(),
+                ));
+            }
+        }
+        _ => {}
+    }
+    Ok(BacklogRequest {
         root,
-        input: Some(input).filter(|path| path != "-"),
+        input: None,
         stdin,
+        door: Some(call),
     })
 }
 
 /// The bytes of the row: the file `--input` names, or the stdin the call carried. A confined head's path never gets
 /// here: its client reads the file in its own cage and the forwarder lets only `--input -` through.
-fn read_request_input(request: &BacklogAddRequest) -> Result<Vec<u8>, AddRefusal> {
+fn read_request_input(request: &BacklogRequest) -> Result<Vec<u8>, AddRefusal> {
     let bytes = match &request.input {
         Some(path) => {
             let mut bytes = Vec::new();
@@ -1906,22 +2090,34 @@ fn read_request_input(request: &BacklogAddRequest) -> Result<Vec<u8>, AddRefusal
     Ok(bytes)
 }
 
-/// The provider of `backlog add`: the composition root hands it the publisher and the row search.
-pub struct BacklogAddProvider {
+/// The provider of `backlog add`: the composition root hands it the row recorder and the row search.
+pub struct BacklogProvider {
     descriptor: ProviderDescriptor,
     env: BacklogAddEnv,
+    door: Option<std::sync::Arc<DoorRunner>>,
 }
 
-impl BacklogAddProvider {
-    pub fn new(env: BacklogAddEnv) -> Self {
+/// Runs one call of the grown door (`set`, `link`, `show`, `query`, `import`) as the caller.
+pub type DoorRunner =
+    dyn Fn(&Path, &DoorCall, &AddCaller) -> Result<serde_json::Value, AddRefusal> + Send + Sync;
+
+impl BacklogProvider {
+    pub fn for_descriptor(descriptor: ProviderDescriptor, env: BacklogAddEnv) -> Self {
         Self {
-            descriptor: ADD_DESCRIPTOR,
+            descriptor,
             env,
+            door: None,
         }
+    }
+
+    /// Serves the other verbs of the door through `runner`.
+    pub fn with_door(mut self, runner: std::sync::Arc<DoorRunner>) -> Self {
+        self.door = Some(runner);
+        self
     }
 }
 
-impl OperationProvider for BacklogAddProvider {
+impl OperationProvider for BacklogProvider {
     fn descriptor(&self) -> &ProviderDescriptor {
         &self.descriptor
     }
@@ -1934,16 +2130,45 @@ impl OperationProvider for BacklogAddProvider {
         events: &'a dyn EventSink,
     ) -> Pin<Box<dyn Future<Output = Result<ProviderOutcome, ProviderError>> + Send + 'a>> {
         Box::pin(async move {
-            events.record_event(&format!("{ADD_OPERATION_ID}.invoked"));
+            events.record_event(&format!("{}.invoked", self.descriptor.operation_id));
             let request = request
                 .input
-                .downcast_ref::<BacklogAddRequest>()
+                .downcast_ref::<BacklogRequest>()
                 .ok_or_else(|| {
-                    ProviderError::SemanticValidation("input is not BacklogAddRequest".into())
+                    ProviderError::SemanticValidation("input is not BacklogRequest".into())
                 })?
                 .clone();
+            // The descriptor this provider answers to must be the one the verb's operation names: a read provider
+            // never serves a write verb, and the other way round.
+            let sub = request
+                .door
+                .as_ref()
+                .map_or("add", |call| call.sub.as_str());
+            if operation_for(sub) != self.descriptor.operation_id.0.as_ref() {
+                return Err(ProviderError::SemanticValidation(format!(
+                    "backlog {sub} is operation {}, not {}",
+                    operation_for(sub),
+                    self.descriptor.operation_id.0
+                )));
+            }
             let env = self.env.clone();
+            let door = self.door.clone();
             let served = tokio::task::spawn_blocking(move || {
+                if let Some(call) = &request.door {
+                    let runner = door.ok_or_else(|| {
+                        AddRefusal::new(
+                            "door-unavailable",
+                            "this host does not serve the backlog door",
+                        )
+                    })?;
+                    // Only a write names a head: a read declared Read and Safe runs from any shell.
+                    let caller = if READ_SUBCOMMANDS.contains(&call.sub.as_str()) {
+                        reader_caller()
+                    } else {
+                        resolve_caller()?
+                    };
+                    return runner(&request.root, call, &caller);
+                }
                 let input = read_request_input(&request)?;
                 add_backlog_row(&request.root, &input, resolve_caller, &env, &today_utc())
             })

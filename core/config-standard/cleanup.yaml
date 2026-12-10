@@ -2,7 +2,7 @@
 # see: fgos config standard
 # @fgos:doc When delivered work items have their worktree and branch reclaimed, and how large the shared land build target may grow.
 cleanup:
-  # @fgos:doc Days a delivered root work item waits before the cleanup stage reclaims its worktree and branch. Default: 7.
+  # @fgos:doc Days a delivered root work item waits before the cleanup stage reclaims its worktree and branch, and the idle age after which an unused head's cargo directory is reaped by worktree targets --reap; 0 keeps every head. Default: 7.
   ttlDays: 7
   # @fgos:doc Days a delivered child work item waits before cleanup; 0 reclaims at once because its content already lives on the root branch. Default: 0.
   leafTtlDays: 0
@@ -14,7 +14,7 @@ cleanup:
   diskFreeFloorGb: 20
   # @fgos:doc Size budget in GiB of the seat's shared build target (.fgos/runtime/seat/cargo-target); trimmed the same way as the land target; 0 sets no budget. Minimum: 0. Default: 20.
   seatTargetBudgetGb: 20
-  # @fgos:doc Size budget in GiB of each head's own build target (<worktrees>/targets/head-<key>), one budget per head directory; an idle head directory over it is trimmed the same way as the land target, a directory a process uses is kept whole and a build in flight is never trimmed, and the directory is never removed whole by worktree targets --reap; 0 sets no budget. Minimum: 0. Default: 15.
+  # @fgos:doc Size budget in GiB of each head's own build target (<worktrees>/targets/head-<key>), one budget per head directory; an idle head directory over it is trimmed the same way as the land target, a directory a process uses is kept whole and a build in flight is never trimmed; 0 sets no budget. The head directory itself is removed whole by worktree targets --reap once no process uses it and nothing in it was built within cleanup.ttlDays. Minimum: 0. Default: 15.
   headTargetBudgetGb: 15
   # @fgos:doc Days a settled (completed or failed) unit run directory under .fgos/assignments is kept after its newest attempt closed, before the daily attempt sweep removes it; a run whose unit run id, assignment id or attempt run id a tracked file under plans/ names is always kept; 0 keeps every run. Minimum: 0. Default: 14.
   runRetentionDays: 14

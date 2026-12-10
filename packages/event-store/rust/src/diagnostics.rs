@@ -72,6 +72,8 @@ pub fn status(
     machine: &str,
     remote: &str,
 ) -> Result<Value, Error> {
+    // Discovery, the stream read and the mirror check verify the same refs.
+    let _walks = crate::walk::WalkMemo::begin();
     let identity = match fs::symlink_metadata(layout.store()) {
         Ok(_) => Some(crate::identity::StoreIdentity::open(layout, machine)?),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
@@ -95,7 +97,7 @@ pub fn status(
         };
         if let Some(machine) = suffix.and_then(|s| s.strip_prefix("events/")) {
             if let RefValue::Direct(oid) = &entry.value {
-                let Ok(walked) = crate::walk::walk_verified(
+                let Ok(walked) = crate::walk::walk_verified_shared(
                     driver,
                     repo,
                     oid,
@@ -106,7 +108,7 @@ pub fn status(
                 ) else {
                     continue;
                 };
-                for event in walked.events {
+                for event in &walked.events {
                     let s = StreamId::parse(&event.stream)?;
                     if !streams.contains(&s) {
                         streams.push(s);
@@ -216,7 +218,7 @@ pub fn status(
     let shared = if let Some(tip) = mirror.and_then(Value::as_str) {
         let tip = fgos_git::Oid::parse(tip, repo.object_format())
             .map_err(|e| crate::errors::invalid(e.to_string()))?;
-        crate::walk::walk_verified(
+        crate::walk::walk_verified_shared(
             driver,
             repo,
             &tip,

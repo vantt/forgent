@@ -1,7 +1,7 @@
 ---
 id: p-sejldapfcy
 title: A plan's land gate skips cargo test, so a Rust test can break main unseen until the full release check
-status: proposed
+status: done
 priority: P2
 area: supervision
 created: 2026-12-03
@@ -18,4 +18,4 @@ A land that changes Rust sources runs the cargo tests that own the changed crate
 
 # Notes
 
-Raised by the tier-2 lead at plan close; recorded by the supervisor on 2026-12-03.
+Raised by the tier-2 lead at plan close; recorded by the supervisor on 2026-12-03. Fixed by commit 908849d6b7, which added the cargo test land gate over the touched crates; nothing was built under this plan.

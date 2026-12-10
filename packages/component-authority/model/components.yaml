@@ -632,24 +632,29 @@
     - unit execution
   spec: docs/platform/workflow/spec.md
   status: live
-- id: work-state
-  canonical: work-state
+- id: work-item
+  canonical: work-item
   aliases:
+    - work-state
+    - work item record
     - vòng đời công việc
     - trạng thái công việc
     - decision-kind:work-state
     - quyết định trạng thái công việc
     - Work Lifecycle Engine
-  meaning: "Domain-agnostic work-unit lifecycle, status board, claim/return, and human gates."
-  summary: "Maintains work item identity, event-sourced lifecycle transitions, claims, and human approval gates."
+  meaning: "The domain-agnostic work item record: identity, structured facts in the Event Store, the `fgos backlog` door, the view and its queries, and the status and stage design."
+  summary: "Maintains work item identity and structured facts as Event Store events behind the one `fgos backlog` door, with a fast view and the status and stage design."
   hexagon: domain
   stack: T8-delivery
   orchestration-ring: launcher
+  # src/state/ stays while Work's item store retires: its unrelated stores are backlog row p-ldv3buicjb's;
+  # the rest is the frozen Work store, deleted by the last of sets A, B, C.
   paths:
     - src/state/
     - src/intake/
     - src/evolve/
     - packages/work-state/
+    - packages/work-item/
     - docs/platform/work-state/
     - scripts/check-decision-citation-drift.mjs
   exceptions:
@@ -767,7 +772,6 @@
   paths:
     - src/portfolio/
     - packages/supervision/
-    - packages/portfolio/
     - core/watcher/
     - core/skills/fgos-supervisor/
     - core/config-standard/supervisor.yaml

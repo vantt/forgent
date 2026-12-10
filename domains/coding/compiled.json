@@ -98,14 +98,21 @@
       }
     },
     "worktreeBacked": true,
-    "statusLabels": {
+    "statusLayerB": {
       "backlog": "backlog",
+      "proposed": "backlog",
+      "parked": "backlog",
       "todo": "todo",
-      "doing": "in-progress",
-      "blocked": "in-progress",
-      "awaiting-human": "in-progress",
-      "awaiting-approval": "review",
-      "wontfix": "canceled"
+      "in-flight": "todo",
+      "doing": "doing",
+      "awaiting-human": "awaiting-human",
+      "awaiting-approval": "awaiting-approval",
+      "blocked": "blocked",
+      "paused": "paused",
+      "wontfix": "wontfix",
+      "dropped": "wontfix",
+      "delivered": "delivered",
+      "done": "done"
     },
     "parkReason": {
       "blocked": "system-error",
@@ -165,7 +172,7 @@
         {
           "id": "exploring",
           "title": "Exploring",
-          "phase": "discover",
+          "phase": "exploring",
           "skill": "fgos-coding-exploring",
           "operations": [
             {
@@ -629,7 +636,7 @@
         {
           "id": "exploring",
           "title": "Exploring",
-          "phase": "discover",
+          "phase": "exploring",
           "skill": "fgos-coding-exploring",
           "operations": [
             {

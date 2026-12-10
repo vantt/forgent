@@ -1,6 +1,6 @@
 # Phase 2: Phase-size warning in the plan contract
 
-Status: ready. Capability: code:implement. Decision: ds-ubqlutna6r A8 (task-phase-size), kept by D37.
+Status: done. Capability: code:implement. Decision: ds-ubqlutna6r A8 (task-phase-size), kept by D37.
 
 ## Inputs
 - `core/skills/_shared/plan-contract.md` §4 "Size".

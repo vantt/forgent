@@ -732,27 +732,75 @@ fn the_remote_moving_once_between_prepare_and_push_lands_on_the_second_try() {
 }
 
 #[test]
-fn a_land_command_builds_into_the_shared_cargo_target_unless_the_caller_names_one() {
+fn two_land_candidates_gating_at_once_compile_against_different_cargo_targets() {
     let f = Fixture::new();
-    f.topic("topic", &[("a", "incoming\n")]);
-    let seen = f.temp.join("target-seen");
-    f.land(
-        &branch("topic"),
-        &config(vec![gate(&format!(
+    f.topic("first", &[("a", "one\n")]);
+    f.topic("second", &[("b", "two\n")]);
+    // The runner decides the caller's environment, so the proof does not depend on the machine running it.
+    struct CallerTarget(Option<&'static str>);
+    impl fgos_supervision::land::CommandRunner for CallerTarget {
+        fn run(&self, cwd: &Path, command: &str, output: &File) -> std::io::Result<bool> {
+            let mut shell = Command::new("sh");
+            match self.0 {
+                Some(own) => shell.env("CARGO_TARGET_DIR", own),
+                None => shell.env_remove("CARGO_TARGET_DIR"),
+            };
+            Ok(shell
+                .arg("-c")
+                .arg(command)
+                .current_dir(cwd)
+                .stdout(output.try_clone()?)
+                .stderr(output.try_clone()?)
+                .status()?
+                .success())
+        }
+    }
+    let land_printing_target = |name: &str, topic: &str, caller: CallerTarget| {
+        let seen = f.temp.join(name);
+        let config = config(vec![gate(&format!(
             "printf %s \"$CARGO_TARGET_DIR\" > {}",
             seen.display()
-        ))]),
-    )
-    .unwrap();
-    let expected = match std::env::var("CARGO_TARGET_DIR") {
-        Ok(own) if !own.is_empty() => own,
-        _ => fs::canonicalize(&f.main)
-            .unwrap()
-            .join(fgos_git::LAND_CARGO_TARGET)
-            .to_string_lossy()
-            .into_owned(),
+        ))]);
+        let next = || format!("op-{}", f.ids.fetch_add(1, Ordering::Relaxed));
+        let ports = LandPorts {
+            runner: &caller,
+            ..ports(&f.env, &next, 30_000)
+        };
+        land(&branch(topic), &config, &ports).unwrap();
+        fs::read_to_string(&seen).unwrap()
     };
-    assert_eq!(fs::read_to_string(&seen).unwrap(), expected);
+    let first = land_printing_target("target-first", "first", CallerTarget(None));
+    let second = land_printing_target("target-second", "second", CallerTarget(None));
+    let root = fs::canonicalize(&f.main)
+        .unwrap()
+        .join(fgos_git::LAND_CARGO_TARGET);
+    assert_ne!(first, second, "two candidates share one cargo target");
+    for target in [&first, &second] {
+        let target = Path::new(target);
+        assert_ne!(target, root, "a candidate builds into the shared root");
+        assert!(
+            target.starts_with(&root),
+            "{} is outside the land target",
+            target.display()
+        );
+    }
+    // A candidate directory whose owner is unknown (empty file) is kept.
+    let unknown = root.join("candidates/unknown-owner");
+    fs::create_dir_all(&unknown).unwrap();
+    fs::write(unknown.join(".candidate-worktree"), "").unwrap();
+    // A caller that names its own target keeps it.
+    f.topic("third", &[("c", "three\n")]);
+    let third = land_printing_target("target-third", "third", CallerTarget(Some("/named/target")));
+    assert_eq!(third, "/named/target");
+    // A finished candidate's target goes with its checkout.
+    assert!(
+        !Path::new(&first).exists(),
+        "the target of a freed candidate stays on disk"
+    );
+    assert!(
+        unknown.exists(),
+        "a directory with an unknown owner was removed"
+    );
 }
 
 #[test]
@@ -2803,28 +2851,32 @@ fn landing_a_plan_that_turns_done_commits_its_cited_items_as_done_and_the_regene
 }
 
 #[test]
-fn a_plan_land_that_turns_done_lands_and_names_the_untracked_files_under_its_reports_only() {
+fn a_plan_land_that_turns_done_commits_only_the_named_paths_and_leaves_untracked_report_siblings_untracked(
+) {
     let f = Fixture::new();
     running_plan_with_items(&f);
     fs::write(f.main.join(PLAN_PATH), plan_with_sources("done", &CITED)).unwrap();
     let reports = "plans/260101-0000-demo/reports";
-    fs::create_dir_all(f.main.join(reports)).unwrap();
-    fs::write(
-        f.main.join(reports).join("p05-uncommitted.patch"),
-        "patch\n",
-    )
-    .unwrap();
-    fs::write(f.main.join(reports).join("handoff.md"), "handoff\n").unwrap();
-    fs::write(f.main.join("elsewhere.txt"), "stray\n").unwrap();
+    fs::create_dir_all(f.main.join(reports).join("sub")).unwrap();
+    fs::write(f.main.join(reports).join("note.md"), "note\n").unwrap();
+    fs::write(f.main.join(reports).join("sub/x.md"), "x\n").unwrap();
+    let files = [format!("{reports}/note.md"), format!("{reports}/sub/x.md")];
     let out = land_with_index(&f, &lead_paths(&[PLAN_PATH])).unwrap();
-    for file in ["p05-uncommitted.patch", "handoff.md"] {
-        let path = format!("{reports}/{file}");
-        assert!(out.landed_paths.contains(&path), "{path} is named");
-        assert_eq!(git(&f.main, &["ls-files", &path]).trim(), path);
+    for path in &files {
+        assert!(!out.landed_paths.contains(path), "{path} was not named");
+        assert_eq!(git(&f.main, &["ls-files", path]).trim(), "");
+        assert!(git(&f.main, &["status", "--porcelain", "--", path]).starts_with("??"));
     }
-    assert!(!out.landed_paths.iter().any(|p| p == "elsewhere.txt"));
-    assert!(git(&f.main, &["status", "--porcelain", "--", "elsewhere.txt"]).starts_with("??"));
-    assert!(f.main.join(reports).join("handoff.md").exists());
+    // Naming the directory lands both.
+    let glob = format!("{reports}/**");
+    let out = land_with_index(&f, &lead_paths(&[&glob])).unwrap();
+    for path in &files {
+        assert!(
+            out.landed_paths.contains(path),
+            "{path} is named by the glob"
+        );
+        assert_eq!(git(&f.main, &["ls-files", path]).trim(), path);
+    }
 }
 
 #[test]
@@ -4522,6 +4574,49 @@ fn reused_gates_keep_regenerated_files() {
     assert_eq!(git(&f.main, &["show", "trunk:census.txt"]), "topic-src");
     assert_eq!(git(&f.main, &["show", "trunk:e"]), "moved");
     assert_eq!(out.main_sha, f.remote_tip());
+}
+
+#[test]
+fn a_regeneration_that_changes_one_file_of_many_glob_matched_files_lands_with_only_that_file_in_the_intent(
+) {
+    // Why no other test proves it: every other regeneration test compares a handful of files, far under the
+    // write-ahead record bound that carrying all the matched files would exceed.
+    let f = Fixture::new();
+    // The trunk already tracks the many matched files; the branch changes one unrelated file.
+    git(&f.other, &["pull", "-q", "--ff-only", "origin", "trunk"]);
+    let dir = f.other.join("generated/census");
+    fs::create_dir_all(&dir).unwrap();
+    for i in 0..2_000 {
+        fs::write(
+            dir.join(format!("entry-with-a-long-descriptive-name-{i:05}.txt")),
+            format!("entry {i}\n"),
+        )
+        .unwrap();
+    }
+    git(&f.other, &["add", "."]);
+    git(&f.other, &["commit", "-qm", "census"]);
+    git(&f.other, &["push", "-q", "origin", "trunk"]);
+    f.topic("topic", &[("src.txt", "topic-src\n")]);
+    let cfg = LandConfig {
+        gates: vec![gate("true")],
+        regenerate: Some(Regenerate {
+            run: "echo rewritten > generated/census/entry-with-a-long-descriptive-name-01000.txt"
+                .into(),
+            files: vec!["generated/census/**".into()],
+            when: Vec::new(),
+        }),
+    };
+    let before = f.remote_tip();
+    let out = f.land(&branch("topic"), &cfg).unwrap();
+    assert_eq!(out.main_sha, f.remote_tip());
+    let changed = git(
+        &f.main,
+        &["diff", "--name-only", &before, "trunk", "--", "generated"],
+    );
+    assert_eq!(
+        changed,
+        "generated/census/entry-with-a-long-descriptive-name-01000.txt"
+    );
 }
 
 #[test]

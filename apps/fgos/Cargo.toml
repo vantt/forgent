@@ -35,6 +35,8 @@ fgos-supervision = { path = "../../packages/supervision/rust" }
 # The planner door `fgos resource-check`: the path-collision rule, the graph facts and the judge over them.
 fgos-write-scope = { path = "../../packages/write-scope" }
 fgos-graph = { path = "../../packages/graph/rust" }
+# The work-item record: the rules, the fold, the queries and the render the `fgos backlog` door wires.
+fgos-work-item = { path = "../../packages/work-item/rust" }
 fgos-resource-referee = { path = "../../packages/resource-referee/rust" }
 # `fgos doc locate|index`: the locate use case and its pkm adapter (pkm and ONNX Runtime are linked into the host).
 fgos-documentation = { path = "../../packages/documentation/rust" }
@@ -59,6 +61,8 @@ libc = { workspace = true }
 
 [dev-dependencies]
 fgos-process = { path = "../../packages/process/rust", features = ["test-support"] }
+# pkm's deterministic embedder, so the near-duplicate test needs no 130 MB model; production always selects the real one.
+pkm-core = { git = "https://github.com/vantt/pkm", tag = "v0.7.1", features = ["search", "test-embedder"] }
 
 [target.'cfg(unix)'.dev-dependencies]
 libc = { workspace = true }

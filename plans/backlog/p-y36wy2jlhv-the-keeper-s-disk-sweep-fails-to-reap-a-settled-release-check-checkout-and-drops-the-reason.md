@@ -1,7 +1,7 @@
 ---
 id: p-y36wy2jlhv
 title: The keeper's disk sweep fails to reap a settled release-check checkout and drops the reason
-status: proposed
+status: done
 priority: P2
 area: run-supervisor
 created: 2026-12-08
@@ -18,4 +18,4 @@ A disk-sweep reap failure names the checkout and the refusal in its event reason
 
 # Notes
 
-Seen by the supervisor wake of 2026-12-08 22:00 (Asia/Saigon). The sweep at 14:50 UTC overlapped a running release (c-1068913-1796739912820, 14:25-15:03 UTC); whether the overlap caused the error is unproven because the reason is dropped. Related to the done row p-2pv5c5o25g (gate reaper), which does not cover this path.
+Seen by the supervisor wake of 2026-12-08 22:00 (Asia/Saigon). The sweep at 14:50 UTC overlapped a running release (c-1068913-1796739912820, 14:25-15:03 UTC); whether the overlap caused the error is unproven because the reason is dropped. Related to the done row p-2pv5c5o25g (gate reaper), which does not cover this path. Fixed by commits 6113458510 and 60e3b13c1d: the sweep failure names the checkout and the refusal in its event reason and the event id stays stable (landed with 565609ef7b).

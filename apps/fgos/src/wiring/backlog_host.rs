@@ -1,0 +1,355 @@
+//! The host's adapters of the work-item crate's ports onto the Event Store stream `project:work-item`, and the
+//! recorder `fgos backlog add` calls: one `created` event plus a pending portfolio file, no commit and no merge-slot
+//! wait. The caller is the one Identity resolved for the verb (`AddCaller`), written as the event's writer.
+
+use std::path::{Path, PathBuf};
+
+use fgos_identity::shared::EntryLog;
+use fgos_supervision::pending::PendingFileStore;
+use fgos_work_item::model::event::Event;
+use fgos_work_item::{
+    Caller, CallerInfo, ClaimHolder, ClaimRef, DomainSpec, ItemLog, Refusal, Registry,
+};
+use serde_json::Value;
+
+use super::backlog_door::{
+    refusal_text, CompiledRegistry, Door, NewRow, SetItem, SystemClock, WriteOpts,
+};
+use super::identity_log::{StoreLog, StoreLogDoor};
+use super::portfolio::{AddCaller, AddRefusal, DoorCall, NewBacklogRow};
+use fgos_work_item::render::render_item_over;
+
+/// The registered Event Store stream of the work-item record.
+pub const STREAM: &str = "project:work-item";
+/// Rows opened through `backlog add` belong to the coding domain's `task` work type until the row names its own.
+const ADD_DOMAIN: &str = "coding";
+const ADD_WORK_TYPE: &str = "task";
+
+fn passed(refusal: fgos_identity::Refusal) -> Refusal {
+    Refusal::new(refusal.reason).with("detail", refusal.detail)
+}
+
+/// The crate's log port over the clone's Event Store stream. The position of an envelope in the store's order is
+/// only the order the door folds in: the store orders events across machines, so a position is no identity and
+/// moves when another machine's event is fetched. The door folds the whole stream on every read.
+pub struct StoreItemLog {
+    log: StoreLog,
+}
+
+impl StoreItemLog {
+    /// Opens the stream of the clone `dir` is in, written as `writer`.
+    pub fn open(dir: &Path, writer: &str) -> Result<Self, Refusal> {
+        let log = StoreLogDoor
+            .open_store(dir, writer, STREAM)
+            .map_err(passed)?
+            .ok_or_else(|| {
+                Refusal::new("event-store-unavailable").with("detail", "not in a repository")
+            })?;
+        Ok(Self { log })
+    }
+
+    fn events(&self) -> Result<Vec<(u64, Event)>, Refusal> {
+        let (envelopes, _) = self.log.envelopes().map_err(passed)?;
+        envelopes
+            .into_iter()
+            .enumerate()
+            .map(|(at, envelope)| {
+                let mut payload = envelope.payload;
+                if let Value::Object(map) = &mut payload {
+                    map.insert("kind".to_owned(), Value::String(envelope.event_type));
+                }
+                serde_json::from_value::<Event>(payload)
+                    .map(|event| (at as u64 + 1, event))
+                    .map_err(|e| {
+                        Refusal::new("work-item-event-unreadable").with("detail", e.to_string())
+                    })
+            })
+            .collect()
+    }
+}
+
+impl ItemLog for StoreItemLog {
+    fn append(&self, event: &Event) -> Result<(), Refusal> {
+        let mut payload = serde_json::to_value(event).map_err(|e| {
+            Refusal::new("work-item-event-unwritable").with("detail", e.to_string())
+        })?;
+        let kind = payload
+            .as_object_mut()
+            .and_then(|map| map.remove("kind"))
+            .and_then(|kind| kind.as_str().map(str::to_owned))
+            .ok_or_else(|| Refusal::new("work-item-event-unwritable").with("detail", "no kind"))?;
+        EntryLog::append(&self.log, &kind, payload).map_err(passed)?;
+        Ok(())
+    }
+
+    fn read_since(&self, sequence: u64) -> Result<Vec<(u64, Event)>, Refusal> {
+        Ok(self
+            .events()?
+            .into_iter()
+            .filter(|(at, _)| *at > sequence)
+            .collect())
+    }
+}
+
+/// The caller Identity resolved for the verb.
+struct Resolved(CallerInfo);
+
+impl Caller for Resolved {
+    fn caller(&self) -> Result<CallerInfo, Refusal> {
+        Ok(self.0.clone())
+    }
+}
+
+/// `add` writes no claim; a claim path reaches this adapter only once the claim ref's grant exists.
+struct NoClaims;
+
+impl ClaimRef for NoClaims {
+    fn create(&self, _: &str, _: &str, _: &str, _: &str) -> Result<ClaimHolder, Refusal> {
+        Err(Refusal::new("claims-unavailable"))
+    }
+    fn advance(&self, _: &str, _: &str, _: &str) -> Result<ClaimHolder, Refusal> {
+        Err(Refusal::new("claims-unavailable"))
+    }
+    fn read_holder(&self, _: &str) -> Result<Option<ClaimHolder>, Refusal> {
+        Ok(None)
+    }
+    fn delete(&self, _: &str, _: &str) -> Result<(), Refusal> {
+        Err(Refusal::new("claims-unavailable"))
+    }
+}
+
+/// The domain registry of a project: its own `domains/<domain>/compiled.json`, else the shipped release's.
+struct ProjectRegistry {
+    own: CompiledRegistry,
+    shipped: Option<CompiledRegistry>,
+}
+
+impl Registry for ProjectRegistry {
+    fn domain(&self, domain: &str) -> Option<DomainSpec> {
+        self.own
+            .domain(domain)
+            .or_else(|| self.shipped.as_ref().and_then(|r| r.domain(domain)))
+    }
+}
+
+/// The recorder of `backlog add`: opens the stream as the caller's session and runs the door's `add`, under the
+/// write lock its caller already holds (`hold_write`). `payload_root` names the active release, whose domains a
+/// project without its own falls back to.
+pub fn record_row(
+    root: &Path,
+    payload_root: fn() -> Result<PathBuf, String>,
+    row: &NewBacklogRow,
+    caller: &AddCaller,
+) -> Result<Value, AddRefusal> {
+    with_door(root, payload_root, caller, false, |door| {
+        door.add(
+            &NewRow {
+                id: row.id.clone(),
+                title: row.title.clone(),
+                priority: row.priority.clone(),
+                area: row.area.clone(),
+                domain: ADD_DOMAIN.to_owned(),
+                work_type: ADD_WORK_TYPE.to_owned(),
+                path: row.path.clone(),
+                prose: row.prose.clone(),
+            },
+            &WriteOpts::default(),
+        )
+    })
+}
+
+/// How long a write waits for another session's write to finish.
+const WRITE_WAIT_MS: u64 = 10_000;
+
+/// The clone's main checkout: the root its pending files, its Event Store and its lock directory belong to.
+fn main_root(root: &Path) -> PathBuf {
+    fgos_git::main_checkout_root(root)
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| root.to_path_buf())
+}
+
+/// Holds the repository's work-item record lock for one write: the read, the checks and the append of a write run as
+/// one critical section, so two sessions never both pass the same base-version, key or near-duplicate check. (The
+/// fold settles the same race across machines.) Taken through the registry's `LockScope`, never a lock of this
+/// file's own; the scope refuses a second hold, so a section takes it once.
+fn serialize_write(root: &Path) -> Result<fgos_holder_lock::LockScope<'static>, Refusal> {
+    let busy = |detail: String| Refusal::new("lock-busy").with("detail", detail);
+    let mut scope =
+        fgos_holder_lock::LockScope::seeded(Vec::new()).map_err(|e| busy(e.to_string()))?;
+    let params = std::collections::BTreeMap::from([(
+        "fgosDir".to_owned(),
+        main_root(root).join(".fgos").to_string_lossy().into_owned(),
+    )]);
+    scope
+        .acquire(
+            "work-item-record",
+            &params,
+            fgos_holder_lock::Wait::Ms(WRITE_WAIT_MS),
+        )
+        .map_err(|e| busy(e.to_string()))?;
+    Ok(scope)
+}
+
+/// Holds the write lock of the clone `root` until the returned guard drops: `backlog add` takes it around its
+/// near-duplicate search and its record step together, so two adds of one idea never both pass the search.
+pub fn hold_write(root: &Path) -> Result<Box<dyn std::any::Any>, AddRefusal> {
+    serialize_write(root)
+        .map(|scope| Box::new(scope) as Box<dyn std::any::Any>)
+        .map_err(|refusal| AddRefusal {
+            code: refusal.code.clone(),
+            detail: refusal_text(&refusal),
+        })
+}
+
+/// Builds the door of the clone `root` as `caller` and runs `serve` on it; a refusal of the crate is answered as the
+/// verb's refusal with its code and text. A `write` runs under the write lock; the caller of a door that passes
+/// `false` either only reads or already holds it.
+fn with_door(
+    root: &Path,
+    payload_root: fn() -> Result<PathBuf, String>,
+    caller: &AddCaller,
+    write: bool,
+    serve: impl FnOnce(&Door) -> Result<Value, Refusal>,
+) -> Result<Value, AddRefusal> {
+    let refuse = |refusal: Refusal| AddRefusal {
+        code: refusal.code.clone(),
+        detail: refusal_text(&refusal),
+    };
+    let _held = if write {
+        Some(serialize_write(root).map_err(refuse)?)
+    } else {
+        None
+    };
+    let log = StoreItemLog::open(root, &caller.writer).map_err(refuse)?;
+    let who = Resolved(CallerInfo {
+        handle: caller.handle.clone(),
+        roles: vec![caller.persona.clone()],
+        machine: caller.machine.clone(),
+        is_agent: caller.is_agent,
+    });
+    let pending = PendingFileStore::under(&main_root(root));
+    let registry = ProjectRegistry {
+        own: CompiledRegistry {
+            root: root.to_path_buf(),
+        },
+        shipped: payload_root().ok().map(|root| CompiledRegistry { root }),
+    };
+    let door = Door {
+        log: &log,
+        caller: &who,
+        registry: &registry,
+        clock: &SystemClock,
+        claims: &NoClaims,
+        pending: &pending,
+    };
+    serve(&door).map_err(refuse)
+}
+
+/// The id a rendered item file names in its frontmatter.
+fn id_of_file(text: &str) -> Option<String> {
+    let body = text.strip_prefix("---\n")?;
+    let front = body.split("\n---").next()?;
+    front.lines().find_map(|line| {
+        let id = line
+            .strip_prefix("id:")?
+            .trim()
+            .trim_matches(|c| c == '"' || c == '\'');
+        (!id.is_empty()).then(|| id.to_owned())
+    })
+}
+
+/// Serves `set`, `link`, `show`, `query` and `import` as `caller`: the read verbs read the view, the write verbs
+/// append events (no file written, no commit).
+pub fn run_call(
+    root: &Path,
+    payload_root: fn() -> Result<PathBuf, String>,
+    call: &DoorCall,
+    caller: &AddCaller,
+) -> Result<Value, AddRefusal> {
+    let opts = WriteOpts {
+        base: call.base.clone(),
+        key: call.key.clone(),
+    };
+    let first = call
+        .positional
+        .first()
+        .map(String::as_str)
+        .unwrap_or_default();
+    let input_error = |detail: String| AddRefusal {
+        code: "input-invalid".to_owned(),
+        detail,
+    };
+    // The file `import` reads is read before the door opens, so an unreadable path writes nothing.
+    let file = if call.sub == "import" {
+        let path = if Path::new(first).is_absolute() {
+            PathBuf::from(first)
+        } else {
+            root.join(first)
+        };
+        Some(
+            std::fs::read_to_string(&path)
+                .map_err(|e| input_error(format!("cannot read {}: {e}", path.display())))?,
+        )
+    } else {
+        None
+    };
+    let write = !matches!(call.sub.as_str(), "show" | "query");
+    with_door(root, payload_root, caller, write, |door| {
+        match call.sub.as_str() {
+            "set" if first.starts_with("plan:") || first.starts_with("discussion:") => {
+                let status = call
+                    .status
+                    .as_deref()
+                    .ok_or_else(|| Refusal::new("nothing-to-set").with("id", first))?;
+                door.set_artifact(
+                    first,
+                    status,
+                    call.reason.as_deref(),
+                    call.lifts.as_deref(),
+                    &opts,
+                )
+            }
+            "set" => door.set(
+                first,
+                &SetItem {
+                    status: call.status.clone(),
+                    reason: call.reason.clone(),
+                    status_c: call.layer_c.clone(),
+                    work_type: call.work_type.clone(),
+                    ceiling: call.ceiling.clone(),
+                    goal_rank: call.goal_rank,
+                    reviewed: call.reviewed.clone(),
+                    active: call.active,
+                    not_before: call.not_before.clone(),
+                    waiting_on: call.waiting_on.clone(),
+                },
+                &opts,
+            ),
+            "link" => {
+                let mut answer = Value::Null;
+                for (at, (relation, target)) in call.relations.iter().enumerate() {
+                    // One key per relation so each write is its own replay-checked event.
+                    let part = WriteOpts {
+                        base: if at == 0 { opts.base.clone() } else { None },
+                        key: opts.key.as_ref().map(|k| format!("{k}@{at}")),
+                    };
+                    answer = door.link(first, relation, target, call.remove, &part)?;
+                }
+                Ok(answer)
+            }
+            "show" => door.show(first),
+            "query" => door.query(first, call.positional.get(1).map(String::as_str)),
+            "import" => {
+                let text = file.as_deref().unwrap_or_default();
+                let id = id_of_file(text).ok_or_else(|| {
+                    Refusal::new("invalid-field")
+                        .with("detail", "the file names no id in its frontmatter")
+                })?;
+                let last_render = render_item_over(&door.view()?, &id, text)?.text;
+                door.import(&id, &last_render, text, &opts)
+            }
+            other => Err(Refusal::new("unknown-subcommand").with("detail", other.to_owned())),
+        }
+    })
+}

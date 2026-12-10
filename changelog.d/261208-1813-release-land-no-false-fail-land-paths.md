@@ -1,0 +1,1 @@
+- Changed: `fgos land --paths` no longer commits untracked files under a plan's `reports/` that it was not given when the plan turns `done`; name `plans/<dir>/reports/**` to land them.

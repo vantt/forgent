@@ -1,0 +1,1 @@
+- Fixed: the land door runs `fgos authority check --diff {base}` again for changes under `src/`, `bin/`, `packages/`, `apps/` and `domains/`, so a land that adds an import edge breaking a layering rule is refused; the gate had been off since the release then active did not substitute `{base}`.

@@ -555,10 +555,12 @@ dependencies = [
  "fgos-session-host",
  "fgos-supervision",
  "fgos-terminal-control",
+ "fgos-work-item",
  "fgos-work-state",
  "fgos-write-scope",
  "fgos-yaml-doc",
  "libc",
+ "pkm-core",
  "serde",
  "serde_json",
  "sha2",
@@ -1042,6 +1044,17 @@ dependencies = [
  "fgos-host-runtime",
  "fgos-process",
  "libc",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "fgos-work-item"
+version = "0.2.0"
+dependencies = [
+ "fgos-graph",
+ "fgos-yaml-doc",
+ "regex",
  "serde",
  "serde_json",
 ]

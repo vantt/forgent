@@ -1,7 +1,7 @@
 ---
 id: p-mle4cta4rt
 title: "Run the confinement live after-table: declared verify commands, friction record, mail send and questions answer inside confined heads on a release containing 180703e57d"
-status: proposed
+status: done
 priority: P1
 area: agent-confinement
 created: 2026-12-08
@@ -19,3 +19,7 @@ On an activated release that contains 180703e57d, the plan's declared verify com
 # Notes
 
 Named debt in plans/261124-1853-confinement-to-rust/reports/lead-261208-1031-confinement-closing-report.md. Runs after the next rc release (standing order 2026-12-07 step 2).
+
+Closed 2026-12-09 by plan plans/261208-1813-confinement-live-after-rc (owner answer q-wq56vloqrf, option A): the after
+table in plans/261124-1853-confinement-to-rust/reports/integration.md is filled. Named debt: the npm smoke in the cage
+and the secretary-to-supervisor mail are rechecked by p-sqoycz664j; the probe rows by p-dmuwwx53qu and p-u7t6ws4ezy.

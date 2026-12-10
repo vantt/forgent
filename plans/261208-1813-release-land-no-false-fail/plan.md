@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "Release check, release build and land stop failing or dirtying main for non-code reasons"
-status: running
+status: done
 lead: head:lead-forgent-261208-1813-releas-b7367
 priority: P1
 blockedBy: []
@@ -27,6 +27,7 @@ footprint:
   - apps/fgos/src/wiring/uninstall.rs
   - test/distribution/native-addon.test.mjs
   - apps/fgos/src/wiring/doctor/mailbox.rs
+  - packages/git/contracts/mutation-census.v1.json
 source:
   - p-7pkr6ojufv
   - p-7ww4jlg745
@@ -126,11 +127,11 @@ No `declare:` row: nothing new is created.
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Verify holder-lock round 13 under load](phase-01-holder-lock-verify.md) | - | plans/261208-1813-release-land-no-false-fail/reports/holder-lock-round-13.md | 1 | draft |
-| 2 | [Source-set git read cause and virgin staging](phase-02-git-read-and-staging.md) | - | packages/git/rust/src/inspect.rs, packages/git/rust/tests/inspect.rs, packages/distribution/rust/src/source_payload.rs, scripts/build-rust-distribution.mjs, test/rust-host/release-tree.test.mjs, docs/platform/git/spec.md, plans/261208-1813-release-land-no-false-fail/reports/git-timeout-cause.md, changelog.d/261208-1813-release-land-no-false-fail-git-read.md, `test/distribution/native-addon.test.mjs` | 1 | draft |
-| 3 | [land --paths commits only named paths](phase-03-land-paths-named-only.md) | - | packages/supervision/rust/src/land.rs, packages/supervision/rust/tests/land.rs, docs/platform/supervision/spec.md, changelog.d/261208-1813-release-land-no-false-fail-land-paths.md | 1 | draft |
-| 4 | [No real watcher timer from a scratch project](phase-04-scratch-project-timer.md) | - | packages/distribution/rust/src/timer.rs, docs/platform/packaging-distribution/spec.md, changelog.d/261208-1813-release-land-no-false-fail-scratch-timer.md, `apps/fgos/src/wiring/uninstall.rs`, `apps/fgos/src/wiring/doctor/mailbox.rs` | 1 | draft |
-| 5 | [Integrate, full gate and row closes](phase-05-integrate-close.md) | 1, 2, 3, 4 | plans/261208-1813-release-land-no-false-fail/reports/closing.md, plans/backlog/p-7pkr6ojufv-*.md, plans/backlog/p-7ww4jlg745-*.md, plans/backlog/p-em5ihsb2mq-*.md, plans/backlog/p-mkhfs6wwbx-*.md | 2 | parked |
+| 1 | [Verify holder-lock round 13 under load](phase-01-holder-lock-verify.md) | - | plans/261208-1813-release-land-no-false-fail/reports/holder-lock-round-13.md | 1 | done |
+| 2 | [Source-set git read cause and virgin staging](phase-02-git-read-and-staging.md) | - | packages/git/rust/src/inspect.rs, packages/git/rust/tests/inspect.rs, packages/distribution/rust/src/source_payload.rs, scripts/build-rust-distribution.mjs, test/rust-host/release-tree.test.mjs, docs/platform/git/spec.md, plans/261208-1813-release-land-no-false-fail/reports/git-timeout-cause.md, changelog.d/261208-1813-release-land-no-false-fail-git-read.md, `test/distribution/native-addon.test.mjs` | 1 | done |
+| 3 | [land --paths commits only named paths](phase-03-land-paths-named-only.md) | - | packages/supervision/rust/src/land.rs, packages/supervision/rust/tests/land.rs, docs/platform/supervision/spec.md, changelog.d/261208-1813-release-land-no-false-fail-land-paths.md | 1 | done |
+| 4 | [No real watcher timer from a scratch project](phase-04-scratch-project-timer.md) | - | packages/distribution/rust/src/timer.rs, docs/platform/packaging-distribution/spec.md, changelog.d/261208-1813-release-land-no-false-fail-scratch-timer.md, `apps/fgos/src/wiring/uninstall.rs`, `apps/fgos/src/wiring/doctor/mailbox.rs` | 1 | done |
+| 5 | [Integrate, full gate and row closes](phase-05-integrate-close.md) | 1, 2, 3, 4 | plans/261208-1813-release-land-no-false-fail/reports/closing.md, plans/backlog/p-7pkr6ojufv-*.md, plans/backlog/p-7ww4jlg745-*.md, plans/backlog/p-em5ihsb2mq-*.md, plans/backlog/p-mkhfs6wwbx-*.md, `packages/git/contracts/mutation-census.v1.json` | 2 | done |
 
 Hot files: none shared between phases of this plan. Phase 3 is the only phase on files other active plans also write
 (see Overlaps); it lands after `261208-1033` phase 5 if that has landed, else the conflict is met at land.

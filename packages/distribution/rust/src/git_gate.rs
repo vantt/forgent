@@ -91,7 +91,40 @@ fn path_from_bytes(bytes: Vec<u8>) -> PathBuf {
     PathBuf::from(String::from_utf8_lossy(&bytes).into_owned())
 }
 
+/// How often, and how far apart, the scan is repeated while its only objection is a process that is still starting.
+const STARTING_PROCESS_ATTEMPTS: u32 = 8;
+const STARTING_PROCESS_PAUSE: std::time::Duration = std::time::Duration::from_millis(250);
+
+/// The marker `quiesce-scan` puts on a process whose argv is still empty: it was forked and has not yet run its
+/// program. Such a process shows its real argv within moments, so it is judged again; a process that stays unreadable
+/// for the whole wait still refuses.
+const STARTING_PROCESS_MARK: &str = "argv empty (still starting?)";
+
+fn settle_starting_processes(
+    attempts: u32,
+    pause: std::time::Duration,
+    mut scan: impl FnMut() -> Result<(), InitError>,
+) -> Result<(), InitError> {
+    let mut last = scan();
+    for _ in 1..attempts {
+        match &last {
+            Err(error) if error.to_string().contains(STARTING_PROCESS_MARK) => {
+                std::thread::sleep(pause);
+                last = scan();
+            }
+            _ => break,
+        }
+    }
+    last
+}
+
 fn predecessor_scan(workspace: &Path) -> Result<(), InitError> {
+    settle_starting_processes(STARTING_PROCESS_ATTEMPTS, STARTING_PROCESS_PAUSE, || {
+        predecessor_scan_once(workspace)
+    })
+}
+
+fn predecessor_scan_once(workspace: &Path) -> Result<(), InitError> {
     let mut command = std::process::Command::new(std::env::current_exe()?);
     command
         .args(["internal", "quiesce-scan", "--protocol", "1", "--root"])
@@ -321,6 +354,54 @@ mod tests {
     use fgos_git::wal::{
         Begin, Intent, OperationKind, Phase, PublicationAuthority, Tip, WalResult,
     };
+    #[test]
+    fn a_scan_that_only_objects_to_a_process_still_starting_is_repeated_until_it_settles() {
+        let starting = || {
+            refusal(
+                "git-predecessor-writer-live",
+                format!("pid 7 ({STARTING_PROCESS_MARK})"),
+            )
+        };
+        let pause = std::time::Duration::ZERO;
+
+        let mut calls = 0;
+        let settled = settle_starting_processes(8, pause, || {
+            calls += 1;
+            if calls < 3 {
+                Err(starting())
+            } else {
+                Ok(())
+            }
+        });
+        assert!(settled.is_ok());
+        assert_eq!(
+            calls, 3,
+            "the scan is repeated only while the starting process remains"
+        );
+
+        let mut calls = 0;
+        let stuck = settle_starting_processes(4, pause, || {
+            calls += 1;
+            Err(starting())
+        });
+        assert!(
+            stuck.is_err(),
+            "a process that never shows its argv still refuses"
+        );
+        assert_eq!(calls, 4);
+
+        let mut calls = 0;
+        let other = settle_starting_processes(8, pause, || {
+            calls += 1;
+            Err(refusal(
+                "git-predecessor-writer-live",
+                "pid 9 argv \"fgos\" lacks proven git-wal-v1",
+            ))
+        });
+        assert!(other.is_err());
+        assert_eq!(calls, 1, "any other refusal is final at once");
+    }
+
     #[test]
     fn predecessor_scan_refuses_unavailable_incomplete_and_names_live_writer() {
         for (body, exit) in [

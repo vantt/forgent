@@ -299,9 +299,10 @@ pub fn read_cache(path: &Path) -> Option<Cache> {
 }
 
 /// The clone's log folded with what the cache already verified: the unfiltered
-/// view (other projects' entries stay for the doctor to name). A read: it
-/// writes no cache ([`write_cache`] is the only door that keeps a view); checking
-/// signatures still leaves scratch files and first-seen pins under the state root.
+/// view (other projects' entries stay for the doctor to name). It writes no
+/// cache itself ([`write_cache`] is the only door that keeps a view; the caller
+/// decides, see [`SharedView::learned_new_checks`]); checking signatures still
+/// leaves scratch files and first-seen pins under the state root.
 pub fn read_view(root: &Path, main_root: &Path, log: &dyn EntryLog) -> Result<SharedView, Refusal> {
     let (events, fetched_at) = log.read()?;
     let cache = read_cache(&cache_path(main_root));
@@ -409,13 +410,13 @@ fn verified_key(payload: &Value) -> Option<String> {
 
 /// [`verify_payload`], unless `known` already holds this payload verified and
 /// the machine is still pinned to the key that signed it (a re-keyed machine
-/// is checked again).
+/// is checked again). The last value says whether `ssh-keygen` ran for it.
 fn verify_known(
     state_root: &Path,
     payload: &Value,
     known: Option<&Cache>,
     pinned: &BTreeMap<String, pins::Pin>,
-) -> (Result<Verified, Refusal>, Option<String>) {
+) -> (Result<Verified, Refusal>, Option<String>, bool) {
     let key = verified_key(payload);
     if let (Some(cache), Some(key)) = (known, &key) {
         let signer = payload
@@ -437,13 +438,13 @@ fn verify_known(
                     first_seen: false,
                     state: pin.state,
                 };
-                return (Ok(verified), Some(key.clone()));
+                return (Ok(verified), Some(key.clone()), false);
             }
         }
     }
     let result = verify_payload(state_root, payload);
     let key = if result.is_ok() { key } else { None };
-    (result, key)
+    (result, key, true)
 }
 
 /// The entries other machines published, as the fold of the log leaves them.
@@ -453,6 +454,8 @@ pub struct SharedView {
     fetched_at: Option<String>,
     pub dropped: Vec<Dropped>,
     verified: BTreeSet<String>,
+    /// How many payloads this fold had to check with `ssh-keygen` because the cache did not hold them.
+    checked: usize,
 }
 
 /// Folds the events of `project:identity`, in the store's order: the last
@@ -476,9 +479,11 @@ pub fn fold(
         .map(|pin| (pin.machine_id.clone(), pin))
         .collect();
     let mut verified = BTreeSet::new();
+    let mut fresh_checks = 0;
     let mut check = |payload: &Value| {
-        let (result, key) = verify_known(state_root, payload, known, &pinned);
+        let (result, key, ran) = verify_known(state_root, payload, known, &pinned);
         verified.extend(key);
+        fresh_checks += usize::from(ran);
         result
     };
     let mut decided: BTreeMap<String, Option<(usize, RemoteEntry)>> = BTreeMap::new();
@@ -557,6 +562,7 @@ pub fn fold(
         fetched_at,
         dropped,
         verified,
+        checked: fresh_checks,
     }
 }
 
@@ -570,6 +576,11 @@ impl SharedView {
             dropped: self.dropped.clone(),
             verified: self.verified.clone(),
         }
+    }
+
+    /// Whether this fold checked a signature the cache did not hold, so keeping the view saves the next read that work.
+    pub fn learned_new_checks(&self) -> bool {
+        self.checked > 0
     }
 
     pub fn len(&self) -> usize {

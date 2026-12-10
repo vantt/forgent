@@ -699,7 +699,7 @@ mod tests {
     /// status_membership`: pins `parse_doing`'s `parkReason`+`statusCategory`
     /// combined membership. `blocked`/`awaiting-human` deliberately share the
     /// coding domain's `"in-progress"` `statusCategory` with `doing`
-    /// (`DOMAINS.coding.statusLabels`, `src/state/domain-registry.mjs`)
+    /// (`STATUS_LAYER_A`, `src/state/domain-registry.mjs`)
     /// — this is exactly why `statusCategory` alone is insufficient and
     /// `parkReason` (`"system-error"`/`"human-question"`) is still needed to
     /// split them out; `tsk-todo` (no `statusCategory` entry) pins the D4

@@ -581,8 +581,6 @@ pub fn compile_repository(
 /// `plans/backlog/`; the rows get their own index through the same `open`, in a folder of their own.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RowSearchPaths {
-    /// The project root: `plans/backlog/` is read under it.
-    pub repo_root: PathBuf,
     /// The rule profile; its `audit.implicit.min` is the one threshold both searches use.
     pub rule_profile: PathBuf,
     /// A folder that is the rows' own: the generated profile and pack, the graph index and the search index.
@@ -650,21 +648,82 @@ audit:
     Ok(paths.dir.join(ROW_PROFILE))
 }
 
+/// One open backlog row as the search reads it: its id, its repository path and the bytes of its file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RowFile {
+    pub id: String,
+    pub path: String,
+    pub text: Vec<u8>,
+}
+
+/// Makes `tree` hold exactly `files` (repository-relative path, bytes) and nothing else under `plans/backlog/`,
+/// rewriting only the files whose bytes differ so the index refreshes only what moved.
+fn mirror_rows(tree: &Path, files: &[(&str, &[u8])]) -> Result<(), StoreError> {
+    let backlog = tree.join("plans").join("backlog");
+    fs::create_dir_all(&backlog)
+        .map_err(|e| StoreError(format!("{}: cannot be created: {e}", backlog.display())))?;
+    let mut keep = BTreeSet::new();
+    for (path, text) in files {
+        let rel = Path::new(path);
+        let name = rel
+            .file_name()
+            .filter(|_| rel.parent() == Some(Path::new("plans/backlog")));
+        let Some(name) = name else {
+            return Err(StoreError(format!("{path}: not a backlog row path")));
+        };
+        let full = backlog.join(name);
+        if fs::read(&full).ok().as_deref() != Some(*text) {
+            let mut temp = full.as_os_str().to_owned();
+            temp.push(format!(".{}.tmp", std::process::id()));
+            let temp = PathBuf::from(temp);
+            let written = fs::write(&temp, text).and_then(|()| fs::rename(&temp, &full));
+            if let Err(e) = written {
+                let _ = fs::remove_file(&temp);
+                return Err(StoreError(format!(
+                    "{}: cannot be written: {e}",
+                    full.display()
+                )));
+            }
+        }
+        keep.insert(name.to_owned());
+    }
+    for entry in fs::read_dir(&backlog)
+        .map_err(|e| StoreError(format!("{}: cannot be read: {e}", backlog.display())))?
+        .flatten()
+    {
+        if !keep.contains(&entry.file_name()) {
+            let _ = fs::remove_file(entry.path());
+        }
+    }
+    Ok(())
+}
+
 /// The open backlog rows nearest in meaning to the candidate row, best first, with their cosine scores.
 ///
-/// `candidate_path` is the candidate's repository path, written at its final place before the call: it is asked by its
-/// note, never by text (a text query is rescored and the thresholds would not mean the same). `open_rows` are the
-/// `(id, repository path)` of the rows whose status is not `done` or `dropped`; a closed row, and the candidate itself,
-/// are never returned because they are not listed. A search that cannot run is [`SearchUnavailable`] with its reason.
+/// The candidate is its repository path and the bytes of its file; `open_rows` are the rows whose status is not `done`
+/// or `dropped`, pending ones included, each with its bytes. None of them has to exist in the project tree: the search
+/// reads a mirror of exactly these files kept under `paths.dir`, so the candidate is asked by its note (a text query is
+/// rescored and the thresholds would not mean the same) without being written where the project keeps its rows. A
+/// closed row and the candidate itself are never returned because they are not listed. A search that cannot run is
+/// [`SearchUnavailable`] with its reason.
 pub fn nearest_rows(
     paths: &RowSearchPaths,
     candidate_path: &str,
-    open_rows: &[(String, String)],
+    candidate_text: &[u8],
+    open_rows: &[RowFile],
 ) -> Result<Vec<NearestHit>, SearchUnavailable> {
     let unavailable = |e: StoreError| SearchUnavailable(e.to_string());
     let refuse_min = refuse_threshold(&paths.rule_profile).map_err(unavailable)?;
+    let tree = paths.dir.join("tree");
+    let mut files: Vec<(&str, &[u8])> = vec![(candidate_path, candidate_text)];
+    files.extend(
+        open_rows
+            .iter()
+            .map(|r| (r.path.as_str(), r.text.as_slice())),
+    );
+    mirror_rows(&tree, &files).map_err(unavailable)?;
     let store = StorePaths {
-        repo_root: paths.repo_root.clone(),
+        repo_root: tree,
         graph_db: paths.dir.join("rows.db"),
         profile: write_row_profile(paths, refuse_min).map_err(unavailable)?,
         search: SearchPaths {
@@ -674,6 +733,9 @@ pub fn nearest_rows(
         },
     };
     let index = RuleIndex::open(&store, true).map_err(unavailable)?;
-    // Closed rows are indexed too and are not in `open_rows`: ask for every hit so they cannot crowd an open row out.
-    index.nearest(candidate_path, open_rows, NO_LIMIT as u64)
+    let corpus: Vec<(String, String)> = open_rows
+        .iter()
+        .map(|r| (r.id.clone(), r.path.clone()))
+        .collect();
+    index.nearest(candidate_path, &corpus, NO_LIMIT as u64)
 }

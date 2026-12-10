@@ -1,5 +1,6 @@
 ---
 status: done
+priority: P2
 ---
 
 # Plan 5.1: chuyển resolver writer identity sang crate Rust `fgos-session-identity`

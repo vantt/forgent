@@ -1,6 +1,6 @@
 # Phase 5: Core crate: facts, transitions, stages, mapping, checks, fold
 
-Status: ready. Capability: code:implement. Decisions: D9-D20, D35, D36, D24; A4, A6, A8; D2 of ds-aj3jnoasai.
+Status: done. Capability: code:implement. Decisions: D9-D20, D35, D36, D24; A4, A6, A8; D2 of ds-aj3jnoasai.
 
 ## Inputs
 - Phase 4's contracts under `packages/work-item/contracts/`.

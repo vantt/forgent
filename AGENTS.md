@@ -566,6 +566,40 @@ Standing process law for every plan, recorded with no per-plan owner approval. W
 - Where it comes from: the owner drew it from the angle "cost of waiting vs cost of being wrong" that the agents raised in ds-jxoz3h2qgk, and from the evidence that 193 hours went to waiting, much of it on side work of this kind.
 - It is a lens, not a rule that forces. It is one consideration when choosing; the owner said so explicitly (ds-jxoz3h2qgk §5 round 11, 14:28: "a mindset used while deciding, not a large technical expectation"). Where the cost of being wrong is high and no reliable reverse path exists, staged releases stay a valid choice. The plan says which split it chose and why.
 
+#### Record Friction and Metrics
+
+- id: `record-friction-and-metrics`
+- source: `core/instructions/record-friction-and-metrics.md`
+
+# Record Friction and Metrics
+
+Every agent records what slowed it down, whatever its kind: a head, a worker, a plain session. The records are the only
+evidence a later session has for fixing the cause, and a problem nobody wrote down is met again by the next agent. The
+recording is a side channel: it never stops, delays or changes your work, and a failed recording is not your problem.
+
+**Friction.** When you needed a workaround, a rule or doc was wrong or conflicted, a tool or capability was missing, a verb
+was refused, you waited or retried, or the owner's reaction showed a message of yours fell short, record it once, at the
+moment it happens:
+
+1. `fgos friction classes`, and reuse a signature that fits.
+2. `fgos friction record --kind <bug|instability|missing|awkward|doc> --layer <layer> --error-class <signature>
+   --disposition <advisory|blocked|parked|halted> --producer <your role> --ref <kind>:<id> --detail-stdin`, with the
+   plan, phase, run or backlog row you serve as `--ref`. The host names any value it refuses.
+3. Put in `--detail` what a stranger needs: what you were doing, the exact command and the refusal code or error line,
+   what you did instead, and what would have saved the time. Redact secrets, names and the owner's own words: friction
+   records sit in a git-tracked path.
+
+A worker that cannot run the command lists the same facts under `frictions` in its result claim (at most five). If
+neither works, write them in your own report so they are not lost. Never retry in a loop and never record the same
+obstacle twice. The full rules: `core/skills/_shared/friction-capture.md`.
+
+**Metrics.** When your task or skill names a measure (a scope check, a plan defect, a coordination step), write it
+through the one door, `fgos metrics record --json -`, with the kind and subject the skill gives. Do not invent a kind: an
+undeclared kind answers `unmeasured`, which is a fact about the declaration, not a failure of yours.
+
+**Read before you start.** `fgos friction rank --limit 10` shows the obstacles already seen most; if one is yours, add
+your detail to its signature instead of coining a new one.
+
 <!-- fgos:instruction-projection:end -->
 
 <!-- AGENTKIT-OMP:START:engineer -->

@@ -31,7 +31,7 @@ function requireTrunk(fnName, trunk) {
 
 // One Git Inspect port per call over `repoRoot`; every read below goes
 // through it.
-function inspectRepo(repoRoot) {
+export function inspectRepo(repoRoot) {
   return createGitInspect(gitPortOptions(repoRoot));
 }
 
@@ -228,11 +228,10 @@ export function driftStatus(repoRoot, view, { trunk } = {}) {
  * branch may simply have been cleaned up after a real merge, and this
  * function must never turn ordinary housekeeping into an alarm.
  */
-export function unmergedDeliveries(repoRoot, view, { trunk } = {}) {
+export function unmergedDeliveries(repoRoot, view, { trunk, inspect = inspectRepo(repoRoot) } = {}) {
   requireTrunk('unmergedDeliveries', trunk);
   const work = view?.work ?? {};
   const result = {};
-  const inspect = inspectRepo(repoRoot);
 
   for (const item of Object.values(work)) {
     if (!DELIVERED_STATUSES.has(item.status)) continue;

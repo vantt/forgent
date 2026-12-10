@@ -30,6 +30,8 @@ import {
   spawnSync,
   withHome,
 } from './helpers/setup-checks-harness.mjs';
+import { createGitInspect, gitPortOptions } from '../../src/git/inspect.mjs';
+import { createDoctorRun } from '../../src/setup/checks.mjs';
 import { activateGitFixture } from '../helpers/git-fixture.mjs';
 import { ensureScriptAddon } from '../../scripts/lib/git-ports.mjs';
 
@@ -152,6 +154,45 @@ test('root-drift stays silent for a wontfix root whose branch is ahead — aband
   assert.equal(passed, true);
   assert.match(message, /no root branch is drifted/);
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+// The row tests above assert the verdict, not the cost; this one owns the cost. Each delivered item used to cost a
+// git run to look for its branch even when the checkout holds no fgw/* branch at all.
+test('the delivered-not-on-trunk check runs a bounded number of git commands however many work items there are', () => {
+  const countGitRuns = (itemCount, { stranded = false } = {}) => {
+    const dir = initRepo(`checks-delivered-bounded-${itemCount}-`);
+    if (stranded) {
+      execFileSync('git', ['checkout', '-q', '-b', 'fgw/item-0'], { cwd: dir });
+      fs.writeFileSync(path.join(dir, 'stranded.txt'), 'work that never reached the trunk\n');
+      execFileSync('git', ['add', 'stranded.txt'], { cwd: dir });
+      execFileSync('git', ['commit', '-qm', 'stranded work'], { cwd: dir });
+      execFileSync('git', ['checkout', '-q', 'main'], { cwd: dir });
+    }
+    const fgosDir = path.join(dir, '.fgos');
+    initStore(fgosDir);
+    for (let index = 0; index < itemCount; index += 1) {
+      addWork(fgosDir, { id: `item-${index}`, title: 'item', kind: 'feature', risk: 'light', verify: 'true', status: 'delivered', deps: [], refs: [] });
+    }
+    // The row hands this one port to unmergedDeliveries too, so every git port call of the row is counted. Only
+    // detectTrunk and doctorWorkView run git outside the port, and they are one fixed run each.
+    const real = createGitInspect(gitPortOptions(dir));
+    let calls = 0;
+    const counting = Object.fromEntries(Object.keys(real).map((name) => [name, (...args) => { calls += 1; return real[name](...args); }]));
+    const result = checkById('delivered-not-on-trunk').check(dir, createDoctorRun({ gitInspect: () => counting }));
+    fs.rmSync(dir, { recursive: true, force: true });
+    return { calls, result };
+  };
+  for (const itemCount of [12, 2]) {
+    const { calls, result } = countGitRuns(itemCount);
+    assert.equal(result.passed, true, result.message);
+    assert.equal(calls, 1, 'no fgw/* branch: one listing and nothing per item');
+  }
+  const [few, many] = [2, 12].map((itemCount) => countGitRuns(itemCount, { stranded: true }));
+  assert.equal(few.calls, many.calls, 'one stranded branch costs the same however many delivered items have none');
+  for (const { result } of [few, many]) {
+    assert.equal(result.passed, false);
+    assert.match(result.message, /item-0/);
+  }
 });
 
 // ─── work-classification-vocabulary (tsk-6ax) ──────────────────────────────

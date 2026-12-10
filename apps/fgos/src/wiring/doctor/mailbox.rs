@@ -452,6 +452,7 @@ mod tests {
             uid: 501,
             xdg_config_home: Some(home.join("cfg").to_string_lossy().into_owned()),
             tool_dirs: Vec::new(),
+            scratch_roots: Vec::new(),
             herdr_env: Vec::new(),
             state_root: home.join(".local").join("state").join("fgos"),
         };

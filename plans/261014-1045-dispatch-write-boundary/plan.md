@@ -1,5 +1,6 @@
 ---
 status: withdrawn
+priority: P2
 ---
 
 # Ranh giới ghi của dispatch: quy trách nhiệm ghi lạc, Doer docs-only confined

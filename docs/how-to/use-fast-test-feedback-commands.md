@@ -18,46 +18,50 @@ npm run test:canary -- --from-file /tmp/my-list.txt   # one path per line
 Any flag-shaped argument (e.g. a reporter) applies only to the canary
 sub-run, never to the full suite that follows.
 
-## `npm run test:related -- --explain`
+## `node scripts/test-affected.mjs plan` and `run`
 
-Computes which tests a small, auditable ownership manifest
-(`test/test-ownership.mjs`) says are related to your current changes
-(committed since `main`, staged, unstaged, and untracked). If every
-changed path maps cleanly, it runs **only** that related subset and its
-result is authoritative — typically well under a second instead of the
-full suite's several minutes. If any changed path is unknown, unsafe, or
-a declared full-trigger (`bin/`, `scripts/`, `package.json`, shared
-`src/state/` core, `src/verbs/merge/`, etc.), it falls back to running
-the unchanged full suite instead — never a narrower, unproven result.
+`plan` prints which test files and which Rust crates your current changes
+(committed since `main`, staged, unstaged and untracked) can affect, and why
+each test was chosen. `run` runs exactly that set: the selected test files
+through `scripts/run-tests.mjs`, then `cargo test -p` for the touched crates and
+the crates whose tests link them. It takes about a second to plan, whatever the
+size of the suite.
 
 ```sh
-npm run test:related -- --explain
+node scripts/test-affected.mjs plan
+node scripts/test-affected.mjs run -- --test-concurrency=6
 ```
 
-**This is an inner-loop convenience command, not completion proof.**
-The manifest currently covers a narrow, reality-checked pilot area
-(`src/intake/**`, most of `src/report/**`, and a handful of low-fan-in
-leaf modules under `src/state/**`) — real changes very often also touch
-something outside that area (docs, other source files, skills), which
-correctly falls back to full. `npm test` remains the only Definition-of-
-Done command; Work verification, post-merge checks and CI all stay
-full-suite, unaffected by this command's existence. Promoted after P05's
-evaluation met every threshold (`plans/260920-immediate-test-feedback-reduction/reports/selector-shadow-evaluation.md`)
-on an evidence set adapted from the plan's literal 30-historical-commit
-design (a real, documented infrastructure blocker made that design
-infeasible on this machine; see the report for the full root-cause
-chain) — narrower evidence than originally planned, explicitly accepted
-by the user rather than assumed.
+The selection comes from a measured map, not a hand-written table: a full run
+records, per test file, the repository paths its processes load, read, list and
+start, and a change selects a test when it touches a path the test used or a
+file that imports one. The map lives at `.fgos/runtime/test-deps.json` of the
+main checkout. Build or rebuild it with `node scripts/test-affected.mjs refresh`,
+which runs the whole suite once. Without a map, with a base that does not
+resolve, or with no change against the base (a clean checkout of the trunk
+tip), `plan` and `run` choose the whole suite and the whole workspace.
 
-## `npm run test:related:shadow -- --explain`
+Heavy tests are left out of the check: a test selected only through a
+dependency whose cost in `test/suite-baseline.json` is at least 20 CPU seconds
+is listed as deferred and runs in the full run on main (`refresh` or `npm test`).
+A changed test file and a test the map has not seen always run. Pass
+`--defer-over 0` to run them all.
 
-Same computation as `test:related`, but **always** runs the unchanged
-full suite as well (even when the related subset alone would have been
-enough) and prints a comparison — the full-suite result is always
-authoritative here, the related result is recorded for ongoing
-evaluation only. Useful for continuing to gather agreement evidence
-without trusting the narrow result on its own.
+Keep the map fresh without the 20-minute full run by adding `--record` to
+`run`: it records dependencies for the node test files it runs and, after the
+run, replaces the map entry of each file that passed. Failed files keep their old
+entry, and the map's commit stays the last full run's. `refresh` also audits the
+map it replaces: it prints how many failing files the old map would have skipped
+(misses) and which files drifted onto a changed path, and appends the result to
+`.fgos/runtime/test-affected-audit.jsonl` of the main checkout. Every `run`
+appends a line to `.fgos/runtime/test-affected-runs.jsonl`; read them with:
 
 ```sh
-npm run test:related:shadow -- --explain
+node scripts/test-affected.mjs run --record
+node scripts/test-affected.mjs report
 ```
+
+**This is what the release check runs for a branch; it is not the check of
+record.** `npm test` on `main` stays the check of record and regenerates the
+map. A test the full run fails that the selection would have skipped is a miss
+to fix in the map, not a reason to widen the check by hand.

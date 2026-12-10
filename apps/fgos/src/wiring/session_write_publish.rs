@@ -52,7 +52,7 @@ pub fn publisher() -> WritePublisher {
 }
 
 /// The publisher whose catch-up waits `catch_up_slot_wait_ms` for a merge slot another land holds. A caller not bound
-/// by a head's reply deadline (`fgos backlog add`) passes `fgos_holder_lock::BUSY_CEILING_MS`, the land door's own
+/// by a head's reply deadline (a land run outside a head) passes `fgos_holder_lock::BUSY_CEILING_MS`, the land door's own
 /// ceiling, so it is not refused for contention a running land would wait out.
 pub fn publisher_waiting(catch_up_slot_wait_ms: u64) -> WritePublisher {
     WritePublisher {
@@ -523,8 +523,8 @@ fn check_backlog_item(checkout: &Checkout, path: &str) -> Result<(), PublishRefu
     let invalid = |detail: String| refusal("write-item-invalid", detail);
     let text = std::fs::read_to_string(checkout.main.join(path))
         .map_err(|e| refusal("write-path-unreadable", format!("{path}: {e}")))?;
-    let item = portfolio::parse_backlog_item(Path::new(path), &text)
-        .map_err(|e| invalid(e.to_string()))?;
+    let item =
+        portfolio::read_backlog_item(Path::new(path), &text).map_err(|e| invalid(e.to_string()))?;
     let slug = item
         .filename
         .strip_prefix(&format!("{}-", item.id))

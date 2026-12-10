@@ -920,6 +920,44 @@ fn a_confined_launch_reads_the_owners_cargo_and_rustup_caches_read_only_and_runs
         .all(|r| env_of(r).get("ORT_LIB_PATH").is_none()));
 }
 
+/// The existing build-directory test asserts the mount and the env only; this one owns the marker cargo requires
+/// before `cargo clean --target-dir` will touch a directory (cargo never writes it into a directory that exists).
+#[test]
+fn a_heads_cargo_build_directory_is_created_with_the_cachedir_tag_cargo_requires() {
+    let template = mailbox_lock_template();
+    let fixture =
+        Fixture::in_temp_dir(&json!({ "dirs": ["proj/.fgos", "proj/.git", "home/.cache"] }));
+    let root = fixture.root.clone();
+    let resolve_head = |dispatch: &str| {
+        let input = json!({
+            "dispatchId": dispatch,
+            "context": {
+                "fgosDir": format!("{root}/proj/.fgos"),
+                "assignmentLaunchContext": true,
+                "headKey": "supervisor",
+            },
+            "grants": [],
+            "homeDir": format!("{root}/home"),
+            "claudeSocketBase": format!("{root}/sock"),
+        });
+        resolve_confinement_resources(&resolve_input(&fixture, &input, &template))
+            .expect("a build directory never refuses a launch")
+            .into_iter()
+            .find(|r| r.resource == "head-cargo-target")
+            .expect("a head role has a build directory")
+    };
+    let signature = fgos_git::CACHEDIR_TAG_SIGNATURE;
+    let resource = resolve_head("attempt-1");
+    let dir = resource.env.as_ref().unwrap()["CARGO_TARGET_DIR"].clone();
+    let tag = Path::new(&dir).join("CACHEDIR.TAG");
+    assert_eq!(std::fs::read_to_string(&tag).unwrap(), signature);
+
+    // A rotated head finds the directory the previous one left, possibly built before the marker existed.
+    std::fs::remove_file(&tag).unwrap();
+    resolve_head("attempt-2");
+    assert_eq!(std::fs::read_to_string(&tag).unwrap(), signature);
+}
+
 /// No existing test proves this: the recorded vectors carry no head role, so they never reach the build directory.
 #[test]
 fn a_head_gets_one_writable_cargo_build_directory_per_role_beside_the_worktrees_never_inside_the_project_state(

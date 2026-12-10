@@ -19,11 +19,12 @@
         {"type": "null"},
         {
           "type": "object",
-          "required": ["runId", "stepId", "unitId"],
+          "required": ["caseId", "activity"],
+          "description": "The workflow link as the writer stores it. caseId is the workflow case the unit ran in (projected as fgos.workflow); activity is the activity of the case it served; reservationId is the case reservation, null when none.",
           "properties": {
-            "runId": {"type": "string", "minLength": 1},
-            "stepId": {"type": "string", "minLength": 1},
-            "unitId": {"type": "string", "minLength": 1}
+            "caseId": {"type": "string", "minLength": 1},
+            "activity": {"type": "string", "minLength": 1},
+            "reservationId": {"$ref": "#/definitions/nullableString"}
           }
         }
       ]
@@ -120,6 +121,10 @@
         "persona": {"$ref": "#/definitions/nullableString"},
         "model": {"$ref": "#/definitions/nullableString"},
         "outcome": {"type": "string", "minLength": 1, "description": "Owner vocabulary: pass, findings, blocked, policy-refusal, provider-limit or execution-failure."},
+        "category": {"enum": ["ok", "verdict", "blocked", "provider", "infra", "policy", "corrupt"], "description": "Optional, additive. The category the run result's classification derives (fgos_run_result::derive_outcome), copied verbatim: the closed set a query groups by. An attempt that passed carries ok. Absent means the attempt's result stored no classification (a record written before this field), never a pass."},
+        "reason": {"type": "string", "minLength": 1, "description": "Optional, additive. The finer name from the same derive_outcome call as category. Closed names: completed-pass, reviewer-findings, verdict-blocked, provider-blocked, provider-quota, provider-credential, provider-error, provider-limit, infra-no-report, infra-policy-needs-input, contract-corrupt, corrupt-classification. Names with an open suffix: verdict-<verdict> (the assessment verdict vocabulary, for example inconclusive), infra-exec-<status> (the execution status vocabulary: failed, cancelled, completion-unknown), policy-<code> (the failure or policy code the classification carries; policy-policy-refused when it names none)."},
+        "rerunOf": {"type": "string", "minLength": 1, "description": "Optional, additive. The run id of the earlier run this attempt re-runs. Present only together with rerunKind; absent for a first run and for a fallback (a fallback keeps fallbackFrom and is not a re-run)."},
+        "rerunKind": {"enum": ["resume"], "description": "Optional, additive. How the attempt re-runs earlier work. Only resume has a path today, read from the run's own supersedesRunId in run.json: a later settled run of the same assignment, which the admission fences to its last committed run as predecessor. Other kinds (reopen, retry) have no per-attempt path and are not written."},
         "accountId": {"type": "string", "minLength": 1, "description": "Optional, additive. The provider account the lease named for the attempt, copied from the lease receipt Execution kept on the attempt. Absent means not recorded (no lease, or a record written before it was kept)."},
         "durationMs": {"type": "integer", "minimum": 0, "description": "Optional, additive. Wall time of the attempt as Execution timed it, from handing the seat to Dispatch to getting its settled result back. Absent means not recorded, never zero."},
         "usage": {"type": "object", "description": "Optional, additive. The usage object of the attempt's settled run result, passed through unchanged. Absent means the result carried none."},

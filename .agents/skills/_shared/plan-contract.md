@@ -154,7 +154,8 @@ The phase table has exactly these columns (order free):
   goes to one phase or to a final serial phase. Generated files declared in `land.regenerate`
   are rebuilt at land (Rule: design-principles (in AGENTS.md; set in .fgos/instructions/effective/rules.json)., principle 7).
 - **Size**: a phase fits one short leader, about one to two days of work. Larger: split it,
-  by file boundary first.
+  by file boundary first. A phase file with more than 8 numbered steps under its `## Steps`
+  heading draws a warning from the plan check, never an error.
 - **Execution**: each parallel phase runs as its own Workflow case in its own worktree.
   Judge and validate run once for the plan; every other phase's case continues it with
   `--inherit`. Keep at most 2 slices per case; a project with one family counts solo as a

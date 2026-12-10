@@ -12,6 +12,9 @@ Status: ready. Capability: code:implement. Decisions: D4 (goal tiers retired), D
 - `test/state/**`, `test/cli/**`, `test/e2e/**`, `test/node-files-baseline.txt`
 - `core/skills/_shared/owner-communication.md`, `changelog.d/261205-work-goal-and-item-verbs-retired.md`
 
+## Carried from wave 1 (lead decision, 2026-12-09)
+- Phase 1 narrowed only `meaning` and `summary` of the `work-item` row. When this phase removes Work's item authority, also narrow the row's `owns` and `mustNotOwn` lists and drop the aliases `vòng đời công việc` and `Work Lifecycle Engine` in `packages/component-authority/model/components.yaml` (inside the plan footprint), then run `fgos authority render`.
+
 ## Steps
 1. Inventory every Work verb and its consumers (gateway bindings, skills, scripts, tests) into the phase report; run GitNexus `impact` on `goalFocusShow`, the `goal.focus` writer and the goal-scoped wrappers, with an `rg` cross-check over `bin/fgos.mjs`.
 2. Delete `fgos goal set|show`, `goal.focus`, `goalTier` and `--goal-tier` and the goal-scoped wrappers (replaced by `fgos backlog query goal|goals`); the gateway binds none of them.

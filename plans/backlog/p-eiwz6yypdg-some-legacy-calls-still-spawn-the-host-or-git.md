@@ -18,3 +18,5 @@ Each of the three is measured before and after on one load class and brings the 
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+Update (plan 261209-0854-heads-records-and-doctor, phase 4): `fgos doctor --json` measured at a mean of 51.5 s and 1.27 GB peak (`reports/doctor-measure.md`). Two fixes in `1b444781d2`: `delivered-not-on-trunk` makes one `for-each-ref` call instead of one Git run per work item, and the event store `status` verifies each ref history once. The after-time is an estimate of about 28-31 s against the 12 s goal, not re-measured, because every release is held by owner question q-jwwi3gcfrr (`reports/doctor-final.md`). Next causes: `event-store-open-root` facts (4.1 s), `git-repository-config` (3.1 s), the non-walk part of `status`. Stays proposed; re-measure after the next release.

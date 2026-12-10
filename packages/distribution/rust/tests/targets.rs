@@ -43,6 +43,10 @@ fn absent_release(land: &Path) -> PathBuf {
     land.with_file_name("absent-release-target")
 }
 
+fn ttl() -> std::time::Duration {
+    std::time::Duration::from_secs(7 * 24 * 3600)
+}
+
 fn outcome_of<'a>(done: &'a [Reaped], name: &str) -> &'a Outcome {
     &done
         .iter()
@@ -71,7 +75,7 @@ fn reap_removes_a_closed_lane_target_refuses_one_in_use_and_keeps_the_land_targe
         cleaned.borrow_mut().push(dir.to_path_buf());
         Ok(())
     };
-    let done = reap(targets, &clean);
+    let done = reap(targets, ttl(), &clean);
 
     assert_eq!(outcome_of(&done, "closed-lane"), &Outcome::Reaped);
     assert_eq!(outcome_of(&done, "devhost-target"), &Outcome::Reaped);
@@ -103,7 +107,7 @@ fn the_land_target_is_kept_even_when_no_build_runs() {
         &[],
         &|_| false,
     );
-    let done = reap(targets, &|_| Ok(()));
+    let done = reap(targets, ttl(), &|_| Ok(()));
     assert_eq!(
         outcome_of(&done, "cargo-target"),
         &Outcome::Kept("land-target")
@@ -125,7 +129,7 @@ fn a_target_with_an_open_cargo_lock_is_kept_as_in_use_through_the_process_facts(
         &[],
         &fgos_distribution::targets::in_use_by_process,
     );
-    let done = reap(targets, &|_| Ok(()));
+    let done = reap(targets, ttl(), &|_| Ok(()));
     assert_eq!(outcome_of(&done, "closed-lane"), &Outcome::Kept("in-use"));
 }
 
@@ -159,7 +163,7 @@ fn a_failed_clean_is_reported_not_swallowed() {
         &[],
         &|_| false,
     );
-    let done = reap(targets, &|_| Err("cargo missing".to_owned()));
+    let done = reap(targets, ttl(), &|_| Err("cargo missing".to_owned()));
     assert_eq!(
         outcome_of(&done, "closed-lane"),
         &Outcome::Failed("cargo missing".to_owned())
@@ -231,13 +235,13 @@ fn an_idle_release_check_target_over_budget_is_trimmed_and_listed_with_its_own_k
     let done = trim_to_budget_and_floor(&release, 250, None, 0, &|_| false);
     assert!(matches!(done, Trim::Trimmed { removed: 1, .. }), "{done:?}");
     assert_eq!(
-        outcome_of(&reap(listed, &|_| Ok(())), "cargo-target"),
+        outcome_of(&reap(listed, ttl(), &|_| Ok(())), "cargo-target"),
         &Outcome::Kept("release-target")
     );
 }
 
 #[test]
-fn a_head_target_is_listed_kept_by_reap_and_trimmed_to_its_own_budget_unless_a_process_uses_it() {
+fn a_head_target_is_listed_and_trimmed_to_its_own_budget_unless_a_process_uses_it() {
     let (root, filled) = filled_land_target();
     let worktrees = root.0.join("worktrees");
     let head = worktrees.join("targets/head-lead-x");
@@ -255,11 +259,6 @@ fn a_head_target_is_listed_kept_by_reap_and_trimmed_to_its_own_budget_unless_a_p
     );
     assert_eq!(listed.len(), 1);
     assert_eq!(listed[0].kind, TargetKind::Head);
-    // A closed lane's head directory is never removed whole: its warm build survives the head's rotation.
-    assert_eq!(
-        outcome_of(&reap(listed, &|_| Ok(())), "head-lead-x"),
-        &Outcome::Kept("head-target")
-    );
     let in_use = trim_shared_to_budget_and_floor(&[(head.as_path(), 250)], None, 0, &|_| true);
     assert_eq!(in_use, vec![Trim::InUse { bytes: 301 }]);
     let idle = trim_shared_to_budget_and_floor(&[(head.as_path(), 250)], None, 0, &|_| false);
@@ -335,10 +334,7 @@ fn a_land_target_within_budget_is_left_alone_and_a_directory_without_the_cargo_m
         Trim::WithinBudget { bytes: 301 }
     );
     std::fs::remove_file(land.join("CACHEDIR.TAG")).unwrap();
-    assert_eq!(
-        trim_to_budget(&land, 1, &|_| false),
-        Trim::WithinBudget { bytes: 0 }
-    );
+    assert_eq!(trim_to_budget(&land, 1, &|_| false), Trim::Unmarked);
     assert!(land.join("debug/deps/oldest").exists());
 }
 
@@ -384,4 +380,94 @@ fn two_idle_targets_together_free_only_the_floor_shortfall() {
         ]
     );
     assert!(second.join("debug/deps/oldest").exists());
+}
+
+fn age_tree(path: &Path, age: std::time::Duration) {
+    let when = std::time::SystemTime::now() - age;
+    for entry in std::fs::read_dir(path).unwrap().flatten() {
+        if entry.file_type().unwrap().is_dir() {
+            age_tree(&entry.path(), age);
+        } else {
+            std::fs::File::options()
+                .write(true)
+                .open(entry.path())
+                .unwrap()
+                .set_modified(when)
+                .unwrap();
+        }
+    }
+    std::fs::File::open(path)
+        .unwrap()
+        .set_modified(when)
+        .unwrap();
+}
+
+/// Owns the reap of head cargo directories (it replaces the test
+/// `a_head_target_is_listed_kept_by_reap_and_trimmed_to_its_own_budget_unless_a_process_uses_it`): the reap
+/// writes the marker `cargo clean` requires into a closed head's directory before cleaning it, so a directory
+/// created without one is removed too. No earlier test proves the age and use rules for heads.
+#[test]
+fn a_reap_removes_the_cargo_directory_of_a_closed_head_that_no_process_uses_and_keeps_one_built_within_the_ttl(
+) {
+    let root = Scratch::new();
+    let worktrees = root.0.join("worktrees");
+    let targets = worktrees.join("targets");
+    let old = std::time::Duration::from_secs(10 * 24 * 3600);
+    for name in ["head-unmarked", "head-marked", "head-recent", "head-busy"] {
+        let dir = targets.join(name);
+        std::fs::create_dir_all(dir.join("debug/deps")).unwrap();
+        std::fs::write(dir.join("debug/deps/out"), [0u8; 10]).unwrap();
+        if name != "head-unmarked" {
+            std::fs::write(dir.join("CACHEDIR.TAG"), "").unwrap();
+        }
+        if name != "head-recent" {
+            age_tree(&dir, old);
+        }
+    }
+    #[cfg(unix)]
+    {
+        let elsewhere = root.0.join("elsewhere");
+        std::fs::create_dir_all(&elsewhere).unwrap();
+        std::os::unix::fs::symlink(&elsewhere, targets.join("head-linked-away")).unwrap();
+    }
+    let land = root.0.join("absent-land");
+    let listed = list(
+        &worktrees,
+        &land,
+        &absent_release(&land),
+        &absent_release(&land),
+        &[],
+        &|dir| dir.ends_with("head-busy"),
+    );
+    // A symlinked entry is never listed, so never touched.
+    assert!(listed.iter().all(|t| !t.dir.ends_with("head-linked-away")));
+
+    let cleaned = RefCell::new(Vec::new());
+    let clean = |dir: &Path| {
+        // `cargo clean` refuses a directory without the marker: the reap must have written it first.
+        assert!(dir.join("CACHEDIR.TAG").is_file(), "{dir:?} has no marker");
+        cleaned.borrow_mut().push(dir.to_path_buf());
+        Ok(())
+    };
+    let done = reap(listed, ttl(), &clean);
+
+    assert_eq!(outcome_of(&done, "head-unmarked"), &Outcome::Reaped);
+    assert_eq!(outcome_of(&done, "head-marked"), &Outcome::Reaped);
+    assert_eq!(
+        outcome_of(&done, "head-recent"),
+        &Outcome::Kept("head-recent")
+    );
+    assert_eq!(outcome_of(&done, "head-busy"), &Outcome::Kept("in-use"));
+    let mut cleaned = cleaned.into_inner();
+    cleaned.sort();
+    assert_eq!(
+        cleaned,
+        vec![targets.join("head-marked"), targets.join("head-unmarked")]
+    );
+    assert!(!root.0.join("elsewhere/CACHEDIR.TAG").exists());
+    // The marker the reap wrote is the shared signature.
+    assert_eq!(
+        std::fs::read_to_string(targets.join("head-unmarked/CACHEDIR.TAG")).unwrap(),
+        fgos_git::CACHEDIR_TAG_SIGNATURE
+    );
 }

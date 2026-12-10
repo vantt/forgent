@@ -18,6 +18,8 @@
     "fgos.usage.reason": { "type": "string" },
     "fgos.workflow": { "type": "string" },
     "fgos.pattern": { "type": "string" },
+    "fgos.rerun.kind": { "type": "string", "values": ["resume"] },
+    "fgos.rerun.of": { "type": "string" },
     "fgos.infrastructure": { "type": "bool" },
     "fgos.verify.outcome": { "type": "string", "values": ["pass", "findings", "timeout", "not-run"] },
     "fgos.verify.how": { "type": "string" }
@@ -64,6 +66,12 @@
         "fgos.seat.role",
         "fgos.outcome",
         "fgos.fallback",
+        "fgos.run.category",
+        "fgos.run.reason",
+        "fgos.workflow",
+        "fgos.pattern",
+        "fgos.rerun.kind",
+        "fgos.rerun.of",
         "fgos.usage.source",
         "fgos.usage.reason"
       ],

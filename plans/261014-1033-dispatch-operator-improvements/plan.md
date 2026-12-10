@@ -1,5 +1,6 @@
 ---
 status: withdrawn
+priority: P2
 ---
 
 # Cải tiến cửa dispatch cho người điều phối

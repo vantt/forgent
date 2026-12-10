@@ -1,5 +1,6 @@
 ---
-status: running
+status: done
+priority: P2
 created: 2026-10-20
 ---
 

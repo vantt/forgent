@@ -1,0 +1,14 @@
+//! Behaviour proofs of the work-item queries, one module per query. The module names carry the `query` prefix
+//! so `cargo test -p fgos-work-item query` selects them.
+
+#[path = "goals.rs"]
+mod query_goals;
+#[path = "order.rs"]
+mod query_order;
+#[path = "ready.rs"]
+mod query_ready;
+#[path = "stale.rs"]
+mod query_stale;
+#[path = "unblock.rs"]
+mod query_unblock;
+mod support;

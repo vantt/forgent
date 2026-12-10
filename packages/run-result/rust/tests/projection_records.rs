@@ -54,7 +54,7 @@ fn attempt(extra: Value) -> Value {
 fn summary(unit: &str, attempts: Vec<Value>, extra: Value) -> Value {
     let mut base = json!({
         "contract": {"id": "unit-summary", "version": 3},
-        "unitRunId": unit, "workflow": {"runId": "wf-1", "stepId": "s", "unitId": "u"},
+        "unitRunId": unit, "workflow": {"caseId": "wf-1", "activity": "s", "reservationId": null},
         "pattern": "solo", "capability": "execute", "outcome": "pass",
         "infrastructure": false, "infrastructureReason": null, "refused": [],
         "startedAt": "2026-11-18T01:00:00.000Z", "settledAt": "2026-11-18T01:10:00.000Z",
@@ -205,6 +205,111 @@ fn a_summary_without_the_new_fields_projects_records_that_lack_them() {
         "no plan key, no plan ref"
     );
     assert_eq!(of_kind(&records, UNIT_KIND).len(), 1);
+}
+
+#[test]
+fn a_summary_with_the_writers_own_workflow_keys_projects_the_workflow_and_pattern_on_the_unit_and_every_attempt_with_the_failure_category_reason_and_re_run_mark(
+) {
+    // Why no existing test proves it: the fixture used keys the writer never writes, so the workflow was empty
+    // on every record and nothing checked the attempt-level facts.
+    let root = Root::new("attempt-facts");
+    let failed = attempt(json!({
+        "runId": "run-1", "outcome": "execution-failure",
+        "category": "infra", "reason": "infra-exec-failed"
+    }));
+    let rerun = attempt(json!({
+        "runId": "run-2", "category": "ok", "reason": "completed-pass",
+        "rerunOf": "run-1", "rerunKind": "resume"
+    }));
+    root.write(&summary("unit-run-4", vec![failed, rerun], json!({})));
+    let records = root.records();
+    let registry = registry();
+    for record in &records {
+        registry.validate(record).unwrap();
+    }
+    let text = |r: &Record, name: &str| match r.attrs.get(name) {
+        Some(AttrValue::Str(s)) => s.clone(),
+        other => panic!("{}: {name}: {other:?}", r.id),
+    };
+    let unit = of_kind(&records, UNIT_KIND);
+    assert_eq!(text(unit[0], "fgos.workflow"), "wf-1");
+    let attempts = of_kind(&records, ATTEMPT_KIND);
+    assert_eq!(attempts.len(), 2);
+    for a in &attempts {
+        assert_eq!(text(a, "fgos.workflow"), "wf-1");
+        assert_eq!(text(a, "fgos.pattern"), "solo");
+    }
+    assert_eq!(text(attempts[0], "fgos.run.category"), "infra");
+    assert_eq!(text(attempts[0], "fgos.run.reason"), "infra-exec-failed");
+    assert!(!attempts[0].attrs.contains_key("fgos.rerun.kind"));
+    assert!(!attempts[0].attrs.contains_key("fgos.rerun.of"));
+    assert_eq!(text(attempts[1], "fgos.run.category"), "ok");
+    assert_eq!(text(attempts[1], "fgos.rerun.kind"), "resume");
+    assert_eq!(text(attempts[1], "fgos.rerun.of"), "run-1");
+}
+
+#[test]
+fn the_council_definitions_count_only_attempts_that_belong_to_a_workflow_run() {
+    // Why here: the lowest layer that runs a definition over projected records.
+    let root = Root::new("council");
+    let first =
+        attempt(json!({"runId": "run-1", "category": "infra", "reason": "infra-exec-failed"}));
+    let second = attempt(json!({
+        "runId": "run-2", "category": "ok", "reason": "completed-pass",
+        "rerunOf": "run-1", "rerunKind": "resume"
+    }));
+    root.write(&summary("unit-run-5", vec![first, second], json!({})));
+    // A plain unit: no workflow link, so its attempts are not council attempts.
+    root.write(&summary(
+        "unit-run-6",
+        vec![attempt(json!({"runId": "run-3"}))],
+        json!({"workflow": null}),
+    ));
+
+    let registry = registry();
+    let source = RunProjectionSource::new();
+    let sources: [&dyn RecordSource; 1] = [&source];
+    let ctx = fgos_observe::query::QueryContext {
+        registry: &registry,
+        sources: &sources,
+        root: &root.0,
+        now_millis: 1_800_000_000_000,
+        params: Default::default(),
+    };
+    let definitions =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../core/observe/definitions");
+    let run_definition = |name: &str| {
+        let file = definitions.join(format!("{name}.query.json"));
+        let doc: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        let query = serde_json::from_value(doc["query"].clone()).unwrap();
+        fgos_observe::query::run(&query, &ctx).unwrap()
+    };
+
+    let by_outcome = run_definition("council-attempts-by-outcome");
+    assert_eq!(
+        by_outcome.coverage.matched, 2,
+        "the plain unit's attempt is left out"
+    );
+    let share = |row: &fgos_observe::query::ResultRow, key: &str| row.group[key].clone();
+    let mut groups: Vec<_> = by_outcome
+        .rows
+        .iter()
+        .map(|r| (share(r, "fgos.run.category"), r.count))
+        .collect();
+    groups.sort();
+    assert_eq!(groups, [("infra".to_owned(), 1), ("ok".to_owned(), 1)]);
+
+    let retry = run_definition("council-retry-share");
+    assert_eq!(retry.coverage.matched, 2);
+    assert_eq!(
+        retry.coverage.missing.get("fgos.rerun.kind"),
+        Some(&1),
+        "the first run names no re-run kind, the resume names resume"
+    );
+    assert!(retry
+        .rows
+        .iter()
+        .any(|r| r.group.get("fgos.rerun.kind").map(String::as_str) == Some("resume")));
 }
 
 #[test]

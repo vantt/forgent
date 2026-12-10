@@ -1,7 +1,5 @@
 # Phase 1: Land gate runs the diff check again
 
-Parked: plan 261207-1719-speed-stability-umbrella holds .fgos/config.yaml; lifts: 261207-1719-speed-stability-umbrella
-
 ## Inputs
 
 - `plan.md` of this plan and plan `261209-1119-component-authority-every-stage` Prior art (commits `1feceaae4`, `f4422d831`), criterion 1.

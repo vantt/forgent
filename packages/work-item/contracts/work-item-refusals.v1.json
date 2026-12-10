@@ -1,0 +1,152 @@
+{
+  "contract": "work-item-refusals.v1",
+  "categories": "packages/host-runtime/contracts/exit-codes.v1.json",
+  "refusals": [
+    {
+      "code": "stale-base-version",
+      "category": "conflict",
+      "verbs": ["set", "link", "import", "claim"],
+      "when": "The caller's baseVersion is not the idempotency key of the last event the fold accepted on the item or artifact (empty before its first).",
+      "carries": ["expected", "actual"]
+    },
+    {
+      "code": "replayed-key",
+      "category": "conflict",
+      "verbs": ["add", "set", "link", "import", "claim"],
+      "when": "The idempotencyKey was already recorded for this target.",
+      "carries": ["idempotencyKey"]
+    },
+    {
+      "code": "transition-not-allowed",
+      "category": "conflict",
+      "verbs": ["set", "import"],
+      "when": "The requested status transition is absent from the vocabulary transition table or fails its condition (holder-only, reason-required, person-only, after-last-stage).",
+      "carries": ["from", "to", "condition"]
+    },
+    {
+      "code": "unknown-item",
+      "category": "not-found",
+      "verbs": ["set", "link", "show", "import", "claim"],
+      "when": "No item or artifact with this id/ref exists in the fold (including a link target that does not exist).",
+      "carries": ["id"]
+    },
+    {
+      "code": "unknown-layer-c",
+      "category": "validation",
+      "verbs": ["add", "set", "import"],
+      "when": "The layer-c status id is not declared for (domain, workType) or its mapped layer-b does not map to the item's current layer-a status.",
+      "carries": ["statusC", "workType", "status"]
+    },
+    {
+      "code": "stage-not-derivable",
+      "category": "validation",
+      "verbs": ["add", "set", "import"],
+      "when": "The item's domain, workType, pinned workflow, or step cannot derive a valid root stage from the compiled domain registry.",
+      "carries": ["domain", "workType"]
+    },
+    {
+      "code": "cycle",
+      "category": "conflict",
+      "verbs": ["link", "import"],
+      "when": "Adding the link would close a cycle in the dependsOn or parent graph.",
+      "carries": ["relation", "target", "cycle"]
+    },
+    {
+      "code": "hand-written-stage",
+      "category": "validation",
+      "verbs": ["add", "set", "import"],
+      "when": "A caller or frontmatter hand-edit attempted to set stage directly; stage is derived by the door and never written by hand.",
+      "carries": ["stage"]
+    },
+    {
+      "code": "both-sides-changed",
+      "category": "conflict",
+      "verbs": ["import"],
+      "when": "Reverse load detected a store-owned field modified in both the store and the markdown frontmatter since the last rendered blob sha; an owner question is raised instead of overwriting.",
+      "carries": ["fields"]
+    },
+    {
+      "code": "held-other-machine",
+      "category": "conflict",
+      "verbs": ["claim", "set"],
+      "when": "The artifact's remote claim ref on origin is held by another machine.",
+      "carries": ["ref", "host"]
+    },
+    {
+      "code": "held-claimed",
+      "category": "conflict",
+      "verbs": ["claim", "set"],
+      "when": "The artifact is already claimed by another holder on this machine.",
+      "carries": ["ref", "holder"]
+    },
+    {
+      "code": "claim-not-held",
+      "category": "precondition",
+      "verbs": ["claim", "set"],
+      "when": "Releasing a claim or executing a holder-gated transition when the caller does not hold the active claim.",
+      "carries": ["ref", "holder"]
+    },
+    {
+      "code": "writer-unresolved",
+      "category": "precondition",
+      "verbs": ["add", "set", "link", "import", "claim"],
+      "when": "The caller has no resolvable Identity session (and no commit writer attribution during reverse load)."
+    },
+    {
+      "code": "unknown-domain",
+      "category": "validation",
+      "verbs": ["add", "set", "import"],
+      "when": "The domain is not registered in the compiled domain registry.",
+      "carries": ["domain"]
+    },
+    {
+      "code": "unknown-work-type",
+      "category": "validation",
+      "verbs": ["add", "set", "import"],
+      "when": "The workType is not in the domain's classification.kind list.",
+      "carries": ["domain", "workType"]
+    },
+    {
+      "code": "invalid-ceiling",
+      "category": "validation",
+      "verbs": ["add", "set", "import"],
+      "when": "The ceiling is not a valid root stage in work-item-vocabulary.v2.json.",
+      "carries": ["ceiling"]
+    },
+    {
+      "code": "event-store-unsupported-platform",
+      "category": "precondition",
+      "verbs": ["*"],
+      "when": "Passed through from the Event Store: the platform is not Linux.",
+      "passThrough": true
+    },
+    {
+      "code": "event-store-no-repository",
+      "category": "precondition",
+      "verbs": ["*"],
+      "when": "Passed through from the Event Store: no repository to hold the store.",
+      "passThrough": true
+    },
+    {
+      "code": "event-store-lock-timeout",
+      "category": "lock-timeout",
+      "verbs": ["add", "set", "link", "import", "claim"],
+      "when": "Passed through from the Event Store: an append or seal lock was not obtained in time.",
+      "passThrough": true
+    },
+    {
+      "code": "event-store-integrity",
+      "category": "corrupt-log",
+      "verbs": ["*"],
+      "when": "Passed through from the Event Store: a read found a broken chain or seal.",
+      "passThrough": true
+    },
+    {
+      "code": "event-store-io",
+      "category": "unexpected",
+      "verbs": ["*"],
+      "when": "Passed through from the Event Store: an I/O failure.",
+      "passThrough": true
+    }
+  ]
+}

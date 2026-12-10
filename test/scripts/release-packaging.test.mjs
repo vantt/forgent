@@ -122,9 +122,7 @@ test('a release publishes only after the whole suite: publish needs the suite, w
   assert.match(release, /publish:\n\s+name: publish\n\s+needs: \[assets, suite\]/);
   const ci = read('.github', 'workflows', 'ci.yml');
   assert.match(ci, /workflow_call:\n\s+inputs:\n\s+release-gate:/);
-  // The jobs a release skips are exactly the pull-request tuning ones; the suite itself always runs.
-  assert.match(ci, /selector-plan:\n\s+name: selector-plan\n\s+if: \$\{\{ !inputs\.release-gate \}\}/);
-  assert.match(ci, /compare:\n(?:.*\n)*?\s+if: \$\{\{ always\(\) && !inputs\.release-gate \}\}/);
+  // The suite itself always runs on a release; the only thing it skips is one cache step, checked below.
   // A shard job may skip only its Rust cache on a release, which stays on a clean runner; the pinned
   // toolchain install and every other step, the suite above all, run on a release too.
   const shardJob = ci.slice(ci.indexOf('\n  test-shard:'), ci.indexOf('\n  test:'));
@@ -140,7 +138,7 @@ test('a release publishes only after the whole suite: publish needs the suite, w
 test('the release suite runs every shard and one aggregate check fails when any shard fails or never reports', () => {
   const ci = read('.github', 'workflows', 'ci.yml');
   const shardJob = ci.slice(ci.indexOf('\n  test-shard:'), ci.indexOf('\n  test:'));
-  const aggregate = ci.slice(ci.indexOf('\n  test:'), ci.indexOf('\n  selector-plan:'));
+  const aggregate = ci.slice(ci.indexOf('\n  test:'), ci.indexOf('\n  herdr-plugin:'));
   const jobHeader = (job) => job.split(/\n    steps:/)[0];
 
   // The matrix is the contiguous shard list 1..N and every place that names N agrees with it.
@@ -176,7 +174,6 @@ test('the release suite runs every shard and one aggregate check fails when any 
   assert.match(lastStep, /if: always\(\)/);
   assert.match(lastStep, /needs\.test-shard\.result \}\}" = "success"/, 'it fails unless every shard job succeeded');
   assert.match(lastStep, /steps\.merge\.outcome \}\}" = "success"/, 'and unless the exact-set merge passed');
-  assert.match(ci, /compare:\n\s+name: compare\n\s+needs: \[selector-plan, related, test\]/);
 
   // Neither job is skipped on a release: only the toolchain and cache steps are gated, never a job.
   assert.doesNotMatch(jobHeader(shardJob), /release-gate/);

@@ -3,7 +3,7 @@ title: "COOK P1 (cut) + P3: clean stale facts, rename the old cook to deliver, f
 status: done
 priority: P1
 created: 2026-10-18
-source: plans/reports/roadmap-261016-2212-fgos-cook-and-git-component.md (P1, P3)
+source: [plans/reports/roadmap-261016-2212-fgos-cook-and-git-component.md]
 board: plans/261017-1313-fgos-platform-program-board/plan.md (row COOK)
 ---
 

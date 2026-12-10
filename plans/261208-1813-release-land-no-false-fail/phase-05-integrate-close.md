@@ -1,7 +1,5 @@
 # Phase 5: Integrate, full gate and row closes
 
-Parked: branch release-land-no-false-fail (worktree 261208-1813-release-land-no-false-fail-p05, tip 6742c5fce8) holds the finished plan; its full gate is red only from load-class failures that pass alone (release check c-43965-1796758789335: fgos-identity signing ssh-keygen fixture missing; earlier c-39135: pruned release cargo target and npm gate timeout); lifts: plan 261208-1033-full-gate-green-under-load done
-
 Capability: `code:test`. Depends on phases 1-4. Wave 2.
 
 ## Inputs

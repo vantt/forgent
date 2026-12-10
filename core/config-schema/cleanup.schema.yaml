@@ -5,7 +5,7 @@ description: "When delivered work items have their worktree and branch reclaimed
 type: object
 properties:
   ttlDays:
-    description: Days a delivered root work item waits before the cleanup stage reclaims its worktree and branch.
+    description: Days a delivered root work item waits before the cleanup stage reclaims its worktree and branch, and the idle age after which an unused head's cargo directory is reaped by worktree targets --reap; 0 keeps every head.
     type: integer
   leafTtlDays:
     description: Days a delivered child work item waits before cleanup; 0 reclaims at once because its content already lives on the root branch.
@@ -27,7 +27,7 @@ properties:
     type: integer
     minimum: 0
   headTargetBudgetGb:
-    description: Size budget in GiB of each head's own build target (<worktrees>/targets/head-<key>), one budget per head directory; an idle head directory over it is trimmed the same way as the land target, a directory a process uses is kept whole and a build in flight is never trimmed, and the directory is never removed whole by worktree targets --reap; 0 sets no budget.
+    description: Size budget in GiB of each head's own build target (<worktrees>/targets/head-<key>), one budget per head directory; an idle head directory over it is trimmed the same way as the land target, a directory a process uses is kept whole and a build in flight is never trimmed; 0 sets no budget. The head directory itself is removed whole by worktree targets --reap once no process uses it and nothing in it was built within cleanup.ttlDays.
     type: integer
     minimum: 0
   runRetentionDays:

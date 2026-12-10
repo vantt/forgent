@@ -1,0 +1,70 @@
+//! The item record and the artifact record as the fold builds them.
+
+use serde::{Deserialize, Serialize};
+
+use super::event::{Links, Origin};
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Item {
+    pub id: String,
+    pub title: String,
+    pub domain: String,
+    pub work_type: String,
+    pub priority: String,
+    pub area: String,
+    /// Stored layer-a status; `doing` is never stored (see [`Item::effective_status`]).
+    pub status: String,
+    pub status_b: Option<String>,
+    pub status_c: Option<String>,
+    pub status_category: String,
+    /// Last reason a status was set with (a return from review, a wait).
+    pub reason: Option<String>,
+    pub stage: Option<String>,
+    pub step: Option<String>,
+    pub workflow: Option<String>,
+    pub workflow_digest: Option<String>,
+    pub goal: Option<String>,
+    pub goal_rank: Option<u64>,
+    pub reviewed: Option<String>,
+    pub active: Option<bool>,
+    /// A root stage, inclusive: the item does not go past it.
+    pub ceiling: Option<String>,
+    pub park_reason: Option<String>,
+    pub not_before: Option<String>,
+    pub waiting_on: Option<String>,
+    pub links: Links,
+    pub origin: Option<Origin>,
+    pub created: String,
+    pub created_by: Option<String>,
+    /// Blob sha of the markdown last imported for this item.
+    pub imported_blob: Option<String>,
+}
+
+impl Item {
+    /// `doing` is what a `todo` item is while an agent holds it; it is derived, never written.
+    pub fn effective_status(&self, claimed: bool) -> &str {
+        if claimed && self.status == "todo" {
+            "doing"
+        } else {
+            &self.status
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Claim {
+    pub holder: String,
+    pub host: String,
+    pub base: Option<String>,
+    pub claim_ref: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Artifact {
+    pub address: String,
+    pub status: Option<String>,
+    pub reason: Option<String>,
+    pub lifts: Option<String>,
+    pub claim: Option<Claim>,
+    pub imported_blob: Option<String>,
+}

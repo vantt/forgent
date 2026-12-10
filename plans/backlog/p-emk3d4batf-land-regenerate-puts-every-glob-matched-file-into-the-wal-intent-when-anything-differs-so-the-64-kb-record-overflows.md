@@ -1,7 +1,7 @@
 ---
 id: p-emk3d4batf
 title: "land.regenerate puts every glob-matched file into the WAL intent when anything differs, so the 64 KB record overflows"
-status: proposed
+status: done
 priority: P1
 area: supervision
 created: 2026-12-08
@@ -17,4 +17,4 @@ Only files whose bytes differ from the committed ones enter the land intent; a l
 
 # Notes
 
-Found on the landing machine, 2026-12-08. Workaround: regenerate and commit the census before landing.
+Found on the landing machine, 2026-12-08. Workaround: regenerate and commit the census before landing. Fixed by commit bc3ebffd21: the land regeneration records in the land intent only the regenerated files whose bytes differ from the committed ones (landed with f9efaaed40).

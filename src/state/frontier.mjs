@@ -139,8 +139,7 @@ export function frontierAcrossSteps(view, phases = ['clarify', 'plan', 'execute'
 // row of 0027's own audit table). Reads `item.statusCategory` when present;
 // falls back to the literal `item.status === 'todo'` comparison when it is
 // NOT present (an item written before tsk-38t-2 stamped this field at all,
-// or an item whose domain declares no `statusLabels` at all, e.g.
-// `synthetic`/`triage` today) — this is a fallback to the pre-existing
+// or an item whose status is outside the layer-a table) — this is a fallback to the pre-existing
 // field, never a derive-on-read of the category table itself (which
 // platform-foundations.md's L3 forbids, see STATUS_CATEGORIES's own doc
 // comment in work.mjs), so it stays safe under replay-from-zero.
@@ -221,8 +220,8 @@ export function indexChildrenByParent(work) {
 // `item.statusCategory` is frozen at write time only (store.mjs's
 // addWork/moveWork) and NEVER derived on read (platform-foundations.md's L3
 // — see STATUS_CATEGORIES's own doc comment, work.mjs) — an item written
-// before tsk-38t-2 landed this field, or whose domain declares no
-// `statusLabels` at all (`synthetic`/`triage` today), carries no
+// before tsk-38t-2 landed this field, or whose status is outside the
+// layer-a table carries no
 // `statusCategory`. For those, this falls back to the literal `'wontfix'`
 // string — the ONLY front-segment status this set has ever recognized —
 // so pre-migration data keeps replaying exactly as before (never a

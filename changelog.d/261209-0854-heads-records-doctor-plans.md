@@ -1,0 +1,1 @@
+- Fixed: old plans whose front matter the reader refused (an empty priority, YAML that did not parse, a string `source`, one phase status cell, one stale `running` status) are repaired, so `fgos supervisor plans` lists them.

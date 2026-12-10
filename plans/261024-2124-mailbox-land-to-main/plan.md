@@ -2,6 +2,7 @@
 title: "MAIL: land nhánh mailbox/v1-v3 vào main"
 description: "Thứ tự, điều kiện chờ, file chung và cổng kiểm để merge nhánh Agent Mailbox (V1–V7, V7m) vào main sau cutover Work của fg-server."
 status: withdrawn
+priority: P2
 lane: MAIL
 ---
 

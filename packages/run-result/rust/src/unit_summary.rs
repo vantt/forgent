@@ -123,9 +123,8 @@ fn valid_summary(value: &Value, directory_name: &str) -> bool {
         && string(&value["outcome"])
         && value.get("workflow").is_some_and(|link| {
             link.is_null()
-                || ["runId", "stepId", "unitId"]
-                    .iter()
-                    .all(|key| string(&link[*key]))
+                || (["caseId", "activity"].iter().all(|key| string(&link[*key]))
+                    && nullable_string(link.get("reservationId")))
         })
         && value["stanceOptions"]
             .as_array()

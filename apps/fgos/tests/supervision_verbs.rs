@@ -530,6 +530,117 @@ fn a_tick_below_the_disk_floor_frees_dead_candidates_and_idle_delivered_worktree
     user.wait().unwrap();
 }
 
+/// A release-check checkout of `id` next to the project, detached at the trunk tip, and the settled `failed`
+/// ticket that names it (no `result.tip`, as a check that never ran leaves it).
+fn settled_check_checkout(scene: &Scene, id: &str) -> PathBuf {
+    let project = scene.project();
+    let tip = git(&project, &["rev-parse", "HEAD"]);
+    let checkout = scene
+        .root
+        .join("project-worktrees")
+        .join(format!("release-check-{id}"));
+    fs::create_dir_all(checkout.parent().unwrap()).unwrap();
+    git(
+        &project,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "--detach",
+            checkout.to_str().unwrap(),
+            &tip,
+        ],
+    );
+    write_release_ticket(
+        &project,
+        id,
+        &serde_json::json!({
+            "id": id, "verb": "release run", "state": "failed",
+            "result": {"verdict": "check-not-run"},
+        }),
+    );
+    checkout
+}
+
+fn write_release_ticket(project: &Path, id: &str, ticket: &Value) {
+    let dir = project.join(".fgos/runtime/head-tickets/lead-x");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join(format!("{id}.json")), ticket.to_string()).unwrap();
+}
+
+#[test]
+fn a_clean_release_check_checkout_of_a_settled_ticket_is_removed_by_one_sweep_while_another_release_runs(
+) {
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: a_clean_release_check_checkout_of_a_settled_ticket_is_removed_by_one_sweep_while_another_release_runs: running under the fgOS gate");
+        return;
+    }
+    let scene = Scene::new("check-sweep", WATCHER_CONFIG);
+    let checkout = settled_check_checkout(&scene, "c-settled-1");
+    // A second release is running: its runner is a live process.
+    let mut runner = Command::new("sleep").arg("120").spawn().unwrap();
+    let record = fgos_process::facts::identity_of(fgos_process::ProcId(runner.id()))
+        .unwrap()
+        .to_record()
+        .to_json();
+    write_release_ticket(
+        &scene.project(),
+        "c-running-1",
+        &serde_json::json!({
+            "id": "c-running-1", "verb": "release run", "state": "running",
+            "runner": record, "startedAt": "2026-12-09T14:50:00.000Z",
+        }),
+    );
+
+    let tick = first_tick(&scene);
+    assert_eq!(tick["mode"], "active", "{tick}");
+    let queue = scene.data(&["supervisor", "queue", "--json"]);
+    runner.kill().unwrap();
+    runner.wait().unwrap();
+    assert!(
+        !checkout.exists(),
+        "the settled checkout is removed: {queue}"
+    );
+    assert!(
+        !queue.to_string().contains("disk-sweep"),
+        "no step failed: {queue}"
+    );
+}
+
+#[test]
+fn a_disk_sweep_reap_failure_names_the_checkout_and_the_refusal_in_its_reason() {
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: a_disk_sweep_reap_failure_names_the_checkout_and_the_refusal_in_its_reason: running under the fgOS gate");
+        return;
+    }
+    let scene = Scene::new("check-sweep-refused", WATCHER_CONFIG);
+    let checkout = settled_check_checkout(&scene, "c-refused");
+    // A tracked file with uncommitted edits makes the removal door refuse.
+    let tracked = fs::read_dir(&checkout)
+        .unwrap()
+        .filter_map(Result::ok)
+        .map(|e| e.path())
+        .find(|p| p.is_file() && p.file_name().is_some_and(|n| n != ".git"))
+        .expect("the checkout has a tracked file");
+    fs::write(&tracked, "uncommitted edit\n").unwrap();
+
+    first_tick(&scene);
+    let queue = scene.data(&["supervisor", "queue", "--json"]).to_string();
+    assert!(checkout.exists(), "the dirty checkout is kept");
+    assert!(
+        queue.contains("check-checkouts-reap-failed: "),
+        "the step stays named: {queue}"
+    );
+    assert!(
+        queue.contains("release-check-c-refused"),
+        "the reason names the checkout: {queue}"
+    );
+    assert!(
+        queue.contains("fgos worktree remove"),
+        "the reason carries the refusal: {queue}"
+    );
+}
+
 #[test]
 fn wake_with_no_live_supervisor_and_an_unhandled_event_starts_one_through_session_start() {
     if fgos_identity::confined_by_os() == Some(true) {

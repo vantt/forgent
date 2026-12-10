@@ -840,3 +840,52 @@ fn a_status_read_builds_no_concurrent_pair_list_and_answers_the_rest_like_a_full
     assert_eq!(status.missing, full.missing);
     assert_eq!(status.skipped_mirrors.len(), full.skipped_mirrors.len());
 }
+
+// Why no existing test proves it: the status read above compares answers, which
+// stay equal whether a ref is verified once or three times; only a count of
+// verified walks sees the repeated discovery, stream-read and mirror walks.
+#[test]
+fn a_status_snapshot_verifies_each_event_ref_history_once() {
+    let f = Fixture::new();
+    let mut h = f.handle();
+    let p = f.port(&mut h, "refs/fgos/events/test-aa");
+    let events: Vec<_> = (1..=5).map(|seq| event('a', seq, 1)).collect();
+    let tip = seal(&p, &f.repo, vec![], &events, "test-aa");
+    publish(
+        &p,
+        &f.repo,
+        "refs/fgos/events/test-aa",
+        None,
+        tip.clone(),
+        "own",
+    );
+    // The mirror of this machine's own ref sits at the same tip.
+    plant_foreign_mirror(&f, "test-aa", &tip);
+    drop(h);
+    let status = || {
+        fgos_event_store::diagnostics::status(&f.driver, &f.repo, &f.layout, "test-aa", "origin")
+            .unwrap()
+    };
+    let before = walk::verified_walks_run();
+    let first = status();
+    let ran = walk::verified_walks_run() - before;
+    assert_eq!(ran, 1, "one tip, one verified walk");
+    assert_eq!(
+        first["machineRefShared"], true,
+        "the mirror holds an event of another origin"
+    );
+    // The memo ends with the snapshot: the next status verifies again.
+    let before = walk::verified_walks_run();
+    status();
+    assert_eq!(walk::verified_walks_run() - before, 1);
+    // A ref of another machine at the very same tip is verified under its own
+    // machine, not served from the own machine's entry. It fails verification
+    // (the seal names another machine), so nothing is cached for it either.
+    plant_foreign_mirror(&f, "test-bb", &tip);
+    let before = walk::verified_walks_run();
+    status();
+    assert!(
+        walk::verified_walks_run() - before > 1,
+        "a ref of another machine at the same tip walks on its own"
+    );
+}

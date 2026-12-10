@@ -83,6 +83,10 @@ test('release staging carries a real combined addon resolved from its release ma
     fs.mkdirSync(empty);
     assert.throws(() => buildRustDistribution({repoRoot: repo, outDir: empty, buildAddon: () => {}}));
     assert.deepEqual(fs.readdirSync(empty), [], 'a failed build empties a pre-created out dir again');
+    // The directory the failed build emptied is as good as virgin: the next attempt stages into it.
+    fs.writeFileSync(path.join(repo, 'package.json'), JSON.stringify({type: 'module', files: ['bin', 'src']}));
+    assert.ok(buildRustDistribution({repoRoot: repo, outDir: empty, buildAddon: () => {}}).fileCount > 0, 'a second stage into the emptied directory succeeds');
+    fs.rmSync(path.join(repo, 'package.json'));
     const occupied = path.join(temp, 'failed-occupied');
     fs.mkdirSync(occupied);
     fs.writeFileSync(path.join(occupied, 'keep'), 'mine');

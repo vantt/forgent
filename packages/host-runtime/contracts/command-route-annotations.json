@@ -10,7 +10,7 @@
     "subcommands": true
   },
   "backlog": {
-    "operation_id": "backlog.add",
+    "operation_id": "backlog.read",
     "owner_path": "apps/fgos",
     "subcommands": true
   },

@@ -1,0 +1,1 @@
+- Fixed: a land candidate now compiles its gates and regeneration against its own Cargo target under the land target, removed once its checkout is freed, so two candidates that gate at the same time no longer reuse each other's build output (false `E0463`/`E0425` and tests that ran older code than the candidate).

@@ -15,6 +15,14 @@ const refuses = (raw, pattern, options) => assert.throws(() => validateWorkflow(
   return true;
 });
 
+test('a step phase must be a root stage: exploring and init are accepted, clarify and an unknown phase are refused', () => {
+  for (const phase of ['init', 'exploring']) {
+    assert.equal(validateWorkflow({ id: 'w', steps: [{ id: 's', phase }] }).steps[0].phase, phase);
+  }
+  refuses({ id: 'w', steps: [{ id: 's', phase: 'clarify' }] }, /unknown phase "clarify"/);
+  refuses({ id: 'w', steps: [{ id: 's', phase: 'bogus' }] }, /unknown phase "bogus"/);
+});
+
 test('a dependsOn cycle between steps is refused at load, naming the steps that wait on each other', () => {
   refuses({ id: 'loop', steps: [{ id: 'a', dependsOn: ['b'] }, { id: 'b', dependsOn: ['a'] }] }, /Workflow "loop" steps "a", "b" wait on each other/);
   refuses({ id: 'loop', steps: [{ id: 'a' }, { id: 'b', dependsOn: ['a', 'c'] }, { id: 'c', dependsOn: ['b'] }] }, /steps "b", "c" wait on each other/);

@@ -458,7 +458,9 @@ const NATIVE_SOURCES = {
       const src = RUST('apps/fgos/src/wiring/portfolio.rs');
       const start = src.indexOf('pub fn project_backlog_request');
       assert.ok(start >= 0, 'portfolio.rs has no fn project_backlog_request');
-      return src.slice(start, matchBrace(src, src.indexOf('{', start)) + 1);
+      const links = src.indexOf('const LINK_FLAGS');
+      assert.ok(links >= 0 && links < start, 'portfolio.rs has no LINK_FLAGS table before project_backlog_request');
+      return src.slice(links, src.indexOf('];', links) + 2) + src.slice(start, matchBrace(src, src.indexOf('{', start)) + 1);
     },
   },
 };
@@ -472,7 +474,7 @@ function rustSubcommands(src, constant = 'AVAILABLE_SUBCOMMANDS') {
 // A flag is named as a `"--x"` literal, or, where the shared parser's output is read, as `.flag("x")` or a read of it
 // by name (`value("x")`, `switch("x")`, `text("x")`, `has("x")`, `named("x", ...)`, `named_value(&call, "x", ...)`,
 // `truthy(&call, "x")`, `list_of(call, "x")`, `repeated_list_of(call, "x")`).
-const rustFlags = (text) => new Set([...text.matchAll(/"--([a-z][a-z-]*)"|\.flag\("([a-z][a-z-]*)"\)|\b(?:value|switch|text|named|has)\("([a-z][a-z-]*)"[,)]|\b(?:named_value|truthy)\(\s*&call,\s*"([a-z][a-z-]*)"[,)]|\b(?:repeated_)?list_of\(\s*call,\s*"([a-z][a-z-]*)"[,)]/g)].map((m) => m[1] ?? m[2] ?? m[3] ?? m[4] ?? m[5]).filter((n) => !GLOBAL.has(n)));
+const rustFlags = (text) => new Set([...text.matchAll(/"--([a-z][a-z-]*)"|\.flag\("([a-z][a-z-]*)"\)|\b(?:value|switch|text|named|has|number)\("([a-z][a-z-]*)"[,)]|\b(?:named_value|truthy)\(\s*&call,\s*"([a-z][a-z-]*)"[,)]|\b(?:repeated_)?list_of\(\s*call,\s*"([a-z][a-z-]*)"[,)]|\(\s*"([a-z][a-z-]*)",\s*"[a-z][A-Za-z]*"\s*\)/g)].map((m) => m[1] ?? m[2] ?? m[3] ?? m[4] ?? m[5] ?? m[6]).filter((n) => !GLOBAL.has(n)));
 const schemaFlags = (spec) => Object.keys(spec.parameters.properties).filter((n) => !(spec.parameters.positional ?? []).includes(n));
 
 for (const entry of NATIVE) {

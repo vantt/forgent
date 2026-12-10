@@ -4,9 +4,9 @@ import { initializeWorkRepository } from '../helpers/work-store-release.mjs';
 // `statusCategory` is frozen onto the `work.move`/`work.add` event payload
 // at WRITE time (store.mjs), never derived on read (docs/platform/platform-foundations.md's L3 replay-from-zero law). This file proves the schema
 // exists (STATUS_CATEGORIES, work.mjs) and that the write door stamps it
-// correctly for the six front-segment statuses (DOMAINS.coding.statusLabels,
-// domain-registry.mjs) while leaving the four tail-segment statuses
-// (delivered/retrospective/cleanup/done) untouched, and that replay of an
+// correctly from the fixed layer-a table (STATUS_LAYER_A,
+// domain-registry.mjs) and stamps nothing for the retired retrospective/cleanup
+// statuses, and that replay of an
 // event predating this field neither throws nor invents a category.
 //
 // coding's own 10-status FSM behavior is unchanged by this cell (D1's
@@ -131,10 +131,10 @@ for (const { to, category } of FRONT_SEGMENT_CASES) {
 }
 
 // The sequential tail chain (D1): delivered -> retrospective -> cleanup ->
-// done. None of the four carries a statusLabels entry in DOMAINS.coding
-// (domain-registry.mjs), so none of these moves should ever stamp
-// statusCategory — literal status stays sufficient for them forever.
-test('moveWork into the four tail-segment statuses never writes statusCategory on the event payload', () => {
+// done. `delivered` and `done` are layer-a statuses (category completed);
+// the retired `retrospective` and `cleanup` are not in the fixed table, so
+// those two moves stamp nothing.
+test('moveWork stamps "completed" on delivered and done, and nothing on the retired retrospective and cleanup', () => {
   const dir = tmpDir();
   const id = 'tail-chain';
   addSampleWork(dir, id);
@@ -144,8 +144,7 @@ test('moveWork into the four tail-segment statuses never writes statusCategory o
   moveWork(dir, { id, to: 'blocked', expectedStatus: 'todo' });
 
   const delivered = moveWork(dir, { id, to: 'delivered', expectedStatus: 'blocked' });
-  assert.equal(delivered.event.payload.statusCategory, undefined);
-  assert.ok(!('statusCategory' in delivered.event.payload));
+  assert.equal(delivered.event.payload.statusCategory, 'completed');
 
   const retrospective = moveWork(dir, { id, to: 'retrospective', expectedStatus: 'delivered' });
   assert.equal(retrospective.event.payload.statusCategory, undefined);
@@ -156,29 +155,25 @@ test('moveWork into the four tail-segment statuses never writes statusCategory o
   assert.ok(!('statusCategory' in cleanup.event.payload));
 
   const done = moveWork(dir, { id, to: 'done', expectedStatus: 'cleanup' });
-  assert.equal(done.event.payload.statusCategory, undefined);
-  assert.ok(!('statusCategory' in done.event.payload));
+  assert.equal(done.event.payload.statusCategory, 'completed');
 });
 
-// Documented judgment call (this cell's own reasoning, replay.mjs's
-// work.move case comment): the fold never CLEARS a stale statusCategory on
-// a tail-segment move — it only ever adds/overwrites when the event itself
-// carries one. This pins that choice: an item's category from its last
-// front-segment move stays on the folded view even after it moves into the
-// (category-less) tail chain, rather than disappearing or being
-// recalculated. Nothing reads this field yet (tsk-38t-4's own scope), so
-// this is inert today, not a live behavior a consumer depends on.
-test('a stale statusCategory from the last front-segment move survives (uncleared) into the tail chain', () => {
+// The fold never CLEARS a statusCategory on a move whose event carries none
+// (replay.mjs's work.move case): it only adds/overwrites. A move into the
+// retired `retrospective` status stamps nothing, so the earlier category
+// stays on the folded view rather than disappearing or being recalculated.
+test('a statusCategory from an earlier move survives (uncleared) a move that stamps none', () => {
   const dir = tmpDir();
   const id = 'stale-category';
   addSampleWork(dir, id);
   // tsk-40m: `blocked` stands in for `doing` (see the tail-segment test
   // above) — same 'in-progress' category, same stale-survival behavior.
   moveWork(dir, { id, to: 'blocked', expectedStatus: 'todo' });
-  const { view: afterDelivered } = moveWork(dir, { id, to: 'delivered', expectedStatus: 'blocked' });
-  // 'blocked' mapped to 'in-progress' on the earlier move; delivered's own
-  // move carried no statusCategory at all, so the fold left it untouched.
-  assert.equal(afterDelivered.work[id].statusCategory, 'in-progress');
+  moveWork(dir, { id, to: 'delivered', expectedStatus: 'blocked' });
+  const { view: afterRetro } = moveWork(dir, { id, to: 'retrospective', expectedStatus: 'delivered' });
+  // delivered stamped 'completed'; retrospective's move carried no
+  // statusCategory, so the fold left the earlier one untouched.
+  assert.equal(afterRetro.work[id].statusCategory, 'completed');
 });
 
 test('addWork stamps statusCategory for the initial status ("todo" -> "todo") on both the event payload and the folded item', () => {

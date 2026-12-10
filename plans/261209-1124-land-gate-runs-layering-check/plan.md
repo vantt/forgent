@@ -1,10 +1,11 @@
 ---
 contract: plan-v1
 title: "The land door runs the layering check on the diff again"
-status: ready
+status: done
+lead: head:lead-forgent-261209-1124-land-gate
 base: 22441939b146466bfa1f094682f3ce59c7dd0ecc
 priority: P1
-host: fg-server2-jdp2bv
+host: fg-server-sqs7es
 blockedBy: []
 created: 2026-12-09
 source:
@@ -55,7 +56,7 @@ activated host instead of `fgos:dev`, which builds the working tree on every lan
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Land gate runs the diff check again](phase-01-land-gate-restored.md) | - | .fgos/config.yaml, changelog.d/component-authority-land-gate.md | 1 | parked |
+| 1 | [Land gate runs the diff check again](phase-01-land-gate-restored.md) | - | .fgos/config.yaml, changelog.d/component-authority-land-gate.md | 1 | done |
 
 One phase, one config hunk; nothing to run in parallel.
 

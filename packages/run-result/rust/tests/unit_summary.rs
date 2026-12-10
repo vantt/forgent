@@ -144,7 +144,7 @@ fn seat(role: &str, kind: &str, choice: Option<&str>) -> Value {
 fn unit(id: &str, choices: &[Option<&str>]) -> Value {
     json!({
         "contract": {"id": "unit-summary", "version": 2}, "unitRunId": id,
-        "workflow": {"runId": "workflow-synthetic", "stepId": "discuss", "unitId": "panel"},
+        "workflow": {"caseId": "workflow-synthetic","activity": "discuss", "reservationId": null},
         "pattern": "panel", "capability": "analysis", "outcome": "pass",
         "startedAt": "2026-10-05T12:00:00.000Z", "settledAt": "2026-10-05T12:01:00.000Z",
         "seats": choices.iter().enumerate().map(|(i, choice)| seat(&format!("member-{}", i + 1), "panelist", *choice)).collect::<Vec<_>>(),
@@ -198,7 +198,7 @@ fn consumer_separates_all_attempts_final_seats_groups_and_refusals() {
         .find(|unit| unit["unitRunId"] == "unit-run-refusal")
         .unwrap();
     assert_eq!(refusal["seats"], 0);
-    assert_eq!(refusal["workflow"]["runId"], "workflow-synthetic");
+    assert_eq!(refusal["workflow"]["caseId"], "workflow-synthetic");
     let fallback = units
         .iter()
         .find(|unit| unit["unitRunId"] == "unit-run-fallback")

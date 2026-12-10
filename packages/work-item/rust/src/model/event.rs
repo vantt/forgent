@@ -1,0 +1,401 @@
+//! Event payloads of the work-item stream, as `work-item-events.v1.json` defines them. A nullable field is
+//! `Option<Option<_>>`: absent leaves the fact alone, `null` clears it.
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Deserializer, Serialize};
+use serde_json::Value;
+
+fn nullable<'de, D, T>(d: D) -> Result<Option<Option<T>>, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Option::<T>::deserialize(d).map(Some)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Writer {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    #[serde(default, rename = "sessionId", skip_serializing_if = "Option::is_none")]
+    pub session_id: Option<String>,
+    pub handle: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub roles: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub persona: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pane: Option<String>,
+    pub machine: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub author: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commit: Option<String>,
+}
+
+/// What every event carries besides its facts.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Envelope {
+    pub writer: Writer,
+    #[serde(rename = "baseVersion")]
+    /// The idempotency key of the last accepted event on the target when the writer read it; empty before the first.
+    pub base_version: String,
+    #[serde(rename = "idempotencyKey")]
+    pub idempotency_key: String,
+    pub at: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Links {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub source: Vec<String>,
+    #[serde(default, rename = "dependsOn", skip_serializing_if = "Vec::is_empty")]
+    pub depends_on: Vec<String>,
+    #[serde(
+        default,
+        rename = "discoveredFrom",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub discovered_from: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<String>,
+    #[serde(
+        default,
+        rename = "mergedInto",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub merged_into: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Origin {
+    pub source: String,
+    #[serde(default, rename = "legacyId", skip_serializing_if = "Option::is_none")]
+    pub legacy_id: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Created {
+    pub id: String,
+    pub title: String,
+    pub domain: String,
+    #[serde(rename = "workType")]
+    pub work_type: String,
+    pub priority: String,
+    pub area: String,
+    pub status: String,
+    #[serde(default, rename = "statusB", skip_serializing_if = "Option::is_none")]
+    pub status_b: Option<String>,
+    #[serde(default, rename = "statusC", skip_serializing_if = "Option::is_none")]
+    pub status_c: Option<String>,
+    #[serde(rename = "statusCategory")]
+    pub status_category: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stage: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workflow: Option<String>,
+    #[serde(
+        default,
+        rename = "workflowDigest",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub workflow_digest: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub goal: Option<String>,
+    #[serde(default, rename = "goalRank", skip_serializing_if = "Option::is_none")]
+    pub goal_rank: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reviewed: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ceiling: Option<String>,
+    #[serde(
+        default,
+        rename = "parkReason",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub park_reason: Option<String>,
+    #[serde(default, rename = "notBefore", skip_serializing_if = "Option::is_none")]
+    pub not_before: Option<String>,
+    #[serde(default, rename = "waitingOn", skip_serializing_if = "Option::is_none")]
+    pub waiting_on: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub links: Option<Links>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<Origin>,
+    pub created: String,
+    #[serde(default, rename = "createdBy", skip_serializing_if = "Option::is_none")]
+    pub created_by: Option<String>,
+    #[serde(flatten)]
+    pub envelope: Envelope,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StatusSet {
+    pub id: String,
+    pub status: String,
+    #[serde(default, rename = "statusB", skip_serializing_if = "Option::is_none")]
+    pub status_b: Option<String>,
+    #[serde(default, rename = "statusC", skip_serializing_if = "Option::is_none")]
+    pub status_c: Option<String>,
+    #[serde(rename = "statusCategory")]
+    pub status_category: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    #[serde(
+        default,
+        rename = "parkReason",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub park_reason: Option<String>,
+    #[serde(
+        default,
+        rename = "notBefore",
+        deserialize_with = "nullable",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub not_before: Option<Option<String>>,
+    #[serde(
+        default,
+        rename = "waitingOn",
+        deserialize_with = "nullable",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub waiting_on: Option<Option<String>>,
+    #[serde(flatten)]
+    pub envelope: Envelope,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StageSet {
+    pub id: String,
+    pub stage: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workflow: Option<String>,
+    #[serde(
+        default,
+        rename = "workflowDigest",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub workflow_digest: Option<String>,
+    #[serde(flatten)]
+    pub envelope: Envelope,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LayerCSet {
+    pub id: String,
+    #[serde(rename = "statusC")]
+    pub status_c: String,
+    #[serde(default, rename = "statusB", skip_serializing_if = "Option::is_none")]
+    pub status_b: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<String>,
+    #[serde(flatten)]
+    pub envelope: Envelope,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LinkChange {
+    pub id: String,
+    pub relation: String,
+    pub target: String,
+    #[serde(flatten)]
+    pub envelope: Envelope,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GoalListSet {
+    pub id: String,
+    #[serde(
+        default,
+        deserialize_with = "nullable",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub goal: Option<Option<String>>,
+    #[serde(
+        default,
+        rename = "goalRank",
+        deserialize_with = "nullable",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub goal_rank: Option<Option<u64>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reviewed: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active: Option<bool>,
+    #[serde(flatten)]
+    pub envelope: Envelope,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CeilingSet {
+    pub id: String,
+    pub ceiling: Option<String>,
+    #[serde(flatten)]
+    pub envelope: Envelope,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FactsSet {
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub domain: Option<String>,
+    #[serde(default, rename = "workType", skip_serializing_if = "Option::is_none")]
+    pub work_type: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub priority: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub area: Option<String>,
+    #[serde(
+        default,
+        rename = "parkReason",
+        deserialize_with = "nullable",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub park_reason: Option<Option<String>>,
+    #[serde(
+        default,
+        rename = "notBefore",
+        deserialize_with = "nullable",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub not_before: Option<Option<String>>,
+    #[serde(
+        default,
+        rename = "waitingOn",
+        deserialize_with = "nullable",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub waiting_on: Option<Option<String>>,
+    #[serde(flatten)]
+    pub envelope: Envelope,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Imported {
+    pub target: String,
+    pub source: String,
+    pub fields: BTreeMap<String, Value>,
+    #[serde(default, rename = "blobSha", skip_serializing_if = "Option::is_none")]
+    pub blob_sha: Option<String>,
+    #[serde(default, rename = "legacyId", skip_serializing_if = "Option::is_none")]
+    pub legacy_id: Option<String>,
+    #[serde(flatten)]
+    pub envelope: Envelope,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArtifactStatusSet {
+    #[serde(rename = "ref")]
+    pub artifact: String,
+    pub status: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lifts: Option<String>,
+    #[serde(flatten)]
+    pub envelope: Envelope,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArtifactClaimSet {
+    #[serde(rename = "ref")]
+    pub artifact: String,
+    pub holder: String,
+    pub host: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base: Option<String>,
+    #[serde(default, rename = "claimRef", skip_serializing_if = "Option::is_none")]
+    pub claim_ref: Option<String>,
+    #[serde(flatten)]
+    pub envelope: Envelope,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArtifactClaimReleased {
+    #[serde(rename = "ref")]
+    pub artifact: String,
+    pub holder: String,
+    pub host: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    #[serde(flatten)]
+    pub envelope: Envelope,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind")]
+pub enum Event {
+    #[serde(rename = "work-item.created")]
+    Created(Box<Created>),
+    #[serde(rename = "work-item.status-set")]
+    StatusSet(StatusSet),
+    #[serde(rename = "work-item.stage-set")]
+    StageSet(StageSet),
+    #[serde(rename = "work-item.layer-c-set")]
+    LayerCSet(LayerCSet),
+    #[serde(rename = "work-item.link-added")]
+    LinkAdded(LinkChange),
+    #[serde(rename = "work-item.link-removed")]
+    LinkRemoved(LinkChange),
+    #[serde(rename = "work-item.goal-list-set")]
+    GoalListSet(GoalListSet),
+    #[serde(rename = "work-item.ceiling-set")]
+    CeilingSet(CeilingSet),
+    #[serde(rename = "work-item.facts-set")]
+    FactsSet(FactsSet),
+    #[serde(rename = "work-item.imported")]
+    Imported(Imported),
+    #[serde(rename = "work-item.artifact-status-set")]
+    ArtifactStatusSet(ArtifactStatusSet),
+    #[serde(rename = "work-item.artifact-claim-set")]
+    ArtifactClaimSet(ArtifactClaimSet),
+    #[serde(rename = "work-item.artifact-claim-released")]
+    ArtifactClaimReleased(ArtifactClaimReleased),
+}
+
+impl Event {
+    /// The item id or artifact ref the event is about.
+    pub fn target(&self) -> &str {
+        match self {
+            Event::Created(e) => &e.id,
+            Event::StatusSet(e) => &e.id,
+            Event::StageSet(e) => &e.id,
+            Event::LayerCSet(e) => &e.id,
+            Event::LinkAdded(e) | Event::LinkRemoved(e) => &e.id,
+            Event::GoalListSet(e) => &e.id,
+            Event::CeilingSet(e) => &e.id,
+            Event::FactsSet(e) => &e.id,
+            Event::Imported(e) => &e.target,
+            Event::ArtifactStatusSet(e) => &e.artifact,
+            Event::ArtifactClaimSet(e) => &e.artifact,
+            Event::ArtifactClaimReleased(e) => &e.artifact,
+        }
+    }
+
+    pub fn envelope(&self) -> &Envelope {
+        match self {
+            Event::Created(e) => &e.envelope,
+            Event::StatusSet(e) => &e.envelope,
+            Event::StageSet(e) => &e.envelope,
+            Event::LayerCSet(e) => &e.envelope,
+            Event::LinkAdded(e) | Event::LinkRemoved(e) => &e.envelope,
+            Event::GoalListSet(e) => &e.envelope,
+            Event::CeilingSet(e) => &e.envelope,
+            Event::FactsSet(e) => &e.envelope,
+            Event::Imported(e) => &e.envelope,
+            Event::ArtifactStatusSet(e) => &e.envelope,
+            Event::ArtifactClaimSet(e) => &e.envelope,
+            Event::ArtifactClaimReleased(e) => &e.envelope,
+        }
+    }
+}
