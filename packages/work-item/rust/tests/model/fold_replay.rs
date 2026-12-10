@@ -1,0 +1,97 @@
+//! A view rebuilt from zero equals one folded incrementally, however the stream is cut.
+
+use fgos_work_item::model::view::View;
+use serde_json::json;
+
+use crate::support::*;
+
+fn stream() -> Vec<(u64, fgos_work_item::Event)> {
+    sequenced(vec![
+        created("p-aaaaaaaa", "backlog"),
+        created("p-bbbbbbbb", "backlog"),
+        status_set("p-aaaaaaaa", "todo", 1, "k1"),
+        link("p-bbbbbbbb", "dependsOn", "p-aaaaaaaa", 2, "k2"),
+        artifact_status("plan:alpha", "ready", "k3"),
+        claim("plan:alpha", "k4"),
+        artifact_status("plan:alpha", "running", "k5"),
+        release("plan:alpha", "k6"),
+        status_set("p-aaaaaaaa", "paused", 3, "k7"),
+    ])
+}
+
+#[test]
+fn fold_replay_incremental_equals_from_zero_at_every_cut() {
+    let events = stream();
+    let whole = View::fold(events.clone());
+    for cut in 0..=events.len() {
+        let mut view = View::fold(events[..cut].to_vec());
+        for (sequence, event) in &events[cut..] {
+            view.apply(*sequence, event);
+        }
+        assert_eq!(view, whole, "cut at {cut}");
+    }
+}
+
+#[test]
+fn fold_replay_serialises_identically() {
+    let events = stream();
+    let a = serde_json::to_string(&View::fold(events.clone())).unwrap();
+    let b = serde_json::to_string(&View::fold(events)).unwrap();
+    assert_eq!(a, b);
+}
+
+#[test]
+fn fold_replay_skips_an_event_already_folded() {
+    let events = stream();
+    let mut view = View::fold(events.clone());
+    let before = view.clone();
+    for (sequence, event) in &events {
+        view.apply(*sequence, event);
+    }
+    assert_eq!(view, before);
+}
+
+#[test]
+fn fold_replay_tracks_versions_keys_links_and_claims() {
+    let view = View::fold(stream());
+    assert_eq!(view.version("p-aaaaaaaa"), 9);
+    assert_eq!(view.version("p-bbbbbbbb"), 4);
+    assert!(view.key_seen("p-aaaaaaaa", "k1"));
+    assert!(!view.key_seen("p-bbbbbbbb", "k1"));
+    assert_eq!(
+        view.items["p-bbbbbbbb"].links.depends_on,
+        vec!["p-aaaaaaaa".to_string()]
+    );
+    let plan = &view.artifacts["plan:alpha"];
+    assert_eq!(plan.status.as_deref(), Some("running"));
+    assert!(plan.claim.is_none(), "released");
+    assert_eq!(view.sequence, 9);
+}
+
+#[test]
+fn fold_replay_never_stores_doing() {
+    let view = View::fold(sequenced(vec![created("p-aaaaaaaa", "todo")]));
+    let item = &view.items["p-aaaaaaaa"];
+    assert_eq!(item.status, "todo");
+    assert_eq!(item.effective_status(true), "doing");
+    assert_eq!(item.effective_status(false), "todo");
+}
+
+#[test]
+fn fold_replay_nullable_facts_clear_only_when_null() {
+    let set: fgos_work_item::Event = serde_json::from_value(json!({
+        "kind": "work-item.status-set", "id": "p-aaaaaaaa", "status": "awaiting-human",
+        "statusCategory": "in-progress", "waitingOn": "carol", "notBefore": null,
+        "writer": {"handle": "a", "machine": "m"}, "baseVersion": 1, "idempotencyKey": "w1",
+        "at": "2026-12-10T00:00:00Z"
+    }))
+    .unwrap();
+    let mut first = created("p-aaaaaaaa", "todo");
+    if let fgos_work_item::Event::Created(c) = &mut first {
+        c.not_before = Some("2026-12-20".into());
+    }
+    let view = View::fold(sequenced(vec![first, set]));
+    let item = &view.items["p-aaaaaaaa"];
+    assert_eq!(item.waiting_on.as_deref(), Some("carol"));
+    assert_eq!(item.not_before, None, "null clears");
+}

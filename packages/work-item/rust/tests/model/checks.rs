@@ -1,0 +1,141 @@
+//! One proof per write-time check: base version, idempotency key, link target, cycle, mergedInto, and the
+//! domain, workType and ceiling of an item.
+
+use std::collections::BTreeMap;
+
+use fgos_work_item::model::checks::*;
+use fgos_work_item::model::refusal::code;
+use fgos_work_item::model::view::View;
+use fgos_work_item::{DomainSpec, Registry};
+use serde_json::json;
+
+use crate::support::*;
+
+struct OneDomain;
+
+impl Registry for OneDomain {
+    fn domain(&self, domain: &str) -> Option<DomainSpec> {
+        (domain == "coding").then(|| DomainSpec {
+            work_types: vec!["feature".into(), "bug".into()],
+            layer_b: BTreeMap::new(),
+            ..DomainSpec::default()
+        })
+    }
+}
+
+fn items(ids: &[&str]) -> View {
+    View::fold(sequenced(
+        ids.iter().map(|id| created(id, "todo")).collect(),
+    ))
+}
+
+#[test]
+fn base_version_must_equal_the_current_sequence() {
+    let view = items(&["p-aaaaaaaa", "p-bbbbbbbb"]);
+    check_base_version(&view, "p-bbbbbbbb", 2).unwrap();
+    check_base_version(&view, "p-new", 0).unwrap();
+    let refusal = check_base_version(&view, "p-bbbbbbbb", 1).unwrap_err();
+    assert_eq!(refusal.code, code::STALE_BASE_VERSION);
+    assert_eq!(refusal.carries["expected"], json!(1));
+    assert_eq!(refusal.carries["actual"], json!(2));
+}
+
+#[test]
+fn a_recorded_idempotency_key_is_a_replay() {
+    let view = items(&["p-aaaaaaaa"]);
+    check_idempotency(&view, "p-aaaaaaaa", "fresh").unwrap();
+    check_idempotency(&view, "p-other", "create-p-aaaaaaaa").unwrap();
+    let refusal = check_idempotency(&view, "p-aaaaaaaa", "create-p-aaaaaaaa").unwrap_err();
+    assert_eq!(refusal.code, code::REPLAYED_KEY);
+    assert_eq!(
+        refusal.carries["idempotencyKey"],
+        json!("create-p-aaaaaaaa")
+    );
+}
+
+#[test]
+fn a_link_to_an_unknown_item_is_refused() {
+    let view = items(&["p-aaaaaaaa"]);
+    for relation in ["dependsOn", "parent", "mergedInto", "discoveredFrom"] {
+        let refusal = check_link(&view, "p-aaaaaaaa", relation, "p-missing").unwrap_err();
+        assert_eq!(refusal.code, code::UNKNOWN_ITEM, "{relation}");
+        assert_eq!(refusal.carries["id"], json!("p-missing"));
+    }
+    let refusal = check_link(&view, "p-missing", "dependsOn", "p-aaaaaaaa").unwrap_err();
+    assert_eq!(refusal.carries["id"], json!("p-missing"));
+}
+
+#[test]
+fn a_source_link_holds_free_text() {
+    check_link(
+        &items(&["p-aaaaaaaa"]),
+        "p-aaaaaaaa",
+        "source",
+        "ds-whatever",
+    )
+    .unwrap();
+}
+
+#[test]
+fn a_dependency_that_closes_a_cycle_is_refused_with_the_cycle() {
+    let view = View::fold(sequenced(vec![
+        created("p-aaaaaaaa", "todo"),
+        created("p-bbbbbbbb", "todo"),
+        created("p-cccccccc", "todo"),
+        link("p-aaaaaaaa", "dependsOn", "p-bbbbbbbb", 1, "k1"),
+        link("p-bbbbbbbb", "dependsOn", "p-cccccccc", 2, "k2"),
+    ]));
+    check_link(&view, "p-aaaaaaaa", "dependsOn", "p-cccccccc").unwrap();
+    let refusal = check_link(&view, "p-cccccccc", "dependsOn", "p-aaaaaaaa").unwrap_err();
+    assert_eq!(refusal.code, code::CYCLE);
+    assert_eq!(refusal.carries["relation"], json!("dependsOn"));
+    assert_eq!(refusal.carries["target"], json!("p-aaaaaaaa"));
+    let cycle = refusal.carries["cycle"].as_array().unwrap();
+    assert_eq!(cycle.len(), 3);
+    let selfdep = check_link(&view, "p-aaaaaaaa", "dependsOn", "p-aaaaaaaa").unwrap_err();
+    assert_eq!(selfdep.code, code::CYCLE);
+}
+
+#[test]
+fn a_parent_that_closes_a_cycle_is_refused() {
+    let view = View::fold(sequenced(vec![
+        created("p-aaaaaaaa", "todo"),
+        created("p-bbbbbbbb", "todo"),
+        link("p-aaaaaaaa", "parent", "p-bbbbbbbb", 1, "k1"),
+    ]));
+    let refusal = check_link(&view, "p-bbbbbbbb", "parent", "p-aaaaaaaa").unwrap_err();
+    assert_eq!(refusal.code, code::CYCLE);
+    assert_eq!(refusal.carries["relation"], json!("parent"));
+}
+
+#[test]
+fn merged_into_needs_an_existing_other_item() {
+    let view = items(&["p-aaaaaaaa", "p-bbbbbbbb"]);
+    check_merged_into(&view, "p-aaaaaaaa", "p-bbbbbbbb").unwrap();
+    assert_eq!(
+        check_merged_into(&view, "p-aaaaaaaa", "p-gone")
+            .unwrap_err()
+            .code,
+        code::UNKNOWN_ITEM
+    );
+    assert_eq!(
+        check_merged_into(&view, "p-aaaaaaaa", "p-aaaaaaaa")
+            .unwrap_err()
+            .code,
+        code::CYCLE
+    );
+}
+
+#[test]
+fn domain_work_type_and_ceiling_are_checked() {
+    check_classification(&OneDomain, "coding", "bug", Some("plan")).unwrap();
+    check_classification(&OneDomain, "coding", "feature", None).unwrap();
+    let refusal = check_classification(&OneDomain, "sales", "bug", None).unwrap_err();
+    assert_eq!(refusal.code, code::UNKNOWN_DOMAIN);
+    let refusal = check_classification(&OneDomain, "coding", "epic", None).unwrap_err();
+    assert_eq!(refusal.code, code::UNKNOWN_WORK_TYPE);
+    assert_eq!(refusal.carries["workType"], json!("epic"));
+    let refusal = check_classification(&OneDomain, "coding", "bug", Some("clarify")).unwrap_err();
+    assert_eq!(refusal.code, code::INVALID_CEILING);
+    assert_eq!(refusal.carries["ceiling"], json!("clarify"));
+}

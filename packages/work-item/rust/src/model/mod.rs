@@ -1,0 +1,12 @@
+//! The record and its rules. Each file owns one rule set; `view` folds events into the state the rest reads.
+
+pub mod artifact;
+pub mod checks;
+pub mod event;
+pub mod item;
+pub mod layer;
+pub mod refusal;
+pub mod stage;
+pub mod transition;
+pub mod view;
+pub mod vocabulary;
