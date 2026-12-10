@@ -14,7 +14,7 @@
 //   - conflict detection: `footprintOverlapAmong` (extracted out of
 //     `footprintOverlap`, D4-revised) over the dep-clear candidate set,
 //     instead of `footprintOverlap`'s own frontier-only candidate set.
-//   - impact ordering: `rankImpact`'s existing blocking-fan-out + goalTier
+//   - impact ordering: `rankImpact`'s existing blocking-fan-out
 //     ordering (D3), filtered down to the conflict-free candidates rather
 //     than re-implemented.
 import { rankImpact } from './impact.mjs';
@@ -41,7 +41,7 @@ import { effectiveStep, getDomain } from './domain-registry.mjs';
  *     RESOLVED, whose resolved root has no unresolved sync drift, and
  *     which are not part of any footprint conflict, ordered by
  *     `rankImpact` (highest blocking fan-out first, tie-broken by
- *     `goalTier` then id — `rankImpact`'s own order, not re-derived here).
+ *     component size then id — `rankImpact`'s own order, not re-derived here).
  *     UNCHANGED shape/membership rule from before mergeSets existed for
  *     any caller that never opts into `opts.drift` — footprint-conflicted
  *     items were already excluded from `ready` before this cell, shared-
@@ -280,7 +280,7 @@ export function mergeReadiness(view, opts = {}) {
  * D3: every nesting level — the top-level root set AND every parent's own
  * children group — is sorted by the SAME order `mergeReadiness` already
  * uses for `ready` (`rankImpact`'s `blocks` descending, tie-broken by
- * `goalTier` then id), never a bespoke per-level sort.
+ * component size then id), never a bespoke per-level sort.
  *
  * D7: a blocked/conflicted node carries a `reason` string naming the
  * specific cause and counterpart item, not just a bare status word.

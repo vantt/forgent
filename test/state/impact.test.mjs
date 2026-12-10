@@ -108,11 +108,11 @@ test('rankImpact is deterministic: same view always yields the same ordered outp
   assert.deepEqual(rankImpact(view), rankImpact(view));
 });
 
-test('rankImpact emits every human-facing field: id, title, status, blocks, blockedBy, workflowStep, goalTier, priority, componentId, componentSize, isIsolated', () => {
+test('rankImpact emits every human-facing field: id, title, status, blocks, blockedBy, workflowStep, priority, componentId, componentSize, isIsolated', () => {
   const view = { work: { a: item('a', 'blocked', []) } };
   assert.deepEqual(rankImpact(view), [{
     id: 'a', title: 'title-a', status: 'blocked', blocks: 0, blockedBy: [],
-    workflowStep: 'executing', goalTier: null, priority: null, componentId: 0, componentSize: 1, isIsolated: true,
+    workflowStep: 'executing', priority: null, componentId: 0, componentSize: 1, isIsolated: true,
   }]);
 });
 
@@ -128,24 +128,6 @@ test('rankImpact reads stage as-is when the item carries one, defaulting to exec
   const [aRow, bRow] = rankImpact(view).sort((x, y) => (x.id < y.id ? -1 : 1));
   assert.equal(aRow.workflowStep, 'clarify');
   assert.equal(bRow.workflowStep, 'executing');
-});
-
-test('rankImpact reads goalTier as-is when the item carries one, null when absent', () => {
-  const view = { work: { a: item('a', 'todo', [], { goalTier: 'mvp' }), b: item('b', 'todo') } };
-  const [aRow, bRow] = rankImpact(view).sort((x, y) => (x.id < y.id ? -1 : 1));
-  assert.equal(aRow.goalTier, 'mvp');
-  assert.equal(bRow.goalTier, null);
-});
-
-test('rankImpact sorts declared goals ahead of ungrouped work: mvp, then milestone, then no tier', () => {
-  const view = {
-    work: {
-      plain: item('plain', 'todo'),
-      goal: item('goal', 'todo', [], { goalTier: 'milestone' }),
-      top: item('top', 'todo', [], { goalTier: 'mvp' }),
-    },
-  };
-  assert.deepEqual(rankImpact(view).map((r) => r.id), ['top', 'goal', 'plain']);
 });
 
 test('rankImpact groups items sharing a deps or parent edge into the same component, size counted correctly', () => {
@@ -335,7 +317,7 @@ test('rankImpact({includeDone: true}) always gives a wontfix row blocks:0, compo
   const [closedRow] = rankImpact(view, { includeDone: true }).filter((r) => r.id === 'closed');
   assert.deepEqual(closedRow, {
     id: 'closed', title: 'title-closed', status: 'wontfix', blocks: 0, blockedBy: [],
-    workflowStep: 'executing', goalTier: null, priority: null, componentId: null, componentSize: 0, isIsolated: true,
+    workflowStep: 'executing', priority: null, componentId: null, componentSize: 0, isIsolated: true,
   });
 });
 
@@ -350,16 +332,16 @@ test('rankImpact({includeDone: true}) always gives a done row blocks:0, componen
   const [doneRow] = rankImpact(view, { includeDone: true }).filter((r) => r.id === 'finished');
   assert.deepEqual(doneRow, {
     id: 'finished', title: 'title-finished', status: 'done', blocks: 0, blockedBy: [],
-    workflowStep: 'executing', goalTier: null, priority: null, componentId: null, componentSize: 0, isIsolated: true,
+    workflowStep: 'executing', priority: null, componentId: null, componentSize: 0, isIsolated: true,
   });
 });
 
-test('rankImpact({includeDone: true}) sorts multiple done rows by goalTier then ascending id, never interleaved with open rows', () => {
+test('rankImpact({includeDone: true}) sorts multiple done rows by ascending id, never interleaved with open rows', () => {
   const view = {
     work: {
       open: item('open', 'todo'),
       zed: item('zed', 'done'),
-      alpha: item('alpha', 'done', [], { goalTier: 'mvp' }),
+      alpha: item('alpha', 'done'),
       mid: item('mid', 'done'),
     },
   };
@@ -367,7 +349,7 @@ test('rankImpact({includeDone: true}) sorts multiple done rows by goalTier then 
   assert.deepEqual(ids, ['open', 'alpha', 'mid', 'zed']);
 });
 
-test('rankImpact({includeDone: true}) on a view with only done items returns just the done rows, in tier/id order', () => {
+test('rankImpact({includeDone: true}) on a view with only done items returns just the done rows, in id order', () => {
   const view = { work: { b: item('b', 'done'), a: item('a', 'done') } };
   assert.deepEqual(rankImpact(view, { includeDone: true }).map((r) => r.id), ['a', 'b']);
 });

@@ -118,18 +118,6 @@ test('mergeReadiness: ready ordering comes from rankImpact itself (blocks field 
   assert.deepEqual(result.ready, ['base']);
 });
 
-test('mergeReadiness: goalTier tie-break matches rankImpact exactly (mvp before milestone before ungrouped)', () => {
-  const view = {
-    work: {
-      plain: item('plain', 'awaiting-approval'),
-      ms: item('ms', 'awaiting-approval', [], { goalTier: 'milestone' }),
-      mvp: item('mvp', 'awaiting-approval', [], { goalTier: 'mvp' }),
-    },
-  };
-  const result = mergeReadiness(view);
-  assert.deepEqual(result.ready, ['mvp', 'ms', 'plain']);
-});
-
 // --- mergeAfter / waits-for (D4/D5, tsk-2u0) --------------------------------
 
 test('mergeReadiness: a proposed item whose mergeAfter target is NOT resolved waits, never ready', () => {
@@ -241,12 +229,11 @@ test('mergeReadiness: blockedOnSync is rank-ordered same as ready (tsk-173), not
       plainRoot: item('plainRoot', 'doing'),
       plainLeaf: item('plainLeaf', 'awaiting-approval', [], { parent: 'plainRoot' }),
       mvpRoot: item('mvpRoot', 'doing'),
-      mvpLeaf: item('mvpLeaf', 'awaiting-approval', [], { parent: 'mvpRoot', goalTier: 'mvp' }),
+      mvpLeaf: item('mvpLeaf', 'awaiting-approval', [], { parent: 'mvpRoot' }),
     },
   };
-  // object insertion order alone would put plainLeaf before mvpLeaf; rank
-  // order (goalTier mvp beats ungrouped, same tie-break `ready` already
-  // uses) must put mvpLeaf first instead.
+  // object insertion order alone would put plainLeaf before mvpLeaf; the id tie-break `ready` already uses must put
+  // mvpLeaf first instead.
   const result = mergeReadiness(view, {
     drift: { plainRoot: { needsSync: true }, mvpRoot: { needsSync: true } },
   });
@@ -322,7 +309,7 @@ test('mergeReadiness: strandedByResolvedRoot is rank-ordered same as ready/block
       plainRoot: item('plainRoot', 'delivered'),
       plainLeaf: item('plainLeaf', 'awaiting-approval', [], { parent: 'plainRoot' }),
       mvpRoot: item('mvpRoot', 'delivered'),
-      mvpLeaf: item('mvpLeaf', 'awaiting-approval', [], { parent: 'mvpRoot', goalTier: 'mvp' }),
+      mvpLeaf: item('mvpLeaf', 'awaiting-approval', [], { parent: 'mvpRoot' }),
     },
   };
   const result = mergeReadiness(view);

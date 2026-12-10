@@ -24,15 +24,6 @@ import { connectedComponents } from './graph-metrics.mjs';
 import { isResolvedStatus } from './frontier.mjs';
 import { effectiveStep, getDomain } from './domain-registry.mjs';
 
-// Tier ordering used to sort mvp/milestone goals ahead of ungrouped work —
-// lower sorts first. An absent goalTier (plain work item, the common case)
-// sorts last, never crowding out declared goals.
-function tierRank(goalTier) {
-  if (goalTier === 'mvp') return 0;
-  if (goalTier === 'milestone') return 1;
-  return 2;
-}
-
 /**
  * Rank open work items by blocking fan-out, highest first.
  *
@@ -127,7 +118,6 @@ export function rankImpact(view, opts = {}) {
       blocks: blockCounts.get(id),
       blockedBy: blockedByOf.get(id),
       workflowStep: effectiveStep(item, getDomain(item.domain)),
-      goalTier: item.goalTier ?? null,
       priority: item.priority ?? null,
       componentId,
       componentSize,
@@ -135,8 +125,7 @@ export function rankImpact(view, opts = {}) {
     };
   });
   ranked.sort((a, b) => (
-    tierRank(a.goalTier) - tierRank(b.goalTier)
-    || b.blocks - a.blocks
+    b.blocks - a.blocks
     || b.componentSize - a.componentSize
     || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
   ));
@@ -154,7 +143,6 @@ export function rankImpact(view, opts = {}) {
         blocks: 0,
         blockedBy: [],
         workflowStep: effectiveStep(item, getDomain(item.domain)),
-        goalTier: item.goalTier ?? null,
         priority: item.priority ?? null,
         componentId: null,
         componentSize: 0,
@@ -162,8 +150,7 @@ export function rankImpact(view, opts = {}) {
       };
     })
     .sort((a, b) => (
-      tierRank(a.goalTier) - tierRank(b.goalTier)
-      || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
+      (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
     ));
 
   return [...ranked, ...doneRows];
