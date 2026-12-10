@@ -4,6 +4,7 @@
 // src/runner/execution/outcome.mjs, so which outcomes are verdicts is Execution's answer, not a second list.
 // Writes are read through the native writeScope door in src/native/door.mjs, so a workflow and a unit read them one way.
 
+import fs from 'node:fs';
 import path from 'node:path';
 import { nativeDoor } from '../native/door.mjs';
 import { runTimeoutProblem } from '../runner/dispatch/run-timeout.mjs';
@@ -20,7 +21,10 @@ export class WorkflowDefinitionError extends Error {
   }
 }
 const DISALLOWED_G2_FIELDS = Object.freeze(['executor', 'provider', 'model', 'tier', 'invocation', 'prefer', 'overrides']);
-const VALID_STEP_PHASES = new Set(['clarify', 'discover', 'plan', 'execute']);
+/** The closed root stage list, the one stage list in the codebase; Clarify belongs to intake and is never stored. */
+const WORK_ITEM_VOCABULARY = JSON.parse(fs.readFileSync(new URL('../../packages/work-item/contracts/work-item-vocabulary.v2.json', import.meta.url), 'utf8'));
+export const ROOT_STAGES = Object.freeze([...WORK_ITEM_VOCABULARY.rootStages]);
+const VALID_STEP_PHASES = new Set(ROOT_STAGES);
 const VALID_OPERATION_DISPATCH = new Set(['human-only']);
 const INPUT_ENTRY_KEYS = new Set(['step', 'sameSeat', 'label']);
 // Where a definition comes from, as the caller that loaded it says -- never a field of the data.

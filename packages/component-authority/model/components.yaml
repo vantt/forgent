@@ -626,6 +626,7 @@
     - src/intake/
     - src/evolve/
     - packages/work-state/
+    - packages/work-item/
     - docs/platform/work-state/
     - scripts/check-decision-citation-drift.mjs
   exceptions:

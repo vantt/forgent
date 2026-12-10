@@ -122,17 +122,18 @@ function rawWorkMoveEvents(cwd, id) {
 
 // --- Direct registry proof (no CLI needed): the DOMAINS entry itself ---
 
-test("DOMAINS['fixture-marketing'] declares its OWN statusLabels/skillMap.retrospective/fieldSchema, none of them borrowed from coding", () => {
+test("DOMAINS['fixture-marketing'] declares its OWN statusLayerB/skillMap.retrospective/fieldSchema, none of them borrowed from coding", () => {
   const fixture = getDomain(DOMAIN);
   const coding = getDomain('coding');
   assert.notEqual(fixture, coding);
 
-  // The canceled-equivalent slot genuinely differs (0027 D2: category
-  // mapping is domain-owned) — coding's `blocked` is `in-progress`,
-  // fixture-marketing's is `canceled`.
-  assert.equal(fixture.statusLabels.blocked, 'canceled');
-  assert.equal(coding.statusLabels.blocked, 'in-progress');
-  assert.notEqual(fixture.statusLabels.blocked, coding.statusLabels.blocked);
+  // Layer b is domain-owned names over the fixed layer-a set: each domain
+  // names its own cancelled-equivalent, both point at the platform `wontfix`.
+  assert.equal(fixture.statusLayerB.rejected, 'wontfix');
+  assert.equal(coding.statusLayerB.dropped, 'wontfix');
+  assert.equal(coding.statusLayerB.rejected, undefined);
+  assert.equal(fixture.statusLabels, undefined);
+  assert.equal(coding.statusLabels, undefined);
 
   // skillMap.retrospective (0027 D5) resolves to a distinct value, not a
   // silent fallback to coding's 'fgos-coding-compounding'.
@@ -145,25 +146,31 @@ test("DOMAINS['fixture-marketing'] declares its OWN statusLabels/skillMap.retros
 
 test('adding "fixture-marketing" leaves DOMAINS.coding completely unchanged (RUL11 — purely additive)', () => {
   assert.deepEqual(domainSteps(DOMAINS.coding), ['discovery', 'exploring', 'planning', 'executing']);
-  assert.deepEqual(DOMAINS.coding.statusLabels, {
-    // work-item-backlog-status D3 mapped the new `backlog` status into the
-    // already-reserved `backlog` category; every other entry is untouched.
+  // Coding's layer b: today's row statuses over the layer-a names.
+  assert.deepEqual(DOMAINS.coding.statusLayerB, {
     backlog: 'backlog',
+    proposed: 'backlog',
+    parked: 'backlog',
     todo: 'todo',
-    doing: 'in-progress',
-    blocked: 'in-progress',
-    'awaiting-human': 'in-progress',
-    'awaiting-approval': 'review',
-    wontfix: 'canceled',
+    'in-flight': 'todo',
+    doing: 'doing',
+    'awaiting-human': 'awaiting-human',
+    'awaiting-approval': 'awaiting-approval',
+    blocked: 'blocked',
+    paused: 'paused',
+    wontfix: 'wontfix',
+    dropped: 'wontfix',
+    delivered: 'delivered',
+    done: 'done',
   });
   assert.equal(skillForStep(DOMAINS.coding, 'retrospective'), 'fgos-coding-knowledge');
   assert.equal(DOMAINS.coding.fieldSchema, undefined);
   assert.equal(DOMAINS.coding.worktreeBacked, true);
 });
 
-// --- e2e: statusCategory stamped per fixture-marketing's OWN statusLabels ---
+// --- e2e: statusCategory stamped from the one fixed layer-a table ---
 
-test('e2e: moving a fixture-marketing item into "blocked" stamps statusCategory "canceled" (its own declined-equivalent) while the same move for a plain coding item stamps "in-progress"', () => {
+test('e2e: moving a fixture-marketing item into "blocked" stamps the same statusCategory "in-progress" a coding item gets, because no domain regroups the layer-a statuses', () => {
   const repoRoot = initTempRepo();
   assert.equal(fgos(repoRoot, ['init']).status, 0);
 
@@ -191,21 +198,20 @@ test('e2e: moving a fixture-marketing item into "blocked" stamps statusCategory 
   assert.equal(fgos(repoRoot, ['answer', 'fx-cat', '--text', 'resolved']).status, 0);
   assert.equal(fgos(repoRoot, ['answer', 'coding-cat', '--text', 'resolved']).status, 0);
 
-  // The divergence: same literal edge (doing -> blocked), same shared FSM
-  // table (status-fsm.mjs, untouched by this item) — different category,
-  // because each domain's OWN statusLabels table is consulted.
+  // Same literal edge, same shared FSM table, same category: one fixed
+  // layer-a table serves every domain.
   move(repoRoot, 'fx-cat', 'blocked');
   move(repoRoot, 'coding-cat', 'blocked');
   view = stateView(repoRoot);
   assert.equal(view.work['fx-cat'].status, 'blocked');
   assert.equal(view.work['coding-cat'].status, 'blocked');
-  assert.equal(view.work['fx-cat'].statusCategory, 'canceled', 'fixture-marketing maps its own "blocked" to canceled');
-  assert.equal(view.work['coding-cat'].statusCategory, 'in-progress', 'coding keeps its own "blocked" as in-progress, unaffected');
+  assert.equal(view.work['fx-cat'].statusCategory, 'in-progress');
+  assert.equal(view.work['coding-cat'].statusCategory, 'in-progress');
 });
 
 // --- e2e: isResolvedStatus/frontier's ready filter generalize past 'wontfix' ---
 
-test('e2e: a dependent item unblocks when its fixture-marketing dep enters "blocked" (its OWN declined-equivalent, category "canceled") — proving isResolvedStatus reads statusCategory, not a hardcoded "wontfix" literal', () => {
+test('e2e: a dependent item unblocks when its fixture-marketing dep enters "wontfix" (category "canceled" from the fixed layer-a table)', () => {
   const repoRoot = initTempRepo();
   assert.equal(fgos(repoRoot, ['init']).status, 0);
 
@@ -216,13 +222,10 @@ test('e2e: a dependent item unblocks when its fixture-marketing dep enters "bloc
   const beforeIds = before.map((item) => item.id);
   assert.ok(!beforeIds.includes('dependent-item'), 'dependent-item is not ready yet — its dep is still unresolved todo');
 
-  // fx-dep never carries the literal status 'wontfix' at any point — this
-  // is the whole point: it is "declined" through 'blocked', a status
-  // literal isResolvedStatus's own legacy fallback (item.status ===
-  // 'wontfix') would NEVER recognize as resolved.
-  move(repoRoot, 'fx-dep', 'blocked');
+  // Wiring proof only: that category beats the literal status is owned by the declined+canceled case in test/state/frontier.test.mjs.
+  move(repoRoot, 'fx-dep', 'wontfix');
   const viewAfterBlock = stateView(repoRoot);
-  assert.equal(viewAfterBlock.work['fx-dep'].status, 'blocked');
+  assert.equal(viewAfterBlock.work['fx-dep'].status, 'wontfix');
   assert.equal(viewAfterBlock.work['fx-dep'].statusCategory, 'canceled');
 
   const after = ok(fgos(repoRoot, ['ready']), 'ready (after)');
@@ -267,7 +270,7 @@ test('e2e: work.add/work.edit --domain-fields round-trips for a fixture-marketin
 
 // --- e2e: full lifecycle through take/return/retrospective/compound/cleanup ---
 
-test('e2e: a fixture-marketing item runs the real take -> return -> delivered -> retrospective -> compound -> cleanup chain, reaching done identically to coding — the four tail-segment moves stamp NO statusCategory, exactly like coding', () => {
+test('e2e: a fixture-marketing item runs the real take -> return -> delivered -> retrospective -> compound -> cleanup chain, reaching done identically to coding — delivered and done stamp "completed", the retired retrospective and cleanup statuses stamp none', () => {
   const repoRoot = initTempRepo();
   assert.equal(fgos(repoRoot, ['init']).status, 0);
   writeProjectConfig(repoRoot, { cleanup: { ttlDays: 0 } });
@@ -342,7 +345,9 @@ test('e2e: a fixture-marketing item runs the real take -> return -> delivered ->
   const tailMoves = events.filter((e) => ['delivered', 'retrospective', 'cleanup', 'done'].includes(e.payload.to));
   assert.equal(tailMoves.length, 4, 'expected exactly the four tail-segment moves in the raw log');
   for (const event of tailMoves) {
-    assert.equal('statusCategory' in event.payload, false, `tail move to "${event.payload.to}" must carry no statusCategory key, got: ${JSON.stringify(event.payload)}`);
+    // delivered and done are layer-a statuses (completed); the retired retrospective/cleanup statuses are not.
+    const expected = ['delivered', 'done'].includes(event.payload.to) ? 'completed' : undefined;
+    assert.equal(event.payload.statusCategory, expected, `tail move to "${event.payload.to}" statusCategory, got: ${JSON.stringify(event.payload)}`);
   }
 
   // Contrast: the one front-segment move earlier in this SAME lifecycle

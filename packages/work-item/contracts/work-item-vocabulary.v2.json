@@ -1,0 +1,5 @@
+{
+  "contract": { "id": "work-item-vocabulary", "version": 2 },
+  "note": "Platform vocabulary of the work item. clarify belongs to intake and is never stored, so it is not a root stage.",
+  "rootStages": ["init", "discover", "exploring", "plan", "execute", "retrospective", "cleanup"]
+}
