@@ -396,7 +396,7 @@ impl fgos_agent_start_context::Personas for OnePersona {
             can_decide: Vec::new(),
             must_escalate: Vec::new(),
             on_wake: String::new(),
-            role: "r".into(),
+            summary: "r".into(),
             tools: vec!["Read".into()],
             source: "core/agents/lead.yaml".into(),
         })
