@@ -744,7 +744,6 @@
   paths:
     - src/portfolio/
     - packages/supervision/
-    - packages/portfolio/
     - core/watcher/
     - core/skills/fgos-supervisor/
     - core/config-standard/supervisor.yaml

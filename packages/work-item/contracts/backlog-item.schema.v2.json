@@ -1,0 +1,334 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fgos.invalid/work-item/backlog-item.schema.v2.json",
+  "title": "BacklogItemFrontmatterV2",
+  "description": "Frontmatter schema for a work item file and rendered artifact frontmatter (D24, D27, A8, D2). Authored fields (title and body sections Why, Done when, Notes) have their truth in markdown; store-owned fields (status, stage, step, statusC, statusCategory, workType, links, goal, ceiling, priority, and rendered plan/discussion frontmatter fields) are rendered from the Event Store and never hand-written except through the reverse load at land.",
+  "x-fgos-field-ownership": {
+    "authored": ["title", "Why", "Done when", "Notes"],
+    "storeOwned": [
+      "id",
+      "status",
+      "statusC",
+      "statusCategory",
+      "stage",
+      "step",
+      "domain",
+      "workType",
+      "workflow",
+      "workflowDigest",
+      "source",
+      "dependsOn",
+      "discoveredFrom",
+      "parent",
+      "mergedInto",
+      "goal",
+      "goalRank",
+      "reviewed",
+      "active",
+      "ceiling",
+      "priority",
+      "area",
+      "parkReason",
+      "notBefore",
+      "waitingOn",
+      "created",
+      "createdBy"
+    ],
+    "derivedNeverWritten": ["stage", "statusCategory", "doing"],
+    "artifactRendered": {
+      "plan": ["status", "lead", "host", "base", "phaseStatuses"],
+      "discussion": ["status", "planner", "host"]
+    }
+  },
+  "type": "object",
+  "required": ["id", "title", "status", "priority", "area", "created"],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^(p-([a-z2-7]{10}|[0-9a-f]{8})|STR[A-Za-z0-9]+|wf-[a-z0-9-]+)$",
+      "x-fgos-owner": "store",
+      "x-fgos-reverse-load": false,
+      "description": "Store-owned immutable item id. New items mint p-<10 base32>; legacy ids are preserved on read."
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "x-fgos-owner": "authored",
+      "description": "Authored item title (truth stays in markdown; also indexed in the store)."
+    },
+    "status": {
+      "type": "string",
+      "minLength": 1,
+      "x-fgos-owner": "store",
+      "x-fgos-reverse-load": true,
+      "description": "Store-owned rendered status (layer-b or layer-a name). Never hand-written except via reverse load."
+    },
+    "statusC": {
+      "type": "string",
+      "minLength": 1,
+      "x-fgos-owner": "store",
+      "x-fgos-reverse-load": true,
+      "description": "Store-owned layer-c status id for the item's (domain, workType, position)."
+    },
+    "statusCategory": {
+      "type": "string",
+      "enum": ["backlog", "todo", "in-progress", "review", "completed", "canceled"],
+      "x-fgos-owner": "store",
+      "x-fgos-derived": true,
+      "x-fgos-reverse-load": false,
+      "description": "Store-owned snapshot category derived from layer-a status; never hand-written."
+    },
+    "stage": {
+      "type": "string",
+      "enum": ["init", "discover", "exploring", "plan", "execute", "retrospective", "cleanup"],
+      "x-fgos-owner": "store",
+      "x-fgos-derived": true,
+      "x-fgos-reverse-load": false,
+      "description": "Store-owned derived root stage; never hand-written and refused on import (hand-written-stage)."
+    },
+    "step": {
+      "type": "string",
+      "minLength": 1,
+      "x-fgos-owner": "store",
+      "x-fgos-derived": true,
+      "x-fgos-reverse-load": false,
+      "description": "Store-owned workflow step inside the current stage; never hand-written."
+    },
+    "domain": {
+      "type": "string",
+      "minLength": 1,
+      "x-fgos-owner": "store",
+      "x-fgos-reverse-load": true,
+      "description": "Store-owned domain identifier (default coding). Never hand-written except via reverse load."
+    },
+    "workType": {
+      "type": "string",
+      "minLength": 1,
+      "x-fgos-owner": "store",
+      "x-fgos-reverse-load": true,
+      "description": "Store-owned workType from the domain's classification list (e.g. feature, bug, goal). Never hand-written except via reverse load."
+    },
+    "workflow": {
+      "type": "string",
+      "minLength": 1,
+      "x-fgos-owner": "store",
+      "x-fgos-reverse-load": false,
+      "description": "Store-owned pinned workflow id resolved on leaving init."
+    },
+    "workflowDigest": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{7,64}$",
+      "x-fgos-owner": "store",
+      "x-fgos-reverse-load": false,
+      "description": "Store-owned digest of the pinned workflow definition."
+    },
+    "priority": {
+      "type": "string",
+      "enum": ["P0", "P1", "P2", "P3"],
+      "x-fgos-owner": "store",
+      "x-fgos-reverse-load": true,
+      "description": "Store-owned priority key (P0-P3). Never hand-written except via reverse load."
+    },
+    "area": {
+      "type": "string",
+      "minLength": 1,
+      "x-fgos-owner": "store",
+      "x-fgos-reverse-load": true,
+      "description": "Store-owned component id, alias, or unplaced for open rows. Never hand-written except via reverse load."
+    },
+    "source": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 },
+      "x-fgos-owner": "store",
+      "x-fgos-reverse-load": true,
+      "description": "Store-owned source link list. Never hand-written except via reverse load."
+    },
+    "dependsOn": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 },
+      "x-fgos-owner": "store",
+      "x-fgos-reverse-load": true,
+      "description": "Store-owned dependency item ids (acyclic). Never hand-written except via reverse load."
+    },
+    "discoveredFrom": {
+      "type": "string",
+      "minLength": 1,
+      "x-fgos-owner": "store",
+      "x-fgos-reverse-load": true,
+      "description": "Store-owned provenance item id. Never hand-written except via reverse load."
+    },
+    "parent": {
+      "type": "string",
+      "minLength": 1,
+      "x-fgos-owner": "store",
+      "x-fgos-reverse-load": true,
+      "description": "Store-owned parent item id. Never hand-written except via reverse load."
+    },
+    "mergedInto": {
+      "type": "string",
+      "minLength": 1,
+      "x-fgos-owner": "store",
+      "x-fgos-reverse-load": true,
+      "description": "Store-owned target item id when closed by merge. Never hand-written except via reverse load."
+    },
+    "goal": {
+      "type": "string",
+      "minLength": 1,
+      "x-fgos-owner": "store",
+      "x-fgos-reverse-load": true,
+      "description": "Store-owned goal item id this item serves. Never hand-written except via reverse load."
+    },
+    "goalRank": {
+      "type": "integer",
+      "minimum": 1,
+      "x-fgos-owner": "store",
+      "x-fgos-reverse-load": true,
+      "description": "Store-owned 1-based owner order position on a goal item (workType: goal). Never hand-written except via reverse load."
+    },
+    "reviewed": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+      "x-fgos-owner": "store",
+      "x-fgos-reverse-load": true,
+      "description": "Store-owned YYYY-MM-DD review date on a goal item. Never hand-written except via reverse load."
+    },
+    "active": {
+      "type": "boolean",
+      "x-fgos-owner": "store",
+      "x-fgos-reverse-load": true,
+      "description": "Store-owned active flag on a goal item. Never hand-written except via reverse load."
+    },
+    "ceiling": {
+      "type": "string",
+      "enum": ["init", "discover", "exploring", "plan", "execute", "retrospective", "cleanup"],
+      "x-fgos-owner": "store",
+      "x-fgos-reverse-load": true,
+      "description": "Store-owned inclusive commitment ceiling (root stage). Never hand-written except via reverse load."
+    },
+    "parkReason": {
+      "type": "string",
+      "minLength": 1,
+      "x-fgos-owner": "store",
+      "x-fgos-reverse-load": true,
+      "description": "Store-owned accompanying reason when parked or paused. Never hand-written except via reverse load."
+    },
+    "notBefore": {
+      "type": "string",
+      "minLength": 1,
+      "x-fgos-owner": "store",
+      "x-fgos-reverse-load": true,
+      "description": "Store-owned earliest actionable instant/date (ISO-8601). Never hand-written except via reverse load."
+    },
+    "waitingOn": {
+      "type": "string",
+      "minLength": 1,
+      "x-fgos-owner": "store",
+      "x-fgos-reverse-load": true,
+      "description": "Store-owned party or ref the item waits on. Never hand-written except via reverse load."
+    },
+    "created": {
+      "type": "string",
+      "minLength": 1,
+      "x-fgos-owner": "store",
+      "x-fgos-reverse-load": false,
+      "description": "Store-owned creation date (YYYY-MM-DD)."
+    },
+    "createdBy": {
+      "type": "string",
+      "minLength": 1,
+      "x-fgos-owner": "store",
+      "x-fgos-reverse-load": false,
+      "description": "Store-owned creator handle/role stamped at creation."
+    }
+  },
+  "additionalProperties": true,
+  "$defs": {
+    "planRenderedFrontmatter": {
+      "title": "PlanRenderedFrontmatter",
+      "description": "Plan frontmatter and phase-table status column rendered from the work-item store at checkpoint lands (D2). Never hand-written except through reverse load.",
+      "type": "object",
+      "x-fgos-owner": "store",
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": ["draft", "ready", "running", "done", "withdrawn"],
+          "x-fgos-owner": "store",
+          "x-fgos-reverse-load": true
+        },
+        "lead": {
+          "type": "string",
+          "minLength": 1,
+          "x-fgos-owner": "store",
+          "x-fgos-reverse-load": true
+        },
+        "host": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{1,62}$",
+          "x-fgos-owner": "store",
+          "x-fgos-reverse-load": true
+        },
+        "base": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$",
+          "x-fgos-owner": "store",
+          "x-fgos-reverse-load": true
+        },
+        "phaseStatuses": {
+          "type": "array",
+          "x-fgos-owner": "store",
+          "x-fgos-reverse-load": true,
+          "description": "Rendered status column of each row in the plan's phase table (plan:<dir>#phase-<id>).",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "status"],
+            "properties": {
+              "id": { "type": "string", "minLength": 1 },
+              "status": {
+                "type": "string",
+                "enum": ["draft", "ready", "running", "done", "withdrawn", "parked"]
+              },
+              "reason": { "type": "string", "minLength": 1 },
+              "lifts": { "type": "string", "minLength": 1 }
+            },
+            "if": {
+              "properties": { "status": { "const": "parked" } },
+              "required": ["status"]
+            },
+            "then": {
+              "required": ["reason", "lifts"]
+            }
+          }
+        }
+      },
+      "additionalProperties": true
+    },
+    "discussionRenderedFrontmatter": {
+      "title": "DiscussionRenderedFrontmatter",
+      "description": "Discussion frontmatter fields rendered from the work-item store at checkpoint lands (D2). Never hand-written except through reverse load.",
+      "type": "object",
+      "x-fgos-owner": "store",
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": ["open", "paused", "settled"],
+          "x-fgos-owner": "store",
+          "x-fgos-reverse-load": true
+        },
+        "planner": {
+          "type": "string",
+          "minLength": 1,
+          "x-fgos-owner": "store",
+          "x-fgos-reverse-load": true
+        },
+        "host": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{1,62}$",
+          "x-fgos-owner": "store",
+          "x-fgos-reverse-load": true
+        }
+      },
+      "additionalProperties": true
+    }
+  }
+}
