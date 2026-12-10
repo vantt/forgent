@@ -5,6 +5,8 @@ status: settled
 source:
   - p-peokivdmox
 created: 2026-12-10
+planner: head:planner-ds-gp3bqjquhs
+host: fg-server-sqs7es
 ---
 
 discussion: settled
