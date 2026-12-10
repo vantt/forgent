@@ -1,6 +1,6 @@
 # Phase 4: Record contracts v2
 
-Status: ready. Capability: code:implement. Decisions: D9-D20, D24, D27, D28, D35; A5, A6, A8; D2 of ds-aj3jnoasai.
+Status: done. Capability: code:implement. Decisions: D9-D20, D24, D27, D28, D35; A5, A6, A8; D2 of ds-aj3jnoasai.
 
 ## Inputs
 - `plans/discussions/ds-3in4yb5thk-work-item-record/DISCUSSION.md` §6 (the record, write door, status design 3.1-3.9) and D27.
