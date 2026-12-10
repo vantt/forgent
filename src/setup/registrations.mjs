@@ -40,8 +40,7 @@ import {
 } from '../runner/capability-config.mjs';
 import { detectTrunk } from '../runner/worktree.mjs';
 import { listWork } from '../state/store.mjs';
-import { driftStatus, unmergedDeliveries } from '../state/drift-status.mjs';
-import { createGitInspect, gitPortOptions } from '../git/inspect.mjs';
+import { driftStatus, inspectRepo, unmergedDeliveries } from '../state/drift-status.mjs';
 import { isResolvedStatus } from '../state/frontier.mjs';
 import { getDomain, resolveDomainName, effectiveStep, domainSteps } from '../state/domain-registry.mjs';
 import { checkConfig, globalFgosDir, readConfig, readMachineConfig, readProjectConfigSource } from '../config/facade.mjs';
@@ -109,7 +108,7 @@ export function registerCheck({ id, check }) {
  * computes it, the rest reuse it, and a failure is remembered too, so a store that cannot be read is tried once.
  * A row called without a run (a test, a one-off) gets a private one and shares nothing.
  */
-export function createDoctorRun({ gitInspect = (root) => createGitInspect(gitPortOptions(root)) } = {}) {
+export function createDoctorRun({ gitInspect = inspectRepo } = {}) {
   const facts = new Map();
   return {
     gitInspect,

@@ -31,7 +31,7 @@ function requireTrunk(fnName, trunk) {
 
 // One Git Inspect port per call over `repoRoot`; every read below goes
 // through it.
-function inspectRepo(repoRoot) {
+export function inspectRepo(repoRoot) {
   return createGitInspect(gitPortOptions(repoRoot));
 }
 
