@@ -216,7 +216,7 @@ impl NodeBridge {
 
     /// The same bridge with its own deadline for the `work-questions` read; only the deadline test sets it, production
     /// keeps the default.
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub fn with_work_questions_deadline(mut self, deadline: Duration) -> Self {
         self.work_questions_deadline = deadline;
         self

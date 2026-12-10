@@ -5,6 +5,7 @@
 
 use std::fs;
 use std::io::Write;
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -179,6 +180,7 @@ fn check_with_paths_searches_those_units_and_is_refused_by_name_without_the_embe
     // A machine state folder with no model in it, so the answer does not depend on the machine running the test.
     let state = project.join("machine-state");
     fs::create_dir_all(&state).unwrap();
+    #[cfg(unix)]
     fs::set_permissions(&state, fs::Permissions::from_mode(0o700)).unwrap();
     let env = [("FGOS_STATE_HOME", state.as_path())];
 
@@ -324,6 +326,7 @@ fn label_prompt_quotes_the_held_unit_and_names_why_the_search_could_not_run() {
     // A machine state folder with no model in it: the candidates cannot be searched and the prompt says so.
     let state = project.join("machine-state");
     fs::create_dir_all(&state).unwrap();
+    #[cfg(unix)]
     fs::set_permissions(&state, fs::Permissions::from_mode(0o700)).unwrap();
     let env = [("FGOS_STATE_HOME", state.as_path())];
 

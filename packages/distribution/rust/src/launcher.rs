@@ -285,6 +285,7 @@ mod tests {
             Sandbox { root, bin }
         }
 
+        #[cfg(unix)]
         fn search<'a>(&self, path: &'a str) -> SearchPath<'a> {
             SearchPath {
                 path,
@@ -293,6 +294,7 @@ mod tests {
             }
         }
 
+        #[cfg(unix)]
         fn put_fgctl(&self) {
             write_script(&self.bin.join("fgctl"), "#!/bin/sh\nexit 0\n");
         }

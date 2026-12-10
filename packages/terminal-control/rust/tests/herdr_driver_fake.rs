@@ -8,7 +8,9 @@ use fgos_terminal_control::policy::{measured_split::MeasuredSplit, Limits};
 use fgos_terminal_control::port::{
     AnchorPane, CapabilitiesAsk, Refusal, ServerIncarnation, MAX_RECENT_LINES,
 };
-use std::path::{Path, PathBuf};
+#[cfg(unix)]
+use std::path::Path;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 fn fake_bin() -> String {

@@ -1005,6 +1005,7 @@ mod tests {
     use fgos_distribution::agent_hooks::install_all;
     use fgos_distribution::timer::{unit_stem, Host};
     use std::collections::BTreeMap;
+    #[cfg_attr(not(unix), allow(unused_imports))]
     use std::process::Command;
 
     const WRAPPER_STAMP: &str = "This is a generated thin wrapper (tsk-1qi) -- do not edit directly, edit the source instead.";
@@ -1155,6 +1156,7 @@ mod tests {
             .collect()
     }
 
+    #[cfg(unix)]
     fn git(dir: &Path, args: &[&str]) -> String {
         let out = Command::new("git")
             .arg("-C")

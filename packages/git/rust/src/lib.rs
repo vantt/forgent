@@ -160,7 +160,10 @@ impl RepoHandle {
         self.object_format
     }
 }
+/// One value per command, held briefly and never stored in a collection, so the size gap between the variants
+/// costs nothing worth a heap allocation and an API change for every caller.
 #[derive(Debug)]
+#[allow(clippy::large_enum_variant)]
 pub enum ResolveRepo {
     Repository(RepoHandle),
     NotARepository,

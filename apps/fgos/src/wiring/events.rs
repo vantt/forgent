@@ -638,6 +638,7 @@ impl OperationProvider for EventsProvider {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg_attr(not(unix), allow(unused_imports))]
     use std::process::Command;
 
     fn none(_: &str) -> Option<String> {

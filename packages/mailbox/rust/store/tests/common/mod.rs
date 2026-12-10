@@ -105,12 +105,14 @@ pub fn vector_input(adapter: Adapter, vector: &Value) -> Vec<u8> {
 
 /// The core's limits as the product loader yields them without project
 /// config.
+#[cfg(unix)]
 pub fn limits() -> fgos_mailbox_core::Limits {
     fgos_mailbox::limits::load(None).unwrap().limits
 }
 
 /// The hook's limits as the product loader yields them without project
 /// config.
+#[cfg(unix)]
 pub fn hook_limits() -> fgos_mailbox::hook::HookLimits {
     fgos_mailbox::limits::load(None).unwrap().hook
 }

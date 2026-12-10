@@ -2501,6 +2501,7 @@ mod tests {
     use sha2::{Digest, Sha256};
     use std::path::PathBuf;
 
+    #[cfg(unix)]
     fn sample_binding() -> WorkspaceActivationBinding {
         WorkspaceActivationBinding {
             schema_version: 1,

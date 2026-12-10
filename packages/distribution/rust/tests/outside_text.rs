@@ -315,6 +315,7 @@ fn a_real_symlink_on_disk_is_refused_through_the_file_system_port() {
     .unwrap();
     #[cfg(unix)]
     std::os::unix::fs::symlink(dir.join("secret.md"), dir.join("AGENTS.md")).unwrap();
+    #[cfg_attr(not(unix), allow(unused_variables))]
     let scan = scan(
         &dir,
         &Readers::builtin(),

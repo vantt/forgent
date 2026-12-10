@@ -1,9 +1,13 @@
 //! The seam where Config feeds Secrets: a project's `secrets` config section becomes a [`Registry`] and a
 //! [`Resolver`], and those become the [`RedactionSet`] a writer masks with.
-use crate::machine::{global_dir, project_snapshot};
+#[cfg(unix)]
+use crate::machine::global_dir;
+use crate::machine::project_snapshot;
 use fgos_secrets::{redaction_for, Origin, RedactionSet, Registry, Resolver, SecretSource};
 use std::collections::HashMap;
-use std::path::{Component, Path, PathBuf};
+#[cfg(unix)]
+use std::path::Component;
+use std::path::{Path, PathBuf};
 
 /// The main-checkout root that owns the secrets config and the untracked local secrets file, found from `start`:
 /// a Git common directory (`<root>/.git`), a checkout root whose `.git` is that directory, or a linked worktree

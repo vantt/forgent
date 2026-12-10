@@ -132,6 +132,7 @@ mod tests {
         fn fgos(&self) -> PathBuf {
             self.0.join(".fgos")
         }
+        #[cfg(unix)]
         fn relative(&self, dirs: Vec<PathBuf>) -> Vec<String> {
             dirs.iter()
                 .map(|dir| {
@@ -150,6 +151,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     fn strings(value: &Value) -> Vec<String> {
         value
             .as_array()

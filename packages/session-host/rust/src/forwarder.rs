@@ -6,7 +6,9 @@
 //! that carries it (`ask`), or refuse. It runs nothing: the run supervisor execs the host `fgos` with the returned
 //! argv, no shell and no Node hop. [`read_answer`] reads the host's answer back.
 
-use std::path::{Component, Path};
+#[cfg(unix)]
+use std::path::Component;
+use std::path::Path;
 
 use serde_json::Value;
 

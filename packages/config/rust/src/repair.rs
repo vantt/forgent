@@ -13,7 +13,7 @@ use fgos_yaml_doc::{parse, Profile, Segment};
 use serde_json::Value;
 
 use crate::doctor::{empty_provider_accounts, strays, taste_plan};
-use crate::files::{read_beneath, select_source, LoadedFile, Source};
+use crate::files::{copy_beside, read_beneath, select_source, LoadedFile, Source};
 use crate::files::{PRIVATE_FILE_MODE, YAML_NAME};
 use crate::grammar::parse_block;
 use crate::locks::{hold, GLOBAL_CONFIG};
@@ -46,40 +46,6 @@ pub struct FixReport {
     pub backups: Vec<(&'static str, String)>,
     /// Ids that name no repair this build knows.
     pub skipped: Vec<String>,
-}
-
-/// Copies the file at `target` to a timestamped sibling (`<name>.fgos-backup-<unix seconds>`, with `-N` when that
-/// name is taken) and returns the copy's path. The one naming every fgOS rewrite of a file a person owns uses.
-pub fn copy_beside(target: &Path) -> std::io::Result<PathBuf> {
-    let dir = target.parent().unwrap_or_else(|| Path::new("."));
-    let name = target
-        .file_name()
-        .and_then(std::ffi::OsStr::to_str)
-        .ok_or_else(|| std::io::Error::other("file name is not text"))?;
-    let secs = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs());
-    for attempt in 0u32.. {
-        let suffix = if attempt == 0 {
-            String::new()
-        } else {
-            format!("-{attempt}")
-        };
-        let copy = dir.join(format!("{name}.fgos-backup-{secs}{suffix}"));
-        match fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&copy)
-        {
-            Ok(_) => {
-                fs::copy(target, &copy)?;
-                return Ok(copy);
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
-            Err(e) => return Err(e),
-        }
-    }
-    unreachable!("an unused backup name is found")
 }
 
 /// Runs `rewrite` with a copy of `path` kept beside it; the copy stays (and is named in `backups`) only when the

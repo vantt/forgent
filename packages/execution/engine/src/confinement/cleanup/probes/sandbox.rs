@@ -1,7 +1,9 @@
 //! One door into the sandbox for every probe: a bounded run with the caller's environment, and the plain bwrap
 //! prefix every probe starts from.
 
-use fgos_process::spawn::{run_bounded, run_bounded_command, Outcome};
+#[cfg(unix)]
+use fgos_process::spawn::run_bounded_command;
+use fgos_process::spawn::{run_bounded, Outcome};
 use std::path::Path;
 use std::time::Duration;
 

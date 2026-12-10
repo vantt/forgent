@@ -201,6 +201,7 @@ fn a_component_or_domain_directory_outside_the_authority_model_is_refused() {
     assert_eq!(read_corpus(repo.root(), &none).unwrap_err().len(), 3);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_symlink_that_leaves_the_repository_is_refused() {
     let repo = Repo::new();

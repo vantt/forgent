@@ -134,7 +134,7 @@ impl Scene {
             project,
             remote,
             env: BacklogAddEnv {
-                hold: Arc::new(|root| backlog_host::hold_write(root)),
+                hold: Arc::new(backlog_host::hold_write),
                 record: Arc::new(|root, row, caller| {
                     backlog_host::record_row(root, shipped_payload, row, caller)
                 }),

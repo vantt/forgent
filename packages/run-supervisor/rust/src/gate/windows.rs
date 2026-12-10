@@ -179,12 +179,9 @@ fn supervise_agent(
     let mut grace_ends: Option<Instant> = None;
     let mut escalated = false;
     while let Some(running) = agent.as_ref() {
-        match running.try_wait().map_err(|e| format!("agent wait: {e}"))? {
-            Some(code) => {
-                exit_code = Some(code);
-                break;
-            }
-            None => {}
+        if let Some(code) = running.try_wait().map_err(|e| format!("agent wait: {e}"))? {
+            exit_code = Some(code);
+            break;
         }
         if stop.is_none() {
             if let Some(cause) = stop_cause(config) {

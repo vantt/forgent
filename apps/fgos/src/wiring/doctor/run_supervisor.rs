@@ -7,6 +7,7 @@
 //!
 //! Levels follow the doctor convention: `passed: false` fails, a message that starts with `warning:` warns,
 //! `info:` is informational, a `skip` status skips, anything else passes.
+#![cfg_attr(not(unix), allow(dead_code, unused_imports))]
 
 use super::{judged, project_root_refusal, Rows};
 use crate::wiring::dispatch_decide::HostWorkspace;

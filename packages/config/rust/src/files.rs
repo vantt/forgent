@@ -132,3 +132,37 @@ pub fn select_source(root: &Path, dir: &Path, max: usize) -> Result<Source, File
         (None, None) => Ok(Source::Absent),
     }
 }
+
+/// Copies the file at `target` to a timestamped sibling (`<name>.fgos-backup-<unix seconds>`, with `-N` when that
+/// name is taken) and returns the copy's path. The one naming every fgOS rewrite of a file a person owns uses.
+pub fn copy_beside(target: &Path) -> std::io::Result<std::path::PathBuf> {
+    let dir = target.parent().unwrap_or_else(|| Path::new("."));
+    let name = target
+        .file_name()
+        .and_then(std::ffi::OsStr::to_str)
+        .ok_or_else(|| std::io::Error::other("file name is not text"))?;
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    for attempt in 0u32.. {
+        let suffix = if attempt == 0 {
+            String::new()
+        } else {
+            format!("-{attempt}")
+        };
+        let copy = dir.join(format!("{name}.fgos-backup-{secs}{suffix}"));
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&copy)
+        {
+            Ok(_) => {
+                std::fs::copy(target, &copy)?;
+                return Ok(copy);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        }
+    }
+    unreachable!("an unused backup name is found")
+}

@@ -1113,6 +1113,7 @@ enum InScope {
     Edited,
     Deleted,
     /// Replaced by a symbolic link.
+    #[cfg_attr(not(unix), allow(dead_code))]
     Link,
 }
 

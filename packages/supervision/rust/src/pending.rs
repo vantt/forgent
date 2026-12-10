@@ -337,7 +337,7 @@ mod pending_file_tests {
         store.record(&row).unwrap();
         assert_eq!(store.list().unwrap(), vec![row.clone()]);
         assert_eq!(store.find(&row.path).unwrap(), Some(row.clone()));
-        store.clear(&[row.clone()]).unwrap();
+        store.clear(std::slice::from_ref(&row)).unwrap();
         assert!(store.list().unwrap().is_empty());
         assert_eq!(store.find(&row.path).unwrap(), None);
     }

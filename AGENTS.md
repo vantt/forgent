@@ -527,6 +527,10 @@ undeclared kind answers `unmeasured`, which is a fact about the declaration, not
 **Read before you start.** `fgos friction rank --limit 10` shows the obstacles already seen most; if one is yours, add
 your detail to its signature instead of coining a new one.
 
+### Outside tools
+
+- After writing or changing a markdown file, make it viewable with the mdview tool in one call. (held outside text of mdview; read .fgos/instructions/outside/mdview/mdview.md when it applies)
+
 <!-- fgos:instruction-projection:end -->
 
 

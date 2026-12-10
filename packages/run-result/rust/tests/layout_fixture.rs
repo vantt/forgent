@@ -1,5 +1,7 @@
 use fgos_observe::record::types::{AttrValue, Record};
-use fgos_observe::{ObservationSource, RecordSource, Window};
+#[cfg(unix)]
+use fgos_observe::ObservationSource;
+use fgos_observe::{RecordSource, Window};
 use fgos_run_result::{scan_coverage, scan_runs, RunResultSource};
 use fgos_run_supervisor::assignment_layout::ASSIGNMENT_LAYOUT_MAX_DEPTH as MAX_ASSIGNMENT_DEPTH;
 use serde_json::{json, Value};
