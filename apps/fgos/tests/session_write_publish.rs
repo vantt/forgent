@@ -9,6 +9,18 @@
 #[path = "../src/wiring/authority_model_dir.rs"]
 mod authority_model_dir;
 #[allow(dead_code)]
+#[path = "../src/wiring/backlog_door.rs"]
+mod backlog_door;
+#[allow(dead_code)]
+#[path = "../src/wiring/backlog_host.rs"]
+mod backlog_host;
+#[allow(dead_code)]
+#[path = "../src/wiring/event_store_clone.rs"]
+mod event_store_clone;
+#[allow(dead_code)]
+#[path = "../src/wiring/identity_log.rs"]
+mod identity_log;
+#[allow(dead_code)]
 #[path = "../src/wiring/portfolio.rs"]
 mod portfolio;
 #[allow(dead_code)]
@@ -923,4 +935,497 @@ fn a_new_backlog_item_is_created_validated_and_indexed_in_one_commit(scene: &Sce
     );
     assert!(committed.contains("p-fghij23456"), "{committed}");
     assert!(!committed.contains("p-stray23456"), "{committed}");
+}
+
+// ---- the portfolio checkpoint over the real record ----------------------------------------------------------------
+//
+// The reverse load, the render, the close of cited items and the owner question, over the work-item crate's real
+// `classify` and render functions and the door's real fold; the stream is an in-memory `ItemLog`. What the land does
+// with the answer (commits it, settles the pending files) is owned by `packages/supervision/rust/tests/land.rs`.
+
+mod checkpoint {
+    use super::backlog_door::{CompiledRegistry, Door, NewRow, SetItem, SystemClock, WriteOpts};
+    use super::session_write_publish::{
+        checkpoint_close_items, checkpoint_load, owner_question_input, CheckpointEnv,
+        OwnerQuestion, RenderLedger,
+    };
+    use fgos_supervision::land::{Checkpoint, CheckpointRequest};
+    use fgos_supervision::pending::{PendingFile, PendingFileStore};
+    use fgos_work_item::{Caller, CallerInfo, ClaimHolder, ClaimRef, Event, ItemLog, Refusal};
+    use std::cell::RefCell;
+    use std::fs;
+    use std::path::{Path, PathBuf};
+    use std::sync::{Arc, Mutex};
+
+    const ID: &str = "p-aaaaaaaaaa";
+    const PATH: &str = "plans/backlog/p-aaaaaaaaaa-a-row.md";
+
+    #[derive(Clone, Default)]
+    struct MemoryLog(Arc<Mutex<Vec<(u64, Event)>>>);
+
+    impl ItemLog for MemoryLog {
+        fn append(&self, event: &Event) -> Result<(), Refusal> {
+            let mut events = self.0.lock().unwrap();
+            let at = events.len() as u64 + 1;
+            events.push((at, event.clone()));
+            Ok(())
+        }
+        fn read_since(&self, sequence: u64) -> Result<Vec<(u64, Event)>, Refusal> {
+            Ok(self
+                .0
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|(at, _)| *at > sequence)
+                .cloned()
+                .collect())
+        }
+    }
+
+    struct Who;
+
+    impl Caller for Who {
+        fn caller(&self) -> Result<CallerInfo, Refusal> {
+            Ok(CallerInfo {
+                handle: "sam".into(),
+                roles: vec!["lead".into()],
+                machine: "m1".into(),
+                is_agent: false,
+            })
+        }
+    }
+
+    struct NoClaims;
+
+    impl ClaimRef for NoClaims {
+        fn create(&self, _: &str, _: &str, _: &str, _: &str) -> Result<ClaimHolder, Refusal> {
+            Err(Refusal::new("claims-unavailable"))
+        }
+        fn advance(&self, _: &str, _: &str, _: &str) -> Result<ClaimHolder, Refusal> {
+            Err(Refusal::new("claims-unavailable"))
+        }
+        fn read_holder(&self, _: &str) -> Result<Option<ClaimHolder>, Refusal> {
+            Ok(None)
+        }
+        fn delete(&self, _: &str, _: &str) -> Result<(), Refusal> {
+            Err(Refusal::new("claims-unavailable"))
+        }
+    }
+
+    fn scratch(label: &str) -> PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("fgos-checkpoint-{label}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("plans/backlog")).unwrap();
+        fs::create_dir_all(dir.join("domains/coding")).unwrap();
+        fs::write(
+            dir.join("domains/coding/compiled.json"),
+            r#"{"registry":{"classification":{"kind":["task"]},"statusLayerB":{}}}"#,
+        )
+        .unwrap();
+        fs::canonicalize(dir).unwrap()
+    }
+
+    /// The file a new row is added with: its prose and a frontmatter that names the id (the render fills the rest).
+    fn row_file() -> String {
+        format!("---\nid: {ID}\ntitle: A row\n---\n\n# Why\n\nbecause\n")
+    }
+
+    struct Scene {
+        main: PathBuf,
+        log: MemoryLog,
+        pending: PendingFileStore,
+        asked: RefCell<Vec<OwnerQuestion>>,
+    }
+
+    impl Scene {
+        fn new(label: &str) -> Self {
+            let main = scratch(label);
+            let pending = PendingFileStore::under(&main);
+            Self {
+                main,
+                log: MemoryLog::default(),
+                pending,
+                asked: RefCell::default(),
+            }
+        }
+
+        fn with_door<T>(&self, run: impl FnOnce(&Door<'_>, &CheckpointEnv<'_>) -> T) -> T {
+            let registry = CompiledRegistry {
+                root: self.main.clone(),
+            };
+            let door = Door {
+                log: &self.log,
+                caller: &Who,
+                registry: &registry,
+                clock: &SystemClock,
+                claims: &NoClaims,
+                pending: &self.pending,
+            };
+            let ask = |q: &OwnerQuestion| {
+                self.asked.borrow_mut().push(q.clone());
+                Ok(())
+            };
+            let env = CheckpointEnv {
+                door: &door,
+                main: &self.main,
+                ask: &ask,
+            };
+            run(&door, &env)
+        }
+
+        fn add_row(&self) {
+            self.with_door(|door, _| {
+                door.add(
+                    &NewRow {
+                        id: ID.into(),
+                        title: "A row".into(),
+                        priority: "P2".into(),
+                        area: "supervision".into(),
+                        domain: "coding".into(),
+                        work_type: "task".into(),
+                        path: PATH.into(),
+                        prose: row_file(),
+                    },
+                    &WriteOpts::default(),
+                )
+                .unwrap();
+            });
+        }
+
+        /// One land: the checkpoint over `committing`, its files written into the checkout, the pending files
+        /// cleared and the ledger recorded, as the publish step does after the push.
+        fn land(&self, committing: &[&str]) -> Result<Checkpoint, String> {
+            let pending = self.pending.list().unwrap();
+            let mut all: Vec<String> = committing.iter().map(|s| s.to_string()).collect();
+            all.extend(pending.iter().map(|f| f.path.clone()));
+            let answer = self.with_door(|_, env| {
+                checkpoint_load(
+                    env,
+                    &CheckpointRequest {
+                        root: &self.main,
+                        committing: &all,
+                        pending: &pending,
+                        writer: "fixture",
+                    },
+                )
+            });
+            let answer = answer.map_err(|why| format!("{}: {}", why.code, why.detail))?;
+            for file in &answer.files {
+                let full = self.main.join(&file.path);
+                match &file.bytes {
+                    Some(bytes) => {
+                        fs::create_dir_all(full.parent().unwrap()).unwrap();
+                        fs::write(full, bytes).unwrap();
+                    }
+                    None => {
+                        let _ = fs::remove_file(full);
+                    }
+                }
+            }
+            self.pending.clear(&pending).unwrap();
+            RenderLedger::record(&self.main, &answer.rendered).unwrap();
+            Ok(answer)
+        }
+
+        fn read(&self, path: &str) -> String {
+            fs::read_to_string(self.main.join(path)).unwrap()
+        }
+
+        fn write(&self, path: &str, text: &str) {
+            let full: &Path = &self.main.join(path);
+            fs::create_dir_all(full.parent().unwrap()).unwrap();
+            fs::write(full, text).unwrap();
+        }
+
+        fn item(&self) -> fgos_work_item::model::item::Item {
+            self.with_door(|door, _| door.view().unwrap().items[ID].clone())
+        }
+    }
+
+    /// The row recorded as delivered, the way the delivering session's own event would be: the door's `set` cannot
+    /// reach `delivered` for a caller that holds no item claim, and `done` is reachable only from it.
+    fn deliver(scene: &Scene) {
+        use fgos_work_item::model::event::{Envelope, StatusSet, Writer};
+        let base = scene.with_door(|door, _| door.view().unwrap().version(ID).to_owned());
+        scene
+            .log
+            .append(&Event::StatusSet(StatusSet {
+                id: ID.into(),
+                status: "delivered".into(),
+                status_b: None,
+                status_c: None,
+                status_category: "active".into(),
+                reason: None,
+                park_reason: None,
+                not_before: None,
+                waiting_on: None,
+                envelope: Envelope {
+                    writer: Writer {
+                        kind: Some("person".into()),
+                        session_id: None,
+                        handle: "sam".into(),
+                        roles: vec![],
+                        persona: None,
+                        pane: None,
+                        machine: "m1".into(),
+                        author: None,
+                        commit: None,
+                    },
+                    base_version: base,
+                    idempotency_key: "deliver".into(),
+                    at: "2026-12-10T00:00:00Z".into(),
+                },
+            }))
+            .unwrap();
+        // The stage a delivered item holds: the last (here the only) stage of the default workflow.
+        scene
+            .log
+            .append(&Event::StageSet(fgos_work_item::model::event::StageSet {
+                id: ID.into(),
+                stage: "execute".into(),
+                step: None,
+                workflow: None,
+                workflow_digest: None,
+                envelope: Envelope {
+                    writer: Writer {
+                        kind: Some("person".into()),
+                        session_id: None,
+                        handle: "sam".into(),
+                        roles: vec![],
+                        persona: None,
+                        pane: None,
+                        machine: "m1".into(),
+                        author: None,
+                        commit: None,
+                    },
+                    base_version: "deliver".into(),
+                    idempotency_key: "deliver-stage".into(),
+                    at: "2026-12-10T00:00:00Z".into(),
+                },
+            }))
+            .unwrap();
+    }
+
+    /// A scene whose one row has been added and landed once, so its file is the last render.
+    fn rendered_row(label: &str) -> Scene {
+        let scene = Scene::new(label);
+        scene.add_row();
+        scene.land(&[]).unwrap();
+        scene
+    }
+
+    #[test]
+    fn checkpoint_load_renders_a_new_row_from_the_store_and_carries_it() {
+        let scene = Scene::new("new-row");
+        scene.add_row();
+        let answer = scene.land(&[]).unwrap();
+        assert!(answer.files.iter().any(|f| f.path == PATH), "{answer:?}");
+        let text = scene.read(PATH);
+        assert!(text.contains("status: backlog"), "{text}");
+        assert!(text.contains("# Why\n\nbecause"), "prose is kept: {text}");
+        assert_eq!(answer.rendered.len(), 1);
+        assert_eq!(answer.rendered[0].target, ID);
+        // The ledger now holds it: a second checkpoint with nothing changed writes no item file.
+        let again = scene.land(&[PATH]).unwrap();
+        assert!(again.files.iter().all(|f| f.path != PATH), "{again:?}");
+        assert!(again.rendered.is_empty());
+    }
+
+    #[test]
+    fn reverse_load_imports_valid_edit_with_the_commit_writer() {
+        let scene = rendered_row("import");
+        let edited = scene
+            .read(PATH)
+            .replace("title: A row", "title: A better row");
+        scene.write(PATH, &edited);
+        scene.land(&[PATH]).unwrap();
+        assert_eq!(scene.item().title, "A better row");
+        assert!(scene.asked.borrow().is_empty());
+        // The event carries the caller the door resolved for the commit's writer.
+        let events = scene.log.0.lock().unwrap();
+        let last = &events.last().unwrap().1;
+        assert_eq!(last.envelope().writer.handle, "sam");
+        drop(events);
+        assert!(scene.read(PATH).contains("title: A better row"));
+    }
+
+    #[test]
+    fn reverse_load_refuses_invalid_edit() {
+        let scene = rendered_row("refuse");
+        let edited = scene
+            .read(PATH)
+            .lines()
+            .filter(|l| !l.starts_with("title:"))
+            .collect::<Vec<_>>()
+            .join("\n")
+            + "\n";
+        scene.write(PATH, &edited);
+        let events = scene.log.0.lock().unwrap().len();
+        let refusal = scene.land(&[PATH]).unwrap_err();
+        assert!(
+            refusal.starts_with("land-reverse-load-refused"),
+            "{refusal}"
+        );
+        assert!(refusal.contains("title"), "{refusal}");
+        assert_eq!(scene.item().title, "A row", "nothing was imported");
+        assert_eq!(scene.log.0.lock().unwrap().len(), events);
+    }
+
+    #[test]
+    fn reverse_load_asks_on_both_sides_once_and_keeps_the_stores_value() {
+        let scene = rendered_row("both-sides");
+        scene.with_door(|door, _| {
+            door.set(
+                ID,
+                &SetItem {
+                    waiting_on: Some("the store".into()),
+                    ..SetItem::default()
+                },
+                &WriteOpts::default(),
+            )
+            .unwrap();
+        });
+        // The file changed the same field after the render.
+        let rendered = scene.read(PATH);
+        let edited = rendered.replace("\n---\n", "\nwaitingOn: the file\n---\n");
+        scene.write(PATH, &edited);
+        scene.land(&[PATH]).unwrap();
+        assert_eq!(scene.asked.borrow().len(), 1, "one question");
+        assert_eq!(scene.asked.borrow()[0].store_value, "the store");
+        assert_eq!(scene.asked.borrow()[0].file_value, "the file");
+        assert_eq!(scene.item().waiting_on.as_deref(), Some("the store"));
+        assert!(scene.read(PATH).contains("waitingOn: the store"));
+        // The same both-sides change met again (a retried land) is not asked twice.
+        scene.write(PATH, &edited);
+        scene.land(&[PATH]).unwrap();
+        assert_eq!(scene.asked.borrow().len(), 1);
+        let input = owner_question_input(&scene.asked.borrow()[0]);
+        assert_eq!(input["parts"]["options"].as_array().unwrap().len(), 2);
+        assert!(input["parts"]["default"].is_string());
+    }
+
+    #[test]
+    fn checkpoint_renders_changed_items() {
+        let scene = rendered_row("changed");
+        scene.with_door(|door, _| {
+            door.set(
+                ID,
+                &SetItem {
+                    waiting_on: Some("a review".into()),
+                    ..SetItem::default()
+                },
+                &WriteOpts::default(),
+            )
+            .unwrap();
+        });
+        // The land names a plan file, not the item: the item changed in the store still renders.
+        scene.write("plans/demo/plan.md", "---\nstatus: draft\n---\n\n# Demo\n");
+        let answer = scene.land(&["plans/demo/plan.md"]).unwrap();
+        let item = answer
+            .files
+            .iter()
+            .find(|f| f.path == PATH)
+            .expect("item rendered");
+        assert!(
+            String::from_utf8_lossy(item.bytes.as_ref().unwrap()).contains("waitingOn: a review")
+        );
+        assert_eq!(answer.rendered.iter().filter(|b| b.target == ID).count(), 1);
+        assert_eq!(answer.rendered[0].sha.len(), 40);
+    }
+
+    #[test]
+    fn checkpoint_renders_artifact_facts() {
+        let scene = rendered_row("artifact");
+        let plan = "---\nstatus: draft\n---\n\n# Demo\n\n| ID | Title | Depends on | Footprint | Wave | Status |\n|---|---|---|---|---|---|\n| 01 | one | - | src/** | 1 | pending |\n";
+        scene.write("plans/demo/plan.md", plan);
+        scene.with_door(|door, _| {
+            door.set_artifact("plan:demo", "ready", None, None, &WriteOpts::default())
+                .unwrap();
+            door.set_artifact(
+                "plan:demo#phase-01",
+                "done",
+                None,
+                None,
+                &WriteOpts::default(),
+            )
+            .unwrap();
+        });
+        scene.land(&["plans/demo/plan.md"]).unwrap();
+        let text = scene.read("plans/demo/plan.md");
+        assert!(text.contains("status: ready"), "{text}");
+        assert!(
+            text.contains("| 01 | one | - | src/** | 1 | done |"),
+            "{text}"
+        );
+        // A hand edit of the rendered status is imported like any frontmatter edit.
+        scene.write(
+            "plans/demo/plan.md",
+            &text.replace("status: ready", "status: done"),
+        );
+        scene.land(&["plans/demo/plan.md"]).unwrap();
+        let status =
+            scene.with_door(|door, _| door.view().unwrap().artifacts["plan:demo"].status.clone());
+        assert_eq!(status.as_deref(), Some("done"));
+    }
+
+    #[test]
+    fn a_plan_turning_done_closes_the_cited_items_it_knows_through_the_store() {
+        let scene = rendered_row("close");
+        // An item not yet delivered is refused by the status table, with its code, and nothing is written.
+        let refused = scene
+            .with_door(|_, env| checkpoint_close_items(env, &[ID.to_owned()]))
+            .unwrap_err();
+        assert_eq!(refused.code, "transition-not-allowed");
+        deliver(&scene);
+        let unknown = scene
+            .with_door(|_, env| {
+                checkpoint_close_items(env, &[ID.to_owned(), "p-zzzzzzzzzz".into()])
+            })
+            .unwrap();
+        assert_eq!(unknown, vec!["p-zzzzzzzzzz".to_owned()]);
+        assert_eq!(scene.item().status, "done");
+        // The checkpoint renders the new status into the file (a closed item's file then sits in the archive).
+        scene.land(&[]).unwrap();
+        assert!(scene
+            .read("plans/backlog-archive/p-aaaaaaaaaa-a-row.md")
+            .contains("status: done"));
+        // Already closed: nothing more is written.
+        let events = scene.log.0.lock().unwrap().len();
+        scene
+            .with_door(|_, env| checkpoint_close_items(env, &[ID.to_owned()]))
+            .unwrap();
+        assert_eq!(scene.log.0.lock().unwrap().len(), events);
+    }
+
+    #[test]
+    fn a_closed_item_moves_to_the_archive_with_the_land() {
+        let scene = rendered_row("archive");
+        deliver(&scene);
+        scene
+            .with_door(|_, env| checkpoint_close_items(env, &[ID.to_owned()]))
+            .unwrap();
+        let answer = scene.land(&[]).unwrap();
+        let archived = "plans/backlog-archive/p-aaaaaaaaaa-a-row.md";
+        assert!(answer
+            .files
+            .iter()
+            .any(|f| f.path == PATH && f.bytes.is_none()));
+        assert!(answer
+            .files
+            .iter()
+            .any(|f| f.path == archived && f.bytes.is_some()));
+        assert!(!scene.main.join(PATH).exists());
+        assert!(scene.read(archived).contains("status: done"));
+        // The index links the archived file, rendered from the store.
+        let index = scene.read("plans/backlog.md");
+        assert!(
+            index.contains("(backlog-archive/p-aaaaaaaaaa-a-row.md)"),
+            "{index}"
+        );
+        let _ = PendingFile {
+            path: String::new(),
+            bytes: Vec::new(),
+        };
+    }
 }
