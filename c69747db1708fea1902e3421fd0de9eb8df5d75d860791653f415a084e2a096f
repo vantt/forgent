@@ -1,0 +1,1 @@
+Follow-up from planner ds-gp3bqjquhs: the plan files exist only on fg-server, untracked in the main checkout at plans/261210-1810-semantic-search-space/. The land must run on fg-server (no supervisor head is alive here), or this planner retries land --paths once fg-server has 20 GiB free.
