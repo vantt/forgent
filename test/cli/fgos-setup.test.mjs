@@ -223,26 +223,26 @@ test('init with no other harness present still writes .fgos/coexistence.json wit
   assert.deepEqual(manifest.detected_harnesses, []);
 });
 
-test('init in a project with a .bee/ marker detects it, reports it in the output, and leaves .bee/ byte/mtime unchanged (read-only)', () => {
+test('init in a project with a .codex/ marker detects it, reports it in the output, and leaves .codex/ byte/mtime unchanged (read-only)', () => {
   const cwd = tmpCwd();
-  const beeDir = path.join(cwd, '.bee');
-  fs.mkdirSync(beeDir);
-  const beeMarkerFile = path.join(beeDir, 'state.json');
-  fs.writeFileSync(beeMarkerFile, '{"phase":"idle"}');
-  const beforeStat = fs.statSync(beeMarkerFile);
-  const beforeContent = fs.readFileSync(beeMarkerFile);
+  const harnessDir = path.join(cwd, '.codex');
+  fs.mkdirSync(harnessDir);
+  const harnessMarkerFile = path.join(harnessDir, 'state.json');
+  fs.writeFileSync(harnessMarkerFile, '{"phase":"idle"}');
+  const beforeStat = fs.statSync(harnessMarkerFile);
+  const beforeContent = fs.readFileSync(harnessMarkerFile);
 
   const result = run(cwd, ['init']);
   assert.equal(result.status, 0);
   const initData = envelopeData(result.stdout);
-  assert.deepEqual(initData.detectedHarnesses, [{ name: 'bee', markers: ['.bee'] }]);
+  assert.deepEqual(initData.detectedHarnesses, [{ name: 'codex', markers: ['.codex'] }]);
 
   const manifest = JSON.parse(fs.readFileSync(coexistPath(cwd), 'utf8'));
-  assert.deepEqual(manifest.detected_harnesses, [{ name: 'bee', markers: ['.bee'] }]);
+  assert.deepEqual(manifest.detected_harnesses, [{ name: 'codex', markers: ['.codex'] }]);
 
-  const afterStat = fs.statSync(beeMarkerFile);
+  const afterStat = fs.statSync(harnessMarkerFile);
   assert.equal(afterStat.mtimeMs, beforeStat.mtimeMs);
-  assert.deepEqual(fs.readFileSync(beeMarkerFile), beforeContent);
+  assert.deepEqual(fs.readFileSync(harnessMarkerFile), beforeContent);
 });
 
 test('init never creates a host AGENTS.md that did not already exist', () => {

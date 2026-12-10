@@ -864,8 +864,7 @@ function scriptFilesUnder(dir) {
 // invisible here by design.
 const CONFIG_FIXTURE = 'test/helpers/config-fixture.mjs';
 const CONFIG_FACADE = 'src/config/facade.mjs';
-// The retired `.bee` tool kept a config.json of its own; touching that one is not an fgOS config access.
-const CONFIG_FILE_NAME = String.raw`(?<![\w.-])(?<!\.bee/)(?:config\.json|config\.yaml|accounts\.yaml|gateway-token)(?![\w-]|\.\w)`;
+const CONFIG_FILE_NAME = String.raw`(?<![\w.-])(?:config\.json|config\.yaml|accounts\.yaml|gateway-token)(?![\w-]|\.\w)`;
 const CONFIG_CALLS = {
   write: { call: /(?<![\w$])(?:[\w$]+\.)*(?:write|append)[\w$]*\s*\(/gi, leading: 2, skipsReadsInBinding: true },
   read: { call: /(?<![\w$])(?:[\w$]+\.)*(?:readFile|readFileSync|existsSync|statSync|lstatSync|stat|lstat|openSync|open|accessSync|access|createReadStream)\s*\(/g, leading: 1, skipsReadsInBinding: false },
@@ -995,7 +994,6 @@ test('config access guard catches each way to touch the file by hand and ignores
     "const t = \"fs.readFileSync(path.join(dir, 'config.yaml'))\";",
     "const message = 'cannot read .fgos/config.yaml';",
     "execFileSync('git', ['add', '.fgos/config.yaml']);",
-    "fs.readFileSync(path.join(d, '.bee/config.json'), 'utf8');",
     "process.stderr.write(`ignoring ~/.fgos/config.yaml runner.${name}\\n`);",
     "test('a', () => { const file = path.join(dir, '.fgos', 'config.yaml'); read(file); });\ntest('b', () => { const file = path.join(dir, 'x.json'); fs.readFileSync(file); });",
   ];

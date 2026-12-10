@@ -1,9 +1,9 @@
 //! The coexistence manifest: read-only detection of other agent harnesses in a project, and the
 //! `.fgos/coexistence.json` file that states fgOS's own territory for them.
 //!
-//! Detection only ever tests for existence and reads another harness's files, never writes, renames or
-//! deletes there; a detection problem (an unreadable `AGENTS.md`) is recorded as data in the manifest, never
-//! raised, so it can never fail `fgos init`. Writing the manifest is the one write, through Durable File.
+//! Detection only ever tests for the existence of a harness directory, never writes, renames or deletes
+//! there, so it can never fail `fgos init`. Instruction text other tools write into `AGENTS.md` is found by the
+//! outside-text scan, not here. Writing the manifest is the one write, through Durable File.
 //! Contract: `docs/platform/coexistence/spec.md`.
 
 use serde_json::{json, Map, Value};
@@ -11,15 +11,11 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 /// Directory markers: start narrow, extend by adding rows, never by branching new detection logic.
-const DIR_MARKERS: [(&str, &str); 4] = [
-    ("bee", ".bee"),
+const DIR_MARKERS: [(&str, &str); 3] = [
     ("claude", ".claude"),
     ("codex", ".codex"),
     ("cursor", ".cursor"),
 ];
-
-/// The managed-block convention of bee's own `AGENTS.md`.
-const AGENTS_MD_MARKER: (&str, &str) = ("bee", "<!-- BEE:START -->");
 
 /// The file name under the data directory.
 pub const MANIFEST_FILE: &str = "coexistence.json";
@@ -35,23 +31,11 @@ pub struct Harness {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Detection {
     pub detected_harnesses: Vec<Harness>,
-    pub agents_md_read_error: Option<String>,
 }
 
-/// Node's wording of the failure of reading `path`, for the two causes a project hits; any other cause keeps
-/// the operating system's own text.
-fn read_error_message(error: &io::Error, path: &Path) -> String {
-    match error.raw_os_error() {
-        Some(13) => format!("EACCES: permission denied, open '{}'", path.display()),
-        Some(21) => "EISDIR: illegal operation on a directory, read".to_string(),
-        _ => error.to_string(),
-    }
-}
-
-/// Read-only scan of `root` for other agent-harness markers. A directory marker and an `AGENTS.md` block of
-/// the same harness collapse into one entry with both markers listed.
+/// Read-only scan of `root` for other agent-harness directories.
 pub fn detect_harnesses(root: &Path) -> Detection {
-    let mut found: Vec<Harness> = DIR_MARKERS
+    let found: Vec<Harness> = DIR_MARKERS
         .iter()
         .filter(|(_, dir)| root.join(dir).exists())
         .map(|(name, dir)| Harness {
@@ -59,28 +43,8 @@ pub fn detect_harnesses(root: &Path) -> Detection {
             markers: vec![(*dir).to_string()],
         })
         .collect();
-    let mut agents_md_read_error = None;
-    let agents = root.join("AGENTS.md");
-    if agents.exists() {
-        match std::fs::read(&agents) {
-            Ok(bytes) => {
-                if String::from_utf8_lossy(&bytes).contains(AGENTS_MD_MARKER.1) {
-                    let marker = AGENTS_MD_MARKER.1.to_string();
-                    match found.iter_mut().find(|h| h.name == AGENTS_MD_MARKER.0) {
-                        Some(existing) => existing.markers.push(marker),
-                        None => found.push(Harness {
-                            name: AGENTS_MD_MARKER.0.to_string(),
-                            markers: vec![marker],
-                        }),
-                    }
-                }
-            }
-            Err(e) => agents_md_read_error = Some(read_error_message(&e, &agents)),
-        }
-    }
     Detection {
         detected_harnesses: found,
-        agents_md_read_error,
     }
 }
 
@@ -125,9 +89,6 @@ pub fn build_manifest(root: &Path, tmpdir: &Path) -> Value {
         }),
     );
     manifest.insert("detected_harnesses".into(), Value::Array(harnesses));
-    if let Some(error) = detection.agents_md_read_error.filter(|e| !e.is_empty()) {
-        manifest.insert("agentsMdReadError".into(), Value::String(error));
-    }
     Value::Object(manifest)
 }
 
@@ -166,24 +127,16 @@ mod tests {
     use super::*;
     use crate::test_scratch::scratch;
 
-    fn names(d: &Detection) -> Vec<(String, Vec<String>)> {
-        d.detected_harnesses
-            .iter()
-            .map(|h| (h.name.clone(), h.markers.clone()))
-            .collect()
-    }
-
     #[test]
     fn an_empty_project_has_no_harness() {
         let d = detect_harnesses(&scratch("empty"));
         assert!(d.detected_harnesses.is_empty());
-        assert_eq!(d.agents_md_read_error, None);
     }
 
     #[test]
     fn each_directory_marker_names_its_harness_in_a_fixed_order() {
         let root = scratch("dirs");
-        for dir in [".cursor", ".claude", ".bee", ".codex"] {
+        for dir in [".cursor", ".claude", ".codex"] {
             std::fs::create_dir(root.join(dir)).unwrap();
         }
         let d = detect_harnesses(&root);
@@ -192,48 +145,18 @@ mod tests {
             .iter()
             .map(|h| h.name.clone())
             .collect();
-        assert_eq!(got, ["bee", "claude", "codex", "cursor"]);
+        assert_eq!(got, ["claude", "codex", "cursor"]);
     }
 
     #[test]
-    fn a_bee_block_in_agents_md_joins_the_directory_marker_into_one_entry() {
-        let root = scratch("bee");
-        std::fs::create_dir(root.join(".bee")).unwrap();
-        std::fs::write(root.join("AGENTS.md"), "x\n<!-- BEE:START -->\ny").unwrap();
-        assert_eq!(
-            names(&detect_harnesses(&root)),
-            vec![(
-                "bee".to_string(),
-                vec![".bee".to_string(), "<!-- BEE:START -->".to_string()]
-            )]
-        );
-        let alone = scratch("bee-alone");
-        std::fs::write(alone.join("AGENTS.md"), "<!-- BEE:START -->").unwrap();
-        assert_eq!(
-            names(&detect_harnesses(&alone)),
-            vec![("bee".to_string(), vec!["<!-- BEE:START -->".to_string()])]
-        );
-    }
-
-    #[test]
-    fn an_agents_md_without_the_block_detects_nothing() {
+    fn an_agents_md_is_not_read_by_detection() {
         let root = scratch("plain");
-        std::fs::write(root.join("AGENTS.md"), "# rules\n").unwrap();
+        std::fs::write(root.join("AGENTS.md"), "x\n<!-- TOOL:START -->\ny").unwrap();
         assert!(detect_harnesses(&root).detected_harnesses.is_empty());
-    }
-
-    #[test]
-    fn an_unreadable_agents_md_is_recorded_as_data_never_raised() {
-        let root = scratch("unreadable");
-        std::fs::create_dir(root.join("AGENTS.md")).unwrap();
-        let d = detect_harnesses(&root);
-        assert!(d.detected_harnesses.is_empty());
-        let error = d.agents_md_read_error.as_deref().expect("a recorded error");
-        // The text is the OS's own for reading a directory; Node's name for it is what a Unix host answers.
-        #[cfg(unix)]
-        assert_eq!(error, "EISDIR: illegal operation on a directory, read");
-        let manifest = build_manifest(&root, Path::new("/tmp"));
-        assert_eq!(manifest["agentsMdReadError"], error);
+        let unreadable = scratch("unreadable");
+        std::fs::create_dir(unreadable.join("AGENTS.md")).unwrap();
+        let manifest = build_manifest(&unreadable, Path::new("/tmp"));
+        assert!(manifest.get("agentsMdReadError").is_none());
     }
 
     #[test]
