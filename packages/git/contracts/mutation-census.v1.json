@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "4950107f66fec314d7b7c9fd436df478e02b5e5aa8a7272a55537d031f9fafbb",
+  "payloadDigest": "b3fec1879ebbce3deb1433aaca668f2d91c0736b9957802a70ebb46c999b868c",
   "files": {
     ".githooks/pre-commit": "be61bc40ee70777bce0137d1d9e9ee922226e652d3352930463329b37b6c45ed",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -390,12 +390,12 @@
     "packages/distribution/rust/src/bin_cache.rs": "61732e61ebfcda7d6ea52c34c05603b23655b57212616b9c26214f51525bab2c",
     "packages/distribution/rust/src/canonical.rs": "1ed17ee314cadcd425f25919740a7d80b7596871986c9940094fdd2cf4b7542a",
     "packages/distribution/rust/src/coexistence.rs": "6d9ad8ed722734b4a2c6151dcf4a87f64d1cc37354d3b40754d3f95038684c9e",
-    "packages/distribution/rust/src/doctor.rs": "51f89e12dffe0466f4e26712714970c845cec47508761f9789f1b6ab1dadb397",
+    "packages/distribution/rust/src/doctor.rs": "420e69d10dbf0ccb3146c01a78c1a6b5eb2ee6b83855beb2c1c06a8d9b3a71a2",
     "packages/distribution/rust/src/extract.rs": "101e822a4d17774deba3585f7afd3a6718f847e6e2a392c980fa3dfd85b843a6",
     "packages/distribution/rust/src/fetch.rs": "19fbc272b7c5161e2fde135295fc933100a93a59123d2bb8d4e35ab8d498d030",
     "packages/distribution/rust/src/fgctl_refresh.rs": "9df194e75c0421f6edfb8c51c605a913730e95dc5d1c9e8d4f5720d4440db496",
     "packages/distribution/rust/src/git_gate.rs": "18644e3bdc19825f9e2efb2c5eb2059d821c2cd0bb842c2431d9f464aeab8163",
-    "packages/distribution/rust/src/init.rs": "839561de5653d978bfe9a37e0123c91bea08ec2968f6aae23c3f555c9742db2f",
+    "packages/distribution/rust/src/init.rs": "10673bf8bee1bad83dc2714d689f364c402f1c9434ab0209f6a5dbde0a0de61a",
     "packages/distribution/rust/src/launcher.rs": "f6e0ee869b887e8392ec28729915bbdef35e15a28c465e2e0d660252abe72489",
     "packages/distribution/rust/src/launcher.sh": "9014030b32cb37ed6a012843f08b4766316c37f956a6781b20cb255e56258c35",
     "packages/distribution/rust/src/lib.rs": "d2d5aeafcacb5a4935a8d2602f9c2677b005dc1e119641d2623a6dd26c8db39f",
@@ -3029,15 +3029,15 @@
     },
     {
       "path": "packages/distribution/rust/src/init.rs",
-      "line": 782,
+      "line": 804,
       "spawn": "Command::new",
       "binary": "fgos",
       "class": "argv-runner",
-      "resolvedAt": "packages/distribution/rust/src/init.rs:2001"
+      "resolvedAt": "packages/distribution/rust/src/init.rs:2028"
     },
     {
       "path": "packages/distribution/rust/src/init.rs",
-      "line": 1546,
+      "line": 1573,
       "spawn": "Command::new <- packages/process/rust/src/mapped.rs:432",
       "binary": "git",
       "class": "production-sandbox-probe",
@@ -3046,7 +3046,7 @@
     },
     {
       "path": "packages/distribution/rust/src/init.rs",
-      "line": 2952,
+      "line": 2979,
       "spawn": "Command::new",
       "binary": "sh",
       "class": "rust-test"
