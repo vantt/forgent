@@ -102,6 +102,7 @@ Tái dùng: model dir và doctor fix chung; luật "một pin hai crate"; cách 
 ## 5. Q&A log
 
 - 2026-12-10 17:0x (Asia/Saigon), vòng 1. Shaper đọc: reading-map không cần (nguồn đã đủ chỉ rõ), hai spec, store.rs, pkm.rs, locate.rs, p-peokivdmox, kế hoạch 261130, lịch sử git của `nearest_rows`. Đặt sáu câu hỏi vào sổ owner (xem §1). Chưa có trả lời.
+- 2026-12-10 18:0x, vòng 4. Owner: "Q2: làm sao bên dùng biết có thể hỏi gì?" Shaper đối chiếu help của `doc locate`/`authority locate` và chỗ skill nhắc verb; đề xuất danh mục space sinh từ khai báo (§6.2.1), gắn vào cửa Q7, không thêm cơ chế.
 - 2026-12-10 17:5x, vòng 3. Owner: "Q2: A hay B thì như nhau, B là gọi A theo trình tự thôi, quan trọng là trình tự nào." Shaper chốt API một space, tìm trình tự đang có (authority → doc trong skill), đặt lại Q2 thành câu về nơi giữ trình tự (§6.2), thay q-oploahyhep.
 - 2026-12-10 17:3x, vòng 2. Owner (chat): "Q1 không thể đặt trong component-authority vì đó không phải nhiệm vụ của nó; semantic search có thể có cấu hình riêng. Q3, Q4, Q5 ok. Chưa hiểu Q6. Q2 cần thảo luận thêm. Cần thảo luận về indexer: ai đang quản lý và kích hoạt index khi nào?" Shaper quét nguồn (F14-F18). Lệnh owner tự ghi vào sổ: `fgos questions answer q-yi4a7tdsmv --option A`, `... q-ptc7phxteh --option A`, `... q-3pvpogzsq3 --option A`, và Q1 bằng câu trả lời riêng.
   - Q6 nói lại bằng lời thường: pkm chỉ đọc file Markdown `.md`. Danh sách component (51 hàng) nằm trong MỘT file YAML (`components.yaml`), không phải Markdown. Muốn tìm hàng authority theo nghĩa thì phải biến mỗi hàng thành một "trang" pkm đọc được. A: fgOS tự sinh mỗi hàng thành một file `.md` nhỏ trong `.fgos/runtime/` (ngoài Git, sinh lại khi YAML đổi), rồi cho pkm index thư mục đó. B: dạy pkm đọc thẳng YAML (sửa pkm, đổi pin; ngoài phạm vi). Câu hỏi chỉ có nghĩa nếu bước đo (Q3) cho thấy tìm theo nghĩa giúp ích; nếu đo âm thì bỏ luôn.
@@ -145,6 +146,16 @@ Phương án (q- id ở §1):
 - A. Trình tự thuộc bên hỏi: mỗi skill hay workflow sở hữu một việc thì viết chuỗi của việc đó (như write door hôm nay) và tự quyết khi nào dừng. Crate T0 không biết mục đích của tầng trên (nguyên tắc 2). Đề xuất.
 - B. semantic-search khai các chuỗi có tên (route = danh sách space + luật dừng) trong cấu hình của nó; bên hỏi gọi theo tên route. Mọi trình tự nằm một chỗ, nhưng T0 phải mã hoá quy trình của tầng trên, và "câu trả lời trước thu hẹp câu sau" khó viết bằng một danh sách tĩnh, dễ thành một ngôn ngữ workflow nhỏ.
 - C. Tự chọn trình tự theo câu hỏi (phân loại). Không đề xuất: đoán mò, khó kiểm.
+
+#### 6.2.1 Bên dùng biết hỏi được gì bằng cách nào (vòng 4)
+
+Owner hỏi: "làm sao bên dùng biết có thể hỏi gì?" Sự thật: hôm nay mỗi space chỉ được hỏi qua cửa của component chủ, không ai gọi pkm hay index trực tiếp. `fgos doc locate` (documentation) và `fgos authority locate` (component-authority, hiện chỉ so chữ) tự mô tả trong help; index rules và rows không có cửa hỏi cho agent, chỉ được cổng ghi dùng bên trong (pre-commit, mở hàng backlog). Agent biết hỏi gì nhờ help và nhờ skill nhắc tên verb (`fgos-shaping` dòng 128, `write-door.md` dòng 20).
+
+Đề xuất của shaper (không thêm cơ chế ngoài Q7):
+- Khai báo mỗi space mang thêm hai trường: `question` (câu nó trả lời, lời thường, vd "tài liệu nào đã chứa ý này?") và `door` (verb phục vụ, vd `fgos doc locate`), hoặc `door: internal` khi chỉ cổng ghi dùng (rules, rows).
+- Cửa vòng đời của Q7 khi gọi không kèm `--space` liệt kê mọi space: id, câu hỏi, cửa, trạng thái index. Đó là danh mục "hỏi được gì", sinh từ cùng file khai báo (nguyên tắc 7: một nguồn), không có danh sách thứ hai viết tay.
+- Skill nào cần một chuỗi (Q2 A) trỏ tới danh mục đó thay vì chép lại; help của từng verb vẫn là mô tả chi tiết.
+- Bên dùng hỏi qua cửa của component chủ, không gọi semantic-search trực tiếp: cửa chủ còn làm phần riêng của nó (doc locate kiểm vùng `--area`, gom mention; authority locate xếp tên chuẩn trước). semantic-search là tầng dưới, không phải cửa cho agent.
 
 ### 6.3 Indexer: hiện trạng và hướng (Q7, Q8)
 
