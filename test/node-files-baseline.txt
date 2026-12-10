@@ -58,6 +58,8 @@ scripts/lib/mailbox-role-recorder.mjs
 scripts/lib/mailbox-wake-probe.mjs
 scripts/lib/rust-source.mjs
 scripts/lib/sandbox-git.mjs
+scripts/lib/test-dep-recorder.mjs # reason: preloaded into the Node test processes it records, so it must hook their fs, child_process and module loader; the same class as the other preloads of scripts/run-tests.mjs
+scripts/lib/test-deps.mjs # reason: reads the recorder output and the JavaScript import graph for scripts/run-tests.mjs; it goes with the Node test runner it serves
 scripts/lib/test-file-cpu.mjs
 scripts/lib/test-file-watchdog.mjs
 scripts/lib/test-git-config-guard.mjs
@@ -81,15 +83,8 @@ scripts/run-rust-dev-host.mjs
 scripts/run-test-canary.mjs
 scripts/run-tests.mjs
 scripts/stress-test-files.mjs
-scripts/test-ownership-lint.mjs
+scripts/test-affected.mjs # reason: the door that starts scripts/run-tests.mjs on the selected files; it goes with the Node test runner until that runner itself moves
 scripts/test-proof-inventory.mjs
-scripts/test-select-compare.mjs
-scripts/test-select-coverage-map.mjs
-scripts/test-select.mjs
-scripts/test-select-mutate.mjs
-scripts/test-select-promote.mjs
-scripts/test-select-promote-report.mjs
-scripts/test-select-run-plan.mjs
 scripts/test-timing.mjs
 scripts/verify-fanout-overlap.mjs
 scripts/write-test-marker.mjs
