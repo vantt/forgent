@@ -17,36 +17,50 @@ The doctor run now carries an optional `gitInspect` port so the proof can count 
 Owning proof: `test/setup/checks.test.mjs`, "the delivered-not-on-trunk check runs a bounded number of git commands
 however many work items there are"; the verdict tests do not see cost.
 
-## Not fixed in the footprint
+## Event store status: each ref history verified once
 
-`event-store-machine-id` (22.8 s): the cost is `diagnostics::status`, not the row. `event-store-incidents` reads the
-same snapshot through the shared `Context::status()` cache, so reading `machineRefShared` separately inside the row
-would add a second walk of the mirror tip and the incidents row would still pay for the whole snapshot: the cost
-moves, it does not go. Removing it needs the status function itself to do less (walk and verify each event ref
-once instead of in discovery, again in the stream reads and a third time for the mirror). That file is outside the
-footprint: `packages/event-store/rust/src/diagnostics.rs` (and `walk.rs` if a verified-walk memo is added), listed in
-needsWrites for a widening. I did not edit a row to hide the cost, and I did not add the in-row read.
+`diagnostics::status` (`packages/event-store/rust/src/diagnostics.rs`) verified the same event-ref history several
+times per snapshot: in stream discovery, again in the reader for the own ref and for its mirror, and once more for
+`machineRefShared`. `walk::WalkMemo` (`walk.rs`) now keeps the result of a full-history verified walk for the
+duration of one `status` call, keyed by repository, tip, machine and scope. Only successful walks are kept, so a walk
+that fails runs again and fails the same way; walks that carry coverage or certified stops are never memoised. The
+`status` output is unchanged for `wiring/events.rs`, `wiring/session_write_publish.rs` and
+`wiring/doctor/event_store.rs`. Owning proof: `reader_review_regressions.rs`,
+`a_status_snapshot_verifies_each_event_ref_history_once` (counts verified walks, not time; it says why no existing
+test proves it).
 
-`event-store-open-root` (4.1 s): the cost is `diagnostics::facts` inside `build_context`, again in the event-store
-crate. Nothing in `apps/fgos/src/wiring/doctor/` can lower it except skipping the second `facts` call, which already
-happens when the remote is `origin`.
+Bisect, as walk counts (fixture: one own ref and its mirror at the same tip), measured by the proof test with the
+memo switched off and on:
 
-## Estimate per row
+| stage of `status` | verified walks before | after |
+|-------------------|----------------------|-------|
+| total for one tip | 5 | 1 |
+
+I did not time the stages on the real store: this sandbox cannot run the activated release and the main checkout's
+store was not read, so there are **no wall-clock bisect timings**. The per-stage split above the total is not
+measured either. A walk costs in proportion to history, so the walk part should fall by about the same ratio; the
+lead's re-measure gives the real figure.
+
+`diagnostics::facts` (`event-store-open-root`, 4.1 s) does not walk refs (Git floor probes, config and remote
+reads), so it does not share this repeated walk; nothing was changed there and its cost remains.
+
+## Estimate per row (estimate, not a measurement)
 
 | row | before | estimate after | basis |
 |-----|--------|----------------|-------|
-| event-store-machine-id | 22.8 s | 22.8 s | unchanged: needs `diagnostics.rs` |
-| delivered-not-on-trunk | 5.9 s | under 0.5 s | one Git run instead of one per item; the work view stays shared with other rows |
-| event-store-open-root | 4.1 s | 4.1 s | unchanged: needs `diagnostics::facts` |
+| event-store-machine-id | 22.8 s | about 5-8 s | repeated walks cut to one; non-walk work in `status` unchanged |
+| delivered-not-on-trunk | 5.9 s | under 0.5 s | one Git run instead of one per item |
+| event-store-open-root | 4.1 s | 4.1 s | `facts` runs Git probes, no ref walk |
 | all other rows | about 18 s | about 18 s | not touched |
 
-Estimated wall about 45 s, so the 12 s goal is **not** reached. The next causes for the owner, in order:
-the event-store status snapshot (22.8 s, about 50 % of the remainder), the context facts (4.1 s) and
-`git-repository-config` (3.1 s). Reaching 12 s needs the status work in the event-store crate; this is debt-ok
-(criterion 8) and the goal is unchanged.
+Estimated wall about 28-31 s: the 12 s goal is **not** reached. Next causes, in order: the other rows (about 18 s,
+led by `git-repository-config` 3.1 s), `event-store-open-root` (4.1 s) and the non-walk part of `status`. This is
+debt-ok (criterion 8) and the goal is unchanged.
 
 ## Verify
 
-`npm test -- test/setup/checks.test.mjs`: 19 pass. `cargo test -p fgos doctor`: 198 pass, 7 fail, all seven in
-`wiring::doctor::confinement` (stranded-store and dead-process-home rows); no Rust file was changed, so these are
-not caused by this change (the sandbox here cannot run the real confinement); the lead's gate run should confirm.
+`cargo test -p fgos-event-store`: all pass, including the new proof (it fails with 5 walks when the memo is off).
+`npm test -- test/setup/checks.test.mjs`: 19 pass (previous unit). `cargo test -p fgos doctor`: 198 pass, 7 fail, the
+same seven in `wiring::doctor::confinement` (stranded-store and dead-process-home rows) as before this change; they
+exercise confinement, not event-store status, and the sandbox cannot run the real confinement. I did not run them at
+origin/main; the lead's gate run should confirm.

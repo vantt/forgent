@@ -72,6 +72,8 @@ pub fn status(
     machine: &str,
     remote: &str,
 ) -> Result<Value, Error> {
+    // Discovery, the stream read and the mirror check verify the same refs.
+    let _walks = crate::walk::WalkMemo::begin();
     let identity = match fs::symlink_metadata(layout.store()) {
         Ok(_) => Some(crate::identity::StoreIdentity::open(layout, machine)?),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
