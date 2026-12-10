@@ -6,7 +6,7 @@
       "code": "stale-base-version",
       "category": "conflict",
       "verbs": ["set", "link", "import", "claim"],
-      "when": "The caller's baseVersion does not match the item or artifact's current event sequence in the fold.",
+      "when": "The caller's baseVersion is not the idempotency key of the last event the fold accepted on the item or artifact (empty before its first).",
       "carries": ["expected", "actual"]
     },
     {

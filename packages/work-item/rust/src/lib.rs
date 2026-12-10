@@ -17,8 +17,8 @@ pub use model::stage::StageDecl;
 
 /// The Event Store stream of work-item events, as the crate needs it.
 pub trait ItemLog {
-    /// Append one event; returns its sequence in the stream.
-    fn append(&self, event: &Event) -> Result<u64, Refusal>;
+    /// Append one event. The caller reads the stream again to learn whether the fold accepted it.
+    fn append(&self, event: &Event) -> Result<(), Refusal>;
     /// Every event after `sequence` (exclusive), in order, with its sequence.
     fn read_since(&self, sequence: u64) -> Result<Vec<(u64, Event)>, Refusal>;
 }

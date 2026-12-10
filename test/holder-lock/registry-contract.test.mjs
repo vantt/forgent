@@ -291,3 +291,12 @@ test('the session-rotation mutex is a repo leaf at rank 80 owned by the session 
   assert.deepEqual(validate(row, schema.$defs.lock, schema), []);
   assert.match(registry.ranks['80'].note, /\bsession-rotation\b/);
 });
+
+test('the work-item record lock is a repo mutex ranked below event-append, which runs inside it', () => {
+  const row = registry.locks.find((lock) => lock.name === 'work-item-record');
+  assert.deepEqual({ kind: row.kind, scope: row.scope, rank: row.rank, owner: row.owner, v3Path: row.v3Path },
+    { kind: 'mutex', scope: 'repo', rank: 65, owner: 'work-item', v3Path: '<fgosDir>/locks/work-item-record.lock' });
+  const append = registry.locks.find((lock) => lock.name === 'event-append');
+  assert.ok(row.rank < append.rank, 'the event append is taken inside the record write');
+  assert.ok(registry.ranks['65'].kinds.includes('mutex'));
+});

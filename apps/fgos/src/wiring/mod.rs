@@ -6,6 +6,9 @@ pub mod authority;
 pub mod authority_git;
 pub mod authority_model_dir;
 pub mod authority_score;
+#[allow(dead_code)]
+pub mod backlog_door;
+pub mod backlog_host;
 pub mod broad_root;
 pub mod can_i;
 pub mod context_engine;
@@ -56,7 +59,6 @@ pub mod migrate;
 pub mod observe_declarations;
 pub mod observe_query;
 pub mod observe_sources;
-#[allow(dead_code)]
 pub mod portfolio;
 pub mod questions;
 #[cfg(unix)]

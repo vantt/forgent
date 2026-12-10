@@ -83,7 +83,7 @@
         "mergedInto": { "$ref": "#/$defs/itemId" }
       }
     },
-    "baseVersion": { "type": "integer", "minimum": 0 },
+    "baseVersion": { "type": "string", "description": "The idempotency key of the last accepted event on the target when the writer read it; empty before the first." },
     "origin": {
       "type": "object",
       "additionalProperties": false,

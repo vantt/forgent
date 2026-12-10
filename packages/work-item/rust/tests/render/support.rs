@@ -20,7 +20,7 @@ pub fn envelope(key: &str) -> Envelope {
             author: None,
             commit: None,
         },
-        base_version: 0,
+        base_version: String::new(),
         idempotency_key: key.into(),
         at: "2026-12-10T00:00:00Z".into(),
     }

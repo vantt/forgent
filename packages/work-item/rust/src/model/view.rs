@@ -1,21 +1,22 @@
-//! The fold: events -> view state. Deterministic and total: an accepted event never fails to apply, so a view
-//! rebuilt from zero equals one folded incrementally (`read_since` the last sequence).
+//! The fold: events -> view state. Deterministic and total: an accepted event never fails to apply. A reader folds
+//! the whole stream on every read; a position in the stream is no identity, only the order the fold applies in.
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::event::{Event, Links};
 use super::item::{Artifact, Claim, Item};
 use super::refusal::{code, Refusal};
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct View {
     pub items: BTreeMap<String, Item>,
     pub artifacts: BTreeMap<String, Artifact>,
-    /// Target -> sequence of the last event that touched it: the base version a writer must present.
-    pub versions: BTreeMap<String, u64>,
+    /// Target -> idempotency key of the last accepted event on it: the base version a writer must present. A
+    /// target with no accepted event has none (the empty version).
+    pub versions: BTreeMap<String, String>,
     /// Target -> idempotency keys already recorded.
     pub keys: BTreeMap<String, BTreeSet<String>>,
     /// Sequence of the last event applied.
@@ -32,8 +33,36 @@ impl View {
         view
     }
 
-    pub fn version(&self, target: &str) -> u64 {
-        self.versions.get(target).copied().unwrap_or(0)
+    /// The fold of a stream the store ordered across machines: an event whose base version is not its target's
+    /// version at that point, or whose key the target already recorded, lost a race with an earlier event and is
+    /// dropped, so every machine converges on one winner. The stream is folded whole on every read: a position in
+    /// it is not an identity, since an event fetched later can sort before events already read.
+    pub fn fold_converging<I: IntoIterator<Item = (u64, Event)>>(events: I) -> Self {
+        let mut view = Self::default();
+        for (sequence, event) in events {
+            view.apply_converging(sequence, &event);
+        }
+        view
+    }
+
+    /// Applies `event` unless it lost a race (see [`Self::fold_converging`]); answers whether it was applied.
+    pub fn apply_converging(&mut self, sequence: u64, event: &Event) -> bool {
+        let target = event.target();
+        let envelope = event.envelope();
+        if envelope.base_version != self.version(target)
+            || self.key_seen(target, &envelope.idempotency_key)
+        {
+            self.sequence = self.sequence.max(sequence);
+            return false;
+        }
+        let before = self.version(target).to_owned();
+        self.apply(sequence, event);
+        self.version(target) != before
+    }
+
+    /// The target's version: the key of the last accepted event on it, empty before the first.
+    pub fn version(&self, target: &str) -> &str {
+        self.versions.get(target).map_or("", String::as_str)
     }
 
     pub fn key_seen(&self, target: &str, key: &str) -> bool {
@@ -74,11 +103,11 @@ impl View {
         };
         if touched {
             let target = event.target().to_string();
-            self.versions.insert(target.clone(), sequence);
-            self.keys
-                .entry(target)
-                .or_default()
-                .insert(event.envelope().idempotency_key.clone());
+            // A version is the key of the last accepted event on the target, never a count or a position: an event
+            // written on top of one that lost the race names a version that is never reached, so it is dropped too.
+            let key = event.envelope().idempotency_key.clone();
+            self.versions.insert(target.clone(), key.clone());
+            self.keys.entry(target).or_default().insert(key);
         }
     }
 

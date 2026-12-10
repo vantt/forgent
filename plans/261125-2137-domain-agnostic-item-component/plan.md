@@ -65,6 +65,17 @@ footprint:
   - test/event-store/verbs.test.mjs
   - test/intake/discovery.test.mjs
   - src/intake/discovery.mjs
+  - packages/event-store/contracts/consumers.v1.json
+  - packages/host-runtime/contracts/command-routes.json
+  - packages/host-runtime/contracts/command-route-annotations.json
+  - packages/host-runtime/rust/src/catalog.rs
+  - test/rust-host/command-routes.test.mjs
+  - test/rust-host/fixtures/store-declaration-vectors.json
+  - packages/holder-lock/contracts/lock-registry.v1.json
+  - test/holder-lock/registry-contract.test.mjs
+  - packages/agent-context-engine/rust/src/store.rs
+  - packages/agent-context-engine/rust/tests/store.rs
+  - packages/holder-lock/contracts/lock-registry.schema.v1.json
 base: 77f620ae5125a9abd3c40a7b9f8218560fa8ce5a
 source:
   - plans/discussions/ds-3in4yb5thk-work-item-record/DISCUSSION.md
@@ -304,7 +315,7 @@ Numbers follow the discussion's exit block (3, 4, 5 moved to sets B and C).
 | 5 | [Core crate: facts, transitions, stages, mapping, checks, fold](phase-05-core-crate.md) | 4 | packages/work-item/rust/src/lib.rs, packages/work-item/rust/src/model/**, packages/work-item/rust/Cargo.toml, packages/work-item/rust/tests/model/**, Cargo.toml, Cargo.lock | 5 | done |
 | 6 | [Queries over the view](phase-06-queries.md) | 5 | packages/work-item/rust/src/query/**, packages/work-item/rust/tests/query/**, packages/work-item/rust/benches/** | 6 | done |
 | 7 | [Render and reverse-load diff](phase-07-render-and-diff.md) | 5 | packages/work-item/rust/src/render/**, packages/work-item/rust/tests/render/** | 6 | done |
-| 8 | [The grown fgos backlog door](phase-08-backlog-door.md) | 6, 7 | apps/fgos/**, packages/host-runtime/contracts/command-manifest.json, packages/supervision/rust/src/pending.rs | 7 | ready |
+| 8 | [The grown fgos backlog door](phase-08-backlog-door.md) | 6, 7 | apps/fgos/**, packages/host-runtime/contracts/command-manifest.json, packages/supervision/rust/src/pending.rs, `packages/event-store/contracts/consumers.v1.json`, `packages/host-runtime/contracts/command-routes.json`, `packages/host-runtime/contracts/command-route-annotations.json`, `packages/host-runtime/rust/src/catalog.rs`, `test/rust-host/command-routes.test.mjs`, `test/rust-host/fixtures/store-declaration-vectors.json`, `packages/holder-lock/contracts/lock-registry.v1.json`, `test/holder-lock/registry-contract.test.mjs`, `packages/agent-context-engine/rust/src/store.rs`, `packages/agent-context-engine/rust/tests/store.rs`, `packages/holder-lock/contracts/lock-registry.schema.v1.json` | 7 | ready |
 | 9 | [Checkpoint render, pending rows and reverse load at land](phase-09-land-render-and-reverse-load.md) | 8 | packages/supervision/rust/src/land.rs, packages/supervision/rust/tests/land.rs, apps/fgos/src/wiring/session_write_publish.rs, apps/fgos/tests/session_write_publish.rs, packages/convention/contracts/** | 8 | ready |
 | 10 | [Retire Work's item authority and goal verbs](phase-10-retire-work-authority.md) | 8 | src/state/**, src/cli/command-registry.mjs, bin/fgos.mjs, test/state/**, test/cli/**, test/e2e/**, test/node-files-baseline.txt, core/skills/_shared/owner-communication.md, changelog.d/261205-work-goal-and-item-verbs-retired.md, `test/event-store/verbs.test.mjs`, `test/intake/discovery.test.mjs`, `src/intake/discovery.mjs` | 8 | ready |
 | 11 | [Heads record their own facts](phase-11-holders-record-facts.md) | 8, 17 | core/skills/**, domains/coding/skills/**, core/instructions/writes-to-main.md, AGENTS.md, .fgos/instructions/**, packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/**, src/session-host/head-grants.mjs, test/session-host/**, .agents/skills/**, plugins/fgOS/skills/**, .claude/skills/** | 11 | ready |

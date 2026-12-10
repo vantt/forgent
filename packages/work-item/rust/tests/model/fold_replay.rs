@@ -9,13 +9,19 @@ fn stream() -> Vec<(u64, fgos_work_item::Event)> {
     sequenced(vec![
         created("p-aaaaaaaa", "backlog"),
         created("p-bbbbbbbb", "backlog"),
-        status_set("p-aaaaaaaa", "todo", 1, "k1"),
-        link("p-bbbbbbbb", "dependsOn", "p-aaaaaaaa", 2, "k2"),
+        status_set("p-aaaaaaaa", "todo", "create-p-aaaaaaaa", "k1"),
+        link(
+            "p-bbbbbbbb",
+            "dependsOn",
+            "p-aaaaaaaa",
+            "create-p-bbbbbbbb",
+            "k2",
+        ),
         artifact_status("plan:alpha", "ready", "k3"),
         claim("plan:alpha", "k4"),
         artifact_status("plan:alpha", "running", "k5"),
         release("plan:alpha", "k6"),
-        status_set("p-aaaaaaaa", "paused", 3, "k7"),
+        status_set("p-aaaaaaaa", "paused", "k1", "k7"),
     ])
 }
 
@@ -31,7 +37,7 @@ fn imported(
         fields: fields.as_object().unwrap().clone().into_iter().collect(),
         blob_sha: blob.map(str::to_string),
         legacy_id: None,
-        envelope: envelope(0, key),
+        envelope: envelope("", key),
     })
 }
 
@@ -73,7 +79,7 @@ fn an_import_of_an_artifact_not_yet_in_the_view_keeps_its_blob_sha() {
         view.artifacts["plan:alpha"].imported_blob.as_deref(),
         Some(sha.as_str())
     );
-    assert_eq!(view.version("plan:alpha"), 1);
+    assert_eq!(view.version("plan:alpha"), "k1");
 }
 
 #[test]
@@ -111,8 +117,9 @@ fn fold_replay_skips_an_event_already_folded() {
 #[test]
 fn fold_replay_tracks_versions_keys_links_and_claims() {
     let view = View::fold(stream());
-    assert_eq!(view.version("p-aaaaaaaa"), 9);
-    assert_eq!(view.version("p-bbbbbbbb"), 4);
+    assert_eq!(view.version("p-aaaaaaaa"), "k7", "the last status-set");
+    assert_eq!(view.version("p-bbbbbbbb"), "k2", "the link");
+    assert_eq!(view.version("p-none"), "", "no event yet");
     assert!(view.key_seen("p-aaaaaaaa", "k1"));
     assert!(!view.key_seen("p-bbbbbbbb", "k1"));
     assert_eq!(
@@ -123,6 +130,51 @@ fn fold_replay_tracks_versions_keys_links_and_claims() {
     assert_eq!(plan.status.as_deref(), Some("running"));
     assert!(plan.claim.is_none(), "released");
     assert_eq!(view.sequence, 9);
+}
+
+#[test]
+fn a_converging_fold_drops_the_event_that_lost_a_race_and_ignores_stream_positions() {
+    let base = "create-p-aaaaaaaa";
+    let winner = status_set("p-aaaaaaaa", "todo", base, "k-win");
+    let loser = status_set("p-aaaaaaaa", "paused", base, "k-lose");
+    let replay = status_set("p-aaaaaaaa", "paused", "k-win", "k-win");
+    let events = vec![created("p-aaaaaaaa", "backlog"), winner, loser, replay];
+    let view = View::fold_converging(sequenced(events.clone()));
+    assert_eq!(
+        view.items["p-aaaaaaaa"].status, "todo",
+        "the first event on a base wins"
+    );
+    assert_eq!(
+        view.version("p-aaaaaaaa"),
+        "k-win",
+        "the loser and the replayed key do not move the version"
+    );
+    // The same events under other positions fold to the same view: a position is no identity.
+    let shifted: Vec<_> = events
+        .into_iter()
+        .enumerate()
+        .map(|(at, e)| (at as u64 * 10 + 7, e))
+        .collect();
+    let moved = View::fold_converging(shifted);
+    assert_eq!(
+        (&moved.items, &moved.versions, &moved.keys),
+        (&view.items, &view.versions, &view.keys)
+    );
+}
+
+#[test]
+fn a_dependent_of_a_dropped_event_is_dropped_too() {
+    // Machine 1 wrote A on the created item, then B on top of A; machine 2's R, on the same base and earlier, sorts
+    // first. R wins, A loses, and B (whose base is A) is dropped with it: a count would let B land on R.
+    let base = "create-p-aaaaaaaa";
+    let r = status_set("p-aaaaaaaa", "todo", base, "k-r");
+    let a = status_set("p-aaaaaaaa", "paused", base, "k-a");
+    let b = status_set("p-aaaaaaaa", "done", "k-a", "k-b");
+    let view = View::fold_converging(sequenced(vec![created("p-aaaaaaaa", "backlog"), r, a, b]));
+    let item = &view.items["p-aaaaaaaa"];
+    assert_eq!(item.status, "todo", "only R is accepted");
+    assert_eq!(view.version("p-aaaaaaaa"), "k-r");
+    assert!(!view.key_seen("p-aaaaaaaa", "k-a") && !view.key_seen("p-aaaaaaaa", "k-b"));
 }
 
 #[test]
@@ -139,7 +191,7 @@ fn fold_replay_nullable_facts_clear_only_when_null() {
     let set: fgos_work_item::Event = serde_json::from_value(json!({
         "kind": "work-item.status-set", "id": "p-aaaaaaaa", "status": "awaiting-human",
         "statusCategory": "in-progress", "waitingOn": "carol", "notBefore": null,
-        "writer": {"handle": "a", "machine": "m"}, "baseVersion": 1, "idempotencyKey": "w1",
+        "writer": {"handle": "a", "machine": "m"}, "baseVersion": "", "idempotencyKey": "w1",
         "at": "2026-12-10T00:00:00Z"
     }))
     .unwrap();

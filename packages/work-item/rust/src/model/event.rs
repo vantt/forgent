@@ -39,7 +39,8 @@ pub struct Writer {
 pub struct Envelope {
     pub writer: Writer,
     #[serde(rename = "baseVersion")]
-    pub base_version: u64,
+    /// The idempotency key of the last accepted event on the target when the writer read it; empty before the first.
+    pub base_version: String,
     #[serde(rename = "idempotencyKey")]
     pub idempotency_key: String,
     pub at: String,

@@ -8,8 +8,8 @@ use super::stage::check_ceiling;
 use super::view::View;
 use crate::Registry;
 
-/// The writer's base version must be the target's current event sequence in the fold.
-pub fn check_base_version(view: &View, target: &str, base_version: u64) -> Result<(), Refusal> {
+/// The writer's base version must be the key of the last event the fold accepted on the target.
+pub fn check_base_version(view: &View, target: &str, base_version: &str) -> Result<(), Refusal> {
     let actual = view.version(target);
     if actual == base_version {
         Ok(())

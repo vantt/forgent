@@ -24,6 +24,7 @@
 
 - `node --test test/architecture.test.mjs`: 85 pass, 1 fail (A4 boundary guard, `git-addon-unavailable: addon not shipped`), an environment limit (addon missing in this worktree), not caused by the model. Run in the earlier round; not re-run after the contract repoint.
 - `fgos authority render`, `fgos authority model|locate`, `npm run fgos:dev` and `scripts/doc-health.mjs`: refused by the sandbox gate or not run, so the two `locate` checks and the render diff check have NOT been run here.
+- Land-ready close step (regenerate chain): `node scripts/export-command-selectors.mjs`, `node scripts/git-one-door-scan.mjs --root . --write-census` and `cargo fmt --all` ran clean and changed no file (`git status --short` empty afterwards, so `mutation-census.v1.json` and the command selectors were already current). `fgos authority render` was refused (needs approval) and the host binary path (`FGOS_HOST_BIN`) could not be read, so the authority render did NOT run; the rendered docs are unverified against the model. `npm run build:skills` was not attempted (not allowed here).
 
 ## Deferred
 

@@ -5,7 +5,7 @@ use fgos_work_item::model::event::{
     LinkChange, StatusSet, Writer,
 };
 
-pub fn envelope(base: u64, key: &str) -> Envelope {
+pub fn envelope(base: &str, key: &str) -> Envelope {
     Envelope {
         writer: Writer {
             kind: Some("session".into()),
@@ -18,7 +18,7 @@ pub fn envelope(base: u64, key: &str) -> Envelope {
             author: None,
             commit: None,
         },
-        base_version: base,
+        base_version: base.into(),
         idempotency_key: key.into(),
         at: "2026-12-10T00:00:00Z".into(),
     }
@@ -52,11 +52,11 @@ pub fn created(id: &str, status: &str) -> Event {
         origin: None,
         created: "2026-12-10".into(),
         created_by: None,
-        envelope: envelope(0, &format!("create-{id}")),
+        envelope: envelope("", &format!("create-{id}")),
     }))
 }
 
-pub fn status_set(id: &str, status: &str, base: u64, key: &str) -> Event {
+pub fn status_set(id: &str, status: &str, base: &str, key: &str) -> Event {
     Event::StatusSet(StatusSet {
         id: id.into(),
         status: status.into(),
@@ -71,7 +71,7 @@ pub fn status_set(id: &str, status: &str, base: u64, key: &str) -> Event {
     })
 }
 
-pub fn link(id: &str, relation: &str, target: &str, base: u64, key: &str) -> Event {
+pub fn link(id: &str, relation: &str, target: &str, base: &str, key: &str) -> Event {
     Event::LinkAdded(LinkChange {
         id: id.into(),
         relation: relation.into(),
@@ -86,7 +86,7 @@ pub fn artifact_status(address: &str, status: &str, key: &str) -> Event {
         status: status.into(),
         reason: None,
         lifts: None,
-        envelope: envelope(0, key),
+        envelope: envelope("", key),
     })
 }
 
@@ -97,7 +97,7 @@ pub fn claim(address: &str, key: &str) -> Event {
         host: "machine-1".into(),
         base: None,
         claim_ref: None,
-        envelope: envelope(0, key),
+        envelope: envelope("", key),
     })
 }
 
@@ -107,7 +107,7 @@ pub fn release(address: &str, key: &str) -> Event {
         holder: "lead".into(),
         host: "machine-1".into(),
         reason: None,
-        envelope: envelope(0, key),
+        envelope: envelope("", key),
     })
 }
 
