@@ -1,7 +1,6 @@
 # Phase 3: Layer b/c in the domain registry; statusLabels retired
-Parked: same as phase 2: the branch is 107 commits behind main and the land refuses it with wal-record-too-large until trunk is merged and `land.regenerate` runs (fixed by plans/261209-0854-land-and-disk-reliability phases 1-2); supervisor holds every land of this plan until that fix is activated in an rc (event 24df42cfc7dc0ef0); lifts: lead:SUPERVISOR
 
-Status: ready. Capability: code:implement. Decisions: D9, D13, D19, §6 3.2, 3.5, 3.8 (mapping in `domain-registry-loader`, row 43; `statusLabels` retired with every caller in one change).
+Status: done. Capability: code:implement. Decisions: D9, D13, D19, §6 3.2, 3.5, 3.8 (mapping in `domain-registry-loader`, row 43; `statusLabels` retired with every caller in one change).
 
 ## Inputs
 - `plans/discussions/ds-3in4yb5thk-work-item-record/DISCUSSION.md` §6 "Thiết kế status" 3.1-3.8 and plan.md "Layer b of coding".
