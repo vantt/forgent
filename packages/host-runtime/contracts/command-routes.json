@@ -126,7 +126,7 @@
   "backlog": {
     "selector": "backlog",
     "route_kind": "native",
-    "operation_id": "backlog.add",
+    "operation_id": "backlog.read",
     "owner_path": "apps/fgos",
     "compatibility_tests": [
       "test/rust-host/command-routes.test.mjs"
@@ -191,6 +191,7 @@
     },
     "store": "open",
     "mutates_store": [
+      "add",
       "set",
       "link",
       "import"

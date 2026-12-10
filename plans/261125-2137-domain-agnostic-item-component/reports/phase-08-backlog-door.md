@@ -164,3 +164,30 @@ production caller. Blast radius of what changed: low.
   two JSON files from it, and update `test/rust-host/command-routes.test.mjs:167-171` (backlog flags expectation, now six verbs).
 - Not run: the real binary (`fgos backlog show/query` against a live store); only the parser and the door are tested.
 - Docs `docs/platform/supervision/spec.md` still describes `add` as a landing commit (outside scope).
+
+## Unit 5: read and write operations, registry and generated routes
+
+- The catalog now has `backlog.read` (Read, Safe, policy `backlog.read`; serves `show`, `query`) and `backlog.write` (Write; serves `add`, `set`,
+  `link`, `import`), replacing `backlog.add` (catalog 58 -> 59). Same split as questions: `portfolio.rs` has `READ_/WRITE_OPERATION_ID`,
+  `READ_/WRITE_DESCRIPTOR` and `operation_for(sub)`; `BacklogAddProvider::for_descriptor` is registered once per descriptor in `main.rs`;
+  the route's operation is `backlog.read` and `native_operation_id` maps a write verb to `backlog.write` (as `questions` does); the stdin check
+  keys on `backlog.write`. The old `ADD_OPERATION_ID`/`ADD_DESCRIPTOR` are deleted.
+- `command-registry.mjs` backlog entry: six sub-verbs with parameters and examples, `store: 'open'`, `mutatesStore: ['set','link','import']`,
+  `externalEffect: false`, new guide (no commit/push). `command-route-annotations.json` names `backlog.read`; `command-routes.json` and
+  `command-manifest.json` regenerated with `node scripts/export-command-selectors.mjs`; `--check` passes.
+- `test/rust-host/command-routes.test.mjs`: the backlog test asserts the operation, all six verbs' flags, `store` and `mutates_store`.
+- The earlier uncommitted files (work-item contracts/model, event-store consumers, authority contracts, package.json, architecture-map) left as they were.
+
+### Test results (unit 5)
+
+- `cargo test -p fgos --test backlog_door --test backlog_add`: 11 and 17 passed (there is no `routing` test target; `cargo test -p fgos --bin fgos routing`: 41 passed).
+  `cargo test -p fgos-host-runtime`, `-p fgos-work-item`, `-p fgos-event-store`: all passed.
+- `node scripts/export-command-selectors.mjs --check`: passes.
+- `node scripts/run-tests.mjs test/rust-host/command-routes.test.mjs test/cli/fgos-manifest.test.mjs`: 33 of 34 pass. **Failing:** `every shape list has
+  vector rows on its true and its false side` (backlog `mutatesStore` has no rows). Cause: `test/rust-host/fixtures/store-declaration-vectors.json`
+  (outside this unit's scope) needs rows for verb `backlog`: `set`, `link`, `import` with `"mutates":true`, and `add`, `show`, `query` with
+  `"mutates":false` (`landsWork`/`eventStoreChild` false), argv e.g. `["set","p-1","--status","ready"]`. Both the Node and the Rust reader use this fixture.
+- Open point: `add` writes an event too but is not in `mutatesStore` (unit 4's choice, kept); the disconnected-worktree guard lets `add` through.
+- Not run: the real binary against a live store.
+
+Unit 5b: backlog add joins mutates_store (add, set, link, import) in src/cli/command-registry.mjs; routes regenerated; command-routes test and store-declaration-vectors.json updated (add/set/link/import mutate, show/query do not). Passing: command-routes, fgos-manifest, export-command-selectors --check, backlog_door, backlog_add, host-runtime, work-item, event-store. The named routing cargo test target does not exist in package fgos (skipped).

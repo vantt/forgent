@@ -1277,26 +1277,56 @@ pub fn check_portfolio(
 // ---------------------------------------------------------------------------------------------
 // `fgos backlog add`: the one door a head opens its own backlog row through.
 
-pub const ADD_OPERATION_ID: &str = "backlog.add";
+pub const WRITE_OPERATION_ID: &str = "backlog.write";
+pub const READ_OPERATION_ID: &str = "backlog.read";
 
 /// The sub-commands `backlog` serves.
 pub const BACKLOG_SUBCOMMANDS: &[&str] = &["add", "set", "link", "show", "query", "import"];
 
-pub const ADD_DESCRIPTOR: ProviderDescriptor = ProviderDescriptor {
-    provider_id: Cow::Borrowed(ADD_OPERATION_ID),
-    operation_id: OperationId::from_static(ADD_OPERATION_ID),
-    component_class: Cow::Borrowed("supervision"),
-    mechanism: Cow::Borrowed("builtin"),
-    lifecycle: ProviderLifecycle::Singleton,
-    request_contract: ContractRef::from_static("backlog.add.request", "1.0.0"),
-    outcome_contract: ContractRef::from_static("backlog.add.outcome", "1.0.0"),
-    allowed_hosts: &["cli"],
-    allowed_modes: &["sync"],
-    capabilities: &[],
-    replacement: None,
-    concurrency: None,
-    health: None,
-};
+/// The sub-commands that only read; the others write, and only a write needs write authority.
+const READ_SUBCOMMANDS: &[&str] = &["show", "query"];
+
+/// The operation a call of `sub` runs.
+pub fn operation_for(sub: &str) -> &'static str {
+    if READ_SUBCOMMANDS.contains(&sub) {
+        READ_OPERATION_ID
+    } else {
+        WRITE_OPERATION_ID
+    }
+}
+
+const fn backlog_descriptor(
+    operation_id: &'static str,
+    request: &'static str,
+    outcome: &'static str,
+) -> ProviderDescriptor {
+    ProviderDescriptor {
+        provider_id: Cow::Borrowed(operation_id),
+        operation_id: OperationId::from_static(operation_id),
+        component_class: Cow::Borrowed("supervision"),
+        mechanism: Cow::Borrowed("builtin"),
+        lifecycle: ProviderLifecycle::Singleton,
+        request_contract: ContractRef::from_static(request, "1.0.0"),
+        outcome_contract: ContractRef::from_static(outcome, "1.0.0"),
+        allowed_hosts: &["cli"],
+        allowed_modes: &["sync"],
+        capabilities: &[],
+        replacement: None,
+        concurrency: None,
+        health: None,
+    }
+}
+
+pub const READ_DESCRIPTOR: ProviderDescriptor = backlog_descriptor(
+    READ_OPERATION_ID,
+    "backlog.read.request",
+    "backlog.read.outcome",
+);
+pub const WRITE_DESCRIPTOR: ProviderDescriptor = backlog_descriptor(
+    WRITE_OPERATION_ID,
+    "backlog.write.request",
+    "backlog.write.outcome",
+);
 
 /// Longest title, in characters.
 const TITLE_MAX_CHARS: usize = 200;
@@ -1996,9 +2026,9 @@ pub type DoorRunner =
     dyn Fn(&Path, &DoorCall, &AddCaller) -> Result<serde_json::Value, AddRefusal> + Send + Sync;
 
 impl BacklogAddProvider {
-    pub fn new(env: BacklogAddEnv) -> Self {
+    pub fn for_descriptor(descriptor: ProviderDescriptor, env: BacklogAddEnv) -> Self {
         Self {
-            descriptor: ADD_DESCRIPTOR,
+            descriptor,
             env,
             door: None,
         }
@@ -2024,7 +2054,7 @@ impl OperationProvider for BacklogAddProvider {
         events: &'a dyn EventSink,
     ) -> Pin<Box<dyn Future<Output = Result<ProviderOutcome, ProviderError>> + Send + 'a>> {
         Box::pin(async move {
-            events.record_event(&format!("{ADD_OPERATION_ID}.invoked"));
+            events.record_event(&format!("{}.invoked", self.descriptor.operation_id));
             let request = request
                 .input
                 .downcast_ref::<BacklogAddRequest>()

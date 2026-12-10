@@ -1,10 +1,10 @@
 //! The item record and the artifact record as the fold builds them.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use super::event::{Links, Origin};
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Item {
     pub id: String,
     pub title: String,
@@ -51,7 +51,7 @@ impl Item {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Claim {
     pub holder: String,
     pub host: String,
@@ -59,7 +59,7 @@ pub struct Claim {
     pub claim_ref: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Artifact {
     pub address: String,
     pub status: Option<String>,

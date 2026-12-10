@@ -34,6 +34,10 @@
     {
       "id": "questions",
       "contractFile": "packages/questions/contracts/question-event-streams.v1.json"
+    },
+    {
+      "id": "work-item",
+      "contractFile": "packages/work-item/contracts/work-item-event-streams.v1.json"
     }
   ]
 }
