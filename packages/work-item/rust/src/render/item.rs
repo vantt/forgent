@@ -2,6 +2,8 @@
 
 use std::collections::BTreeMap;
 
+use fgos_yaml_doc::{write_frontmatter, Value as YamlValue};
+
 use super::blob::blob_sha;
 use super::frontmatter::{emit_entry, entries, patch_front, split, Field, ParseError};
 use crate::model::item::Item;
@@ -145,7 +147,35 @@ pub struct RenderedItem {
 /// The item file: rendered frontmatter, then `prose` byte for byte (what follows the closing fence of the
 /// file today, see [`prose_of`]). `unknown-item` for an id the view does not hold.
 pub fn render_item(view: &View, id: &str, prose: &str) -> Result<RenderedItem, Refusal> {
-    render_item_over(view, id, &format!("---\n---\n{prose}"))
+    let item = view
+        .items
+        .get(id)
+        .ok_or_else(|| Refusal::new(code::UNKNOWN_ITEM).with("id", id))?;
+    Ok(render_new(item, prose))
+}
+
+/// A new item file: the frontmatter block written by `fgos-yaml-doc`, so its quoting is the crate's, then
+/// `prose` byte for byte.
+fn render_new(item: &Item, prose: &str) -> RenderedItem {
+    let fields = item_fields(item);
+    let meta: Vec<(String, YamlValue)> = ITEM_KEYS
+        .iter()
+        .filter_map(|key| {
+            let value = match fields.get(*key)? {
+                Field::Str(s) | Field::Raw(s) => YamlValue::Str(s.clone()),
+                Field::Int(i) => YamlValue::Int(*i),
+                Field::Bool(b) => YamlValue::Bool(*b),
+                Field::List(items) => {
+                    YamlValue::Seq(items.iter().cloned().map(YamlValue::Str).collect())
+                }
+            };
+            Some((key.to_string(), value))
+        })
+        .collect();
+    let text = write_frontmatter(meta, prose, "item.md")
+        .expect("item fields are strings, integers, booleans and lists of strings");
+    let blob_sha = blob_sha(&text);
+    RenderedItem { text, blob_sha }
 }
 
 /// The item file patched from the file `text` already is: each rendered key is set to the view's value (a
@@ -159,10 +189,10 @@ pub fn render_item_over(view: &View, id: &str, text: &str) -> Result<RenderedIte
         .items
         .get(id)
         .ok_or_else(|| Refusal::new(code::UNKNOWN_ITEM).with("id", id))?;
-    let (head, front, close, body) = match split(text) {
-        Some(p) => (p.head, p.front, p.close, p.body),
-        None => ("---\n", "", "---\n", text),
+    let Some(parts) = split(text) else {
+        return Ok(render_new(item, text));
     };
+    let (head, front, close, body) = (parts.head, parts.front, parts.close, parts.body);
     let wanted = item_fields(item);
     let present = entries(front);
     let edits: Vec<(&str, Option<&Field>)> = ITEM_KEYS
