@@ -22,9 +22,9 @@ import { assertHeadArgs, checkRequest, headRoleOf, lineageDirOf, resolveOrphan, 
 import { HeadPlanError, discussionBranchOf, discussionOfHead, isPlanHeadName, planOfHead, taskOfHead } from './head-plan.mjs';
 import { listHeads } from './head-list.mjs';
 import { stopHeadSession } from './head-stop.mjs';
-import { activeReleaseEntry, envForRelease, spawnDetachedCli } from '../util/spawn-detached-fgos.mjs';
+import { activeReleaseEntry, envForRelease, spawnDetachedCli } from '../native/spawn-detached-fgos.mjs';
 import { judge, observe, selfRecord } from '../native/process-identity.mjs';
-import { fgosDirFromRoot } from '../util/fgos-file-registry.mjs';
+import { fgosDirFromRoot } from '../convention/fgos-file-registry.mjs';
 import { assignmentDir, readStoredUnitSummary, unitRunFacts } from '../native/execution-door.mjs';
 import { installOnce, nativeDoor, replaceDurably } from '../native/door.mjs';
 import { MAX_TEXT, NO_ROTATION_REASON, ROTATION_ID_PATTERN, fail, incident, readJson, recordStopTrace, rotationHolds, writeJson } from '../session-rotation/rotate.mjs';

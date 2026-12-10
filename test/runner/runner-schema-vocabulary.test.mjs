@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { parseYaml } from '../../src/util/yaml.mjs';
+import { parseYaml } from '../../src/config/yaml.mjs';
 import { RIGOR_VALUES } from '../../src/runner/rigor.mjs';
 import { RUN_TIMEOUT_MAX_MS } from '../../src/runner/dispatch/run-timeout.mjs';
 

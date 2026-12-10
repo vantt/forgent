@@ -7,7 +7,6 @@
   provider: host-surface
   consumers:
     - runner
-    - execution-core
     - packaging-distribution
   path: packages/host-runtime/contracts/exit-codes.v1.json
   evidence:
@@ -23,7 +22,6 @@
   provider: work-item
   consumers:
     - runner
-    - workflow
     - host-surface
     - execution-core
   evidence:
@@ -55,7 +53,6 @@
   consumers:
     - host-surface
     - runner
-    - questions
   evidence:
     - docs/platform/work-state/spec.md
     - src/state/
@@ -166,7 +163,6 @@
   meaning: "dispatch ↔ executor adapter: `confinement-authority.v1`: nhãn registry chỉ có trong tài liệu, không phải version stamp trong code; một cửa runtime duy nhất `prepareConfinementForLaunch(request)` trước khi run supervisor chạy agent; chuẩn hóa `confinement-policy.v1`, compile `confinement-plan.v1`, đối chiếu năng lực backend driver (`bwrap` v1 với 8 falsification probes), fail-closed cho `required`, cấm bypass thiếu full confinement, và phát `confinement-attestation.v1` bền"
   provider: agent-confinement
   consumers:
-    - dispatch-transport
     - execution-core
   path: docs/platform/agent-confinement/contracts/confinement-authority-v1.md
   evidence:
@@ -183,11 +179,7 @@
   provider: workflow
   consumers:
     - workflow
-    - execution-core
     - runner
-    - coding-domain
-    - domain-components
-    - group-thinking
     - host-surface
   path: docs/platform/agent-coordination/contracts/workflow-stage-operation.md
   evidence:
@@ -204,11 +196,9 @@
   meaning: "Assignment repository ↔ Dispatch Control Plane: `Assignment`: immutable persisted request được đọc lại qua attempts/recovery; payload hiện không có contract/schema version field (chỉ có policy/normalizer stamps). DispatchPlan không có id riêng và tiếp tục được chở trong `assignment-run.v2`"
   provider: run-result
   consumers:
-    - dispatch-transport
     - execution-core
     - run-result
     - runner
-    - coding-domain
     - host-surface
   path: docs/platform/agent-coordination/contracts/assignment-run-runresult.md
   evidence:
@@ -591,10 +581,7 @@
   meaning: Prose contract unit-run-result.md under docs/platform/runner/contracts/.
   provider: run-result
   consumers:
-    - observe
     - runner
-    - work-item
-    - group-thinking
   path: docs/platform/runner/contracts/unit-run-result.md
   evidence: []
   status: live
@@ -1164,7 +1151,6 @@
   provider: observe
   consumers:
     - host-surface
-    - runner
     - execution-core
   path: packages/observe/contracts/observe-names.json
   evidence: []
@@ -1176,7 +1162,6 @@
   provider: observe
   consumers:
     - host-surface
-    - runner
     - execution-core
   path: packages/observe/contracts/observe.friction.v1.json
   evidence: []
@@ -1188,7 +1173,6 @@
   provider: observe
   consumers:
     - host-surface
-    - runner
     - execution-core
   path: packages/observe/contracts/observe.observation.v1.json
   evidence: []
@@ -1200,7 +1184,6 @@
   provider: observe
   consumers:
     - host-surface
-    - runner
     - execution-core
   path: packages/observe/contracts/observe.record.v2.json
   evidence: []
@@ -1279,9 +1262,6 @@
   provider: run-result
   consumers:
     - observe
-    - runner
-    - work-item
-    - group-thinking
   path: packages/run-result/contracts/run-result.read.v1.json
   evidence:
     - packages/run-result/contracts/fixtures/**
@@ -1294,8 +1274,6 @@
   consumers:
     - observe
     - runner
-    - work-item
-    - group-thinking
   path: packages/run-result/contracts/unit-summary.read.v3.json
   evidence:
     - packages/run-result/contracts/fixtures/**
@@ -1753,7 +1731,7 @@
     - src/state/domain-registry.mjs
     - src/runner/work-dispatch.mjs
   status: planned
-  reason: "proposal §7 Work Driver -> Domain Registry edge; workflow (T6) reads domains through the T0 door src/util/domain-dirs.mjs (src/workflow/loader.mjs, src/workflow/propose-classify.mjs), not this registry, so no consumer sits below the provider's tier; no dedicated live contract file yet"
+  reason: "proposal §7 Work Driver -> Domain Registry edge; workflow (T6) reads domains through the T0 door src/convention/domain-dirs.mjs (src/workflow/loader.mjs, src/workflow/propose-classify.mjs), not this registry, so no consumer sits below the provider's tier; no dedicated live contract file yet"
 - id: group-thinking/protocol-public-request
   canonical: group-thinking/protocol-public-request
   aliases: []
@@ -1791,7 +1769,6 @@
   provider: agent-context-engine
   consumers:
     - host-surface
-    - packaging-distribution
   path: packages/agent-context-engine/contracts/effective-rules.v1.json
   evidence: []
   status: live
@@ -1812,7 +1789,6 @@
   provider: agent-start-context
   consumers:
     - host-surface
-    - packaging-distribution
     - session-host
   path: packages/agent-start-context/contracts/start-request.v1.json
   evidence: []
@@ -1824,7 +1800,6 @@
   provider: agent-start-context
   consumers:
     - host-surface
-    - packaging-distribution
     - session-host
   path: packages/agent-start-context/contracts/start-context.v1.json
   evidence: []

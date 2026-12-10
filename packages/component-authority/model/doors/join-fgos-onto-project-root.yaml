@@ -6,9 +6,9 @@ patterns:
   - path\.join\((?!\s*(?:home|homeDir|os\.homedir\(\))\b)(?:[^()]|\([^()]*\))*['"]\.fgos/
   - "`[^`]*\\$\\{[^}]+\\}/\\.fgos\\b"
 allowed:
-  - path: src/util/fgos-file-registry.mjs
+  - path: src/convention/fgos-file-registry.mjs
     count: 1
-  - path: src/util/host-bin-path.mjs
+  - path: src/native/host-bin-path.mjs
     count: 2
     reason: "bootstrap: finds the activation before any door can load; the Git one-door scan needs the literal shim path"
   - path: src/setup/outside-labels.mjs

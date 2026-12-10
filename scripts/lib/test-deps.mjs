@@ -15,7 +15,7 @@ import { REPO_ROOT } from '../run-tests.mjs';
 import { ensureScriptAddon, inspectRepo } from './git-ports.mjs';
 import { replaceDurably } from '../../src/native/door.mjs';
 import { observe } from '../../src/native/process-identity.mjs';
-import { inspectEntries } from '../../src/util/git-paths.mjs';
+import { inspectEntries } from '../../src/git/git-paths.mjs';
 
 const JS_FILE = /\.(mjs|js|cjs)$/;
 const SKIP_DIRS = new Set(['node_modules', 'target', '.git', '.fgos']);

@@ -46,20 +46,22 @@ title="${3:-}"
 # from <project-root>.
 #
 # Any failure to answer the question at all -- no <project-root>, no
-# .fgos/installation/bin/fgos or bin/fgos.mjs there, node missing, CLI error --
+# fgos on PATH and no bin/fgos.mjs there, node missing, CLI error --
 # falls through to the same no-op. Fail-closed is the right direction for
 # decoration: a helper that cannot confirm the capability must not guess
 # that it is present.
 [ -n "$project_root" ] || exit 0
-if [ -x "$project_root/.fgos/installation/bin/fgos" ]; then
-  ( cd "$project_root" && "$project_root/.fgos/installation/bin/fgos" dispatch decide --for pane-labeling --json 2>/dev/null ) \
-    | grep -q '"mechanism" *: *"in-process"' || exit 0
-elif [ -f "$project_root/bin/fgos.mjs" ]; then
-  ( cd "$project_root" && node "$project_root/bin/fgos.mjs" dispatch decide --for pane-labeling --json 2>/dev/null ) \
-    | grep -q '"mechanism" *: *"in-process"' || exit 0
-else
-  exit 0
+can_label=0
+if command -v fgos >/dev/null 2>&1 \
+  && ( cd "$project_root" && fgos dispatch decide --for pane-labeling --json 2>/dev/null ) \
+    | grep -q '"mechanism" *: *"in-process"'; then
+  can_label=1
+elif [ -f "$project_root/bin/fgos.mjs" ] \
+  && ( cd "$project_root" && node "$project_root/bin/fgos.mjs" dispatch decide --for pane-labeling --json 2>/dev/null ) \
+    | grep -q '"mechanism" *: *"in-process"'; then
+  can_label=1
 fi
+[ "$can_label" = 1 ] || exit 0
 
 # herdr adapter -- today's only pane-labeling provider. Not in a
 # herdr-managed pane, or herdr unavailable: no-op.
@@ -75,11 +77,9 @@ command -v fgos >/dev/null 2>&1 || exit 0
 # shellcheck source=terminal-port.sh
 . "$(dirname "$0")/terminal-port.sh"
 
-# fgOS's own session id. FGOS_SESSION_ID first, else the
-# activated host's writer identity (`fgos identity`: its env/registry/pid
-# chain) -- dropped entirely if neither resolves.
-fg_ssid="${FGOS_SESSION_ID:-}"
-[ -n "$fg_ssid" ] || fg_ssid=$(fgos_writer_id "$project_root")
+# fgOS's own session id: the activated host's writer identity (`fgos identity`:
+# its env/registry/pid chain) -- dropped entirely when it does not resolve.
+fg_ssid=$(fgos_writer_id "$project_root")
 
 # The label is `<short id>: <title> | fg.ssid:<first 8>`: the port builds it from
 # these fields, so shell and Node share one format and one truncation rule. The

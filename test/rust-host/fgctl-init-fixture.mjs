@@ -10,8 +10,8 @@ import { spawnSync, execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import { globalConfigPath, projectConfigExists, writeGlobalConfig, writeProjectConfig } from '../helpers/config-fixture.mjs';
 import { waitForSealChildrenOf } from '../helpers/process-tmp-root.mjs';
-import { releaseBinaryPath } from '../../src/util/release-binary-path.mjs';
-import { releaseTargetForHost } from '../../src/util/release-targets.mjs';
+import { releaseBinaryPath } from '../../src/setup/release-binary-path.mjs';
+import { releaseTargetForHost } from '../../src/setup/release-targets.mjs';
 import { REPO_ROOT, buildRustDistribution, releaseOutputDir, computeArtifactDigest } from '../../scripts/build-rust-distribution.mjs';
 
 export const FGCTL_BIN = releaseBinaryPath(releaseOutputDir(), 'fgctl');

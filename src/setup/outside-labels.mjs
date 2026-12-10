@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 
-import { resolveHostBin } from '../util/host-bin.mjs';
+import { resolveHostBin } from '../native/host-bin.mjs';
 
 const CONTEXT_ENGINE_PREFIX = '\u001eFGOS-CONTEXT-ENGINE ';
 const CONTEXT_ENGINE_PROTOCOL = 1;

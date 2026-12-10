@@ -10,7 +10,7 @@ import { globalFgosDir, readMachineAccounts } from '../../config/facade.mjs';
 import { deriveLegacyInventory } from './llm-accounts.mjs';
 import { resolveHolderLiveness, selfRecord } from '../../native/process-identity.mjs';
 import { acquire, acquireSync, createLockScope, lockHolders, resolveLock, resolveLockRoot, runBorrowed } from '../../holder-lock/index.mjs';
-import { appendFaultRecord } from '../../util/capped-jsonl-log.mjs';
+import { appendFaultRecord } from '../../observe/capped-jsonl-log.mjs';
 
 export const PROVIDER_CAPACITY_STATE_CONTRACT = 'provider-capacity-state.v1';
 export const PROVIDER_CAPACITY_SELECTION_CONTRACT = 'provider-capacity-selection.v1';

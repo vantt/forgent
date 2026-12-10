@@ -17,7 +17,7 @@ import { fileURLToPath } from 'node:url';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { StoreError, withFaultClass } from '../../src/util/store-error.mjs';
 import { argvShape, recordInvocationFault, redactMessage, resolveFaultLogPath } from '../../src/observe/invocation-fault-log.mjs';
-import { appendFaultRecord, FAULT_LOG_MAX_BYTES } from '../../src/util/capped-jsonl-log.mjs';
+import { appendFaultRecord, FAULT_LOG_MAX_BYTES } from '../../src/observe/capped-jsonl-log.mjs';
 import { recordApprovePostSuccessFault } from '../../src/observe/approve-fault-log.mjs';
 import { spawnFgos } from '../helpers/cli-entry.mjs';
 

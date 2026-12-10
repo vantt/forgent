@@ -1,0 +1,1 @@
+- Changed: the door check now scans `plugins/` as well as the source roots, and a door `allowed` entry whose file is gone or no longer matches fails with the door and path; the terminal skill's `rename.sh` reads the session id from `fgos identity` instead of the `FGOS_SESSION_ID` variable.

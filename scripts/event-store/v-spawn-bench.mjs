@@ -6,7 +6,7 @@ import os from 'node:os';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { performance } from 'node:perf_hooks';
-import { resolveActiveHostBin } from '../../src/util/host-bin-path.mjs';
+import { resolveActiveHostBin } from '../../src/native/host-bin-path.mjs';
 import { inspectRepo } from '../lib/git-ports.mjs';
 import { sandboxGit } from '../lib/sandbox-git.mjs';
 
@@ -127,7 +127,7 @@ const dir=process.argv[1]; initStore(dir); for(const id of JSON.parse(process.ar
 // project with `fgctl init`, the project's own door. Nothing outside `root` is written: FGOS_STATE_ROOT is private.
 async function stageActivatedRelease({ checkout, root, env }) {
   const { buildRustDistribution, releaseOutputDir } = await import('../build-rust-distribution.mjs');
-  const { activationHostBin, installationDir } = await import('../../src/util/host-bin-path.mjs');
+  const { activationHostBin, installationDir } = await import('../../src/native/host-bin-path.mjs');
   // The release tree builder refuses an output inside the checkout, so the tree lives in a temp dir that is
   // removed once `fgctl init` has copied it into the fixture's store.
   const releaseDir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-bench-release-')), 'release');
