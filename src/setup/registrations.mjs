@@ -109,7 +109,7 @@ export function registerCheck({ id, check }) {
  * computes it, the rest reuse it, and a failure is remembered too, so a store that cannot be read is tried once.
  * A row called without a run (a test, a one-off) gets a private one and shares nothing.
  */
-export function createDoctorRun({ gitInspect } = {}) {
+export function createDoctorRun({ gitInspect = (root) => createGitInspect(gitPortOptions(root)) } = {}) {
   const facts = new Map();
   return {
     gitInspect,
@@ -898,7 +898,7 @@ registerCheck({
 // flagged, since the branch is often cleaned up after a genuine merge; so is
 // a branch whose every commit already has a patch-equivalent on trunk, which
 // carried its content in by some other route and is only a stale ref.
-function checkDeliveredNotOnTrunk(cwd, run) {
+function checkDeliveredNotOnTrunk(cwd, run = createDoctorRun()) {
   const mainCheckout = resolveMainCheckout(cwd);
   if (mainCheckout === null) {
     return { passed: true, message: 'not inside a git checkout — nothing to check' };
@@ -906,14 +906,14 @@ function checkDeliveredNotOnTrunk(cwd, run) {
   const view = doctorWorkView(mainCheckout, run) ?? foldEvents([]);
   // One for-each-ref names every local fgw/* branch. unmergedDeliveries resolves a branch per delivered item,
   // one git run each, and an item without a branch is skipped, so only items that have one are handed over.
-  const inspect = run.gitInspect?.(mainCheckout) ?? createGitInspect(gitPortOptions(mainCheckout));
+  const inspect = run.gitInspect(mainCheckout);
   const branches = new Set(inspect.listBranches({ prefix: 'refs/heads/fgw/' }));
   const work = Object.fromEntries(
     Object.entries(view?.work ?? {}).filter(([, item]) => branches.has(`refs/heads/fgw/${item.id}`)),
   );
   const stranded = Object.keys(work).length === 0
     ? {}
-    : unmergedDeliveries(mainCheckout, { ...view, work }, { trunk: detectTrunk(mainCheckout) });
+    : unmergedDeliveries(mainCheckout, { ...view, work }, { trunk: detectTrunk(mainCheckout), inspect });
   const entries = Object.entries(stranded);
   if (entries.length === 0) {
     return { passed: true, message: "every handed-over item's content is on the trunk" };

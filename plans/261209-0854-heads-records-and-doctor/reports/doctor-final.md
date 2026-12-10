@@ -13,7 +13,6 @@ Before: mean 51.5 s wall, 1.27 GB peak, `doctor-measure.md`. Goal: 12 s.
 to look for a branch that was not there. The verdict is unchanged: an item with no local branch was already skipped.
 The row stays: `fgw/<id>` branches still have live producers (`src/runner/worktree.mjs`,
 `packages/execution/checkout/src/work_create.rs`, the merge verbs), so retiring it was rejected.
-The doctor run now carries an optional `gitInspect` port so the proof can count Git runs.
 Owning proof: `test/setup/checks.test.mjs`, "the delivered-not-on-trunk check runs a bounded number of git commands
 however many work items there are"; the verdict tests do not see cost.
 
