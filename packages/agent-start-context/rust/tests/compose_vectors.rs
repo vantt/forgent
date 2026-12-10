@@ -111,6 +111,8 @@ fn every_golden_vector_gets_its_expected_context_or_refusal() {
                 personas: None,
                 contributors: Vec::new(),
                 budget_bytes: None,
+                tools: None,
+                twins: None,
             };
             StartRequest::from_json(&vector["request"])
                 .and_then(|request| compose(&request, &ports))
@@ -174,6 +176,7 @@ fn rule(id: &str, kind: &str, body: &str) -> Rule {
         kind: kind.into(),
         body: body.into(),
         when: BTreeMap::from([("sessionType".to_owned(), vec!["worker".to_owned()])]),
+        origin: None,
     }
 }
 
@@ -236,6 +239,8 @@ fn blocks_come_in_rule_then_payload_then_contributor_order_and_the_budget_drops_
         personas: None,
         contributors: vec![(row("handoff"), &live_ctx)],
         budget_bytes: None,
+        tools: None,
+        twins: None,
     };
     let all = compose(&request, &ports).unwrap();
     let ids: Vec<&str> = all.blocks.iter().map(|b| b.id.as_str()).collect();
@@ -251,6 +256,8 @@ fn blocks_come_in_rule_then_payload_then_contributor_order_and_the_budget_drops_
         personas: None,
         contributors: vec![(row("handoff"), &live_ctx)],
         budget_bytes: Some(budget),
+        tools: None,
+        twins: None,
     };
     let cut = compose(&request, &ports).unwrap();
     let ids: Vec<&str> = cut.blocks.iter().map(|b| b.id.as_str()).collect();
@@ -281,6 +288,8 @@ fn blocks_come_in_rule_then_payload_then_contributor_order_and_the_budget_drops_
         personas: None,
         contributors: Vec::new(),
         budget_bytes: Some(1),
+        tools: None,
+        twins: None,
     };
     let floor = compose(&request, &ports).unwrap();
     let ids: Vec<&str> = floor.blocks.iter().map(|b| b.id.as_str()).collect();
@@ -317,6 +326,8 @@ fn a_contributor_that_fails_or_times_out_is_left_out_and_recorded_and_the_start_
             (row("ok"), &ok),
         ],
         budget_bytes: None,
+        tools: None,
+        twins: None,
     };
     let context = compose(&head_request(), &ports).unwrap();
     let ids: Vec<&str> = context.blocks.iter().map(|b| b.id.as_str()).collect();
@@ -380,6 +391,8 @@ fn a_standing_rule_with_no_when_is_placed_only_by_the_setup_projection_never_aga
         personas: None,
         contributors: Vec::new(),
         budget_bytes: None,
+        tools: None,
+        twins: None,
     };
     let worker = compose(&head_request(), &ports).unwrap();
     assert_eq!(

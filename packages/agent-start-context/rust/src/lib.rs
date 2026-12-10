@@ -10,6 +10,7 @@ mod ace;
 mod agent_file;
 mod compose;
 mod head;
+mod outside;
 mod persona;
 mod ports;
 mod request;
@@ -17,10 +18,12 @@ mod request;
 pub use ace::{AceFacts, AceRules};
 pub use agent_file::agent_file;
 pub use compose::{compose, Block, DropReason, Dropped, StartContext, StartRecord};
+pub use outside::{OutsideBlock, OutsideSummary, UnitOutcome};
 pub use persona::{persona_section, PersonaFields, PersonaLookup};
 pub use ports::{
-    registered_contributors, Contributor, ContributorError, ContributorRow, FactRegistry, Personas,
-    Ports, RecordSink, Rule, RuleSet, ValueType,
+    registered_contributors, Contributor, ContributorError, ContributorRow, FactRegistry,
+    OutsideLoad, Personas, Ports, RecordSink, Rule, RuleOrigin, RuleSet, ToolPresence, Twin,
+    UnselectableSources, ValueType,
 };
 pub use request::{Delivery, ItemKind, Payload, Refusal, RefusalCode, StartKind, StartRequest};
 

@@ -9,6 +9,7 @@ commit. The owning proof is now `packages/agent-start-context/rust/tests/goldens
 
 - `opening/<persona>-<variant>.txt`: one head opening per head persona (secretary, supervisor, shaper, planner, lead),
   plain and with a task, a handoff and a question.
+- `opening/shaper-plain-outside.txt`: the `shaper-plain` opening with one held outside unit (`outside:agentkit/development-rules`, inline, `when: persona = shaper`) placed after the start ritual. It is new with the composer's outside placement, not a recapture; `goldens.rs` also checks that another persona's opening has no outside text.
 - `agent-file/<persona>.md`: one `.claude/agents` file per persona definition.
 
 Worker prompts are not here. Their persona block is owned by the host's `section_tests`

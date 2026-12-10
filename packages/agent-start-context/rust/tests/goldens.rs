@@ -4,9 +4,9 @@
 //! domains/*/agents; fact validation is the vector tests'.
 
 use fgos_agent_start_context::{
-    compose, registered_contributors, Contributor, ContributorError, FactRegistry, PersonaFields,
-    PersonaLookup, Personas, Ports, RecordSink, Rule, RuleSet, StartRecord, StartRequest,
-    ValueType,
+    compose, registered_contributors, Contributor, ContributorError, FactRegistry, OutsideLoad,
+    PersonaFields, PersonaLookup, Personas, Ports, RecordSink, Rule, RuleOrigin, RuleSet,
+    StartRecord, StartRequest, ValueType,
 };
 use fgos_yaml_doc::Profile;
 use serde_json::{json, Value};
@@ -74,6 +74,7 @@ impl HeadRules {
                 kind: text(unit.get("kind")),
                 body: body.trim_start_matches('\n').to_owned(),
                 when,
+                origin: None,
             });
         }
         HeadRules(rules)
@@ -212,6 +213,8 @@ fn every_head_opening_golden_is_composed_byte_for_byte() {
                 .map(|row| (row, &fixture as &dyn Contributor))
                 .collect(),
             budget_bytes: None,
+            tools: None,
+            twins: None,
         };
         let composed = compose(&request, &ports).unwrap().text() + "\n";
         let id = case["id"].as_str().unwrap();
@@ -220,6 +223,58 @@ fn every_head_opening_golden_is_composed_byte_for_byte() {
         checked += 1;
     }
     assert_eq!(checked, 21, "every recorded head opening");
+}
+
+/// A held outside unit whose `when:` names the persona comes after the start ritual, as its own text, in the opening
+/// of that persona only; the other personas' openings stay what the goldens above record.
+#[test]
+fn a_head_opening_carrying_a_held_outside_unit_is_composed_byte_for_byte() {
+    let goldens = repo().join("packages/agent-start-context/goldens");
+    let mut rules = HeadRules::read().0;
+    rules.push(Rule {
+        id: "outside:agentkit/development-rules".into(),
+        owner: "outside".into(),
+        kind: "preference".into(),
+        body: "# Development Rules\n\nRun the checks before you edit.\n".into(),
+        when: [("persona".to_owned(), vec!["shaper".to_owned()])].into(),
+        origin: Some(RuleOrigin {
+            tool: "agentkit".into(),
+            version: None,
+            digest: "0".repeat(64),
+            load: OutsideLoad::Inline,
+            job: "How to edit.".into(),
+            held_path: ".fgos/instructions/outside/agentkit/development-rules.md".into(),
+            requires_tool: None,
+        }),
+    });
+    let rules = HeadRules(rules);
+    let compose_for = |persona: &str| {
+        let request = StartRequest::from_json(&json!({
+            "facts": {"sessionType": "head", "persona": persona, "project": "forgent", "agentCli": "claude", "agentLifecycle": "start"},
+            "payloads": [{"kind": "session", "name": "golden"}],
+            "delivery": "opening"
+        }))
+        .unwrap();
+        let ports = Ports {
+            rules: &rules,
+            facts: &AnyFacts,
+            record: &NoRecord,
+            personas: Some(&RepoPersonas),
+            contributors: Vec::new(),
+            budget_bytes: None,
+            tools: None,
+            twins: None,
+        };
+        compose(&request, &ports).unwrap().text() + "\n"
+    };
+    let golden = std::fs::read_to_string(goldens.join("opening/shaper-plain-outside.txt")).unwrap();
+    assert_eq!(compose_for("shaper"), golden);
+    let plain = std::fs::read_to_string(goldens.join("opening/lead-plain.txt")).unwrap();
+    assert_eq!(
+        compose_for("lead"),
+        plain,
+        "another persona's opening has no outside text"
+    );
 }
 
 #[test]
@@ -246,6 +301,8 @@ fn every_agent_file_golden_is_composed_byte_for_byte_with_no_rule_in_it() {
             personas: Some(&RepoPersonas),
             contributors: Vec::new(),
             budget_bytes: None,
+            tools: None,
+            twins: None,
         };
         let composed = compose(&request, &ports).unwrap();
         assert!(composed.matched.is_empty(), "an agent file carries no rule");
@@ -273,6 +330,8 @@ fn an_agent_file_for_a_persona_no_definition_names_is_refused() {
         personas: Some(&RepoPersonas),
         contributors: Vec::new(),
         budget_bytes: None,
+        tools: None,
+        twins: None,
     };
     let refusal = compose(&request, &ports).unwrap_err();
     assert_eq!(refusal.code.as_str(), "start-fact-value-invalid");

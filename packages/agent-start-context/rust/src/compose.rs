@@ -1,7 +1,8 @@
 //! compose: validate, select, place, contribute, budget, record.
 
-use crate::ports::{ContributorError, Ports};
-use crate::request::{Refusal, RefusalCode, StartRequest};
+use crate::outside::{self, OutsideBlock, OutsideSummary, Placement};
+use crate::ports::{ContributorError, Ports, Rule};
+use crate::request::{Refusal, RefusalCode, StartKind, StartRequest};
 use std::collections::BTreeMap;
 use std::time::Duration;
 
@@ -9,7 +10,7 @@ use std::time::Duration;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Block {
     pub id: String,
-    /// `rule:<id>`, `payload:<kind>` or `contributor:<id>`.
+    /// `rule:<id>`, `payload:<kind>`, `contributor:<id>`, `persona:<id>` or `outside:<toolDir>/<unit>`.
     pub source: String,
     pub text: String,
     pub bytes: usize,
@@ -48,6 +49,10 @@ pub struct StartContext {
     pub rule_set_digest: String,
     pub record: String,
     pub dropped: Vec<Dropped>,
+    /// A setup start only: the held outside units the projection writes into `AGENTS.md`. Empty for every other start.
+    pub outside_blocks: Vec<OutsideBlock>,
+    /// Per tool, what this start placed, skipped and left to a twin (the Observe summary).
+    pub outside: Vec<OutsideSummary>,
 }
 
 impl StartContext {
@@ -71,6 +76,7 @@ pub struct StartRecord {
     /// Block id and bytes, in order.
     pub blocks: Vec<(String, usize)>,
     pub dropped: Vec<Dropped>,
+    pub outside: Vec<OutsideSummary>,
 }
 
 /// A candidate block with what the budget needs to know about it.
@@ -88,12 +94,43 @@ pub(crate) fn matches(
         .all(|(key, allowed)| facts.get(key).is_some_and(|value| allowed.contains(value)))
 }
 
-/// Whether a start places this rule. A rule with no `when:` is standing: it is in AGENTS.md, which every agent CLI
-/// loads, so only the setup projection that writes AGENTS.md places it; every other start places only the rules whose
-/// `when:` its facts match, and never repeats a standing rule.
-pub(crate) fn selects(rule: &crate::ports::Rule, request: &StartRequest) -> bool {
+/// How a start places this rule, the one selector. A rule with no `when:` is standing: it is in AGENTS.md, which every
+/// agent CLI loads, so only the setup projection that writes AGENTS.md places it; every other start places only the
+/// rules whose `when:` its facts match, and never repeats a standing rule. A held outside unit (a rule with an
+/// `origin`) is placed by `outside::place`: inline, as one skill line, or not at all.
+pub(crate) fn selects(
+    rule: &crate::ports::Rule,
+    request: &StartRequest,
+    ports: &Ports<'_>,
+) -> Placement {
+    if let Some(origin) = &rule.origin {
+        return outside::place(rule, origin, request, ports);
+    }
     let setup = request.start_kind() == Some(crate::request::StartKind::Setup);
-    (setup || !rule.when.is_empty()) && matches(&rule.when, &request.facts)
+    if (setup || !rule.when.is_empty()) && matches(&rule.when, &request.facts) {
+        Placement::Rule
+    } else {
+        Placement::Skipped
+    }
+}
+
+/// The candidate block of a placed rule: an fgOS rule as `rule:<id>`, a held unit as `outside:<toolDir>/<unit>` (its
+/// rule id), always optional for the budget.
+pub(crate) fn rule_candidate(rule: &Rule, placement: Placement) -> Candidate {
+    match &rule.origin {
+        Some(origin) => Candidate {
+            block: block(
+                &rule.id,
+                rule.id.clone(),
+                outside::text(rule, origin, placement),
+            ),
+            required: false,
+        },
+        None => Candidate {
+            block: block(&rule.id, format!("rule:{}", rule.id), rule.body.clone()),
+            required: rule.kind == "law",
+        },
+    }
 }
 
 pub(crate) fn block(id: &str, source: String, text: String) -> Block {
@@ -160,7 +197,7 @@ fn validate(request: &StartRequest, ports: &Ports<'_>) -> Result<(), Refusal> {
 pub fn compose(request: &StartRequest, ports: &Ports<'_>) -> Result<StartContext, Refusal> {
     validate(request, ports)?;
 
-    use crate::request::{Delivery, StartKind};
+    use crate::request::Delivery;
     let (mut candidates, mut matched) = match (request.delivery, request.start_kind()) {
         (Delivery::Opening, Some(StartKind::Head)) => crate::head::opening(request, ports),
         (Delivery::AgentFile, Some(StartKind::AgentFile)) => {
@@ -206,7 +243,9 @@ pub fn compose(request: &StartRequest, ports: &Ports<'_>) -> Result<StartContext
             }
             let removed = candidates.remove(index);
             total -= removed.block.bytes;
-            if removed.block.source.starts_with("rule:") {
+            if removed.block.source.starts_with("rule:")
+                || removed.block.source.starts_with("outside:")
+            {
                 matched.retain(|id| id != &removed.block.id);
             }
             dropped.push(Dropped {
@@ -217,6 +256,14 @@ pub fn compose(request: &StartRequest, ports: &Ports<'_>) -> Result<StartContext
     }
 
     let blocks: Vec<Block> = candidates.into_iter().map(|c| c.block).collect();
+    let outside_blocks = if request.start_kind() == Some(StartKind::Setup) {
+        setup_outside_blocks(request, ports)
+    } else {
+        Vec::new()
+    };
+    let outside = outside::summarize(request, ports, &|id| {
+        outside_blocks.iter().any(|b| b.id == id) || blocks.iter().any(|b| b.id == id)
+    });
     let record = StartRecord {
         facts: request.facts.clone(),
         delivery: request.delivery.as_str().to_owned(),
@@ -224,6 +271,7 @@ pub fn compose(request: &StartRequest, ports: &Ports<'_>) -> Result<StartContext
         matched: matched.clone(),
         blocks: blocks.iter().map(|b| (b.id.clone(), b.bytes)).collect(),
         dropped: dropped.clone(),
+        outside: outside.clone(),
     };
     let record_id = ports.record.append(&record);
     Ok(StartContext {
@@ -232,6 +280,8 @@ pub fn compose(request: &StartRequest, ports: &Ports<'_>) -> Result<StartContext
         rule_set_digest: ports.rules.digest().to_owned(),
         record: record_id,
         dropped,
+        outside_blocks,
+        outside,
     })
 }
 
@@ -239,13 +289,16 @@ pub fn compose(request: &StartRequest, ports: &Ports<'_>) -> Result<StartContext
 fn generic(request: &StartRequest, ports: &Ports<'_>) -> (Vec<Candidate>, Vec<String>) {
     let mut candidates = Vec::new();
     let mut matched = Vec::new();
+    let setup = request.start_kind() == Some(StartKind::Setup);
     for rule in ports.rules.rules() {
-        if selects(rule, request) {
+        // A setup start answers its held units in `outsideBlocks`, not in the blocks.
+        if setup && rule.origin.is_some() {
+            continue;
+        }
+        let placement = selects(rule, request, ports);
+        if placement.placed() {
             matched.push(rule.id.clone());
-            candidates.push(Candidate {
-                block: block(&rule.id, format!("rule:{}", rule.id), rule.body.clone()),
-                required: rule.kind == "law",
-            });
+            candidates.push(rule_candidate(rule, placement));
         }
     }
     let mut seen = BTreeMap::<&str, usize>::new();
@@ -263,4 +316,30 @@ fn generic(request: &StartRequest, ports: &Ports<'_>) -> (Vec<Candidate>, Vec<St
         });
     }
     (candidates, matched)
+}
+
+/// The held units a setup start places, in the set's order: inline text and skill lines, rendered here and nowhere
+/// else.
+fn setup_outside_blocks(request: &StartRequest, ports: &Ports<'_>) -> Vec<OutsideBlock> {
+    let mut out = Vec::new();
+    for rule in ports.rules.rules() {
+        let Some(origin) = &rule.origin else {
+            continue;
+        };
+        let placement = outside::place(rule, origin, request, ports);
+        let load = match placement {
+            Placement::Inline => crate::ports::OutsideLoad::Inline,
+            Placement::Skill => crate::ports::OutsideLoad::Skill,
+            _ => continue,
+        };
+        let text = outside::text(rule, origin, placement);
+        out.push(OutsideBlock {
+            id: rule.id.clone(),
+            source: rule.id.clone(),
+            load,
+            bytes: text.len(),
+            text,
+        });
+    }
+    out
 }

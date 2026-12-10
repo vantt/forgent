@@ -11,6 +11,11 @@
 //! context engine's reader; the fact registry is the engine's when-keys with the host's live values (the same
 //! `LiveValues` the engine's door uses); each call writes one `fgos.start.context` record through Observe's record
 //! door; each registered contributor row gets its adapter here ([`adapter`]). No delivery has a budget yet.
+//!
+//! The held outside units of the set (text other tools wrote into files an agent CLI reads) are placed by the crate;
+//! this host reads, for them, whether a tool is present and which units a CLI already reads from sources above the
+//! project ([`outside`]). `fgos internal start-context table [--json] [--root <dir>]` shows what each start costs
+//! in outside text, before and after, without starting anything ([`table`]).
 
 use std::collections::BTreeMap;
 use std::ffi::OsString;
@@ -18,8 +23,9 @@ use std::io::{Read, Write};
 use std::path::PathBuf;
 
 use fgos_agent_start_context::{
-    compose, registered_contributors, AceFacts, AceRules, Contributor, Payload, PersonaLookup,
-    Personas, Ports, RecordSink, Refusal, StartContext, StartKind, StartRecord, StartRequest,
+    compose, registered_contributors, AceFacts, AceRules, Contributor, OutsideLoad, Payload,
+    PersonaLookup, Personas, Ports, RecordSink, Refusal, RuleSet, StartContext, StartKind,
+    StartRecord, StartRequest,
 };
 use fgos_host_runtime::cli_args::{parse_args, FlagScalar, FlagValue};
 use fgos_observe::record::store::{new_record_id, RecordDoor};
@@ -30,6 +36,11 @@ use serde_json::{json, Value};
 
 use super::context_engine::values::LiveValues;
 use super::unit_run_host::machine::fgos_dir;
+
+mod outside;
+mod table;
+
+use outside::OutsideAdapters;
 
 pub const PROTOCOL: u64 = 1;
 /// The prefix of the answer line; any other stdout line is stray output.
@@ -44,6 +55,10 @@ const RECORD_KIND: &str = "fgos.start.context";
 const RULES: &str = "instructions/effective/rules.json";
 
 pub fn main(args: &[String]) -> i32 {
+    // `table` takes no request on stdin and answers plain text or JSON, not a framed line.
+    if args.first().is_some_and(|op| op == "table") {
+        return table::main(args);
+    }
     let mut input = String::new();
     let (code, line) = match std::io::stdin().read_to_string(&mut input) {
         Ok(_) => run(args, &input),
@@ -137,36 +152,84 @@ pub fn run(args: &[String], input: &str) -> (i32, Value) {
         Ok(live) => live,
         Err(e) => return error(op, "live-values-unreadable", &e, EXIT_FAILED),
     };
-    let facts = AceFacts::new(&live);
     let sink = ObserveSink {
         root: root.clone(),
         start: request.start_kind().map(|k| k.as_str()).unwrap_or(""),
     };
+    let outside = outside_adapters(&root, &rules);
+    match compose_start(
+        &root,
+        &request,
+        &rules,
+        &live,
+        &sink,
+        outside.as_ref(),
+        true,
+    ) {
+        Ok(context) => (
+            0,
+            json!({ "v": 1, "protocol": PROTOCOL, "op": "compose", "result": context_json(&request, &context) }),
+        ),
+        Err(Failure::Refused(refusal)) => refused(&refusal),
+        Err(Failure::Unwired(message)) => error(op, "contributor-unwired", &message, EXIT_FAILED),
+    }
+}
+
+/// Why `compose_start` gave no context.
+enum Failure {
+    Refused(Refusal),
+    /// A registered contributor row has no adapter in this host: a host defect.
+    Unwired(String),
+}
+
+/// The outside-text adapters, built only when the set holds an outside unit.
+fn outside_adapters(root: &std::path::Path, rules: &AceRules) -> Option<OutsideAdapters> {
+    rules
+        .rules()
+        .iter()
+        .any(|rule| rule.origin.is_some())
+        .then(|| OutsideAdapters::new(root))
+}
+
+/// The one composition of a start over the project at `root`: the same ports for a real start and for the table's
+/// dry compose (which has no record to write and no live handoff to read, so it passes a no-op sink and
+/// `with_contributors: false`).
+fn compose_start(
+    root: &std::path::Path,
+    request: &StartRequest,
+    rules: &AceRules,
+    live: &LiveValues,
+    sink: &dyn RecordSink,
+    outside: Option<&OutsideAdapters>,
+    with_contributors: bool,
+) -> Result<StartContext, Failure> {
+    let facts = AceFacts::new(live);
     // An agent file projects the definitions of the tree it is written into, so its personas resolve from the root
     // alone (`scripts/project-agents.mjs`); every other start reads the active payload's definitions under the
     // project's own.
     let install = if request.start_kind() == Some(StartKind::AgentFile) {
-        root.clone()
+        root.to_path_buf()
     } else {
-        crate::active_payload_root().unwrap_or_else(|_| root.clone())
+        crate::active_payload_root().unwrap_or_else(|_| root.to_path_buf())
     };
     let personas = HostPersonas {
-        project: root.clone(),
+        project: root.to_path_buf(),
         install,
         domain: request.facts.get("domain").cloned(),
     };
-    let rows = registered_contributors();
+    let rows = if with_contributors {
+        registered_contributors()
+    } else {
+        Vec::new()
+    };
     let mut adapters: Vec<Option<Box<dyn Contributor>>> = Vec::with_capacity(rows.len());
     for row in &rows {
-        match adapter(&row.id, &request, &root) {
-            Ok(found) => adapters.push(found),
-            Err(message) => return error(op, "contributor-unwired", &message, EXIT_FAILED),
-        }
+        adapters.push(adapter(&row.id, request, root).map_err(Failure::Unwired)?);
     }
     let ports = Ports {
-        rules: &rules,
+        rules,
         facts: &facts,
-        record: &sink,
+        record: sink,
         personas: Some(&personas),
         contributors: rows
             .iter()
@@ -174,14 +237,10 @@ pub fn run(args: &[String], input: &str) -> (i32, Value) {
             .filter_map(|(row, found)| found.as_deref().map(|a| (row.clone(), a)))
             .collect(),
         budget_bytes: None,
+        tools: outside.map(|o| &o.presence as &dyn fgos_agent_start_context::ToolPresence),
+        twins: outside.map(|o| &o.twins as &dyn fgos_agent_start_context::UnselectableSources),
     };
-    match compose(&request, &ports) {
-        Ok(context) => (
-            0,
-            json!({ "v": 1, "protocol": PROTOCOL, "op": "compose", "result": context_json(&context) }),
-        ),
-        Err(refusal) => refused(&refusal),
-    }
+    compose(request, &ports).map_err(Failure::Refused)
 }
 
 /// The adapter of one registered contributor row for this start, or None when the start lacks what the adapter
@@ -215,15 +274,36 @@ fn adapter(
     }
 }
 
-/// The answer in the shape of start-context.v1.json.
-fn context_json(context: &StartContext) -> Value {
-    json!({
+/// The answer in the shape of start-context.v1.json; `outsideBlocks` is a setup start's alone.
+fn context_json(request: &StartRequest, context: &StartContext) -> Value {
+    let mut answer = json!({
         "blocks": context.blocks.iter().map(|b| json!({ "id": b.id, "source": b.source, "text": b.text, "bytes": b.bytes })).collect::<Vec<_>>(),
         "matched": context.matched,
         "ruleSetDigest": context.rule_set_digest,
         "record": context.record,
         "dropped": context.dropped.iter().map(|d| json!({ "id": d.id, "reason": d.reason.as_str() })).collect::<Vec<_>>(),
-    })
+    });
+    if request.start_kind() == Some(StartKind::Setup) {
+        answer["outsideBlocks"] = Value::Array(
+            context
+                .outside_blocks
+                .iter()
+                .map(|b| {
+                    json!({
+                        "id": b.id,
+                        "source": b.source,
+                        "load": match b.load {
+                            OutsideLoad::Inline => "inline",
+                            _ => "skill",
+                        },
+                        "text": b.text,
+                        "bytes": b.bytes,
+                    })
+                })
+                .collect(),
+        );
+    }
+    answer
 }
 
 /// Writes the per-start record through Observe's record door. A lost record never changes the answer.
@@ -268,7 +348,7 @@ impl RecordSink for ObserveSink {
                 .join(","),
         );
         let total: usize = record.blocks.iter().map(|(_, bytes)| bytes).sum();
-        let measures = [
+        let mut measures = vec![
             ("fgos.start.context.bytes", total as u64),
             ("fgos.start.context.block_count", record.blocks.len() as u64),
             (
@@ -276,6 +356,49 @@ impl RecordSink for ObserveSink {
                 record.dropped.len() as u64,
             ),
         ];
+        // The outside summary appears only for a start whose set holds an outside unit: per tool in the attribute,
+        // summed over tools in the measures.
+        if !record.outside.is_empty() {
+            put(
+                "outside",
+                record
+                    .outside
+                    .iter()
+                    .map(|o| {
+                        format!(
+                            "{}={}/{}/{}/{}",
+                            o.tool,
+                            o.inline_bytes,
+                            o.skill_bytes,
+                            o.skipped_bytes,
+                            o.unselectable_bytes
+                        )
+                    })
+                    .collect::<Vec<_>>()
+                    .join(","),
+            );
+            let sum = |f: fn(&fgos_agent_start_context::OutsideSummary) -> usize| {
+                record.outside.iter().map(f).sum::<usize>() as u64
+            };
+            measures.extend([
+                (
+                    "fgos.start.context.outside_inline_bytes",
+                    sum(|o| o.inline_bytes),
+                ),
+                (
+                    "fgos.start.context.outside_skill_bytes",
+                    sum(|o| o.skill_bytes),
+                ),
+                (
+                    "fgos.start.context.outside_skipped_bytes",
+                    sum(|o| o.skipped_bytes),
+                ),
+                (
+                    "fgos.start.context.outside_unselectable_bytes",
+                    sum(|o| o.unselectable_bytes),
+                ),
+            ]);
+        }
         let observed = Record {
             v: RECORD_VERSION,
             id: id.clone(),

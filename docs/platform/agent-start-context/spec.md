@@ -103,7 +103,7 @@ three ways, by the one selector of `selects`; there is no second selector.
 | Placement | When |
 |---|---|
 | Inline | the unit's `origin.load` is `inline`, its `when:` matches the start's facts, the tool it needs is present, and no twin is already read (below). The block's `source` is `outside:<toolDir>/<unit>`. |
-| Skill line | `origin.load` is `skill` (the label is unsure, or the unit is pending), under the same four gates. The block is one line naming the job and the held path, read on demand. A skill line is never standing text. |
+| Skill line | `origin.load` is `skill` (the label is unsure, or the unit is pending), under the same four gates. The block is one line naming the job and the held path, read on demand. A skill line is placed only by a `setup` start, into `AGENTS.md`, whatever its `when:`; every other start places inline units only, so the same line is never loaded twice. A skill line is never standing text. |
 | Not placed | `origin.load` is `off`; or the `when:` does not match; or `ToolPresence` says the tool is absent; or a twin is already read; or the clash rule below. |
 
 **Standing.** A unit placed the way a standing fgOS rule is: with no `when:` it is placed only by the setup projection
