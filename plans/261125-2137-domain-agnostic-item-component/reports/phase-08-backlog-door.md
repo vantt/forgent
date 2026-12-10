@@ -320,3 +320,5 @@ Commands (all ran): `cargo test -p fgos --test backlog_door --test backlog_add -
 ## Unit 11
 
 `days_before` in `apps/fgos/src/wiring/backlog_door.rs` now calls the civil_time door (`days_from_civil`, `civil_from_days`) instead of its own day-count algorithm: `cargo test -p fgos --test backlog_door` ok (15), `cargo fmt --all -- --check` clean, `test/architecture.test.mjs` "every door row holds" ok; 29 other door-check subtests in that file fail on retired-names rows, none touching this file.
+
+Unit 12: added the allowed row for apps/fgos/src/wiring/backlog_door.rs (count 2, reason: calls the door) to packages/component-authority/model/doors/civil-date-arithmetic.yaml; test/architecture.test.mjs "every door row holds" now passes. 28 other tests in that file still fail (door-check fixtures, doctor-registry rows, named debt list, lock/process row fixtures, worktree creation); none mention civil date arithmetic or this plan files.

@@ -17,6 +17,9 @@ allowed:
   - path: apps/fgctl/build.rs
     count: 1
     reason: build script; reaching the runtime crates would add a build edge
+  - path: apps/fgos/src/wiring/backlog_door.rs
+    count: 2
+    reason: calls the door
   - path: apps/fgos/src/wiring/migrate.rs
     count: 1
     reason: calls the door
