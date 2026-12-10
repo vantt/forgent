@@ -478,7 +478,7 @@ test('a failed host run leaves its argv and the host refusal code and message in
   runTicket(ticketFile('t1'), { selfRecord: SELF, exec: () => ({ status: 4, stdout: '{"result":"error","code":"writes-need-worktree","message":"--writes needs a linked worktree"}\n', stderr: '' }) });
   const failed = (await ask('request result', { id: 't1' }, 'r1')).line.data;
   assert.deepEqual([failed.state, failed.exit, failed.code, failed.message], ['failed', 4, 'writes-need-worktree', '--writes needs a linked worktree']);
-  assert.deepEqual(failed.argv, ['run', 'do it', '--writes', 'src/a/b.mjs', '--worktree', '../wt', '--json']);
+  assert.deepEqual(failed.argv, ['run', 'do it', '--writes', 'src/a/b.mjs', '--worktree', '../wt', '--plan', 'plans/p', '--json']);
   assert.equal(JSON.parse(fs.readFileSync(ticketFile('t1'), 'utf8')).code, 'writes-need-worktree');
 });
 
@@ -563,12 +563,22 @@ test('a run ticket starts fgos run without the dispatch depth marker, with the p
   t.after(() => { delete process.env.FGOS_DISPATCH_DEPTH; });
   await ask('run', { prompt: 'do the work', writes: ['src/a/b.mjs'], provider: 'codex', worktree: '../wt' });
   const ticket = JSON.parse(fs.readFileSync(ticketFile('t1'), 'utf8'));
-  assert.deepEqual(ticket.argv, ['run', 'do the work', '--writes', 'src/a/b.mjs', '--provider', 'codex', '--worktree', '../wt', '--json']);
+  assert.deepEqual(ticket.argv, ['run', 'do the work', '--writes', 'src/a/b.mjs', '--provider', 'codex', '--worktree', '../wt', '--plan', 'plans/p', '--json']);
   let seen;
   runTicket(ticketFile('t1'), { selfRecord: () => ({ pid: 1, startTime: 1 }), exec: (bin, argv, options) => { seen = { bin, argv, env: options.env }; return { status: 0, stdout: '{}' }; } });
   assert.equal(seen.bin, '/the/fgos');
   assert.equal(seen.argv[0], 'run');
   assert.equal(Object.hasOwn(seen.env, 'FGOS_DISPATCH_DEPTH'), false);
+});
+
+test('a lead run that writes is tagged with the lead\'s own plan, and an explicit plan is kept as given', async (t) => {
+  const { ask, ticketFile } = headCase(t);
+  await ask('run', { prompt: 'a', writes: ['src/a/b.mjs'], worktree: '../wt' });
+  assert.deepEqual(JSON.parse(fs.readFileSync(ticketFile('t1'), 'utf8')).argv.slice(-3), ['--plan', 'plans/p', '--json']);
+  await ask('run', { prompt: 'b', writes: ['src/a/b.mjs'], worktree: '../wt', plan: 'plans/other', phase: '2' }, 'r2');
+  const argv = JSON.parse(fs.readFileSync(ticketFile('r2'), 'utf8')).argv;
+  assert.deepEqual(argv.filter((a) => a === '--plan').length, 1);
+  assert.deepEqual(argv.slice(argv.indexOf('--plan'), argv.indexOf('--plan') + 4), ['--plan', 'plans/other', '--phase', '2']);
 });
 
 // One refusal per behaviour: each case names the verb, its args, the code and what makes the request refuse.
