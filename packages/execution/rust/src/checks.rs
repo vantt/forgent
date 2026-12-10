@@ -1166,6 +1166,20 @@ pub fn provider_capacity_verdict(report: &Value) -> CheckResult {
             )
         })
         .collect();
+    // A temporary quarantine with a known end lifts itself (a provider's usage limit resets on a date): it is state to
+    // report, not a fault that stops a release. Only a quarantine that needs an operator (no end, or cleared by hand)
+    // fails the row.
+    let needs_operator = quarantined.iter().any(|account| {
+        let quarantine = &account["quarantine"];
+        quarantine.get("kind").and_then(Value::as_str) != Some("temporary")
+            || quarantine.get("until").is_none_or(Value::is_null)
+    });
+    if !needs_operator {
+        return pass(format!(
+            "provider-capacity quarantine present, lifts itself ({}) — inspect with \"fgos dispatch inspect --provider-capacity\"",
+            summary.join(", ")
+        ));
+    }
     fail(format!(
         "provider-capacity quarantine present ({}) — inspect with \"fgos dispatch inspect --provider-capacity\"; clear manually with \"fgos dispatch reconcile provider-capacity clear-quarantine\" after the operator fix",
         summary.join(", ")
@@ -1434,6 +1448,24 @@ mod tests {
     use crate::agents::{AgentFile, Content};
     use crate::ports::Backend;
     use std::collections::BTreeMap;
+
+    fn capacity_report(quarantine: Value) -> Value {
+        json!({"providers": {"claude": {"accounts": {"a": {"accountId": "a", "quarantine": quarantine}}}}})
+    }
+
+    #[test]
+    fn a_temporary_quarantine_with_a_known_end_is_reported_and_one_that_needs_an_operator_fails() {
+        let temporary = capacity_report(
+            json!({"kind": "temporary", "reasonCode": "quota-limit", "until": "2026-12-13T17:00:00.000Z"}),
+        );
+        let held = provider_capacity_verdict(&temporary);
+        assert!(held.passed, "{}", held.message);
+        assert!(held.message.contains("lifts itself"), "{}", held.message);
+        let by_hand = capacity_report(json!({"kind": "manual-clear", "reasonCode": "auth-failed"}));
+        assert!(!provider_capacity_verdict(&by_hand).passed);
+        let no_end = capacity_report(json!({"kind": "temporary", "reasonCode": "quota-limit"}));
+        assert!(!provider_capacity_verdict(&no_end).passed);
+    }
 
     /// A machine whose person's home is `/home/u`, where every program is on PATH or none is, and whose files are
     /// the ones put in `files`.

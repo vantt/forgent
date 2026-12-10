@@ -1,5 +1,7 @@
 # Phase 5: The composer places outside units; start table
 
+Parked: owner answer q-bymeisyqf3, this plan is run by fg-server, not fg-server2, so its lead here was stopped; lifts: secretary
+
 Capability: `code:implement`. Wave 3, after phase 2. Runs beside phase 4.
 
 ## Inputs

@@ -1,5 +1,7 @@
 # Phase 4: Capture route, setup steps and doctor pointer
 
+Parked: owner answer q-bymeisyqf3, this plan is run by fg-server, not fg-server2, so its lead here was stopped; lifts: secretary
+
 Capability: `code:implement`. Wave 3, after phases 2 and 3.
 
 ## Inputs
