@@ -929,7 +929,6 @@ mod tests {
         app.work_items = vec![herdr_dashboard::app::WorkItem {
             id: "tsk-a".into(),
             title: "A".into(),
-            goal_tier: "mvp".into(),
             stage: "executing".into(),
             status: "todo".into(),
             blocked_by: Vec::new(),
@@ -974,7 +973,6 @@ mod tests {
         app.work_items = vec![herdr_dashboard::app::WorkItem {
             id: "tsk-a".into(),
             title: "A".into(),
-            goal_tier: "mvp".into(),
             stage: "executing".into(),
             status: "todo".into(),
             blocked_by: Vec::new(),
@@ -1248,7 +1246,6 @@ mod tests {
         app.work_items = vec![herdr_dashboard::app::WorkItem {
             id: "tsk-a".into(),
             title: "A".into(),
-            goal_tier: "mvp".into(),
             stage: "executing".into(),
             status: "todo".into(),
             blocked_by: Vec::new(),
@@ -1284,7 +1281,6 @@ mod tests {
         app.work_items = vec![herdr_dashboard::app::WorkItem {
             id: "tsk-a".into(),
             title: "A".into(),
-            goal_tier: "mvp".into(),
             stage: "discovery".into(),
             status: "todo".into(),
             blocked_by: Vec::new(),
@@ -1324,7 +1320,6 @@ mod tests {
         app.work_items = vec![herdr_dashboard::app::WorkItem {
             id: "tsk-a".into(),
             title: "A".into(),
-            goal_tier: "mvp".into(),
             stage: "executing".into(),
             status: "todo".into(),
             blocked_by: Vec::new(),
@@ -1360,7 +1355,6 @@ mod tests {
         app.work_items = vec![herdr_dashboard::app::WorkItem {
             id: "tsk-a".into(),
             title: "A".into(),
-            goal_tier: "mvp".into(),
             stage: "clarify".into(),
             status: "todo".into(),
             blocked_by: vec!["tsk-dep".into()],
@@ -1394,7 +1388,6 @@ mod tests {
         app.work_items = vec![herdr_dashboard::app::WorkItem {
             id: "tsk-a".into(),
             title: "A".into(),
-            goal_tier: "mvp".into(),
             stage: "executing".into(),
             status: "todo".into(),
             blocked_by: Vec::new(),
@@ -1491,7 +1484,6 @@ mod tests {
         WorkItem {
             id: id.into(),
             title: id.into(),
-            goal_tier: "mvp".into(),
             stage: "discovery".into(),
             status: "todo".into(),
             blocked_by: Vec::new(),
@@ -1504,7 +1496,6 @@ mod tests {
         WorkItem {
             id: id.into(),
             title: id.into(),
-            goal_tier: "mvp".into(),
             stage: "executing".into(),
             status: status.into(),
             blocked_by: Vec::new(),
@@ -1867,7 +1858,6 @@ mod tests {
         WorkItem {
             id: id.into(),
             title: id.into(),
-            goal_tier: "mvp".into(),
             stage: "discovery".into(),
             status: "doing".into(),
             blocked_by: Vec::new(),
