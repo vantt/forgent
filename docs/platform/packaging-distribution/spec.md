@@ -321,14 +321,14 @@ never edited.
 
 | Op | Does |
 |---|---|
-| `scan` | read-only: every outside unit (tool, source, byte span, digest, state `unheld`, `held`, `held-but-present` or `pending`), outside bytes in ancestor and global files as unselectable sources with their size, problems (symlinks, unpaired starts, unreadable files), and the tool's write-less hint |
-| `capture` | for each unit: hold it (ACE store), fsync, read it back and verify the digest, re-read the project file and compare it with the digest the scan recorded (a changed file is refused and left untouched), then write the file without the unit through a temporary file and rename, keeping its mode. A crash in between leaves `held-but-present`, which the next capture converges. A gitignored or untracked source is removed only when a held unit equal to it after the tool's equivalent rewrites exists, and only by the exact path the scan names; otherwise it is reported and left. Idempotent by digest. |
-| `check` | read-only: outside text changed since the last capture, by tool, file, bytes and digest |
+| `scan` | read-only: answers `units` (tool, unit, source with `tracked` and byte span, digest, `heldDigest`, state `unheld`, `changed` or `held-but-present`), `held` (held units no file carries), `unselectable` (outside bytes in ancestor and global files, with their size), `projectText`, `problems` (symlinks, unpaired starts, unreadable files) and `writeLessSwitch` (the tool's own write-less hint) |
+| `capture` | for each unit: hold it (ACE store), fsync, read it back and verify the digest, re-read the project file and compare it with the digest the scan recorded (a changed file is refused and left untouched), then write the file without the unit through a temporary file and rename, keeping its mode. A crash in between leaves `held-but-present`, which the next capture converges. A gitignored or untracked source is removed only when a held unit equal to it after the tool's equivalent rewrites exists, and only by the exact path the scan names; otherwise it is reported and left. Idempotent by digest. Answers `held`, `unchanged`, `changed`, `refused`, `problems` and `cut`; exit 1 when `refused` is not empty. A unit whose only sources are untracked and not yet held is refused `untracked-source-not-held`; a symlink or a non-regular file is refused `unsafe-path`. |
+| `check` | read-only: unheld and changed units since the last capture, one entry each (tool, file, bytes, digest); exit 1 when there is any |
 
-A host without the route is a refusal named `outside-text-route-unavailable`, never a silent skip, so a gate cannot pass
-with outside text still in the files.
+A host that answers no line for the route is the refusal `outside-text-route-unavailable` (any other refusal of `capture` except `untracked-source-not-held` is `OUTSIDE_TEXT_CAPTURE_REFUSED`), never a silent skip, so a gate cannot pass
+with outside text still in the files. Every op takes `--protocol 1` and optional `--root <dir>`, and answers one framed line `\x1eFGOS-OUTSIDE-TEXT {v,protocol,op,result|error}` (it has no `--json` flag; the line is the JSON).
 
-**Setup steps.** `fgos init` (run again on an installed project) and `npm run build:skills` (this repository) capture; keep
+**Setup steps.** `fgos init` (run again on an installed project; its answer carries `outsideText` when a unit was held, changed or refused, or `outsideTextWarning` when capture failed, never a refusal) and `npm run build:skills` (this repository) capture; keep
 the label of an unchanged digest; mark a changed digest pending and relabel it; then write the files without outside text.
 Relabelling goes through the existing doors only: when an out-of-process executor serves `review`
 (`fgos dispatch decide --for review`) the step calls `fgos run --capability review` and ACE's label door; otherwise

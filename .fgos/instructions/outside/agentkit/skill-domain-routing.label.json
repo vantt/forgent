@@ -1,0 +1,1 @@
+{"forDigest":"c9c2757954ebe4b68aa0fa43b02f3d27b4ff0fda41693de373f9c03c65201ccd","job":"Maps a user intent to a capability and picks an installed skill from the live catalog.","kind":"reference","load":"skill","when":{},"writer":"agent"}
