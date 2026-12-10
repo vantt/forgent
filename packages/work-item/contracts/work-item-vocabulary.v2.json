@@ -48,51 +48,18 @@
     "plan": {
       "addressFormat": "plan:<dir>",
       "addressPattern": "^plan:[A-Za-z0-9._-]+$",
-      "statuses": ["draft", "ready", "running", "done", "withdrawn"],
-      "transitionConditions": ["claim-required"],
-      "transitions": [
-        { "from": "draft", "to": "ready" },
-        { "from": "draft", "to": "withdrawn" },
-        { "from": "ready", "to": "running", "condition": "claim-required" },
-        { "from": "ready", "to": "draft" },
-        { "from": "ready", "to": "withdrawn" },
-        { "from": "running", "to": "done" },
-        { "from": "running", "to": "ready" },
-        { "from": "running", "to": "withdrawn" }
-      ]
+      "statuses": ["draft", "ready", "running", "done", "withdrawn"]
     },
     "phase": {
       "addressFormat": "plan:<dir>#phase-<id>",
       "addressPattern": "^plan:[A-Za-z0-9._-]+#phase-[A-Za-z0-9._-]+$",
       "statuses": ["draft", "ready", "running", "done", "withdrawn", "parked"],
-      "parkedRequires": ["reason", "lifts"],
-      "transitionConditions": ["park-reason-and-lifter-required"],
-      "transitions": [
-        { "from": "draft", "to": "ready" },
-        { "from": "draft", "to": "parked", "condition": "park-reason-and-lifter-required" },
-        { "from": "draft", "to": "withdrawn" },
-        { "from": "ready", "to": "running" },
-        { "from": "ready", "to": "parked", "condition": "park-reason-and-lifter-required" },
-        { "from": "ready", "to": "draft" },
-        { "from": "ready", "to": "withdrawn" },
-        { "from": "running", "to": "done" },
-        { "from": "running", "to": "ready" },
-        { "from": "running", "to": "parked", "condition": "park-reason-and-lifter-required" },
-        { "from": "running", "to": "withdrawn" },
-        { "from": "parked", "to": "ready" },
-        { "from": "parked", "to": "withdrawn" }
-      ]
+      "parkedRequires": ["reason", "lifts"]
     },
     "discussion": {
       "addressFormat": "discussion:<ds-id>",
       "addressPattern": "^discussion:[A-Za-z0-9._-]+$",
-      "statuses": ["open", "paused", "settled"],
-      "transitions": [
-        { "from": "open", "to": "paused" },
-        { "from": "open", "to": "settled" },
-        { "from": "paused", "to": "open" },
-        { "from": "paused", "to": "settled" }
-      ]
+      "statuses": ["open", "paused", "settled"]
     }
   }
 }

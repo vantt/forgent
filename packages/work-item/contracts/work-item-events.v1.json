@@ -94,12 +94,13 @@
       }
     }
   },
-  "anyOf": [
+  "oneOf": [
     {
       "title": "work-item.created",
       "type": "object",
       "additionalProperties": false,
       "required": [
+        "kind",
         "id",
         "title",
         "domain",
@@ -115,6 +116,7 @@
         "at"
       ],
       "properties": {
+        "kind": { "const": "work-item.created" },
         "id": { "$ref": "#/$defs/itemId" },
         "title": { "$ref": "#/$defs/text" },
         "domain": { "$ref": "#/$defs/text" },
@@ -151,8 +153,9 @@
       "title": "work-item.status-set",
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "status", "statusCategory", "writer", "baseVersion", "idempotencyKey", "at"],
+      "required": ["kind", "id", "status", "statusCategory", "writer", "baseVersion", "idempotencyKey", "at"],
       "properties": {
+        "kind": { "const": "work-item.status-set" },
         "id": { "$ref": "#/$defs/itemId" },
         "status": { "$ref": "#/$defs/layerAStatus" },
         "statusB": { "$ref": "#/$defs/text" },
@@ -172,8 +175,9 @@
       "title": "work-item.stage-set",
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "stage", "writer", "baseVersion", "idempotencyKey", "at"],
+      "required": ["kind", "id", "stage", "writer", "baseVersion", "idempotencyKey", "at"],
       "properties": {
+        "kind": { "const": "work-item.stage-set" },
         "id": { "$ref": "#/$defs/itemId" },
         "stage": { "$ref": "#/$defs/rootStage" },
         "step": { "$ref": "#/$defs/text" },
@@ -189,8 +193,9 @@
       "title": "work-item.layer-c-set",
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "statusC", "writer", "baseVersion", "idempotencyKey", "at"],
+      "required": ["kind", "id", "statusC", "writer", "baseVersion", "idempotencyKey", "at"],
       "properties": {
+        "kind": { "const": "work-item.layer-c-set" },
         "id": { "$ref": "#/$defs/itemId" },
         "statusC": { "$ref": "#/$defs/text" },
         "statusB": { "$ref": "#/$defs/text" },
@@ -205,8 +210,9 @@
       "title": "work-item.link-added",
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "relation", "target", "writer", "baseVersion", "idempotencyKey", "at"],
+      "required": ["kind", "id", "relation", "target", "writer", "baseVersion", "idempotencyKey", "at"],
       "properties": {
+        "kind": { "const": "work-item.link-added" },
         "id": { "$ref": "#/$defs/itemId" },
         "relation": { "$ref": "#/$defs/linkRelation" },
         "target": { "$ref": "#/$defs/text" },
@@ -220,8 +226,9 @@
       "title": "work-item.link-removed",
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "relation", "target", "writer", "baseVersion", "idempotencyKey", "at"],
+      "required": ["kind", "id", "relation", "target", "writer", "baseVersion", "idempotencyKey", "at"],
       "properties": {
+        "kind": { "const": "work-item.link-removed" },
         "id": { "$ref": "#/$defs/itemId" },
         "relation": { "$ref": "#/$defs/linkRelation" },
         "target": { "$ref": "#/$defs/text" },
@@ -235,7 +242,7 @@
       "title": "work-item.goal-list-set",
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "writer", "baseVersion", "idempotencyKey", "at"],
+      "required": ["kind", "id", "writer", "baseVersion", "idempotencyKey", "at"],
       "anyOf": [
         { "required": ["goal"] },
         { "required": ["goalRank"] },
@@ -243,6 +250,7 @@
         { "required": ["active"] }
       ],
       "properties": {
+        "kind": { "const": "work-item.goal-list-set" },
         "id": { "$ref": "#/$defs/itemId" },
         "goal": { "type": ["string", "null"] },
         "goalRank": { "type": ["integer", "null"], "minimum": 1 },
@@ -258,8 +266,9 @@
       "title": "work-item.ceiling-set",
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "ceiling", "writer", "baseVersion", "idempotencyKey", "at"],
+      "required": ["kind", "id", "ceiling", "writer", "baseVersion", "idempotencyKey", "at"],
       "properties": {
+        "kind": { "const": "work-item.ceiling-set" },
         "id": { "$ref": "#/$defs/itemId" },
         "ceiling": {
           "oneOf": [
@@ -277,7 +286,7 @@
       "title": "work-item.facts-set",
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "writer", "baseVersion", "idempotencyKey", "at"],
+      "required": ["kind", "id", "writer", "baseVersion", "idempotencyKey", "at"],
       "anyOf": [
         { "required": ["title"] },
         { "required": ["domain"] },
@@ -289,6 +298,7 @@
         { "required": ["waitingOn"] }
       ],
       "properties": {
+        "kind": { "const": "work-item.facts-set" },
         "id": { "$ref": "#/$defs/itemId" },
         "title": { "$ref": "#/$defs/text" },
         "domain": { "$ref": "#/$defs/text" },
@@ -308,8 +318,9 @@
       "title": "work-item.imported",
       "type": "object",
       "additionalProperties": false,
-      "required": ["target", "source", "fields", "writer", "baseVersion", "idempotencyKey", "at"],
+      "required": ["kind", "target", "source", "fields", "writer", "baseVersion", "idempotencyKey", "at"],
       "properties": {
+        "kind": { "const": "work-item.imported" },
         "target": {
           "type": "string",
           "pattern": "^(p-([a-z2-7]{10}|[0-9a-f]{8})|STR[A-Za-z0-9]+|wf-[a-z0-9-]+|plan:[A-Za-z0-9._-]+(#phase-[A-Za-z0-9._-]+)?|discussion:[A-Za-z0-9._-]+)$"
@@ -332,8 +343,9 @@
       "title": "work-item.artifact-status-set",
       "type": "object",
       "additionalProperties": false,
-      "required": ["ref", "status", "writer", "baseVersion", "idempotencyKey", "at"],
+      "required": ["kind", "ref", "status", "writer", "baseVersion", "idempotencyKey", "at"],
       "properties": {
+        "kind": { "const": "work-item.artifact-status-set" },
         "ref": { "$ref": "#/$defs/artifactRef" },
         "status": {
           "type": "string",
@@ -369,10 +381,11 @@
       "title": "work-item.artifact-claim-set",
       "type": "object",
       "additionalProperties": false,
-      "required": ["ref", "holder", "host", "writer", "baseVersion", "idempotencyKey", "at"],
+      "required": ["kind", "ref", "holder", "host", "writer", "baseVersion", "idempotencyKey", "at"],
       "properties": {
+        "kind": { "const": "work-item.artifact-claim-set" },
         "ref": { "$ref": "#/$defs/claimableRef" },
-        "holder": { "$ref": "#/$defs/text", "description": "Identity role of the holder (lead or planner)." },
+        "holder": { "type": "string", "enum": ["lead", "planner"], "description": "Identity role of the holder." },
         "host": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{1,62}$" },
         "base": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
         "claimRef": { "type": "string", "pattern": "^refs/fgos/claims/(plan|discussion)/[A-Za-z0-9._-]+$" },
@@ -386,8 +399,9 @@
       "title": "work-item.artifact-claim-released",
       "type": "object",
       "additionalProperties": false,
-      "required": ["ref", "holder", "host", "writer", "baseVersion", "idempotencyKey", "at"],
+      "required": ["kind", "ref", "holder", "host", "writer", "baseVersion", "idempotencyKey", "at"],
       "properties": {
+        "kind": { "const": "work-item.artifact-claim-released" },
         "ref": { "$ref": "#/$defs/claimableRef" },
         "holder": { "$ref": "#/$defs/text" },
         "host": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{1,62}$" },

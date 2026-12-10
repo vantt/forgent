@@ -20,7 +20,7 @@
       "code": "transition-not-allowed",
       "category": "conflict",
       "verbs": ["set", "import"],
-      "when": "The requested status transition is absent from the vocabulary transition table or fails its condition (holder-only, reason-required, person-only, after-last-stage, claim-required, park-reason-and-lifter-required).",
+      "when": "The requested status transition is absent from the vocabulary transition table or fails its condition (holder-only, reason-required, person-only, after-last-stage).",
       "carries": ["from", "to", "condition"]
     },
     {
