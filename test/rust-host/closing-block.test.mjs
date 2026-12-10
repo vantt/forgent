@@ -25,7 +25,7 @@ const CANNED = {
   pending: { 'workflow-case-bindings': { passed: true, message: 'warning: drifted', fixCommand: 'fgos doctor --fix' } },
   failing: {
     'workflow-capabilities-configured': { passed: false, message: 'install the thing' },
-    'workflow-case-bindings': { passed: false, message: 'a binding record is missing' },
+    'domain-registry-compiled': { passed: false, message: 'the registry is not compiled' },
   },
 };
 
@@ -211,7 +211,7 @@ test('init lists each failing check with its fix, exits 2 (precondition) and mar
       const env = { HOME: home, PATH, CANNED_DOCTOR: JSON.stringify(CANNED.failing) };
       const res = runFgctlRaw(['init', '--from', release.dir], { cwd: proj, stateHome: state, env });
       assert.equal(res.status, 2, 'precondition, the exit-code table\'s code for a ready-later release');
-      assert.equal(res.stdout, '2 checks need you:\n  1. workflow-capabilities-configured: install the thing\n  2. workflow-case-bindings: fgos doctor --fix\n');
+      assert.equal(res.stdout, '2 checks need you:\n  1. domain-registry-compiled: the registry is not compiled\n  2. workflow-capabilities-configured: install the thing\n');
       assert.match(res.stderr, /not ready/);
       assert.equal(transactionStatus(state), 'ready-degraded');
       assert.ok(fs.existsSync(path.join(proj, '.fgos', 'installation', 'activation.json')), 'the release stays activated');
