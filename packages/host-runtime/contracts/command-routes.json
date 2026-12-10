@@ -709,6 +709,11 @@
     ],
     "subcommands": true,
     "subcommand_flags": {
+      "check": [
+        "dir",
+        "json",
+        "help"
+      ],
       "classes": [
         "dir",
         "json",
