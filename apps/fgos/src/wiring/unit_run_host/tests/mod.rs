@@ -430,10 +430,11 @@ fn a_settled_runs_records_stay_answerable_after_its_run_directory_is_removed() {
         before.iter().any(|r| r.kind == "fgos.run.attempt"),
         "the settle writes the run's attempt records"
     );
-    assert!(before
+    assert!(before.iter().all(|r| r
+        .refs
         .iter()
-        .all(|r| r.refs.iter().any(|x| x.kind == "plan" && x.id == "plans/261209-1124-gate")
-            || r.kind == "fgos.run.verify"));
+        .any(|x| x.kind == "plan" && x.id == "plans/261209-1124-gate")
+        || r.kind == "fgos.run.verify"));
 
     // Retention removes the run directory; the records still answer, and a repeat of the settle adds none.
     std::fs::remove_dir_all(&unit).unwrap();

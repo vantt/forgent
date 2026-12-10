@@ -4531,10 +4531,7 @@ fn record_land_attempt(
             .unwrap_or("refused")
             .to_owned(),
     };
-    let subject_id = command
-        .branch
-        .clone()
-        .unwrap_or_else(|| "paths".to_owned());
+    let subject_id = command.branch.clone().unwrap_or_else(|| "paths".to_owned());
     let mut measures = vec![("fgos.duration", elapsed.as_millis() as u64)];
     if let Ok(data) = result {
         if let Some(held) = data["slotHeldMs"].as_u64() {
@@ -5904,7 +5901,10 @@ mod tests {
             land_plan(&paths(&["docs/x.md", "plans/261209-1124-gate/plan.md"])).as_deref(),
             Some("plans/261209-1124-gate")
         );
-        assert_eq!(land_plan(&paths(&["plans/backlog/p-1.md", "plans/reports/r.md"])), None);
+        assert_eq!(
+            land_plan(&paths(&["plans/backlog/p-1.md", "plans/reports/r.md"])),
+            None
+        );
         assert_eq!(
             land_plan(&branch("work/261209-1124-gate/p01")).as_deref(),
             Some("plans/261209-1124-gate")
@@ -5923,10 +5923,8 @@ mod tests {
             branch: Some("work/261209-1124-gate/p01".to_owned()),
             ..LandCommand::default()
         };
-        let refused_land: Result<Value, CategorisedRefusal> = Err(refused(
-            "land-conflict-aborted",
-            "the trunk moved",
-        ));
+        let refused_land: Result<Value, CategorisedRefusal> =
+            Err(refused("land-conflict-aborted", "the trunk moved"));
         record_land_attempt(
             &root,
             no_payload,

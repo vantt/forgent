@@ -72,9 +72,7 @@ fn journal_round_trip_free_harness_and_exact_filters() {
         eval_journal::list(&root.0, Some("custom-council/quick"), Some("question-1")).unwrap();
     assert_eq!(one, vec![recorded]);
     assert_eq!(
-        eval_journal::list(&root.0, Some("panel"), Some("question-2"))
-            .unwrap()[0]
-            .eval_id,
+        eval_journal::list(&root.0, Some("panel"), Some("question-2")).unwrap()[0].eval_id,
         "eval-c"
     );
     assert!(eval_journal::list(&root.0, Some("pan"), None)
@@ -200,7 +198,10 @@ fn record_shards(root: &TempRoot) -> Vec<String> {
         .filter(|p| p.is_file() && p.extension().is_some_and(|x| x == "jsonl"))
         .collect();
     files.sort();
-    files.iter().map(|p| fs::read_to_string(p).unwrap()).collect()
+    files
+        .iter()
+        .map(|p| fs::read_to_string(p).unwrap())
+        .collect()
 }
 
 fn legacy_line(id: &str, ts: &str, run: &str) -> String {
@@ -266,24 +267,44 @@ fn migrating_old_eval_shards_twice_stores_every_eval_once_and_blocks_a_repeat_re
     assert_eq!(second["alreadyMigrated"], 3, "{second}");
     let listed = eval_journal::list(&root.0, None, None).unwrap();
     assert_eq!(
-        listed.iter().map(|e| e.eval_id.as_str()).collect::<Vec<_>>(),
+        listed
+            .iter()
+            .map(|e| e.eval_id.as_str())
+            .collect::<Vec<_>>(),
         ["old-a", "old-b"]
     );
-    assert_eq!(listed[0].run_refs, ["run-1"], "the first line of an id wins");
+    assert_eq!(
+        listed[0].run_refs,
+        ["run-1"],
+        "the first line of an id wins"
+    );
     assert!(eval_journal::record(&root.0, input("old-b", "panel", "q"))
         .unwrap_err()
         .contains("duplicate evalId"));
-    assert!(root.0.join(".fgos/observe/evals/old-writer.jsonl").is_file());
+    assert!(root
+        .0
+        .join(".fgos/observe/evals/old-writer.jsonl")
+        .is_file());
 }
 
 #[test]
 fn an_old_eval_line_that_breaks_the_rules_is_named_and_does_not_stop_the_rest() {
     let root = TempRoot::new("migrate-bad");
-    let mut bad: Value = serde_json::from_str(&legacy_line("bad", "2026-10-05T10:00:00.000Z", "r")).unwrap();
+    let mut bad: Value =
+        serde_json::from_str(&legacy_line("bad", "2026-10-05T10:00:00.000Z", "r")).unwrap();
     bad["scores"] = json!({"decision-clarity": 9});
-    write_legacy(&root, &[bad.to_string(), legacy_line("good", "2026-10-06T10:00:00.000Z", "r")]);
+    write_legacy(
+        &root,
+        &[
+            bad.to_string(),
+            legacy_line("good", "2026-10-06T10:00:00.000Z", "r"),
+        ],
+    );
     let report = dispatch_eval(&req(&root, &["migrate"], None)).unwrap();
     assert_eq!(report["ok"], false);
     assert_eq!(report["written"], 1);
-    assert!(report["unusable"][0].as_str().unwrap().contains("0..2"), "{report}");
+    assert!(
+        report["unusable"][0].as_str().unwrap().contains("0..2"),
+        "{report}"
+    );
 }

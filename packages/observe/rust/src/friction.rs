@@ -453,7 +453,9 @@ pub fn check(root: &Path) -> Result<Value, String> {
 
 /// Both stores read once: the usable events ordered by instant, and per store the lines skipped.
 #[allow(clippy::type_complexity)]
-fn scan_events(root: &Path) -> Result<(Vec<Event>, Vec<(&'static str, Vec<shard::InvalidLine>)>), String> {
+fn scan_events(
+    root: &Path,
+) -> Result<(Vec<Event>, Vec<(&'static str, Vec<shard::InvalidLine>)>), String> {
     let mut events = Vec::new();
     let mut skipped = Vec::new();
     for store in [STORE, RECORDS_STORE] {
@@ -1817,11 +1819,17 @@ mod tests {
         let clean = temp_root("check-clean");
         fs::write(
             friction_dir(&clean).join("w.jsonl"),
-            format!("{}\n", recorded_line("tsk-good", "2026-10-01T10:00:00.000Z")),
+            format!(
+                "{}\n",
+                recorded_line("tsk-good", "2026-10-01T10:00:00.000Z")
+            ),
         )
         .unwrap();
         let report = check(&clean).unwrap();
-        assert_eq!((report["ok"].clone(), report["usable"].clone()), (json!(true), json!(1)));
+        assert_eq!(
+            (report["ok"].clone(), report["usable"].clone()),
+            (json!(true), json!(1))
+        );
         let _ = fs::remove_dir_all(&clean);
 
         let tmp = temp_root("check-bad");
@@ -1836,9 +1844,15 @@ mod tests {
         )
         .unwrap();
         let failure = check(&tmp).unwrap_err();
-        assert!(failure.starts_with("friction-check-failed: 2 unusable line(s), 1 usable: "), "{failure}");
+        assert!(
+            failure.starts_with("friction-check-failed: 2 unusable line(s), 1 usable: "),
+            "{failure}"
+        );
         assert!(failure.contains("w.jsonl:2: "), "{failure}");
-        assert!(failure.contains("w.jsonl:3: ts is not an RFC 3339 instant"), "{failure}");
+        assert!(
+            failure.contains("w.jsonl:3: ts is not an RFC 3339 instant"),
+            "{failure}"
+        );
         let _ = fs::remove_dir_all(&tmp);
     }
 

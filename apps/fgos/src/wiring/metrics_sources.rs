@@ -391,8 +391,16 @@ pub mod question_source {
         #[test]
         fn a_question_joins_to_its_plan_by_ref_and_its_answer_carries_how_long_the_owner_took() {
             let events = vec![
-                asked_for("q-plan", "plan:261209-1124-gate#phase-01", "2026-12-09T04:00:00.000Z"),
-                asked_for("q-dir", "plan:plans/261208-1033-load", "2026-12-09T04:00:00.000Z"),
+                asked_for(
+                    "q-plan",
+                    "plan:261209-1124-gate#phase-01",
+                    "2026-12-09T04:00:00.000Z",
+                ),
+                asked_for(
+                    "q-dir",
+                    "plan:plans/261208-1033-load",
+                    "2026-12-09T04:00:00.000Z",
+                ),
                 asked_for("q-case", "case:head-window-c-1", "2026-12-09T04:00:00.000Z"),
                 answered("q-plan", "yes", "2026-12-09T04:30:00.500Z"),
                 answered("q-case", "yes", "2026-12-09T05:00:00.000Z"),
@@ -589,10 +597,19 @@ pub mod question_source {
         }
 
         #[test]
-        fn the_plan_owner_wait_definition_sums_the_owners_time_per_plan_with_no_per_question_lookup() {
+        fn the_plan_owner_wait_definition_sums_the_owners_time_per_plan_with_no_per_question_lookup(
+        ) {
             let events = vec![
-                asked_for("q-1", "plan:261209-1124-gate#phase-01", "2026-12-09T04:00:00.000Z"),
-                asked_for("q-2", "plan:261209-1124-gate#phase-02", "2026-12-09T06:00:00.000Z"),
+                asked_for(
+                    "q-1",
+                    "plan:261209-1124-gate#phase-01",
+                    "2026-12-09T04:00:00.000Z",
+                ),
+                asked_for(
+                    "q-2",
+                    "plan:261209-1124-gate#phase-02",
+                    "2026-12-09T06:00:00.000Z",
+                ),
                 asked_for("q-3", "plan:261208-1033-load", "2026-12-09T04:00:00.000Z"),
                 asked_for("q-4", "case:head-window-c-1", "2026-12-09T04:00:00.000Z"),
                 answered("q-1", "a", "2026-12-09T04:30:00.000Z"),
@@ -623,7 +640,10 @@ pub mod question_source {
             let all = dispatch_query(&request, &Env(events)).unwrap();
             let _ = std::fs::remove_dir_all(&root);
             let answer = &all["definitions"][0];
-            assert!(answer["error"].is_null() && answer["unmeasured"].is_null(), "{answer}");
+            assert!(
+                answer["error"].is_null() && answer["unmeasured"].is_null(),
+                "{answer}"
+            );
             let cell = |plan: &str, agg: &str| -> Value {
                 answer["rows"]
                     .as_array()
@@ -634,9 +654,15 @@ pub mod question_source {
                     .clone()
             };
             // 30 min + 10 min for the gate plan, 60 min for the load plan.
-            assert_eq!(cell("plans/261209-1124-gate", "sum:fgos.question.wait_ms"), 2_400_000);
+            assert_eq!(
+                cell("plans/261209-1124-gate", "sum:fgos.question.wait_ms"),
+                2_400_000
+            );
             assert_eq!(cell("plans/261209-1124-gate", "count"), 2);
-            assert_eq!(cell("plans/261208-1033-load", "sum:fgos.question.wait_ms"), 3_600_000);
+            assert_eq!(
+                cell("plans/261208-1033-load", "sum:fgos.question.wait_ms"),
+                3_600_000
+            );
             assert_eq!(
                 answer["coverage"]["missing"]["ref:plan"], 1,
                 "the question of a case carries no plan and is counted as missing, not as a plan"

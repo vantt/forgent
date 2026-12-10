@@ -28,10 +28,9 @@ fn filters(args: &[String], record: bool) -> Result<(Option<String>, Option<Stri
 }
 
 pub fn dispatch_eval(req: &ObserveRequest) -> Result<Value, String> {
-    let (action, args) = req
-        .args
-        .split_first()
-        .ok_or_else(|| "metrics eval: missing action. Available: record, list, migrate".to_string())?;
+    let (action, args) = req.args.split_first().ok_or_else(|| {
+        "metrics eval: missing action. Available: record, list, migrate".to_string()
+    })?;
     match action.as_str() {
         "record" => {
             filters(args, true)?;
