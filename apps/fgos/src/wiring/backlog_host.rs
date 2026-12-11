@@ -305,7 +305,9 @@ pub fn note_unrendered(root: &Path, id: &str, view: Option<&View>, out: &mut Val
                 None => view
                     .filter(|v| v.items.contains_key(id))
                     .and_then(|v| render_item_over(v, id, &text).ok())
-                    .is_some_and(|rendered| sha != fgos_work_item::render::blob_sha(&rendered.text)),
+                    .is_some_and(|rendered| {
+                        sha != fgos_work_item::render::blob_sha(&rendered.text)
+                    }),
             };
             if unrendered {
                 out["unrenderedSha"] = serde_json::json!(sha);

@@ -948,7 +948,11 @@ fn show_reports_unrendered_sha_for_a_foreign_push_with_an_empty_ledger_and_impor
     std::env::set_var("FGOS_STATE_ROOT", &state);
     std::env::set_var("HOME", &home);
     git(&scene.project, &["config", "fgos.machineid", "m1"]);
-    fs::set_permissions(scene.project.join(".git"), fs::Permissions::from_mode(0o700)).unwrap();
+    fs::set_permissions(
+        scene.project.join(".git"),
+        fs::Permissions::from_mode(0o700),
+    )
+    .unwrap();
     let locks = scene.project.join(".git/fgos/events/locks");
     fs::create_dir_all(&locks).unwrap();
     for dir in [".git/fgos", ".git/fgos/events", ".git/fgos/events/locks"] {

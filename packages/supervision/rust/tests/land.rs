@@ -5105,7 +5105,11 @@ mod checkpoint {
         let slot_held_in_settle = RefCell::new(false);
         let trunk_ref = fgos_git::RefName::parse("refs/heads/trunk").unwrap();
         let settle_checking_slot = |s: &Settlement<'_>| {
-            let busy = f.env.driver.acquire_merge_slot(&f.env.repo, &trunk_ref, 0).is_err();
+            let busy = f
+                .env
+                .driver
+                .acquire_merge_slot(&f.env.repo, &trunk_ref, 0)
+                .is_err();
             *slot_held_in_settle.borrow_mut() = busy;
             settled.borrow_mut().push((
                 s.writer.to_owned(),
@@ -5473,7 +5477,10 @@ mod checkpoint {
         assert_eq!(committed(&f, ITEM_A), v2.trim_end());
 
         // Branch A edits a plan file (portfolio-touching branch land).
-        f.topic("topic-stale", &[(PLAN_PATH, &plan_with_sources("draft", &CITED))]);
+        f.topic(
+            "topic-stale",
+            &[(PLAN_PATH, &plan_with_sources("draft", &CITED))],
+        );
         let pending_row = PendingFile {
             path: "plans/backlog/p-9999999999-stale.md".into(),
             bytes: item_text("p-9999999999", "proposed").into_bytes(),
@@ -5553,7 +5560,11 @@ mod checkpoint {
         // `base` reading a non-UTF-8 portfolio blob at the target tip refuses instead of returning None.
         let non_utf8_path = "plans/demo/notes.md";
         fs::create_dir_all(f.main.join("plans/demo")).unwrap();
-        fs::write(f.main.join(non_utf8_path), b"---\nstatus: draft\n---\n\xff\xfe\n").unwrap();
+        fs::write(
+            f.main.join(non_utf8_path),
+            b"---\nstatus: draft\n---\n\xff\xfe\n",
+        )
+        .unwrap();
         git(&f.main, &["add", non_utf8_path]);
         git(&f.main, &["commit", "-qm", "non-utf8 tip blob"]);
         git(&f.main, &["push", "-q", "origin", "trunk"]);
@@ -5562,7 +5573,8 @@ mod checkpoint {
             (req.base)(non_utf8_path)?;
             Ok(Checkpoint::default())
         };
-        let refused = land_through(&f, &lead_paths(&[PLAN_PATH]), &[], &load_reads_base).unwrap_err();
+        let refused =
+            land_through(&f, &lead_paths(&[PLAN_PATH]), &[], &load_reads_base).unwrap_err();
         assert_eq!(refused.code, "invalid-field", "{refused}");
         assert!(refused.detail.contains("not UTF-8"), "{refused}");
     }

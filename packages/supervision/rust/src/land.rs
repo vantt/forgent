@@ -2353,11 +2353,8 @@ impl Lander<'_> {
         let mut fresh = None;
         let (files, outside_checkpoint) = match (gated, reuse.is_some()) {
             (Some(g), true) if g.target == target => {
-                // Reusing gates from this exact target tip: re-derive outside checkpoint paths via `Files`?
-                // Keep `g.files` and let `drive` compare against under-slot `checkpoint_paths`.
-                let ckpt = self
-                    .checkpoint_paths_from(&g.files)
-                    .unwrap_or_default();
+                // Reusing gates from this exact target tip: keep `g.files` and let `drive` compare against under-slot `checkpoint_paths`.
+                let ckpt = self.checkpoint_paths_from(&g.files)?;
                 (g.files.clone(), ckpt)
             }
             (Some(g), true) => {
@@ -2658,7 +2655,8 @@ impl Lander<'_> {
             .collect();
         // The files settled outside the slot match the slotted attempt: if a new door file is missing or an
         // outside-slot checkpoint file was skipped/settled since then, never land the stale tree.
-        if (!door_files.is_empty() && !already_in(&files, &door_files)) || !stale_checkpoint.is_empty()
+        if (!door_files.is_empty() && !already_in(&files, &door_files))
+            || !stale_checkpoint.is_empty()
         {
             // Gates that passed outside the slot ran on a tree with stale or missing bytes: never land it.
             // Release the slot and have the next attempt gate the tree again. An attempt that still has to gate
@@ -3872,14 +3870,12 @@ impl Lander<'_> {
         }
         let closing = self.closing.borrow().clone();
         let base_text = |path: &str| match self.blob_at(base, path) {
-            Ok(Some(bytes)) => {
-                String::from_utf8(bytes)
-                    .map(Some)
-                    .map_err(|e| CheckpointRefusal {
-                        code: "invalid-field".to_owned(),
-                        detail: format!("{path} at {base}: not UTF-8: {e}"),
-                    })
-            }
+            Ok(Some(bytes)) => String::from_utf8(bytes)
+                .map(Some)
+                .map_err(|e| CheckpointRefusal {
+                    code: "invalid-field".to_owned(),
+                    detail: format!("{path} at {base}: not UTF-8: {e}"),
+                }),
             Ok(None) => Ok(None),
             Err(why) => Err(CheckpointRefusal {
                 code: why.code,
@@ -4046,7 +4042,9 @@ impl Lander<'_> {
         for dir in [BACKLOG_ROOT, BACKLOG_ARCHIVE_ROOT] {
             let listing = match std::fs::read_dir(candidate.worktree.join(dir)) {
                 Ok(listing) => listing,
-                Err(e) if dir == BACKLOG_ARCHIVE_ROOT && e.kind() == std::io::ErrorKind::NotFound => {
+                Err(e)
+                    if dir == BACKLOG_ARCHIVE_ROOT && e.kind() == std::io::ErrorKind::NotFound =>
+                {
                     continue
                 }
                 Err(e) => return Err(unreadable(e)),

@@ -876,7 +876,10 @@ fn question_ref(
             .strip_prefix("discussions/")
             .and_then(|r| r.split('/').next())
         {
-            return Some(format!("discussion:{dir}#Q{}", next_discussion_ordinal(dir)));
+            return Some(format!(
+                "discussion:{dir}#Q{}",
+                next_discussion_ordinal(dir)
+            ));
         }
         if let Some(dir) = rest.strip_suffix("/plan.md") {
             return Some(format!("plan:{dir}"));
@@ -1064,11 +1067,12 @@ pub fn checkpoint_load(
                     continue;
                 };
                 let store_render = match scope {
-                    Scope::Item => render_item_over(&view, &target, &tip_text)
-                        .map_err(|e| from_record(&e))?
-                        .text,
-                    _ => render_artifact(&view, &target, &tip_text)
-                        .map_err(|e| from_record(&e))?,
+                    Scope::Item => {
+                        render_item_over(&view, &target, &tip_text)
+                            .map_err(|e| from_record(&e))?
+                            .text
+                    }
+                    _ => render_artifact(&view, &target, &tip_text).map_err(|e| from_record(&e))?,
                 };
                 if blob_sha(&text) == blob_sha(&store_render) {
                     continue;
@@ -1079,9 +1083,7 @@ pub fn checkpoint_load(
                 // of that prior landed file; only store writes after it can conflict with a newer tip edit.
                 let after_import = events
                     .iter()
-                    .rposition(|(_, e)| {
-                        e.target() == target && matches!(e, Event::Imported(_))
-                    })
+                    .rposition(|(_, e)| e.target() == target && matches!(e, Event::Imported(_)))
                     .map_or(0, |at| at + 1);
                 let since = events
                     .iter()
@@ -1093,21 +1095,26 @@ pub fn checkpoint_load(
         };
         let changes = diff(scope, &last_text, &text)
             .map_err(|e| checkpoint_refusal("invalid-field", format!("{path}: {}", e.0)))?;
-        let mut classified = classify(&view, door.registry, &target, &changes, &since, &ctx)
+        let classified = classify(&view, door.registry, &target, &changes, &since, &ctx)
             .map_err(|e| from_record(&e))?;
+        let mut unrendered_tip_fields: std::collections::BTreeSet<String> = Default::default();
         if let Some(tip_fields) = tip_fields {
             // Without a ledger entry, a tip field that still holds an earlier stored value (not yet rendered onto the
             // tip) is an unrendered store write, not a hand edit, unless the file in this commit changed it away from
-            // the tip.
+            // the tip. Keep its `BothSides` verdict so `with_reverted` restores the store's value before `door.import`,
+            // and suppress only the owner question.
             if classified.iter().any(|c| c.verdict == Verdict::BothSides) {
                 let snapshots = prior_field_snapshots(&events, &target, scope);
-                classified.retain(|c| {
-                    !(c.verdict == Verdict::BothSides
+                for c in &classified {
+                    if c.verdict == Verdict::BothSides
                         && c.change.now.as_ref() == tip_fields.get(&c.change.field)
                         && snapshots
                             .iter()
-                            .any(|snap| snap.get(&c.change.field) == c.change.now.as_ref()))
-                });
+                            .any(|snap| snap.get(&c.change.field) == c.change.now.as_ref())
+                    {
+                        unrendered_tip_fields.insert(c.change.field.clone());
+                    }
+                }
             }
         }
         for c in &classified {
@@ -1117,7 +1124,8 @@ pub fn checkpoint_load(
                     c.change.field,
                     super::backlog_door::refusal_text(why)
                 )),
-                Verdict::BothSides => questions.push((path.clone(), OwnerQuestion {
+                Verdict::BothSides if !unrendered_tip_fields.contains(&c.change.field) => {
+                    questions.push((path.clone(), OwnerQuestion {
                     reference: String::new(),
                     headline: format!("{target}: {} changed in the file and in the store", c.change.field),
                     what: format!(
@@ -1127,8 +1135,9 @@ pub fn checkpoint_load(
                     cause: "Both sides changed the same rendered field after the last checkpoint, so neither can be taken without losing the other.".to_owned(),
                     store_value: stored_value(&view, &target, scope, &c.change.field),
                     file_value: c.change.now.as_ref().map(Field::display).unwrap_or_default(),
-                })),
-                Verdict::Import => {}
+                    }))
+                }
+                Verdict::BothSides | Verdict::Import => {}
             }
         }
         applies.push((path, scope, target, last_text, text, classified));

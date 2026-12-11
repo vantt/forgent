@@ -108,3 +108,59 @@ Status: DONE_WITH_CONCERNS. Impact: GitNexus MCP not reachable; `rg` cross-check
 
 Runs: `cargo test -p fgos-supervision --test land` 160 passed; `cargo test -p fgos --test session_write_publish` 15 passed;
 `--test backlog_door --test backlog_add` pass; `cargo fmt --all -- --check` clean.
+
+## Third unit
+
+Status: DONE. Impact: GitNexus MCP not reachable; `rg` cross-checked `checkpoint_caller`, `checkpoint_load`,
+`checkpoint_settle`, `drive`, `note_unrendered`, `with_door`, and `RenderLedger` across `apps/` and `packages/`.
+
+1. **Writer attribution.** `checkpoint_caller(writer)` in `apps/fgos/src/wiring/session_write_publish.rs` builds
+   `CallerInfo` directly from `CheckpointRequest.writer` / `Settlement.writer`, never `portfolio::resolve_caller()`.
+   Tests: `checkpoint::reverse_load_imports_valid_edit_with_the_commit_writer` and
+   `integration::publish_within_reverse_load_import_refusal_question_lost_race_and_branch_land`
+   (`apps/fgos/tests/session_write_publish.rs`).
+2. **Stale render on branch land.** `checkpoint_load` compares against the candidate text (`out.text != *text || pending_row || commits_diff()?`) instead of skipping on `ledger.renders`. In `packages/supervision/rust/src/land.rs`, `land_branch_attempt` propagates `checkpoint_paths_from(&g.files)?`, and `drive` rejects (`Attempt::Regate`) or re-prepares when `stale_checkpoint` shows an outside-slot render or raw pending row is no longer emitted under the slot (dropping stale bytes and restoring conflicted `base_files`).
+   Test: `checkpoint::a_branch_land_never_commits_a_stale_outside_slot_render_or_raw_pending_row`
+   (`packages/supervision/rust/tests/land.rs`).
+3. **Empty-ledger tip baseline & failed settle.** With no `RenderLedger` entry, `checkpoint_load` includes store-known portfolio tip files (`tip_candidates`) and compares against the store's render over the target tip (`render_item_over` / `render_artifact`). Unrendered tip fields holding prior store snapshots stay `Verdict::BothSides` in `classified` (so `with_reverted` restores the store's value before `door.import` instead of reverting them) while suppressing false owner questions. `Scene` in `apps/fgos/tests/session_write_publish.rs` now tracks `committed` tip files so `Scene::land` mirrors git tip state.
+   Tests: `checkpoint::checkpoint_load_renders_a_new_row_from_the_store_and_carries_it`,
+   `checkpoint::empty_ledger_classifies_hand_edit_already_on_tip_instead_of_overwriting_it`,
+   `checkpoint::failed_settle_with_empty_ledger_does_not_lose_the_import_on_the_next_land`, and
+   `integration::publish_within_reverse_load_import_refusal_question_lost_race_and_branch_land`
+   (`apps/fgos/tests/session_write_publish.rs`).
+4. **Errors not swallowed.** `with_backlog_port` opens the store via `StoreItemLog::open_if_present` (off only when absent; refuses otherwise with `land-checkpoint-store-unreadable`) and maps `pending_store.list()` errors to `pending-file-unreadable`; `land.rs` `checkpoint_files` propagates `blob_at` and UTF-8 decode errors via `CheckpointRefusal`.
+   Tests: `integration::with_backlog_port_refuses_store_and_pending_errors` (`apps/fgos/tests/session_write_publish.rs`)
+   and `checkpoint::land_refuses_when_pending_or_base_blob_read_fails` (`packages/supervision/rust/tests/land.rs`).
+5. **Settle under the slot / between publish and settle.** `land_paths` runs `settle_checkpoint` before releasing the merge slot; `drive` runs `settle_checkpoint` immediately after `publish_land` (where `fgos_git::publish_land` releases `session.slot`) and before releasing the session/worktree, and a concurrent land rendering between publish and settle classifies against `store_render` and preserves the import.
+   Tests: `checkpoint::the_land_settles_its_checkpoint_only_after_publishing_and_reports_a_failed_settle`
+   (`packages/supervision/rust/tests/land.rs`) and
+   `integration::a_concurrent_land_between_publish_and_settle_cannot_revert_the_import`
+   (`apps/fgos/tests/session_write_publish.rs`).
+6. **`backlog show` and `with_door`.** `note_unrendered` in `apps/fgos/src/wiring/backlog_host.rs` reads `RenderLedger::read(&main_root(root))`, compares against `render_item_over` when the ledger is empty, and imports nothing; `with_door`'s doc comment is restored.
+   Test: `show_reports_unrendered_sha_for_a_foreign_push_with_an_empty_ledger_and_imports_nothing`
+   (`apps/fgos/tests/backlog_door.rs`).
+7. **Question ordinal.** `question_ref`, `store_discussion_ordinals`, and `RenderLedger.discussion_asked` assign `discussion:<dir>#Q<n>` from the discussion's own next ordinal across the question store, local ledger, and current load.
+   Test: `checkpoint::reverse_load_asks_on_both_sides_once_and_keeps_the_stores_value`
+   (`apps/fgos/tests/session_write_publish.rs`).
+8. **Two `publish_within` calls with the same pending row.**
+   Test: `integration::two_publishes_through_publish_within_listing_the_same_pending_row_never_revert_a_store_fact`
+   (`apps/fgos/tests/session_write_publish.rs`).
+9. **`backlog add` then paths land with real `portfolio::backlog_index`.**
+   Test: `integration::backlog_add_then_paths_land_of_a_plan_file_with_real_index_lists_the_new_row`
+   (`apps/fgos/tests/session_write_publish.rs`).
+10. **Archived cited items on plan turning `done` (store-known and store-unknown).**
+    Test: `integration::a_plan_citing_an_archived_item_turns_done_without_refusal_for_store_known_and_unknown`
+    (`apps/fgos/tests/session_write_publish.rs`).
+11. **Gate-refused land after import leaves no import event.**
+    Test: `integration::a_land_refused_by_its_gate_after_an_import_through_with_backlog_port_leaves_no_import_event`
+    (`apps/fgos/tests/session_write_publish.rs`).
+12. **`publish_within` reverse-load, lost-race (retry-once and permanent), and branch-land integration.**
+    Test: `integration::publish_within_reverse_load_import_refusal_question_lost_race_and_branch_land`
+    (`apps/fgos/tests/session_write_publish.rs`).
+13. **Plan-turned-done close through real `checkpoint_close_items` and settle.**
+    Test: `integration::plan_turned_done_closes_cited_items_through_real_checkpoint_close_items_and_settle`
+    (`apps/fgos/tests/session_write_publish.rs`).
+
+Runs: `cargo test -p fgos-supervision --test land` 162 passed, 0 failed;
+`ORT_LIB_LOCATION=/home/vantt/.cache/fgos/ort-static/1.31.1 cargo test -p fgos --test session_write_publish --test backlog_door --test backlog_add`
+(25 + 16 + 20 = 61 passed, 0 failed); `cargo fmt --all -- --check` clean.

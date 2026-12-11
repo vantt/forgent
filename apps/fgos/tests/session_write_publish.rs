@@ -1036,6 +1036,7 @@ mod checkpoint {
         log: MemoryLog,
         pending: PendingFileStore,
         asked: RefCell<Vec<OwnerQuestion>>,
+        committed: RefCell<std::collections::BTreeMap<String, String>>,
     }
 
     impl Scene {
@@ -1047,6 +1048,7 @@ mod checkpoint {
                 log: MemoryLog::default(),
                 pending,
                 asked: RefCell::default(),
+                committed: RefCell::default(),
             }
         }
 
@@ -1108,7 +1110,8 @@ mod checkpoint {
             let pending = self.pending.list().unwrap();
             let mut all: Vec<String> = committing.iter().map(|s| s.to_string()).collect();
             all.extend(pending.iter().map(|f| f.path.clone()));
-            let base = |_: &str| Ok(None);
+            let committed = self.committed.borrow().clone();
+            let base = |path: &str| Ok(committed.get(path).cloned());
             let answer = self.with_door(|_, env| {
                 checkpoint_load(
                     env,
@@ -1148,6 +1151,24 @@ mod checkpoint {
                     },
                 )
             })?;
+            let mut tip = self.committed.borrow_mut();
+            for path in &all {
+                if let Ok(text) = fs::read_to_string(self.main.join(path)) {
+                    tip.insert(path.clone(), text);
+                }
+            }
+            for file in &answer.files {
+                match &file.bytes {
+                    Some(bytes) => {
+                        if let Ok(text) = String::from_utf8(bytes.clone()) {
+                            tip.insert(file.path.clone(), text);
+                        }
+                    }
+                    None => {
+                        tip.remove(&file.path);
+                    }
+                }
+            }
             Ok(answer)
         }
 
@@ -1344,7 +1365,8 @@ mod checkpoint {
                 .lines()
                 .filter(|l| !l.starts_with("waitingOn:"))
                 .collect();
-            format!("{}\n", without.join("\n")).replace("\n---\n", &format!("\nwaitingOn: {val}\n---\n"))
+            format!("{}\n", without.join("\n"))
+                .replace("\n---\n", &format!("\nwaitingOn: {val}\n---\n"))
         };
         scene.with_door(|door, _| {
             door.set(
@@ -1684,6 +1706,60 @@ mod checkpoint {
             .unwrap();
         assert_eq!(scene.asked.borrow().len(), 1);
         assert_eq!(scene.item().waiting_on.as_deref(), Some("store val"));
+
+        // Empty ledger + unrendered store write (`waitingOn: store val` vs tip without `waitingOn`) alongside a
+        // valid hand edit on `title`: imports `title` without reverting `waitingOn` or filing a false question.
+        fs::remove_file(&ledger_path).unwrap();
+        let mixed_tip = tip_text.clone();
+        let mixed_commit = tip_text.replace("title: Hand edit on tip", "title: Mixed edit");
+        scene.write(PATH, &mixed_commit);
+        let mixed_base = |p: &str| {
+            if p == PATH {
+                Ok(Some(mixed_tip.clone()))
+            } else {
+                Ok(None)
+            }
+        };
+        let answer = scene
+            .with_door(|_, env| {
+                checkpoint_load(
+                    env,
+                    &CheckpointRequest {
+                        root: &scene.main,
+                        committing: &[PATH.into()],
+                        pending: &[],
+                        closing: &[],
+                        writer: "fixture",
+                        base: &mixed_base,
+                    },
+                )
+            })
+            .unwrap();
+        scene
+            .with_door(|_, env| {
+                checkpoint_settle(
+                    env,
+                    &scene.pending,
+                    &Settlement {
+                        writer: "fixture",
+                        files: &[],
+                        rendered: &answer.rendered,
+                        after_publish: &answer.after_publish,
+                    },
+                )
+            })
+            .unwrap();
+        assert_eq!(
+            scene.asked.borrow().len(),
+            1,
+            "no false question on unrendered tip field"
+        );
+        assert_eq!(scene.item().title, "Mixed edit");
+        assert_eq!(
+            scene.item().waiting_on.as_deref(),
+            Some("store val"),
+            "importing title must not revert unrendered waitingOn"
+        );
     }
 
     #[test]
@@ -1777,7 +1853,9 @@ mod integration {
     use super::session_write_publish::{self, publish_within, with_backlog_port, RenderLedger};
     use super::{git, item_text, ROLE};
     use fgos_git::{GitDriver, RemoteGrant, ResolveRepo};
-    use fgos_supervision::land::{land, LandCommand, LandConfig, LandPorts, LandRefusal, ShellRunner};
+    use fgos_supervision::land::{
+        land, LandCommand, LandConfig, LandPorts, LandRefusal, ShellRunner,
+    };
     use fgos_supervision::pending::{PendingFile, PendingFileStore};
     use fgos_work_item::model::event::{Envelope, Event, StageSet, StatusSet, Writer};
     use fgos_work_item::model::view::View;
@@ -1832,10 +1910,8 @@ mod integration {
 
     impl RepoScene {
         fn new(label: &str) -> Self {
-            let root = std::env::temp_dir().join(format!(
-                "fgos-ckpt-int-{label}-{}",
-                std::process::id()
-            ));
+            let root =
+                std::env::temp_dir().join(format!("fgos-ckpt-int-{label}-{}", std::process::id()));
             let _ = fs::remove_dir_all(&root);
             fs::create_dir_all(root.join("home")).unwrap();
             fs::create_dir_all(root.join("state")).unwrap();
@@ -1997,7 +2073,12 @@ mod integration {
                 .collect()
         }
 
-        fn land_in(&self, dir: &Path, command: &LandCommand, writer: &str) -> Result<fgos_supervision::land::LandOutcome, LandRefusal> {
+        fn land_in(
+            &self,
+            dir: &Path,
+            command: &LandCommand,
+            writer: &str,
+        ) -> Result<fgos_supervision::land::LandOutcome, LandRefusal> {
             let driver = GitDriver::new(&self.state).unwrap();
             let repo = match driver.resolve_repo(dir, dir).unwrap() {
                 ResolveRepo::Repository(repo) => repo,
@@ -2059,7 +2140,8 @@ mod integration {
     }
 
     #[test]
-    fn two_publishes_through_publish_within_listing_the_same_pending_row_never_revert_a_store_fact() {
+    fn two_publishes_through_publish_within_listing_the_same_pending_row_never_revert_a_store_fact()
+    {
         run_in_child(
             "integration::two_publishes_through_publish_within_listing_the_same_pending_row_never_revert_a_store_fact",
             || {
@@ -2254,7 +2336,8 @@ mod integration {
     }
 
     #[test]
-    fn a_land_refused_by_its_gate_after_an_import_through_with_backlog_port_leaves_no_import_event() {
+    fn a_land_refused_by_its_gate_after_an_import_through_with_backlog_port_leaves_no_import_event()
+    {
         run_in_child(
             "integration::a_land_refused_by_its_gate_after_an_import_through_with_backlog_port_leaves_no_import_event",
             || {
@@ -2310,8 +2393,8 @@ mod integration {
 
                 // Store open error (untrusted git config) refuses instead of turning checkpoint off.
                 git(&scene.project, &["config", "core.sshCommand", "false"]);
-                let err = with_backlog_port(&scene.project, "att-own", &index, |_| Ok(()))
-                    .unwrap_err();
+                let err =
+                    with_backlog_port(&scene.project, "att-own", &index, |_| Ok(())).unwrap_err();
                 git(&scene.project, &["config", "--unset", "core.sshCommand"]);
                 assert_eq!(err.code, "land-checkpoint-store-unreadable", "{err}");
 
@@ -2324,7 +2407,14 @@ mod integration {
                     "---\nstatus: draft\n---\n\n# Demo\n",
                 )
                 .unwrap();
-                publish_within(&scene.project, "plans/demo/plan.md", ROLE, "att-own", 30_000).unwrap();
+                publish_within(
+                    &scene.project,
+                    "plans/demo/plan.md",
+                    ROLE,
+                    "att-own",
+                    30_000,
+                )
+                .unwrap();
                 let pending_dir = scene.project.join(".fgos/runtime/pending-files");
                 let _ = fs::remove_dir_all(&pending_dir);
                 fs::write(&pending_dir, "not a directory").unwrap();
@@ -2473,6 +2563,48 @@ mod integration {
                     .count();
                 assert_eq!(after_race_imports - before_race_imports, 1, "lost-race retry imports once");
                 assert_eq!(scene.view().items["p-efghijklmn"].title, "After race");
+
+                // Permanent lost race writes zero imports and leaves remote/store unchanged.
+                let always_mover = scene.root.join("always-mover.sh");
+                fs::write(
+                    &always_mover,
+                    format!(
+                        "cd {} && git pull -q --ff-only origin trunk && git commit --allow-empty -qm perm-race && git push -q origin trunk\n",
+                        scene.other.display()
+                    ),
+                )
+                .unwrap();
+                fs::write(
+                    scene.project.join(".fgos/config.yaml"),
+                    format!("land:\n  gates:\n    - run: \"sh {}\"\n", always_mover.display()),
+                )
+                .unwrap();
+                git(&scene.project, &["pull", "-q", "--ff-only", "origin", "trunk"]);
+                let row_before_perm = fs::read_to_string(scene.project.join(&row_path)).unwrap();
+                fs::write(
+                    scene.project.join(&row_path),
+                    row_before_perm.replace("title: After race", "title: Never landed"),
+                )
+                .unwrap();
+                let before_perm_imports = scene
+                    .events()
+                    .iter()
+                    .filter(|e| matches!(e, Event::Imported(_)))
+                    .count();
+                let perm_err = publish_within(&scene.project, &row_path, ROLE, "att-own", 30_000)
+                    .expect_err("permanent lost race refuses");
+                assert_eq!(perm_err.refusal.code, "land-retries-exhausted", "{:?}", perm_err.refusal);
+                assert_eq!(
+                    scene
+                        .events()
+                        .iter()
+                        .filter(|e| matches!(e, Event::Imported(_)))
+                        .count(),
+                    before_perm_imports,
+                    "permanent lost race writes zero imports"
+                );
+                assert_eq!(scene.view().items["p-efghijklmn"].title, "After race");
+                fs::write(scene.project.join(&row_path), &row_before_perm).unwrap();
 
                 // 5. Second clone with empty `.fgos/cache` and a foreign-push hand edit already on tip imports it.
                 git(&scene.other, &["pull", "-q", "--ff-only", "origin", "trunk"]);
@@ -2648,8 +2780,14 @@ mod integration {
                     "---\nstatus: draft\n---\n\n# Demo\n",
                 )
                 .unwrap();
-                publish_within(&scene.project, "plans/demo/plan.md", ROLE, "att-own", 30_000)
-                    .unwrap();
+                publish_within(
+                    &scene.project,
+                    "plans/demo/plan.md",
+                    ROLE,
+                    "att-own",
+                    30_000,
+                )
+                .unwrap();
 
                 // Simulate Land A publishing `A's import` onto trunk while its settle has not run yet.
                 let base_text = fs::read_to_string(scene.project.join(&row_path)).unwrap();
@@ -2732,8 +2870,11 @@ mod integration {
                     )
                     .unwrap();
                 assert!(
-                    git(&scene.project, &["show", &format!("{}:{row_path}", out_b.main_sha)])
-                        .contains("title: A's import"),
+                    git(
+                        &scene.project,
+                        &["show", &format!("{}:{row_path}", out_b.main_sha)]
+                    )
+                    .contains("title: A's import"),
                     "concurrent land B must not revert A's import"
                 );
                 assert_eq!(scene.view().items["p-ghijklmnop"].title, "A's import");
@@ -2783,13 +2924,27 @@ mod integration {
 
     struct NoClaimsTest;
     impl fgos_work_item::ClaimRef for NoClaimsTest {
-        fn create(&self, _: &str, _: &str, _: &str, _: &str) -> Result<fgos_work_item::ClaimHolder, fgos_work_item::Refusal> {
+        fn create(
+            &self,
+            _: &str,
+            _: &str,
+            _: &str,
+            _: &str,
+        ) -> Result<fgos_work_item::ClaimHolder, fgos_work_item::Refusal> {
             Err(fgos_work_item::Refusal::new("claims-unavailable"))
         }
-        fn advance(&self, _: &str, _: &str, _: &str) -> Result<fgos_work_item::ClaimHolder, fgos_work_item::Refusal> {
+        fn advance(
+            &self,
+            _: &str,
+            _: &str,
+            _: &str,
+        ) -> Result<fgos_work_item::ClaimHolder, fgos_work_item::Refusal> {
             Err(fgos_work_item::Refusal::new("claims-unavailable"))
         }
-        fn read_holder(&self, _: &str) -> Result<Option<fgos_work_item::ClaimHolder>, fgos_work_item::Refusal> {
+        fn read_holder(
+            &self,
+            _: &str,
+        ) -> Result<Option<fgos_work_item::ClaimHolder>, fgos_work_item::Refusal> {
             Ok(None)
         }
         fn delete(&self, _: &str, _: &str) -> Result<(), fgos_work_item::Refusal> {
