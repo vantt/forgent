@@ -1,8 +1,8 @@
 ---
 contract: plan-v1
 title: "Speed and stability umbrella: release path, lands and head recovery in three rc milestones"
-status: ready
-priority: P1
+status: running
+priority: P0
 blockedBy:
   - 261205-1653-stabilize-unit-runs-release-and-heads
   - 261205-1653-stabilize-speed-resources-and-flaky-tests
@@ -59,12 +59,13 @@ footprint:
   - plans/backlog/p-izacbgl3ou-*.md
   - plans/backlog/p-2rrz76g6lv-*.md
   - changelog.d/261207-1719-umbrella-*.md
-base: 22069bce189d015ad61195544aa1209f76ee2906
-host: fg-server-sqs7es
+base: 551e7184736b29766e3bcd1d6869e9d4cce3c046
+host: fg-server2-jdp2bv
 source:
   - plans/discussions/ds-gkn2smvs5h-speed-stability-umbrella/DISCUSSION.md
   - p-2rrz76g6lv
 created: 2026-12-07
+lead: head:lead-forgent-261207-1719-speed-2c4b3
 ---
 
 # Speed and stability umbrella

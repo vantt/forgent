@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "cda5851cb319551ca11d3213f63a233973bf0738e83816366813872ec2b28e95",
+  "payloadDigest": "f144f848e59e488afe6234b39b4e4fd20887329a4e3c4b0f2bc9e119d254616c",
   "files": {
     ".githooks/pre-commit": "be61bc40ee70777bce0137d1d9e9ee922226e652d3352930463329b37b6c45ed",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -884,7 +884,7 @@
     "packages/holder-lock/rust/src/status.rs": "d6e78e63c92df617794446032fb35378d7bdaad05842847eb5b8674e68aba804",
     "packages/holder-lock/rust/src/tombstone.rs": "2ab16cd49851eb33d2991d55270b7f137f560d3760a270c01c893aa11e5bbbbc",
     "packages/holder-lock/rust/tests/borrow_git.rs": "8306b448febb1fc59e5cb0e45e1b1af8fd530bac16b4bc36edf3978c8a9c27bb",
-    "packages/holder-lock/rust/tests/borrow_io.rs": "e23440c64e9afb7ee935f5c67d00a3b85f1e2b7f794b0666545fd88f17261648",
+    "packages/holder-lock/rust/tests/borrow_io.rs": "87b6d5fb3c7265750f687cdf80504d0d4857a3bee66c05c7ab17f89d788af6c8",
     "packages/holder-lock/rust/tests/common/mod.rs": "33bb3a00037e8a57732ad4d5963529a75c50701e3ad8d54fd6f9f185b1693c87",
     "packages/holder-lock/rust/tests/handle_file.rs": "d57931e956ed13f913f357a0b72682b0f0ef24644969f6545b3f88b799a4d6b5",
     "packages/holder-lock/rust/tests/multiprocess.rs": "3348304be72091b60ab8ae7bdeff9b9ce1beb701cdea5094d1aac3b7e71852b2",
@@ -3790,7 +3790,7 @@
     },
     {
       "path": "packages/holder-lock/rust/tests/borrow_io.rs",
-      "line": 1147,
+      "line": 1148,
       "spawn": "Command::new",
       "binary": "sh",
       "class": "rust-test"
