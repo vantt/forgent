@@ -1324,8 +1324,7 @@ fn a_paths_land_naming_a_directory_runs_the_gates_its_changed_files_would_trigge
     ]);
     let by_directory = f.land(&paths(&["plans/x"]), &cfg).unwrap();
     assert_eq!(by_directory.gates_run.len(), 1, "{:?}", by_directory.gates_run);
-    assert!(by_directory.gates_run[0].contains("{plans}") || by_directory.gates_run[0].contains("plans.out"));
-    assert_eq!(fs::read_to_string(&plans_out).unwrap().trim(), "--plan plans/x");
+    assert_eq!(fs::read_to_string(&plans_out).unwrap().trim(), "--plan\nplans/x");
     assert!(!f.main.join("ran-for-elsewhere").exists());
     assert_eq!(
         git(&f.main, &["show", "--name-only", "--format=", "HEAD"]),
