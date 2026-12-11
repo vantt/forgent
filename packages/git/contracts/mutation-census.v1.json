@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "1da8c74d948326938a0697883f76d9bfa6cd3dfd775c614587d98eb89a6f147f",
+  "payloadDigest": "98783d98dc0a3bf9aa5e5ef53d0087dd00b9c3afc7862dd39f2fdf58f583e91c",
   "files": {
     ".githooks/pre-commit": "be61bc40ee70777bce0137d1d9e9ee922226e652d3352930463329b37b6c45ed",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -1514,7 +1514,7 @@
     "scripts/lib/mailbox-behaviour-v7i.mjs": "87a21d8ef4d1567e3ad3139853bd14a4ccf5a1d2acb0ae63118ef226ecf5debe",
     "scripts/lib/mailbox-behaviour-v7j.mjs": "5b65f8e7db99ef19ca4a62cacadacd29f8de6b95021916c4809f97cabd217707",
     "scripts/lib/mailbox-live-cli.mjs": "084b02bbadd408f0cecb4888ba37cf760005931887b5ec31f5ba2d6e1c0ba484",
-    "scripts/lib/mailbox-live-confined.mjs": "71e4c597646889430c9236393e37725c8c9a8e1d33f1e4c68e20d50af1099bff",
+    "scripts/lib/mailbox-live-confined.mjs": "7fa9bff359251c129ee0a84314f11addbdc4c8429cb25e745ea192a7c90a6adc",
     "scripts/lib/mailbox-role-recorder.mjs": "b45702d191ab0ce223c9be0795fd9b573d73ff5a88a89007457de1da24f4c8ae",
     "scripts/lib/mailbox-wake-probe.mjs": "bdba8f043335de5c70149d48ed656e3c359531426b2f98c1c4037cc0b6970085",
     "scripts/lib/rust-source.mjs": "c4b3e57b99f377e182742d1540c9f88e3a028863e005485d0485fdf830edb7bf",
