@@ -1,6 +1,6 @@
 {
   "contract": "observe-kinds.v1",
-  "subjectKinds": ["plan", "session", "discussion", "event", "branch"],
+  "subjectKinds": ["plan", "session", "discussion", "event", "branch", "repository"],
   "attrs": {
     "fgos.watcher.mode": { "type": "string", "values": ["active", "idle"] },
     "fgos.watcher.outcome": { "type": "string", "values": ["noop", "woke-supervisor", "notified", "error", "skipped-busy"] },
@@ -17,6 +17,8 @@
     "fgos.intake.reason": { "type": "string" },
     "fgos.seat.pool": { "type": "string", "values": ["lane", "gate-lane", "account"] },
     "fgos.release.outcome": { "type": "string" },
+    "fgos.git.trigger": { "type": "string", "values": ["sweep"] },
+    "fgos.git.pass_end": { "type": "string", "values": ["complete", "bound"] },
     "fgos.discussion.from": { "type": "string" },
     "fgos.discussion.to": { "type": "string" },
     "fgos.discussion.path": { "type": "string" },
@@ -33,6 +35,10 @@
     "fgos.land.retries": { "unit": "1", "aggs": ["sum", "max"] },
     "fgos.land.slot_wait": { "unit": "ms", "aggs": ["sum", "max", "p50"] },
     "fgos.land.tail": { "unit": "ms", "aggs": ["sum", "max", "p50"] },
+    "fgos.git.chains_compacted": { "unit": "1", "aggs": ["sum", "max"] },
+    "fgos.git.chains_kept": { "unit": "1", "aggs": ["sum", "max"] },
+    "fgos.git.chains_refused": { "unit": "1", "aggs": ["sum", "max"] },
+    "fgos.git.ledger_archived": { "unit": "1", "aggs": ["sum", "max"] },
     "fgos.watcher.interval": { "unit": "s", "aggs": ["max", "p50"] },
     "fgos.plans.ready": { "unit": "1", "aggs": ["max", "p50", "avg"] },
     "fgos.plans.running": { "unit": "1", "aggs": ["max", "p50", "avg"] },
@@ -70,6 +76,14 @@
       "subjects": ["branch"],
       "attrs": ["fgos.release.outcome"],
       "measures": ["fgos.duration"]
+    },
+    "fgos.git.journal-pass": {
+      "subjects": ["repository"],
+      "attrs": ["fgos.git.trigger", "fgos.git.pass_end"],
+      "measures": [
+        "fgos.duration", "fgos.git.chains_compacted", "fgos.git.chains_kept", "fgos.git.chains_refused",
+        "fgos.git.ledger_archived"
+      ]
     },
     "fgos.watcher.tick": {
       "subjects": ["session"],
