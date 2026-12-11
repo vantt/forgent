@@ -1,7 +1,5 @@
 # Phase 12: Integration kit: schema and guide block
 
-Parked: the unit commit in the p12 worktree is refused while the ignored .fgos/runtime folder is there, and the lead may not delete it; lifts: q-5iagaqy2ze
-
 Status: ready. Capability: code:implement. Decisions: D27 (4) narrowed by D33 (gateway MCP out, row 54), criterion 9.
 
 ## Inputs

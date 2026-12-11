@@ -1,7 +1,5 @@
 # Phase 9: Checkpoint render, pending rows and reverse load at land
 
-Parked: the p09 worktree holds a half-done merge of main with unmerged paths that the lead may not conclude; lifts: q-5h5zy3ovqk
-
 Status: ready. Capability: code:implement. Decisions: D27 (3), D28, D32, criterion 2, 11; writes-to-main; D2 of ds-aj3jnoasai, criteria 14, 15.
 
 **Precondition (D2, same-file order).** Phase 2 of `261207-1357-branch-land-gates-outside-merge-slot` and phase 9 of
