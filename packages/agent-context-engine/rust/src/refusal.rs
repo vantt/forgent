@@ -21,6 +21,10 @@ pub enum RefusalCode {
     SetMalformed,
     UnitInvalid,
     CompositionInvalid,
+    OutsideLabelInvalid,
+    OutsideLabelDigestStale,
+    OutsideLabelClashTargetUnknown,
+    OutsideLabelStandingNeedsOwner,
 }
 
 /// The exit categories of `packages/host-runtime/contracts/exit-codes.v1.json` the refusals use.
@@ -60,7 +64,7 @@ impl Phase {
 }
 
 impl RefusalCode {
-    pub const ALL: [RefusalCode; 15] = [
+    pub const ALL: [RefusalCode; 19] = [
         RefusalCode::WhenKeyUnknown,
         RefusalCode::WhenValueInvalid,
         RefusalCode::OwnerUnknown,
@@ -76,6 +80,10 @@ impl RefusalCode {
         RefusalCode::SetMalformed,
         RefusalCode::UnitInvalid,
         RefusalCode::CompositionInvalid,
+        RefusalCode::OutsideLabelInvalid,
+        RefusalCode::OutsideLabelDigestStale,
+        RefusalCode::OutsideLabelClashTargetUnknown,
+        RefusalCode::OutsideLabelStandingNeedsOwner,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -95,6 +103,10 @@ impl RefusalCode {
             RefusalCode::SetMalformed => "rule-set-malformed",
             RefusalCode::UnitInvalid => "rule-unit-invalid",
             RefusalCode::CompositionInvalid => "rule-composition-invalid",
+            RefusalCode::OutsideLabelInvalid => "outside-label-invalid",
+            RefusalCode::OutsideLabelDigestStale => "outside-label-digest-stale",
+            RefusalCode::OutsideLabelClashTargetUnknown => "outside-label-clash-target-unknown",
+            RefusalCode::OutsideLabelStandingNeedsOwner => "outside-label-standing-needs-owner",
         }
     }
 
@@ -108,15 +120,19 @@ impl RefusalCode {
             | RefusalCode::WhenValueInvalid
             | RefusalCode::OwnerUnknown
             | RefusalCode::ReplacementIncomplete
-            | RefusalCode::UnitInvalid => Category::Validation,
+            | RefusalCode::UnitInvalid
+            | RefusalCode::OutsideLabelInvalid
+            | RefusalCode::OutsideLabelStandingNeedsOwner => Category::Validation,
             RefusalCode::IdDuplicate
             | RefusalCode::ConflictInForce
             | RefusalCode::LawOverridden
             | RefusalCode::NearDuplicate
-            | RefusalCode::CompositionInvalid => Category::Conflict,
+            | RefusalCode::CompositionInvalid
+            | RefusalCode::OutsideLabelDigestStale => Category::Conflict,
             RefusalCode::DependencyNotInForce
             | RefusalCode::SearchUnavailable
-            | RefusalCode::SetVersionUnsupported => Category::Precondition,
+            | RefusalCode::SetVersionUnsupported
+            | RefusalCode::OutsideLabelClashTargetUnknown => Category::Precondition,
             RefusalCode::SetDigestMismatch | RefusalCode::SetMalformed => Category::Corrupt,
         }
     }

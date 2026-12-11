@@ -1,0 +1,85 @@
+//! The head request socket where it cannot be served (not unix): the socket, the peer checks and the head tickets
+//! it writes exist only on unix, so no ticket is ever found, no release checkout is left for a reaper and no
+//! linked worktree is listed through this door. The names and the shapes callers read are the shared ones.
+use std::path::{Path, PathBuf};
+
+use serde_json::Value;
+
+pub use crate::head_request_names::{
+    HEAD_CWD_ENV, HEAD_ROLE_ENV, MAX_ID_LEN, RELEASE_CARGO_TARGET,
+};
+
+/// What one pass of [`reap_release_checkouts`] removed, settled and left alone: always nothing here.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReapReport {
+    /// Errors encountered during the pass; none here.
+    pub errors: Vec<String>,
+}
+
+/// No head request socket runs here, so no linked worktree is listed through this door.
+pub fn linked_worktree_roots(_project_root: &Path) -> Vec<PathBuf> {
+    Vec::new()
+}
+
+/// No release check runs here, so there is nothing to reap.
+pub fn reap_release_checkouts(
+    _project_root: &Path,
+    _linked_roots: &[PathBuf],
+    _remove: &dyn Fn(&Path, &str) -> Result<(), String>,
+) -> ReapReport {
+    ReapReport::default()
+}
+
+/// Refused: a check checkout is only made by a release run, which needs the unix request socket.
+pub fn remove_check_checkout(
+    _run_host: &dyn Fn(&[&str]) -> Result<(), String>,
+    _path: &Path,
+    _tip: &str,
+) -> Result<(), String> {
+    Err("release check checkouts exist only where the head request socket runs (unix)".to_owned())
+}
+
+/// The roots a ticket would be looked for under: the head's cwd and the project root, each once.
+pub fn ticket_roots(cwd: &Path, project_root: &Path) -> Vec<PathBuf> {
+    let mut roots = vec![cwd.to_path_buf()];
+    if cwd != project_root {
+        roots.push(project_root.to_path_buf());
+    }
+    roots
+}
+
+/// No ticket is written here, so none is found.
+pub fn find_ticket(_roots: &[PathBuf], _id: &str) -> Option<(String, PathBuf, Value)> {
+    None
+}
+
+/// Whether `id` can name a ticket: the same rule the socket applies.
+pub fn is_ticket_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 128
+        && !id.starts_with('.')
+        && id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+}
+
+/// No runner is started through the socket here, so it has no session members.
+pub fn runner_session_members(_runner: &Value) -> Vec<fgos_process::facts::ProcTuple> {
+    Vec::new()
+}
+
+/// No release run is tracked here, so no ticket is running.
+pub fn running_release_ticket(_head_cwd: &Path, _head: &str) -> Option<String> {
+    None
+}
+
+/// The ticket folder a head role names (`head:<name>`), or `None` for a role that is no head.
+pub fn ticket_folder_of_role(role: &str) -> Option<&str> {
+    let name = role.strip_prefix("head:").unwrap_or_default();
+    (!name.is_empty()
+        && name
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-'))
+    .then_some(name)
+}

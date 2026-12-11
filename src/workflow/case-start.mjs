@@ -15,7 +15,7 @@ import { expandWorkflowSeats, normalizeSeats, personaNameOf, seatedPanelUnits } 
 import { digestContextRefs, digestText } from './ref-digests.mjs';
 import { resolveAgentDefinition } from '../runner/agent-definitions.mjs';
 import { RunnerConfigError, parseAccountPin, normalizeStanceOptions, existingPlanRef, planFromFlags, snapshotRunnerConfig, detectHerdrPresent, loopOf, resolveCollaboration, loadRunnerConfigForDir, assertReasoningEffort, parseRunTimeout, assertRunTimeoutMs, providerAccountInventory, legacyStateKey, shippedCatalog } from '../native/execution-door.mjs';
-import { spawnDetachedCli } from '../util/spawn-detached-fgos.mjs';
+import { spawnDetachedCli } from '../native/spawn-detached-fgos.mjs';
 import { ADVANCE_DETACHED_ENV } from './case-lock.mjs';
 import { assertWriteChains, workflowCheckout, workflowCommit } from './unit-handoff.mjs';
 import { inheritFrom } from './case-inherit.mjs';

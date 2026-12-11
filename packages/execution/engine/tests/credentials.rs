@@ -1581,6 +1581,7 @@ fn renewal_with_unwritable_or_missing_seat_home_records_left_behind() {
     let now = || NOW;
 
     // Probe that renews claude and ALSO removes missing_home mid-flight to simulate a seat ending / missing home!
+    #[cfg_attr(not(unix), allow(dead_code))]
     struct RenewsAndRemoves(RefCell<Vec<PathBuf>>, PathBuf, PathBuf);
     impl CredentialProbe for RenewsAndRemoves {
         fn run(&self, request: &ProbeRequest<'_>, _: &dyn AccountLockGuard) -> ProbeRun {
@@ -1990,6 +1991,7 @@ fn the_push_replaces_only_the_provider_entry_and_keeps_the_homes_other_keys() {
     run.finish();
 }
 
+#[cfg(unix)]
 #[test]
 fn a_home_whose_login_file_is_a_symlink_is_left_untouched_named_and_does_not_block_other_homes() {
     let run = PushRun::new("push-symlink", &claude_auth("store-new", NOW + 7.0 * HOUR));

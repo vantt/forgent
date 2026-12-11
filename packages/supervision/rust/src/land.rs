@@ -116,7 +116,9 @@ impl WidenLedger {
 /// `-p <package>` for each crate owning a changed `.rs` or `Cargo.toml` file, sorted and deduplicated.
 /// The package name is read from the nearest `Cargo.toml` above the file (inside `root`), never guessed
 /// from the path; a file with no such manifest, or a manifest with no package name, names no crate.
+/// A crate the root manifest lists under `exclude` is not a workspace package, so `-p` cannot name it.
 fn changed_crates(root: &Path, changed: &[String]) -> Vec<String> {
+    let excluded = excluded_workspace_paths(root);
     let mut names = BTreeSet::new();
     for path in changed {
         if !(path.ends_with(".rs") || path.ends_with("Cargo.toml")) {
@@ -126,11 +128,13 @@ fn changed_crates(root: &Path, changed: &[String]) -> Vec<String> {
         while let Some(d) = dir {
             let manifest = root.join(d).join("Cargo.toml");
             if manifest.is_file() {
-                if let Some(name) = std::fs::read_to_string(&manifest)
-                    .ok()
-                    .and_then(|t| package_name(&t))
-                {
-                    names.insert(name);
+                if !excluded.iter().any(|e| d.starts_with(e)) {
+                    if let Some(name) = std::fs::read_to_string(&manifest)
+                        .ok()
+                        .and_then(|t| package_name(&t))
+                    {
+                        names.insert(name);
+                    }
                 }
                 break;
             }
@@ -141,6 +145,31 @@ fn changed_crates(root: &Path, changed: &[String]) -> Vec<String> {
         .into_iter()
         .map(|n| format!("-p {}", shell_quote(&n)))
         .collect()
+}
+
+/// The paths the root manifest lists in its `exclude` array, relative to `root`.
+fn excluded_workspace_paths(root: &Path) -> Vec<PathBuf> {
+    let Ok(text) = std::fs::read_to_string(root.join("Cargo.toml")) else {
+        return Vec::new();
+    };
+    let mut paths = Vec::new();
+    let mut inside = false;
+    for line in text.lines() {
+        let line = line.split('#').next().unwrap_or("").trim();
+        if !inside {
+            match line.strip_prefix("exclude") {
+                Some(rest) if rest.trim_start().starts_with('=') => inside = true,
+                _ => continue,
+            }
+        }
+        for part in line.split('"').skip(1).step_by(2) {
+            paths.push(PathBuf::from(part));
+        }
+        if line.contains(']') {
+            inside = false;
+        }
+    }
+    paths
 }
 
 /// The `name` key of the `[package]` table of a manifest.
@@ -745,17 +774,45 @@ fn candidate_cargo_target(main: &Path, candidate: &Path) -> PathBuf {
     target
 }
 
+/// The bytes an owner file holds for a checkout path: the raw bytes on Unix, the UTF-8 text on other systems, where
+/// a path that is not valid text has no owner file and so keeps its directory.
+#[cfg(unix)]
+fn path_to_owner_bytes(path: &Path) -> Option<Vec<u8>> {
+    use std::os::unix::ffi::OsStrExt;
+    Some(path.as_os_str().as_bytes().to_vec())
+}
+
+#[cfg(not(unix))]
+fn path_to_owner_bytes(path: &Path) -> Option<Vec<u8>> {
+    path.to_str().map(|text| text.as_bytes().to_vec())
+}
+
+/// The checkout path an owner file names, or `None` when its bytes are not a path on this system.
+#[cfg(unix)]
+fn owner_bytes_to_path(bytes: &[u8]) -> Option<std::path::PathBuf> {
+    use std::os::unix::ffi::OsStrExt;
+    Some(std::path::PathBuf::from(std::ffi::OsStr::from_bytes(bytes)))
+}
+
+#[cfg(not(unix))]
+fn owner_bytes_to_path(bytes: &[u8]) -> Option<std::path::PathBuf> {
+    std::str::from_utf8(bytes)
+        .ok()
+        .map(std::path::PathBuf::from)
+}
+
 /// Name the checkout a candidate target was built for, once: an existing owner file is never rewritten, and the
 /// file appears whole (written beside it, then renamed) so a reader never sees it empty or partial.
 fn write_candidate_owner_once(target: &Path, candidate: &Path) {
-    use std::os::unix::ffi::OsStrExt;
     let owner = target.join(CANDIDATE_TARGET_OWNER);
     if owner.exists() {
         return;
     }
+    let Some(owner_bytes) = path_to_owner_bytes(candidate) else {
+        return;
+    };
     let temp = target.join(format!("{CANDIDATE_TARGET_OWNER}.{}", std::process::id()));
-    let written = std::fs::write(&temp, candidate.as_os_str().as_bytes())
-        .and_then(|()| std::fs::rename(&temp, &owner));
+    let written = std::fs::write(&temp, owner_bytes).and_then(|()| std::fs::rename(&temp, &owner));
     if written.is_err() {
         let _ = std::fs::remove_file(&temp);
     }
@@ -766,7 +823,6 @@ fn write_candidate_owner_once(target: &Path, candidate: &Path) {
 /// (only `Ok(false)` from `try_exists` means gone). A directory with no owner file stays until it is removed by
 /// hand or by a later change: the disk trim never reaches inside `candidates/<name>`.
 fn free_orphaned_candidate_targets(main: &Path) {
-    use std::os::unix::ffi::OsStrExt;
     let dir = main.join(LAND_CARGO_TARGET).join(CANDIDATE_TARGETS);
     let Ok(entries) = std::fs::read_dir(&dir) else {
         return;
@@ -779,7 +835,9 @@ fn free_orphaned_candidate_targets(main: &Path) {
         if owner.is_empty() {
             continue;
         }
-        let checkout = Path::new(std::ffi::OsStr::from_bytes(&owner));
+        let Some(checkout) = owner_bytes_to_path(&owner) else {
+            continue;
+        };
         if matches!(checkout.try_exists(), Ok(false)) {
             let _ = std::fs::remove_dir_all(&target);
         }

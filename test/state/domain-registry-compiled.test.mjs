@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import os from 'node:os';
 import { checkDomainRegistryCompiled } from '../../src/setup/registrations.mjs';
-import { compileAllDomains, compileDomain } from '../../src/util/domain-compile.mjs';
+import { compileAllDomains, compileDomain } from '../../src/state/domain-compile.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -30,7 +30,7 @@ test('the domain registry loads from compiled.json using only its own few source
   // vendored parser), and load it in a child process.
   const tmp = fs.mkdtempSync(path.join(root, '..', 'fgos-registry-nodeps-'));
   try {
-    for (const rel of ['src/state/domain-registry.mjs', 'src/util/domain-dirs.mjs', 'src/workflow/definition.mjs', 'src/native/door.mjs', 'src/util/payload-root.mjs', 'src/util/host-bin-path.mjs', 'src/workflow/guide-schema.mjs', 'src/runner/dispatch/run-timeout.mjs', 'src/runner/execution/outcome.mjs', 'src/runner/execution/legacy-seat-read.mjs', 'src/runner/capability-config.mjs', 'src/runner/rigor.mjs', 'src/workflow/steps.mjs', 'packages/work-item/contracts/work-item-vocabulary.v2.json', 'domains/coding/compiled.json']) {
+    for (const rel of ['src/state/domain-registry.mjs', 'src/convention/domain-dirs.mjs', 'src/workflow/definition.mjs', 'src/native/door.mjs', 'src/native/payload-root.mjs', 'src/native/host-bin-path.mjs', 'src/workflow/guide-schema.mjs', 'src/runner/dispatch/run-timeout.mjs', 'src/runner/execution/outcome.mjs', 'src/runner/execution/legacy-seat-read.mjs', 'src/runner/capability-config.mjs', 'src/runner/rigor.mjs', 'src/workflow/steps.mjs', 'packages/work-item/contracts/work-item-vocabulary.v2.json', 'domains/coding/compiled.json']) {
       fs.mkdirSync(path.dirname(path.join(tmp, rel)), { recursive: true });
       fs.copyFileSync(path.join(root, rel), path.join(tmp, rel));
     }

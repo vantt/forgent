@@ -1,0 +1,18 @@
+{
+  "description": "One held.json entry: a unit of tool exampletool read from two project files (one digest, two sources), held byte-exact. text is the canonical unit form (trailing blank lines trimmed, one final newline); digest is its sha256 and bytes its UTF-8 length. textDigest is the sha256 of the held text itself (equal to digest here because the tool has no volatile line or rewrite).",
+  "text": "# Example outside unit\n\nRun the example tool before editing.\n",
+  "entry": {
+    "tool": "exampletool",
+    "unit": "exampletool",
+    "version": "1.2.0",
+    "digest": "02bf4b3094c7ffcab4a4b5b6c8f68fa08557b5c74ef2e76eecad2ba5e05cf12c",
+    "textDigest": "02bf4b3094c7ffcab4a4b5b6c8f68fa08557b5c74ef2e76eecad2ba5e05cf12c",
+    "bytes": 61,
+    "heldPath": ".fgos/instructions/outside/exampletool/exampletool.md",
+    "sources": [
+      "AGENTS.md",
+      "CLAUDE.md"
+    ]
+  },
+  "expect": "valid"
+}

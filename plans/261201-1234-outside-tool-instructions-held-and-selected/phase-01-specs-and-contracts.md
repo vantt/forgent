@@ -1,5 +1,7 @@
 # Phase 1: Specs, contracts and the reversed scope decision
 
+Parked: owner answer q-bymeisyqf3, this plan is run by fg-server, not fg-server2, so its lead here was stopped; lifts: secretary
+
 Capability: `docs:write`. Wave 1.
 
 ## Inputs
@@ -27,7 +29,7 @@ Capability: `docs:write`. Wave 1.
 
 1. **ACE spec.** Change §1 scope from fgOS-owned text only to fgOS rule units plus held outside units. Add a section
    on outside units: store layout (`.fgos/instructions/outside/<tool>/<unit>.md` byte-exact, `held.json`,
-   `<unit>.label.json`), label fields (job, kind `always-on|how-to|reference|clash`, `clashesWith` rule id, `requiresTool`,
+   `<unit>.label.json`), label fields (a `writer` the door takes from the channel, never from the JSON; job, kind `always-on|how-to|reference|clash`, `clashesWith` rule id, `requiresTool`,
    `when:`, `forDigest`, `writer: agent|owner`), pending state, the label door and its refusals (reuse
    `rule-when-key-unknown`, `rule-when-value-invalid`; add `outside-label-digest-stale` and
    `outside-label-clash-target-unknown` only if no existing code fits), and how compile adds `origin`. Add a
@@ -41,12 +43,10 @@ Capability: `docs:write`. Wave 1.
    definition, tokens = bytes / 4). Add the same decision-history row.
 3. **packaging-distribution spec.** Add the outside-text scan and capture (detection rule of assumption 1, the
    generic marker grammar: HTML comment lines `<!-- NAME:start -->`/`<!-- NAME:end -->`, `BEGIN NAME`/`END NAME`,
-   case-insensitive, NAME not fgOS's; nearest-start pairing; unreadable file recorded as data), the
+   case-insensitive, with an optional `:label` after START or END (AgentKit's real marker is `<!-- AGENTKIT-OMP:START:engineer -->`, `AGENTS.md:571`), NAME not fgOS's (a NAME that starts with `fgos:` is never outside text); nearest-start pairing, and a duplicate start marker byte-identical to a paired start of the same NAME (`AGENTS.md:17-18`) is removed by capture; tool and unit names are slugs `[a-z0-9._-]{1,64}` (anything else gets a digest-derived slug, raw text stays data); the canonical unit form (trailing blank lines trimmed, one final newline) for digest and held bytes; a symlink or a path resolving outside the root is a problem, never read or written; unreadable file recorded as data), the
    `internal outside-text` route ops `scan`, `capture`, `check`, the setup steps (`fgos init`, `npm run build:skills`)
    and the doctor pointer row `outside-instruction-text` (warn only).
-4. **Coexistence spec.** One line under "Một-nhạc-trưởng-mỗi-phiên": for instruction text, fgOS moves other tools'
-   blocks out of the files a CLI reads whole and holds them unchanged (ds-2la64d7syu D1). It still never injects
-   orchestration into another harness's session.
+4. **Coexistence spec.** One line under "Một-nhạc-trưởng-mỗi-phiên": for instruction text, fgOS moves other tools' blocks out of the files a CLI reads whole and holds them unchanged (ds-2la64d7syu D1). It still never injects orchestration into another harness's session. Also rewrite what capture makes false, all written for the retired bee: line 58 (fgOS inserts no orchestration block, and it moves other tools' marker blocks out and holds them byte-exact), the detection paragraph at lines 64-70 (drop the `.bee/` example; block detection of any tool is now the outside-text scan, not this section), line 76 (fgOS never touches another harness's own directories; marker blocks in instruction files are captured, not deleted), and every mention of the bee canary at lines 146, 157 and the Pointers (phase 9 deletes it). The init-detection and manifest text still hold for the directory rows `.claude/`, `.codex/`, `.cursor/`.
 5. **Contracts.**
    - `packages/agent-context-engine/contracts/outside-unit.v1.json`: the `held.json` entry and the label schema, with
      vectors under `contracts/vectors/outside/` (one held entry, one valid label, one label per refusal).
@@ -54,10 +54,9 @@ Capability: `docs:write`. Wave 1.
      `inline|skill|off`, `job`, `heldPath`) to the rule item. Update `vectors/effective-set.json` and its digest only
      if the vector gains an outside rule. Add one.
    - `packages/agent-start-context/contracts/start-context.v1.json`: block `source` may be `outside:<tool>/<unit>`;
-     the record gains `outside[]` (tool, inlineBytes, skillBytes, skippedBytes, unselectableBytes). Add one vector.
+     a setup start's answer gains `outsideBlocks[]` (rendered text and source: the one place the skill-line format lives). The per-start summary (tool, inlineBytes, skillBytes, skippedBytes, unselectableBytes) is not a field of this contract: the start record is an Observe record (`apps/fgos/src/wiring/start_context.rs:236-290`), so phase 5 declares those as Observe attrs and measures in `packages/agent-start-context/rust/observe-kinds.json`. Name that in the ASC spec. Add one vector.
    - `packages/distribution/contracts/instruction-readers.v1.json`: per CLI (`claude`, `codex`, `pi`, `agy`, `omp`),
-     the files read whole, with `scope` (`project`, `ancestor`, `global`), `walk` (`cwd-up`, `root-only`), and
-     `maxBytes` (codex 32768, agy 24000). Facts: F3, F8, F9, F12, F14.
+     the files read whole, with `scope` (`project`, `ancestor`, `global`), `walk` (`cwd-up`, `root-only`), `followSymlinks: false`, and `maxBytes` (codex 32768, agy 24000). Facts: F3, F8, F9, F12, F14.
    - `packages/distribution/contracts/outside-tools.v1.json`: rows `gitnexus`, `agentkit`, `mdview`, each with
      `writes` (paths), `markers`, `subBoundaries` (AgentKit: its own `#` file headings, the eight files), `volatileLines`
      (GitNexus stats line pattern), `equivalentRewrites` (AgentKit `/ak:` to `/ak-`), `version` probe, `presence`
@@ -79,3 +78,5 @@ Capability: `docs:write`. Wave 1.
 ## Rollback
 
 Revert the phase merge. Nothing outside these files changes.
+
+<!-- Updated: Validation Session 1 - grammar, slug rule, canonical form and Observe home from the red-team -->

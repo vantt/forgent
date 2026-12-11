@@ -24,9 +24,9 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
-import { domainCatalog } from '../util/domain-dirs.mjs';
-import { fgosDirFromRoot } from '../util/fgos-file-registry.mjs';
-import { checkCompiledDomains } from '../util/domain-compile.mjs';
+import { domainCatalog } from '../convention/domain-dirs.mjs';
+import { fgosDirFromRoot } from '../convention/fgos-file-registry.mjs';
+import { checkCompiledDomains } from '../state/domain-compile.mjs';
 import { readAgentDefinition, scanAgentTiers } from '../runner/agent-definitions.mjs';
 import { ownedSkillNames } from './skill-wrappers.mjs';
 import { declaredActivities, readWorkflowCatalog, withUnreadableDefinitions } from './workflow-catalog-reader.mjs';
@@ -44,7 +44,7 @@ import { driftStatus, inspectRepo, unmergedDeliveries } from '../state/drift-sta
 import { isResolvedStatus } from '../state/frontier.mjs';
 import { getDomain, resolveDomainName, effectiveStep, domainSteps } from '../state/domain-registry.mjs';
 import { checkConfig, globalFgosDir, readConfig, readMachineConfig, readProjectConfigSource } from '../config/facade.mjs';
-import { parseYaml } from '../util/yaml.mjs';
+import { parseYaml } from '../config/yaml.mjs';
 import { foldEvents } from '../state/replay.mjs';
 import { checkSeatBindingDryBind } from './seat-binding-checks.mjs';
 export { mainCheckoutHookWired } from './git-hooks.mjs';

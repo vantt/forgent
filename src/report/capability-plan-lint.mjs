@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { parseYaml } from '../util/yaml.mjs';
+import { parseYaml } from '../config/yaml.mjs';
 import { nativeDoor } from '../native/door.mjs';
 import { unservedToolAbilitiesOf } from '../native/execution-door.mjs';
 import { validateUnit, executionVocabulary, shippedCatalog } from '../native/execution-door.mjs';

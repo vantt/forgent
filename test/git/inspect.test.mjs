@@ -104,7 +104,7 @@ test('a Git port writer is text when the session identity is a process id', () =
     const out = execFileSync(process.execPath, ['--input-type=module', '-'], { cwd: root, env, encoding: 'utf8', input: `
 import { gitPortOptions, gitWriter } from './src/git/inspect.mjs';
 import { createGitSync } from './src/git/index.mjs';
-import { resolveWriterIdentity } from './src/util/session-identity.mjs';
+import { resolveWriterIdentity } from './src/identity/session-identity.mjs';
 const repo = ${JSON.stringify(repoPath)};
 const identity = resolveWriterIdentity();
 const options = gitPortOptions(repo, { mutation: true });

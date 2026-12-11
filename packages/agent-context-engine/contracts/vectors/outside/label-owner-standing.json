@@ -1,0 +1,31 @@
+{
+  "description": "The standing label through the owner channel is valid and stored with writer: owner.",
+  "unit": "exampletool/exampletool",
+  "channel": "owner",
+  "context": {
+    "inForceRules": [
+      "example-rule"
+    ],
+    "held": {
+      "exampletool/exampletool": {
+        "digest": "02bf4b3094c7ffcab4a4b5b6c8f68fa08557b5c74ef2e76eecad2ba5e05cf12c"
+      }
+    }
+  },
+  "label": {
+    "forDigest": "02bf4b3094c7ffcab4a4b5b6c8f68fa08557b5c74ef2e76eecad2ba5e05cf12c",
+    "job": "States the one rule every agent of this project follows.",
+    "kind": "always-on",
+    "when": {},
+    "load": "inline"
+  },
+  "expect": "valid",
+  "stored": {
+    "forDigest": "02bf4b3094c7ffcab4a4b5b6c8f68fa08557b5c74ef2e76eecad2ba5e05cf12c",
+    "job": "States the one rule every agent of this project follows.",
+    "kind": "always-on",
+    "when": {},
+    "load": "inline",
+    "writer": "owner"
+  }
+}

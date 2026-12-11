@@ -356,8 +356,8 @@ fn absolute(path: &Path) -> String {
 /// separator its platform uses.
 fn split_root(text: &str) -> (&str, &str, char) {
     let bytes = text.as_bytes();
-    if text.starts_with("\\\\") {
-        let end = text[2..]
+    if let Some(rest) = text.strip_prefix("\\\\") {
+        let end = rest
             .match_indices('\\')
             .nth(1)
             .map_or(text.len(), |(i, _)| i + 3);
@@ -371,11 +371,11 @@ fn split_root(text: &str) -> (&str, &str, char) {
         };
         return (&text[..end], &text[end..], '\\');
     }
-    if text.starts_with('/') {
-        return ("/", &text[1..], '/');
+    if let Some(rest) = text.strip_prefix('/') {
+        return ("/", rest, '/');
     }
-    if text.starts_with('\\') {
-        return ("\\", &text[1..], '\\');
+    if let Some(rest) = text.strip_prefix('\\') {
+        return ("\\", rest, '\\');
     }
     ("", text, if cfg!(windows) { '\\' } else { '/' })
 }

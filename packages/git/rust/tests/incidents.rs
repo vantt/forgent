@@ -126,7 +126,7 @@ fn outside_a_repository_status_says_so_and_recovery_finds_nothing_and_points_now
             "recovered": [],
             "freed": [],
             "kept": [],
-            "message": "no interrupted Land, ScopedCommit or remote transfer operation"
+            "message": "no interrupted Land, ScopedCommit, remote transfer or worktree operation"
         })
     );
 }
@@ -837,6 +837,137 @@ fn recovery_keeps_live_writers_interrupted_chain_with_updated_notice() {
     assert!(
         msg.contains("only its writer live-session (alive or not provably dead) or, once it is gone, `fgos git recover` can recover it"),
         "expected updated kept text in message, got: {msg}"
+    );
+}
+
+/// A worktree create whose writer died after it began its attempt and before git made anything: the checkout path
+/// and the registration are both absent, the shape of a run supervisor killed mid-create.
+fn interrupt_worktree_create_as(f: &Fixture, id: &str, writer: &str, name: &str) -> PathBuf {
+    use fgos_git::wal::*;
+    let path = f.temp.join(name);
+    let wal = Wal::open(&f.repo).unwrap();
+    struct AnyAuthority;
+    impl PublicationAuthority for AnyAuthority {
+        fn validate_publication_borrow(&self, _i: &Intent) -> WalResult<()> {
+            Ok(())
+        }
+    }
+    let kind = OperationKind::WorktreeCreate {
+        path: path.to_str().unwrap().into(),
+        registration: name.into(),
+        branch: None,
+        session_id: None,
+    };
+    let tip = git(&f.main, &["rev-parse", "HEAD"]);
+    let intent = Intent {
+        request_digest: canonical_digest(&(&kind, writer)).unwrap(),
+        resource_set: vec![format!("worktree:{}", path.display())],
+        kind,
+        repo_identity: wal.repository_identity().into(),
+        authority_binding: "fixture".into(),
+        writer_identity: writer.into(),
+        object_format: f.repo.object_format(),
+        expected: Tip::Absent,
+        next: Tip::Oid(tip.as_str().into()),
+    };
+    let Begin::Created(chain) = wal.begin(id, intent, &AnyAuthority).unwrap() else {
+        panic!("wal begin failed");
+    };
+    let chain = wal.append(&chain, Phase::Prepared).unwrap();
+    wal.append(
+        &chain,
+        Phase::TargetAttempt {
+            prior_target_attempt: None,
+            expected: chain.intent().expected.clone(),
+            next: chain.intent().next.clone(),
+        },
+    )
+    .unwrap();
+    path
+}
+
+#[test]
+fn a_worktree_create_of_a_dead_writer_is_settled_by_recover_and_stops_blocking_the_operation_scan()
+{
+    let f = Fixture::new();
+    let path = interrupt_worktree_create_as(&f, "dead-create", "dead-session", "never-made");
+    let blocked = |f: &Fixture| {
+        let wal = wal::Wal::open_existing(f.repo.common_dir(), wal::OsFileSystem).unwrap();
+        wal.scan(wal::WAL_SCAN_BOUND).unwrap().unresolved
+    };
+    assert_eq!(blocked(&f), 1);
+
+    // A writer not proven dead may be between two steps: its chain is kept, with its writer named.
+    let kept = recover_proving(&f, &|_| false);
+    assert_eq!(kept["recovered"], json!([]));
+    assert_eq!(kept["kept"][0]["operationId"], "dead-create");
+    assert_eq!(kept["kept"][0]["cause"], "worktree-writer-not-proven-dead");
+    assert_eq!(kept["kept"][0]["writer"], "dead-session");
+    assert_eq!(blocked(&f), 1);
+
+    let recovered = recover_proving(&f, &|w| w == "dead-session");
+    assert_eq!(
+        recovered["recovered"],
+        json!(["dead-create"]),
+        "{recovered}"
+    );
+    assert_eq!(recovered["kept"], json!([]));
+    assert_eq!(blocked(&f), 0);
+    assert!(
+        !path.exists(),
+        "recovery made no checkout the operation never made"
+    );
+    assert_eq!(status(&f)["journal"]["pendingCount"], 0, "{}", status(&f));
+}
+
+#[test]
+fn a_dead_writers_registered_create_with_worker_state_is_settled_and_its_checkout_kept() {
+    let f = Fixture::new();
+    let path = interrupt_worktree_create_as(&f, "used-create", "dead-session", "used-checkout");
+    // The create got as far as the checkout, was killed before it stripped `.fgos`,
+    // and the checkout has been worked in since.
+    let tip = git(&f.main, &["rev-parse", "HEAD"]);
+    git(
+        &f.main,
+        &[
+            "worktree",
+            "add",
+            "--quiet",
+            "--detach",
+            path.to_str().unwrap(),
+            &tip,
+        ],
+    );
+    fs::create_dir_all(path.join(".fgos/runtime")).unwrap();
+    fs::write(path.join(".fgos/runtime/work"), "worker bytes\n").unwrap();
+    fs::write(path.join("a"), "edited by the worker\n").unwrap();
+
+    let recovered = recover_proving(&f, &|w| w == "dead-session");
+    assert_eq!(
+        recovered["recovered"],
+        json!(["used-create"]),
+        "{recovered}"
+    );
+    assert_eq!(status(&f)["journal"]["pendingCount"], 0);
+    assert_eq!(
+        fs::read_to_string(path.join(".fgos/runtime/work")).unwrap(),
+        "worker bytes\n"
+    );
+    assert_eq!(
+        fs::read_to_string(path.join("a")).unwrap(),
+        "edited by the worker\n"
+    );
+    let wal = wal::Wal::open(&f.repo).unwrap();
+    let outcome = wal.inspect("used-create").unwrap().outcome().cloned();
+    assert!(
+        matches!(
+            outcome,
+            Some(wal::Outcome::Worktree {
+                completed: false,
+                ..
+            })
+        ),
+        "{outcome:?}"
     );
 }
 

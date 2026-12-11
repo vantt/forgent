@@ -299,7 +299,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
     frame.render_widget(tabs, work_items_area[0]);
 
     let work_items_header =
-        Row::new(["ID", "Tier", "Pri", "Status", "Stage", "Blocked By", "Blocks", "Title"]).style(header_style);
+        Row::new(["ID", "Pri", "Status", "Stage", "Blocked By", "Blocks", "Title"]).style(header_style);
     let visible_work_items = app.visible_work_items();
     let work_items_rows: Vec<Row> = visible_work_items
         .iter()
@@ -318,7 +318,6 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
                 .unwrap_or_default();
             Row::new([
                 item.id.clone(),
-                item.goal_tier.clone(),
                 priority,
                 item.status.clone(),
                 item.stage.clone(),
@@ -336,7 +335,6 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
             work_items_rows,
             [
                 Constraint::Length(12),
-                Constraint::Length(6),
                 Constraint::Length(5),
                 Constraint::Length(16),
                 Constraint::Length(10),
@@ -633,7 +631,6 @@ fn draw_detail_modal(frame: &mut Frame, app: &mut App, item: &crate::app::WorkIt
     let detail = Paragraph::new(vec![
         Line::from(format!("ID: {}", item.id)),
         Line::from(format!("Title: {}", item.title)),
-        Line::from(format!("Goal tier: {}", item.goal_tier)),
         Line::from(format!("Stage: {}", item.stage)),
         Line::from(format!("Status: {}", item.status)),
         Line::from(format!("Priority: {}", priority_text)),
@@ -835,7 +832,6 @@ mod tests {
         render_modal_buffer_with_item(WorkItem {
             id: "tsk-a".into(),
             title: "A".into(),
-            goal_tier: "mvp".into(),
             stage: stage.into(),
             status: "doing".into(),
             blocked_by: Vec::new(),
@@ -874,7 +870,7 @@ mod tests {
         );
     }
 
-    /// tsk-2x9: the modal used to show only ID/Title/Goal tier/Stage — now
+    /// tsk-2x9: the modal used to show only ID/Title/Stage — now
     /// also surfaces the `WorkItem` fields already fetched from
     /// `fgos triage --json` but previously unused in this view.
     #[test]
@@ -882,7 +878,6 @@ mod tests {
         let buffer = render_modal_buffer_with_item(WorkItem {
             id: "tsk-a".into(),
             title: "A".into(),
-            goal_tier: "mvp".into(),
             stage: "executing".into(),
             status: "doing".into(),
             blocked_by: vec!["tsk-b".into(), "tsk-c".into()],
@@ -907,7 +902,6 @@ mod tests {
         let buffer = render_modal_buffer_with_item(WorkItem {
             id: "tsk-a".into(),
             title: "A".into(),
-            goal_tier: "mvp".into(),
             stage: "clarify".into(),
             status: "todo".into(),
             blocked_by: Vec::new(),
@@ -959,7 +953,6 @@ mod tests {
         let buffer = render_modal_buffer_with_item(WorkItem {
             id: "tsk-a".into(),
             title: "A".into(),
-            goal_tier: "mvp".into(),
             stage: "clarify".into(),
             status: "todo".into(),
             blocked_by: vec!["tsk-dep".into()],

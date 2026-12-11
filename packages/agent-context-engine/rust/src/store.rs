@@ -13,6 +13,7 @@ use pkm_core::{index, validate};
 use serde_json::{json, Map, Value};
 
 use crate::check::{self, Advisory, NearestHit, NearestRules, OwnerRegistry, SearchUnavailable};
+use crate::outside::{self, Candidate};
 use crate::refusal::{Refusal, RefusalCode};
 use crate::rule::RuleFile;
 use crate::set::EffectiveSet;
@@ -331,6 +332,28 @@ impl RuleIndex {
         corpus: &[(String, String)],
         limit: u64,
     ) -> Result<Vec<NearestHit>, SearchUnavailable> {
+        self.search_hits("path", source, corpus, limit)
+    }
+
+    /// The rules nearest in meaning to free text, best first, as [`RuleIndex::nearest`] but asked by text: the hits
+    /// are ranked, and their scores are rescored by the language pack, so no threshold applies to them. For text that
+    /// is not a note of the index (an outside unit).
+    pub fn nearest_to_text(
+        &self,
+        text: &str,
+        corpus: &[(String, String)],
+        limit: u64,
+    ) -> Result<Vec<NearestHit>, SearchUnavailable> {
+        self.search_hits("query", text, corpus, limit)
+    }
+
+    fn search_hits(
+        &self,
+        key: &str,
+        value: &str,
+        corpus: &[(String, String)],
+        limit: u64,
+    ) -> Result<Vec<NearestHit>, SearchUnavailable> {
         let unavailable = |why: String| SearchUnavailable(why);
         let search = self
             .session
@@ -361,7 +384,7 @@ impl RuleIndex {
             }
         }
         let mut args = Map::new();
-        args.insert("path".into(), json!(source));
+        args.insert(key.into(), json!(value));
         args.insert("limit".into(), json!(limit));
         let reply = self
             .session
@@ -485,6 +508,8 @@ pub fn check_repository(
     let index = RuleIndex::open(paths, with_search).map_err(store_refusal)?;
     let in_force = index.in_force(as_of, &corpus).map_err(store_refusal)?;
     let mut refusals = check::check(&corpus, &in_force.ids, owners, live);
+    // The held outside units and their labels: the store verifies, every current label passes the door's checks.
+    refusals.extend(outside::check(&paths.repo_root, &in_force.ids, live));
     // A pkm finding the unit check already made is not repeated.
     let known: BTreeSet<(RefusalCode, Vec<String>)> =
         refusals.iter().map(|r| (r.code, r.ids.clone())).collect();
@@ -574,7 +599,15 @@ pub fn compile_repository(
     if !checked.refusals.is_empty() {
         return Err(checked.refusals);
     }
-    check::compile(&checked.corpus, &checked.in_force, owners, live)
+    let set = check::compile(&checked.corpus, &checked.in_force, owners, live)?;
+    let held = outside::rules(&paths.repo_root).map_err(|refusal| vec![refusal])?;
+    if held.is_empty() {
+        return Ok(set);
+    }
+    // Held units follow the fgOS rules in the order the held store gives (tool folder, then unit).
+    let mut rules = set.rules;
+    rules.extend(held);
+    Ok(EffectiveSet::new(rules))
 }
 
 /// Where the backlog-row search keeps its views. The rule index declares only the three rule roots, so it cannot see
@@ -738,4 +771,32 @@ pub fn nearest_rows(
         .map(|r| (r.id.clone(), r.path.clone()))
         .collect();
     index.nearest(candidate_path, &corpus, NO_LIMIT as u64)
+}
+
+/// The in-force rules nearest in meaning to an outside unit's text, best first: the clash candidates of the label
+/// prompt. Opens the rule index with search; a search that cannot run is [`SearchUnavailable`] with its reason.
+pub fn label_candidates(
+    paths: &StorePaths,
+    corpus: &[RuleFile],
+    in_force: &BTreeSet<String>,
+    text: &str,
+    limit: usize,
+) -> Result<Vec<Candidate>, SearchUnavailable> {
+    let index = RuleIndex::open(paths, true).map_err(|e| SearchUnavailable(e.to_string()))?;
+    let ids: Vec<(String, String)> = corpus
+        .iter()
+        .map(|f| (f.unit.id.clone(), f.source.clone()))
+        .collect();
+    let hits = index.nearest_to_text(text, &ids, NEAREST_LIMIT)?;
+    Ok(check::keep_in_force(hits, in_force)
+        .into_iter()
+        .take(limit)
+        .map(|hit| Candidate {
+            title: corpus
+                .iter()
+                .find(|f| f.unit.id == hit.id)
+                .map(|f| f.unit.title.clone()),
+            id: hit.id,
+        })
+        .collect())
 }

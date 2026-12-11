@@ -154,11 +154,13 @@ Defined in `components.yaml`:
 - `spec`: Canonical specification path.
 - `decisions`: Where the component's decision narrative lives; default is the "Lịch sử quyết định" section of `spec`. An old decision scope id resolves through the `aliases` of the component row.
 - `aliases` also carry the id of every row merged into this one or deleted in its favour, so `locate` finds the old name.
-- `status`: Lifecycle state (`live`, `designed`, `planned`, `draft`). Status is checked against real code, not trusted from the field: a crate that runs makes the row `live`.
+- `status`: Lifecycle state (`live`, `designed`, `planned`, `draft`). Status is checked against real code, not trusted from the field: a crate that runs makes the row `live`. `fgos authority check` refuses a `live` row with no covered file under its `paths`, no contract it provides and no door it owns (`status-without-code`), and a `designed` or `planned` row with a covered file under its `paths` (`code-without-live-status`).
 
 **A component owns something.** A component row, subcomponent included, owns at least one of: code under `coverage.roots`, a contract it provides, a door; or it is `designed`/`planned` and points to the plan or backlog row that will make it. A row that owns nothing is a section of another component's document, not a component. Documentation under a component's directory is covered by adding the directory to that component's `paths`, not by a row of its own.
 
 **No retired rows.** A `retired` row owns nothing and is deleted: no contract, consumer or path stays on it, every `live` contract has a `live` or `designed` provider, and the old id moves into the `aliases` of the successor. History stays in git and in the decision history. A retired component with no successor leaves no alias.
+
+**Subcomponent or path exception.** A part of a component becomes a subcomponent (a row with `parent`) when it owns something by name of its own: a contract it provides, a door, or its own spec. A part that differs from its component only in a layering value stays a path exception with a reason. A component whose exceptions span several roles is a split candidate: it is recorded as a backlog row, never forced at declare. `declare` refuses `exception-on-subcomponent-path` (an `exceptions` path under the `paths` of a subcomponent of the same component, which describes the part twice, whichever row is declared second) and warns `split-candidate` in its answer (an `exceptions` path that holds the `path` of a contract the component provides; the declare still succeeds).
 
 A **component** is the unit of ownership; a **module** is the unit of packaging (a crate, a package, a directory). Every module belongs to exactly one component, checked through `paths`, so the model has no module row. Reopen this only for a question that `paths` cannot answer.
 
@@ -193,7 +195,7 @@ Defined in `contracts.yaml`:
 - `aliases`: Alternate names or legacy designations.
 - `meaning`: Clear sentence stating what interaction the contract governs.
 - `provider`: Exactly one component ID responsible for publishing and maintaining the contract.
-- `consumers`: Array of component IDs consuming the contract.
+- `consumers`: Array of component IDs consuming the contract. For a `live` contract each consumer must have an edge in the code: an import or crate dependency from a file under its `paths` into a file under the provider's `paths`, or a file under its `paths` that names the contract `path` as text; `fgos authority check` refuses a consumer with neither (`consumer-without-edge`). A consumer reached only through a process exec, an event stream or a data file is not listed until the check can read that edge; the gap is a backlog row.
 - `guards`: Optional array of guards or checking mechanisms.
 - `port`: Optional, present when the contract is a hexagon port: `{kind, implementers}`. `kind` is `driving` or `driven`; `implementers` is an array of component IDs that implement it. The provider is the side that declares the port, the side that needs the capability.
 - `version`: Version token or number.
@@ -233,6 +235,7 @@ Checks at the door, on a new row and on an update alike:
 - A row that owns nothing is refused.
 - A `live` contract needs a `live` or `designed` provider.
 - A component row carries a `summary`.
+- An `exceptions` path under the `paths` of a subcomponent of the same component is refused (`exception-on-subcomponent-path`, section 2.2). An `exceptions` path that holds the `path` of a contract the component provides is not refused: the answer carries a `split-candidate` line in `declared.warnings`.
 
 - Reuses the admission model from Documentation H2 (`docs/platform/documentation/subcomponents/admission/spec.md`): an independent reviewer verifies the declaration within an approved frame.
 - **A new component always requires project owner approval**.
@@ -249,6 +252,10 @@ fgos authority declare --kind <kind> --row <json|file>
 fgos authority declare --kind component --update --row <json|file>
 ```
 
+### 3.3 Adding a field to the model
+
+The model parser is strict: every model struct refuses a field it does not know, so a typo is never read as valid. The model files are read by the activated host, including by the pre-commit rule-unit gate and the land regenerate step, so a branch that adds a field and also uses it is refused until a release that carries the new parser is activated. A new model field therefore lands in two steps: (1) land the parser change alone (`model.rs` and the schema); (2) release and activate it; (3) land the model rows and any rule unit that use the field. The refusal names this section. Reproduce the failure: with a worktree whose `components.yaml` carries a field no layering declares, `echo '{"root":"<worktree>"}' | fgos internal context-engine check --protocol 1 --paths core/instructions/design-principles.md` answers `model file invalid ... unknown field`. A tolerant parser was refused: it would let an old host read a typo as valid, and fields are added rarely.
+
 ## 4. Callers and enforcement points
 
 Component Authority is invoked across the system lifecycle:
@@ -260,6 +267,7 @@ Component Authority is invoked across the system lifecycle:
    - Each layering's rules hold, per rule kind, on the values the model declares, judged by one command, `fgos authority check`, with the same code at three points. At land, `--diff <base>` refuses an import edge the diff adds (present at head, absent at base) that breaks any rule of any layering, including a rule that still has old violations; an old violating edge on a touched file is only reported, and no baseline file or list of known violations exists. A new `exceptions` line needs a `reason` and the backlog row that will remove it, or it is refused; a valid one is listed in the land outcome. At plan review, `--plan` returns a layering value that is invalid or contradicts ring and stack, and an expected edge that breaks a rule. At release, `--all --record` scans the whole repository, records one measure event, says which count rose since the previous one and lists the worst components with the backlog row that fixes each. A file whose language has no reader is reported `unchecked`, never green. A violation that is old stays a named `exceptions` line or a backlog row; only a wrong model value is fixed in the model.
    - Guarded doors are respected (matching primitive invocations and aliases, never plain keyword blacklists).
    - Every file under `coverage.roots` maps to exactly one component.
+   - The model's claims match the code, by `check --all` and, for what the change makes newly false, `check --diff`: a component's `status` (`status-without-code`, `code-without-live-status`) and a `live` contract's consumers (`consumer-without-edge`), section 2.2 and section 2.5.
    - Every contract has exactly one provider component and an existing file.
 5. **Periodic review**: Automated reviews reconcile the model with codebase evolution.
 
@@ -303,6 +311,7 @@ With the establishment of Component Authority, previous disparate ownership ledg
 12. A layering is one view on the same system and ranks every `live` or `designed` component; a word shared by two layerings means exactly the same, declared with `sameAs`, except `hexagon.domain` (`distinctFrom`).
 13. A component owns code under `coverage.roots`, a contract it provides, a door, or points to the plan or backlog row that will make it; a `retired` row is deleted and its id becomes an alias of the successor.
 14. Four owners, one job each: structure here, rules in ACE (pointing here, never the reverse), decision history in D-ADR records, documentation as renders only.
+15. The model is checked against the code, not trusted: status and contract consumers are problems of `fgos authority check` like a coverage gap. They were measured over the tree in report mode first and the wrong rows fixed (two `designed` crates that run were made `live`, 26 consumers with no edge were removed), then the problems were turned on. There is no exception field for a consumer reached another way.
 
 ## 7. Lịch sử quyết định
 
@@ -311,6 +320,12 @@ With the establishment of Component Authority, previous disparate ownership ledg
 - **Ngày**: 2026-12-07
 - **Nguồn**: [discussion ds-qboehybkhj](../../../plans/discussions/ds-qboehybkhj-component-authority-active-gate/DISCUSSION.md); plan [261205-2102-component-authority-active-gate](../../../plans/261205-2102-component-authority-active-gate/plan.md); chủ dự án trả lời q-ibpo55wijp (A)
 - **Nội dung**: Quyết định chặn cạnh mới từ diff thay câu trả lời q-rvwbfgqkyh (A) ("một luật còn vi phạm chỉ báo cáo, guard tay cũ vẫn chặn"). Mọi luật của mọi layering chặn cạnh import mà diff thêm vào; cạnh cũ chỉ được báo cáo; không có baseline; một dòng `exceptions` mới phải có `reason` và backlog row sẽ gỡ nó. Guard tay trùng lặp trong `test/architecture.test.mjs` bị xoá cùng đợt bật cổng; 26 file từng bị giữ giá trị để guard tay không đỏ nay mang giá trị thật (adapter ở `infra`, verb và việc nối tiếp ở `use-case`), không còn lý do nào nhắc q-rvwbfgqkyh.
+
+### Subcomponent hay path exception, và thêm field model theo hai bước
+
+- **Ngày**: 2026-12-09
+- **Nguồn**: plan [261209-1119-component-authority-every-stage](../../../plans/261209-1119-component-authority-every-stage/plan.md) (quyết định P2, P3); backlog p-gyn72duyeg, p-5t2dc4k7va
+- **Nội dung**: Một phần trở thành subcomponent khi sở hữu thứ có tên riêng (contract nó cung cấp, một door, hoặc spec riêng); khác component chỉ ở một giá trị layering thì là path exception có lý do; component có exception trải nhiều vai là ứng viên tách, ghi thành backlog row, không ép tách lúc declare. Cửa `declare` từ chối `exception-on-subcomponent-path` và cảnh báo `split-candidate`. Thêm field vào model theo hai bước (parser trước, release và activate, rồi mới đến hàng và rule unit dùng field) thay vì parser dung thứ field lạ, vì parser dung thứ sẽ để host cũ đọc lỗi gõ thành hợp lệ và field được thêm hiếm; thông báo từ chối field lạ trỏ tới mục 3.3. Tái hiện trước khi viết: host đã activate từ chối model có field lạ ở bước `context-engine check`.
 
 ### Decision kind được gộp vào hàng component
 

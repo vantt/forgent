@@ -1378,12 +1378,36 @@ pub fn with_static_serving(router: Router, enabled: bool) -> Router {
     if !enabled {
         return router;
     }
-    let embedded = axum_embed::ServeEmbed::<WebAssets>::with_parameters(
-        Some("index.html".to_string()),
-        axum_embed::FallbackBehavior::Ok,
-        Some("index.html".to_string()),
-    );
-    router.fallback_service(embedded)
+    router.fallback(serve_embedded_asset)
+}
+
+/// Serves a compiled-in [`WebAssets`] file for `GET`/`HEAD`; any path with no
+/// matching file falls back to `index.html` with 200 so client-side routes
+/// resolve (SPA); a bundle not built yet (no `index.html`) serves an empty 200.
+async fn serve_embedded_asset(method: axum::http::Method, uri: axum::http::Uri) -> Response {
+    if method != axum::http::Method::GET && method != axum::http::Method::HEAD {
+        return StatusCode::METHOD_NOT_ALLOWED.into_response();
+    }
+    let requested = uri.path().trim_start_matches('/');
+    let requested = if requested.is_empty() { "index.html" } else { requested };
+    let (name, file) = match WebAssets::get(requested) {
+        Some(file) => (requested, file),
+        None => match WebAssets::get("index.html") {
+            Some(file) => ("index.html", file),
+            None => return StatusCode::OK.into_response(),
+        },
+    };
+    let mime = mime_guess::from_path(name).first_or_octet_stream();
+    let body = if method == axum::http::Method::HEAD {
+        axum::body::Body::empty()
+    } else {
+        axum::body::Body::from(file.data.into_owned())
+    };
+    let mut response = Response::new(body);
+    if let Ok(value) = axum::http::HeaderValue::from_str(mime.as_ref()) {
+        response.headers_mut().insert(axum::http::header::CONTENT_TYPE, value);
+    }
+    response
 }
 
 /// Runs the gateway to completion (i.e. forever, until the process is

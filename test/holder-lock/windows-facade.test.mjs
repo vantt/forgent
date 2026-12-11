@@ -10,7 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { resolveActiveHostBin } from '../../src/util/host-bin-path.mjs';
+import { resolveActiveHostBin } from '../../src/native/host-bin-path.mjs';
 import { acquireSync, probe, createLockScope } from '../../src/holder-lock/index.mjs';
 import { sweepStaleWorkDirs } from '../../src/holder-lock/hold-transport.mjs';
 

@@ -1,0 +1,25 @@
+{
+  "description": "always-on, load inline, empty when: and no tool dependency is standing text; an agent label may not make text standing. The same label through the owner channel is valid.",
+  "unit": "exampletool/exampletool",
+  "channel": "agent",
+  "context": {
+    "inForceRules": [
+      "example-rule"
+    ],
+    "held": {
+      "exampletool/exampletool": {
+        "digest": "02bf4b3094c7ffcab4a4b5b6c8f68fa08557b5c74ef2e76eecad2ba5e05cf12c"
+      }
+    }
+  },
+  "label": {
+    "forDigest": "02bf4b3094c7ffcab4a4b5b6c8f68fa08557b5c74ef2e76eecad2ba5e05cf12c",
+    "job": "Tells an agent to run the example tool before it edits code.",
+    "kind": "always-on",
+    "when": {},
+    "load": "inline"
+  },
+  "expect": {
+    "refusal": "outside-label-standing-needs-owner"
+  }
+}

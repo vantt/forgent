@@ -672,21 +672,39 @@ pub fn init_notes(init_stdout: &[u8]) -> Vec<String> {
 }
 
 /// Builds the closing block from `fgos doctor --json` output: `Ready` plus one
-/// runnable next step when `ok`, otherwise a numbered list of the failing
-/// checks, each with its fix command (or its message when only a person can
-/// fix it). Output that is not a doctor result is an error, never a guess.
+/// runnable next step when no `release`-scope row fails, otherwise a numbered
+/// list of those failing rows, each with its fix command (or its message when
+/// only a person can fix it). A failing `machine` or `project` row never stops
+/// a release; the block names them in one `Note:` line. Output that is not a
+/// doctor result is an error, never a guess.
 pub fn closing_block(doctor_stdout: &str, facts: &ReadyFacts) -> Result<ClosingBlock, String> {
     let not_doctor =
         |why: &str| format!("fgos doctor --json did not return a doctor result ({why})");
     let report = crate::doctor::Report::from_stdout(doctor_stdout)
         .map_err(|error| not_doctor(&error.to_string()))?;
-    let ok = report.ok == Some(true);
+    if report.ok != Some(true) {
+        if report.checks.is_none() {
+            return Err(not_doctor(
+                &crate::doctor::ReportError::NoChecks.to_string(),
+            ));
+        }
+        if report.failing().next().is_none() {
+            return Err(not_doctor("`ok` is false but no check fails"));
+        }
+    }
+    let ok = report.failing_release().next().is_none();
     let tag = facts
         .tag
         .as_deref()
         .map(|t| format!("fgOS {t}"))
         .unwrap_or_else(|| "fgOS".to_string());
-    let notes: String = facts.notes.iter().map(|n| format!("Note: {n}\n")).collect();
+    let outside: Vec<&str> = report
+        .failing()
+        .filter(|row| !row.stops_a_release())
+        .filter_map(|row| row.id.as_deref())
+        .collect();
+    let mut notes: String = facts.notes.iter().map(|n| format!("Note: {n}\n")).collect();
+    notes.push_str(&outside_note(&outside));
     if ok {
         let first = if facts.already_current {
             format!("Ready: already up to date at {} ({tag})", facts.digest12)
@@ -701,13 +719,8 @@ pub fn closing_block(doctor_stdout: &str, facts: &ReadyFacts) -> Result<ClosingB
             ready: true,
         });
     }
-    if report.checks.is_none() {
-        return Err(not_doctor(
-            &crate::doctor::ReportError::NoChecks.to_string(),
-        ));
-    }
     let lines: Vec<String> = report
-        .failing()
+        .failing_release()
         .map(|row| {
             let id = row.id.as_deref().unwrap_or("?");
             let what = row
@@ -719,9 +732,6 @@ pub fn closing_block(doctor_stdout: &str, facts: &ReadyFacts) -> Result<ClosingB
             format!("{id}: {}", what.lines().next().unwrap_or(what))
         })
         .collect();
-    if lines.is_empty() {
-        return Err(not_doctor("`ok` is false but no check fails"));
-    }
     let head = if lines.len() == 1 {
         "1 check needs you:".to_string()
     } else {
@@ -733,6 +743,18 @@ pub fn closing_block(doctor_stdout: &str, facts: &ReadyFacts) -> Result<ClosingB
     }
     text.push_str(&notes);
     Ok(ClosingBlock { text, ready: false })
+}
+
+/// The `Note:` line for failing rows that do not stop a release; empty when there are none.
+fn outside_note(ids: &[&str]) -> String {
+    if ids.is_empty() {
+        return String::new();
+    }
+    format!(
+        "Note: {} check(s) of the machine or the project also fail ({}); run `fgos doctor`\n",
+        ids.len(),
+        ids.join(", ")
+    )
 }
 
 /// Facts for the Ready line, read from what activation just wrote.
@@ -807,7 +829,7 @@ fn run_tail_step(
     Ok(output.stdout)
 }
 
-/// Whether a `fgos doctor --json` result needs no repair: `ok`, and no row
+/// Whether a `fgos doctor --json` result needs no repair: no `release`-scope row fails, and no row
 /// that is not passing still names a fix (`doctor --fix` would have work to
 /// do). Anything that is not a doctor result is not clean.
 fn doctor_is_clean(doctor_stdout: &str) -> bool {
@@ -818,7 +840,8 @@ fn doctor_is_clean(doctor_stdout: &str) -> bool {
         matches!(row.status.as_deref(), Some("warn" | "fail"))
             && row.fix.as_ref().is_some_and(|fix| fix.command().is_some())
     };
-    report.ok == Some(true) && !report.checks.iter().flatten().any(has_pending_fix)
+    report.failing_release().next().is_none()
+        && !report.checks.iter().flatten().any(has_pending_fix)
 }
 
 /// What a no-op run prints instead of the closing block's first line.
@@ -867,7 +890,11 @@ pub fn run_tail(
         let _ = mark_transaction_status(&tx_path, "ready-degraded");
     })?;
     facts.notes = init_notes(&init);
-    if clean && outcome == TailOutcome::AlreadyCurrent {
+    // "doctor ok" is said only when no row at all fails; a failing machine or project row goes through the
+    // closing block, whose `Note:` names it.
+    let all_ok = crate::doctor::Report::from_stdout(&String::from_utf8_lossy(&doctor))
+        .is_ok_and(|report| report.ok == Some(true));
+    if clean && all_ok && outcome == TailOutcome::AlreadyCurrent {
         print!("{}", noop_block(&facts));
         let _ = std::io::stdout().flush();
         mark_transaction_status(&tx_path, "complete")?;
@@ -2474,6 +2501,7 @@ mod tests {
     use sha2::{Digest, Sha256};
     use std::path::PathBuf;
 
+    #[cfg(unix)]
     fn sample_binding() -> WorkspaceActivationBinding {
         WorkspaceActivationBinding {
             schema_version: 1,
@@ -3082,6 +3110,56 @@ mod tests {
             .collect();
         serde_json::json!({ "contract": "fgos.v1", "data": { "ok": ok, "next": [], "checks": rows } })
             .to_string()
+    }
+
+    /// A doctor result whose rows carry a scope; `None` is a row from a release older than the field.
+    fn scoped_doctor_json(rows: &[(&str, Option<&str>)]) -> String {
+        let rows: Vec<serde_json::Value> = rows
+            .iter()
+            .map(|(id, scope)| {
+                let mut row = serde_json::json!({
+                    "id": id, "status": "fail", "message": format!("{id} says no"), "fix": null,
+                });
+                if let Some(scope) = scope {
+                    row["scope"] = serde_json::json!(scope);
+                }
+                row
+            })
+            .collect();
+        serde_json::json!({ "contract": "fgos.v1", "data": { "ok": false, "next": [], "checks": rows } })
+            .to_string()
+    }
+
+    #[test]
+    fn only_a_failing_release_scope_row_stops_a_release_and_a_scopeless_row_counts_as_one() {
+        let outside = scoped_doctor_json(&[
+            ("quarantine", Some("machine")),
+            ("old-item", Some("project")),
+        ]);
+        let block = closing_block(&outside, &facts(false)).unwrap();
+        assert!(block.ready, "{}", block.text);
+        assert!(
+            block.text.contains("quarantine, old-item"),
+            "{}",
+            block.text
+        );
+        assert!(doctor_is_clean(&outside));
+
+        let inside = scoped_doctor_json(&[
+            ("quarantine", Some("machine")),
+            ("host-missing", Some("release")),
+        ]);
+        let block = closing_block(&inside, &facts(false)).unwrap();
+        assert!(!block.ready);
+        assert!(block.text.contains("1 check needs you") && block.text.contains("host-missing"));
+        assert!(!block.text.contains("quarantine: "), "{}", block.text);
+
+        let newer = scoped_doctor_json(&[("anything", Some("somewhere-new"))]);
+        assert!(!closing_block(&newer, &facts(false)).unwrap().ready);
+
+        let older = scoped_doctor_json(&[("anything", None)]);
+        assert!(!closing_block(&older, &facts(false)).unwrap().ready);
+        assert!(!doctor_is_clean(&older));
     }
 
     #[test]

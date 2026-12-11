@@ -1,5 +1,9 @@
 // status-fsm.mjs — transition table with precondition + CAS (per D3/D4).
 //
+// FROZEN STORE FOLD ONLY: this table folds the frozen Work store and is no item's authority. The item record
+// (packages/work-item/) is the authority for an item's status and transitions; the last of the three item-record
+// plans (the work item record, workflow chaining, work pull) deletes this file together with the frozen store.
+//
 // PURE: no fs import, no disk writes of any kind. This module only decides
 // whether a transition is legal and, if so, RETURNS the validated event for
 // the caller to append — disk writes belong to the store (cell

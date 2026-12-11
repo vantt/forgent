@@ -1234,7 +1234,7 @@ function importersOf(ctx, file) {
 }
 
 function findImporters(ctx, file) {
-  return [...ctx.js.values()].filter((other) => other !== file && [...other.code.matchAll(/(?:import|export)\s*(?:\{[^}]*\}|\*(?:\s*as\s+[A-Za-z_$][\w$]*)?)\s*from\s*['"]([^'"]+)['"]|import\s*\(\s*['"]([^'"]+)['"]/g)].some((m) => {
+  return [...ctx.js.values()].filter((other) => other !== file && [...other.code.matchAll(/(?:import|export)\s*(?:\{[^}]*\}|\*(?:\s*as\s+[A-Za-z_$][\w$]*)?)\s*from\s*['"]([^'"]+)['"]|import\s*\(\s*['"`]([^'"`]+)['"`]/g)].some((m) => {
     const spec = m[1] ?? m[2];
     return spec.startsWith('.') && path.posix.normalize(path.posix.join(path.posix.dirname(other.name), spec)) === file.name;
   }));
@@ -1578,9 +1578,10 @@ function computeValueFlow(ctx, file, fn) {
           const names = (spec) => spec.startsWith('.') && path.posix.normalize(path.posix.join(path.posix.dirname(other.name), spec)) === f.name;
           // Only awaited namespace/destructured bindings are followed by the caller resolver.
           // An inline member or promise callback must not hide a caller behind a read declaration.
-          for (const m of other.code.matchAll(/\bimport\s*\(\s*['"]([^'"]+)['"]/g)) {
-            if (!names(m[1])) continue;
-            const bound = /\b(?:const|let|var)\s+(?:[A-Za-z_$][\w$]*|\{[^}]*\})\s*=\s*await\s*$/.test(other.shape.slice(0, m.index));
+          for (const m of other.code.matchAll(/\bimport\s*\(\s*(['"`])([^'"`]+)\1/g)) {
+            if (!names(m[2])) continue;
+            // The caller resolver reads only quoted specifiers, so a template literal is never followed.
+            const bound = m[1] !== '`' && /\b(?:const|let|var)\s+(?:[A-Za-z_$][\w$]*|\{[^}]*\})\s*=\s*await\s*$/.test(other.shape.slice(0, m.index));
             if (bound && /^\s*\)/.test(other.shape.slice(m.index + m[0].length))) continue;
             aliasedExport = true;
             escape(other, m.index, 'imported dynamically in a form the caller resolver does not follow');

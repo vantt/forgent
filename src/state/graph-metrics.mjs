@@ -109,93 +109,6 @@ export function criticalPath(view) {
   return workCriticalPath(view?.work ?? {});
 }
 
-// Ids reachable from `startId` via the transitive closure of `targets` (D5's
-// scope-union starting point — covers nested MVP > milestone > work). Cycle-
-// safe: `result` doubles as the seen-guard, so a `targets` cycle (A targets
-// B targets A) terminates without duplicating members, the same defensive
-// stance as criticalPath's `guard` set. Only known ids (present in
-// `view.work`) are ever added — mirrors knownUnifiedDeps's dangling-edge filtering,
-// so an entry naming an unknown id is simply not traversed further. An
-// unknown `startId` yields an empty set.
-function targetsClosure(work, startId) {
-  const known = new Set(Object.keys(work));
-  const result = new Set();
-  if (!known.has(startId)) return result;
-  result.add(startId);
-  const stack = [startId];
-  while (stack.length > 0) {
-    const id = stack.pop();
-    const targets = Array.isArray(work[id]?.targets) ? work[id].targets : [];
-    for (const t of targets) {
-      if (!known.has(t) || result.has(t)) continue;
-      result.add(t);
-      stack.push(t);
-    }
-  }
-  return result;
-}
-
-// The transitive deps-ancestor set of every id in `startIds` — every id
-// reachable by walking `deps` outward, the same "blocker" relation
-// criticalPath's depthOf recursion walks, collected as a SET instead of a
-// depth. `startIds` themselves are never re-walked (they are already in the
-// caller's scope) and never included in the returned set.
-function depsAncestors(startIds, deps) {
-  const visited = new Set(startIds);
-  const result = new Set();
-  const stack = [];
-  for (const id of startIds) stack.push(...(deps.get(id) ?? []));
-  while (stack.length > 0) {
-    const dep = stack.pop();
-    if (visited.has(dep)) continue;
-    visited.add(dep);
-    result.add(dep);
-    stack.push(...(deps.get(dep) ?? []));
-  }
-  return result;
-}
-
-/**
- * GOAL-SCOPED SET (D5): for a focus id, the ranking scope = the focus item
- * itself PLUS the transitive `targets` closure from it (covers nested
- * MVP > milestone > work), UNION every member's transitive `deps`-ancestors
- * (the same blocker relation `criticalPath` already walks). This feeds
- * `goalScopedCriticalPath`/`goalScopedGreedyTopUnblock` RANKING only — item
- * readiness (`frontier.mjs`) stays a whole-graph computation, a documented
- * boundary, not a gap (D5).
- *
- * An unknown `focusId` (not present in `view.work`) yields an empty Set.
- * Deterministic and pure, matching the module's stance throughout.
- */
-export function goalScopedSet(view, focusId) {
-  const work = view?.work ?? {};
-  const scope = targetsClosure(work, focusId);
-  if (scope.size === 0) return scope;
-  const deps = knownUnifiedDeps(work);
-  for (const ancestor of depsAncestors(scope, deps)) scope.add(ancestor);
-  return scope;
-}
-
-/**
- * GOAL-SCOPED CRITICAL PATH (D5): the same longest-`deps`-chain search as
- * `criticalPath`, but restricted to the D5 goal-scoped set for `focusId` —
- * an item outside the scope never appears in the returned path, even if it
- * would otherwise be the whole graph's deepest chain. The candidate search
- * iterates `Object.keys(view.work)` in declaration order filtered by the
- * scope (never the scope Set directly), preserving the same declaration-
- * order tie-break every other metric in this module relies on. An unknown
- * `focusId` yields `{ depth: 0, path: [] }`, matching `criticalPath`'s own
- * empty-view behavior.
- */
-export function goalScopedCriticalPath(view, focusId) {
-  const work = view?.work ?? {};
-  const scope = goalScopedSet(view, focusId);
-  if (scope.size === 0) return { depth: 0, path: [] };
-  // The scope is closed under what its members wait for (goalScopedSet), so the sub-graph's critical path is the
-  // scoped candidates' longest chain.
-  return workCriticalPath(work, scope);
-}
-
 /**
  * STALE-BLOCKED items: those parked waiting on work that is not RESOLVED. An
  * item is listed when its status is `todo` or `blocked` AND at least one of
@@ -220,8 +133,7 @@ export function staleBlocked(view) {
   return result;
 }
 
-// Shared submodular-greedy unblock ranking underlying both greedyTopUnblock
-// (over the whole graph) and goalScopedGreedyTopUnblock (over a D5 scope).
+// Shared submodular-greedy unblock ranking underlying greedyTopUnblock.
 // `candidates` is the declaration-order eligible set; `notDone` bounds the
 // downstream-coverage counting (transitiveDownstream stops the moment it
 // leaves `notDone`, so a scoped `notDone` already keeps out-of-scope items
@@ -274,26 +186,6 @@ export function greedyTopUnblock(view, k = 10) {
   const deps = knownUnifiedDeps(work);
   const notDone = new Set(Object.keys(work).filter((id) => !isResolvedStatus(work[id])));
   return computeGreedyTopUnblock([...notDone], notDone, deps, k); // declaration order
-}
-
-/**
- * GOAL-SCOPED GREEDY TOP-K-UNBLOCK (D5): the same submodular-greedy ranking
- * as `greedyTopUnblock`, but both the candidate set and the `notDone` set
- * used for downstream-coverage counting are intersected with the D5 goal-
- * scoped set for `focusId` first — so ranking and marginal-coverage counting
- * only consider work relevant to this goal, never whole-graph noise. This
- * also truncates `transitiveDownstream` at out-of-scope hops, which is
- * correct under D5 (coverage counting should only count scoped work), not a
- * bug to avoid. An unknown `focusId` yields `[]`, matching `greedyTopUnblock`
- * on an empty candidate set.
- */
-export function goalScopedGreedyTopUnblock(view, focusId, k = 10) {
-  const work = view?.work ?? {};
-  const scope = goalScopedSet(view, focusId);
-  if (scope.size === 0) return [];
-  const deps = knownUnifiedDeps(work);
-  const notDone = new Set(Object.keys(work).filter((id) => scope.has(id) && !isResolvedStatus(work[id])));
-  return computeGreedyTopUnblock([...notDone], notDone, deps, k); // declaration order, scope-filtered
 }
 
 /**

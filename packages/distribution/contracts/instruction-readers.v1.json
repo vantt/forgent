@@ -1,0 +1,54 @@
+{
+  "contract": "instruction-readers.v1",
+  "note": "Which files each agent CLI reads whole at start, as data for the outside-text scan, the unselectable-source report and the twin rule of the start composer. Entry fields: path (relative to the project root, an ancestor folder or the home folder, by scope), kind file or folder (a folder is read as its *.md files), scope (project: the project root's own copy; ancestor: a copy in a folder above the project root; global: a copy in the account or machine folder), walk (root-only: only at the project root; cwd-up: in every folder from the working directory upward, to stopAt), stopAt (filesystem-root or repository-root), followSymlinks (always false: a symlink is a problem, never read or followed), maxBytes (the CLI cuts the file there; null when it does not), imports (files the CLI pulls in through an @path line, counted as read by that CLI), oneOfGroup (entries in the same group are alternatives per folder, the first that exists wins, in listed order). fact names the measurement the row comes from in plans/discussions/ds-2la64d7syu-outside-tool-instructions-held-and-loaded-by-context/DISCUSSION.md; claimed: true marks a row from the CLI's documentation, not measured there.",
+  "cli": {
+    "claude": {
+      "fact": "F3",
+      "files": [
+        { "path": "CLAUDE.md", "kind": "file", "scope": "project", "walk": "root-only", "followSymlinks": false, "maxBytes": null, "imports": ["AGENTS.md"] },
+        { "path": "CLAUDE.md", "kind": "file", "scope": "ancestor", "walk": "cwd-up", "stopAt": "filesystem-root", "followSymlinks": false, "maxBytes": null, "imports": [] },
+        { "path": ".claude/rules", "kind": "folder", "scope": "project", "walk": "root-only", "followSymlinks": false, "maxBytes": null },
+        { "path": ".claude/rules", "kind": "folder", "scope": "ancestor", "walk": "cwd-up", "stopAt": "filesystem-root", "followSymlinks": false, "maxBytes": null },
+        { "path": "~/.claude/CLAUDE.md", "kind": "file", "scope": "global", "walk": "root-only", "followSymlinks": false, "maxBytes": null, "claimed": true },
+        { "path": "~/.claude/rules", "kind": "folder", "scope": "global", "walk": "root-only", "followSymlinks": false, "maxBytes": null, "claimed": true }
+      ]
+    },
+    "codex": {
+      "fact": "F3",
+      "files": [
+        { "path": "AGENTS.md", "kind": "file", "scope": "project", "walk": "root-only", "followSymlinks": false, "maxBytes": 32768 },
+        { "path": "$CODEX_HOME/AGENTS.md", "kind": "file", "scope": "global", "walk": "root-only", "followSymlinks": false, "maxBytes": 32768, "default": "~/.codex/AGENTS.md", "note": "F12: .codex/AGENTS.md of the project is read only when CODEX_HOME points at it." }
+      ]
+    },
+    "pi": {
+      "fact": "F8",
+      "files": [
+        { "path": "AGENTS.override.md", "kind": "file", "scope": "project", "walk": "cwd-up", "stopAt": "filesystem-root", "followSymlinks": false, "maxBytes": null, "oneOfGroup": "per-folder" },
+        { "path": "AGENTS.md", "kind": "file", "scope": "project", "walk": "cwd-up", "stopAt": "filesystem-root", "followSymlinks": false, "maxBytes": null, "oneOfGroup": "per-folder" },
+        { "path": "AGENTS.MD", "kind": "file", "scope": "project", "walk": "cwd-up", "stopAt": "filesystem-root", "followSymlinks": false, "maxBytes": null, "oneOfGroup": "per-folder" },
+        { "path": "CLAUDE.md", "kind": "file", "scope": "project", "walk": "cwd-up", "stopAt": "filesystem-root", "followSymlinks": false, "maxBytes": null, "oneOfGroup": "per-folder" },
+        { "path": "CLAUDE.MD", "kind": "file", "scope": "project", "walk": "cwd-up", "stopAt": "filesystem-root", "followSymlinks": false, "maxBytes": null, "oneOfGroup": "per-folder" },
+        { "path": "~/.pi/agent/AGENTS.md", "kind": "file", "scope": "global", "walk": "root-only", "followSymlinks": false, "maxBytes": null, "note": "F8: the global agent dir's file, loaded before the folder walk." }
+      ],
+      "note": "One file per folder, in the order listed, from the working directory up to /; a linked worktree nested in the main checkout shadows the main copy. A folder's scope is project at the project root and ancestor above it."
+    },
+    "agy": {
+      "fact": "F9",
+      "files": [
+        { "path": "GEMINI.md", "kind": "file", "scope": "project", "walk": "cwd-up", "stopAt": "repository-root", "followSymlinks": false, "maxBytes": 24000 },
+        { "path": "AGENTS.md", "kind": "file", "scope": "project", "walk": "cwd-up", "stopAt": "repository-root", "followSymlinks": false, "maxBytes": 24000 },
+        { "path": ".agents/rules", "kind": "folder", "scope": "project", "walk": "cwd-up", "stopAt": "repository-root", "followSymlinks": false, "maxBytes": 24000 },
+        { "path": ".agents/rules.json", "kind": "file", "scope": "project", "walk": "cwd-up", "stopAt": "repository-root", "followSymlinks": false, "maxBytes": null },
+        { "path": "~/.gemini/config", "kind": "folder", "scope": "global", "walk": "root-only", "followSymlinks": false, "maxBytes": 24000 }
+      ],
+      "note": "Stops at the repository root, so a linked worktree never sees the main checkout's files. maxBytes cuts each rule file on a line boundary; always-on rules share a 20000-token budget and over-budget rules are demoted to a file reference. Does not read CLAUDE.md or .claude/rules."
+    },
+    "omp": {
+      "fact": "F14",
+      "files": [
+        { "path": "AGENTS.md", "kind": "file", "scope": "project", "walk": "root-only", "followSymlinks": false, "maxBytes": null }
+      ],
+      "note": "Measured 2026-10-16 (F3): reads only AGENTS.md, not .omp/rules/. omp is not on PATH on this machine (F14), so the row is unconfirmed."
+    }
+  }
+}

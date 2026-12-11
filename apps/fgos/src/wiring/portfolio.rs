@@ -1423,8 +1423,12 @@ impl AddCaller {
     }
 }
 
-/// The caller as Identity knows this process; `caller-unresolved` when it cannot be told from any other or is not a
-/// head (a row is opened by a head, under its role).
+/// The persona recorded for a caller that holds no head role: any agent may open a row it meets, so a session that is
+/// not a head still goes through the door, as `agent`. It is not a head persona, so it never reaches a P0 row.
+const AGENT_PERSONA: &str = "agent";
+
+/// The caller as Identity knows this process; `caller-unresolved` when Identity cannot tell it from any other process.
+/// A head acts under its role; any other agent acts as `agent`.
 pub fn resolve_caller() -> Result<AddCaller, AddRefusal> {
     let unresolved = |why: String| AddRefusal::new("caller-unresolved", why);
     let (state_root, _) = fgos_holder_lock::state_root();
@@ -1470,10 +1474,10 @@ pub fn held_persona(named: Option<&str>, head_roles: &[&String]) -> Result<Strin
         Some(named) => Err(format!(
             "the persona named in the environment ({named}) is not one the caller's head roles hold"
         )),
-        None => held
+        None => Ok(held
             .first()
-            .map(|persona| (*persona).to_owned())
-            .ok_or_else(|| "the caller holds no head role".to_owned()),
+            .map_or(AGENT_PERSONA, |persona| *persona)
+            .to_owned()),
     }
 }
 
@@ -2193,9 +2197,9 @@ impl OperationProvider for BacklogProvider {
 /// file because several test binaries compile it standalone and need the caller door without the rest of the
 /// wiring.
 pub mod question_ports {
-    use fgos_identity::{
-        current_session, directory, machine_info, session_for, CurrentSession, WriterKey,
-    };
+    use fgos_identity::{current_session, directory, machine_info, CurrentSession};
+    #[cfg(unix)]
+    use fgos_identity::{session_for, WriterKey};
     use fgos_questions::caller::{Caller, CallerSource};
     use fgos_questions::Refusal;
     use std::path::{Path, PathBuf};
@@ -2222,6 +2226,7 @@ pub mod question_ports {
         }
     }
 
+    #[cfg(unix)]
     /// The caller a hook payload names: the session key the agent CLI put in the payload (`source` is one of the
     /// writer-id rule's env variables, such as `CODEX_THREAD_ID`), for a hook process whose own environment does
     /// not carry it. Same id, handle and roles as [`IdentityCaller`] gives a process whose environment holds the
@@ -2233,6 +2238,7 @@ pub mod question_ports {
         pub value: String,
     }
 
+    #[cfg(unix)]
     impl CallerSource for PayloadKeyCaller {
         fn caller(&self) -> Result<Caller, Refusal> {
             let key = WriterKey {

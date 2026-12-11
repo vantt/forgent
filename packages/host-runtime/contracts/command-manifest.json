@@ -616,6 +616,7 @@
               "show",
               "rank",
               "classes",
+              "check",
               "ping"
             ]
           }
@@ -824,6 +825,17 @@
           },
           "examples": [
             "fgos friction classes"
+          ]
+        },
+        "check": {
+          "description": "The lines of both friction stores that cannot be used, each with its file, line and reason, so a bad line can be found and repaired by hand. A clean store answers ok: true; any unusable line fails the call (non-zero exit) with every line named in the message.",
+          "parameters": {
+            "type": "object",
+            "properties": {},
+            "required": []
+          },
+          "examples": [
+            "fgos friction check"
           ]
         },
         "ping": {
@@ -1290,13 +1302,9 @@
             "description": "Optional JSON-encoded array of {text, evidence} Condition-of-Satisfaction clauses (NOT comma-separated — clause text may contain commas).",
             "multiValueFormat": "json-array"
           },
-          "goal-tier": {
-            "type": "string",
-            "description": "Optional goal tier ('mvp' or 'milestone'); omit to leave unset (not a goal)."
-          },
           "targets": {
             "type": "string",
-            "description": "Optional comma-separated list of ids this goal item considers \"part of\" it (an MVP's targets are milestone ids; a milestone's targets are ordinary work ids).",
+            "description": "Optional comma-separated list of ids this goal item considers \"part of\" it.",
             "multiValueFormat": "csv"
           },
           "urgent": {
@@ -1354,10 +1362,6 @@
           "urgent": {
             "type": "string",
             "description": "Urgency: low/medium/high/critical."
-          },
-          "goal-tier": {
-            "type": "string",
-            "description": "Goal tier: mvp or milestone."
           },
           "text": {
             "type": "string",
@@ -1715,10 +1719,6 @@
           "domain-fields": {
             "type": "string",
             "description": "JSON-encoded object ({ [domainName]: {...} }) of domain-specific fields."
-          },
-          "goal-tier": {
-            "type": "string",
-            "description": "Goal tier: mvp or milestone."
           },
           "superseded-by": {
             "type": "string",
@@ -5012,7 +5012,7 @@
     {
       "name": "rollup",
       "invoke": "fgos rollup",
-      "description": "Rollup view of a root item's direct children and a goalTier item's targets: a done/total count and each member's status, counted separately per relationship.",
+      "description": "Rollup view of a root item's direct children and an item's targets: a done/total count and each member's status, counted separately per relationship.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -5478,7 +5478,7 @@
     {
       "name": "triage",
       "invoke": "fgos triage",
-      "description": "Rank open work by blocking fan-out over the unified deps+parent graph (how many other open items it unblocks), one flat row per item with stage, goalTier, and its dependency/lineage component (componentId, componentSize, isIsolated) — declared goals (mvp, then milestone) sort first. Done/wontfix items are excluded by default; pass --all to append them after the ranked rows (each with blocks: 0, componentSize: 0 — a resolved item can never block anything). --cursor/--limit paginate the result (opaque cursor, per D5/D35): omit both to get the full array unchanged; pass either to get {items, nextCursor} instead.",
+      "description": "Rank open work by blocking fan-out over the unified deps+parent graph (how many other open items it unblocks), one flat row per item with stage and its dependency/lineage component (componentId, componentSize, isIsolated). Done/wontfix items are excluded by default; pass --all to append them after the ranked rows (each with blocks: 0, componentSize: 0 — a resolved item can never block anything). --cursor/--limit paginate the result (opaque cursor, per D5/D35): omit both to get the full array unchanged; pass either to get {items, nextCursor} instead.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -6424,72 +6424,6 @@
       },
       "touchesState": true,
       "externalEffect": true,
-      "paginated": false,
-      "deprecated": null
-    },
-    {
-      "name": "goal",
-      "invoke": "fgos goal <set|show>",
-      "description": "Persisted-focus pointer (str67-goal-directed-planning D3/D4/D6/D7): \"set\" points focus at an existing goalTier item; \"show\" (read-only) returns the current focus plus its goal-scoped ranking.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "sub": {
-            "type": "string",
-            "description": "Sub-verb (positional); its own flags are under subcommands.<sub>.parameters.",
-            "enum": [
-              "set",
-              "show"
-            ]
-          }
-        },
-        "positional": [
-          "sub"
-        ],
-        "required": [
-          "sub"
-        ]
-      },
-      "examples": [
-        "fgos goal set <id>",
-        "fgos goal show"
-      ],
-      "subcommands": {
-        "set": {
-          "description": "Point focus at an existing goalTier item; rejects a non-goal id.",
-          "parameters": {
-            "type": "object",
-            "properties": {
-              "id": {
-                "type": "string",
-                "description": "Positional: the goal item id."
-              }
-            },
-            "positional": [
-              "id"
-            ],
-            "required": [
-              "id"
-            ]
-          },
-          "examples": [
-            "fgos goal set <id>"
-          ]
-        },
-        "show": {
-          "description": "Read-only: the current focus plus its goal-scoped ranking, or {focus: null} when nothing is set.",
-          "parameters": {
-            "type": "object",
-            "properties": {},
-            "required": []
-          },
-          "examples": [
-            "fgos goal show"
-          ]
-        }
-      },
-      "touchesState": true,
-      "externalEffect": false,
       "paginated": false,
       "deprecated": null
     },

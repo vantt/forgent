@@ -8,18 +8,23 @@
     "fgos.start.context.ruleset": { "type": "string" },
     "fgos.start.context.matched": { "type": "string" },
     "fgos.start.context.blocks": { "type": "string" },
-    "fgos.start.context.dropped": { "type": "string" }
+    "fgos.start.context.dropped": { "type": "string" },
+    "fgos.start.context.outside": { "type": "string" }
   },
   "measures": {
     "fgos.start.context.bytes": { "unit": "By", "aggs": ["sum", "max", "avg"] },
     "fgos.start.context.block_count": { "unit": "1", "aggs": ["sum", "max", "avg"] },
-    "fgos.start.context.dropped_count": { "unit": "1", "aggs": ["sum", "max"] }
+    "fgos.start.context.dropped_count": { "unit": "1", "aggs": ["sum", "max"] },
+    "fgos.start.context.outside_inline_bytes": { "unit": "By", "aggs": ["sum", "max", "avg"] },
+    "fgos.start.context.outside_skill_bytes": { "unit": "By", "aggs": ["sum", "max", "avg"] },
+    "fgos.start.context.outside_skipped_bytes": { "unit": "By", "aggs": ["sum", "max", "avg"] },
+    "fgos.start.context.outside_unselectable_bytes": { "unit": "By", "aggs": ["sum", "max", "avg"] }
   },
   "kinds": {
     "fgos.start.context": {
       "subjects": ["session"],
-      "attrs": ["fgos.start.context.delivery", "fgos.start.context.start", "fgos.start.context.facts", "fgos.start.context.ruleset", "fgos.start.context.matched", "fgos.start.context.blocks", "fgos.start.context.dropped"],
-      "measures": ["fgos.start.context.bytes", "fgos.start.context.block_count", "fgos.start.context.dropped_count"]
+      "attrs": ["fgos.start.context.delivery", "fgos.start.context.start", "fgos.start.context.facts", "fgos.start.context.ruleset", "fgos.start.context.matched", "fgos.start.context.blocks", "fgos.start.context.dropped", "fgos.start.context.outside"],
+      "measures": ["fgos.start.context.bytes", "fgos.start.context.block_count", "fgos.start.context.dropped_count", "fgos.start.context.outside_inline_bytes", "fgos.start.context.outside_skill_bytes", "fgos.start.context.outside_skipped_bytes", "fgos.start.context.outside_unselectable_bytes"]
     }
   }
 }

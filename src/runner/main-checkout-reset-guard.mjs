@@ -15,7 +15,7 @@ import { createGitSafeRestore } from '../git/restore.mjs';
 import { isWorkingTreeClean } from './merge.mjs';
 import { withMainCheckout } from './repo-locks.mjs';
 import { inspectGit, isMainWorktree } from './worktree.mjs';
-import { fgosDirFromRoot } from '../util/fgos-file-registry.mjs';
+import { fgosDirFromRoot } from '../convention/fgos-file-registry.mjs';
 
 export class UnsafeMainCheckoutResetError extends Error {
   constructor(message) {

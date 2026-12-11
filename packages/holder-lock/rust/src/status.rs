@@ -831,8 +831,12 @@ fn beacon_status(fgos_dir: &Path, now_ms: i64) -> Result<Value, StatusError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    // The `/proc` holder tests are the only users of these.
+    #[cfg(target_os = "linux")]
     use crate::port::{acquire, Acquire, Mode, Wait};
+    #[cfg(target_os = "linux")]
     use fgos_process::facts::{self, Observed};
+    #[cfg(target_os = "linux")]
     use fgos_process::ProcId;
     use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -842,6 +846,8 @@ mod tests {
     struct Fixture {
         dir: PathBuf,
         /// Shared while the test body runs, so no child process is forked while it holds locks.
+        /// Only the Linux `/proc` holder tests release and retake it.
+        #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
         spawn_gate: std::sync::Mutex<Option<std::sync::RwLockReadGuard<'static, ()>>>,
     }
 
@@ -919,6 +925,7 @@ mod tests {
         RunInstances::new()
     }
 
+    #[cfg(target_os = "linux")]
     fn hold(path: &Path) -> crate::port::Handle {
         match acquire(
             &Resource::new("test", path),
@@ -1289,6 +1296,7 @@ mod tests {
         );
     }
 
+    #[cfg(target_os = "linux")]
     fn gate_domain(pid: u32, start: &str) -> Value {
         json!({
             "host": facts::host(),

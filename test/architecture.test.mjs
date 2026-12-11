@@ -13,8 +13,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import os from 'node:os';
-import { parseYaml } from '../src/util/yaml.mjs';
-import { invokeHost } from '../src/util/host-bin.mjs';
+import { parseYaml } from '../src/config/yaml.mjs';
+import { invokeHost } from '../src/native/host-bin.mjs';
 import { lexSource } from '../scripts/lib/js-source-lexer.mjs';
 import { lexRust, rustTestRanges } from '../scripts/lib/rust-source.mjs';
 import { bridgeFailures } from './helpers/doctor-bridge-labels.mjs';
@@ -864,8 +864,7 @@ function scriptFilesUnder(dir) {
 // invisible here by design.
 const CONFIG_FIXTURE = 'test/helpers/config-fixture.mjs';
 const CONFIG_FACADE = 'src/config/facade.mjs';
-// The retired `.bee` tool kept a config.json of its own; touching that one is not an fgOS config access.
-const CONFIG_FILE_NAME = String.raw`(?<![\w.-])(?<!\.bee/)(?:config\.json|config\.yaml|accounts\.yaml|gateway-token)(?![\w-]|\.\w)`;
+const CONFIG_FILE_NAME = String.raw`(?<![\w.-])(?:config\.json|config\.yaml|accounts\.yaml|gateway-token)(?![\w-]|\.\w)`;
 const CONFIG_CALLS = {
   write: { call: /(?<![\w$])(?:[\w$]+\.)*(?:write|append)[\w$]*\s*\(/gi, leading: 2, skipsReadsInBinding: true },
   read: { call: /(?<![\w$])(?:[\w$]+\.)*(?:readFile|readFileSync|existsSync|statSync|lstatSync|stat|lstat|openSync|open|accessSync|access|createReadStream)\s*\(/g, leading: 1, skipsReadsInBinding: false },
@@ -995,7 +994,6 @@ test('config access guard catches each way to touch the file by hand and ignores
     "const t = \"fs.readFileSync(path.join(dir, 'config.yaml'))\";",
     "const message = 'cannot read .fgos/config.yaml';",
     "execFileSync('git', ['add', '.fgos/config.yaml']);",
-    "fs.readFileSync(path.join(d, '.bee/config.json'), 'utf8');",
     "process.stderr.write(`ignoring ~/.fgos/config.yaml runner.${name}\\n`);",
     "test('a', () => { const file = path.join(dir, '.fgos', 'config.yaml'); read(file); });\ntest('b', () => { const file = path.join(dir, 'x.json'); fs.readFileSync(file); });",
   ];
@@ -1252,13 +1250,13 @@ const ARM_STATIC_IMPORTS = [
   '../src/state/store.mjs',
   '../src/state/work.mjs',
   '../src/state/work.mjs',
-  '../src/util/fgos-file-registry.mjs',
-  '../src/util/format-lock-duration.mjs',
-  '../src/util/git-paths.mjs',
-  '../src/util/identity-mint.mjs',
+  '../src/convention/fgos-file-registry.mjs',
+  '../src/holder-lock/format-lock-duration.mjs',
+  '../src/git/git-paths.mjs',
+  '../src/identity/identity-mint.mjs',
   '../src/util/normalize-path.mjs',
-  '../src/util/session-identity.mjs',
-  '../src/util/yaml.mjs',
+  '../src/identity/session-identity.mjs',
+  '../src/config/yaml.mjs',
   '../src/verbs/state/edit.mjs',
   '../src/verbs/state/move.mjs',
   '../src/verbs/state/read.mjs',
@@ -1298,7 +1296,7 @@ test('the shell entry loads dispatch depth, the Land release and the decision ci
 // blanked (rustTestRanges), whose brace count is fooled by a brace inside a string literal in that
 // region. `.sh/.ps1` drop lines that start with `#` (names and primitives also see quoted strings blanked: PowerShell backtick escapes and code inside quoted shell strings are blanked too). A pattern that does not compile fails the check.
 
-const DOOR_ROOTS = ['bin', 'src', 'scripts', 'apps', 'packages', '.githooks', 'core', 'domains'];
+const DOOR_ROOTS = ['bin', 'src', 'scripts', 'apps', 'packages', '.githooks', 'core', 'domains', 'plugins'];
 const DOOR_EXTENSIONS = new Set(['.mjs', '.js', '.cjs', '.rs', '.sh', '.ps1']);
 const DOOR_PRUNED_DIRS = new Set(['test', 'tests', 'upstreams', 'node_modules', 'target']);
 // Vendored and fixture trees are skipped only outside bin/ and src/, where a copied parser or a signal
@@ -1894,6 +1892,8 @@ test('door check: a stale allowed path, stale glob and stale debt entry each fai
   const text = new Map([['src/a.mjs', 'foo(1);']]);
   const base = { job: 'j', kind: 'door', patterns: ['foo\\('] };
   assert.match(checkDoors([{ ...base, allowed: ['src/a.mjs', 'src/gone.mjs'] }], text).join('\n'), /src\/gone\.mjs no longer matches/);
+  const clean = new Map([['src/a.mjs', 'foo(1);'], ['src/clean.mjs', 'bar(1);']]);
+  assert.match(checkDoors([{ ...base, allowed: ['src/a.mjs', 'src/clean.mjs'] }], clean).join('\n'), /\[j\] src\/clean\.mjs no longer matches \(stale\)/);
   assert.match(checkDoors([{ ...base, allowed: ['src/a.mjs', 'lib/**'] }], text).join('\n'), /lib\/\*\* no longer matches/);
   assert.deepEqual(checkDoors([{ ...base, allowed: ['src/**'] }], text), []);
   assert.match(checkDoors([{ ...base, allowed: ['src/a.mjs'], debt: [{ path: 'src/fixed.mjs', reason: 'was leaking' }] }], text).join('\n'), /src\/fixed\.mjs no longer matches/);
@@ -2150,7 +2150,7 @@ test('door row for YAML parser loads catches each single-line way to load a pars
     assert.equal(outsideDoor('YAML parser loads', 'packages/p/rust/src/x.rs', `${source}\n`).length, 1, source);
   }
   const passed = [
-    "import { parseYaml } from '../util/yaml.mjs';",
+    "import { parseYaml } from '../config/yaml.mjs';",
     "import yamlish from 'yamlish';",
     "import x from './my-yaml.mjs';",
     "// import YAML from 'yaml';",

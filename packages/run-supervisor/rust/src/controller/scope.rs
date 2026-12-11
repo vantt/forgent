@@ -114,23 +114,20 @@ pub fn decide_failure_domain_with(
 
 /// Resolves user runtime directory through controller/runtime_dir.rs, falling back to /run/user/<uid>.
 pub fn resolve_runtime_dir() -> Option<PathBuf> {
-    crate::controller::runtime_dir::user_runtime_dir(&crate::controller::runtime_dir::process_env)
-        .or_else(|| {
-            #[cfg(unix)]
-            {
-                let uid = crate::controller::runtime_dir::current_uid();
-                let fallback = PathBuf::from(format!("/run/user/{uid}"));
-                if fallback.is_dir() {
-                    Some(fallback)
-                } else {
-                    None
-                }
-            }
-            #[cfg(not(unix))]
-            {
-                None
-            }
-        })
+    let found = crate::controller::runtime_dir::user_runtime_dir(
+        &crate::controller::runtime_dir::process_env,
+    );
+    #[cfg(unix)]
+    let found = found.or_else(|| {
+        let uid = crate::controller::runtime_dir::current_uid();
+        let fallback = PathBuf::from(format!("/run/user/{uid}"));
+        if fallback.is_dir() {
+            Some(fallback)
+        } else {
+            None
+        }
+    });
+    found
 }
 
 /// Probe for a reachable user manager by connecting to the Unix domain socket `<runtime dir>/systemd/private`,
@@ -1340,6 +1337,7 @@ mod tests {
     /// sibling listening on a unix socket (standing for the request-socket server) still answers after
     /// the kill. Skipped by name only where the scope could not be started at all (no user bus, a
     /// failed `systemd-run` start); a scope that ran and was then stopped fails the test.
+    #[cfg(unix)]
     #[test]
     fn a_child_breaching_the_memory_cap_ends_while_the_scope_sibling_lives() {
         use std::io::{BufRead, BufReader, Read, Write};

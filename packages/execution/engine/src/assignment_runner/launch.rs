@@ -52,6 +52,7 @@ pub fn start_and_bind(
 }
 
 /// Hand the attempt to the supervisor and wait for its binding; the lease channel is served by the caller.
+#[cfg_attr(not(unix), allow(unused_variables))]
 fn hand_over(
     attempt: &mut Attempt,
     envelope: &Value,

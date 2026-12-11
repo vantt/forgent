@@ -2,8 +2,9 @@
 //! its when-keys registry with the live values of a `ValueSource`. Both are pure: the host passes the bytes and the
 //! value source.
 
-use crate::ports::{FactRegistry, Rule, RuleSet, ValueType};
+use crate::ports::{FactRegistry, OutsideLoad, Rule, RuleOrigin, RuleSet, ValueType};
 use crate::request::{Refusal, RefusalCode};
+use fgos_agent_context_engine::outside::Load;
 use fgos_agent_context_engine::set::EffectiveSet;
 use fgos_agent_context_engine::when_keys::{registry, KeySource, ValueSource};
 
@@ -31,6 +32,19 @@ impl AceRules {
                 kind: r.kind,
                 body: r.body,
                 when: r.when,
+                origin: r.origin.map(|o| RuleOrigin {
+                    tool: o.tool,
+                    version: o.version,
+                    digest: o.digest,
+                    load: match o.load {
+                        Load::Inline => OutsideLoad::Inline,
+                        Load::Skill => OutsideLoad::Skill,
+                        Load::Off => OutsideLoad::Off,
+                    },
+                    job: o.job,
+                    held_path: o.held_path,
+                    requires_tool: o.requires_tool,
+                }),
             })
             .collect();
         Ok(AceRules {

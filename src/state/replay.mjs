@@ -699,18 +699,8 @@ function applyEvent(view, event) {
       break;
     }
     case 'goal.focus': {
-      // Additive event type (per str67-goal-directed-planning D3/D4): the
-      // single persisted pointer to the currently active goal id — a
-      // scalar OVERWRITE (last-write-wins), never merged like work.outcome
-      // above (D4: exactly one active focus at a time). `focus` is a LAZY
-      // key exactly like `outcomes`/`gates`: absent from the
-      // view until the first goal.focus event folds, so replaying a
-      // pre-STR67 log produces a view shaped exactly as before this event
-      // type existed (backward-compat).
-      const { id } = event.payload ?? {};
-      if (typeof id === 'string') {
-        view.focus = id;
-      }
+      // Retired event type: the persisted focus pointer is gone, but logs written before the retirement still carry
+      // these events, so they fold to nothing instead of surfacing as unknown.
       break;
     }
     case 'topic.register':

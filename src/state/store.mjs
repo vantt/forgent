@@ -10,20 +10,20 @@ import { viewRevision, foldEvents, appliedEvents } from './replay.mjs';
 import { prepareWorkStore, readWorkState } from './work-event-store.mjs';
 import { hotLockDepth } from './hot-lock.mjs';
 import { readEventStoreConfig } from '../event-store/index.mjs';
-import { graphMetrics as computeGraphMetrics, whatIf as computeWhatIf, classifyStaleDoing, classifyStalePostDelivery, footprintOverlapAmong, goalScopedCriticalPath, goalScopedGreedyTopUnblock, computeSchedule, detectCycles } from './graph-metrics.mjs';
+import { graphMetrics as computeGraphMetrics, whatIf as computeWhatIf, classifyStaleDoing, classifyStalePostDelivery, footprintOverlapAmong, computeSchedule, detectCycles } from './graph-metrics.mjs';
 import { transitionWork, FsmError } from './status-fsm.mjs';
 import { transitionStep } from './step-fsm.mjs';
-import { validateWork, validateDomainFields, checkAcceptanceEvidenceTraceable, WorkValidationError, DEFAULTS, GOAL_TIERS, truncateTitle } from './work.mjs';
+import { validateWork, validateDomainFields, checkAcceptanceEvidenceTraceable, WorkValidationError, DEFAULTS, truncateTitle } from './work.mjs';
 import { getDomain, statusCategoryFor, parkReasonForStatus, roleGraphFor, effectiveStep, stepForPhase } from './domain-registry.mjs';
 import { evaluateHandoff } from './handoff.mjs';
 import { EventLogError } from './event-log.mjs';
 import { frontier, frontierAcrossSteps, isDepsAndLineageReady as depsAndLineageReadyView } from './frontier.mjs';
 import { assertNoCycle, assertNoUnifiedCycle } from './dep-graph.mjs';
-import { resolveWriterIdentity } from '../util/session-identity.mjs';
+import { resolveWriterIdentity } from '../identity/session-identity.mjs';
 import { KnowledgeValidationError, applyKnowledgeEvent } from './knowledge-registry.mjs';
 import { resolveFriction, recordFriction } from '../observe/friction-client.mjs';
 export { recordFriction, resolveFriction };
-import { resolveFgosFile, FGOS_FILE, fgosDirFromRoot } from '../util/fgos-file-registry.mjs';
+import { resolveFgosFile, FGOS_FILE, fgosDirFromRoot } from '../convention/fgos-file-registry.mjs';
 import { readClaim, readClaims, releaseClaimTx, withMainState, getMainFgosDir, buildEffectiveView, getItemDurableRevision } from './runtime-coordination.mjs';
 
 import { StoreError, categoryOf } from '../util/store-error.mjs';
@@ -170,7 +170,7 @@ export function addWork(dir, work) {
 // write path (identity is immutable; `status` is `move`'s; `workflowStep` is
 // `moveStep`'s) and mixing them into `edit` would open a second door onto
 // the same field.
-const EDITABLE_FIELDS = new Set(['title', 'description', 'kind', 'risk', 'verify', 'size', 'rigor', 'refs', 'deps', 'acceptance', 'priority', 'intent', 'docsRef', 'parent', 'urgent', 'impact', 'effort', 'footprint', 'action', 'mergeAfter', 'supersededBy', 'duplicates', 'domainFields', 'goalTier', 'nextOperation', 'secondaryOperation', 'workflowRunId']);
+const EDITABLE_FIELDS = new Set(['title', 'description', 'kind', 'risk', 'verify', 'size', 'rigor', 'refs', 'deps', 'acceptance', 'priority', 'intent', 'docsRef', 'parent', 'urgent', 'impact', 'effort', 'footprint', 'action', 'mergeAfter', 'supersededBy', 'duplicates', 'domainFields', 'nextOperation', 'secondaryOperation', 'workflowRunId']);
 
 /**
  * Patch fields on an existing work item, through the SAME single write door
@@ -307,34 +307,6 @@ function composeLearning(view, id, closingSettlement) {
   }
 
   return { outcome, settlements };
-}
-
-/**
- * Set the persisted "focus" pointer (per str67-goal-directed-planning
- * D3/D4/D7) to `id` — the SINGLE write door for focus, mirroring
- * addWork/editWork's exact shape: resolve paths, rebuild the view fresh
- * inside the held lock, validate, append, refresh. Rejects an id that does
- * not exist, or whose item has no declared `goalTier` (D7: "must target an
- * actual goal item"). No CAS/precondition beyond those two checks — setting
- * focus to an id that is already the current focus is a harmless no-op
- * re-write (idempotent, per plan.md's edge-dimension note).
- */
-export function setFocus(dir, { id, role } = {}) {
-  return withStateAndRefresh(dir, (tx) => {
-    const before = tx.view;
-    const work = before.work[id];
-    if (!work) {
-      throw new StoreError('validation', `work "${id}" not found.`);
-    }
-    if (!GOAL_TIERS.includes(work.goalTier)) {
-      throw new StoreError(
-        'validation',
-        `work "${id}" has no declared goal tier — "goal set" requires goalTier to be one of ${GOAL_TIERS.join(', ')}.`,
-      );
-    }
-    const payload = role !== undefined ? { id, role } : { id };
-    return tx.append({ type: 'goal.focus', payload });
-  });
 }
 
 /**
@@ -1846,32 +1818,6 @@ export function graphWhatIf(dir, id) {
   // -- an actively-claimed dependent (durable status still 'todo' post-
   // migration) must not read as newly-ready idle work.
   return computeWhatIf(currentEffectiveView(dir), id);
-}
-
-/**
- * Read-only (str67-goal-directed-planning D3): the goal-focus facade the
- * new `fgos goal show` verb reads. Same read contract/facade shape as
- * graphMetrics/graphWhatIf — Entry never imports graph-metrics.mjs directly,
- * it always reads through this door. Does NOT validate that `view.focus`
- * still names a real goal item (D7: a focus is never auto-cleared) — it just
- * reads whatever is persisted and computes over it; the goal-scoped metrics
- * functions already degrade gracefully (empty scope) on an unknown/stale id.
- */
-export function goalFocusShow(dir) {
-  // tsk-40m code-review finding (non-blocking, round 3): effective view,
-  // not durable-only -- consistent with graphWhatIf/staleDoingAdvisory/
-  // footprintConflicts/computedSchedule above (D4). An actively-claimed
-  // item feeding criticalPath/topUnblock must read as 'doing', not a
-  // durable-only 'todo' left over from claim-time no longer writing it.
-  const view = currentEffectiveView(dir);
-  if (view.focus === undefined) {
-    return { focus: null };
-  }
-  return {
-    focus: view.focus,
-    criticalPath: goalScopedCriticalPath(view, view.focus),
-    topUnblock: goalScopedGreedyTopUnblock(view, view.focus),
-  };
 }
 
 /**

@@ -1066,7 +1066,7 @@ fn backup_beside(path: &Path, new_bytes: &[u8]) -> Result<Option<PathBuf>, Agent
         Ok(old) if old != new_bytes => {}
         _ => return Ok(None),
     }
-    fgos_config::repair::copy_beside(&target)
+    fgos_config::files::copy_beside(&target)
         .map(Some)
         .map_err(io_err(&target))
 }
@@ -2948,9 +2948,9 @@ mod tests {
             // the one bash an install can find on this fixture's PATH
             let bin = base.join("bin");
             std::fs::create_dir_all(&bin).unwrap();
-            let bash = bin.join("bash");
+            #[cfg(unix)]
             fgos_process::test_support::install_script(
-                &bash,
+                &bin.join("bash"),
                 b"#!/bin/sh\necho 'GNU bash, version 5.test'\n",
             );
             Fixture { base, root, home }
@@ -3004,14 +3004,18 @@ mod tests {
                 .replace(&*self.base.to_string_lossy(), "<BASE>")
         }
 
+        #[cfg_attr(not(unix), allow(clippy::needless_return))]
         fn with_shim(&self, on: bool) {
-            let shim = project_shim_path(&self.root);
             if !on {
                 let _ = std::fs::remove_dir_all(self.root.join(".fgos").join("installation"));
                 return;
             }
-            std::fs::create_dir_all(shim.parent().unwrap()).unwrap();
-            fgos_process::test_support::install_script(&shim, b"#!/bin/sh\nexit 0\n");
+            #[cfg(unix)]
+            {
+                let shim = project_shim_path(&self.root);
+                std::fs::create_dir_all(shim.parent().unwrap()).unwrap();
+                fgos_process::test_support::install_script(&shim, b"#!/bin/sh\nexit 0\n");
+            }
         }
 
         fn env(&self) -> impl Fn(&str) -> Option<String> + '_ {
@@ -3716,6 +3720,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     fn pin_env(fx: &Fixture) -> Vec<(String, String)> {
         vec![(
             "PATH".into(),
@@ -3724,10 +3729,12 @@ mod tests {
     }
 
     /// The doctor fix a test row names: the real mapping is the doctor's, not this crate's.
+    #[cfg(unix)]
     fn the_fix(_cli: &str) -> &'static str {
         "the-fix"
     }
 
+    #[cfg(unix)]
     fn settings_local(fx: &Fixture) -> Value {
         let text =
             std::fs::read_to_string(fx.root.join(".claude").join("settings.local.json")).unwrap();

@@ -1,7 +1,7 @@
 ---
 id: p-f5cdjbk5lq
 title: The door check does not scan plugins/, so plugin scripts are never held to a door row
-status: proposed
+status: done
 priority: P3
 area: component-authority
 created: 2026-12-02

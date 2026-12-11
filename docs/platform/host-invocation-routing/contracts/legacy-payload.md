@@ -42,7 +42,7 @@ It must not resolve the payload through PATH, caller cwd, a hardcoded source pat
 
 Node payload tests may spawn `bin/fgos.mjs` directly because they test the payload. Production runtime call sites should route through their single resolver and, after R1, prefer workspace shim tier 0.
 
-The payload does not answer help. It has no help renderer: the host answers every help form from the generated manifest (`apps/fgos/src/help.rs`), and an exact `--help` or `-h` token that reaches `bin/fgos.mjs` directly is forwarded to the host (`runHostInherited` in `src/util/host-bin.mjs`, host from `resolveHostBin`), keeping the recursion guard in the environment so an older host that still forwards help to Node refuses the second hop. With no host found it prints one stderr line pointing at the installed `fgos` and `npm run fgos:dev -- <verb> --help`, and exits 4.
+The payload does not answer help. It has no help renderer: the host answers every help form from the generated manifest (`apps/fgos/src/help.rs`), and an exact `--help` or `-h` token that reaches `bin/fgos.mjs` directly is forwarded to the host (`runHostInherited` in `src/native/host-bin.mjs`, host from `resolveHostBin`), keeping the recursion guard in the environment so an older host that still forwards help to Node refuses the second hop. With no host found it prints one stderr line pointing at the installed `fgos` and `npm run fgos:dev -- <verb> --help`, and exits 4.
 
 ## 4. Implementation Alignment
 

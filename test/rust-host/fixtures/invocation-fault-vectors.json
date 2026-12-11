@@ -118,5 +118,16 @@
       "call": { "fgosDir": null, "cwd": "plain" },
       "expected": null
     }
+  ],
+  "messageRedaction": [
+    {"name": "a flag value in the message keeps only its length", "argv": ["list", "--key=secret"], "message": "unknown flag --key=secret for verb list", "expectedMessage": "unknown flag --key=<6> for verb list"},
+    {"name": "a quoted flag token is cleaned whole", "argv": ["list", "--key=secret"], "message": "unknown flag \"--key=secret\".", "expectedMessage": "unknown flag \"--key=<6>\"."},
+    {"name": "a flag name with no value stays", "argv": ["list", "--dir"], "message": "bad --dir", "expectedMessage": "bad --dir"},
+    {"name": "a token that is not a flag becomes its length", "argv": ["list", "a=b"], "message": "a=b is not a flag", "expectedMessage": "<3> is not a flag"},
+    {"name": "surrounding whitespace is kept", "argv": ["list", "--k=v"], "message": "  spaced\t--k=v  ", "expectedMessage": "  spaced\t--k=<1>  "},
+    {"name": "a value with spaces is cleaned whole", "argv": ["list", "--token=abc def ghi"], "message": "unknown flag \"--token=abc def ghi\"", "expectedMessage": "unknown flag \"--token=<11>\""},
+    {"name": "a malformed flag name becomes its length", "argv": ["list", "--api_key=XYZ123"], "message": "unknown flag --api_key=XYZ123", "expectedMessage": "unknown flag <16>"},
+    {"name": "an empty flag name becomes its length", "argv": ["list", "--=XYZ123"], "message": "unknown flag --=XYZ123", "expectedMessage": "unknown flag <9>"},
+    {"name": "an over-long flag name becomes its length", "argv": ["list", "--aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa=XYZ123"], "message": "unknown flag --aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa=XYZ123", "expectedMessage": "unknown flag <56>"}
   ]
 }

@@ -154,7 +154,7 @@ test('resolveFgosBin falls back to a live PATH probe as tier 3 when no cache and
   }
 });
 
-// Tier 0 follows the fgctl shim rule (src/util/host-bin-path.mjs): a ready
+// Tier 0 follows the fgctl shim rule (src/native/host-bin-path.mjs): a ready
 // activation's `<releasePath>/bin/fgos`. The earlier form with a manifest
 // directly inside .fgos/installation and no releasePath is gone on purpose:
 // the shim, the door the `fgos` command takes, never ran that form.

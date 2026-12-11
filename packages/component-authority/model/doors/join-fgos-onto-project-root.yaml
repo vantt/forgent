@@ -6,11 +6,14 @@ patterns:
   - path\.join\((?!\s*(?:home|homeDir|os\.homedir\(\))\b)(?:[^()]|\([^()]*\))*['"]\.fgos/
   - "`[^`]*\\$\\{[^}]+\\}/\\.fgos\\b"
 allowed:
-  - path: src/util/fgos-file-registry.mjs
+  - path: src/convention/fgos-file-registry.mjs
     count: 1
-  - path: src/util/host-bin-path.mjs
+  - path: src/native/host-bin-path.mjs
     count: 2
     reason: "bootstrap: finds the activation before any door can load; the Git one-door scan needs the literal shim path"
+  - path: src/setup/outside-labels.mjs
+    count: 1
+    reason: names the held-store folder under the project root the setup step was given; the root is decided by the caller
   - path: scripts/**
     reason: repo tooling and harnesses build their own fixture projects; not payload
 reason: which root is decided by the invocation-root door; the .fgos of that root is joined in one T0 function, so every tier uses the same answer

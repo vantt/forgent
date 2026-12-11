@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { buildEnduserIndex, findSourceCaptureId, findSourceCaptureIds, QUADRANT_META, QUADRANTS } from '../../src/report/enduser-index.mjs';
 import { enumerateDocEntries } from '../../src/report/enduser-index-generate.mjs';
-import { readFrontmatter } from '../../src/util/yaml.mjs';
+import { readFrontmatter } from '../../src/config/yaml.mjs';
 import { makeDocsIndexStateFixture, REAL_DEMO_OUTCOME_ID, REAL_DEMO_DOC_PATH } from './helpers/docs-index-state-fixture.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));

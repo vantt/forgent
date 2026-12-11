@@ -59,7 +59,7 @@ For each phase of the wave whose footprint is disjoint from the others in it:
    `fgos questions ask`; never investigate it in the host's source. A lock refusal is neither of those: `lock-busy` is
    read on its ticket and `lock-unavailable` is raised as coordination-help (Land refusals, below).
 2. Decide first (Rule: dispatch-decide-door, in AGENTS.md; set in .fgos/instructions/effective/rules.json); an `out-of-process` answer runs through
-   `fgos run "<prompt naming the phase file>" [--provider <id>] [--capability <purpose>] --worktree <path> --writes <paths>`
+   `fgos run "<prompt naming the phase file>" [--provider <id>] [--capability <purpose>] --worktree <path> --writes <paths> --plan plans/<dir> --phase <id>`
    (only these flags pass), with `--writes` inside the plan footprint and `--provider` naming the executor `decide`
    answered.
 3. Read the outcome with `fgos request result <id> --wait <seconds>` (at most 50). A failed ticket's `code` and `message` (with `argv` and `stderrTail`) say why; read it, never retry blind.

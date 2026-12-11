@@ -22,9 +22,9 @@ import { assertHeadArgs, checkRequest, headRoleOf, lineageDirOf, resolveOrphan, 
 import { HeadPlanError, discussionBranchOf, discussionOfHead, isPlanHeadName, planOfHead, taskOfHead } from './head-plan.mjs';
 import { listHeads } from './head-list.mjs';
 import { stopHeadSession } from './head-stop.mjs';
-import { activeReleaseEntry, envForRelease, spawnDetachedCli } from '../util/spawn-detached-fgos.mjs';
+import { activeReleaseEntry, envForRelease, spawnDetachedCli } from '../native/spawn-detached-fgos.mjs';
 import { judge, observe, selfRecord } from '../native/process-identity.mjs';
-import { fgosDirFromRoot } from '../util/fgos-file-registry.mjs';
+import { fgosDirFromRoot } from '../convention/fgos-file-registry.mjs';
 import { assignmentDir, readStoredUnitSummary, unitRunFacts } from '../native/execution-door.mjs';
 import { installOnce, nativeDoor, replaceDurably } from '../native/door.mjs';
 import { MAX_TEXT, NO_ROTATION_REASON, ROTATION_ID_PATTERN, fail, incident, readJson, recordStopTrace, rotationHolds, writeJson } from '../session-rotation/rotate.mjs';
@@ -514,8 +514,10 @@ async function runVerb({ args, envelope, projectRoot, id, ports }) {
   for (const p of args.writes ?? []) noDash('writes', p);
   // The prompt leads: the CLI parser reads a value after `--flag` as that flag's value, so `--json` goes last.
   const argv = ['run', args.prompt];
+  let callerPlanDir;
   if (args.writes?.length) {
     const plan = await planOfCaller(envelope, projectRoot, ports);
+    callerPlanDir = `plans/${plan.dir}`;
     const scopes = new Set();
     for (const p of args.writes) {
       const scope = scopeFor(p, plan.footprint);
@@ -527,7 +529,10 @@ async function runVerb({ args, envelope, projectRoot, id, ports }) {
   if (args.provider !== undefined) argv.push('--provider', args.provider);
   if (args.capability !== undefined) argv.push('--capability', args.capability);
   if (args.worktree !== undefined) argv.push('--worktree', args.worktree);
+  // A run that writes serves the caller's own plan: tag it so metrics group the run by plan without the lead
+  // having to remember the flag. An explicit `plan` stays as given.
   pushPassthrough(argv, args);
+  if (args.plan === undefined && callerPlanDir !== undefined) argv.push('--plan', callerPlanDir);
   argv.push('--json');
   return startTicket({ id, verb: HEAD_RUN_VERB, argv, envelope, projectRoot, ports });
 }

@@ -1,7 +1,7 @@
 import '../helpers/process-tmp-root.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { frozenJudgeHits, FROZEN_JUDGE_PATTERNS, footprintDiffHits } from '../../src/runner/frozen-judge.mjs';
+import { frozenJudgeHits, footprintDiffHits } from '../../src/runner/frozen-judge.mjs';
 
 test('frozenJudgeHits: no changed files -> no hits', () => {
   assert.deepEqual(frozenJudgeHits([], []), []);
@@ -60,10 +60,6 @@ test('frozenJudgeHits: multiple changed files each classified independently, dec
     ['package.json'],
   );
   assert.deepEqual(hits, [{ file: 'test/state/work.test.mjs', rule: 'test sources' }]);
-});
-
-test('FROZEN_JUDGE_PATTERNS has no .bee-specific rule (fgOS has no .bee/)', () => {
-  assert.ok(!FROZEN_JUDGE_PATTERNS.some((p) => p.rule === 'bee verify config'));
 });
 
 // --- tsk-2ig: footprintDiffHits (D3 mức 1, D5 absent-footprint exemption) --

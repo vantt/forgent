@@ -30,7 +30,7 @@ Bộ nhớ công việc tự quản của forgent: nơi duy nhất ghi nhận "�
 
 ## 2. Entry Points And Triggers
 
-- `fgos init` → khởi tạo kho work-state rỗng tại thư mục làm việc hiện hành (mã máy và thư mục khóa mà Event Store cần để mở + bản chiếu rỗng; chưa có sự kiện nào, và không có file nhật ký nào được tạo); đồng thời quét READ-ONLY project tìm marker của harness agent khác đã có mặt (thư mục dấu ấn như `.bee/`, `.claude/`, `.codex/`, `.cursor/`, và khối managed trong `AGENTS.md` khi file đó tồn tại — `init` không bao giờ tạo/sửa `AGENTS.md`), ghi kết quả phát hiện ra output + vào manifest `.fgos/coexistence.json`; lỗi phát hiện không bao giờ chặn `init` (fail-safe), re-init lặp lại ghi manifest nhất quán (idempotent) — doctrine đầy đủ: `docs/platform/coexistence/spec.md`
+- `fgos init` → khởi tạo kho work-state rỗng tại thư mục làm việc hiện hành (mã máy và thư mục khóa mà Event Store cần để mở + bản chiếu rỗng; chưa có sự kiện nào, và không có file nhật ký nào được tạo); đồng thời quét READ-ONLY project tìm marker của harness agent khác đã có mặt (thư mục dấu ấn `.claude/`, `.codex/`, `.cursor/`; khối của tool khác trong `AGENTS.md` do quét outside-text lo, không phải bước này), ghi kết quả phát hiện ra output + vào manifest `.fgos/coexistence.json`; lỗi phát hiện không bao giờ chặn `init` (fail-safe), re-init lặp lại ghi manifest nhất quán (idempotent) — doctrine đầy đủ: `docs/platform/coexistence/spec.md`
 - `fgos submit "<mô tả tự do>" [--async|--unattended] [--deps <id1,id2,...>]` → **cửa vào công khai duy nhất** cho việc mới: khai một work item từ một câu mô tả văn xuôi duy nhất — id, title, kind, risk, size đều TỰ SUY (không cần người submit tự đặt); toàn văn mô tả gốc được giữ nguyên trên trường `description` (Data Dictionary #17, per discovery-context STR30) — nguồn ngữ cảnh đầy đủ cho context-discovery đọc lại sau, không bị cắt gọn như `title`; `verify` nhận placeholder cố định chờ bổ sung sau; `--deps` (tùy chọn, mirror hệt `add`'s `deps` sẵn có) ghi trực tiếp danh sách id phụ thuộc, đi qua ĐÚNG cửa ghi/kiểm chu trình mà mọi verb khác dùng — vắng cờ này thì `deps` rỗng, byte-identical hành vi trước đây (per str83-fgos-slash-commands / 757e5dd7); kết quả in ra bọc trong một phong bì máy-đọc chuẩn (xem "Phong bì output" dưới)
 - `fgos move` → chuyển trạng thái một item, kèm `--expect` (kỳ vọng, chống ghi đè mù); cạnh từ-chối-đề-xuất bắt buộc `--reason`
 - `fgos decision --text "..."` → ghi một quyết định vào nhật ký
@@ -674,9 +674,9 @@ Không còn verb nào. `fgos tool <register|check|query|remove>` (bf1a44f8d) đ�
   phát hiện harness không chặn `init` (per install-coexistence / f1715488).
 - **What changes:** tạo `.fgos/` rỗng (nhật ký rỗng + bản chiếu rỗng) tại cwd
   nếu chưa có; quét READ-ONLY project tìm marker của harness agent khác đã có
-  mặt (thư mục dấu ấn — `.bee/`, `.claude/`, `.codex/`, `.cursor/` là tập khởi
-  đầu, mở rộng được — và khối managed trong `AGENTS.md` của host nếu file đó
-  tồn tại); ghi kết quả phát hiện vào `.fgos/coexistence.json` (manifest v1:
+  mặt (thư mục dấu ấn — `.claude/`, `.codex/`, `.cursor/` là tập khởi
+  đầu, mở rộng được; khối của tool khác trong `AGENTS.md` do quét outside-text
+  lo, không phải bước này); ghi kết quả phát hiện vào `.fgos/coexistence.json` (manifest v1:
   `territory` {data, worktrees {descriptor, resolved}, branches} +
   `detected_harnesses`), và in ra output những gì phát hiện được.
 - Cộng thêm, phi-chặn: `init` còn tự kiểm project directory có phải một repo
@@ -699,7 +699,7 @@ Không còn verb nào. `fgos tool <register|check|query|remove>` (bf1a44f8d) đ�
 ### Add Verb
 
 `add` không còn là cửa vào của câu chuyện public (đó là `submit`, per stage-intake) — vẫn hoạt động nguyên vẹn cho test/tooling nội bộ, đòi người
-gọi điền đủ các cờ bắt buộc `--title`, `--description`, `--kind`, `--risk` và `--verify`; `--id` tùy chọn, khi vắng thì cửa mint Identity (`src/util/identity-mint.mjs`)
+gọi điền đủ các cờ bắt buộc `--title`, `--description`, `--kind`, `--risk` và `--verify`; `--id` tùy chọn, khi vắng thì cửa mint Identity (`src/identity/identity-mint.mjs`)
 sinh id `tsk-<10 base32>` ngẫu nhiên, không suy từ title, khác UX "nộp rồi đi" của `submit`. **Đã quyết (STR22, per work-item-verb-surface): giữ `add`
 làm bề mặt nội bộ, không xóa** — bộ test hiện dùng `add` để tự điền id/field
 trực tiếp trong nhiều file tiếp tục dùng nguyên trạng (ví dụ `test/cli/fgos-intake-7.test.mjs` và `test/e2e/pr-gate.test.mjs`); tài liệu/spec không giới thiệu
@@ -735,7 +735,7 @@ trực tiếp trong nhiều file tiếp tục dùng nguyên trạng (ví dụ `t
   không phải sự kiện mới) vào nhật ký. Các trường được suy tự động từ mô tả:
   - **title** — câu/dòng đầu tiên của mô tả, hoặc một đoạn cắt gọn nếu mô tả
     không có ranh giới câu tự nhiên.
-  - **id** — lấy từ cửa mint Identity (`src/util/identity-mint.mjs`): `tsk-<10 base32>` (50 bit ngẫu nhiên), không suy từ title; id cũ giữ nguyên.
+  - **id** — lấy từ cửa mint Identity (`src/identity/identity-mint.mjs`): `tsk-<10 base32>` (50 bit ngẫu nhiên), không suy từ title; id cũ giữ nguyên.
   - **size, kind, risk** — mặc định suy bằng cách đếm các từ khóa rủi ro/loại-việc
     xuất hiện trong mô tả (quy tắc cơ học, không dùng model/AI) — không khớp
     từ khóa nào thì `size`/`risk` về mặc định `standard`, `kind` về mặc định

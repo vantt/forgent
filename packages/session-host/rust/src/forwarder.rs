@@ -6,7 +6,9 @@
 //! that carries it (`ask`), or refuse. It runs nothing: the run supervisor execs the host `fgos` with the returned
 //! argv, no shell and no Node hop. [`read_answer`] reads the host's answer back.
 
-use std::path::{Component, Path};
+#[cfg(unix)]
+use std::path::Component;
+use std::path::Path;
 
 use serde_json::Value;
 
@@ -16,6 +18,7 @@ use crate::permissions::{self, Decision, Policy, Rule};
 const MAX_WORDS: usize = 64;
 const MAX_WORD_BYTES: usize = 8192;
 /// The largest `config patch` file the window reads before the call (the config's own input limit is smaller).
+#[cfg(unix)]
 const MAX_PATCH_BYTES: u64 = 1 << 20;
 /// A reply frame holds 65536 bytes with its own envelope; a host answer over this is refused, not lost.
 pub const ANSWER_MAX_BYTES: usize = 60_000;
@@ -104,6 +107,7 @@ fn provider_refusal(text: &str) -> Option<(String, String)> {
 }
 
 /// A plain project-relative path (no root, no `..`).
+#[cfg(unix)]
 fn plain_relative(path: &str) -> bool {
     !path.is_empty()
         && Path::new(path)
@@ -148,6 +152,7 @@ fn patch_file_of(argv: &[String]) -> Result<&str, Refused> {
 }
 
 /// `openat` of `name` under `dir`, read-only and never following a symlink; `extra` adds flags.
+#[cfg(unix)]
 fn open_at(
     dir: &std::fs::File,
     name: &std::ffi::OsStr,
@@ -174,6 +179,7 @@ fn open_at(
 }
 
 /// A symlink on a component (`ELOOP`, or `ENOTDIR` where a directory was required) is refused by name.
+#[cfg(unix)]
 fn no_follow_refusal(err: &std::io::Error, other: Refused) -> Refused {
     if matches!(err.raw_os_error(), Some(libc::ELOOP | libc::ENOTDIR)) {
         Refused("the config patch file may not go through a symlink".into())
@@ -184,6 +190,7 @@ fn no_follow_refusal(err: &std::io::Error, other: Refused) -> Refused {
 
 /// Opens `file` under `root` the way a head may name it: a plain project-relative path outside `.fgos`, no symlink on
 /// any component, a regular file. Reads at most [`MAX_PATCH_BYTES`].
+#[cfg(unix)]
 fn read_patch_file(root: &Path, file: &str) -> Result<Vec<u8>, Refused> {
     use std::io::Read;
     if !plain_relative(file) {
@@ -227,6 +234,7 @@ fn read_patch_file(root: &Path, file: &str) -> Result<Vec<u8>, Refused> {
 }
 
 /// Copies the checked patch bytes into a new private file at `stage` (owner-only, never overwriting).
+#[cfg(unix)]
 fn stage_patch(stage: &Path, bytes: &[u8]) -> Result<(), Refused> {
     use std::io::Write;
     use std::os::unix::fs::OpenOptionsExt;
@@ -242,6 +250,18 @@ fn stage_patch(stage: &Path, bytes: &[u8]) -> Result<(), Refused> {
         let _ = std::fs::remove_file(stage);
         refused()
     })
+}
+
+/// Heads run inside a Unix sandbox with a request socket, so a `config patch` window exists only there; no other
+/// platform has a head to read the file for.
+#[cfg(not(unix))]
+fn read_patch_file(_root: &Path, _file: &str) -> Result<Vec<u8>, Refused> {
+    refuse("the config patch window is available on Unix only")
+}
+
+#[cfg(not(unix))]
+fn stage_patch(_stage: &Path, _bytes: &[u8]) -> Result<(), Refused> {
+    refuse("the config patch window is available on Unix only")
 }
 
 /// Reads the patch file of a `config patch` and refuses it when one edit touches a protected key. Returns the bytes

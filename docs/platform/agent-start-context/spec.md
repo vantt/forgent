@@ -15,13 +15,14 @@ Writer type: Human + agent coauthor
 Canonical for: compose(StartRequest) -> StartContext | Refusal, start facts filled from live data, payload placement, delivery budgets, contributors, the per-start record, the one-producer rule
 Use this when: Changing what an agent receives at start, adding a start trigger, a payload kind, a delivery or a contributor
 Do not use this for: Storing or checking rules and the when: key registry (agent context engine); spawning an agent or typing text into it (run supervisor, agent protocol); writing host files (packaging-distribution)
-Last reviewed: 2026-11-27
+Last reviewed: 2026-12-10
 Related:
 - docs/platform/agent-context-engine/spec.md
 - docs/platform/agent-protocol/spec.md
 - docs/platform/observe/spec.md
 - plans/discussions/ds-2d55ty37zz-agent-start-door-and-context-seam/DISCUSSION.md
 - plans/discussions/ds-e26zcar63f-agent-context-engine/DISCUSSION.md
+- plans/discussions/ds-2la64d7syu-outside-tool-instructions-held-and-loaded-by-context/DISCUSSION.md
 ```
 
 ## 1. Purpose and scope
@@ -41,8 +42,10 @@ compose(StartRequest { facts, payloads, delivery }) -> StartContext | Refusal
 
 It returns ordered text blocks and writes one record of what it chose and what each block cost.
 
-Scope is fgOS-owned text only. The AgentKit, GitNexus and MDView blocks and AgentKit's `.claude/rules` are
-external and are never read, selected or rewritten here.
+Scope is fgOS rule text plus the outside units ACE holds: text other tools (AgentKit, GitNexus, MDView, any other)
+wrote into files an agent CLI reads whole, which ACE holds unchanged and labels (ACE spec, section 9) and which ASC
+selects like an fgOS rule (section 3.1). The one selector places them; ASC never edits their text and never reads the
+project files they were cut from.
 
 ASC and the Agent Context Engine (ACE) are two components joined by one contract. The dependency order is
 ACE ← ASC ← packaging-distribution:
@@ -92,6 +95,39 @@ A rule with no `when:` is standing: it is in AGENTS.md, which every agent CLI lo
 which writes AGENTS.md, places it; every other start places only the rules whose `when:` its facts match, so a start
 never repeats AGENTS.md (`selects` in `rust/src/compose.rs`).
 
+### 3.1 Placing outside units
+
+A held outside unit arrives in the effective set as a rule with an `origin` object, and `compose` places it in one of
+three ways, by the one selector of `selects`; there is no second selector.
+
+| Placement | When |
+|---|---|
+| Inline | the unit's `origin.load` is `inline`, its `when:` matches the start's facts, the tool it needs is present (not asked at setup), and no twin is already read (below; not asked at setup). The block's `source` is `outside:<toolDir>/<unit>`. |
+| Skill line | `origin.load` is `skill` (the label is unsure, or the unit is pending), under the same four gates (the tool and twin gates do not apply at setup). The block is one line naming the job and the held path, read on demand. A skill line is placed only by a `setup` start, into `AGENTS.md`, whatever its `when:`; every other start places inline units only, so the same line is never loaded twice. A skill line is never standing text. |
+| Not placed | `origin.load` is `off`; or the `when:` does not match; or `ToolPresence` says the tool is absent (a start other than `setup`: the setup projection writes a tracked `AGENTS.md` and ignores which tools this machine has, so a clean checkout reproduces it); or a twin is already read (a start other than `setup`, for the same reason); or the clash rule below. |
+
+**Standing.** A unit placed the way a standing fgOS rule is: with no `when:` it is placed only by the setup projection
+into the managed block of `AGENTS.md`, attributed to its tool, and the scan then counts it as held, not as outside
+text. Only an owner label makes a unit standing inline (ACE spec, section 9); an agent label never does, and an unsure
+or pending unit with no `when:` goes into `AGENTS.md` as a skill line.
+
+**Clash.** A `clash` unit (`origin.load` `off`) is placed only for a `hand-opened` start that carries no `persona`
+fact (a project without fgOS personas keeps such units selectable). The gate is the start kind, not the missing fact:
+a `setup`, `worker`, `head` or `agent-file` start never places one, since `selects` accepts any rule at setup and a
+worker carries no persona.
+
+**Unselectable twin.** An outside source ASC cannot select from (a file in an ancestor or global folder a CLI also
+reads, named by `instruction-readers.v1`) makes a held unit not placed for that CLI when it holds a twin of it. A twin
+is the same tool and unit name for a known tool, else the same digest after the tool's equivalent rewrites
+(`outside-tools.v1`). The start's `agentCli` fact picks the reader row. No CLI then loads one unit twice in one session:
+what it reads whole after capture, the unselectable sources, the composed start text and the standing and skill lines
+written into `AGENTS.md` are counted together. The `setup` start does not look for twins: it writes the tracked
+`AGENTS.md`, which must be the same on every machine, whatever sits above the project or in the account folder.
+
+**Setup answer.** A setup start also answers `outsideBlocks[]` (start-context contract): the units the projection
+places, inline text or the one skill line, rendered by `compose` and nowhere else, so the Node projection splices what
+it gets and owns no second format.
+
 ## 4. Ports
 
 Each port has one adapter today, wired by the host. The crate itself does no I/O.
@@ -100,6 +136,9 @@ Each port has one adapter today, wired by the host. The crate itself does no I/O
   `schemaVersion` and `whenKeysVersion`.
 - **`FactRegistry`**: the keys and value types of ACE's registry; the allowed values of a `live` key are read fresh
   from its source on every call (ACE's `ValueSource`), never hard-coded.
+- **`ToolPresence`**: says whether the tool a held unit needs is present for the agent being started. The host adapter
+  reads the tool's `presence` probes from `distribution/outside-tools.v1`; an unknown tool is present. The crate does no
+  I/O, so the answer is passed in.
 - **`RecordSink`**: appends the per-start record through Observe's record door.
 - **`Contributor`**: the live door. A component implements `contribute(facts) -> Option<Block>` and registers it in
   `start-contributors.v1.json` with its `when:`, owner, byte budget and timeout. The host builds one adapter per
@@ -123,9 +162,9 @@ item path and kind. `handoff` is the rotation handoff for a successor head, and 
 is a question id.
 
 The answer, [start-context.v1.json](../../../packages/agent-start-context/contracts/start-context.v1.json):
-`blocks[]` in order, each with `id`, `source` (a rule id, a payload kind or a contributor id), `text` and `bytes`;
+`blocks[]` in order, each with `id`, `source` (a rule id, a payload kind, a contributor id or `outside:<toolDir>/<unit>`), `text` and `bytes`;
 `matched[]`, the rule ids chosen; `ruleSetDigest`; `record`, the id of the per-start record; `dropped[]`, blocks left
-out by the budget or by a failed contributor.
+out by the budget or by a failed contributor; `outsideBlocks[]` for a setup start only (section 3.1).
 
 ### 5.1 Refusals
 
@@ -164,6 +203,25 @@ Each `compose` call writes one Observe v2 record of a declared `start-context` k
 set digest, the matched rule ids, the bytes per block and the dropped blocks with their reasons. The record makes the
 token cost of every start measurable.
 
+The record is an Observe record (`apps/fgos/src/wiring/start_context.rs`), not a field of `start-context.v1`. Its outside
+summary is declared as Observe attributes and measures in `packages/agent-start-context/rust/observe-kinds.json`, per
+tool: `inlineBytes`, `skillBytes`, `skippedBytes` (units not placed) and `unselectableBytes` (twins read from ancestor or
+global files), so outside text shows next to the fgOS rules in the same record.
+
+### 8.1 The table op
+
+`fgos internal start-context table [--json]` answers what each start costs in outside text, without starting anything.
+Inputs: the effective set, the held units, `instruction-readers.v1`, `outside-tools.v1` and the personas of
+`core/agents/`. One row per start kind (`head`, `worker`, `hand-opened`, `setup`), persona or role, agent CLI and tool:
+
+- **before**: the outside bytes the CLI reads whole when nothing is held, every copy counted (Claude Code in the main
+  checkout reads AgentKit three times);
+- **after**: the bytes `compose` places for that start (inline and skill lines), plus the standing and skill lines the
+  setup projection writes into `AGENTS.md` counted once per CLI that reads it, plus the unselectable sources;
+- **tokens** are bytes / 4.
+
+A persona the host cannot resolve (`fgos-placeholder`) is skipped with a named reason, never counted as zero.
+
 ## 9. One producer
 
 ASC is the only producer of persona, ritual, on-wake and opening text. Execution keeps rendering its assignment block
@@ -174,7 +232,7 @@ and passes it as a payload. An architecture test (`test/architecture.test.mjs`) 
 | Topic | Decision | Date | Source |
 |---|---|---|---|
 | One owner of start text | One owning component, Agent Start Context (a tier-3 Rust crate), owns the text every fgOS-started agent receives at start; spawning and delivery keep their owners (run supervisor, Agent Protocol); the engine's `PromptPort` stays and its host side becomes an adapter of the crate. | 2026-11-22 | [discussion](../../../plans/discussions/ds-2d55ty37zz-agent-start-door-and-context-seam/DISCUSSION.md), owner 18:23 |
-| fgOS-owned text only | Scope is fgOS-owned text only; the MDView, AgentKit and GitNexus blocks are external and not touched. | 2026-11-22 | same discussion, owner 17:15 |
+| fgOS-owned text only | Scope is fgOS-owned text only; the MDView, AgentKit and GitNexus blocks are external and not touched. **Superseded by the 2026-12-01 row "Outside text selected by the composer".** | 2026-11-22 | same discussion, owner 17:15 |
 | Hand-opened sessions through a SessionStart hook | Sessions opened by hand go through the composer by a SessionStart hook (claude, codex, agy); with no role they get the project's entry persona. | 2026-11-22 | same discussion, owner 17:45 |
 | Two topics leave this design | The decision component for fixed-option judgments and the entry-persona UX flow are separate items. | 2026-11-22 | same discussion, owner 17:30 and 17:50 |
 | The compose contract | The contract is `compose(StartRequest{facts, payloads, delivery}) -> StartContext \| Refusal`, every argument typed by a v1 schema; payloads are a closed union; delivery is an enum; refusals are named. | 2026-11-22 | same discussion, owner 19:37 and 19:50 |
@@ -182,6 +240,8 @@ and passes it as a payload. An architecture test (`test/architecture.test.mjs`) 
 | Slice order | Slice order: delete the dead Node mirror first, then spec and crate with every producer moved at once and the one-producer test, then doctrine by facts and the handoff as a contributor, then the AGENTS.md cut and the hand-opened hook. | 2026-11-22 | same discussion, owner 19:50 |
 | Rules from the agent context engine; ASC the only selector | Static rules come from the Agent Context Engine, the one rule store; ASC is the only selector and the setup step (`fgctl init`, `fgos doctor --fix`) writes AGENTS.md through `compose`. | 2026-11-25 | [ACE discussion](../../../plans/discussions/ds-e26zcar63f-agent-context-engine/DISCUSSION.md), owner 15:51 |
 | The key registry belongs to the agent context engine | Amends the compose contract: the fact key registry belongs to the Agent Context Engine; ASC fills values from live data, matches, and reads one checked effective rule set with a digest. | 2026-11-25 | ACE discussion, owner 16:35 |
+| Outside text selected by the composer | ASC selects the outside units ACE holds like an fgOS rule: inline, as one skill line, or not at all (clash units only for a hand-opened start without persona; a held unit is not placed where the CLI already reads a twin); a setup start answers `outsideBlocks[]`; the per-start outside summary is Observe attributes; op `table` shows before and after per persona and CLI. Supersedes "fgOS-owned text only" (2026-11-22). | 2026-12-01 | [ds-2la64d7syu](../../../plans/discussions/ds-2la64d7syu-outside-tool-instructions-held-and-loaded-by-context/DISCUSSION.md); owner answer `q-ih7l4xeldo` = A |
+| Setup projection ignores twins above the project (D-ADR0084 (the tracked AGENTS.md is the same on every machine)) | The generated `AGENTS.md` is tracked, so it must be identical on every machine: the `setup` start never looks for a twin already read from a folder above the project or in the account folder, and always prints the one-line pointer for those outside-tool blocks (commit `2b190ea547`, included in `aa5fdaea`). Before it, the assembler omitted a block when the same rule file sat above the project, so `AGENTS.md` differed by five "Outside tools" lines between a developer machine and a clean CI checkout and the projection comparison failed. Consequence: the principle "no CLI loads a unit twice" has one small exception at setup, a one-line pointer, traded for a tracked file that is the same everywhere; every other start keeps the twin check. The outside text itself is unchanged and the scope of `q-ih7l4xeldo` still holds. Rejected: untracking the outside part of `AGENTS.md` (a much larger change to how the file is generated). Reversible by reverting `2b190ea547`. | 2026-12-11 | owner approval 2026-12-11; refines the 2026-12-01 row "Outside text selected by the composer" |
 
 The owner approval of 2026-11-22 that called ASC "the first slice of ACE"
 ([owner-approval-ace-boundary.md](../../../plans/261122-1946-agent-start-context/reports/owner-approval-ace-boundary.md))

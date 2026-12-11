@@ -1905,6 +1905,7 @@ mod tests {
     /// each kind of copy, and what the repair removes, settles or leaves.
     mod copies {
         use super::*;
+        #[cfg_attr(not(unix), allow(unused_imports))]
         use fgos_execution_engine::confinement::cleanup::{
             write_attempt_home_record, write_ownership_marker, write_ownership_marker_v2,
             OWNERSHIP_MARKER_FILE,

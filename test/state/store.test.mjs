@@ -20,10 +20,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { fork, execFileSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { initStore, addWork, editWork, moveWork, moveStep, addOutcome, addDecision, recordGateApprove, listWork, readRawEvents, setFocus, rebuild, StoreError, assertPlanEvidence } from '../../src/state/store.mjs';
+import { initStore, addWork, editWork, moveWork, moveStep, addOutcome, addDecision, recordGateApprove, listWork, readRawEvents, rebuild, StoreError, assertPlanEvidence } from '../../src/state/store.mjs';
 import { appendEvent } from '../helpers/legacy-event-fixture.mjs';
 import { MAX_TITLE_LENGTH } from '../../src/state/work.mjs';
-import { resolveFgosFile, FGOS_FILE } from '../../src/util/fgos-file-registry.mjs';
+import { resolveFgosFile, FGOS_FILE } from '../../src/convention/fgos-file-registry.mjs';
 
 const WRITER_SOURCES = new Set(['registry', 'env', 'pid', 'unresolved']);
 
@@ -1087,28 +1087,6 @@ test('editWork rejects a negative priority patch — validateWork still runs on 
   assert.equal(listWork(dir).work['prio-neg'].priority, undefined, 'the rejected patch never lands');
 });
 
-// setFocus (str67-goal-directed-planning D7): the write door's two
-// validation-throw cases, asserted directly against the returned view —
-// cheaper than round-tripping through the CLI (this file's own top-of-file
-// rationale). Mirrors the `assert.throws(... StoreError ... category ===
-// 'validation')` shape moveWork's precondition tests above already use.
-
-test('setFocus throws StoreError("validation") when id does not exist in view.work', () => {
-  const dir = tmpDir();
-  assert.throws(
-    () => setFocus(dir, { id: 'no-such-id' }),
-    (err) => err instanceof StoreError && err.category === 'validation' && /not found/.test(err.message),
-  );
-});
-
-test('setFocus throws StoreError("validation") when the item exists but has no goalTier', () => {
-  const dir = tmpDir();
-  addSampleWork(dir, 'not-a-goal');
-  assert.throws(
-    () => setFocus(dir, { id: 'not-a-goal' }),
-    (err) => err instanceof StoreError && err.category === 'validation' && /goal tier/.test(err.message),
-  );
-});
 // --- writer provenance (D8/D15/D17/D18, str46-io-contract): every event
 // written through editWork, moveWork and moveStep carries a writer
 // object produced by resolveWriterIdentity -- table-driven since the three

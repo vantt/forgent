@@ -55,31 +55,39 @@ harness khác có thể đọc file này để biết chính xác fgOS ghi ở �
 
 Trong một phiên agent, chỉ **một** bên điều phối: harness mà người gọi phiên
 đó chỉ định. fgOS không tiêm mệnh lệnh điều phối vào phiên của một harness
-khác — fgOS không tạo, không sửa `AGENTS.md` của project host để chèn khối
-điều phối của mình vào đó. Khi một runner worker của fgOS được spawn, nó nhận
+khác — fgOS không chèn khối điều phối của mình vào `AGENTS.md` của project host,
+và không tạo `AGENTS.md` nếu host chưa có. Với text hướng dẫn, chiều ngược lại là
+việc khác: khối marker của tool khác nằm trong file mà agent CLI đọc nguyên văn thì
+fgOS chuyển ra, giữ nguyên từng byte và chọn nạp theo persona (xem
+[outside text](../packaging-distribution/spec.md#91-outside-text-scan-capture-and-check)). Khi một runner worker của fgOS được spawn, nó nhận
 đúng contract dispatch của riêng fgOS (spec: `docs/platform/runner/contracts/routing-handoff.md#khung-prompt-4-phần`) — không
 liên quan gì tới nhạc trưởng của phiên host.
+
+Với text hướng dẫn, fgOS chuyển khối của tool khác ra khỏi các file mà agent CLI đọc nguyên văn và giữ chúng không đổi
+(ds-2la64d7syu). Vẫn không bao giờ tiêm điều phối vào phiên của harness khác.
 
 ## Nhường-nhịn lúc init (marker detection)
 
 `fgos init` quét **read-only** project để nhận diện dấu hiệu (marker) một
-harness khác đã có mặt: một số thư mục dấu ấn phổ biến (ví dụ `.bee/`,
-`.claude/`, `.codex/`, `.cursor/` — tập khởi đầu, mở rộng được bằng cách thêm
-dòng dữ liệu, không phải nhánh logic mới) và một khối managed trong
-`AGENTS.md` của host nếu có (ví dụ một khối đánh dấu bằng comment mở/đóng
-riêng của harness đó).
+harness khác đã có mặt: một số thư mục dấu ấn phổ biến (`.claude/`, `.codex/`,
+`.cursor/` — tập khởi đầu, mở rộng được bằng cách thêm dòng dữ liệu, không phải
+nhánh logic mới). Khối marker của bất kỳ tool nào trong file hướng dẫn không còn
+thuộc phần này: đó là việc của lượt quét outside text (mọi marker không phải của
+fgOS, không cần adapter), xem spec packaging-distribution mục 9.1.
 
 Ứng xử khi phát hiện:
 
 - **Ghi nhận** — in ra output của `init` và lưu vào manifest
   (`detected_harnesses`), để cả người lẫn agent thấy ngay.
-- **Không đè, không sửa** — `fgos init` không bao giờ ghi, đổi tên, hay xóa
-  bất kỳ file nào thuộc về harness khác. Nếu host không có `AGENTS.md`, `fgos
-  init` bỏ qua bước đó và **không tạo** file này — fgOS không tự ý đưa mình
-  vào doctrine của một phiên do harness khác điều phối.
-- **Lỗi đọc không chặn `init`** — nếu một marker không đọc được (ví dụ
-  `AGENTS.md` bị hỏng quyền), `init` ghi nhận lỗi đó vào manifest chứ không
-  làm hỏng lượt `init`.
+- **Không đè, không sửa** — fgOS không bao giờ ghi, đổi tên, hay xóa thư mục
+  riêng của harness khác (`.claude/`, `.codex/`, `.cursor/`). Khối marker trong
+  file hướng dẫn thì được capture chứ không bị xóa: chuyển ra, giữ nguyên từng
+  byte, khôi phục được. Nếu host không có `AGENTS.md`, `fgos init` bỏ qua bước
+  đó và **không tạo** file này — fgOS không tự ý đưa mình vào doctrine của một
+  phiên do harness khác điều phối.
+- **Lỗi đọc không chặn `init`** — một thư mục dấu ấn không đọc được thì `init`
+  bỏ qua dòng đó chứ không làm hỏng lượt `init`; một file hướng dẫn không đọc
+  được là dữ liệu của lượt quét outside text, không bao giờ là lỗi ném ra.
 
 `init` luôn thành công bất kể phát hiện gì.
 
@@ -93,15 +101,13 @@ riêng của harness đó).
     "worktrees": { "descriptor": "<tmpdir>/fgos-worktrees", "resolved": "/abs/path" },
     "branches": "fgw/*"
   },
-  "detected_harnesses": [{ "name": "example-harness", "markers": [".example-dir"] }],
-  "agentsMdReadError": "optional — chỉ có khi AGENTS.md tồn tại nhưng đọc lỗi"
+  "detected_harnesses": [{ "name": "example-harness", "markers": [".example-dir"] }]
 }
 ```
 
 `territory` mô tả đúng những gì `fgos.mjs`/`worktree.mjs` đã làm từ trước —
 không phải một quy ước path mới được tính lại. `detected_harnesses` là mảng
-gộp theo tên (một harness có cả marker thư mục lẫn khối AGENTS.md thì gộp
-thành một entry).
+gộp theo tên, mỗi entry ứng với các thư mục dấu ấn của một harness.
 
 ## Hook trùng lặp và quyền sở hữu
 
@@ -143,8 +149,7 @@ hai. Cả hai đều thuộc về cây mã nguồn của harness kia, không thu
 không tự sửa một harness khác. Bash — tức là gọi `fgos <verb>` như một lệnh
 shell thường — không bị chặn bởi cả hai cơ chế trên.
 
-Phần fgOS của STR10 (manifest, detection, nhường-nhịn, canary pin đúng thực
-trạng) đóng đủ ở đợt này. Gap ở trên là gap phía-ngoài, được pin làm known-gap
+Phần fgOS của STR10 (manifest, detection, nhường-nhịn) đóng đủ ở đợt này. Gap ở trên là gap phía-ngoài, được pin làm known-gap
 có bằng chứng sống, không phải bị che giấu — flip khi phía kia sửa.
 
 ## Pointers
@@ -153,8 +158,6 @@ có bằng chứng sống, không phải bị che giấu — flip khi phía kia 
   nguyên tắc trên.
 - `packages/distribution/rust/src/coexistence.rs` — cài đặt detection + manifest (writer; module Node coexist đã bị xoá khi `init` chuyển vào host).
 - `apps/fgos/src/wiring/init.rs` — bước `init` gọi detection.
-- `test/e2e/coexistence-canary.test.mjs` — canary pin known-gap + footprint +
-  nhường-nhịn.
 - `plans/backlog.md` (STR10) — trạng thái backlog, trỏ tới hồ sơ xưởng.
 
 

@@ -31,7 +31,7 @@ import { HolderLockError, LOCK_FD_ENV, LOCK_FD_SLOT, LOCK_JOB_ENV } from './prot
 import { resolveLock, loadLockRegistry, lockEntry } from './registry.mjs';
 import { LockScope, createLockScope, assertLockScope } from './lock-scope.mjs';
 import { resolveStateRoot, resolveLockRoot } from './state-root.mjs';
-import { routeEnv } from '../util/host-bin-path.mjs';
+import { routeEnv } from '../native/host-bin-path.mjs';
 import {
   hostBin,
   runLockRouteSync,

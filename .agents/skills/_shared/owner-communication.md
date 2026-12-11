@@ -115,7 +115,7 @@ without the owner's decision.
 ### Three questions before you propose or ask (every agent)
 
 1. **Is the intent clear?**
-   - Which goal or milestone does this serve? Read the project's goal set when it exists.
+   - Which goal does this serve? Read the project's goal list (`fgos backlog query goals`, owner-ordered, no tiers) when it exists.
    - Look for signs the owner thinks differently: he picked another option than the recommended one, or answered
      in free text; a new owner order points away from the written goal; your recommendations keep being overridden
      in one class of work.

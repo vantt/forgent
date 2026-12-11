@@ -12,7 +12,7 @@ import { confinedRunnerConfig, persistRunnerConfig, countWorkerRuns, priorUnitRu
 import { seedFileLocalBwrapRegistry } from '../confinement-registry-fixture.helper.mjs';
 import { confinedUnitConfig } from '../driver-unit-fixture.helper.mjs';
 import { makeFixtureDir } from '../../helpers/fixture-dir.mjs';
-import { invokeHost } from '../../../src/util/host-bin.mjs';
+import { invokeHost } from '../../../src/native/host-bin.mjs';
 
 
 // Friction records live in the Observe record store, read through the host's own

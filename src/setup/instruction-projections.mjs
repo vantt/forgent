@@ -8,8 +8,9 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 
 import { canonicalJson, replaceDurably } from '../native/door.mjs';
-import { resolveHostBin } from '../util/host-bin.mjs';
-import { composeStart } from '../util/start-context.mjs';
+import { resolveHostBin } from '../native/host-bin.mjs';
+import { composeStart } from '../session-host/start-context.mjs';
+import { relabelPending } from './outside-labels.mjs';
 
 export const INSTRUCTION_PROJECTION_SCHEMA_VERSION = 1;
 export const PROJECTION_LEDGER_RELATIVE_PATH = '.fgos/installation/projections/ledger.json';
@@ -24,6 +25,10 @@ const EFFECTIVE_RULES_SCHEMA_VERSION = 1;
 const CONTEXT_ENGINE_PREFIX = '\u001eFGOS-CONTEXT-ENGINE ';
 const CONTEXT_ENGINE_PROTOCOL = 1;
 const CONTEXT_ENGINE_TIMEOUT_MS = 60_000;
+const OUTSIDE_TEXT_PREFIX = '\u001eFGOS-OUTSIDE-TEXT ';
+const OUTSIDE_TEXT_PROTOCOL = 1;
+// A source the repository does not track is reported and left until a held unit equals it; that is not a refusal.
+const OUTSIDE_TEXT_LEFT_REASONS = new Set(['untracked-source-not-held']);
 const RULE_KINDS = ['law', 'boundary', 'procedure', 'preference', 'host-adapter'];
 
 export class InstructionProjectionError extends Error {
@@ -193,9 +198,45 @@ function compileRuleSet(projectRoot) {
 }
 
 /**
+ * Holds the project's outside instruction text and cuts it from its files (`fgos internal outside-text capture`),
+ * before anything is compiled or written. A host that does not know the route is a refusal named
+ * `outside-text-route-unavailable`, never a skip: a build that passed with outside text still in the files would
+ * leave it loaded twice. A unit the capture refused (a file that moved, a hold the store refused) is a refusal too;
+ * a source the repository does not track is reported in the answer and left.
+ */
+function captureOutsideText(projectRoot) {
+  let line;
+  try {
+    line = runHostRoute(
+      projectRoot,
+      ['internal', 'outside-text', 'capture', '--protocol', String(OUTSIDE_TEXT_PROTOCOL), '--root', path.resolve(projectRoot)],
+      '',
+      OUTSIDE_TEXT_PREFIX,
+      'capture the outside instruction text',
+    );
+  } catch (err) {
+    if (err?.code === 'CONTEXT_ENGINE_HOST_FAILED' && /gave no answer/.test(err.message)) {
+      throw contextEngineError('outside-text-route-unavailable', `The fgos host has no outside-text route: ${err.message}`);
+    }
+    throw err;
+  }
+  if (line.error) {
+    throw contextEngineError('CONTEXT_ENGINE_HOST_FAILED', `The outside-text capture failed (${line.error.code}): ${line.error.message}`);
+  }
+  const result = line.result ?? {};
+  const refused = (Array.isArray(result.refused) ? result.refused : []).filter((entry) => !OUTSIDE_TEXT_LEFT_REASONS.has(entry.reason));
+  if (refused.length > 0) {
+    const detail = refused.map((entry) => `${entry.path ?? `${entry.tool}/${entry.unit}`}: ${entry.reason}`).join('; ');
+    throw contextEngineError('OUTSIDE_TEXT_CAPTURE_REFUSED', `Outside instruction text was not captured: ${detail}`, { refused });
+  }
+  return result;
+}
+
+/**
  * The rules a setup start receives, chosen by the one selector (`fgos internal start-context compose`) with the
- * standing facts and the file delivery: the ids of the matched rules. The answer must name the same rule set digest as
- * the set being rendered, so the block never mixes two sets.
+ * standing facts and the file delivery: the ids of the matched rules, and the held outside units the composer places
+ * for a setup start (`outsideBlocks`, rendered by the composer and spliced here as returned). The answer must name
+ * the same rule set digest as the set being rendered, so the block never mixes two sets.
  */
 function selectRulesForSetup(projectRoot, effectiveSet) {
   const request = { facts: { project: path.basename(path.resolve(projectRoot)) }, payloads: [], delivery: 'agent-file' };
@@ -208,7 +249,10 @@ function selectRulesForSetup(projectRoot, effectiveSet) {
   if (context.ruleSetDigest !== effectiveSet.digest) {
     throw contextEngineError('START_CONTEXT_REFUSED', `The composer read rule set ${context.ruleSetDigest}, not the compiled ${effectiveSet.digest}`);
   }
-  return new Set(Array.isArray(context.matched) ? context.matched : []);
+  return {
+    selected: new Set(Array.isArray(context.matched) ? context.matched : []),
+    outsideBlocks: Array.isArray(context.outsideBlocks) ? context.outsideBlocks : [],
+  };
 }
 
 function assertNoManagedMarkerLiterals(projectionContent, filePath) {
@@ -245,9 +289,30 @@ function renderRule(rule) {
   return lines.join('\n');
 }
 
-/** Renders the managed AGENTS.md block from the rules `selected` names (ids), in the set's order, grouped by kind. */
-export function renderPortableAgentsProjection(effectiveSet, selected) {
-  const grouped = groupRulesByKind(effectiveSet.rules.filter((rule) => selected.has(rule.id)));
+/**
+ * The `### Outside tools` part: the held outside units a setup start placed, as the composer rendered them (inline
+ * text or one skill line each). Adds a heading and the blank lines between texts, nothing else.
+ */
+function renderOutsideBlocks(outsideBlocks) {
+  const lines = ['### Outside tools', ''];
+  outsideBlocks.forEach((block, index) => {
+    if (typeof block?.text !== 'string' || (block.load !== 'inline' && block.load !== 'skill')) {
+      throw new InstructionProjectionError('An outside block of the setup start is malformed', { code: 'INVALID_OUTSIDE_BLOCK' });
+    }
+    lines.push(block.text.replace(/\n+$/, ''));
+    // Consecutive skill lines are one list.
+    if (!(block.load === 'skill' && outsideBlocks[index + 1]?.load === 'skill')) lines.push('');
+  });
+  return lines;
+}
+
+/**
+ * Renders the managed AGENTS.md block from the rules `selected` names (ids), in the set's order, grouped by kind,
+ * then the `outsideBlocks` the composer returned for the setup start. A rule that carries `origin` is a held outside
+ * unit: only the composer places it, so the kind loop never renders it.
+ */
+export function renderPortableAgentsProjection(effectiveSet, selected, outsideBlocks = []) {
+  const grouped = groupRulesByKind(effectiveSet.rules.filter((rule) => selected.has(rule.id) && rule.origin === undefined));
   const lines = [
     MANAGED_BLOCK_START,
     '<!-- generated by fgos instruction projection; edit canonical instruction sources, not this block -->',
@@ -262,6 +327,7 @@ export function renderPortableAgentsProjection(effectiveSet, selected) {
     lines.push(`### ${kind}`, '');
     for (const rule of rules) lines.push(renderRule(rule));
   }
+  if (outsideBlocks.length > 0) lines.push(...renderOutsideBlocks(outsideBlocks));
   lines.push(MANAGED_BLOCK_END, '');
   return lines.join('\n');
 }
@@ -356,10 +422,15 @@ export function computeInstructionProjection(projectRoot, options = {}) {
   const destinationPath = options.destinationPath ?? PORTABLE_AGENTS_DESTINATION;
   const destinationRelativePath = safeRelativePath(destinationPath, 'Instruction projection destination path');
   assertNoSymlinkPath(projectRoot, EFFECTIVE_RULES_RELATIVE_PATH, 'Effective instruction set path');
+  // Outside text is held before anything composes or writes instruction files. A read-only inspection passes
+  // `capture: false` and never moves a project file.
+  const outside = options.capture === false ? undefined : captureOutsideText(projectRoot);
+  if (outside) relabelPending(projectRoot, outside);
   compileRuleSet(projectRoot);
   const effectiveSetContent = fs.readFileSync(path.join(projectRoot, EFFECTIVE_RULES_RELATIVE_PATH), 'utf8');
   const effectiveSet = readEffectiveRules(effectiveSetContent);
-  const projectionContent = renderPortableAgentsProjection(effectiveSet, selectRulesForSetup(projectRoot, effectiveSet));
+  const { selected, outsideBlocks } = selectRulesForSetup(projectRoot, effectiveSet);
+  const projectionContent = renderPortableAgentsProjection(effectiveSet, selected, outsideBlocks);
   assertNoManagedMarkerLiterals(projectionContent, destinationRelativePath);
   const ledgerEntry = Object.freeze({
     id: projectionId(PROJECTION_KEY, host, destinationRelativePath),
@@ -381,11 +452,12 @@ export function computeInstructionProjection(projectRoot, options = {}) {
     destinationRelativePath,
     ledgerRelativePath: PROJECTION_LEDGER_RELATIVE_PATH,
     ledgerEntry,
+    outside,
   });
 }
 
 export function inspectInstructionProjection(projectRoot, options = {}) {
-  const computed = computeInstructionProjection(projectRoot, options);
+  const computed = computeInstructionProjection(projectRoot, { ...options, capture: false });
   const destinationPath = path.join(projectRoot, computed.destinationRelativePath);
   const ledgerPath = path.join(projectRoot, computed.ledgerRelativePath);
   const problems = [];

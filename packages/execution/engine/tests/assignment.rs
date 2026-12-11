@@ -14,8 +14,10 @@ use fgos_execution_engine::assignment::builder::{
     is_read_only_assignment, render_assignment_prompt, BuildOptions, ContractPort, NoPromptSeams,
     PromptOptions, SeatAttempt,
 };
+#[cfg(unix)]
+use fgos_execution_engine::assignment::layout::{assignment_dir, is_within_dir};
 use fgos_execution_engine::assignment::layout::{
-    assignment_dir, find_run_dir, is_within_dir, scan_assignment_layout, skipped_json,
+    find_run_dir, scan_assignment_layout, skipped_json,
 };
 use fgos_execution_engine::assignment::normalizer::{
     stamp_declared_assignment, stamp_inline_assignment, KNOWN_MUTATING_OPS, NORMALIZER_VERSION,

@@ -15,7 +15,7 @@ import path from 'node:path';
 import { CaseAdmissionRefusedError, RunnerConfigError, ExecutionRouteError, executionOp, loadRunnerConfigForDir, assertRunTimeoutMs, verifyCommandOf, verifySeatResult, evaluationsOf } from '../native/execution-door.mjs';
 import { createCaseAdmissionPort } from './case-admission-port.mjs';
 import { GATE_RUN_PREFIX } from './case-runtime.mjs';
-import { fgosDirFromRoot } from '../util/fgos-file-registry.mjs';
+import { fgosDirFromRoot } from '../convention/fgos-file-registry.mjs';
 
 /** The default activity a gate settles: the one that produces the integrated tree's receipt. */
 const GATE_ACTIVITY = 'integrate';

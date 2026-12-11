@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { launcherEnv, mintAttemptWriterId, WriterIdentityError } from '../../src/util/session-identity.mjs';
+import { launcherEnv, mintAttemptWriterId, WriterIdentityError } from '../../src/identity/session-identity.mjs';
 import { computeSha256Digest } from '../../src/native/proof-helpers.mjs';
 
 

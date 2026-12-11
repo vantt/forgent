@@ -14,11 +14,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { IDENTITY_ENV_KEYS } from '../helpers/identity-env.mjs';
-import { identityDoor, resolveWriterIdentity } from '../../src/util/session-identity.mjs';
+import { identityDoor, resolveWriterIdentity } from '../../src/identity/session-identity.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, '../..');
-const FACADE_URL = new URL('../../src/util/session-identity.mjs', import.meta.url).href;
+const FACADE_URL = new URL('../../src/identity/session-identity.mjs', import.meta.url).href;
 const CONTRACTS = path.join(REPO_ROOT, 'packages', 'identity', 'contracts');
 const HOST = process.env.FGOS_HOST_BIN;
 const UNIX = process.platform !== 'win32';

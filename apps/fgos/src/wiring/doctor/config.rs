@@ -7,7 +7,9 @@
 use super::CONFIG_ROWS_JSON;
 #[cfg(unix)]
 use fgos_config::doctor::{Consumer, Finding, Severity};
-use fgos_distribution::doctor::{timed, FixResult, RowOutcome, RowResult};
+#[cfg(unix)]
+use fgos_distribution::doctor::timed;
+use fgos_distribution::doctor::{FixResult, RowOutcome, RowResult};
 #[cfg(unix)]
 use serde_json::Value;
 use std::path::Path;

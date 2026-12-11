@@ -7,7 +7,7 @@
 // `scripts/lib`, which old `src/` modules import, and lets a test import any
 // old module from there. Old `src/` imports its one dependency, the `yaml`
 // package, which the repo no longer installs: the scratch tree gets a `yaml`
-// module whose `parse` is today's YAML door (src/util/yaml.mjs).
+// module whose `parse` is today's YAML door (src/config/yaml.mjs).
 //
 // Old lock acquires can block synchronously (`Atomics.wait` loops), which no
 // in-process timer can interrupt, so `probeV1` runs a snippet against the
@@ -39,7 +39,7 @@ export function extractV1Source({ base = DEFAULT_V1_BASE, repoRoot = REPO_ROOT }
   const yamlShim = path.join(dir, 'node_modules', 'yaml');
   fs.mkdirSync(yamlShim, { recursive: true });
   fs.writeFileSync(path.join(yamlShim, 'package.json'), '{"name":"yaml","type":"module","exports":"./index.mjs"}\n');
-  const door = pathToFileURL(path.join(repoRoot, 'src', 'util', 'yaml.mjs')).href;
+  const door = pathToFileURL(path.join(repoRoot, 'src', 'config', 'yaml.mjs')).href;
   fs.writeFileSync(path.join(yamlShim, 'index.mjs'), `import { parseYaml } from ${JSON.stringify(door)};\nexport const parse = (text) => parseYaml(text);\nexport default { parse };\n`);
   fs.writeFileSync(path.join(dir, 'package.json'), '{"type":"module"}\n');
   const handle = {
