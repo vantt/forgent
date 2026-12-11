@@ -374,7 +374,8 @@ land:
   regenerate:
     # @fgos:doc Shell command that regenerates the files.
     # @fgos:why [711df800-ada7-415e-b3e3-8bc371bf80db] the land regenerates the effective rules file from the rule units it carries, and the component views from the model (owner answer q-vzneisaq66 A)
-    run: npm run build:skills && node scripts/export-command-selectors.mjs && node scripts/git-one-door-scan.mjs --root . --write-census && fgos authority render && cargo fmt --all
+    # @fgos:why [4b2dc25b-8a78-4c4d-99f5-8cb3c0a9d372] cargo fmt runs first: the census records Rust source positions, so it must scan formatted code, or a second run changes the census again (land-regenerate-failed: regeneration is not stable; seen 2026-12-11, owner approved the change)
+    run: cargo fmt --all && npm run build:skills && node scripts/export-command-selectors.mjs && node scripts/git-one-door-scan.mjs --root . --write-census && fgos authority render
     # @fgos:doc Repo-relative files or globs the command rewrites; a glob covers every file it matches in the candidate before or after the run.
     # @fgos:why [711df800-ada7-415e-b3e3-8bc371bf80db] the land also regenerates the AGENTS.md rules block from the rule units it carries (owner approved 2026-12-02), and the seven component views (owner answer q-vzneisaq66 A)
     files:
