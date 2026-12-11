@@ -445,7 +445,7 @@ sessionRotation:
 # @fgos:doc The project's release recipe that `fgos release run` follows: checks, the rollout command, its probe and its rollback.
 release:
   # @fgos:doc Commands that must all exit 0 before the release applies, each a list of words run with no shell in a clean checkout of the trunk tip being released (made and removed by the release run), not from the project root, with `TMPDIR` inside that checkout and no inherited `FGOS_*` variable, so a recipe needs no `env TMPDIR=...` or `env -u FGOS_STATE_ROOT` wrapper. Default: [].
-  # @fgos:why [500b5710-ab7f-4765-8e80-eb1492bf1d7b] the release check runs the tests a change can affect (scripts/test-affected.mjs); a missing map or an unresolvable base runs the whole suite and workspace as before
+  # @fgos:why [500b5710-ab7f-4765-8e80-eb1492bf1d7b] the release check runs the tests a change can affect (scripts/test-affected.mjs); the base is the commit the last release put in place (FGOS_RELEASE_BASE, set by the release run; main when none is on record); a missing map or an unresolvable base runs the whole suite and workspace as before
   checks:
     - - env
       - -u
@@ -454,8 +454,6 @@ release:
       - node
       - scripts/test-affected.mjs
       - run
-      - --base
-      - main
       - --only
       - node
       - --
@@ -467,8 +465,6 @@ release:
       - node
       - scripts/test-affected.mjs
       - run
-      - --base
-      - main
       - --only
       - rust
     - - npm

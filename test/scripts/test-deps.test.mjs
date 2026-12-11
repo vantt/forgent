@@ -5,8 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import test, { after } from 'node:test';
 import { pathToFileURL } from 'node:url';
-import { affectedCrates, audit, plan } from '../../scripts/test-affected.mjs';
-import { appendJsonLine, auditSelection, buildDepMap, changedCrateDirs, deferHeavy, importerGraph, mergeDepMap, normalizeDep, readDepMap, readJsonLines, readRecords, selectAffected, summarizeRuns, withDepMapLock, withImporters, writeDepMapAtomic } from '../../scripts/lib/test-deps.mjs';
+import { affectedCrates, audit, parseArgs, plan } from '../../scripts/test-affected.mjs';
+import { appendJsonLine, auditSelection, buildDepMap, changedCrateDirs, collectChangedPaths, deferHeavy, importerGraph, mergeDepMap, normalizeDep, readDepMap, readJsonLines, readRecords, selectAffected, summarizeRuns, withDepMapLock, withImporters, writeDepMapAtomic } from '../../scripts/lib/test-deps.mjs';
 
 const RECORDER = path.resolve('scripts/lib/test-dep-recorder.mjs');
 
@@ -137,6 +137,30 @@ test('a heavy test selected through a dependency is deferred, and a changed or n
     deferred: ['test/heavy-dep.test.mjs'],
   });
   assert.deepEqual(deferHeavy({ selected, reasons, weights, deferOverSeconds: 0 }), { run: selected, deferred: [] }, 'a zero threshold defers nothing');
+});
+
+test('a release run measures the change against the commit the last release put in place, since in its checkout of the trunk tip main itself shows no change', () => {
+  assert.equal(parseArgs(['run'], {}).base, 'main');
+  assert.equal(parseArgs(['run'], { FGOS_RELEASE_BASE: 'abc123' }).base, 'abc123');
+  assert.equal(parseArgs(['run', '--base', 'topic'], { FGOS_RELEASE_BASE: 'abc123' }).base, 'topic', 'an explicit base wins');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'test-deps-base-'));
+  try {
+    const git = (...args) => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.test', ...args], { cwd: dir, encoding: 'utf8' }).stdout.trim();
+    git('init', '-q', '-b', 'main');
+    fs.writeFileSync(path.join(dir, 'a.txt'), 'one');
+    git('add', '.');
+    git('commit', '-q', '-m', 'released');
+    const released = git('rev-parse', 'HEAD');
+    fs.writeFileSync(path.join(dir, 'b.txt'), 'two');
+    git('add', '.');
+    git('commit', '-q', '-m', 'landed since');
+    assert.deepEqual(collectChangedPaths({ cwd: dir, base: parseArgs(['run'], {}).base }).changes, [], 'main against the tip main is empty, which makes the plan run everything');
+    const since = collectChangedPaths({ cwd: dir, base: parseArgs(['run'], { FGOS_RELEASE_BASE: released }).base });
+    assert.deepEqual(since.changes.map((c) => c.path), ['b.txt']);
+    assert.match(collectChangedPaths({ cwd: dir, base: parseArgs(['run'], { FGOS_RELEASE_BASE: '0'.repeat(40) }).base }).error, /unresolvable base/, 'an unknown base falls back to the whole suite');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('the plan runs everything, and says why, when the base does not resolve, the map is missing, or nothing differs from the base', () => {

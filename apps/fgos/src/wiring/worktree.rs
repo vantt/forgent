@@ -415,6 +415,39 @@ pub(crate) fn trim_land_target(main: &Path) -> Value {
     result
 }
 
+/// The checkout removal of a delivered worktree, without the build-target trim: what `fgos worktree remove`
+/// answers, plus the project's main checkout. The land door calls this one, so its closing step never waits on
+/// deleting build output; the disk sweep of the watcher tick owns that.
+pub(crate) fn remove_delivered(
+    cwd: &Path,
+    path: &str,
+    delivered_to: &str,
+    discard_ignored: bool,
+) -> Result<(Value, PathBuf), CategorisedRefusal> {
+    let context = Context::of(cwd, None)?;
+    let main = context.repo_root.clone();
+    let removed = fgos_checkout::remove(&RemoveRequest {
+        cwd: cwd.to_path_buf(),
+        repo_root: context.repo_root,
+        state_root: context.state_root,
+        writer: context.writer,
+        path: PathBuf::from(path),
+        delivered_to: delivered_to.to_owned(),
+        discard_ignored,
+    })
+    .map_err(refusal_of)?;
+    let answer = json!({
+        "removed": true,
+        "path": removed.path,
+        "expectedTip": removed.expected_tip,
+        "deliveredTo": removed.delivered_to,
+        "deliveredToRef": removed.delivered_to_ref,
+        "evidenceDigest": removed.evidence_digest,
+        "discardedIgnored": {"files": removed.discarded_files, "bytes": removed.discarded_bytes},
+    });
+    Ok((answer, main))
+}
+
 /// Lists the cargo targets, and with `reap` removes the closed lanes' unused ones through `cargo clean`.
 fn run_targets(cwd: &Path, reap: bool) -> Result<Value, CategorisedRefusal> {
     let main = Context::of(cwd, None)?.repo_root;
@@ -545,30 +578,11 @@ pub fn run(request: &WorktreeRequest) -> Result<Value, CategorisedRefusal> {
             delivered_to,
             discard_ignored,
         } => {
-            let context = Context::of(cwd, None)?;
-            let main = context.repo_root.clone();
-            let removed = fgos_checkout::remove(&RemoveRequest {
-                cwd: cwd.clone(),
-                repo_root: context.repo_root,
-                state_root: context.state_root,
-                writer: context.writer,
-                path: PathBuf::from(path),
-                delivered_to: delivered_to.clone(),
-                discard_ignored: *discard_ignored,
-            })
-            .map_err(refusal_of)?;
-            // A delivered removal is where a land ends: the shared land target is trimmed here when it is over
-            // its budget and idle. The trim never fails the removal; its result is part of the answer.
-            Ok(json!({
-                "removed": true,
-                "path": removed.path,
-                "expectedTip": removed.expected_tip,
-                "deliveredTo": removed.delivered_to,
-                "deliveredToRef": removed.delivered_to_ref,
-                "evidenceDigest": removed.evidence_digest,
-                "discardedIgnored": {"files": removed.discarded_files, "bytes": removed.discarded_bytes},
-                "landTarget": trim_land_target(&main),
-            }))
+            let (mut answer, main) = remove_delivered(cwd, path, delivered_to, *discard_ignored)?;
+            // A delivered removal is where a land used to end: the shared land target is trimmed here when it is
+            // over its budget and idle. The trim never fails the removal; its result is part of the answer.
+            answer["landTarget"] = trim_land_target(&main);
+            Ok(answer)
         }
         WorktreeRequest::Targets { cwd, reap } => run_targets(cwd, *reap),
         WorktreeRequest::Resync {

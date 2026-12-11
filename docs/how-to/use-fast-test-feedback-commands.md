@@ -40,6 +40,11 @@ main checkout. Build or rebuild it with `node scripts/test-affected.mjs refresh`
 which runs the whole suite once. Without a map, with a base that does not
 resolve, or with no change against the base (a clean checkout of the trunk
 tip), `plan` and `run` choose the whole suite and the whole workspace.
+A release run names the commit the last release put in place in
+`FGOS_RELEASE_BASE`, which `--base` defaults to (an explicit `--base` wins, else
+`main`), so its checkout of the trunk tip is measured against what was released
+and not against itself; with no release on record the base stays `main` and the
+run is full.
 
 Heavy tests are left out of the check: a test selected only through a
 dependency whose cost in `test/suite-baseline.json` is at least 20 CPU seconds

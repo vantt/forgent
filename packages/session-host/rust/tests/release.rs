@@ -46,6 +46,8 @@ struct Fixture {
     make_fails: bool,
     /// The check checkout cannot be removed.
     remove_fails: bool,
+    /// The environment each argv ran with beyond the inherited one, by argv line.
+    envs: RefCell<Vec<(String, Vec<(String, String)>)>>,
 }
 
 impl Fixture {
@@ -70,6 +72,7 @@ impl Fixture {
             events: RefCell::default(),
             make_fails: false,
             remove_fails: false,
+            envs: RefCell::default(),
         }
     }
 }
@@ -147,8 +150,9 @@ impl ReleasePorts for Fixture {
         &self,
         argv: &[String],
         dir: Option<&Path>,
-        _env: &[(String, String)],
+        env: &[(String, String)],
     ) -> Result<i32, String> {
+        self.envs.borrow_mut().push((argv.join(" "), env.to_vec()));
         self.run(argv, dir)
     }
     fn make_stage_dir(&self) -> Result<PathBuf, String> {
@@ -217,6 +221,37 @@ fn a_trunk_tip_equal_to_the_recorded_release_is_nothing_new_and_no_record_counts
         run(&Fixture::with(reversible()), RunOptions::default()).outcome,
         Outcome::Released
     );
+}
+
+#[test]
+fn the_checks_carry_the_commit_the_last_release_recorded_as_their_base_and_none_without_a_record() {
+    let base_of = |check: &str, fixture: &Fixture| {
+        fixture
+            .envs
+            .borrow()
+            .iter()
+            .find(|(line, _)| line == check)
+            .map(|(_, env)| env.clone())
+    };
+    let want = vec![("FGOS_RELEASE_BASE".to_string(), "0123abc".to_string())];
+
+    let fixture = Fixture::with(reversible());
+    *fixture.released.borrow_mut() = Some("0123abc\n".to_string());
+    assert_eq!(
+        run(&fixture, RunOptions::default()).outcome,
+        Outcome::Released
+    );
+    assert_eq!(base_of("check one", &fixture), Some(want.clone()));
+    assert_eq!(base_of("check two", &fixture), Some(want));
+
+    // No release on record: the base stays unnamed and the checks run as plain argv.
+    let fixture = Fixture::with(reversible());
+    assert_eq!(
+        run(&fixture, RunOptions::default()).outcome,
+        Outcome::Released
+    );
+    assert_eq!(base_of("check one", &fixture), None);
+    assert!(fixture.ran.borrow().iter().any(|line| line == "check one"));
 }
 
 #[test]

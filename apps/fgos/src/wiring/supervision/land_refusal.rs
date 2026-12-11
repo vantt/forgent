@@ -39,6 +39,7 @@ fn ticket_of_env() -> Option<(String, String)> {
     (!head.is_empty() && !id.is_empty()).then(|| (head.to_owned(), id.to_owned()))
 }
 
+/// `root` is the land's record root (the main checkout), the one `record_land_attempt` writes under.
 pub(super) fn record(
     root: &Path,
     payload_root: PayloadRoot,
@@ -47,11 +48,6 @@ pub(super) fn record(
     elapsed: Duration,
 ) {
     let Err(refusal) = result else { return };
-    // The records live under the main checkout: a delivered branch land removes the worktree it ran from.
-    let root = fgos_git::main_checkout_root(root)
-        .ok()
-        .flatten()
-        .unwrap_or_else(|| root.to_path_buf());
     let code = refused_code(refusal);
     let step = step_of(&code);
     let scope = command.branch.clone().unwrap_or_else(|| "paths".to_owned());
@@ -75,7 +71,7 @@ pub(super) fn record(
         ],
         vec![("fgos.duration", ms)],
     );
-    let _ = record_door(&root, payload_root).write(metric);
+    let _ = record_door(root, payload_root).write(metric);
     // Only the code, the step, the time and the branch: the ticket holds the message, which is untrusted text.
     let input = FrictionInput {
         subject: Subject {
@@ -92,7 +88,7 @@ pub(super) fn record(
         attempts: None,
         doc_type: None,
     };
-    let _ = record_unless_recent(&root, input, FRICTION_WINDOW);
+    let _ = record_unless_recent(root, input, FRICTION_WINDOW);
 }
 
 #[cfg(test)]
