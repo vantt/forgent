@@ -219,6 +219,7 @@ fn ports<'a>(env: &'a Env, next: &'a dyn Fn() -> String, wait_ms: u64) -> LandPo
         slot_wait_ms: wait_ms,
         backlog_index: None,
         worktree_removal: None,
+        load_1m: None,
     }
 }
 
@@ -3668,6 +3669,12 @@ fn branch_land_worktree_listing_failure_is_reported_without_failing_land() {
         widens_settled: Vec::new(),
         widens_dropped: Vec::new(),
         slot_held_ms: 0,
+        slot_wait_ms: 0,
+        tail_ms: 0,
+        gate_ms: Vec::new(),
+        tail_steps: Vec::new(),
+        journal_entries: 0,
+        load_1m_centi: None,
     };
 
     clean_landed_worktree(&ports, "topic-fail-list", "trunk", &mut outcome);
@@ -4076,6 +4083,12 @@ fn blank_outcome() -> LandOutcome {
         widens_settled: vec![],
         widens_dropped: vec![],
         slot_held_ms: 0,
+        slot_wait_ms: 0,
+        tail_ms: 0,
+        gate_ms: Vec::new(),
+        tail_steps: Vec::new(),
+        journal_entries: 0,
+        load_1m_centi: None,
     }
 }
 
@@ -4609,6 +4622,27 @@ fn fourth_attempt_gates_under_the_slot_and_lands() {
         out.slot_held_ms >= 1_000 && out.slot_held_ms <= elapsed_ms,
         "the hold covers the gate it ran under the slot: {} ms of {elapsed_ms} ms",
         out.slot_held_ms
+    );
+    // The post-merge steps are timed apart from each other, so together they never exceed the tail.
+    let step_names: Vec<&str> = out.tail_steps.iter().map(|s| s.name.as_str()).collect();
+    for expected in ["release-candidate", "journal-scan", "free-orphaned-targets"] {
+        assert!(
+            step_names.contains(&expected),
+            "{expected} in {step_names:?}"
+        );
+    }
+    assert!(
+        out.tail_steps.iter().map(|s| s.ms).sum::<u64>() <= out.tail_ms,
+        "steps {:?} fit in the {} ms tail",
+        out.tail_steps,
+        out.tail_ms
+    );
+    assert!(out.journal_entries > 0);
+    assert_eq!(out.gate_ms.len(), out.gates_run.len());
+    assert!(
+        out.gate_ms.iter().sum::<u64>() >= 1_000,
+        "each passed gate reports its own duration: {:?}",
+        out.gate_ms
     );
 }
 

@@ -862,7 +862,7 @@ pub fn recover_git_operations(
             }
         }
     }
-    let freed = free_retained_land(&driver, &repo, &own_writer, writer_is_dead, &mut kept)?;
+    let (freed, _) = free_retained_land(&driver, &repo, &own_writer, writer_is_dead, &mut kept)?;
     Ok(recovered(
         settled,
         settled_messages,
@@ -938,8 +938,12 @@ pub(crate) fn free_retained_land(
     own_writer: &dyn Fn() -> String,
     writer_is_dead: &dyn Fn(&str) -> bool,
     kept: &mut Vec<Kept>,
-) -> Result<Vec<String>, FactError> {
+) -> Result<(Vec<String>, JournalScan), FactError> {
     let listing = driver.list_retained_land(repo, crate::wal::WAL_SCAN_BOUND)?;
+    let scan = JournalScan {
+        entries: listing["journalEntries"].as_u64().unwrap_or(0),
+        ms: listing["scanMs"].as_u64().unwrap_or(0),
+    };
     let mut freed = Vec::new();
     for candidate in listing["candidates"].as_array().into_iter().flatten() {
         let id = candidate["operationId"].as_str().unwrap_or_default();
@@ -999,7 +1003,7 @@ pub(crate) fn free_retained_land(
             dead: false,
         });
     }
-    Ok(freed)
+    Ok((freed, scan))
 }
 
 /// What one pass over the finished Land chains an earlier land left behind did: the operations whose candidate
@@ -1008,6 +1012,15 @@ pub(crate) fn free_retained_land(
 pub struct RetainedFreed {
     pub freed: Vec<String>,
     pub kept: Vec<(String, String)>,
+    /// What the journal scan behind the listing saw and how long it took.
+    pub scan: JournalScan,
+}
+
+/// The journal entries one scan read and the milliseconds it took (monotonic).
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct JournalScan {
+    pub entries: u64,
+    pub ms: u64,
 }
 
 impl GitDriver {
@@ -1021,7 +1034,7 @@ impl GitDriver {
         writer_is_dead: &dyn Fn(&str) -> bool,
     ) -> Result<RetainedFreed, String> {
         let mut kept = Vec::new();
-        let freed = free_retained_land(
+        let (freed, scan) = free_retained_land(
             self,
             repo,
             &|| own_writer.to_owned(),
@@ -1030,6 +1043,7 @@ impl GitDriver {
         )
         .map_err(|error| error.cause().to_owned())?;
         Ok(RetainedFreed {
+            scan,
             freed,
             kept: kept
                 .into_iter()
