@@ -41,8 +41,9 @@ fn unit_name(rule: &Rule) -> &str {
 ///   repeats the line.
 /// * `off` (a clash unit): placed, inline, only for a hand-opened start with no `persona` fact. The gate is the start
 ///   kind, never the missing fact: a setup or worker start also carries no persona.
-/// * Never placed: an agent file, a twin the CLI already reads, and, for a start other than setup, a missing tool
-///   (the setup projection is a tracked file and ignores which tools this machine has).
+/// * Never placed: an agent file, and, for a start other than setup, a twin the CLI already reads and a missing tool
+///   (the setup projection is a tracked file and ignores which tools and which ancestor or account files this
+///   machine has).
 pub(crate) fn place(
     rule: &Rule,
     origin: &RuleOrigin,
@@ -81,7 +82,8 @@ pub(crate) fn place(
             return Placement::Skipped;
         }
     }
-    if has_twin(rule, origin, request, ports) {
+    // Likewise a twin in an ancestor or account folder is machine state, so the tracked projection never looks for one.
+    if !setup && has_twin(rule, origin, request, ports) {
         return Placement::Unselectable;
     }
     match load {
