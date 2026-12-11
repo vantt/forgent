@@ -226,6 +226,8 @@ Runs: `ORT_LIB_LOCATION=/home/vantt/.cache/fgos/ort-static/1.31.1 cargo test -p 
 
 Status: DONE. Two review fixes only; earlier changes retained.
 
+Gate fix: `GATEWAY_ENV_REMOVE` and its existing proof now use Identity's `fgos_identity::resolve::ENV_ORDER` instead of session-variable literals (0 remaining); `ORT_LIB_LOCATION=$HOME/.cache/fgos/ort-static/1.31.1 cargo test -p fgos --bin fgos gateway_control`: 28 passed, 0 failed; `cargo fmt --all -- --check`: clean (the initial test without the library path failed to link ONNX Runtime).
+
 1. **Detached gateway identity.** `GATEWAY_ENV_REMOVE` also removes `FGOS_SESSION_ID`, `CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID`, `PI_SESSION_ID`, and `FGOS_HEAD_PERSONA`, so the gateway does not inherit its starter's agent identity hints.
    Proof: `wiring::gateway_control::tests::the_gateway_is_spawned_without_the_recursion_guard_or_agent_identity_hints` (`apps/fgos/src/wiring/gateway_control.rs`), extending the existing spawn-policy proof; the spawn door's removal behavior remains owned by `spawn_mapped.rs`.
 2. **Reparent wait.** `run_reparented_in_child` polls `agent_in_ancestry(os_process_tree().as_ref(), Some(std::process::id()))` until no agent ancestor remains, failing after 10 seconds instead of trusting the outer shell's `$$`.

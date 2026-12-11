@@ -28,6 +28,8 @@ use fgos_host_runtime::{
     JsonOutcome, OperationId, OperationProvider, OperationRequest, ProviderDescriptor,
     ProviderError, ProviderLifecycle, ProviderOutcome,
 };
+#[cfg(unix)]
+use fgos_identity::resolve::ENV_ORDER;
 use fgos_process::control::{signal_by_identity, Signal, SignalOutcome};
 use fgos_process::facts::{self, Observed, ProcTuple, Record, UnreadableCause, Verdict};
 use fgos_process::ProcId;
@@ -113,10 +115,10 @@ const LISTENING_MARKER: &str = "listening on";
 #[cfg(unix)]
 const GATEWAY_ENV_REMOVE: [&str; 6] = [
     RECURSION_GUARD_VAR,
-    "FGOS_SESSION_ID",
-    "CLAUDE_CODE_SESSION_ID",
-    "CODEX_THREAD_ID",
-    "PI_SESSION_ID",
+    ENV_ORDER[0],
+    ENV_ORDER[1],
+    ENV_ORDER[2],
+    ENV_ORDER[3],
     "FGOS_HEAD_PERSONA",
 ];
 const START_UNSUPPORTED: &str = "gateway start is not available on this platform: the gateway starts as a detached background process, which only Linux and macOS support (gateway stop and gateway status work here)";
@@ -1351,10 +1353,10 @@ mod tests {
             GATEWAY_ENV_REMOVE,
             [
                 RECURSION_GUARD_VAR,
-                "FGOS_SESSION_ID",
-                "CLAUDE_CODE_SESSION_ID",
-                "CODEX_THREAD_ID",
-                "PI_SESSION_ID",
+                ENV_ORDER[0],
+                ENV_ORDER[1],
+                ENV_ORDER[2],
+                ENV_ORDER[3],
                 "FGOS_HEAD_PERSONA",
             ]
         );
