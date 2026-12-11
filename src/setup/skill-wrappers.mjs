@@ -17,8 +17,8 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { domainCatalog } from '../util/domain-dirs.mjs';
-import { cutFrontmatter } from '../util/yaml.mjs';
+import { domainCatalog } from '../convention/domain-dirs.mjs';
+import { cutFrontmatter } from '../config/yaml.mjs';
 import { refuseSymlink } from '../util/refuse-symlink.mjs';
 import { uniqueTmpTag } from '../util/unique-tmp-tag.mjs';
 import { computeInstructionProjection, materializeInstructionProjection } from './instruction-projections.mjs';

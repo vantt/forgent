@@ -13,7 +13,7 @@ import { readCaseProjection } from './case-projection.mjs';
 import { listBindingRecords, unbindWorktree } from './case-bindings.mjs';
 import { tryAcquireAdvanceLock } from './case-lock.mjs';
 import { RunnerConfigError, isCaseId, runDirOf, runsRoot, judgeUnitRun, removeUnitRun } from '../native/execution-door.mjs';
-import { fgosDirFromRoot } from '../util/fgos-file-registry.mjs';
+import { fgosDirFromRoot } from '../convention/fgos-file-registry.mjs';
 
 /**
  * @param {object} params

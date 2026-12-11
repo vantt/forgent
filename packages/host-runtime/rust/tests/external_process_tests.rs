@@ -665,6 +665,7 @@ async fn test_supervisor_cancellation_path() {
         .next()
         .and_then(|l| l.strip_prefix("spawned: "))
         .expect("parse pid from spawn sentinel");
+    #[cfg_attr(not(target_os = "linux"), allow(unused_variables))]
     let pid: u32 = pid_str.trim().parse().expect("parse pid as integer");
 
     #[cfg(target_os = "linux")]

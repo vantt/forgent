@@ -1922,6 +1922,7 @@ fn idle_limit_sec(root: &Path) -> i64 {
 /// of the watcher's own. Each head's history (nudges asked, when) is kept under `.fgos/runtime/keeper`, and
 /// [`watcher::idle_nudge_step`] decides what one tick does. A head with no mail forgets its history; one whose
 /// two nudges went unanswered raises one event. Best-effort: an unreadable mailbox or identity leaves the heads.
+#[cfg(unix)]
 fn nudge_idle_heads(root: &Path, heads: &BTreeSet<String>, raise: &dyn keeper::Raise) {
     use wake::StopSession;
     let limit = idle_limit_sec(root);
@@ -2023,6 +2024,10 @@ fn nudge_idle_heads(root: &Path, heads: &BTreeSet<String>, raise: &dyn keeper::R
         );
     }
 }
+
+/// The mailbox record exists only on unix, so there is no unread mail to wake a head for.
+#[cfg(not(unix))]
+fn nudge_idle_heads(_root: &Path, _heads: &BTreeSet<String>, _raise: &dyn keeper::Raise) {}
 
 /// Every running head of this project: those Identity lists as holding a `head:` role here (the source
 /// `session list` reads), and those an open keeper record names. A head Identity cannot judge is left out;
@@ -4410,6 +4415,9 @@ fn run_land(
         .read_all_with_warnings()
         .map_err(|e| refused("pending-widen-unreadable", e))?;
     command.pending_widens = pending_widens;
+    // Outside text that changed or is not held is a warning, read before the land: it never changes the outcome.
+    let mut pending_warnings = pending_warnings;
+    pending_warnings.extend(super::outside_text::check_lines(root));
     // The backlog port is composed once for every land (`fgos land --paths`, a branch land, a head's publish): the
     // index generator and the portfolio checkpoint.
     let landed = super::session_write_publish::with_backlog_port(&main, &writer, &index, |port| {
@@ -4486,6 +4494,92 @@ fn run_land(
         outcome_json["widensDropped"] = json!(landed.widens_dropped);
     }
     Ok(outcome_json)
+}
+
+/// The plan a land serves, read from what the command names: a path under `plans/<dir>/` (a plan, never a backlog,
+/// discussion, report or handoff directory), else a plan directory name inside the branch. None when it names none.
+fn land_plan(command: &LandCommand) -> Option<String> {
+    let is_plan_dir = |name: &str| {
+        let bytes = name.as_bytes();
+        bytes.len() > 12
+            && bytes[..6].iter().all(u8::is_ascii_digit)
+            && bytes[6] == b'-'
+            && bytes[7..11].iter().all(u8::is_ascii_digit)
+            && bytes[11] == b'-'
+    };
+    for path in command.paths.iter().flatten() {
+        if let Some(rest) = path.strip_prefix("plans/") {
+            let name = rest.split('/').next().unwrap_or_default();
+            if is_plan_dir(name) {
+                return Some(format!("plans/{name}"));
+            }
+        }
+    }
+    let branch = command.branch.as_deref()?;
+    let start = branch
+        .char_indices()
+        .map(|(i, _)| i)
+        .find(|&i| is_plan_dir(&branch[i..]) && (i == 0 || branch.as_bytes()[i - 1] == b'/'))?;
+    let name = branch[start..].split('/').next().unwrap_or_default();
+    Some(format!("plans/{name}"))
+}
+
+/// One land attempt in Observe under `fgos.land.attempt`: how it ended (landed, or the refusal code), how long it took
+/// from the call to the answer, and the plan it served, so time a plan loses to refused lands can be read without
+/// asking anyone. A lost record never changes what the land did.
+fn record_land_attempt(
+    root: &Path,
+    payload_root: PayloadRoot,
+    command: &LandCommand,
+    result: &Result<Value, CategorisedRefusal>,
+    elapsed: std::time::Duration,
+) {
+    let outcome = match result {
+        Ok(_) => "landed".to_owned(),
+        Err(refusal) => refusal
+            .message
+            .rsplit_once(" [")
+            .and_then(|(_, tail)| tail.strip_suffix(']'))
+            .unwrap_or("refused")
+            .to_owned(),
+    };
+    let subject_id = command.branch.clone().unwrap_or_else(|| "paths".to_owned());
+    let mut measures = vec![("fgos.duration", elapsed.as_millis() as u64)];
+    if let Ok(data) = result {
+        if let Some(held) = data["slotHeldMs"].as_u64() {
+            measures.push(("fgos.land.slot_held", held));
+        }
+        if let Some(retries) = data["retries"].as_u64() {
+            measures.push(("fgos.land.retries", retries));
+        }
+    }
+    let mut record = span_record(
+        "fgos.land.attempt",
+        SubjectRef {
+            kind: "branch".to_owned(),
+            id: subject_id,
+        },
+        vec![("fgos.land.outcome", outcome)],
+        measures,
+    );
+    // The attempt spans the call to the answer; `ts` is its start.
+    let ended = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as i64);
+    if let Some(start) = fgos_host_runtime::civil_time::format_unix_millis_rfc3339(
+        ended - elapsed.as_millis() as i64,
+        0,
+    ) {
+        record.end_ts = Some(record.ts.clone());
+        record.ts = start;
+    }
+    if let Some(plan) = land_plan(command) {
+        record.refs.push(SubjectRef {
+            kind: "plan".to_owned(),
+            id: plan,
+        });
+    }
+    let _ = record_door(root, payload_root).write(record);
 }
 
 /// `land --catch-up`: the one catch-up composition (`session_write_publish`) for the checked-out branch of the main
@@ -4973,12 +5067,14 @@ fn type_into_session(
         record_coordination(root, payload_root, "type", subject, "held");
         return Ok(json!({"session": session.handle, "held": true}));
     }
+    #[cfg_attr(not(unix), allow(unused_variables))]
     let cli = fgos_mailbox_core::Cli::new(&session.cli)
         .ok()
         .filter(|cli| !cli.as_str().is_empty());
     let core = backend.core();
     // The process to version is the one in the pane this verb types into, not the identity record's:
     // a confined head's record carries no CLI pid.
+    #[cfg(unix)]
     let version = cli.as_ref().and_then(|cli| {
         let foreground = core
             .inspect_parts(
@@ -4998,6 +5094,9 @@ fn type_into_session(
         let versions = super::mailbox_verbs::version_sources(MAX_VERSION_READ_BYTES);
         fgos_mailbox::adapters::version::recipient_version(cli, &head, &versions)
     });
+    // The CLI version is read from process ancestry and the mailbox's version sources, which exist only on unix.
+    #[cfg(not(unix))]
+    let version: Option<String> = None;
     let answer = PaneIo::new(&core, &pane).typed_wake(&session.cli, version.as_deref(), text);
     record_coordination(root, payload_root, "type", subject, answer.cause());
     match answer {
@@ -5026,24 +5125,29 @@ fn type_into_session(
     }
 }
 
+#[cfg(unix)]
 /// The largest CLI session file the version read takes, the mailbox hook's default bound.
 const MAX_VERSION_READ_BYTES: u64 = 1_048_576;
 
 // ---------------------------------------------------------------------------------------------
 // A confined caller's door
 
+#[cfg(unix)]
 /// The socket a confined head asks its own supervisor through.
 pub const HEAD_SOCKET_ENV: &str = "FGOS_HEAD_REQUEST_SOCKET";
 
+#[cfg(unix)]
 /// Whether this process is a confined worker, by the marker the launch driver sets.
 pub fn is_confined() -> bool {
     fgos_config::session::session_class(|key| std::env::var(key).ok())
         == fgos_config::snapshot::SessionClass::Confined
 }
 
+#[cfg(unix)]
 /// The most stdin a confined `metrics record` reads; the request frame carries a few records only.
 const MAX_RECORD_INPUT_BYTES: u64 = 256 * 1024;
 
+#[cfg(unix)]
 /// The records a confined `metrics record` holds on stdin: one object or an array of them.
 fn records_on_stdin() -> Result<Value, String> {
     use std::io::Read;
@@ -5400,10 +5504,18 @@ pub fn answer(
             Ok(done(supervisor::done_json(), "done".to_owned()))
         }
         Verb::Land(command) => {
-            let data = run_land(root, command, fgos_holder_lock::BUSY_CEILING_MS)?;
+            let started = std::time::Instant::now();
+            let result = run_land(root, command, fgos_holder_lock::BUSY_CEILING_MS);
+            record_land_attempt(root, payload_root, command, &result, started.elapsed());
+            let data = result?;
             let mut text = format!("landed {}", data["mainSha"].as_str().unwrap_or(""));
             if let Some(warning) = data["checkoutWarning"].as_str() {
                 text.push_str(&format!("\nwarning: {warning}"));
+            }
+            for warning in data["warnings"].as_array().into_iter().flatten() {
+                if let Some(warning) = warning.as_str() {
+                    text.push_str(&format!("\nwarning: {warning}"));
+                }
             }
             Ok(done(data, text))
         }
@@ -5800,6 +5912,84 @@ mod tests {
             "only a gone manager has an episode"
         );
         let _ = std::fs::remove_dir_all(&runtime);
+    }
+
+    #[test]
+    fn a_land_serves_the_plan_its_paths_or_branch_name_and_none_for_other_plans_directories() {
+        let paths = |p: &[&str]| LandCommand {
+            paths: Some(p.iter().map(|s| (*s).to_owned()).collect()),
+            ..LandCommand::default()
+        };
+        let branch = |b: &str| LandCommand {
+            branch: Some(b.to_owned()),
+            ..LandCommand::default()
+        };
+        assert_eq!(
+            land_plan(&paths(&["docs/x.md", "plans/261209-1124-gate/plan.md"])).as_deref(),
+            Some("plans/261209-1124-gate")
+        );
+        assert_eq!(
+            land_plan(&paths(&["plans/backlog/p-1.md", "plans/reports/r.md"])),
+            None
+        );
+        assert_eq!(
+            land_plan(&branch("work/261209-1124-gate/p01")).as_deref(),
+            Some("plans/261209-1124-gate")
+        );
+        assert_eq!(land_plan(&branch("feat/observe-plan-refs")), None);
+    }
+
+    #[test]
+    fn a_land_attempt_is_recorded_with_how_it_ended_how_long_it_took_and_its_plan() {
+        use fgos_observe::RecordSource;
+        fn no_payload() -> Result<PathBuf, String> {
+            Err("no payload".into())
+        }
+        let root = scratch_root("land-attempt");
+        let command = LandCommand {
+            branch: Some("work/261209-1124-gate/p01".to_owned()),
+            ..LandCommand::default()
+        };
+        let refused_land: Result<Value, CategorisedRefusal> =
+            Err(refused("land-conflict-aborted", "the trunk moved"));
+        record_land_attempt(
+            &root,
+            no_payload,
+            &command,
+            &refused_land,
+            std::time::Duration::from_millis(1500),
+        );
+        let landed = Ok(json!({ "slotHeldMs": 700, "retries": 1 }));
+        record_land_attempt(
+            &root,
+            no_payload,
+            &command,
+            &landed,
+            std::time::Duration::from_millis(4000),
+        );
+        let records = fgos_observe::record::store::RecordStoreSource
+            .records(&root, &fgos_observe::Window::default())
+            .unwrap();
+        let attempts: Vec<_> = records
+            .iter()
+            .filter(|r| r.kind == "fgos.land.attempt")
+            .collect();
+        assert_eq!(attempts.len(), 2);
+        let by = |outcome: &str| {
+            attempts
+                .iter()
+                .find(|r| r.attrs["fgos.land.outcome"] == AttrValue::Str(outcome.to_owned()))
+                .unwrap_or_else(|| panic!("no attempt that ended {outcome}"))
+        };
+        let refused = by("land-conflict-aborted");
+        assert_eq!(refused.measures["fgos.duration"].as_u64(), Some(1500));
+        assert_eq!(refused.subject.id, "work/261209-1124-gate/p01");
+        assert_eq!(refused.refs[0].id, "plans/261209-1124-gate");
+        assert!(refused.end_ts.is_some());
+        let ok = by("landed");
+        assert_eq!(ok.measures["fgos.land.slot_held"].as_u64(), Some(700));
+        assert_eq!(ok.measures["fgos.land.retries"].as_u64(), Some(1));
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     // The watcher owns retry semantics; this boundary proof owns the real run-door argv,

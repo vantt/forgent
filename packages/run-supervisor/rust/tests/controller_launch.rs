@@ -686,6 +686,7 @@ fn a_supervisor_that_binds_is_seen_bound_one_that_exits_is_seen_exited_and_a_fai
     assert!(!side.exists(), "secrets with no reader do not stay on disk");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_result_that_never_comes_is_judged_by_the_adopt_door_and_read_once_more() {
     let dir = scratch("await");
@@ -729,6 +730,7 @@ fn a_result_that_never_comes_is_judged_by_the_adopt_door_and_read_once_more() {
 
 #[test]
 fn launch_path_builds_scoped_and_plain_commands_and_binding_carries_failure_domain() {
+    #[cfg_attr(not(unix), allow(unused_imports))]
     use fgos_run_supervisor::controller::scope::FailureDomain;
 
     let dir = scratch("scope-launch");

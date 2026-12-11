@@ -744,7 +744,7 @@ fn install_fetch_mapping(run: &Run) -> Result<(bool, String), String> {
     let before = std::fs::read(&config).ok();
     let copy = match (&before, repairs.is_empty()) {
         (Some(_), false) => Some(
-            fgos_config::repair::copy_beside(&config)
+            fgos_config::files::copy_beside(&config)
                 .map_err(|e| format!("cannot keep a copy of {}: {e}", config.display()))?,
         ),
         _ => None,

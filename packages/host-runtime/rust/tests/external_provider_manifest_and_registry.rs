@@ -143,6 +143,7 @@ fn path_escaping_manifest_symlink_escape_fails_closed() {
     fs::write(&outside_script, "#!/bin/sh\nexit 0\n").unwrap();
 
     // Create a symlink inside manifest_dir pointing outside to outside_script
+    #[cfg_attr(not(unix), allow(unused_variables))]
     let symlink_path = manifest_dir.join("link-escape.sh");
     #[cfg(unix)]
     std::os::unix::fs::symlink(&outside_script, &symlink_path).unwrap();
@@ -165,6 +166,7 @@ capabilities: []
     let manifest_file = manifest_dir.join("manifest.yaml");
     fs::write(&manifest_file, manifest_content).unwrap();
 
+    #[cfg_attr(not(unix), allow(unused_variables))]
     let result = ExternalManifest::load_from_file(&manifest_file);
     let _ = fs::remove_dir_all(&temp_dir);
 

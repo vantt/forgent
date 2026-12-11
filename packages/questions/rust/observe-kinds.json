@@ -16,7 +16,9 @@
     "fgos.question.via": { "type": "string" },
     "fgos.question.reason": { "type": "string" }
   },
-  "measures": {},
+  "measures": {
+    "fgos.question.wait_ms": { "unit": "ms", "aggs": ["sum", "max", "p50", "p90"] }
+  },
   "kinds": {
     "fgos.question.asked": {
       "subjects": ["question"],
@@ -47,7 +49,7 @@
         "fgos.question.by",
         "fgos.question.via"
       ],
-      "measures": []
+      "measures": ["fgos.question.wait_ms"]
     },
     "fgos.question.acked": {
       "subjects": ["question"],

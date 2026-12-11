@@ -7,6 +7,7 @@
 //! (production code wrote it).
 
 use std::io;
+#[cfg(unix)]
 use std::path::Path;
 use std::time::Duration;
 

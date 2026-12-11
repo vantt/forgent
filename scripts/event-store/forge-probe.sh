@@ -23,7 +23,7 @@ import { sandboxGit } from './scripts/lib/sandbox-git.mjs';
 import { loadNativeAddon } from './src/git/native.mjs';
 import { openStore } from './src/event-store/index.mjs';
 import { gitAddonDirectory } from './scripts/lib/git-addon-stage.mjs';
-import { resolveHostBin } from './src/util/host-bin.mjs';
+import { resolveHostBin } from './src/native/host-bin.mjs';
 import { execFileSync } from 'node:child_process';
 const P = process.argv[2];
 const git = sandboxGit(P);

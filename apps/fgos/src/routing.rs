@@ -10,6 +10,7 @@
 
 use crate::wiring;
 use fgos_host_runtime::cli_args::{parse_args, FlagScalar, FlagValue, ParsedArgs};
+#[cfg(any(unix, test))]
 use fgos_session_host::permissions;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -499,6 +500,7 @@ fn node_unknown_flag_text(
     )
 }
 
+#[cfg(any(unix, test))]
 /// A confined call of a verb the head request contract names (`packages/run-supervisor/contracts/head-request.v1.json`):
 /// the contract's verb and the args built from the call's flags.
 #[derive(Debug, Clone, PartialEq)]
@@ -507,9 +509,11 @@ pub struct ConfinedCall {
     pub args: serde_json::Value,
 }
 
+#[cfg(any(unix, test))]
 /// The most stdin bytes a confined `friction record --detail-stdin` reads.
 const MAX_DETAIL_INPUT_BYTES: u64 = 4096;
 
+#[cfg(any(unix, test))]
 fn detail_from_stdin<R: std::io::Read>(reader: &mut R) -> Result<String, String> {
     use std::io::Read;
     let mut bytes = Vec::new();
@@ -526,13 +530,17 @@ fn detail_from_stdin<R: std::io::Read>(reader: &mut R) -> Result<String, String>
         .map_err(|e| format!("bad-args: friction record: stdin detail is not UTF-8: {e}"))
 }
 
+#[cfg(any(unix, test))]
 /// The frame verbs of the argv window (`head-request.v1.json`): the caller's own words, decided by the permission
 /// table of the session-host crate in its supervisor, and the same words asked about without running them.
 const FGOS_FRAME: &str = "fgos";
+#[cfg(any(unix, test))]
 const CAN_I_FRAME: &str = "can-i";
+#[cfg(any(unix, test))]
 /// `fgos can-i <argv...>`: what the head's permission table says about an argv; answered by the supervisor.
 const CAN_I_SELECTOR: &str = "can-i";
 
+#[cfg(any(unix, test))]
 /// Takes the host's own global `--dir <path>` out of a window argv when `path` is the project the call is aimed at
 /// (the root found from `cwd`, or the main checkout root of it), as the installed `fgos` shell function appends it
 /// to every command. Any other `--dir` value stays in the argv, where the forwarder refuses it. A dropped `--dir`
@@ -566,6 +574,7 @@ fn drop_own_project_dir(argv: &mut Vec<String>, cwd: &std::path::Path) {
     }
 }
 
+#[cfg(any(unix, test))]
 /// One window frame: `{argv: [...]}` with the caller's words. `--json` is the window's own (the host verb always
 /// runs with it) and `questions list` is the host's `questions`; `friction record --detail-stdin` is read here
 /// because the host verb runs with no stdin.
@@ -618,6 +627,7 @@ fn window_call<R: std::io::Read>(
     Ok(ConfinedCall { verb: frame, args })
 }
 
+#[cfg(any(unix, test))]
 /// Refuses before sending a frame the socket would not take: the whole request (its type, an id of the longest length
 /// the server accepts, the verb and the args, with the stdin JSON-escaped inside) must fit the frame cap, which is
 /// smaller than the stdin that may be read.
@@ -635,9 +645,11 @@ fn refuse_over_frame_cap(frame: &str, args: &serde_json::Value) -> Result<(), St
     Ok(())
 }
 
+#[cfg(any(unix, test))]
 /// The most bytes a confined `backlog add` reads from its input.
 const MAX_BACKLOG_INPUT_BYTES: u64 = 64 * 1024;
 
+#[cfg(any(unix, test))]
 /// Reads the input `--input <file|->` names (a file of the caller's own filesystem, or stdin) and leaves `--input -`
 /// in `argv` in its place.
 fn backlog_input_in_cage<R: std::io::Read>(
@@ -690,6 +702,7 @@ fn backlog_input_in_cage<R: std::io::Read>(
     String::from_utf8(bytes).map_err(|e| refuse(format!("the input is not UTF-8: {e}")))
 }
 
+#[cfg(any(unix, test))]
 /// The frames of the head request contract whose args this client builds from a call's flags; a table row of
 /// policy `node` or `native` reaches the socket only when its prefix is one of them.
 const BUILT_FRAMES: &[&str] = &[
@@ -705,6 +718,7 @@ const BUILT_FRAMES: &[&str] = &[
     "metrics record",
 ];
 
+#[cfg(any(unix, test))]
 /// The flags each frame carries; any other flag of the host verb is refused by name, never dropped. `land` lists the
 /// three it refuses with its own text. A frame's positionals (a path, a plan, a persona) are not flags here: the
 /// host verb's same-named flag is refused.
@@ -740,6 +754,7 @@ fn frame_flags(verb: &str) -> &'static [&'static str] {
     }
 }
 
+#[cfg(any(unix, test))]
 /// The first flag of the call named `name`, written `--name` or `--name=value`.
 fn named_with_value(call: &Call, name: &str) -> bool {
     let with_value = format!("{name}=");
@@ -749,21 +764,25 @@ fn named_with_value(call: &Call, name: &str) -> bool {
         .any(|n| n == name || n.starts_with(&with_value))
 }
 
+#[cfg(any(unix, test))]
 /// The refusal of a flag a frame does not carry (the `flag_outside` door of every framed verb).
 fn not_forwarded(flag: &str) -> String {
     format!("flag-not-forwarded:--{flag}: this head request does not carry --{flag}")
 }
 
+#[cfg(any(unix, test))]
 /// Verbs that never run locally inside a head's cage even though no persona has a row for them: with a request
 /// socket they go to it in the window frame, where the server asks or denies them.
 const NEVER_LOCAL_VERBS: &[&str] = &["answer"];
 
+#[cfg(any(unix, test))]
 /// Where a confined worker's call goes: the doors a worker without a request socket keeps, as it always had them.
 enum WorkerDoor {
     Window,
     Frame(&'static str),
 }
 
+#[cfg(any(unix, test))]
 fn worker_door(selector: &str, sub: Option<&str>) -> Option<WorkerDoor> {
     Some(match (selector, sub) {
         ("session", Some("read" | "type")) | ("watcher", Some("tune")) | ("slots", _) => {
@@ -782,6 +801,7 @@ fn worker_door(selector: &str, sub: Option<&str>) -> Option<WorkerDoor> {
     })
 }
 
+#[cfg(any(unix, test))]
 /// The call as the head request contract reads it, or why the call cannot be one. `None`: the call is not of a
 /// verb the contract names, so it takes the route its selector has. This is the one confined rule of the host
 /// (PS-20). A head (`head_socket`: it has a request socket) sends an argv to that socket when the permission table
@@ -804,6 +824,7 @@ pub fn confined_head_call(
     }
 }
 
+#[cfg(any(unix, test))]
 pub(crate) fn confined_head_call_with_reader<R: std::io::Read>(
     cli_args: &[OsString],
     head_socket: bool,

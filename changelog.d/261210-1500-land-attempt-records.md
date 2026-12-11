@@ -1,0 +1,1 @@
+- Added: every `fgos land` call, landed or refused, now records one `fgos.land.attempt` (outcome or refusal code, duration, merge-slot hold, retries, and the plan it serves when its paths or branch name one). The `plan-land-time` definition sums them per plan and outcome, so time lost to refused lands is readable.

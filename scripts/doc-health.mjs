@@ -44,7 +44,7 @@ import { isMainModule } from './lib/is-main-module.mjs';
 import { listAnchors } from './list-doc-anchors.mjs';
 import { inspectRepo } from './lib/git-ports.mjs';
 import { clickable, relatedLinks, localDestination, headerBlock } from './lib/doc-links.mjs';
-import { invokeHost, resolveHostBin } from '../src/util/host-bin.mjs';
+import { invokeHost, resolveHostBin } from '../src/native/host-bin.mjs';
 import { conventionCheck } from '../src/convention/convention-client.mjs';
 
 const GOVERNANCE = 'docs/platform/governance.md';

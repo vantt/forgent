@@ -16,7 +16,7 @@ import {
   hashFile,
   releaseOutputDir,
 } from '../../scripts/build-rust-distribution.mjs';
-import { releaseBinaryPath } from '../../src/util/release-binary-path.mjs';
+import { releaseBinaryPath } from '../../src/setup/release-binary-path.mjs';
 
 import {
   generateCoverageFloorCases,
@@ -59,8 +59,8 @@ test('the staged legacy-node payload carries the YAML door, loads nothing but th
 
     const manifest = JSON.parse(fs.readFileSync(path.join(tempOut, 'manifest.json'), 'utf8'));
     const listed = new Set(manifest.files.map((f) => f.path));
-    const door = 'libexec/legacy-node/src/util/yaml.mjs';
-    assert.ok(listed.has(door), 'src/util/yaml.mjs must be listed in manifest files[] so verify covers it');
+    const door = 'libexec/legacy-node/src/config/yaml.mjs';
+    assert.ok(listed.has(door), 'src/config/yaml.mjs must be listed in manifest files[] so verify covers it');
     assert.deepEqual(
       [...fs.readFileSync(path.join(tempOut, door), 'utf8').matchAll(/^import .* from '([^']+)';$/gm)].map((m) => m[1]),
       ['node:util', '../native/door.mjs'],
@@ -79,7 +79,7 @@ test('the staged legacy-node payload carries the YAML door, loads nothing but th
     // Modules that read YAML must load and run from the staged tree alone, with no checkout around it: the parse goes
     // through the staged release's own addon.
     const probe = [
-      "const door = await import(process.argv[1] + '/src/util/yaml.mjs');",
+      "const door = await import(process.argv[1] + '/src/config/yaml.mjs');",
       "await import(process.argv[1] + '/src/workflow/loader.mjs');",
       "process.stdout.write(JSON.stringify(door.parseYaml('a: [1, 2]\\n')));",
     ].join('\n');

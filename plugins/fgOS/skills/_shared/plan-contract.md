@@ -24,7 +24,7 @@ phase table, that it checked these and what it found.
 Plans are project data: plain files in the repository, generic and self-describing, with
 no UI-specific or project-specific keys (D-ADR0079 (the portfolio is the project's truth; Work is a replaceable surface)). An engine runs from them with no UI;
 any UI layer reads them through its own adapter. The check reads frontmatter through
-the YAML door (`src/util/yaml.mjs`), never a private parser.
+the YAML door (`src/config/yaml.mjs`), never a private parser.
 
 ## 1. Location
 

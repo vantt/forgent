@@ -8,7 +8,7 @@ import { RunnerConfigError, runDirOf } from '../native/execution-door.mjs';
 import { acquireSync, createLockScope, lockHolders, probe, resolveLock } from '../holder-lock/index.mjs';
 import { createAdvanceHold, recoverWorkflowLedgerTail } from './store.mjs';
 import { drainCaseInbox } from './case-runtime.mjs';
-import { fgosDirFromRoot } from '../util/fgos-file-registry.mjs';
+import { fgosDirFromRoot } from '../convention/fgos-file-registry.mjs';
 
 export const PROGRESS_LINE_LIMIT = 300;
 // Set by the detached child that advances a case, so only it prints progress to its log.

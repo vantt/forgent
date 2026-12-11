@@ -25,17 +25,17 @@ use fgos_git::{
 use fgos_run_supervisor::route::{CatchUpRefusal, PublishRefusal, WritePublisher};
 use fgos_supervision::land::{
     catch_up, land, BacklogIndexFn, BacklogPort, Checkpoint, CheckpointFile, CheckpointPort,
-    CheckpointRefusal, CheckpointRequest, Gate, LandCommand, LandConfig, LandPorts, RefusedItem,
-    Regenerate, RenderedBlob, Settlement, ShellRunner,
+    CheckpointRefusal, CheckpointRequest, Gate, LandCommand, LandConfig, LandPorts, LandRefusal,
+    RefusedItem, Regenerate, RenderedBlob, Settlement, ShellRunner,
 };
 use fgos_supervision::pending::PendingFileStore;
 use fgos_work_item::model::event::Event;
 use fgos_work_item::model::transition::TransitionCtx;
 use fgos_work_item::model::view::View;
 use fgos_work_item::render::{
-    archive_moves, artifact_fields, blob_sha, classify, diff, item_fields, patch_front,
-    render_artifact, render_index, render_item_over, Change, CitingDiscussion, CitingPlan,
-    Classified, Field, Scope, Verdict,
+    archive_moves, artifact_fields, artifact_fields_of_text, blob_sha, classify, diff, item_fields,
+    item_fields_of_text, patch_front, render_artifact, render_index, render_item_over, Change,
+    CitingDiscussion, CitingPlan, Classified, Field, Fields, Scope, Verdict,
 };
 use fgos_work_item::{Caller, CallerInfo, ClaimHolder, ClaimRef, ItemLog};
 use serde_json::Value;
@@ -568,9 +568,10 @@ fn publish(root: &Path, path: &str, role: &str, writer: &str) -> Result<String, 
 
 /// A refused publication: the head-facing refusal, and the backlog items the index builder named with the rule
 /// each broke (empty when the refusal names none).
-struct PublishFailure {
-    refusal: PublishRefusal,
-    items: Vec<RefusedItem>,
+#[derive(Debug)]
+pub struct PublishFailure {
+    pub refusal: PublishRefusal,
+    pub items: Vec<RefusedItem>,
 }
 
 impl From<PublishRefusal> for PublishFailure {
@@ -583,7 +584,7 @@ impl From<PublishRefusal> for PublishFailure {
 }
 
 /// [`publish`] whose merge-slot and checkout waits are `wait_ms`.
-fn publish_within(
+pub fn publish_within(
     root: &Path,
     path: &str,
     role: &str,
@@ -649,22 +650,13 @@ fn publish_within(
 
 // ---- the portfolio checkpoint ----------------------------------------------------------------------------------
 
-/// The caller the checkpoint's store writes are attributed to: the commit's writer, as Identity resolves this process
-/// when it can, else the writer key alone.
+/// The caller the checkpoint's store writes are attributed to: the commit's writer.
 fn checkpoint_caller(writer: &str) -> ResolvedCaller {
-    ResolvedCaller(match portfolio::resolve_caller() {
-        Ok(who) => CallerInfo {
-            handle: who.handle,
-            roles: vec![who.persona],
-            machine: who.machine,
-            is_agent: who.is_agent,
-        },
-        Err(_) => CallerInfo {
-            handle: writer.to_owned(),
-            roles: Vec::new(),
-            machine: String::new(),
-            is_agent: true,
-        },
+    ResolvedCaller(CallerInfo {
+        handle: writer.to_owned(),
+        roles: Vec::new(),
+        machine: String::new(),
+        is_agent: true,
     })
 }
 
@@ -706,71 +698,7 @@ impl ClaimRef for NoClaims {
 // row files, and a plan turning done closes the items it cites as store events. The pure rules are the work-item
 // crate's (`classify`, `render_item_over`, `render_artifact`, `render_index`, `archive_moves`); this is their wiring.
 
-/// The last render of one store target: what the checkpoint wrote, the target's version and the store's position then.
-#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
-struct LastRender {
-    sha: String,
-    path: String,
-    text: String,
-    version: String,
-    position: u64,
-}
-
-/// The per-machine record of the last checkpoint render of every target, and of the both-sides questions asked.
-#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
-pub struct RenderLedger {
-    #[serde(default)]
-    renders: std::collections::BTreeMap<String, LastRender>,
-    #[serde(default)]
-    asked: std::collections::BTreeSet<String>,
-}
-
-const LEDGER_NAME: &str = "work-render.json";
-
-impl RenderLedger {
-    fn dir(main: &Path) -> PathBuf {
-        main.join(".fgos").join("cache")
-    }
-
-    /// The ledger of the main checkout `main`; a missing or unreadable one is empty (no baseline: nothing is imported
-    /// from a file whose last render is unknown, and the next render writes the store's values).
-    pub fn read(main: &Path) -> Self {
-        std::fs::read(Self::dir(main).join(LEDGER_NAME))
-            .ok()
-            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-            .unwrap_or_default()
-    }
-
-    fn save(&self, main: &Path) -> Result<(), String> {
-        let dir = Self::dir(main);
-        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-        let bytes = serde_json::to_vec(self).map_err(|e| e.to_string())?;
-        fgos_durable_file::replace_durably(&dir, LEDGER_NAME, &bytes)
-            .map(|_| ())
-            .map_err(|e| e.to_string())
-    }
-
-    /// Records what a published land rendered as the last render of each target.
-    pub fn record(main: &Path, rendered: &[RenderedBlob]) -> Result<(), String> {
-        if rendered.is_empty() {
-            return Ok(());
-        }
-        let mut ledger = Self::read(main);
-        for blob in rendered {
-            ledger.renders.insert(
-                blob.target.clone(),
-                LastRender {
-                    sha: blob.sha.clone(),
-                    path: blob.path.clone(),
-                    text: blob.text.clone(),
-                    version: blob.version.clone(),
-                    position: blob.position,
-                },
-            );
-        }
-        ledger.save(main)
-    }
-}
+pub use super::backlog_host::RenderLedger;
 
 /// A question for the owner about a field the store and a landed file both changed since the last render.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -889,18 +817,66 @@ fn with_reverted(text: &str, reverted: &[&Change]) -> String {
     )
 }
 
+fn topic_of_dir(dir: &str) -> &str {
+    match dir.strip_prefix("ds-") {
+        Some(rest) if rest.len() > 11 && rest.as_bytes()[10] == b'-' => &rest[11..],
+        _ => dir,
+    }
+}
+
+fn parse_discussion_q(reference: &str) -> Option<(&str, usize)> {
+    let rest = reference.strip_prefix("discussion:")?;
+    let (topic, q) = rest.split_once("#Q")?;
+    let n = q.parse::<usize>().ok()?;
+    Some((topic, n))
+}
+
+fn store_discussion_ordinals(main: &Path) -> std::collections::BTreeMap<String, usize> {
+    let mut ordinals = std::collections::BTreeMap::new();
+    let Ok(Some(log)) = super::identity_log::StoreLogDoor.open_store(
+        main,
+        "questions-reader",
+        fgos_questions::record::STREAM,
+    ) else {
+        return ordinals;
+    };
+    let Ok((envelopes, _)) = log.envelopes() else {
+        return ordinals;
+    };
+    let events: Vec<_> = envelopes
+        .into_iter()
+        .map(|e| fgos_questions::store::LoggedEvent {
+            event_type: e.event_type,
+            payload: e.payload,
+        })
+        .collect();
+    let fold = fgos_questions::store::fold(&events);
+    for question in fold.questions() {
+        if let Some((topic, n)) = parse_discussion_q(&question.asked.origin.value) {
+            ordinals
+                .entry(topic.to_owned())
+                .and_modify(|max| *max = (*max).max(n))
+                .or_insert(n);
+        }
+    }
+    ordinals
+}
+
 /// The ref an owner question about a file of this land is filed under: the land's own plan or discussion, in a form
 /// the question store accepts (`discussion:<dir>#Q<n>`, `plan:<dir>`). A land of items alone has none, and the
-/// checkpoint refuses it by name rather than invent one. `asked` is how many questions the ledger already holds, so
-/// `n` is the next ordinal.
-fn question_ref(committing: &[String], asked: usize) -> Option<String> {
+/// checkpoint refuses it by name rather than invent one. `next_discussion_ordinal` returns the discussion's own next
+/// question ordinal `n`.
+fn question_ref(
+    committing: &[String],
+    next_discussion_ordinal: &mut dyn FnMut(&str) -> usize,
+) -> Option<String> {
     for path in committing {
         let rest = path.strip_prefix("plans/").unwrap_or("");
         if let Some(dir) = rest
             .strip_prefix("discussions/")
             .and_then(|r| r.split('/').next())
         {
-            return Some(format!("discussion:{dir}#Q{}", asked + 1));
+            return Some(format!("discussion:{dir}#Q{}", next_discussion_ordinal(dir)));
         }
         if let Some(dir) = rest.strip_suffix("/plan.md") {
             return Some(format!("plan:{dir}"));
@@ -1008,64 +984,130 @@ pub fn checkpoint_load(
     };
     let mut deferred: Vec<Deferred> = Vec::new();
 
-    // 1. Reverse load: every portfolio file this land commits that differs from its last render.
+    // 1. Reverse load: every portfolio file this land commits (plus any store-known portfolio file on the target
+    // tip when unledgered or changed) that differs from its last render.
+    let mut candidates: Vec<(String, String)> = Vec::new();
+    let mut seen_paths: std::collections::BTreeSet<String> = Default::default();
+    for path in request.committing {
+        if !seen_paths.insert(path.clone()) {
+            continue;
+        }
+        if let Ok(text) = std::fs::read_to_string(request.root.join(path)) {
+            candidates.push((path.clone(), text));
+        }
+    }
+    let mut tip_candidates: Vec<String> = Vec::new();
+    if !view.items.is_empty() {
+        for dir in ITEM_DIRS {
+            if let Ok(listing) = std::fs::read_dir(request.root.join(dir)) {
+                for entry in listing.filter_map(|e| e.ok()) {
+                    let path = format!("{dir}{}", entry.file_name().to_string_lossy());
+                    if path.ends_with(".md") && !seen_paths.contains(&path) {
+                        tip_candidates.push(path);
+                    }
+                }
+            }
+        }
+    }
+    let mut known_artifacts: std::collections::BTreeSet<String> = Default::default();
+    for key in view.artifacts.keys() {
+        let address = key.split('#').next().unwrap_or(key);
+        if address.starts_with("plan:") || address.starts_with("discussion:") {
+            known_artifacts.insert(address.to_owned());
+        }
+    }
+    for address in known_artifacts {
+        if let Some(path) = artifact_path(request.root, &address) {
+            if !seen_paths.contains(&path) {
+                tip_candidates.push(path);
+            }
+        }
+    }
+    for path in tip_candidates {
+        if !seen_paths.insert(path.clone()) {
+            continue;
+        }
+        if let Some(tip_text) = (request.base)(&path)? {
+            candidates.push((path, tip_text));
+        }
+    }
+
     let mut refusals = Vec::new();
     let mut applies: Vec<(String, Scope, String, String, String, Vec<Classified>)> = Vec::new();
     let mut questions = Vec::new();
-    for path in request.committing {
-        let Ok(text) = std::fs::read_to_string(request.root.join(path)) else {
-            continue;
-        };
-        let Some((target, scope)) = target_of(path, &text) else {
+    for (path, text) in candidates {
+        let Some((target, scope)) = target_of(&path, &text) else {
             continue;
         };
         if scope == Scope::Item && !view.items.contains_key(&target) {
             continue;
         }
-        // The last render: this machine's record, else the file as the target tip holds it, which every clone shares.
-        let (last_text, last_sha, since, shared_baseline) = match ledger.renders.get(&target) {
-            Some(last) => (
-                last.text.clone(),
-                last.sha.clone(),
-                events
+        // The last render: this machine's record, else the store's own render over the target tip file (never the raw
+        // tip text itself, which would skip a hand edit already on the tip and let step 2 overwrite it).
+        let (last_text, since, tip_fields) = match ledger.renders.get(&target) {
+            Some(last) => {
+                if blob_sha(&text) == last.sha {
+                    continue;
+                }
+                (
+                    last.text.clone(),
+                    events
+                        .iter()
+                        .skip(usize::try_from(last.position).unwrap_or(usize::MAX))
+                        .map(|(_, e)| e.clone())
+                        .collect::<Vec<Event>>(),
+                    None,
+                )
+            }
+            None => {
+                let Some(tip_text) = (request.base)(&path)? else {
+                    continue;
+                };
+                let store_render = match scope {
+                    Scope::Item => render_item_over(&view, &target, &tip_text)
+                        .map_err(|e| from_record(&e))?
+                        .text,
+                    _ => render_artifact(&view, &target, &tip_text)
+                        .map_err(|e| from_record(&e))?,
+                };
+                if blob_sha(&text) == blob_sha(&store_render) {
+                    continue;
+                }
+                let tip_fields = fields_of_text(scope, &tip_text)
+                    .map_err(|e| checkpoint_refusal("invalid-field", format!("{path}: {}", e.0)))?;
+                // Without a local ledger entry, any event up through the target's last `Imported` was already part
+                // of that prior landed file; only store writes after it can conflict with a newer tip edit.
+                let after_import = events
                     .iter()
-                    .skip(usize::try_from(last.position).unwrap_or(usize::MAX))
+                    .rposition(|(_, e)| {
+                        e.target() == target && matches!(e, Event::Imported(_))
+                    })
+                    .map_or(0, |at| at + 1);
+                let since = events
+                    .iter()
+                    .skip(after_import)
                     .map(|(_, e)| e.clone())
-                    .collect::<Vec<Event>>(),
-                false,
-            ),
-            None => match (request.base)(path) {
-                Some(tip_text) => (tip_text.clone(), blob_sha(&tip_text), Vec::new(), true),
-                None => continue,
-            },
+                    .collect();
+                (store_render, since, Some(tip_fields))
+            }
         };
-        if blob_sha(&text) == last_sha {
-            continue;
-        }
         let changes = diff(scope, &last_text, &text)
             .map_err(|e| checkpoint_refusal("invalid-field", format!("{path}: {}", e.0)))?;
         let mut classified = classify(&view, door.registry, &target, &changes, &since, &ctx)
             .map_err(|e| from_record(&e))?;
-        if shared_baseline {
-            // No record of what the store changed since that render: a field whose store value is no longer the one
-            // the file started from is a both-sides change, never silently overwritten.
-            for c in &mut classified {
-                let now = c
-                    .change
-                    .now
-                    .as_ref()
-                    .map(Field::display)
-                    .unwrap_or_default();
-                let was = c
-                    .change
-                    .was
-                    .as_ref()
-                    .map(Field::display)
-                    .unwrap_or_default();
-                let stored = stored_value(&view, &target, scope, &c.change.field);
-                if c.verdict == Verdict::Import && stored != was && stored != now {
-                    c.verdict = Verdict::BothSides;
-                }
+        if let Some(tip_fields) = tip_fields {
+            // Without a ledger entry, a tip field that still holds an earlier stored value (not yet rendered onto the
+            // tip) is an unrendered store write, not a hand edit, unless the file in this commit changed it away from
+            // the tip.
+            if classified.iter().any(|c| c.verdict == Verdict::BothSides) {
+                let snapshots = prior_field_snapshots(&events, &target, scope);
+                classified.retain(|c| {
+                    !(c.verdict == Verdict::BothSides
+                        && c.change.now.as_ref() == tip_fields.get(&c.change.field)
+                        && snapshots
+                            .iter()
+                            .any(|snap| snap.get(&c.change.field) == c.change.now.as_ref()))
+                });
             }
         }
         for c in &classified {
@@ -1089,7 +1131,7 @@ pub fn checkpoint_load(
                 Verdict::Import => {}
             }
         }
-        applies.push((path.clone(), scope, target, last_text, text, classified));
+        applies.push((path, scope, target, last_text, text, classified));
     }
     if !refusals.is_empty() {
         return Err(checkpoint_refusal(
@@ -1098,6 +1140,19 @@ pub fn checkpoint_load(
         ));
     }
     // A both-sides field is asked about once (after the publish): under the land's own plan or discussion ref.
+    let store_ordinals = store_discussion_ordinals(env.main);
+    let mut in_this_load: std::collections::BTreeMap<String, usize> = Default::default();
+    let mut next_discussion_ordinal = |dir: &str| -> usize {
+        let store_max = store_ordinals
+            .get(dir)
+            .copied()
+            .unwrap_or(0)
+            .max(store_ordinals.get(topic_of_dir(dir)).copied().unwrap_or(0));
+        let ledger_max = ledger.discussion_asked.get(dir).copied().unwrap_or(0);
+        let in_load = in_this_load.entry(dir.to_owned()).or_insert(0);
+        *in_load += 1;
+        store_max.max(ledger_max) + *in_load
+    };
     for (path, mut question) in questions {
         let key = format!(
             "{}|{}|{}",
@@ -1107,7 +1162,7 @@ pub fn checkpoint_load(
             continue;
         }
         question.reference =
-            question_ref(request.committing, ledger.asked.len()).ok_or_else(|| {
+            question_ref(request.committing, &mut next_discussion_ordinal).ok_or_else(|| {
                 checkpoint_refusal(
                     "land-question-ref-missing",
                     format!(
@@ -1226,10 +1281,20 @@ pub fn checkpoint_load(
             }
         }
         // A pending file is the row's text only until a land has committed it: once the checkout holds the item, that
-        // file (the landed one) is what the store renders over, never the older pending bytes.
+        // file (the landed one) is what the store renders over, never the older pending bytes. `backlog add` writes
+        // prose-only pending files without frontmatter, so fall back to matching the file's `<id>-<slug>.md` name.
         for file in request.pending {
             if let Ok(text) = String::from_utf8(file.bytes.clone()) {
-                if let Some(id) = item_id_of(&text) {
+                let id = item_id_of(&text).or_else(|| {
+                    let name = portfolio::backlog_item_name(&file.path)?;
+                    view.items
+                        .keys()
+                        .find(|id| {
+                            name == format!("{id}.md") || name.starts_with(&format!("{id}-"))
+                        })
+                        .cloned()
+                });
+                if let Some(id) = id {
                     item_files
                         .entry(id)
                         .or_insert_with(|| (file.path.clone(), text));
@@ -1246,16 +1311,22 @@ pub fn checkpoint_load(
         // A pending row is always rendered from the store at this land: the store has moved on from the bytes the
         // pending file holds as often as not, and those bytes are never what a land commits.
         let pending_row = request.pending.iter().any(|f| &f.path == path);
-        let unchanged = ledger.renders.get(id).is_some_and(|l| l.version == version);
         let out = render_item_over(&view, id, text).map_err(|e| from_record(&e))?;
         item_texts.insert(id.clone(), (path.clone(), out.text.clone()));
-        if unchanged && !pending_row {
-            continue;
-        }
-        if out.text != *text || pending_row {
+        let unchanged = ledger
+            .renders
+            .get(id)
+            .is_some_and(|l| l.version == version && l.sha == blob_sha(&out.text));
+        let commits_diff = || -> Result<bool, CheckpointRefusal> {
+            Ok(request.committing.iter().any(|p| p == path)
+                && (request.base)(path)?.as_deref() != Some(out.text.as_str()))
+        };
+        if out.text != *text || pending_row || commits_diff()? {
             put(&mut files, path, Some(out.text.clone().into_bytes()));
         }
-        rendered.push(blob(id, path, &out.text, version));
+        if !unchanged || out.text != *text || pending_row {
+            rendered.push(blob(id, path, &out.text, version));
+        }
     }
     let paths: std::collections::BTreeMap<String, String> = item_files
         .iter()
@@ -1273,6 +1344,19 @@ pub fn checkpoint_load(
         rendered.retain(|b| b.target != mv.id);
         rendered.push(blob(&mv.id, &mv.to, text, version));
     }
+    // When a branch-land candidate already applied an archive move outside the slot, keep the deletion
+    // in `files` on the slotted re-check so `land` does not treat `mv.from` as a stale render.
+    for path in paths.values() {
+        if let Some(name) = path.strip_prefix("plans/backlog-archive/") {
+            let from = format!("plans/backlog/{name}");
+            if request.committing.iter().any(|p| p == &from)
+                && !request.root.join(&from).exists()
+                && (request.base)(&from)?.is_some()
+            {
+                put(&mut files, &from, None);
+            }
+        }
+    }
 
     let mut addresses: std::collections::BTreeSet<String> = Default::default();
     for key in view.artifacts.keys() {
@@ -1283,13 +1367,6 @@ pub fn checkpoint_load(
     }
     for address in addresses {
         let version = version_of(&view, &address);
-        if ledger
-            .renders
-            .get(&address)
-            .is_some_and(|l| l.version == version)
-        {
-            continue;
-        }
         let Some(path) = artifact_path(request.root, &address) else {
             continue;
         };
@@ -1297,10 +1374,20 @@ pub fn checkpoint_load(
             continue;
         };
         let out = render_artifact(&view, &address, &text).map_err(|e| from_record(&e))?;
-        if out != text {
+        let unchanged = ledger
+            .renders
+            .get(&address)
+            .is_some_and(|l| l.version == version && l.sha == blob_sha(&out));
+        let commits_diff = || -> Result<bool, CheckpointRefusal> {
+            Ok(request.committing.iter().any(|p| p == &path)
+                && (request.base)(&path)?.as_deref() != Some(out.as_str()))
+        };
+        if out != text || commits_diff()? {
             put(&mut files, &path, Some(out.clone().into_bytes()));
         }
-        rendered.push(blob(&address, &path, &out, version));
+        if !unchanged || out != text {
+            rendered.push(blob(&address, &path, &out, version));
+        }
     }
 
     if let Some(index) = checkpoint_index(&view, request.root, &index_paths) {
@@ -1360,13 +1447,20 @@ pub fn checkpoint_settle(
                 )
                 .map(|_| ())
                 .map_err(|e| format!("close {id}: {}", super::backlog_door::refusal_text(&e))),
-            Deferred::Ask { key, question } => (env.ask)(&question)
-                .map_err(|why| format!("question `{}`: {why}", question.headline))
-                .and_then(|()| {
-                    let mut ledger = RenderLedger::read(env.main);
-                    ledger.asked.insert(key);
-                    ledger.save(env.main)
-                }),
+            Deferred::Ask { key, question } => {
+                let reference = question.reference.clone();
+                (env.ask)(&question)
+                    .map_err(|why| format!("question `{}`: {why}", question.headline))
+                    .and_then(|()| {
+                        let mut ledger = RenderLedger::read(env.main);
+                        ledger.asked.insert(key);
+                        if let Some((dir, n)) = parse_discussion_q(&reference) {
+                            let entry = ledger.discussion_asked.entry(dir.to_owned()).or_insert(0);
+                            *entry = (*entry).max(n);
+                        }
+                        ledger.save(env.main)
+                    })
+            }
         };
         if let Err(why) = done {
             problems.push(why);
@@ -1387,14 +1481,25 @@ pub fn checkpoint_settle(
 
 /// The backlog port every land composition root passes to the land door (`fgos land --paths`, a branch land, a
 /// head's publish): the caller's index generator, the backlog id classifier and, when this clone keeps the work-item
-/// record, the portfolio checkpoint. A clone with no Event Store stream lands with no checkpoint, as it always did.
+/// record, the portfolio checkpoint. A clone with no repository keeps no checkpoint; any other open error refuses
+/// the land with its message.
 pub fn with_backlog_port<'a, T>(
     main: &Path,
     writer: &str,
     index: &'a BacklogIndexFn<'a>,
-    run: impl FnOnce(BacklogPort<'_>) -> T,
-) -> T {
-    let log = super::backlog_host::StoreItemLog::open(main, writer).ok();
+    run: impl FnOnce(BacklogPort<'_>) -> Result<T, LandRefusal>,
+) -> Result<T, LandRefusal> {
+    let log = super::backlog_host::StoreItemLog::open_if_present(main, writer).map_err(|why| {
+        LandRefusal {
+            code: "land-checkpoint-store-unreadable".to_owned(),
+            detail: super::backlog_door::refusal_text(&why),
+            gate_log: None,
+            retryable: false,
+            cleanup_note: None,
+            items: Vec::new(),
+            row_invalid: false,
+        }
+    })?;
     let caller = checkpoint_caller(writer);
     let registry = super::backlog_door::CompiledRegistry {
         root: main.to_path_buf(),
@@ -1415,7 +1520,11 @@ pub fn with_backlog_port<'a, T>(
     });
     let held =
         || super::backlog_host::hold_write(main).map_err(|e| checkpoint_refusal(&e.code, e.detail));
-    let pending = || pending_store.list().unwrap_or_default();
+    let pending = || {
+        pending_store
+            .list()
+            .map_err(|why| checkpoint_refusal("pending-file-unreadable", why))
+    };
     let load = |request: &CheckpointRequest<'_>| {
         let env = env.as_ref().expect("a port is built only with an env");
         let _guard = held()?;
@@ -1441,6 +1550,36 @@ pub fn with_backlog_port<'a, T>(
         index,
         checkpoint,
     })
+}
+
+fn fields_of_text(scope: Scope, text: &str) -> Result<Fields, fgos_work_item::render::ParseError> {
+    match scope {
+        Scope::Item => item_fields_of_text(text),
+        _ => artifact_fields_of_text(scope, text),
+    }
+}
+
+fn prior_field_snapshots(events: &[(u64, Event)], target: &str, scope: Scope) -> Vec<Fields> {
+    let prefix = format!("{target}#phase-");
+    let relevant: Vec<(u64, Event)> = events
+        .iter()
+        .filter(|(_, e)| {
+            e.target() == target || (scope == Scope::Plan && e.target().starts_with(&prefix))
+        })
+        .cloned()
+        .collect();
+    let mut snapshots = Vec::new();
+    for len in 1..relevant.len() {
+        let view = View::fold_converging(relevant[..len].to_vec());
+        let fields = match scope {
+            Scope::Item => view.items.get(target).map(item_fields),
+            _ => Some(artifact_fields(&view, target)),
+        };
+        if let Some(fields) = fields {
+            snapshots.push(fields);
+        }
+    }
+    snapshots
 }
 
 fn stored_value(view: &View, target: &str, scope: Scope, field: &str) -> String {

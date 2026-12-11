@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://fgos.invalid/agent-start-context/start-context.v1.json",
   "title": "compose StartContext v1",
-  "description": "The answer of compose: blocks in the order the agent receives them, the rule ids matched, the digest of the effective rule set used, the id of the per-start record, and the blocks left out with their reason.",
+  "description": "The answer of compose: blocks in the order the agent receives them, the rule ids matched, the digest of the effective rule set used, the id of the per-start record, and the blocks left out with their reason. A setup start (no persona, no sessionType) also answers outsideBlocks[]: the held outside units the setup projection writes into AGENTS.md as inline text or as one skill line, rendered here and nowhere else. The per-start summary of outside text (tool, inlineBytes, skillBytes, skippedBytes, unselectableBytes) is not a field of this contract: the start record is an Observe record and carries it as declared attributes.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -31,8 +31,8 @@
           },
           "source": {
             "type": "string",
-            "pattern": "^(rule|payload|contributor|persona):[a-z0-9][a-z0-9-]*$",
-            "description": "rule:<rule id>, payload:<payload kind>, contributor:<contributor id> or persona:<persona id>."
+            "pattern": "^((rule|payload|contributor|persona):[a-z0-9][a-z0-9-]*|outside:[a-z0-9][a-z0-9._-]*/[a-z0-9][a-z0-9._-]*)$",
+            "description": "rule:<rule id>, payload:<payload kind>, contributor:<contributor id>, persona:<persona id> or outside:<toolDir>/<unit> (a held outside unit, outside-unit.v1.json)."
           },
           "text": {
             "type": "string"
@@ -82,6 +82,45 @@
               "contributor-failed",
               "contributor-timeout"
             ]
+          }
+        }
+      }
+    },
+    "outsideBlocks": {
+      "type": "array",
+      "description": "Setup start only. One entry per held outside unit the projection places: load inline carries the held text, load skill carries the one skill line (format: '- <job> (held outside text of <tool>; read <heldPath> when it applies)'). A unit not placed has no entry. compose is the only place this format lives; the Node projection splices text as returned.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "source",
+          "load",
+          "text",
+          "bytes"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "source": {
+            "type": "string",
+            "pattern": "^outside:[a-z0-9][a-z0-9._-]*/[a-z0-9][a-z0-9._-]*$"
+          },
+          "load": {
+            "enum": [
+              "inline",
+              "skill"
+            ]
+          },
+          "text": {
+            "type": "string"
+          },
+          "bytes": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "UTF-8 byte length of text."
           }
         }
       }

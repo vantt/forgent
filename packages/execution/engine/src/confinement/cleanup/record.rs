@@ -5,6 +5,7 @@
 
 use super::error::CleanupError;
 use super::marker::{pretty, remove_empty_dispatch_parent, write_file_atomic};
+#[cfg(unix)]
 use super::resolve::current_uid;
 use serde_json::{json, Map, Value};
 use std::fs;

@@ -14,9 +14,9 @@ import { appendWorkflowEvent, readWorkflowEvents } from './store.mjs';
 import { gateOfStep, projectCase } from './case-projection.mjs';
 import { repairCaseBindings, unbindWorktree } from './case-bindings.mjs';
 import { installOnce, replaceDurably } from '../native/door.mjs';
-import { writeFrontmatter } from '../util/yaml.mjs';
+import { writeFrontmatter } from '../config/yaml.mjs';
 import { readAgentFileSync } from '../native/proof-helpers.mjs';
-import { fgosDirFromRoot } from '../util/fgos-file-registry.mjs';
+import { fgosDirFromRoot } from '../convention/fgos-file-registry.mjs';
 
 /** The id prefix of the Unit run a case gate makes; a gate has no unit record to resume. */
 export const GATE_RUN_PREFIX = 'gate-run-';

@@ -37,10 +37,10 @@
 
 import fs from 'node:fs';
 
-import { resolveWriterIdentity } from '../util/session-identity.mjs';
+import { resolveWriterIdentity } from '../identity/session-identity.mjs';
 import { resolveMainCheckoutRoot } from '../runner/paths.mjs';
-import { resolveFgosFile, FGOS_FILE, fgosDirFromRoot } from '../util/fgos-file-registry.mjs';
-import { appendFaultRecord } from '../util/capped-jsonl-log.mjs';
+import { resolveFgosFile, FGOS_FILE, fgosDirFromRoot } from '../convention/fgos-file-registry.mjs';
+import { appendFaultRecord } from './capped-jsonl-log.mjs';
 
 const FLAG_NAME = /^-{1,2}[A-Za-z][A-Za-z0-9-]{0,39}$/;
 
@@ -57,6 +57,37 @@ export function argvShape(argv, { sub } = {}) {
     if (FLAG_NAME.test(name)) return rest.length ? `${name}=<${rest.join('=').length}>` : name;
     return `<${text.length}>`;
   });
+}
+
+/**
+ * `message` with every appearance of a call token that `argvShape` changes replaced by that token's shape, longest
+ * token first (by UTF-8 bytes, as the Rust writer counts), so a flag value quoted in an error text keeps only its
+ * length. Cleaning against the argv, not the message's own words, also covers malformed tokens no word rule
+ * recognizes. A very short value also replaces unrelated matches of that text: that garbles the message but cannot
+ * leak, the side to err on. The Rust writer holds the same rule; both read `messageRedaction` of the vector file.
+ */
+export function redactMessage(message, argv, sub) {
+  if (typeof message !== 'string' || !Array.isArray(argv)) return message;
+  const shapes = argvShape(argv, { sub });
+  const swaps = argv
+    .map((token, i) => [token, shapes[i]])
+    .slice(1)
+    .filter(([token, shape]) => typeof token === 'string' && token !== '' && token !== shape)
+    .sort((a, b) => Buffer.byteLength(b[0]) - Buffer.byteLength(a[0]));
+  let out = '';
+  for (let i = 0; i < message.length;) {
+    const swap = swaps.find(([token]) => message.startsWith(token, i));
+    if (swap) {
+      out += swap[1];
+      i += swap[0].length;
+    } else {
+      const cp = message.codePointAt(i);
+      const ch = String.fromCodePoint(cp);
+      out += ch;
+      i += ch.length;
+    }
+  }
+  return out;
 }
 
 /**
@@ -103,7 +134,7 @@ export function recordInvocationFault({ fgosDir, cwd, verb, sub, faultClass, mes
       ts: new Date().toISOString(),
       faultClass,
       verb: verb ?? null,
-      message,
+      message: redactMessage(message, argv, sub),
       cwd,
       argv: argvShape(argv, { sub }),
       writer,

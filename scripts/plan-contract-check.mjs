@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // plan-contract-check.mjs -- the mechanical check of the plan contract
 // (core/skills/_shared/plan-contract.md). It reads plan frontmatter only through the
-// YAML door (src/util/yaml.mjs) and never edits a plan. Footprint overlap, order and cycles are judged by one
+// YAML door (src/config/yaml.mjs) and never edits a plan. Footprint overlap, order and cycles are judged by one
 // door, the host's `fgos resource-check` (a plan's phases with `--plan`, every plan with `--portfolio`): a
 // blocking finding is an error, an overlap between active plans stays a warning. No host, no judgement: the
 // check fails by name and never falls back to a rule of its own.
@@ -15,12 +15,12 @@
 // Exit codes: 0 clean, 1 contract error, 2 usage or unreadable input.
 import fs from 'node:fs';
 import path from 'node:path';
-import { cutFrontmatter, readFrontmatter } from '../src/util/yaml.mjs';
+import { cutFrontmatter, readFrontmatter } from '../src/config/yaml.mjs';
 import { isMainModule } from './lib/is-main-module.mjs';
 import { ensureAddonForScript } from './lib/git-addon-stage.mjs';
 import { PLAN_SECTIONS, acceptanceCriteriaLines, hasSection, readUnattendedRun } from '../src/portfolio/plan-sections.mjs';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { invokeHost, resolveHostBin } from '../src/util/host-bin.mjs';
+import { invokeHost, resolveHostBin } from '../src/native/host-bin.mjs';
 
 // The YAML door and the write-scope package both answer through the native addon; a checkout stages its own.
 ensureAddonForScript();

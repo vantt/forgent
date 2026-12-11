@@ -309,6 +309,15 @@ fn main() {
                 .collect();
             std::process::exit(wiring::context_engine::main(&rest));
         }
+        // `outside-text <op> --protocol 1`: the outside instruction text of a project, scanned, held and cut (see
+        // `wiring::outside_text`).
+        if args.get(2).is_some_and(|a| a == "outside-text") {
+            let rest: Vec<String> = args[3..]
+                .iter()
+                .map(|a| a.to_string_lossy().into_owned())
+                .collect();
+            std::process::exit(wiring::outside_text::main(&rest));
+        }
         // The run supervisor's routes: supervise, gate, adopt, attempt-step, head-request.
         let rest: Vec<String> = args[2..]
             .iter()
@@ -568,7 +577,7 @@ fn main() {
             wiring::portfolio::BacklogProvider::for_descriptor(
                 descriptor,
                 wiring::portfolio::BacklogAddEnv {
-                    hold: Arc::new(|root| wiring::backlog_host::hold_write(root)),
+                    hold: Arc::new(wiring::backlog_host::hold_write),
                     record: Arc::new(|root, row, caller| {
                         wiring::backlog_host::record_row(root, active_payload_root, row, caller)
                     }),

@@ -8,9 +8,9 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { readFrontmatter } from '../util/yaml.mjs';
+import { readFrontmatter } from '../config/yaml.mjs';
 import { createGitInspect, gitPortOptions, readRepoFacts } from '../git/inspect.mjs';
-import { fgosDirFromRoot } from '../util/fgos-file-registry.mjs';
+import { fgosDirFromRoot } from '../convention/fgos-file-registry.mjs';
 
 const VOCABULARY = JSON.parse(fs.readFileSync(new URL('../../packages/supervision/contracts/plan-vocabulary.v1.json', import.meta.url), 'utf8'));
 const PROJECT_PREFIX = VOCABULARY.headName.projectPrefix;

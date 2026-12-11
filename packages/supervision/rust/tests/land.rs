@@ -5006,10 +5006,12 @@ mod checkpoint {
     /// What the stand-in checkpoint's settle saw: the writer, the pending files carried and the deferred writes.
     type Settled = RefCell<Vec<(String, Vec<PendingFile>, Vec<String>)>>;
 
+    type PendingFn<'a> = dyn Fn() -> Result<Vec<PendingFile>, CheckpointRefusal> + 'a;
+
     fn land_settling(
         f: &Fixture,
         command: &LandCommand,
-        pending: &dyn Fn() -> Vec<PendingFile>,
+        pending: &PendingFn<'_>,
         load: &LoadFn<'_>,
         settled: &Settled,
         settle_error: Option<&str>,
@@ -5044,7 +5046,7 @@ mod checkpoint {
         pending: &[PendingFile],
         load: &LoadFn<'_>,
     ) -> Result<LandOutcome, LandRefusal> {
-        let list = || pending.to_vec();
+        let list = || Ok(pending.to_vec());
         land_settling(f, command, &list, load, &RefCell::default(), None)
     }
 
@@ -5062,7 +5064,7 @@ mod checkpoint {
                 ..Checkpoint::default()
             })
         };
-        let list = || vec![row.clone()];
+        let list = || Ok(vec![row.clone()]);
         // A land the gate refuses has no outcome and settles nothing: no deferred store write is replayed.
         let settled = Settled::default();
         fs::write(f.main.join(PLAN_PATH), plan_with_sources("running", &CITED)).unwrap();
@@ -5098,17 +5100,42 @@ mod checkpoint {
             "a refused land settles nothing"
         );
 
-        // A published land settles once, with what it carried and deferred; a failing settle is its warning.
+        // A published land settles once while still holding the merge slot; a failing settle is its warning.
         let settled = Settled::default();
-        let out = land_settling(
-            &f,
+        let slot_held_in_settle = RefCell::new(false);
+        let trunk_ref = fgos_git::RefName::parse("refs/heads/trunk").unwrap();
+        let settle_checking_slot = |s: &Settlement<'_>| {
+            let busy = f.env.driver.acquire_merge_slot(&f.env.repo, &trunk_ref, 0).is_err();
+            *slot_held_in_settle.borrow_mut() = busy;
+            settled.borrow_mut().push((
+                s.writer.to_owned(),
+                s.files.to_vec(),
+                s.after_publish.to_vec(),
+            ));
+            Err("render record not written".to_owned())
+        };
+        let next = || format!("ckpt-{}", f.ids.fetch_add(1, Ordering::Relaxed));
+        let mut slot_port = ports(&f.env, &next, 30_000);
+        slot_port.backlog_index = Some(BacklogPort {
+            classify: &classify,
+            index: &fixture_index,
+            checkpoint: Some(CheckpointPort {
+                pending: &list,
+                load: &load,
+                close_items: &close,
+                settle: &settle_checking_slot,
+            }),
+        });
+        let out = land(
             &lead_paths(&[PLAN_PATH]),
-            &list,
-            &load,
-            &settled,
-            Some("render record not written"),
+            &config(vec![gate("true")]),
+            &slot_port,
         )
         .unwrap();
+        assert!(
+            *slot_held_in_settle.borrow(),
+            "paths land must settle before releasing the merge slot"
+        );
         assert_eq!(
             settled.borrow().as_slice(),
             [(
@@ -5121,6 +5148,37 @@ mod checkpoint {
             out.checkpoint_warning.as_deref(),
             Some("render record not written")
         );
+
+        // A branch land settles once after publishing too.
+        f.topic("topic-slot", &[("note.txt", "hi\n")]);
+        let branch_settled = Settled::default();
+        let branch_settle = |s: &Settlement<'_>| {
+            branch_settled.borrow_mut().push((
+                s.writer.to_owned(),
+                s.files.to_vec(),
+                s.after_publish.to_vec(),
+            ));
+            Ok(())
+        };
+        let next = || format!("ckpt-{}", f.ids.fetch_add(1, Ordering::Relaxed));
+        let mut branch_port = ports(&f.env, &next, 30_000);
+        branch_port.backlog_index = Some(BacklogPort {
+            classify: &classify,
+            index: &fixture_index,
+            checkpoint: Some(CheckpointPort {
+                pending: &list,
+                load: &load,
+                close_items: &close,
+                settle: &branch_settle,
+            }),
+        });
+        land(
+            &branch("topic-slot"),
+            &config(vec![gate("true")]),
+            &branch_port,
+        )
+        .unwrap();
+        assert_eq!(branch_settled.borrow().len(), 1, "branch land settled once");
     }
 
     #[test]
@@ -5400,5 +5458,112 @@ mod checkpoint {
             committed(&f, &row.path).as_bytes(),
             row.bytes.trim_ascii_end()
         );
+    }
+
+    #[test]
+    fn a_branch_land_never_commits_a_stale_outside_slot_render_or_raw_pending_row() {
+        let f = Fixture::new();
+        running_plan_with_items(&f);
+        // `trunk` already holds v2 of ITEM_A (from land B).
+        let v1 = item_text(ID_A, "proposed");
+        let v2 = item_text(ID_A, "parked");
+        fs::write(f.main.join(ITEM_A), &v2).unwrap();
+        let nothing = |_: &CheckpointRequest<'_>| Ok(Checkpoint::default());
+        land_through(&f, &paths(&[ITEM_A]), &[], &nothing).unwrap();
+        assert_eq!(committed(&f, ITEM_A), v2.trim_end());
+
+        // Branch A edits a plan file (portfolio-touching branch land).
+        f.topic("topic-stale", &[(PLAN_PATH, &plan_with_sources("draft", &CITED))]);
+        let pending_row = PendingFile {
+            path: "plans/backlog/p-9999999999-stale.md".into(),
+            bytes: item_text("p-9999999999", "proposed").into_bytes(),
+        };
+        // Call 1 (outside slot): returns v1 for ITEM_A and sees `pending_row`.
+        // Call 2 (under slot, after land B settled): pending is empty and checkpoint skips ITEM_A
+        // (simulating `unchanged && !pending_row`). Neither v1 nor raw `pending_row` may reach trunk.
+        let calls = RefCell::new(0u32);
+        let pending = || {
+            if *calls.borrow() == 0 {
+                Ok(vec![pending_row.clone()])
+            } else {
+                Ok(Vec::new())
+            }
+        };
+        let load = |_: &CheckpointRequest<'_>| {
+            let mut n = calls.borrow_mut();
+            *n += 1;
+            if *n == 1 {
+                Ok(Checkpoint {
+                    files: vec![CheckpointFile {
+                        path: ITEM_A.into(),
+                        bytes: Some(v1.clone().into_bytes()),
+                    }],
+                    rendered: vec![blob(ID_A, ITEM_A, &v1)],
+                    after_publish: Vec::new(),
+                })
+            } else {
+                Ok(Checkpoint::default())
+            }
+        };
+        land_settling(
+            &f,
+            &branch("topic-stale"),
+            &pending,
+            &load,
+            &Settled::default(),
+            None,
+        )
+        .unwrap();
+        assert_eq!(
+            committed(&f, ITEM_A),
+            v2.trim_end(),
+            "stale outside-slot render must not revert target tip"
+        );
+        assert_eq!(
+            git(&f.main, &["ls-files", &pending_row.path]).trim(),
+            "",
+            "stale outside-slot raw pending row must not reach trunk"
+        );
+    }
+
+    #[test]
+    fn land_refuses_when_pending_or_base_blob_read_fails() {
+        let f = Fixture::new();
+        running_plan_with_items(&f);
+        fs::write(f.main.join(PLAN_PATH), plan_with_sources("running", &CITED)).unwrap();
+        let pending_err = || {
+            Err(CheckpointRefusal {
+                code: "pending-file-unreadable".into(),
+                detail: "permission denied".into(),
+            })
+        };
+        let load = |_: &CheckpointRequest<'_>| Ok(Checkpoint::default());
+        let refused = land_settling(
+            &f,
+            &lead_paths(&[PLAN_PATH]),
+            &pending_err,
+            &load,
+            &Settled::default(),
+            None,
+        )
+        .unwrap_err();
+        assert_eq!(refused.code, "pending-file-unreadable", "{refused}");
+        assert!(refused.detail.contains("permission denied"), "{refused}");
+
+        // `base` reading a non-UTF-8 portfolio blob at the target tip refuses instead of returning None.
+        let non_utf8_path = "plans/demo/notes.md";
+        fs::create_dir_all(f.main.join("plans/demo")).unwrap();
+        fs::write(f.main.join(non_utf8_path), b"---\nstatus: draft\n---\n\xff\xfe\n").unwrap();
+        git(&f.main, &["add", non_utf8_path]);
+        git(&f.main, &["commit", "-qm", "non-utf8 tip blob"]);
+        git(&f.main, &["push", "-q", "origin", "trunk"]);
+        fs::write(f.main.join(PLAN_PATH), plan_with_sources("running", &CITED)).unwrap();
+        let load_reads_base = |req: &CheckpointRequest<'_>| {
+            (req.base)(non_utf8_path)?;
+            Ok(Checkpoint::default())
+        };
+        let refused = land_through(&f, &lead_paths(&[PLAN_PATH]), &[], &load_reads_base).unwrap_err();
+        assert_eq!(refused.code, "invalid-field", "{refused}");
+        assert!(refused.detail.contains("not UTF-8"), "{refused}");
     }
 }

@@ -8,7 +8,7 @@ import path from 'node:path';
 import { branchNameFor, checkoutPathForBranch } from './worktree.mjs';
 import { STALE_DOING_DEFAULTS } from '../state/graph-metrics.mjs';
 import { createGitInspect, gitPortOptions } from '../git/inspect.mjs';
-import { inspectEntries, inspectPath } from '../util/git-paths.mjs';
+import { inspectEntries, inspectPath } from '../git/git-paths.mjs';
 
 /**
  * D4: `max(last commit time on the claim's fgw/<id> branch, newest mtime

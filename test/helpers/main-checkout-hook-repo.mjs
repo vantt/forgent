@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { resolveActiveHostBin } from '../../src/util/host-bin-path.mjs';
+import { resolveActiveHostBin } from '../../src/native/host-bin-path.mjs';
 import { activateGitFixture } from './git-fixture.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');

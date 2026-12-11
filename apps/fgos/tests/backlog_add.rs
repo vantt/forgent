@@ -134,7 +134,7 @@ impl Scene {
             project,
             remote,
             env: BacklogAddEnv {
-                hold: Arc::new(|root| backlog_host::hold_write(root)),
+                hold: Arc::new(backlog_host::hold_write),
                 record: Arc::new(|root, row, caller| {
                     backlog_host::record_row(root, shipped_payload, row, caller)
                 }),
@@ -696,8 +696,15 @@ fn a_persona_the_environment_names_counts_only_when_a_held_head_role_spells_it()
         portfolio::held_persona(Some("secretary"), &[&shaper]).is_err(),
         "a persona no held role spells is not taken from the environment"
     );
-    assert!(portfolio::held_persona(None, &[]).is_err());
-    assert!(portfolio::held_persona(Some("secretary"), &[]).is_err());
+    assert_eq!(
+        portfolio::held_persona(None, &[]).unwrap(),
+        "agent",
+        "an agent that holds no head role still opens a row, as `agent`"
+    );
+    assert!(
+        portfolio::held_persona(Some("secretary"), &[]).is_err(),
+        "no head role means no head persona can be claimed from the environment"
+    );
 }
 
 #[test]

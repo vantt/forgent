@@ -1,0 +1,93 @@
+{
+  "description": "A setup start over a set of two outside rules: the standing one (always-on, empty when, no tool dependency, load inline) comes back as inline text and the how-to one (load skill) as one skill line, both in outsideBlocks[] and neither in blocks[]. Not run by the golden vector loop (it reads only vectors/ and vectors/refusals/); the composer phase wires it.",
+  "ruleSet": {
+    "schemaVersion": 1,
+    "whenKeysVersion": 2,
+    "digest": "ef460cf69c9e9287d486cf25586ad79f1c8a09f66b609ff92b1e5c087783f00b",
+    "rules": [
+      {
+        "id": "outside:exampletool/exampletool",
+        "owner": "outside",
+        "kind": "preference",
+        "scope": "repo",
+        "specificity": 0,
+        "title": "exampletool",
+        "body": "# Example outside unit\n\nRun the example tool before editing.\n",
+        "sources": [
+          ".fgos/instructions/outside/exampletool/exampletool.md"
+        ],
+        "when": {
+          "workType": [
+            "feature"
+          ]
+        },
+        "origin": {
+          "tool": "exampletool",
+          "version": "1.2.0",
+          "digest": "02bf4b3094c7ffcab4a4b5b6c8f68fa08557b5c74ef2e76eecad2ba5e05cf12c",
+          "load": "skill",
+          "job": "Tells an agent to run the example tool before it edits code.",
+          "heldPath": ".fgos/instructions/outside/exampletool/exampletool.md",
+          "kind": "how-to",
+          "requiresTool": "exampletool"
+        }
+      },
+      {
+        "id": "outside:exampletool/standing",
+        "owner": "outside",
+        "kind": "preference",
+        "scope": "repo",
+        "specificity": 0,
+        "title": "standing",
+        "body": "# Standing example\n\nOne rule every agent follows.\n",
+        "sources": [
+          ".fgos/instructions/outside/exampletool/standing.md"
+        ],
+        "when": {},
+        "origin": {
+          "tool": "exampletool",
+          "version": "1.2.0",
+          "digest": "2515d1f61071c94f7273aa2f8d28fe1624c828415a2240d6a9d1dfa85514df4d",
+          "load": "inline",
+          "job": "States the one rule every agent follows.",
+          "heldPath": ".fgos/instructions/outside/exampletool/standing.md",
+          "kind": "always-on"
+        }
+      }
+    ]
+  },
+  "liveValues": {
+    "project": [
+      "forgent"
+    ]
+  },
+  "request": {
+    "facts": {
+      "project": "forgent"
+    },
+    "payloads": [],
+    "delivery": "agent-file"
+  },
+  "expect": {
+    "matched": [],
+    "blockSources": [],
+    "dropped": [],
+    "ruleSetDigest": "ef460cf69c9e9287d486cf25586ad79f1c8a09f66b609ff92b1e5c087783f00b",
+    "outsideBlocks": [
+      {
+        "id": "outside:exampletool/exampletool",
+        "source": "outside:exampletool/exampletool",
+        "load": "skill",
+        "text": "- Tells an agent to run the example tool before it edits code. (held outside text of exampletool; read .fgos/instructions/outside/exampletool/exampletool.md when it applies)\n",
+        "bytes": 174
+      },
+      {
+        "id": "outside:exampletool/standing",
+        "source": "outside:exampletool/standing",
+        "load": "inline",
+        "text": "# Standing example\n\nOne rule every agent follows.\n",
+        "bytes": 50
+      }
+    ]
+  }
+}

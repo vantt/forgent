@@ -8,7 +8,7 @@ import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 
 import { resolveRepoRoot, resolveInvocationRoot, resolveMainCheckoutRoot, resolveLogsDir, resolveSkillRoot } from '../../src/runner/paths.mjs';
-import { fgosDirFromRoot } from '../../src/util/fgos-file-registry.mjs';
+import { fgosDirFromRoot } from '../../src/convention/fgos-file-registry.mjs';
 
 function mkTempDir(prefix) {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));

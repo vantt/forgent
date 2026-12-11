@@ -15,6 +15,30 @@ pub struct Rule {
     pub body: String,
     /// Fact key to allowed values (any-of); every key must match; empty means always.
     pub when: BTreeMap<String, Vec<String>>,
+    /// Set on a held outside unit (text another tool wrote), absent on an fgOS rule.
+    pub origin: Option<RuleOrigin>,
+}
+
+/// How a held outside unit's label asks to be placed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OutsideLoad {
+    Inline,
+    Skill,
+    /// A clash unit: placed only for a hand-opened start with no persona.
+    Off,
+}
+
+/// Where a held outside unit came from and how its label asks to be placed (`origin` of effective-rules.v1.json).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RuleOrigin {
+    pub tool: String,
+    pub version: Option<String>,
+    pub digest: String,
+    pub load: OutsideLoad,
+    pub job: String,
+    pub held_path: String,
+    /// The tool the unit depends on; the unit is placed only while `ToolPresence` finds it.
+    pub requires_tool: Option<String>,
 }
 
 /// ACE's effective rule set, already verified (digest and versions) by ACE's reader.
@@ -37,6 +61,27 @@ pub trait FactRegistry {
     fn value_type(&self, key: &str) -> Option<ValueType>;
     /// The values the key's source allows now; None when any non-empty value is allowed.
     fn allowed(&self, key: &str) -> Option<Vec<String>>;
+}
+
+/// Whether the tool a held unit depends on is present for the agent being started. The crate does no I/O: the host
+/// answers from the adapter data (`outside-tools.v1`), and a tool it does not know is present.
+pub trait ToolPresence {
+    fn present(&self, tool: &str) -> bool;
+}
+
+/// A held unit's twin in a source ASC cannot select from (a file in an ancestor or global folder a CLI also reads).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Twin {
+    pub tool: String,
+    pub unit: String,
+    /// The digest after the tool's equivalent rewrites.
+    pub digest: String,
+}
+
+/// The outside units the CLI reads from sources ASC cannot select from.
+pub trait UnselectableSources {
+    /// The twins read by `agent_cli`; with no agent CLI (a setup start), the union over every CLI.
+    fn twins(&self, agent_cli: Option<&str>) -> Vec<Twin>;
 }
 
 /// Where the per-start record goes (Observe's record door in production).
@@ -123,4 +168,8 @@ pub struct Ports<'a> {
     pub contributors: Vec<(ContributorRow, &'a dyn Contributor)>,
     /// The byte budget of the request's delivery; None for no budget.
     pub budget_bytes: Option<usize>,
+    /// Which tools are present; None means every tool is.
+    pub tools: Option<&'a dyn ToolPresence>,
+    /// The twins read from unselectable sources; None means there are none.
+    pub twins: Option<&'a dyn UnselectableSources>,
 }

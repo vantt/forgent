@@ -33,8 +33,8 @@ import path from 'node:path';
 import { RIGOR_VALUES } from '../src/runner/rigor.mjs';
 import { isMainModule } from './lib/is-main-module.mjs';
 import { ensureAddonForScript } from './lib/git-addon-stage.mjs';
-import { parseYaml } from '../src/util/yaml.mjs';
-import { composeStart, startText } from '../src/util/start-context.mjs';
+import { parseYaml } from '../src/config/yaml.mjs';
+import { composeStart, startText } from '../src/session-host/start-context.mjs';
 import { scanAgentTiers } from '../src/runner/agent-definitions.mjs';
 import { identifierProblem } from '../src/convention/identifier-rules.mjs';
 
@@ -43,7 +43,7 @@ const TARGET_DIR = path.join(REPO_ROOT, '.claude', 'agents');
 
 const FORBIDDEN_PLATFORM_NAMES = ['claude', 'codex', 'anthropic'];
 
-const REQUIRED_FIELDS = ['name', 'version', 'description', 'role', 'persona', 'decision_boundary', 'rigor', 'tool-scope'];
+const REQUIRED_FIELDS = ['name', 'version', 'description', 'summary', 'persona', 'decision_boundary', 'rigor', 'tool-scope'];
 
 export class AgentDefinitionError extends Error {}
 
@@ -119,7 +119,7 @@ export function checkAgentDefinition(name, sourceYamlText, sourcePath = `agents/
   if (def.name !== name) throw new AgentDefinitionError(`${sourcePath}: declares name ${JSON.stringify(def.name)} but its file stem is "${name}".`);
   const boundary = def.decision_boundary;
   const spliced = [
-    ['description', def.description], ['role', def.role], ['persona.voice', def.persona.voice],
+    ['description', def.description], ['summary', def.summary], ['persona.voice', def.persona.voice],
     ['persona.style', def.persona.style], ['persona.archetype', def.persona.archetype],
     ...def['tool-scope'].map((t) => ['tool-scope', t]), ...(def.skills ?? []).map((t) => ['skills', t]),
     ...boundary.can_decide.map((t) => ['decision_boundary.can_decide', t]),

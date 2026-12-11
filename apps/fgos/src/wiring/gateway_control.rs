@@ -924,7 +924,9 @@ impl OperationProvider for GatewayProvider {
 mod tests {
     use super::*;
     use std::cell::RefCell;
-    use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
+    #[cfg(unix)]
+    use std::sync::atomic::AtomicUsize;
+    use std::sync::atomic::{AtomicU32, Ordering};
 
     /// A scratch root removed when it goes out of scope, passed or failed, so a test leaves no tree behind.
     struct Scratch(PathBuf);
@@ -1671,6 +1673,7 @@ mod tests {
         record
     }
 
+    #[cfg(unix)]
     fn live_entry(child: &Throwaway, port: u64) -> Value {
         json!({"pid": child.pid, "record": child.record(), "port": port, "startedAt": "2026-01-01T00:00:00.000Z", "logPath": "/dev/null"})
     }
@@ -1682,6 +1685,7 @@ mod tests {
         std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
 
+    #[cfg(unix)]
     /// A real, orphaned, long-lived process (never this test's own child, as a gateway never is the child of
     /// the `stop` that signals it); killed when dropped.
     struct Throwaway {
@@ -1689,6 +1693,7 @@ mod tests {
         _reaper: Reaper,
     }
 
+    #[cfg(unix)]
     impl Throwaway {
         fn record(&self) -> Value {
             match facts::observe(ProcId(self.pid)) {
@@ -1702,15 +1707,18 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     /// Kills the process when dropped, by the identity it had when this was made, so a reused pid is never hit.
     struct Reaper(Option<ProcTuple>);
 
+    #[cfg(unix)]
     impl Reaper {
         fn new(pid: u32) -> Self {
             Self(facts::identity_of(ProcId(pid)))
         }
     }
 
+    #[cfg(unix)]
     impl Drop for Reaper {
         fn drop(&mut self) {
             if let Some(tuple) = &self.0 {

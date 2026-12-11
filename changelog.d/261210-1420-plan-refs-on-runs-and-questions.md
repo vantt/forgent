@@ -1,0 +1,2 @@
+- Added: owner questions now carry the plan their own `ref` names as a `plan` ref (on the ask, the ack and the cancel), and an answered question records how long the owner took as `fgos.question.wait_ms`; the new `plan-owner-wait` definition sums that per plan.
+- Changed: a lead's `fgos run` that writes into the footprint is now tagged with the lead's own plan (`--plan`), so its run records group by plan without the lead passing the flag; an explicit `--plan` is kept.

@@ -15,7 +15,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
 use std::io::{self, Read};
 use std::os::unix::net::{UnixListener, UnixStream};
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -36,14 +36,13 @@ use fgos_durable_file::{open_dir_beneath, BeneathError, BeneathRefusal, Dir};
 
 use crate::attempt_step::exec_payload;
 use crate::go_channel::{peer_pid, peer_uid, write_frame, MAX_FRAME_BYTES};
+pub use crate::head_request_names::{
+    HEAD_CWD_ENV, HEAD_ROLE_ENV, MAX_ID_LEN, RELEASE_CARGO_TARGET,
+};
 use crate::route::{refuse, Flags};
 
 /// The Node payload entry the route child runs.
 pub(crate) const ENTRY: &str = "src/session-host/head-request.mjs";
-/// The one Cargo target every release check builds into, under the main checkout next to the land door's target.
-/// Release checks run one at a time (`release.gate.ceiling` 1) and nothing else writes here, so a check's doc-tests
-/// never see a crate's rlib rewritten by another build.
-pub const RELEASE_CARGO_TARGET: &str = ".fgos/runtime/release/cargo-target";
 
 /// How long one request may run before its child is killed (the head's own launch waits up to 45 s).
 pub const VERB_TIMEOUT: Duration = Duration::from_millis(60_000);
@@ -62,8 +61,6 @@ const READ_DEADLINE: Duration = Duration::from_secs(5);
 const MAX_CONNECTIONS: usize = 8;
 /// Most of the route child's stdout that is kept; the contract says one JSON line.
 const STDOUT_LIMIT: u64 = 65_536;
-/// The longest request id the socket accepts.
-pub const MAX_ID_LEN: usize = 64;
 /// The one verb of a rotation successor, which does not hold the role yet: the supervisor checks only that the
 /// attempt's own session is registered, and after the verb reports done it moves the role to that session.
 pub const ANSWERED_VERB: &str = "session answered";
@@ -96,12 +93,6 @@ pub const SAVE_VERB: &str = "session save";
 /// and no Node hop (`fgos_session_host::forwarder`).
 pub const FGOS_VERB: &str = "fgos";
 
-/// The variable the host verb is run with to learn the head's own cwd, where the head's release tickets live (the
-/// host runs in the shared project root, which is not that cwd for a head in a linked worktree).
-pub const HEAD_CWD_ENV: &str = "FGOS_HEAD_CWD";
-/// The variable the host verb is run with to learn which head asked (`head:<persona>-<name>`), so a verb reads only
-/// that head's own ticket folder.
-pub const HEAD_ROLE_ENV: &str = "FGOS_HEAD_ROLE";
 /// The frame verb that asks what the table says about an argv without running it: `args` is `{argv: [string]}`, the
 /// answer `{decision, reason}`. Answered by the supervisor itself, from the same function that decides a real call.
 pub const CAN_I_VERB: &str = "can-i";

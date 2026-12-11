@@ -139,11 +139,42 @@ pub mod question_source {
         attrs.insert("fgos.question.asker.machine".into(), text(&asker.machine));
     }
 
+    /// The plan a question's own `ref` names, as the `plan` ref every other record uses (`plans/<dir>`), so a
+    /// question joins to its plan in `fgos metrics query` with no lookup. A ref of another kind (a case, a
+    /// discussion) and a plan ref that names no directory carry none.
+    fn plan_refs(origin_value: &str) -> Vec<SubjectRef> {
+        let Some(rest) = origin_value.strip_prefix("plan:") else {
+            return Vec::new();
+        };
+        let dir = rest.split('#').next().unwrap_or_default().trim();
+        if dir.is_empty() {
+            return Vec::new();
+        }
+        let id = if dir.starts_with("plans/") {
+            dir.to_owned()
+        } else {
+            format!("plans/{dir}")
+        };
+        vec![SubjectRef {
+            kind: "plan".into(),
+            id,
+        }]
+    }
+
+    /// How long the owner took to answer: the instant of the ask to the instant of the answer, in milliseconds;
+    /// none when either instant does not parse or the answer is not later than the ask.
+    fn wait_ms(asked: &Asked, answered: &Answered) -> Option<i64> {
+        let from = parse_rfc3339_millis(&asked.asked_at)?;
+        let to = parse_rfc3339_millis(&answered.answered_at)?;
+        (to >= from).then_some(to - from)
+    }
+
     fn record(
         id: &str,
         kind: &'static str,
         ts: &str,
         attrs: BTreeMap<String, AttrValue>,
+        refs: Vec<SubjectRef>,
     ) -> Record {
         Record {
             v: RECORD_VERSION,
@@ -155,7 +186,7 @@ pub mod question_source {
                 kind: "question".into(),
                 id: id.to_owned(),
             },
-            refs: Vec::new(),
+            refs,
             attrs,
             measures: BTreeMap::new(),
             basis: Basis::Reported,
@@ -181,12 +212,19 @@ pub mod question_source {
         if let Some(via) = &answered.via {
             attrs.insert("fgos.question.via".into(), text(via));
         }
-        record(
+        let mut record = record(
             &answered.id,
             "fgos.question.answered",
             &answered.answered_at,
             attrs,
-        )
+            plan_refs(&asked.origin.value),
+        );
+        if let Some(ms) = wait_ms(asked, answered) {
+            record
+                .measures
+                .insert("fgos.question.wait_ms".into(), ms.into());
+        }
+        record
     }
 
     /// One record per event, in the store's order. An answer needs the ask it answers; an ack or cancel projects
@@ -213,6 +251,7 @@ pub mod question_source {
                         "fgos.question.asked",
                         &asked.asked_at,
                         attrs,
+                        plan_refs(&asked.origin.value),
                     ));
                     asked_by_id.entry(asked.id.clone()).or_insert(*asked);
                 }
@@ -224,17 +263,30 @@ pub mod question_source {
                 Event::Acked(acked) => {
                     let mut attrs = BTreeMap::new();
                     attrs.insert("fgos.question.by".into(), text(&acked.by));
-                    out.push(record(&acked.id, "fgos.question.acked", &acked.at, attrs));
+                    let refs = asked_by_id
+                        .get(&acked.id)
+                        .map_or_else(Vec::new, |a| plan_refs(&a.origin.value));
+                    out.push(record(
+                        &acked.id,
+                        "fgos.question.acked",
+                        &acked.at,
+                        attrs,
+                        refs,
+                    ));
                 }
                 Event::Cancelled(cancelled) => {
                     let mut attrs = BTreeMap::new();
                     attrs.insert("fgos.question.by".into(), text(&cancelled.by));
                     attrs.insert("fgos.question.reason".into(), text(&cancelled.reason));
+                    let refs = asked_by_id
+                        .get(&cancelled.id)
+                        .map_or_else(Vec::new, |a| plan_refs(&a.origin.value));
                     out.push(record(
                         &cancelled.id,
                         "fgos.question.cancelled",
                         &cancelled.at,
                         attrs,
+                        refs,
                     ));
                 }
             }
@@ -327,6 +379,75 @@ pub mod question_source {
             fn open(&self, _: &Path) -> Result<Option<Box<dyn QuestionLog>>, Refusal> {
                 Ok(Some(Box::new(FixedLog(self.0.clone()))))
             }
+        }
+
+        fn asked_for(id: &str, origin: &str, at: &str) -> LoggedEvent {
+            let mut event = asked(id);
+            event.payload["ref"]["value"] = json!(origin);
+            event.payload["askedAt"] = json!(at);
+            event
+        }
+
+        #[test]
+        fn a_question_joins_to_its_plan_by_ref_and_its_answer_carries_how_long_the_owner_took() {
+            let events = vec![
+                asked_for(
+                    "q-plan",
+                    "plan:261209-1124-gate#phase-01",
+                    "2026-12-09T04:00:00.000Z",
+                ),
+                asked_for(
+                    "q-dir",
+                    "plan:plans/261208-1033-load",
+                    "2026-12-09T04:00:00.000Z",
+                ),
+                asked_for("q-case", "case:head-window-c-1", "2026-12-09T04:00:00.000Z"),
+                answered("q-plan", "yes", "2026-12-09T04:30:00.500Z"),
+                answered("q-case", "yes", "2026-12-09T05:00:00.000Z"),
+                ev(
+                    ACKED,
+                    json!({ "id": "q-plan", "by": "a-handle", "at": "2026-12-09T04:31:00.000Z" }),
+                ),
+            ];
+            let records = project(&events);
+            let plan_ref = |id: &str, kind: &str| -> Vec<String> {
+                records
+                    .iter()
+                    .find(|r| r.subject.id == id && r.kind == kind)
+                    .unwrap()
+                    .refs
+                    .iter()
+                    .map(|r| format!("{}:{}", r.kind, r.id))
+                    .collect()
+            };
+            assert_eq!(
+                plan_ref("q-plan", "fgos.question.asked"),
+                ["plan:plans/261209-1124-gate"]
+            );
+            assert_eq!(
+                plan_ref("q-dir", "fgos.question.asked"),
+                ["plan:plans/261208-1033-load"],
+                "a ref that already names plans/<dir> is not prefixed twice"
+            );
+            assert!(plan_ref("q-case", "fgos.question.asked").is_empty());
+            assert_eq!(
+                plan_ref("q-plan", "fgos.question.acked"),
+                ["plan:plans/261209-1124-gate"],
+                "an ack joins to the plan of the ask it settles"
+            );
+            let answer = records
+                .iter()
+                .find(|r| r.subject.id == "q-plan" && r.kind == "fgos.question.answered")
+                .unwrap();
+            assert_eq!(
+                answer.measures["fgos.question.wait_ms"].as_i64(),
+                Some(1_800_500)
+            );
+            let case_answer = records
+                .iter()
+                .find(|r| r.subject.id == "q-case" && r.kind == "fgos.question.answered")
+                .unwrap();
+            assert!(case_answer.refs.is_empty());
         }
 
         #[test]
@@ -473,6 +594,79 @@ pub mod question_source {
             let all = dispatch_query(&request, &Env(events)).unwrap();
             let _ = std::fs::remove_dir_all(&root);
             (all, fixture["expectedAnswered"].clone())
+        }
+
+        #[test]
+        fn the_plan_owner_wait_definition_sums_the_owners_time_per_plan_with_no_per_question_lookup(
+        ) {
+            let events = vec![
+                asked_for(
+                    "q-1",
+                    "plan:261209-1124-gate#phase-01",
+                    "2026-12-09T04:00:00.000Z",
+                ),
+                asked_for(
+                    "q-2",
+                    "plan:261209-1124-gate#phase-02",
+                    "2026-12-09T06:00:00.000Z",
+                ),
+                asked_for("q-3", "plan:261208-1033-load", "2026-12-09T04:00:00.000Z"),
+                asked_for("q-4", "case:head-window-c-1", "2026-12-09T04:00:00.000Z"),
+                answered("q-1", "a", "2026-12-09T04:30:00.000Z"),
+                answered("q-2", "b", "2026-12-09T06:10:00.000Z"),
+                answered("q-3", "c", "2026-12-09T05:00:00.000Z"),
+                answered("q-4", "d", "2026-12-09T05:00:00.000Z"),
+            ];
+            let root = std::env::temp_dir().join(format!(
+                "fgos-plan-owner-wait-{}-{:?}",
+                std::process::id(),
+                std::thread::current().id()
+            ));
+            std::fs::create_dir_all(&root).unwrap();
+            let definition =
+                repo_file("domains/coding/observe/definitions/plan-owner-wait.query.json");
+            let request = ObserveRequest {
+                operation: "observe.metrics".to_owned(),
+                sub: "query".to_owned(),
+                args: vec![
+                    "--def".into(),
+                    definition.to_str().unwrap().into(),
+                    "--now".into(),
+                    "2026-12-10T00:00:00.000Z".into(),
+                ],
+                root: root.clone(),
+                stdin: None,
+            };
+            let all = dispatch_query(&request, &Env(events)).unwrap();
+            let _ = std::fs::remove_dir_all(&root);
+            let answer = &all["definitions"][0];
+            assert!(
+                answer["error"].is_null() && answer["unmeasured"].is_null(),
+                "{answer}"
+            );
+            let cell = |plan: &str, agg: &str| -> Value {
+                answer["rows"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|r| r["group"]["ref:plan"] == plan)
+                    .unwrap_or_else(|| panic!("no row for {plan} in {answer}"))["aggs"][agg]
+                    .clone()
+            };
+            // 30 min + 10 min for the gate plan, 60 min for the load plan.
+            assert_eq!(
+                cell("plans/261209-1124-gate", "sum:fgos.question.wait_ms"),
+                2_400_000
+            );
+            assert_eq!(cell("plans/261209-1124-gate", "count"), 2);
+            assert_eq!(
+                cell("plans/261208-1033-load", "sum:fgos.question.wait_ms"),
+                3_600_000
+            );
+            assert_eq!(
+                answer["coverage"]["missing"]["ref:plan"], 1,
+                "the question of a case carries no plan and is counted as missing, not as a plan"
+            );
         }
 
         #[test]

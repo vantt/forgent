@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { existingProjectConfigPaths } from '../helpers/config-fixture.mjs';
-import { parseYaml } from '../../src/util/yaml.mjs';
+import { parseYaml } from '../../src/config/yaml.mjs';
 import * as workModule from '../../src/state/work.mjs';
 import { COMMAND_REGISTRY } from '../../src/cli/command-registry.mjs';
 

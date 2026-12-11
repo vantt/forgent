@@ -1,0 +1,1 @@
+- Changed: a coding worker runs `fgos authority check --diff <base>` in its worktree before it claims done, so a layering violation is found at the coding step; the rule unit, the implement skill and the worker contract say so, and design principle 2 names `fgos authority check` as its check.

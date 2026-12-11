@@ -64,14 +64,14 @@ pub(crate) fn parse_flags(
         .map_err(|error| format!("metrics {verb}: {error}"))
 }
 
-/// Whether the verb changes an Observe store (case open/close, eval record, snapshot, `prune --apply`).
+/// Whether the verb changes an Observe store (case open/close/migrate, eval record/migrate, snapshot, `prune --apply`).
 pub fn writes(req: &ObserveRequest) -> bool {
     let action = req.args.first().map(String::as_str);
     match req.sub.as_str() {
         "snapshot" | "record" => true,
         "prune" => req.args.iter().any(|arg| arg == "--apply"),
         "case" => matches!(action, Some("open" | "close" | "migrate")),
-        "eval" => action == Some("record"),
+        "eval" => matches!(action, Some("record" | "migrate")),
         _ => false,
     }
 }

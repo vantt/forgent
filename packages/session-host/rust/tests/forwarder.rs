@@ -377,6 +377,7 @@ fn a_config_patch_names_exactly_one_file_at_the_third_word() {
     .is_ok());
 }
 
+#[cfg(unix)]
 #[test]
 fn a_config_patch_file_is_never_followed_through_a_symlink_or_read_from_fgos() {
     let root = scratch("links", "- set: watcher.activeIntervalSec\n  value: 30\n");

@@ -350,8 +350,10 @@ pub fn tail_shim_path(shim_path: &Path, windows_host: bool) -> PathBuf {
 mod tests {
     use super::*;
 
+    #[cfg(unix)]
     const DIGEST_A: &str =
         "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    #[cfg(unix)]
     const DIGEST_B: &str =
         "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 

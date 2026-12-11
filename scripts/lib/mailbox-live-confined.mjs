@@ -35,7 +35,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
 import { prepareConfinementInHost } from '../../src/native/execution-door.mjs';
 import { DEFAULT_REFRESH_AHEAD_MIN_THRESHOLD_MS, readCredentialExpiry } from '../../src/runner/dispatch/provider-credential-renewal.mjs';
-import { invokeHost } from '../../src/util/host-bin.mjs';
+import { invokeHost } from '../../src/native/host-bin.mjs';
 import { observe } from '../../src/native/process-identity.mjs';
 import { writeProjectConfig } from '../../test/helpers/config-fixture.mjs';
 import { loginDigest, setAsideChangedCopy } from './codex-auth-guard.mjs';

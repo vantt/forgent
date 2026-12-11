@@ -123,7 +123,7 @@ fn row<'a>(answer: &'a Value, group: &[(&str, &str)]) -> Option<&'a Value> {
 fn every_driving_definition_answers_its_numbers_or_names_why_it_is_unmeasured() {
     let root = project();
     let all = run_all(&root);
-    assert_eq!(all["definitions"].as_array().unwrap().len(), 19);
+    assert_eq!(all["definitions"].as_array().unwrap().len(), 21);
     for def in all["definitions"].as_array().unwrap() {
         assert!(def["error"].is_null(), "{def}");
     }

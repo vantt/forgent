@@ -2,6 +2,7 @@
 //! `ssh-keygen` by prepending a directory to the process-wide `PATH`, and that directory is removed when the test
 //! ends. It lives in its own test binary so no other test shares the process whose `PATH` it changes: in `signing.rs`
 //! a sibling test could start `ssh-keygen` while the wrapper was being deleted and fail with "cannot open ssh-keygen".
+#![cfg(unix)]
 
 use fgos_identity::{signing, Signature};
 use std::fs;
