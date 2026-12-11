@@ -608,6 +608,70 @@ fn run_in_child(test_name: &str, body: impl FnOnce()) {
     );
 }
 
+fn run_reparented_in_child(test_name: &str, body: impl FnOnce()) {
+    const CHILD: &str = "FGOS_TEST_CHILD_PROCESS";
+    const SH_PID: &str = "FGOS_TEST_SH_PID";
+    if std::env::var_os(CHILD).as_deref() == Some(std::ffi::OsStr::new(test_name)) {
+        if let Some(sh_pid) = std::env::var(SH_PID)
+            .ok()
+            .and_then(|s| s.parse::<libc::pid_t>().ok())
+        {
+            for _ in 0..200 {
+                // SAFETY: getppid has no preconditions and returns the current parent PID.
+                if unsafe { libc::getppid() } != sh_pid {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        }
+        body();
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("fgos-swp-reparent-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    let out = dir.join("stdout");
+    let err = dir.join("stderr");
+    let rc = dir.join("rc");
+    let script = r#"( FGOS_TEST_SH_PID=$$ "$@" > "$OUT" 2> "$ERR"; echo $? > "$RC" ) </dev/null >/dev/null 2>&1 &"#;
+    let status = Command::new("sh")
+        .arg("-c")
+        .arg(script)
+        .arg("sh")
+        .arg(std::env::current_exe().unwrap())
+        .args(["--exact", test_name, "--nocapture"])
+        .env(CHILD, test_name)
+        .env_remove("FGOS_HEAD_PERSONA")
+        .env_remove("FGOS_SESSION_ID")
+        .env_remove("CLAUDE_CODE_SESSION_ID")
+        .env_remove("CODEX_THREAD_ID")
+        .env_remove("PI_SESSION_ID")
+        .env_remove("FGOS_STATE_ROOT")
+        .env_remove("FGOS_STATE_HOME")
+        .env("OUT", &out)
+        .env("ERR", &err)
+        .env("RC", &rc)
+        .status()
+        .unwrap();
+    assert!(status.success(), "reparent launcher failed: {status}");
+    let until = std::time::Instant::now() + Duration::from_secs(60);
+    while !rc.exists() {
+        assert!(
+            std::time::Instant::now() < until,
+            "reparented child test {test_name} did not finish"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let code: i32 = fs::read_to_string(&rc).unwrap().trim().parse().unwrap();
+    let stdout = fs::read_to_string(&out).unwrap_or_default();
+    let stderr = fs::read_to_string(&err).unwrap_or_default();
+    let _ = fs::remove_dir_all(&dir);
+    assert_eq!(
+        code, 0,
+        "reparented child test {test_name} failed (exit {code}):\n{stdout}\n{stderr}"
+    );
+}
+
 #[test]
 fn a_secretary_heads_write_is_fast_forwarded_committed_alone_pushed_and_never_forced_or_silently_lost(
 ) {
@@ -2043,12 +2107,12 @@ mod checkpoint {
 mod integration {
     use super::backlog_host::{self, StoreItemLog};
     use super::portfolio::{self, AddCaller, DoorCall, NewBacklogRow};
-    use super::run_in_child;
     use super::session_write_publish::{
         self, publish_within, resolve_checkpoint_caller, resolve_checkpoint_caller_at,
         with_backlog_port, with_backlog_port_as, RenderLedger,
     };
     use super::{git, item_text, ROLE};
+    use super::{run_in_child, run_reparented_in_child};
     use fgos_git::{GitDriver, RemoteGrant, ResolveRepo};
     use fgos_supervision::land::{
         land, CheckpointCaller, LandCommand, LandConfig, LandPorts, LandRefusal, ShellRunner,
@@ -3499,20 +3563,6 @@ mod integration {
         run_in_child(
             "integration::unresolvable_caller_and_unreadable_process_table_fail_closed_as_agent",
             || {
-                struct UnreadableTree;
-                impl fgos_identity::ProcessTree for UnreadableTree {
-                    fn stat(&self, _pid: u32) -> Option<fgos_identity::ProcStat> {
-                        None
-                    }
-                    fn comm(&self, _pid: u32) -> Option<String> {
-                        None
-                    }
-                }
-                assert!(
-                    portfolio::question_ports::caller_is_agent(&UnreadableTree, std::process::id()),
-                    "unreadable process table must fail closed as an agent, never a person"
-                );
-
                 let scene = RepoScene::new("unresolvable-caller");
                 let row_path = scene.add_row("p-pausedbbbb", "Paused row", "paused-row-2");
                 for status in ["todo", "paused"] {
@@ -3558,6 +3608,22 @@ mod integration {
                 )
                 .unwrap();
 
+                // When the state root has a minted machine id but IdentityCaller fails (no session key and
+                // unreadable pid), the unresolved fallback keeps the machine id and fails closed as agent.
+                for var in [
+                    "FGOS_SESSION_ID",
+                    "CLAUDE_CODE_SESSION_ID",
+                    "CODEX_THREAD_ID",
+                    "PI_SESSION_ID",
+                ] {
+                    std::env::remove_var(var);
+                }
+                let minted_id = fgos_identity::machine_info(&scene.state).unwrap().id;
+                let with_minted = resolve_checkpoint_caller_at(&scene.state, u32::MAX, "att-own");
+                assert!(with_minted.is_agent);
+                assert_eq!(with_minted.handle, "att-own");
+                assert_eq!(with_minted.machine, minted_id);
+
                 // Point FGOS_STATE_ROOT to an unminted directory so IdentityCaller cannot resolve the caller.
                 let unminted = scene.root.join("unminted-state");
                 fs::create_dir_all(&unminted).unwrap();
@@ -3569,6 +3635,7 @@ mod integration {
                     "unresolvable caller must fail closed as agent"
                 );
                 assert_eq!(resolved.handle, "att-own");
+                assert_eq!(resolved.machine, "");
 
                 std::env::set_var("FGOS_STATE_ROOT", &unminted);
                 let paused_text = fs::read_to_string(scene.project.join(&row_path)).unwrap();
@@ -3594,6 +3661,125 @@ mod integration {
                     "expected person-only transition refusal: {err}"
                 );
                 assert_eq!(scene.view().items["p-pausedbbbb"].status, "paused");
+            },
+        );
+    }
+
+    #[test]
+    fn lead_role_caller_with_no_agent_ancestor_refuses_person_only_transition() {
+        run_reparented_in_child(
+            "integration::lead_role_caller_with_no_agent_ancestor_refuses_person_only_transition",
+            || {
+                assert_eq!(
+                    fgos_identity::resolve::agent_in_ancestry(
+                        fgos_identity::os_process_tree().as_ref(),
+                        Some(std::process::id()),
+                    ),
+                    None,
+                    "reparented child must have no agent CLI ancestor"
+                );
+
+                let scene = RepoScene::new("lead-role-no-agent");
+                let pid = std::process::id();
+                let head = fgos_identity::HeadRef {
+                    pid,
+                    start_time: fgos_process::facts::identity_of(fgos_process::ProcId(pid))
+                        .unwrap()
+                        .start_time,
+                };
+                let key = fgos_identity::WriterKey {
+                    source: "FGOS_SESSION_ID",
+                    value: "att-lead",
+                };
+                fgos_identity::directory::register_writer(
+                    &scene.state,
+                    None,
+                    &key,
+                    &head,
+                    &["lead:P09".to_owned()],
+                    false,
+                    None,
+                )
+                .unwrap();
+                std::env::set_var("FGOS_SESSION_ID", "att-lead");
+                std::env::remove_var("FGOS_HEAD_PERSONA");
+
+                let resolved = resolve_checkpoint_caller("att-lead");
+                assert!(
+                    resolved.is_agent,
+                    "resolved lead: role caller must be agent even with no agent ancestor: {resolved:?}"
+                );
+                assert_eq!(resolved.roles, vec!["lead:P09".to_owned()]);
+
+                let row_path = scene.add_row("p-pausedcccc", "Paused row", "paused-row-3");
+                for status in ["todo", "paused"] {
+                    let call = DoorCall {
+                        sub: "set".into(),
+                        positional: vec!["p-pausedcccc".into()],
+                        status: Some(status.into()),
+                        reason: None,
+                        lifts: None,
+                        layer_c: None,
+                        work_type: None,
+                        ceiling: None,
+                        goal_rank: None,
+                        reviewed: None,
+                        active: None,
+                        not_before: None,
+                        waiting_on: None,
+                        relations: Vec::new(),
+                        remove: false,
+                        base: None,
+                        key: None,
+                    };
+                    backlog_host::run_call(
+                        &scene.project,
+                        RepoScene::shipped,
+                        &call,
+                        &scene.caller(),
+                    )
+                    .unwrap();
+                }
+                fs::create_dir_all(scene.project.join("plans/demo")).unwrap();
+                fs::write(
+                    scene.project.join("plans/demo/plan.md"),
+                    "---\nstatus: draft\n---\n\n# Demo\n",
+                )
+                .unwrap();
+                publish_within(
+                    &scene.project,
+                    "plans/demo/plan.md",
+                    ROLE,
+                    "att-lead",
+                    30_000,
+                )
+                .unwrap();
+
+                let paused_text = fs::read_to_string(scene.project.join(&row_path)).unwrap();
+                fs::write(
+                    scene.project.join(&row_path),
+                    paused_text.replace("status: paused", "status: in-flight"),
+                )
+                .unwrap();
+                let err = scene
+                    .land_in(
+                        &scene.project,
+                        &LandCommand {
+                            paths: Some(vec![row_path]),
+                            message: "lead role hand edit".into(),
+                            ..LandCommand::default()
+                        },
+                        "att-lead",
+                    )
+                    .expect_err(
+                        "lead: role caller must be treated as agent and refuse paused -> in-flight",
+                    );
+                assert_eq!(err.code, "land-reverse-load-refused", "{err}");
+                assert!(
+                    err.detail.contains("transition-not-allowed"),
+                    "expected person-only transition refusal: {err}"
+                );
+                assert_eq!(scene.view().items["p-pausedcccc"].status, "paused");
             },
         );
     }

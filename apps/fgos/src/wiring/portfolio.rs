@@ -2236,11 +2236,21 @@ pub mod question_ports {
         Refusal::new("asker-unresolved", detail)
     }
 
-    impl CallerSource for IdentityCaller {
-        fn caller(&self) -> Result<Caller, Refusal> {
+    impl IdentityCaller {
+        /// Resolves this caller using `tree` for process-ancestry checks.
+        pub fn caller_with_tree(
+            &self,
+            tree: &dyn fgos_identity::ProcessTree,
+        ) -> Result<Caller, Refusal> {
             let session = current_session(&self.state_root, self.pid)
                 .map_err(|r| unresolved(format!("{}: {}", r.reason, r.detail)))?;
-            build(&self.state_root, session, self.pid, self.pane.clone())
+            build(&self.state_root, session, self.pid, self.pane.clone(), tree)
+        }
+    }
+
+    impl CallerSource for IdentityCaller {
+        fn caller(&self) -> Result<Caller, Refusal> {
+            self.caller_with_tree(fgos_identity::os_process_tree().as_ref())
         }
     }
 
@@ -2265,7 +2275,8 @@ pub mod question_ports {
             };
             let session = session_for(&self.state_root, &key, None)
                 .map_err(|r| unresolved(format!("{}: {}", r.reason, r.detail)))?;
-            build(&self.state_root, session, self.pid, None)
+            let tree = fgos_identity::os_process_tree();
+            build(&self.state_root, session, self.pid, None, tree.as_ref())
         }
     }
 
@@ -2278,12 +2289,14 @@ pub mod question_ports {
     }
 
     /// The caller of a resolved session: roles from the directory entry, persona from `FGOS_HEAD_PERSONA`, the
-    /// machine id, and whether an agent CLI is among the ancestors of `pid`.
+    /// machine id, and whether the caller acts as an agent (an agent CLI among `pid`'s ancestors, a role with a
+    /// head/lead/worker prefix, or `FGOS_HEAD_PERSONA` set; fails closed when `pid` is unreadable).
     fn build(
         state_root: &Path,
         session: CurrentSession,
         pid: u32,
         pane: Option<String>,
+        tree: &dyn fgos_identity::ProcessTree,
     ) -> Result<Caller, Refusal> {
         let machine = machine_info(state_root)
             .map_err(|r| unresolved(format!("{}: {}", r.reason, r.detail)))?;
@@ -2300,7 +2313,9 @@ pub mod question_ports {
         let persona = std::env::var("FGOS_HEAD_PERSONA")
             .ok()
             .filter(|value| !value.trim().is_empty());
-        let tree = fgos_identity::os_process_tree();
+        let is_agent = caller_is_agent(tree, pid)
+            || roles.iter().any(|role| directory::is_role_alias(role))
+            || persona.is_some();
         Ok(Caller {
             session_id: session.info.id,
             handle: session.info.handle,
@@ -2308,7 +2323,7 @@ pub mod question_ports {
             persona,
             pane,
             machine: machine.id,
-            is_agent: caller_is_agent(tree.as_ref(), pid),
+            is_agent,
         })
     }
 }

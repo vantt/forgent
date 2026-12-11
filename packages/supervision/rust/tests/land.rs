@@ -5663,7 +5663,8 @@ mod checkpoint {
             "{refused}"
         );
 
-        // A non-UTF-8 tree entry path under `plans/` refuses instead of being silently dropped.
+        // An unrelated non-UTF-8 tree entry path elsewhere under `plans/` is skipped, so landing a valid
+        // portfolio path succeeds instead of stopping every land.
         let f2 = Fixture::new();
         running_plan_with_items(&f2);
         let blob_oid = git(&f2.main, &["rev-parse", &format!("HEAD:{PLAN_PATH}")]);
@@ -5731,18 +5732,21 @@ mod checkpoint {
         git(&f2.main, &["update-ref", "refs/heads/trunk", &commit]);
         git(&f2.main, &["reset", "--hard", "-q", "HEAD"]);
         git(&f2.main, &["push", "-qf", "origin", "trunk"]);
-        fs::write(
-            f2.main.join(PLAN_PATH),
-            plan_with_sources("running", &CITED),
-        )
-        .unwrap();
+        f2.topic(
+            "topic-non-utf8",
+            &[(
+                PLAN_PATH,
+                &format!("{}\nextra line\n", plan_with_sources("running", &CITED)),
+            )],
+        );
         let load_reads_plan = |req: &CheckpointRequest<'_>| {
-            (req.base)(PLAN_PATH)?;
+            assert!(
+                (req.base)(PLAN_PATH)?.is_some(),
+                "looked-up valid UTF-8 path must still be read"
+            );
             Ok(Checkpoint::default())
         };
-        let refused =
-            land_through(&f2, &lead_paths(&[PLAN_PATH]), &[], &load_reads_plan).unwrap_err();
-        assert_eq!(refused.code, "invalid-field", "{refused}");
-        assert!(refused.detail.contains("not UTF-8"), "{refused}");
+        land_through(&f2, &branch("topic-non-utf8"), &[], &load_reads_plan)
+            .expect("unrelated non-UTF-8 entry under plans/ must be skipped, not stop the land");
     }
 }

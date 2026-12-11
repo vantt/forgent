@@ -686,7 +686,9 @@ pub fn resolve_checkpoint_caller_at(state_root: &Path, pid: u32, writer: &str) -
         Err(_) => CheckpointCaller {
             handle: writer.to_owned(),
             roles: Vec::new(),
-            machine: String::new(),
+            machine: fgos_identity::machine_info(state_root)
+                .map(|info| info.id)
+                .unwrap_or_default(),
             is_agent: true,
         },
     }

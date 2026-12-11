@@ -4033,16 +4033,11 @@ impl Lander<'_> {
                             })?;
                         for entry in page.entries {
                             if entry.kind == ObjectType::Blob {
-                                let p = String::from_utf8(entry.path).map_err(|e| {
-                                    CheckpointRefusal {
-                                        code: "invalid-field".to_owned(),
-                                        detail: format!(
-                                            "tree path under plans/ at {base}: not UTF-8 ({}): {e}",
-                                            String::from_utf8_lossy(e.as_bytes())
-                                        ),
-                                    }
-                                })?;
-                                map.insert(p, entry.oid);
+                                // Skip unrelated non-UTF-8 entries under `plans/`: the land only ever
+                                // looks up UTF-8 paths and must not be stopped by a stray filename.
+                                if let Ok(p) = String::from_utf8(entry.path) {
+                                    map.insert(p, entry.oid);
+                                }
                             }
                         }
                         if page.complete {
