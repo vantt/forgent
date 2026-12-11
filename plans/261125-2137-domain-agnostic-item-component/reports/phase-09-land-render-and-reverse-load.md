@@ -234,3 +234,20 @@ Gate fix: `GATEWAY_ENV_REMOVE` and its existing proof now use Identity's `fgos_i
    Proof: `integration::lead_role_caller_with_no_agent_ancestor_refuses_person_only_transition` (`apps/fgos/tests/session_write_publish.rs`).
 
 Runs: with `ORT_LIB_LOCATION=$HOME/.cache/fgos/ort-static/1.31.1`, `cargo test -p fgos --bin fgos the_gateway_is_spawned_without_the_recursion_guard_or_agent_identity_hints` (1 passed, 0 failed) and `cargo test -p fgos --test session_write_publish` (32 passed, 0 failed); `cargo fmt --all -- --check` clean. Impact analysis degraded: GitNexus registered but missing; `rg` cross-checked the removal list and reparent helper callers.
+
+## Gate fix 2
+
+Gate fix: supervision admission and planner claims still publish frontmatter until phase 17; the checkpoint mistook their own claim/status delta for a hand edit. `publish_edit` now carries its exact original/edited bytes privately into the existing checkpoint: original bytes still undergo reverse load, mismatching edited bytes refuse, and only the door-made artifact delta enters the overlay through the existing claim/status doors, settling to the record after successful publication. Ordinary head and branch lands receive no exemption. Proof: `integration::supervision_edits_record_claims_only_after_publish_and_still_refuse_hand_edits` covers admission, planner claim, refusal rollback with zero record writes, retention on a later checkpoint, and refusal of real hand edits (including on the target tip). Earlier proofs and assertions remain intact. Runs: `supervision_verbs` 51 passed (some host-only cases self-skip under confinement); `session_write_publish` 33 passed; `cargo test -p fgos-supervision --test land` 163 passed; `cargo fmt --all -- --check` clean. Requested whole-crate `ORT_LIB_LOCATION=$HOME/.cache/fgos/ort-static/1.31.1 cargo test -p fgos` was run but is **not green**: its binary target has 674 passed, 8 failed, 1 ignored (seven confinement cleanup cases and the hand-opened session context case); a serial run reproduced those eight. A follow-up `--no-fail-fast` run reached every target: 1,104 passed, 10 failed, 1 ignored, adding two `internal_lock_routes` failures, one explicitly reporting a PID namespace hiding host processes. The lead accepts these ten failures as unverified host-only cases that cannot be judged inside this sandbox; they are left for the land gate, which runs this crate outside the sandbox and will name any real failure. Exact deferred tests:
+
+- `wiring::doctor::confinement::tests::a_home_owned_by_a_dead_process_is_named_by_the_row_and_removed_only_by_the_fix`
+- `wiring::doctor::confinement::tests::copies::a_staging_in_a_stranded_store_is_reported_once_for_hand_recovery_and_the_fix_leaves_it`
+- `wiring::doctor::confinement::tests::copies::an_interrupted_staging_is_reported_and_the_fix_removes_only_one_provably_not_needed`
+- `wiring::doctor::confinement::tests::copies::an_interrupted_staging_row_offers_no_source_judgement_without_an_inventory`
+- `wiring::doctor::confinement::tests::copies::the_fix_judges_a_staging_against_the_source_login_of_its_store_through_the_inventory`
+- `wiring::doctor::confinement::tests::copies::the_fix_never_sweeps_a_stores_constructor_staging_the_row_calls_stranded`
+- `wiring::doctor::confinement::tests::copies::the_orphan_count_skips_a_held_home_of_a_dead_process_but_counts_one_only_being_retried`
+- `wiring::session_rotation_hook::tests::a_session_opened_by_hand_gets_the_rules_scoped_to_hand_opened_sessions_as_its_one_additional_context`
+- `internal_lock_routes`: `quiesce_scan_counts_a_process_by_its_own_workspace_and_its_typed_execution_root`
+- `internal_lock_routes`: `quiesce_scan_lists_a_process_working_in_the_workspace`
+
+No assertions were weakened and the whole-crate gate is not certified green here. Verification used isolated `CARGO_TARGET_DIR=/tmp/fgos-work/p09-gate-fix-target` and debug-info level 0 after the shared target reused a Git artifact missing this checkout's `publish_land_with_settle` API. Impact analysis degraded: GitNexus registered but missing; call sites and prior checkpoint history were cross-checked with source search and `git log`.

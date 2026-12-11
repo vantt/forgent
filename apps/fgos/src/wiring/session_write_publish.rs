@@ -130,7 +130,12 @@ pub fn publish_edit(
         .ok_or("admission-path-unreadable")?;
     fgos_durable_file::replace_durably(dir, name, edited.as_bytes())
         .map_err(|_| "admission-write-failed")?;
-    if let Err(why) = publish_within(main, path, role, actor, wait_ms) {
+    let edit = SupervisionEdit {
+        path,
+        original: &original,
+        edited: &edited,
+    };
+    if let Err(why) = publish_with_edit(main, path, role, actor, wait_ms, Some(&edit)) {
         if path_clean(main, path).is_ok_and(|clean| !clean)
             && std::fs::read_to_string(&walked).is_ok_and(|text| text == edited)
         {
@@ -591,6 +596,25 @@ pub fn publish_within(
     writer: &str,
     wait_ms: u64,
 ) -> Result<String, PublishFailure> {
+    publish_with_edit(root, path, role, writer, wait_ms, None)
+}
+
+/// Only `publish_edit`, after catching up and checking the original path, supplies this provenance. A head's
+/// ordinary publish and every branch land still reverse-load all their bytes.
+struct SupervisionEdit<'a> {
+    path: &'a str,
+    original: &'a str,
+    edited: &'a str,
+}
+
+fn publish_with_edit(
+    root: &Path,
+    path: &str,
+    role: &str,
+    writer: &str,
+    wait_ms: u64,
+    edit: Option<&SupervisionEdit<'_>>,
+) -> Result<String, PublishFailure> {
     let checkout = open(root)?;
     if portfolio::backlog_item_name(path).is_some() {
         check_backlog_item(&checkout, path)?;
@@ -609,23 +633,30 @@ pub fn publish_within(
         message: format!("docs({role}): write {path}"),
         ..LandCommand::default()
     };
-    with_backlog_port(&checkout.main, writer, &index, |port| {
-        let ports = LandPorts {
-            git: &checkout.driver,
-            repo: &checkout.repo,
-            remote: &grant,
-            writer,
-            operation_id: &operation_id,
-            runner: &ShellRunner,
-            writer_is_dead: &writer_is_dead,
-            log_dir: &checkout.main.join(".fgos").join("runtime").join("land"),
-            wait_ms,
-            slot_wait_ms: wait_ms,
-            backlog_index: Some(port),
-            worktree_removal: None,
-        };
-        land(&command, &config, &ports)
-    })
+    with_backlog_port_and_edit(
+        &checkout.main,
+        writer,
+        resolve_checkpoint_caller(writer),
+        &index,
+        edit,
+        |port| {
+            let ports = LandPorts {
+                git: &checkout.driver,
+                repo: &checkout.repo,
+                remote: &grant,
+                writer,
+                operation_id: &operation_id,
+                runner: &ShellRunner,
+                writer_is_dead: &writer_is_dead,
+                log_dir: &checkout.main.join(".fgos").join("runtime").join("land"),
+                wait_ms,
+                slot_wait_ms: wait_ms,
+                backlog_index: Some(port),
+                worktree_removal: None,
+            };
+            land(&command, &config, &ports)
+        },
+    )
     .inspect(|landed| {
         // The land is published; what settling its checkpoint could not do is the land's own warning.
         if let Some(warning) = &landed.checkpoint_warning {
@@ -974,6 +1005,7 @@ fn question_ref(
 /// `after_publish` payload (JSON).
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 enum Deferred {
+    SupervisionClaim(PublishedClaim),
     Import {
         target: String,
         was: String,
@@ -995,6 +1027,69 @@ enum Deferred {
         key: String,
         question: OwnerQuestion,
     },
+}
+
+/// The legacy supervision claim, backed by this invocation's exact bytes on origin rather than a work-item claim
+/// ref. This adapter reuses the record door's claim event/envelope checks; it grants no claim to ordinary lands.
+/// It is dry-run only at load, and recorded for real only after Git acknowledges publication.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+struct PublishedClaim {
+    address: String,
+    holder: String,
+    host: String,
+    base: String,
+    claim_ref: String,
+}
+
+impl PublishedClaim {
+    fn record(&self, door: &super::backlog_door::Door<'_>) -> Result<(), fgos_work_item::Refusal> {
+        let claim_door = super::backlog_door::Door {
+            claims: self,
+            ..door_with(door, door.caller, door.log)
+        };
+        claim_door
+            .claim(
+                &self.address,
+                &self.holder,
+                Some(&self.base),
+                &WriteOpts::default(),
+            )
+            .map(|_| ())
+    }
+}
+
+impl ClaimRef for PublishedClaim {
+    fn create(
+        &self,
+        address: &str,
+        holder: &str,
+        _: &str,
+        base: &str,
+    ) -> Result<ClaimHolder, fgos_work_item::Refusal> {
+        if address != self.address || holder != self.holder || base != self.base {
+            return Err(fgos_work_item::Refusal::new("claims-unavailable"));
+        }
+        Ok(ClaimHolder {
+            holder: self.holder.clone(),
+            host: self.host.clone(),
+            base: self.base.clone(),
+            claim_ref: self.claim_ref.clone(),
+        })
+    }
+    fn advance(
+        &self,
+        address: &str,
+        holder: &str,
+        base: &str,
+    ) -> Result<ClaimHolder, fgos_work_item::Refusal> {
+        NoClaims.advance(address, holder, base)
+    }
+    fn read_holder(&self, address: &str) -> Result<Option<ClaimHolder>, fgos_work_item::Refusal> {
+        NoClaims.read_holder(address)
+    }
+    fn delete(&self, address: &str, holder: &str) -> Result<(), fgos_work_item::Refusal> {
+        NoClaims.delete(address, holder)
+    }
 }
 
 /// The events the checkpoint's own view sees on top of the real stream: a dry run of the door's writes, so the render
@@ -1060,6 +1155,14 @@ pub fn checkpoint_load(
     env: &CheckpointEnv<'_>,
     request: &CheckpointRequest<'_>,
 ) -> Result<Checkpoint, CheckpointRefusal> {
+    checkpoint_load_with_edit(env, request, None)
+}
+
+fn checkpoint_load_with_edit(
+    env: &CheckpointEnv<'_>,
+    request: &CheckpointRequest<'_>,
+    edit: Option<&SupervisionEdit<'_>>,
+) -> Result<Checkpoint, CheckpointRefusal> {
     let ledger = RenderLedger::read(env.main)
         .map_err(|detail| checkpoint_refusal("land-render-ledger-unreadable", detail))?;
     let base_events = env.door.log.read_since(0).map_err(|e| from_record(&e))?;
@@ -1096,7 +1199,15 @@ pub fn checkpoint_load(
         if !seen_paths.insert(path.clone()) {
             continue;
         }
-        if let Some(text) = read_file_if_present(&request.root.join(path), path)? {
+        if let Some(mut text) = read_file_if_present(&request.root.join(path), path)? {
+            if let Some(edit) = edit.filter(|edit| edit.path == path) {
+                if text != edit.edited {
+                    return Err(checkpoint_refusal("land-supervision-edit-stale", path));
+                }
+                // Classify the bytes the door read, not its own validated change. Any hand edit already on
+                // the target tip still goes through the usual classifier, even in this same file.
+                text = edit.original.to_owned();
+            }
             candidates.push((path.clone(), text));
         }
     }
@@ -1464,6 +1575,57 @@ pub fn checkpoint_load(
         }
     }
 
+    // Until supervision moves to the record in phase 17, origin's plan/discussion claim is its claim authority.
+    // Import only this invocation's exact door-made delta, in the same overlay/deferred settlement as hand edits.
+    if let Some(edit) = edit {
+        if let Some((address, scope @ (Scope::Plan | Scope::Discussion))) =
+            target_of(edit.path, edit.edited)
+        {
+            let changes = diff(scope, edit.original, edit.edited)
+                .map_err(|e| checkpoint_refusal("invalid-field", e.0))?;
+            let fields = fields_of_text(scope, edit.edited)
+                .map_err(|e| checkpoint_refusal("invalid-field", e.0))?;
+            let holder_key = if scope == Scope::Plan {
+                "lead"
+            } else {
+                "planner"
+            };
+            if changes
+                .iter()
+                .any(|c| matches!(c.field.as_str(), "lead" | "planner" | "host" | "base"))
+            {
+                let value = |key: &str| fields.get(key).and_then(Field::text).map(str::to_owned);
+                let holder = value(holder_key).ok_or_else(|| {
+                    checkpoint_refusal("land-supervision-claim-invalid", &address)
+                })?;
+                let host = value("host").ok_or_else(|| {
+                    checkpoint_refusal("land-supervision-claim-invalid", &address)
+                })?;
+                let claim = PublishedClaim {
+                    address: address.clone(),
+                    holder,
+                    host,
+                    base: value("base").unwrap_or_default(),
+                    claim_ref: format!("origin:{}", edit.path),
+                };
+                claim.record(&door).map_err(|e| from_record(&e))?;
+                deferred.push(Deferred::SupervisionClaim(claim));
+            }
+            if changes.iter().any(|c| c.field == "status") {
+                let status = fields
+                    .get("status")
+                    .and_then(Field::text)
+                    .ok_or_else(|| checkpoint_refusal("invalid-field", &address))?;
+                door.set_artifact(&address, status, None, None, &WriteOpts::default())
+                    .map_err(|e| from_record(&e))?;
+                deferred.push(Deferred::SetArtifact {
+                    address,
+                    status: status.to_owned(),
+                });
+            }
+        }
+    }
+
     // 2. Render what changed in the store since the last checkpoint, with the dry run's writes in the view.
     let events = door.log.read_since(0).map_err(|e| from_record(&e))?;
     let view = View::fold_converging(events.clone());
@@ -1640,6 +1802,13 @@ pub fn checkpoint_settle(
             }
         };
         let done = match write {
+            Deferred::SupervisionClaim(claim) => claim.record(&door).map_err(|e| {
+                format!(
+                    "claim {}: {}",
+                    claim.address,
+                    super::backlog_door::refusal_text(&e)
+                )
+            }),
             Deferred::Import { target, was, now } => door
                 .import(&target, &was, &now, &WriteOpts::default())
                 .map(|_| ())
@@ -1730,6 +1899,17 @@ pub fn with_backlog_port_as<'a, T>(
     index: &'a BacklogIndexFn<'a>,
     run: impl FnOnce(BacklogPort<'_>) -> Result<T, LandRefusal>,
 ) -> Result<T, LandRefusal> {
+    with_backlog_port_and_edit(main, writer, caller, index, None, run)
+}
+
+fn with_backlog_port_and_edit<'a, T>(
+    main: &Path,
+    writer: &str,
+    caller: CheckpointCaller,
+    index: &'a BacklogIndexFn<'a>,
+    edit: Option<&SupervisionEdit<'_>>,
+    run: impl FnOnce(BacklogPort<'_>) -> Result<T, LandRefusal>,
+) -> Result<T, LandRefusal> {
     let log = super::backlog_host::StoreItemLog::open_if_present(main, writer).map_err(|why| {
         LandRefusal {
             code: "land-checkpoint-store-unreadable".to_owned(),
@@ -1769,7 +1949,10 @@ pub fn with_backlog_port_as<'a, T>(
     let load = |request: &CheckpointRequest<'_>| {
         let env = env.as_ref().expect("a port is built only with an env");
         let _guard = held()?;
-        checkpoint_load(env, request)
+        match edit {
+            Some(_) => checkpoint_load_with_edit(env, request, edit),
+            None => checkpoint_load(env, request),
+        }
     };
     let close = |ids: &[String]| {
         let env = env.as_ref().expect("a port is built only with an env");

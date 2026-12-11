@@ -2699,6 +2699,81 @@ mod integration {
         );
     }
 
+    // Existing reverse-load proofs cover head/branch edits, not the legacy supervision door's own delta.
+    #[test]
+    fn supervision_edits_record_claims_only_after_publish_and_still_refuse_hand_edits() {
+        run_in_child(
+            "integration::supervision_edits_record_claims_only_after_publish_and_still_refuse_hand_edits",
+            || {
+                let scene = RepoScene::new("supervision-edit");
+                scene.add_row("p-efghijklmn", "Initial title", "initial-title");
+                let plan = "plans/demo/plan.md";
+                let discussion = "plans/discussions/ds-demo-topic/DISCUSSION.md";
+                for (path, status) in [(plan, "ready"), (discussion, "settled")] {
+                    fs::create_dir_all(scene.project.join(path).parent().unwrap()).unwrap();
+                    fs::write(scene.project.join(path), format!("---\nstatus: {status}\n---\n\n# Demo\n")).unwrap();
+                    publish_within(&scene.project, path, ROLE, "att-own", 30_000).unwrap();
+                    let call = DoorCall {
+                        sub: "set".into(),
+                        positional: vec![if path == plan { "plan:demo" } else { "discussion:ds-demo" }.into()],
+                        status: Some(status.into()),
+                        reason: None, lifts: None, layer_c: None, work_type: None, ceiling: None,
+                        goal_rank: None, reviewed: None, active: None, not_before: None, waiting_on: None,
+                        relations: Vec::new(), remove: false, base: None, key: None,
+                    };
+                    backlog_host::run_call(&scene.project, RepoScene::shipped, &call, &scene.caller()).unwrap();
+                }
+                // This publish first renders both artifacts, so the claim must work with an existing ledger too.
+                fs::write(scene.project.join(plan), "---\nstatus: ready\n---\n\n# Demo 2\n").unwrap();
+                publish_within(&scene.project, plan, ROLE, "att-own", 30_000).unwrap();
+                let machine = fgos_identity::machine::read(&scene.state).unwrap();
+                let edit_plan = |original: &str| fgos_supervision::portfolio::admitted_text(original, "head:lead-demo", "base-tip", &machine).map(Some);
+                let before = fs::read_to_string(scene.project.join(plan)).unwrap();
+                let events_before = scene.events().len();
+                let tip_before = scene.remote_tip();
+                fs::write(scene.project.join(".fgos/config.yaml"), "land:\n  gates:\n    - run: \"false\"\n").unwrap();
+                assert!(session_write_publish::publish_edit(&scene.project, plan, "keeper", "att-own", 30_000, edit_plan).is_err());
+                assert_eq!(scene.events().len(), events_before, "a refused land records no claim or status");
+                assert_eq!(scene.remote_tip(), tip_before);
+                assert_eq!(fs::read_to_string(scene.project.join(plan)).unwrap(), before);
+                fs::write(scene.project.join(".fgos/config.yaml"), "land:\n  gates:\n    - run: \"true\"\n").unwrap();
+                session_write_publish::publish_edit(&scene.project, plan, "keeper", "att-own", 30_000, edit_plan).unwrap();
+                let view = scene.view();
+                let admitted = &view.artifacts["plan:demo"];
+                assert_eq!(admitted.status.as_deref(), Some("running"));
+                assert_eq!(admitted.claim.as_ref().unwrap().holder, "head:lead-demo");
+                assert_eq!(admitted.claim.as_ref().unwrap().host, machine);
+                let input = fgos_supervision::portfolio::PLANNER_INPUTS.iter().find(|i| i.kind == "discussion").unwrap();
+                session_write_publish::publish_edit(&scene.project, discussion, "planner", "att-own", 30_000, |original| {
+                    fgos_supervision::portfolio::claimed_planner_text(original, "head:planner-demo", &machine, input).map(Some)
+                }).unwrap();
+                assert_eq!(scene.view().artifacts["discussion:ds-demo"].claim.as_ref().unwrap().holder, "head:planner-demo");
+                // A later normal checkpoint must retain both facts, not strip them as stale frontmatter.
+                let claimed = fs::read_to_string(scene.project.join(discussion)).unwrap();
+                fs::write(scene.project.join(discussion), format!("{claimed}\nprose\n")).unwrap();
+                publish_within(&scene.project, discussion, ROLE, "att-own", 30_000).unwrap();
+                let plan_text = fs::read_to_string(scene.project.join(plan)).unwrap();
+                assert!(plan_text.contains("status: running"));
+                assert!(plan_text.contains("lead: head:lead-demo"));
+                assert!(git(&scene.remote, &["show", &format!("trunk:{discussion}")]).contains("planner: head:planner-demo"));
+                let claimed = fs::read_to_string(scene.project.join(discussion)).unwrap();
+                let hand_edit = claimed.replace(&machine, "foreign-machine");
+                fs::write(scene.project.join(discussion), &hand_edit).unwrap();
+                let events_before = scene.events().len();
+                let refused = publish_within(&scene.project, discussion, "planner", "att-own", 30_000).unwrap_err();
+                assert_eq!(refused.refusal.code, "land-reverse-load-refused", "a role name grants no bypass");
+                // Even a foreign hand edit already committed on the target tip is checked before a door edit.
+                git(&scene.project, &["add", discussion]);
+                git(&scene.project, &["commit", "-qm", "hand edit"]);
+                git(&scene.project, &["push", "-q", "origin", "trunk"]);
+                let refused = session_write_publish::publish_edit(&scene.project, discussion, "planner", "att-own", 30_000, |original| Ok(Some(format!("{original}\nmore prose\n")))).unwrap_err();
+                assert_eq!(refused.code, "land-reverse-load-refused");
+                assert_eq!(scene.events().len(), events_before);
+                assert_eq!(fs::read_to_string(scene.project.join(discussion)).unwrap(), hand_edit);
+            },
+        );
+    }
+
     #[test]
     fn publish_within_reverse_load_import_refusal_question_lost_race_and_branch_land() {
         run_in_child(
