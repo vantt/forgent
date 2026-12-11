@@ -152,9 +152,7 @@ impl ReleasePorts for Fixture {
         dir: Option<&Path>,
         env: &[(String, String)],
     ) -> Result<i32, String> {
-        self.envs
-            .borrow_mut()
-            .push((argv.join(" "), env.to_vec()));
+        self.envs.borrow_mut().push((argv.join(" "), env.to_vec()));
         self.run(argv, dir)
     }
     fn make_stage_dir(&self) -> Result<PathBuf, String> {
@@ -239,13 +237,19 @@ fn the_checks_carry_the_commit_the_last_release_recorded_as_their_base_and_none_
 
     let fixture = Fixture::with(reversible());
     *fixture.released.borrow_mut() = Some("0123abc\n".to_string());
-    assert_eq!(run(&fixture, RunOptions::default()).outcome, Outcome::Released);
+    assert_eq!(
+        run(&fixture, RunOptions::default()).outcome,
+        Outcome::Released
+    );
     assert_eq!(base_of("check one", &fixture), Some(want.clone()));
     assert_eq!(base_of("check two", &fixture), Some(want));
 
     // No release on record: the base stays unnamed and the checks run as plain argv.
     let fixture = Fixture::with(reversible());
-    assert_eq!(run(&fixture, RunOptions::default()).outcome, Outcome::Released);
+    assert_eq!(
+        run(&fixture, RunOptions::default()).outcome,
+        Outcome::Released
+    );
     assert_eq!(base_of("check one", &fixture), None);
     assert!(fixture.ran.borrow().iter().any(|line| line == "check one"));
 }

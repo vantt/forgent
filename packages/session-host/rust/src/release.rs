@@ -628,7 +628,9 @@ fn steps(
     };
     let released = match ports.released_commit() {
         Ok(Some(released)) if released.trim() == tip => return Outcome::NothingNew,
-        Ok(released) => released.map(|commit| commit.trim().to_string()).filter(|commit| !commit.is_empty()),
+        Ok(released) => released
+            .map(|commit| commit.trim().to_string())
+            .filter(|commit| !commit.is_empty()),
         Err(why) => return failed("state-unreadable", why),
     };
     if let Err(outcome) = land_check(ports) {
