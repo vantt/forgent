@@ -6,6 +6,8 @@ release:
   reversible: false
   # @fgos:doc Commands that must all exit 0 before the release applies, each a list of words run with no shell in a clean checkout of the trunk tip being released (made and removed by the release run), not from the project root, with `TMPDIR` inside that checkout and no inherited `FGOS_*` variable, so a recipe needs no `env TMPDIR=...` or `env -u FGOS_STATE_ROOT` wrapper. Default: [].
   checks: []
+  # @fgos:doc Whether the checks start together, side by side, instead of one after another. Every check runs to its end and the first red one in recipe order ends the run; the stage still waits for every check. The checks share the run's log, so a red check's evidence is the log from the start of all of them. Leave it false when a check needs what an earlier one made. Default: false.
+  parallelChecks: false
   # @fgos:doc Commands that put the checked tree where the apply takes it, each a list of words run with no shell, in order, in the same clean check checkout and with the same environment as the checks, after every check passed and before the checkout is removed. `FGOS_RELEASE_STAGE_DIR` names an empty directory outside the checkout, one per run, for the commands to write the tree to; when they all exit 0 the apply runs with `FGCTL_FROM` set to it, so a release run applies the tree it checked. A non-zero exit ends the run like a failed check. Staging needs a reversible release (a recipe with `stage` and without `reversible` set to true is refused), because an irreversible release is applied by the owner. The directory is removed when the run ends. Default: [].
   stage: []
   # @fgos:doc The rollout command, a list of words run with no shell from the project root; null means the project declares no release.
