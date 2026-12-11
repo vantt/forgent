@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test, { after } from 'node:test';
 import { pathToFileURL } from 'node:url';
-import { affectedCrates, audit, parseArgs, plan } from '../../scripts/test-affected.mjs';
+import { RERUN_LIMIT, affectedCrates, audit, parseArgs, plan, rerunFailed } from '../../scripts/test-affected.mjs';
 import { appendJsonLine, auditSelection, buildDepMap, changedCrateDirs, collectChangedPaths, deferHeavy, importerGraph, mergeDepMap, normalizeDep, readDepMap, readJsonLines, readRecords, selectAffected, summarizeRuns, withDepMapLock, withImporters, writeDepMapAtomic } from '../../scripts/lib/test-deps.mjs';
 
 const RECORDER = path.resolve('scripts/lib/test-dep-recorder.mjs');
@@ -350,4 +350,20 @@ test('run metrics are summarised into runs, full share and reasons, wall times, 
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('a red run reruns its named failing files once, alone, and a pass on that run is green but recorded as flaky', () => {
+  const calls = [];
+  const spawnWith = (status) => (cmd, args) => { calls.push(args.slice(1)); return { status }; };
+  const flaky = rerunFailed({ failed: ['test/a.test.mjs'], rest: ['--test-concurrency=6'], spawn: spawnWith(0) });
+  assert.deepEqual(calls.pop(), ['test/a.test.mjs', '--test-concurrency=6'], 'only the failing file runs, with the same runner arguments');
+  assert.equal(flaky.status, 0);
+  assert.deepEqual(flaky.flaky, ['test/a.test.mjs'], 'a file green only on the second run is named flaky');
+  const broken = rerunFailed({ failed: ['test/a.test.mjs'], rest: [], spawn: spawnWith(1) });
+  assert.equal(broken.status, 1, 'red twice stays red');
+  assert.equal(broken.flaky, undefined);
+  assert.equal(rerunFailed({ failed: [], rest: [], spawn: spawnWith(0) }), null, 'a red run that names no file is not rerun');
+  const many = Array.from({ length: RERUN_LIMIT + 1 }, (_, i) => `test/f${i}.test.mjs`);
+  assert.equal(rerunFailed({ failed: many, rest: [], spawn: spawnWith(0) }), null, 'more failing files than the limit is a broken change, not rerun');
+  assert.equal(calls.length, 1, 'neither refused case spawned anything');
 });
