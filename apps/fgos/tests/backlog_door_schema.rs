@@ -1,56 +1,187 @@
-//! The backlog door schema (`packages/work-item/contracts/backlog-door.v1.json`) must not drift from the door:
-//! its verb list is the one the CLI routes, and every refusal code it names is a registered work-item refusal.
-#[allow(dead_code)]
-#[path = "../src/wiring/authority_model_dir.rs"]
-mod authority_model_dir;
-#[allow(dead_code)]
-#[path = "../src/wiring/portfolio.rs"]
-mod portfolio;
-
-use serde_json::Value;
+//! Schema wiring proofs: help owns each verb's flags and description; documented refusals must have
+//! a constructor on that verb's path, not merely an entry in the model's refusal registry.
+use serde_json::{Map, Value};
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::PathBuf;
 
+fn source(path: &str) -> String {
+    fs::read_to_string(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .join(path),
+    )
+    .unwrap()
+}
+
 fn contract(name: &str) -> Value {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../packages/work-item/contracts")
-        .join(name);
-    serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap()
+    serde_json::from_str(&source(&format!("packages/work-item/contracts/{name}"))).unwrap()
 }
 
 #[test]
-fn schema_verbs_equal_the_verbs_the_backlog_door_routes() {
+fn schema_flags_and_descriptions_equal_the_manifest_used_by_help() {
+    // routing.rs owns verb-list parity; it does not check the per-verb parameter contract.
     let schema = contract("backlog-door.v1.json");
-    let mut schema_verbs: Vec<&str> = schema["verbs"]
+    let manifest: Value = serde_json::from_str(&source(
+        "packages/host-runtime/contracts/command-manifest.json",
+    ))
+    .unwrap();
+    let backlog = manifest["commands"]
         .as_array()
         .unwrap()
         .iter()
-        .map(|v| v["verb"].as_str().unwrap())
-        .collect();
-    schema_verbs.sort_unstable();
-    let mut door_verbs: Vec<&str> = portfolio::BACKLOG_SUBCOMMANDS.to_vec();
-    door_verbs.sort_unstable();
-    assert_eq!(schema_verbs, door_verbs);
+        .find(|command| command["name"] == "backlog")
+        .unwrap();
+    assert_eq!(
+        schema["commonFlags"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .collect::<Vec<_>>(),
+        vec!["--json"]
+    );
+    for verb in schema["verbs"].as_array().unwrap() {
+        let name = verb["verb"].as_str().unwrap();
+        let help = &backlog["subcommands"][name];
+        assert_eq!(
+            verb["description"], help["description"],
+            "{name}: description"
+        );
+        let flags: Map<String, Value> = help["parameters"]["properties"]
+            .as_object()
+            .unwrap()
+            .iter()
+            .map(|(flag, definition)| (format!("--{flag}"), definition.clone()))
+            .collect();
+        assert_eq!(
+            verb["arguments"],
+            Value::Object(flags),
+            "{name}: flags, types and descriptions"
+        );
+        assert_eq!(
+            verb["required"], help["parameters"]["required"],
+            "{name}: required flags"
+        );
+    }
+}
+
+// Extract one function (including its closures), using its own closing indentation. This deliberately
+// checks constructor sites rather than comments or arbitrary occurrences of a registered code string.
+fn function(path: &str, name: &str) -> String {
+    let text = source(path);
+    let start = text
+        .find(&format!("fn {name}("))
+        .unwrap_or_else(|| panic!("{path}: missing function {name}"));
+    let line = text[..start].rfind('\n').map_or(0, |n| n + 1);
+    let indent: String = text[line..].chars().take_while(|c| *c == ' ').collect();
+    let end = text[start..]
+        .find(&format!("\n{indent}}}"))
+        .unwrap_or_else(|| panic!("{path}: missing end of {name}"));
+    text[start..start + end].to_owned()
+}
+
+fn constructors(text: &str) -> BTreeSet<String> {
+    // Host refusals are defined at their literal constructor sites, not in the model registry.
+    ["Refusal::new(", "code:"]
+        .into_iter()
+        .flat_map(|marker| text.split(marker).skip(1))
+        .filter_map(|tail| tail.trim_start().strip_prefix('"'))
+        .map(|tail| tail.split('"').next().unwrap().to_owned())
+        .collect()
 }
 
 #[test]
 fn every_refusal_code_the_schema_names_is_registered() {
+    // The model registry includes future and field-verdict codes; membership alone proved too little.
+    // Keep the paths explicit: importing a field refusal is a successful answer, not a door refusal.
+    const DOOR: &str = "apps/fgos/src/wiring/backlog_door.rs";
+    const HOST: &str = "apps/fgos/src/wiring/backlog_host.rs";
+    const PORTFOLIO: &str = "apps/fgos/src/wiring/portfolio.rs";
+    const CHECKS: &str = "packages/work-item/rust/src/model/checks.rs";
+    const STAGE: &str = "packages/work-item/rust/src/model/stage.rs";
     let schema = contract("backlog-door.v1.json");
     let registry = contract("work-item-refusals.v1.json");
-    let known: BTreeSet<&str> = registry["refusals"]
+    let model_codes: BTreeSet<&str> = registry["refusals"]
         .as_array()
         .unwrap()
         .iter()
         .map(|r| r["code"].as_str().unwrap())
         .collect();
+    let host_codes = constructors(&format!(
+        "{}\n{}\n{}",
+        source(DOOR),
+        source(HOST),
+        source(PORTFOLIO)
+    ));
     for verb in schema["verbs"].as_array().unwrap() {
-        for code in verb["refusals"].as_array().into_iter().flatten() {
+        let name = verb["verb"].as_str().unwrap();
+        let mut paths = vec![(DOOR, name)];
+        if !matches!(name, "show" | "query") {
+            paths.extend([(PORTFOLIO, "resolve_caller"), (HOST, "serialize_write")]);
+        }
+        if matches!(name, "set" | "link" | "import") {
+            paths.extend([
+                (DOOR, "append_all"),
+                (DOOR, "envelope"),
+                (CHECKS, "check_base_version"),
+                (CHECKS, "check_idempotency"),
+            ]);
+        }
+        match name {
+            "add" => paths.extend([
+                (PORTFOLIO, "add_backlog_row"),
+                (PORTFOLIO, "read_row_text"),
+                (PORTFOLIO, "read_request_input"),
+                (CHECKS, "check_classification"),
+                (STAGE, "not_derivable"),
+            ]),
+            "set" => paths.extend([
+                (CHECKS, "check_item_exists"),
+                (CHECKS, "check_classification"),
+                (STAGE, "check_ceiling"),
+                (STAGE, "derive_stage"),
+                (STAGE, "not_derivable"),
+                (
+                    "packages/work-item/rust/src/model/layer.rs",
+                    "check_layer_c",
+                ),
+            ]),
+            "link" => paths.extend([
+                (CHECKS, "check_item_exists"),
+                (CHECKS, "check_link"),
+                (CHECKS, "check_not_self"),
+            ]),
+            "query" => paths.push((CHECKS, "check_item_exists")),
+            "import" => paths.push((HOST, "run_call")),
+            "show" => (),
+            _ => panic!("no refusal path recorded for {name}"),
+        }
+        let used = paths
+            .into_iter()
+            .map(|(path, name)| function(path, name))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let literals = constructors(&used);
+        for code in verb["refusals"].as_array().unwrap() {
             let code = code.as_str().unwrap();
             assert!(
-                known.contains(code),
-                "verb {} names unregistered refusal {code}",
-                verb["verb"]
+                model_codes.contains(code) || host_codes.contains(code),
+                "{name}: unregistered refusal {code}"
+            );
+            let constant = format!(
+                "Refusal::new(code::{})",
+                code.replace('-', "_").to_uppercase()
+            );
+            // A constant must also exist in the model, and its value must really be this code.
+            let definition = format!(
+                "pub const {}: &str = \"{code}\";",
+                code.replace('-', "_").to_uppercase()
+            );
+            let uses_constant = used.contains(&constant)
+                && source("packages/work-item/rust/src/model/refusal.rs").contains(&definition);
+            assert!(
+                literals.contains(code) || uses_constant,
+                "{name}: {code} is registered but has no refusal constructor on its door path"
             );
         }
     }

@@ -1,78 +1,105 @@
 {
   "contract": "backlog-door.v1",
-  "description": "The verbs of `fgos backlog`, their arguments, the shape of their JSON answer and the refusal codes each can give. The verb list must equal the one `fgos backlog --help --json` prints; a test holds the two together.",
+  "description": "The backlog door's arguments, JSON payloads and business refusals (not an exhaustive list of infrastructure failures). command-manifest.json owns descriptions and parameters: the schema test checks every verb's description, flag names, types, descriptions and required flags against that manifest, which the host uses for help. The refusal test checks registration and refusal-constructor use on each verb's implementation path. Answer behavior is owned by backlog_door.rs and backlog_add.rs tests.",
+  "manifest": "packages/host-runtime/contracts/command-manifest.json#backlog.subcommands",
   "refusals": "packages/work-item/contracts/work-item-refusals.v1.json",
-  "commonFlags": {
-    "--json": "print the answer as JSON",
-    "--base": "the version the write is made on (the idempotency key of the last accepted event on the target); omitted means the current version",
-    "--key": "idempotency key of this write; generated when omitted"
-  },
+  "commonFlags": { "--json": "print the answer as JSON" },
   "verbs": [
     {
       "verb": "add",
       "access": "write",
-      "arguments": { "--input": "file path or - for stdin; one JSON row" },
-      "answer": { "id": "the minted item id", "pendingFile": "path of the rendered file still to land" },
-      "refusals": ["replayed-key", "unknown-layer-c", "stage-not-derivable", "hand-written-stage", "unknown-domain", "unknown-work-type", "invalid-ceiling", "writer-unresolved"]
+      "description": "Create one backlog row: the host caps and checks the text, refuses a near duplicate of an open row by naming it, mints the id, and records one work-item.created event (status proposed, today (UTC) as created, the caller's role and handle as createdBy) plus a pending file for the row; nothing is committed and plans/backlog.md is untouched until a later land carries the pending file. Answers {id, path, version, pending, warnings}; a search that cannot run keeps the row and adds the warning dup-check-skipped. Any id, created or createdBy in the input is dropped. Refusals: section-missing, text-over-cap, status-not-proposed, priority-owner-only (P0 is the secretary's), near-duplicate, caller-unresolved.",
+      "arguments": {
+        "--input": { "type": "string", "description": "A JSON file inside your own cage, or - for stdin; the client reads it and sends the bytes, so a head never names a host path: {title, why, doneWhen, notes, area, priority, status?}. title is one line of 1-200 characters; each section is 1 byte to 8 KiB; priority is P1-P3; status is proposed or absent." }
+      },
+      "required": ["input"],
+      "answer": { "id": "minted item id", "path": "pending row file path", "version": "accepted event key", "pending": true, "warnings": ["dup-check-skipped: <detail> when duplicate search could not run; otherwise empty"] },
+      "refusals": ["stage-not-derivable", "unknown-domain", "unknown-work-type", "caller-unresolved", "near-duplicate", "text-over-cap", "priority-owner-only", "input-invalid", "section-missing", "status-not-proposed", "item-exists", "pending-file-write-failed", "lock-busy"]
     },
     {
       "verb": "set",
       "access": "write",
+      "description": "Change facts of one item, or of a plan or discussion by its plan:<dir>, plan:<dir>#phase-<id> or discussion:<ds-id> address (there only --status, --reason and --lifts apply): one event per fact changed, in a fixed order. The stage is derived, never set. Refused with nothing-to-set when no fact is given.",
       "positional": ["item id or artifact address"],
       "arguments": {
-        "--status": "layer-a status",
-        "--reason": "reason, required by transitions that need one",
-        "--lifts": "the hold the change lifts",
-        "--layer-c": "domain status id",
-        "--work-type": "work type",
-        "--ceiling": "ceiling",
-        "--goal-rank": "whole number",
-        "--reviewed": "date",
-        "--active|--inactive": "mutually exclusive switches",
-        "--not-before": "date",
-        "--waiting-on": "what the item waits on"
+        "--base": { "type": "string", "description": "The version the caller last read: the key of the last accepted event on the item, as every write and show prints it (empty before its first event); the write is refused when the item changed since." },
+        "--key": { "type": "string", "description": "An idempotency key: a repeat of the same key answers the first write." },
+        "--status": { "type": "string", "description": "The new status." },
+        "--reason": { "type": "string", "description": "Why the status changes." },
+        "--lifts": { "type": "string", "description": "The block the status lifts." },
+        "--layer-c": { "type": "string", "description": "The layer C status." },
+        "--work-type": { "type": "string", "description": "The work type." },
+        "--ceiling": { "type": "string", "description": "The ceiling." },
+        "--goal-rank": { "type": "number", "description": "The goal rank." },
+        "--reviewed": { "type": "string", "description": "Mark reviewed on this date (YYYY-MM-DD); always takes a date, a bare flag is refused." },
+        "--active": { "type": "boolean", "description": "Mark the item active." },
+        "--inactive": { "type": "boolean", "description": "Mark the item inactive." },
+        "--not-before": { "type": "string", "description": "Not to start before this date." },
+        "--waiting-on": { "type": "string", "description": "What the item waits on." }
       },
-      "answer": { "id": "item id", "version": "idempotency key of the accepted event", "stage": "derived stage" },
-      "refusals": ["stale-base-version", "replayed-key", "transition-not-allowed", "unknown-item", "unknown-layer-c", "stage-not-derivable", "hand-written-stage", "held-other-machine", "held-claimed", "claim-not-held", "writer-unresolved", "unknown-domain", "unknown-work-type", "invalid-ceiling"]
+      "required": [],
+      "answer": { "target": "item id or artifact address", "versions": ["accepted event keys in write order; last is the current version"] },
+      "refusals": ["stale-base-version", "replayed-key", "transition-not-allowed", "unknown-item", "unknown-layer-c", "stage-not-derivable", "caller-unresolved", "unknown-domain", "unknown-work-type", "invalid-ceiling", "nothing-to-set", "lock-busy"]
     },
     {
       "verb": "link",
       "access": "write",
+      "description": "Add, or with --remove drop, relations of one item: one event per relation flag given, each with its own replay key.",
       "positional": ["item id"],
       "arguments": {
-        "--source": "relation target",
-        "--depends-on": "relation target",
-        "--discovered-from": "relation target",
-        "--parent": "relation target",
-        "--merged-into": "relation target",
-        "--remove": "remove the relation instead of adding it"
+        "--base": { "type": "string", "description": "The version the caller last read: the key of the last accepted event on the item, as every write and show prints it (empty before its first event); the write is refused when the item changed since." },
+        "--key": { "type": "string", "description": "An idempotency key: a repeat of the same key answers the first write." },
+        "--source": { "type": "string", "description": "The source of the item." },
+        "--depends-on": { "type": "string", "description": "The item it depends on." },
+        "--discovered-from": { "type": "string", "description": "The item it was discovered from." },
+        "--parent": { "type": "string", "description": "Its parent item." },
+        "--merged-into": { "type": "string", "description": "The item it was merged into." },
+        "--remove": { "type": "boolean", "description": "Drop the relation instead of adding it." }
       },
-      "answer": { "id": "item id", "version": "idempotency key of the accepted event" },
-      "refusals": ["stale-base-version", "replayed-key", "unknown-item", "cycle", "writer-unresolved"]
+      "required": [],
+      "answer": { "target": "item id", "versions": ["accepted event key(s) of the LAST relation flag processed; earlier flags are recorded separately"] },
+      "refusals": ["stale-base-version", "replayed-key", "unknown-item", "cycle", "caller-unresolved", "lock-busy"]
     },
     {
       "verb": "show",
       "access": "read",
+      "description": "Show one item's facts and its pending file when a land has not carried it yet; for a plan or discussion address, its facts and claim. Reads only.",
       "positional": ["item id or artifact address"],
       "arguments": {},
-      "answer": { "item": "the folded item", "pendingFile": "the pending file that names it, when one exists" },
+      "required": [],
+      "answer": { "...facts": "folded item or artifact fields at TOP LEVEL (no item wrapper)", "version": "last accepted event key", "claimed": "false for items; artifacts carry their claim in their facts", "pendingFile": "optional pending row path, only when present" },
       "refusals": ["unknown-item"]
     },
     {
       "verb": "query",
       "access": "read",
-      "positional": ["query word: ready | order | what-if | stale-blocked | top-unblock | goal | goals", "optional item id"],
+      "description": "Read a view of the backlog: ready, order, what-if, stale-blocked, top-unblock, goal or goals. Reads only.",
+      "positional": ["ready | order | what-if | stale-blocked | top-unblock | goal | goals", "optional item id"],
       "arguments": {},
-      "answer": { "items": "the answer rows of the query word" },
-      "refusals": []
+      "required": [],
+      "answerByQuery": {
+        "ready": { "ready": ["item ids"] },
+        "order": { "layers": [["item ids"]], "cyclic": "boolean", "cycleMembers": ["item ids"] },
+        "what-if": { "unblocks": ["item ids"] },
+        "stale-blocked": { "staleBlocked": [{ "id": "item id", "status": "status", "created": "date" }] },
+        "top-unblock": { "picks": [{ "id": "item id", "unblocks": "count", "newlyUnblocks": "count" }] },
+        "goal": { "scope": ["item ids"] },
+        "goals": { "goals": [{ "id": "item id", "title": "title", "goalRank": "number or null", "reviewed": "date or null", "active": "boolean" }] }
+      },
+      "refusals": ["unknown-item", "cycle", "unknown-query"]
     },
     {
       "verb": "import",
       "access": "write",
+      "description": "Take the edits made in one backlog row file: each rendered field is classified against the view and the valid ones become one imported event attributed to the caller; answers each field's verdict.",
       "positional": ["file path"],
-      "arguments": {},
-      "answer": { "applied": "events written for the file's changes" },
-      "refusals": ["stale-base-version", "replayed-key", "transition-not-allowed", "unknown-item", "unknown-layer-c", "stage-not-derivable", "hand-written-stage", "cycle", "both-sides-changed", "writer-unresolved", "unknown-domain", "unknown-work-type", "invalid-ceiling"]
+      "arguments": {
+        "--base": { "type": "string", "description": "The version the caller last read: the key of the last accepted event on the item, as every write and show prints it (empty before its first event); the write is refused when the item changed since." },
+        "--key": { "type": "string", "description": "An idempotency key: a repeat of the same key answers the first write." }
+      },
+      "required": [],
+      "answer": { "id": "item id", "fields": [{ "field": "rendered field name", "verdict": "import | refused:<code> | both-sides (a field verdict, NOT a door refusal)" }] },
+      "refusals": ["stale-base-version", "replayed-key", "unknown-item", "invalid-field", "input-invalid", "caller-unresolved", "lock-busy"]
     }
   ]
 }
