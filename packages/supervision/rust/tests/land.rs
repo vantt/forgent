@@ -3634,6 +3634,9 @@ fn branch_land_worktree_listing_failure_is_reported_without_failing_land() {
         widens_settled: Vec::new(),
         widens_dropped: Vec::new(),
         slot_held_ms: 0,
+        slot_wait_ms: 0,
+        tail_ms: 0,
+        gate_ms: Vec::new(),
     };
 
     clean_landed_worktree(&ports, "topic-fail-list", "trunk", &mut outcome);
@@ -4042,6 +4045,9 @@ fn blank_outcome() -> LandOutcome {
         widens_settled: vec![],
         widens_dropped: vec![],
         slot_held_ms: 0,
+        slot_wait_ms: 0,
+        tail_ms: 0,
+        gate_ms: Vec::new(),
     }
 }
 
@@ -4575,6 +4581,12 @@ fn fourth_attempt_gates_under_the_slot_and_lands() {
         out.slot_held_ms >= 1_000 && out.slot_held_ms <= elapsed_ms,
         "the hold covers the gate it ran under the slot: {} ms of {elapsed_ms} ms",
         out.slot_held_ms
+    );
+    assert_eq!(out.gate_ms.len(), out.gates_run.len());
+    assert!(
+        out.gate_ms.iter().sum::<u64>() >= 1_000,
+        "each passed gate reports its own duration: {:?}",
+        out.gate_ms
     );
 }
 

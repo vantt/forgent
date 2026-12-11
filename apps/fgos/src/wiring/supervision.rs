@@ -4394,13 +4394,7 @@ fn run_land(
         super::portfolio::backlog_index(&driver, &repo, root, committing)
     };
     let remove_worktree = |path: &Path, target: &str| -> Result<(), String> {
-        let request = super::worktree::WorktreeRequest::Remove {
-            cwd: main.clone(),
-            path: path.to_string_lossy().into_owned(),
-            delivered_to: target.to_owned(),
-            discard_ignored: true,
-        };
-        super::worktree::run(&request)
+        super::worktree::remove_delivered(&main, &path.to_string_lossy(), target, true)
             .map(|_| ())
             .map_err(|refusal| worktree_removal_refusal_code(&refusal))
     };
@@ -4447,6 +4441,9 @@ fn run_land(
         "retries": landed.retries,
         "gatesRun": landed.gates_run,
         "slotHeldMs": landed.slot_held_ms,
+        "slotWaitMs": landed.slot_wait_ms,
+        "tailMs": landed.tail_ms,
+        "gateMs": landed.gate_ms,
         "gateReports": landed.gate_reports,
         "worktreesRemoved": landed.worktrees_removed,
         "worktreesKept": landed.worktrees_kept.iter().map(|k| json!({
@@ -4454,9 +4451,8 @@ fn run_land(
             "code": k.code,
         })).collect::<Vec<_>>(),
     });
-    // The land has settled: the shared land target is trimmed to its budget when it is over it and idle. The
-    // trim reports its own failure in the value and never fails the land.
-    outcome_json["landTarget"] = super::worktree::trim_land_target(&main);
+    // No disk trim here: the watcher's disk sweep owns it (`tend_disk`), behind the same merge-slot guard, so a
+    // land's answer never waits on deleting build output.
     if let Some(err) = &landed.worktree_list_error {
         outcome_json["worktreeListError"] = json!(err);
     }
@@ -4545,17 +4541,24 @@ fn record_land_attempt(
         if let Some(held) = data["slotHeldMs"].as_u64() {
             measures.push(("fgos.land.slot_held", held));
         }
+        if let Some(wait) = data["slotWaitMs"].as_u64() {
+            measures.push(("fgos.land.slot_wait", wait));
+        }
+        if let Some(tail) = data["tailMs"].as_u64() {
+            measures.push(("fgos.land.tail", tail));
+        }
         if let Some(retries) = data["retries"].as_u64() {
             measures.push(("fgos.land.retries", retries));
         }
     }
+    let subject = SubjectRef {
+        kind: "branch".to_owned(),
+        id: subject_id,
+    };
     let mut record = span_record(
         "fgos.land.attempt",
-        SubjectRef {
-            kind: "branch".to_owned(),
-            id: subject_id,
-        },
-        vec![("fgos.land.outcome", outcome)],
+        subject.clone(),
+        vec![("fgos.land.outcome", outcome.clone())],
         measures,
     );
     // The attempt spans the call to the answer; `ts` is its start.
@@ -4569,13 +4572,64 @@ fn record_land_attempt(
         record.end_ts = Some(record.ts.clone());
         record.ts = start;
     }
+    let mut refs = Vec::new();
     if let Some(plan) = land_plan(command) {
-        record.refs.push(SubjectRef {
+        refs.push(SubjectRef {
             kind: "plan".to_owned(),
             id: plan,
         });
     }
-    let _ = record_door(root, payload_root).write(record);
+    record.refs.clone_from(&refs);
+    let door = record_door(root, payload_root);
+    let _ = door.write(record);
+    // One record per gate that passed, so the step that costs the time is readable without the log.
+    if let Ok(data) = result {
+        let gates = data["gatesRun"].as_array().into_iter().flatten();
+        let times = data["gateMs"].as_array().into_iter().flatten();
+        for (gate, ms) in gates.zip(times) {
+            let (Some(gate), Some(ms)) = (gate.as_str(), ms.as_u64()) else {
+                continue;
+            };
+            let mut record = span_record(
+                "fgos.land.gate",
+                subject.clone(),
+                vec![("fgos.land.gate.step", gate.to_owned())],
+                vec![("fgos.duration", ms)],
+            );
+            record.refs.clone_from(&refs);
+            let _ = door.write(record);
+        }
+    }
+    // A land the machine's capacity floor refused: the reason (`held-low-disk`, `held-low-memory`) is the
+    // measure, so holds can be counted per reason across the doors that share this kind.
+    if outcome == "capacity-held" {
+        let reason = result
+            .as_ref()
+            .err()
+            .and_then(|refusal| refusal.message.split(':').next())
+            .unwrap_or("unknown")
+            .to_owned();
+        let mut record = span_record(
+            "fgos.intake.hold",
+            subject,
+            vec![
+                ("fgos.intake.door", "land".to_owned()),
+                ("fgos.intake.reason", reason),
+            ],
+            vec![],
+        );
+        record.refs = refs;
+        let _ = door.write(record);
+    }
+}
+
+/// The root the land's records are kept under: the project's main checkout, found before the land runs because a
+/// delivered branch land removes the worktree it was called from, and a record kept there would go with it.
+fn land_record_root(root: &Path) -> PathBuf {
+    fgos_git::main_checkout_root(root)
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| root.to_path_buf())
 }
 
 /// `land --catch-up`: the one catch-up composition (`session_write_publish`) for the checked-out branch of the main
@@ -5501,8 +5555,15 @@ pub fn answer(
         }
         Verb::Land(command) => {
             let started = std::time::Instant::now();
+            let record_root = land_record_root(root);
             let result = run_land(root, command, fgos_holder_lock::BUSY_CEILING_MS);
-            record_land_attempt(root, payload_root, command, &result, started.elapsed());
+            record_land_attempt(
+                &record_root,
+                payload_root,
+                command,
+                &result,
+                started.elapsed(),
+            );
             let data = result?;
             let mut text = format!("landed {}", data["mainSha"].as_str().unwrap_or(""));
             if let Some(warning) = data["checkoutWarning"].as_str() {
@@ -5936,7 +5997,7 @@ mod tests {
     }
 
     #[test]
-    fn a_land_attempt_is_recorded_with_how_it_ended_how_long_it_took_and_its_plan() {
+    fn a_land_attempt_is_recorded_with_how_it_ended_how_long_it_took_its_waits_gates_and_plan() {
         use fgos_observe::RecordSource;
         fn no_payload() -> Result<PathBuf, String> {
             Err("no payload".into())
@@ -5955,7 +6016,10 @@ mod tests {
             &refused_land,
             std::time::Duration::from_millis(1500),
         );
-        let landed = Ok(json!({ "slotHeldMs": 700, "retries": 1 }));
+        let landed = Ok(json!({
+            "slotHeldMs": 700, "retries": 1, "slotWaitMs": 250, "tailMs": 90,
+            "gatesRun": ["cargo test", "npm test"], "gateMs": [1200, 3400],
+        }));
         record_land_attempt(
             &root,
             no_payload,
@@ -5985,6 +6049,48 @@ mod tests {
         let ok = by("landed");
         assert_eq!(ok.measures["fgos.land.slot_held"].as_u64(), Some(700));
         assert_eq!(ok.measures["fgos.land.retries"].as_u64(), Some(1));
+        assert_eq!(ok.measures["fgos.land.slot_wait"].as_u64(), Some(250));
+        assert_eq!(ok.measures["fgos.land.tail"].as_u64(), Some(90));
+        let mut gates: Vec<(String, u64)> = records
+            .iter()
+            .filter(|r| r.kind == "fgos.land.gate")
+            .map(|r| {
+                let AttrValue::Str(step) = &r.attrs["fgos.land.gate.step"] else {
+                    panic!("gate step is a string")
+                };
+                (step.clone(), r.measures["fgos.duration"].as_u64().unwrap())
+            })
+            .collect();
+        gates.sort();
+        assert_eq!(
+            gates,
+            [
+                ("cargo test".to_owned(), 1200),
+                ("npm test".to_owned(), 3400)
+            ]
+        );
+        record_land_attempt(
+            &root,
+            no_payload,
+            &command,
+            &Err(CategorisedRefusal::new(
+                "validation",
+                "held-low-disk: 5 GiB free, floor 20 GiB [capacity-held]",
+            )),
+            std::time::Duration::from_millis(3),
+        );
+        let after = fgos_observe::record::store::RecordStoreSource
+            .records(&root, &fgos_observe::Window::default())
+            .unwrap();
+        let holds: Vec<_> = after
+            .iter()
+            .filter(|r| r.kind == "fgos.intake.hold")
+            .collect();
+        assert_eq!(holds.len(), 1);
+        assert_eq!(
+            holds[0].attrs["fgos.intake.reason"],
+            AttrValue::Str("held-low-disk".to_owned())
+        );
         let _ = std::fs::remove_dir_all(&root);
     }
 
