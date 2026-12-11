@@ -221,3 +221,14 @@ Status: DONE. Addressed blocking item 1, should-fix items 2-3 (S1-S2), and nit 4
    Proof: `integration::unresolvable_caller_and_unreadable_process_table_fail_closed_as_agent` (`apps/fgos/tests/session_write_publish.rs`).
 
 Runs: `ORT_LIB_LOCATION=/home/vantt/.cache/fgos/ort-static/1.31.1 cargo test -p fgos --test session_write_publish --test backlog_door --test backlog_add --test questions_head --test questions_hook --test questions_verb --test portfolio` (`backlog_add` 20 passed, `backlog_door` 17 passed, `portfolio` 4 passed, `questions_head` 14 passed, `questions_hook` 5 passed, `questions_verb` 6 passed, `session_write_publish` 32 passed, 0 failed); `cargo test -p fgos-supervision --test land` 163 passed, 0 failed (187.45 s); `cargo fmt --all -- --check` clean.
+
+## Seventh unit
+
+Status: DONE. Two review fixes only; earlier changes retained.
+
+1. **Detached gateway identity.** `GATEWAY_ENV_REMOVE` also removes `FGOS_SESSION_ID`, `CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID`, `PI_SESSION_ID`, and `FGOS_HEAD_PERSONA`, so the gateway does not inherit its starter's agent identity hints.
+   Proof: `wiring::gateway_control::tests::the_gateway_is_spawned_without_the_recursion_guard_or_agent_identity_hints` (`apps/fgos/src/wiring/gateway_control.rs`), extending the existing spawn-policy proof; the spawn door's removal behavior remains owned by `spawn_mapped.rs`.
+2. **Reparent wait.** `run_reparented_in_child` polls `agent_in_ancestry(os_process_tree().as_ref(), Some(std::process::id()))` until no agent ancestor remains, failing after 10 seconds instead of trusting the outer shell's `$$`.
+   Proof: `integration::lead_role_caller_with_no_agent_ancestor_refuses_person_only_transition` (`apps/fgos/tests/session_write_publish.rs`).
+
+Runs: with `ORT_LIB_LOCATION=$HOME/.cache/fgos/ort-static/1.31.1`, `cargo test -p fgos --bin fgos the_gateway_is_spawned_without_the_recursion_guard_or_agent_identity_hints` (1 passed, 0 failed) and `cargo test -p fgos --test session_write_publish` (32 passed, 0 failed); `cargo fmt --all -- --check` clean. Impact analysis degraded: GitNexus registered but missing; `rg` cross-checked the removal list and reparent helper callers.

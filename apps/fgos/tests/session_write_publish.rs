@@ -610,19 +610,19 @@ fn run_in_child(test_name: &str, body: impl FnOnce()) {
 
 fn run_reparented_in_child(test_name: &str, body: impl FnOnce()) {
     const CHILD: &str = "FGOS_TEST_CHILD_PROCESS";
-    const SH_PID: &str = "FGOS_TEST_SH_PID";
     if std::env::var_os(CHILD).as_deref() == Some(std::ffi::OsStr::new(test_name)) {
-        if let Some(sh_pid) = std::env::var(SH_PID)
-            .ok()
-            .and_then(|s| s.parse::<libc::pid_t>().ok())
+        let until = std::time::Instant::now() + Duration::from_secs(10);
+        while fgos_identity::resolve::agent_in_ancestry(
+            fgos_identity::os_process_tree().as_ref(),
+            Some(std::process::id()),
+        )
+        .is_some()
         {
-            for _ in 0..200 {
-                // SAFETY: getppid has no preconditions and returns the current parent PID.
-                if unsafe { libc::getppid() } != sh_pid {
-                    break;
-                }
-                std::thread::sleep(Duration::from_millis(5));
-            }
+            assert!(
+                std::time::Instant::now() < until,
+                "reparented child test {test_name} still has an agent ancestor after 10 seconds"
+            );
+            std::thread::sleep(Duration::from_millis(5));
         }
         body();
         return;
@@ -633,7 +633,7 @@ fn run_reparented_in_child(test_name: &str, body: impl FnOnce()) {
     let out = dir.join("stdout");
     let err = dir.join("stderr");
     let rc = dir.join("rc");
-    let script = r#"( FGOS_TEST_SH_PID=$$ "$@" > "$OUT" 2> "$ERR"; echo $? > "$RC" ) </dev/null >/dev/null 2>&1 &"#;
+    let script = r#"( "$@" > "$OUT" 2> "$ERR"; echo $? > "$RC" ) </dev/null >/dev/null 2>&1 &"#;
     let status = Command::new("sh")
         .arg("-c")
         .arg(script)
