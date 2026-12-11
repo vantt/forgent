@@ -468,10 +468,8 @@ release:
       - run
       - --only
       - rust
-    - - npm
-      - run
-      - fgos:dev
-      - --
+    # @fgos:why [9aeccf1d-8732-4366-9d2c-276eb2dc8ed9] the release check records the authority score with the activated host, as the land gate has since 2026-12-09; the working-tree host (npm run fgos:dev) was only needed while the activated release lacked the verb, and built a dev fgos and addon for a sub-second check (owner answer A, 2026-12-11)
+    - - fgos
       - authority
       - check
       - --all
