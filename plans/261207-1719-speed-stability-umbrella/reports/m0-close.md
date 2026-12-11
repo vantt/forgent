@@ -34,14 +34,16 @@ CI run on main since the umbrella land (from 2026-12-08 12:25Z onward, about 40 
   activated 2026-12-11 08:09Z by `fgctl` 0.2.0, status `ready` (`.fgos/installation/activation.json`).
 - It carries the umbrella code: its `bin/fgos` contains the `untested-cli-version` refusal and the `2.1.337` pin of
   phase 4. The manifest records no source commit, so this is a content check, not a commit check.
-- The same digest on fg-server is **not confirmed**: asked of lead:SUPERVISOR.
+- The same digest on fg-server is **not confirmed** (lead:SUPERVISOR, 2026-12-11 16:31). Phase 6 closes without it: with
+  one release standing for rc1-rc3, the fg-server check is one check, carried into phase 15 and `closing.md`
+  (criterion 13).
 
 ## Doctor (criterion 1)
 
 - Installed release, no cap: `fgos doctor --json` exits 0, peak RSS 1.26 GB, wall 37.8 s.
-- The capped form `systemd-run --user --scope -p MemoryMax=4G fgos doctor --json` cannot run inside the lead's
-  sandbox (no user bus: `$DBUS_SESSION_BUS_ADDRESS and $XDG_RUNTIME_DIR not defined`). Asked of lead:SUPERVISOR.
-  At a 1.26 GB peak the cap is not expected to bind.
+- Capped, run by lead:SUPERVISOR on the installed release (the lead's sandbox has no user bus):
+  `systemd-run --user --scope -p MemoryMax=4G fgos doctor --json` exits **0** in 29.6 s, peak RSS 1.27 GB.
+  Criterion 1 is met.
 - `fgctl upgrade` completed: the activation above is `ready`.
 
 ## Largest non-unit cause (phase 5)

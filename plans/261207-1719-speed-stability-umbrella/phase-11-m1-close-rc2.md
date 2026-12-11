@@ -1,5 +1,7 @@
 # Phase 11: M1 close and rc2
 
+Parked: criterion 10 is core and `fgos git status` is 13.8 s against 10 s after compaction (reports/m1-close.md); lifts: q-mnivqg6lfd
+
 Integration of phases 7-10 (and 1357, which lands on its own). Capability: `code:test`.
 
 ## Inputs
