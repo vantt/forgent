@@ -1,0 +1,21 @@
+---
+id: p-br2raf7juf
+title: Split the runner loop src/runner/loop.mjs from runner
+status: proposed
+priority: P3
+area: unplaced
+created: 2026-12-11
+createdBy: agent:claude-jpko@fg-server2
+---
+
+# Why
+
+The component-authority plan left the loop in the runner component as named placement debt.
+
+# Done when
+
+The loop owns its own component with a declared boundary.
+
+# Notes
+
+found by the plan audit of 2026-12-11
