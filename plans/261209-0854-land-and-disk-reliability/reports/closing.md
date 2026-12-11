@@ -62,3 +62,7 @@ The rerun after the config fix is recorded below.
 - The old branch `land-and-disk-reliability/p05` was behind main with no commits of its own
   (`worktree-branch-tip-stale`). Phase 5 used `land-and-disk-reliability/p05-close`. The stale branch is left for the
   supervisor's cleanup.
+
+## Criterion 8 record
+
+The plan's own integrated tree has no separate green release check recorded here: phase 5 landed while the release check on main was red from main itself. The later green release checks on main cover this tree indirectly.

@@ -61,3 +61,7 @@ e7de20ef6c). The p04, p05 and p10 worktrees were removed by their lands.
 p-uasaspfcmd, p-r6xet7742u, p-zeudjtunww, p-3s3x2sjk7e (fixed by fa5fe80ec3, confirmed green in npm test), p-xzc4voe4zh,
 p-k4tf5aerpc (umask half), p-5d2e1c9a, p-vqwpkam4be, p-wwegrs5c6e, p-ancvomg2vt, p-oltzcvhioi, p-xwlnza4fsz,
 p-llul5d2tzw, p-7pkr6ojufv (holder-lock round 13). Open: p-lkankv25yz, p-gjurdvd6a7 (two gates meeting), p-zxccxoyqpj.
+
+## Audit note, 2026-12-11
+
+Criterion 2 (a core criterion) was not met: the `git-spawn-failed` failure never reproduced, so no cause was proven. The plan stays closed with this named. Rows p-lkankv25yz and p-gjurdvd6a7, which this report says stay open, were reopened because the plan close had set them done. Row p-uwbky7tyr4 records a confined-run cleanup test that failed on main after criterion 4 was claimed.

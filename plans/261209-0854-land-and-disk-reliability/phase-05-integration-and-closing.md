@@ -1,7 +1,5 @@
 # Phase 5: Specs, row closes and integration
 
-Parked: release check c-4520-1796862654627 on integrated tip afd09f1868 (branch land-and-disk-reliability/p05-int) is red from main itself after the work-item contracts v2 commits deac0c4bff and f81aae17c4 (missing work-item-vocabulary.v2.json in copied test payloads; discovery stage triage vs shaping); lifts: plans/261125-2137-domain-agnostic-item-component
-
 Capability: `code:test` plus documentation. Acceptance criteria 8 and 9. Wave 3, depends on phases 1 to 4.
 
 ## Inputs
