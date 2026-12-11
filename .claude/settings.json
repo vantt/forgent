@@ -361,5 +361,27 @@
   "statusLine": {
     "command": "/home/vantt/.local/bin/node /home/vantt/projects/forgentX/.claude/ak-engineer-statusline.cjs",
     "type": "command"
+  },
+  "permissions": {
+    "allow": [
+      "Bash(/usr/bin/git log *)",
+      "Bash(/usr/bin/git diff *)",
+      "Bash(/usr/bin/git show *)",
+      "Bash(/usr/bin/git status *)",
+      "Bash(/usr/bin/git grep *)",
+      "Bash(/usr/bin/git merge-base *)",
+      "Bash(/usr/bin/git worktree list *)",
+      "Bash(git grep *)",
+      "Bash(git merge-base *)",
+      "Bash(git ls-tree *)",
+      "Bash(fgos convention path *)",
+      "Bash(fgos convention name *)",
+      "Bash(fgos dispatch decide *)",
+      "Bash(fgos mailbox status *)",
+      "Bash(fgos mailbox list *)",
+      "Bash(fgos mailbox inbox)",
+      "mcp__skillstation__skill_resolve",
+      "mcp__skillstation__skill_get"
+    ]
   }
 }
