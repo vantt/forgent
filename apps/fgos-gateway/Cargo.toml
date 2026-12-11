@@ -34,7 +34,9 @@ axum = "0.8"
 # pick alongside rmcp) turned out to be a wholly separate, non-composable MCP
 # SDK (`mcpkit-core`/`mcpkit-server`/`mcpkit-transport`, unrelated to rmcp) --
 # dropped, rmcp alone covers the whole surface.
-rmcp = { version = "3", features = ["server", "macros", "transport-streamable-http-server", "schemars"] }
+# default-features = false drops the `chrono` default feature (RUSTSEC-2026-0543,
+# unmaintained); `base64` is the only other default feature the gateway keeps.
+rmcp = { version = "3", default-features = false, features = ["base64", "server", "macros", "transport-streamable-http-server", "schemars"] }
 # tsk-7l9-3 D1: `execute`'s bound-function scripting language (Approach's own
 # rhai-over-mlua pick: pure Rust, no vendored-C/system-Lua dependency, matches
 # D1's "no extra runtime layer" rationale). `serde` feature turns bound
@@ -59,7 +61,9 @@ tower-http = { version = "0.7", features = ["cors"] }
 # "NẮN LẠI P1 tsk-48w"): rust-embed 8.12.0, axum-embed 0.1.0, same
 # rust-embed major line the reference implementation herdr-gateway pins.
 rust-embed = { version = "8", features = ["debug-embed"] }
-axum-embed = "0.1"
+# Content types for the embedded bundle (served by `with_static_serving`;
+# replaces axum-embed, whose every release depends on the unmaintained chrono).
+mime_guess = "2"
 # tsk-6arn (D8): Cloudflare Access as auth layer 2, additive to the
 # Bearer token layer already shipped (tsk-7l9). Ported from the reference
 # implementation herdr-gateway (crate herdr-go, src/web/cf_access.rs).
