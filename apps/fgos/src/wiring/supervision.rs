@@ -2104,6 +2104,10 @@ fn tend_disk(root: &Path, raise: &dyn keeper::Raise) {
     let mut steps: Vec<SweepStep<'_>> = vec![
         ("candidates", Box::new(|| sweep_candidates(&main))),
         ("check-checkouts", Box::new(|| sweep_check_checkouts(&main))),
+        (
+            "journal",
+            Box::new(|| super::git_housekeeping::sweep_journal(root, &main)),
+        ),
     ];
     if below_disk_floor(&main) {
         steps.push(("targets", Box::new(|| sweep_targets(&main))));
@@ -2357,7 +2361,7 @@ fn record_door(root: &Path, payload_root: PayloadRoot) -> RecordDoor {
     )
 }
 
-fn span_record(
+pub(super) fn span_record(
     kind: &str,
     subject: SubjectRef,
     attrs: Vec<(&'static str, String)>,

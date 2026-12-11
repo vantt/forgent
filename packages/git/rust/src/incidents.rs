@@ -684,6 +684,7 @@ pub fn compact_git_journal(
     cwd: &Path,
     now: std::time::SystemTime,
     restore: bool,
+    bound: &wal::PassBound,
 ) -> Result<GitCompacted, FactError> {
     let main = main_checkout_of(cwd);
     let Some((driver, repo)) = open(state_root, cwd, &main, Door::Write)? else {
@@ -711,14 +712,17 @@ pub fn compact_git_journal(
         repo: &repo,
     };
     let drained = journal
-        .compact_finished(&reader, &|chain| {
-            crate::worktree::worktree_chain_in_use(&repo, chain)
-        })
+        .compact_finished(
+            &reader,
+            &|chain| crate::worktree::worktree_chain_in_use(&repo, chain),
+            bound,
+        )
         .map_err(plain)?;
     let archived = journal
         .archive_old_ledger(
             now,
             std::time::Duration::from_secs(LEDGER_ARCHIVE_AFTER_DAYS * 86_400),
+            bound,
         )
         .map_err(plain)?;
     let mut message = format!(
@@ -737,6 +741,45 @@ pub fn compact_git_journal(
         archived,
         message,
     })
+}
+
+/// The sweep's rule for when finished chains are cleaned without anyone running `fgos git compact`: a pass is due
+/// when the operation directory holds more than this many entries. A clean journal measured 106 retained chains
+/// after a full compaction (11 of them a checkout still needs); the same journal at 1,886 took `fgos git status`
+/// about 7 minutes under load, against 8 seconds at 106. 256 sits well above the clean floor, so a healthy
+/// journal never triggers, and far below the measured bad point.
+pub const HOUSEKEEPING_ABOVE_CHAINS: usize = 256;
+
+/// One bounded housekeeping pass, if the journal is crowded: the sweep's door to `compact_git_journal`. It asks the
+/// cheap question first (one directory listing, no chain read), and only past `above` (the sweep passes
+/// `HOUSEKEEPING_ABOVE_CHAINS`) runs the
+/// same compaction and archive the verb runs, under `bound`, so a backlog is cleared over several passes and no
+/// pass stalls its caller. `Ok(None)` means nothing was due. Never call it from a land: the cost is fsyncs.
+pub fn compact_git_journal_when_crowded(
+    state_root: &Path,
+    cwd: &Path,
+    now: std::time::SystemTime,
+    above: usize,
+    bound: &wal::PassBound,
+) -> Result<Option<GitCompacted>, FactError> {
+    let main = main_checkout_of(cwd);
+    let Some((_, repo)) = open(state_root, cwd, &main, Door::Read)? else {
+        return Ok(None);
+    };
+    let crowded = match std::fs::symlink_metadata(repo.common_dir().join("fgos/git")) {
+        Ok(_) => {
+            Wal::open_existing(repo.common_dir(), wal::OsFileSystem)
+                .and_then(|journal| journal.retained_entry_count())
+                .map_err(plain)?
+                > above
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
+        Err(error) => return Err(plain(error)),
+    };
+    if !crowded {
+        return Ok(None);
+    }
+    compact_git_journal(state_root, cwd, now, false, bound).map(Some)
 }
 
 fn kept_text(kept: &Kept) -> String {
