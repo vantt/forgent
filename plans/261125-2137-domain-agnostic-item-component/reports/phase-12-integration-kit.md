@@ -18,3 +18,9 @@ None. `jq empty` on the schema: valid JSON.
 
 - Drift test (step 5), see above.
 - `.fgos/instructions/effective/rules.json` not regenerated (refused by the run door; also needs a host binary). Regenerate AGENTS.md and rules.json together with `npm run fgos:dev -- setup`; if that verb differs, the entry is `materializeInstructionProjection` in `src/setup/instruction-projections.mjs`. The hand-spliced AGENTS.md block should come out identical; regeneration will confirm it.
+
+## Second unit
+
+- **Step 5 done.** `apps/fgos/tests/backlog_door_schema.rs` includes `wiring/portfolio.rs` (and its `authority_model_dir` sibling) by path like the other door tests; `BACKLOG_SUBCOMMANDS` was already `pub`, so `portfolio.rs` is unchanged. Two tests: the schema verb list equals `BACKLOG_SUBCOMMANDS`, and every refusal code in the schema is in `work-item-refusals.v1.json`. `cargo test -p fgos --test backlog_door_schema`: 2 passed.
+- **Guide sentence corrected** in `core/instructions/work-item-door.md` and the identical `AGENTS.md` block: a valid edit is imported at land with its writer, an invalid one is refused with the check's message, and a field changed on both sides since the last render raises one owner question.
+- Still not done: regenerating `.fgos/instructions/effective/rules.json`.
