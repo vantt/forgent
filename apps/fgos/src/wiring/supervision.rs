@@ -8,6 +8,7 @@
 //! in-process reads of the owner (Identity directory, Git door, Event Store, the question store).
 
 use super::agents::PayloadRoot;
+mod land_refusal;
 use crate::routing::Call;
 use fgos_config::provider::effective_value;
 use fgos_git::{
@@ -4520,6 +4521,16 @@ fn land_plan(command: &LandCommand) -> Option<String> {
     Some(format!("plans/{name}"))
 }
 
+/// The code `refused` put at the end of a refusal's message, `refused` when it carries none.
+fn refused_code(refusal: &CategorisedRefusal) -> String {
+    refusal
+        .message
+        .rsplit_once(" [")
+        .and_then(|(_, tail)| tail.strip_suffix(']'))
+        .unwrap_or("refused")
+        .to_owned()
+}
+
 /// One land attempt in Observe under `fgos.land.attempt`: how it ended (landed, or the refusal code), how long it took
 /// from the call to the answer, and the plan it served, so time a plan loses to refused lands can be read without
 /// asking anyone. A lost record never changes what the land did.
@@ -4532,12 +4543,7 @@ fn record_land_attempt(
 ) {
     let outcome = match result {
         Ok(_) => "landed".to_owned(),
-        Err(refusal) => refusal
-            .message
-            .rsplit_once(" [")
-            .and_then(|(_, tail)| tail.strip_suffix(']'))
-            .unwrap_or("refused")
-            .to_owned(),
+        Err(refusal) => refused_code(refusal),
     };
     let subject_id = command.branch.clone().unwrap_or_else(|| "paths".to_owned());
     let mut measures = vec![("fgos.duration", elapsed.as_millis() as u64)];
@@ -5503,6 +5509,7 @@ pub fn answer(
             let started = std::time::Instant::now();
             let result = run_land(root, command, fgos_holder_lock::BUSY_CEILING_MS);
             record_land_attempt(root, payload_root, command, &result, started.elapsed());
+            land_refusal::record(root, payload_root, command, &result, started.elapsed());
             let data = result?;
             let mut text = format!("landed {}", data["mainSha"].as_str().unwrap_or(""));
             if let Some(warning) = data["checkoutWarning"].as_str() {

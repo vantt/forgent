@@ -372,7 +372,9 @@ test('a land answers a ticket at once, the runner finishes it and request result
   assert.deepEqual([written.state, written.verb, written.runner], ['running', 'land', null]);
   assert.deepEqual(written.argv, ['land', '--json', '--paths', 'plans/p/a.md', '--message', 'docs(p): a', '--footprint', 'src/a/**,docs/x.md', '--test', 'test/a.test.mjs']);
   assert.equal((await ask('request result', { id: 't1' }, 'r1')).line.data.state, 'running');
-  runTicket(ticketFile('t1'), { selfRecord: () => ({ pid: 1, startTime: 1 }), exec: () => ({ status: 0, stdout: 'noise\n{"result":"done","data":{"mainSha":"abc"}}\n' }) });
+  let hostEnv;
+  runTicket(ticketFile('t1'), { selfRecord: () => ({ pid: 1, startTime: 1 }), exec: (_bin, _argv, opts) => { hostEnv = opts.env; return { status: 0, stdout: 'noise\n{"result":"done","data":{"mainSha":"abc"}}\n' }; } });
+  assert.equal(hostEnv.FGOS_HEAD_TICKET, `${path.basename(path.dirname(ticketFile('t1')))}/t1`, 'the host verb is told its ticket and the head that asked');
   const done = (await ask('request result', { id: 't1' }, 'r2')).line.data;
   assert.deepEqual([done.state, done.exit, done.result.data.mainSha], ['done', 0, 'abc']);
   runTicket(ticketFile('t1'), { exec: () => assert.fail('a finished ticket is never run twice') });

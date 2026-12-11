@@ -37,7 +37,7 @@ use fgos_durable_file::{open_dir_beneath, BeneathError, BeneathRefusal, Dir};
 use crate::attempt_step::exec_payload;
 use crate::go_channel::{peer_pid, peer_uid, write_frame, MAX_FRAME_BYTES};
 pub use crate::head_request_names::{
-    HEAD_CWD_ENV, HEAD_ROLE_ENV, MAX_ID_LEN, RELEASE_CARGO_TARGET,
+    HEAD_CWD_ENV, HEAD_ROLE_ENV, HEAD_TICKET_ENV, MAX_ID_LEN, RELEASE_CARGO_TARGET,
 };
 use crate::route::{refuse, Flags};
 

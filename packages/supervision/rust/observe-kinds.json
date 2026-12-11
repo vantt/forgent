@@ -12,6 +12,8 @@
       "values": ["started", "already-live", "starting", "nothing-unhandled", "nothing-admissible", "identity-unknown", "role-held-other-project", "project-id-missing", "start-failed", "backoff", "stopped-stuck", "stopped-finished", "stop-failed"]
     },
     "fgos.land.outcome": { "type": "string" },
+    "fgos.land.refusal.code": { "type": "string" },
+    "fgos.land.refusal.step": { "type": "string", "values": ["prepare", "gate", "regenerate", "fast-forward", "push"] },
     "fgos.discussion.from": { "type": "string" },
     "fgos.discussion.to": { "type": "string" },
     "fgos.discussion.path": { "type": "string" },
@@ -41,6 +43,11 @@
       "subjects": ["branch"],
       "attrs": ["fgos.land.outcome"],
       "measures": ["fgos.duration", "fgos.land.slot_held", "fgos.land.retries"]
+    },
+    "fgos.land.refusal": {
+      "subjects": ["branch"],
+      "attrs": ["fgos.land.refusal.code", "fgos.land.refusal.step"],
+      "measures": ["fgos.duration"]
     },
     "fgos.watcher.tick": {
       "subjects": ["session"],
