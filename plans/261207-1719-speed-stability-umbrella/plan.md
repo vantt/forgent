@@ -60,7 +60,7 @@ footprint:
   - plans/backlog/p-2rrz76g6lv-*.md
   - changelog.d/261207-1719-umbrella-*.md
 base: 22069bce189d015ad61195544aa1209f76ee2906
-host: fg-server-sqs7es
+host: fg-server2-jdp2bv
 source:
   - plans/discussions/ds-gkn2smvs5h-speed-stability-umbrella/DISCUSSION.md
   - p-2rrz76g6lv
