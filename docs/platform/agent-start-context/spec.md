@@ -102,9 +102,9 @@ three ways, by the one selector of `selects`; there is no second selector.
 
 | Placement | When |
 |---|---|
-| Inline | the unit's `origin.load` is `inline`, its `when:` matches the start's facts, the tool it needs is present (not asked at setup), and no twin is already read (below). The block's `source` is `outside:<toolDir>/<unit>`. |
-| Skill line | `origin.load` is `skill` (the label is unsure, or the unit is pending), under the same four gates (the tool gate does not apply at setup). The block is one line naming the job and the held path, read on demand. A skill line is placed only by a `setup` start, into `AGENTS.md`, whatever its `when:`; every other start places inline units only, so the same line is never loaded twice. A skill line is never standing text. |
-| Not placed | `origin.load` is `off`; or the `when:` does not match; or `ToolPresence` says the tool is absent (a start other than `setup`: the setup projection writes a tracked `AGENTS.md` and ignores which tools this machine has, so a clean checkout reproduces it); or a twin is already read; or the clash rule below. |
+| Inline | the unit's `origin.load` is `inline`, its `when:` matches the start's facts, the tool it needs is present (not asked at setup), and no twin is already read (below; not asked at setup). The block's `source` is `outside:<toolDir>/<unit>`. |
+| Skill line | `origin.load` is `skill` (the label is unsure, or the unit is pending), under the same four gates (the tool and twin gates do not apply at setup). The block is one line naming the job and the held path, read on demand. A skill line is placed only by a `setup` start, into `AGENTS.md`, whatever its `when:`; every other start places inline units only, so the same line is never loaded twice. A skill line is never standing text. |
+| Not placed | `origin.load` is `off`; or the `when:` does not match; or `ToolPresence` says the tool is absent (a start other than `setup`: the setup projection writes a tracked `AGENTS.md` and ignores which tools this machine has, so a clean checkout reproduces it); or a twin is already read (a start other than `setup`, for the same reason); or the clash rule below. |
 
 **Standing.** A unit placed the way a standing fgOS rule is: with no `when:` it is placed only by the setup projection
 into the managed block of `AGENTS.md`, attributed to its tool, and the scan then counts it as held, not as outside
@@ -121,7 +121,8 @@ reads, named by `instruction-readers.v1`) makes a held unit not placed for that 
 is the same tool and unit name for a known tool, else the same digest after the tool's equivalent rewrites
 (`outside-tools.v1`). The start's `agentCli` fact picks the reader row. No CLI then loads one unit twice in one session:
 what it reads whole after capture, the unselectable sources, the composed start text and the standing and skill lines
-written into `AGENTS.md` are counted together.
+written into `AGENTS.md` are counted together. The `setup` start does not look for twins: it writes the tracked
+`AGENTS.md`, which must be the same on every machine, whatever sits above the project or in the account folder.
 
 **Setup answer.** A setup start also answers `outsideBlocks[]` (start-context contract): the units the projection
 places, inline text or the one skill line, rendered by `compose` and nowhere else, so the Node projection splices what

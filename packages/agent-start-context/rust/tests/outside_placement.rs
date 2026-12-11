@@ -286,7 +286,8 @@ fn the_setup_projection_places_a_unit_whether_or_not_its_tool_is_on_this_machine
 }
 
 #[test]
-fn a_unit_the_cli_already_reads_as_a_twin_is_not_placed_for_that_cli_and_setup_takes_every_cli() {
+fn a_unit_the_cli_already_reads_as_a_twin_is_not_placed_for_that_cli_but_the_setup_projection_ignores_twins(
+) {
     let twin = |tool: &str, unit: &str, digest: &str| Twin {
         tool: tool.into(),
         unit: unit.into(),
@@ -348,9 +349,10 @@ fn a_unit_the_cli_already_reads_as_a_twin_is_not_placed_for_that_cli_and_setup_t
         Some(&twins),
         None,
     );
-    assert!(
-        at_setup.outside_blocks.is_empty(),
-        "the union of twins covers the setup projection"
+    assert_eq!(
+        at_setup.outside_blocks.len(),
+        1,
+        "the setup projection is a tracked file and does not depend on the files this machine has above the project"
     );
 }
 

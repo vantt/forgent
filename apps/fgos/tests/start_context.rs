@@ -509,8 +509,21 @@ fn no_cli_loads_a_held_unit_twice_in_a_main_checkout_or_a_linked_worktree() {
         for row in table["rows"].as_array().unwrap() {
             for tool in row["tools"].as_array().unwrap() {
                 for unit in tool["units"].as_array().unwrap() {
+                    // The setup projection writes a tracked `AGENTS.md` that is the same on every machine, so it
+                    // never looks for a twin above the project: its one pointer line may sit beside such a file.
+                    let setup_line = if row["start"] == "setup" {
+                        unit["by"]["composed"].as_u64().unwrap()
+                    } else {
+                        unit["by"]["agentsMd"].as_u64().unwrap()
+                    };
+                    let pointer_beside_ancestor_file = setup_line == 1
+                        && unit["by"]["aboveProject"] == 1
+                        && unit["by"]["projectFiles"] == 0
+                        && unit["by"]["composed"].as_u64().unwrap()
+                            + unit["by"]["agentsMd"].as_u64().unwrap()
+                            == 1;
                     assert!(
-                        unit["copies"].as_u64().unwrap() <= 1,
+                        unit["copies"].as_u64().unwrap() <= 1 || pointer_beside_ancestor_file,
                         "{} {} {} loads {} {} times: {}",
                         row["start"],
                         row["persona"],
