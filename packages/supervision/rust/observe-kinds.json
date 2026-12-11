@@ -12,6 +12,8 @@
       "values": ["started", "already-live", "starting", "nothing-unhandled", "nothing-admissible", "identity-unknown", "role-held-other-project", "project-id-missing", "start-failed", "backoff", "stopped-stuck", "stopped-finished", "stop-failed"]
     },
     "fgos.land.outcome": { "type": "string" },
+    "fgos.land.refusal.code": { "type": "string" },
+    "fgos.land.refusal.step": { "type": "string", "values": ["prepare", "gate", "regenerate", "fast-forward", "push"] },
     "fgos.land.gate.step": { "type": "string" },
     "fgos.intake.door": { "type": "string" },
     "fgos.intake.reason": { "type": "string" },
@@ -84,6 +86,11 @@
         "fgos.duration", "fgos.git.chains_compacted", "fgos.git.chains_kept", "fgos.git.chains_refused",
         "fgos.git.ledger_archived"
       ]
+    },
+    "fgos.land.refusal": {
+      "subjects": ["branch"],
+      "attrs": ["fgos.land.refusal.code", "fgos.land.refusal.step"],
+      "measures": ["fgos.duration"]
     },
     "fgos.watcher.tick": {
       "subjects": ["session"],
