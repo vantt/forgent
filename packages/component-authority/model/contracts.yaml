@@ -1852,7 +1852,6 @@
   meaning: Which files each agent CLI reads whole (project, ancestor and global scope, walk, byte cut, symlink rule), as data for the outside-text scan and the start composer's unselectable-twin rule.
   provider: packaging-distribution
   consumers:
-    - agent-start-context
     - host-surface
   path: packages/distribution/contracts/instruction-readers.v1.json
   evidence: []
@@ -1863,7 +1862,6 @@
   meaning: "Per outside tool adapter data, the paths it writes, marker syntax, sub-boundaries, volatile lines, equivalent rewrites, version and presence probes and its own write-less switch."
   provider: packaging-distribution
   consumers:
-    - agent-start-context
     - host-surface
   path: packages/distribution/contracts/outside-tools.v1.json
   evidence: []

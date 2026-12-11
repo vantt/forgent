@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "bb00f1de8262106a9a42b4f30a80c296ea5b9b96fbe234c5fd2794910a00c69d",
+  "payloadDigest": "ad941cd522e39f93f89a0dcb1880760882dda317d8b6905591de07f214b65fb2",
   "files": {
     ".githooks/pre-commit": "be61bc40ee70777bce0137d1d9e9ee922226e652d3352930463329b37b6c45ed",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -1698,7 +1698,7 @@
     "src/setup/git-hooks.mjs": "4a85ffcf4b6a9da44e620bf4cf340a37642f74701f300c5840546958b6525195",
     "src/setup/instruction-projections.mjs": "a3060474a6bf91190d1b8266abf613b36964d7eeb66be82bf5f7f0d060c5b9b5",
     "src/setup/mailbox-limits.mjs": "b8ed2c018a71ee1a06582ea90c7a73ec1a7ebe29e3d931f9a2ba89108a763323",
-    "src/setup/outside-labels.mjs": "b02d2379b7d509a288c49cbbaf0fe44775453e92143ada888de113cb9ae0452e",
+    "src/setup/outside-labels.mjs": "ac22ad5cfc77a464b454b42e88e5c363050bcd85c4248a7f28b6270d1b9f80e3",
     "src/setup/registrations.mjs": "82ff260fd1a6e6acddd305312b1f132f991a86006c07d6b38a358c5252f5a879",
     "src/setup/release-binary-path.mjs": "f74aefea9a51b750049a9d32b62c2dbd9fb9782f944535b293e9cc352b466f76",
     "src/setup/release-targets.mjs": "70506033b228e93512b336a5b793c1531d858abc580531c94be4785a0ce410b2",
@@ -5295,15 +5295,15 @@
     },
     {
       "path": "src/setup/outside-labels.mjs",
-      "line": 170,
-      "spawn": "spawnHost -> src/setup/outside-labels.mjs:53",
+      "line": 174,
+      "spawn": "spawnHost -> src/setup/outside-labels.mjs:57",
       "binary": "(env FGOS_HOST_BIN)",
       "class": "configured-binary"
     },
     {
       "path": "src/setup/outside-labels.mjs",
-      "line": 178,
-      "spawn": "labelOne -> src/setup/outside-labels.mjs:134",
+      "line": 182,
+      "spawn": "labelOne -> src/setup/outside-labels.mjs:138",
       "binary": "(env FGOS_HOST_BIN)",
       "class": "configured-binary"
     },
