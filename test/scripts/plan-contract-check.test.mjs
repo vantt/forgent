@@ -710,6 +710,14 @@ test('an acceptance criterion marked neither core nor debt-ok is refused', () =>
   assert.ok(errors.some((e) => e.includes('unmarked one')));
 });
 
+test('a live-proof core criterion must name an owner, and only core may carry the qualifier', () => {
+  const run = (line) => unattendedErrors(readyPlan({ acceptance: `## Acceptance criteria\n1. ${line}\n` }));
+  assert.deepEqual(run('[core][live-proof: secretary] doctor re-measured live'), []);
+  for (const bad of ['[core][live-proof] no owner', '[core][live-proof: ] blank owner', '[debt-ok][live-proof: secretary] wrong base mark']) {
+    assert.equal(run(bad).filter((e) => e.includes('live-proof criterion must be')).length, 1, bad);
+  }
+});
+
 test('a beyond-the-rule row without a q- id is refused', () => {
   const beyond = '| item | question |\n|---|---|\n| a grant | none yet |\n';
   const errors = unattendedErrors(readyPlan({ section: unattended({ beyond }) }));

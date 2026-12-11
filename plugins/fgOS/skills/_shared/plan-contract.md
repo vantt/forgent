@@ -107,7 +107,7 @@ heading, one list item per debt, each naming the source row by its backlog id. E
 ### Host steps
 | step | argv | executor |
 |---|---|---|
-| full gate on the integrated tree | fgos release check --worktree <path> | lead |
+| closing gate on the plan's own change | fgos release check --worktree <path> | lead |
 
 ### Cleanup
 Standing rule.            <- or the cleanup that differs
@@ -121,7 +121,8 @@ One sentence: which split was chosen and why.
 
 Host steps is `None.` or a table whose every row has an argv starting with `fgos ` and a non-empty executor
 (a persona name). Every top-level item under Acceptance criteria starts with `[core]` or `[debt-ok]` after its
-number or bullet. Required for a plan going `ready` that was created on or after 2026-11-28; earlier plans are
+number or bullet; a core criterion provable only on the activated release is written `[core][live-proof: <owner>]`
+(what it means: `core/instructions/ready-plan-runs-unattended.md`, Done means others can rely on it). Required for a plan going `ready` that was created on or after 2026-11-28; earlier plans are
 not failed.
 
 ## 4. Organize for parallel work
@@ -161,7 +162,7 @@ The phase table has exactly these columns (order free):
   `--inherit`. Keep at most 2 slices per case; a project with one family counts solo as a
   deviation (one slice per case).
 - **Integration**: the last wave holds an integration phase that merges the branches and
-  re-runs the full gate on the combined tree. A branch that passes alone does not prove the
+  re-runs the closing gate on the combined tree. A branch that passes alone does not prove the
   merge. The gate must also hold on a tree that has only some phases.
 - **Phase file**: write it so a fresh leader runs it cold, from the file alone:
   1. inputs (what to read, with paths),
