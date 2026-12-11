@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "101a589b2f86e204c1a7e524ff4bbaba0cd904cff079684b30a08f0c91101eb0",
+  "payloadDigest": "55b1363c943b896103cf41f74374b572642b77fb95295be0b8bbd883ccd2a058",
   "files": {
     ".githooks/pre-commit": "be61bc40ee70777bce0137d1d9e9ee922226e652d3352930463329b37b6c45ed",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -13,7 +13,7 @@
     "apps/fgctl/tests/windows_holder_lock_gate.rs": "c1bfc1a2b6992cfe70c59acf9350a6da5fcce08033bb76fc1720d2c5df1091fa",
     "apps/fgos-gateway/build.rs": "0109e37c64e9474009c71bb3f3220496fad07dfd77b28c796f1f828c9d2d5671",
     "apps/fgos-gateway/src/cf_access.rs": "91dd9c6789d96baaf89d7b740ec56280c671b30a9cac9776bafe79c3d9cfd2ee",
-    "apps/fgos-gateway/src/gateway.rs": "ab7c7fddd3f91712c2da1f110bbe28352c2d985f1167fb0ec7a8e8c48b7a8c43",
+    "apps/fgos-gateway/src/gateway.rs": "3dda671dca7369b4acf83ab0832f6929b1291a0c8ddd79e45c26d563d601334c",
     "apps/fgos-gateway/src/lib.rs": "32d594b18ae0c15f09c3b06c69d82bb142f1370e6fffb6b95d104378b0ffa3fd",
     "apps/fgos-gateway/src/main.rs": "8184c8e2edfb686747243fbb2916582781687195d602fd63e5837b4383edc47e",
     "apps/fgos-gateway/src/mcp.rs": "8fb0f82ca74811e1c73f11d35f8b09061299dac984380abd32dea85fab133fea",
