@@ -2272,11 +2272,27 @@ impl GitDriver {
                     }
                     self.worktree_call(repo, scope, &["worktree", "unlock", "--", path])?;
                 }
-                if !missing(&Path::new(&**path).join(".fgos"))? {
-                    return Err(recovery("worktree-create-strip-incomplete"));
+                // This repair never writes into the checkout, so a checkout that holds
+                // worker state, changes or ignored bytes (a dead writer's checkout that
+                // was used since) is kept as it is and the create is recorded as not
+                // completed, rather than refused for good and blocking the journal.
+                let kept = if !missing(&Path::new(&**path).join(".fgos"))? {
+                    Some("worktree-create-strip-incomplete".to_owned())
+                } else {
+                    self.worktree_clean(repo, Path::new(&**path))
+                        .err()
+                        .map(|e| e.cause)
+                };
+                if let Some(cause) = kept {
+                    return self.finish_worktree(
+                        repo,
+                        scope,
+                        &wal,
+                        &chain,
+                        false,
+                        vec![format!("registered-checkout-preserved: {cause}")],
+                    );
                 }
-                // A killed checkout may be partial. Preserve it for inspection.
-                self.worktree_clean(repo, Path::new(&**path))?;
             }
             OperationKind::WorktreeRemove {
                 path,
