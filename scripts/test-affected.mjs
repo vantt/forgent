@@ -48,8 +48,8 @@ export function workspaceCrates(root = REPO_ROOT, run = (cmd, args, opts) => exe
  * Node test starts changes with them). `tests`: those plus every crate whose own tests link one of them as a
  * dev-dependency, the set `cargo test -p` has to run.
  */
-export function affectedCrates(paths, crates) {
-  const dirs = changedCrateDirs(paths, crates.map((c) => c.dir));
+export function affectedCrates(paths, crates, isOtherWorkspace) {
+  const dirs = changedCrateDirs(paths, crates.map((c) => c.dir), isOtherWorkspace);
   if (dirs === null) return null;
   const artifacts = new Set(crates.filter((c) => dirs.includes(c.dir)).map((c) => c.name));
   for (let grew = true; grew;) {
@@ -67,7 +67,8 @@ export function affectedCrates(paths, crates) {
 function rustReach(paths, cwd, crateGraph) {
   if (!paths.some(isRustSource)) return { crates: { artifacts: [], tests: [] }, rustWhy: 'no Rust source changed' };
   try {
-    const crates = affectedCrates(paths, crateGraph(cwd));
+    // A package root holding its own Cargo.lock is a Cargo workspace of its own (the gateway), which this workspace never builds.
+    const crates = affectedCrates(paths, crateGraph(cwd), (dir) => fs.existsSync(path.join(cwd, dir, 'Cargo.lock')));
     return { crates, rustWhy: crates === null ? 'a workspace manifest or an unowned Rust path changed' : `${crates.artifacts.length} crate(s) rebuilt, ${crates.tests.length} with tests to run` };
   } catch (err) {
     return { crates: null, rustWhy: `crate graph unreadable (${err.message.split('\n')[0]})` };
@@ -142,7 +143,7 @@ const readFailedFiles = (file, known) => [...new Set(readLines(file).map((abs) =
 const spelledOut = (stored) => ({ ...stored, tests: Object.fromEntries(Object.entries(stored.tests).map(([test, ids]) => [test, ids.map((i) => stored.paths[i])])) });
 
 /** The metrics line of one run: what was planned, what ran, how long each part took. */
-function runMetrics({ base, result, ran, nodeSeconds, cargoSeconds, nodeStatus, cargoStatus, rust }) {
+function runMetrics({ base, result, ran, nodeSeconds, cargoSeconds, nodeStatus, cargoStatus, rust, rerun }) {
   let sha = null;
   try { sha = headSha(); } catch { /* the line is still worth writing */ }
   const all = result.allTests.length;
@@ -150,7 +151,7 @@ function runMetrics({ base, result, ran, nodeSeconds, cargoSeconds, nodeStatus, 
     at: new Date().toISOString(), sha, base,
     mode: result.full ? 'full' : 'selected', ...(result.full && { why: result.why }),
     counts: { all, selected: result.full ? all : result.selected.length, run: ran, deferred: result.full ? 0 : result.deferred.length, unmapped: result.full ? 0 : result.unmapped.length },
-    rust, nodeSeconds, cargoSeconds, nodeStatus, cargoStatus,
+    rust, nodeSeconds, cargoSeconds, nodeStatus, cargoStatus, ...(rerun && { rerun }),
   };
 }
 
@@ -174,6 +175,24 @@ function mergeRecorded({ record, failedLog, ranFiles, status }) {
   }
 }
 
+/**
+ * A red Node run whose reporter named at most RERUN_LIMIT failing files runs those files once more, alone, with the
+ * same runner arguments. Green on that second run means the files are flaky, not broken: the run counts as green and
+ * the files are printed and recorded in the run's metrics line (`rerun.flaky`), so a flaky test still shows. A red
+ * run that names no file (a runner refusal, a suite report check) or more files than the limit is not rerun: that is
+ * a broken change, and a second run would only double its cost. Returns null when nothing was rerun.
+ */
+export const RERUN_LIMIT = 10;
+export function rerunFailed({ failed, rest, spawn = spawnSync }) {
+  if (failed.length === 0 || failed.length > RERUN_LIMIT) return null;
+  console.error(`test-affected: ${failed.length} test file(s) failed; running them once more, alone: ${failed.join(' ')}`);
+  const started = Date.now();
+  const status = spawn(process.execPath, [path.join(REPO_ROOT, 'scripts', 'run-tests.mjs'), ...failed, ...rest], { cwd: REPO_ROOT, stdio: 'inherit', env: process.env }).status ?? 1;
+  const seconds = (Date.now() - started) / 1000;
+  if (status === 0) console.error(`test-affected: FLAKY: passed only on the second run: ${failed.join(' ')}`);
+  return { files: failed, status, seconds, ...(status === 0 && { flaky: failed }) };
+}
+
 function run({ base, only, deferOver, record, rest }) {
   const result = plan({ base, ...(deferOver === null ? {} : { deferOverSeconds: deferOver }) });
   printPlan(result, false);
@@ -188,18 +207,21 @@ function run({ base, only, deferOver, record, rest }) {
   const failedLog = path.join(scratch, `test-failed-${process.pid}.txt`);
   let nodeSeconds = null;
   let nodeStatus = null;
+  let rerun = null;
   if (runsNode) {
-    if (recording) fs.mkdirSync(scratch, { recursive: true });
-    const childEnv = recording ? { ...process.env, [DEP_RECORD_ENV]: recordFile, [FAILED_FILES_ENV]: failedLog } : process.env;
+    fs.mkdirSync(scratch, { recursive: true });
+    const childEnv = { ...process.env, [FAILED_FILES_ENV]: failedLog, ...(recording && { [DEP_RECORD_ENV]: recordFile }) };
     const started = Date.now();
     nodeStatus = spawnSync(process.execPath, [path.join(REPO_ROOT, 'scripts', 'run-tests.mjs'), ...nodeArgs], { cwd: REPO_ROOT, stdio: 'inherit', env: childEnv }).status ?? 1;
     nodeSeconds = (Date.now() - started) / 1000;
-    status = nodeStatus;
-    if (recording) {
-      mergeRecorded({ record: recordFile, failedLog, ranFiles, status: nodeStatus });
-      fs.rmSync(recordFile, { force: true });
-      fs.rmSync(failedLog, { force: true });
+    if (recording) mergeRecorded({ record: recordFile, failedLog, ranFiles, status: nodeStatus });
+    if (nodeStatus !== 0) {
+      rerun = rerunFailed({ failed: readFailedFiles(failedLog, ranFiles), rest });
+      if (rerun?.status === 0) nodeStatus = 0;
     }
+    status = nodeStatus;
+    fs.rmSync(recordFile, { force: true });
+    fs.rmSync(failedLog, { force: true });
   }
   const rustNone = !result.full && result.crates !== null && result.crates.tests.length === 0;
   const cargoArgs = result.full || result.crates === null ? ['--workspace'] : result.crates.tests.flatMap((name) => ['-p', name]);
@@ -213,7 +235,7 @@ function run({ base, only, deferOver, record, rest }) {
   }
   try {
     const rust = result.full || result.crates === null ? 'all' : result.crates.tests.length === 0 ? 'none' : { artifacts: result.crates.artifacts.length, tests: result.crates.tests.length };
-    appendJsonLine(runtimeFile(path.basename(RUN_METRICS_PATH)), runMetrics({ base, result, ran: runsNode ? ranFiles.length : 0, nodeSeconds, cargoSeconds, nodeStatus, cargoStatus, rust }));
+    appendJsonLine(runtimeFile(path.basename(RUN_METRICS_PATH)), runMetrics({ base, result, ran: runsNode ? ranFiles.length : 0, nodeSeconds, cargoSeconds, nodeStatus, cargoStatus, rust, rerun }));
   } catch (err) {
     console.error(`test-affected: run metrics not written: ${err.message}`);
   }

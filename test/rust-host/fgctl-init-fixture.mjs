@@ -12,7 +12,8 @@ import { globalConfigPath, projectConfigExists, writeGlobalConfig, writeProjectC
 import { waitForSealChildrenOf } from '../helpers/process-tmp-root.mjs';
 import { releaseBinaryPath } from '../../src/setup/release-binary-path.mjs';
 import { releaseTargetForHost } from '../../src/setup/release-targets.mjs';
-import { REPO_ROOT, buildRustDistribution, releaseOutputDir, computeArtifactDigest } from '../../scripts/build-rust-distribution.mjs';
+import { REPO_ROOT, buildRustDistribution, releaseOutputDir } from '../../scripts/build-rust-distribution.mjs';
+import { computeArtifactDigest } from '../../scripts/lib/release-artifact.mjs';
 
 export const FGCTL_BIN = releaseBinaryPath(releaseOutputDir(), 'fgctl');
 

@@ -12,79 +12,23 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import crypto from 'node:crypto';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createGitInspect, gitPortOptions } from '../src/git/inspect.mjs';
 import { loadNativeAddon } from '../src/git/native.mjs';
 import { scan, writeMutationCensus } from './git-one-door-scan.mjs';
 import { fileURLToPath } from 'node:url';
 import { releaseBinaryPath } from '../src/setup/release-binary-path.mjs';
-import { releaseTargetForHost, manifestTargetForHost } from '../src/setup/release-targets.mjs';
+import { manifestTargetForHost } from '../src/setup/release-targets.mjs';
 import { refuseSymlink } from '../src/util/refuse-symlink.mjs';
+import { computeArtifactDigest, gitCapabilitiesForHost, hashFile, nativeAddonComponent, nativeAddonLibraryName } from './lib/release-artifact.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 export const REPO_ROOT = path.resolve(__dirname, '..');
 
-/** C5 scan and atomic fence placement exist on Linux and Windows x64; other targets stay dormant. */
-export function gitCapabilitiesForHost(platform = process.platform, arch = process.arch) {
-  const target = releaseTargetForHost(platform, arch);
-  return target?.manifestTarget.os === 'linux' || target?.manifestTarget.os === 'windows' ? ['git-wal-v1'] : [];
-}
-
-/**
- * Deterministic, key-sorted canonical JSON serializer (RFC 8785 / JCS compatible).
- * Formats objects with lexicographically sorted keys at all depths and no extra whitespace.
- */
-// Not the door's canonicalJson: this producer digests the manifest before any addon exists to load, so it cannot reach the door without a staged addon (a packaging decision).
-export function canonicalJson(value) {
-  if (value === null || typeof value !== 'object') {
-    return JSON.stringify(value);
-  }
-  if (Array.isArray(value)) {
-    return '[' + value.map(canonicalJson).join(',') + ']';
-  }
-  const keys = Object.keys(value).sort();
-  const pairs = keys.map((k) => JSON.stringify(k) + ':' + canonicalJson(value[k]));
-  return '{' + pairs.join(',') + '}';
-}
-
-/**
- * Computes sha256 of file bytes formatted as "sha256:<hex>".
- */
-export function hashFile(filePath) {
-  const content = fs.readFileSync(filePath);
-  return 'sha256:' + crypto.createHash('sha256').update(content).digest('hex');
-}
-
 /** Where `cargo build --release` leaves its artifacts for `repoRoot`: `$CARGO_TARGET_DIR/release`, else `target/release`. */
 export function releaseOutputDir(repoRoot = REPO_ROOT, env = process.env) {
   return path.resolve(repoRoot, env.CARGO_TARGET_DIR || 'target', 'release');
-}
-
-/** Native library name emitted by Cargo on the selected host. */
-export function nativeAddonLibraryName(platform = process.platform) {
-  return platform === 'win32' ? 'fgos_node_addon.dll' : platform === 'darwin' ? 'libfgos_node_addon.dylib' : 'libfgos_node_addon.so';
-}
-
-/** ABI provenance shared by release staging and the development host. */
-export function nativeAddonComponent(file, relativePath, repoRoot = REPO_ROOT) {
-  const target = releaseTargetForHost();
-  if (!target) throw new Error('Native addon release target unsupported');
-  const lock = fs.readFileSync(path.join(repoRoot, 'Cargo.lock'), 'utf8');
-  const crateChecksums = {};
-  for (const block of lock.split('[[package]]')) {
-    const field = (name) => block.match(new RegExp(`^${name} = "([^"\\n]+)"$`, 'm'))?.[1];
-    const name = field('name');
-    if (['napi', 'napi-derive', 'napi-build'].includes(name)) {
-      const version = field('version');
-      const checksum = field('checksum');
-      if (!version || !/^[0-9a-f]{64}$/.test(checksum ?? '')) throw new Error(`Missing locked checksum: ${name}`);
-      crateChecksums[`${name}@${version}`] = checksum;
-    }
-  }
-  if (Object.keys(crateChecksums).length !== 3) throw new Error('Expected three locked napi crates');
-  return { path: relativePath, digest: hashFile(file).slice(7), target: `${target.platform}-${target.arch}`, napiVersion: 8, crateChecksums, capabilities: gitCapabilitiesForHost() };
 }
 
 /**
@@ -109,14 +53,6 @@ export function classifyReleasePath(relPath) {
     return 'metadata';
   }
   return 'immutable-runtime';
-}
-
-/**
- * Computes artifactDigest from manifest payload without artifactDigest.
- */
-export function computeArtifactDigest(manifestWithoutDigest) {
-  const serialized = canonicalJson(manifestWithoutDigest);
-  return 'sha256:' + crypto.createHash('sha256').update(serialized).digest('hex');
 }
 
 /** The source payload of the checkout at `repoRoot`: the files `package.json` declares plus `package.json`,

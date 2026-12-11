@@ -12,7 +12,7 @@ allowed:
     count: 1
   - path: packages/run-supervisor/rust/src/envelope.rs
     count: 1
-  - path: scripts/build-rust-distribution.mjs
+  - path: scripts/lib/release-artifact.mjs
     count: 1
     reason: producer half of the release-manifest pair kept together with its verifier
   - path: packages/distribution/rust/src/verify.rs

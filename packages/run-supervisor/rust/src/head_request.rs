@@ -4067,6 +4067,10 @@ impl fgos_session_host::release::CheckPorts for HostRelease {
     fn run(&self, argv: &[String], dir: &Path) -> Result<i32, String> {
         fgos_session_host::release::ReleasePorts::run(self, argv, Some(dir))
     }
+
+    fn run_side_by_side(&self, checks: &[Vec<String>], dir: &Path) -> Vec<Result<i32, String>> {
+        fgos_session_host::release::ReleasePorts::run_side_by_side(self, checks, dir, &[])
+    }
 }
 
 impl fgos_session_host::release::ReleasePorts for HostRelease {
@@ -4125,6 +4129,39 @@ impl fgos_session_host::release::ReleasePorts for HostRelease {
 
     fn run(&self, argv: &[String], dir: Option<&Path>) -> Result<i32, String> {
         fgos_session_host::release::ReleasePorts::run_with_env(self, argv, dir, &[])
+    }
+
+    /// Each check on its own thread, each child bounded and logged exactly as [`Self::run_with_env`] runs one; a
+    /// thread that panics answers that check as not run.
+    fn run_side_by_side(
+        &self,
+        checks: &[Vec<String>],
+        dir: &Path,
+        env: &[(String, String)],
+    ) -> Vec<Result<i32, String>> {
+        std::thread::scope(|scope| {
+            let running: Vec<_> = checks
+                .iter()
+                .map(|argv| {
+                    scope.spawn(move || {
+                        fgos_session_host::release::ReleasePorts::run_with_env(
+                            self,
+                            argv,
+                            Some(dir),
+                            env,
+                        )
+                    })
+                })
+                .collect();
+            running
+                .into_iter()
+                .map(|thread| {
+                    thread
+                        .join()
+                        .unwrap_or_else(|_| Err("the check's thread panicked".to_string()))
+                })
+                .collect()
+        })
     }
 
     fn make_stage_dir(&self) -> Result<PathBuf, String> {

@@ -6963,32 +6963,32 @@ fn write_waiting_marker(root: &Path, ticket: &str, since: &str) -> PathBuf {
 }
 
 /// Keeps a waiting marker dated now (rewritten atomically) until the returned handle is stopped, so it stays
-/// fresh for a whole gate wait whatever the scheduler does.
+/// fresh for a whole gate wait whatever the scheduler does. The first marker is written before `start` returns, so
+/// a request sent right after never races the refresher thread's first write.
 struct MarkerRefresher {
     stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
     handle: Option<std::thread::JoinHandle<()>>,
 }
 
 impl MarkerRefresher {
+    fn write(root: &Path, ticket: &str) {
+        let dir = root.join("locks/gate");
+        let tmp = dir.join(format!("{ticket}.refresh.tmp"));
+        let body = json!({"role": "head:lead-x", "ticket": ticket, "since": iso_at(0)});
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(&tmp, body.to_string()).unwrap();
+        fs::rename(&tmp, dir.join(format!("{ticket}.waiting.json"))).unwrap();
+    }
+
     fn start(root: &Path, ticket: &str) -> Self {
+        Self::write(root, ticket);
         let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let flag = stop.clone();
         let (root, ticket) = (root.to_path_buf(), ticket.to_string());
         let handle = std::thread::spawn(move || {
-            let tmp = root
-                .join("locks/gate")
-                .join(format!("{ticket}.refresh.tmp"));
             while !flag.load(std::sync::atomic::Ordering::SeqCst) {
-                let body = json!({"role": "head:lead-x", "ticket": ticket, "since": iso_at(0)});
-                fs::create_dir_all(tmp.parent().unwrap()).unwrap();
-                fs::write(&tmp, body.to_string()).unwrap();
-                fs::rename(
-                    &tmp,
-                    root.join("locks/gate")
-                        .join(format!("{ticket}.waiting.json")),
-                )
-                .unwrap();
                 std::thread::sleep(Duration::from_millis(50));
+                Self::write(&root, &ticket);
             }
             let _ = fs::remove_file(
                 root.join("locks/gate")
