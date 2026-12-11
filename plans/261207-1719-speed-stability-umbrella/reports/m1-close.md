@@ -15,4 +15,6 @@ Phases 7-10 landed together with all others in `afffec011d`; gate, CI and releas
   to **13.8 s**.
 - Criterion 10 (`[core]`) is therefore not met: 13.8 s against 10 s. Recording it as debt narrows a core criterion,
   which is the owner's call: question `q-mnivqg6lfd` (recommended A, accept as named debt with its own backlog row).
-  Phase 11 stays parked on that answer.
+  The owner answered A on 2026-12-11 12:54Z: criterion 10 is met at 13.8 s and the remaining 3.8 s is named debt,
+  one backlog row (`fgos git status` under 10 s, area git, P2) asked of the secretary because the lead's sandbox
+  refuses `fgos backlog add` (`event-store-write-refused`, `git-wal-io`). Phase 11 is done.
