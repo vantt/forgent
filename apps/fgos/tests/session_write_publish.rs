@@ -589,29 +589,32 @@ fn git_open_refusals_name_the_step_and_underlying_code(scene: &Scene) {
     );
 }
 
+fn run_in_child(test_name: &str, body: impl FnOnce()) {
+    const CHILD: &str = "FGOS_TEST_CHILD_PROCESS";
+    if std::env::var_os(CHILD).as_deref() == Some(std::ffi::OsStr::new(test_name)) {
+        body();
+        return;
+    }
+    let output = Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", test_name, "--nocapture"])
+        .env(CHILD, test_name)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "child test {test_name} failed:\n{}\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
 #[test]
 fn a_secretary_heads_write_is_fast_forwarded_committed_alone_pushed_and_never_forced_or_silently_lost(
 ) {
-    const CHILD: &str = "FGOS_TEST_SECRETARY_HEAD_WRITE";
-    if std::env::var_os(CHILD).is_none() {
-        let output = Command::new(std::env::current_exe().unwrap())
-            .args([
-                "--exact",
-                "a_secretary_heads_write_is_fast_forwarded_committed_alone_pushed_and_never_forced_or_silently_lost",
-                "--nocapture",
-            ])
-            .env(CHILD, "1")
-            .output()
-            .unwrap();
-        assert!(
-            output.status.success(),
-            "child failed:\n{}\n{}",
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr)
-        );
-        return;
-    }
-    let scene = Scene::new();
+    run_in_child(
+        "a_secretary_heads_write_is_fast_forwarded_committed_alone_pushed_and_never_forced_or_silently_lost",
+        || {
+            let scene = Scene::new();
     git_open_refusals_name_the_step_and_underlying_code(&scene);
     a_stale_base_is_refused_and_the_current_one_written(&scene);
     a_held_worktree_admin_is_waited_out_or_answered_busy(&scene);
@@ -704,6 +707,8 @@ fn a_secretary_heads_write_is_fast_forwarded_committed_alone_pushed_and_never_fo
 
     a_publish_settles_the_pending_chain_of_a_killed_writer_then_publishes(&scene);
     a_new_backlog_item_is_created_validated_and_indexed_in_one_commit(&scene);
+        },
+    );
 }
 
 /// The child half of the dead-writer proof: a real process that begins a land as its own writer on the scene's
@@ -968,7 +973,7 @@ mod checkpoint {
         checkpoint_close_items, checkpoint_load, checkpoint_settle, owner_question_input,
         CheckpointEnv, OwnerQuestion,
     };
-    use fgos_supervision::land::{Checkpoint, CheckpointRequest, Settlement};
+    use fgos_supervision::land::{Checkpoint, CheckpointCaller, CheckpointRequest, Settlement};
     use fgos_supervision::pending::{PendingFile, PendingFileStore};
     use fgos_work_item::{Caller, CallerInfo, ClaimHolder, ClaimRef, Event, ItemLog, Refusal};
     use std::cell::RefCell;
@@ -998,6 +1003,15 @@ mod checkpoint {
                 .filter(|(at, _)| *at > sequence)
                 .cloned()
                 .collect())
+        }
+    }
+
+    fn fixture_caller() -> CheckpointCaller {
+        CheckpointCaller {
+            handle: "fixture".into(),
+            roles: vec![],
+            machine: "m1".into(),
+            is_agent: true,
         }
     }
 
@@ -1131,6 +1145,7 @@ mod checkpoint {
             all.extend(pending.iter().map(|f| f.path.clone()));
             let committed = self.committed.borrow().clone();
             let base = |path: &str| Ok(committed.get(path).cloned());
+            let caller = fixture_caller();
             let answer = self.with_door(|_, env| {
                 checkpoint_load(
                     env,
@@ -1139,7 +1154,7 @@ mod checkpoint {
                         committing: &all,
                         pending: &pending,
                         closing,
-                        writer: "fixture",
+                        caller: &caller,
                         base: &base,
                     },
                 )
@@ -1163,7 +1178,7 @@ mod checkpoint {
                     env,
                     &self.pending,
                     &Settlement {
-                        writer: "fixture",
+                        caller: &caller,
                         files: &pending,
                         rendered: &answer.rendered,
                         after_publish: &answer.after_publish,
@@ -1603,6 +1618,7 @@ mod checkpoint {
                 Ok(None)
             }
         };
+        let caller = fixture_caller();
         let answer = scene
             .with_door(|_, env| {
                 checkpoint_load(
@@ -1612,7 +1628,7 @@ mod checkpoint {
                         committing: &["plans/demo/plan.md".into()],
                         pending: &[],
                         closing: &[],
-                        writer: "fixture",
+                        caller: &caller,
                         base: &base,
                     },
                 )
@@ -1624,7 +1640,7 @@ mod checkpoint {
                     env,
                     &scene.pending,
                     &Settlement {
-                        writer: "fixture",
+                        caller: &caller,
                         files: &[],
                         rendered: &answer.rendered,
                         after_publish: &answer.after_publish,
@@ -1664,7 +1680,7 @@ mod checkpoint {
                         committing: &[PATH.into()],
                         pending: &[],
                         closing: &[],
-                        writer: "fixture",
+                        caller: &caller,
                         base: &base_invalid,
                     },
                 )
@@ -1703,7 +1719,7 @@ mod checkpoint {
                         committing: &[PATH.into(), "plans/demo/plan.md".into()],
                         pending: &[],
                         closing: &[],
-                        writer: "fixture",
+                        caller: &caller,
                         base: &base_both,
                     },
                 )
@@ -1715,7 +1731,7 @@ mod checkpoint {
                     env,
                     &scene.pending,
                     &Settlement {
-                        writer: "fixture",
+                        caller: &caller,
                         files: &[],
                         rendered: &answer.rendered,
                         after_publish: &answer.after_publish,
@@ -1748,7 +1764,7 @@ mod checkpoint {
                         committing: &[PATH.into()],
                         pending: &[],
                         closing: &[],
-                        writer: "fixture",
+                        caller: &caller,
                         base: &mixed_base,
                     },
                 )
@@ -1760,7 +1776,7 @@ mod checkpoint {
                     env,
                     &scene.pending,
                     &Settlement {
-                        writer: "fixture",
+                        caller: &caller,
                         files: &[],
                         rendered: &answer.rendered,
                         after_publish: &answer.after_publish,
@@ -1799,6 +1815,7 @@ mod checkpoint {
                 Ok(None)
             }
         };
+        let caller = fixture_caller();
         let land_1 = scene
             .with_door(|_, env| {
                 checkpoint_load(
@@ -1808,7 +1825,7 @@ mod checkpoint {
                         committing: &[PATH.into()],
                         pending: &[],
                         closing: &[],
-                        writer: "fixture",
+                        caller: &caller,
                         base: &base_1,
                     },
                 )
@@ -1836,7 +1853,7 @@ mod checkpoint {
                         committing: &[PATH.into()],
                         pending: &[],
                         closing: &[],
-                        writer: "fixture",
+                        caller: &caller,
                         base: &base_2,
                     },
                 )
@@ -1848,7 +1865,7 @@ mod checkpoint {
                     env,
                     &scene.pending,
                     &Settlement {
-                        writer: "fixture",
+                        caller: &caller,
                         files: &[],
                         rendered: &land_2.rendered,
                         after_publish: &land_2.after_publish,
@@ -1908,6 +1925,7 @@ mod checkpoint {
             base_calls.borrow_mut().push(path.to_owned());
             Ok(committed.get(path).cloned())
         };
+        let caller = fixture_caller();
         let answer = scene
             .with_door(|_, env| {
                 checkpoint_load(
@@ -1917,7 +1935,7 @@ mod checkpoint {
                         committing: &["plans/demo/plan.md".into()],
                         pending: &[],
                         closing: &[],
-                        writer: "fixture",
+                        caller: &caller,
                         base: &base,
                     },
                 )
@@ -1943,6 +1961,7 @@ mod checkpoint {
         fs::write(&broken, [0xff, 0xfe, 0x00]).unwrap();
         scene.write("plans/demo/plan.md", "---\nstatus: draft\n---\n\n# Demo\n");
         let base = |_: &str| Ok(None);
+        let caller = fixture_caller();
         let refused = scene
             .with_door(|_, env| {
                 checkpoint_load(
@@ -1952,7 +1971,7 @@ mod checkpoint {
                         committing: &["plans/demo/plan.md".into()],
                         pending: &[],
                         closing: &[],
-                        writer: "fixture",
+                        caller: &caller,
                         base: &base,
                     },
                 )
@@ -1968,6 +1987,7 @@ mod checkpoint {
         fs::write(&ledger_path, b"{corrupt").unwrap();
         scene.write("plans/demo/plan.md", "---\nstatus: draft\n---\n\n# Demo\n");
         let base = |_: &str| Ok(None);
+        let caller = fixture_caller();
         let err = scene
             .with_door(|_, env| {
                 checkpoint_load(
@@ -1977,7 +1997,7 @@ mod checkpoint {
                         committing: &["plans/demo/plan.md".into()],
                         pending: &[],
                         closing: &[],
-                        writer: "fixture",
+                        caller: &caller,
                         base: &base,
                     },
                 )
@@ -1991,7 +2011,7 @@ mod checkpoint {
                     env,
                     &scene.pending,
                     &Settlement {
-                        writer: "fixture",
+                        caller: &caller,
                         files: &[],
                         rendered: &[fgos_supervision::land::RenderedBlob {
                             target: ID.into(),
@@ -2023,11 +2043,15 @@ mod checkpoint {
 mod integration {
     use super::backlog_host::{self, StoreItemLog};
     use super::portfolio::{self, AddCaller, DoorCall, NewBacklogRow};
-    use super::session_write_publish::{self, publish_within, with_backlog_port, RenderLedger};
+    use super::run_in_child;
+    use super::session_write_publish::{
+        self, publish_within, resolve_checkpoint_caller, resolve_checkpoint_caller_at,
+        with_backlog_port, with_backlog_port_as, RenderLedger,
+    };
     use super::{git, item_text, ROLE};
     use fgos_git::{GitDriver, RemoteGrant, ResolveRepo};
     use fgos_supervision::land::{
-        land, LandCommand, LandConfig, LandPorts, LandRefusal, ShellRunner,
+        land, CheckpointCaller, LandCommand, LandConfig, LandPorts, LandRefusal, ShellRunner,
     };
     use fgos_supervision::pending::{PendingFile, PendingFileStore};
     use fgos_work_item::model::event::{Envelope, Event, StageSet, StatusSet, Writer};
@@ -2036,29 +2060,9 @@ mod integration {
     use std::fs;
     use std::os::unix::fs::PermissionsExt;
     use std::path::{Path, PathBuf};
-    use std::process::Command;
     use std::sync::atomic::{AtomicU64, Ordering};
 
     static OPS: AtomicU64 = AtomicU64::new(0);
-
-    fn run_in_child(test_name: &str, body: impl FnOnce()) {
-        const CHILD: &str = "FGOS_TEST_CHECKPOINT_INTEGRATION_CHILD";
-        if std::env::var_os(CHILD).as_deref() == Some(std::ffi::OsStr::new(test_name)) {
-            body();
-            return;
-        }
-        let output = Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", test_name, "--nocapture"])
-            .env(CHILD, test_name)
-            .output()
-            .unwrap();
-        assert!(
-            output.status.success(),
-            "child test {test_name} failed:\n{}\n{}",
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr)
-        );
-    }
 
     fn copy_tree(from: &Path, to: &Path) {
         fs::create_dir_all(to).unwrap();
@@ -2252,6 +2256,26 @@ mod integration {
             command: &LandCommand,
             writer: &str,
         ) -> Result<fgos_supervision::land::LandOutcome, LandRefusal> {
+            self.land_with_port(dir, command, writer, None)
+        }
+
+        fn land_in_as(
+            &self,
+            dir: &Path,
+            command: &LandCommand,
+            writer: &str,
+            caller: CheckpointCaller,
+        ) -> Result<fgos_supervision::land::LandOutcome, LandRefusal> {
+            self.land_with_port(dir, command, writer, Some(caller))
+        }
+
+        fn land_with_port(
+            &self,
+            dir: &Path,
+            command: &LandCommand,
+            writer: &str,
+            caller: Option<CheckpointCaller>,
+        ) -> Result<fgos_supervision::land::LandOutcome, LandRefusal> {
             let driver = GitDriver::new(&self.state).unwrap();
             let repo = match driver.resolve_repo(dir, dir).unwrap() {
                 ResolveRepo::Repository(repo) => repo,
@@ -2282,7 +2306,7 @@ mod integration {
             let index = |root: &Path, committing: &[String]| {
                 portfolio::backlog_index(&driver, &repo, root, committing)
             };
-            with_backlog_port(dir, writer, &index, |port| {
+            let exec_land = |port: fgos_supervision::land::BacklogPort<'_>| {
                 let ports = LandPorts {
                     git: &driver,
                     repo: &repo,
@@ -2298,7 +2322,11 @@ mod integration {
                     worktree_removal: None,
                 };
                 land(command, &config, &ports)
-            })
+            };
+            match caller {
+                Some(caller) => with_backlog_port_as(dir, writer, caller, &index, exec_land),
+                None => with_backlog_port(dir, writer, &index, exec_land),
+            }
         }
 
         fn remote_tip(&self) -> String {
@@ -2623,6 +2651,7 @@ mod integration {
                 publish_within(&scene.project, "plans/demo/plan.md", ROLE, "att-own", 30_000).unwrap();
 
                 // 1. Valid edit driven through `publish_within`.
+                let expected_caller = resolve_checkpoint_caller("att-own");
                 let v1 = fs::read_to_string(scene.project.join(&row_path)).unwrap();
                 fs::write(
                     scene.project.join(&row_path),
@@ -2631,10 +2660,9 @@ mod integration {
                 .unwrap();
                 publish_within(&scene.project, &row_path, ROLE, "att-own", 30_000).unwrap();
                 assert_eq!(scene.view().items["p-efghijklmn"].title, "Edited via publish");
-                assert_eq!(
-                    scene.events().last().unwrap().envelope().writer.handle,
-                    "att-own"
-                );
+                let last_env = scene.events().last().unwrap().envelope().clone();
+                assert_eq!(last_env.writer.handle, expected_caller.handle);
+                assert_eq!(last_env.writer.machine, expected_caller.machine);
 
                 // 2. Invalid transition (`backlog` -> `done`) passes `check_backlog_item` and is refused by `checkpoint_load`.
                 let v2 = fs::read_to_string(scene.project.join(&row_path)).unwrap();
@@ -3248,10 +3276,17 @@ mod integration {
                     res
                 };
 
+                let caller_a = CheckpointCaller {
+                    handle: "att-own".into(),
+                    roles: Vec::new(),
+                    machine: "m-test".into(),
+                    is_agent: true,
+                };
                 let port_a = fgos_supervision::land::BacklogPort {
                     classify: &portfolio::classify_backlog_ref,
                     index: &index_a,
                     checkpoint: Some(fgos_supervision::land::CheckpointPort {
+                        caller: &caller_a,
                         pending: &pending_fn,
                         load: &load_a,
                         close_items: &close_a,
@@ -3272,8 +3307,7 @@ mod integration {
                     backlog_index: Some(port_a),
                     worktree_removal: None,
                 };
-                // Prepare Land B's file change in main before launching Land A? Wait: `land_paths` of
-                // `plans/other/plan.md` commits whatever is in `plans/other/plan.md` when B gets the slot.
+                // Write Land B's plan change before Land A starts; B commits what is on disk when it takes the slot.
                 fs::write(
                     scene.project.join("plans/other/plan.md"),
                     "---\nstatus: draft\n---\n\n# Other B\n",
@@ -3393,63 +3427,28 @@ mod integration {
                     .unwrap();
                 assert_eq!(scene.view().items["p-pausedaaaa"].status, "paused");
 
-                // Register an agent session (claude) and an owner session (shell) in the Identity directory.
-                let pid = std::process::id();
-                let start_time = fgos_process::facts::identity_of(fgos_process::ProcId(pid))
-                    .unwrap()
-                    .start_time;
-                fgos_identity::directory::register_writer(
-                    &scene.state,
-                    None,
-                    &fgos_identity::WriterKey {
-                        source: "CLAUDE_CODE_SESSION_ID",
-                        value: "sess-agent-writer",
-                    },
-                    &fgos_identity::HeadRef { pid, start_time },
-                    &["lead:P09".to_owned()],
-                    false,
-                    None,
-                )
-                .unwrap();
-                let owner_entry = fgos_identity::directory::Entry {
-                    v: 1,
-                    id: "m-test/owner-shell".into(),
-                    handle: "owner@m-test".into(),
-                    cli: "shell".into(),
-                    project_id: None,
-                    clone: None,
-                    registered_at: "2026-12-10T00:00:00Z".into(),
-                    roles: vec!["work:tsk-4f2a7q9zb3".into()],
-                    liveness: None,
-                    ids: None,
-                };
-                fgos_identity::directory::register(
-                    &scene.state,
-                    owner_entry,
-                    false,
-                    &fgos_process::facts::judge_here,
-                )
-                .unwrap();
-
-                // Set an agent env var on this process to prove checkpoint_caller never reads the landing
-                // process's own identity instead of the commit writer.
-                std::env::set_var("CLAUDE_CODE_SESSION_ID", "sess-agent-writer");
-
                 // Hand edit paused -> todo (in-flight in markdown frontmatter, person-only in vocabulary).
                 let paused_text = fs::read_to_string(scene.project.join(&row_path)).unwrap();
                 let edited = paused_text.replace("status: paused", "status: in-flight");
                 fs::write(scene.project.join(&row_path), &edited).unwrap();
 
-                // 1. Agent writer is refused with transition-not-allowed (person-only).
+                // 1. Agent caller injected through the same seam is refused with transition-not-allowed (person-only).
+                let agent_caller = CheckpointCaller {
+                    handle: "agent@m-test".into(),
+                    roles: vec!["lead:P09".into()],
+                    machine: "m-test".into(),
+                    is_agent: true,
+                };
                 let err = scene
-                    .land_in(
+                    .land_in_as(
                         &scene.project,
                         &LandCommand {
                             paths: Some(vec![row_path.clone()]),
                             message: "agent attempt".into(),
                             ..LandCommand::default()
                         },
-                        "sess-agent-writer",
+                        "att-own",
+                        agent_caller,
                     )
                     .expect_err("agent cannot perform person-only transition");
                 assert_eq!(err.code, "land-reverse-load-refused", "{err}");
@@ -3459,24 +3458,142 @@ mod integration {
                 );
                 assert_eq!(scene.view().items["p-pausedaaaa"].status, "paused");
 
-                // 2. Owner writer imports paused -> todo with full caller info (handle, roles, machine, person).
-                scene
-                    .land_in(
+                // 2. Person caller carried through load and settle imports paused -> todo even when the process
+                // environment holds an agent session / unminted state root (never re-resolved at settle).
+                std::env::set_var("CLAUDE_CODE_SESSION_ID", "sess-agent-env");
+                let empty_state = scene.root.join("empty-state");
+                fs::create_dir_all(&empty_state).unwrap();
+                fs::set_permissions(&empty_state, fs::Permissions::from_mode(0o700)).unwrap();
+                std::env::set_var("FGOS_STATE_ROOT", &empty_state);
+                let owner_caller = CheckpointCaller {
+                    handle: "owner@m-test".into(),
+                    roles: vec!["work:tsk-4f2a7q9zb3".into()],
+                    machine: "m-test".into(),
+                    is_agent: false,
+                };
+                let outcome = scene
+                    .land_in_as(
                         &scene.project,
                         &LandCommand {
                             paths: Some(vec![row_path.clone()]),
                             message: "owner hand edit".into(),
                             ..LandCommand::default()
                         },
-                        "owner@m-test",
+                        "att-own",
+                        owner_caller,
                     )
-                    .expect("owner can import person-only transition even when landing process is an agent");
+                    .expect("carried person caller must succeed at both load and settle");
+                assert!(outcome.checkpoint_warning.is_none(), "{outcome:?}");
                 assert_eq!(scene.view().items["p-pausedaaaa"].status, "todo");
                 let last_env = scene.events().last().unwrap().envelope().clone();
                 assert_eq!(last_env.writer.handle, "owner@m-test");
                 assert_eq!(last_env.writer.roles, vec!["work:tsk-4f2a7q9zb3".to_owned()]);
                 assert_eq!(last_env.writer.machine, "m-test");
                 assert_eq!(last_env.writer.kind.as_deref(), Some("person"));
+            },
+        );
+    }
+
+    #[test]
+    fn unresolvable_caller_and_unreadable_process_table_fail_closed_as_agent() {
+        run_in_child(
+            "integration::unresolvable_caller_and_unreadable_process_table_fail_closed_as_agent",
+            || {
+                struct UnreadableTree;
+                impl fgos_identity::ProcessTree for UnreadableTree {
+                    fn stat(&self, _pid: u32) -> Option<fgos_identity::ProcStat> {
+                        None
+                    }
+                    fn comm(&self, _pid: u32) -> Option<String> {
+                        None
+                    }
+                }
+                assert!(
+                    portfolio::question_ports::caller_is_agent(&UnreadableTree, std::process::id()),
+                    "unreadable process table must fail closed as an agent, never a person"
+                );
+
+                let scene = RepoScene::new("unresolvable-caller");
+                let row_path = scene.add_row("p-pausedbbbb", "Paused row", "paused-row-2");
+                for status in ["todo", "paused"] {
+                    let call = DoorCall {
+                        sub: "set".into(),
+                        positional: vec!["p-pausedbbbb".into()],
+                        status: Some(status.into()),
+                        reason: None,
+                        lifts: None,
+                        layer_c: None,
+                        work_type: None,
+                        ceiling: None,
+                        goal_rank: None,
+                        reviewed: None,
+                        active: None,
+                        not_before: None,
+                        waiting_on: None,
+                        relations: Vec::new(),
+                        remove: false,
+                        base: None,
+                        key: None,
+                    };
+                    backlog_host::run_call(
+                        &scene.project,
+                        RepoScene::shipped,
+                        &call,
+                        &scene.caller(),
+                    )
+                    .unwrap();
+                }
+                fs::create_dir_all(scene.project.join("plans/demo")).unwrap();
+                fs::write(
+                    scene.project.join("plans/demo/plan.md"),
+                    "---\nstatus: draft\n---\n\n# Demo\n",
+                )
+                .unwrap();
+                publish_within(
+                    &scene.project,
+                    "plans/demo/plan.md",
+                    ROLE,
+                    "att-own",
+                    30_000,
+                )
+                .unwrap();
+
+                // Point FGOS_STATE_ROOT to an unminted directory so IdentityCaller cannot resolve the caller.
+                let unminted = scene.root.join("unminted-state");
+                fs::create_dir_all(&unminted).unwrap();
+                fs::set_permissions(&unminted, fs::Permissions::from_mode(0o700)).unwrap();
+                let resolved =
+                    resolve_checkpoint_caller_at(&unminted, std::process::id(), "att-own");
+                assert!(
+                    resolved.is_agent,
+                    "unresolvable caller must fail closed as agent"
+                );
+                assert_eq!(resolved.handle, "att-own");
+
+                std::env::set_var("FGOS_STATE_ROOT", &unminted);
+                let paused_text = fs::read_to_string(scene.project.join(&row_path)).unwrap();
+                fs::write(
+                    scene.project.join(&row_path),
+                    paused_text.replace("status: paused", "status: in-flight"),
+                )
+                .unwrap();
+                let err = scene
+                    .land_in(
+                        &scene.project,
+                        &LandCommand {
+                            paths: Some(vec![row_path]),
+                            message: "unresolvable caller attempt".into(),
+                            ..LandCommand::default()
+                        },
+                        "att-own",
+                    )
+                    .expect_err("unresolvable caller must be treated as agent and refuse person-only transition");
+                assert_eq!(err.code, "land-reverse-load-refused", "{err}");
+                assert!(
+                    err.detail.contains("transition-not-allowed"),
+                    "expected person-only transition refusal: {err}"
+                );
+                assert_eq!(scene.view().items["p-pausedbbbb"].status, "paused");
             },
         );
     }

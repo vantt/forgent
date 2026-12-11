@@ -5017,16 +5017,25 @@ fn a_gate_command_runs_without_the_session_variables_and_keeps_the_rest() {
 mod checkpoint {
     use super::*;
     use fgos_supervision::land::{
-        Checkpoint, CheckpointFile, CheckpointPort, CheckpointRefusal, CheckpointRequest,
-        LandRefusal, RenderedBlob, Settlement,
+        Checkpoint, CheckpointCaller, CheckpointFile, CheckpointPort, CheckpointRefusal,
+        CheckpointRequest, LandRefusal, RenderedBlob, Settlement,
     };
     use fgos_supervision::pending::PendingFile;
     use std::cell::RefCell;
 
+    fn fixture_caller() -> CheckpointCaller {
+        CheckpointCaller {
+            handle: "fixture".into(),
+            roles: vec!["lead:P09".into()],
+            machine: "m1".into(),
+            is_agent: true,
+        }
+    }
+
     type LoadFn<'a> = dyn Fn(&CheckpointRequest<'_>) -> Result<Checkpoint, CheckpointRefusal> + 'a;
 
-    /// What the stand-in checkpoint's settle saw: the writer, the pending files carried and the deferred writes.
-    type Settled = RefCell<Vec<(String, Vec<PendingFile>, Vec<String>)>>;
+    /// What the stand-in checkpoint's settle saw: the caller, the pending files carried and the deferred writes.
+    type Settled = RefCell<Vec<(CheckpointCaller, Vec<PendingFile>, Vec<String>)>>;
 
     type PendingFn<'a> = dyn Fn() -> Result<Vec<PendingFile>, CheckpointRefusal> + 'a;
 
@@ -5040,10 +5049,11 @@ mod checkpoint {
     ) -> Result<LandOutcome, LandRefusal> {
         let next = || format!("ckpt-{}", f.ids.fetch_add(1, Ordering::Relaxed));
         let mut with_port = ports(&f.env, &next, 30_000);
+        let caller = fixture_caller();
         let close = |_: &[String]| Ok(Vec::new());
         let settle = |s: &Settlement<'_>| {
             settled.borrow_mut().push((
-                s.writer.to_owned(),
+                s.caller.clone(),
                 s.files.to_vec(),
                 s.after_publish.to_vec(),
             ));
@@ -5053,6 +5063,7 @@ mod checkpoint {
             classify: &classify,
             index: &fixture_index,
             checkpoint: Some(CheckpointPort {
+                caller: &caller,
                 pending,
                 load,
                 close_items: &close,
@@ -5092,10 +5103,11 @@ mod checkpoint {
         fs::write(f.main.join(PLAN_PATH), plan_with_sources("running", &CITED)).unwrap();
         let next = || format!("ckpt-{}", f.ids.fetch_add(1, Ordering::Relaxed));
         let mut with_port = ports(&f.env, &next, 30_000);
+        let caller = fixture_caller();
         let close = |_: &[String]| Ok(Vec::new());
         let settle = |s: &Settlement<'_>| {
             settled.borrow_mut().push((
-                s.writer.to_owned(),
+                s.caller.clone(),
                 s.files.to_vec(),
                 s.after_publish.to_vec(),
             ));
@@ -5105,6 +5117,7 @@ mod checkpoint {
             classify: &classify,
             index: &fixture_index,
             checkpoint: Some(CheckpointPort {
+                caller: &caller,
                 pending: &list,
                 load: &load,
                 close_items: &close,
@@ -5134,7 +5147,7 @@ mod checkpoint {
                 .is_err();
             *slot_held_in_settle.borrow_mut() = busy;
             settled.borrow_mut().push((
-                s.writer.to_owned(),
+                s.caller.clone(),
                 s.files.to_vec(),
                 s.after_publish.to_vec(),
             ));
@@ -5146,6 +5159,7 @@ mod checkpoint {
             classify: &classify,
             index: &fixture_index,
             checkpoint: Some(CheckpointPort {
+                caller: &caller,
                 pending: &list,
                 load: &load,
                 close_items: &close,
@@ -5165,7 +5179,7 @@ mod checkpoint {
         assert_eq!(
             settled.borrow().as_slice(),
             [(
-                "fixture".to_owned(),
+                fixture_caller(),
                 vec![row.clone()],
                 vec!["write-1".to_owned()]
             )]
@@ -5187,7 +5201,7 @@ mod checkpoint {
                 .is_err();
             *branch_slot_held.borrow_mut() = busy;
             branch_settled.borrow_mut().push((
-                s.writer.to_owned(),
+                s.caller.clone(),
                 s.files.to_vec(),
                 s.after_publish.to_vec(),
             ));
@@ -5199,6 +5213,7 @@ mod checkpoint {
             classify: &classify,
             index: &fixture_index,
             checkpoint: Some(CheckpointPort {
+                caller: &caller,
                 pending: &list,
                 load: &load,
                 close_items: &close,
@@ -5298,11 +5313,11 @@ mod checkpoint {
         running_plan_with_items(&f);
         let edited = item_text(ID_A, "proposed");
         fs::write(f.main.join(ITEM_A), &edited).unwrap();
-        let seen: RefCell<Vec<(Vec<String>, String, String)>> = RefCell::default();
+        let seen: RefCell<Vec<(Vec<String>, CheckpointCaller, String)>> = RefCell::default();
         let load = |req: &CheckpointRequest<'_>| {
             let text = fs::read_to_string(req.root.join(ITEM_A)).unwrap();
             seen.borrow_mut()
-                .push((req.committing.to_vec(), req.writer.to_owned(), text.clone()));
+                .push((req.committing.to_vec(), req.caller.clone(), text.clone()));
             let rendered = text.replace("priority: P2\n", "priority: P2\nrendered: yes\n");
             Ok(Checkpoint {
                 files: vec![CheckpointFile {
@@ -5315,9 +5330,13 @@ mod checkpoint {
         };
         let out = land_through(&f, &paths(&[ITEM_A]), &[], &load).unwrap();
         let seen = seen.borrow();
-        let (committing, writer, text) = &seen[0];
+        let (committing, caller, text) = &seen[0];
         assert!(committing.contains(&ITEM_A.to_owned()), "{committing:?}");
-        assert_eq!(writer, "fixture", "the commit's writer is passed through");
+        assert_eq!(
+            caller,
+            &fixture_caller(),
+            "the resolved caller is passed through"
+        );
         assert_eq!(text, &edited, "the checkpoint reads the edit as landed");
         assert!(committed(&f, ITEM_A).contains("rendered: yes"));
         assert!(committed(&f, ITEM_A).contains("status: proposed"));
@@ -5614,6 +5633,115 @@ mod checkpoint {
         };
         let refused =
             land_through(&f, &lead_paths(&[PLAN_PATH]), &[], &load_reads_base).unwrap_err();
+        assert_eq!(refused.code, "invalid-field", "{refused}");
+        assert!(refused.detail.contains("not UTF-8"), "{refused}");
+
+        // `base` reading a listed blob under `plans/` whose object is missing refuses as corruption, not absent.
+        let missing_path = "plans/demo/missing.md";
+        fs::write(f.main.join(missing_path), "missing\n").unwrap();
+        git(&f.main, &["add", missing_path]);
+        git(&f.main, &["commit", "-qm", "missing blob"]);
+        git(&f.main, &["push", "-q", "origin", "trunk"]);
+        let missing_oid = git(&f.main, &["rev-parse", &format!("HEAD:{missing_path}")]);
+        fs::remove_file(
+            f.main
+                .join(".git/objects")
+                .join(&missing_oid[..2])
+                .join(&missing_oid[2..]),
+        )
+        .unwrap();
+        fs::write(f.main.join(PLAN_PATH), plan_with_sources("running", &CITED)).unwrap();
+        let load_reads_missing = |req: &CheckpointRequest<'_>| {
+            (req.base)(missing_path)?;
+            Ok(Checkpoint::default())
+        };
+        let refused =
+            land_through(&f, &lead_paths(&[PLAN_PATH]), &[], &load_reads_missing).unwrap_err();
+        assert_eq!(refused.code, "land-object-unreadable", "{refused}");
+        assert!(
+            refused.detail.contains("missing from object store"),
+            "{refused}"
+        );
+
+        // A non-UTF-8 tree entry path under `plans/` refuses instead of being silently dropped.
+        let f2 = Fixture::new();
+        running_plan_with_items(&f2);
+        let blob_oid = git(&f2.main, &["rev-parse", &format!("HEAD:{PLAN_PATH}")]);
+        let mut plans_tree_in = Command::new("git")
+            .arg("-C")
+            .arg(&f2.main)
+            .args(["ls-tree", "-z", "HEAD:plans"])
+            .output()
+            .unwrap()
+            .stdout;
+        plans_tree_in.extend_from_slice(format!("100644 blob {blob_oid}\t").as_bytes());
+        plans_tree_in.extend_from_slice(b"bad\xff.md\0");
+        let mut mktree = Command::new("git")
+            .arg("-C")
+            .arg(&f2.main)
+            .args(["mktree", "-z"])
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        use std::io::Write as _;
+        mktree
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(&plans_tree_in)
+            .unwrap();
+        let plans_tree = String::from_utf8(mktree.wait_with_output().unwrap().stdout)
+            .unwrap()
+            .trim()
+            .to_owned();
+        let root_ls = Command::new("git")
+            .arg("-C")
+            .arg(&f2.main)
+            .args(["ls-tree", "-z", "HEAD"])
+            .output()
+            .unwrap()
+            .stdout;
+        let old_plans_oid = git(&f2.main, &["rev-parse", "HEAD:plans"]);
+        let root_tree_in = String::from_utf8(root_ls)
+            .unwrap()
+            .replace(&old_plans_oid, &plans_tree);
+        let mut root_mktree = Command::new("git")
+            .arg("-C")
+            .arg(&f2.main)
+            .args(["mktree", "-z"])
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        root_mktree
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(root_tree_in.as_bytes())
+            .unwrap();
+        let root_tree = String::from_utf8(root_mktree.wait_with_output().unwrap().stdout)
+            .unwrap()
+            .trim()
+            .to_owned();
+        let commit = git(
+            &f2.main,
+            &["commit-tree", &root_tree, "-p", "HEAD", "-m", "bad path"],
+        );
+        git(&f2.main, &["update-ref", "refs/heads/trunk", &commit]);
+        git(&f2.main, &["reset", "--hard", "-q", "HEAD"]);
+        git(&f2.main, &["push", "-qf", "origin", "trunk"]);
+        fs::write(
+            f2.main.join(PLAN_PATH),
+            plan_with_sources("running", &CITED),
+        )
+        .unwrap();
+        let load_reads_plan = |req: &CheckpointRequest<'_>| {
+            (req.base)(PLAN_PATH)?;
+            Ok(Checkpoint::default())
+        };
+        let refused =
+            land_through(&f2, &lead_paths(&[PLAN_PATH]), &[], &load_reads_plan).unwrap_err();
         assert_eq!(refused.code, "invalid-field", "{refused}");
         assert!(refused.detail.contains("not UTF-8"), "{refused}");
     }

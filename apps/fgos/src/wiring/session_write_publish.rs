@@ -22,12 +22,11 @@ use fgos_git::{
     CommitRequest, GitDriver, HeadFact, Ignored, Inspect, RemoteGrant, RepoHandle, ResolveRepo,
     ResultCode, Submodules, Untracked,
 };
-use fgos_identity::shared::LogDoor;
 use fgos_run_supervisor::route::{CatchUpRefusal, PublishRefusal, WritePublisher};
 use fgos_supervision::land::{
-    catch_up, land, BacklogIndexFn, BacklogPort, Checkpoint, CheckpointFile, CheckpointPort,
-    CheckpointRefusal, CheckpointRequest, Gate, LandCommand, LandConfig, LandPorts, LandRefusal,
-    RefusedItem, Regenerate, RenderedBlob, Settlement, ShellRunner,
+    catch_up, land, BacklogIndexFn, BacklogPort, Checkpoint, CheckpointCaller, CheckpointFile,
+    CheckpointPort, CheckpointRefusal, CheckpointRequest, Gate, LandCommand, LandConfig, LandPorts,
+    LandRefusal, RefusedItem, Regenerate, RenderedBlob, Settlement, ShellRunner,
 };
 use fgos_supervision::pending::PendingFileStore;
 use fgos_work_item::model::event::Event;
@@ -651,102 +650,46 @@ pub fn publish_within(
 
 // ---- the portfolio checkpoint ----------------------------------------------------------------------------------
 
-/// Whether a registered Identity session is an agent (an agent CLI or worker attempt, or a session holding a
-/// head/lead/work role or head/cli-session identifiers), as opposed to a person's shell session.
-fn listed_is_agent(listed: &fgos_identity::directory::Listed) -> bool {
-    if fgos_identity::resolve::AGENT_CLI_COMMS.contains(&listed.cli.as_str())
-        || listed.cli == "worker"
-    {
-        return true;
+fn caller_info_of(caller: &CheckpointCaller) -> CallerInfo {
+    CallerInfo {
+        handle: caller.handle.clone(),
+        roles: caller.roles.clone(),
+        machine: caller.machine.clone(),
+        is_agent: caller.is_agent,
     }
-    if listed.cli == "shell" {
-        return false;
-    }
-    listed
-        .ids
-        .as_ref()
-        .is_some_and(|ids| ids.head.is_some() || ids.cli_session.is_some())
-        || listed
-            .roles
-            .iter()
-            .any(|r| r.starts_with("head:") || r.starts_with("lead:") || r.starts_with("work:"))
-        || listed
-            .id
-            .split_once('/')
-            .is_some_and(|(_, local)| fgos_identity::attempt::is_attempt_writer_id(local))
 }
 
-/// The caller the checkpoint's store writes are attributed to: the commit's writer resolved through the
-/// Identity door (`handle`, `roles`, `machine`, `is_agent`), never the landing process's own identity.
-fn checkpoint_caller(main: &Path, writer: &str) -> ResolvedCaller {
+/// Resolves the checkpoint's caller once per land through the Identity door (`IdentityCaller`, which checks
+/// `agent_in_ancestry` from this process's own PID upward and fails closed when the process table cannot be
+/// read). Fails closed as an agent whenever the caller cannot be resolved.
+pub fn resolve_checkpoint_caller(writer: &str) -> CheckpointCaller {
     let (state_root, _) = fgos_holder_lock::state_root();
-    let machine_info = fgos_identity::machine_info(&state_root).ok();
-    let machine_id = machine_info
-        .as_ref()
-        .map(|m| m.id.clone())
-        .unwrap_or_default();
-    let shared = super::identity_log::StoreLogDoor
-        .open(main, "checkpoint")
-        .ok()
-        .flatten()
-        .and_then(|log| fgos_identity::shared::read_view(&state_root, main, log.as_ref()).ok());
-    let resolve = |query: &str| {
-        fgos_identity::directory::resolve(
-            &state_root,
-            query,
-            &fgos_process::facts::judge_here,
-            shared.as_ref(),
-            &fgos_identity::directory::NoTerminal,
-        )
-    };
-    let listed = resolve(writer).ok().or_else(|| {
-        (!writer.contains('/') && !machine_id.is_empty())
-            .then(|| resolve(&format!("{machine_id}/{writer}")).ok())
-            .flatten()
-    });
-    if let Some(listed) = listed {
-        let machine = listed
-            .id
-            .split_once('/')
-            .map(|(m, _)| m.to_owned())
-            .unwrap_or(machine_id);
-        return ResolvedCaller(CallerInfo {
-            handle: listed.handle.clone(),
-            roles: listed.roles.clone(),
-            machine,
-            is_agent: listed_is_agent(&listed),
-        });
-    }
-    // An unregistered bare-PID writer (e.g. a person running `fgos land` from a plain shell without
-    // registering a session): judge that writer's own PID in the process tree, never this process's PID.
-    if let Ok(pid) = writer.parse::<u32>() {
-        let tree = fgos_identity::os_process_tree();
-        let agent = fgos_identity::resolve::agent_in_ancestry(tree.as_ref(), Some(pid));
-        let is_agent = agent.is_some();
-        let handle = machine_info
-            .as_ref()
-            .zip(fgos_identity::current::os_pid_facts(pid))
-            .map(|(m, facts)| {
-                let local = fgos_identity::session::Local {
-                    id: fgos_identity::session::pid_local_id(&facts, pid),
-                    cli: agent.unwrap_or("shell"),
-                };
-                fgos_identity::session::handle(&local, &m.handle)
-            })
-            .unwrap_or_else(|| writer.to_owned());
-        return ResolvedCaller(CallerInfo {
-            handle,
-            roles: Vec::new(),
-            machine: machine_id,
-            is_agent,
-        });
-    }
-    ResolvedCaller(CallerInfo {
-        handle: writer.to_owned(),
-        roles: Vec::new(),
-        machine: machine_id,
-        is_agent: true,
+    resolve_checkpoint_caller_at(&state_root, std::process::id(), writer)
+}
+
+/// [`resolve_checkpoint_caller`] against an explicit `state_root` and `pid`.
+pub fn resolve_checkpoint_caller_at(state_root: &Path, pid: u32, writer: &str) -> CheckpointCaller {
+    use fgos_questions::caller::CallerSource;
+    match (super::portfolio::question_ports::IdentityCaller {
+        state_root: state_root.to_path_buf(),
+        pid,
+        pane: None,
     })
+    .caller()
+    {
+        Ok(caller) => CheckpointCaller {
+            handle: caller.handle,
+            roles: caller.roles,
+            machine: caller.machine,
+            is_agent: caller.is_agent,
+        },
+        Err(_) => CheckpointCaller {
+            handle: writer.to_owned(),
+            roles: Vec::new(),
+            machine: String::new(),
+            is_agent: true,
+        },
+    }
 }
 
 struct ResolvedCaller(CallerInfo);
@@ -1118,7 +1061,7 @@ pub fn checkpoint_load(
     let ledger = RenderLedger::read(env.main)
         .map_err(|detail| checkpoint_refusal("land-render-ledger-unreadable", detail))?;
     let base_events = env.door.log.read_since(0).map_err(|e| from_record(&e))?;
-    let caller = checkpoint_caller(env.main, request.writer);
+    let caller = ResolvedCaller(caller_info_of(request.caller));
     let overlay = OverlayLog::new(env.door.log, &base_events);
     let door = door_with(env.door, &caller, &overlay);
     let events = base_events;
@@ -1684,7 +1627,7 @@ pub fn checkpoint_settle(
     settlement: &Settlement<'_>,
 ) -> Result<(), String> {
     let mut problems = Vec::new();
-    let caller = checkpoint_caller(env.main, settlement.writer);
+    let caller = ResolvedCaller(caller_info_of(settlement.caller));
     let door = door_with(env.door, &caller, env.door.log);
     for raw in settlement.after_publish {
         let write: Deferred = match serde_json::from_str(raw) {
@@ -1772,6 +1715,19 @@ pub fn with_backlog_port<'a, T>(
     index: &'a BacklogIndexFn<'a>,
     run: impl FnOnce(BacklogPort<'_>) -> Result<T, LandRefusal>,
 ) -> Result<T, LandRefusal> {
+    let caller = resolve_checkpoint_caller(writer);
+    with_backlog_port_as(main, writer, caller, index, run)
+}
+
+/// [`with_backlog_port`] with a caller already resolved by the composition root (or injected by a test),
+/// carried unchanged into `load`, `close_items` and `settle`.
+pub fn with_backlog_port_as<'a, T>(
+    main: &Path,
+    writer: &str,
+    caller: CheckpointCaller,
+    index: &'a BacklogIndexFn<'a>,
+    run: impl FnOnce(BacklogPort<'_>) -> Result<T, LandRefusal>,
+) -> Result<T, LandRefusal> {
     let log = super::backlog_host::StoreItemLog::open_if_present(main, writer).map_err(|why| {
         LandRefusal {
             code: "land-checkpoint-store-unreadable".to_owned(),
@@ -1783,14 +1739,14 @@ pub fn with_backlog_port<'a, T>(
             row_invalid: false,
         }
     })?;
-    let caller = checkpoint_caller(main, writer);
+    let resolved = ResolvedCaller(caller_info_of(&caller));
     let registry = super::backlog_door::CompiledRegistry {
         root: main.to_path_buf(),
     };
     let pending_store = PendingFileStore::under(main);
     let door = log.as_ref().map(|log| super::backlog_door::Door {
         log,
-        caller: &caller,
+        caller: &resolved,
         registry: &registry,
         clock: &super::backlog_door::SystemClock,
         claims: &NoClaims,
@@ -1823,6 +1779,7 @@ pub fn with_backlog_port<'a, T>(
         checkpoint_settle(env, &pending_store, settlement)
     };
     let checkpoint = env.as_ref().map(|_| CheckpointPort {
+        caller: &caller,
         pending: &pending,
         load: &load,
         close_items: &close,

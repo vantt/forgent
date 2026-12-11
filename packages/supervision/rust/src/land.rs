@@ -661,9 +661,19 @@ pub struct RenderedBlob {
     pub position: u64,
 }
 
+/// The resolved caller attributed to a checkpoint's store writes (`handle`, `roles`, `machine`, `is_agent`).
+/// Resolved once per land by the composition root and carried to both `load` and `settle`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CheckpointCaller {
+    pub handle: String,
+    pub roles: Vec<String>,
+    pub machine: String,
+    pub is_agent: bool,
+}
+
 /// What the land hands the checkpoint: the checkout the files are read from (the main checkout for a paths land,
 /// the candidate worktree for a branch land), the concrete files the land commits (the pending rows' paths
-/// included), the pending portfolio files it carries with their bytes, and the land's writer.
+/// included), the pending portfolio files it carries with their bytes, and the resolved caller.
 pub struct CheckpointRequest<'a> {
     pub root: &'a Path,
     pub committing: &'a [String],
@@ -671,8 +681,8 @@ pub struct CheckpointRequest<'a> {
     /// The backlog items the plan this land turns `done` cites and the store knows: the checkpoint closes them in its
     /// own view, and the store write waits for the publish.
     pub closing: &'a [String],
-    /// The land's writer: the store writes of the checkpoint are attributed to it.
-    pub writer: &'a str,
+    /// The land's resolved caller: the store writes of the checkpoint are attributed to it.
+    pub caller: &'a CheckpointCaller,
     /// A file's text as the target tip holds it (`None`: absent): the last landed render of a portfolio
     /// file, the baseline every clone shares when its own record of the last render is empty.
     pub base: &'a dyn Fn(&str) -> Result<Option<String>, CheckpointRefusal>,
@@ -689,10 +699,10 @@ pub struct Checkpoint {
     pub after_publish: Vec<String>,
 }
 
-/// What a published land hands its checkpoint to settle: the pending files it carried, the blobs it rendered and the
-/// store writes it deferred, with the writer they are attributed to.
+/// What a published land hands its checkpoint to settle: the resolved caller, the pending files it carried,
+/// the blobs it rendered and the store writes it deferred.
 pub struct Settlement<'a> {
-    pub writer: &'a str,
+    pub caller: &'a CheckpointCaller,
     pub files: &'a [PendingFile],
     pub rendered: &'a [RenderedBlob],
     pub after_publish: &'a [String],
@@ -723,6 +733,8 @@ pub type SettleFn<'a> = dyn Fn(&Settlement<'_>) -> Result<(), String> + 'a;
 /// pending row file rides along. Without it a land never reads the store.
 #[derive(Clone, Copy)]
 pub struct CheckpointPort<'a> {
+    /// The resolved caller for this land's checkpoint (`load`, `close_items`, `settle`).
+    pub caller: &'a CheckpointCaller,
     /// Every pending portfolio file waiting for a land, read when the land asks (under the merge slot); the land
     /// carries them when it touches the portfolio.
     pub pending: &'a dyn Fn() -> Result<Vec<PendingFile>, CheckpointRefusal>,
@@ -3944,7 +3956,7 @@ impl Lander<'_> {
     ) -> Option<String> {
         self.checkpoint.and_then(|port| {
             (port.settle)(&Settlement {
-                writer: self.ports.writer,
+                caller: port.caller,
                 files,
                 rendered,
                 after_publish,
@@ -4021,9 +4033,16 @@ impl Lander<'_> {
                             })?;
                         for entry in page.entries {
                             if entry.kind == ObjectType::Blob {
-                                if let Ok(p) = String::from_utf8(entry.path) {
-                                    map.insert(p, entry.oid);
-                                }
+                                let p = String::from_utf8(entry.path).map_err(|e| {
+                                    CheckpointRefusal {
+                                        code: "invalid-field".to_owned(),
+                                        detail: format!(
+                                            "tree path under plans/ at {base}: not UTF-8 ({}): {e}",
+                                            String::from_utf8_lossy(e.as_bytes())
+                                        ),
+                                    }
+                                })?;
+                                map.insert(p, entry.oid);
                             }
                         }
                         if page.complete {
@@ -4047,7 +4066,15 @@ impl Lander<'_> {
                             })?;
                             Some(s)
                         }
-                        Ok(None) => None,
+                        Ok(None) => {
+                            return Err(CheckpointRefusal {
+                                code: "land-object-unreadable".to_owned(),
+                                detail: format!(
+                                    "{path} at {base}: listed blob {} missing from object store",
+                                    oid.as_str()
+                                ),
+                            });
+                        }
                         Err(why) => {
                             return Err(CheckpointRefusal {
                                 code: why.code,
@@ -4084,7 +4111,7 @@ impl Lander<'_> {
             committing: &all,
             pending: &pending,
             closing: &closing,
-            writer: self.ports.writer,
+            caller: port.caller,
             base: &base_text,
         };
         let answer = (port.load)(&request).map_err(|why| refuse(&why.code, why.detail))?;

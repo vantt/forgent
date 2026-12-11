@@ -2269,6 +2269,14 @@ pub mod question_ports {
         }
     }
 
+    /// Whether `pid` runs as an agent according to `tree`: fails closed as an agent when the process table
+    /// cannot be read for `pid`, otherwise true when an agent CLI is among its ancestors.
+    pub fn caller_is_agent(tree: &dyn fgos_identity::ProcessTree, pid: u32) -> bool {
+        tree.stat(pid).is_none()
+            || tree.comm(pid).is_none()
+            || fgos_identity::resolve::agent_in_ancestry(tree, Some(pid)).is_some()
+    }
+
     /// The caller of a resolved session: roles from the directory entry, persona from `FGOS_HEAD_PERSONA`, the
     /// machine id, and whether an agent CLI is among the ancestors of `pid`.
     fn build(
@@ -2300,7 +2308,7 @@ pub mod question_ports {
             persona,
             pane,
             machine: machine.id,
-            is_agent: fgos_identity::resolve::agent_in_ancestry(tree.as_ref(), Some(pid)).is_some(),
+            is_agent: caller_is_agent(tree.as_ref(), pid),
         })
     }
 }
