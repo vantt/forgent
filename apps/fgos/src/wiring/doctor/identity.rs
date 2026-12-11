@@ -690,6 +690,9 @@ mod tests {
                 "--nocapture",
             ])
             .env("PATH", &git_only)
+            // `clone_with_own_published_session` sets FGOS_STATE_ROOT for the whole process and sibling
+            // tests set it to their own roots, so the child must be pinned to this test's own state root.
+            .env("FGOS_STATE_ROOT", &state)
             .env("FGOS_TEST_ROW_STATE", &state)
             .env("FGOS_TEST_ROW_CLONE", &clone)
             .output()

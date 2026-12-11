@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "76f0d0b522803a9400a3496aa7d7882645f861086a13069aa8eeffa57e07567b",
+  "payloadDigest": "c974e02979a78a6b9b19e580617d4462c2f68ad2ba6a4f73903afdb4416bdc17",
   "files": {
     ".githooks/pre-commit": "be61bc40ee70777bce0137d1d9e9ee922226e652d3352930463329b37b6c45ed",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -59,7 +59,7 @@
     "apps/fgos/src/wiring/doctor/execution.rs": "c582d7dd2dc1593eb10ea8cc0b5efb891c63007115dd48c230b1c6010a978b63",
     "apps/fgos/src/wiring/doctor/git.rs": "84b29430d329080938ffd798820c1e2a39953f36ad2afea9a966a666e695ad0e",
     "apps/fgos/src/wiring/doctor/holder_lock.rs": "2a6d8f4513a042d4178cad1942782b63b4445ae558b6018dcdc8c93c80dfaff6",
-    "apps/fgos/src/wiring/doctor/identity.rs": "160351e3f3388c98d670e73ec3cc9a3a30bbe11fcc850ee04ce81cf0e4144fa3",
+    "apps/fgos/src/wiring/doctor/identity.rs": "77f88bf893eb546f74ff0c544a60d82acec43c89f512c99c45b8cf2e26b1e3e8",
     "apps/fgos/src/wiring/doctor/mailbox.rs": "328e3009703fa440c8878b8e39240efef4b6a0403b1b447c27d2a8ddc1bacbe8",
     "apps/fgos/src/wiring/doctor/mod.rs": "044343aedc6332862ac30e6ed6e595326fad6026ae4e0be50eb58a5837f7509a",
     "apps/fgos/src/wiring/doctor/observe.rs": "a91f721e558e5378a5bc305c8aaf617b2859fe3234088e66bcc20df06ae0741c",
