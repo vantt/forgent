@@ -5,10 +5,25 @@
 #![cfg(target_os = "linux")]
 
 #[allow(dead_code)]
+#[path = "../src/wiring/authority_model_dir.rs"]
+mod authority_model_dir;
+#[allow(dead_code)]
 #[path = "../src/wiring/backlog_door.rs"]
 mod backlog_door;
+#[allow(dead_code)]
+#[path = "../src/wiring/backlog_host.rs"]
+mod backlog_host;
+#[allow(dead_code)]
+#[path = "../src/wiring/event_store_clone.rs"]
+mod event_store_clone;
+#[allow(dead_code)]
+#[path = "../src/wiring/identity_log.rs"]
+mod identity_log;
+#[allow(dead_code)]
+#[path = "../src/wiring/portfolio.rs"]
+mod portfolio;
 
-use backlog_door::{CompiledRegistry, Door, NewRow, SetItem, SystemClock, WriteOpts};
+use backlog_door::{CompiledRegistry, Door, GitClaims, NewRow, SetItem, SystemClock, WriteOpts};
 use fgos_supervision::pending::PendingFileStore;
 use fgos_work_item::{Caller, CallerInfo, ClaimHolder, ClaimRef, Clock, Event, ItemLog, Refusal};
 use serde_json::Value;
@@ -125,11 +140,23 @@ fn who(machine: &str, agent: bool) -> Who {
     })
 }
 
+fn fixture_fence(root: &Path) {
+    let fence = root.join(".fgos/locks/activation.lock");
+    fs::create_dir_all(&fence).unwrap();
+    fs::write(
+        fence.join("TOMBSTONE"),
+        "{\"at\":\"fixture\",\"v\":1,\"lock\":\"activation\",\"by\":\"fgos git\"}\n",
+    )
+    .unwrap();
+}
+
 fn scratch(label: &str) -> PathBuf {
     let dir =
         std::env::temp_dir().join(format!("fgos-backlog-door-{label}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
     fs::canonicalize(dir).unwrap()
 }
 
@@ -172,7 +199,31 @@ impl Scene {
             &project,
             &["remote", "add", "origin", remote.to_str().unwrap()],
         );
-        git(&project, &["push", "-q", "-u", "origin", "trunk"]);
+        let driver = fgos_git::GitDriver::new(&base).unwrap();
+        let fgos_git::ResolveRepo::Repository(repo) =
+            driver.resolve_repo(&project, &project).unwrap()
+        else {
+            panic!("fixture repo");
+        };
+        fixture_fence(&project);
+        let reference = fgos_git::RefName::parse("refs/heads/trunk").unwrap();
+        let receipt = driver
+            .push_refs(
+                &repo,
+                vec![],
+                &fgos_git::RemoteGrant {
+                    name: "origin".into(),
+                    pinned_url: remote.to_str().unwrap().into(),
+                },
+                &[fgos_git::RefMapping {
+                    source: reference.clone(),
+                    destination: reference,
+                }],
+                "fixture",
+                "fixture-base",
+            )
+            .unwrap();
+        assert!(matches!(receipt.remote, fgos_git::Remote::Acknowledged));
         Self {
             base,
             project,
@@ -795,22 +846,37 @@ fn artifact_fact_write_makes_no_commit() {
 }
 
 #[test]
-fn concurrent_claims_on_one_ref_end_with_one_holder() {
+fn two_machine_claims_end_with_one_holder() {
     let scene = Scene::new("claims");
-    // Two doors share one in-memory claim table (the compare-and-swap of one ref); the two-clone proof over a bare
-    // origin comes with the git claim adapter.
+    // Replaces the memory-table exclusion proof: only a real remote rejection can prove this boundary.
+    let first = scene.base.join("first");
+    let second = scene.base.join("second");
+    for clone in [&first, &second] {
+        git(
+            &scene.base,
+            &[
+                "clone",
+                "-q",
+                scene.remote.to_str().unwrap(),
+                clone.to_str().unwrap(),
+            ],
+        );
+        fixture_fence(clone);
+    }
+    let barrier = Arc::new(std::sync::Barrier::new(2));
     let results: Vec<Result<Value, Refusal>> = std::thread::scope(|s| {
         let handles: Vec<_> = [
-            ("m1", scene.project.clone(), "a.json"),
+            ("m1", first.clone(), "a.json"),
             ("m2", scene.base.join("second"), "b.json"),
         ]
         .into_iter()
         .map(|(machine, root, cache)| {
             let (log, registry, base) = (scene.log.clone(), &scene.registry, &scene.base);
-            let origin = scene.claims.clone();
+            let barrier = barrier.clone();
             s.spawn(move || {
-                let (me, claims, pending) =
-                    (who(machine, true), origin, PendingFileStore::under(&root));
+                let claims = GitClaims::open(&root, base, machine, machine).unwrap();
+                let (me, pending) = (who(machine, true), PendingFileStore::under(&root));
+                barrier.wait();
                 let cache = base.join(cache);
                 let _ = &cache;
                 let door = Door {
@@ -832,16 +898,10 @@ fn concurrent_claims_on_one_ref_end_with_one_holder() {
     let refused = results.iter().find_map(|r| r.as_ref().err()).unwrap();
     assert_eq!(refused.code, "held-other-machine");
     assert!(refused.carries["host"] == "m1" || refused.carries["host"] == "m2");
-    let (me, claims, pending) = (
-        who("m1", true),
-        scene.claims(),
-        PendingFileStore::under(&scene.project),
-    );
-    let cache = scene.base.join("c.json");
-    let view = scene
-        .door(&me, &claims, &cache, &pending)
-        .show(PLAN)
-        .unwrap();
+    let view = scene.log.read_since(0).unwrap();
+    let view = fgos_work_item::model::view::View::fold_converging(view);
+    let view = serde_json::to_value(&view.artifacts[PLAN]).unwrap();
+    let claims = GitClaims::open(&scene.project, &scene.base, "m1", "reader").unwrap();
     assert_eq!(
         view["claim"]["holder"], "lead",
         "one claim fact in the store"
@@ -855,6 +915,97 @@ fn concurrent_claims_on_one_ref_end_with_one_holder() {
         backlog_door::refusal_text(refused),
         format!("held-other-machine:{host}")
     );
+    let (winning_root, losing_root, loser) = if host == "m1" {
+        (&first, &second, "m2")
+    } else {
+        (&second, &first, "m1")
+    };
+    let winner = GitClaims::open(winning_root, &scene.base, host, host).unwrap();
+    let loser = GitClaims::open(losing_root, &scene.base, loser, loser).unwrap();
+    assert_eq!(
+        loser.advance(PLAN, "successor", "base").unwrap_err().code,
+        "held-other-machine"
+    );
+    assert_eq!(
+        loser.delete(PLAN, "lead").unwrap_err().code,
+        "held-other-machine"
+    );
+    let reference = "refs/fgos/claims/plan/261201-0000-example";
+    let initial = git(&scene.remote, &["rev-parse", reference]);
+    assert_eq!(
+        git(&scene.remote, &["show", "-s", "--format=%P", reference]),
+        "",
+        "initial claim is parentless"
+    );
+    let next_writer = GitClaims::open(winning_root, &scene.base, host, "new-session").unwrap();
+    let successor = next_writer.advance(PLAN, "successor", "new-base").unwrap();
+    assert_eq!(successor.host, host);
+    assert_eq!(
+        winner.read_holder(PLAN).unwrap().unwrap().holder,
+        "successor"
+    );
+    assert_eq!(
+        git(&scene.remote, &["show", "-s", "--format=%P", reference]),
+        initial,
+        "successor fast-forwards the winning claim"
+    );
+    assert_eq!(
+        scene.log.read_since(0).unwrap().len(),
+        1,
+        "losing claims never record facts"
+    );
+}
+
+#[test]
+fn host_claim_publication_and_release_obey_the_record_lock_order() {
+    // Direct adapter proofs do not hold the host's record mutex. This wiring
+    // proof carries that real mutex through seal and Remote admission to the origin.
+    let scene = Scene::new("host-claim-locks");
+    let state = scene.base.join("state");
+    fs::create_dir(&state).unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(&state, fs::Permissions::from_mode(0o700)).unwrap();
+    fgos_identity::machine::mint_here(&state).unwrap();
+    std::env::set_var("FGOS_STATE_ROOT", &state);
+    git(&scene.project, &["config", "fgos.machineid", "m1"]);
+    let caller = portfolio::AddCaller {
+        persona: "lead".into(),
+        handle: "sam".into(),
+        writer: "host-writer".into(),
+        machine: "m1".into(),
+        is_agent: true,
+    };
+    let payload = || Ok(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."));
+    let mut call = portfolio::DoorCall {
+        sub: "claim".into(),
+        positional: vec![PLAN.into()],
+        holder: Some("lead".into()),
+        claim_base: Some(scene.head()),
+        ..Default::default()
+    };
+    backlog_host::run_call(&scene.project, payload, &call, &caller).unwrap();
+    let reference = "refs/fgos/claims/plan/261201-0000-example";
+    assert!(!git(&scene.remote, &["rev-parse", reference]).is_empty());
+    call.advance = true;
+    call.holder = Some("reviewer".into());
+    backlog_host::run_call(&scene.project, payload, &call, &caller).unwrap();
+    call.advance = false;
+    call.release = true;
+    backlog_host::run_call(&scene.project, payload, &call, &caller).unwrap();
+    assert!(git(&scene.remote, &["for-each-ref", reference]).is_empty());
+    use fgos_work_item::ItemLog;
+    let events = backlog_host::StoreItemLog::open(&scene.project, "reader")
+        .unwrap()
+        .read_since(0)
+        .unwrap();
+    assert_eq!(
+        events.len(),
+        3,
+        "acknowledged claim, successor and release facts"
+    );
+    // Every call released the record mutex, not merely hid its descriptor from Git.
+    let guard = backlog_host::hold_write(&scene.project).unwrap();
+    drop(guard);
 }
 
 #[test]
@@ -862,17 +1013,26 @@ fn a_released_claim_frees_the_ref_for_another_holder() {
     let scene = Scene::new("release");
     let (me, claims, pending) = (
         who("m1", true),
-        scene.claims(),
+        GitClaims::open(&scene.project, &scene.base, "m1", "writer").unwrap(),
         PendingFileStore::under(&scene.project),
     );
-    let cache = scene.base.join("c.json");
-    let door = scene.door(&me, &claims, &cache, &pending);
+    let door = Door {
+        log: &scene.log,
+        caller: &me,
+        registry: &scene.registry,
+        clock: &SystemClock,
+        claims: &claims,
+        pending: &pending,
+    };
     door.claim(PLAN, "lead", None, &WriteOpts::default())
         .unwrap();
     let same_machine_other = door
         .claim(PLAN, "planner", None, &WriteOpts::default())
         .unwrap_err();
-    assert_eq!(same_machine_other.code, "held-claimed");
+    assert_eq!(
+        same_machine_other.code, "held-claimed",
+        "{same_machine_other:?}"
+    );
     assert_eq!(
         backlog_door::refusal_text(&same_machine_other),
         "held-claimed:lead"

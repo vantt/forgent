@@ -9,9 +9,9 @@
     "40": { "kinds": ["mutex"], "note": "worktree-admin" },
     "50": { "kinds": ["mutex"], "note": "main checkout" },
     "55": { "kinds": [], "note": "git index.lock: outside fgOS, no registry row; the hook tries rank 50 once" },
+    "57": { "kinds": ["mutex"], "note": "work-item-record: serialises checks, claim publication and event settlement before event-seal" },
     "58": { "kinds": ["mutex"], "note": "event-seal" },
     "60": { "kinds": ["hot-mutex"], "note": "hot state (events + claims)" },
-    "65": { "kinds": ["mutex"], "note": "work-item-record: one write of the work-item record, taken before the event append it runs" },
     "70": { "kinds": ["mutex"], "note": "event-append" },
     "80": { "kinds": ["mutex", "lease"], "note": "leaves: advance, reconcile, recovery, observe, provider account, activation, install, gate, full-suite, repo-config, git-operation, mailbox, session-rotation" }
   },
@@ -137,10 +137,10 @@
       "name": "work-item-record",
       "kind": "mutex",
       "scope": "repo",
-      "rank": 65,
+      "rank": 57,
       "v3Path": "<fgosDir>/locks/work-item-record.lock",
       "owner": "work-item",
-      "note": "serialises the read, the checks and the append of one work-item write in a repository (the near-duplicate search of backlog add runs inside it), so two sessions never both pass the same base-version, key or near-duplicate check and writes in unrelated repositories never wait on each other (apps/fgos/src/wiring/backlog_host.rs); ranks below event-append because the Event Store append runs inside it"
+      "note": "serialises the read, the checks and the append of one work-item write in a repository (the near-duplicate search of backlog add runs inside it), so two sessions never both pass the same base-version, key or near-duplicate check and writes in unrelated repositories never wait on each other (apps/fgos/src/wiring/backlog_host.rs); ranks below event-seal and the Git transport admission ceiling (60) because claim publication runs inside it before event-append; claim CAS still excludes other machines"
     },
     {
       "name": "identity-pins",

@@ -164,7 +164,7 @@ test('the mailbox selector is native with send, inbox, list and status and their
   });
 });
 
-test('the backlog selector is native whole with six sub-commands, each with its own flags, opening the store', () => {
+test('the backlog selector is native whole with seven sub-commands, each with its own flags, opening the store', () => {
   const routes = JSON.parse(fs.readFileSync(DEFAULT_ROUTES_PATH, 'utf8'));
   assert.equal(routes.backlog.route_kind, 'native');
   assert.equal(routes.backlog.operation_id, 'backlog.read');
@@ -173,6 +173,7 @@ test('the backlog selector is native whole with six sub-commands, each with its 
   const write = ['base', 'key'];
   assert.deepEqual(routes.backlog.subcommand_flags, {
     add: [...common, 'input'],
+    claim: [...common, 'holder', 'claim-base', 'advance', 'release', 'reason', ...write],
     import: [...common, ...write],
     link: [...common, ...write, 'source', 'depends-on', 'discovered-from', 'parent', 'merged-into', 'remove'],
     query: common,
@@ -183,7 +184,7 @@ test('the backlog selector is native whole with six sub-commands, each with its 
     show: common,
   });
   assert.equal(routes.backlog.store, 'open');
-  assert.deepEqual(routes.backlog.mutates_store, ['add', 'set', 'link', 'import']);
+  assert.deepEqual(routes.backlog.mutates_store, ['add', 'set', 'link', 'claim', 'import']);
 });
 
 test('drift detection: clean committed file passes --check silently', () => {

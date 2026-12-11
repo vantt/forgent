@@ -13,7 +13,7 @@ use fgos_work_item::{
 use serde_json::Value;
 
 use super::backlog_door::{
-    refusal_text, CompiledRegistry, Door, NewRow, SetItem, SystemClock, WriteOpts,
+    refusal_text, CompiledRegistry, Door, GitClaims, NewRow, SetItem, SystemClock, WriteOpts,
 };
 use super::identity_log::{StoreLog, StoreLogDoor};
 use super::portfolio::{AddCaller, AddRefusal, DoorCall, NewBacklogRow};
@@ -100,7 +100,7 @@ impl Caller for Resolved {
     }
 }
 
-/// `add` writes no claim; a claim path reaches this adapter only once the claim ref's grant exists.
+/// Non-claim calls do not need to open the Git Remote port.
 struct NoClaims;
 
 impl ClaimRef for NoClaims {
@@ -141,7 +141,7 @@ pub fn record_row(
     row: &NewBacklogRow,
     caller: &AddCaller,
 ) -> Result<Value, AddRefusal> {
-    with_door(root, payload_root, caller, false, |door| {
+    with_door(root, payload_root, caller, false, false, |door| {
         door.add(
             &NewRow {
                 id: row.id.clone(),
@@ -210,13 +210,14 @@ fn with_door(
     payload_root: fn() -> Result<PathBuf, String>,
     caller: &AddCaller,
     write: bool,
+    claim: bool,
     serve: impl FnOnce(&Door) -> Result<Value, Refusal>,
 ) -> Result<Value, AddRefusal> {
     let refuse = |refusal: Refusal| AddRefusal {
         code: refusal.code.clone(),
         detail: refusal_text(&refusal),
     };
-    let _held = if write {
+    let held = if write {
         Some(serialize_write(root).map_err(refuse)?)
     } else {
         None
@@ -235,12 +236,33 @@ fn with_door(
         },
         shipped: payload_root().ok().map(|root| CompiledRegistry { root }),
     };
+    let claims = if claim {
+        Some(
+            GitClaims::open(
+                root,
+                &fgos_holder_lock::state_root().0,
+                &caller.machine,
+                &caller.writer,
+            )
+            .map_err(refuse)?
+            .with_record_lock(
+                held.as_ref()
+                    .and_then(|scope| scope.handle("work-item-record"))
+                    .expect("claim writes hold the record mutex"),
+            ),
+        )
+    } else {
+        None
+    };
+    let claims: &dyn ClaimRef = claims
+        .as_ref()
+        .map_or(&NoClaims as &dyn ClaimRef, |claims| claims);
     let door = Door {
         log: &log,
         caller: &who,
         registry: &registry,
         clock: &SystemClock,
-        claims: &NoClaims,
+        claims,
         pending: &pending,
     };
     serve(&door).map_err(refuse)
@@ -295,61 +317,86 @@ pub fn run_call(
         None
     };
     let write = !matches!(call.sub.as_str(), "show" | "query");
-    with_door(root, payload_root, caller, write, |door| {
-        match call.sub.as_str() {
-            "set" if first.starts_with("plan:") || first.starts_with("discussion:") => {
-                let status = call
-                    .status
-                    .as_deref()
-                    .ok_or_else(|| Refusal::new("nothing-to-set").with("id", first))?;
-                door.set_artifact(
-                    first,
-                    status,
-                    call.reason.as_deref(),
-                    call.lifts.as_deref(),
-                    &opts,
-                )
-            }
-            "set" => door.set(
-                first,
-                &SetItem {
-                    status: call.status.clone(),
-                    reason: call.reason.clone(),
-                    status_c: call.layer_c.clone(),
-                    work_type: call.work_type.clone(),
-                    ceiling: call.ceiling.clone(),
-                    goal_rank: call.goal_rank,
-                    reviewed: call.reviewed.clone(),
-                    active: call.active,
-                    not_before: call.not_before.clone(),
-                    waiting_on: call.waiting_on.clone(),
-                },
-                &opts,
-            ),
-            "link" => {
-                let mut answer = Value::Null;
-                for (at, (relation, target)) in call.relations.iter().enumerate() {
-                    // One key per relation so each write is its own replay-checked event.
-                    let part = WriteOpts {
-                        base: if at == 0 { opts.base.clone() } else { None },
-                        key: opts.key.as_ref().map(|k| format!("{k}@{at}")),
-                    };
-                    answer = door.link(first, relation, target, call.remove, &part)?;
+    with_door(
+        root,
+        payload_root,
+        caller,
+        write,
+        call.sub == "claim",
+        |door| {
+            match call.sub.as_str() {
+                "set" if first.starts_with("plan:") || first.starts_with("discussion:") => {
+                    let status = call
+                        .status
+                        .as_deref()
+                        .ok_or_else(|| Refusal::new("nothing-to-set").with("id", first))?;
+                    door.set_artifact(
+                        first,
+                        status,
+                        call.reason.as_deref(),
+                        call.lifts.as_deref(),
+                        &opts,
+                    )
                 }
-                Ok(answer)
+                "set" => door.set(
+                    first,
+                    &SetItem {
+                        status: call.status.clone(),
+                        reason: call.reason.clone(),
+                        status_c: call.layer_c.clone(),
+                        work_type: call.work_type.clone(),
+                        ceiling: call.ceiling.clone(),
+                        goal_rank: call.goal_rank,
+                        reviewed: call.reviewed.clone(),
+                        active: call.active,
+                        not_before: call.not_before.clone(),
+                        waiting_on: call.waiting_on.clone(),
+                    },
+                    &opts,
+                ),
+                "link" => {
+                    let mut answer = Value::Null;
+                    for (at, (relation, target)) in call.relations.iter().enumerate() {
+                        // One key per relation so each write is its own replay-checked event.
+                        let part = WriteOpts {
+                            base: if at == 0 { opts.base.clone() } else { None },
+                            key: opts.key.as_ref().map(|k| format!("{k}@{at}")),
+                        };
+                        answer = door.link(first, relation, target, call.remove, &part)?;
+                    }
+                    Ok(answer)
+                }
+                "claim" => {
+                    let holder = call
+                        .holder
+                        .as_deref()
+                        .ok_or_else(|| Refusal::new("claim-holder-required"))?;
+                    if call.release {
+                        door.release(first, holder, call.reason.as_deref(), &opts)
+                    } else if call.advance {
+                        door.advance(
+                            first,
+                            holder,
+                            call.claim_base.as_deref().unwrap_or_default(),
+                            &opts,
+                        )
+                    } else {
+                        door.claim(first, holder, call.claim_base.as_deref(), &opts)
+                    }
+                }
+                "show" => door.show(first),
+                "query" => door.query(first, call.positional.get(1).map(String::as_str)),
+                "import" => {
+                    let text = file.as_deref().unwrap_or_default();
+                    let id = id_of_file(text).ok_or_else(|| {
+                        Refusal::new("invalid-field")
+                            .with("detail", "the file names no id in its frontmatter")
+                    })?;
+                    let last_render = render_item_over(&door.view()?, &id, text)?.text;
+                    door.import(&id, &last_render, text, &opts)
+                }
+                other => Err(Refusal::new("unknown-subcommand").with("detail", other.to_owned())),
             }
-            "show" => door.show(first),
-            "query" => door.query(first, call.positional.get(1).map(String::as_str)),
-            "import" => {
-                let text = file.as_deref().unwrap_or_default();
-                let id = id_of_file(text).ok_or_else(|| {
-                    Refusal::new("invalid-field")
-                        .with("detail", "the file names no id in its frontmatter")
-                })?;
-                let last_render = render_item_over(&door.view()?, &id, text)?.text;
-                door.import(&id, &last_render, text, &opts)
-            }
-            other => Err(Refusal::new("unknown-subcommand").with("detail", other.to_owned())),
-        }
-    })
+        },
+    )
 }

@@ -139,6 +139,18 @@
         "help",
         "input"
       ],
+      "claim": [
+        "dir",
+        "json",
+        "help",
+        "holder",
+        "claim-base",
+        "advance",
+        "release",
+        "reason",
+        "base",
+        "key"
+      ],
       "import": [
         "dir",
         "json",
@@ -194,6 +206,7 @@
       "add",
       "set",
       "link",
+      "claim",
       "import"
     ]
   },

@@ -8,6 +8,16 @@ use crate::{
 use fgos_holder_lock::{BorrowedHandle, LockScope};
 use serde::Serialize;
 use std::time::Duration;
+
+/// Only the approved plan/discussion claim family is reachable through Remote.
+pub(crate) fn claim_ref(name: &str) -> bool {
+    ["refs/fgos/claims/plan/", "refs/fgos/claims/discussion/"]
+        .iter()
+        .any(|prefix| {
+            name.strip_prefix(prefix)
+                .is_some_and(|id| !id.is_empty() && !id.contains('/'))
+        })
+}
 #[derive(Debug, Clone, Serialize)]
 pub struct RefMapping {
     pub source: RefName,
@@ -126,7 +136,9 @@ impl GitDriver {
     ) -> Result<Vec<RemoteRef>> {
         if names.is_empty()
             || names.len() > 256
-            || names.iter().any(|n| n.as_str().starts_with("refs/fgos/"))
+            || names
+                .iter()
+                .any(|n| n.as_str().starts_with("refs/fgos/") && !claim_ref(n.as_str()))
         {
             return Err(failure("invalid-explicit-remote-refs"));
         }
@@ -203,6 +215,35 @@ impl GitDriver {
             &wal::OsFileSystem,
         )
     }
+    /// Deletes exactly one claim ref, through the same journalled non-force transport as push_refs.
+    pub fn delete_claim_ref(
+        &self,
+        repo: &RepoHandle,
+        held: Vec<BorrowedHandle<'_>>,
+        grant: &RemoteGrant,
+        reference: &RefName,
+        writer: &str,
+        id: &str,
+    ) -> Result<Receipt> {
+        if !claim_ref(reference.as_str()) {
+            return Err(failure("invalid-remote-mappings"));
+        }
+        self.transfer_refs_inner(
+            repo,
+            held,
+            grant,
+            &[RefMapping {
+                source: reference.clone(),
+                destination: reference.clone(),
+            }],
+            writer,
+            id,
+            true,
+            &wal::OsFileSystem,
+            None,
+            true,
+        )
+    }
     #[allow(clippy::too_many_arguments)]
     pub fn transfer_refs<F: wal::FileSystem>(
         &self,
@@ -232,16 +273,50 @@ impl GitDriver {
         filesystem: &F,
         land: Option<&LandPush>,
     ) -> Result<Receipt> {
+        self.transfer_refs_inner(
+            repo, held, grant, mappings, writer, id, push, filesystem, land, false,
+        )
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn transfer_refs_inner<F: wal::FileSystem>(
+        &self,
+        repo: &RepoHandle,
+        held: Vec<BorrowedHandle<'_>>,
+        grant: &RemoteGrant,
+        mappings: &[RefMapping],
+        writer: &str,
+        id: &str,
+        push: bool,
+        filesystem: &F,
+        land: Option<&LandPush>,
+        deleting: bool,
+    ) -> Result<Receipt> {
         let scope = self.remote_scope(held)?;
         if writer.is_empty() || mappings.is_empty() || mappings.len() > 256 {
             return Err(failure("invalid-remote-mappings"));
         }
         let mut destinations = std::collections::BTreeSet::new();
         for m in mappings {
-            if m.source.as_str().starts_with("refs/fgos/")
-                || m.destination.as_str().starts_with("refs/fgos/")
-                || (!push && !m.destination.as_str().starts_with("refs/remotes/"))
-                || (push && !m.destination.as_str().starts_with("refs/heads/"))
+            let claim = claim_ref(m.source.as_str())
+                && if push {
+                    m.source == m.destination
+                } else {
+                    m.destination.as_str()
+                        == format!(
+                            "refs/fgos/remotes/{}/{}",
+                            grant.name,
+                            &m.source.as_str()["refs/fgos/".len()..]
+                        )
+                };
+            let ordinary = !m.source.as_str().starts_with("refs/fgos/")
+                && !m.destination.as_str().starts_with("refs/fgos/")
+                && if push {
+                    m.destination.as_str().starts_with("refs/heads/")
+                } else {
+                    m.destination.as_str().starts_with("refs/remotes/")
+                };
+            if (!claim && !ordinary)
+                || (deleting && (!push || !claim))
                 || !destinations.insert(m.destination.as_str())
             {
                 return Err(failure("invalid-remote-mappings"));
@@ -284,7 +359,11 @@ impl GitDriver {
             }
             None => settled.admit(&wal, id, &resources)?,
         }
-        let digest = wal::canonical_digest(&(push, &url, mappings, writer))?;
+        let digest = if deleting {
+            wal::canonical_digest(&(push, &url, mappings, writer, "delete-claim"))?
+        } else {
+            wal::canonical_digest(&(push, &url, mappings, writer))?
+        };
         // Terminal replay returns its recorded acknowledgement, without a new
         // network request. A pending id can never send a second transfer.
         match wal.inspect(id) {
@@ -319,7 +398,13 @@ impl GitDriver {
         }
         let refspecs: Vec<String> = mappings
             .iter()
-            .map(|m| format!("{}:{}", m.source.as_str(), m.destination.as_str()))
+            .map(|m| {
+                format!(
+                    "{}:{}",
+                    if deleting { "" } else { m.source.as_str() },
+                    m.destination.as_str()
+                )
+            })
             .collect();
         let authority_binding =
             wal::canonical_digest(&(wal.repository_identity(), "remote", &grant.name, &url))?;
@@ -384,32 +469,37 @@ impl GitDriver {
                 })
                 .map(|r| ExpectedTip::Oid(r.oid.clone()))
                 .unwrap_or(ExpectedTip::Absent);
-            let local = direct(self, repo, if push { &m.source } else { &m.destination })?;
+            let local = if deleting {
+                ExpectedTip::Absent
+            } else {
+                direct(self, repo, if push { &m.source } else { &m.destination })?
+            };
             let (old, next) = if push {
                 (remote, local)
             } else {
                 (local, remote)
             };
-            let next = match next {
-                ExpectedTip::Oid(o) => o,
-                _ => return Err(failure("remote-source-absent")),
-            };
+            if next == ExpectedTip::Absent && !deleting {
+                return Err(failure("remote-source-absent"));
+            }
             // The push names the commit by this OID, so it is the commit sent.
-            if land.is_some_and(|l| l.candidate != next) {
+            if land.is_some_and(|l| ExpectedTip::Oid(l.candidate.clone()) != next) {
                 return Err(failure("land-push-source-moved"));
             }
             if push {
-                self.checked(
-                    repo,
-                    &["cat-file", "-e", &format!("{}^{{commit}}", next.as_str())],
-                    Policy::Inspect,
-                )?;
+                if let ExpectedTip::Oid(oid) = &next {
+                    self.checked(
+                        repo,
+                        &["cat-file", "-e", &format!("{}^{{commit}}", oid.as_str())],
+                        Policy::Inspect,
+                    )?;
+                }
             }
             updates.push((&m.destination, old, next));
         }
         let targets = updates
             .iter()
-            .map(|(n, o, v)| (n.as_str().into(), tip(o), Tip::Oid(v.as_str().into())))
+            .map(|(n, o, v)| (n.as_str().into(), tip(o), tip(v)))
             .collect();
         let intent = intent_for(targets);
         let authority = Authority {
@@ -483,10 +573,14 @@ impl GitDriver {
             .collect();
             args.push(url.clone());
             args.extend(updates.iter().map(|(dest, _, oid)| {
+                let source = match oid {
+                    ExpectedTip::Oid(oid) => oid.as_str(),
+                    ExpectedTip::Absent => "",
+                };
                 if push {
-                    format!("{}:{}", oid.as_str(), dest.as_str())
+                    format!("{}:{}", source, dest.as_str())
                 } else {
-                    oid.as_str().into()
+                    source.into()
                 }
             }));
             let out = self.transfer_call(repo, &scope, scheme, &args)?;
@@ -513,7 +607,7 @@ impl GitDriver {
                         .find(|r| r.name == **name)
                         .map(|r| ExpectedTip::Oid(r.oid.clone()))
                         .unwrap_or(ExpectedTip::Absent);
-                    acknowledged &= observed == ExpectedTip::Oid(next.clone());
+                    acknowledged &= observed == *next;
                     observations.push((name.as_str().into(), tip(&observed)));
                 }
             } else if out.success {
@@ -525,6 +619,9 @@ impl GitDriver {
                     stale |= direct(self, repo, name)? != *old;
                 }
                 for (name, old, next) in &updates {
+                    let ExpectedTip::Oid(next) = next else {
+                        return Err(failure("remote-source-absent"));
+                    };
                     scope.validate().map_err(failure)?;
                     if stale {
                         acknowledged = false;
@@ -587,7 +684,27 @@ impl GitDriver {
                     .iter()
                     .any(|(n, value)| n == name.as_str() && *value == tip(old))
             });
-            let unknown = !acknowledged && if push { !unchanged } else { installed > 0 };
+            // A concurrent winner may have changed the advertised tip while this push was rejected. Git's
+            // per-ref porcelain rejection proves this transfer sent nothing, even when old != observed.
+            let rejected = push
+                && !out.success
+                && mappings.iter().all(|m| {
+                    std::str::from_utf8(&out.stdout)
+                        .unwrap_or_default()
+                        .lines()
+                        .any(|line| {
+                            line.starts_with("!\t")
+                                && line.split('\t').nth(1).is_some_and(|spec| {
+                                    spec.ends_with(&format!(":{}", m.destination.as_str()))
+                                })
+                        })
+                });
+            let unknown = !acknowledged
+                && if push {
+                    !unchanged && !rejected
+                } else {
+                    installed > 0
+                };
             wal.append(
                 &attempted,
                 Phase::Outcome(Outcome::Transfer {
