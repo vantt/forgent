@@ -1308,6 +1308,40 @@ fn a_paths_land_plans_placeholder_ignores_excluded_and_missing_plan_dirs() {
 }
 
 #[test]
+fn a_paths_land_naming_a_directory_runs_the_gates_its_changed_files_would_trigger_by_name() {
+    let f = Fixture::new();
+    fs::create_dir_all(f.main.join("plans/x")).unwrap();
+    fs::write(f.main.join("plans/x/plan.md"), "plan\n").unwrap();
+    fs::write(f.main.join("plans/x/notes.txt"), "notes\n").unwrap();
+    fs::write(f.main.join("elsewhere"), "not named\n").unwrap();
+    let plans_out = f.temp.join("plans.out");
+    let cfg = config(vec![
+        gate_when(
+            &format!("printf '%s\\n' {{plans}} > {}", plans_out.display()),
+            &["plans/*/plan.md"],
+        ),
+        gate_when("touch ran-for-elsewhere", &["elsewhere"]),
+    ]);
+    let by_directory = f.land(&paths(&["plans/x"]), &cfg).unwrap();
+    assert_eq!(by_directory.gates_run.len(), 1, "{:?}", by_directory.gates_run);
+    assert_eq!(fs::read_to_string(&plans_out).unwrap().trim(), "--plan\nplans/x");
+    assert!(!f.main.join("ran-for-elsewhere").exists());
+    assert_eq!(
+        git(&f.main, &["show", "--name-only", "--format=", "HEAD"]),
+        "plans/x/notes.txt\nplans/x/plan.md"
+    );
+
+    // The same files named one by one trigger the same gates.
+    fs::write(f.main.join("plans/x/plan.md"), "plan 2\n").unwrap();
+    fs::write(f.main.join("plans/x/notes.txt"), "notes 2\n").unwrap();
+    fs::remove_file(&plans_out).unwrap();
+    let by_files = f
+        .land(&paths(&["plans/x/plan.md", "plans/x/notes.txt"]), &cfg)
+        .unwrap();
+    assert_eq!(by_files.gates_run, by_directory.gates_run);
+}
+
+#[test]
 fn a_paths_land_commits_exactly_the_named_paths_and_runs_only_matching_gates() {
     let f = Fixture::new();
     fs::write(f.main.join("a"), "landed\n").unwrap();
