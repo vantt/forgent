@@ -99,8 +99,13 @@ export function plan({ base, deferOverSeconds = DEFER_OVER_SECONDS, weights = re
   return { full: false, allTests, paths, mapSha: map.sha, refreshedEntries: refreshed, selected, reasons, unmapped, untouched, run, deferred, crates, rustWhy };
 }
 
-function parseArgs(argv) {
-  const out = { command: argv[0], base: 'main', json: false, from: null, out: null, only: null, deferOver: null, record: false, rest: [] };
+/**
+ * `--base` names the ref a change is measured against. A release run that has a release on record names its commit in
+ * `FGOS_RELEASE_BASE`, because its checkout is the trunk tip itself and `main` would read as no change; an explicit
+ * `--base` still wins, and with neither the base is `main`.
+ */
+export function parseArgs(argv, env = process.env) {
+  const out = { command: argv[0], base: env.FGOS_RELEASE_BASE || 'main', json: false, from: null, out: null, only: null, deferOver: null, record: false, rest: [] };
   const split = argv.indexOf('--');
   const own = split === -1 ? argv.slice(1) : argv.slice(1, split);
   out.rest = split === -1 ? [] : argv.slice(split + 1);

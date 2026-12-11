@@ -4055,9 +4055,16 @@ impl Lander<'_> {
             .preflight_commit(p.repo, held()?, None)
             .map_err(from_git)?;
         // The named paths are already modified: they are what this land commits, not pre-existing dirt.
+        // The same walk names the files a directory or glob entry of `writes` stands for: the gates judge those
+        // files, because a `when` glob matches a file path and never the directory that holds it.
         let mut others = Vec::new();
+        let mut gated = writes.to_vec();
         for entry in std::mem::take(&mut baseline.dirty) {
-            if !self.matches_any_including_store(&entry.0, writes)? {
+            if self.matches_any_including_store(&entry.0, writes)? {
+                if !gated.contains(&entry.0) {
+                    gated.push(entry.0.clone());
+                }
+            } else {
                 others.push(entry);
             }
         }
@@ -4065,7 +4072,7 @@ impl Lander<'_> {
         let mut passed = GatesPassed::default();
         self.run_gates(
             p.repo.trusted_main_root(),
-            writes,
+            &gated,
             &command.tests,
             tip,
             &mut passed,
