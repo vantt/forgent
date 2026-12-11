@@ -271,7 +271,23 @@ fn a_unit_whose_tool_is_missing_is_not_placed_and_counts_as_skipped() {
 }
 
 #[test]
-fn a_unit_the_cli_already_reads_as_a_twin_is_not_placed_for_that_cli_and_setup_takes_every_cli() {
+fn the_setup_projection_places_a_unit_whether_or_not_its_tool_is_on_this_machine() {
+    let rules = || {
+        vec![needs(
+            unit("mdview", "mdview", OutsideLoad::Skill, &[]),
+            "mdview",
+        )]
+    };
+    let at_setup = |tools: &Absent| start(rules(), &setup(), Some(tools), None, None);
+    let present = at_setup(&Absent(&[]));
+    let absent = at_setup(&Absent(&["mdview"]));
+    assert_eq!(present.outside_blocks, absent.outside_blocks);
+    assert_eq!(absent.outside_blocks.len(), 1);
+}
+
+#[test]
+fn a_unit_the_cli_already_reads_as_a_twin_is_not_placed_for_that_cli_but_the_setup_projection_ignores_twins(
+) {
     let twin = |tool: &str, unit: &str, digest: &str| Twin {
         tool: tool.into(),
         unit: unit.into(),
@@ -333,9 +349,10 @@ fn a_unit_the_cli_already_reads_as_a_twin_is_not_placed_for_that_cli_and_setup_t
         Some(&twins),
         None,
     );
-    assert!(
-        at_setup.outside_blocks.is_empty(),
-        "the union of twins covers the setup projection"
+    assert_eq!(
+        at_setup.outside_blocks.len(),
+        1,
+        "the setup projection is a tracked file and does not depend on the files this machine has above the project"
     );
 }
 

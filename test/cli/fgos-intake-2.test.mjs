@@ -12,7 +12,6 @@ import {
   addAdHocWorktree,
   addBareOrigin,
   addDiscovery,
-  addGoalItem,
   addOk,
   addViaCli,
   addOutcome,

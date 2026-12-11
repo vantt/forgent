@@ -13,7 +13,6 @@ import {
   addAdHocWorktree,
   addBareOrigin,
   addDiscovery,
-  addGoalItem,
   addOk,
   addOutcome,
   addWork,

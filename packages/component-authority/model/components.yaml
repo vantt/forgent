@@ -637,11 +637,9 @@
   aliases:
     - work-state
     - work item record
-    - vòng đời công việc
     - trạng thái công việc
     - decision-kind:work-state
     - quyết định trạng thái công việc
-    - Work Lifecycle Engine
   meaning: "The domain-agnostic work item record: identity, structured facts in the Event Store, the `fgos backlog` door, the view and its queries, and the status and stage design."
   summary: "Maintains work item identity and structured facts as Event Store events behind the one `fgos backlog` door, with a fast view and the status and stage design."
   hexagon: domain
@@ -741,13 +739,15 @@
       orchestration-ring: none
   owns:
     - "work item identity, status, and stage"
-    - claim and return lifecycle
-    - lifecycle event truth
+    - "structured item facts as Event Store events"
+    - "the `fgos backlog` door and the item view and its queries"
     - "related refs, context refs, document refs"
-    - "questions, human gates"
-    - lifecycle verbs
-    - domain-agnostic Work event truth
+    - "human gates on an item"
+    - "plan and discussion claim facts and the `fgos backlog claim` verb"
+    - "the frozen Work store (read-only until the item-record plans delete it)"
   mustNotOwn:
+    - "Work's frozen runner claim and return"
+    - Work lifecycle verbs
     - unit execution
     - assignment membership
     - git merge and worktree mutation

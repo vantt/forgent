@@ -12,8 +12,6 @@ use crate::ports::WorkItemSource;
 pub struct TriageRow {
     pub id: String,
     pub title: String,
-    #[serde(rename = "goalTier")]
-    pub goal_tier: Option<String>,
     /// tsk-1e3 D4: the detail modal's Discover button is only enabled at
     /// `"clarify"` — carried through from `rankImpact`'s own `workflowStep` field
     /// (`src/state/impact.mjs`, defaults to `"executing"` when the item
@@ -241,7 +239,7 @@ impl From<io::Error> for FgosError {
 /// had `computePriority` run, e.g. still at `todo`) sorts LAST, as
 /// implemented by the sort below.
 /// `docs/knowledge/fgos-triage-table-columns/triage-table-columns.md` describes
-/// table rendering; it does not specify absent-goalTier sort order.
+/// table rendering; it does not specify a sort order.
 pub fn parse_triage(json: &str) -> Result<Vec<TriageRow>, serde_json::Error> {
     let envelope: TriageEnvelope = serde_json::from_str(json)?;
     let mut rows = envelope.data;
@@ -486,12 +484,11 @@ mod tests {
         "data": [
             {
                 "id": "tsk-mvp-test-1",
-                "title": "MVP goalTier test item",
+                "title": "MVP test item",
                 "status": "wontfix",
                 "blocks": 0,
                 "blockedBy": [],
                 "workflowStep": "executing",
-                "goalTier": "mvp",
                 "priority": 300,
                 "componentId": 4,
                 "componentSize": 1,
@@ -504,7 +501,6 @@ mod tests {
                 "blocks": 2,
                 "blockedBy": ["tsk-mvp-test-1"],
                 "workflowStep": "executing",
-                "goalTier": null,
                 "priority": 100,
                 "componentId": 27,
                 "componentSize": 3,
@@ -517,7 +513,6 @@ mod tests {
                 "blocks": 1,
                 "blockedBy": [],
                 "workflowStep": "executing",
-                "goalTier": null,
                 "priority": 200,
                 "componentId": 31,
                 "componentSize": 4,
@@ -530,7 +525,6 @@ mod tests {
                 "blocks": 0,
                 "blockedBy": [],
                 "workflowStep": "clarify",
-                "goalTier": null,
                 "priority": null,
                 "componentId": 5,
                 "componentSize": 1,
@@ -791,7 +785,7 @@ mod tests {
         "data": {
             "work": {
                 "tsk-mvp-test-1": {
-                    "title": "MVP goalTier test item",
+                    "title": "MVP test item",
                     "status": "wontfix"
                 },
                 "tsk-awaiting-human": {

@@ -265,7 +265,9 @@ jobs:
   rust-workspace:
     name: cargo (workspace)
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # Clippy plus the workspace tests on a cold cache take longer than 30 minutes; the job was
+    # cancelled at the limit on every recent run, so it never reported a result.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 

@@ -12,7 +12,6 @@ import {
   addAdHocWorktree,
   addBareOrigin,
   addDiscovery,
-  addGoalItem,
   addOk,
   addOutcome,
   addWork,
@@ -168,10 +167,10 @@ test('triage never mutates state: no event is appended', () => {
 });
 
 
-test('triage rows carry stage, goalTier, and component membership; declared goals sort ahead of ungrouped work', () => {
+test('triage rows carry stage and component membership, ordered by blocking fan-out then id', () => {
   const cwd = tmpCwdFromTemplate();
   addOk(cwd, 'plain');
-  run(cwd, ['add', 'goal-item', '--title', 'Goal Item', '--kind', 'task', '--risk', 'light', '--verify', 'npm test', '--goal-tier', 'mvp', '--description', 'tsk-535 fixture description.']);
+  run(cwd, ['add', 'goal-item', '--title', 'Goal Item', '--kind', 'task', '--risk', 'light', '--verify', 'npm test', '--description', 'tsk-535 fixture description.']);
 
   const result = run(cwd, ['triage']);
   assert.equal(result.status, 0);
@@ -179,10 +178,8 @@ test('triage rows carry stage, goalTier, and component membership; declared goal
   const plain = data.find((r) => r.id === 'plain');
   const goal = data.find((r) => r.id === 'goal-item');
   assert.equal(plain.workflowStep, 'executing');
-  assert.equal(plain.goalTier, null);
   assert.equal(plain.isIsolated, true);
   assert.equal(plain.componentSize, 1);
-  assert.equal(goal.goalTier, 'mvp');
   assert.deepEqual(data.map((r) => r.id), ['goal-item', 'plain']);
 });
 

@@ -14,14 +14,26 @@ use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
 /// The kinds of operation `recover` settles; anything else is left to its own door.
-const RECOVERABLE_KINDS: [&str; 3] = ["Land", "ScopedCommit", "RemoteTransfer"];
+const RECOVERABLE_KINDS: [&str; 6] = [
+    "Land",
+    "ScopedCommit",
+    "RemoteTransfer",
+    "WorktreeCreate",
+    "WorktreeMove",
+    "WorktreeRemove",
+];
+
+/// A worktree operation carries no writer check of its own (its repair is record-only), so `recover` settles one of
+/// another writer only on proof that the writer is dead; a live writer may be between two of its steps.
+const WORKTREE_KINDS: [&str; 3] = ["WorktreeCreate", "WorktreeMove", "WorktreeRemove"];
 
 /// Causes that mean a writer other than the caller started the chain.
-const AUTHORITY_MISMATCH_CAUSES: [&str; 4] = [
+const AUTHORITY_MISMATCH_CAUSES: [&str; 5] = [
     "land-authority-mismatch",
     "commit-authority-mismatch",
     "remote-authority-mismatch",
     "ref-authority-mismatch",
+    "worktree-writer-not-proven-dead",
 ];
 
 /// Why a fact could not be read: the driver's structured refusal, or the text of a plain failure.
@@ -801,6 +813,23 @@ pub fn recover_git_operations(
             let chain_writer = operation["intent"]["writerIdentity"]
                 .as_str()
                 .unwrap_or_default();
+            // The worktree repair itself has no writer check, so another writer's worktree chain is
+            // settled only on proof that the writer is dead.
+            let other_writer = !chain_writer.is_empty() && chain_writer != caller_writer;
+            if other_writer
+                && operation["kind"]
+                    .as_str()
+                    .is_some_and(|kind| WORKTREE_KINDS.contains(&kind))
+                && !writer_proven_dead(repo.common_dir(), id, chain_writer, writer_is_dead)
+            {
+                kept.push(Kept {
+                    operation_id: id.to_owned(),
+                    cause: "worktree-writer-not-proven-dead".to_owned(),
+                    writer: Some(chain_writer.to_owned()),
+                    dead: false,
+                });
+                continue;
+            }
             let attempt = settle_pending_chain(
                 &driver,
                 &repo,
@@ -1027,7 +1056,7 @@ fn recovered(
     merge: Option<String>,
 ) -> GitRecovered {
     let message = if settled.is_empty() && freed.is_empty() && kept.is_empty() {
-        "no interrupted Land, ScopedCommit or remote transfer operation".to_owned()
+        "no interrupted Land, ScopedCommit, remote transfer or worktree operation".to_owned()
     } else {
         let mut parts = Vec::new();
         if !settled_messages.is_empty() {
@@ -1080,7 +1109,7 @@ mod tests {
         let nothing = recovered(Vec::new(), Vec::new(), Vec::new(), Vec::new(), None);
         assert_eq!(
             nothing.message,
-            "no interrupted Land, ScopedCommit or remote transfer operation"
+            "no interrupted Land, ScopedCommit, remote transfer or worktree operation"
         );
         assert_eq!((nothing.merge_in_progress, nothing.next), (None, None));
         let merging = recovered(

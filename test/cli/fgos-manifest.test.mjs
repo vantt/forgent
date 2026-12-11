@@ -170,6 +170,7 @@ test('no duplicate verb names in the registry', () => {
 
 test('a retired verb has no registry entry, so the host answers it as an unknown verb', () => {
   assert.equal(COMMAND_REGISTRY.find((entry) => entry.name === 'setup'), undefined);
+  assert.equal(COMMAND_REGISTRY.find((entry) => entry.name === 'goal'), undefined);
 });
 
 test('manifest entries of multi-sub-verb verbs carry subcommands whose keys match the sub enum', () => {
@@ -177,7 +178,7 @@ test('manifest entries of multi-sub-verb verbs carry subcommands whose keys matc
   assert.equal(manifest.schema_version, MANIFEST_SCHEMA_VERSION);
   const withSubs = manifest.commands.filter((c) => c.subcommands);
   const names = withSubs.map((c) => c.name).sort();
-  for (const required of ['agents', 'dispatch', 'gateway', 'goal', 'merge', 'workflow']) {
+  for (const required of ['agents', 'dispatch', 'gateway', 'merge', 'workflow']) {
     assert.ok(names.includes(required), `${required} has no subcommands in the manifest`);
   }
   for (const command of withSubs) {
@@ -241,14 +242,14 @@ test('submit\'s registry entry lists size/rigor/kind/risk as optional properties
   }
 });
 
-// str67-goal-directed-planning D1/D2: --goal-tier/--targets must be
+// str67-goal-directed-planning D1/D2: --targets must be
 // registered on `add` so a future drift between the registry and the real
 // CLI parser (bin/fgos.mjs) is caught here, not discovered by a caller
 // reading --help --json and finding the flags missing.
-test('add\'s registry entry lists goal-tier and targets as optional properties, not required', () => {
+test('add\'s registry entry lists targets as optional property, not required', () => {
   const addEntry = COMMAND_REGISTRY.find((entry) => entry.name === 'add');
   assert.ok(addEntry, 'COMMAND_REGISTRY is missing an "add" entry');
-  for (const field of ['goal-tier', 'targets']) {
+  for (const field of ['targets']) {
     assert.ok(
       addEntry.parameters.properties[field],
       `add's registry entry is missing a "${field}" property`,

@@ -173,15 +173,6 @@ export const SIZES = Object.freeze(['light', 'standard', 'heavy']);
 export const URGENCY_LEVELS = Object.freeze(['low', 'medium', 'high', 'critical']);
 
 /**
- * Goal-tier domain for `work.goalTier` (per str67-goal-directed-planning D1)
- * — marks a work item as a declared goal. A goal is not a new entity: it is
- * an ordinary work item carrying this optional field, always set at `add`
- * time (never retrofitted onto an existing item — see store.mjs's
- * EDITABLE_FIELDS, which excludes it).
- */
-export const GOAL_TIERS = Object.freeze(['mvp', 'milestone']);
-
-/**
  * `work.workflowStep` — which step of its domain's Workflow (domains/<domain>/
  * workflows/*.yaml) a work item is at: the macro-level lifecycle dimension,
  * orthogonal to the FSM's micro-level `status`. OPTIONAL and NOT in DEFAULTS: a
@@ -632,18 +623,6 @@ export function validateWorkShape(work, touchedFields) {
     if (typeof work.action !== 'string' || !work.action.trim()) {
       throw new WorkValidationError('work.action must be a non-empty string when present.');
     }
-  }
-
-  // Goal tier (per str67-goal-directed-planning D1): OPTIONAL additive field
-  // marking a work item as a declared goal -- 'mvp' or 'milestone'. Same
-  // lazy-additive shape as tier/domain above: absent means "not a goal", no
-  // DEFAULTS entry, no item migration. A goal item is always created fresh
-  // with goalTier set at add time (see store.mjs's EDITABLE_FIELDS, which
-  // excludes it) -- never retrofitted onto an existing item.
-  if (touched('goalTier') && work.goalTier !== undefined && !GOAL_TIERS.includes(work.goalTier)) {
-    throw new WorkValidationError(
-      `work.goalTier must be one of ${JSON.stringify(GOAL_TIERS)} when present, got: ${JSON.stringify(work.goalTier)}`,
-    );
   }
 
   // Goal targets (per str67-goal-directed-planning D2): OPTIONAL additive

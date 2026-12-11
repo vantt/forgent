@@ -1,0 +1,1 @@
+- Fixed: the setup projection that writes the tracked `AGENTS.md` block no longer skips a held outside unit because a twin of it sits in a folder above the project or in the account folder, so a clean checkout renders the same block as the committed one.

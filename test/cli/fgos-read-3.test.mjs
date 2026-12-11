@@ -12,7 +12,6 @@ import {
   addAdHocWorktree,
   addBareOrigin,
   addDiscovery,
-  addGoalItem,
   addOk,
   addOutcome,
   addWork,
@@ -189,7 +188,7 @@ test('rollup never mutates state: no event is appended and no children of an unr
 
 // --- rollup reads `targets`, not just `parent` (tsk-1ug) --------------------
 //
-// A goalTier milestone's `targets` are a different relationship from a
+// A milestone's `targets` are a different relationship from a
 // decomposed root's children: they never go through `resolveRoot`, so each
 // one merges independently onto main (execution-fanout CONTEXT.md D4).
 // They therefore get their own array and their own count pair, leaving
@@ -202,7 +201,7 @@ test('rollup on a milestone counts its targets in targetDoneCount/targetTotalCou
   addWork(dir, { id: 'target-a', title: 'Target A', kind: 'task', status: 'done', deps: [], risk: 'light', refs: [], verify: 'npm test' });
   addWork(dir, { id: 'target-b', title: 'Target B', kind: 'task', status: 'done', deps: [], risk: 'light', refs: [], verify: 'npm test' });
   addWork(dir, { id: 'target-c', title: 'Target C', kind: 'task', status: 'todo', deps: [], risk: 'light', refs: [], verify: 'npm test' });
-  addWork(dir, { id: 'milestone-x', title: 'Milestone X', kind: 'task', status: 'todo', deps: [], risk: 'light', refs: [], verify: 'npm test', goalTier: 'milestone', targets: ['target-a', 'target-b', 'target-c'] });
+  addWork(dir, { id: 'milestone-x', title: 'Milestone X', kind: 'task', status: 'todo', deps: [], risk: 'light', refs: [], verify: 'npm test', targets: ['target-a', 'target-b', 'target-c'] });
 
   const result = run(cwd, ['rollup', 'milestone-x']);
   assert.equal(result.status, 0);
@@ -243,7 +242,7 @@ test('rollup reports a target id that matches no work item as a null-title/null-
   addOk(cwd, 'seed-item');
   const dir = path.join(cwd, '.fgos');
   addWork(dir, { id: 'target-a', title: 'Target A', kind: 'task', status: 'done', deps: [], risk: 'light', refs: [], verify: 'npm test' });
-  addWork(dir, { id: 'milestone-x', title: 'Milestone X', kind: 'task', status: 'todo', deps: [], risk: 'light', refs: [], verify: 'npm test', goalTier: 'milestone', targets: ['target-a', 'no-such-target'] });
+  addWork(dir, { id: 'milestone-x', title: 'Milestone X', kind: 'task', status: 'todo', deps: [], risk: 'light', refs: [], verify: 'npm test', targets: ['target-a', 'no-such-target'] });
 
   const result = run(cwd, ['rollup', 'milestone-x']);
   assert.equal(result.status, 0);
@@ -262,7 +261,7 @@ test('rollup on an item carrying both children and targets keeps the two count p
   addOk(cwd, 'seed-item');
   const dir = path.join(cwd, '.fgos');
   addWork(dir, { id: 'target-a', title: 'Target A', kind: 'task', status: 'done', deps: [], risk: 'light', refs: [], verify: 'npm test' });
-  addWork(dir, { id: 'both-item', title: 'Both', kind: 'task', status: 'todo', deps: [], risk: 'light', refs: [], verify: 'npm test', goalTier: 'milestone', targets: ['target-a'] });
+  addWork(dir, { id: 'both-item', title: 'Both', kind: 'task', status: 'todo', deps: [], risk: 'light', refs: [], verify: 'npm test', targets: ['target-a'] });
   addWork(dir, { id: 'child-a', title: 'Child A', kind: 'task', status: 'todo', deps: [], risk: 'light', refs: [], verify: 'npm test', parent: 'both-item' });
 
   const result = run(cwd, ['rollup', 'both-item']);
@@ -282,7 +281,7 @@ test('rollup reading targets never mutates state: no event is appended', () => {
   addOk(cwd, 'seed-item');
   const dir = path.join(cwd, '.fgos');
   addWork(dir, { id: 'target-a', title: 'Target A', kind: 'task', status: 'todo', deps: [], risk: 'light', refs: [], verify: 'npm test' });
-  addWork(dir, { id: 'milestone-x', title: 'Milestone X', kind: 'task', status: 'todo', deps: [], risk: 'light', refs: [], verify: 'npm test', goalTier: 'milestone', targets: ['target-a'] });
+  addWork(dir, { id: 'milestone-x', title: 'Milestone X', kind: 'task', status: 'todo', deps: [], risk: 'light', refs: [], verify: 'npm test', targets: ['target-a'] });
 
   const before = eventLines(cwd);
   const result = run(cwd, ['rollup', 'milestone-x']);

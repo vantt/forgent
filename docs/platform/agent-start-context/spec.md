@@ -102,9 +102,9 @@ three ways, by the one selector of `selects`; there is no second selector.
 
 | Placement | When |
 |---|---|
-| Inline | the unit's `origin.load` is `inline`, its `when:` matches the start's facts, the tool it needs is present, and no twin is already read (below). The block's `source` is `outside:<toolDir>/<unit>`. |
-| Skill line | `origin.load` is `skill` (the label is unsure, or the unit is pending), under the same four gates. The block is one line naming the job and the held path, read on demand. A skill line is placed only by a `setup` start, into `AGENTS.md`, whatever its `when:`; every other start places inline units only, so the same line is never loaded twice. A skill line is never standing text. |
-| Not placed | `origin.load` is `off`; or the `when:` does not match; or `ToolPresence` says the tool is absent; or a twin is already read; or the clash rule below. |
+| Inline | the unit's `origin.load` is `inline`, its `when:` matches the start's facts, the tool it needs is present (not asked at setup), and no twin is already read (below; not asked at setup). The block's `source` is `outside:<toolDir>/<unit>`. |
+| Skill line | `origin.load` is `skill` (the label is unsure, or the unit is pending), under the same four gates (the tool and twin gates do not apply at setup). The block is one line naming the job and the held path, read on demand. A skill line is placed only by a `setup` start, into `AGENTS.md`, whatever its `when:`; every other start places inline units only, so the same line is never loaded twice. A skill line is never standing text. |
+| Not placed | `origin.load` is `off`; or the `when:` does not match; or `ToolPresence` says the tool is absent (a start other than `setup`: the setup projection writes a tracked `AGENTS.md` and ignores which tools this machine has, so a clean checkout reproduces it); or a twin is already read (a start other than `setup`, for the same reason); or the clash rule below. |
 
 **Standing.** A unit placed the way a standing fgOS rule is: with no `when:` it is placed only by the setup projection
 into the managed block of `AGENTS.md`, attributed to its tool, and the scan then counts it as held, not as outside
@@ -121,7 +121,8 @@ reads, named by `instruction-readers.v1`) makes a held unit not placed for that 
 is the same tool and unit name for a known tool, else the same digest after the tool's equivalent rewrites
 (`outside-tools.v1`). The start's `agentCli` fact picks the reader row. No CLI then loads one unit twice in one session:
 what it reads whole after capture, the unselectable sources, the composed start text and the standing and skill lines
-written into `AGENTS.md` are counted together.
+written into `AGENTS.md` are counted together. The `setup` start does not look for twins: it writes the tracked
+`AGENTS.md`, which must be the same on every machine, whatever sits above the project or in the account folder.
 
 **Setup answer.** A setup start also answers `outsideBlocks[]` (start-context contract): the units the projection
 places, inline text or the one skill line, rendered by `compose` and nowhere else, so the Node projection splices what
@@ -240,6 +241,7 @@ and passes it as a payload. An architecture test (`test/architecture.test.mjs`) 
 | Rules from the agent context engine; ASC the only selector | Static rules come from the Agent Context Engine, the one rule store; ASC is the only selector and the setup step (`fgctl init`, `fgos doctor --fix`) writes AGENTS.md through `compose`. | 2026-11-25 | [ACE discussion](../../../plans/discussions/ds-e26zcar63f-agent-context-engine/DISCUSSION.md), owner 15:51 |
 | The key registry belongs to the agent context engine | Amends the compose contract: the fact key registry belongs to the Agent Context Engine; ASC fills values from live data, matches, and reads one checked effective rule set with a digest. | 2026-11-25 | ACE discussion, owner 16:35 |
 | Outside text selected by the composer | ASC selects the outside units ACE holds like an fgOS rule: inline, as one skill line, or not at all (clash units only for a hand-opened start without persona; a held unit is not placed where the CLI already reads a twin); a setup start answers `outsideBlocks[]`; the per-start outside summary is Observe attributes; op `table` shows before and after per persona and CLI. Supersedes "fgOS-owned text only" (2026-11-22). | 2026-12-01 | [ds-2la64d7syu](../../../plans/discussions/ds-2la64d7syu-outside-tool-instructions-held-and-loaded-by-context/DISCUSSION.md); owner answer `q-ih7l4xeldo` = A |
+| Setup projection ignores twins above the project (D-ADR0084 (the tracked AGENTS.md is the same on every machine)) | The generated `AGENTS.md` is tracked, so it must be identical on every machine: the `setup` start never looks for a twin already read from a folder above the project or in the account folder, and always prints the one-line pointer for those outside-tool blocks (commit `2b190ea547`, included in `aa5fdaea`). Before it, the assembler omitted a block when the same rule file sat above the project, so `AGENTS.md` differed by five "Outside tools" lines between a developer machine and a clean CI checkout and the projection comparison failed. Consequence: the principle "no CLI loads a unit twice" has one small exception at setup, a one-line pointer, traded for a tracked file that is the same everywhere; every other start keeps the twin check. The outside text itself is unchanged and the scope of `q-ih7l4xeldo` still holds. Rejected: untracking the outside part of `AGENTS.md` (a much larger change to how the file is generated). Reversible by reverting `2b190ea547`. | 2026-12-11 | owner approval 2026-12-11; refines the 2026-12-01 row "Outside text selected by the composer" |
 
 The owner approval of 2026-11-22 that called ASC "the first slice of ACE"
 ([owner-approval-ace-boundary.md](../../../plans/261122-1946-agent-start-context/reports/owner-approval-ace-boundary.md))

@@ -412,7 +412,6 @@ const ADD_BAD_FLAG_CASES = [
   ['a bare --stage (no value)', ['--step']],
   ['an empty --discovered-from ""', ['--discovered-from', '']],
   ['a bare --discovered-from (no value)', ['--discovered-from']],
-  ['a --goal-tier outside its own domain', ['--goal-tier', 'bogus']],
   ['an empty --docs-ref ""', ['--docs-ref', '']],
   ['a bare --docs-ref (no value)', ['--docs-ref']],
 ];
@@ -421,7 +420,7 @@ const ADD_BAD_FLAG_CASES = [
 // docs/history/tsk-580/CONTEXT.md (D1-D3) + plan.md's feasibility matrix:
 // auto-generate the item's own `verify` as a resolved-status jq check
 // against its direct children (`parent`-tree) or its `targets`
-// (goalTier), instead of the two close-out how-to docs' hand-written jq.
+// (targets), instead of the two close-out how-to docs' hand-written jq.
 
 // A real git worktree wrapping a real fgOS store at the main checkout --
 // proves the `--dir` baked into a generated command resolves to the MAIN
@@ -451,12 +450,6 @@ const REAL_REPO_ROOT = path.resolve(__dirname, '../..');
 function linkFgosBinInto(cwd) {
   fs.symlinkSync(path.join(REAL_REPO_ROOT, 'bin'), path.join(cwd, 'bin'), 'dir');
   fs.symlinkSync(path.join(REAL_REPO_ROOT, 'src'), path.join(cwd, 'src'), 'dir');
-}
-
-// --- str67-goal-directed-planning D3/D4/D6/D7: `fgos goal set|show` CLI verb ---
-
-function addGoalItem(cwd, id, goalTier = 'mvp') {
-  return run(cwd, ['add', id, '--title', `Title ${id}`, '--kind', 'task', '--risk', 'light', '--verify', 'npm test', '--goal-tier', goalTier, '--description', 'tsk-535 fixture description.']);
 }
 
 // --- D5 proposed: new edges + --reason on `move` (phase-2-routing-3) ---
@@ -1072,7 +1065,6 @@ export {
   addBareOrigin,
   addDiscovery,
   recordFriction,
-  addGoalItem,
   addOk,
   addViaCli,
   takeOk,

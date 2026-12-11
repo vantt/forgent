@@ -256,12 +256,12 @@ Ownership rows across every area: each thing a component declares it owns, with 
 | terminal pane allocation and lifecycle | `terminal-control` | `docs/platform/terminal-control/spec.md` |
 | multiplexer driver port | `terminal-control` | `docs/platform/terminal-control/spec.md` |
 | work item identity, status, and stage | `work-item` | `docs/platform/work-state/spec.md` |
-| claim and return lifecycle | `work-item` | `docs/platform/work-state/spec.md` |
-| lifecycle event truth | `work-item` | `docs/platform/work-state/spec.md` |
+| structured item facts as Event Store events | `work-item` | `docs/platform/work-state/spec.md` |
+| the `fgos backlog` door and the item view and its queries | `work-item` | `docs/platform/work-state/spec.md` |
 | related refs, context refs, document refs | `work-item` | `docs/platform/work-state/spec.md` |
-| questions, human gates | `work-item` | `docs/platform/work-state/spec.md` |
-| lifecycle verbs | `work-item` | `docs/platform/work-state/spec.md` |
-| domain-agnostic Work event truth | `work-item` | `docs/platform/work-state/spec.md` |
+| human gates on an item | `work-item` | `docs/platform/work-state/spec.md` |
+| plan and discussion claim facts and the `fgos backlog claim` verb | `work-item` | `docs/platform/work-state/spec.md` |
+| the frozen Work store (read-only until the item-record plans delete it) | `work-item` | `docs/platform/work-state/spec.md` |
 | workflow guide and case ledger | `workflow` | `docs/platform/workflow/spec.md` |
 | admission port implementation | `workflow` | `docs/platform/workflow/spec.md` |
 | reservations and route events | `workflow` | `docs/platform/workflow/spec.md` |
