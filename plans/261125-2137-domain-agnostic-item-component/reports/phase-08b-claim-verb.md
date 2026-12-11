@@ -53,6 +53,27 @@ The third assignment admitted and updated exactly these two existing owning proo
 
 No production changes or further scope additions were needed. No tests were weakened or skipped; all requested checks pass.
 
+## Fourth unit
+
+Assignment: `unit-run-1796978966273-a64116c5/producer/1`. Review fixes only; prior work retained. No staging, commits or Work lifecycle calls.
+
+- Release now passes the holder's checked OID into `delete_claim_ref`. Remote includes it in the request digest and WAL target's old tip, and sends `--force-with-lease=<ref>:<checked-oid>` with the sole `:<ref>` deletion refspec. The lease is a **compare-and-delete**, stricter than the plain delete, and does not force anything. There is no plain force or `+` refspec. The WAL exception remains limited to one exact claim deletion with a present old tip; other deletions remain invalid.
+- A rejected release re-reads the remote holder and returns `held-other-machine:<host>` or `held-claimed:<role>`; an uncertain transfer stays unknown. The existing release proof now swaps the checked tip before push's own advertisement, using the existing trusted Git-program injection seam through an explicit-driver constructor. Both another machine's claim and another role's claim survive; refused releases append no fact. No test-only production branch or environment switch was added.
+- The owning atomic rejection proof now moves the remote after advertisement and before transfer. Git's per-ref porcelain `!` yields `Rejected`, not `Unknown`, even though the observed tip differs from the WAL old tip; the other atomic destination remains absent. The existing rejection classifier needed no change.
+- Host wiring receives the state root explicitly through `run_call_with_state_root`; the test no longer mutates `FGOS_STATE_ROOT`. The normal host entry resolves the same default as before. Reused Remote transfer/WAL, Publication's exact-lease argv pattern and GitDriver's trusted-program seam; no new transport, config or dependency.
+
+Fresh fourth-unit checks (child subprocess helper runs excluded from totals):
+
+| Command | Result |
+|---|---|
+| `ORT_LIB_LOCATION="$HOME/.cache/fgos/ort-static/1.31.1" cargo test -p fgos --test backlog_door --test backlog_add` | backlog_door **16 passed**, backlog_add **20 passed**; 0 failed/ignored |
+| `cargo test -p fgos-git --test publication --test refs_remote` | publication **44 passed**, 1 existing helper ignored; refs_remote **23 passed**; 0 failed |
+| `cargo test -p fgos-git --lib wal::` | **34 passed**, 0 failed/ignored; 100 unrelated tests filtered |
+| `cargo fmt --all -- --check` | pass |
+| `git diff --check` | pass |
+
+Total: **137 passed, 0 failed, 1 ignored**. Logs: `/tmp/fgos-p08b-fourth-backlog.log`, `/tmp/fgos-p08b-fourth-git.log`, `/tmp/fgos-p08b-fourth-wal.log`. Full workspace/npm/release gates were not requested or run. Impact analysis remains degraded: the capability reports in-process GitNexus but exposes no MCP tool in this assignment; source search covered the sole deletion caller and shared transfer/WAL paths. Plain friction ranking required explicit `--dir /home/vantt/projects/forgent`; projected development rules are absent in this worktree. These gaps did not bypass checks or require out-of-scope writes.
+
 ## Prior art, impact and friction
 
 Reused Remote's held-handle admission and WAL, Holder-lock's registry/verified borrows/LockScope, Publication's CAS/compaction and Event Store's seal layout. No new lock identity, transport mechanism, config key or runtime dependency was added. Prior record-lock commits `bc00ac6954` and `54b843c950` establish why checks and append remain one critical section. The first unit found the existing `ClaimRef`/door seam through prior backlog commits `b2c5d71d87` and `e64c60d818`.

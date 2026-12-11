@@ -957,8 +957,18 @@ impl<'a> GitClaims<'a> {
         machine: &str,
         writer: &str,
     ) -> Result<Self, Refusal> {
-        use fgos_git::Inspect;
         let driver = fgos_git::GitDriver::new(state).map_err(claim_git_error)?;
+        Self::open_with_driver(root, driver, machine, writer)
+    }
+
+    /// Uses the supplied Git spawn door, including its trusted program and state root.
+    pub fn open_with_driver(
+        root: &std::path::Path,
+        driver: fgos_git::GitDriver,
+        machine: &str,
+        writer: &str,
+    ) -> Result<Self, Refusal> {
+        use fgos_git::Inspect;
         let repo = match driver.resolve_repo(root, root).map_err(claim_git_error)? {
             fgos_git::ResolveRepo::Repository(repo) => repo,
             _ => {
@@ -1247,7 +1257,7 @@ impl ClaimRef for GitClaims<'_> {
     }
     fn delete(&self, artifact: &str, holder: &str) -> Result<(), Refusal> {
         let reference = Self::reference(artifact)?;
-        let (held, _) = self
+        let (held, checked_tip) = self
             .remote_holder(&reference)?
             .ok_or_else(|| Refusal::new("claim-not-held"))?;
         if held.host != self.machine || held.holder != holder {
@@ -1260,14 +1270,19 @@ impl ClaimRef for GitClaims<'_> {
                 self.held()?,
                 &self.grant,
                 &reference,
+                &checked_tip,
                 &self.writer,
                 &self.operation(),
             )
             .map_err(claim_git_error)?;
-        if !matches!(receipt.remote, fgos_git::Remote::Acknowledged) {
-            return Err(Refusal::new("claim-outcome-unknown"));
+        match receipt.remote {
+            fgos_git::Remote::Acknowledged => Ok(()),
+            fgos_git::Remote::Rejected => Err(match self.remote_holder(&reference)? {
+                Some((held, _)) => refuse_held(&held, &self.machine),
+                None => Refusal::new("claim-not-held"),
+            }),
+            _ => Err(Refusal::new("claim-outcome-unknown")),
         }
-        Ok(())
     }
 }
 

@@ -639,6 +639,52 @@ fn atomic_push_rejection_leaves_every_target_unchanged() {
     assert!(
         matches!(chain.outcome(), Some(wal::Outcome::Transfer { acknowledged:false, unknown:false, observations, .. }) if observations.len() == 2)
     );
+
+    // Same owning proof, but now the remote moves after advertisement. Porcelain's
+    // per-ref '!' proves atomic rejection even though observations differ from old.
+    struct MoveRemote(PathBuf, String);
+    impl FileSystem for MoveRemote {
+        fn checkpoint(&self, step: &'static str) -> std::io::Result<()> {
+            if step == "before-remote-transfer" {
+                git(&self.0, &["update-ref", "refs/heads/existing", &self.1]);
+            }
+            Ok(())
+        }
+    }
+    let bare = Path::new(&remote.pinned_url);
+    git(
+        bare,
+        &["update-ref", "refs/heads/existing", f.first.as_str()],
+    );
+    let receipt = f
+        .driver
+        .transfer_refs(
+            &f.repo,
+            vec![],
+            &remote,
+            &mappings,
+            "fixture",
+            "atomic-moved",
+            true,
+            &MoveRemote(bare.to_path_buf(), f.second.as_str().into()),
+        )
+        .unwrap();
+    assert!(matches!(receipt.remote, Remote::Rejected));
+    assert_eq!(
+        git(bare, &["rev-parse", "refs/heads/existing"]),
+        f.second.as_str()
+    );
+    assert_eq!(
+        git(bare, &["for-each-ref", "--format=%(refname)"]),
+        "refs/heads/existing"
+    );
+    let chain = wal::Wal::open(&f.repo)
+        .unwrap()
+        .inspect("atomic-moved")
+        .unwrap();
+    assert!(matches!(chain.outcome(), Some(wal::Outcome::Transfer {
+        acknowledged: false, unknown: false, observations, ..
+    }) if observations.contains(&("refs/heads/existing".into(), wal::Tip::Oid(f.second.as_str().into())))));
 }
 
 #[test]

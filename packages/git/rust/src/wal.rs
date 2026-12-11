@@ -1346,7 +1346,8 @@ impl Intent {
                 validate_tip(old, self.object_format)?;
                 validate_tip(next, self.object_format)?;
                 // Only a claim release may delete through Remote. Bind the sole
-                // destination, exact deletion refspec and old tip to this intent.
+                // destination, exact deletion refspec and caller-checked old tip to this intent.
+                // Remote uses that old tip as the deletion's exact compare-and-delete lease.
                 let claim_release = !fetch
                     && name.starts_with("refs/fgos/claims/")
                     && self.resource_set == [name.clone()]

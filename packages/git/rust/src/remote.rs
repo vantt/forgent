@@ -215,13 +215,14 @@ impl GitDriver {
             &wal::OsFileSystem,
         )
     }
-    /// Deletes exactly one claim ref, through the same journalled non-force transport as push_refs.
+    /// Compare-and-delete one claim ref: the lease must still match the tip the caller checked.
     pub fn delete_claim_ref(
         &self,
         repo: &RepoHandle,
         held: Vec<BorrowedHandle<'_>>,
         grant: &RemoteGrant,
         reference: &RefName,
+        expected: &Oid,
         writer: &str,
         id: &str,
     ) -> Result<Receipt> {
@@ -241,7 +242,7 @@ impl GitDriver {
             true,
             &wal::OsFileSystem,
             None,
-            true,
+            Some(expected),
         )
     }
     #[allow(clippy::too_many_arguments)]
@@ -274,7 +275,7 @@ impl GitDriver {
         land: Option<&LandPush>,
     ) -> Result<Receipt> {
         self.transfer_refs_inner(
-            repo, held, grant, mappings, writer, id, push, filesystem, land, false,
+            repo, held, grant, mappings, writer, id, push, filesystem, land, None,
         )
     }
     #[allow(clippy::too_many_arguments)]
@@ -289,8 +290,9 @@ impl GitDriver {
         push: bool,
         filesystem: &F,
         land: Option<&LandPush>,
-        deleting: bool,
+        delete_expected: Option<&Oid>,
     ) -> Result<Receipt> {
+        let deleting = delete_expected.is_some();
         let scope = self.remote_scope(held)?;
         if writer.is_empty() || mappings.is_empty() || mappings.len() > 256 {
             return Err(failure("invalid-remote-mappings"));
@@ -360,7 +362,14 @@ impl GitDriver {
             None => settled.admit(&wal, id, &resources)?,
         }
         let digest = if deleting {
-            wal::canonical_digest(&(push, &url, mappings, writer, "delete-claim"))?
+            wal::canonical_digest(&(
+                push,
+                &url,
+                mappings,
+                writer,
+                "delete-claim",
+                delete_expected,
+            ))?
         } else {
             wal::canonical_digest(&(push, &url, mappings, writer))?
         };
@@ -475,7 +484,12 @@ impl GitDriver {
                 direct(self, repo, if push { &m.source } else { &m.destination })?
             };
             let (old, next) = if push {
-                (remote, local)
+                (
+                    delete_expected
+                        .map(|oid| ExpectedTip::Oid(oid.clone()))
+                        .unwrap_or(remote),
+                    local,
+                )
             } else {
                 (local, remote)
             };
@@ -556,7 +570,6 @@ impl GitDriver {
                     "--no-verify",
                     "--no-follow-tags",
                     "--recurse-submodules=no",
-                    "--",
                 ]
             } else {
                 durable_args(&[
@@ -571,6 +584,17 @@ impl GitDriver {
             .into_iter()
             .map(str::to_owned)
             .collect();
+            if let Some(expected) = delete_expected {
+                // An exact lease is compare-and-delete, not permission to overwrite a moved ref.
+                args.push(format!(
+                    "--force-with-lease={}:{}",
+                    mappings[0].destination.as_str(),
+                    expected.as_str()
+                ));
+            }
+            if push {
+                args.push("--".into());
+            }
             args.push(url.clone());
             args.extend(updates.iter().map(|(dest, _, oid)| {
                 let source = match oid {

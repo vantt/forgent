@@ -141,7 +141,7 @@ pub fn record_row(
     row: &NewBacklogRow,
     caller: &AddCaller,
 ) -> Result<Value, AddRefusal> {
-    with_door(root, payload_root, caller, false, false, |door| {
+    with_door(root, payload_root, caller, false, None, |door| {
         door.add(
             &NewRow {
                 id: row.id.clone(),
@@ -210,7 +210,7 @@ fn with_door(
     payload_root: fn() -> Result<PathBuf, String>,
     caller: &AddCaller,
     write: bool,
-    claim: bool,
+    claim_state: Option<&Path>,
     serve: impl FnOnce(&Door) -> Result<Value, Refusal>,
 ) -> Result<Value, AddRefusal> {
     let refuse = |refusal: Refusal| AddRefusal {
@@ -236,20 +236,15 @@ fn with_door(
         },
         shipped: payload_root().ok().map(|root| CompiledRegistry { root }),
     };
-    let claims = if claim {
+    let claims = if let Some(state) = claim_state {
         Some(
-            GitClaims::open(
-                root,
-                &fgos_holder_lock::state_root().0,
-                &caller.machine,
-                &caller.writer,
-            )
-            .map_err(refuse)?
-            .with_record_lock(
-                held.as_ref()
-                    .and_then(|scope| scope.handle("work-item-record"))
-                    .expect("claim writes hold the record mutex"),
-            ),
+            GitClaims::open(root, state, &caller.machine, &caller.writer)
+                .map_err(refuse)?
+                .with_record_lock(
+                    held.as_ref()
+                        .and_then(|scope| scope.handle("work-item-record"))
+                        .expect("claim writes hold the record mutex"),
+                ),
         )
     } else {
         None
@@ -289,6 +284,23 @@ pub fn run_call(
     call: &DoorCall,
     caller: &AddCaller,
 ) -> Result<Value, AddRefusal> {
+    run_call_with_state_root(
+        root,
+        payload_root,
+        call,
+        caller,
+        &fgos_holder_lock::state_root().0,
+    )
+}
+
+/// Serves a call with an explicit machine state root, without changing process environment.
+pub fn run_call_with_state_root(
+    root: &Path,
+    payload_root: fn() -> Result<PathBuf, String>,
+    call: &DoorCall,
+    caller: &AddCaller,
+    state: &Path,
+) -> Result<Value, AddRefusal> {
     let opts = WriteOpts {
         base: call.base.clone(),
         key: call.key.clone(),
@@ -322,7 +334,7 @@ pub fn run_call(
         payload_root,
         caller,
         write,
-        call.sub == "claim",
+        (call.sub == "claim").then_some(state),
         |door| {
             match call.sub.as_str() {
                 "set" if first.starts_with("plan:") || first.starts_with("discussion:") => {

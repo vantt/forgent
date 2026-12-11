@@ -966,7 +966,6 @@ fn host_claim_publication_and_release_obey_the_record_lock_order() {
     use std::os::unix::fs::PermissionsExt;
     fs::set_permissions(&state, fs::Permissions::from_mode(0o700)).unwrap();
     fgos_identity::machine::mint_here(&state).unwrap();
-    std::env::set_var("FGOS_STATE_ROOT", &state);
     git(&scene.project, &["config", "fgos.machineid", "m1"]);
     let caller = portfolio::AddCaller {
         persona: "lead".into(),
@@ -983,15 +982,18 @@ fn host_claim_publication_and_release_obey_the_record_lock_order() {
         claim_base: Some(scene.head()),
         ..Default::default()
     };
-    backlog_host::run_call(&scene.project, payload, &call, &caller).unwrap();
+    backlog_host::run_call_with_state_root(&scene.project, payload, &call, &caller, &state)
+        .unwrap();
     let reference = "refs/fgos/claims/plan/261201-0000-example";
     assert!(!git(&scene.remote, &["rev-parse", reference]).is_empty());
     call.advance = true;
     call.holder = Some("reviewer".into());
-    backlog_host::run_call(&scene.project, payload, &call, &caller).unwrap();
+    backlog_host::run_call_with_state_root(&scene.project, payload, &call, &caller, &state)
+        .unwrap();
     call.advance = false;
     call.release = true;
-    backlog_host::run_call(&scene.project, payload, &call, &caller).unwrap();
+    backlog_host::run_call_with_state_root(&scene.project, payload, &call, &caller, &state)
+        .unwrap();
     assert!(git(&scene.remote, &["for-each-ref", reference]).is_empty());
     use fgos_work_item::ItemLog;
     let events = backlog_host::StoreItemLog::open(&scene.project, "reader")
@@ -1051,6 +1053,64 @@ fn a_released_claim_frees_the_ref_for_another_holder() {
     );
     door.claim(PLAN, "planner", None, &WriteOpts::default())
         .unwrap();
+
+    // Extend the owning release proof: replace the checked tip before push's own
+    // advertisement. A server-hook race alone would also reject a plain delete.
+    use std::os::unix::fs::PermissionsExt;
+    let reference = "refs/fgos/claims/plan/261201-0000-example";
+    let real_git = git(&scene.project, &["--exec-path"]);
+    let real_git = Path::new(&real_git).join("git");
+    assert!(real_git.is_file());
+    for (machine, expected) in [
+        ("m2", "held-other-machine:m2"),
+        ("m1", "held-claimed:reviewer"),
+    ] {
+        let replacement =
+            GitClaims::open(&scene.project, &scene.base, machine, "replacement").unwrap();
+        replacement
+            .create("discussion:replacement", "reviewer", machine, "new-base")
+            .unwrap();
+        let next = git(
+            &scene.remote,
+            &["rev-parse", "refs/fgos/claims/discussion/replacement"],
+        );
+        let checked = git(&scene.remote, &["rev-parse", reference]);
+        let wrapper = scene.base.join(format!("git-race-{machine}"));
+        fs::write(&wrapper, format!(
+            "#!/bin/sh\nfor arg do\n  if [ \"$arg\" = ':{reference}' ]; then\n    '{}' -C '{}' update-ref '{reference}' '{next}' '{checked}' || exit 99\n  fi\ndone\nexec '{}' \"$@\"\n",
+            real_git.display(), scene.remote.display(), real_git.display(),
+        )).unwrap();
+        fs::set_permissions(&wrapper, fs::Permissions::from_mode(0o700)).unwrap();
+        let driver = fgos_git::GitDriver::new(&scene.base)
+            .unwrap()
+            .with_git_program(&wrapper)
+            .unwrap();
+        let releasing =
+            GitClaims::open_with_driver(&scene.project, driver, "m1", "release-race").unwrap();
+        let before = scene.log.read_since(0).unwrap().len();
+        let race_door = Door {
+            claims: &releasing,
+            ..door
+        };
+        let refusal = race_door
+            .release(PLAN, "planner", None, &WriteOpts::default())
+            .unwrap_err();
+        assert_eq!(backlog_door::refusal_text(&refusal), expected);
+        assert_eq!(
+            git(&scene.remote, &["rev-parse", reference]),
+            next,
+            "the replacement survives"
+        );
+        assert_eq!(
+            scene.log.read_since(0).unwrap().len(),
+            before,
+            "refused release records no fact"
+        );
+        replacement
+            .delete("discussion:replacement", "reviewer")
+            .unwrap();
+        git(&scene.remote, &["update-ref", reference, &checked, &next]);
+    }
 }
 
 #[test]
