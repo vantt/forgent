@@ -20,7 +20,7 @@ fn contract(name: &str) -> Value {
 
 #[test]
 fn schema_flags_and_descriptions_equal_the_manifest_used_by_help() {
-    // routing.rs owns verb-list parity; it does not check the per-verb parameter contract.
+    // routing.rs checks routed verbs; this proof checks schema coverage and per-verb parameters.
     let schema = contract("backlog-door.v1.json");
     let manifest: Value = serde_json::from_str(&source(
         "packages/host-runtime/contracts/command-manifest.json",
@@ -39,6 +39,21 @@ fn schema_flags_and_descriptions_equal_the_manifest_used_by_help() {
             .keys()
             .collect::<Vec<_>>(),
         vec!["--json"]
+    );
+    assert_eq!(
+        schema["verbs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|verb| verb["verb"].as_str().unwrap())
+            .collect::<BTreeSet<_>>(),
+        backlog["subcommands"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect::<BTreeSet<_>>(),
+        "schema verbs must equal help's backlog subcommands"
     );
     for verb in schema["verbs"].as_array().unwrap() {
         let name = verb["verb"].as_str().unwrap();
@@ -82,12 +97,27 @@ fn function(path: &str, name: &str) -> String {
 
 fn constructors(text: &str) -> BTreeSet<String> {
     // Host refusals are defined at their literal constructor sites, not in the model registry.
-    ["Refusal::new(", "code:"]
+    let mut codes: BTreeSet<String> = ["Refusal::new(", "code:"]
         .into_iter()
         .flat_map(|marker| text.split(marker).skip(1))
         .filter_map(|tail| tail.trim_start().strip_prefix('"'))
         .map(|tail| tail.split('"').next().unwrap().to_owned())
-        .collect()
+        .collect();
+    // PortfolioRefusal variants acquire their code through thiserror's Display and From<...>.
+    // Require both the declared error prefix and a variant constructor on the recorded path.
+    let portfolio = source("apps/fgos/src/wiring/portfolio.rs");
+    let mut lines = portfolio.lines();
+    while let Some(line) = lines.next() {
+        if let Some(error) = line.trim().strip_prefix("#[error(\"") {
+            if let Some((code, _)) = error.split_once(": ") {
+                let variant = lines.next().unwrap().trim().split('(').next().unwrap();
+                if text.contains(&format!("PortfolioRefusal::{variant}(")) {
+                    codes.insert(code.to_owned());
+                }
+            }
+        }
+    }
+    codes
 }
 
 #[test]
@@ -99,6 +129,7 @@ fn every_refusal_code_the_schema_names_is_registered() {
     const PORTFOLIO: &str = "apps/fgos/src/wiring/portfolio.rs";
     const CHECKS: &str = "packages/work-item/rust/src/model/checks.rs";
     const STAGE: &str = "packages/work-item/rust/src/model/stage.rs";
+    const ARTIFACT: &str = "packages/work-item/rust/src/model/artifact.rs";
     let schema = contract("backlog-door.v1.json");
     let registry = contract("work-item-refusals.v1.json");
     let model_codes: BTreeSet<&str> = registry["refusals"]
@@ -132,10 +163,15 @@ fn every_refusal_code_the_schema_names_is_registered() {
                 (PORTFOLIO, "add_backlog_row"),
                 (PORTFOLIO, "read_row_text"),
                 (PORTFOLIO, "read_request_input"),
+                (PORTFOLIO, "area_refusal"),
+                (PORTFOLIO, "format_backlog_item"),
+                (PORTFOLIO, "render_backlog_item"),
                 (CHECKS, "check_classification"),
                 (STAGE, "not_derivable"),
             ]),
             "set" => paths.extend([
+                (DOOR, "set_artifact"),
+                (ARTIFACT, "check_artifact_status"),
                 (CHECKS, "check_item_exists"),
                 (CHECKS, "check_classification"),
                 (STAGE, "check_ceiling"),

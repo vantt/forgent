@@ -14,7 +14,7 @@
       },
       "required": ["input"],
       "answer": { "id": "minted item id", "path": "pending row file path", "version": "accepted event key", "pending": true, "warnings": ["dup-check-skipped: <detail> when duplicate search could not run; otherwise empty"] },
-      "refusals": ["stage-not-derivable", "unknown-domain", "unknown-work-type", "caller-unresolved", "near-duplicate", "text-over-cap", "priority-owner-only", "input-invalid", "section-missing", "status-not-proposed", "item-exists", "pending-file-write-failed", "lock-busy"]
+      "refusals": ["area-not-a-component", "area-model-unreadable", "key-missing", "priority-unknown", "stage-not-derivable", "unknown-domain", "unknown-work-type", "caller-unresolved", "near-duplicate", "text-over-cap", "priority-owner-only", "input-invalid", "section-missing", "status-not-proposed", "item-exists", "pending-file-write-failed", "lock-busy"]
     },
     {
       "verb": "set",
@@ -39,7 +39,7 @@
       },
       "required": [],
       "answer": { "target": "item id or artifact address", "versions": ["accepted event keys in write order; last is the current version"] },
-      "refusals": ["stale-base-version", "replayed-key", "transition-not-allowed", "unknown-item", "unknown-layer-c", "stage-not-derivable", "caller-unresolved", "unknown-domain", "unknown-work-type", "invalid-ceiling", "nothing-to-set", "lock-busy"]
+      "refusals": ["stale-base-version", "replayed-key", "transition-not-allowed", "claim-not-held", "unknown-item", "unknown-layer-c", "stage-not-derivable", "caller-unresolved", "unknown-domain", "unknown-work-type", "invalid-ceiling", "nothing-to-set", "lock-busy"]
     },
     {
       "verb": "link",
