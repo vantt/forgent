@@ -1,0 +1,1 @@
+- Changed: a plan is `done` once every core criterion provable at merge has evidence and is on main; a criterion provable only on the activated release is written `[core][live-proof: <owner>]` and becomes one named follow-up row, and the closing gate proves no new red against trunk at the branch point, with trunk red given an owner. The release still certifies the whole suite.
