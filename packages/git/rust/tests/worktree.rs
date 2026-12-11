@@ -1209,6 +1209,7 @@ mod wal_backed {
             &f.path,
             std::time::SystemTime::now(),
             false,
+            &wal::PassBound::UNBOUNDED,
         )
         .unwrap();
         let drain = started.elapsed();

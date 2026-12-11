@@ -639,6 +639,7 @@ fn answer(request: &GitRequest) -> Result<Answer, ProviderError> {
                 &root,
                 std::time::SystemTime::now(),
                 request.restore_archive,
+                &fgos_git::wal::PassBound::UNBOUNDED,
             )
             .map_err(|error| ProviderError::ProviderFailed(error.cause().to_owned()))?,
         ),

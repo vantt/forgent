@@ -9,7 +9,7 @@ names:
   - compact_git_journal
 allowed:
   - path: packages/git/rust/src/incidents.rs
-    count: 3
+    count: 4
   - path: apps/fgos/src/wiring/git_incidents.rs
     count: 6
     reason: calls the door

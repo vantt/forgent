@@ -1,0 +1,84 @@
+# Land tail, land measures, friction gap (2026-12-11)
+
+## Item 1: inline disk trim in the land path
+
+Found. `run_land` ended with `outcome_json["landTarget"] = worktree::trim_land_target(&main)`. A second, hidden copy: the land's
+worktree-removal port called `worktree::run(Remove)`, whose arm also ends with `trim_land_target`, inside `land()` for every
+branch land. Both removed from the land path: `run_land` drops the call; the port now calls the new
+`worktree::remove_delivered` (removal without trim). `fgos worktree remove` and `fgos worktree targets` keep the trim.
+
+Claim verified in code: the sweep (`tend_disk` -> `sweep_targets`) calls the same `trim_land_target`. The protective lock is
+inside that function (`hold_land_slot`: the trunk's merge slot, wait 0; busy -> `kept: land in progress`), plus
+`in_use_by_process` per target.
+
+Race with `land --paths` building a gate: guarded. A paths land holds the trunk merge slot for its whole run, gates
+included, and gates build into the land target root; the trim refuses while the slot is held. Branch-land gates build in
+`candidates/<name>` below the level the trim lists. Residual gaps, not fixed (no mechanism invented):
+- the guard is the trunk slot only; a land to a non-trunk target is not covered (`hold_land_slot` resolves the trunk).
+- `trim_land_target` holds that slot while it trims, so a long trim makes the next land wait for its slot. Slot wait is now measured.
+- behaviour change: the sweep trims targets only while free disk is under `cleanup.diskFreeFloorGb`, so a target over its
+  budget but above the floor is no longer trimmed after lands (only by `worktree remove`/`targets`). Owner decision: make the
+  sweep's `targets` step unconditional (cost: a size scan per tick) or accept floor-only trimming.
+
+Impact: `trim_land_target` LOW (2 direct callers, 1 process); `run_land` LOW. The 683 s tail is a hypothesis until the
+new `fgos.land.tail` records exist: other post-publish work inside `land()` (candidate removal with `--discard-ignored`,
+`free_retained_candidates`) is also in the tail and is now measured as one number.
+
+## Item 2: one record per land
+
+`fgos.land.attempt` already existed (duration, slot_held, retries, outcome) but was written under the invocation root, i.e.
+the worktree for a branch land, which the land then deletes. Now written under `main_checkout_root`, resolved before the
+land runs. Added measures `fgos.land.slot_wait` and `fgos.land.tail` (slot release to end of the land call; refused lands
+carry no tail). Store is the metrics door's `.fgos/observe/records/` (gitignored), not `.fgos/runtime`. Slot wait of a
+branch land is the prepare call until the slot is taken (includes prepare setup); a paths land measures the acquire exactly.
+
+## Item 3: kinds (declared in packages/supervision/rust/observe-kinds.json)
+
+| kind | declared | emitter |
+|---|---|---|
+| per-step gate duration `fgos.land.gate` | yes | wired, passed gates only (a failed gate's time stays in its log; follow-up: carry it in the refusal) |
+| hold at intake `fgos.intake.hold` | yes | wired for the land door; follow-up: lead admission (`wake.rs` `capacity_hold`), gate seat (`head_request.rs` `take_gate`) |
+| seat/account wait `fgos.seat.wait` | yes | follow-up: lane wait is measured in `run-supervisor/src/supervise.rs` (`lane_asked`) and gate-lane wait in `take_gate`; that crate has no Observe dependency, so an emitter needs a port |
+| release run duration `fgos.release.run` | yes | follow-up: the release runs through the head request ticket in `run-supervisor`; same dependency gap |
+
+No config key touched; the install/doctor gate does not apply.
+
+## Item 4: why agents do not record friction
+
+Evidence:
+- The v2 store holds 2026-11: 25 records, 2026-12: 2 (secretary, supervisor on 12-08). Last lead records 11-26, last worker
+  claim 11-27; nothing between 11-27 and 12-08.
+- The documented command is refused. The always-loaded rule `record-friction-and-metrics` (added 12-10) and
+  `_shared/friction-capture.md` give `--kind ... --ref <kind>:<id>` and never mention `--subject`, which the verb requires:
+  `fgos friction record --kind awkward --layer environment --error-class x --disposition advisory --producer worker --ref plan:p --detail-stdin`
+  answers `friction-invalid-input: missing required flag --subject`. An agent copying the text hits a refusal on the first
+  try, and the same text says never retry.
+- Before 12-10 the only prompt was the skill `friction-capture.md`, referenced by fgos-shaping, fgos-secretary and
+  owner-communication; not by fgos-lead, fgos-supervisor, fgos-coding-implement or fgos-coding-driving, the roles that meet
+  refused lands. The permission table allows `friction record` for every head persona, so grants are not the cause.
+- No prompt at refusal time: refusal messages (land, release) do not name the friction verb.
+
+Fix done (doc only, one source each, AGENTS.md and rules.json regenerated by `npm run build:skills`): both texts now carry
+`--subject <kind>:<id>`. Recommended, not done: (a) have the friction door default `--subject` to the first `--ref` so the
+older text keeps working; (b) add a one-line pointer to friction-capture in fgos-lead and fgos-supervisor; (c) append
+"record it with `fgos friction record`" to land/release refusal output (many call sites and tests; owner call).
+Not verified: whether worker (unit-run) sandboxes can reach the verb; they use the `frictions` claim path, which last fired 11-27.
+
+## Follow-up: the land result explains its own tail
+
+Result payload of a delivered land (the object that carried `landTarget`, `slotHeldMs`, `retainedNote`) now has:
+`tailMs`, `tailSteps: [{name, ms}]`, `journalEntries`, `load1m`. One source: `LandOutcome.tail_ms` and `tail_steps` come
+from the land's own monotonic clock; the door adds `clear-widens` and `build-result` and reads `tailMs` last, so the steps
+sum to at most `tailMs`; `record_land_attempt` reads the same `tailMs` for `fgos.land.tail`.
+
+Steps: `remove-worktree`, `delete-branch`, `release-candidate`, `journal-scan` (the `Wal::scan` inside
+`list_retained_land`, timed in the git crate and reported apart), `free-retained-chains` (the call's remainder),
+`free-gate-candidates`, `free-orphaned-targets`, `clear-widens`, `build-result`. Load comes from the new
+`fgos_process::facts::load_average_1m` (reads `/proc/loadavg`), injected through a `LandPorts.load_1m` port because the
+supervision use-case layer may not import the process crate (`fgos authority check` flags it).
+
+Not in the list: `trim_land_target`. This branch removed it from the land path, so a land of this branch never runs it;
+a measured trim (walkMs, removeMs, entries walked and removed) would belong to the sweep or `worktree remove`, which still
+trim, and is not wired. Say if the owner wants that on the sweep's own record.
+Owning proof: `fourth_attempt_gates_under_the_slot_and_lands` (real branch land) asserts the named steps exist, sum to at
+most `tailMs`, and the journal scan saw entries; the `/proc/loadavg` parser has one unit test.
