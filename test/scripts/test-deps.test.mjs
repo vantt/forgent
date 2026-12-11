@@ -52,6 +52,8 @@ test('a change selects exactly the tests whose recorded dependencies it touches,
   const dir = selectAffected({ map, changes: [change('core/skills/new/SKILL.md', 'A')], allTests });
   assert.deepEqual(dir.selected, ['test/c.test.mjs'], 'a file created inside a directory a test listed reaches that test');
   assert.deepEqual(selectAffected({ map, changes: [change('docs/readme.md')], allTests }).selected, [], 'a path no test reads selects nothing');
+  const imported = selectAffected({ map, changes: [change('src/a.mjs'), { path: 'test/b.test.mjs', status: 'M', source: 'importer' }], allTests });
+  assert.equal(imported.reasons['test/b.test.mjs'], 'imports a changed module', 'a test the importer closure reached is selected for its import, not as an edited file');
 });
 
 test('a changed test file and a test the map has never seen are always selected', () => {
@@ -93,6 +95,10 @@ test('a crate change reaches the crates that link it into their artifact, and th
   assert.deepEqual(affectedCrates(['packages/other/Cargo.toml'], crates), { artifacts: ['other'], tests: ['other'] });
   assert.equal(affectedCrates(['Cargo.lock'], crates), null);
   assert.equal(changedCrateDirs(['packages/unknown/src/x.rs'], ['packages/base']), null, 'a Rust path owned by no known crate widens to the workspace');
+  const gateway = (dir) => dir === 'apps/gateway';
+  assert.deepEqual(changedCrateDirs(['apps/gateway/Cargo.toml', 'apps/gateway/Cargo.lock', 'apps/gateway/src/main.rs'], ['packages/base'], gateway), [], 'a Cargo workspace of its own reaches no crate of this one');
+  assert.deepEqual(affectedCrates(['apps/gateway/src/main.rs', 'packages/other/src/lib.rs'], crates, gateway), { artifacts: ['other'], tests: ['other'] }, 'the other workspace does not widen a change beside it');
+  assert.equal(changedCrateDirs(['packages/unknown/src/x.rs'], ['packages/base'], gateway), null, 'an unknown path outside the other workspace still widens');
   assert.deepEqual(changedCrateDirs(['packages/base/contracts/c.json'], ['packages/base/rust', 'packages/other/rust']), ['packages/base/rust'], 'a contract beside a crate belongs to that package');
   assert.deepEqual(affectedCrates(['src/a.mjs'], crates), { artifacts: [], tests: [] });
 });

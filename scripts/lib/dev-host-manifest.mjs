@@ -1,7 +1,7 @@
 // The staged dev host's release manifest and environment: one shape for `npm run fgos:dev` and the
 // `npm test` environment, so FGOS_ACTIVE_MANIFEST_PATH always names a complete release manifest.
 import path from 'node:path';
-import { computeArtifactDigest, hashFile, nativeAddonComponent } from '../build-rust-distribution.mjs';
+import { computeArtifactDigest, hashFile, nativeAddonComponent } from './release-artifact.mjs';
 
 /** Environment of the staged dev host. FGOS_HOST_BIN names the staged host itself, so a Node client
  * under `npm run fgos:dev` resolves the working-tree host and never the activated one. */

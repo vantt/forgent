@@ -169,6 +169,8 @@ const isRustChange = (changes) => changes.some((c) => isRustSource(c.path));
  */
 export function selectAffected({ map, changes, allTests, rustCrates = isRustChange(changes) ? null : [] }) {
   const paths = [...new Set(changes.map((c) => c.path))];
+  // A file the importer closure added changed only through a module it imports: a dependency, not its own edit.
+  const edited = new Set(changes.filter((c) => c.source !== 'importer').map((c) => c.path));
   const reasons = {};
   const select = (test, reason) => { if (!(test in reasons)) reasons[test] = reason; };
   const known = new Set(Object.keys(map.tests));
@@ -176,7 +178,8 @@ export function selectAffected({ map, changes, allTests, rustCrates = isRustChan
 
   for (const test of allTests) {
     if (!known.has(test)) { select(test, 'not in the dependency map'); unmapped.push(test); continue; }
-    if (paths.includes(test)) { select(test, 'the test file itself changed'); continue; }
+    if (edited.has(test)) { select(test, 'the test file itself changed'); continue; }
+    if (paths.includes(test)) { select(test, 'imports a changed module'); continue; }
     for (const dep of map.tests[test]) {
       if (dep.startsWith('rust:')) {
         const package_ = dep.slice('rust:'.length);
@@ -194,10 +197,12 @@ export function selectAffected({ map, changes, allTests, rustCrates = isRustChan
 
 /**
  * The workspace crate directories a change touches, or null for "the whole workspace". A file inside a package
- * directory but outside any crate (a contract JSON beside `rust/`) belongs to every crate of that package; a Rust
- * path owned by no known package, and a workspace manifest, widen to the whole workspace.
+ * directory but outside any crate (a contract JSON beside `rust/`) belongs to every crate of that package; a path
+ * under a package root that `isOtherWorkspace` names (a Cargo workspace of its own, such as the excluded gateway)
+ * reaches nothing here; any other Rust path owned by no known package, and a workspace manifest, widen to the whole
+ * workspace.
  */
-export function changedCrateDirs(paths, crateDirs) {
+export function changedCrateDirs(paths, crateDirs, isOtherWorkspace = () => false) {
   const dirs = new Set();
   for (const p of paths) {
     if (RUST_SOURCE_FILES.has(p)) return null;
@@ -206,6 +211,7 @@ export function changedCrateDirs(paths, crateDirs) {
     if (owner !== undefined) { dirs.add(owner); continue; }
     const packageRoot = p.split('/').slice(0, 2).join('/');
     const members = crateDirs.filter((dir) => dir.startsWith(`${packageRoot}/`));
+    if (members.length === 0 && isOtherWorkspace(packageRoot)) continue;
     if (members.length === 0) return null;
     for (const dir of members) dirs.add(dir);
   }

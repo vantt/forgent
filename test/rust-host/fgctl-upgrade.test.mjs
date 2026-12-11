@@ -12,12 +12,8 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawnSync, execFileSync } from 'node:child_process';
 
-import {
-  REPO_ROOT,
-  buildRustDistribution,
-  computeArtifactDigest,
-  releaseOutputDir,
-} from '../../scripts/build-rust-distribution.mjs';
+import { REPO_ROOT, buildRustDistribution, releaseOutputDir } from '../../scripts/build-rust-distribution.mjs';
+import { computeArtifactDigest } from '../../scripts/lib/release-artifact.mjs';
 import { releaseBinaryPath } from '../../src/setup/release-binary-path.mjs';
 import {
   FGCTL_BIN,

@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync, execFileSync } from 'node:child_process';
-import { computeArtifactDigest, hashFile } from '../../scripts/build-rust-distribution.mjs';
+import { computeArtifactDigest, hashFile } from '../../scripts/lib/release-artifact.mjs';
 import { holdLock } from './fgctl-lock-holder.mjs';
 import { useReleaseFixture, releaseDirName, fixture, runFgctl, runShim, pathWithGcLeakingGit, processesUnder, withoutActiveRelease, removeTree, removeStateHome, restampRelease, injectTailFailure } from './fgctl-init-fixture.mjs';
 

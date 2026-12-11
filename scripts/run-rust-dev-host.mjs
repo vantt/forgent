@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { nativeAddonLibraryName } from './build-rust-distribution.mjs';
+import { nativeAddonLibraryName } from './lib/release-artifact.mjs';
 import { devHostEnv, devHostManifest } from './lib/dev-host-manifest.mjs';
 import { gitAddonDirectory } from './lib/git-addon-stage.mjs';
 import { ensureOrtStatic } from './ort-static.mjs';

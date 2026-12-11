@@ -680,7 +680,6 @@ test('build:skills without a staged addon either completes or exits before its f
   // The script's imports resolve to the real modules; only the tree it renders is scratch.
   fs.symlinkSync(path.join(repoRoot, 'src'), path.join(scratch, 'src'), 'dir');
   fs.symlinkSync(path.join(repoRoot, 'scripts', 'lib'), path.join(scratch, 'scripts', 'lib'), 'dir');
-  fs.symlinkSync(path.join(repoRoot, 'scripts', 'build-rust-distribution.mjs'), path.join(scratch, 'scripts', 'build-rust-distribution.mjs'));
   writeSkill(path.join(scratch, 'core', 'skills'), 'fgos-own', SAMPLE_FRONTMATTER, '# own\n');
   writeInstruction(scratch);
   const emptyPath = mkTempDir('skill-wrappers-script-path-');

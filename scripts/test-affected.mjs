@@ -48,8 +48,8 @@ export function workspaceCrates(root = REPO_ROOT, run = (cmd, args, opts) => exe
  * Node test starts changes with them). `tests`: those plus every crate whose own tests link one of them as a
  * dev-dependency, the set `cargo test -p` has to run.
  */
-export function affectedCrates(paths, crates) {
-  const dirs = changedCrateDirs(paths, crates.map((c) => c.dir));
+export function affectedCrates(paths, crates, isOtherWorkspace) {
+  const dirs = changedCrateDirs(paths, crates.map((c) => c.dir), isOtherWorkspace);
   if (dirs === null) return null;
   const artifacts = new Set(crates.filter((c) => dirs.includes(c.dir)).map((c) => c.name));
   for (let grew = true; grew;) {
@@ -67,7 +67,8 @@ export function affectedCrates(paths, crates) {
 function rustReach(paths, cwd, crateGraph) {
   if (!paths.some(isRustSource)) return { crates: { artifacts: [], tests: [] }, rustWhy: 'no Rust source changed' };
   try {
-    const crates = affectedCrates(paths, crateGraph(cwd));
+    // A package root holding its own Cargo.lock is a Cargo workspace of its own (the gateway), which this workspace never builds.
+    const crates = affectedCrates(paths, crateGraph(cwd), (dir) => fs.existsSync(path.join(cwd, dir, 'Cargo.lock')));
     return { crates, rustWhy: crates === null ? 'a workspace manifest or an unowned Rust path changed' : `${crates.artifacts.length} crate(s) rebuilt, ${crates.tests.length} with tests to run` };
   } catch (err) {
     return { crates: null, rustWhy: `crate graph unreadable (${err.message.split('\n')[0]})` };

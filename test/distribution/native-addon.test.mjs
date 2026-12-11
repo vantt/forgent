@@ -10,7 +10,8 @@ import {archiveDirectory, ARCHIVE_SHA256} from '../../scripts/ort-static.mjs';
 import {devHostManifest} from '../../scripts/lib/dev-host-manifest.mjs';
 import {pathToFileURL} from 'node:url';
 import {ensureGitAddon, root} from '../helpers/git-addon.mjs';
-import {buildRustDistribution, nativeAddonLibraryName, nativeAddonComponent, computeArtifactDigest, gitCapabilitiesForHost} from '../../scripts/build-rust-distribution.mjs';
+import { buildRustDistribution } from '../../scripts/build-rust-distribution.mjs';
+import { nativeAddonLibraryName, nativeAddonComponent, computeArtifactDigest, gitCapabilitiesForHost } from '../../scripts/lib/release-artifact.mjs';
 const built = ensureGitAddon();
 
 // A verified ort archive in the machine folder `env` names, so a script's ensureOrtStatic never downloads it.
