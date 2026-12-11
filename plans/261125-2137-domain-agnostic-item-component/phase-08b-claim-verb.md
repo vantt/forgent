@@ -1,8 +1,6 @@
 # Phase 8b: The `claim` verb over the Git Remote port
 
-Parked: the Git publication port does not yet grant a push of `refs/fgos/claims/*`; lifts: q-zgdzw5lgfm
-
-Status: parked. Capability: code:implement. Decisions: D2 of `ds-aj3jnoasai` (an exclusive cross-machine claim is a
+Status: ready (q-zgdzw5lgfm answered A: add refs/fgos/claims/ to the port). Capability: code:implement. Decisions: D2 of `ds-aj3jnoasai` (an exclusive cross-machine claim is a
 compare-and-swap on origin); criterion 16.
 
 Split from phase 8 when phase 8 landed (`13fe2bd868`): everything of phase 8 except step 5b's adapter and the
