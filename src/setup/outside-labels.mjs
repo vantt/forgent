@@ -30,7 +30,11 @@ function awaitsLine(ref) {
   return `outside unit ${ref} awaits a label: fgos internal context-engine label --prompt ${ref}`;
 }
 
-/** True when the unit already has a label written for its current digest (by an agent or the owner). */
+/**
+ * True when the unit already has a label written for its current digest (by an agent or the owner). It reads the
+ * label file straight from the held store, so the store layout (`<toolDir>/<unit>.label.json`, `forDigest`) is the
+ * one `packages/agent-context-engine/contracts/outside-unit.v1.json` defines.
+ */
 function hasLabelForDigest(projectRoot, unit) {
   const file = path.join(projectRoot, STORE_DIR, toolDir(unit.tool), `${unit.unit}.label.json`);
   try {
