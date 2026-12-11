@@ -4417,6 +4417,7 @@ fn run_land(
             index: &index,
         }),
         worktree_removal: Some(&remove_worktree),
+        load_1m: Some(&fgos_process::facts::load_average_1m),
     };
     // The widens waiting for their phase ride into the plan.md this land commits; they are cleared only once
     // the land is published, so a refused land leaves them where every footprint reader still finds them.
@@ -4431,10 +4432,15 @@ fn run_land(
     pending_warnings.extend(super::outside_text::check_lines(root));
     let landed = land(&command, &config, &ports)
         .map_err(|why| refused(&why.code, why.detail_with_note()))?;
+    // What follows the land call still belongs to its tail: `tail_ms` is the land's own tail plus this.
+    let returned = std::time::Instant::now();
+    let clear_started = std::time::Instant::now();
     for plan in &landed.widens_settled {
         // The land is published; a clear that fails leaves an entry the next land finds already covered.
         let _ = store.clear(&plan.dir, &plan.widens);
     }
+    let clear_ms = elapsed_ms(clear_started);
+    let build_started = std::time::Instant::now();
     let mut outcome_json = json!({
         "mainSha": landed.main_sha,
         "landedPaths": landed.landed_paths,
@@ -4442,7 +4448,6 @@ fn run_land(
         "gatesRun": landed.gates_run,
         "slotHeldMs": landed.slot_held_ms,
         "slotWaitMs": landed.slot_wait_ms,
-        "tailMs": landed.tail_ms,
         "gateMs": landed.gate_ms,
         "gateReports": landed.gate_reports,
         "worktreesRemoved": landed.worktrees_removed,
@@ -4485,7 +4490,24 @@ fn run_land(
     if !landed.widens_dropped.is_empty() {
         outcome_json["widensDropped"] = json!(landed.widens_dropped);
     }
+    // The one source of the post-merge time: the steps the land timed, then the two this door ran. `tailMs`
+    // (the `fgos.land.tail` measure) is read after the last of them, so the steps never sum past it.
+    let mut steps: Vec<Value> = landed
+        .tail_steps
+        .iter()
+        .map(|step| json!({ "name": step.name, "ms": step.ms }))
+        .collect();
+    steps.push(json!({ "name": "clear-widens", "ms": clear_ms }));
+    steps.push(json!({ "name": "build-result", "ms": elapsed_ms(build_started) }));
+    outcome_json["tailSteps"] = Value::Array(steps);
+    outcome_json["tailMs"] = json!(landed.tail_ms + elapsed_ms(returned));
+    outcome_json["journalEntries"] = json!(landed.journal_entries);
+    outcome_json["load1m"] = json!(landed.load_1m_centi.map(|centi| centi as f64 / 100.0));
     Ok(outcome_json)
+}
+
+fn elapsed_ms(started: std::time::Instant) -> u64 {
+    u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX)
 }
 
 /// The plan a land serves, read from what the command names: a path under `plans/<dir>/` (a plan, never a backlog,

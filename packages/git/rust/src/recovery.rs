@@ -142,7 +142,9 @@ impl GitDriver {
             }
             Err(e) => return Err(e.into()),
         };
+        let scan_started = std::time::Instant::now();
         let scan = wal.scan(bound)?;
+        let scan_ms = u64::try_from(scan_started.elapsed().as_millis()).unwrap_or(u64::MAX);
         let present_pins = self.candidate_pin_names(repo)?;
         let mut candidates = vec![];
         for e in &scan.entries {
@@ -201,7 +203,12 @@ impl GitDriver {
                 "updatedAtMs": updated_at_ms,
             }));
         }
-        Ok(json!({"candidates":candidates,"complete":scan.complete}))
+        Ok(json!({
+            "candidates": candidates,
+            "complete": scan.complete,
+            "journalEntries": scan.entries.len(),
+            "scanMs": scan_ms,
+        }))
     }
     /// The checkout a scoped commit ran in, found from its intent through this
     /// repository's own topology: Recovery's port sits on the main checkout, the

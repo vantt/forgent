@@ -21,7 +21,7 @@ use fgos_git::{
 };
 use fgos_holder_lock::BorrowedHandle;
 use sha2::{Digest, Sha256};
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
@@ -325,6 +325,19 @@ pub struct LandOutcome {
     pub tail_ms: u64,
     /// Milliseconds each gate in `gates_run` took, in the same order.
     pub gate_ms: Vec<u64>,
+    /// Where `tail_ms` went, in the order the steps ran; the steps are disjoint, so they sum to at most `tail_ms`.
+    pub tail_steps: Vec<TailStep>,
+    /// Entries the land journal scan of the closing step read.
+    pub journal_entries: u64,
+    /// The machine's 1-minute load average at the slot's release, in hundredths.
+    pub load_1m_centi: Option<u64>,
+}
+
+/// One timed step of the work after a land's merge slot is released.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TailStep {
+    pub name: String,
+    pub ms: u64,
 }
 
 fn open_push_warning(push_id: &str, cause: &str) -> String {
@@ -593,6 +606,8 @@ pub struct LandPorts<'a> {
     /// With the port, after a successful branch land, the land door removes the worktree that has the
     /// landed branch checked out through this function, passing the worktree path and the landed target ref.
     pub worktree_removal: Option<&'a WorktreeRemovalFn<'a>>,
+    /// The machine's 1-minute load average, read when a delivered land releases its slot. `None` reads none.
+    pub load_1m: Option<&'a dyn Fn() -> Option<f64>>,
 }
 
 /// What the composition root supplies to remove a worktree whose branch just landed.
@@ -675,10 +690,13 @@ pub fn land(
     };
     // The closing step runs after every settled land, delivered or refused: what it frees belongs to
     // earlier lands, so this land's own outcome never depends on it.
-    let note = free_retained_candidates(ports);
+    let note = free_retained_candidates(ports, &lander.hold);
     result.map(|mut outcome| {
         outcome.retained_note = note;
         outcome.tail_ms = lander.hold.since_release_millis();
+        outcome.tail_steps = lander.hold.steps.take();
+        outcome.journal_entries = lander.hold.journal_entries.get();
+        outcome.load_1m_centi = lander.hold.load_centi.get();
         outcome
     })
 }
@@ -704,15 +722,27 @@ pub fn delete_merged_branch(
 /// Frees the finished candidates earlier lands left (this writer's, or a writer proven dead), and the gate
 /// candidates a crashed or killed land left behind (their builder proven dead), best-effort. A listing that
 /// fails, a lock that is held or a chain kept comes back as the note, never as a refusal.
-fn free_retained_candidates(ports: &LandPorts<'_>) -> Option<String> {
+fn free_retained_candidates(ports: &LandPorts<'_>, clock: &SlotClock) -> Option<String> {
     let dead = |writer: &str| (ports.writer_is_dead)(writer);
     let mut parts = Vec::new();
-    match ports
+    let started = Instant::now();
+    let freed = ports
         .git
-        .free_retained_land_chains(ports.repo, ports.writer, &dead)
-    {
-        Err(cause) => parts.push(format!("freeing earlier candidates failed: {cause}")),
+        .free_retained_land_chains(ports.repo, ports.writer, &dead);
+    let chains_ms = millis_since(started);
+    match freed {
+        Err(cause) => {
+            clock.push_step("free-retained-chains", chains_ms);
+            parts.push(format!("freeing earlier candidates failed: {cause}"));
+        }
         Ok(done) => {
+            // The journal scan is part of the call just timed: report it apart and the chains by the rest.
+            clock.push_step("journal-scan", done.scan.ms);
+            clock.push_step(
+                "free-retained-chains",
+                chains_ms.saturating_sub(done.scan.ms),
+            );
+            clock.journal_entries.set(done.scan.entries);
             if !done.freed.is_empty() {
                 parts.push(format!("freed {}", done.freed.join(", ")));
             }
@@ -726,10 +756,12 @@ fn free_retained_candidates(ports: &LandPorts<'_>) -> Option<String> {
             }
         }
     }
-    match ports
-        .git
-        .free_dead_gate_candidates(ports.repo, ports.writer)
-    {
+    let gates = clock.step("free-gate-candidates", || {
+        ports
+            .git
+            .free_dead_gate_candidates(ports.repo, ports.writer)
+    });
+    match gates {
         Err(e) => parts.push(format!(
             "freeing earlier gate candidates failed: {}",
             e.cause
@@ -748,7 +780,9 @@ fn free_retained_candidates(ports: &LandPorts<'_>) -> Option<String> {
             }
         }
     }
-    free_orphaned_candidate_targets(ports.repo.trusted_main_root());
+    clock.step("free-orphaned-targets", || {
+        free_orphaned_candidate_targets(ports.repo.trusted_main_root())
+    });
     (!parts.is_empty()).then(|| parts.join("; "))
 }
 
@@ -1069,6 +1103,15 @@ struct SlotClock {
     waited: Cell<Duration>,
     /// When the slot was last released.
     released: Cell<Option<Instant>>,
+    /// The machine's load average at that release, in hundredths.
+    load_centi: Cell<Option<u64>>,
+    /// The timed steps that ran after the release.
+    steps: RefCell<Vec<TailStep>>,
+    journal_entries: Cell<u64>,
+}
+
+fn millis_since(started: Instant) -> u64 {
+    u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX)
 }
 
 impl SlotClock {
@@ -1092,6 +1135,21 @@ impl SlotClock {
             self.total.set(self.total.get() + since.elapsed());
         }
         self.released.set(Some(Instant::now()));
+    }
+
+    fn push_step(&self, name: &str, ms: u64) {
+        self.steps.borrow_mut().push(TailStep {
+            name: name.to_owned(),
+            ms,
+        });
+    }
+
+    /// Runs `work` and records how long it took as the step `name`.
+    fn step<T>(&self, name: &str, work: impl FnOnce() -> T) -> T {
+        let started = Instant::now();
+        let done = work();
+        self.push_step(name, millis_since(started));
+        done
     }
 
     fn wait(&self, asked: Instant, taken: Instant) {
@@ -1322,6 +1380,15 @@ const GATE_REPORT_PREFIX: &str = "land-report: ";
 impl Lander<'_> {
     fn id(&self) -> String {
         (self.ports.operation_id)()
+    }
+
+    /// The machine's load at the instant the slot was released, for reading a slow tail against how busy it was.
+    fn note_release_load(&self) {
+        if let Some(load) = self.ports.load_1m {
+            self.hold
+                .load_centi
+                .set(load().map(|l| (l * 100.0).round() as u64));
+        }
     }
 
     fn resolve(&self, name: &str) -> Result<Option<Oid>, LandRefusal> {
@@ -1994,8 +2061,12 @@ impl Lander<'_> {
             let attempt = self.branch_attempt(command, branch, &target, retries, gated.as_ref())?;
             match attempt {
                 Attempt::Landed(mut outcome) => {
-                    self.clean_landed_worktree(branch, &target, &mut outcome);
-                    self.delete_merged_branch(branch, &target, &mut outcome);
+                    self.hold.step("remove-worktree", || {
+                        self.clean_landed_worktree(branch, &target, &mut outcome)
+                    });
+                    self.hold.step("delete-branch", || {
+                        self.delete_merged_branch(branch, &target, &mut outcome)
+                    });
                     return Ok(outcome);
                 }
                 // The slot-first attempt loses nothing when another writer moves the target before it holds the
@@ -2134,13 +2205,16 @@ impl Lander<'_> {
     fn release_delivered(&self, session: fgos_git::LandSession, id: &str) {
         drop(session);
         self.hold.stop();
-        let _ = self.ports.git.acknowledge_land(
-            self.ports.repo,
-            self.ports.writer,
-            id,
-            "supervision-land-delivered",
-            &wal::OsFileSystem,
-        );
+        self.note_release_load();
+        let _ = self.hold.step("release-candidate", || {
+            self.ports.git.acknowledge_land(
+                self.ports.repo,
+                self.ports.writer,
+                id,
+                "supervision-land-delivered",
+                &wal::OsFileSystem,
+            )
+        });
     }
 
     /// Drop a session that published nothing, settle its chain and release its candidate worktree
@@ -2726,6 +2800,9 @@ impl Lander<'_> {
             slot_wait_ms: self.hold.wait_millis(),
             tail_ms: 0,
             gate_ms: passed.ms,
+            tail_steps: Vec::new(),
+            journal_entries: 0,
+            load_1m_centi: None,
         }))
     }
 
@@ -3473,6 +3550,7 @@ impl Lander<'_> {
                     outcome.slot_held_ms = u64::try_from(taken.elapsed().as_millis()).unwrap_or(u64::MAX);
                     outcome.slot_wait_ms = self.hold.wait_millis();
                     self.hold.stop();
+                    self.note_release_load();
                     return Ok(outcome);
                 }
                 None if retries >= MAX_RETRIES => {
@@ -4260,6 +4338,9 @@ impl Lander<'_> {
             slot_wait_ms: 0,
             tail_ms: 0,
             gate_ms: passed.ms,
+            tail_steps: Vec::new(),
+            journal_entries: 0,
+            load_1m_centi: None,
         }))
     }
 
