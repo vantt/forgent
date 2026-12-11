@@ -1023,3 +1023,61 @@ fn show_reports_unrendered_sha_for_a_foreign_push_with_an_empty_ledger_and_impor
         "no import event recorded by show"
     );
 }
+
+#[test]
+fn show_reports_corrupt_render_ledger_without_overwriting_it() {
+    let scene = Scene::new("show-corrupt-ledger");
+    let log = MemoryLog::default();
+    let pending = PendingFileStore::under(&scene.project);
+    let caller = who("m1", false);
+    let claims = MemoryClaims::default();
+    let door = Door {
+        log: &log,
+        caller: &caller,
+        registry: &scene.registry,
+        clock: &SystemClock,
+        claims: &claims,
+        pending: &pending,
+    };
+    door.add(
+        &NewRow {
+            id: "p-bbbbbbbbbb".into(),
+            title: "Row".into(),
+            priority: "P2".into(),
+            area: "supervision".into(),
+            domain: "coding".into(),
+            work_type: "task".into(),
+            path: "plans/backlog/p-bbbbbbbbbb-row.md".into(),
+            prose: "# Why\n\nbecause\n".into(),
+        },
+        &WriteOpts::default(),
+    )
+    .unwrap();
+    let ledger_path = scene.project.join(".fgos/cache/work-render.json");
+    fs::create_dir_all(ledger_path.parent().unwrap()).unwrap();
+    fs::write(&ledger_path, b"{not valid json").unwrap();
+
+    let mut out = door.show("p-bbbbbbbbbb").unwrap();
+    let view = door.view().unwrap();
+    backlog_host::note_unrendered(&scene.project, "p-bbbbbbbbbb", Some(&view), &mut out);
+    assert!(
+        out["renderLedgerWarning"]
+            .as_str()
+            .is_some_and(|w| w.contains("corrupt render ledger")),
+        "corrupt ledger must be reported: {out}"
+    );
+    let err = backlog_host::RenderLedger::record(
+        &scene.project,
+        &[fgos_supervision::land::RenderedBlob {
+            target: "p-bbbbbbbbbb".into(),
+            path: "plans/backlog/p-bbbbbbbbbb-row.md".into(),
+            sha: "0".repeat(40),
+            text: "x".into(),
+            version: "v1".into(),
+            position: 1,
+        }],
+    )
+    .unwrap_err();
+    assert!(err.contains("corrupt render ledger"), "{err}");
+    assert_eq!(fs::read_to_string(&ledger_path).unwrap(), "{not valid json");
+}

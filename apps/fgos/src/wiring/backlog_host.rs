@@ -238,12 +238,16 @@ impl RenderLedger {
         main.join(".fgos").join("cache")
     }
 
-    /// The ledger of the main checkout `main`; a missing or unreadable one is empty.
-    pub fn read(main: &Path) -> Self {
-        std::fs::read(Self::dir(main).join(LEDGER_NAME))
-            .ok()
-            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-            .unwrap_or_default()
+    /// The ledger of the main checkout `main`; a missing one is empty, while an unreadable or corrupt
+    /// one returns an error so `asked` and `discussion_asked` are never overwritten.
+    pub fn read(main: &Path) -> Result<Self, String> {
+        let path = Self::dir(main).join(LEDGER_NAME);
+        match std::fs::read(&path) {
+            Ok(bytes) => serde_json::from_slice(&bytes)
+                .map_err(|e| format!("{}: corrupt render ledger: {e}", path.display())),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
+            Err(e) => Err(format!("{}: {e}", path.display())),
+        }
     }
 
     pub fn save(&self, main: &Path) -> Result<(), String> {
@@ -260,7 +264,7 @@ impl RenderLedger {
         if rendered.is_empty() {
             return Ok(());
         }
-        let mut ledger = Self::read(main);
+        let mut ledger = Self::read(main)?;
         for blob in rendered {
             ledger.renders.insert(
                 blob.target.clone(),
@@ -281,7 +285,13 @@ impl RenderLedger {
 /// hand edit no land has loaded yet): the file's sha is reported as `unrenderedSha` beside its path. Nothing is
 /// imported here: only a land loads a file's edits into the store.
 pub fn note_unrendered(root: &Path, id: &str, view: Option<&View>, out: &mut Value) {
-    let ledger = RenderLedger::read(&main_root(root));
+    let ledger = match RenderLedger::read(&main_root(root)) {
+        Ok(ledger) => ledger,
+        Err(why) => {
+            out["renderLedgerWarning"] = serde_json::json!(why);
+            return;
+        }
+    };
     let recorded = ledger.renders.get(id).map(|r| r.sha.as_str());
     for dir in ["plans/backlog", "plans/backlog-archive"] {
         let Ok(listing) = std::fs::read_dir(root.join(dir)) else {

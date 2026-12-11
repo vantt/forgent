@@ -22,6 +22,7 @@ use fgos_git::{
     CommitRequest, GitDriver, HeadFact, Ignored, Inspect, RemoteGrant, RepoHandle, ResolveRepo,
     ResultCode, Submodules, Untracked,
 };
+use fgos_identity::shared::LogDoor;
 use fgos_run_supervisor::route::{CatchUpRefusal, PublishRefusal, WritePublisher};
 use fgos_supervision::land::{
     catch_up, land, BacklogIndexFn, BacklogPort, Checkpoint, CheckpointFile, CheckpointPort,
@@ -650,12 +651,100 @@ pub fn publish_within(
 
 // ---- the portfolio checkpoint ----------------------------------------------------------------------------------
 
-/// The caller the checkpoint's store writes are attributed to: the commit's writer.
-fn checkpoint_caller(writer: &str) -> ResolvedCaller {
+/// Whether a registered Identity session is an agent (an agent CLI or worker attempt, or a session holding a
+/// head/lead/work role or head/cli-session identifiers), as opposed to a person's shell session.
+fn listed_is_agent(listed: &fgos_identity::directory::Listed) -> bool {
+    if fgos_identity::resolve::AGENT_CLI_COMMS.contains(&listed.cli.as_str())
+        || listed.cli == "worker"
+    {
+        return true;
+    }
+    if listed.cli == "shell" {
+        return false;
+    }
+    listed
+        .ids
+        .as_ref()
+        .is_some_and(|ids| ids.head.is_some() || ids.cli_session.is_some())
+        || listed
+            .roles
+            .iter()
+            .any(|r| r.starts_with("head:") || r.starts_with("lead:") || r.starts_with("work:"))
+        || listed
+            .id
+            .split_once('/')
+            .is_some_and(|(_, local)| fgos_identity::attempt::is_attempt_writer_id(local))
+}
+
+/// The caller the checkpoint's store writes are attributed to: the commit's writer resolved through the
+/// Identity door (`handle`, `roles`, `machine`, `is_agent`), never the landing process's own identity.
+fn checkpoint_caller(main: &Path, writer: &str) -> ResolvedCaller {
+    let (state_root, _) = fgos_holder_lock::state_root();
+    let machine_info = fgos_identity::machine_info(&state_root).ok();
+    let machine_id = machine_info
+        .as_ref()
+        .map(|m| m.id.clone())
+        .unwrap_or_default();
+    let shared = super::identity_log::StoreLogDoor
+        .open(main, "checkpoint")
+        .ok()
+        .flatten()
+        .and_then(|log| fgos_identity::shared::read_view(&state_root, main, log.as_ref()).ok());
+    let resolve = |query: &str| {
+        fgos_identity::directory::resolve(
+            &state_root,
+            query,
+            &fgos_process::facts::judge_here,
+            shared.as_ref(),
+            &fgos_identity::directory::NoTerminal,
+        )
+    };
+    let listed = resolve(writer).ok().or_else(|| {
+        (!writer.contains('/') && !machine_id.is_empty())
+            .then(|| resolve(&format!("{machine_id}/{writer}")).ok())
+            .flatten()
+    });
+    if let Some(listed) = listed {
+        let machine = listed
+            .id
+            .split_once('/')
+            .map(|(m, _)| m.to_owned())
+            .unwrap_or(machine_id);
+        return ResolvedCaller(CallerInfo {
+            handle: listed.handle.clone(),
+            roles: listed.roles.clone(),
+            machine,
+            is_agent: listed_is_agent(&listed),
+        });
+    }
+    // An unregistered bare-PID writer (e.g. a person running `fgos land` from a plain shell without
+    // registering a session): judge that writer's own PID in the process tree, never this process's PID.
+    if let Ok(pid) = writer.parse::<u32>() {
+        let tree = fgos_identity::os_process_tree();
+        let agent = fgos_identity::resolve::agent_in_ancestry(tree.as_ref(), Some(pid));
+        let is_agent = agent.is_some();
+        let handle = machine_info
+            .as_ref()
+            .zip(fgos_identity::current::os_pid_facts(pid))
+            .map(|(m, facts)| {
+                let local = fgos_identity::session::Local {
+                    id: fgos_identity::session::pid_local_id(&facts, pid),
+                    cli: agent.unwrap_or("shell"),
+                };
+                fgos_identity::session::handle(&local, &m.handle)
+            })
+            .unwrap_or_else(|| writer.to_owned());
+        return ResolvedCaller(CallerInfo {
+            handle,
+            roles: Vec::new(),
+            machine: machine_id,
+            is_agent,
+        });
+    }
     ResolvedCaller(CallerInfo {
         handle: writer.to_owned(),
         roles: Vec::new(),
-        machine: String::new(),
+        machine: machine_id,
         is_agent: true,
     })
 }
@@ -768,18 +857,57 @@ fn discussion_id(dir: &str) -> Option<String> {
     (ds == "ds" && !id.is_empty()).then(|| format!("ds-{id}"))
 }
 
-/// The repo path of an artifact's file, found under `root`.
-fn artifact_path(root: &Path, address: &str) -> Option<String> {
-    if let Some(dir) = address.strip_prefix("plan:") {
-        return Some(format!("plans/{dir}/plan.md"));
+fn read_file_if_present(path: &Path, display: &str) -> Result<Option<String>, CheckpointRefusal> {
+    match std::fs::read_to_string(path) {
+        Ok(text) => Ok(Some(text)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(checkpoint_refusal(
+            "land-checkpoint-unreadable",
+            format!("{display}: {e}"),
+        )),
     }
-    let id = address.strip_prefix("discussion:")?;
-    std::fs::read_dir(root.join("plans/discussions"))
-        .ok()?
-        .filter_map(|e| e.ok())
+}
+
+fn read_dir_if_present(
+    path: &Path,
+    display: &str,
+) -> Result<Option<Vec<std::fs::DirEntry>>, CheckpointRefusal> {
+    let listing = match std::fs::read_dir(path) {
+        Ok(listing) => listing,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => {
+            return Err(checkpoint_refusal(
+                "land-checkpoint-unreadable",
+                format!("{display}: {e}"),
+            ))
+        }
+    };
+    let mut entries = Vec::new();
+    for entry in listing {
+        entries.push(entry.map_err(|e| {
+            checkpoint_refusal("land-checkpoint-unreadable", format!("{display}: {e}"))
+        })?);
+    }
+    Ok(Some(entries))
+}
+
+/// The repo path of an artifact's file, found under `root`.
+fn artifact_path(root: &Path, address: &str) -> Result<Option<String>, CheckpointRefusal> {
+    if let Some(dir) = address.strip_prefix("plan:") {
+        return Ok(Some(format!("plans/{dir}/plan.md")));
+    }
+    let Some(id) = address.strip_prefix("discussion:") else {
+        return Ok(None);
+    };
+    let Some(entries) = read_dir_if_present(&root.join("plans/discussions"), "plans/discussions")?
+    else {
+        return Ok(None);
+    };
+    Ok(entries
+        .into_iter()
         .map(|e| e.file_name().to_string_lossy().into_owned())
         .find(|name| discussion_id(name).as_deref() == Some(id))
-        .map(|name| format!("plans/discussions/{name}/DISCUSSION.md"))
+        .map(|name| format!("plans/discussions/{name}/DISCUSSION.md")))
 }
 
 /// The version a render is stamped with: the target's last accepted event, and for a plan each phase's too.
@@ -831,18 +959,27 @@ fn parse_discussion_q(reference: &str) -> Option<(&str, usize)> {
     Some((topic, n))
 }
 
-fn store_discussion_ordinals(main: &Path) -> std::collections::BTreeMap<String, usize> {
+fn store_discussion_ordinals(
+    main: &Path,
+) -> Result<std::collections::BTreeMap<String, usize>, CheckpointRefusal> {
     let mut ordinals = std::collections::BTreeMap::new();
-    let Ok(Some(log)) = super::identity_log::StoreLogDoor.open_store(
-        main,
-        "questions-reader",
-        fgos_questions::record::STREAM,
-    ) else {
-        return ordinals;
+    let Some(log) = super::identity_log::StoreLogDoor
+        .open_store(main, "questions-reader", fgos_questions::record::STREAM)
+        .map_err(|e| {
+            checkpoint_refusal(
+                "land-question-store-unreadable",
+                format!("{}: {}", e.reason, e.detail),
+            )
+        })?
+    else {
+        return Ok(ordinals);
     };
-    let Ok((envelopes, _)) = log.envelopes() else {
-        return ordinals;
-    };
+    let (envelopes, _) = log.envelopes().map_err(|e| {
+        checkpoint_refusal(
+            "land-question-store-unreadable",
+            format!("{}: {}", e.reason, e.detail),
+        )
+    })?;
     let events: Vec<_> = envelopes
         .into_iter()
         .map(|e| fgos_questions::store::LoggedEvent {
@@ -859,7 +996,7 @@ fn store_discussion_ordinals(main: &Path) -> std::collections::BTreeMap<String, 
                 .or_insert(n);
         }
     }
-    ordinals
+    Ok(ordinals)
 }
 
 /// The ref an owner question about a file of this land is filed under: the land's own plan or discussion, in a form
@@ -903,6 +1040,11 @@ enum Deferred {
     },
     Close {
         id: String,
+    },
+    SetStatus {
+        id: String,
+        status: Option<String>,
+        status_c: Option<String>,
     },
     Ask {
         key: String,
@@ -973,9 +1115,10 @@ pub fn checkpoint_load(
     env: &CheckpointEnv<'_>,
     request: &CheckpointRequest<'_>,
 ) -> Result<Checkpoint, CheckpointRefusal> {
-    let ledger = RenderLedger::read(env.main);
+    let ledger = RenderLedger::read(env.main)
+        .map_err(|detail| checkpoint_refusal("land-render-ledger-unreadable", detail))?;
     let base_events = env.door.log.read_since(0).map_err(|e| from_record(&e))?;
-    let caller = checkpoint_caller(request.writer);
+    let caller = checkpoint_caller(env.main, request.writer);
     let overlay = OverlayLog::new(env.door.log, &base_events);
     let door = door_with(env.door, &caller, &overlay);
     let events = base_events;
@@ -986,30 +1129,69 @@ pub fn checkpoint_load(
         ..TransitionCtx::default()
     };
     let mut deferred: Vec<Deferred> = Vec::new();
+    let base_cache: std::cell::RefCell<std::collections::BTreeMap<String, Option<String>>> =
+        Default::default();
+    let base_cached = |path: &str| -> Result<Option<String>, CheckpointRefusal> {
+        if let Some(hit) = base_cache.borrow().get(path) {
+            return Ok(hit.clone());
+        }
+        let value = (request.base)(path)?;
+        base_cache
+            .borrow_mut()
+            .insert(path.to_owned(), value.clone());
+        Ok(value)
+    };
 
     // 1. Reverse load: every portfolio file this land commits (plus any store-known portfolio file on the target
-    // tip when unledgered or changed) that differs from its last render.
+    // tip whose worktree file is absent from our ledger or differs from its recorded sha) that differs from its
+    // last render. Unchanged ledgered files skip `request.base` completely.
     let mut candidates: Vec<(String, String)> = Vec::new();
     let mut seen_paths: std::collections::BTreeSet<String> = Default::default();
     for path in request.committing {
         if !seen_paths.insert(path.clone()) {
             continue;
         }
-        if let Ok(text) = std::fs::read_to_string(request.root.join(path)) {
+        if let Some(text) = read_file_if_present(&request.root.join(path), path)? {
             candidates.push((path.clone(), text));
         }
     }
-    let mut tip_candidates: Vec<String> = Vec::new();
+    let mut item_dir_files: Vec<(String, String)> = Vec::new();
     if !view.items.is_empty() {
         for dir in ITEM_DIRS {
-            if let Ok(listing) = std::fs::read_dir(request.root.join(dir)) {
-                for entry in listing.filter_map(|e| e.ok()) {
-                    let path = format!("{dir}{}", entry.file_name().to_string_lossy());
-                    if path.ends_with(".md") && !seen_paths.contains(&path) {
-                        tip_candidates.push(path);
-                    }
+            let Some(listing) = read_dir_if_present(&request.root.join(dir), dir)? else {
+                continue;
+            };
+            for entry in listing {
+                let path = format!("{dir}{}", entry.file_name().to_string_lossy());
+                if !path.ends_with(".md") {
+                    continue;
+                }
+                if let Some(text) = read_file_if_present(&entry.path(), &path)? {
+                    item_dir_files.push((path, text));
                 }
             }
+        }
+    }
+    for (path, worktree_text) in &item_dir_files {
+        if seen_paths.contains(path) {
+            continue;
+        }
+        let Some((target, scope)) = target_of(path, worktree_text) else {
+            continue;
+        };
+        if scope == Scope::Item && !view.items.contains_key(&target) {
+            continue;
+        }
+        if ledger
+            .renders
+            .get(&target)
+            .is_some_and(|last| last.path == *path && last.sha == blob_sha(worktree_text))
+        {
+            continue;
+        }
+        seen_paths.insert(path.clone());
+        if let Some(tip_text) = base_cached(path)? {
+            candidates.push((path.clone(), tip_text));
         }
     }
     let mut known_artifacts: std::collections::BTreeSet<String> = Default::default();
@@ -1020,17 +1202,23 @@ pub fn checkpoint_load(
         }
     }
     for address in known_artifacts {
-        if let Some(path) = artifact_path(request.root, &address) {
-            if !seen_paths.contains(&path) {
-                tip_candidates.push(path);
-            }
-        }
-    }
-    for path in tip_candidates {
-        if !seen_paths.insert(path.clone()) {
+        let Some(path) = artifact_path(request.root, &address)? else {
+            continue;
+        };
+        if seen_paths.contains(&path) {
             continue;
         }
-        if let Some(tip_text) = (request.base)(&path)? {
+        if let Some(worktree_text) = read_file_if_present(&request.root.join(&path), &path)? {
+            if ledger
+                .renders
+                .get(&address)
+                .is_some_and(|last| last.path == path && last.sha == blob_sha(&worktree_text))
+            {
+                continue;
+            }
+        }
+        seen_paths.insert(path.clone());
+        if let Some(tip_text) = base_cached(&path)? {
             candidates.push((path, tip_text));
         }
     }
@@ -1063,7 +1251,7 @@ pub fn checkpoint_load(
                 )
             }
             None => {
-                let Some(tip_text) = (request.base)(&path)? else {
+                let Some(tip_text) = base_cached(&path)? else {
                     continue;
                 };
                 let store_render = match scope {
@@ -1093,16 +1281,44 @@ pub fn checkpoint_load(
                 (store_render, since, Some(tip_fields))
             }
         };
-        let changes = diff(scope, &last_text, &text)
-            .map_err(|e| checkpoint_refusal("invalid-field", format!("{path}: {}", e.0)))?;
-        let classified = classify(&view, door.registry, &target, &changes, &since, &ctx)
+        let changes: Vec<Change> = diff(scope, &last_text, &text)
+            .map_err(|e| checkpoint_refusal("invalid-field", format!("{path}: {}", e.0)))?
+            .into_iter()
+            .filter(|c| {
+                !(scope == Scope::Item
+                    && c.field == "status"
+                    && c.now.as_ref().and_then(Field::text) == Some("done")
+                    && request.closing.contains(&target))
+            })
+            .collect();
+        let after_last_stage = if scope == Scope::Item {
+            view.items.get(&target).is_some_and(|item| {
+                door.registry.domain(&item.domain).is_some_and(|spec| {
+                    let workflow = spec
+                        .workflows
+                        .get(&item.work_type)
+                        .unwrap_or(&spec.default_workflow);
+                    item.stage
+                        .as_deref()
+                        .is_some_and(|s| fgos_work_item::model::stage::is_last_stage(workflow, s))
+                })
+            })
+        } else {
+            false
+        };
+        let target_ctx = TransitionCtx {
+            after_last_stage,
+            ..ctx
+        };
+        let classified = classify(&view, door.registry, &target, &changes, &since, &target_ctx)
             .map_err(|e| from_record(&e))?;
         let mut unrendered_tip_fields: std::collections::BTreeSet<String> = Default::default();
         if let Some(tip_fields) = tip_fields {
-            // Without a ledger entry, a tip field that still holds an earlier stored value (not yet rendered onto the
-            // tip) is an unrendered store write, not a hand edit, unless the file in this commit changed it away from
-            // the tip. Keep its `BothSides` verdict so `with_reverted` restores the store's value before `door.import`,
-            // and suppress only the owner question.
+            // Intended empty-ledger limit: when this machine has no render ledger entry for `target` (e.g. a
+            // second clone or cleared cache), a tip field holding an earlier stored value (not yet rendered onto
+            // the tip) cannot be distinguished from an intentional hand revert to that same earlier value. It is
+            // treated as an unrendered store write so the store wins (via `BothSides` + `with_reverted`) without
+            // filing a false owner question; once a ledger exists, or via `fgos backlog set`, reverts are explicit.
             if classified.iter().any(|c| c.verdict == Verdict::BothSides) {
                 let snapshots = prior_field_snapshots(&events, &target, scope);
                 for c in &classified {
@@ -1149,7 +1365,11 @@ pub fn checkpoint_load(
         ));
     }
     // A both-sides field is asked about once (after the publish): under the land's own plan or discussion ref.
-    let store_ordinals = store_discussion_ordinals(env.main);
+    let store_ordinals = if questions.is_empty() {
+        std::collections::BTreeMap::new()
+    } else {
+        store_discussion_ordinals(env.main)?
+    };
     let mut in_this_load: std::collections::BTreeMap<String, usize> = Default::default();
     let mut next_discussion_ordinal = |dir: &str| -> usize {
         let store_max = store_ordinals
@@ -1193,10 +1413,43 @@ pub fn checkpoint_load(
                         .unwrap_or_default()
         };
         if *scope == Scope::Item {
-            if classified.iter().any(|c| imported(&c)) {
+            let status_import = classified
+                .iter()
+                .find(|c| imported(&c) && c.change.field == "status")
+                .and_then(|c| {
+                    c.change
+                        .now
+                        .as_ref()
+                        .and_then(Field::text)
+                        .map(str::to_owned)
+                });
+            let status_c_import = if status_import.is_some() {
+                classified
+                    .iter()
+                    .find(|c| imported(&c) && c.change.field == "statusC")
+                    .and_then(|c| {
+                        c.change
+                            .now
+                            .as_ref()
+                            .and_then(Field::text)
+                            .map(str::to_owned)
+                    })
+            } else {
+                None
+            };
+            let has_non_status_import = classified.iter().any(|c| {
+                imported(&c)
+                    && c.change.field != "status"
+                    && !(status_import.is_some() && c.change.field == "statusC")
+            });
+            if has_non_status_import {
                 let held: Vec<&Change> = classified
                     .iter()
-                    .filter(|c| c.verdict != Verdict::Import)
+                    .filter(|c| {
+                        c.verdict != Verdict::Import
+                            || c.change.field == "status"
+                            || (status_import.is_some() && c.change.field == "statusC")
+                    })
                     .map(|c| &c.change)
                     .collect();
                 let now = with_reverted(text, &held);
@@ -1206,6 +1459,23 @@ pub fn checkpoint_load(
                     target: target.clone(),
                     was: last_text.clone(),
                     now,
+                });
+            }
+            if status_import.is_some() {
+                door.set(
+                    target,
+                    &SetItem {
+                        status: status_import.clone(),
+                        status_c: status_c_import.clone(),
+                        ..SetItem::default()
+                    },
+                    &WriteOpts::default(),
+                )
+                .map_err(|e| from_record(&e))?;
+                deferred.push(Deferred::SetStatus {
+                    id: target.clone(),
+                    status: status_import,
+                    status_c: status_c_import,
                 });
             }
             continue;
@@ -1273,41 +1543,29 @@ pub fn checkpoint_load(
 
     let mut item_files: std::collections::BTreeMap<String, (String, String)> = Default::default();
     if !view.items.is_empty() {
-        for dir in ITEM_DIRS {
-            let Ok(listing) = std::fs::read_dir(request.root.join(dir)) else {
-                continue;
-            };
-            for entry in listing.filter_map(|e| e.ok()) {
-                let path = format!("{dir}{}", entry.file_name().to_string_lossy());
-                if !path.ends_with(".md") {
-                    continue;
-                }
-                if let Ok(text) = std::fs::read_to_string(entry.path()) {
-                    if let Some(id) = item_id_of(&text) {
-                        item_files.insert(id, (path, text));
-                    }
-                }
+        for (path, text) in item_dir_files {
+            if let Some(id) = item_id_of(&text) {
+                item_files.insert(id, (path, text));
             }
         }
         // A pending file is the row's text only until a land has committed it: once the checkout holds the item, that
         // file (the landed one) is what the store renders over, never the older pending bytes. `backlog add` writes
         // prose-only pending files without frontmatter, so fall back to matching the file's `<id>-<slug>.md` name.
         for file in request.pending {
-            if let Ok(text) = String::from_utf8(file.bytes.clone()) {
-                let id = item_id_of(&text).or_else(|| {
-                    let name = portfolio::backlog_item_name(&file.path)?;
-                    view.items
-                        .keys()
-                        .find(|id| {
-                            name == format!("{id}.md") || name.starts_with(&format!("{id}-"))
-                        })
-                        .cloned()
-                });
-                if let Some(id) = id {
-                    item_files
-                        .entry(id)
-                        .or_insert_with(|| (file.path.clone(), text));
-                }
+            let text = String::from_utf8(file.bytes.clone()).map_err(|e| {
+                checkpoint_refusal("invalid-field", format!("{}: not UTF-8: {e}", file.path))
+            })?;
+            let id = item_id_of(&text).or_else(|| {
+                let name = portfolio::backlog_item_name(&file.path)?;
+                view.items
+                    .keys()
+                    .find(|id| name == format!("{id}.md") || name.starts_with(&format!("{id}-")))
+                    .cloned()
+            });
+            if let Some(id) = id {
+                item_files
+                    .entry(id)
+                    .or_insert_with(|| (file.path.clone(), text));
             }
         }
     }
@@ -1328,7 +1586,7 @@ pub fn checkpoint_load(
             .is_some_and(|l| l.version == version && l.sha == blob_sha(&out.text));
         let commits_diff = || -> Result<bool, CheckpointRefusal> {
             Ok(request.committing.iter().any(|p| p == path)
-                && (request.base)(path)?.as_deref() != Some(out.text.as_str()))
+                && base_cached(path)?.as_deref() != Some(out.text.as_str()))
         };
         if out.text != *text || pending_row || commits_diff()? {
             put(&mut files, path, Some(out.text.clone().into_bytes()));
@@ -1360,7 +1618,7 @@ pub fn checkpoint_load(
             let from = format!("plans/backlog/{name}");
             if request.committing.iter().any(|p| p == &from)
                 && !request.root.join(&from).exists()
-                && (request.base)(&from)?.is_some()
+                && base_cached(&from)?.is_some()
             {
                 put(&mut files, &from, None);
             }
@@ -1376,10 +1634,10 @@ pub fn checkpoint_load(
     }
     for address in addresses {
         let version = version_of(&view, &address);
-        let Some(path) = artifact_path(request.root, &address) else {
+        let Some(path) = artifact_path(request.root, &address)? else {
             continue;
         };
-        let Ok(text) = std::fs::read_to_string(request.root.join(&path)) else {
+        let Some(text) = read_file_if_present(&request.root.join(&path), &path)? else {
             continue;
         };
         let out = render_artifact(&view, &address, &text).map_err(|e| from_record(&e))?;
@@ -1389,7 +1647,7 @@ pub fn checkpoint_load(
             .is_some_and(|l| l.version == version && l.sha == blob_sha(&out));
         let commits_diff = || -> Result<bool, CheckpointRefusal> {
             Ok(request.committing.iter().any(|p| p == &path)
-                && (request.base)(&path)?.as_deref() != Some(out.as_str()))
+                && base_cached(&path)?.as_deref() != Some(out.as_str()))
         };
         if out != text || commits_diff()? {
             put(&mut files, &path, Some(out.clone().into_bytes()));
@@ -1426,7 +1684,7 @@ pub fn checkpoint_settle(
     settlement: &Settlement<'_>,
 ) -> Result<(), String> {
     let mut problems = Vec::new();
-    let caller = checkpoint_caller(settlement.writer);
+    let caller = checkpoint_caller(env.main, settlement.writer);
     let door = door_with(env.door, &caller, env.door.log);
     for raw in settlement.after_publish {
         let write: Deferred = match serde_json::from_str(raw) {
@@ -1456,12 +1714,28 @@ pub fn checkpoint_settle(
                 )
                 .map(|_| ())
                 .map_err(|e| format!("close {id}: {}", super::backlog_door::refusal_text(&e))),
+            Deferred::SetStatus {
+                id,
+                status,
+                status_c,
+            } => door
+                .set(
+                    &id,
+                    &SetItem {
+                        status,
+                        status_c,
+                        ..SetItem::default()
+                    },
+                    &WriteOpts::default(),
+                )
+                .map(|_| ())
+                .map_err(|e| format!("set {id}: {}", super::backlog_door::refusal_text(&e))),
             Deferred::Ask { key, question } => {
                 let reference = question.reference.clone();
                 (env.ask)(&question)
                     .map_err(|why| format!("question `{}`: {why}", question.headline))
                     .and_then(|()| {
-                        let mut ledger = RenderLedger::read(env.main);
+                        let mut ledger = RenderLedger::read(env.main)?;
                         ledger.asked.insert(key);
                         if let Some((dir, n)) = parse_discussion_q(&reference) {
                             let entry = ledger.discussion_asked.entry(dir.to_owned()).or_insert(0);
@@ -1509,7 +1783,7 @@ pub fn with_backlog_port<'a, T>(
             row_invalid: false,
         }
     })?;
-    let caller = checkpoint_caller(writer);
+    let caller = checkpoint_caller(main, writer);
     let registry = super::backlog_door::CompiledRegistry {
         root: main.to_path_buf(),
     };

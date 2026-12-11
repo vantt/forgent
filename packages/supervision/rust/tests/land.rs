@@ -5175,10 +5175,17 @@ mod checkpoint {
             Some("render record not written")
         );
 
-        // A branch land settles once after publishing too.
+        // A branch land settles once while still holding the merge slot, and releases it after.
         f.topic("topic-slot", &[("note.txt", "hi\n")]);
         let branch_settled = Settled::default();
+        let branch_slot_held = RefCell::new(false);
         let branch_settle = |s: &Settlement<'_>| {
+            let busy = f
+                .env
+                .driver
+                .acquire_merge_slot(&f.env.repo, &trunk_ref, 0)
+                .is_err();
+            *branch_slot_held.borrow_mut() = busy;
             branch_settled.borrow_mut().push((
                 s.writer.to_owned(),
                 s.files.to_vec(),
@@ -5204,7 +5211,17 @@ mod checkpoint {
             &branch_port,
         )
         .unwrap();
+        assert!(
+            *branch_slot_held.borrow(),
+            "branch land must settle before releasing the merge slot"
+        );
         assert_eq!(branch_settled.borrow().len(), 1, "branch land settled once");
+        let after = f
+            .env
+            .driver
+            .acquire_merge_slot(&f.env.repo, &trunk_ref, 0)
+            .expect("branch land releases merge slot once settle finishes");
+        drop(after);
     }
 
     #[test]
