@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "34089a86902f2fbf01dc4fc955f167dd55fa2f43e204d2dc805d69575484c80b",
+  "payloadDigest": "67296f5fdbf9050935a86ec48bb71983ea2ecbd6621dc8b17b7974a82b90d81a",
   "files": {
     ".githooks/pre-commit": "be61bc40ee70777bce0137d1d9e9ee922226e652d3352930463329b37b6c45ed",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -148,6 +148,7 @@
     "apps/fgos/tests/authority_check.rs": "91a975dbbf163e84b6964bb6f7e35f63e4bb3d5e15a2279939da24b5e5cb4662",
     "apps/fgos/tests/backlog_add.rs": "384a1ccc008809e9bd3a694fd6e15fa5e99ae3a1394ccabff535a9f479a00698",
     "apps/fgos/tests/backlog_door.rs": "3e92579b11bab965e953f3bd7cd33d1f7cb3524b4359ebf382b575460662c84f",
+    "apps/fgos/tests/backlog_door_schema.rs": "64fde56c6441c91e35be6f4291a149aebbe2a4bab1d18ad9e4f1d1d1cb72abf0",
     "apps/fgos/tests/cli_tests.rs": "69be09c06e9267f4d034060c2dcc7e216534ab8f2f486ac240d278b9501df831",
     "apps/fgos/tests/context_engine.rs": "276d53887f6889fb35c28b9802742fd039cdfbefaeac96aa3ed0501d575246bd",
     "apps/fgos/tests/doc_locate.rs": "96f6b44203e68a196cddac862580f335317265d316b111625c9736e8dbdeacc1",
