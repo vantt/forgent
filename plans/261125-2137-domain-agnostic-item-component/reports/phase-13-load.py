@@ -4,7 +4,13 @@
 Run from the main checkout of forgent, from a shell whose identity may call `fgos backlog import|set|claim|add`
 (heads hold only `add` until phase 11 lands its grant row):
 
-    python3 plans/261125-2137-domain-agnostic-item-component/reports/phase-13-load.py
+    python3 plans/261125-2137-domain-agnostic-item-component/reports/phase-13-load.py rows
+    python3 plans/261125-2137-domain-agnostic-item-component/reports/phase-13-load.py artifacts
+
+`rows` runs steps 1, 4 and 5 (backlog rows only); `artifacts` runs steps 2 and 3 (plan and discussion facts and
+claims). Run `artifacts` only on a release whose land reverse load ignores claim fields a land did not change
+(branch domain-agnostic-item-component/p09b): before it, a plan the record knows without a claim makes every
+branch land carrying a plans/ path refuse claim-not-held.
 
 Steps, in order:
   1. import every plans/backlog/*.md row file;
@@ -127,22 +133,39 @@ def triage():
 
 
 def main():
+    part = sys.argv[1] if len(sys.argv) > 1 else ""
+    if part not in ("rows", "artifacts"):
+        print("usage: phase-13-load.py rows|artifacts", file=sys.stderr)
+        return 2
     done = done_keys()
     results = []
+    others = []
 
     def step(key, argv, stdin=None):
         if key in done:
             return
         results.append(call(key, argv, stdin))
 
-    # 1. row files
-    backlog = os.path.join(ROOT, "plans", "backlog")
-    for name in sorted(os.listdir(backlog)):
-        if name.endswith(".md"):
-            step("import:" + name, ["backlog", "import", os.path.join("plans", "backlog", name)])
+    if part == "rows":
+        rows(step, results)
+    else:
+        artifacts(step, others)
 
+    # summary
+    counts = {}
+    for r in results:
+        k = (r["key"].split(":")[0], "ok" if r.get("ok") else r.get("code"))
+        counts[k] = counts.get(k, 0) + 1
+    for (kind, outcome), n in sorted(counts.items(), key=lambda x: (x[0][0], str(x[0][1]))):
+        print("%-10s %-40s %d" % (kind, outcome, n))
+    for addr, holder, host in others:
+        print("claim on its own machine: %s holder=%s host=%s" % (addr, holder, host))
+    print("log:", LOG)
+    return 0 if all(r.get("ok") for r in results) else 1
+
+
+def artifacts(step, others):
     # 2 and 3. plans and discussions
-    others = []
     plans_dir = os.path.join(ROOT, "plans")
     for name in sorted(os.listdir(plans_dir)):
         path = os.path.join(plans_dir, name, "plan.md")
@@ -178,6 +201,14 @@ def main():
             else:
                 others.append(("discussion:" + ds, fm.get("planner"), fm.get("host")))
 
+
+def rows(step, results):
+    # 1. row files
+    backlog = os.path.join(ROOT, "plans", "backlog")
+    for name in sorted(os.listdir(backlog)):
+        if name.endswith(".md"):
+            step("import:" + name, ["backlog", "import", os.path.join("plans", "backlog", name)])
+
     # 4. frozen items
     with open(os.path.join(PLAN, "reports", "frozen-work-open.json"), encoding="utf-8") as f:
         frozen = json.load(f)
@@ -209,18 +240,6 @@ def main():
         else:
             step("verdict:" + tsk, ["backlog", "set", pid, "--status", "parked",
                                     "--reason", "frozen Work item, triage: %s" % verdict])
-
-    # summary
-    counts = {}
-    for r in results:
-        k = (r["key"].split(":")[0], "ok" if r.get("ok") else r.get("code"))
-        counts[k] = counts.get(k, 0) + 1
-    for (kind, outcome), n in sorted(counts.items(), key=lambda x: (x[0][0], str(x[0][1]))):
-        print("%-10s %-40s %d" % (kind, outcome, n))
-    for addr, holder, host in others:
-        print("claim on its own machine: %s holder=%s host=%s" % (addr, holder, host))
-    print("log:", LOG)
-    return 0 if all(r.get("ok") for r in results) else 1
 
 
 if __name__ == "__main__":
