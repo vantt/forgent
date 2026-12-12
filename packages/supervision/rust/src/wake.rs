@@ -162,6 +162,26 @@ pub trait Admission {
     }
 }
 
+/// Admits `plan` as `role` through the record: the plan must still be `ready` there (`admission-plan-stale`
+/// otherwise), the claim `plan:<dir>` is taken at `base` (refusals keep the door's text, `held-other-machine:<host>`
+/// or `held-claimed:<role>`), and only then `running` is written. No file is written and nothing is committed; a
+/// refusal means the caller starts no session.
+pub fn admit_on_record(
+    record: &dyn crate::portfolio::ArtifactRecord,
+    plan: &Plan,
+    role: &str,
+    base: &str,
+) -> Result<(), AdmitRefusal> {
+    let address = format!("plan:{}", plan.dir);
+    let facts = record.artifacts()?.remove(&address).unwrap_or_default();
+    if facts.status.as_deref() != Some("ready") {
+        return Err("admission-plan-stale".into());
+    }
+    record.claim(&address, role, Some(base))?;
+    record.set_status(&address, "running")?;
+    Ok(())
+}
+
 /// The last start attempt and the consecutive failures since the last success.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct WakeState {

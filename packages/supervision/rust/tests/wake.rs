@@ -1531,3 +1531,87 @@ fn unreadable_admission_config_refuses_instead_of_falling_back_to_a_cap() {
     );
     assert_eq!(f.events.borrow().len(), 1);
 }
+
+/// A fake work-item record for admission: one plan's status and a scripted claim answer.
+struct AdmissionRecord {
+    status: &'static str,
+    claim_answer: Result<(), &'static str>,
+    log: RefCell<Vec<String>>,
+}
+
+impl fgos_supervision::portfolio::ArtifactRecord for AdmissionRecord {
+    fn artifacts(
+        &self,
+    ) -> Result<std::collections::BTreeMap<String, fgos_supervision::portfolio::ArtifactFacts>, String>
+    {
+        let facts = fgos_supervision::portfolio::ArtifactFacts {
+            status: Some(self.status.to_owned()),
+            ..Default::default()
+        };
+        Ok([("plan:ready-plan".to_owned(), facts)].into())
+    }
+    fn item_status(&self, _: &str) -> Result<Option<String>, String> {
+        Ok(None)
+    }
+    fn claim(&self, address: &str, holder: &str, base: Option<&str>) -> Result<(), String> {
+        self.log
+            .borrow_mut()
+            .push(format!("claim {address} {holder} {}", base.unwrap_or("-")));
+        self.claim_answer.map_err(str::to_owned)
+    }
+    fn set_status(&self, address: &str, status: &str) -> Result<(), String> {
+        self.log.borrow_mut().push(format!("set {address} {status}"));
+        Ok(())
+    }
+}
+
+fn plan_file_says_draft() -> Plan {
+    let mut plan = running("ready-plan", None);
+    plan.status = "draft".into();
+    plan
+}
+
+#[test]
+fn admission_reads_ready_from_the_record() {
+    // The file says draft and the record says ready: the plan is admitted, claimed at the trunk tip, then running.
+    let record = AdmissionRecord {
+        status: "ready",
+        claim_answer: Ok(()),
+        log: RefCell::default(),
+    };
+    fgos_supervision::wake::admit_on_record(&record, &plan_file_says_draft(), "head:lead-a", "tip1")
+        .unwrap();
+    assert_eq!(
+        *record.log.borrow(),
+        [
+            "claim plan:ready-plan head:lead-a tip1",
+            "set plan:ready-plan running"
+        ]
+    );
+    // A plan the record no longer holds as ready is stale, whatever the file says.
+    let stale = AdmissionRecord {
+        status: "running",
+        claim_answer: Ok(()),
+        log: RefCell::default(),
+    };
+    let refused =
+        fgos_supervision::wake::admit_on_record(&stale, &plan_file_says_draft(), "head:lead-a", "tip1")
+            .unwrap_err();
+    assert_eq!(refused.code, "admission-plan-stale");
+    assert!(stale.log.borrow().is_empty());
+}
+
+#[test]
+fn admission_starts_nothing_without_the_claim() {
+    // A claim refused held-other-machine writes no running status; the wake starts no session on an Err.
+    let record = AdmissionRecord {
+        status: "ready",
+        claim_answer: Err("held-other-machine:m2"),
+        log: RefCell::default(),
+    };
+    let refused =
+        fgos_supervision::wake::admit_on_record(&record, &plan_file_says_draft(), "head:lead-a", "tip1")
+            .unwrap_err();
+    assert_eq!(refused.code, "held-other-machine:m2");
+    assert_eq!(*record.log.borrow(), ["claim plan:ready-plan head:lead-a tip1"]);
+}
