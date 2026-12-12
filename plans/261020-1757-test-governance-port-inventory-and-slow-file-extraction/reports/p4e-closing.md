@@ -65,7 +65,7 @@ Files outside the top 20 that grew in the merged run are the load-sensitive ones
 4. [core] No new red against the branch point: met for this plan's own change. Every red in a changed file, or in a file of the changed fixture, passes alone; the rest are load or trunk reds listed below. The host step `fgos release check --worktree` itself is left to the land machine, because it needs a lead head session.
 5. [core] Baseline rewritten from the closing full run with `wallSeconds`: done.
 6. [debt-ok] `closing-block` below 120 s CPU: met at the branch point and alone (about 65 s in profile terms after 4b), not in the merged full run (319 s under load). The remainder is named debt.
-7. [debt-ok] DQ1 (b) asked: `q-ytrch7mqcy`.
+7. [debt-ok] DQ1 (b) asked: `q-ytrch7mqcy`. Owner answered A on 2026-12-12: no pairwise generator; speed comes from the product-cost rows (`p-eiwz6yypdg`, `fgctl init` cost, `p-5ltd7wkj7v`, one release per suite run).
 
 ## Named debt
 

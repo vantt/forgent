@@ -117,7 +117,7 @@ Parallel by area (4b–4d, disjoint footprints, one worktree each), then 4e merg
 
 ### Owner questions
 
-- `q-ytrch7mqcy` (2026-12-12): DQ1 (b), build the pairwise test generator or not; closing wall 489 s. Recommendation A (no generator; the remaining cost is product cost). Default if unanswered: A. The plan is done either way.
+- `q-ytrch7mqcy` (2026-12-12): DQ1 (b), build the pairwise test generator or not; closing wall 489 s. Recommendation A (no generator; the remaining cost is product cost). Default if unanswered: A. The plan is done either way. **Owner answered A (2026-12-12):** no pairwise generator; the suite gets faster through the existing product-cost rows (`p-eiwz6yypdg`, `fgctl init` cost, `p-5ltd7wkj7v`, one release per suite run).
 
 ### Close (2026-12-12)
 
