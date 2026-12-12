@@ -2730,6 +2730,10 @@ mod integration {
                 fs::write(scene.project.join(plan), "---\nstatus: ready\n---\n\n# Demo 2\n").unwrap();
                 publish_within(&scene.project, plan, ROLE, "att-own", 30_000).unwrap();
                 let machine = fgos_identity::machine::read(&scene.state).unwrap();
+                let caller = AddCaller {
+                    machine: machine.clone(),
+                    ..scene.caller()
+                };
                 let door = |sub: &str, address: &str, holder: Option<&str>, status: Option<&str>| {
                     let call = DoorCall {
                         sub: sub.into(),
@@ -2738,7 +2742,7 @@ mod integration {
                         status: status.map(str::to_owned),
                         ..Default::default()
                     };
-                    backlog_host::run_call(&scene.project, RepoScene::shipped, &call, &scene.caller()).unwrap();
+                    backlog_host::run_call(&scene.project, RepoScene::shipped, &call, &caller).unwrap();
                 };
                 // Admission is the door's claim then its status write: nothing is committed or pushed.
                 let tip_before = scene.remote_tip();
