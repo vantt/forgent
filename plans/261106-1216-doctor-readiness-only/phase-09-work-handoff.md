@@ -1,81 +1,47 @@
 ---
 phase: 09
-title: "WORK hand-off: Work data drift and Workflow case bindings leave doctor through WORK's doors; HARDEN adds the two pointer rows after"
+title: "Hand-offs to the Rust conversion: workflow-case-bindings to S6b (T6), the five Work rows and the work-incidents pointer to S7 (T7)"
 status: pending
-depends_on: [07]
-parallel: "WORK's part runs on WORK's schedule (foundation first, Work later); HARDEN's pointer part waits for WORK's doors"
-owning_lane: "WORK (rows, doors, normal-path repair); HARDEN (two pointer rows, board record)"
-effort: "HARDEN ~0.5d; WORK estimates its own part"
-net_size: "HARDEN: Node +20 / Rust 0 / tests +10; WORK: its own budget, target ≤ 0"
+depends_on: []
+parallel: "with P11"
+owning_lane: "HARDEN (plan record only)"
+effort: "0.1d"
+net_size: "0 / 0 / 0 (docs)"
 ---
 
-# Phase 09 — WORK hand-off and Work pointer
+# Phase 09 — Hand-offs to S6b and S7 (re-scoped 2026-12-12)
 
 ## Context
 
-Decision 65: "each lane's rows are handed to it on the board"; Work fixes are batched later (foundation first). These rows are WORK's; this phase records exactly what WORK receives and what HARDEN does after. Code read on `fd476d709`:
+The 11-06 version handed the Work rows to a WORK lane, which would open read verbs and delete the rows. That lane no longer receives work. The rows are now `bridge:S7` in `packages/distribution/contracts/doctor-registry.v1.json`, and program step S7 ports every bridged row into Rust. S7 runs as phase 5 (T7 Work) of `plans/261124-1026-harden-next-round/`, which is a draft gated by the decision 78 council (keep, shrink or delete Work).
 
-| Row | Body | Registration | Cost (audit) | Today's door |
-|---|---|---|---|---|
-| `work-classification-vocabulary` | `src/setup/registrations.mjs:1806-1832` | `:1833-1838` | 506 ms | none |
-| `work-step-vocabulary` | `:1854-1878` | `:1879-1884` | – (live failing: tsk-5db on retired step `clarify`) | none |
-| `work-recorded-conflicts` | `:1888-1901` | `:1902-1907` | – | `fgos show <id>` per item |
-| `root-drift` | `:1723-1773` | `:1928-1933` | 479 ms | none |
-| `leaf-notify-drift` | `:1774-1805` | `:1934-1939` | 242 ms | none |
-| `delivered-not-on-trunk` | `:1957-1991` | `:1992-1997` | 4 465 ms | none |
-| `workflow-case-bindings` (+fix) | `src/setup/workflow-case-checks.mjs:69-97`, fix `:99-124` | `registrations.mjs:5506-5511` | 1 619 ms | repair only in `doctor --fix` (`repairCaseBindings` is called only from `src/setup`; `src/workflow/case-bindings.mjs:181`) |
-| `workflow-case-binding-sentinel` | `workflow-case-checks.mjs:59-67` | `registrations.mjs:5501-5505` | 1 ms | readiness: **stays**; the sentinel is also written on the normal path (`src/workflow/case-bindings.mjs:83,95`, `case-admission-port.mjs:211`) |
+The Workflow half is done on main:
+- `fixWorkflowCaseBindings` writes only the sentinel (`src/setup/workflow-case-checks.mjs`).
+- `fgos workflow status` returns `bindingsJudgment` (`src/workflow/case-verbs.mjs:175`).
+- One thing is left: the `workflow-case-bindings` row still fails on a problem instead of warning as a pointer. Its body is Node (`checkWorkflowCaseBindings`, `bridge:S6b`, about 25 ms). Program step S6b ports and deletes that body, so the pointer form goes to S6b as an input instead of being edited here (owner, 2026-12-12, option A; L10).
 
-Existing Work read verbs WORK may extend instead of adding one: `fgos stale` (`bin/fgos.mjs:2391`), `fgos conflicts` (`:2449`), `fgos show`, `fgos workflow status`.
+Work rows on `f0d7f5bb91` (Node bodies in `src/setup/registrations.mjs`). All five pass on fg-server today.
+
+| Row | Line | Cost 12-12 (ms) | Judgment to keep |
+|---|---|---|---|
+| `work-classification-vocabulary` | `:806` | 1247–1448 | an open item's risk/kind is outside its domain's vocabulary |
+| `work-step-vocabulary` | `:851` | 1–2 | an open item sits on a step its domain no longer registers |
+| `work-recorded-conflicts` | `:873` | 1 | recorded cross-machine conflicts (warns only) |
+| `root-drift` | `:879` | 697–1876 | an `fgw/<root>` branch is ahead of its target |
+| `delivered-not-on-trunk` | `:945` | 6–26 | a handed-over item's content is not on trunk (two causes, two remedies) |
+
+`leaf-notify-drift` was retired in `1abeaaf77a` and needs nothing.
 
 ## Requirements
 
-**WORK (hand-off; WORK plans and lands it):**
-1. Each of the six Work rows' judgments is answered by one Work read verb (WORK chooses; extending an existing verb preferred, RUL104), with its tests moved, never copied.
-2. `workflow-case-bindings`: the check becomes a read section of a Workflow verb (e.g. `fgos workflow status`), and the repair runs on the Workflow normal path (case admission or advance under the case's `advance` lock, as `fixWorkflowCaseBindings` does at `workflow-case-checks.mjs:105-121`) **before** the fix leaves `doctor --fix`; the sentinel-only repair stays a readiness fix (split `fixWorkflowCaseBindings`: sentinel part stays registered, settle/rebuild part moves).
-3. WORK deletes the six rows and the bindings row/fix from doctor in the same change as its doors (L10), updating `checks.test.mjs`, the registry contract inventory and `CHANGELOG.md`.
-4. WORK's door names are posted on the board so HARDEN can write the pointers.
-
-**HARDEN:**
-5. Same turn this plan is accepted: copy rows 1–4 to WORK on the board (one line, with this phase file linked) and to the WORK row of the program board (owner decision 8).
-6. After WORK's change lands: add `work-incidents` (Work) and keep `workflow-case-bindings` as the Workflow pointer (id kept, pointer form), both by the plan's pointer rule (warn, no fix, cost cap), naming WORK's verbs. If WORK's verbs can give a count cheaply (≤ 250 ms), print N; else "run `<verb>`".
-7. P10 re-measures doctor time after this lands (target ≤ 12 s together with T5's seat-row cut).
-
-## Files
-
-**HARDEN create/modify:** `src/setup/registrations.mjs` (two pointer registrations), the pointer bodies in the modules WORK leaves (`src/setup/workflow-case-checks.mjs` or a Work module), `test/setup/checks.test.mjs`, registry contract, `CHANGELOG.md`.
-
-**WORK:** its own plan; files listed above under Context.
-
-**Delete (WORK):** the six Work row bodies and registrations; the settle/rebuild part of `fixWorkflowCaseBindings`.
-
-**Tests to retire (WORK):** each row's doctor cases → the Work/Workflow verb's test that now owns the judgment (named in WORK's report).
-
-## Net size
-
-HARDEN: two pointers +20 Node, +10 tests. WORK: rows −250 Node out of `src/setup`, verbs + normal-path repair +≤ 200 (target net ≤ 0).
+1. Add one bullet to "Inputs" of `plans/261124-1026-harden-next-round/phase-03-layer-t6-workflow.md`. It names this phase file and says: when S6b ports `workflow-case-bindings` into Rust, the row becomes `pointer: true` in `doctor-registry.v1.json`. It warns "N binding problem(s); run `fgos workflow status <case>`" instead of failing, costs ≤ 250 ms, and keeps only the sentinel fix under its id. Its owning test asserts the warning. The pointer table in `setup-doctor-registry.md` section 3 gains the row.
+2. Add one bullet to "Inputs" of `plans/261124-1026-harden-next-round/phase-05-layer-t7-work.md`. It names this phase file and says: when S7 ports or removes the five rows, each judgment above is answered by a Work read verb (preferably an existing one, such as `fgos stale`, `fgos conflicts` or `fgos show`; RUL104). Doctor keeps one `work-incidents` pointer row (`pointer: true`, warns, cost ≤ 250 ms, names the verb). If decision 78 deletes Work, the rows and the pointer go with it.
+3. Nothing in code.
 
 ## Validation
 
-- WORK: its gate; `fgos doctor` on fg-server2 without the seven rows; the Work verbs answer the moved judgments (incl. tsk-5db's retired step); a crashed binding is settled by the Workflow normal path without `doctor --fix`.
-- HARDEN: FR `test/setup/checks.test.mjs test/setup/workflow-case-checks.test.mjs test/setup/registrations.test.mjs`; pointer cost; doctor time.
-
-## Risks
-
-| Risk | L × I | Mitigation |
-|---|---|---|
-| WORK's batch lands late; doctor stays ~19 s meanwhile | H × L | Expected (foundation first); P10 records the gap and the ≤ 12 s target as pending on the board |
-| Binding repair leaves `--fix` before the normal path repairs | L × H | Requirement 2 ordering; WORK's change is one landing (L10) |
-| HARDEN writes pointers to verbs WORK later renames | L × L | Pointers are written after WORK lands, from the board line |
-
-## Rollback
-
-WORK reverts its own merge (doctor rows and fix come back). HARDEN's pointer commit reverts alone. No on-disk format change from HARDEN.
+`grep -n "doctor-readiness-only/phase-09" plans/261124-1026-harden-next-round/phase-03-layer-t6-workflow.md plans/261124-1026-harden-next-round/phase-05-layer-t7-work.md` prints one line per file.
 
 ## Done when
 
-Board lines written (HARDEN, at acceptance); WORK's change landed; two pointer rows landed; doctor re-measured.
-
-## Lead brief essentials
-
-HARDEN never edits Work/Workflow modules beyond the pointer bodies. All plan.md lead rules apply to HARDEN's part.
+Both input lines are landed on main.

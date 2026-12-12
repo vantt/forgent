@@ -1,9 +1,10 @@
 ---
 title: "HARDEN: doctor answers readiness only"
 description: "Owner decision 65 (1a 2b 3a) on the doctor audit: fgOS-repo rows move to npm test/release check, live incidents move to each component's own read-and-recover door with one read-only pointer row each, Git gets `fgos git status|recover`, dead and duplicate rows go, the three defects found in passing are fixed; ten phases, net size below zero, self-landing on fg-server2."
-status: running
+status: draft
 priority: P1
-effort: ~6.5d lead time, serial (P01 0.5d; P02 0.5d; P03 1d; P04 1d; P05 1d; P06 0.5d; P07 1d; P08 0.5d; P09 0.5d HARDEN part; P10 0.5d)
+effort: "left after the 2026-12-12 revision: ~2d (P09 0.1d; P11 1–1.5d; P12 0.25d; P13 0.25d); P01-P08 and P10 landed by 2026-11-09"
+base: f0d7f5bb9169c658bc3e45f2a6a0a1a43f1c071c
 branch: main (plan only; each phase runs on its own track branch `harden/doctor-pNN-<slug>` in its own linked worktree from origin/main)
 tags: [harden, doctor, setup, git, event-store, holder-lock, run-supervisor, terminal-control, knowledge, tests]
 blockedBy: []
@@ -14,6 +15,43 @@ created: 2026-11-06
 # HARDEN: doctor answers readiness only
 
 Main `fd476d709` (2026-11-06 12:16 Asia/Saigon, fg-server2). Every `file:line` below was re-read on this commit. Inputs: the [audit](../reports/audit-261106-1202-doctor-roles.md) (every row §1, missing doors §2, target shape §3, risks §5) and owner decision 65 in the [HARDEN plan](../261021-1118-harden-low-layers-bottom-up/plan.md) (`^65\. `). This plan reopens no decision; one gap is asked as UQ-1.
+
+## Revision 2026-12-12: the plan checked against main `f0d7f5bb91`
+
+The goal does not change: doctor answers readiness only, incidents are read and repaired through each component's own door with one read-only pointer row, doctor in a non-fgOS repo writes nothing, and doctor is fast enough to run on every install (≤ 20 s, then ≤ 12 s). Phases 01–08 and 10 landed by 2026-11-09. Since then main moved a lot, so every open item was re-checked against the code and a fresh measurement. The sections below this one (Goal through UQ-1) are the record of the 11-06 plan; their `file:line` references are to `fd476d709` and no longer hold for the open work.
+
+**What changed under the plan.**
+
+1. **Doctor now runs in the Rust host.** `packages/distribution/contracts/doctor-registry.v1.json` is the one source of row ids, order, descriptions, owners and `pointer: true`. Rows owned `rust:<component>` are judged in `apps/fgos/src/wiring/doctor/*.rs`. Rows owned `bridge:<step>` are still judged by their Node body through `doctor-bridge.v1.json` until program step S6b or S7 ports them. `src/setup/registrations.mjs` has shrunk to 1079 lines and holds only the bridged rows.
+2. **The Workflow half of P09 is done.** `fixWorkflowCaseBindings` repairs only the sentinel (`src/setup/workflow-case-checks.mjs`), and `fgos workflow status` returns `bindingsJudgment` (`src/workflow/case-verbs.mjs:175`). One thing is left: the `workflow-case-bindings` row still fails on a problem instead of warning as a pointer.
+3. **The Work half of P09 has a new owner.** `leaf-notify-drift` was retired (`1abeaaf77a`). The other five Work rows (`work-classification-vocabulary`, `work-step-vocabulary`, `work-recorded-conflicts`, `root-drift`, `delivered-not-on-trunk`) are `bridge:S7`. Porting them is an exit item of program step S7, which is phase 5 (T7 Work) of `plans/261124-1026-harden-next-round/` (draft). That step is gated by the decision 78 council: keep, shrink or delete Work. The WORK-lane hand-off written in 11-06 therefore no longer has a receiver. All five rows pass today, and `delivered-not-on-trunk` has fallen from 4.5–8.8 s to 6 ms.
+4. **T5 is done** (`plans/261106-0950-harden-t5-execution-core`, status done), and it did not make the "seat-row cut" that the ≤ 12 s target counted on. `seat-binding-dry-bind` (1.0–1.2 s) and `blind-steps-use-proven-pools` (1.5–1.7 s) are still bridged (`bridge:S6b`).
+5. **T5 left `provider-capacity-state` failing on an incident.** On fg-server it fails on a quota quarantine and on a manually cleared token, and its message sends the reader to `fgos dispatch inspect --provider-capacity`. That is an incident row that fails, which is exactly what decision 65 2b removes. The 11-06 plan left this row to T5 ("Dispatch's pointer is T5's call"), and T5 closed without deciding it.
+6. **Doctor has slowed down again.** Measured 2026-12-12 10:32 on the main checkout, using the plain `fgos doctor --json </dev/null` of the activated release, at load 1.0–1.2 (quiet machine): 32.5 s, 24.9 s and 44.0 s, median 32.5 s. The P10 close measured 19.9 s at load 5–6. Rows still run one after another (the sum of `elapsedMs` equals the wall time). The rows are 126 (109 at close); the new ones came from other plans (the expanded config group, timers, `models-served-by-cli`, `doc-locate-*`, `session-*`, `supervisor-events-unhandled`, `observe-write-health` and others). Medians of the three runs, in ms:
+
+   | Row | Owner | ms (3 runs) |
+   |---|---|---|
+   | `event-store-machine-id` (pays for the Event Store status read that `event-store-incidents` then reuses at 0 ms) | rust:event-store | 8252, 4864, 5408 |
+   | `models-served-by-cli` (spawns each agent CLI to list its models) | rust:execution | 4656, 3604, 5365 |
+   | `main-checkout-hook-wired` | rust:git | 2452, 2274, 2305 |
+   | `event-store-open-root` | rust:event-store | 2275, 2291, 2367 |
+   | `git-repository-config` | rust:git | 2282, 2280, 2251 |
+   | `blind-steps-use-proven-pools`, `seat-binding-dry-bind` | bridge:S6b | about 2.7 s together |
+   | `work-classification-vocabulary`, `root-drift` | bridge:S7 | 1.2–1.4 s and 0.7–1.9 s |
+   | pointers `supervisor-events-unhandled`, `mailbox-hook`, `terminal-allocations` | rust | 571–1085; 627–7171; 120–7039 |
+
+   Rust rows carry about 22 s of the 27 s median sum, and bridged rows about 5.3 s. The pointer cap of 250 ms each and 1 s in total (frame item 4) is broken by three pointers, two of which spiked to 7 s in one run.
+7. **Non-fgOS repo: met by a different mechanism.** In a scratch `git init` repo, the `fgos` shim refuses within 15 ms ("no .fgos/installation found … run 'fgctl init'"), and no `.fgos` is left behind. Doctor no longer reaches such a repo at all.
+8. **Still holding.** `fgos git status|recover` are host routes. No message under `src/` or `apps/fgos/src/` names `doctor --fix` for Land recovery. The only incident fixes left are `credential-copies-retained` and `confinement-orphaned-resources-reaped`, both kept by T5 with their owner (criterion 3 allows them). UQ-1 stays option (a): `active-release-matches-checkout` is a Rust row in `packaging.rs`.
+
+**Decided within the frame (reported, not asked).**
+
+- **P09 becomes a hand-off record to S7.** This plan no longer waits for Work. The five Work rows cost about 2–3 s, so the time target does not depend on them. The requirement that each Work judgment be answered by a Work read verb, with one `work-incidents` pointer row, goes into the T7 phase inputs. If the decision 78 council deletes or shrinks Work, the rows go with it.
+- **New P11 wins the time back in the Rust rows**, where the cost now sits. A new P12 turns `provider-capacity-state` (a Rust row) from an incident row that fails into a pointer that warns. A new P13 re-measures, classifies every row added since 11-09 as readiness or pointer, and closes.
+- **This plan does not wait for the Rust conversion (owner, 2026-12-12, option A).** P11 and P12 touch only rows that are already Rust, so S6b and S7 will not redo them, and waiting would keep doctor at 25–44 s on every install for weeks. The one open item on a bridged Node row, the pointer form of `workflow-case-bindings` (`bridge:S6b`, about 25 ms), goes to S6b as a written input (P09). Editing its Node body now would edit code that S6b deletes (L10).
+- **The ≤ 12 s target becomes `debt-ok`.** P11 can reach ≤ 20 s without touching bridged rows. Getting below 12 s also needs the bridged seat rows and the Work rows ported or cut (S6b, S7), and those are other plans' work. If P11 lands without reaching it, the remainder is named debt, and the backlog row names S6b/S7.
+- **The row-count criterion (≤ 112) is replaced by a classification criterion.** The count met its target at close (109). The 17 rows added since then came through other plans' doctor gate. What must hold is that each of them is readiness or a pointer, not that the count stays down.
+- **The landing rules follow the standing law**: the closing gate is `fgos release check --worktree <path>`, and the land door merges. The 11-06 "self-landing on fg-server2" window and its hand-run gate commands are history.
 
 ## Goal
 
@@ -68,7 +106,10 @@ Main `fd476d709` (2026-11-06 12:16 Asia/Saigon, fg-server2). Every `file:line` b
 | 06 | [Git doctor cut and pointer](phase-06-git-doctor-cut.md) **landed 11-08** | HARDEN (OPC) | 04 landed and activated, 05 | — | −95 / 0 / −60 |
 | 07 | [Component pointer rows](phase-07-component-pointer-rows.md) **landed 11-08** | HARDEN (ES, OPC, MAIL) | 06 | — | −40 / 0 / −20 (measured −63 / 0 / −5) |
 | 08 | [Packaged definitions: release tier to tests](phase-08-packaged-definitions-split.md) **landed 11-09 `35c281e73`** | HARDEN (TEST) | 07 | — | −150 / 0 / −50 (measured −247 / 0 / −22) |
-| 09 | [WORK hand-off and Work pointer](phase-09-work-handoff.md) **open: WORK's six Work rows and the `work-incidents` pointer; the Workflow half landed in the Workflow layer** | WORK (rows, doors); HARDEN (board record, pointers) | 07; pointers: WORK's doors landed | WORK's part on its own schedule | HARDEN +20 / 0 / +10 |
+| 09 | [Hand-offs to S6b and S7](phase-09-work-handoff.md) **re-scoped 12-12: the pointer form of `workflow-case-bindings` goes to S6b (T6), the five Work rows and the `work-incidents` pointer go to S7 (T7), both as written inputs; doc-only here** | HARDEN (plan record) | — | 11 | 0 / 0 / 0 |
+| 11 | [Doctor time back under 20 s](phase-11-doctor-time-rust-rows.md) **new 12-12** | HARDEN (ES, OPC, execution owners) | — | 09 | ≤ 0 / ≤ +80 / ≤ +40 |
+| 12 | [`provider-capacity-state` to a pointer](phase-12-incident-rows-to-pointers.md) **new 12-12** | HARDEN | 11 | — | ≤ +10 / ≤ +20 / ≤ +20 |
+| 13 | [Re-measure, classify new rows, close](phase-13-remeasure-and-close.md) **new 12-12** | HARDEN (DOC) | 09, 11, 12 | — | 0 / 0 / 0 |
 | 10 | [Docs gate, measure, close](phase-10-docs-gate-measure-close.md) **landed 11-09; close report [lead-261109-0855](../reports/lead-261109-0855-doctor-p10-docs-gate-measure-close.md)** | HARDEN (DOC) | 01–08 | — | 0 / 0 / 0 |
 
 ```
@@ -107,7 +148,18 @@ Rebase-only (never a reason to serialize; regenerate or re-apply on rebase): `CH
 | other area specs | the phase whose behaviour the line states |
 | `docs/architecture-manifest.json` rows | the phase that adds, moves or deletes the `src/` or `scripts/` file |
 
-## Acceptance criteria
+## Acceptance criteria (revised 2026-12-12; these hold for phases 09–13)
+
+1. [core][live-proof: lead] Median of 3 runs of `/usr/bin/time -f %e fgos doctor --json </dev/null` on the activated release, in the main checkout of the measuring machine, at load ≤ 2 (as measured on 12-12): ≤ 20 s. The 12-12 baseline is 32.5 s. Each row's `elapsedMs` is quoted in the P13 report.
+2. [debt-ok] The same measure is ≤ 12 s. Whatever is missing is named debt, assigned to S6b (seat rows) or S7 (Work rows).
+3. [core] Every pointer row (`pointer: true` in `doctor-registry.v1.json`) costs ≤ 250 ms in each of the 3 runs, and all pointers together cost ≤ 1 s. The exception is `mailbox-hook`, whose verdict may fail (decision 65 exception) and which is capped at ≤ 1 s. A pointer that cannot meet its cap prints "run `<verb>`" without N.
+4. [core] `provider-capacity-state` is `pointer: true`: it warns instead of failing on a quarantine, names `fgos dispatch inspect --provider-capacity`, and registers no incident fix. Its owning test asserts this. (`workflow-case-bindings` is the only row still failing on an incident; it is handed to S6b under criterion 8.)
+5. [core] Every row added since `f87c02e287` (the P10 close) is listed in the P13 report as readiness or pointer. A row that is neither is either moved in P13 to its test or verb, or recorded as a backlog row with its owner.
+6. [core] In a scratch Git repo with no fgOS setup, `fgos doctor --json` writes nothing (no `.fgos/` afterwards) and exits within 1 s.
+7. [core] `fgos release check --worktree <path>` shows no new red against the branch point for each phase. Every retired test names its new owner.
+8. [core] The two hand-off inputs (P09) are written in the "Inputs" of `plans/261124-1026-harden-next-round/phase-03-layer-t6-workflow.md` (S6b: `workflow-case-bindings` ports as a pointer that warns and names `fgos workflow status`) and of `phase-05-layer-t7-work.md` (S7: the five Work row ids, the judgments each must keep, and the `work-incidents` pointer).
+
+## Acceptance criteria of the 11-06 plan (record; 1–9 were met or superseded at the P10 close and the 12-12 revision)
 
 1. `fgos doctor --json` on fg-server2 main checkout, median of 3 runs of the activated release (`/usr/bin/time -f %e`), ≤ 20 s after P08; ≤ 12 s once P09 (WORK) and T5's seat-row cut have landed (re-measured then, recorded on the board).
 2. In a scratch Git repo with no fgOS setup, `fgos doctor --json` leaves no `.fgos/` (`find <repo> -name .fgos` empty), starts no `events` child (`fgos` process count before = after), wall time ≤ 4.5 s.
@@ -169,6 +221,22 @@ Revert the phase's merge commit on `main`, re-activate the previous release on b
 | RT-8 | Other projects that adopted the doc registry or the indexes lose the `doctor --fix` refresh | Low | Their verbs regenerate (`fgos doc-registry`, `fgos docs-index`, `fgos decision-index`); CHANGELOG line |
 | RT-9 | `fgos init` recovery runs before `doctor --fix` prepares Git driver directories on a damaged machine | Low | Recovery is fail-safe (warning), and the `git-incidents` pointer in the final `doctor` names `fgos git recover` |
 | RT-10 | Orphan attempt sockets lose their only remover | Med | P07 moves removal into `sweepAttempts` in the same commit that drops it from the fix |
+
+## Unattended run (phases 09–13)
+
+### Host steps
+| step | argv | executor |
+|---|---|---|
+| closing gate on the plan's own change | fgos release check --worktree <path> | lead |
+
+### Cleanup
+Standing rule.
+
+### Beyond the rule
+None. Turning `provider-capacity-state` from a failing row into a pointer that warns relaxes what `doctor --strict` and the `fgctl` tail treat as a failure. Decision 65 2b already approved that for every incident row, so it is not a new trust boundary. The plan stays `draft` until the owner moves it to `ready`.
+
+### Split
+P09 (doc only) and P11 (Rust rows) run in parallel. P12 follows P11 because both edit `apps/fgos/src/wiring/doctor/execution.rs` and the registry JSON. P13 closes. Each phase is one revertable commit.
 
 ## Unresolved questions
 
