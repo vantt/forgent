@@ -218,10 +218,21 @@ pub fn artifact_fields(view: &View, address: &str) -> Fields {
 /// stays. A value the file already carries is left as written; a fact the view does not hold leaves its line
 /// alone. `unknown-item` for an address that is neither a plan nor a discussion.
 pub fn render_artifact(view: &View, address: &str, text: &str) -> Result<String, Refusal> {
+    render_artifact_keeping(view, address, text, false)
+}
+
+/// [`render_artifact`], optionally keeping the claim lines of a file whose claim the record never held
+/// (`keep_unowned_claims`): the record does not own those facts yet, so their lines are not stale.
+pub fn render_artifact_keeping(
+    view: &View,
+    address: &str,
+    text: &str,
+    keep_unowned_claims: bool,
+) -> Result<String, Refusal> {
     let scope =
         scope_of(address).ok_or_else(|| Refusal::new(code::UNKNOWN_ITEM).with("id", address))?;
     let wanted = artifact_fields(view, address);
-    let patched = patch_frontmatter(view, address, scope, &wanted, text);
+    let patched = patch_frontmatter(view, address, scope, &wanted, text, keep_unowned_claims);
     Ok(if scope == Scope::Plan {
         patch_phase_table(&wanted, &patched)
     } else {
@@ -237,12 +248,13 @@ fn patch_frontmatter(
     scope: Scope,
     wanted: &Fields,
     text: &str,
+    keep_unowned_claims: bool,
 ) -> String {
     let Some(parts) = split(text) else {
         return text.to_string();
     };
     // The claim facts are the view's alone once it knows the artifact: one it does not hold has no line.
-    let known = view.artifacts.contains_key(address);
+    let known = view.artifacts.contains_key(address) && !keep_unowned_claims;
     let edits: Vec<(&str, Option<&Field>)> = keys_of(scope)
         .iter()
         .filter_map(|key| match wanted.get(*key) {
