@@ -1200,7 +1200,7 @@ fn a_failed_publication_never_starts_a_lead() {
         decisions(&f),
         vec![(
             "plan:alpha".into(),
-            "admission-refused:land-gate-failed plan=plans/alpha/plan.md source=[]"
+            "admission-claim-refused:land-gate-failed plan=plans/alpha/plan.md source=[]"
                 .into()
         )]
     );
@@ -1233,7 +1233,7 @@ fn a_publication_refused_over_backlog_items_records_each_item_and_rule_after_the
         decisions(&f),
         vec![(
             "plan:alpha".into(),
-            "admission-refused:write-item-invalid \
+            "admission-claim-refused:write-item-invalid \
              item=p-aaaaaaaaaa rule=drift-done-item-plan-running item=p-bbbbbbbbbb rule=duplicate-id"
                 .into()
         )]

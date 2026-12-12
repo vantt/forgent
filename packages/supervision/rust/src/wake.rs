@@ -654,12 +654,12 @@ fn admit_ready(
                     let code = &refused.code;
                     if refused.items.is_empty() {
                         format!(
-                            "admission-refused:{code} plan=plans/{}/plan.md source=[{}]",
+                            "admission-claim-refused:{code} plan=plans/{}/plan.md source=[{}]",
                             plans[i].dir,
                             plans[i].source.join(",")
                         )
                     } else {
-                        let mut record = format!("admission-refused:{code}");
+                        let mut record = format!("admission-claim-refused:{code}");
                         for named in &refused.items {
                             record.push_str(&format!(" item={} rule={}", named.item, named.rule));
                         }
