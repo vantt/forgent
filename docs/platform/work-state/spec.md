@@ -1296,9 +1296,9 @@ coverage: partial
 
 ## 17. Lịch sử quyết định
 
-### D-ADR-PENDING-q-qkx3d2yi4g: the work item record, structured facts in the Event Store, three-layer status, goals (2026-12-12)
+### D-ADR0087: the work item record, structured facts in the Event Store, three-layer status, goals (2026-12-12)
 
-The decision number is not minted yet (owner question q-qkx3d2yi4g). The literal `D-ADR-PENDING-q-qkx3d2yi4g` stands where it goes and is replaced when the owner answers. Source: discussion `ds-3in4yb5thk-work-item-record` (D9-D36), amendment D2 of `ds-aj3jnoasai`, plan `261125-2137-domain-agnostic-item-component`.
+Source: discussion `ds-3in4yb5thk-work-item-record` (D9-D36), amendment D2 of `ds-aj3jnoasai`, plan `261125-2137-domain-agnostic-item-component`.
 
 **Decision.** This record supersedes D-ADR0082 §1 and §6 (`docs/platform/runner/decisions/h-36d872fbb0e5.md`, never edited in place) for structured facts only: a backlog item's status, stage, `workType`, links, goal, ceiling and priority keys are events behind the one `fgos backlog` door. Prose (why, done-when, discussion, design, plan body) stays file truth. By D2 it also supersedes four numbered items of D-ADR0082:
 
