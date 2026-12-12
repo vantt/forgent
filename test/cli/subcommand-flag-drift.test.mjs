@@ -466,7 +466,7 @@ const NATIVE_SOURCES = {
 };
 
 function rustSubcommands(src, constant = 'AVAILABLE_SUBCOMMANDS') {
-  const m = new RegExp(`${constant}: &\\[&str\\] = &\\[([^\\]]*)\\]`).exec(src);
+  const m = new RegExp(`${constant}: &\\[&str\\] =\\s*&\\[([^\\]]*)\\]`).exec(src);
   assert.ok(m, `${constant} not found`);
   return [...m[1].matchAll(/"([^"]+)"/g)].map((x) => x[1]);
 }
