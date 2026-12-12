@@ -10,7 +10,8 @@ import {archiveDirectory, ARCHIVE_SHA256} from '../../scripts/ort-static.mjs';
 import {devHostManifest} from '../../scripts/lib/dev-host-manifest.mjs';
 import {pathToFileURL} from 'node:url';
 import {ensureGitAddon, root} from '../helpers/git-addon.mjs';
-import {buildRustDistribution, nativeAddonLibraryName, nativeAddonComponent, computeArtifactDigest, gitCapabilitiesForHost} from '../../scripts/build-rust-distribution.mjs';
+import { buildRustDistribution } from '../../scripts/build-rust-distribution.mjs';
+import { nativeAddonLibraryName, nativeAddonComponent, computeArtifactDigest, gitCapabilitiesForHost } from '../../scripts/lib/release-artifact.mjs';
 const built = ensureGitAddon();
 
 // A verified ort archive in the machine folder `env` names, so a script's ensureOrtStatic never downloads it.
@@ -191,8 +192,8 @@ test('development host carries and loads the addon from its per-invocation manif
   try {
     const repo = path.join(temp, 'checkout');
     fs.cpSync(path.join(root, 'src'), path.join(repo, 'src'), {recursive: true});
-    // The distribution builder and the libraries it imports (its one-door census step among them).
-    for (const file of ['scripts/run-rust-dev-host.mjs', 'scripts/lib/dev-host-manifest.mjs', 'scripts/lib/git-addon-stage.mjs', 'scripts/ort-static.mjs', 'scripts/build-rust-distribution.mjs', 'scripts/git-one-door-scan.mjs', 'scripts/lib/js-source-lexer.mjs', 'scripts/lib/rust-source.mjs', 'scripts/lib/git-spawn-match.mjs', 'scripts/lib/git-dir-layout.mjs', 'Cargo.lock']) {
+    // The dev-host door and the libraries it imports.
+    for (const file of ['scripts/run-rust-dev-host.mjs', 'scripts/lib/dev-host-manifest.mjs', 'scripts/lib/git-addon-stage.mjs', 'scripts/ort-static.mjs', 'scripts/lib/release-artifact.mjs', 'Cargo.lock']) {
       fs.mkdirSync(path.dirname(path.join(repo, file)), {recursive: true});
       fs.copyFileSync(path.join(root, file), path.join(repo, file));
     }

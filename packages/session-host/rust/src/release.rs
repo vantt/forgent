@@ -16,6 +16,9 @@ use std::path::{Path, PathBuf};
 pub struct Recipe {
     pub reversible: bool,
     pub checks: Vec<Vec<String>>,
+    /// The checks run side by side, all started at once, instead of one after another; the stage still waits for
+    /// every check.
+    pub parallel_checks: bool,
     /// Commands run in the check checkout once every check passed, to put the checked tree where `apply` takes it.
     pub stage: Vec<Vec<String>>,
     pub apply: Option<Vec<String>>,
@@ -39,7 +42,7 @@ fn argv_of(value: &Value, key: &str) -> Result<Vec<String>, String> {
 }
 
 impl Recipe {
-    /// Reads the `release` subtree. Null or an absent value is the empty recipe; a key outside the six, a wrong
+    /// Reads the `release` subtree. Null or an absent value is the empty recipe; a key outside the seven, a wrong
     /// type, `reversible` without a `rollback`, or a `stage` without `reversible`, is refused with the reason.
     pub fn from_value(value: &Value) -> Result<Recipe, String> {
         let empty = Map::new();
@@ -58,6 +61,11 @@ impl Recipe {
                     recipe.reversible = value
                         .as_bool()
                         .ok_or("release.reversible must be true or false")?
+                }
+                "parallelChecks" => {
+                    recipe.parallel_checks = value
+                        .as_bool()
+                        .ok_or("release.parallelChecks must be true or false")?
                 }
                 "checks" => {
                     let list = value.as_array().ok_or("release.checks must be a list")?;
@@ -91,9 +99,10 @@ impl Recipe {
 /// provenance, ...}`): in its `value`, the first object that holds a recipe key, with a leaf given as `{value: x}`
 /// (a value with its provenance) reduced to `x`. `Null` when the answer holds no recipe key.
 pub fn release_subtree(answer: &Value) -> Value {
-    const KEYS: [&str; 6] = [
+    const KEYS: [&str; 7] = [
         "reversible",
         "checks",
+        "parallelChecks",
         "stage",
         "apply",
         "probe",
@@ -229,6 +238,20 @@ pub trait ReleasePorts: CheckoutPorts {
         dir: Option<&Path>,
         env: &[(String, String)],
     ) -> Result<i32, String>;
+    /// Runs every argv of `checks` in `dir` with `env`, all started at once, and returns each one's result in the
+    /// order given. This default runs them one after another; an adapter that can run children side by side
+    /// overrides it.
+    fn run_side_by_side(
+        &self,
+        checks: &[Vec<String>],
+        dir: &Path,
+        env: &[(String, String)],
+    ) -> Vec<Result<i32, String>> {
+        checks
+            .iter()
+            .map(|argv| self.run_with_env(argv, Some(dir), env))
+            .collect()
+    }
     /// Makes the empty directory a run's stage commands write the tree to, outside the check checkout, one per run.
     fn make_stage_dir(&self) -> Result<PathBuf, String>;
     /// Removes the directory `make_stage_dir` made. Called once the run ends, however it ended.
@@ -402,6 +425,10 @@ impl Drop for StageDirGuard<'_> {
 pub const RELEASE_RUN_ENV: &str = "FGOS_RELEASE_RUN";
 /// Names the directory a stage command writes the checked tree to.
 pub const STAGE_DIR_ENV: &str = "FGOS_RELEASE_STAGE_DIR";
+/// Names the trunk commit the last release put in place, for the checks of a run that has one on record: a check
+/// that selects by change (`scripts/test-affected.mjs`) compares the tip against it, because the tip checked out is
+/// `main` itself and a comparison with `main` always reads as no change.
+pub const RELEASE_BASE_ENV: &str = "FGOS_RELEASE_BASE";
 /// Names the source `fgctl upgrade` applies.
 pub const UPGRADE_SOURCE_ENV: &str = "FGCTL_FROM";
 
@@ -524,14 +551,19 @@ fn mark(ports: &dyn ReleasePorts, marked: &mut bool, step: &str) -> Result<(), O
 /// is reported and logged; the outcome stands.
 fn run_checks(
     ports: &dyn ReleasePorts,
-    checks: &[Vec<String>],
-    stage: &[Vec<String>],
+    recipe: &Recipe,
     stage_dir: Option<&Path>,
     tip: &str,
+    base: Option<&str>,
     keep_checkout: bool,
     kept_checkout: &mut Option<PathBuf>,
 ) -> Option<Outcome> {
-    let stage = if stage_dir.is_some() { stage } else { &[] };
+    let checks = &recipe.checks;
+    let stage: &[Vec<String>] = if stage_dir.is_some() {
+        &recipe.stage
+    } else {
+        &[]
+    };
     if checks.is_empty() && stage.is_empty() {
         return None;
     }
@@ -552,41 +584,38 @@ fn run_checks(
             )]
         })
         .unwrap_or_default();
+    let check_env: Vec<(String, String)> = base
+        .map(|base| vec![(RELEASE_BASE_ENV.to_string(), base.to_string())])
+        .unwrap_or_default();
+    // Side by side, every check runs to its end and the first red one in recipe order ends the run; its evidence is
+    // the log from the start of all of them, since their output shares the one log.
+    let together = recipe.parallel_checks && checks.len() > 1;
+    if together {
+        let from = ports.log_len();
+        let results = ports.run_side_by_side(checks, guard.path(), &check_env);
+        ended = checks
+            .iter()
+            .zip(results)
+            .find_map(|(check, ran)| check_ended(ports, check, ran, false, from));
+    }
     let commands = checks
         .iter()
+        .filter(|_| !together)
         .map(|argv| (argv, false))
         .chain(stage.iter().map(|argv| (argv, true)));
     for (check, staging) in commands {
+        if ended.is_some() {
+            break;
+        }
         let from = ports.log_len();
         let ran = if staging {
             ports.run_with_env(check, Some(guard.path()), &stage_env)
-        } else {
+        } else if check_env.is_empty() {
             ports.run(check, Some(guard.path()))
+        } else {
+            ports.run_with_env(check, Some(guard.path()), &check_env)
         };
-        match ran {
-            Ok(0) => {}
-            Ok(exit) => {
-                let (log, failing) = red_evidence(ports, from);
-                ended = Some(Outcome::ChecksFailed {
-                    argv: check.clone(),
-                    exit,
-                    log,
-                    failing,
-                });
-                break;
-            }
-            Err(why) => {
-                ended = Some(failed(
-                    if staging {
-                        "stage-not-run"
-                    } else {
-                        "check-not-run"
-                    },
-                    format!("{}: {why}", line_of(check)),
-                ));
-                break;
-            }
-        }
+        ended = check_ended(ports, check, ran, staging, from);
     }
     if let Some(why) = guard.finish() {
         let line = format!(
@@ -597,6 +626,36 @@ fn run_checks(
         ports.log(&line);
     }
     ended
+}
+
+/// How one check or stage command ended the run: `None` when it exited 0, else the outcome that ends it.
+fn check_ended(
+    ports: &dyn ReleasePorts,
+    check: &[String],
+    ran: Result<i32, String>,
+    staging: bool,
+    from: u64,
+) -> Option<Outcome> {
+    match ran {
+        Ok(0) => None,
+        Ok(exit) => {
+            let (log, failing) = red_evidence(ports, from);
+            Some(Outcome::ChecksFailed {
+                argv: check.to_vec(),
+                exit,
+                log,
+                failing,
+            })
+        }
+        Err(why) => Some(failed(
+            if staging {
+                "stage-not-run"
+            } else {
+                "check-not-run"
+            },
+            format!("{}: {why}", line_of(check)),
+        )),
+    }
 }
 
 fn steps(
@@ -616,11 +675,13 @@ fn steps(
         Ok(tip) => tip.trim().to_string(),
         Err(why) => return failed("trunk-unreadable", why),
     };
-    match ports.released_commit() {
+    let released = match ports.released_commit() {
         Ok(Some(released)) if released.trim() == tip => return Outcome::NothingNew,
-        Ok(_) => {}
+        Ok(released) => released
+            .map(|commit| commit.trim().to_string())
+            .filter(|commit| !commit.is_empty()),
         Err(why) => return failed("state-unreadable", why),
-    }
+    };
     if let Err(outcome) = land_check(ports) {
         return outcome;
     }
@@ -639,10 +700,10 @@ fn steps(
     };
     if let Some(outcome) = run_checks(
         ports,
-        &recipe.checks,
-        &recipe.stage,
+        &recipe,
         stage_dir.as_deref(),
         &tip,
+        released.as_deref(),
         keep_checkout,
         kept_checkout,
     ) {
@@ -763,6 +824,11 @@ pub trait CheckPorts: CheckoutPorts {
     fn recipe(&self) -> Result<Value, String>;
     /// Runs one argv (no shell) with `dir` as its working directory and returns its exit code.
     fn run(&self, argv: &[String], dir: &Path) -> Result<i32, String>;
+    /// Runs every argv of `checks` in `dir`, all started at once, and returns each one's result in the order given.
+    /// This default runs them one after another; an adapter that can run children side by side overrides it.
+    fn run_side_by_side(&self, checks: &[Vec<String>], dir: &Path) -> Vec<Result<i32, String>> {
+        checks.iter().map(|argv| self.run(argv, dir)).collect()
+    }
 }
 
 /// The most failing test names a red check carries.
@@ -917,12 +983,26 @@ pub fn run_checks_in(
         .make_check_checkout(&tip)
         .map_err(|why| format!("check-checkout-failed: {why}"))?;
     let guard = CheckoutGuard::new(ports, checkout.clone(), &tip, options.keep_checkout);
+    // Side by side, the checks share one log, so a red one's evidence is the log from the start of all of them.
+    let together = recipe.parallel_checks && recipe.checks.len() > 1;
+    let start = ports.log_len();
+    let mut results = if together {
+        ports
+            .run_side_by_side(&recipe.checks, guard.path())
+            .into_iter()
+            .map(Some)
+            .collect()
+    } else {
+        vec![None; recipe.checks.len()]
+    };
     let checks: Vec<CheckResult> = recipe
         .checks
         .iter()
-        .map(|argv| {
-            let from = ports.log_len();
-            let (exit, error) = match ports.run(argv, guard.path()) {
+        .zip(results.iter_mut())
+        .map(|(argv, ran)| {
+            let from = if together { start } else { ports.log_len() };
+            let ran = ran.take().unwrap_or_else(|| ports.run(argv, guard.path()));
+            let (exit, error) = match ran {
                 Ok(exit) => (Some(exit), None),
                 Err(why) => (None, Some(why)),
             };

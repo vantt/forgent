@@ -1,8 +1,8 @@
 ---
 contract: plan-v1
 title: "Speed and stability umbrella: release path, lands and head recovery in three rc milestones"
-status: ready
-priority: P1
+status: running
+priority: P0
 blockedBy:
   - 261205-1653-stabilize-unit-runs-release-and-heads
   - 261205-1653-stabilize-speed-resources-and-flaky-tests
@@ -59,12 +59,13 @@ footprint:
   - plans/backlog/p-izacbgl3ou-*.md
   - plans/backlog/p-2rrz76g6lv-*.md
   - changelog.d/261207-1719-umbrella-*.md
-base: 22069bce189d015ad61195544aa1209f76ee2906
-host: fg-server-sqs7es
+base: 551e7184736b29766e3bcd1d6869e9d4cce3c046
+host: fg-server2-jdp2bv
 source:
   - plans/discussions/ds-gkn2smvs5h-speed-stability-umbrella/DISCUSSION.md
   - p-2rrz76g6lv
 created: 2026-12-07
+lead: head:lead-forgent-261207-1719-speed-2c4b3
 ---
 
 # Speed and stability umbrella
@@ -189,16 +190,16 @@ No `declare:` row: nothing new is created.
 | 3 | [Main CI green on Linux](phase-03-ci-green.md) | - | .github/workflows/ci.yml, herdr-dashboard/Cargo.toml, herdr-dashboard/Cargo.lock, scripts/**/*.sh, packages/observe/**, plans/261207-1719-speed-stability-umbrella/reports/m0-ci.md | 1 | done |
 | 4 | [Session type on claude 2.1.337](phase-04-session-type-claude.md) | - | packages/agent-protocol/rust/src/terminal/claude.rs, packages/agent-protocol/contracts/fixtures/terminal/claude/**, packages/session-host/rust/src/pane_io.rs, packages/session-host/rust/tests/typed_wake.rs, changelog.d/261207-1719-umbrella-session-type.md | 1 | done |
 | 5 | [Read-only plan time-split report](phase-05-plan-time-split.md) | - | plans/261207-1719-speed-stability-umbrella/reports/plan-time-split.md | 1 | done |
-| 6 | [M0 close and rc1](phase-06-m0-close-rc1.md) | 1, 2, 3, 4, 5 | plans/261207-1719-speed-stability-umbrella/reports/m0-close.md | 2 | ready |
+| 6 | [M0 close and rc1](phase-06-m0-close-rc1.md) | 1, 2, 3, 4, 5 | plans/261207-1719-speed-stability-umbrella/reports/m0-close.md | 2 | done |
 | 7 | [Close-land and widened paths](phase-07-close-land-widen.md) | 6 | apps/fgos/src/wiring/portfolio.rs, apps/fgos/tests/portfolio_check.rs, apps/fgos/src/wiring/supervision.rs, apps/fgos/tests/supervision_verbs.rs, src/session-host/head-plan.mjs, test/session-host/head-plan.test.mjs, docs/platform/supervision/spec.md, plans/261207-1719-speed-stability-umbrella/reports/m1-widen-repro.md, changelog.d/261207-1719-umbrella-close-land.md | 3 | done |
 | 8 | [git recover waits for the slot](phase-08-recover-waits.md) | 6 | packages/git/rust/src/land.rs, packages/git/rust/tests/land.rs, apps/fgos/src/wiring/git_incidents.rs, changelog.d/261207-1719-umbrella-recover-wait.md | 3 | done |
 | 9 | [Skill-edit release check and config render guard](phase-09-release-check-config-guard.md) | 6 | packages/run-supervisor/rust/src/head_request.rs, packages/run-supervisor/rust/tests/head_request.rs, .fgos/config.yaml, test/config/**, changelog.d/261207-1719-umbrella-config-guard.md | 3 | done |
 | 10 | [Finished transfer chains leave the git journal](phase-10-git-journal-transfers.md) | 6 | packages/git/rust/src/wal.rs, packages/git/rust/src/incidents.rs, packages/git/rust/tests/incidents.rs, docs/platform/git/spec.md, changelog.d/261207-1719-umbrella-git-journal.md | 3 | done |
-| 11 | [M1 close and rc2](phase-11-m1-close-rc2.md) | 7, 8, 9, 10 | plans/261207-1719-speed-stability-umbrella/reports/m1-close.md | 4 | ready |
+| 11 | [M1 close and rc2](phase-11-m1-close-rc2.md) | 7, 8, 9, 10 | plans/261207-1719-speed-stability-umbrella/reports/m1-close.md | 4 | done |
 | 12 | [Orphan and ENOSPC-lost tickets settle](phase-12-orphan-tickets.md) | 11 | packages/run-supervisor/rust/src/head_request.rs, packages/run-supervisor/rust/tests/head_request.rs, changelog.d/261207-1719-umbrella-orphan-tickets.md | 5 | done |
 | 13 | [Dead-socket wakes close or are replaced](phase-13-dead-socket-wakes.md) | 11 | packages/supervision/rust/src/wake.rs, packages/supervision/rust/tests/wake.rs, changelog.d/261207-1719-umbrella-dead-socket-wakes.md | 5 | done |
 | 14 | [Doctor remaining time](phase-14-doctor-remaining-time.md) | 11 | apps/fgos/src/wiring/doctor/**, src/state/runtime-coordination.mjs, plans/261207-1719-speed-stability-umbrella/reports/m2-doctor-time.md, changelog.d/261207-1719-umbrella-doctor-time.md | 5 | done |
-| 15 | [M2 close, rc3 and plan close](phase-15-m2-close-rc3.md) | 12, 13, 14 | plans/261207-1719-speed-stability-umbrella/reports/closing.md, plans/backlog/p-724nd5ouro-*.md, plans/backlog/p-eiwz6yypdg-*.md, plans/backlog/p-nncz5kvdtl-*.md, plans/backlog/p-sr2f5prpnl-*.md, plans/backlog/p-hegep72cd2-*.md, plans/backlog/p-mqxnwwhnf4-*.md, plans/backlog/p-nr4c6h5oz2-*.md, plans/backlog/p-6rrwwlke77-*.md, plans/backlog/p-yiowsownsw-*.md, plans/backlog/p-33ekaafjer-*.md, plans/backlog/p-hp7nru5cwz-*.md, plans/backlog/p-52fegurlvx-*.md, plans/backlog/p-3rqqbow2zp-*.md, plans/backlog/p-du3gbevrs5-*.md, plans/backlog/p-b74au44z64-*.md, plans/backlog/p-izacbgl3ou-*.md, plans/backlog/p-2rrz76g6lv-*.md | 6 | ready |
+| 15 | [M2 close, rc3 and plan close](phase-15-m2-close-rc3.md) | 12, 13, 14 | plans/261207-1719-speed-stability-umbrella/reports/closing.md, plans/backlog/p-724nd5ouro-*.md, plans/backlog/p-eiwz6yypdg-*.md, plans/backlog/p-nncz5kvdtl-*.md, plans/backlog/p-sr2f5prpnl-*.md, plans/backlog/p-hegep72cd2-*.md, plans/backlog/p-mqxnwwhnf4-*.md, plans/backlog/p-nr4c6h5oz2-*.md, plans/backlog/p-6rrwwlke77-*.md, plans/backlog/p-yiowsownsw-*.md, plans/backlog/p-33ekaafjer-*.md, plans/backlog/p-hp7nru5cwz-*.md, plans/backlog/p-52fegurlvx-*.md, plans/backlog/p-3rqqbow2zp-*.md, plans/backlog/p-du3gbevrs5-*.md, plans/backlog/p-b74au44z64-*.md, plans/backlog/p-izacbgl3ou-*.md, plans/backlog/p-2rrz76g6lv-*.md | 6 | parked |
 
 Milestones: M0 = waves 1-2, M1 = waves 3-4, M2 = waves 5-6 (D2). A milestone's next wave starts only after its close
 phase recorded the rc digest, because the heads must run the fixes first.

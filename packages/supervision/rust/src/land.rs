@@ -334,6 +334,27 @@ pub struct LandOutcome {
     /// that returned to the matching release, summed, so a re-prepare's gap (slot released) is not counted.
     /// A paths land holds the slot from its take to its end.
     pub slot_held_ms: u64,
+    /// Milliseconds spent waiting for the target's merge slot, summed over the attempts: from asking for it to
+    /// holding it (a branch land's ask includes the prepare's own setup before the slot is taken).
+    pub slot_wait_ms: u64,
+    /// Milliseconds from the merge slot's release to the end of the land call: the closing work of a delivered
+    /// land (candidate and worktree removal, branch deletion, freeing earlier candidates).
+    pub tail_ms: u64,
+    /// Milliseconds each gate in `gates_run` took, in the same order.
+    pub gate_ms: Vec<u64>,
+    /// Where `tail_ms` went, in the order the steps ran; the steps are disjoint, so they sum to at most `tail_ms`.
+    pub tail_steps: Vec<TailStep>,
+    /// Entries the land journal scan of the closing step read.
+    pub journal_entries: u64,
+    /// The machine's 1-minute load average at the slot's release, in hundredths.
+    pub load_1m_centi: Option<u64>,
+}
+
+/// One timed step of the work after a land's merge slot is released.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TailStep {
+    pub name: String,
+    pub ms: u64,
 }
 
 fn open_push_warning(push_id: &str, cause: &str) -> String {
@@ -602,6 +623,8 @@ pub struct LandPorts<'a> {
     /// With the port, after a successful branch land, the land door removes the worktree that has the
     /// landed branch checked out through this function, passing the worktree path and the landed target ref.
     pub worktree_removal: Option<&'a WorktreeRemovalFn<'a>>,
+    /// The machine's 1-minute load average, read when a delivered land releases its slot. `None` reads none.
+    pub load_1m: Option<&'a dyn Fn() -> Option<f64>>,
 }
 
 /// What the composition root supplies to remove a worktree whose branch just landed.
@@ -779,25 +802,17 @@ pub fn land(
     } else {
         Vec::new()
     };
+    let lander = Lander {
+        ports,
+        config,
+        checkpoint,
+        closing: RefCell::default(),
+        regen_files,
+        hold: SlotClock::default(),
+    };
     let result = match (&command.branch, &command.paths) {
-        (Some(branch), None) => Lander {
-            ports,
-            config,
-            checkpoint,
-            closing: RefCell::default(),
-            regen_files,
-            hold: SlotClock::default(),
-        }
-        .land_branch(command, branch),
-        (None, Some(paths)) => Lander {
-            ports,
-            config,
-            checkpoint,
-            closing: RefCell::default(),
-            regen_files,
-            hold: SlotClock::default(),
-        }
-        .land_paths(command, paths),
+        (Some(branch), None) => lander.land_branch(command, branch),
+        (None, Some(paths)) => lander.land_paths(command, paths),
         _ => {
             return Err(refuse(
                 "land-request-invalid",
@@ -809,9 +824,13 @@ pub fn land(
     // earlier lands, so this land's own outcome never depends on it. Settle itself already ran under
     // the merge slot before it was released (`land_paths` before `slot` drops, and `drive` inside
     // `publish_land_with_settle` before `session.slot` drops).
-    let note = free_retained_candidates(ports);
+    let note = free_retained_candidates(ports, &lander.hold);
     result.map(|mut outcome| {
         outcome.retained_note = note;
+        outcome.tail_ms = lander.hold.since_release_millis();
+        outcome.tail_steps = lander.hold.steps.take();
+        outcome.journal_entries = lander.hold.journal_entries.get();
+        outcome.load_1m_centi = lander.hold.load_centi.get();
         outcome
     })
 }
@@ -839,15 +858,27 @@ pub fn delete_merged_branch(
 /// Frees the finished candidates earlier lands left (this writer's, or a writer proven dead), and the gate
 /// candidates a crashed or killed land left behind (their builder proven dead), best-effort. A listing that
 /// fails, a lock that is held or a chain kept comes back as the note, never as a refusal.
-fn free_retained_candidates(ports: &LandPorts<'_>) -> Option<String> {
+fn free_retained_candidates(ports: &LandPorts<'_>, clock: &SlotClock) -> Option<String> {
     let dead = |writer: &str| (ports.writer_is_dead)(writer);
     let mut parts = Vec::new();
-    match ports
+    let started = Instant::now();
+    let freed = ports
         .git
-        .free_retained_land_chains(ports.repo, ports.writer, &dead)
-    {
-        Err(cause) => parts.push(format!("freeing earlier candidates failed: {cause}")),
+        .free_retained_land_chains(ports.repo, ports.writer, &dead);
+    let chains_ms = millis_since(started);
+    match freed {
+        Err(cause) => {
+            clock.push_step("free-retained-chains", chains_ms);
+            parts.push(format!("freeing earlier candidates failed: {cause}"));
+        }
         Ok(done) => {
+            // The journal scan is part of the call just timed: report it apart and the chains by the rest.
+            clock.push_step("journal-scan", done.scan.ms);
+            clock.push_step(
+                "free-retained-chains",
+                chains_ms.saturating_sub(done.scan.ms),
+            );
+            clock.journal_entries.set(done.scan.entries);
             if !done.freed.is_empty() {
                 parts.push(format!("freed {}", done.freed.join(", ")));
             }
@@ -861,10 +892,12 @@ fn free_retained_candidates(ports: &LandPorts<'_>) -> Option<String> {
             }
         }
     }
-    match ports
-        .git
-        .free_dead_gate_candidates(ports.repo, ports.writer)
-    {
+    let gates = clock.step("free-gate-candidates", || {
+        ports
+            .git
+            .free_dead_gate_candidates(ports.repo, ports.writer)
+    });
+    match gates {
         Err(e) => parts.push(format!(
             "freeing earlier gate candidates failed: {}",
             e.cause
@@ -883,7 +916,9 @@ fn free_retained_candidates(ports: &LandPorts<'_>) -> Option<String> {
             }
         }
     }
-    free_orphaned_candidate_targets(ports.repo.trusted_main_root());
+    clock.step("free-orphaned-targets", || {
+        free_orphaned_candidate_targets(ports.repo.trusted_main_root())
+    });
     (!parts.is_empty()).then(|| parts.join("; "))
 }
 
@@ -1205,6 +1240,19 @@ struct Lander<'a> {
 struct SlotClock {
     total: Cell<Duration>,
     since: Cell<Option<Instant>>,
+    /// Time spent asking for the slot, over every attempt; a reset keeps it.
+    waited: Cell<Duration>,
+    /// When the slot was last released.
+    released: Cell<Option<Instant>>,
+    /// The machine's load average at that release, in hundredths.
+    load_centi: Cell<Option<u64>>,
+    /// The timed steps that ran after the release.
+    steps: RefCell<Vec<TailStep>>,
+    journal_entries: Cell<u64>,
+}
+
+fn millis_since(started: Instant) -> u64 {
+    u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX)
 }
 
 impl SlotClock {
@@ -1227,10 +1275,42 @@ impl SlotClock {
         if let Some(since) = self.since.take() {
             self.total.set(self.total.get() + since.elapsed());
         }
+        self.released.set(Some(Instant::now()));
+    }
+
+    fn push_step(&self, name: &str, ms: u64) {
+        self.steps.borrow_mut().push(TailStep {
+            name: name.to_owned(),
+            ms,
+        });
+    }
+
+    /// Runs `work` and records how long it took as the step `name`.
+    fn step<T>(&self, name: &str, work: impl FnOnce() -> T) -> T {
+        let started = Instant::now();
+        let done = work();
+        self.push_step(name, millis_since(started));
+        done
+    }
+
+    fn wait(&self, asked: Instant, taken: Instant) {
+        self.waited
+            .set(self.waited.get() + taken.saturating_duration_since(asked));
     }
 
     fn millis(&self) -> u64 {
         u64::try_from(self.total.get().as_millis()).unwrap_or(u64::MAX)
+    }
+
+    fn wait_millis(&self) -> u64 {
+        u64::try_from(self.waited.get().as_millis()).unwrap_or(u64::MAX)
+    }
+
+    /// Milliseconds since the slot's last release; 0 when it was never taken.
+    fn since_release_millis(&self) -> u64 {
+        self.released.get().map_or(0, |at| {
+            u64::try_from(at.elapsed().as_millis()).unwrap_or(u64::MAX)
+        })
     }
 }
 
@@ -1465,6 +1545,8 @@ fn already_in(files: &[LandFile], extra: &[LandFile]) -> bool {
 #[derive(Debug, Clone, Default)]
 struct GatesPassed {
     run: Vec<String>,
+    /// Milliseconds each gate in `run` took.
+    ms: Vec<u64>,
     reports: Vec<String>,
 }
 
@@ -1473,6 +1555,15 @@ const GATE_REPORT_PREFIX: &str = "land-report: ";
 impl Lander<'_> {
     fn id(&self) -> String {
         (self.ports.operation_id)()
+    }
+
+    /// The machine's load at the instant the slot was released, for reading a slow tail against how busy it was.
+    fn note_release_load(&self) {
+        if let Some(load) = self.ports.load_1m {
+            self.hold
+                .load_centi
+                .set(load().map(|l| (l * 100.0).round() as u64));
+        }
     }
 
     fn resolve(&self, name: &str) -> Result<Option<Oid>, LandRefusal> {
@@ -2053,6 +2144,7 @@ impl Lander<'_> {
                 .replace("{plans}", &quoted_plans)
                 .replace("{base}", &quoted_base)
                 .replace("{crates}", &quoted_crates);
+            let started = Instant::now();
             let output = self
                 .run_logged(cwd, &command, &gate.run, id, "land-gate-failed")
                 .map_err(|mut refusal| {
@@ -2071,6 +2163,9 @@ impl Lander<'_> {
                     .map(str::to_owned),
             );
             passed.run.push(gate.run.clone());
+            passed
+                .ms
+                .push(u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX));
         }
         Ok(())
     }
@@ -2141,8 +2236,12 @@ impl Lander<'_> {
             let attempt = self.branch_attempt(command, branch, &target, retries, gated.as_ref())?;
             match attempt {
                 Attempt::Landed(mut outcome) => {
-                    self.clean_landed_worktree(branch, &target, &mut outcome);
-                    self.delete_merged_branch(branch, &target, &mut outcome);
+                    self.hold.step("remove-worktree", || {
+                        self.clean_landed_worktree(branch, &target, &mut outcome)
+                    });
+                    self.hold.step("delete-branch", || {
+                        self.delete_merged_branch(branch, &target, &mut outcome)
+                    });
                     return Ok(outcome);
                 }
                 // The slot-first attempt loses nothing when another writer moves the target before it holds the
@@ -2244,6 +2343,7 @@ impl Lander<'_> {
     ) -> Result<(fgos_git::LandSession, String), LandRefusal> {
         let id = self.id();
         let request = branch_request(command, source, target, dest, files);
+        let asked = Instant::now();
         let session = self
             .ports
             .git
@@ -2268,8 +2368,9 @@ impl Lander<'_> {
                 }
                 at("prepare")(e)
             })?;
-        self.hold
-            .start(session.slot_taken().unwrap_or_else(Instant::now));
+        let taken = session.slot_taken().unwrap_or_else(Instant::now);
+        self.hold.wait(asked, taken);
+        self.hold.start(taken);
         Ok((session, id))
     }
 
@@ -2279,13 +2380,16 @@ impl Lander<'_> {
     fn release_delivered(&self, session: fgos_git::LandSession, id: &str) {
         drop(session);
         self.hold.stop();
-        let _ = self.ports.git.acknowledge_land(
-            self.ports.repo,
-            self.ports.writer,
-            id,
-            "supervision-land-delivered",
-            &wal::OsFileSystem,
-        );
+        self.note_release_load();
+        let _ = self.hold.step("release-candidate", || {
+            self.ports.git.acknowledge_land(
+                self.ports.repo,
+                self.ports.writer,
+                id,
+                "supervision-land-delivered",
+                &wal::OsFileSystem,
+            )
+        });
     }
 
     /// Drop a session that published nothing, settle its chain and release its candidate worktree
@@ -2994,6 +3098,12 @@ impl Lander<'_> {
             checkpoint_deferred: ledger.deferred,
             checkpoint_warning,
             slot_held_ms: 0,
+            slot_wait_ms: self.hold.wait_millis(),
+            tail_ms: 0,
+            gate_ms: passed.ms,
+            tail_steps: Vec::new(),
+            journal_entries: 0,
+            load_1m_centi: None,
         };
         if let Some((session, id)) = live.take() {
             self.release_delivered(session, &id);
@@ -3731,11 +3841,13 @@ impl Lander<'_> {
         let dest = format!("refs/heads/{target}");
         // The target's merge slot, the one a branch Land holds, serialises this land with every
         // Land of the same target from the sync through the push.
+        let asked = Instant::now();
         let slot = p
             .git
             .acquire_merge_slot(p.repo, &ref_name(&dest)?, p.slot_wait_ms)
             .map_err(at("merge slot"))?;
         let taken = Instant::now();
+        self.hold.wait(asked, taken);
         let mut retries = 0;
         loop {
             let held = || slot.lend().map_err(from_git);
@@ -3744,6 +3856,9 @@ impl Lander<'_> {
                     self.settle_checkpoint(&mut outcome);
                     outcome.slot_held_ms =
                         u64::try_from(taken.elapsed().as_millis()).unwrap_or(u64::MAX);
+                    outcome.slot_wait_ms = self.hold.wait_millis();
+                    self.hold.stop();
+                    self.note_release_load();
                     return Ok(outcome);
                 }
                 None if retries >= MAX_RETRIES => {
@@ -4665,9 +4780,16 @@ impl Lander<'_> {
             .preflight_commit(p.repo, held()?, None)
             .map_err(from_git)?;
         // The named paths are already modified: they are what this land commits, not pre-existing dirt.
+        // The same walk names the files a directory or glob entry of `writes` stands for: the gates judge those
+        // files, because a `when` glob matches a file path and never the directory that holds it.
         let mut others = Vec::new();
+        let mut gated = writes.to_vec();
         for entry in std::mem::take(&mut baseline.dirty) {
-            if !self.matches_any_including_store(&entry.0, writes)? {
+            if self.matches_any_including_store(&entry.0, writes)? {
+                if !gated.contains(&entry.0) {
+                    gated.push(entry.0.clone());
+                }
+            } else {
                 others.push(entry);
             }
         }
@@ -4675,7 +4797,7 @@ impl Lander<'_> {
         let mut passed = GatesPassed::default();
         self.run_gates(
             p.repo.trusted_main_root(),
-            writes,
+            &gated,
             &command.tests,
             tip,
             &mut passed,
@@ -4832,6 +4954,12 @@ impl Lander<'_> {
             checkpoint_deferred: Vec::new(),
             checkpoint_warning: None,
             slot_held_ms: 0,
+            slot_wait_ms: 0,
+            tail_ms: 0,
+            gate_ms: passed.ms,
+            tail_steps: Vec::new(),
+            journal_entries: 0,
+            load_1m_centi: None,
         }))
     }
 

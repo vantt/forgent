@@ -3310,6 +3310,35 @@ pub struct DrainSkip {
     pub cause: String,
 }
 
+/// How much one housekeeping pass may do before it stops and leaves the rest for the next pass. The verb runs
+/// unbounded; the supervision sweep never runs a pass it cannot bound, because a pass is fsync-heavy.
+#[derive(Debug, Clone, Copy)]
+pub struct PassBound {
+    /// The most chains one pass compacts or refuses (a kept chain costs nothing and does not count).
+    pub max_chains: usize,
+    /// The most ledger entries one pass moves to the archive.
+    pub max_ledger_moves: usize,
+    /// After this instant no further chain is started.
+    pub deadline: Option<std::time::Instant>,
+}
+
+impl PassBound {
+    pub const UNBOUNDED: PassBound = PassBound {
+        max_chains: usize::MAX,
+        max_ledger_moves: usize::MAX,
+        deadline: None,
+    };
+
+    fn past_deadline(&self) -> bool {
+        self.deadline
+            .is_some_and(|at| std::time::Instant::now() >= at)
+    }
+
+    fn spent(&self, done: usize) -> bool {
+        done >= self.max_chains || self.past_deadline()
+    }
+}
+
 /// What one drain of finished Worktree, Refs and remote-transfer chains did.
 #[derive(Debug, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -3319,6 +3348,8 @@ pub struct Drained {
     pub kept: Vec<String>,
     /// Chains `compact` refused; each stays readable and is tried again by the next drain.
     pub skipped: Vec<DrainSkip>,
+    /// The pass stopped at its bound with drainable chains still unvisited; the next pass continues.
+    pub stopped_at_bound: bool,
 }
 
 /// Whether the housekeeping drain compacts this chain. Land, ScopedCommit and Sync compact in their own doors;
@@ -3383,6 +3414,7 @@ impl<F: FileSystem> Wal<F> {
         &self,
         reader: &dyn RecoveryReader,
         keep: &dyn Fn(&Chain) -> bool,
+        bound: &PassBound,
     ) -> WalResult<Drained> {
         let mut drained = Drained::default();
         for chain in self.retained(WAL_SCAN_BOUND)? {
@@ -3393,6 +3425,10 @@ impl<F: FileSystem> Wal<F> {
             if keep(&chain) {
                 drained.kept.push(id);
                 continue;
+            }
+            if bound.spent(drained.compacted.len() + drained.skipped.len()) {
+                drained.stopped_at_bound = true;
+                break;
             }
             match self.compact(&chain, reader, &FinishedChainAuthority) {
                 Ok(_) => drained.compacted.push(id),
@@ -3421,10 +3457,14 @@ impl<F: FileSystem> Wal<F> {
         &self,
         now: std::time::SystemTime,
         max_age: std::time::Duration,
+        bound: &PassBound,
     ) -> WalResult<Archived> {
         let mut archived = Archived::default();
         let mut due = Vec::new();
         for entry in fs::read_dir(self.ledger.path())? {
+            if due.len() >= bound.max_ledger_moves || bound.past_deadline() {
+                break;
+            }
             let entry = entry?;
             let id = entry.file_name().to_string_lossy().into_owned();
             if is_own_temporary(&id) {
@@ -3669,6 +3709,18 @@ impl<F: FileSystem> Wal<F> {
             .into_iter()
             .filter(|c| c.outcome().is_none())
             .collect())
+    }
+    /// How many entries the operation directory holds: a directory listing and nothing else, so it is cheap
+    /// enough to ask on every sweep tick. A chain that was never installed is counted too; the figure is the
+    /// trigger of housekeeping, not a verdict on any chain.
+    pub fn retained_entry_count(&self) -> WalResult<usize> {
+        let mut count = 0;
+        for entry in fs::read_dir(self.root.path())? {
+            if !is_own_temporary(&entry?.file_name().to_string_lossy()) {
+                count += 1;
+            }
+        }
+        Ok(count)
     }
     /// Retained operation directories, including terminal records awaiting
     /// compaction. Historical compacted ids are never traversed.
@@ -4832,6 +4884,7 @@ mod tests {
             .archive_old_ledger(
                 std::time::SystemTime::now(),
                 std::time::Duration::from_secs(30 * 86_400),
+                &PassBound::UNBOUNDED,
             )
             .unwrap();
         assert_eq!(archived.moved, 2);
@@ -4907,7 +4960,7 @@ mod tests {
         .unwrap();
         let day30 = std::time::Duration::from_secs(30 * 86_400);
         let archived = w
-            .archive_old_ledger(std::time::SystemTime::now(), day30)
+            .archive_old_ledger(std::time::SystemTime::now(), day30, &PassBound::UNBOUNDED)
             .unwrap();
         assert_eq!(archived.moved, 1, "only the entry with no directory moves");
         assert_eq!(archived.left.len(), 1);
@@ -4946,7 +4999,7 @@ mod tests {
         fs::hard_link(w.ledger.path().join("half"), archive.join("half")).unwrap();
         let day30 = std::time::Duration::from_secs(30 * 86_400);
         let archived = w
-            .archive_old_ledger(std::time::SystemTime::now(), day30)
+            .archive_old_ledger(std::time::SystemTime::now(), day30, &PassBound::UNBOUNDED)
             .unwrap();
         assert_eq!((archived.moved, archived.left.len()), (1, 0));
         assert!(!w.ledger.path().join("half").exists());

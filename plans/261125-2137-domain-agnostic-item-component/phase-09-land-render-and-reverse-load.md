@@ -1,5 +1,7 @@
 # Phase 9: Checkpoint render, pending rows and reverse load at land
 
+Parked: reviewed and tested on branch domain-agnostic-item-component/p09 (tip dd13bfab93); every branch land fails 'prepare: git-output-limit' in the git door; lifts: supervisor (events c44e58cf4378f83b, d3a3fef371a29bc6)
+
 Status: ready. Capability: code:implement. Decisions: D27 (3), D28, D32, criterion 2, 11; writes-to-main; D2 of ds-aj3jnoasai, criteria 14, 15.
 
 **Precondition (D2, same-file order).** Phase 2 of `261207-1357-branch-land-gates-outside-merge-slot` and phase 9 of

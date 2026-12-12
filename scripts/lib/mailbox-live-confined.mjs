@@ -494,7 +494,18 @@ export function startConfinedRun(prepared, { stdio = ['ignore', 'pipe', 'pipe'] 
     pidNs: pid1 ? readLink(`/proc/${pid1}/ns/pid`) : null,
   });
   writeJson(paths.ledger, entry);
-  const exited = new Promise((resolve) => child.once('exit', (code, signal) => resolve({ code, signal })));
+  // `exit` can fire before the child's stdout and stderr are drained, so a caller reading them right
+  // after `exited` saw an empty or cut string; wait for both streams to end, but never past a short cap
+  // (a descendant may keep a pipe open).
+  const streamEnded = (stream) => new Promise((resolve) => {
+    if (!stream || stream.destroyed || stream.readableEnded) return resolve();
+    stream.once('close', resolve);
+    stream.once('end', resolve);
+  });
+  const exited = new Promise((resolve) => child.once('exit', (code, signal) => {
+    const cap = new Promise((r) => setTimeout(r, 2000).unref());
+    Promise.race([Promise.all([streamEnded(child.stdout), streamEnded(child.stderr)]), cap]).then(() => resolve({ code, signal }));
+  }));
   return { child, exited, entry, paths };
 }
 

@@ -56,3 +56,20 @@ smaller nits) were fixed in later commits.
   1357), `apps/fgos/src/wiring/supervision.rs` and `src/session-host/head-request.mjs` (phase 7 here, 1726 phase 6).
 - Stale binary trap: the environment sets `CARGO_TARGET_DIR` to one shared directory; builds there once linked old
   code. Use a fresh target (or `cargo clean -p <crate>`) for the gate.
+
+## M2 close (phase 15), fg-server2, 2026-12-12
+
+Written by lead `head:lead-forgent-261207-1719-speed-2c4b3`.
+
+- Gate (criterion 15): lead:SUPERVISOR's release run `c-2708249-1796999838015` on main `a3c6726463`
+  (2026-12-11 14:37Z to 15:26Z) ran the full release checks (`npm test`, `cargo test --workspace`) and answered
+  `released`. Main at that tip holds every phase of this plan (code landed in `afffec011d`).
+- rc3 on fg-server2 (criterion 13): active release
+  `sha256:ea63f9d947ab20a8b4396334732e287a61e9429b218fb968ffbeee51822d943e` (activation status `ready`; the previous
+  release, `sha256:d281481f82dec43e7e386553a94d7edf835461d11967895d91f408767c089d5f`, stood for rc1 and rc2).
+- rc3 on fg-server: not confirmed. The lead's sandbox cannot reach fg-server. Phase 15 is parked on lead:SUPERVISOR
+  confirming the same digest there. Once it is confirmed, the closing land (row closes and `status: done`) follows.
+- Criterion 10 is met at 13.8 s, with the remainder as named debt (owner answer `q-mnivqg6lfd` A). The backlog row was
+  asked of the secretary.
+- Criterion 12 (debt-ok): the named debt written above stands (doctor 140 s against 12 s, `Wal::scan`).
+- p-du3gbevrs5's 24 h false-wake count (debt-ok): not counted yet. It goes as named debt into the closing land.

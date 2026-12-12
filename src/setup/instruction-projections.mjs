@@ -24,7 +24,9 @@ const PROJECTION_KEY = 'repo';
 const EFFECTIVE_RULES_SCHEMA_VERSION = 1;
 const CONTEXT_ENGINE_PREFIX = '\u001eFGOS-CONTEXT-ENGINE ';
 const CONTEXT_ENGINE_PROTOCOL = 1;
-const CONTEXT_ENGINE_TIMEOUT_MS = 60_000;
+// The regenerate step runs this route from a land candidate under machine load with a cold host binary: alone it takes
+// seconds, loaded it passed 60 s and refused the land (`land-regenerate-failed`).
+const CONTEXT_ENGINE_TIMEOUT_MS = 300_000;
 const OUTSIDE_TEXT_PREFIX = '\u001eFGOS-OUTSIDE-TEXT ';
 const OUTSIDE_TEXT_PROTOCOL = 1;
 // A source the repository does not track is reported and left until a held unit equals it; that is not a refusal.

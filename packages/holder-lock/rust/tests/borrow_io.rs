@@ -788,7 +788,8 @@ fn recipient_release_in_table(drop_only: bool, replace: bool, nested: bool, larg
         .spawn()
         .unwrap();
     let deadline = Instant::now() + Duration::from_secs(5);
-    while !dir.join("ready").exists() {
+    // The child creates the file before it writes the pid: wait for content.
+    while fs::read_to_string(dir.join("ready")).map_or(true, |text| text.is_empty()) {
         assert!(Instant::now() < deadline);
         std::thread::sleep(Duration::from_millis(2));
     }
@@ -1174,16 +1175,31 @@ fn adopted_direct_child_is_drained_on_borrow_and_release() {
             .unwrap();
         let result = release(handle);
         // Always clean up our fixture, including a failing release regression.
-        let state = fgos_process::facts::observe(fgos_process::ProcId(pid));
+        // The kernel closes a killed process's descriptors (which is what
+        // proves the lock gone) just before it turns zombie, so wait, bounded,
+        // for that last step instead of sampling the instant release returns.
+        let settle_deadline = Instant::now() + Duration::from_secs(5);
+        let state = loop {
+            let state = fgos_process::facts::observe(fgos_process::ProcId(pid));
+            if !matches!(state, fgos_process::facts::Observed::Live { .. })
+                || Instant::now() >= settle_deadline
+            {
+                break state;
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        };
         unsafe {
             libc::kill(pid as i32, libc::SIGKILL);
             libc::waitpid(pid as i32, std::ptr::null_mut(), 0);
         }
         assert!(matches!(result, Release::Released { .. }), "{result:?}");
-        assert!(matches!(
-            state,
-            fgos_process::facts::Observed::Absent | fgos_process::facts::Observed::Zombie
-        ));
+        assert!(
+            matches!(
+                state,
+                fgos_process::facts::Observed::Absent | fgos_process::facts::Observed::Zombie
+            ),
+            "{state:?}"
+        );
         assert!(matches!(release(held(&res)), Release::Released { .. }));
         fs::remove_dir_all(dir).unwrap();
     }

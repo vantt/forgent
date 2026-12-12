@@ -515,6 +515,7 @@ fn catch_up_within(
         slot_wait_ms,
         backlog_index: None,
         worktree_removal: None,
+        load_1m: None,
     };
     let command = LandCommand {
         target: Some(target),
@@ -653,6 +654,7 @@ fn publish_with_edit(
                 slot_wait_ms: wait_ms,
                 backlog_index: Some(port),
                 worktree_removal: None,
+                load_1m: None,
             };
             land(&command, &config, &ports)
         },
@@ -2416,6 +2418,7 @@ mod tests {
             slot_wait_ms: WAIT_MS,
             backlog_index: None,
             worktree_removal: None,
+            load_1m: None,
         };
         let config = LandConfig {
             gates: vec![Gate {

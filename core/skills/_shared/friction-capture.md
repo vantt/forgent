@@ -18,8 +18,9 @@ changes your work, and a failed recording is not your problem.
 ## Record how
 
 1. Run `fgos friction classes` and reuse a signature that fits; coin a new one only when none does.
-2. Run one `fgos friction record` with `--kind` (bug, instability, missing, awkward or doc), `--layer`, `--error-class`
-   and `--ref kind:id` (repeatable) for the plan, phase or backlog row you serve (for example `--ref plan:plans/<dir>`,
+2. Run one `fgos friction record` with `--subject kind:id` (required: what the obstacle is about, for example
+   `plan:<dir>` or `session:<id>`), `--kind` (bug, instability, missing, awkward or doc), `--layer`, `--error-class`,
+   `--disposition`, `--producer` and `--ref kind:id` (repeatable) for the plan, phase or backlog row you serve (for example `--ref plan:plans/<dir>`,
    `--ref phase:<phase-id>` or `--ref backlog:<id>`). A head uses the same command; its request socket carries it.
    The host owns the value lists and tells you what it refuses.
 3. A worker inside a Unit run that cannot run the command lists the same facts under `frictions` in its result claim

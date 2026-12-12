@@ -406,6 +406,19 @@ pub fn disk_space(path: &std::path::Path) -> Option<DiskSpace> {
     }
 }
 
+/// The machine's 1-minute load average, to read a slow step against how busy the machine was. `None` where this
+/// platform has no reader.
+pub fn load_average_1m() -> Option<f64> {
+    #[cfg(target_os = "linux")]
+    {
+        crate::platform::linux::load_average_1m()
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        None
+    }
+}
+
 /// Memory the machine can hand out without swapping (`MemAvailable`), in bytes. `None` where this platform has
 /// no reader: "unknown", which never holds anything.
 pub fn memory_available_bytes() -> Option<u64> {

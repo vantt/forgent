@@ -13,3 +13,6 @@ pub const HEAD_CWD_ENV: &str = "FGOS_HEAD_CWD";
 /// The variable the host verb is run with to learn which head asked (`head:<persona>-<name>`), so a verb reads only
 /// that head's own ticket folder.
 pub const HEAD_ROLE_ENV: &str = "FGOS_HEAD_ROLE";
+/// The variable a ticket runner (`runTicket` in `src/session-host/head-request.mjs`) gives the host verb it runs:
+/// `<head folder>/<ticket id>`, so a refused land is recorded against its own ticket and the head that asked.
+pub const HEAD_TICKET_ENV: &str = "FGOS_HEAD_TICKET";

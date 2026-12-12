@@ -627,6 +627,15 @@ pub fn memory_available_bytes() -> Option<u64> {
     meminfo_available_bytes(&fs::read_to_string("/proc/meminfo").ok()?)
 }
 
+/// The 1-minute load average of the machine (`/proc/loadavg`).
+pub fn load_average_1m() -> Option<f64> {
+    loadavg_first(&fs::read_to_string("/proc/loadavg").ok()?)
+}
+
+fn loadavg_first(text: &str) -> Option<f64> {
+    text.split_whitespace().next()?.parse().ok()
+}
+
 fn meminfo_available_bytes(text: &str) -> Option<u64> {
     let line = text.lines().find(|l| l.starts_with("MemAvailable:"))?;
     let kib: u64 = line.split_whitespace().nth(1)?.parse().ok()?;
@@ -874,6 +883,13 @@ mod tests {
         let space = disk_space(Path::new("/")).expect("statvfs on / answers");
         assert!(space.free_bytes > 0);
         assert!(space.total_bytes >= space.free_bytes);
+    }
+
+    #[test]
+    fn the_first_loadavg_field_is_the_one_minute_load() {
+        assert_eq!(loadavg_first("0.52 0.40 0.31 1/812 99\n"), Some(0.52));
+        assert_eq!(loadavg_first(""), None);
+        assert!(load_average_1m().is_some());
     }
 
     #[test]

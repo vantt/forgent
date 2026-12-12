@@ -25,9 +25,11 @@ was refused, you waited or retried, or the owner's reaction showed a message of 
 moment it happens:
 
 1. `fgos friction classes`, and reuse a signature that fits.
-2. `fgos friction record --kind <bug|instability|missing|awkward|doc> --layer <layer> --error-class <signature>
-   --disposition <advisory|blocked|parked|halted> --producer <your role> --ref <kind>:<id> --detail-stdin`, with the
-   plan, phase, run or backlog row you serve as `--ref`. The host names any value it refuses.
+2. `fgos friction record --subject <kind>:<id> --kind <bug|instability|missing|awkward|doc> --layer <layer>
+   --error-class <signature> --disposition <advisory|blocked|parked|halted> --producer <your role>
+   --ref <kind>:<id> --detail-stdin`. `--subject` is required: the thing the obstacle is about (for example
+   `plan:<dir>`, `run:<id>`, `session:<id>`); `--ref` names the plan, phase, run or backlog row you serve and repeats.
+   The host names any value it refuses.
 3. Put in `--detail` what a stranger needs: what you were doing, the exact command and the refusal code or error line,
    what you did instead, and what would have saved the time. Redact secrets, names and the owner's own words: friction
    records sit in a git-tracked path.

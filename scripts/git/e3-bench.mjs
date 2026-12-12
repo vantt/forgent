@@ -754,7 +754,8 @@ async function run(args) {
 }
 
 async function rollback(root, fgctl, descriptor, index, loader) {
-  const { computeArtifactDigest, classifyReleasePath, nativeAddonComponent } = await import('../build-rust-distribution.mjs');
+  const { classifyReleasePath } = await import('../build-rust-distribution.mjs');
+  const { computeArtifactDigest, nativeAddonComponent } = await import('../lib/release-artifact.mjs');
   const staged = JSON.parse(fs.readFileSync(descriptor, 'utf8'));
   const addonSource = path.join(staged.releaseRoot, staged.manifest.components.nativeAddon.path);
   const base = privateDir(path.join(root, 'rollback'));

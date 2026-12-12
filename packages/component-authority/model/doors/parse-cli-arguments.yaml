@@ -20,6 +20,9 @@ allowed:
   - path: apps/fgctl/src/help.rs
     count: 1
     reason: fgctl is a separate CLI whose flag grammar takes `--name=value`, which the host grammar does not; its verb tables and help words are its own
+  - path: scripts/test-affected.mjs
+    count: 1
+    reason: the test planner's own flag reader, exported so the release door's base choice (`FGOS_RELEASE_BASE`) is proven on it; it parses a build script's call, not a host verb
   - path: packages/holder-lock/rust/src/route.rs
     count: 2
     reason: "`workspace_argument` judges a worker's argv (`-C` and the `--name=value` spelling, which the host grammar lacks); the route's own flags are read by `fgos_host_runtime::cli_args`"

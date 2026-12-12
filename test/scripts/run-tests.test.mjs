@@ -466,7 +466,6 @@ function spawnSyncNode(scriptPath) {
 const realScriptPath = fileURLToPath(new URL('../../scripts/run-tests.mjs', import.meta.url));
 const realLibPath = fileURLToPath(new URL('../../scripts/lib/is-main-module.mjs', import.meta.url));
 const realQueueLibPath = fileURLToPath(new URL('../../scripts/lib/full-suite-queue.mjs', import.meta.url));
-const realDistributionPath = fileURLToPath(new URL('../../scripts/build-rust-distribution.mjs', import.meta.url));
 const mirroredRoots = [];
 
 after(() => {
@@ -481,12 +480,10 @@ function mirroredRepoRoot(prefix) {
   fs.copyFileSync(realScriptPath, path.join(root, 'scripts', 'run-tests.mjs'));
   fs.copyFileSync(realLibPath, path.join(root, 'scripts', 'lib', 'is-main-module.mjs'));
   fs.copyFileSync(realQueueLibPath, path.join(root, 'scripts', 'lib', 'full-suite-queue.mjs'));
-  // ...and the libraries run-tests.mjs and the distribution builder (its one-door census step) import.
-  for (const rel of ['lib/dev-host-manifest.mjs', 'lib/test-file-cpu.mjs', 'lib/git-addon-stage.mjs', 'lib/git-dir-layout.mjs', 'lib/git-ports.mjs', 'git-addon.mjs', 'lib/js-source-lexer.mjs', 'lib/git-spawn-match.mjs', 'lib/rust-source.mjs', 'lib/test-file-watchdog.mjs', 'lib/test-shards.mjs', 'git-one-door-scan.mjs', 'ort-static.mjs']) {
+  // ...and the libraries run-tests.mjs and the addon stager import.
+  for (const rel of ['lib/dev-host-manifest.mjs', 'lib/release-artifact.mjs', 'lib/test-file-cpu.mjs', 'lib/git-addon-stage.mjs', 'lib/git-dir-layout.mjs', 'lib/git-ports.mjs', 'git-addon.mjs', 'lib/js-source-lexer.mjs', 'lib/test-file-watchdog.mjs', 'lib/test-shards.mjs', 'ort-static.mjs']) {
     fs.copyFileSync(fileURLToPath(new URL(`../../scripts/${rel}`, import.meta.url)), path.join(root, 'scripts', rel));
   }
-  // run-tests.mjs builds the native addon record through the distribution builder's helpers.
-  fs.copyFileSync(realDistributionPath, path.join(root, 'scripts', 'build-rust-distribution.mjs'));
   // The queue lib imports the holder-lock facade (src/holder-lock), which
   // reads the lock registry under packages/: link both trees in whole, so
   // the mirror loads the real modules and their own imports.

@@ -46,6 +46,8 @@ struct Fixture {
     make_fails: bool,
     /// The check checkout cannot be removed.
     remove_fails: bool,
+    /// The environment each argv ran with beyond the inherited one, by argv line.
+    envs: RefCell<Vec<(String, Vec<(String, String)>)>>,
 }
 
 impl Fixture {
@@ -70,6 +72,7 @@ impl Fixture {
             events: RefCell::default(),
             make_fails: false,
             remove_fails: false,
+            envs: RefCell::default(),
         }
     }
 }
@@ -147,9 +150,24 @@ impl ReleasePorts for Fixture {
         &self,
         argv: &[String],
         dir: Option<&Path>,
-        _env: &[(String, String)],
+        env: &[(String, String)],
     ) -> Result<i32, String> {
+        self.envs.borrow_mut().push((argv.join(" "), env.to_vec()));
         self.run(argv, dir)
+    }
+    fn run_side_by_side(
+        &self,
+        checks: &[Vec<String>],
+        dir: &Path,
+        env: &[(String, String)],
+    ) -> Vec<Result<i32, String>> {
+        self.events
+            .borrow_mut()
+            .push(format!("side by side {}", checks.len()));
+        checks
+            .iter()
+            .map(|argv| self.run_with_env(argv, Some(dir), env))
+            .collect()
     }
     fn make_stage_dir(&self) -> Result<PathBuf, String> {
         Ok(PathBuf::from("/stage"))
@@ -217,6 +235,37 @@ fn a_trunk_tip_equal_to_the_recorded_release_is_nothing_new_and_no_record_counts
         run(&Fixture::with(reversible()), RunOptions::default()).outcome,
         Outcome::Released
     );
+}
+
+#[test]
+fn the_checks_carry_the_commit_the_last_release_recorded_as_their_base_and_none_without_a_record() {
+    let base_of = |check: &str, fixture: &Fixture| {
+        fixture
+            .envs
+            .borrow()
+            .iter()
+            .find(|(line, _)| line == check)
+            .map(|(_, env)| env.clone())
+    };
+    let want = vec![("FGOS_RELEASE_BASE".to_string(), "0123abc".to_string())];
+
+    let fixture = Fixture::with(reversible());
+    *fixture.released.borrow_mut() = Some("0123abc\n".to_string());
+    assert_eq!(
+        run(&fixture, RunOptions::default()).outcome,
+        Outcome::Released
+    );
+    assert_eq!(base_of("check one", &fixture), Some(want.clone()));
+    assert_eq!(base_of("check two", &fixture), Some(want));
+
+    // No release on record: the base stays unnamed and the checks run as plain argv.
+    let fixture = Fixture::with(reversible());
+    assert_eq!(
+        run(&fixture, RunOptions::default()).outcome,
+        Outcome::Released
+    );
+    assert_eq!(base_of("check one", &fixture), None);
+    assert!(fixture.ran.borrow().iter().any(|line| line == "check one"));
 }
 
 #[test]
@@ -332,6 +381,41 @@ fn the_first_failing_check_refuses_the_release_before_anything_is_applied() {
         }
     );
     assert_eq!(*fixture.ran.borrow(), ["check one", "check two"]);
+}
+
+/// Owns `parallelChecks` in a release run. No other test hands the checks to the side-by-side port, or shows that
+/// every check runs to its end, that the first red one in recipe order ends the run, and that the stage waits for all.
+#[test]
+fn parallel_checks_all_start_together_the_first_red_in_recipe_order_ends_the_run_and_the_stage_waits_for_all(
+) {
+    let mut recipe = reversible();
+    recipe["parallelChecks"] = json!(true);
+    recipe["stage"] = json!([["stage", "it"]]);
+    let mut fixture = Fixture::with(recipe.clone());
+    fixture.failing = vec!["check one"];
+    let outcome = run(&fixture, RunOptions::default()).outcome;
+    assert_eq!(outcome.code(), "checks-failed");
+    assert!(matches!(outcome, Outcome::ChecksFailed { argv, .. } if argv == ["check", "one"]));
+    assert!(fixture
+        .events
+        .borrow()
+        .contains(&"side by side 2".to_string()));
+    assert_eq!(
+        *fixture.ran.borrow(),
+        ["check one", "check two"],
+        "the green check still runs to its end; no stage"
+    );
+
+    let fixture = Fixture::with(recipe);
+    assert_eq!(
+        run(&fixture, RunOptions::default()).outcome.code(),
+        "released"
+    );
+    assert_eq!(
+        fixture.ran.borrow()[..3],
+        ["check one", "check two", "stage it"],
+        "the stage runs only after both checks"
+    );
 }
 
 /// Owns the directory every step runs in. No other test observes the directory an argv ran in or the checkout's
@@ -605,6 +689,7 @@ fn a_malformed_recipe_is_refused_by_name() {
         json!({"checks": [[]]}),
         json!({"reversible": false, "stage": [["tar"]], "apply": ["a"]}),
         json!({"stage": [["tar"]]}),
+        json!({"parallelChecks": "yes", "apply": ["a"]}),
     ] {
         assert_eq!(
             run(&Fixture::with(recipe), RunOptions::default())
@@ -759,6 +844,12 @@ impl CheckPorts for CheckFixture {
         }
         Ok(i32::from(self.failing.contains(&line.as_str())))
     }
+    fn run_side_by_side(&self, checks: &[Vec<String>], dir: &Path) -> Vec<Result<i32, String>> {
+        self.events
+            .borrow_mut()
+            .push(format!("side by side {}", checks.len()));
+        checks.iter().map(|argv| self.run(argv, dir)).collect()
+    }
 }
 
 #[test]
@@ -902,6 +993,24 @@ fn a_checks_only_run_is_red_and_still_reports_every_check_when_one_fails_or_cann
     assert!(!report.green);
     assert_eq!(report.checks[1].exit, None);
     assert_eq!(report.checks[1].error.as_deref(), Some("no such program"));
+}
+
+/// Owns `parallelChecks` in a checks-only run: the checks go to the side-by-side port and each is still reported.
+#[test]
+fn a_checks_only_run_with_parallel_checks_starts_them_together_and_reports_each() {
+    let mut recipe = reversible();
+    recipe["parallelChecks"] = json!(true);
+    let mut fixture = CheckFixture::with(recipe);
+    fixture.failing = vec!["check two"];
+    let report = run_checks_in(&fixture, Path::new("/work/wt"), RunOptions::default()).unwrap();
+    assert!(fixture
+        .events
+        .borrow()
+        .contains(&"side by side 2".to_string()));
+    assert!(!report.green);
+    assert_eq!(report.checks[0].exit, Some(0));
+    assert_eq!(report.checks[1].exit, Some(1));
+    assert_eq!(fixture.ran.borrow().len(), 2);
 }
 
 #[test]

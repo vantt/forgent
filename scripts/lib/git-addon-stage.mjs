@@ -5,7 +5,7 @@ import path from 'node:path';
 import { createHash, randomBytes } from 'node:crypto';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { nativeAddonLibraryName, hashFile, computeArtifactDigest } from '../build-rust-distribution.mjs';
+import { nativeAddonLibraryName, hashFile, computeArtifactDigest } from './release-artifact.mjs';
 import { devHostEnv, devHostManifest } from './dev-host-manifest.mjs';
 import { loadNativeAddon } from '../../src/native/door.mjs';
 import { ensureOrtStatic } from '../ort-static.mjs';

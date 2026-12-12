@@ -749,6 +749,30 @@ pub fn record(root: &Path, input: FrictionInput) -> Result<Value, String> {
     record_in_env(root, input, &std::env::vars().collect())
 }
 
+/// [`record`] unless the store already holds a friction of the same class from the same producer that is at most
+/// `window` old: a caller that meets one obstacle again and again leaves one record, not a flood. `Ok(None)` is
+/// that skip. The window is judged on the record's own stamp, so it needs no state beside the store.
+pub fn record_unless_recent(
+    root: &Path,
+    input: FrictionInput,
+    window: std::time::Duration,
+) -> Result<Option<Value>, String> {
+    validate_record_input(&input)?;
+    let since = parse_rfc3339_millis(&now_iso())
+        .unwrap_or_default()
+        .saturating_sub(window.as_millis() as i64);
+    let repeated = read_events(root)?.iter().any(|event| {
+        event.kind() == "friction-recorded"
+            && event.class() == Some(input.error_class.as_str())
+            && event.text("producer") == Some(input.producer.as_str())
+            && event.millis.is_some_and(|ms| ms >= since)
+    });
+    if repeated {
+        return Ok(None);
+    }
+    record(root, input).map(Some)
+}
+
 /// [`record`] with the process environment given as a map, which the secrets seam reads declared values from.
 fn record_in_env(
     root: &Path,
@@ -1719,6 +1743,30 @@ mod tests {
             .iter()
             .map(|item| item["subject"]["id"].as_str().unwrap().to_string())
             .collect()
+    }
+
+    #[test]
+    fn a_friction_of_the_same_class_and_producer_inside_the_window_is_not_recorded_again() {
+        let tmp = temp_root("recent");
+        let window = std::time::Duration::from_secs(1800);
+        // The class and producer of `fresh_input`; the earlier record is long outside any window.
+        fs::write(
+            friction_dir(&tmp).join("one-writer.jsonl"),
+            format!("{}\n", recorded_line("tsk-old", "2026-01-01T10:00:00.000Z")),
+        )
+        .unwrap();
+        let first = record_unless_recent(&tmp, fresh_input("tsk-a"), window).unwrap();
+        assert!(
+            first.is_some(),
+            "a record older than the window does not count"
+        );
+        let again = record_unless_recent(&tmp, fresh_input("tsk-b"), window).unwrap();
+        assert!(again.is_none(), "the repeat inside the window is skipped");
+        let mut other = fresh_input("tsk-c");
+        other.producer = "someone-else".to_string();
+        assert!(record_unless_recent(&tmp, other, window).unwrap().is_some());
+        assert_eq!(listed_ids(&tmp).len(), 3);
+        let _ = fs::remove_dir_all(&tmp);
     }
 
     #[test]

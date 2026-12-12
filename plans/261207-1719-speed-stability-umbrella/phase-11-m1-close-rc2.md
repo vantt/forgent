@@ -1,5 +1,7 @@
 # Phase 11: M1 close and rc2
 
+Done 2026-12-12: criterion 10 met at 13.8 s with the remaining 3.8 s as named debt (owner answer q-mnivqg6lfd A); see reports/m1-close.md.
+
 Integration of phases 7-10 (and 1357, which lands on its own). Capability: `code:test`.
 
 ## Inputs
