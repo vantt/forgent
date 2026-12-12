@@ -153,10 +153,12 @@ never guessed.
 ## Exits
 
 Both exits write the `discussion:` marker and a hand-off block at the top of
-`DISCUSSION.md`, set the discussion's own status through the door
-(`fgos backlog set discussion:<ds-id> --status settled|paused`), save it, land the branch with
-`fgos land --branch discussion/<dir>`, and STOP. The marker in the file is the render of that status; it is written
-where it already is, never as the record. This skill invokes no planning or
+`DISCUSSION.md`, save it, land the branch with `fgos land --branch discussion/<dir>`, and
+STOP. The discussion's own status goes through the door
+(`fgos backlog set discussion:<ds-id> --status paused|settled`); a `settled` discussion is what wakes a planner, so it
+is set only after the branch has landed and `DISCUSSION.md` is on `main`: never wake a planner on a discussion that is
+not there yet. `paused` wakes nobody and may be set before or after the land. The marker in the file is the render of
+that status; it is written where it already is, never as the record. This skill invokes no planning or
 implementation skill itself.
 
 - **Settled, hand to the planner.** Every point is either settled with a D-ID

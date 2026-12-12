@@ -151,7 +151,8 @@ A live lead that makes no progress is replaced, never left alone. For `plan-no-p
 `leadLive: true`, the lead is alive but idle (a live idle lead raises no `lead-ended`; a lead whose attempt has closed
 does, and `fgos session start` only
 fronts the live holder, so a bare start changes nothing): run `fgos session stop lead --name <headName> --reason "idle
-with unfinished phases"`, then `fgos session start lead --name <headName>`. The new lead resumes from the phase table.
+with unfinished phases"`, then `fgos session start lead --name <headName>`. The new lead resumes from the plan's facts
+(`fgos backlog show plan:<dir>`); the phase table it reads is their render.
 A plan whose phases are all `done` is closed instead (Done plans). `already-live`, from a wake or a start, is never the
 whole answer to `plan-no-progress`.
 

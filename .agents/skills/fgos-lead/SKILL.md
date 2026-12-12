@@ -34,8 +34,9 @@ status, or when a file's meaning changes for a later session (a decision, a corr
 ## Start
 
 0. Taking a plan: its `status` and its `lead` are facts of the artifact, written through the work-item door, never in
-   its frontmatter. Take the claim first, then the status: `fgos backlog claim plan:<dir> --holder lead:<your role>` (for
-   example `lead:S6A` or your `head:lead-...` role), then `fgos backlog set plan:<dir> --status running`. The door
+   its frontmatter. Take the claim first, then the status: `fgos backlog claim plan:<dir> --holder <your role>` (the
+   claim records the role whole, so it is written bare and never prefixed: `--holder lead:S6A`, or the
+   `--holder head:lead-<handle>-<plan>` role admission gave you), then `fgos backlog set plan:<dir> --status running`. The door
    refuses `running` on a plan no claim holds (`claim-not-held`), and the claim fact is the `lead`, `host` and `base` the
    supervisor reads for your liveness. Admission by the wake door writes the same two facts; a lead that takes a plan
    itself writes them the same way.

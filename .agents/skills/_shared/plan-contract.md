@@ -63,8 +63,10 @@ parked by `fgos supervisor plans` (reason and lifter per phase) and is not resta
 `fgos backlog set plan:<dir>#phase-<id> --status ready`, which the lead (or, with no live lead, the supervisor) writes
 when the lifter is satisfied.
 
-The `status` of the plan, of each phase row and of a discussion, and the plan's `lead`, `host` and `base`, are facts of
-the work-item record: written with `fgos backlog set|claim` and read with `fgos backlog show|query`. This file's
+The `status` of the plan, of each phase row and of a discussion, and the plan's `lead` and `host`, are facts of
+the work-item record: written with `fgos backlog set|claim` and read with `fgos backlog show|query`. `base` is a fact
+of the claim alone, written by `fgos backlog claim --claim-base <sha>` and by `--advance --claim-base` when the claim
+passes to a successor, never by a status write and never by hand. This file's
 frontmatter and phase table are their render, written into the commit of the next land that touches the portfolio (the
 checkpoint), never by hand for a fact.
 
@@ -201,8 +203,9 @@ The phase table has exactly these columns (order free):
 - Prior art before design: Rule: before-touching-code, in AGENTS.md; set in .fgos/instructions/effective/rules.json.
 - A follow-up on a topic whose plan is `done` (a new discussion, a new backlog row) either extends that plan or is a
   new plan. Extend it only when it keeps the same owner and footprint: its status goes back through the door
-  (`fgos backlog set plan:<dir> --status draft`), its claim is released from the same holder (`fgos backlog claim
-  plan:<dir> --holder <role> --release --reason "extended"`), reset the `base` render, keep every finished phase
+  (`fgos backlog set plan:<dir> --status draft`); a `done` plan holds no claim, so there is none to release, and `base`
+  is never reset by hand — it is set by the claim that reopens the plan (`fgos backlog claim plan:<dir> --holder <role>
+  --claim-base <sha>`, or `--advance --claim-base` when the claim passes to a successor). Keep every finished phase
   `done` and add the new ones, list the new discussion and rows in `source`, and
   say in the body why it was extended and what the earlier title meant. Before reopening, check that no plan
   lists it in `blockedBy` (reopening un-satisfies that wait); if one does, write a new plan instead. Otherwise write a
