@@ -4,7 +4,7 @@
 // transaction record) is proven independently of the machine running the test; the block's wording has its own unit
 // tests beside `closing_block`.
 import '../helpers/process-tmp-root.mjs';
-import { test } from 'node:test';
+import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -13,7 +13,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { computeArtifactDigest, hashFile } from '../../scripts/lib/release-artifact.mjs';
 import { gatewayTokenPath } from '../helpers/config-fixture.mjs';
-import { useReleaseFixture, fixture, runFgctl, runFgctlRaw, removeStateHome } from './fgctl-init-fixture.mjs';
+import { useReleaseFixture, useInitializedWorkspace, fixture, runFgctl, runFgctlRaw, removeStateHome } from './fgctl-init-fixture.mjs';
 
 useReleaseFixture();
 
@@ -74,6 +74,15 @@ function releaseWithCannedDoctor() {
   return { dir, digest: manifest.artifactDigest };
 }
 
+// One canned copy for the file: init copies it into each case's own state home and never writes into it.
+let release = null;
+before(() => {
+  release = releaseWithCannedDoctor();
+});
+after(() => {
+  if (release) fs.rmSync(release.dir, { recursive: true, force: true });
+});
+
 function withProject(fn) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'fgctl-closing-home-'));
   const state = fs.mkdtempSync(path.join(os.tmpdir(), 'fgctl-closing-state-'));
@@ -125,26 +134,6 @@ const transactionStatus = (state) => {
   return JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8')).status;
 };
 
-test('init ends on Ready and one runnable next step, exits 0 and completes the transaction when doctor is ok', () => {
-  const release = releaseWithCannedDoctor();
-  try {
-    withProject(({ home, state, proj }) => {
-      const PATH = withHostPackagingRows(home, proj);
-      const env = { HOME: home, PATH, CANNED_DOCTOR: JSON.stringify(CANNED.ok) };
-      const res = runFgctlRaw(['init', '--from', release.dir], { cwd: proj, stateHome: state, env });
-      assert.equal(res.status, 0, res.stderr);
-      const lines = res.stdout.trim().split('\n');
-      assert.match(lines[0], new RegExp(`^Ready: fgOS (.+ )?active \\(${release.digest.slice(7, 19)}\\)$`));
-      assert.match(lines[1], /^Next: .*fgos run "<prompt>"$/);
-      assert.equal(lines.length, 2);
-      assert.equal(transactionStatus(state), 'complete');
-
-    });
-  } finally {
-    fs.rmSync(release.dir, { recursive: true, force: true });
-  }
-});
-
 // The tail steps only: the payload also logs the hook calls that `doctor --fix` makes, and the bridge each of its calls.
 // The bridge runs each stretch of fixes it still owns as one call, and the host runs the others itself, so a doctor
 // that fixes calls it once per stretch: consecutive `doctor fix` entries are one step here.
@@ -152,118 +141,107 @@ const calls = (log) => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim()
   .filter((c) => /^(init|doctor)\b/.test(c))
   .filter((call, at, all) => !(call === 'doctor fix' && all[at - 1] === 'doctor fix'));
 
-test('a clean doctor ends the tail after init and one doctor run, and a rerun of the active release says nothing to do', () => {
-  const release = releaseWithCannedDoctor();
-  try {
-    withProject(({ home, state, proj }) => {
-      const PATH = withHostPackagingRows(home, proj);
-      const log = path.join(home, 'calls.log');
-      const env = { HOME: home, PATH, CANNED_DOCTOR: JSON.stringify(CANNED.ok), CALL_LOG: log };
-      const first = runFgctlRaw(['init', '--from', release.dir], { cwd: proj, stateHome: state, env });
-      assert.equal(first.status, 0, first.stderr);
-      // `init` creates the Git journal, so a fresh project's first doctor is clean: init, then one doctor run.
-      assert.deepEqual(calls(log), ['doctor work-store-init', 'doctor check'], 'init always runs (it asks the bridge for the Work store)');
+test('init ends on Ready and one runnable next step, exits 0 and completes the transaction when doctor is ok; a clean doctor ends the tail after init and one doctor run, and a rerun of the active release says nothing to do', () => {
+  withProject(({ home, state, proj }) => {
+    const PATH = withHostPackagingRows(home, proj);
+    const log = path.join(home, 'calls.log');
+    const env = { HOME: home, PATH, CANNED_DOCTOR: JSON.stringify(CANNED.ok), CALL_LOG: log };
+    const first = runFgctlRaw(['init', '--from', release.dir], { cwd: proj, stateHome: state, env });
+    assert.equal(first.status, 0, first.stderr);
+    const lines = first.stdout.trim().split('\n');
+    assert.match(lines[0], new RegExp(`^Ready: fgOS (.+ )?active \\(${release.digest.slice(7, 19)}\\)$`));
+    assert.match(lines[1], /^Next: .*fgos run "<prompt>"$/);
+    assert.equal(lines.length, 2);
+    assert.equal(transactionStatus(state), 'complete');
+    // `init` creates the Git journal, so a fresh project's first doctor is clean: init, then one doctor run.
+    assert.deepEqual(calls(log), ['doctor work-store-init', 'doctor check'], 'init always runs (it asks the bridge for the Work store)');
+    fs.rmSync(log);
+
+    for (const args of [['init', '--from', release.dir], ['upgrade', '--from', release.dir]]) {
+      const again = runFgctlRaw(args, { cwd: proj, stateHome: state, env });
+      assert.equal(again.status, 0, `${args[0]}: ${again.stderr}`);
+      assert.match(again.stdout, /^nothing to do: fgOS (.+ )?already active, doctor ok\nNext: .*fgos run "<prompt>"\n$/, args[0]);
+      assert.deepEqual(calls(log), ['doctor work-store-init', 'doctor check'], `${args[0]} runs init and one doctor`);
       fs.rmSync(log);
+    }
+    assert.equal(transactionStatus(state), 'complete');
 
-      for (const args of [['init', '--from', release.dir], ['upgrade', '--from', release.dir]]) {
-        const again = runFgctlRaw(args, { cwd: proj, stateHome: state, env });
-        assert.equal(again.status, 0, `${args[0]}: ${again.stderr}`);
-        assert.match(again.stdout, /^nothing to do: fgOS (.+ )?already active, doctor ok\nNext: .*fgos run "<prompt>"\n$/, args[0]);
-        assert.deepEqual(calls(log), ['doctor work-store-init', 'doctor check'], `${args[0]} runs init and one doctor`);
-        fs.rmSync(log);
-      }
-      assert.equal(transactionStatus(state), 'complete');
-
-      const repaired = runFgctlRaw(['repair'], { cwd: proj, stateHome: state, env });
-      assert.equal(repaired.status, 0, repaired.stderr);
-      assert.match(repaired.stdout, /^Ready: fgOS (.+ )?active /, 'repair re-publishes, so it is never a no-op');
-      assert.deepEqual(calls(log), ['doctor work-store-init', 'doctor check']);
-    });
-  } finally {
-    fs.rmSync(release.dir, { recursive: true, force: true });
-  }
+    const repaired = runFgctlRaw(['repair'], { cwd: proj, stateHome: state, env });
+    assert.equal(repaired.status, 0, repaired.stderr);
+    assert.match(repaired.stdout, /^Ready: fgOS (.+ )?active /, 'repair re-publishes, so it is never a no-op');
+    assert.deepEqual(calls(log), ['doctor work-store-init', 'doctor check']);
+  });
 });
 
 test('a doctor that still names a fix runs doctor --fix (its fixes, then its rows) and a second doctor before the closing block', () => {
-  const release = releaseWithCannedDoctor();
-  try {
-    withProject(({ home, state, proj }) => {
-      const PATH = withHostPackagingRows(home, proj);
-      const log = path.join(home, 'calls.log');
-      const env = { HOME: home, PATH, CANNED_DOCTOR: JSON.stringify(CANNED.pending), CALL_LOG: log };
-      assert.equal(runFgctlRaw(['init', '--from', release.dir], { cwd: proj, stateHome: state, env }).status, 0);
-      fs.rmSync(log);
-      const again = runFgctlRaw(['init', '--from', release.dir], { cwd: proj, stateHome: state, env });
-      assert.equal(again.status, 0, again.stderr);
-      assert.match(again.stdout, /^Ready: already up to date at /);
-      assert.deepEqual(calls(log), ['doctor work-store-init', 'doctor check', 'doctor fix', 'doctor check', 'doctor check']);
-    });
-  } finally {
-    fs.rmSync(release.dir, { recursive: true, force: true });
-  }
+  withProject(({ home, state, proj }) => {
+    const PATH = withHostPackagingRows(home, proj);
+    const log = path.join(home, 'calls.log');
+    const env = { HOME: home, PATH, CANNED_DOCTOR: JSON.stringify(CANNED.pending), CALL_LOG: log };
+    assert.equal(runFgctlRaw(['init', '--from', release.dir], { cwd: proj, stateHome: state, env }).status, 0);
+    fs.rmSync(log);
+    const again = runFgctlRaw(['init', '--from', release.dir], { cwd: proj, stateHome: state, env });
+    assert.equal(again.status, 0, again.stderr);
+    assert.match(again.stdout, /^Ready: already up to date at /);
+    assert.deepEqual(calls(log), ['doctor work-store-init', 'doctor check', 'doctor fix', 'doctor check', 'doctor check']);
+  });
 });
 
 test('init lists each failing check with its fix, exits 2 (precondition) and marks the transaction degraded when doctor is not ok', () => {
-  const release = releaseWithCannedDoctor();
-  try {
-    withProject(({ home, state, proj }) => {
-      const PATH = withHostPackagingRows(home, proj);
-      const env = { HOME: home, PATH, CANNED_DOCTOR: JSON.stringify(CANNED.failing) };
-      const res = runFgctlRaw(['init', '--from', release.dir], { cwd: proj, stateHome: state, env });
-      assert.equal(res.status, 2, 'precondition, the exit-code table\'s code for a ready-later release');
-      assert.equal(res.stdout, '2 checks need you:\n  1. domain-registry-compiled: the registry is not compiled\n  2. workflow-capabilities-configured: install the thing\n');
-      assert.match(res.stderr, /not ready/);
-      assert.equal(transactionStatus(state), 'ready-degraded');
-      assert.ok(fs.existsSync(path.join(proj, '.fgos', 'installation', 'activation.json')), 'the release stays activated');
-    });
-  } finally {
-    fs.rmSync(release.dir, { recursive: true, force: true });
-  }
+  withProject(({ home, state, proj }) => {
+    const PATH = withHostPackagingRows(home, proj);
+    const env = { HOME: home, PATH, CANNED_DOCTOR: JSON.stringify(CANNED.failing) };
+    const res = runFgctlRaw(['init', '--from', release.dir], { cwd: proj, stateHome: state, env });
+    assert.equal(res.status, 2, 'precondition, the exit-code table\'s code for a ready-later release');
+    assert.equal(res.stdout, '2 checks need you:\n  1. domain-registry-compiled: the registry is not compiled\n  2. workflow-capabilities-configured: install the thing\n');
+    assert.match(res.stderr, /not ready/);
+    assert.equal(transactionStatus(state), 'ready-degraded');
+    assert.ok(fs.existsSync(path.join(proj, '.fgos', 'installation', 'activation.json')), 'the release stays activated');
+  });
+});
+
+// One plain init for the cases that only read the activated workspace or re-run the same release on it. Its pin names
+// a release tag, so repair has a tag to keep; each case restores the workspace as the init left it.
+const taggedPin = () => ({ schemaVersion: 1, projectRuntime: { policy: 'exact-digest', artifactDigest: fixture.digest, releaseVersion: 'v1.2.0', channel: null, allowPrerelease: false } });
+const tagged = useInitializedWorkspace(() => fixture.releaseDir, {
+  tag: 'closing-tagged',
+  ownHome: true,
+  prepare: ({ proj }) => {
+    fs.mkdirSync(path.join(proj, '.fgos'), { recursive: true });
+    fs.writeFileSync(path.join(proj, '.fgos', 'distribution.json'), JSON.stringify(taggedPin()));
+  },
 });
 
 test('verify prints one line naming the short digest of the verified release', () => {
-  withProject(({ home, state, proj }) => {
-    const env = { HOME: home };
-    runFgctlRaw(['init', '--from', fixture.releaseDir], { cwd: proj, stateHome: state, env });
-    const res = runFgctlRaw(['verify'], { cwd: proj, stateHome: state, env });
-    assert.equal(res.status, 0, res.stderr);
-    assert.equal(res.stdout, `verified ${fixture.digest.slice(7, 19)}\n`);
-  });
+  const { home, state, proj } = tagged.restore();
+  const res = runFgctlRaw(['verify'], { cwd: proj, stateHome: state, env: { HOME: home } });
+  assert.equal(res.status, 0, res.stderr);
+  assert.equal(res.stdout, `verified ${fixture.digest.slice(7, 19)}\n`);
 });
 
 test('status ends with one line naming the active release, or the command to run when there is none', () => {
   withProject(({ home, state, proj }) => {
-    const env = { HOME: home };
-    const empty = runFgctlRaw(['status'], { cwd: proj, stateHome: state, env });
+    const empty = runFgctlRaw(['status'], { cwd: proj, stateHome: state, env: { HOME: home } });
     assert.equal(empty.stdout.trim().split('\n').pop(), 'no active release in this workspace; run fgctl init');
-    runFgctlRaw(['init', '--from', fixture.releaseDir], { cwd: proj, stateHome: state, env });
-    const active = runFgctlRaw(['status'], { cwd: proj, stateHome: state, env });
-    assert.equal(active.stdout.trim().split('\n').pop(), `active ${fixture.digest.slice(7, 19)}`);
   });
+  const { home, state, proj } = tagged.restore();
+  const active = runFgctlRaw(['status'], { cwd: proj, stateHome: state, env: { HOME: home } });
+  assert.equal(active.stdout.trim().split('\n').pop(), `active ${fixture.digest.slice(7, 19)}`);
 });
 
 test('repair keeps the release tag the committed pin already names', () => {
-  withProject(({ home, state, proj }) => {
-    const env = { HOME: home };
-    fs.mkdirSync(path.join(proj, '.fgos'), { recursive: true });
-    const pinPath = path.join(proj, '.fgos', 'distribution.json');
-    const pin = { schemaVersion: 1, projectRuntime: { policy: 'exact-digest', artifactDigest: fixture.digest, releaseVersion: 'v1.2.0', channel: null, allowPrerelease: false } };
-    fs.writeFileSync(pinPath, JSON.stringify(pin));
-    const init = runFgctl(['init', '--from', fixture.releaseDir], { cwd: proj, stateHome: state, env });
-    assert.equal(init.status, 0, init.stderr);
-    assert.equal(JSON.parse(fs.readFileSync(pinPath, 'utf8')).projectRuntime.releaseVersion, 'v1.2.0', 'precondition: init keeps the tag');
-    const repaired = runFgctl(['repair'], { cwd: proj, stateHome: state, env });
-    assert.equal(repaired.status, 0, repaired.stderr);
-    assert.deepEqual(JSON.parse(fs.readFileSync(pinPath, 'utf8')), pin, 'repair re-publishes the same release, so the pin stays as committed');
-  });
+  const { home, state, proj } = tagged.restore();
+  const pinPath = path.join(proj, '.fgos', 'distribution.json');
+  const pin = taggedPin();
+  assert.deepEqual(JSON.parse(fs.readFileSync(pinPath, 'utf8')), pin, 'precondition: init keeps the tag');
+  const repaired = runFgctl(['repair'], { cwd: proj, stateHome: state, env: { HOME: home } });
+  assert.equal(repaired.status, 0, repaired.stderr);
+  assert.deepEqual(JSON.parse(fs.readFileSync(pinPath, 'utf8')), pin, 'repair re-publishes the same release, so the pin stays as committed');
 });
 
 test('an upgrade to the release that is already active names the active release digest in its up-to-date line', () => {
-  withProject(({ home, state, proj }) => {
-    const env = { HOME: home };
-    runFgctl(['init', '--from', fixture.releaseDir], { cwd: proj, stateHome: state, env });
-    const res = runFgctl(['upgrade', '--from', fixture.releaseDir], { cwd: proj, stateHome: state, env });
-    assert.match(res.stderr, /^fgctl: up to date with the release \(/m, res.stderr);
-    assert.match(res.stderr, new RegExp(`^fgctl: up to date with the release \\(${fixture.digest.slice(7, 19)}\\)$`, 'm'), res.stderr);
-  });
+  const { home, state, proj } = tagged.restore();
+  const res = runFgctl(['upgrade', '--from', fixture.releaseDir], { cwd: proj, stateHome: state, env: { HOME: home } });
+  assert.match(res.stderr, /^fgctl: up to date with the release \(/m, res.stderr);
+  assert.match(res.stderr, new RegExp(`^fgctl: up to date with the release \\(${fixture.digest.slice(7, 19)}\\)$`, 'm'), res.stderr);
 });

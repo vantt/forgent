@@ -263,9 +263,11 @@ const savedNames = (ws) => (ws.home ? ['proj', 'state', 'home'] : ['proj', 'stat
  * gets the exact files that init wrote, instead of paying for its own init (a full runtime tail
  * each time). Cases inside one file run one after another, so no two live cases share the paths.
  * `releaseDir` is a function: the release it names is built by an earlier `before()` hook.
+ * `prepare(ws)` runs before the init, in the fresh project (a pin or a leftover file the init must meet);
+ * `ws.result` keeps the init's own run for a case that asserts on what it printed.
  */
-export function useInitializedWorkspace(releaseDir, { tag = 'initialized', ownHome = false } = {}) {
-  const ws = { root: null, proj: null, state: null, home: null, restore: null };
+export function useInitializedWorkspace(releaseDir, { tag = 'initialized', ownHome = false, prepare = null } = {}) {
+  const ws = { root: null, proj: null, state: null, home: null, result: null, restore: null };
   let saved = null;
   before(() => {
     ws.root = fs.mkdtempSync(path.join(os.tmpdir(), `fgctl-${tag}-`));
@@ -279,8 +281,10 @@ export function useInitializedWorkspace(releaseDir, { tag = 'initialized', ownHo
     execFileSync('git', ['init'], { cwd: ws.proj });
     execFileSync('git', ['config', 'user.name', 'Test User'], { cwd: ws.proj });
     execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: ws.proj });
+    if (prepare) prepare(ws);
     const res = runFgctl(['init', '--from', releaseDir()], { cwd: ws.proj, stateHome: ws.state, env: ws.home ? { HOME: ws.home } : {} });
     assert.equal(res.status, 0, `fgctl init of the shared workspace must succeed: ${res.stderr}`);
+    ws.result = res;
     for (const name of savedNames(ws)) {
       copyTreeKeepingModes(path.join(ws.root, name), path.join(saved, name));
     }

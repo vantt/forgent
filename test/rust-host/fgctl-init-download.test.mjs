@@ -9,6 +9,9 @@ import { useReleaseFixture, fixture, runFgctl, RELEASE_TARGET, makeDownloadProje
 
 useReleaseFixture();
 
+// The teammate flow (a pin with a tag re-acquires that release on an empty machine store) is step 3 of
+// fgctl-upgrade.test.mjs's download case; the first init recording the downloaded tag is the first case here.
+
 test('download: FGCTL_VERSION installs that exact tag from the asset base, verified against SHA256SUMS', () => {
   const t = makeDownloadProject('dl-version');
   try {
@@ -32,40 +35,6 @@ test('download: FGCTL_VERSION installs that exact tag from the asset base, verif
     assert.equal(pin.projectRuntime.artifactDigest, fixture.digest);
   } finally {
     removeStateHome(t.root);
-  }
-});
-
-test('download: a pin with a tag re-acquires that release on an empty machine store (teammate flow)', () => {
-  const first = makeDownloadProject('dl-teammate-a');
-  const second = makeDownloadProject('dl-teammate-b');
-  try {
-    const assets = path.join(first.root, 'assets');
-    makeReleaseAssets(assets, 'v0.0.3');
-    const env = (t) => ({
-      HOME: t.home,
-      FGCTL_TARGET: RELEASE_TARGET,
-      FGCTL_ASSET_BASE_URL: pathToFileURL(assets).href,
-    });
-    const initial = runFgctl(['init'], {
-      cwd: first.proj,
-      stateHome: first.state,
-      env: { ...env(first), FGCTL_VERSION: 'v0.0.3' },
-    });
-    assert.equal(initial.status, 0, initial.stderr);
-
-    // The teammate clones the repository: only the tracked pin comes along.
-    fs.mkdirSync(path.join(second.proj, '.fgos'), { recursive: true });
-    fs.copyFileSync(
-      path.join(first.proj, '.fgos', 'distribution.json'),
-      path.join(second.proj, '.fgos', 'distribution.json'),
-    );
-    const res = runFgctl(['init'], { cwd: second.proj, stateHome: second.state, env: env(second) });
-    assert.equal(res.status, 0, `stdout=${res.stdout} stderr=${res.stderr}`);
-    assert.match(res.stderr, /pinned release v0\.0\.3 is not staged on this machine; downloading it/);
-    assert.equal(readActivation(second.proj).artifactDigest, fixture.digest);
-  } finally {
-    removeStateHome(first.root);
-    removeStateHome(second.root);
   }
 });
 
