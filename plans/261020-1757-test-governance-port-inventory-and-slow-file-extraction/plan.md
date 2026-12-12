@@ -1,10 +1,27 @@
 ---
-title: "Test governance phases 2-3: Node-vs-Rust port inventory and use-case extraction for the slowest files"
-description: "Retire Node copies of Rust-owned cases in the five ported areas (one route proof per port stays), then move business cases of the slowest CLI-spawn files into direct use-case tests with one CLI parity test per verb."
-status: running
+contract: plan-v1
+title: "Test governance: one owning proof per behaviour and a faster suite (phases 2-4: port inventory, slow-file extraction, second slow-file pass)"
+description: "Retire Node copies of Rust-owned cases in the five ported areas (one route proof per port stays), move business cases of the slowest CLI-spawn files into direct use-case tests with one CLI parity test per verb, then repeat the slow-file pass on the 2026-12 profile until the suite is near 5 minutes."
+status: ready
 priority: P2
-effort: 5-8 agent-days
-branch: chore/test-governance-p2-p3
+effort: 2-4 agent-days left (phase 4)
+blockedBy: []
+source:
+  - plans/reports/counsel-261020-1658-test-suite-growth-rule.md
+  - plans/reports/research-261029-1045-test-standard-and-improvement-strategy.md
+footprint:
+  - plans/261020-1757-test-governance-port-inventory-and-slow-file-extraction/**
+  - test/rust-host/**
+  - apps/fgctl/tests/**
+  - test/runner/**
+  - test/e2e/**
+  - test/workflow/**
+  - test/cli/**
+  - test/direct/**
+  - test/intake/**
+  - test/architecture.test.mjs
+  - test/suite-baseline.json
+base: f0d7f5bb9169c658bc3e45f2a6a0a1a43f1c071c
 tags: [test, governance, cleanup]
 created: 2026-10-20
 ---
@@ -14,6 +31,97 @@ created: 2026-10-20
 - **Implements:** [counsel](../reports/counsel-261020-1658-test-suite-growth-rule.md) §4 phases 2 and 3, owner answers DQ1 (c) and DQ2 (a) of 2026-10-20 17:47.
 - **Follows:** [phase 0-1 report](../reports/phase-lead-261020-1748-test-governance-rule-and-first-cleanup.md) (mechanism, fresh profile, clone list).
 - **Doctrine:** AGENTS.md L5 q5, design principle 8 **One proof**, `docs/platform/git/spec.md` §15 E6, review checklist in `core/skills/fgos-run/SKILL.md` §4.
+
+## Revision 2026-12-12: the plan checked against main `f0d7f5bb91`
+
+The goal does not change: a suite where every behaviour has one owning proof at its lowest layer, and the slowest files are cheaper; done when the slowest files are extracted or reported as having no use-case seam, and the wall time is re-measured (above about 5 minutes, the owner gets the pairwise-generator question, DQ1 option b). Phases 2 and 3 are done (ledger below). Since the last entry (2026-11-06) main moved on a lot, so every open row was re-checked against the code. The slow-file list from the phase 0-1 profile is out of date; phase 4 repeats phase 3 on today's list.
+
+**Where the suite stands.** `test/suite-baseline.json` (`1f90a0b66`, 2026-11-26): 502 files, 6090 `test()` calls, 4896 Rust tests, 603 s wall, 4756 s CPU (2026-10-26: 612 files, 8088 calls, 635 s wall). Last full run (`.fgos/runtime/test-suite-last-run.json`, `e9340eeb9`, 2026-12-10): 461 s wall, 5469 s CPU. That is still above the 5-minute line. CPU by folder: `cli` 1222 s, `rust-host` 871 s, `runner` 843 s, `workflow` 331 s, `e2e` 321 s.
+
+**Rows closed by the current code** (evidence read 2026-12-12):
+
+| Row | Evidence on main | Result |
+|---|---|---|
+| H21, hot-lock part of F1 | `test/state/hot-lock-multiprocess.test.mjs:273-275` asserts `withStateTx` p50 ≤ 2 × the raw file steps of the same run | done |
+| F1, other parts | `test/runner/session.test.mjs` no longer exists; the canary test now proves the wrapper starts no process of its own (`run-test-canary.test.mjs:292`); the remaining load reds have their own backlog rows (`p-lkankv25yz`, `p-nnb5zlde5n`, `p-du5zzobkqm`, `p-5ltd7wkj7v`) | closed here; owned by those rows |
+| WAM | `ROUNDS = 20` (`worktree-admin-multiprocess.test.mjs:52`), set back by W2 on 10-23; the row was stale | closed |
+| F16 | `test/config/config-door.test.mjs` has 8 tests, one per door entry, and no `init` copies; the facade legacy and tombstone copy is gone (CFG `7201881e58`, `8a54624ab3`, 2026-12-03) | done by CFG |
+| HOME | `scripts/run-tests.mjs` builds the env from an allow-list and gives each test process an empty HOME; `isolateHome` is left in one file | closed |
+| PIOMP | `mailbox-live-confined.test.mjs:582` looks the install up under `os.userInfo().homedir`, not the empty test HOME | fixed |
+| S4 | The hand-written related-test selector, with its mutation, promotion and coverage-map tools, was retired in `77019c291b` (2026-12-10). The measured dependency map `scripts/test-affected.mjs` replaces it; `npm test` stays the check of record | superseded |
+| STD | Principle 8 now lives in `core/instructions/design-principles.md` and `definition-of-done.md`, which reach every agent through `AGENTS.md`; `fgos-run` §4 points at it. The planned `domains/coding/instructions/test-discipline.md` is no longer needed | superseded |
+| D4 | No `test/git/*` file is among the 22 slowest of the 12-10 run | closed, out of scope |
+| H3 | Waits on H13; backlog row `p-7pld4d5ka5` holds the trigger | moved to that row |
+| H2 | CI already splits the suite into duration-balanced shards (plan `261115-1744-ci-test-shards`); the local tail is re-measured in 4a | trigger kept, in 4a |
+| Q1, D57, D58 | landed 11-06 | done |
+
+**Rows still open:**
+
+- **S-2, Work verbs.** `add`, `submit`, `cleanup`, `take` and `return` still run inline in `bin/fgos.mjs` (`case` at lines 829, 948, 1167, 2564, 2734). They have no use-case function, so their CLI cases cannot move down. `test/cli/fgos-return.test.mjs` (57 tests, 146 s CPU) and `fgos-claim.test.mjs` (29 tests, 61 s) are the 2nd and 10th slowest files. Rule of phase 3: report, never add a seam only for tests. 4d reports it, and the lead asks the secretary for a backlog row "extract the Work verb use cases" (principle 4: new code goes to Rust).
+- **F14c.** Plant fixture events in one batch and share one repo per file. `test/intake/plan.test.mjs` cost 49 s CPU on 11-26 and is no longer among the 22 slowest; 4a re-measures it, and if it is still above 30 s it goes into 4d.
+- **S-5.** `bin/fgos.mjs` loads 70 modules at the top and 39 lazily (it loaded 111 at the top on 10-30). 4a measures one verb's start cost again. The remaining spawn cost belongs to backlog `p-eiwz6yypdg`.
+
+### Outcome
+
+The 20 slowest test files of the fresh profile are each extracted to their owning layer or reported as having no seam. Every retired test names its owner. The suite's wall and CPU are measured again and written to `test/suite-baseline.json`. If the wall stays above about 300 s on the reference machine, the owner has the DQ1 (b) question.
+
+### Acceptance criteria
+
+1. [core] A fresh profile of the full suite on a quiet machine is in a report in this plan directory, with the top-20 list by CPU per file and the load average during the run (`node scripts/test-timing.mjs profile`).
+2. [core] Each of the top-20 files is extracted (its business cases at the lowest layer that observes them, at most one CLI wiring proof per verb), or listed in the phase 4 report as "no use-case seam" with the verb and its `bin/fgos.mjs` line.
+3. [core] Every retired test is named in the phase report with the test that now owns its behaviour, or "behaviour removed"; a test born in a fix commit (`git log -S`) moves into its owner instead of disappearing.
+4. [core] `npm test` and `cargo test --workspace` show no new red against the branch point (`fgos release check --worktree <path>`); the `suite:` line before and after is quoted in the report.
+5. [core] `test/suite-baseline.json` is rewritten from the closing full run (`node scripts/test-proof-inventory.mjs --write-baseline`), with `wallSeconds` set.
+6. [debt-ok] `test/rust-host/closing-block.test.mjs` (253 s CPU, slowest file, intermittent per `p-5ltd7wkj7v`) drops below 120 s CPU. If its cost is product cost of `fgctl init`, the remainder is recorded as named debt.
+7. [debt-ok] When the closing wall is above 300 s, the DQ1 (b) pairwise question is asked through `fgos questions ask` and its `q-` id is written in Owner questions.
+
+### Non-goals
+
+- No product change made only to make a test faster. Product costs found on the way (contained git per operation, `fgctl init` start cost, verb start) go to their owning rows.
+- No Work verb use-case extraction in this plan. It is reported, and a backlog row is asked for.
+- No flaky-test repair, except for a file this plan is already rewriting.
+
+### Authority map
+
+No new decision, function, module, verb or contract: the plan moves and retires tests inside their owning test files.
+
+### Phases (phase 4)
+
+Phases 2 and 3 are done (ledger below); the table holds phase 4.
+
+| id | title | depends-on | footprint | wave | status |
+|---|---|---|---|---|---|
+| 4a | [Fresh profile and the top-20 list](phase-4a-profile.md) | - | plans/261020-1757-test-governance-port-inventory-and-slow-file-extraction/reports/p4a-profile.md | 1 | ready |
+| 4b | [rust-host slow files](phase-4b-rust-host.md) | 4a | test/rust-host/**, apps/fgctl/tests/**, plans/261020-1757-test-governance-port-inventory-and-slow-file-extraction/reports/p4b-rust-host.md | 2 | ready |
+| 4c | [runner, e2e and workflow slow files](phase-4c-runner-e2e-workflow.md) | 4a | test/runner/**, test/e2e/**, test/workflow/**, plans/261020-1757-test-governance-port-inventory-and-slow-file-extraction/reports/p4c-runner-e2e-workflow.md | 2 | ready |
+| 4d | [cli and direct slow files](phase-4d-cli-direct.md) | 4a | test/cli/**, test/direct/**, test/intake/**, test/architecture.test.mjs, plans/261020-1757-test-governance-port-inventory-and-slow-file-extraction/reports/p4d-cli-direct.md | 2 | ready |
+| 4e | [Integration, re-measure and close](phase-4e-close.md) | 4b, 4c, 4d | test/suite-baseline.json, plans/261020-1757-test-governance-port-inventory-and-slow-file-extraction/plan.md, plans/261020-1757-test-governance-port-inventory-and-slow-file-extraction/reports/p4e-closing.md | 3 | ready |
+
+Starting list (12-10 run, CPU s; 4a replaces it): 4b `closing-block` 254, `fgctl-init-download-sources` 92, `release-tree` 57, `dev-host` 50; 4c `e2e/runner-loop` 108, `workflow/playbook-observable-order` 68, `runner/loop-rununit` 66, `fanout-batch-runner-commit` 64, `loop` 59, `loop/loop-verify-retry-breaker` 58, `advisory-m-contracts` 57, `spawn-worker` 56, `worktree-admin-multiprocess` 53, `e2e/pr-gate` 53, `loop/loop-discovery-capture-watch` 53, `operation-choice` 52; 4d `cli/fgos-return` 146 and `fgos-claim` 61 (no seam, report), `direct/fgos-merge` 73, `architecture` 74, `fgos-post-merge` 59, `fgos-post-merge-4` 54. Before 4b changes `closing-block.test.mjs`, its lead checks whether `p-5ltd7wkj7v` is claimed and, if so, works with that owner. The footprint check warns of overlap with two active plans: `261125-2137-domain-agnostic-item-component` (running; it writes `test/cli/**`, `test/e2e/**`, `test/direct/fgos-merge.test.mjs` and has a claim-verb phase) and `261205-2218-work-pull-one-order-for-preparation-and-admission` (ready; `test/intake/**`). Before 4c or 4d edits a file in that overlap, its lead checks with `git log main -- <file>` and that plan's phase table whether the file is being changed there, and rebases on it rather than editing beside it. A shared helper under `test/helpers/` is a hot file and in no footprint: a phase that needs it changes the test file instead, or names the helper change in its report for 4e.
+
+### Unattended run
+
+#### Host steps
+| step | argv | executor |
+|---|---|---|
+| closing gate on the plan's own change | fgos release check --worktree <path> | lead |
+
+#### Cleanup
+Standing rule.
+
+#### Beyond the rule
+None.
+
+#### Split
+Parallel by area (4b–4d, disjoint footprints, one worktree each), then 4e merges and re-runs the gate on the combined tree. Each area is one revertable commit; deleted tests come back with `git revert`.
+
+### Owner questions
+
+None open. DQ1 (b) is asked in 4e only if the closing wall stays above about 300 s.
+
+## History: phases 2-3 ledger (2026-10-20 to 2026-11-06)
+
+The sections below are kept as the record. The open rows in them are resolved by the revision above.
 
 ## Hard constraint: Git 07 files
 
@@ -109,7 +217,7 @@ Constraint received 10-26 from `lead:COMMUNICATION` (owner approved DOC's docume
 ## Rules for every batch
 
 - `npm test` and `cargo test --workspace` green before and after; quote the `suite:` line both times.
-- `node scripts/test-select-coverage-map.mjs` before and after: no source file loses its last covering test.
+- No source file loses its last covering test: before and after, `node scripts/test-affected.mjs plan --base main --json` must still select a test for every changed source file. (`scripts/test-select-coverage-map.mjs` was retired in `77019c291b`.)
 - At most one area or 60 tests per PR.
 - Before retiring a test: `git log -S'<title words>'`. A test born in a bug-fix commit is a regression witness; its case moves into the owning proof instead of disappearing.
 - Every retired test is listed with the test that now owns its behaviour, or with "behaviour removed". Delete, never `skip`.
