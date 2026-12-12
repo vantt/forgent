@@ -557,7 +557,6 @@ pub struct ArtifactFacts {
     pub status: Option<String>,
     pub holder: Option<String>,
     pub host: Option<String>,
-    pub base: Option<String>,
 }
 
 /// The port to the one work-item door: every supervision reader of a plan's or discussion's status and claim, and
@@ -575,20 +574,20 @@ pub trait ArtifactRecord {
     fn set_status(&self, address: &str, status: &str) -> Result<(), String>;
 }
 
-/// A plan read from its file, with status, lead and host taken from the record when the record holds it. The
-/// body (footprint, phases, `blockedBy`) stays the file's. A plan the record does not hold yet keeps the file's
-/// own status.
+/// A plan read from its file, with status, lead and host taken from the record. The body (footprint, phases,
+/// `blockedBy`) stays the file's. The record is the one authority for readiness: a plan it does not hold, or
+/// holds without a status, is never `ready`, whatever its file says.
 pub fn plan_on_record(
     mut plan: Plan,
     artifacts: &std::collections::BTreeMap<String, ArtifactFacts>,
 ) -> Plan {
-    let Some(facts) = artifacts.get(&format!("plan:{}", plan.dir)) else {
-        return plan;
-    };
-    if let Some(status) = &facts.status {
-        plan.status = status.clone();
+    let facts = artifacts.get(&format!("plan:{}", plan.dir));
+    match facts.and_then(|f| f.status.as_ref()) {
+        Some(status) => plan.status = status.clone(),
+        None if plan.status == "ready" => plan.status = "draft".to_owned(),
+        None => {}
     }
-    if facts.holder.is_some() {
+    if let Some(facts) = facts.filter(|f| f.holder.is_some()) {
         plan.lead = facts.holder.clone();
         plan.host = facts.host.clone();
     }

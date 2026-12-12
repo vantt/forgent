@@ -167,6 +167,26 @@ fn a_plan_file_that_says_draft_reads_as_ready_when_the_record_says_ready() {
 }
 
 #[test]
+fn a_plan_the_record_does_not_hold_is_never_ready_whatever_its_file_says() {
+    let body = "| ID | Title | DependsOn | Footprint | Wave | Status |\n|---|---|---|---|---|---|\n| 1 | a | - | x/ | 1 | todo |\n";
+    let file = format!("---\ntitle: t\nstatus: ready\npriority: P1\ncreated: 2026-11-01\n---\n\n{body}");
+    let plan = read_plan("p", &file).unwrap();
+    assert_eq!(plan.status, "ready");
+    let mut facts = BTreeMap::new();
+    assert_eq!(plan_on_record(plan.clone(), &facts).status, "draft", "no entry");
+    facts.insert("plan:p".to_owned(), ArtifactFacts::default());
+    assert_eq!(plan_on_record(plan.clone(), &facts).status, "draft", "an entry without a status");
+    facts.insert(
+        "plan:p".to_owned(),
+        ArtifactFacts {
+            status: Some("ready".to_owned()),
+            ..ArtifactFacts::default()
+        },
+    );
+    assert_eq!(plan_on_record(plan, &facts).status, "ready");
+}
+
+#[test]
 fn a_planner_start_claims_an_unheld_discussion_keeps_its_own_and_never_takes_another_machines_or_planners(
 ) {
     let held = |host: &str, planner: &str| {

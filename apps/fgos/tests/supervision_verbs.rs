@@ -655,6 +655,7 @@ fn wake_with_no_live_supervisor_and_an_unhandled_event_starts_one_through_sessio
     let scene = Scene::new("wake", &config);
     // The plan's status is a fact of the record: the fixture's plan is `ready` there, whatever its file says.
     scene.data(&["backlog", "set", &format!("plan:{PLAN}"), "--status", "ready"]);
+    let origin_tip = git(&scene.root.join("remote.git"), &["rev-parse", "main"]);
     // Admission runs even without an event; only the supervisor has nothing to wake for.
     let idle = scene.data(&["supervisor", "wake", "--json"]);
     assert_eq!(idle["outcome"], "nothing-unhandled", "{idle}");
@@ -673,6 +674,11 @@ fn wake_with_no_live_supervisor_and_an_unhandled_event_starts_one_through_sessio
     assert_eq!(
         admitted["claim"]["holder"], "head:lead-demo-260101-0000-demo",
         "{admitted}"
+    );
+    assert_eq!(
+        git(&scene.root.join("remote.git"), &["rev-parse", "main"]),
+        origin_tip,
+        "admission publishes nothing to origin"
     );
 
     // A tick that leaves a judgement event unhandled starts the supervisor, not another lead.
@@ -761,7 +767,102 @@ fn a_missing_or_invalid_machine_id_refuses_admission_without_a_lead_or_a_commit(
 // (portfolio tests) for claimed / ours / held-claimed / held-other-machine, the row's status refusal
 // (`row-not-ready`) by `a_proposed_row_is_claimed_through_the_record_and_any_other_row_status_is_refused_row_not_ready`,
 // and the one winner across two machines by phase 8's `two_machine_claims_end_with_one_holder`. The slot-wait
-// budgets (`--wait-ms` on a claim) were removed with the merge-slot wait the claim no longer takes.
+// budgets of a claim were removed with the merge-slot wait the claim no longer takes; `--wait-ms` is still parsed
+// and bounds the catch-up read of origin's backlog rows.
+
+/// Opens a backlog row through the door (`backlog add`) in `scene` and returns its id; its file lands in the checkout.
+fn add_backlog_row(scene: &Scene, title: &str) -> String {
+    let domain = scene.project().join("domains/coding");
+    fs::create_dir_all(&domain).unwrap();
+    fs::copy(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../domains/coding/compiled.json"),
+        domain.join("compiled.json"),
+    )
+    .unwrap();
+    let row = serde_json::json!({
+        "title": title,
+        "why": "A planner needs a proposed row to claim.",
+        "doneWhen": "The planner claim is taken through the record.",
+        "notes": "none",
+        "area": "supervision",
+        "priority": "P2",
+    });
+    let mut child = scene
+        .command(&["backlog", "add", "--input", "-", "--json"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(row.to_string().as_bytes())
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success(), "backlog add: {}", text(&out));
+    let answer: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let data = if answer["data"].is_object() { &answer["data"] } else { &answer };
+    data["id"].as_str().unwrap().to_owned()
+}
+
+/// What `fgos internal claim-planner --row <id>` answered: its exit success and its one JSON line.
+fn claim_row(scene: &Scene, id: &str) -> (bool, Value) {
+    let out = scene.run(&[
+        "internal",
+        "claim-planner",
+        "--row",
+        id,
+        "--planner",
+        "head:planner-demo",
+        "--json",
+    ]);
+    let line: Value = serde_json::from_slice(&out.stdout)
+        .unwrap_or_else(|e| panic!("claim-planner {id}: {e}: {}", text(&out)));
+    (out.status.success(), line)
+}
+
+#[test]
+fn claim_planner_takes_a_proposed_row_through_the_record_and_refuses_every_other_input_by_its_code() {
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: claim_planner_takes_a_proposed_row_through_the_record_and_refuses_every_other_input_by_its_code: running under the fgOS gate");
+        return;
+    }
+    let scene = Scene::new("claim-row", WATCHER_CONFIG);
+    let refused = |id: &str, code: &str| {
+        let (ok, line) = claim_row(&scene, id);
+        assert!(!ok, "{id}: {line}");
+        assert_eq!(line["code"], code, "{id}: {line}");
+    };
+    refused("p-aaaaaaaaaa", "row-not-found");
+    refused("not-a-row-id", "claim-usage");
+
+    // A row without its `Done when` heading is not ready, whatever its status.
+    let headless = add_backlog_row(&scene, "Headless row");
+    let file = fs::read_dir(scene.project().join("plans/backlog"))
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .find(|p| p.file_name().unwrap().to_string_lossy().starts_with(&format!("{headless}-")))
+        .expect("the row file is in the checkout");
+    let body = fs::read_to_string(&file).unwrap();
+    fs::write(&file, body.replace("Done when", "Finished when")).unwrap();
+    refused(&headless, "row-not-ready");
+
+    // A proposed row with the heading is claimed, and a second claim by the same planner is ours.
+    let proposed = add_backlog_row(&scene, "Proposed row");
+    let (ok, line) = claim_row(&scene, &proposed);
+    assert!(ok, "{line}");
+    assert_eq!(line["claim"], "claimed", "{line}");
+    let (ok, line) = claim_row(&scene, &proposed);
+    assert!(ok, "{line}");
+    assert_eq!(line["claim"], "ours", "{line}");
+
+    // A row that is no longer proposed is refused.
+    let moved = add_backlog_row(&scene, "Moved row");
+    scene.data(&["backlog", "set", &moved, "--status", "ready", "--json"]);
+    refused(&moved, "row-not-ready");
+}
 
 /// A fake herdr (the run-supervisor crate's stand-in CLI, answering from files) whose one allocated slot `key` reads as
 /// an idle agent; the returned listener is the fake server's socket and stays open while the test runs.

@@ -177,7 +177,12 @@ pub fn admit_on_record(
     if facts.status.as_deref() != Some("ready") {
         return Err("admission-plan-stale".into());
     }
-    record.claim(&address, role, Some(base))?;
+    match record.claim(&address, role, Some(base)) {
+        Ok(()) => {}
+        // A claim this role already holds (an earlier wake claimed, then failed to write `running`) is ours.
+        Err(refusal) if refusal == format!("held-claimed:{role}") => {}
+        Err(refusal) => return Err(refusal.into()),
+    }
     record.set_status(&address, "running")?;
     Ok(())
 }
@@ -649,12 +654,12 @@ fn admit_ready(
                     let code = &refused.code;
                     if refused.items.is_empty() {
                         format!(
-                            "publish-failed:{code} item=plans/{}/plan.md source=[{}] rule={code}",
+                            "admission-refused:{code} plan=plans/{}/plan.md source=[{}]",
                             plans[i].dir,
                             plans[i].source.join(",")
                         )
                     } else {
-                        let mut record = format!("publish-failed:{code}");
+                        let mut record = format!("admission-refused:{code}");
                         for named in &refused.items {
                             record.push_str(&format!(" item={} rule={}", named.item, named.rule));
                         }

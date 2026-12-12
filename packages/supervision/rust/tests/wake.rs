@@ -1200,7 +1200,7 @@ fn a_failed_publication_never_starts_a_lead() {
         decisions(&f),
         vec![(
             "plan:alpha".into(),
-            "publish-failed:land-gate-failed item=plans/alpha/plan.md source=[] rule=land-gate-failed"
+            "admission-refused:land-gate-failed plan=plans/alpha/plan.md source=[]"
                 .into()
         )]
     );
@@ -1233,7 +1233,7 @@ fn a_publication_refused_over_backlog_items_records_each_item_and_rule_after_the
         decisions(&f),
         vec![(
             "plan:alpha".into(),
-            "publish-failed:write-item-invalid \
+            "admission-refused:write-item-invalid \
              item=p-aaaaaaaaaa rule=drift-done-item-plan-running item=p-bbbbbbbbbb rule=duplicate-id"
                 .into()
         )]
@@ -1599,6 +1599,36 @@ fn admission_reads_ready_from_the_record() {
             .unwrap_err();
     assert_eq!(refused.code, "admission-plan-stale");
     assert!(stale.log.borrow().is_empty());
+}
+
+#[test]
+fn a_claim_this_role_already_holds_is_ours_and_admission_goes_on_to_running() {
+    // An earlier wake claimed, then failed to write `running`: the next wake finds its own claim and finishes.
+    let own = AdmissionRecord {
+        status: "ready",
+        claim_answer: Err("held-claimed:head:lead-a"),
+        log: RefCell::default(),
+    };
+    fgos_supervision::wake::admit_on_record(&own, &plan_file_says_draft(), "head:lead-a", "tip1")
+        .unwrap();
+    assert_eq!(
+        *own.log.borrow(),
+        [
+            "claim plan:ready-plan head:lead-a tip1",
+            "set plan:ready-plan running"
+        ]
+    );
+    // Another role's claim is still a refusal that writes no status.
+    let other = AdmissionRecord {
+        status: "ready",
+        claim_answer: Err("held-claimed:head:lead-b"),
+        log: RefCell::default(),
+    };
+    let refused =
+        fgos_supervision::wake::admit_on_record(&other, &plan_file_says_draft(), "head:lead-a", "tip1")
+            .unwrap_err();
+    assert_eq!(refused.code, "held-claimed:head:lead-b");
+    assert_eq!(*other.log.borrow(), ["claim plan:ready-plan head:lead-a tip1"]);
 }
 
 #[test]

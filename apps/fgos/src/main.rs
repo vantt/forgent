@@ -257,8 +257,8 @@ fn main() {
                 .collect();
             std::process::exit(wiring::seat_binding::main(&rest));
         }
-        // `claim-planner (--discussion <dir> | --row <id>) --planner <head name> --json`: lands the planner claim on origin
-        // before a planner head is placed (see `wiring::supervision::claim_planner`).
+        // `claim-planner (--discussion <dir> | --row <id>) --planner <head name> --json`: takes the planner claim through the
+        // work-item door before a planner head is placed (see `wiring::supervision::claim_planner`).
         if args.get(2).is_some_and(|a| a == "claim-planner") {
             let rest: Vec<String> = args[3..]
                 .iter()

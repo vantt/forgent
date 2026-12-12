@@ -2730,26 +2730,27 @@ mod integration {
                 fs::write(scene.project.join(plan), "---\nstatus: ready\n---\n\n# Demo 2\n").unwrap();
                 publish_within(&scene.project, plan, ROLE, "att-own", 30_000).unwrap();
                 let machine = fgos_identity::machine::read(&scene.state).unwrap();
-                let edit_plan = |original: &str| fgos_supervision::portfolio::admitted_text(original, "head:lead-demo", "base-tip", &machine).map(Some);
-                let before = fs::read_to_string(scene.project.join(plan)).unwrap();
-                let events_before = scene.events().len();
+                let door = |sub: &str, address: &str, holder: Option<&str>, status: Option<&str>| {
+                    let call = DoorCall {
+                        sub: sub.into(),
+                        positional: vec![address.into()],
+                        holder: holder.map(str::to_owned),
+                        status: status.map(str::to_owned),
+                        ..Default::default()
+                    };
+                    backlog_host::run_call(&scene.project, RepoScene::shipped, &call, &scene.caller()).unwrap();
+                };
+                // Admission is the door's claim then its status write: nothing is committed or pushed.
                 let tip_before = scene.remote_tip();
-                fs::write(scene.project.join(".fgos/config.yaml"), "land:\n  gates:\n    - run: \"false\"\n").unwrap();
-                assert!(session_write_publish::publish_edit(&scene.project, plan, "keeper", "att-own", 30_000, edit_plan).is_err());
-                assert_eq!(scene.events().len(), events_before, "a refused land records no claim or status");
-                assert_eq!(scene.remote_tip(), tip_before);
-                assert_eq!(fs::read_to_string(scene.project.join(plan)).unwrap(), before);
-                fs::write(scene.project.join(".fgos/config.yaml"), "land:\n  gates:\n    - run: \"true\"\n").unwrap();
-                session_write_publish::publish_edit(&scene.project, plan, "keeper", "att-own", 30_000, edit_plan).unwrap();
+                door("claim", "plan:demo", Some("head:lead-demo"), None);
+                door("set", "plan:demo", None, Some("running"));
+                assert_eq!(scene.remote_tip(), tip_before, "a claim and a status write commit nothing");
                 let view = scene.view();
                 let admitted = &view.artifacts["plan:demo"];
                 assert_eq!(admitted.status.as_deref(), Some("running"));
                 assert_eq!(admitted.claim.as_ref().unwrap().holder, "head:lead-demo");
                 assert_eq!(admitted.claim.as_ref().unwrap().host, machine);
-                let input = fgos_supervision::portfolio::PLANNER_INPUTS.iter().find(|i| i.kind == "discussion").unwrap();
-                session_write_publish::publish_edit(&scene.project, discussion, "planner", "att-own", 30_000, |original| {
-                    fgos_supervision::portfolio::claimed_planner_text(original, "head:planner-demo", &machine, input).map(Some)
-                }).unwrap();
+                door("claim", "discussion:ds-demo", Some("head:planner-demo"), None);
                 assert_eq!(scene.view().artifacts["discussion:ds-demo"].claim.as_ref().unwrap().holder, "head:planner-demo");
                 // A later normal checkpoint must retain both facts, not strip them as stale frontmatter.
                 let claimed = fs::read_to_string(scene.project.join(discussion)).unwrap();

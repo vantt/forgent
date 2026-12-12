@@ -783,7 +783,10 @@ impl HostPortfolio {
                 }
                 Err(why) => refused.push(json!({
                     "dir": dir, "code": why.code(), "detail": why.to_string(),
-                    "needsJudgement": portfolio::refused_ready_plan(&text)
+                    "needsJudgement": match record.get(&format!("plan:{dir}")).and_then(|f| f.status.as_deref()) {
+                        Some(status) => status == "ready",
+                        None => portfolio::refused_ready_plan(&text),
+                    }
                 })),
             }
         }
@@ -1071,7 +1074,6 @@ impl portfolio::ArtifactRecord for DoorRecord {
                         status: artifact.status,
                         holder: claim.as_ref().map(|c| c.holder.clone()),
                         host: claim.as_ref().map(|c| c.host.clone()),
-                        base: claim.and_then(|c| c.base),
                     },
                 )
             })
@@ -1085,7 +1087,10 @@ impl portfolio::ArtifactRecord for DoorRecord {
             ..Default::default()
         };
         match self.call(&call) {
-            Ok(item) => Ok(item["status"].as_str().map(str::to_owned)),
+            Ok(item) => Ok(item["status_b"]
+                .as_str()
+                .or_else(|| item["status"].as_str())
+                .map(str::to_owned)),
             Err(refusal) if refusal.code == "unknown-item" => Ok(None),
             Err(refusal) => Err(Self::text(refusal)),
         }
@@ -1135,11 +1140,12 @@ fn backlog_row_path(main: &Path, id: &str) -> Result<String, &'static str> {
     }
 }
 
-/// `fgos internal claim-planner (--discussion <dir> | --row <id>) --planner <head name> [--wait-ms <n>] --json`: writes `planner`
-/// and `host` into the settled discussion's, or the proposed backlog row's, frontmatter on origin (readiness comes
-/// from `portfolio::PLANNER_INPUTS`) before the planner head is placed. Prints one JSON line:
-/// `{"claim":"claimed"|"ours"}` (exit 0) or `{"code":"<refusal>"}` (exit 1). A claim that lost the race to another
-/// machine answers `held-other-machine:<host>` from what the catch-up read.
+/// `fgos internal claim-planner (--discussion <dir> | --row <id>) --planner <head name> [--wait-ms <n>] --json`: takes
+/// the planner claim through the work-item door (the record's claim fact plus its claim ref; no file is written and
+/// nothing is committed) on the settled discussion or the proposed backlog row; readiness comes from
+/// `portfolio::PLANNER_INPUTS`, before the planner head is placed. `--wait-ms` only bounds the catch-up read of
+/// origin's backlog rows. Prints one JSON line: `{"claim":"claimed"|"ours"}` (exit 0) or `{"code":"<refusal>"}`
+/// (exit 1). A claim held by another machine answers `held-other-machine:<host>`.
 pub fn claim_planner(args: &[String]) -> i32 {
     let say = |value: Value, code: i32| {
         println!("{value}");
@@ -4846,6 +4852,9 @@ fn run_widen(root: &Path, command: &WidenCommand) -> Result<Value, CategorisedRe
     let candidate_text = widened.text.as_deref().unwrap_or(&with_waiting);
     let candidate_plan = portfolio::read_plan(&command.dir, candidate_text)
         .map_err(|why| refused(why.code(), why))?;
+    let record = portfolio::ArtifactRecord::artifacts(&DoorRecord::reader(&main))
+        .map_err(|e| refused("portfolio-unreadable", e))?;
+    let candidate_plan = portfolio::plan_on_record(candidate_plan, &record);
     // The widened candidate replaces its own entry, and the verdict is focused on it; its collision advice
     // against every other active plan is the overlap list.
     all_plans.retain(|p| p.dir != candidate_plan.dir);
