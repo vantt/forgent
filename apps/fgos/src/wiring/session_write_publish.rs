@@ -34,7 +34,7 @@ use fgos_work_item::model::transition::TransitionCtx;
 use fgos_work_item::model::view::View;
 use fgos_work_item::render::{
     archive_moves, artifact_fields, artifact_fields_of_text, blob_sha, classify, diff, item_fields,
-    item_fields_of_text, patch_front, render_artifact, render_index, render_item_over, Change,
+    item_fields_of_text, patch_front, render_artifact_keeping, render_index, render_item_over, Change,
     CitingDiscussion, CitingPlan, Classified, Field, Fields, Scope, Verdict,
 };
 use fgos_work_item::{Caller, CallerInfo, ClaimHolder, ClaimRef, ItemLog};
@@ -1318,7 +1318,13 @@ fn checkpoint_load_with_edit(
                             .map_err(|e| from_record(&e))?
                             .text
                     }
-                    _ => render_artifact(&view, &target, &tip_text).map_err(|e| from_record(&e))?,
+                    _ => render_artifact_keeping(
+                        &view,
+                        &target,
+                        &tip_text,
+                        never_claimed(&events, &target),
+                    )
+                    .map_err(|e| from_record(&e))?,
                 };
                 if blob_sha(&text) == blob_sha(&store_render) {
                     continue;
@@ -1342,6 +1348,14 @@ fn checkpoint_load_with_edit(
         let changes: Vec<Change> = diff(scope, &last_text, &text)
             .map_err(|e| checkpoint_refusal("invalid-field", format!("{path}: {}", e.0)))?
             .into_iter()
+            .filter(|c| {
+                // A claim fact the landing file shares with the tip was not written by this land.
+                !(matches!(scope, Scope::Plan | Scope::Discussion)
+                    && matches!(c.field.as_str(), "lead" | "planner" | "host" | "base")
+                    && tip_fields
+                        .as_ref()
+                        .is_some_and(|tip| tip.get(&c.field) == c.now.as_ref()))
+            })
             .filter(|c| {
                 !(scope == Scope::Item
                     && c.field == "status"
@@ -1749,7 +1763,9 @@ fn checkpoint_load_with_edit(
         let Some(text) = read_file_if_present(&request.root.join(&path), &path)? else {
             continue;
         };
-        let out = render_artifact(&view, &address, &text).map_err(|e| from_record(&e))?;
+        let out =
+            render_artifact_keeping(&view, &address, &text, never_claimed(&events, &address))
+                .map_err(|e| from_record(&e))?;
         let unchanged = ledger
             .renders
             .get(&address)
@@ -1976,6 +1992,15 @@ fn with_backlog_port_and_edit<'a, T>(
         classify: &portfolio::classify_backlog_ref,
         index,
         checkpoint,
+    })
+}
+
+/// True when the record never set or released a claim for `address`: it does not own the file's claim lines yet.
+fn never_claimed(events: &[(u64, Event)], address: &str) -> bool {
+    !events.iter().any(|(_, e)| match e {
+        Event::ArtifactClaimSet(c) => c.artifact == address,
+        Event::ArtifactClaimReleased(c) => c.artifact == address,
+        _ => false,
     })
 }
 

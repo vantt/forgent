@@ -3869,6 +3869,96 @@ mod integration {
         );
     }
 
+    const UNCLAIMED_PLAN: &str = "plans/demo/plan.md";
+    const CLAIMED_TEXT: &str =
+        "---\nstatus: running\nlead: head:lead-x\nhost: machine-x\nbase: abc123\n---\n\n# Demo\n";
+
+    /// Trunk carries a plan with lead/host/base, and the record knows it (a status fact) but holds no claim.
+    fn scene_with_plan_the_record_knows_without_a_claim(name: &str) -> RepoScene {
+        let scene = RepoScene::new(name);
+        fs::create_dir_all(scene.project.join("plans/demo")).unwrap();
+        fs::write(scene.project.join(UNCLAIMED_PLAN), CLAIMED_TEXT).unwrap();
+        git(&scene.project, &["add", UNCLAIMED_PLAN]);
+        git(&scene.project, &["commit", "-qm", "add plan"]);
+        git(&scene.project, &["push", "-q", "origin", "trunk"]);
+        let log = StoreItemLog::open(&scene.project, "att-own").unwrap();
+        let caller = TestCaller("att-own");
+        let registry = super::backlog_door::CompiledRegistry {
+            root: scene.project.clone(),
+        };
+        let pending = PendingFileStore::under(&scene.project);
+        let door = super::backlog_door::Door {
+            log: &log,
+            caller: &caller,
+            registry: &registry,
+            clock: &super::backlog_door::SystemClock,
+            claims: &NoClaimsTest,
+            pending: &pending,
+        };
+        door.set_artifact(
+            "plan:demo",
+            "running",
+            None,
+            None,
+            &super::backlog_door::WriteOpts::default(),
+        )
+        .unwrap();
+        scene
+    }
+
+    fn land_branch(
+        scene: &RepoScene,
+    ) -> Result<fgos_supervision::land::LandOutcome, LandRefusal> {
+        scene.land_in(
+            &scene.project,
+            &LandCommand {
+                branch: Some("feat".into()),
+                message: "land feat".into(),
+                ..LandCommand::default()
+            },
+            "att-own",
+        )
+    }
+
+    #[test]
+    fn branch_land_that_does_not_touch_a_plan_without_a_record_claim_lands_and_keeps_its_claim_lines() {
+        run_in_child(
+            "integration::branch_land_that_does_not_touch_a_plan_without_a_record_claim_lands_and_keeps_its_claim_lines",
+            || {
+                let scene = scene_with_plan_the_record_knows_without_a_claim("unclaimed-plan-untouched");
+                git(&scene.project, &["checkout", "-qb", "feat"]);
+                fs::write(scene.project.join("docs-note.md"), "note\n").unwrap();
+                git(&scene.project, &["add", "docs-note.md"]);
+                git(&scene.project, &["commit", "-qm", "unrelated"]);
+                git(&scene.project, &["checkout", "-q", "trunk"]);
+                let out = land_branch(&scene).expect("a land that never touched the plan is not refused");
+                let landed = git(&scene.project, &["show", &format!("{}:{UNCLAIMED_PLAN}", out.main_sha)]);
+                assert_eq!(landed, CLAIMED_TEXT.trim_end_matches('\n'), "lead/host/base are unchanged on the target");
+            },
+        );
+    }
+
+    #[test]
+    fn branch_land_that_changes_the_lead_of_a_plan_without_a_record_claim_is_refused_claim_not_held() {
+        run_in_child(
+            "integration::branch_land_that_changes_the_lead_of_a_plan_without_a_record_claim_is_refused_claim_not_held",
+            || {
+                let scene = scene_with_plan_the_record_knows_without_a_claim("unclaimed-plan-changed");
+                git(&scene.project, &["checkout", "-qb", "feat"]);
+                fs::write(
+                    scene.project.join(UNCLAIMED_PLAN),
+                    CLAIMED_TEXT.replace("head:lead-x", "head:lead-y"),
+                )
+                .unwrap();
+                git(&scene.project, &["commit", "-qam", "change lead"]);
+                git(&scene.project, &["checkout", "-q", "trunk"]);
+                let err = land_branch(&scene).expect_err("a branch that rewrites the lead is refused");
+                assert_eq!(err.code, "land-reverse-load-refused", "{err}");
+                assert!(err.detail.contains("claim-not-held"), "{err}");
+            },
+        );
+    }
+
     #[test]
     fn checkpoint_load_refuses_when_question_store_is_unreadable() {
         run_in_child(
