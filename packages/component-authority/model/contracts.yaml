@@ -1595,6 +1595,15 @@
   evidence:
     - packages/terminal-control/contracts/policy-fixtures/**
   status: live
+- id: work-item/backlog-door.v1
+  canonical: work-item/backlog-door.v1
+  aliases: []
+  meaning: 'Machine-readable contract file backlog-door.v1.json owned under packages/work-item/contracts/: the fgos backlog door verbs, arguments, answers and refusal codes. Provider work-item via package.'
+  provider: work-item
+  consumers: []
+  path: packages/work-item/contracts/backlog-door.v1.json
+  evidence: []
+  status: live
 - id: work-item/backlog-item.schema.v2
   canonical: work-item/backlog-item.schema.v2
   aliases:
