@@ -732,6 +732,14 @@ impl Door<'_> {
         file_text: &str,
         opts: &WriteOpts,
     ) -> Result<Value, Refusal> {
+        // A row id never carries an address separator: `plan:<dir>` or `plan:<dir>#phase-<id>` names another
+        // record, and loading one of those would create an item no backlog row names.
+        if id.contains(':') || id.contains('#') {
+            return Err(Refusal::new("invalid-field")
+                .with("field", "id")
+                .with("reason", "not-a-row-id")
+                .with("id", id));
+        }
         let now = self.clock.now();
         let item = item_of_text(view, self.registry, id, file_text, &now)?;
         let mut facts: Vec<(&str, Value)> = vec![
