@@ -2384,6 +2384,7 @@ mod integration {
                     slot_wait_ms: 30_000,
                     backlog_index: Some(port),
                     worktree_removal: None,
+                    load_1m: None,
                 };
                 land(command, &config, &ports)
             };
@@ -3385,6 +3386,7 @@ mod integration {
                                 slot_wait_ms: 30_000,
                                 backlog_index: Some(port_b),
                                 worktree_removal: None,
+                                load_1m: None,
                             };
                             land(
                                 &LandCommand {
@@ -3445,6 +3447,7 @@ mod integration {
                     slot_wait_ms: 30_000,
                     backlog_index: Some(port_a),
                     worktree_removal: None,
+                    load_1m: None,
                 };
                 // Write Land B's plan change before Land A starts; B commits what is on disk when it takes the slot.
                 fs::write(
