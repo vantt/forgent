@@ -58,7 +58,7 @@ Every write carries the caller's identity (from the host), the item's base versi
 
 **Plan and discussion facts.** A plan's `status`, `lead`, `host` and phase progress, and a discussion's `status`, `planner` and `host`, are facts of their artifact in the same store, written directly by the door; the frontmatter is a render of them.
 
-**Three-layer status model (D9, wording kept verbatim).**
+**Three-layer status model (wording kept verbatim).**
 
 1. **Lớp a, category gốc.** Nền tảng sở hữu, đóng. Đã có.
 2. **Lớp b, bộ status chuẩn của domain.** Tech có một bộ, marketing có một bộ khác, mỗi bộ ánh xạ lên lớp a. Hiện chỉ tồn tại dưới dạng 11 status chung cộng một ánh xạ.
@@ -103,7 +103,7 @@ Layer-a statuses (the category is fixed at layer a and is a snapshot, never used
 | `delivered` | `done` | after the last declared stage, or at delivery when none is declared |
 | `done`, `wontfix` | none | terminal; reopening creates a new linked item |
 
-Releasing a claim is not a status change: the item stays `todo` and stops showing `doing`. Leaving `paused` always goes to `todo`; the engine reads the stored stage and step to resume. Compared with the frozen Work table, `paused` and `backlog` to `wontfix` are added, and `retrospective`, `cleanup` and the `blocked` to `delivered` edge are removed. `done` stays terminal (RUL50 kept).
+Releasing a claim is not a status change: the item stays `todo` and stops showing `doing`. Leaving `paused` always goes to `todo`; the engine reads the stored stage and step to resume. Compared with the frozen Work table, `paused` and `backlog` to `wontfix` are added, and `retrospective`, `cleanup` and the `blocked` to `delivered` edge are removed. `done` stays terminal (RUL50 (done is terminal) kept).
 
 **Goals and ceiling.** A goal is an item of `workType: goal` with a measurable Done-when. The owner's commitment is a `ceiling` on the item: the last stage it may finish (inclusive), checked before entering the next stage; person and system stops win over any ceiling.
 
@@ -1298,17 +1298,17 @@ coverage: partial
 
 ### D-ADR0087: the work item record, structured facts in the Event Store, three-layer status, goals (2026-12-12)
 
-Source: discussion `ds-3in4yb5thk-work-item-record` (D9-D36), amendment D2 of `ds-aj3jnoasai`, plan `261125-2137-domain-agnostic-item-component`.
+Source: discussion `ds-3in4yb5thk-work-item-record` (its numbered decisions), the amendment of `ds-aj3jnoasai`, plan `261125-2137-domain-agnostic-item-component`.
 
-**Decision.** This record supersedes D-ADR0082 §1 and §6 (`docs/platform/runner/decisions/h-36d872fbb0e5.md`, never edited in place) for structured facts only: a backlog item's status, stage, `workType`, links, goal, ceiling and priority keys are events behind the one `fgos backlog` door. Prose (why, done-when, discussion, design, plan body) stays file truth. By D2 it also supersedes four numbered items of D-ADR0082:
+**Decision.** This record supersedes D-ADR0082 (the backlog and plan file-truth decision) §1 and §6 (`docs/platform/runner/decisions/h-36d872fbb0e5.md`, never edited in place) for structured facts only: a backlog item's status, stage, `workType`, links, goal, ceiling and priority keys are events behind the one `fgos backlog` door. Prose (why, done-when, discussion, design, plan body) stays file truth. By the amendment it also supersedes four numbered items of D-ADR0082 (the backlog and plan file-truth decision):
 
 - item 1: the `plans/backlog.md` index and the item frontmatter are renders of the record, not the truth;
 - item 5: a plan turning `done` closes its rows by event, not by an edit of a file;
 - item 6: portfolio facts are store events, not git history on main; no portfolio write makes its own commit on main;
 - item 7: the cross-machine claim is the create-only claim ref `refs/fgos/claims/<kind>/<id>`, not the land push under the slot.
 
-**Grounds.** (D24, D28) The store is the Event Store of D-ADR0055: events on the machine's ref, no commit per write, which is measurably faster; the db view and `fgos-graph` stay the second-level view. D24's wording "committed JSONL" was corrected by D28 because L3 points 1 and 4 were superseded. (D27) One door and no second family beside it (L10); every write is identified, versioned and idempotent; a render records its blob sha so a foreign agent's markdown-only edit is imported at land and never silently lost. (D9-D20, D35) One closed layer-a set for every domain, with b and c as people's names, `paused` added, `retrospective` and `cleanup` moved from statuses to stages, one shared transition table. (D32) Closed items move to an archive folder. (D36) The core is Rust; Work's Node store and status machine are deleted, not ported. (D25) The 298 open frozen Work items are imported once as `parked`, tagged with origin and old `tsk-` id.
+**Grounds.** The store is the Event Store of D-ADR0055 (events on a machine's own ref instead of git commits): events on the machine's ref, no commit per write, which is measurably faster; the db view and `fgos-graph` stay the second-level view. An earlier wording "committed JSONL" was corrected because L3 points 1 and 4 were superseded. One door and no second family beside it (L10); every write is identified, versioned and idempotent; a render records its blob sha so a foreign agent's markdown-only edit is imported at land and never silently lost. One closed layer-a set for every domain, with b and c as people's names, `paused` added, `retrospective` and `cleanup` moved from statuses to stages, one shared transition table. Closed items move to an archive folder. The core is Rust; Work's Node store and status machine are deleted, not ported. The 298 open frozen Work items are imported once as `parked`, tagged with origin and old `tsk-` id.
 
-**Rejected.** A claim as an Event Store event with a tie-break after sync (the store has no online compare-and-swap); a claim as a commit on main under the slot (a commit per claim, against D2); a second door beside `fgos backlog`; a numeric ranking score.
+**Rejected.** A claim as an Event Store event with a tie-break after sync (the store has no online compare-and-swap); a claim as a commit on main under the slot (a commit per claim, against the amendment); a second door beside `fgos backlog`; a numeric ranking score.
 
 **Consequences.** Taking over another machine's claim is not added: `held-other-machine` stays a refusal. The supervision and event-store specs name the claim ref and point here.
