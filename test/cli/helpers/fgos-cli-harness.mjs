@@ -102,8 +102,10 @@ function initFgosFixtureInProcess(cwd) {
   return cwd;
 }
 
+// A fresh store, copied from one store this process initialized once: the same files as initializing it here
+// (initStore writes no path of its own root), for a fraction of the cost.
 function tmpCwdFast() {
-  return initFgosFixtureInProcess(rawTmpCwd());
+  return tmpCwdFromTemplate();
 }
 
 let fgosTemplateDir = null;
@@ -266,6 +268,7 @@ function addOk(cwd, id, extra = {}) {
     description: 'tsk-535 fixture description.',
     workflowStep: extra.workflowStep ?? 'executing',
     ...(extra.footprint !== undefined ? { footprint: extra.footprint.split(',').map((entry) => entry.trim()).filter(Boolean) } : {}),
+    ...(extra.docsRef !== undefined ? { docsRef: extra.docsRef } : {}),
   }));
 }
 
@@ -274,9 +277,35 @@ function moveOk(cwd, id, to, options = {}) {
   return inProcess(() => moveUseCase({ dir: path.join(cwd, '.fgos'), repoRoot: cwd }, { id, to, ...options }));
 }
 
+// A claim made in this process under `session` (when given), the writer identity a later `run()` child must share to
+// settle it: settling checks the writer that acquired the claim. Scoped to the one call; process.env is restored after.
+async function claimAs(session, claim) {
+  if (session === undefined) return claim();
+  const previous = process.env.FGOS_SESSION_ID;
+  process.env.FGOS_SESSION_ID = session;
+  try {
+    return await claim();
+  } finally {
+    if (previous === undefined) delete process.env.FGOS_SESSION_ID;
+    else process.env.FGOS_SESSION_ID = previous;
+  }
+}
+
 // A take a fixture needs, through the claim `fgos take` makes for an explicit id on the main checkout.
-function takeOk(cwd, id) {
-  return claimWork(path.join(cwd, '.fgos'), { id, actor: 'human', isolate: false, repoRoot: cwd });
+function takeOk(cwd, id, { session } = {}) {
+  return claimAs(session, () => claimWork(path.join(cwd, '.fgos'), { id, actor: 'human', isolate: false, repoRoot: cwd }));
+}
+
+// A pick a fixture needs, through the claim `fgos pick` makes for an explicit id: its own fgw/<id> worktree under
+// .claude/worktrees/. Answers what the verb prints as its data.
+function pickOk(cwd, id, { session } = {}) {
+  return claimAs(session, () => claimWork(path.join(cwd, '.fgos'), {
+    id,
+    actor: 'session',
+    isolate: true,
+    repoRoot: cwd,
+    worktreeDir: path.join(cwd, '.claude', 'worktrees'),
+  }));
 }
 
 // The same item through the real `fgos add` child, for the tests that prove that verb's flags and defaults.
@@ -349,7 +378,7 @@ function initHeadlessGitCwdFast() {
 // both the subdirectory `cwd` tests should run `fgos` from, and `topLevel`
 // so a test can plant a dirty file OUTSIDE cwd's own subtree.
 function initGitCwdInSubdir(subdirName = 'workspace') {
-  const topLevel = tmpCwd();
+  const topLevel = tmpCwdFast();
   initFixtureRepo(topLevel);
   const cwd = path.join(topLevel, subdirName);
   fs.mkdirSync(cwd, { recursive: true });
@@ -371,7 +400,7 @@ function commitFile(cwd, filename, content = 'work\n') {
 // store lives, `wt` is the `.fgos/`-less cwd a worktree-resident session
 // would actually run commands from.
 function tmpLinkedWorktree() {
-  const main = tmpCwd();
+  const main = tmpCwdFast();
   execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: main });
   execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: main });
   execFileSync('git', ['config', 'user.name', 'Test'], { cwd: main });
@@ -1057,6 +1086,7 @@ function writeCleanupTtlConfig(cwd, ttlDays) {
 }
 export {
   ADD_BAD_FLAG_CASES,
+  DEFAULT_CLI_SESSION_ID as CLI_SESSION_ID,
   FGOS,
   REAL_REPO_ROOT,
   SUBMIT_BAD_FLAG_CASES,
@@ -1068,6 +1098,7 @@ export {
   addOk,
   addViaCli,
   takeOk,
+  pickOk,
   moveOk,
   addOutcome,
   addWork,

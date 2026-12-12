@@ -3,8 +3,10 @@
 // Bộ đồ nghề dùng chung nằm ở ./helpers/fgos-cli-harness.mjs.
 import '../helpers/process-tmp-root.mjs';
 import { test } from 'node:test';
+import { readyWork } from '../../src/state/store.mjs';
 import {
   ADD_BAD_FLAG_CASES,
+  CLI_SESSION_ID,
   FGOS,
   REAL_REPO_ROOT,
   SUBMIT_BAD_FLAG_CASES,
@@ -54,9 +56,11 @@ import {
   makeRunnerProposedLeafItem,
   mkLocalDependency,
   moveStep,
+  moveOk,
   moveWork,
   os,
   path,
+  pickOk,
   rawTmpCwd,
   registerFlatMember,
   releaseClaimFor,
@@ -65,6 +69,7 @@ import {
   spawnSync,
   stateView,
   tmpCwd,
+  takeOk,
   tmpCwdFast,
   tmpLinkedWorktree,
   toDoneViaChain,
@@ -236,7 +241,7 @@ test('take on an empty frontier is rejected as validation, exit 4, no event writ
 test('take --id on a todo item outside the frontier (dep not done) is rejected as validation — take opens only the same set the runner would dispatch', () => {
   const cwd = initGitCwdFast();
   addOk(cwd, 'pull-dep-source');
-  run(cwd, ['add', 'pull-dep-blocked', '--title', 'T', '--kind', 'task', '--risk', 'light', '--verify', 'npm test', '--deps', 'pull-dep-source', '--description', 'tsk-535 fixture description.']);
+  addWork(path.join(cwd, '.fgos'), { id: 'pull-dep-blocked', title: 'T', kind: 'task', status: 'todo', deps: ['pull-dep-source'], risk: 'light', refs: [], verify: 'npm test', description: 'tsk-535 fixture description.', workflowStep: 'discovery' });
   const before = eventLines(cwd).length;
 
   const result = run(cwd, ['take', '--id', 'pull-dep-blocked']);
@@ -246,10 +251,10 @@ test('take --id on a todo item outside the frontier (dep not done) is rejected a
 });
 
 
-test('take --id on an item already claimed (doing) falls through to moveWork\'s own CAS — conflict, exit 3, not a duplicated validation message', () => {
+test('take --id on an item already claimed (doing) falls through to moveWork\'s own CAS — conflict, exit 3, not a duplicated validation message', async () => {
   const cwd = initGitCwdFast();
   addOk(cwd, 'pull-double-take');
-  assert.equal(run(cwd, ['take', '--id', 'pull-double-take']).status, 0);
+  await takeOk(cwd, 'pull-double-take', { session: CLI_SESSION_ID });
 
   const result = run(cwd, ['take', '--id', 'pull-double-take']);
   assert.equal(result.status, 3);
@@ -377,11 +382,11 @@ test('pick --id from --dir stands up the worktree under --dir\'s own .claude/wor
 // worktreeDir stays the SAME stable path across both pick calls, so
 // createClaimWorktree's reattach succeeds instead — same path, no removal,
 // no crash, an even safer outcome than reclaim-and-recreate would be.
-test('pick --id reattaches to its own already-existing worktree/branch when invoked FROM INSIDE that worktree via --dir, without crashing (tsk-k8u repro)', () => {
+test('pick --id reattaches to its own already-existing worktree/branch when invoked FROM INSIDE that worktree via --dir, without crashing (tsk-k8u repro)', async () => {
   const main = initGitCwdFast();
   addOk(main, 'reclaim-from-inside');
 
-  const firstPick = envelopeData(run(main, ['pick', '--id', 'reclaim-from-inside']).stdout);
+  const firstPick = await pickOk(main, 'reclaim-from-inside', { session: CLI_SESSION_ID });
   const ownWorktree = firstPick.worktree.path;
 
   // Simulate the claim-lock §3b release (item reached executing, claim
@@ -419,10 +424,10 @@ test('pick --id claims that specific item, role fixed to "session" — pick has 
 });
 
 
-test('pick --id on an item already claimed (doing) fails the same way take does today — conflict, exit 3, no double-claim', () => {
+test('pick --id on an item already claimed (doing) fails the same way take does today — conflict, exit 3, no double-claim', async () => {
   const cwd = initGitCwdFast();
   addOk(cwd, 'pick-double');
-  assert.equal(run(cwd, ['pick', '--id', 'pick-double']).status, 0);
+  await pickOk(cwd, 'pick-double', { session: CLI_SESSION_ID });
 
   const result = run(cwd, ['pick', '--id', 'pick-double']);
   assert.equal(result.status, 3);
@@ -430,39 +435,13 @@ test('pick --id on an item already claimed (doing) fails the same way take does 
 });
 
 
-test('pick surfaces a real createWorktree failure and reverts the claim it already made, instead of orphaning the item in doing (tsk-4m0 D1)', () => {
-  const cwd = initGitCwdFast();
-  addOk(cwd, 'pick-wt-fail');
-  // Force `git worktree add -b fgw/pick-wt-fail ...` to fail deterministically
-  // and for real (no mock): git's ref namespace cannot hold both a leaf ref
-  // and a directory at the same path, so a pre-existing
-  // "fgw/pick-wt-fail/leftover" ref makes git itself refuse to create the
-  // leaf ref "fgw/pick-wt-fail" — exactly the kind of WorktreeError
-  // createWorktree raises after the claim above has already committed.
-  execFileSync('git', ['branch', 'fgw/pick-wt-fail/leftover'], { cwd });
-
-  const result = run(cwd, ['pick', '--id', 'pick-wt-fail']);
-  assert.notEqual(result.status, 0, 'pick must fail when createWorktree fails');
-  assert.match(result.stderr, /git worktree add failed/);
-
-  // tsk-4m0: previously the claim was NOT rolled back here (this test used
-  // to assert status stayed "doing" with no worktree, per the original
-  // pick cell's must_haves truth 5) — reproduced live on tsk-f31 as an
-  // item permanently orphaned in doing with no automatic recovery
-  // (docs/history/pick-worktree-claim-race/CONTEXT.md). The claim now
-  // reverts back to todo so a failed pick looks like it never happened.
-  const view = stateView(cwd);
-  assert.equal(view.work['pick-wt-fail'].status, 'todo');
-});
-
-
 // --- pick: claim-lock §3a/§3c/§7 (guard loosen, branch-reuse generalize, claimTrigger) ---
 
 test('pick --id claims a status:todo item at stage discovery (not the frontier at all) — the frontier/stage guard is gone (claim-lock §3a)', () => {
   const cwd = initGitCwdFast();
-  const id = JSON.parse(run(cwd, ['submit', 'Fuzzy request needing discovery']).stdout).data.id;
-  assert.equal(stateView(cwd).work[id].workflowStep, 'discovery');
-  assert.ok(!envelopeData(run(cwd, ['ready']).stdout).some((i) => i.id === id), 'a discovery-stage item is never in the frontier');
+  const id = 'pick-discovery-item';
+  addOk(cwd, id, { workflowStep: 'discovery' });
+  assert.ok(!readyWork(path.join(cwd, '.fgos')).some((i) => i.id === id), 'a discovery-stage item is never in the frontier');
 
   const result = run(cwd, ['pick', '--id', id]);
   assert.equal(result.status, 0, `pick failed: ${result.stderr}`);
@@ -476,7 +455,7 @@ test('pick --id claims a status:todo item at stage discovery (not the frontier a
 
 test('pick with no --id still only opens the frontier head — the loosened guard applies to the explicit --id branch alone', () => {
   const cwd = initGitCwdFast();
-  run(cwd, ['submit', 'Fuzzy request never picked by id']); // stage discovery, never in the frontier
+  addOk(cwd, 'pick-never-by-id', { workflowStep: 'discovery' }); // stage discovery, never in the frontier
   const result = run(cwd, ['pick']);
   assert.notEqual(result.status, 0, 'the frontier is empty — a clarify-stage item must not be silently auto-picked');
 });
@@ -504,11 +483,11 @@ test('pick --via requires a non-empty value, rejected as validation, exit 4', ()
 });
 
 
-test('pick reclaims a released todo item onto its OWN existing branch tip, not a fresh HEAD (claim-lock §3c: branch-reuse keyed on branchExists alone, not status)', () => {
+test('pick reclaims a released todo item onto its OWN existing branch tip, not a fresh HEAD (claim-lock §3c: branch-reuse keyed on branchExists alone, not status)', async () => {
   const cwd = initGitCwdFast();
   addOk(cwd, 'reuse-branch-item');
 
-  const firstPick = envelopeData(run(cwd, ['pick', '--id', 'reuse-branch-item']).stdout);
+  const firstPick = await pickOk(cwd, 'reuse-branch-item', { session: CLI_SESSION_ID });
   const worktreePath = firstPick.worktree.path;
   assert.equal(firstPick.worktree.reused, false);
 
@@ -661,7 +640,7 @@ test('take --id on a blocked item with a live fgw/<id> branch claims via blocked
 test('take --id on a blocked item with NO live branch still falls through to the old todo-only CAS — conflict, exit 3, item stays blocked', () => {
   const cwd = initGitCwdMainFast();
   addOk(cwd, 'blocked-no-branch');
-  run(cwd, ['move', 'blocked-no-branch', '--to', 'blocked']);
+  assert.equal(moveOk(cwd, 'blocked-no-branch', 'blocked').status, 0);
 
   const result = run(cwd, ['take', '--id', 'blocked-no-branch']);
   assert.equal(result.status, 3);

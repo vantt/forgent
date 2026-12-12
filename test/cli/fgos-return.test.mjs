@@ -8,6 +8,7 @@ import { appendWorkEvent } from '../helpers/work-event-fixture.mjs';
 import { writeBeacon, beaconPath } from '../../src/runner/main-checkout-activity.mjs';
 import {
   ADD_BAD_FLAG_CASES,
+  CLI_SESSION_ID,
   FGOS,
   REAL_REPO_ROOT,
   SUBMIT_BAD_FLAG_CASES,
@@ -55,15 +56,18 @@ import {
   mkLocalDependency,
   moveStep,
   moveToDurableDoingForTest,
+  moveOk,
   moveWork,
   os,
   path,
+  pickOk,
   rawTmpCwd,
   registerFlatMember,
   removeAdHocWorktree,
   run,
   spawnSync,
   stateView,
+  takeOk,
   tmpCwdFast,
   tmpLinkedWorktree,
   toDoneViaChain,
@@ -81,11 +85,17 @@ import {
   writeViewFake,
 } from './helpers/fgos-cli-harness.mjs';
 
+// The take or pick a return test starts from is fixture, not the behaviour under test (take and pick own
+// test/cli/fgos-claim.test.mjs): it is made in this process through the same claim the verb makes, under the session
+// the later `fgos return` child runs as, since settling a claim checks the writer that acquired it.
+const take = (cwd, id, session = CLI_SESSION_ID) => takeOk(cwd, id, { session });
+const pick = (cwd, id, session = CLI_SESSION_ID) => pickOk(cwd, id, { session });
+const SKIP_RETURN_GUARD = { skipReturnGuard: "test fixture setup, not exercising return's own guard" };
 
-test('return happy path: verify passes -> doing to proposed, actual outcome recorded, no settlement (settlement belongs to the -> done edge)', () => {
+test('return happy path: verify passes -> doing to proposed, actual outcome recorded, no settlement (settlement belongs to the -> done edge)', async () => {
   const cwd = initGitCwdFast();
   addOk(cwd, 'pull-return-ok', { verify: 'test -f proof.txt' });
-  assert.equal(run(cwd, ['take', '--id', 'pull-return-ok']).status, 0);
+  await take(cwd, 'pull-return-ok');
   commitFile(cwd, 'proof.txt');
 
   const headAtReturn = gitHead(cwd);
@@ -110,11 +120,11 @@ test('return happy path: verify passes -> doing to proposed, actual outcome reco
 });
 
 
-test('return (verify passes, main-source): the commit-activity beacon THIS session\'s own commits left is cleared early, instead of waiting out its window (tsk-45z D1/D2)', () => {
+test('return (verify passes, main-source): the commit-activity beacon THIS session\'s own commits left is cleared early, instead of waiting out its window (tsk-45z D1/D2)', async () => {
   const cwd = initGitCwdFast();
   const sessionId = 'tsk-45z-test-session-ok';
   addOk(cwd, 'pull-return-releases-own-lock', { verify: 'test -f proof.txt' });
-  assert.equal(run(cwd, ['take', '--id', 'pull-return-releases-own-lock'], { FGOS_SESSION_ID: sessionId }).status, 0);
+  await take(cwd, 'pull-return-releases-own-lock', sessionId);
   commitFile(cwd, 'proof.txt');
 
   const fgosDir = path.join(cwd, '.fgos');
@@ -127,11 +137,11 @@ test('return (verify passes, main-source): the commit-activity beacon THIS sessi
 });
 
 
-test('return (verify FAILS, main-source): the own beacon is cleared too — settling to blocked is just as much "done with the checkout" as proposed (tsk-45z D1/D2)', () => {
+test('return (verify FAILS, main-source): the own beacon is cleared too — settling to blocked is just as much "done with the checkout" as proposed (tsk-45z D1/D2)', async () => {
   const cwd = initGitCwdFast();
   const sessionId = 'tsk-45z-test-session-blocked';
   addOk(cwd, 'pull-return-own-lock-blocked', { verify: 'test -f proof.txt' });
-  assert.equal(run(cwd, ['take', '--id', 'pull-return-own-lock-blocked'], { FGOS_SESSION_ID: sessionId }).status, 0);
+  await take(cwd, 'pull-return-own-lock-blocked', sessionId);
   commitFile(cwd, 'wrong-file.txt'); // advances HEAD, never satisfies verify
 
   const fgosDir = path.join(cwd, '.fgos');
@@ -144,10 +154,10 @@ test('return (verify FAILS, main-source): the own beacon is cleared too — sett
 });
 
 
-test('return (main-source) never touches a DIFFERENT session\'s beacon, nor main-checkout.lock — never a blind unlink (tsk-45z D2)', () => {
+test('return (main-source) never touches a DIFFERENT session\'s beacon, nor main-checkout.lock — never a blind unlink (tsk-45z D2)', async () => {
   const cwd = initGitCwdFast();
   addOk(cwd, 'pull-return-other-untouched', { verify: 'test -f proof.txt' });
-  assert.equal(run(cwd, ['take', '--id', 'pull-return-other-untouched'], { FGOS_SESSION_ID: 'tsk-45z-this-session' }).status, 0);
+  await take(cwd, 'pull-return-other-untouched', 'tsk-45z-this-session');
   commitFile(cwd, 'proof.txt');
 
   const fgosDir = path.join(cwd, '.fgos');
@@ -164,10 +174,10 @@ test('return (main-source) never touches a DIFFERENT session\'s beacon, nor main
 });
 
 
-test('return: a changed sensitive file outside the item\'s footprint surfaces a frozenJudgeHits advisory, and never blocks the return', () => {
+test('return: a changed sensitive file outside the item\'s footprint surfaces a frozenJudgeHits advisory, and never blocks the return', async () => {
   const cwd = initGitCwdFast();
   addOk(cwd, 'pull-return-judge', { verify: 'test -f proof.txt' });
-  assert.equal(run(cwd, ['take', '--id', 'pull-return-judge']).status, 0);
+  await take(cwd, 'pull-return-judge');
   commitFile(cwd, 'proof.txt');
   commitFile(cwd, 'package.json', '{}\n');
 
@@ -180,10 +190,10 @@ test('return: a changed sensitive file outside the item\'s footprint surfaces a 
 });
 
 
-test('return: a changed sensitive file DECLARED in the item\'s footprint is not a hit', () => {
+test('return: a changed sensitive file DECLARED in the item\'s footprint is not a hit', async () => {
   const cwd = initGitCwdFast();
-  assert.equal(run(cwd, ['add', 'pull-return-judge-declared', '--title', 'X', '--kind', 'task', '--risk', 'light', '--verify', 'test -f proof.txt', '--footprint', 'package.json', '--description', 'tsk-535 fixture description.']).status, 0);
-  assert.equal(run(cwd, ['take', '--id', 'pull-return-judge-declared']).status, 0);
+  addOk(cwd, 'pull-return-judge-declared', { title: 'X', verify: 'test -f proof.txt', footprint: 'package.json', workflowStep: 'discovery' });
+  await take(cwd, 'pull-return-judge-declared');
   commitFile(cwd, 'proof.txt');
   commitFile(cwd, 'package.json', '{}\n');
 
@@ -200,10 +210,10 @@ test('return: a changed sensitive file DECLARED in the item\'s footprint is not 
 // outside footprint, not just the narrow sensitive-pattern set) and
 // exempt when no footprint is declared at all (D5). ---
 
-test('return: a changed file outside the item\'s footprint surfaces a footprintDiffHits advisory even when it matches no frozenJudgeHits pattern, never blocks (tsk-4hl)', () => {
+test('return: a changed file outside the item\'s footprint surfaces a footprintDiffHits advisory even when it matches no frozenJudgeHits pattern, never blocks (tsk-4hl)', async () => {
   const cwd = initGitCwdFast();
-  assert.equal(run(cwd, ['add', 'pull-return-footprint-diff', '--title', 'X', '--kind', 'task', '--risk', 'light', '--verify', 'test -f proof.txt', '--footprint', 'proof.txt', '--description', 'tsk-535 fixture description.']).status, 0);
-  assert.equal(run(cwd, ['take', '--id', 'pull-return-footprint-diff']).status, 0);
+  addOk(cwd, 'pull-return-footprint-diff', { title: 'X', verify: 'test -f proof.txt', footprint: 'proof.txt', workflowStep: 'discovery' });
+  await take(cwd, 'pull-return-footprint-diff');
   commitFile(cwd, 'proof.txt');
   commitFile(cwd, 'random-outside.txt', 'not sensitive\n');
 
@@ -221,10 +231,10 @@ test('return: a changed file outside the item\'s footprint surfaces a footprintD
 });
 
 
-test('return: footprintDiffHits is empty when the item declares NO footprint at all (D5 absent-footprint exemption, same as footprintDiffHits\' own unit tests)', () => {
+test('return: footprintDiffHits is empty when the item declares NO footprint at all (D5 absent-footprint exemption, same as footprintDiffHits\' own unit tests)', async () => {
   const cwd = initGitCwdFast();
   addOk(cwd, 'pull-return-no-footprint', { verify: 'test -f proof.txt' });
-  assert.equal(run(cwd, ['take', '--id', 'pull-return-no-footprint']).status, 0);
+  await take(cwd, 'pull-return-no-footprint');
   commitFile(cwd, 'proof.txt');
   commitFile(cwd, 'anything.txt', 'x\n');
 
@@ -234,7 +244,7 @@ test('return: footprintDiffHits is empty when the item declares NO footprint at 
 });
 
 
-test('return: a .fgos/* change bundled into the item\'s own commit (git add -A sweeping in take\'s own event-log write) is exempt from footprintDiffHits (tsk-x5r self-exempt)', () => {
+test('return: a .fgos/* change bundled into the item\'s own commit (git add -A sweeping in take\'s own event-log write) is exempt from footprintDiffHits (tsk-x5r self-exempt)', async () => {
   const cwd = initGitCwdFast();
   // tsk-5iv D2: commit the store's own bootstrap files (config.json,
   // coexistence.json, etc) BEFORE take/add -- matching the real main
@@ -247,8 +257,8 @@ test('return: a .fgos/* change bundled into the item\'s own commit (git add -A s
   execFileSync('git', ['add', '-A'], { cwd });
   execFileSync('git', ['commit', '-q', '-m', 'bootstrap .fgos/'], { cwd });
   const id = 'pull-return-fgos-exempt';
-  assert.equal(run(cwd, ['add', id, '--title', 'X', '--kind', 'task', '--risk', 'light', '--verify', 'test -f proof.txt', '--footprint', 'proof.txt', '--description', 'tsk-535 fixture description.']).status, 0);
-  assert.equal(run(cwd, ['take', '--id', id]).status, 0);
+  addOk(cwd, id, { title: 'X', verify: 'test -f proof.txt', footprint: 'proof.txt', workflowStep: 'discovery' });
+  await take(cwd, id);
   // commitFile's git add -A sweeps in whatever .fgos/* delta `take` itself
   // produced since the last commit, alongside proof.txt -- the exact real
   // shape an ordinary `git commit -am` after `fgos take` produces, and
@@ -274,13 +284,13 @@ test('return: a .fgos/* change bundled into the item\'s own commit (git add -A s
 // `git add -A` would never stage it, and the test would pass without ever
 // exercising FGOS_NOISE_ONLY_PATHS. A checkout whose .gitignore predates the
 // exclusion can still commit the file alongside real work.
-test('return: a .fgos/logs/invocation-faults.jsonl change bundled into the item\'s own commit is exempt from footprintDiffHits, same as events.jsonl', () => {
+test('return: a .fgos/logs/invocation-faults.jsonl change bundled into the item\'s own commit is exempt from footprintDiffHits, same as events.jsonl', async () => {
   const cwd = initGitCwdFast();
   execFileSync('git', ['add', '-A'], { cwd });
   execFileSync('git', ['commit', '-q', '-m', 'bootstrap .fgos/'], { cwd });
   const id = 'pull-return-logs-exempt';
-  assert.equal(run(cwd, ['add', id, '--title', 'X', '--kind', 'task', '--risk', 'light', '--verify', 'test -f proof.txt', '--footprint', 'proof.txt', '--description', 'tsk-535 fixture description.']).status, 0);
-  assert.equal(run(cwd, ['take', '--id', id]).status, 0);
+  addOk(cwd, id, { title: 'X', verify: 'test -f proof.txt', footprint: 'proof.txt', workflowStep: 'discovery' });
+  await take(cwd, id);
   fs.mkdirSync(path.join(cwd, '.fgos', 'logs'), { recursive: true });
   fs.writeFileSync(path.join(cwd, '.fgos', 'logs', 'invocation-faults.jsonl'), '{"kind":"probe"}\n');
   execFileSync('git', ['add', '-f', '.fgos/logs/invocation-faults.jsonl'], { cwd });
@@ -304,11 +314,11 @@ test('return: a .fgos/logs/invocation-faults.jsonl change bundled into the item\
 // gate-bypass.json OUTSIDE its declared footprint must still surface in
 // footprintDiffHits; only the append-only lifecycle noise (events.jsonl,
 // entropy-history.jsonl) stays exempt.
-test('return: a .fgos/gate-bypass.json change bundled into the item\'s own commit DOES surface in footprintDiffHits, unlike events.jsonl (tsk-5iv D2: exemption narrowed to noise only)', () => {
+test('return: a .fgos/gate-bypass.json change bundled into the item\'s own commit DOES surface in footprintDiffHits, unlike events.jsonl (tsk-5iv D2: exemption narrowed to noise only)', async () => {
   const cwd = initGitCwdFast();
   const id = 'pull-return-gb-not-exempt';
-  assert.equal(run(cwd, ['add', id, '--title', 'X', '--kind', 'task', '--risk', 'light', '--verify', 'test -f proof.txt', '--footprint', 'proof.txt', '--description', 'tsk-535 fixture description.']).status, 0);
-  assert.equal(run(cwd, ['take', '--id', id]).status, 0);
+  addOk(cwd, id, { title: 'X', verify: 'test -f proof.txt', footprint: 'proof.txt', workflowStep: 'discovery' });
+  await take(cwd, id);
   // Simulates an item that quietly edits the safety-policy file outside its
   // declared footprint (proof.txt) -- fs.writeFileSync + take's own
   // events.jsonl delta both land in the same commit via commitFile's git
@@ -328,11 +338,11 @@ test('return: a .fgos/gate-bypass.json change bundled into the item\'s own commi
 });
 
 
-test('return: the item\'s own docs/history/<id>/iron-law-evidence.md is exempt from footprintDiffHits (tsk-4hl self-exempt, avoids self-flagging every Iron-Law-gated item)', () => {
+test('return: the item\'s own docs/history/<id>/iron-law-evidence.md is exempt from footprintDiffHits (tsk-4hl self-exempt, avoids self-flagging every Iron-Law-gated item)', async () => {
   const cwd = initGitCwdFast();
   const id = 'pull-return-evidence-exempt';
-  assert.equal(run(cwd, ['add', id, '--title', 'X', '--kind', 'task', '--risk', 'light', '--verify', 'test -f proof.txt', '--footprint', 'proof.txt', '--description', 'tsk-535 fixture description.']).status, 0);
-  assert.equal(run(cwd, ['take', '--id', id]).status, 0);
+  addOk(cwd, id, { title: 'X', verify: 'test -f proof.txt', footprint: 'proof.txt', workflowStep: 'discovery' });
+  await take(cwd, id);
   commitFile(cwd, 'proof.txt');
   fs.mkdirSync(path.join(cwd, 'docs', 'history', id), { recursive: true });
   commitFile(cwd, `docs/history/${id}/iron-law-evidence.md`, '# evidence\n');
@@ -350,24 +360,12 @@ test('return: the item\'s own docs/history/<id>/iron-law-evidence.md is exempt f
   assert.ok(data.footprintDiffHits.some((hit) => hit.file === 'random-outside.txt'), 'random-outside.txt must still be flagged');
 });
 
-test('return: the item\'s own docs/history/<feature>/RESEARCH.md (via docsRef) is exempt from footprintDiffHits (tsk-67o)', () => {
+test('return: the item\'s own docs/history/<feature>/RESEARCH.md (via docsRef) is exempt from footprintDiffHits (tsk-67o)', async () => {
   const cwd = initGitCwdFast();
   const id = 'pull-return-research-exempt';
   const docsRef = 'docs/history/some-feature-slug';
-  assert.equal(
-    run(cwd, [
-      'add', id,
-      '--title', 'X',
-      '--kind', 'task',
-      '--risk', 'light',
-      '--verify', 'test -f proof.txt',
-      '--footprint', 'proof.txt',
-      '--docs-ref', docsRef,
-      '--description', 'tsk-67o fixture description.',
-    ]).status,
-    0,
-  );
-  assert.equal(run(cwd, ['take', '--id', id]).status, 0);
+  addOk(cwd, id, { title: 'X', verify: 'test -f proof.txt', footprint: 'proof.txt', docsRef, workflowStep: 'discovery' });
+  await take(cwd, id);
   commitFile(cwd, 'proof.txt');
   fs.mkdirSync(path.join(cwd, docsRef), { recursive: true });
   commitFile(cwd, `${docsRef}/RESEARCH.md`, '# research findings\n');
@@ -383,10 +381,10 @@ test('return: the item\'s own docs/history/<feature>/RESEARCH.md (via docsRef) i
   assert.ok(data.footprintDiffHits.some((hit) => hit.file === 'random-outside.txt'), 'random-outside.txt must still be flagged');
 });
 
-test('return refuses a dirty working tree (uncommitted changes) as validation, exit 4, item stays doing', () => {
+test('return refuses a dirty working tree (uncommitted changes) as validation, exit 4, item stays doing', async () => {
   const cwd = initGitCwdFast();
   addOk(cwd, 'pull-return-dirty', { verify: 'test -f proof.txt' });
-  assert.equal(run(cwd, ['take', '--id', 'pull-return-dirty']).status, 0);
+  await take(cwd, 'pull-return-dirty');
   fs.writeFileSync(path.join(cwd, 'proof.txt'), 'uncommitted\n'); // never git add/commit
 
   // Sanity: `.fgos/` is ALSO dirty here (take's own event, never committed —
@@ -401,10 +399,10 @@ test('return refuses a dirty working tree (uncommitted changes) as validation, e
 });
 
 
-test('return succeeds when a dirty file on cwd is UNRELATED to the item\'s own committed progress (tsk-598 D1/D2) — own-file-set scoping, not a whole-tree gate', () => {
+test('return succeeds when a dirty file on cwd is UNRELATED to the item\'s own committed progress (tsk-598 D1/D2) — own-file-set scoping, not a whole-tree gate', async () => {
   const cwd = initGitCwdFast();
   addOk(cwd, 'pull-return-unrelated-dirty', { verify: 'test -f proof.txt' });
-  assert.equal(run(cwd, ['take', '--id', 'pull-return-unrelated-dirty']).status, 0);
+  await take(cwd, 'pull-return-unrelated-dirty');
   commitFile(cwd, 'proof.txt'); // real committed progress since headAtTake
 
   // A path this item's headAtTake..HEAD diff never touches — another
@@ -419,10 +417,10 @@ test('return succeeds when a dirty file on cwd is UNRELATED to the item\'s own c
 });
 
 
-test('return still refuses when the SAME path the item committed is dirty again — a real conflict, tsk-598 D2, exit 4, item stays doing', () => {
+test('return still refuses when the SAME path the item committed is dirty again — a real conflict, tsk-598 D2, exit 4, item stays doing', async () => {
   const cwd = initGitCwdFast();
   addOk(cwd, 'pull-return-real-conflict', { verify: 'test -f proof.txt' });
-  assert.equal(run(cwd, ['take', '--id', 'pull-return-real-conflict']).status, 0);
+  await take(cwd, 'pull-return-real-conflict');
   commitFile(cwd, 'proof.txt'); // proof.txt is now IN this item's own committed diff
 
   // Re-dirty the SAME path after committing it — own-file-set membership
@@ -435,10 +433,10 @@ test('return still refuses when the SAME path the item committed is dirty again 
   assert.equal(stateView(cwd).work['pull-return-real-conflict'].status, 'doing');
 });
 
-test('return with a declared footprint still refuses on an uncommitted footprint path (tsk-598 D3) even though it was never committed', () => {
+test('return with a declared footprint still refuses on an uncommitted footprint path (tsk-598 D3) even though it was never committed', async () => {
   const cwd = initGitCwdFast();
   addOk(cwd, 'pull-return-footprint-dirty', { verify: 'test -f proof.txt', footprint: 'footprint-guarded.txt' });
-  assert.equal(run(cwd, ['take', '--id', 'pull-return-footprint-dirty']).status, 0);
+  await take(cwd, 'pull-return-footprint-dirty');
   commitFile(cwd, 'proof.txt'); // real committed progress since headAtTake
 
   // footprint-guarded.txt is declared in item.footprint but was never
@@ -452,10 +450,10 @@ test('return with a declared footprint still refuses on an uncommitted footprint
   assert.equal(stateView(cwd).work['pull-return-footprint-dirty'].status, 'doing');
 });
 
-test('return succeeds when ONLY .fgos/ (the live event log) is dirty — its own take/return writes are excluded from the clean-tree gate (no more manual events.jsonl commit before every return)', () => {
+test('return succeeds when ONLY .fgos/ (the live event log) is dirty — its own take/return writes are excluded from the clean-tree gate (no more manual events.jsonl commit before every return)', async () => {
   const cwd = initGitCwdFast();
   addOk(cwd, 'pull-return-fgos-only-dirty', { verify: 'test -f proof.txt' });
-  assert.equal(run(cwd, ['take', '--id', 'pull-return-fgos-only-dirty']).status, 0);
+  await take(cwd, 'pull-return-fgos-only-dirty');
 
   // Commit ONLY the produced file — deliberately leave the take event's
   // `.fgos/events.jsonl` delta uncommitted, unlike commitFile's `git add -A`
@@ -490,11 +488,10 @@ test('return succeeds when ONLY .fgos/ (the live event log) is dirty — its own
   assert.equal(stateView(cwd).work['pull-return-fgos-only-dirty'].status, 'awaiting-approval');
 });
 
-test('return succeeds when cwd is a subdirectory of the real git top-level and only .fgos/ (under that subtree) is dirty', () => {
+test('return succeeds when cwd is a subdirectory of the real git top-level and only .fgos/ (under that subtree) is dirty', async () => {
   const { cwd, topLevel } = initGitCwdInSubdir();
-  run(cwd, ['init']);
   addOk(cwd, 'sub-return-fgos-only-dirty', { verify: 'test -f proof.txt' });
-  assert.equal(run(cwd, ['take', '--id', 'sub-return-fgos-only-dirty']).status, 0);
+  await take(topLevel, 'sub-return-fgos-only-dirty'); // the store and the repo root a `take` from cwd resolves to
 
   // Commit ONLY the produced file, same isolation as the top-level
   // "ONLY .fgos/ dirty" test above — the take event's `.fgos/events.jsonl`
@@ -508,11 +505,10 @@ test('return succeeds when cwd is a subdirectory of the real git top-level and o
   assert.equal(stateView(topLevel).work['sub-return-fgos-only-dirty'].status, 'awaiting-approval');
 });
 
-test('return succeeds when cwd is a subdirectory and an unrelated file is dirty ELSEWHERE in the repo, outside cwd\'s own subtree', () => {
+test('return succeeds when cwd is a subdirectory and an unrelated file is dirty ELSEWHERE in the repo, outside cwd\'s own subtree', async () => {
   const { cwd, topLevel } = initGitCwdInSubdir();
-  run(cwd, ['init']);
   addOk(cwd, 'sub-return-scope-ok', { verify: 'test -f proof.txt' });
-  assert.equal(run(cwd, ['take', '--id', 'sub-return-scope-ok']).status, 0);
+  await take(topLevel, 'sub-return-scope-ok'); // the store and the repo root a `take` from cwd resolves to
 
   fs.writeFileSync(path.join(cwd, 'proof.txt'), 'work\n');
   execFileSync('git', ['add', 'proof.txt'], { cwd });
@@ -527,11 +523,10 @@ test('return succeeds when cwd is a subdirectory and an unrelated file is dirty 
   assert.equal(stateView(topLevel).work['sub-return-scope-ok'].status, 'awaiting-approval');
 });
 
-test('return still refuses when cwd is a subdirectory and a non-.fgos file is dirty INSIDE cwd\'s own subtree (real dirt still caught, does not overcorrect)', () => {
+test('return still refuses when cwd is a subdirectory and a non-.fgos file is dirty INSIDE cwd\'s own subtree (real dirt still caught, does not overcorrect)', async () => {
   const { cwd, topLevel } = initGitCwdInSubdir();
-  run(cwd, ['init']);
   addOk(cwd, 'sub-return-dirty', { verify: 'test -f proof.txt' });
-  assert.equal(run(cwd, ['take', '--id', 'sub-return-dirty']).status, 0);
+  await take(topLevel, 'sub-return-dirty'); // the store and the repo root a `take` from cwd resolves to
   fs.writeFileSync(path.join(cwd, 'proof.txt'), 'uncommitted\n'); // never git add/commit
 
   const result = run(cwd, ['return', 'sub-return-dirty']);
@@ -539,10 +534,10 @@ test('return still refuses when cwd is a subdirectory and a non-.fgos file is di
   assert.equal(stateView(topLevel).work['sub-return-dirty'].status, 'doing');
 });
 
-test('return refuses a main-source claim whose verify is still a discovery-stage placeholder — clean validation, exit 4, item stays doing (tsk-1zo: previously shelled out to the placeholder text itself, "<word>: not found", exit 127)', () => {
+test('return refuses a main-source claim whose verify is still a discovery-stage placeholder — clean validation, exit 4, item stays doing (tsk-1zo: previously shelled out to the placeholder text itself, "<word>: not found", exit 127)', async () => {
   const cwd = initGitCwdFast();
   addOk(cwd, 'pull-return-placeholder', { verify: 'chưa xác định — P15 bổ sung' });
-  assert.equal(run(cwd, ['take', '--id', 'pull-return-placeholder']).status, 0);
+  await take(cwd, 'pull-return-placeholder');
   commitFile(cwd, 'proof.txt');
 
   const result = run(cwd, ['return', 'pull-return-placeholder']);
@@ -552,13 +547,11 @@ test('return refuses a main-source claim whose verify is still a discovery-stage
   assert.equal(stateView(cwd).work['pull-return-placeholder'].status, 'doing');
 });
 
-test('return refuses a branch-source claim whose verify is still a discovery-stage placeholder — clean validation, exit 4, item stays doing (tsk-1zo)', () => {
+test('return refuses a branch-source claim whose verify is still a discovery-stage placeholder — clean validation, exit 4, item stays doing (tsk-1zo)', async () => {
   const cwd = initGitCwdMainFast();
   addOk(cwd, 'branch-return-placeholder', { verify: 'chưa xác định — P15 bổ sung' });
 
-  const pickResult = run(cwd, ['pick', '--id', 'branch-return-placeholder']);
-  assert.equal(pickResult.status, 0, `pick failed: ${pickResult.stderr}`);
-  const pickData = envelopeData(pickResult.stdout);
+  const pickData = await pick(cwd, 'branch-return-placeholder');
   fs.writeFileSync(path.join(pickData.worktree.path, 'proof.txt'), 'built by the pick\n');
   execFileSync('git', ['add', '-A'], { cwd: pickData.worktree.path });
   execFileSync('git', ['commit', '-q', '-m', 'work: proof.txt'], { cwd: pickData.worktree.path });
@@ -570,7 +563,7 @@ test('return refuses a branch-source claim whose verify is still a discovery-sta
   assert.equal(stateView(cwd).work['branch-return-placeholder'].status, 'doing');
 });
 
-test('return refuses when HEAD has not advanced past headAtTake — a clean tree with zero real progress — as validation, exit 4, item stays doing', () => {
+test('return refuses when HEAD has not advanced past headAtTake — a clean tree with zero real progress — as validation, exit 4, item stays doing', async () => {
   // `.fgos/` entirely gitignored here (unlike initGitCwdFast's `.fgos/state.json`
   // only) so the tree is genuinely clean right after `take` with no commit
   // at all — isolating the HEAD-advance check from the tree-clean check,
@@ -579,7 +572,7 @@ test('return refuses when HEAD has not advanced past headAtTake — a clean tree
   // there always requires a commit that also advances HEAD).
   const cwd = initFixtureRepo(tmpCwdFast(), { ignore: '.fgos/\n' });
   addOk(cwd, 'pull-return-stale', { verify: 'test -f proof.txt' });
-  assert.equal(run(cwd, ['take', '--id', 'pull-return-stale']).status, 0);
+  await take(cwd, 'pull-return-stale');
 
   const result = run(cwd, ['return', 'pull-return-stale']);
   assert.equal(result.status, 4);
@@ -587,7 +580,7 @@ test('return refuses when HEAD has not advanced past headAtTake — a clean tree
   assert.equal(stateView(cwd).work['pull-return-stale'].status, 'doing');
 });
 
-test('return --no-new-commits-ok closes out a main-source claim whose HEAD already reflects fully-done, verify-passing work before this claim (tsk-4on) — succeeds, records aheadCount:0', () => {
+test('return --no-new-commits-ok closes out a main-source claim whose HEAD already reflects fully-done, verify-passing work before this claim (tsk-4on) — succeeds, records aheadCount:0', async () => {
   const cwd = tmpCwdFast();
   execFileSync('git', ['init', '-q'], { cwd });
   execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd });
@@ -598,7 +591,7 @@ test('return --no-new-commits-ok closes out a main-source claim whose HEAD alrea
   execFileSync('git', ['commit', '-q', '-m', 'work already done before claim'], { cwd });
   activateGitFixture(cwd);
   addOk(cwd, 'main-return-predone', { verify: 'test -f proof.txt' });
-  assert.equal(run(cwd, ['take', '--id', 'main-return-predone']).status, 0);
+  await take(cwd, 'main-return-predone');
 
   const result = run(cwd, ['return', 'main-return-predone', '--no-new-commits-ok']);
   assert.equal(result.status, 0, `return failed: ${result.stderr}`);
@@ -608,10 +601,10 @@ test('return --no-new-commits-ok closes out a main-source claim whose HEAD alrea
   assert.equal(view.outcomes['main-return-predone'].actual.aheadCount, 0);
 });
 
-test('return --no-new-commits-ok never bypasses verify itself for a main-source claim — still parks doing -> blocked + friction when verify fails (tsk-4on)', () => {
+test('return --no-new-commits-ok never bypasses verify itself for a main-source claim — still parks doing -> blocked + friction when verify fails (tsk-4on)', async () => {
   const cwd = initFixtureRepo(tmpCwdFast(), { ignore: '.fgos/\n' });
   addOk(cwd, 'main-return-flag-verify-fail', { verify: 'test -f proof.txt' }); // never created
-  assert.equal(run(cwd, ['take', '--id', 'main-return-flag-verify-fail']).status, 0);
+  await take(cwd, 'main-return-flag-verify-fail');
 
   const result = run(cwd, ['return', 'main-return-flag-verify-fail', '--no-new-commits-ok']);
   assert.equal(result.status, 0, `return should exit 0 for a defined blocked outcome: ${result.stderr}`);
@@ -621,10 +614,10 @@ test('return --no-new-commits-ok never bypasses verify itself for a main-source 
   assert.equal(view.outcomes['main-return-flag-verify-fail'].actual.outcome, 'blocked');
 });
 
-test('return verify-fail: doing -> blocked + friction (verification layer), exit 0 (a defined outcome, not a CLI error) — mirrors the runner\'s own park path', () => {
+test('return verify-fail: doing -> blocked + friction (verification layer), exit 0 (a defined outcome, not a CLI error) — mirrors the runner\'s own park path', async () => {
   const cwd = initGitCwdFast();
   addOk(cwd, 'pull-return-red', { verify: 'test -f proof.txt' });
-  assert.equal(run(cwd, ['take', '--id', 'pull-return-red']).status, 0);
+  await take(cwd, 'pull-return-red');
   commitFile(cwd, 'wrong-file.txt'); // advances HEAD, but never satisfies verify
 
   const result = run(cwd, ['return', 'pull-return-red']);
@@ -639,10 +632,10 @@ test('return verify-fail: doing -> blocked + friction (verification layer), exit
   assert.equal(view.frictions['pull-return-red'][0].errorClass, 'verify-miss');
 });
 
-test("return verify-fail: park edge stamps role 'system' (not human) on the doing -> blocked event", () => {
+test("return verify-fail: park edge stamps role 'system' (not human) on the doing -> blocked event", async () => {
   const cwd = initGitCwdFast();
   addOk(cwd, 'pull-return-red-role', { verify: 'test -f proof.txt' });
-  assert.equal(run(cwd, ['take', '--id', 'pull-return-red-role']).status, 0);
+  await take(cwd, 'pull-return-red-role');
   commitFile(cwd, 'wrong-file.txt'); // advances HEAD, but never satisfies verify
 
   const result = run(cwd, ['return', 'pull-return-red-role']);
@@ -673,28 +666,41 @@ test('return on an item claimed by the runner (claimRole "runner", no headAtTake
 });
 
 test('return with no id at all is rejected as validation, exit 4', () => {
-  const cwd = initGitCwdFast();
+  const cwd = tmpCwdFast();
   const result = run(cwd, ['return']);
   assert.equal(result.status, 4);
 });
 
-test('return --timeout with a non-numeric or non-positive value is rejected as validation, exit 4', () => {
+// One fixture for the three --timeout refusals: each is refused before verify runs or the item moves.
+test('return --timeout refusals: a non-numeric value, --timeout together with --no-timeout, and a bare --timeout are each validation, exit 4, and leave the item doing', async () => {
   const cwd = initGitCwdFast();
   addOk(cwd, 'pull-return-bad-timeout', { verify: 'test -f proof.txt' });
-  assert.equal(run(cwd, ['take', '--id', 'pull-return-bad-timeout']).status, 0);
+  await take(cwd, 'pull-return-bad-timeout');
   commitFile(cwd, 'proof.txt');
 
-  const result = run(cwd, ['return', 'pull-return-bad-timeout', '--timeout', 'soon']);
-  assert.equal(result.status, 4);
+  const nonNumeric = run(cwd, ['return', 'pull-return-bad-timeout', '--timeout', 'soon']);
+  assert.equal(nonNumeric.status, 4);
   assert.equal(stateView(cwd).work['pull-return-bad-timeout'].status, 'doing', 'a rejected --timeout never runs verify or moves the item');
+
+  const together = run(cwd, ['return', 'pull-return-bad-timeout', '--timeout', '1000', '--no-timeout']);
+  assert.equal(together.status, 4);
+  assert.match(together.stderr, /mutually exclusive/);
+  assert.equal(stateView(cwd).work['pull-return-bad-timeout'].status, 'doing', 'a rejected flag combination never runs verify or moves the item');
+
+  // A bare --timeout (no value, last arg) is what actually triggers this
+  // specific message -- 'soon' fails the separate numeric-check message
+  // instead, which never carried the old "omit ... for no timeout" wording.
+  const bare = run(cwd, ['return', 'pull-return-bad-timeout', '--timeout']);
+  assert.equal(bare.status, 4);
+  assert.doesNotMatch(bare.stderr, /omit --timeout entirely for no timeout/);
 });
 
-test('return omitting --timeout falls back to the runner config\'s timeoutMs, blocking a verify that outlives it', () => {
+test('return omitting --timeout falls back to the runner config\'s timeoutMs, blocking a verify that outlives it', async () => {
   const cwd = initGitCwdFast();
   writeShortRunnerConfig(cwd, 200);
   const scriptPath = writeHangScript(cwd, 1500);
   addOk(cwd, 'pull-return-fallback-timeout', { verify: `${process.execPath} ${JSON.stringify(scriptPath)}` });
-  assert.equal(run(cwd, ['take', '--id', 'pull-return-fallback-timeout']).status, 0);
+  await take(cwd, 'pull-return-fallback-timeout');
   commitFile(cwd, 'proof.txt');
 
   const result = run(cwd, ['return', 'pull-return-fallback-timeout']);
@@ -703,12 +709,12 @@ test('return omitting --timeout falls back to the runner config\'s timeoutMs, bl
   assert.equal(stateView(cwd).work['pull-return-fallback-timeout'].status, 'blocked');
 });
 
-test('return --no-timeout opts out of the fallback, letting a verify that outlives the config timeout finish and pass', () => {
+test('return --no-timeout opts out of the fallback, letting a verify that outlives the config timeout finish and pass', async () => {
   const cwd = initGitCwdFast();
   writeShortRunnerConfig(cwd, 200);
   const scriptPath = writeHangScript(cwd, 500);
   addOk(cwd, 'pull-return-no-timeout', { verify: `${process.execPath} ${JSON.stringify(scriptPath)}` });
-  assert.equal(run(cwd, ['take', '--id', 'pull-return-no-timeout']).status, 0);
+  await take(cwd, 'pull-return-no-timeout');
   commitFile(cwd, 'proof.txt');
 
   const result = run(cwd, ['return', 'pull-return-no-timeout', '--no-timeout']);
@@ -717,81 +723,30 @@ test('return --no-timeout opts out of the fallback, letting a verify that outliv
   assert.equal(stateView(cwd).work['pull-return-no-timeout'].status, 'awaiting-approval');
 });
 
-test('return --timeout and --no-timeout together are rejected as validation, exit 4', () => {
-  const cwd = initGitCwdFast();
-  addOk(cwd, 'pull-return-timeout-conflict', { verify: 'test -f proof.txt' });
-  assert.equal(run(cwd, ['take', '--id', 'pull-return-timeout-conflict']).status, 0);
-  commitFile(cwd, 'proof.txt');
-
-  const result = run(cwd, ['return', 'pull-return-timeout-conflict', '--timeout', '1000', '--no-timeout']);
-  assert.equal(result.status, 4);
-  assert.match(result.stderr, /mutually exclusive/);
-  assert.equal(stateView(cwd).work['pull-return-timeout-conflict'].status, 'doing', 'a rejected flag combination never runs verify or moves the item');
-});
-
-test('return --timeout error text no longer claims omitting --timeout means no timeout', () => {
-  const cwd = initGitCwdFast();
-  addOk(cwd, 'pull-return-timeout-error-text', { verify: 'test -f proof.txt' });
-  assert.equal(run(cwd, ['take', '--id', 'pull-return-timeout-error-text']).status, 0);
-  commitFile(cwd, 'proof.txt');
-
-  // A bare --timeout (no value, last arg) is what actually triggers this
-  // specific message -- 'soon' fails the separate numeric-check message
-  // instead, which never carried the old "omit ... for no timeout" wording.
-  const result = run(cwd, ['return', 'pull-return-timeout-error-text', '--timeout']);
-  assert.equal(result.status, 4);
-  assert.doesNotMatch(result.stderr, /omit --timeout entirely for no timeout/);
-});
-
-test('reject on a nonexistent id is rejected as validation, exit 4', () => {
-  const cwd = tmpCwdFast();
-  const result = run(cwd, ['reject', 'ghost', '--reason', 'nope']);
-  assert.equal(result.status, 4);
-});
-
+// reject's use case cases (not found, not awaiting approval, the move itself) are proven in
+// test/direct/fgos-merge.test.mjs; the CLI keeps the --reason argument and the envelope.
 test('reject without --reason is rejected as validation, exit 4, item stays proposed', () => {
   const cwd = tmpCwdFast();
   addOk(cwd, 'reject-no-reason-item');
-  run(cwd, ['move', 'reject-no-reason-item', '--to', 'doing']);
-  run(cwd, ['move', 'reject-no-reason-item', '--to', 'awaiting-approval', '--skip-return-guard', "test fixture setup, not exercising return's own guard"]);
+  assert.equal(moveOk(cwd, 'reject-no-reason-item', 'awaiting-approval', SKIP_RETURN_GUARD).status, 0);
 
   const result = run(cwd, ['reject', 'reject-no-reason-item']);
   assert.equal(result.status, 4);
   assert.equal(stateView(cwd).work['reject-no-reason-item'].status, 'awaiting-approval');
 });
 
-test('reject on a non-proposed item is rejected as precondition, exit 2', () => {
+test('fgos reject prints the fgos.v1 envelope of the awaiting-approval -> todo move, exit 0', () => {
   const cwd = tmpCwdFast();
-  addOk(cwd, 'reject-not-proposed-item');
-  const result = run(cwd, ['reject', 'reject-not-proposed-item', '--reason', 'nope']);
-  assert.equal(result.status, 2);
-});
+  addOk(cwd, 'reject-cli-item');
+  assert.equal(moveOk(cwd, 'reject-cli-item', 'awaiting-approval', SKIP_RETURN_GUARD).status, 0);
 
-test('reject moves awaiting-approval -> todo with the reason recorded, role human, and runs no git command at all — never a revert', () => {
-  const cwd = initGitCwdFast();
-  addOk(cwd, 'reject-pull-item', { verify: 'test -f proof.txt' });
-  run(cwd, ['take', '--id', 'reject-pull-item']);
-  commitFile(cwd, 'proof.txt');
-  run(cwd, ['return', 'reject-pull-item']);
-
-  const headBefore = gitHead(cwd);
-  const result = run(cwd, ['reject', 'reject-pull-item', '--reason', 'needs more test coverage']);
+  const result = run(cwd, ['reject', 'reject-cli-item', '--reason', 'needs more test coverage']);
   assert.equal(result.status, 0, result.stderr);
-  const rejectData = envelopeData(result.stdout);
-  assert.equal(rejectData.from, 'awaiting-approval');
-  assert.equal(rejectData.to, 'todo');
-  assert.equal(rejectData.reason, 'needs more test coverage');
-
-  assert.equal(gitHead(cwd), headBefore, 'reject must never touch git — HEAD unchanged');
-  assert.ok(fs.existsSync(path.join(cwd, 'proof.txt')), 'reject never reverts the code already on main (D4)');
-
-  const view = stateView(cwd);
-  assert.equal(view.work['reject-pull-item'].status, 'todo');
-
-  const lines = eventLines(cwd);
-  const lastEvent = JSON.parse(lines[lines.length - 1]);
-  assert.equal(lastEvent.payload.reason, 'needs more test coverage');
-  assert.equal(lastEvent.payload.role, 'human');
+  const data = envelopeData(result.stdout);
+  assert.equal(data.from, 'awaiting-approval');
+  assert.equal(data.to, 'todo');
+  assert.equal(data.reason, 'needs more test coverage');
+  assert.equal(stateView(cwd).work['reject-cli-item'].status, 'todo');
 });
 
 // tsk-26r note: this one test was found deterministically failing on a
@@ -805,14 +760,12 @@ test('reject moves awaiting-approval -> todo with the reason recorded, role huma
 // the whole file is green; tsk-26r's own verify uses pattern
 // "branch-source", which this test's title never matches, for exactly
 // this reason.
-test('return succeeds after a FIRST pick (todo -> doing, no prior blocked branch) once real work is committed on the fresh fgw/<id> worktree — a fresh pick claim records branchHeadAtTake exactly like a blocked reclaim does, so return recognizes the branch\'s own progress instead of checking the (unchanged) main checkout', () => {
+test('return succeeds after a FIRST pick (todo -> doing, no prior blocked branch) once real work is committed on the fresh fgw/<id> worktree — a fresh pick claim records branchHeadAtTake exactly like a blocked reclaim does, so return recognizes the branch\'s own progress instead of checking the (unchanged) main checkout', async () => {
   const cwd = initGitCwdMainFast();
   addOk(cwd, 'pick-fresh-return-ok', { verify: 'test -f proof.txt' });
   const mainHeadBefore = gitHead(cwd);
 
-  const pickResult = run(cwd, ['pick', '--id', 'pick-fresh-return-ok']);
-  assert.equal(pickResult.status, 0, `pick failed: ${pickResult.stderr}`);
-  const pickData = envelopeData(pickResult.stdout);
+  const pickData = await pick(cwd, 'pick-fresh-return-ok');
   assert.equal(pickData.worktree.reused, false, 'sanity: this is a fresh claim, not a blocked reclaim');
 
   // The real work happens on the fresh worktree pick just stood up — never
@@ -835,10 +788,10 @@ test('return succeeds after a FIRST pick (todo -> doing, no prior blocked branch
   assert.equal(gitAtCwd(cwd, ['worktree', 'list', '--porcelain']), worktreesBefore, 'the disposable detached verify worktree is cleaned up — no leftover');
 });
 
-test('return on a branch-source take: verify passes in a disposable detached worktree at the branch tip -> awaiting-approval, branchHeadAtReturn recorded (never headAtReturn), the human\'s own main checkout is untouched and no worktree is left behind', () => {
+test('return on a branch-source take: verify passes in a disposable detached worktree at the branch tip -> awaiting-approval, branchHeadAtReturn recorded (never headAtReturn), the human\'s own main checkout is untouched and no worktree is left behind', async () => {
   const cwd = initGitCwdMainFast();
   makeBlockedBranchItem(cwd, 'branch-return-ok', { verify: 'test -f proof.txt' });
-  assert.equal(run(cwd, ['take', '--id', 'branch-return-ok']).status, 0);
+  await take(cwd, 'branch-return-ok');
   // take's own event lands on events.jsonl in the SAME main tree (take never
   // uses a worktree) — commit that bookkeeping to main before switching
   // branches, exactly like commitFile's own doc comment describes.
@@ -866,7 +819,7 @@ test('return on a branch-source take: verify passes in a disposable detached wor
   assert.equal(gitAtCwd(cwd, ['worktree', 'list', '--porcelain']), worktreesBefore, 'the disposable detached verify worktree is cleaned up — no leftover');
 });
 
-test('return on a branch-source take: the disposable detached verify worktree never carries a checked-out .fgos/ (ADR0020, tsk-26r — same strip createWorktree already does, applied to return\'s own ephemeral tmpWorktree)', () => {
+test('return on a branch-source take: the disposable detached verify worktree never carries a checked-out .fgos/ (ADR0020, tsk-26r — same strip createWorktree already does, applied to return\'s own ephemeral tmpWorktree)', async () => {
   const cwd = initGitCwdMainFast();
   // `.fgos/` is git-tracked in this repo (state.json excepted) — by the time
   // makeBlockedBranchItem's own commitPending runs, .fgos/config.json,
@@ -877,7 +830,7 @@ test('return on a branch-source take: the disposable detached verify worktree ne
   // already had that snapshot stripped, exactly like createWorktree's own
   // worker worktrees never carry one.
   makeBlockedBranchItem(cwd, 'branch-return-no-fgos', { verify: 'test ! -e .fgos' });
-  assert.equal(run(cwd, ['take', '--id', 'branch-return-no-fgos']).status, 0);
+  await take(cwd, 'branch-return-no-fgos');
   commitPending(cwd, 'state: take branch-return-no-fgos');
 
   gitAtCwd(cwd, ['checkout', 'fgw/branch-return-no-fgos']);
@@ -892,7 +845,7 @@ test('return on a branch-source take: the disposable detached verify worktree ne
   assert.equal(stateView(cwd).work['branch-return-no-fgos'].status, 'awaiting-approval');
 });
 
-test('return on a branch-source take whose branch declares a real npm dependency: verify passes because the disposable detached worktree gets its own node_modules provisioned first (tsk-2vd — reproduces the real failure that blocked tsk-32n\'s own return)', () => {
+test('return on a branch-source take whose branch declares a real npm dependency: verify passes because the disposable detached worktree gets its own node_modules provisioned first (tsk-2vd — reproduces the real failure that blocked tsk-32n\'s own return)', async () => {
   const cwd = initGitCwdMainFast();
 
   const localDep = mkLocalDependency();
@@ -904,7 +857,7 @@ test('return on a branch-source take whose branch declares a real npm dependency
   gitAtCwd(cwd, ['commit', '-q', '-m', 'declare a dependency']);
 
   makeBlockedBranchItem(cwd, 'branch-return-deps', { verify: `node -e "require('fgos-test-localdep')"` });
-  assert.equal(run(cwd, ['take', '--id', 'branch-return-deps']).status, 0);
+  await take(cwd, 'branch-return-deps');
   commitPending(cwd, 'state: take branch-return-deps');
 
   gitAtCwd(cwd, ['checkout', 'fgw/branch-return-deps']);
@@ -921,7 +874,7 @@ test('return on a branch-source take whose branch declares a real npm dependency
   assert.equal(view.work['branch-return-deps'].status, 'awaiting-approval');
 });
 
-test('return on a branch-source take never touches a live main-checkout.lock (tsk-45z D1 scope: only the main-source path releases early — worktree commits never contend for this shared lock)', () => {
+test('return on a branch-source take never touches a live main-checkout.lock (tsk-45z D1 scope: only the main-source path releases early — worktree commits never contend for this shared lock)', async () => {
   const cwd = initGitCwdMainFast();
   // tsk-40m: settleClaim now verifies the settling caller is the SAME
   // session that acquired the claim (writer-identity check) — take and
@@ -930,7 +883,7 @@ test('return on a branch-source take never touches a live main-checkout.lock (ts
   // actually asserts (the pre-existing main-checkout.lock below, recorded
   // under the SAME identity for a different reason, must survive untouched).
   makeBlockedBranchItem(cwd, 'branch-return-lock-untouched', { verify: 'test -f proof.txt' });
-  assert.equal(run(cwd, ['take', '--id', 'branch-return-lock-untouched'], { FGOS_SESSION_ID: 'tsk-45z-branch-session' }).status, 0);
+  await take(cwd, 'branch-return-lock-untouched', 'tsk-45z-branch-session');
   commitPending(cwd, 'state: take branch-return-lock-untouched');
 
   gitAtCwd(cwd, ['checkout', 'fgw/branch-return-lock-untouched']);
@@ -950,10 +903,10 @@ test('return on a branch-source take never touches a live main-checkout.lock (ts
   assert.equal(fs.existsSync(lockPath), true, 'a branch-source return must never touch main-checkout.lock, even one it could self-recognize');
 });
 
-test('return on a branch-source take refuses when the branch has NOT advanced past branchHeadAtTake (no new commit) — validation, exit 4, item stays doing', () => {
+test('return on a branch-source take refuses when the branch has NOT advanced past branchHeadAtTake (no new commit) — validation, exit 4, item stays doing', async () => {
   const cwd = initGitCwdMainFast();
   makeBlockedBranchItem(cwd, 'branch-return-stale', { verify: 'test -f proof.txt' });
-  assert.equal(run(cwd, ['take', '--id', 'branch-return-stale']).status, 0);
+  await take(cwd, 'branch-return-stale');
 
   const result = run(cwd, ['return', 'branch-return-stale']);
   assert.equal(result.status, 4);
@@ -961,7 +914,7 @@ test('return on a branch-source take refuses when the branch has NOT advanced pa
   assert.equal(stateView(cwd).work['branch-return-stale'].status, 'doing');
 });
 
-test('return without --no-new-commits-ok still refuses a branch-source claim with zero commits since take, even when the branch already satisfies verify (tsk-4on default-unchanged)', () => {
+test('return without --no-new-commits-ok still refuses a branch-source claim with zero commits since take, even when the branch already satisfies verify (tsk-4on default-unchanged)', async () => {
   const cwd = initGitCwdMainFast();
   addOk(cwd, 'branch-return-predone-noflag', { verify: 'test -f proof.txt' });
   // The real work is already done and committed BEFORE this claim — mirrors
@@ -971,7 +924,7 @@ test('return without --no-new-commits-ok still refuses a branch-source claim wit
   execFileSync('git', ['add', '-A'], { cwd });
   execFileSync('git', ['commit', '-q', '-m', 'work already done before claim'], { cwd });
 
-  assert.equal(run(cwd, ['pick', '--id', 'branch-return-predone-noflag']).status, 0);
+  await pick(cwd, 'branch-return-predone-noflag');
 
   const result = run(cwd, ['return', 'branch-return-predone-noflag']);
   assert.equal(result.status, 4);
@@ -979,14 +932,14 @@ test('return without --no-new-commits-ok still refuses a branch-source claim wit
   assert.equal(stateView(cwd).work['branch-return-predone-noflag'].status, 'doing');
 });
 
-test('return --no-new-commits-ok closes out a branch-source claim whose branch already reflects fully-done, verify-passing work before this claim (tsk-4on) — succeeds, records aheadCount:0', () => {
+test('return --no-new-commits-ok closes out a branch-source claim whose branch already reflects fully-done, verify-passing work before this claim (tsk-4on) — succeeds, records aheadCount:0', async () => {
   const cwd = initGitCwdMainFast();
   addOk(cwd, 'branch-return-predone', { verify: 'test -f proof.txt' });
   fs.writeFileSync(path.join(cwd, 'proof.txt'), 'already done\n');
   execFileSync('git', ['add', '-A'], { cwd });
   execFileSync('git', ['commit', '-q', '-m', 'work already done before claim'], { cwd });
 
-  assert.equal(run(cwd, ['pick', '--id', 'branch-return-predone']).status, 0);
+  await pick(cwd, 'branch-return-predone');
 
   // Zero commits on the branch since take — nothing new to prove, the work
   // was already there before the claim.
@@ -1001,13 +954,11 @@ test('return --no-new-commits-ok closes out a branch-source claim whose branch a
   assert.equal(view.outcomes['branch-return-predone'].actual.aheadCount, 0);
 });
 
-test('return --no-new-commits-ok refuses a branch-source claim that was already blocked by a real verify-fail — the flag closes out work never returned, never rescues a failed retry (tsk-4on D2)', () => {
+test('return --no-new-commits-ok refuses a branch-source claim that was already blocked by a real verify-fail — the flag closes out work never returned, never rescues a failed retry (tsk-4on D2)', async () => {
   const cwd = initGitCwdMainFast();
   addOk(cwd, 'branch-return-cheat', { verify: 'test -f proof.txt' });
 
-  const pickResult = run(cwd, ['pick', '--id', 'branch-return-cheat']);
-  assert.equal(pickResult.status, 0, `pick failed: ${pickResult.stderr}`);
-  const worktreePath = envelopeData(pickResult.stdout).worktree.path;
+  const worktreePath = (await pick(cwd, 'branch-return-cheat')).worktree.path;
 
   // A genuine verify-fail: commits a WRONG file, never satisfies verify.
   fs.writeFileSync(path.join(worktreePath, 'wrong-file.txt'), 'nope\n');
@@ -1021,8 +972,7 @@ test('return --no-new-commits-ok refuses a branch-source claim that was already 
 
   // Retake resets branchHeadAtTake to the (still-failing) tip — the
   // deliberate anti-cheat gate for a blocked-branch retake (human-rounds D2).
-  const retakeResult = run(cwd, ['take', '--id', 'branch-return-cheat']);
-  assert.equal(retakeResult.status, 0, `retake failed: ${retakeResult.stderr}`);
+  await take(cwd, 'branch-return-cheat');
 
   // Zero new commits since the retake, flag passed — refused: a real
   // blocked outcome is still on record for this item.
@@ -1032,11 +982,11 @@ test('return --no-new-commits-ok refuses a branch-source claim that was already 
   assert.equal(stateView(cwd).work['branch-return-cheat'].status, 'doing');
 });
 
-test('return --no-new-commits-ok never bypasses verify itself — a genuinely-fresh branch-source claim whose branch tip still fails verify still parks doing -> blocked + friction (tsk-4on)', () => {
+test('return --no-new-commits-ok never bypasses verify itself — a genuinely-fresh branch-source claim whose branch tip still fails verify still parks doing -> blocked + friction (tsk-4on)', async () => {
   const cwd = initGitCwdMainFast();
   addOk(cwd, 'branch-return-flag-verify-fail', { verify: 'test -f proof.txt' }); // proof.txt never created anywhere
 
-  assert.equal(run(cwd, ['pick', '--id', 'branch-return-flag-verify-fail']).status, 0);
+  await pick(cwd, 'branch-return-flag-verify-fail');
 
   // Zero commits since take, flag passed — the advance-check is skipped,
   // but verify still runs and still fails.
@@ -1049,10 +999,10 @@ test('return --no-new-commits-ok never bypasses verify itself — a genuinely-fr
   assert.equal(view.frictions['branch-return-flag-verify-fail'][0].errorClass, 'verify-miss');
 });
 
-test('return on a branch-source take never requires the human\'s own main tree to be clean ("tree người là việc của người") — a dirty main tree never blocks it and is left untouched', () => {
+test('return on a branch-source take never requires the human\'s own main tree to be clean ("tree người là việc của người") — a dirty main tree never blocks it and is left untouched', async () => {
   const cwd = initGitCwdMainFast();
   makeBlockedBranchItem(cwd, 'branch-return-dirty-main', { verify: 'test -f proof.txt' });
-  assert.equal(run(cwd, ['take', '--id', 'branch-return-dirty-main']).status, 0);
+  await take(cwd, 'branch-return-dirty-main');
   commitPending(cwd, 'state: take branch-return-dirty-main');
 
   gitAtCwd(cwd, ['checkout', 'fgw/branch-return-dirty-main']);
@@ -1071,10 +1021,10 @@ test('return on a branch-source take never requires the human\'s own main tree t
   assert.equal(fs.readFileSync(path.join(cwd, 'scratch.txt'), 'utf8'), 'unrelated in-progress work\n', "the human's own dirty scratch file is untouched");
 });
 
-test('return on a branch-source take: verify-fail -> doing -> blocked + friction (verification layer), exit 0 (a defined outcome, not a CLI error)', () => {
+test('return on a branch-source take: verify-fail -> doing -> blocked + friction (verification layer), exit 0 (a defined outcome, not a CLI error)', async () => {
   const cwd = initGitCwdMainFast();
   makeBlockedBranchItem(cwd, 'branch-return-red', { verify: 'test -f proof.txt' });
-  assert.equal(run(cwd, ['take', '--id', 'branch-return-red']).status, 0);
+  await take(cwd, 'branch-return-red');
   commitPending(cwd, 'state: take branch-return-red');
 
   gitAtCwd(cwd, ['checkout', 'fgw/branch-return-red']);
@@ -1094,7 +1044,7 @@ test('return on a branch-source take: verify-fail -> doing -> blocked + friction
   assert.equal(view.frictions['branch-return-red'][0].errorClass, 'verify-miss');
 });
 
-test('tsk-ikd: return refuses from any linked worktree (main-source take) — item stays doing, never reaches awaiting-approval, exit 4', () => {
+test('tsk-ikd: return refuses from any linked worktree (main-source take) — item stays doing, never reaches awaiting-approval, exit 4', async () => {
   // The actual Finding 4 failure scenario: a main-source claim (via `take`)
   // returned from inside a leftover/unrelated linked worktree instead of
   // main. Before this fix, `return`'s main-source path had no guard at all
@@ -1109,7 +1059,7 @@ test('tsk-ikd: return refuses from any linked worktree (main-source take) — it
   commitPending(cwd, 'state: init');
   addOk(cwd, 'return-adhoc-mainsource', { verify: 'test -f proof.txt' });
   commitPending(cwd, 'state: add');
-  run(cwd, ['take', '--id', 'return-adhoc-mainsource']);
+  await take(cwd, 'return-adhoc-mainsource');
   commitPending(cwd, 'state: take');
   // Real progress actually committed to main -- would satisfy verify if this
   // guard did not fire first, proving the refusal is structural (WHERE this
@@ -1128,12 +1078,10 @@ test('tsk-ikd: return refuses from any linked worktree (main-source take) — it
   }
 });
 
-test('return --worker-verified-sha skips runGoalCheck when sha matches branchHead, moving item to awaiting-approval with verify skipped output', () => {
+test('return --worker-verified-sha skips runGoalCheck when sha matches branchHead, moving item to awaiting-approval with verify skipped output', async () => {
   const cwd = initGitCwdMainFast();
   addOk(cwd, 'worker-verified-item', { verify: 'exit 1' });
-  const pickResult = run(cwd, ['pick', '--id', 'worker-verified-item']);
-  assert.equal(pickResult.status, 0);
-  const pickData = envelopeData(pickResult.stdout);
+  const pickData = await pick(cwd, 'worker-verified-item');
 
   fs.writeFileSync(path.join(pickData.worktree.path, 'proof.txt'), 'built by worker\n');
   execFileSync('git', ['add', '-A'], { cwd: pickData.worktree.path });
@@ -1150,12 +1098,10 @@ test('return --worker-verified-sha skips runGoalCheck when sha matches branchHea
   assert.equal(view.work['worker-verified-item'].branchHeadAtReturn, branchHead);
 });
 
-test('return --worker-verified-sha falls through to real verify when sha is stale or mismatched', () => {
+test('return --worker-verified-sha falls through to real verify when sha is stale or mismatched', async () => {
   const cwd = initGitCwdMainFast();
   addOk(cwd, 'worker-stale-item', { verify: 'exit 1' });
-  const pickResult = run(cwd, ['pick', '--id', 'worker-stale-item']);
-  assert.equal(pickResult.status, 0);
-  const pickData = envelopeData(pickResult.stdout);
+  const pickData = await pick(cwd, 'worker-stale-item');
 
   fs.writeFileSync(path.join(pickData.worktree.path, 'proof.txt'), 'built by worker\n');
   execFileSync('git', ['add', '-A'], { cwd: pickData.worktree.path });
@@ -1169,13 +1115,11 @@ test('return --worker-verified-sha falls through to real verify when sha is stal
   assert.equal(view.work['worker-stale-item'].status, 'blocked');
 });
 
-test('tsk-34o5: return halts and parks item blocked when attestation diverges', () => {
+test('tsk-34o5: return halts and parks item blocked when attestation diverges', async () => {
   const cwd = initGitCwdMainFast();
   addOk(cwd, 'return-attest-diverged', { verify: 'exit 0' });
 
-  const pickResult = run(cwd, ['pick', '--id', 'return-attest-diverged']);
-  assert.equal(pickResult.status, 0);
-  const pickData = envelopeData(pickResult.stdout);
+  const pickData = await pick(cwd, 'return-attest-diverged');
 
   fs.writeFileSync(path.join(pickData.worktree.path, 'proof.txt'), 'work\n');
   execFileSync('git', ['add', '-A'], { cwd: pickData.worktree.path });
@@ -1196,10 +1140,10 @@ test('tsk-34o5: return halts and parks item blocked when attestation diverges', 
   assert.equal(view.frictions['return-attest-diverged'][0].errorClass, 'attestation-mismatch');
 });
 
-test('AC 7: return emits [WARN C4] when item.verify contains test selector', () => {
+test('AC 7: return emits [WARN C4] when item.verify contains test selector', async () => {
   const cwd = initGitCwdMainFast();
   addOk(cwd, 'return-c4-warn-item', { verify: 'npm run test:related' });
-  assert.equal(run(cwd, ['take', '--id', 'return-c4-warn-item']).status, 0);
+  await take(cwd, 'return-c4-warn-item');
 
   const result = run(cwd, ['return', 'return-c4-warn-item']);
   assert.match(result.stderr, /\[WARN C4\] Authoritative verification policy/);

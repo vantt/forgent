@@ -1397,8 +1397,17 @@ const entryOf = (raw) => (typeof raw === 'string' ? { path: raw } : raw);
  */
 export function checkDoors(rows, files, namedDebt = NAMED_DOOR_DEBT) {
   const failures = [];
-  const texts = new Map([...files].map(([name, text]) => [name, doorText(name, text)]));
-  const codeTexts = new Map([...files].map(([name, text]) => [name, doorCodeText(name, text)]));
+  // Each file is split into lines once, not once per row.
+  const texts = new Map([...files].map(([name, text]) => [name, doorText(name, text).split('\n')]));
+  const codeTexts = new Map([...files].map(([name, text]) => [name, doorCodeText(name, text).split('\n')]));
+  // The spans of `re`'s matches in one line. Most lines of most files match no row: a plain test answers those
+  // without building matchAll's per-call iterator and regex copy.
+  const collect = (re, subject) => {
+    re.lastIndex = 0;
+    if (!re.test(subject)) return [];
+    re.lastIndex = 0;
+    return [...subject.matchAll(re)].map((m) => [m.index, m.index + Math.max(m[0].length, 1)]);
+  };
   for (const row of rows) {
     const job = row.job;
     const fail = (message) => failures.push(`[${job}] ${message}`);
@@ -1437,13 +1446,12 @@ export function checkDoors(rows, files, namedDebt = NAMED_DOOR_DEBT) {
 
     const used = new Set();
     const allowedExts = new Set();
-    for (const [name, text] of texts) {
+    for (const [name, lines] of texts) {
       const hits = [];
-      const codeLines = codeTexts.get(name).split('\n');
-      text.split('\n').forEach((line, index) => {
+      const codeLines = codeTexts.get(name);
+      lines.forEach((line, index) => {
         // Pattern matches always count. A name or primitive match inside a pattern match's span is that same hit and is
         // dropped; name/primitive matches that overlap each other count once; every other match counts.
-        const collect = (re, subject) => { re.lastIndex = 0; return [...subject.matchAll(re)].map((m) => [m.index, m.index + Math.max(m[0].length, 1)]); };
         const patternSpans = regexes.flatMap((re) => collect(re, line));
         const tokenSpans = tokenRegexes.flatMap((re) => collect(re, codeLines[index] ?? ''))
           .filter(([from, to]) => !patternSpans.some(([pf, pt]) => pf <= from && to <= pt))

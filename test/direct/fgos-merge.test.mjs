@@ -1,4 +1,4 @@
-// The merge-cluster use cases (review, sync-root, promote-to-component, merge list/next), called in this process.
+// The merge-cluster use cases (review, sync-root, promote-to-component, reject, merge list/next), called in this process.
 // test/cli/fgos-merge.test.mjs keeps what only the CLI adapter decides: flag parsing and forwarding, --trust-dir,
 // and the refusal of a directory without .fgos/.
 import '../helpers/process-tmp-root.mjs';
@@ -15,6 +15,7 @@ import { reviewUseCase } from '../../src/verbs/merge/review.mjs';
 import { syncRootUseCase } from '../../src/verbs/merge/sync-root.mjs';
 import { promoteToComponentUseCase } from '../../src/verbs/merge/promote-to-component.mjs';
 import { approveUseCase } from '../../src/verbs/merge/approve.mjs';
+import { rejectUseCase } from '../../src/verbs/merge/reject.mjs';
 import { mergeList, mergeNext } from '../../src/verbs/merge/merge.mjs';
 import {
   addBareOrigin,
@@ -721,6 +722,46 @@ test('promote-to-component refuses a linked worktree as its repo root (it must l
   } finally {
     gitAtCwd(cwd, ['worktree', 'remove', '--force', wt]);
   }
+});
+
+// ---------------------------------------------------------------------------
+// reject
+// ---------------------------------------------------------------------------
+
+const reject = (cwd, id, reason) => rejectUseCase({ dir: fgosDir(cwd) }, { id, reason });
+
+test('reject on a nonexistent id is refused as validation', () => {
+  assert.throws(() => reject(tmpCwdFast(), 'ghost', 'nope'), refusal(4));
+});
+
+test('reject on an item not awaiting approval is refused as precondition', () => {
+  const cwd = tmpCwdFast();
+  addOk(cwd, 'reject-not-proposed-item');
+  assert.throws(() => reject(cwd, 'reject-not-proposed-item', 'nope'), refusal(2));
+  assert.equal(stateView(cwd).work['reject-not-proposed-item'].status, 'todo');
+});
+
+test('reject moves awaiting-approval -> todo with the reason recorded, role human, and runs no git command at all — never a revert', () => {
+  const cwd = initGitCwdFast();
+  addOk(cwd, 'reject-pull-item', { verify: 'test -f proof.txt' });
+  commitFile(cwd, 'proof.txt');
+  assert.equal(moveOk(cwd, 'reject-pull-item', 'awaiting-approval', { skipReturnGuard: "test fixture setup, not exercising return's own guard" }).status, 0);
+
+  const headBefore = gitHead(cwd);
+  const data = reject(cwd, 'reject-pull-item', 'needs more test coverage');
+  assert.equal(data.from, 'awaiting-approval');
+  assert.equal(data.to, 'todo');
+  assert.equal(data.reason, 'needs more test coverage');
+  assert.equal(typeof data.seq, 'number');
+
+  assert.equal(gitHead(cwd), headBefore, 'reject must never touch git — HEAD unchanged');
+  assert.ok(fs.existsSync(path.join(cwd, 'proof.txt')), 'reject never reverts the code already on main (D4)');
+  assert.equal(stateView(cwd).work['reject-pull-item'].status, 'todo');
+
+  const lines = eventLines(cwd);
+  const lastEvent = JSON.parse(lines[lines.length - 1]);
+  assert.equal(lastEvent.payload.reason, 'needs more test coverage');
+  assert.equal(lastEvent.payload.role, 'human');
 });
 
 // ---------------------------------------------------------------------------

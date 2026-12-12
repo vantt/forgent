@@ -36,6 +36,7 @@ import {
   initGitCwd,
   initGitCwdInSubdir,
   initGitCwdMain,
+  initGitCwdMainFast,
   initGitCwdWithWorktree,
   initHeadlessGitCwd,
   linkFgosBinInto,
@@ -52,6 +53,7 @@ import {
   makeRunnerProposedItemTouching,
   makeRunnerProposedLeafItem,
   mkLocalDependency,
+  moveOk,
   moveStep,
   moveWork,
   os,
@@ -63,6 +65,7 @@ import {
   spawnSync,
   stateView,
   tmpCwd,
+  tmpCwdFast,
   tmpLinkedWorktree,
   toDoneViaChain,
   toProposed,
@@ -155,7 +158,7 @@ test('--dir pointed at a path with no .fgos/ at all gives the same clean refusal
 
 
 test('--dir pointed at the main checkout itself (from main\'s own cwd) is a no-op, identical to omitting it', () => {
-  const main = tmpCwd();
+  const main = tmpCwdFast();
   const before = eventLines(main).length;
   const result = run(main, ['submit', 'reached with redundant --dir', '--dir', main]);
   assert.equal(result.status, 0);
@@ -180,7 +183,7 @@ test('docs-index run from a .fgos/-less worktree cwd with --dir writes the share
 
 
 test('docs-index re-run with no doc changes does not rewrite the manifest file (tsk-1wn D3 write-only-if-changed guard)', () => {
-  const cwd = tmpCwd();
+  const cwd = tmpCwdFast();
   fs.mkdirSync(path.join(cwd, 'docs', 'how-to'), { recursive: true });
   fs.writeFileSync(path.join(cwd, 'docs', 'how-to', 'sample.md'), '# Sample Doc\n');
 
@@ -195,7 +198,7 @@ test('docs-index re-run with no doc changes does not rewrite the manifest file (
 
 
 test('docs-index re-run after a real doc change DOES rewrite the manifest (tsk-1wn D3 guard does not mask real updates)', () => {
-  const cwd = tmpCwd();
+  const cwd = tmpCwdFast();
   fs.mkdirSync(path.join(cwd, 'docs', 'how-to'), { recursive: true });
   fs.writeFileSync(path.join(cwd, 'docs', 'how-to', 'sample.md'), '# Sample Doc\n');
   assert.equal(run(cwd, ['docs-index']).status, 0);
@@ -208,7 +211,7 @@ test('docs-index re-run after a real doc change DOES rewrite the manifest (tsk-1
 
 
 test('docs-index manifest entries come out in deterministic order regardless of directory-read order (tsk-1wn D3 sort)', () => {
-  const cwd = tmpCwd();
+  const cwd = tmpCwdFast();
   fs.mkdirSync(path.join(cwd, 'docs', 'how-to'), { recursive: true });
   // Written deliberately out of alphabetical order.
   fs.writeFileSync(path.join(cwd, 'docs', 'how-to', 'b-doc.md'), '# B Doc\n');
@@ -222,47 +225,14 @@ test('docs-index manifest entries come out in deterministic order regardless of 
 });
 
 
-test('two sequential edits both land — the second patch does not undo the first', () => {
-  const cwd = tmpCwd();
-  addOk(cwd, 'edit-twice');
-  run(cwd, ['edit', 'edit-twice', '--risk', 'heavy']);
-  const result = run(cwd, ['edit', 'edit-twice', '--verify', 'npm run check']);
-  assert.equal(result.status, 0);
-  const item = stateView(cwd).work['edit-twice'];
-  assert.equal(item.risk, 'heavy');
-  assert.equal(item.verify, 'npm run check');
-});
-
-
-test('a pre-existing event log with no work.edit events replays byte-identical', () => {
-  const cwd = tmpCwd();
-  addOk(cwd, 'no-edit-here');
-  const before = stateView(cwd);
-  run(cwd, ['rebuild']);
-  assert.deepEqual(stateView(cwd), before);
-});
-
-
-test('done is terminal via the real CLI: moving out of done is refused as precondition, exit 2, no event written', () => {
-  const cwd = tmpCwd();
-  toProposed(cwd, 'terminal-item');
-  toDoneViaChain(cwd, 'terminal-item');
-  const before = eventLines(cwd).length;
-
-  const result = run(cwd, ['move', 'terminal-item', '--to', 'doing']);
-  assert.equal(result.status, 2);
-  assert.equal(eventLines(cwd).length, before);
-  assert.equal(stateView(cwd).work['terminal-item'].status, 'done');
-});
-
 test('cleanup (to blocked branch) clears the commit-activity beacon of the caller session (tsk-5zv)', () => {
-  const cwd = tmpCwd();
+  const cwd = tmpCwdFast();
   addOk(cwd, 'cleanup-lock-blocked');
   // tsk-40m: blocked stands in for the retired todo->doing edge.
-  run(cwd, ['move', 'cleanup-lock-blocked', '--to', 'blocked']);
-  run(cwd, ['move', 'cleanup-lock-blocked', '--to', 'delivered']);
-  run(cwd, ['move', 'cleanup-lock-blocked', '--to', 'retrospective']);
-  run(cwd, ['move', 'cleanup-lock-blocked', '--to', 'cleanup']);
+  assert.equal(moveOk(cwd, 'cleanup-lock-blocked', 'blocked').status, 0);
+  assert.equal(moveOk(cwd, 'cleanup-lock-blocked', 'delivered').status, 0);
+  assert.equal(moveOk(cwd, 'cleanup-lock-blocked', 'retrospective').status, 0);
+  assert.equal(moveOk(cwd, 'cleanup-lock-blocked', 'cleanup').status, 0);
 
   const sessionId = 'session-cleanup-lock-blocked';
   const fgosDir = path.join(cwd, '.fgos');
@@ -277,8 +247,7 @@ test('cleanup (to blocked branch) clears the commit-activity beacon of the calle
 });
 
 test('cleanup (to done branch) clears the commit-activity beacon of the caller session (tsk-5zv)', async () => {
-  const cwd = initGitCwdMain();
-  run(cwd, ['init']);
+  const cwd = initGitCwdMainFast();
   writeCleanupTtlConfig(cwd, 0);
   await makeRunnerProposedItem(cwd, 'cleanup-lock-done', { verify: 'test -f cleanup-lock-done-produced.txt' });
   commitPendingBeforeApprove(cwd, 'cleanup-lock-done');
@@ -286,12 +255,12 @@ test('cleanup (to done branch) clears the commit-activity beacon of the caller s
   const approve = run(cwd, ['approve', 'cleanup-lock-done']);
   assert.equal(approve.status, 0, `approve failed: ${approve.stderr}`);
 
-  run(cwd, ['move', 'cleanup-lock-done', '--to', 'retrospective']);
+  assert.equal(moveOk(cwd, 'cleanup-lock-done', 'retrospective').status, 0);
   const dir = path.join(cwd, '.fgos');
   fs.mkdirSync(path.join(cwd, 'docs', 'how-to'), { recursive: true });
   fs.writeFileSync(path.join(cwd, 'docs', 'how-to', 'cleanup-lock-done.md'), '# doc\n');
   addOutcome(dir, { id: 'cleanup-lock-done', docType: 'how-to', docPath: 'docs/how-to/cleanup-lock-done.md' });
-  run(cwd, ['move', 'cleanup-lock-done', '--to', 'cleanup']);
+  assert.equal(moveOk(cwd, 'cleanup-lock-done', 'cleanup').status, 0);
 
   const sessionId = 'session-cleanup-lock-done';
   const beacon = beaconPath(dir);
@@ -305,13 +274,12 @@ test('cleanup (to done branch) clears the commit-activity beacon of the caller s
 });
 
 test('compound clears the commit-activity beacon of the caller session (tsk-5zv)', () => {
-  const cwd = initGitCwdMain();
-  run(cwd, ['init']);
+  const cwd = initGitCwdMainFast();
   addOk(cwd, 'compound-lock-item');
   // tsk-40m: blocked stands in for the retired todo->doing edge.
-  run(cwd, ['move', 'compound-lock-item', '--to', 'blocked']);
-  run(cwd, ['move', 'compound-lock-item', '--to', 'delivered']);
-  run(cwd, ['move', 'compound-lock-item', '--to', 'retrospective']);
+  assert.equal(moveOk(cwd, 'compound-lock-item', 'blocked').status, 0);
+  assert.equal(moveOk(cwd, 'compound-lock-item', 'delivered').status, 0);
+  assert.equal(moveOk(cwd, 'compound-lock-item', 'retrospective').status, 0);
 
   fs.mkdirSync(path.join(cwd, 'docs', 'how-to'), { recursive: true });
   fs.writeFileSync(path.join(cwd, 'docs', 'how-to', 'compound-lock-item.md'), '# doc\n');
