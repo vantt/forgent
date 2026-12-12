@@ -1,7 +1,7 @@
 ---
 phase: 2
 title: "Host help door"
-status: pending
+status: done
 effort: 2d
 wave: B
 blockedBy: [0, 1]

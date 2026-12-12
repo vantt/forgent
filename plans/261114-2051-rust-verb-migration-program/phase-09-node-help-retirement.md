@@ -1,7 +1,7 @@
 ---
 phase: 9
 title: "Node help retirement"
-status: pending
+status: done
 effort: 1.5d
 wave: D
 blockedBy: [7, 8]

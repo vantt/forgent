@@ -1,7 +1,7 @@
 ---
 phase: 7
 title: "Parity lane"
-status: pending
+status: done
 effort: 1.5d
 wave: B
 blockedBy: [0, 1]

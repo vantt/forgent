@@ -1,7 +1,7 @@
 ---
 phase: 3
 title: "Native and store declarations as data"
-status: pending
+status: done
 effort: 1.5d
 wave: B
 blockedBy: [0, 1]

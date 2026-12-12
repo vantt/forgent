@@ -1,7 +1,7 @@
 ---
 phase: 8
 title: "Host routing, doors and F0 guard rows"
-status: pending
+status: done
 effort: 3d
 wave: C
 blockedBy: [2, 3, 4, 5, 6, 10]

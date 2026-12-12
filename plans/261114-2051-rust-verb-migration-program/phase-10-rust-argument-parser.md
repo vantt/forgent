@@ -1,7 +1,7 @@
 ---
 phase: 10
 title: "Rust argument parser, shared contract"
-status: pending
+status: done
 effort: 1d
 wave: B
 blockedBy: [0]
