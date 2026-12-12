@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "Speed and stability umbrella: release path, lands and head recovery in three rc milestones"
-status: running
+status: done
 priority: P0
 blockedBy:
   - 261205-1653-stabilize-unit-runs-release-and-heads
@@ -199,7 +199,7 @@ No `declare:` row: nothing new is created.
 | 12 | [Orphan and ENOSPC-lost tickets settle](phase-12-orphan-tickets.md) | 11 | packages/run-supervisor/rust/src/head_request.rs, packages/run-supervisor/rust/tests/head_request.rs, changelog.d/261207-1719-umbrella-orphan-tickets.md | 5 | done |
 | 13 | [Dead-socket wakes close or are replaced](phase-13-dead-socket-wakes.md) | 11 | packages/supervision/rust/src/wake.rs, packages/supervision/rust/tests/wake.rs, changelog.d/261207-1719-umbrella-dead-socket-wakes.md | 5 | done |
 | 14 | [Doctor remaining time](phase-14-doctor-remaining-time.md) | 11 | apps/fgos/src/wiring/doctor/**, src/state/runtime-coordination.mjs, plans/261207-1719-speed-stability-umbrella/reports/m2-doctor-time.md, changelog.d/261207-1719-umbrella-doctor-time.md | 5 | done |
-| 15 | [M2 close, rc3 and plan close](phase-15-m2-close-rc3.md) | 12, 13, 14 | plans/261207-1719-speed-stability-umbrella/reports/closing.md, plans/backlog/p-724nd5ouro-*.md, plans/backlog/p-eiwz6yypdg-*.md, plans/backlog/p-nncz5kvdtl-*.md, plans/backlog/p-sr2f5prpnl-*.md, plans/backlog/p-hegep72cd2-*.md, plans/backlog/p-mqxnwwhnf4-*.md, plans/backlog/p-nr4c6h5oz2-*.md, plans/backlog/p-6rrwwlke77-*.md, plans/backlog/p-yiowsownsw-*.md, plans/backlog/p-33ekaafjer-*.md, plans/backlog/p-hp7nru5cwz-*.md, plans/backlog/p-52fegurlvx-*.md, plans/backlog/p-3rqqbow2zp-*.md, plans/backlog/p-du3gbevrs5-*.md, plans/backlog/p-b74au44z64-*.md, plans/backlog/p-izacbgl3ou-*.md, plans/backlog/p-2rrz76g6lv-*.md | 6 | parked |
+| 15 | [M2 close, rc3 and plan close](phase-15-m2-close-rc3.md) | 12, 13, 14 | plans/261207-1719-speed-stability-umbrella/reports/closing.md, plans/backlog/p-724nd5ouro-*.md, plans/backlog/p-eiwz6yypdg-*.md, plans/backlog/p-nncz5kvdtl-*.md, plans/backlog/p-sr2f5prpnl-*.md, plans/backlog/p-hegep72cd2-*.md, plans/backlog/p-mqxnwwhnf4-*.md, plans/backlog/p-nr4c6h5oz2-*.md, plans/backlog/p-6rrwwlke77-*.md, plans/backlog/p-yiowsownsw-*.md, plans/backlog/p-33ekaafjer-*.md, plans/backlog/p-hp7nru5cwz-*.md, plans/backlog/p-52fegurlvx-*.md, plans/backlog/p-3rqqbow2zp-*.md, plans/backlog/p-du3gbevrs5-*.md, plans/backlog/p-b74au44z64-*.md, plans/backlog/p-izacbgl3ou-*.md, plans/backlog/p-2rrz76g6lv-*.md | 6 | done |
 
 Milestones: M0 = waves 1-2, M1 = waves 3-4, M2 = waves 5-6 (D2). A milestone's next wave starts only after its close
 phase recorded the rc digest, because the heads must run the fixes first.

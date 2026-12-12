@@ -1,7 +1,7 @@
 ---
 id: p-mqxnwwhnf4
 title: "A plan takes days to deliver and nothing measures where the time goes: build, waiting on the owner, a refused land, a busy machine (observe/supervision, priority high; source: owner via Miu, 2026-11-26 16:2x: 'a plan of ours takes too long to deliver and we cannot say why')"
-status: proposed
+status: done
 priority: P1
 area: observe
 created: 2026-11-26
@@ -18,3 +18,5 @@ For every finished plan and every phase, one report states the minutes spent in 
 # Notes
 
 Related open rows: p-kmavlfevvu (a coach learning from observe metrics and friction), p-24dxhwq7zr (councils cost, to be proven by measurement), p-dbh2oykqk5 (a lead cannot record friction), p-2la4xozwby (defect detection latency, one unmeasured driving measure). The ops-metrics plan (261118-0936-ops-metrics) is done and gave the metrics and friction doors this builds on. Owner order "ghi nhận", 2026-11-26.
+
+2026-12-12, plan 261207-1719-speed-stability-umbrella: ccf445fe0a: reports/plan-time-split.md names the largest non-unit cause of the last five done plans; landed in afffec011d, released in v0.2.0-rc.22 (a3c6726463, sha256:ea63f9d9).

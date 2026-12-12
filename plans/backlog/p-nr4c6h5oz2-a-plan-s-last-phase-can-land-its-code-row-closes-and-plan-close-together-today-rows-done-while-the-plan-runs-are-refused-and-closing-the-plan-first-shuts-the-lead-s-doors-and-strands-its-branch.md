@@ -1,7 +1,7 @@
 ---
 id: p-nr4c6h5oz2
 title: "A plan's last phase can land its code, row closes and plan close together: today rows done while the plan runs are refused, and closing the plan first shuts the lead's doors and strands its branch"
-status: proposed
+status: done
 priority: P1
 area: supervision
 created: 2026-12-05
@@ -19,3 +19,5 @@ A lead lands its final phase branch, the source row closes and the plan's done s
 # Notes
 
 Owner question q-65dh26obul asks how to land the stranded branch this time. Event 8992d8bcd1dc9747. Code site: backlog index check in apps/fgos/src/wiring/portfolio.rs.
+
+2026-12-12, plan 261207-1719-speed-stability-umbrella: d39a1319f5 (portfolio_check.rs, head-plan.test.mjs); this plan's own closing land (rows and plan done together) is the live proof; landed in afffec011d, released in v0.2.0-rc.22 (a3c6726463, sha256:ea63f9d9).

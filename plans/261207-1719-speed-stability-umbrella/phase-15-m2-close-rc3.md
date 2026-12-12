@@ -1,6 +1,6 @@
 # Phase 15: M2 close, rc3 and plan close
 
-Parked: criterion 13 needs rc3's digest `sha256:ea63f9d9…` confirmed on fg-server, which neither the lead nor the supervisor can reach; gates and rc3 (v0.2.0-rc.22) on fg-server2 are met (reports/closing.md); the 17 row closes are prepared untracked in reports/closing-rows/; lifts: q-vqk6vzcq5n
+Done 2026-12-12: gate green (release c-2708249), criterion 13 met by supersession on the owner's confirmation (reports/closing.md), rows closed in the closing land.
 
 Integration of phases 12-14 and the plan's closing land. Capability: `code:test`.
 
