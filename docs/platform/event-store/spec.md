@@ -56,7 +56,7 @@ Owner decisions of 2026-10-17 (before the reopen council):
 |---|
 | Direction B "seal first" (the upstream repository-harness model), not a second operational database |
 | The working database is a consumer-owned cache view, rebuildable from events |
-| Claims and leases are runtime state, outside the event store |
+| Claims and leases are runtime state, outside the event store. The cross-machine exclusion of that runtime state is the create-only claim ref `refs/fgos/claims/<kind>/<id>` on origin (`fgos backlog claim`, `docs/platform/work-state/spec.md` section 1a): it holds exclusion only, and the claim's facts (`lead`/`planner`, `host`) are ordinary work-item events |
 | Hybrid publication scope per stream type: `project`, `branch`, `local`; Work is `project` |
 | The core is one Rust crate shared system-wide with a thin Node facade; reducers stay with their consumers |
 | Q1 (a): sealed events live as git objects on a dedicated ref per machine, `refs/fgos/events/<machine-id>`, never as files in the work tree |
