@@ -28,6 +28,8 @@ use fgos_host_runtime::{
     JsonOutcome, OperationId, OperationProvider, OperationRequest, ProviderDescriptor,
     ProviderError, ProviderLifecycle, ProviderOutcome,
 };
+#[cfg(unix)]
+use fgos_identity::resolve::ENV_ORDER;
 use fgos_process::control::{signal_by_identity, Signal, SignalOutcome};
 use fgos_process::facts::{self, Observed, ProcTuple, Record, UnreadableCause, Verdict};
 use fgos_process::ProcId;
@@ -108,9 +110,17 @@ const PROBE_TIMEOUT: Duration = Duration::from_millis(3_000);
 const LISTENING_MARKER: &str = "listening on";
 /// The variables the gateway must not inherit: it is a long-lived process that itself calls `fgos` verbs
 /// through the host, and a host started under a legacy payload carries the recursion guard, which would
-/// refuse every one of those calls.
+/// refuse every one of those calls. Session and persona hints must also be removed so owner answers
+/// through the detached gateway are not attributed to the agent that started it.
 #[cfg(unix)]
-const GATEWAY_ENV_REMOVE: [&str; 1] = [RECURSION_GUARD_VAR];
+const GATEWAY_ENV_REMOVE: [&str; 6] = [
+    RECURSION_GUARD_VAR,
+    ENV_ORDER[0],
+    ENV_ORDER[1],
+    ENV_ORDER[2],
+    ENV_ORDER[3],
+    "FGOS_HEAD_PERSONA",
+];
 const START_UNSUPPORTED: &str = "gateway start is not available on this platform: the gateway starts as a detached background process, which only Linux and macOS support (gateway stop and gateway status work here)";
 
 /// A refused gateway lifecycle call: the text the Node CLI printed, answered under the `validation` category.
@@ -1333,13 +1343,23 @@ mod tests {
         );
     }
 
-    /// The gateway calls `fgos` verbs through the host, so it must not inherit the recursion guard. That the
-    /// spawn door removes every variable it is given is proved by its own test (`spawn_mapped.rs`); this pins
-    /// what the gateway asks it to remove.
+    /// The gateway calls `fgos` verbs through the host, so it must not inherit the recursion guard or
+    /// the starter's agent identity hints. That the spawn door removes every variable it is given is
+    /// proved by its own test (`spawn_mapped.rs`); this pins what the gateway asks it to remove.
     #[cfg(unix)]
     #[test]
-    fn the_gateway_is_spawned_without_the_recursion_guard() {
-        assert_eq!(GATEWAY_ENV_REMOVE, [RECURSION_GUARD_VAR]);
+    fn the_gateway_is_spawned_without_the_recursion_guard_or_agent_identity_hints() {
+        assert_eq!(
+            GATEWAY_ENV_REMOVE,
+            [
+                RECURSION_GUARD_VAR,
+                ENV_ORDER[0],
+                ENV_ORDER[1],
+                ENV_ORDER[2],
+                ENV_ORDER[3],
+                "FGOS_HEAD_PERSONA",
+            ]
+        );
     }
 
     /// The gateway binary exits at once. The child is a zombie of this very process, which is dead as the

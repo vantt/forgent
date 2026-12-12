@@ -770,9 +770,14 @@ pub fn generate_backlog_index_for_commit(
         .errors
         .iter()
         .filter(|e| {
-            !e.strip_prefix("plans/backlog/")
-                .and_then(|rest| rest.split_once(": "))
-                .is_some_and(|(name, _)| !counts(Path::new("plans/backlog").join(name).as_path()))
+            let ignored = ["plans/backlog/", "plans/backlog-archive/"]
+                .iter()
+                .any(|dir| {
+                    e.strip_prefix(dir)
+                        .and_then(|rest| rest.split_once(": "))
+                        .is_some_and(|(name, _)| !counts(Path::new(dir).join(name).as_path()))
+                });
+            !ignored
         })
         .cloned()
         .collect();
@@ -829,9 +834,12 @@ pub fn classify_backlog_ref(src: &str) -> fgos_supervision::land::BacklogRef {
     }
 }
 
-/// The file name when `path` is a backlog item path, `plans/backlog/<name>.md`, one level beneath the directory.
+/// The file name when `path` is a backlog item path, `plans/backlog/<name>.md` or, once archived,
+/// `plans/backlog-archive/<name>.md`, one level beneath the directory.
 pub(super) fn backlog_item_name(path: &str) -> Option<&str> {
-    path.strip_prefix("plans/backlog/")
+    ["plans/backlog/", "plans/backlog-archive/"]
+        .iter()
+        .find_map(|dir| path.strip_prefix(dir))
         .filter(|name| name.ends_with(".md") && !name.contains('/'))
 }
 
@@ -901,12 +909,17 @@ pub fn generate_backlog_index(
     let mut view = fgos_work_item::model::view::View::default();
     let mut paths = std::collections::BTreeMap::new();
     for item in items {
+        let index_path = item
+            .rel_path
+            .strip_prefix("plans/")
+            .ok()
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or_else(|| format!("backlog/{}", item.filename));
         // Two files with one id would leave the index to whichever the directory listed last.
         if view.items.contains_key(&item.id) {
             return Err(PortfolioRefusal::DuplicateId(format!(
-                "backlog id '{}' is in more than one file (backlog/{} and {})",
+                "backlog id '{}' is in more than one file ({index_path} and {})",
                 item.id,
-                item.filename,
                 paths.get(&item.id).map_or("another file", String::as_str)
             )));
         }
@@ -922,7 +935,7 @@ pub fn generate_backlog_index(
                 None,
             ),
         );
-        paths.insert(item.id.clone(), format!("backlog/{}", item.filename));
+        paths.insert(item.id.clone(), index_path);
     }
     let discussions: Vec<CitingDiscussion> = discussions
         .iter()
@@ -954,7 +967,10 @@ pub fn check_portfolio(
     let mut refused_items = Vec::new();
     let mut warnings = Vec::new();
 
-    let backlog_dir = repo_root.join("plans").join("backlog");
+    let backlog_dirs = [
+        repo_root.join("plans").join("backlog"),
+        repo_root.join("plans").join("backlog-archive"),
+    ];
     let discussions_dir = repo_root.join("plans").join("discussions");
     let plans_root = repo_root.join("plans");
 
@@ -962,19 +978,21 @@ pub fn check_portfolio(
     let mut discussions = Vec::new();
     let mut plans = Vec::new();
 
-    // 1. Read backlog items
-    if backlog_dir.exists() {
-        for entry in fs::read_dir(&backlog_dir)? {
-            let entry = entry?;
-            let path = entry.path();
-            if path.extension().and_then(|s| s.to_str()) != Some("md") {
-                continue;
-            }
-            let rel = path.strip_prefix(repo_root).unwrap_or(&path);
-            let text = fs::read_to_string(&path)?;
-            match read_backlog_item(rel, &text) {
-                Ok(item) => items.push(item),
-                Err(e) => errors.push(format!("{}: {}", rel.display(), e)),
+    // 1. Read backlog items (open and archived)
+    for backlog_dir in &backlog_dirs {
+        if backlog_dir.exists() {
+            for entry in fs::read_dir(backlog_dir)? {
+                let entry = entry?;
+                let path = entry.path();
+                if path.extension().and_then(|s| s.to_str()) != Some("md") {
+                    continue;
+                }
+                let rel = path.strip_prefix(repo_root).unwrap_or(&path);
+                let text = fs::read_to_string(&path)?;
+                match read_backlog_item(rel, &text) {
+                    Ok(item) => items.push(item),
+                    Err(e) => errors.push(format!("{}: {}", rel.display(), e)),
+                }
             }
         }
     }
@@ -1009,7 +1027,7 @@ pub fn check_portfolio(
                 continue;
             }
             let dir_name = entry.file_name().to_string_lossy().to_string();
-            if dir_name == "backlog" || dir_name == "discussions" {
+            if dir_name == "backlog" || dir_name == "backlog-archive" || dir_name == "discussions" {
                 continue;
             }
             let plan_file = path.join("plan.md");
@@ -2238,11 +2256,21 @@ pub mod question_ports {
         Refusal::new("asker-unresolved", detail)
     }
 
-    impl CallerSource for IdentityCaller {
-        fn caller(&self) -> Result<Caller, Refusal> {
+    impl IdentityCaller {
+        /// Resolves this caller using `tree` for process-ancestry checks.
+        pub fn caller_with_tree(
+            &self,
+            tree: &dyn fgos_identity::ProcessTree,
+        ) -> Result<Caller, Refusal> {
             let session = current_session(&self.state_root, self.pid)
                 .map_err(|r| unresolved(format!("{}: {}", r.reason, r.detail)))?;
-            build(&self.state_root, session, self.pid, self.pane.clone())
+            build(&self.state_root, session, self.pid, self.pane.clone(), tree)
+        }
+    }
+
+    impl CallerSource for IdentityCaller {
+        fn caller(&self) -> Result<Caller, Refusal> {
+            self.caller_with_tree(fgos_identity::os_process_tree().as_ref())
         }
     }
 
@@ -2267,17 +2295,28 @@ pub mod question_ports {
             };
             let session = session_for(&self.state_root, &key, None)
                 .map_err(|r| unresolved(format!("{}: {}", r.reason, r.detail)))?;
-            build(&self.state_root, session, self.pid, None)
+            let tree = fgos_identity::os_process_tree();
+            build(&self.state_root, session, self.pid, None, tree.as_ref())
         }
     }
 
+    /// Whether `pid` runs as an agent according to `tree`: fails closed as an agent when the process table
+    /// cannot be read for `pid`, otherwise true when an agent CLI is among its ancestors.
+    pub fn caller_is_agent(tree: &dyn fgos_identity::ProcessTree, pid: u32) -> bool {
+        tree.stat(pid).is_none()
+            || tree.comm(pid).is_none()
+            || fgos_identity::resolve::agent_in_ancestry(tree, Some(pid)).is_some()
+    }
+
     /// The caller of a resolved session: roles from the directory entry, persona from `FGOS_HEAD_PERSONA`, the
-    /// machine id, and whether an agent CLI is among the ancestors of `pid`.
+    /// machine id, and whether the caller acts as an agent (an agent CLI among `pid`'s ancestors, a role with a
+    /// head/lead/worker prefix, or `FGOS_HEAD_PERSONA` set; fails closed when `pid` is unreadable).
     fn build(
         state_root: &Path,
         session: CurrentSession,
         pid: u32,
         pane: Option<String>,
+        tree: &dyn fgos_identity::ProcessTree,
     ) -> Result<Caller, Refusal> {
         let machine = machine_info(state_root)
             .map_err(|r| unresolved(format!("{}: {}", r.reason, r.detail)))?;
@@ -2294,7 +2333,9 @@ pub mod question_ports {
         let persona = std::env::var("FGOS_HEAD_PERSONA")
             .ok()
             .filter(|value| !value.trim().is_empty());
-        let tree = fgos_identity::os_process_tree();
+        let is_agent = caller_is_agent(tree, pid)
+            || roles.iter().any(|role| directory::is_role_alias(role))
+            || persona.is_some();
         Ok(Caller {
             session_id: session.info.id,
             handle: session.info.handle,
@@ -2302,7 +2343,7 @@ pub mod question_ports {
             persona,
             pane,
             machine: machine.id,
-            is_agent: fgos_identity::resolve::agent_in_ancestry(tree.as_ref(), Some(pid)).is_some(),
+            is_agent,
         })
     }
 }
