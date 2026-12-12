@@ -276,30 +276,77 @@ fn id_of_file(text: &str) -> Option<String> {
     })
 }
 
-/// Serves `set`, `link`, `show`, `query` and `import` as `caller`: the read verbs read the view, the write verbs
-/// append events (no file written, no commit).
+/// The file `import` reads is read before the door opens, so an unreadable path writes nothing.
+fn read_import_file(
+    root: &Path,
+    call: &DoorCall,
+    input_error: impl Fn(String) -> AddRefusal,
+) -> Result<Option<String>, AddRefusal> {
+    if call.sub != "import" {
+        return Ok(None);
+    }
+    let first = call
+        .positional
+        .first()
+        .map(String::as_str)
+        .unwrap_or_default();
+    let path = if Path::new(first).is_absolute() {
+        PathBuf::from(first)
+    } else {
+        root.join(first)
+    };
+    std::fs::read_to_string(&path)
+        .map(Some)
+        .map_err(|e| input_error(format!("cannot read {}: {e}", path.display())))
+}
+
+/// Serves `set`, `link`, `show`, `query`, `import` and `claim` as `caller`: the read verbs read the view, the write
+/// verbs append events (no file written, no commit).
 pub fn run_call(
     root: &Path,
     payload_root: fn() -> Result<PathBuf, String>,
     call: &DoorCall,
     caller: &AddCaller,
 ) -> Result<Value, AddRefusal> {
-    run_call_with_state_root(
+    let input_error = |detail: String| AddRefusal {
+        code: "input-invalid".to_owned(),
+        detail,
+    };
+    let file = read_import_file(root, call, input_error)?;
+    serve_call(
         root,
         payload_root,
         call,
         caller,
         &fgos_holder_lock::state_root().0,
+        file,
     )
 }
 
-/// Serves a call with an explicit machine state root, without changing process environment.
+/// Serves a call with an explicit machine state root, without changing process environment (the seam the
+/// integration tests use; the binary serves through `run_call`).
+#[allow(dead_code)]
 pub fn run_call_with_state_root(
     root: &Path,
     payload_root: fn() -> Result<PathBuf, String>,
     call: &DoorCall,
     caller: &AddCaller,
     state: &Path,
+) -> Result<Value, AddRefusal> {
+    let file = read_import_file(root, call, |detail| AddRefusal {
+        code: "input-invalid".to_owned(),
+        detail,
+    })?;
+    serve_call(root, payload_root, call, caller, state, file)
+}
+
+fn serve_call(
+    root: &Path,
+    payload_root: fn() -> Result<PathBuf, String>,
+    call: &DoorCall,
+    caller: &AddCaller,
+    state: &Path,
+    file: Option<String>,
 ) -> Result<Value, AddRefusal> {
     let opts = WriteOpts {
         base: call.base.clone(),
@@ -310,24 +357,6 @@ pub fn run_call_with_state_root(
         .first()
         .map(String::as_str)
         .unwrap_or_default();
-    let input_error = |detail: String| AddRefusal {
-        code: "input-invalid".to_owned(),
-        detail,
-    };
-    // The file `import` reads is read before the door opens, so an unreadable path writes nothing.
-    let file = if call.sub == "import" {
-        let path = if Path::new(first).is_absolute() {
-            PathBuf::from(first)
-        } else {
-            root.join(first)
-        };
-        Some(
-            std::fs::read_to_string(&path)
-                .map_err(|e| input_error(format!("cannot read {}: {e}", path.display())))?,
-        )
-    } else {
-        None
-    };
     let write = !matches!(call.sub.as_str(), "show" | "query");
     with_door(
         root,
