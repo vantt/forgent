@@ -206,8 +206,6 @@ impl View {
             ("waitingOn", &mut item.waiting_on),
             ("parkReason", &mut item.park_reason),
             ("createdBy", &mut item.created_by),
-            ("workflow", &mut item.workflow),
-            ("workflowDigest", &mut item.workflow_digest),
             ("step", &mut item.step),
             ("stage", &mut item.stage),
         ] {
@@ -227,25 +225,43 @@ impl View {
             Some(v) => item.active = v.as_bool().or(item.active),
             None => {}
         }
-        // The links the file carries stay under their rendered names: a list relation, or one target.
-        let relation = |key: &str| e.fields.get(key).cloned();
-        let list = |v: Option<Value>| -> Option<Vec<String>> {
-            match v? {
+        // The links the file carries stay under their rendered names: a list relation, or one target. A null
+        // clears its link, since the file said it holds none: keeping the old target would render the link back
+        // and rewrite it on every later import of the same file.
+        let targets = |text: &str| -> Vec<String> {
+            text.split(',')
+                .map(str::trim)
+                .filter(|t| !t.is_empty())
+                .map(str::to_string)
+                .collect()
+        };
+        // An array, or the one comma-joined string an older import wrote for a list relation.
+        let list = |key: &str| -> Option<Vec<String>> {
+            match e.fields.get(key)? {
+                Value::Null => Some(Vec::new()),
                 Value::Array(items) => Some(
                     items
-                        .into_iter()
-                        .filter_map(|i| i.as_str().map(str::to_string))
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .flat_map(&targets)
                         .collect(),
                 ),
-                other => other.as_str().map(|s| vec![s.to_string()]),
+                Value::String(text) => Some(targets(text)),
+                _ => None,
             }
         };
-        let one = |v: Option<Value>| v?.as_str().map(str::to_string);
+        let one = |key: &str| -> Option<Option<String>> {
+            match e.fields.get(key)? {
+                Value::Null => Some(None),
+                Value::String(text) => Some(targets(text).into_iter().next()),
+                _ => None,
+            }
+        };
         for (key, slot) in [
             ("source", &mut item.links.source),
             ("dependsOn", &mut item.links.depends_on),
         ] {
-            if let Some(v) = list(relation(key)) {
+            if let Some(v) = list(key) {
                 *slot = v;
             }
         }
@@ -254,8 +270,8 @@ impl View {
             ("parent", &mut item.links.parent),
             ("mergedInto", &mut item.links.merged_into),
         ] {
-            if let Some(v) = one(relation(key)) {
-                *slot = Some(v);
+            if let Some(v) = one(key) {
+                *slot = v;
             }
         }
         if e.blob_sha.is_some() {

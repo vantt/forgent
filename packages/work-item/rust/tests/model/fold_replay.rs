@@ -76,6 +76,37 @@ fn an_import_applies_every_field_it_carries() {
 }
 
 #[test]
+fn an_import_clears_a_link_it_nulls_and_splits_a_list_written_as_one_string() {
+    // An older import wrote a list relation as the one display string `a, b`, and a null says the file holds
+    // no such link: keeping either would render the link back and write it again on every re-import.
+    let view = View::fold(sequenced(vec![
+        imported(
+            "p-eeeeeeee",
+            json!({"dependsOn": ["p-bbbbbbbb"], "parent": "p-aaaaaaaa", "source": "note"}),
+            None,
+            "k1",
+        ),
+        imported(
+            "p-eeeeeeee",
+            json!({"dependsOn": "p-bbbbbbbb, p-cccccccc", "parent": null, "source": null}),
+            None,
+            "k2",
+        ),
+    ]));
+    let item = &view.items["p-eeeeeeee"];
+    assert_eq!(
+        item.links.depends_on,
+        vec!["p-bbbbbbbb".to_string(), "p-cccccccc".to_string()],
+        "the display string splits on its commas"
+    );
+    assert_eq!(item.links.parent, None, "a null clears the link");
+    assert!(
+        item.links.source.is_empty(),
+        "a null clears a list relation"
+    );
+}
+
+#[test]
 fn an_import_of_a_row_the_record_does_not_hold_creates_the_item() {
     let sha = "c".repeat(40);
     let view = View::fold(sequenced(vec![imported(

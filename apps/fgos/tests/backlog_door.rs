@@ -1381,6 +1381,29 @@ fn the_import_of_a_row_the_record_does_not_hold_creates_it_and_show_answers_with
 }
 
 #[test]
+fn the_import_of_an_address_that_is_not_a_row_id_is_refused() {
+    // `plan:<dir>` names a plan record, not a row: loading one as an item would create an item no backlog row
+    // names, so the door refuses the id's shape before it reads the file.
+    let scene = Scene::new("import-address");
+    let (me, claims, pending) = (
+        who("m1", false),
+        scene.claims(),
+        PendingFileStore::under(&scene.project),
+    );
+    let cache = scene.base.join("work-items.json");
+    let door = scene.door(&me, &claims, &cache, &pending);
+
+    let refused = door
+        .import("plan:alpha", "", FROZEN_ROW, &WriteOpts::default())
+        .unwrap_err();
+    assert_eq!(refused.code, "invalid-field", "{refused:?}");
+    assert!(
+        door.view().unwrap().items.is_empty(),
+        "the refused load writes no item"
+    );
+}
+
+#[test]
 fn the_first_status_of_a_plan_a_discussion_and_a_phase_is_the_fact_its_file_names() {
     let scene = Scene::new("first-status");
     let (me, claims, pending) = (

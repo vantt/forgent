@@ -284,8 +284,8 @@ pub struct FactsSet {
 pub struct Imported {
     pub target: String,
     pub source: String,
-    /// The rendered fields the file changed, by rendered name, plus `stage`/`step` when this import creates the
-    /// item: the door derives those two, the file never says them.
+    /// The rendered fields the file changed, by rendered name, plus `stage`/`step`/`statusCategory` when this
+    /// import creates the item: the door derives those, the file never says them.
     pub fields: BTreeMap<String, Value>,
     #[serde(default, rename = "blobSha", skip_serializing_if = "Option::is_none")]
     pub blob_sha: Option<String>,
