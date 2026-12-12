@@ -374,7 +374,8 @@ land:
   regenerate:
     # @fgos:doc Shell command that regenerates the files.
     # @fgos:why [711df800-ada7-415e-b3e3-8bc371bf80db] the land regenerates the effective rules file from the rule units it carries, and the component views from the model (owner answer q-vzneisaq66 A)
-    run: npm run build:skills && node scripts/export-command-selectors.mjs && node scripts/git-one-door-scan.mjs --root . --write-census && fgos authority render && cargo fmt --all
+    # @fgos:why [4b2dc25b-8a78-4c4d-99f5-8cb3c0a9d372] cargo fmt runs first: the census records Rust source positions, so it must scan formatted code, or a second run changes the census again (land-regenerate-failed: regeneration is not stable; seen 2026-12-11, owner approved the change)
+    run: cargo fmt --all && npm run build:skills && node scripts/export-command-selectors.mjs && node scripts/git-one-door-scan.mjs --root . --write-census && fgos authority render
     # @fgos:doc Repo-relative files or globs the command rewrites; a glob covers every file it matches in the candidate before or after the run.
     # @fgos:why [711df800-ada7-415e-b3e3-8bc371bf80db] the land also regenerates the AGENTS.md rules block from the rule units it carries (owner approved 2026-12-02), and the seven component views (owner answer q-vzneisaq66 A)
     files:
@@ -445,7 +446,7 @@ sessionRotation:
 # @fgos:doc The project's release recipe that `fgos release run` follows: checks, the rollout command, its probe and its rollback.
 release:
   # @fgos:doc Commands that must all exit 0 before the release applies, each a list of words run with no shell in a clean checkout of the trunk tip being released (made and removed by the release run), not from the project root, with `TMPDIR` inside that checkout and no inherited `FGOS_*` variable, so a recipe needs no `env TMPDIR=...` or `env -u FGOS_STATE_ROOT` wrapper. Default: [].
-  # @fgos:why [500b5710-ab7f-4765-8e80-eb1492bf1d7b] the release check runs the tests a change can affect (scripts/test-affected.mjs); a missing map or an unresolvable base runs the whole suite and workspace as before
+  # @fgos:why [500b5710-ab7f-4765-8e80-eb1492bf1d7b] the release check runs the tests a change can affect (scripts/test-affected.mjs); the base is the commit the last release put in place (FGOS_RELEASE_BASE, set by the release run; main when none is on record); a missing map or an unresolvable base runs the whole suite and workspace as before
   checks:
     - - env
       - -u
@@ -454,8 +455,6 @@ release:
       - node
       - scripts/test-affected.mjs
       - run
-      - --base
-      - main
       - --only
       - node
       - --
@@ -467,14 +466,10 @@ release:
       - node
       - scripts/test-affected.mjs
       - run
-      - --base
-      - main
       - --only
       - rust
-    - - npm
-      - run
-      - fgos:dev
-      - --
+    # @fgos:why [9aeccf1d-8732-4366-9d2c-276eb2dc8ed9] the release check records the authority score with the activated host, as the land gate has since 2026-12-09; the working-tree host (npm run fgos:dev) was only needed while the activated release lacked the verb, and built a dev fgos and addon for a sub-second check (owner answer A, 2026-12-11)
+    - - fgos
       - authority
       - check
       - --all

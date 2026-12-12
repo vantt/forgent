@@ -1,7 +1,7 @@
 ---
 id: p-hegep72cd2
 title: fgos session type answers unknown nothing was typed on every claude head pane again (regression of p-ljatpf2sfr)
-status: proposed
+status: done
 priority: P1
 area: session-host
 created: 2026-12-07
@@ -19,3 +19,5 @@ session type into an idle claude head pane on the installed CLI version submits 
 # Notes
 
 Evidence: supervisor wake 2026-12-07 ~09:10Z, roles head:lead-forgent-261205-1653-stabil-262cf and -16119. Related: p-ljatpf2sfr, p-cdsvrsfnui.
+
+2026-12-12, plan 261207-1719-speed-stability-umbrella: ae0a0bdf5f and a80a431bc3: claude 2.1.337 typed from a recorded frame; an untested version answers untested-cli-version; landed in afffec011d, released in v0.2.0-rc.22 (a3c6726463, sha256:ea63f9d9).

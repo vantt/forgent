@@ -554,6 +554,8 @@ export function runTicket(file, ports = {}) {
   writeTicket(file, { ...ticket, runner: (ports.selfRecord ?? selfRecord)() });
   const env = { ...process.env, ...(ports.env ?? {}) };
   delete env.FGOS_DISPATCH_DEPTH;
+  // Names the ticket to the host verb (`<head folder>/<id>`, HEAD_TICKET_ENV in head_request_names.rs), so a refused land is recorded against it.
+  env.FGOS_HEAD_TICKET = `${path.basename(path.dirname(file))}/${ticket.id}`;
   const run = (ports.exec ?? spawnSync)(ticket.hostBin, ticket.argv, { cwd: ticket.cwd, env, encoding: 'utf8', timeout: RUNNER_TIMEOUT_MS, maxBuffer: MAX_REQUEST_BYTES });
   const line = lastJsonLine(run.stdout);
   const ok = run.status === 0;

@@ -1,7 +1,7 @@
 ---
 id: p-eiwz6yypdg
 title: Some legacy calls still spawn the host or Git many times (Host surface, performance, priority medium)
-status: proposed
+status: done
 priority: P2
 area: host-surface
 created: 2026-11-17
@@ -20,3 +20,5 @@ Each of the three is measured before and after on one load class and brings the 
 Migrated from the legacy backlog table. Original status: proposed.
 
 Update (plan 261209-0854-heads-records-and-doctor, phase 4): `fgos doctor --json` measured at a mean of 51.5 s and 1.27 GB peak (`reports/doctor-measure.md`). Two fixes in `1b444781d2`: `delivered-not-on-trunk` makes one `for-each-ref` call instead of one Git run per work item, and the event store `status` verifies each ref history once. The after-time is an estimate of about 28-31 s against the 12 s goal, not re-measured, because every release is held by owner question q-jwwi3gcfrr (`reports/doctor-final.md`). Next causes: `event-store-open-root` facts (4.1 s), `git-repository-config` (3.1 s), the non-walk part of `status`. Stays proposed; re-measure after the next release.
+
+2026-12-12, plan 261207-1719-speed-stability-umbrella: 288550ad0c (identity-row spawns); the remaining doctor time is measured in reports/m2-doctor-time.md and stays named debt (criterion 12, debt-ok: 140 s against 12 s, Wal::scan); landed in afffec011d, released in v0.2.0-rc.22 (a3c6726463, sha256:ea63f9d9).

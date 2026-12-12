@@ -56,6 +56,7 @@ scripts/lib/mailbox-live-cli.mjs
 scripts/lib/mailbox-live-confined.mjs
 scripts/lib/mailbox-role-recorder.mjs
 scripts/lib/mailbox-wake-probe.mjs
+scripts/lib/release-artifact.mjs # reason: moved out of scripts/build-rust-distribution.mjs, not new code; the release-artifact helpers as a leaf so their users stop importing the whole builder and its test reach
 scripts/lib/rust-source.mjs
 scripts/lib/sandbox-git.mjs
 scripts/lib/test-dep-recorder.mjs # reason: preloaded into the Node test processes it records, so it must hook their fs, child_process and module loader; the same class as the other preloads of scripts/run-tests.mjs

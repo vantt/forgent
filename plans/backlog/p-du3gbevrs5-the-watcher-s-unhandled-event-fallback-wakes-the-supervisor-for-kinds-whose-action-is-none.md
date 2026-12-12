@@ -1,7 +1,7 @@
 ---
 id: p-du3gbevrs5
 title: "The watcher's oldest-unhandled-event fallback wakes the supervisor even for kinds whose action is none (supervisor, priority high; source: owner via Miu, 2026-11-23, evidence from heads-stable phase 9)"
-status: proposed
+status: done
 priority: P1
 area: supervision
 created: 2026-11-23
@@ -18,3 +18,5 @@ The fallback skips kinds whose action is not `wake-supervisor`. One owning test 
 # Notes
 
 Owner approved 2026-11-23. Raised by the lead of plan `261122-0118-heads-stable-and-able` as coordination-help `8b3c7ba3128e2c17`; related `p-4uqiyjwrtd`, `p-ogziciqtrb`.
+
+2026-12-12, plan 261207-1719-speed-stability-umbrella: fixed by e5833f6a2e; the 24 h false-wake count on the installed release is not taken yet and stays named debt (debt-ok); landed in afffec011d, released in v0.2.0-rc.22 (a3c6726463, sha256:ea63f9d9).

@@ -1,5 +1,7 @@
 # Phase 15: M2 close, rc3 and plan close
 
+Done 2026-12-12: gate green (release c-2708249), criterion 13 met by supersession on the owner's confirmation (reports/closing.md), rows closed in the closing land.
+
 Integration of phases 12-14 and the plan's closing land. Capability: `code:test`.
 
 ## Inputs

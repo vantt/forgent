@@ -1,7 +1,7 @@
 ---
 id: p-yiowsownsw
 title: fgos git recover, a planner's discussion claim and backlog add wait for the merge slot instead of refusing merge-slot-busy within seconds
-status: proposed
+status: done
 priority: P1
 area: git
 created: 2026-12-05
@@ -19,3 +19,5 @@ On 2026-12-05, between 20:00 and 20:45 local time, lead 0611 landed branches bac
 # Notes
 
 Evidence: plans/reports/supervisor-261205-2001-wake-drain.md; supervisor event f42aca764a0467ca (round-cap); ticket c-50745-1796475333645; backlog add refusal naming holders 'fgos land' and 'git gc.auto=0'. Related: p-owuhoifa2p (land candidates and disk), plan 261205-0611 phase 10 (supervisor catch-up under the slot).
+
+2026-12-12, plan 261207-1719-speed-stability-umbrella: d0c9caa403: fgos git recover waits for a held merge slot up to the land ceiling; landed in afffec011d, released in v0.2.0-rc.22 (a3c6726463, sha256:ea63f9d9).

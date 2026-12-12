@@ -1,5 +1,7 @@
 # Phase 12: Integration kit: schema and guide block
 
+Parked: code done on branch domain-agnostic-item-component/p12 (tip 957ac33d8d); the AGENTS.md managed block and .fgos/instructions/effective/rules.json need a render that needs the native addon, which no head sandbox loads; lifts: q-eiocqdtu5u
+
 Status: ready. Capability: code:implement. Decisions: D27 (4) narrowed by D33 (gateway MCP out, row 54), criterion 9.
 
 ## Inputs

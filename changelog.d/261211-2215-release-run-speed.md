@@ -1,0 +1,3 @@
+- Added: `release.parallelChecks` (default `false`) starts a release recipe's checks side by side; every check runs to its end, the first red one in recipe order ends the run, and the stage still waits for every check.
+- Changed: `scripts/test-affected.mjs run` reruns at most 10 failing test files once, alone; a pass on that second run counts as green and is printed and recorded as flaky.
+- Fixed: a change inside a separate Cargo workspace (such as `apps/fgos-gateway`) no longer makes the affected-test selection run the whole Rust workspace and every test that uses the `fgos` binary, and loading the native addon in tests no longer imports the release builder, so an edit to the Git one-door scan no longer selects about 200 test files.

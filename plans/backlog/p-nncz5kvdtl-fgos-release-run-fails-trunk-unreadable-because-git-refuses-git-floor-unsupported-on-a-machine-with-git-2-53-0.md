@@ -1,7 +1,7 @@
 ---
 id: p-nncz5kvdtl
 title: fgos release run fails trunk-unreadable because git refuses git-floor-unsupported on a machine with git 2.53.0
-status: proposed
+status: done
 priority: P1
 area: git
 created: 2026-12-07
@@ -27,3 +27,5 @@ Cause proven by re-probe. The file ~/.local/state/fgos/git-floor-verdict.json he
 Real defect to keep: a negative floor verdict caused by an I/O error (ENOSPC, a probe that cannot write) must not be cached; only a verdict from a clean probe run may persist.
 
 Added to Done when: a test shows that a probe that fails on a write error leaves no stored unsupported record. Related disk row: p-owuhoifa2p.
+
+2026-12-12, plan 261207-1719-speed-stability-umbrella: 6e0478ec40 and a80a431bc3: a floor probe failing on a storage I/O error stores no verdict; landed in afffec011d, released in v0.2.0-rc.22 (a3c6726463, sha256:ea63f9d9).

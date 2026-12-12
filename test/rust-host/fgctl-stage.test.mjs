@@ -9,14 +9,8 @@ import { fileURLToPath } from 'node:url';
 import { releaseBinaryPath } from '../../src/setup/release-binary-path.mjs';
 import { probe } from '../../src/holder-lock/index.mjs';
 
-import {
-  REPO_ROOT,
-  buildRustDistribution,
-  canonicalJson,
-  computeArtifactDigest,
-  nativeAddonLibraryName,
-  releaseOutputDir,
-} from '../../scripts/build-rust-distribution.mjs';
+import { REPO_ROOT, buildRustDistribution, releaseOutputDir } from '../../scripts/build-rust-distribution.mjs';
+import { canonicalJson, computeArtifactDigest, nativeAddonLibraryName } from '../../scripts/lib/release-artifact.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);

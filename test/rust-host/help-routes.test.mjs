@@ -20,7 +20,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { buildRustDistribution, listLegacyNodeSourceFiles, resolveProductionDependencies, nativeAddonLibraryName } from '../../scripts/build-rust-distribution.mjs';
+import { buildRustDistribution, listLegacyNodeSourceFiles, resolveProductionDependencies } from '../../scripts/build-rust-distribution.mjs';
+import { nativeAddonLibraryName } from '../../scripts/lib/release-artifact.mjs';
 import { ensureGitAddon } from '../helpers/git-addon.mjs';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');

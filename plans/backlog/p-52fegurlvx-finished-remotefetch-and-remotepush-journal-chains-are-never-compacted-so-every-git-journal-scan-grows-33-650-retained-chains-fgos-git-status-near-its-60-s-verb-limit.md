@@ -1,7 +1,7 @@
 ---
 id: p-52fegurlvx
 title: Finished RemoteFetch and RemotePush journal chains are never compacted, so every git journal scan grows (33,650 retained chains, fgos git status near its 60 s verb limit)
-status: proposed
+status: done
 priority: P1
 area: git
 created: 2026-12-05
@@ -19,3 +19,5 @@ A finished RemoteFetch or RemotePush chain leaves the scanned journal through an
 # Notes
 
 Evidence: lead of plan 261205-0611-stabilize-land-door-gate-and-reads, strace -c of fgos git status on release sha256:5b86fba9; status lists are bounded since a980376be6, the scan cost is not. Related done rows: p-djrgdijd2c (Worktree and Refs compaction), p-yx3a7mmhz6 (ledger archive).
+
+2026-12-12, plan 261207-1719-speed-stability-umbrella: 4775f40977 and e00a52e1b9: finished transfer chains leave the journal on compaction (6027 drained), fgos git status 34 s to 13.8 s; the rest to 10 s is owner-accepted debt (q-mnivqg6lfd A), its own row asked of the secretary; landed in afffec011d, released in v0.2.0-rc.22 (a3c6726463, sha256:ea63f9d9).

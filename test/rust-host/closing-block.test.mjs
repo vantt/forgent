@@ -11,7 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { computeArtifactDigest, hashFile } from '../../scripts/build-rust-distribution.mjs';
+import { computeArtifactDigest, hashFile } from '../../scripts/lib/release-artifact.mjs';
 import { gatewayTokenPath } from '../helpers/config-fixture.mjs';
 import { useReleaseFixture, fixture, runFgctl, runFgctlRaw, removeStateHome } from './fgctl-init-fixture.mjs';
 

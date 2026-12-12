@@ -8,14 +8,8 @@ import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-import {
-  REPO_ROOT,
-  buildRustDistribution,
-  canonicalJson,
-  computeArtifactDigest,
-  hashFile,
-  releaseOutputDir,
-} from '../../scripts/build-rust-distribution.mjs';
+import { REPO_ROOT, buildRustDistribution, releaseOutputDir } from '../../scripts/build-rust-distribution.mjs';
+import { canonicalJson, computeArtifactDigest, hashFile } from '../../scripts/lib/release-artifact.mjs';
 import { releaseBinaryPath } from '../../src/setup/release-binary-path.mjs';
 
 import {

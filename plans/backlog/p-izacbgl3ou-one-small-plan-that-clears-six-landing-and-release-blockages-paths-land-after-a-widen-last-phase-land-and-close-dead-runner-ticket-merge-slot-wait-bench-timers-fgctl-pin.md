@@ -26,3 +26,5 @@ Closed 2026-12-07 without a plan of its own. Its plan 261207-1726-clear-landing-
 # Notes
 
 Runs on fg-server2 (host fg-server2-jdp2bv). Standing order in plans/standing-orders.md, entry 2026-12-07 10:40.
+
+2026-12-12, plan 261207-1719-speed-stability-umbrella: its remaining blockages closed with this plan; landed in afffec011d, released in v0.2.0-rc.22 (a3c6726463, sha256:ea63f9d9).

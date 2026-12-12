@@ -456,7 +456,7 @@ const TOP_LEVEL_ITEM = /^(?:\d+[.)]|[-*+])\s+(.*)$/;
 /**
  * The Unattended-run rule for a `ready` plan (core/instructions/ready-plan-runs-unattended.md): the section exists;
  * Host steps is `None.` or a table whose rows each name an argv starting with `fgos ` and an executor; every
- * top-level acceptance criterion starts `[core]` or `[debt-ok]`; Beyond the rule is `None.` or a table whose rows
+ * top-level acceptance criterion starts `[core]` or `[debt-ok]` (a release-provable core one is `[core][live-proof: <owner>]`); Beyond the rule is `None.` or a table whose rows
  * each name an answered `q-` id. Reads shape only: whether the permission table allows an argv is the validator's.
  */
 function checkUnattendedRun(body, errors) {
@@ -479,8 +479,11 @@ function checkUnattendedRun(body, errors) {
   const criteria = acceptanceCriteriaLines(body) ?? [];
   for (const line of criteria) {
     const item = TOP_LEVEL_ITEM.exec(line);
-    if (item && !/^\[(core|debt-ok)\]/.test(item[1])) {
+    if (!item) continue;
+    if (!/^\[(core|debt-ok)\]/.test(item[1])) {
       errors.push(`unattended run: acceptance criterion is not marked [core] or [debt-ok]: ${item[1].slice(0, 80)}`);
+    } else if (/^\[(?:core|debt-ok)\]\[live-proof\b/.test(item[1]) && !/^\[core\]\[live-proof:\s*[^\]\s][^\]]*\]/.test(item[1])) {
+      errors.push(`unattended run: a live-proof criterion must be [core][live-proof: <owner>]: ${item[1].slice(0, 80)}`);
     }
   }
   if (!beyondTheRule) {

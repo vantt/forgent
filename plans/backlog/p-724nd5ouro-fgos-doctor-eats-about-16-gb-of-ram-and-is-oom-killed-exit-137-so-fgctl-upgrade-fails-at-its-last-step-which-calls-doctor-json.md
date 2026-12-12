@@ -1,7 +1,7 @@
 ---
 id: p-724nd5ouro
 title: fgos doctor eats about 16 GB of RAM and is OOM-killed (exit 137), so fgctl upgrade fails at its last step, which calls doctor --json
-status: proposed
+status: done
 priority: P1
 area: packaging-distribution
 created: 2026-12-07
@@ -19,3 +19,5 @@ fgos doctor and fgos doctor --json finish on the owner's machine inside a 4 GB m
 # Notes
 
 Owner's evidence: kernel OOM-kill log of the doctor process, about 16 GB before the kill; reproduced under a 4 GB cap on two releases. Related but different: p-qetjbjkmwr (machine-wide OOM from tests and builds). Fits the standing order of 2026-12-07 10:40 (blockage and stability first, release path).
+
+2026-12-12, plan 261207-1719-speed-stability-umbrella: 288550ad0c (identity row reads the state root), 3cdda6f8ab and 375a2e9785 (no quadratic concurrent-pair list); doctor exits 0 under MemoryMax=4G at 1.27 GB peak (reports/m0-close.md); landed in afffec011d, released in v0.2.0-rc.22 (a3c6726463, sha256:ea63f9d9).

@@ -5,8 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import test, { after } from 'node:test';
 import { pathToFileURL } from 'node:url';
-import { affectedCrates, audit, plan } from '../../scripts/test-affected.mjs';
-import { appendJsonLine, auditSelection, buildDepMap, changedCrateDirs, deferHeavy, importerGraph, mergeDepMap, normalizeDep, readDepMap, readJsonLines, readRecords, selectAffected, summarizeRuns, withDepMapLock, withImporters, writeDepMapAtomic } from '../../scripts/lib/test-deps.mjs';
+import { RERUN_LIMIT, affectedCrates, audit, parseArgs, plan, rerunFailed } from '../../scripts/test-affected.mjs';
+import { appendJsonLine, auditSelection, buildDepMap, changedCrateDirs, collectChangedPaths, deferHeavy, importerGraph, mergeDepMap, normalizeDep, readDepMap, readJsonLines, readRecords, selectAffected, summarizeRuns, withDepMapLock, withImporters, writeDepMapAtomic } from '../../scripts/lib/test-deps.mjs';
 
 const RECORDER = path.resolve('scripts/lib/test-dep-recorder.mjs');
 
@@ -52,6 +52,8 @@ test('a change selects exactly the tests whose recorded dependencies it touches,
   const dir = selectAffected({ map, changes: [change('core/skills/new/SKILL.md', 'A')], allTests });
   assert.deepEqual(dir.selected, ['test/c.test.mjs'], 'a file created inside a directory a test listed reaches that test');
   assert.deepEqual(selectAffected({ map, changes: [change('docs/readme.md')], allTests }).selected, [], 'a path no test reads selects nothing');
+  const imported = selectAffected({ map, changes: [change('src/a.mjs'), { path: 'test/b.test.mjs', status: 'M', source: 'importer' }], allTests });
+  assert.equal(imported.reasons['test/b.test.mjs'], 'imports a changed module', 'a test the importer closure reached is selected for its import, not as an edited file');
 });
 
 test('a changed test file and a test the map has never seen are always selected', () => {
@@ -93,6 +95,10 @@ test('a crate change reaches the crates that link it into their artifact, and th
   assert.deepEqual(affectedCrates(['packages/other/Cargo.toml'], crates), { artifacts: ['other'], tests: ['other'] });
   assert.equal(affectedCrates(['Cargo.lock'], crates), null);
   assert.equal(changedCrateDirs(['packages/unknown/src/x.rs'], ['packages/base']), null, 'a Rust path owned by no known crate widens to the workspace');
+  const gateway = (dir) => dir === 'apps/gateway';
+  assert.deepEqual(changedCrateDirs(['apps/gateway/Cargo.toml', 'apps/gateway/Cargo.lock', 'apps/gateway/src/main.rs'], ['packages/base'], gateway), [], 'a Cargo workspace of its own reaches no crate of this one');
+  assert.deepEqual(affectedCrates(['apps/gateway/src/main.rs', 'packages/other/src/lib.rs'], crates, gateway), { artifacts: ['other'], tests: ['other'] }, 'the other workspace does not widen a change beside it');
+  assert.equal(changedCrateDirs(['packages/unknown/src/x.rs'], ['packages/base'], gateway), null, 'an unknown path outside the other workspace still widens');
   assert.deepEqual(changedCrateDirs(['packages/base/contracts/c.json'], ['packages/base/rust', 'packages/other/rust']), ['packages/base/rust'], 'a contract beside a crate belongs to that package');
   assert.deepEqual(affectedCrates(['src/a.mjs'], crates), { artifacts: [], tests: [] });
 });
@@ -137,6 +143,30 @@ test('a heavy test selected through a dependency is deferred, and a changed or n
     deferred: ['test/heavy-dep.test.mjs'],
   });
   assert.deepEqual(deferHeavy({ selected, reasons, weights, deferOverSeconds: 0 }), { run: selected, deferred: [] }, 'a zero threshold defers nothing');
+});
+
+test('a release run measures the change against the commit the last release put in place, since in its checkout of the trunk tip main itself shows no change', () => {
+  assert.equal(parseArgs(['run'], {}).base, 'main');
+  assert.equal(parseArgs(['run'], { FGOS_RELEASE_BASE: 'abc123' }).base, 'abc123');
+  assert.equal(parseArgs(['run', '--base', 'topic'], { FGOS_RELEASE_BASE: 'abc123' }).base, 'topic', 'an explicit base wins');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'test-deps-base-'));
+  try {
+    const git = (...args) => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.test', ...args], { cwd: dir, encoding: 'utf8' }).stdout.trim();
+    git('init', '-q', '-b', 'main');
+    fs.writeFileSync(path.join(dir, 'a.txt'), 'one');
+    git('add', '.');
+    git('commit', '-q', '-m', 'released');
+    const released = git('rev-parse', 'HEAD');
+    fs.writeFileSync(path.join(dir, 'b.txt'), 'two');
+    git('add', '.');
+    git('commit', '-q', '-m', 'landed since');
+    assert.deepEqual(collectChangedPaths({ cwd: dir, base: parseArgs(['run'], {}).base }).changes, [], 'main against the tip main is empty, which makes the plan run everything');
+    const since = collectChangedPaths({ cwd: dir, base: parseArgs(['run'], { FGOS_RELEASE_BASE: released }).base });
+    assert.deepEqual(since.changes.map((c) => c.path), ['b.txt']);
+    assert.match(collectChangedPaths({ cwd: dir, base: parseArgs(['run'], { FGOS_RELEASE_BASE: '0'.repeat(40) }).base }).error, /unresolvable base/, 'an unknown base falls back to the whole suite');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('the plan runs everything, and says why, when the base does not resolve, the map is missing, or nothing differs from the base', () => {
@@ -320,4 +350,20 @@ test('run metrics are summarised into runs, full share and reasons, wall times, 
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('a red run reruns its named failing files once, alone, and a pass on that run is green but recorded as flaky', () => {
+  const calls = [];
+  const spawnWith = (status) => (cmd, args) => { calls.push(args.slice(1)); return { status }; };
+  const flaky = rerunFailed({ failed: ['test/a.test.mjs'], rest: ['--test-concurrency=6'], spawn: spawnWith(0) });
+  assert.deepEqual(calls.pop(), ['test/a.test.mjs', '--test-concurrency=6'], 'only the failing file runs, with the same runner arguments');
+  assert.equal(flaky.status, 0);
+  assert.deepEqual(flaky.flaky, ['test/a.test.mjs'], 'a file green only on the second run is named flaky');
+  const broken = rerunFailed({ failed: ['test/a.test.mjs'], rest: [], spawn: spawnWith(1) });
+  assert.equal(broken.status, 1, 'red twice stays red');
+  assert.equal(broken.flaky, undefined);
+  assert.equal(rerunFailed({ failed: [], rest: [], spawn: spawnWith(0) }), null, 'a red run that names no file is not rerun');
+  const many = Array.from({ length: RERUN_LIMIT + 1 }, (_, i) => `test/f${i}.test.mjs`);
+  assert.equal(rerunFailed({ failed: many, rest: [], spawn: spawnWith(0) }), null, 'more failing files than the limit is a broken change, not rerun');
+  assert.equal(calls.length, 1, 'neither refused case spawned anything');
 });

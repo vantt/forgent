@@ -1,7 +1,7 @@
 ---
 id: p-6rrwwlke77
 title: A lead's paths land through the request route is refused land-outside-footprint for paths that supervisor widen added to its plan on main
-status: proposed
+status: done
 priority: P1
 area: supervision
 created: 2026-12-05
@@ -21,3 +21,5 @@ A paths or branch land by a lead carries every path that supervisor widen put in
 # Notes
 
 Seen 2026-12-06 by head:supervisor-forgent on the coordination-help event eb5c84ff0bcf4fc3. Branch stabilize-land-door-gate-and-reads/p06 tip afa4488796.
+
+2026-12-12, plan 261207-1719-speed-stability-umbrella: d39a1319f5; the widen half did not reproduce, recorded in reports/m1-widen-repro.md (criterion 7, debt-ok); landed in afffec011d, released in v0.2.0-rc.22 (a3c6726463, sha256:ea63f9d9).

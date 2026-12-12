@@ -1280,6 +1280,10 @@ fn a_dead_writers_candidate_with_dirt_the_destination_lacks_is_kept_and_names_th
 /// Begins a non-event RemoteFetch chain on `id` and takes it as far as `finish` says: `None` leaves it attempted,
 /// `Some(unknown)` records its transfer outcome.
 fn transfer_chain(f: &Fixture, id: &str, finish: Option<bool>) {
+    transfer_chain_as(f, id, finish, WRITER);
+}
+
+fn transfer_chain_as(f: &Fixture, id: &str, finish: Option<bool>, writer: &str) {
     use fgos_git::wal::*;
     struct Seed;
     impl PublicationAuthority for Seed {
@@ -1300,7 +1304,7 @@ fn transfer_chain(f: &Fixture, id: &str, finish: Option<bool>) {
         repo_identity: wal.repository_identity().into(),
         resource_set: vec![mirror],
         authority_binding: "fixture".into(),
-        writer_identity: WRITER.into(),
+        writer_identity: writer.into(),
         object_format: f.repo.object_format(),
         expected: Tip::Absent,
         next: Tip::Absent,
@@ -1343,7 +1347,14 @@ fn compaction_drains_settled_transfer_chains_and_keeps_an_interrupted_one_recove
     }
     transfer_chain(&f, "unknown-outcome", Some(true));
     transfer_chain(&f, "interrupted", None);
-    let drained = fgos_git::incidents::compact_git_journal(&state, &f.main, now, false).unwrap();
+    let drained = fgos_git::incidents::compact_git_journal(
+        &state,
+        &f.main,
+        now,
+        false,
+        &wal::PassBound::UNBOUNDED,
+    )
+    .unwrap();
     assert!(drained.drained.skipped.is_empty(), "{:?}", drained.drained);
     let mut compacted = drained.drained.compacted.clone();
     compacted.sort();
@@ -1371,12 +1382,76 @@ fn compaction_drains_settled_transfer_chains_and_keeps_an_interrupted_one_recove
         recovered.to_string().contains("interrupted"),
         "recovery did not reach the interrupted transfer: {recovered}"
     );
-    let again = fgos_git::incidents::compact_git_journal(&state, &f.main, now, false).unwrap();
+    let again = fgos_git::incidents::compact_git_journal(
+        &state,
+        &f.main,
+        now,
+        false,
+        &wal::PassBound::UNBOUNDED,
+    )
+    .unwrap();
     assert!(!again
         .drained
         .compacted
         .iter()
         .any(|id| id.starts_with("settled")));
+}
+
+#[test]
+fn the_sweeps_pass_compacts_finished_chains_only_when_crowded_within_its_bound_and_keeps_unfinished_ones(
+) {
+    let f = Fixture::new();
+    let now = std::time::SystemTime::now();
+    let state = f.temp.join("state");
+    for n in 0..6 {
+        transfer_chain(&f, &format!("settled-{n}"), Some(false));
+    }
+    // An unfinished chain of this writer, one of another writer, and a transfer whose remote outcome is unknown.
+    transfer_chain(&f, "interrupted", None);
+    transfer_chain_as(&f, "foreign-interrupted", None, "someone-else");
+    transfer_chain(&f, "unknown-outcome", Some(true));
+    let pass = |above, max_chains| {
+        fgos_git::incidents::compact_git_journal_when_crowded(
+            &state,
+            &f.main,
+            now,
+            above,
+            &wal::PassBound {
+                max_chains,
+                ..wal::PassBound::UNBOUNDED
+            },
+        )
+        .unwrap()
+    };
+    let left = || {
+        let mut ids: Vec<String> = wal::Wal::open(&f.repo)
+            .unwrap()
+            .retained(wal::WAL_SCAN_BOUND)
+            .unwrap()
+            .iter()
+            .map(|chain| chain.last().operation_id.clone())
+            .collect();
+        ids.sort();
+        ids
+    };
+    // Nine chains are not more than nine: a journal at the threshold is left alone.
+    assert!(pass(9, usize::MAX).is_none());
+    assert_eq!(left().len(), 9);
+    // Past the threshold one pass stops at its bound and says so; the rest waits for the next pass.
+    let first = pass(8, 4).expect("a crowded journal is compacted");
+    assert_eq!(first.drained.compacted.len(), 4, "{:?}", first.drained);
+    assert!(first.drained.stopped_at_bound);
+    assert_eq!(left().len(), 5);
+    // The next pass finishes the finished chains and never touches an unfinished one, whoever its writer is.
+    let second = pass(4, usize::MAX).expect("still crowded");
+    assert_eq!(second.drained.compacted.len(), 2, "{:?}", second.drained);
+    assert!(!second.drained.stopped_at_bound);
+    assert!(second.drained.skipped.is_empty(), "{:?}", second.drained);
+    assert_eq!(
+        left(),
+        ["foreign-interrupted", "interrupted", "unknown-outcome"]
+    );
+    assert!(pass(3, usize::MAX).is_none());
 }
 
 #[test]
