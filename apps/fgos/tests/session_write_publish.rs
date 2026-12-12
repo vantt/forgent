@@ -2296,6 +2296,7 @@ mod integration {
                 remove: false,
                 base: None,
                 key: None,
+                ..Default::default()
             };
             backlog_host::run_call(&self.project, Self::shipped, &call, &self.caller()).unwrap();
         }
@@ -2721,6 +2722,7 @@ mod integration {
                         reason: None, lifts: None, layer_c: None, work_type: None, ceiling: None,
                         goal_rank: None, reviewed: None, active: None, not_before: None, waiting_on: None,
                         relations: Vec::new(), remove: false, base: None, key: None,
+                        ..Default::default()
                     };
                     backlog_host::run_call(&scene.project, RepoScene::shipped, &call, &scene.caller()).unwrap();
                 }
@@ -2851,6 +2853,7 @@ mod integration {
                     remove: false,
                     base: None,
                     key: None,
+                    ..Default::default()
                 };
                 backlog_host::run_call(&scene.project, RepoScene::shipped, &call_plan, &scene.caller()).unwrap();
                 fs::write(
@@ -3165,6 +3168,7 @@ mod integration {
                     remove: false,
                     base: None,
                     key: None,
+                    ..Default::default()
                 };
                 backlog_host::run_call(
                     &scene.project,
@@ -3555,6 +3559,7 @@ mod integration {
                         remove: false,
                         base: None,
                         key: None,
+                        ..Default::default()
                     };
                     backlog_host::run_call(&scene.project, RepoScene::shipped, &call, &scene.caller())
                         .unwrap();
@@ -3662,6 +3667,7 @@ mod integration {
                         remove: false,
                         base: None,
                         key: None,
+                        ..Default::default()
                     };
                     backlog_host::run_call(
                         &scene.project,
@@ -3809,6 +3815,7 @@ mod integration {
                         remove: false,
                         base: None,
                         key: None,
+                        ..Default::default()
                     };
                     backlog_host::run_call(
                         &scene.project,

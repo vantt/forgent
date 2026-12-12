@@ -1210,8 +1210,9 @@ fn show_reports_unrendered_sha_for_a_foreign_push_with_an_empty_ledger_and_impor
         remove: false,
         base: None,
         key: None,
+        ..Default::default()
     };
-    let clean = backlog_host::run_call(&scene.project, shipped, &show_call, &caller).unwrap();
+    let clean =backlog_host::run_call(&scene.project, shipped, &show_call, &caller).unwrap();
     assert!(clean.get("unrenderedSha").is_none(), "{clean}");
 
     // A foreign push edits the file on disk; this clone still has an empty ledger.
