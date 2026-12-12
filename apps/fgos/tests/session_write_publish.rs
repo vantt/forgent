@@ -3871,7 +3871,7 @@ mod integration {
 
     const UNCLAIMED_PLAN: &str = "plans/demo/plan.md";
     const CLAIMED_TEXT: &str =
-        "---\nstatus: running\nlead: head:lead-x\nhost: machine-x\nbase: abc123\n---\n\n# Demo\n";
+        "---\nstatus: ready\nlead: head:lead-x\nhost: machine-x\nbase: abc123\n---\n\n# Demo\n";
 
     /// Trunk carries a plan with lead/host/base, and the record knows it (a status fact) but holds no claim.
     fn scene_with_plan_the_record_knows_without_a_claim(name: &str) -> RepoScene {
@@ -3897,7 +3897,7 @@ mod integration {
         };
         door.set_artifact(
             "plan:demo",
-            "running",
+            "ready",
             None,
             None,
             &super::backlog_door::WriteOpts::default(),
