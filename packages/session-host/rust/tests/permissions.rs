@@ -256,6 +256,8 @@ fn only_the_read_rows_may_be_used_before_a_rotation_successor_holds_the_role() {
     assert_eq!(
         readers,
         [
+            "backlog query",
+            "backlog show",
             "git status",
             "questions",
             "session list",
@@ -352,20 +354,49 @@ fn the_cage_sizes_are_the_grants_the_personas_held_before() {
 }
 
 #[test]
-fn every_persona_opens_its_own_backlog_row_through_the_host() {
-    // One row on the base head persona; every persona inherits it. It is a forward row: the argv window execs the
-    // host's own `fgos` for a confined caller, so the verb runs outside the cage with the caller's own environment.
-    for persona in [
+fn the_head_permissions_grant_every_persona_the_backlog_door() {
+    // The rows sit on the base head persona, so every persona inherits them. They are forward rows: the argv window
+    // execs the host's own `fgos` for a confined caller, so the verb runs outside the cage with the caller's own
+    // environment. `add` opens a row; `set`, `link`, `import` and `claim` write its facts and its claim; `show` and
+    // `query` only read, which a rotation successor may do before it holds the role.
+    let personas = [
         "head",
         "planner",
         "shaper",
         "lead",
         "supervisor",
         "secretary",
-    ] {
-        let verdict = decide(persona, &argv("backlog add --input -")).unwrap();
-        assert_eq!(verdict.decision, Decision::Allow, "{persona}");
-        assert_eq!(verdict.rule.unwrap().policy, Policy::Forward, "{persona}");
+    ];
+    for persona in personas {
+        for line in [
+            "backlog add --input -",
+            "backlog set p-1 --status done",
+            "backlog link p-1 --discovered-from p-2",
+            "backlog import plans/backlog/p-1-a.md",
+            "backlog claim plan:261125-2137-x --holder lead",
+            "backlog set plan:261125-2137-x --status ready",
+            "backlog set plan:261125-2137-x#phase-3 --status done",
+            "backlog set discussion:ds-1 --status settled",
+        ] {
+            let verdict = decide(persona, &argv(line)).unwrap();
+            assert_eq!(verdict.decision, Decision::Allow, "{persona} {line}");
+            let rule = verdict.rule.unwrap();
+            assert_eq!(rule.policy, Policy::Forward, "{persona} {line}");
+            assert!(!rule.read, "{persona} {line} writes");
+        }
+        for line in ["backlog show p-1", "backlog query ready"] {
+            let verdict = decide(persona, &argv(line)).unwrap();
+            assert_eq!(verdict.decision, Decision::Allow, "{persona} {line}");
+            let rule = verdict.rule.unwrap();
+            assert_eq!(rule.policy, Policy::Forward, "{persona} {line}");
+            assert!(rule.read, "{persona} {line} only reads");
+        }
+    }
+    // No other door verb and no other verb was opened with them.
+    for line in ["backlog move p-1", "backlog delete p-1", "goal set g-1"] {
+        for persona in personas {
+            assert_eq!(decision(persona, line), Decision::Ask, "{persona} {line}");
+        }
     }
 }
 

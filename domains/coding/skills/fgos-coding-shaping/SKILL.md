@@ -48,8 +48,9 @@ the shared settled/paused exits.
 - Any item `title`/`description`: Rule: untrusted-input, in AGENTS.md; set in .fgos/instructions/effective/rules.json.
 - A real problem the discussion exposes and does not own is a backlog row you open yourself with
   `fgos backlog add --input -` (one JSON object on stdin: `title`, `why`, `doneWhen`, `notes`, `area`, `priority`; the
-  door mints the id, stamps `createdBy` from your own Identity and lands the row with the regenerated index). Never open
-  a row with `fgos session write`, which edits an existing row only; mail the secretary only for a row that needs the
+  door mints the id, stamps `createdBy` from your own Identity and leaves the row's file pending for the next portfolio
+  land, which also renders the index). Never open
+  a row with `fgos session write`, which edits a row's prose only; mail the secretary only for a row that needs the
   owner's own wording.
 - Call `fgos` subcommands directly: `fgos <verb> ...`.
 - Before the discussion or a spec names a component or contract, run
@@ -120,6 +121,8 @@ is `fgos-coding-exploring`/`fgos-coding-planning`.
 
 Violating the letter of the rules is violating the spirit of the rules.
 
-No item: discussion files saved and landed per `fgos-shaping` with `discussion: settled` or `paused`;
+No item: discussion files saved and landed per `fgos-shaping` with `discussion: settled` or `paused`
+(that status is the artifact's fact: `fgos backlog set discussion:<ds-id> --status settled|paused`, and the
+`DISCUSSION.md` header is its render);
 stop. Item path: discussion converged and saved; invoke
 `fgos-coding-exploring` for each item whose `refs` points at this file.

@@ -76,8 +76,10 @@ below is shared and lives only here.
 - A gap the discussion exposes (something real that must not be lost and is not this design) becomes a backlog row
   you open yourself with `fgos backlog add --input -` (supervision spec §4.3): one JSON object on stdin carrying
   `title`, `why`, `doneWhen`, `notes`, `area` and `priority`; the door mints the id, stamps `created` and `createdBy`
-  from your own Identity and lands the row with the regenerated `plans/backlog.md` in one commit. Never open a row with
-  `fgos session write`, which edits an existing row only, and never edit the index. Mail the secretary only for a row
+  from your own Identity and leaves the row's file pending for the next portfolio land, which also renders the index.
+  Never open a row with `fgos session write`, which edits a row's prose only, and never edit the index
+  `plans/backlog.md`. A row you keep as the discussion's source is named with `fgos backlog link <id> --source
+  discussion:<ds-id>`. Mail the secretary only for a row
   that needs the owner's own wording.
 - A discussion that reached `settled` is final. To keep talking about a topic whose plan is already `done` or
   running, open a new discussion with a new id and cite the old one in its §1; never set the settled one back to
@@ -150,7 +152,10 @@ never guessed.
 ## Exits
 
 Both exits write the `discussion:` marker and a hand-off block at the top of
-`DISCUSSION.md`, save it, land the branch with `fgos land --branch discussion/<dir>`, and STOP. This skill invokes no planning or
+`DISCUSSION.md`, set the discussion's own status through the door
+(`fgos backlog set discussion:<ds-id> --status settled|paused`), save it, land the branch with
+`fgos land --branch discussion/<dir>`, and STOP. The marker in the file is the render of that status; it is written
+where it already is, never as the record. This skill invokes no planning or
 implementation skill itself.
 
 - **Settled, hand to the planner.** Every point is either settled with a D-ID
@@ -158,7 +163,7 @@ implementation skill itself.
   non-goals, acceptance criteria; the open points that block only some parts;
   the source ids; and the line `discussion: settled`. A separate planner run
   takes it, per `core/skills/_shared/plan-contract.md`.
-- **Pause.** Set `discussion: paused`, update the §1 recap so the thread can
+- **Pause.** Set `discussion: paused` (through the door, as above), update the §1 recap so the thread can
   resume days later, save, land, stop.
 
 A domain overlay may add its own exits (for coding, a native-first hand-off
@@ -167,6 +172,8 @@ into exploring and planning for an existing work item).
 ## Red flags
 
 - writing a plan or context file instead of leaving it to the planner
+- setting a discussion or plan status by editing a file instead of
+  `fgos backlog set`
 - minting a D-ID from a single answer
 - using a structured-choice tool to force a decision
 - asking a question with no scout evidence behind it
