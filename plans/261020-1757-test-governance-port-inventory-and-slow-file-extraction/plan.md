@@ -2,7 +2,8 @@
 contract: plan-v1
 title: "Test governance: one owning proof per behaviour and a faster suite (phases 2-4: port inventory, slow-file extraction, second slow-file pass)"
 description: "Retire Node copies of Rust-owned cases in the five ported areas (one route proof per port stays), move business cases of the slowest CLI-spawn files into direct use-case tests with one CLI parity test per verb, then repeat the slow-file pass on the 2026-12 profile until the suite is near 5 minutes."
-status: ready
+status: running
+lead: session:claude-fg-server-3633c8ca
 priority: P2
 effort: 2-4 agent-days left (phase 4)
 blockedBy: []
@@ -21,7 +22,7 @@ footprint:
   - test/intake/**
   - test/architecture.test.mjs
   - test/suite-baseline.json
-base: f0d7f5bb9169c658bc3e45f2a6a0a1a43f1c071c
+base: d942ddd3f5dfc538e7ecab6ad9d14d2b3800f7d7
 tags: [test, governance, cleanup]
 created: 2026-10-20
 ---
@@ -91,7 +92,7 @@ Phases 2 and 3 are done (ledger below); the table holds phase 4.
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 4a | [Fresh profile and the top-20 list](phase-4a-profile.md) | - | plans/261020-1757-test-governance-port-inventory-and-slow-file-extraction/reports/p4a-profile.md | 1 | ready |
+| 4a | [Fresh profile and the top-20 list](phase-4a-profile.md) | - | plans/261020-1757-test-governance-port-inventory-and-slow-file-extraction/reports/p4a-profile.md | 1 | done |
 | 4b | [rust-host slow files](phase-4b-rust-host.md) | 4a | test/rust-host/**, apps/fgctl/tests/**, plans/261020-1757-test-governance-port-inventory-and-slow-file-extraction/reports/p4b-rust-host.md | 2 | ready |
 | 4c | [runner, e2e and workflow slow files](phase-4c-runner-e2e-workflow.md) | 4a | test/runner/**, test/e2e/**, test/workflow/**, plans/261020-1757-test-governance-port-inventory-and-slow-file-extraction/reports/p4c-runner-e2e-workflow.md | 2 | ready |
 | 4d | [cli and direct slow files](phase-4d-cli-direct.md) | 4a | test/cli/**, test/direct/**, test/intake/**, test/architecture.test.mjs, plans/261020-1757-test-governance-port-inventory-and-slow-file-extraction/reports/p4d-cli-direct.md | 2 | ready |
