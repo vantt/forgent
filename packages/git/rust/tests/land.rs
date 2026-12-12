@@ -1980,3 +1980,74 @@ fn the_sweep_removes_an_owner_record_whose_candidate_is_gone_and_a_second_sweep_
     );
     assert!(!record.exists(), "the orphan record is removed");
 }
+
+// Why no existing test proves it: `publish_land` drops the slot right before returning, so no test
+// proved a settle hook runs while the merge slot is still held and releases it immediately after.
+#[test]
+fn publish_land_with_settle_runs_hook_while_merge_slot_is_still_held_and_releases_after() {
+    let f = Fixture::new();
+    let dest = fgos_git::RefName::parse(&f.request.destination).unwrap();
+    let mut s = f
+        .driver
+        .prepare_land(
+            &f.repo,
+            vec![],
+            &f.request,
+            "fixture",
+            "settle-bad",
+            &wal::OsFileSystem,
+            0,
+        )
+        .unwrap();
+    let mut bad = evidence(&s);
+    bad.tree_digest = "wrong".into();
+    let mut ran = false;
+    let err = f
+        .driver
+        .publish_land_with_settle(&f.repo, &mut s, &bad, &wal::OsFileSystem, 0, |_| {
+            ran = true;
+        })
+        .unwrap_err();
+    assert_eq!(err.cause, "land-verification-mismatch");
+    assert!(!ran, "a refused publish never invokes settle");
+    drop(s);
+
+    let mut s = f
+        .driver
+        .prepare_land(
+            &f.repo,
+            vec![],
+            &f.request,
+            "fixture",
+            "settle-ok",
+            &wal::OsFileSystem,
+            0,
+        )
+        .unwrap();
+    let e = evidence(&s);
+    let candidate = s.candidate().unwrap().candidate.clone();
+    let mut hook_saw_busy_slot = false;
+    let mut hook_saw_updated_head = false;
+    let receipt = f
+        .driver
+        .publish_land_with_settle(&f.repo, &mut s, &e, &wal::OsFileSystem, 0, |_| {
+            hook_saw_updated_head = git(&f.main, &["rev-parse", "HEAD"]) == candidate;
+            hook_saw_busy_slot = f
+                .driver
+                .acquire_merge_slot(&f.repo, &dest, 0)
+                .err()
+                .is_some_and(|err| err.cause == "merge-slot-busy");
+        })
+        .unwrap();
+    assert_eq!(receipt.operation_id, "settle-ok");
+    assert!(hook_saw_updated_head, "settle runs after ref update");
+    assert!(
+        hook_saw_busy_slot,
+        "merge slot must remain held while settle hook runs"
+    );
+    let slot_after = f
+        .driver
+        .acquire_merge_slot(&f.repo, &dest, 0)
+        .expect("merge slot is released once publish_land_with_settle returns");
+    drop(slot_after);
+}

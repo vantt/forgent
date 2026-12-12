@@ -9,6 +9,18 @@
 #[path = "../src/wiring/authority_model_dir.rs"]
 mod authority_model_dir;
 #[allow(dead_code)]
+#[path = "../src/wiring/backlog_door.rs"]
+mod backlog_door;
+#[allow(dead_code)]
+#[path = "../src/wiring/backlog_host.rs"]
+mod backlog_host;
+#[allow(dead_code)]
+#[path = "../src/wiring/event_store_clone.rs"]
+mod event_store_clone;
+#[allow(dead_code)]
+#[path = "../src/wiring/identity_log.rs"]
+mod identity_log;
+#[allow(dead_code)]
 #[path = "../src/wiring/portfolio.rs"]
 mod portfolio;
 #[allow(dead_code)]
@@ -577,10 +589,96 @@ fn git_open_refusals_name_the_step_and_underlying_code(scene: &Scene) {
     );
 }
 
+fn run_in_child(test_name: &str, body: impl FnOnce()) {
+    const CHILD: &str = "FGOS_TEST_CHILD_PROCESS";
+    if std::env::var_os(CHILD).as_deref() == Some(std::ffi::OsStr::new(test_name)) {
+        body();
+        return;
+    }
+    let output = Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", test_name, "--nocapture"])
+        .env(CHILD, test_name)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "child test {test_name} failed:\n{}\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+fn run_reparented_in_child(test_name: &str, body: impl FnOnce()) {
+    const CHILD: &str = "FGOS_TEST_CHILD_PROCESS";
+    if std::env::var_os(CHILD).as_deref() == Some(std::ffi::OsStr::new(test_name)) {
+        let until = std::time::Instant::now() + Duration::from_secs(10);
+        while fgos_identity::resolve::agent_in_ancestry(
+            fgos_identity::os_process_tree().as_ref(),
+            Some(std::process::id()),
+        )
+        .is_some()
+        {
+            assert!(
+                std::time::Instant::now() < until,
+                "reparented child test {test_name} still has an agent ancestor after 10 seconds"
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        body();
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("fgos-swp-reparent-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    let out = dir.join("stdout");
+    let err = dir.join("stderr");
+    let rc = dir.join("rc");
+    let script = r#"( "$@" > "$OUT" 2> "$ERR"; echo $? > "$RC" ) </dev/null >/dev/null 2>&1 &"#;
+    let status = Command::new("sh")
+        .arg("-c")
+        .arg(script)
+        .arg("sh")
+        .arg(std::env::current_exe().unwrap())
+        .args(["--exact", test_name, "--nocapture"])
+        .env(CHILD, test_name)
+        .env_remove("FGOS_HEAD_PERSONA")
+        .env_remove("FGOS_SESSION_ID")
+        .env_remove("CLAUDE_CODE_SESSION_ID")
+        .env_remove("CODEX_THREAD_ID")
+        .env_remove("PI_SESSION_ID")
+        .env_remove("FGOS_STATE_ROOT")
+        .env_remove("FGOS_STATE_HOME")
+        .env("OUT", &out)
+        .env("ERR", &err)
+        .env("RC", &rc)
+        .status()
+        .unwrap();
+    assert!(status.success(), "reparent launcher failed: {status}");
+    let until = std::time::Instant::now() + Duration::from_secs(60);
+    while !rc.exists() {
+        assert!(
+            std::time::Instant::now() < until,
+            "reparented child test {test_name} did not finish"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let code: i32 = fs::read_to_string(&rc).unwrap().trim().parse().unwrap();
+    let stdout = fs::read_to_string(&out).unwrap_or_default();
+    let stderr = fs::read_to_string(&err).unwrap_or_default();
+    let _ = fs::remove_dir_all(&dir);
+    assert_eq!(
+        code, 0,
+        "reparented child test {test_name} failed (exit {code}):\n{stdout}\n{stderr}"
+    );
+}
+
 #[test]
 fn a_secretary_heads_write_is_fast_forwarded_committed_alone_pushed_and_never_forced_or_silently_lost(
 ) {
-    let scene = Scene::new();
+    run_in_child(
+        "a_secretary_heads_write_is_fast_forwarded_committed_alone_pushed_and_never_forced_or_silently_lost",
+        || {
+            let scene = Scene::new();
     git_open_refusals_name_the_step_and_underlying_code(&scene);
     a_stale_base_is_refused_and_the_current_one_written(&scene);
     a_held_worktree_admin_is_waited_out_or_answered_busy(&scene);
@@ -673,6 +771,8 @@ fn a_secretary_heads_write_is_fast_forwarded_committed_alone_pushed_and_never_fo
 
     a_publish_settles_the_pending_chain_of_a_killed_writer_then_publishes(&scene);
     a_new_backlog_item_is_created_validated_and_indexed_in_one_commit(&scene);
+        },
+    );
 }
 
 /// The child half of the dead-writer proof: a real process that begins a land as its own writer on the scene's
@@ -923,4 +1023,2959 @@ fn a_new_backlog_item_is_created_validated_and_indexed_in_one_commit(scene: &Sce
     );
     assert!(committed.contains("p-fghij23456"), "{committed}");
     assert!(!committed.contains("p-stray23456"), "{committed}");
+}
+
+// ---- the portfolio checkpoint over the real record ----------------------------------------------------------------
+//
+// The reverse load, the render, the close of cited items and the owner question, over the work-item crate's real
+// `classify` and render functions and the door's real fold; the stream is an in-memory `ItemLog`. What the land does
+// with the answer (commits it, settles the pending files) is owned by `packages/supervision/rust/tests/land.rs`.
+
+mod checkpoint {
+    use super::backlog_door::{CompiledRegistry, Door, NewRow, SetItem, SystemClock, WriteOpts};
+    use super::session_write_publish::{
+        checkpoint_close_items, checkpoint_load, checkpoint_settle, owner_question_input,
+        CheckpointEnv, OwnerQuestion,
+    };
+    use fgos_supervision::land::{Checkpoint, CheckpointCaller, CheckpointRequest, Settlement};
+    use fgos_supervision::pending::{PendingFile, PendingFileStore};
+    use fgos_work_item::{Caller, CallerInfo, ClaimHolder, ClaimRef, Event, ItemLog, Refusal};
+    use std::cell::RefCell;
+    use std::fs;
+    use std::path::{Path, PathBuf};
+    use std::sync::{Arc, Mutex};
+
+    const ID: &str = "p-aaaaaaaaaa";
+    const PATH: &str = "plans/backlog/p-aaaaaaaaaa-a-row.md";
+
+    #[derive(Clone, Default)]
+    struct MemoryLog(Arc<Mutex<Vec<(u64, Event)>>>);
+
+    impl ItemLog for MemoryLog {
+        fn append(&self, event: &Event) -> Result<(), Refusal> {
+            let mut events = self.0.lock().unwrap();
+            let at = events.len() as u64 + 1;
+            events.push((at, event.clone()));
+            Ok(())
+        }
+        fn read_since(&self, sequence: u64) -> Result<Vec<(u64, Event)>, Refusal> {
+            Ok(self
+                .0
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|(at, _)| *at > sequence)
+                .cloned()
+                .collect())
+        }
+    }
+
+    fn fixture_caller() -> CheckpointCaller {
+        CheckpointCaller {
+            handle: "fixture".into(),
+            roles: vec![],
+            machine: "m1".into(),
+            is_agent: true,
+        }
+    }
+
+    struct Who;
+
+    impl Caller for Who {
+        fn caller(&self) -> Result<CallerInfo, Refusal> {
+            Ok(CallerInfo {
+                handle: "sam".into(),
+                roles: vec!["lead".into()],
+                machine: "m1".into(),
+                is_agent: false,
+            })
+        }
+    }
+
+    struct NoClaims;
+
+    impl ClaimRef for NoClaims {
+        fn create(&self, _: &str, _: &str, _: &str, _: &str) -> Result<ClaimHolder, Refusal> {
+            Err(Refusal::new("claims-unavailable"))
+        }
+        fn advance(&self, _: &str, _: &str, _: &str) -> Result<ClaimHolder, Refusal> {
+            Err(Refusal::new("claims-unavailable"))
+        }
+        fn read_holder(&self, _: &str) -> Result<Option<ClaimHolder>, Refusal> {
+            Ok(None)
+        }
+        fn delete(&self, _: &str, _: &str) -> Result<(), Refusal> {
+            Err(Refusal::new("claims-unavailable"))
+        }
+    }
+
+    fn scratch(label: &str) -> PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("fgos-checkpoint-{label}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("plans/backlog")).unwrap();
+        fs::create_dir_all(dir.join("domains/coding")).unwrap();
+        fs::write(
+            dir.join("domains/coding/compiled.json"),
+            r#"{"registry":{"classification":{"kind":["task"]},"statusLayerB":{}}}"#,
+        )
+        .unwrap();
+        fs::canonicalize(dir).unwrap()
+    }
+
+    /// The file a new row is added with: its prose and a frontmatter that names the id (the render fills the rest).
+    fn row_file() -> String {
+        format!("---\nid: {ID}\ntitle: A row\n---\n\n# Why\n\nbecause\n")
+    }
+
+    struct Scene {
+        main: PathBuf,
+        log: MemoryLog,
+        pending: PendingFileStore,
+        asked: RefCell<Vec<OwnerQuestion>>,
+        committed: RefCell<std::collections::BTreeMap<String, String>>,
+    }
+
+    impl Scene {
+        fn new(label: &str) -> Self {
+            let main = scratch(label);
+            let pending = PendingFileStore::under(&main);
+            Self {
+                main,
+                log: MemoryLog::default(),
+                pending,
+                asked: RefCell::default(),
+                committed: RefCell::default(),
+            }
+        }
+
+        fn with_door<T>(&self, run: impl FnOnce(&Door<'_>, &CheckpointEnv<'_>) -> T) -> T {
+            let registry = CompiledRegistry {
+                root: self.main.clone(),
+            };
+            let door = Door {
+                log: &self.log,
+                caller: &Who,
+                registry: &registry,
+                clock: &SystemClock,
+                claims: &NoClaims,
+                pending: &self.pending,
+            };
+            let ask = |q: &OwnerQuestion| {
+                self.asked.borrow_mut().push(q.clone());
+                Ok(())
+            };
+            let env = CheckpointEnv {
+                door: &door,
+                main: &self.main,
+                ask: &ask,
+            };
+            run(&door, &env)
+        }
+
+        fn add_row(&self) {
+            self.with_door(|door, _| {
+                door.add(
+                    &NewRow {
+                        id: ID.into(),
+                        title: "A row".into(),
+                        priority: "P2".into(),
+                        area: "supervision".into(),
+                        domain: "coding".into(),
+                        work_type: "task".into(),
+                        path: PATH.into(),
+                        prose: row_file(),
+                    },
+                    &WriteOpts::default(),
+                )
+                .unwrap();
+            });
+        }
+
+        /// One land: the checkpoint over `committing`, its files written into the checkout, the pending files
+        /// cleared and the ledger recorded, as the publish step does after the push.
+        fn land(&self, committing: &[&str]) -> Result<Checkpoint, String> {
+            self.land_closing(committing, &[])
+        }
+
+        /// [`Scene::land`] for a land whose plan turns done citing `closing` (items the store knows).
+        fn land_closing(
+            &self,
+            committing: &[&str],
+            closing: &[String],
+        ) -> Result<Checkpoint, String> {
+            let pending = self.pending.list().unwrap();
+            let mut all: Vec<String> = committing.iter().map(|s| s.to_string()).collect();
+            all.extend(pending.iter().map(|f| f.path.clone()));
+            let committed = self.committed.borrow().clone();
+            let base = |path: &str| Ok(committed.get(path).cloned());
+            let caller = fixture_caller();
+            let answer = self.with_door(|_, env| {
+                checkpoint_load(
+                    env,
+                    &CheckpointRequest {
+                        root: &self.main,
+                        committing: &all,
+                        pending: &pending,
+                        closing,
+                        caller: &caller,
+                        base: &base,
+                    },
+                )
+            });
+            let answer = answer.map_err(|why| format!("{}: {}", why.code, why.detail))?;
+            for file in &answer.files {
+                let full = self.main.join(&file.path);
+                match &file.bytes {
+                    Some(bytes) => {
+                        fs::create_dir_all(full.parent().unwrap()).unwrap();
+                        fs::write(full, bytes).unwrap();
+                    }
+                    None => {
+                        let _ = fs::remove_file(full);
+                    }
+                }
+            }
+            // The publish step's own settle: the deferred store writes, the pending files, the render record.
+            self.with_door(|_, env| {
+                checkpoint_settle(
+                    env,
+                    &self.pending,
+                    &Settlement {
+                        caller: &caller,
+                        files: &pending,
+                        rendered: &answer.rendered,
+                        after_publish: &answer.after_publish,
+                    },
+                )
+            })?;
+            let mut tip = self.committed.borrow_mut();
+            for path in &all {
+                if let Ok(text) = fs::read_to_string(self.main.join(path)) {
+                    tip.insert(path.clone(), text);
+                }
+            }
+            for file in &answer.files {
+                match &file.bytes {
+                    Some(bytes) => {
+                        if let Ok(text) = String::from_utf8(bytes.clone()) {
+                            tip.insert(file.path.clone(), text);
+                        }
+                    }
+                    None => {
+                        tip.remove(&file.path);
+                    }
+                }
+            }
+            Ok(answer)
+        }
+
+        fn read(&self, path: &str) -> String {
+            fs::read_to_string(self.main.join(path)).unwrap()
+        }
+
+        fn write(&self, path: &str, text: &str) {
+            let full: &Path = &self.main.join(path);
+            fs::create_dir_all(full.parent().unwrap()).unwrap();
+            fs::write(full, text).unwrap();
+        }
+
+        fn item(&self) -> fgos_work_item::model::item::Item {
+            self.with_door(|door, _| door.view().unwrap().items[ID].clone())
+        }
+    }
+
+    /// The row recorded as delivered, the way the delivering session's own event would be: the door's `set` cannot
+    /// reach `delivered` for a caller that holds no item claim, and `done` is reachable only from it.
+    fn deliver(scene: &Scene) {
+        use fgos_work_item::model::event::{Envelope, StatusSet, Writer};
+        let base = scene.with_door(|door, _| door.view().unwrap().version(ID).to_owned());
+        scene
+            .log
+            .append(&Event::StatusSet(StatusSet {
+                id: ID.into(),
+                status: "delivered".into(),
+                status_b: None,
+                status_c: None,
+                status_category: "active".into(),
+                reason: None,
+                park_reason: None,
+                not_before: None,
+                waiting_on: None,
+                envelope: Envelope {
+                    writer: Writer {
+                        kind: Some("person".into()),
+                        session_id: None,
+                        handle: "sam".into(),
+                        roles: vec![],
+                        persona: None,
+                        pane: None,
+                        machine: "m1".into(),
+                        author: None,
+                        commit: None,
+                    },
+                    base_version: base,
+                    idempotency_key: "deliver".into(),
+                    at: "2026-12-10T00:00:00Z".into(),
+                },
+            }))
+            .unwrap();
+        // The stage a delivered item holds: the last (here the only) stage of the default workflow.
+        scene
+            .log
+            .append(&Event::StageSet(fgos_work_item::model::event::StageSet {
+                id: ID.into(),
+                stage: "execute".into(),
+                step: None,
+                workflow: None,
+                workflow_digest: None,
+                envelope: Envelope {
+                    writer: Writer {
+                        kind: Some("person".into()),
+                        session_id: None,
+                        handle: "sam".into(),
+                        roles: vec![],
+                        persona: None,
+                        pane: None,
+                        machine: "m1".into(),
+                        author: None,
+                        commit: None,
+                    },
+                    base_version: "deliver".into(),
+                    idempotency_key: "deliver-stage".into(),
+                    at: "2026-12-10T00:00:00Z".into(),
+                },
+            }))
+            .unwrap();
+    }
+
+    /// A scene whose one row has been added and landed once, so its file is the last render.
+    fn rendered_row(label: &str) -> Scene {
+        let scene = Scene::new(label);
+        scene.add_row();
+        scene.land(&[]).unwrap();
+        scene
+    }
+
+    #[test]
+    fn checkpoint_load_renders_a_new_row_from_the_store_and_carries_it() {
+        let scene = Scene::new("new-row");
+        scene.add_row();
+        let answer = scene.land(&[]).unwrap();
+        assert!(answer.files.iter().any(|f| f.path == PATH), "{answer:?}");
+        let text = scene.read(PATH);
+        assert!(text.contains("status: backlog"), "{text}");
+        assert!(text.contains("# Why\n\nbecause"), "prose is kept: {text}");
+        assert_eq!(answer.rendered.len(), 1);
+        assert_eq!(answer.rendered[0].target, ID);
+        // The ledger now holds it: a second checkpoint with nothing changed writes no item file.
+        let again = scene.land(&[PATH]).unwrap();
+        assert!(again.files.iter().all(|f| f.path != PATH), "{again:?}");
+        assert!(again.rendered.is_empty());
+    }
+
+    #[test]
+    fn reverse_load_imports_valid_edit_with_the_commit_writer() {
+        let scene = rendered_row("import");
+        let edited = scene
+            .read(PATH)
+            .replace("title: A row", "title: A better row");
+        scene.write(PATH, &edited);
+        scene.land(&[PATH]).unwrap();
+        assert_eq!(scene.item().title, "A better row");
+        assert!(scene.asked.borrow().is_empty());
+        // The event is attributed to the commit's writer (the request's), not to the landing process.
+        let events = scene.log.0.lock().unwrap();
+        let last = &events.last().unwrap().1;
+        assert_eq!(last.envelope().writer.handle, "fixture");
+        drop(events);
+        assert!(scene.read(PATH).contains("title: A better row"));
+    }
+
+    #[test]
+    fn reverse_load_refuses_invalid_edit() {
+        let scene = rendered_row("refuse");
+        let edited = scene
+            .read(PATH)
+            .lines()
+            .filter(|l| !l.starts_with("title:"))
+            .collect::<Vec<_>>()
+            .join("\n")
+            + "\n";
+        scene.write(PATH, &edited);
+        let events = scene.log.0.lock().unwrap().len();
+        let refusal = scene.land(&[PATH]).unwrap_err();
+        assert!(
+            refusal.starts_with("land-reverse-load-refused"),
+            "{refusal}"
+        );
+        assert!(refusal.contains("title"), "{refusal}");
+        assert_eq!(scene.item().title, "A row", "nothing was imported");
+        assert_eq!(scene.log.0.lock().unwrap().len(), events);
+    }
+
+    #[test]
+    fn reverse_load_asks_on_both_sides_once_and_keeps_the_stores_value() {
+        let scene = rendered_row("both-sides");
+        scene.with_door(|door, _| {
+            door.set(
+                ID,
+                &SetItem {
+                    waiting_on: Some("the store".into()),
+                    ..SetItem::default()
+                },
+                &WriteOpts::default(),
+            )
+            .unwrap();
+        });
+        // The file changed the same field after the render.
+        let rendered = scene.read(PATH);
+        let edited = rendered.replace("\n---\n", "\nwaitingOn: the file\n---\n");
+        scene.write(PATH, &edited);
+        // An item-only land has no plan or discussion to file the question under: it is refused by name, nothing asked.
+        let refusal = scene.land(&[PATH]).unwrap_err();
+        assert!(
+            refusal.starts_with("land-question-ref-missing"),
+            "{refusal}"
+        );
+        assert!(scene.asked.borrow().is_empty());
+        // Landed with its plan, the question is filed under the plan's ref.
+        scene
+            .land(&[PATH, "plans/260101-0000-demo/plan.md"])
+            .unwrap();
+        assert_eq!(scene.asked.borrow()[0].reference, "plan:260101-0000-demo");
+        assert_eq!(scene.asked.borrow().len(), 1, "one question");
+        assert_eq!(scene.asked.borrow()[0].store_value, "the store");
+        assert_eq!(scene.asked.borrow()[0].file_value, "the file");
+        assert_eq!(scene.item().waiting_on.as_deref(), Some("the store"));
+        assert!(scene.read(PATH).contains("waitingOn: the store"));
+        // The same both-sides change met again (a retried land) is not asked twice.
+        scene.write(PATH, &edited);
+        scene.land(&[PATH]).unwrap();
+        assert_eq!(scene.asked.borrow().len(), 1);
+        let input = owner_question_input(&scene.asked.borrow()[0]);
+        assert_eq!(input["parts"]["options"].as_array().unwrap().len(), 2);
+        assert!(input["parts"]["default"].is_string());
+
+        // Discussion ordinals count per discussion, never across all questions on this machine.
+        let set_waiting = |text: &str, val: &str| {
+            let without: Vec<&str> = text
+                .lines()
+                .filter(|l| !l.starts_with("waitingOn:"))
+                .collect();
+            format!("{}\n", without.join("\n"))
+                .replace("\n---\n", &format!("\nwaitingOn: {val}\n---\n"))
+        };
+        scene.with_door(|door, _| {
+            door.set(
+                ID,
+                &SetItem {
+                    waiting_on: Some("store-q1".into()),
+                    ..SetItem::default()
+                },
+                &WriteOpts::default(),
+            )
+            .unwrap();
+        });
+        let edited_q1 = set_waiting(&scene.read(PATH), "file-q1");
+        scene.write(PATH, &edited_q1);
+        scene
+            .land(&[PATH, "plans/discussions/ds-1111111111-alpha/DISCUSSION.md"])
+            .unwrap();
+        assert_eq!(
+            scene.asked.borrow().last().unwrap().reference,
+            "discussion:ds-1111111111-alpha#Q1",
+            "first question on alpha starts at #Q1 despite earlier plan question"
+        );
+
+        scene.with_door(|door, _| {
+            door.set(
+                ID,
+                &SetItem {
+                    waiting_on: Some("store-q2".into()),
+                    ..SetItem::default()
+                },
+                &WriteOpts::default(),
+            )
+            .unwrap();
+        });
+        let edited_q2 = set_waiting(&scene.read(PATH), "file-q2");
+        scene.write(PATH, &edited_q2);
+        scene
+            .land(&[PATH, "plans/discussions/ds-1111111111-alpha/DISCUSSION.md"])
+            .unwrap();
+        assert_eq!(
+            scene.asked.borrow().last().unwrap().reference,
+            "discussion:ds-1111111111-alpha#Q2",
+            "second question on alpha advances to #Q2"
+        );
+
+        scene.with_door(|door, _| {
+            door.set(
+                ID,
+                &SetItem {
+                    waiting_on: Some("store-beta".into()),
+                    ..SetItem::default()
+                },
+                &WriteOpts::default(),
+            )
+            .unwrap();
+        });
+        let edited_beta = set_waiting(&scene.read(PATH), "file-beta");
+        scene.write(PATH, &edited_beta);
+        scene
+            .land(&[PATH, "plans/discussions/ds-2222222222-beta/DISCUSSION.md"])
+            .unwrap();
+        assert_eq!(
+            scene.asked.borrow().last().unwrap().reference,
+            "discussion:ds-2222222222-beta#Q1",
+            "first question on beta starts at #Q1"
+        );
+    }
+
+    #[test]
+    fn checkpoint_renders_changed_items() {
+        let scene = rendered_row("changed");
+        scene.with_door(|door, _| {
+            door.set(
+                ID,
+                &SetItem {
+                    waiting_on: Some("a review".into()),
+                    ..SetItem::default()
+                },
+                &WriteOpts::default(),
+            )
+            .unwrap();
+        });
+        // The land names a plan file, not the item: the item changed in the store still renders.
+        scene.write("plans/demo/plan.md", "---\nstatus: draft\n---\n\n# Demo\n");
+        let answer = scene.land(&["plans/demo/plan.md"]).unwrap();
+        let item = answer
+            .files
+            .iter()
+            .find(|f| f.path == PATH)
+            .expect("item rendered");
+        assert!(
+            String::from_utf8_lossy(item.bytes.as_ref().unwrap()).contains("waitingOn: a review")
+        );
+        assert_eq!(answer.rendered.iter().filter(|b| b.target == ID).count(), 1);
+        assert_eq!(answer.rendered[0].sha.len(), 40);
+    }
+
+    #[test]
+    fn checkpoint_renders_artifact_facts() {
+        let scene = rendered_row("artifact");
+        let plan = "---\nstatus: draft\n---\n\n# Demo\n\n| ID | Title | Depends on | Footprint | Wave | Status |\n|---|---|---|---|---|---|\n| 01 | one | - | src/** | 1 | pending |\n";
+        scene.write("plans/demo/plan.md", plan);
+        scene.with_door(|door, _| {
+            door.set_artifact("plan:demo", "ready", None, None, &WriteOpts::default())
+                .unwrap();
+            door.set_artifact(
+                "plan:demo#phase-01",
+                "done",
+                None,
+                None,
+                &WriteOpts::default(),
+            )
+            .unwrap();
+        });
+        scene.land(&["plans/demo/plan.md"]).unwrap();
+        let text = scene.read("plans/demo/plan.md");
+        assert!(text.contains("status: ready"), "{text}");
+        assert!(
+            text.contains("| 01 | one | - | src/** | 1 | done |"),
+            "{text}"
+        );
+        // A hand edit of the rendered status is imported like any frontmatter edit.
+        scene.write(
+            "plans/demo/plan.md",
+            &text.replace("status: ready", "status: done"),
+        );
+        scene.land(&["plans/demo/plan.md"]).unwrap();
+        let status =
+            scene.with_door(|door, _| door.view().unwrap().artifacts["plan:demo"].status.clone());
+        assert_eq!(status.as_deref(), Some("done"));
+    }
+
+    #[test]
+    fn a_plan_turning_done_closes_the_cited_items_it_knows_through_the_store() {
+        let scene = rendered_row("close");
+        // An item not yet delivered is refused by the status table, with its code, and nothing is written.
+        let refused = scene
+            .with_door(|_, env| checkpoint_close_items(env, &[ID.to_owned()]))
+            .unwrap_err();
+        assert_eq!(refused.code, "transition-not-allowed");
+        deliver(&scene);
+        let unknown = scene
+            .with_door(|_, env| {
+                checkpoint_close_items(env, &[ID.to_owned(), "p-zzzzzzzzzz".into()])
+            })
+            .unwrap();
+        assert_eq!(unknown, vec!["p-zzzzzzzzzz".to_owned()]);
+        assert_eq!(
+            scene.item().status,
+            "delivered",
+            "the query writes nothing: the close waits for the publish"
+        );
+        // The checkpoint renders the new status into the file (a closed item's file then sits in the archive), and
+        // the store is written once the land is published.
+        let events = scene.log.0.lock().unwrap().len();
+        scene.land_closing(&[], &[ID.to_owned()]).unwrap();
+        assert_eq!(scene.item().status, "done");
+        assert!(scene
+            .read("plans/backlog-archive/p-aaaaaaaaaa-a-row.md")
+            .contains("status: done"));
+        // Already closed: nothing more is written.
+        let events_after = scene.log.0.lock().unwrap().len();
+        assert!(events_after > events);
+        scene
+            .with_door(|_, env| checkpoint_close_items(env, &[ID.to_owned()]))
+            .unwrap();
+        assert_eq!(scene.log.0.lock().unwrap().len(), events_after);
+    }
+
+    #[test]
+    fn a_closed_item_moves_to_the_archive_with_the_land() {
+        let scene = rendered_row("archive");
+        deliver(&scene);
+        let answer = scene.land_closing(&[], &[ID.to_owned()]).unwrap();
+        let archived = "plans/backlog-archive/p-aaaaaaaaaa-a-row.md";
+        assert!(answer
+            .files
+            .iter()
+            .any(|f| f.path == PATH && f.bytes.is_none()));
+        assert!(answer
+            .files
+            .iter()
+            .any(|f| f.path == archived && f.bytes.is_some()));
+        assert!(!scene.main.join(PATH).exists());
+        assert!(scene.read(archived).contains("status: done"));
+        // The index links the archived file, rendered from the store.
+        let index = scene.read("plans/backlog.md");
+        assert!(
+            index.contains("(backlog-archive/p-aaaaaaaaaa-a-row.md)"),
+            "{index}"
+        );
+        let _ = PendingFile {
+            path: String::new(),
+            bytes: Vec::new(),
+        };
+    }
+
+    #[test]
+    fn empty_ledger_classifies_hand_edit_already_on_tip_instead_of_overwriting_it() {
+        let scene = rendered_row("empty-ledger-tip");
+        let ledger_path = scene.main.join(".fgos/cache/work-render.json");
+        let tip_text = scene
+            .read(PATH)
+            .replace("title: A row", "title: Hand edit on tip");
+        scene.write(PATH, &tip_text);
+        fs::remove_file(&ledger_path).unwrap();
+
+        // Landing a plan (not PATH itself) with an empty ledger must classify PATH on the tip and import it.
+        scene.write("plans/demo/plan.md", "---\nstatus: draft\n---\n\n# Demo\n");
+        let tip_copy = tip_text.clone();
+        let base = |p: &str| {
+            if p == PATH {
+                Ok(Some(tip_copy.clone()))
+            } else {
+                Ok(None)
+            }
+        };
+        let caller = fixture_caller();
+        let answer = scene
+            .with_door(|_, env| {
+                checkpoint_load(
+                    env,
+                    &CheckpointRequest {
+                        root: &scene.main,
+                        committing: &["plans/demo/plan.md".into()],
+                        pending: &[],
+                        closing: &[],
+                        caller: &caller,
+                        base: &base,
+                    },
+                )
+            })
+            .unwrap();
+        scene
+            .with_door(|_, env| {
+                checkpoint_settle(
+                    env,
+                    &scene.pending,
+                    &Settlement {
+                        caller: &caller,
+                        files: &[],
+                        rendered: &answer.rendered,
+                        after_publish: &answer.after_publish,
+                    },
+                )
+            })
+            .unwrap();
+        assert_eq!(
+            scene.item().title,
+            "Hand edit on tip",
+            "valid tip hand edit is imported, never overwritten"
+        );
+
+        // An invalid edit already on the tip with an empty ledger must refuse, never overwrite.
+        fs::remove_file(&ledger_path).unwrap();
+        let invalid_tip = tip_text
+            .lines()
+            .filter(|l| !l.starts_with("title:"))
+            .collect::<Vec<_>>()
+            .join("\n")
+            + "\n";
+        scene.write(PATH, &invalid_tip);
+        let invalid_copy = invalid_tip.clone();
+        let base_invalid = |p: &str| {
+            if p == PATH {
+                Ok(Some(invalid_copy.clone()))
+            } else {
+                Ok(None)
+            }
+        };
+        let refused = scene
+            .with_door(|_, env| {
+                checkpoint_load(
+                    env,
+                    &CheckpointRequest {
+                        root: &scene.main,
+                        committing: &[PATH.into()],
+                        pending: &[],
+                        closing: &[],
+                        caller: &caller,
+                        base: &base_invalid,
+                    },
+                )
+            })
+            .unwrap_err();
+        assert_eq!(refused.code, "land-reverse-load-refused");
+
+        // Both-sides change already on the tip with an empty ledger asks once and keeps the store's value.
+        scene.with_door(|door, _| {
+            door.set(
+                ID,
+                &SetItem {
+                    waiting_on: Some("store val".into()),
+                    ..SetItem::default()
+                },
+                &WriteOpts::default(),
+            )
+            .unwrap();
+        });
+        let both_tip = tip_text.replace("\n---\n", "\nwaitingOn: tip val\n---\n");
+        scene.write(PATH, &both_tip);
+        let both_copy = both_tip.clone();
+        let base_both = |p: &str| {
+            if p == PATH {
+                Ok(Some(both_copy.clone()))
+            } else {
+                Ok(None)
+            }
+        };
+        let answer = scene
+            .with_door(|_, env| {
+                checkpoint_load(
+                    env,
+                    &CheckpointRequest {
+                        root: &scene.main,
+                        committing: &[PATH.into(), "plans/demo/plan.md".into()],
+                        pending: &[],
+                        closing: &[],
+                        caller: &caller,
+                        base: &base_both,
+                    },
+                )
+            })
+            .unwrap();
+        scene
+            .with_door(|_, env| {
+                checkpoint_settle(
+                    env,
+                    &scene.pending,
+                    &Settlement {
+                        caller: &caller,
+                        files: &[],
+                        rendered: &answer.rendered,
+                        after_publish: &answer.after_publish,
+                    },
+                )
+            })
+            .unwrap();
+        assert_eq!(scene.asked.borrow().len(), 1);
+        assert_eq!(scene.item().waiting_on.as_deref(), Some("store val"));
+
+        // Empty ledger + unrendered store write (`waitingOn: store val` vs tip without `waitingOn`) alongside a
+        // valid hand edit on `title`: imports `title` without reverting `waitingOn` or filing a false question.
+        fs::remove_file(&ledger_path).unwrap();
+        let mixed_tip = tip_text.clone();
+        let mixed_commit = tip_text.replace("title: Hand edit on tip", "title: Mixed edit");
+        scene.write(PATH, &mixed_commit);
+        let mixed_base = |p: &str| {
+            if p == PATH {
+                Ok(Some(mixed_tip.clone()))
+            } else {
+                Ok(None)
+            }
+        };
+        let answer = scene
+            .with_door(|_, env| {
+                checkpoint_load(
+                    env,
+                    &CheckpointRequest {
+                        root: &scene.main,
+                        committing: &[PATH.into()],
+                        pending: &[],
+                        closing: &[],
+                        caller: &caller,
+                        base: &mixed_base,
+                    },
+                )
+            })
+            .unwrap();
+        scene
+            .with_door(|_, env| {
+                checkpoint_settle(
+                    env,
+                    &scene.pending,
+                    &Settlement {
+                        caller: &caller,
+                        files: &[],
+                        rendered: &answer.rendered,
+                        after_publish: &answer.after_publish,
+                    },
+                )
+            })
+            .unwrap();
+        assert_eq!(
+            scene.asked.borrow().len(),
+            1,
+            "no false question on unrendered tip field"
+        );
+        assert_eq!(scene.item().title, "Mixed edit");
+        assert_eq!(
+            scene.item().waiting_on.as_deref(),
+            Some("store val"),
+            "importing title must not revert unrendered waitingOn"
+        );
+    }
+
+    #[test]
+    fn failed_settle_with_empty_ledger_does_not_lose_the_import_on_the_next_land() {
+        let scene = rendered_row("failed-settle");
+        let ledger_path = scene.main.join(".fgos/cache/work-render.json");
+        fs::remove_file(&ledger_path).unwrap();
+        let original_tip = scene.read(PATH);
+        let edited = original_tip.replace("title: A row", "title: Deferred import");
+        scene.write(PATH, &edited);
+
+        // Land 1: loads the import into `after_publish`, pushes `edited` to tip, then settle fails (not called).
+        let orig_copy = original_tip.clone();
+        let base_1 = |p: &str| {
+            if p == PATH {
+                Ok(Some(orig_copy.clone()))
+            } else {
+                Ok(None)
+            }
+        };
+        let caller = fixture_caller();
+        let land_1 = scene
+            .with_door(|_, env| {
+                checkpoint_load(
+                    env,
+                    &CheckpointRequest {
+                        root: &scene.main,
+                        committing: &[PATH.into()],
+                        pending: &[],
+                        closing: &[],
+                        caller: &caller,
+                        base: &base_1,
+                    },
+                )
+            })
+            .unwrap();
+        assert!(!land_1.after_publish.is_empty());
+        assert_eq!(scene.item().title, "A row", "nothing written before settle");
+        assert!(!ledger_path.exists(), "no ledger entry recorded");
+
+        // Land 2: tip already holds `edited`, ledger is still empty. Next land must still import it.
+        let edited_copy = edited.clone();
+        let base_2 = |p: &str| {
+            if p == PATH {
+                Ok(Some(edited_copy.clone()))
+            } else {
+                Ok(None)
+            }
+        };
+        let land_2 = scene
+            .with_door(|_, env| {
+                checkpoint_load(
+                    env,
+                    &CheckpointRequest {
+                        root: &scene.main,
+                        committing: &[PATH.into()],
+                        pending: &[],
+                        closing: &[],
+                        caller: &caller,
+                        base: &base_2,
+                    },
+                )
+            })
+            .unwrap();
+        scene
+            .with_door(|_, env| {
+                checkpoint_settle(
+                    env,
+                    &scene.pending,
+                    &Settlement {
+                        caller: &caller,
+                        files: &[],
+                        rendered: &land_2.rendered,
+                        after_publish: &land_2.after_publish,
+                    },
+                )
+            })
+            .unwrap();
+        assert_eq!(
+            scene.item().title,
+            "Deferred import",
+            "deferred import must not be lost after a failed settle"
+        );
+    }
+
+    #[test]
+    fn checkpoint_load_makes_zero_tip_reads_for_unchanged_ledgered_items() {
+        let scene = Scene::new("zero-tip-reads");
+        const COUNT: usize = 25;
+        let mut item_paths = Vec::with_capacity(COUNT);
+        for i in 0..COUNT {
+            let id = format!("p-item{:06}", i);
+            let path = format!("plans/backlog/{id}-row-{i}.md");
+            scene.with_door(|door, _| {
+                door.add(
+                    &NewRow {
+                        id: id.clone(),
+                        title: format!("Row {i}"),
+                        priority: "P2".into(),
+                        area: "supervision".into(),
+                        domain: "coding".into(),
+                        work_type: "task".into(),
+                        path: path.clone(),
+                        prose: format!("---\nid: {id}\ntitle: Row {i}\n---\n\n# Why\n\nbecause\n"),
+                    },
+                    &WriteOpts::default(),
+                )
+                .unwrap();
+            });
+            item_paths.push(path);
+        }
+        // Populate the ledger for all 25 items via an initial land.
+        scene.land(&[]).unwrap();
+        assert_eq!(
+            super::session_write_publish::RenderLedger::read(&scene.main)
+                .unwrap()
+                .renders
+                .len(),
+            COUNT
+        );
+
+        // Land a plan file without touching any of the 25 item files: `base` must not be called
+        // for any unchanged ledgered item file.
+        scene.write("plans/demo/plan.md", "---\nstatus: draft\n---\n\n# Demo\n");
+        let base_calls: RefCell<Vec<String>> = RefCell::default();
+        let committed = scene.committed.borrow().clone();
+        let base = |path: &str| {
+            base_calls.borrow_mut().push(path.to_owned());
+            Ok(committed.get(path).cloned())
+        };
+        let caller = fixture_caller();
+        let answer = scene
+            .with_door(|_, env| {
+                checkpoint_load(
+                    env,
+                    &CheckpointRequest {
+                        root: &scene.main,
+                        committing: &["plans/demo/plan.md".into()],
+                        pending: &[],
+                        closing: &[],
+                        caller: &caller,
+                        base: &base,
+                    },
+                )
+            })
+            .unwrap();
+        assert!(answer.files.iter().all(|f| !item_paths.contains(&f.path)));
+        let calls = base_calls.borrow();
+        let item_base_reads: Vec<_> = calls
+            .iter()
+            .filter(|p| p.starts_with("plans/backlog/"))
+            .collect();
+        assert!(
+            item_base_reads.is_empty(),
+            "unchanged ledgered items must cause zero tip reads; got {item_base_reads:?}"
+        );
+    }
+
+    #[test]
+    fn checkpoint_load_refuses_non_not_found_io_errors() {
+        let scene = rendered_row("io-error");
+        // Put non-UTF-8 bytes into an unrelated backlog item file so `read_to_string` fails with InvalidData.
+        let broken = scene.main.join("plans/backlog/p-brokenaaaa-bad.md");
+        fs::write(&broken, [0xff, 0xfe, 0x00]).unwrap();
+        scene.write("plans/demo/plan.md", "---\nstatus: draft\n---\n\n# Demo\n");
+        let base = |_: &str| Ok(None);
+        let caller = fixture_caller();
+        let refused = scene
+            .with_door(|_, env| {
+                checkpoint_load(
+                    env,
+                    &CheckpointRequest {
+                        root: &scene.main,
+                        committing: &["plans/demo/plan.md".into()],
+                        pending: &[],
+                        closing: &[],
+                        caller: &caller,
+                        base: &base,
+                    },
+                )
+            })
+            .unwrap_err();
+        assert_eq!(refused.code, "land-checkpoint-unreadable", "{refused:?}");
+    }
+
+    #[test]
+    fn corrupt_render_ledger_refuses_load_and_is_not_overwritten_by_settle() {
+        let scene = rendered_row("corrupt-ledger");
+        let ledger_path = scene.main.join(".fgos/cache/work-render.json");
+        fs::write(&ledger_path, b"{corrupt").unwrap();
+        scene.write("plans/demo/plan.md", "---\nstatus: draft\n---\n\n# Demo\n");
+        let base = |_: &str| Ok(None);
+        let caller = fixture_caller();
+        let err = scene
+            .with_door(|_, env| {
+                checkpoint_load(
+                    env,
+                    &CheckpointRequest {
+                        root: &scene.main,
+                        committing: &["plans/demo/plan.md".into()],
+                        pending: &[],
+                        closing: &[],
+                        caller: &caller,
+                        base: &base,
+                    },
+                )
+            })
+            .unwrap_err();
+        assert_eq!(err.code, "land-render-ledger-unreadable", "{err:?}");
+
+        let settle_err = scene
+            .with_door(|_, env| {
+                checkpoint_settle(
+                    env,
+                    &scene.pending,
+                    &Settlement {
+                        caller: &caller,
+                        files: &[],
+                        rendered: &[fgos_supervision::land::RenderedBlob {
+                            target: ID.into(),
+                            path: PATH.into(),
+                            sha: "0".repeat(40),
+                            text: "x".into(),
+                            version: "v1".into(),
+                            position: 1,
+                        }],
+                        after_publish: &[],
+                    },
+                )
+            })
+            .unwrap_err();
+        assert!(
+            settle_err.contains("corrupt render ledger"),
+            "settle must report corrupt ledger: {settle_err}"
+        );
+        assert_eq!(
+            fs::read_to_string(&ledger_path).unwrap(),
+            "{corrupt",
+            "corrupt ledger must never be overwritten"
+        );
+    }
+}
+
+// ---- end-to-end checkpoint through `publish_within`, `with_backlog_port`, `land` and `StoreItemLog` ----------
+
+mod integration {
+    use super::backlog_host::{self, StoreItemLog};
+    use super::portfolio::{self, AddCaller, DoorCall, NewBacklogRow};
+    use super::session_write_publish::{
+        self, publish_within, resolve_checkpoint_caller, resolve_checkpoint_caller_at,
+        with_backlog_port, with_backlog_port_as, RenderLedger,
+    };
+    use super::{git, item_text, ROLE};
+    use super::{run_in_child, run_reparented_in_child};
+    use fgos_git::{GitDriver, RemoteGrant, ResolveRepo};
+    use fgos_supervision::land::{
+        land, CheckpointCaller, LandCommand, LandConfig, LandPorts, LandRefusal, ShellRunner,
+    };
+    use fgos_supervision::pending::{PendingFile, PendingFileStore};
+    use fgos_work_item::model::event::{Envelope, Event, StageSet, StatusSet, Writer};
+    use fgos_work_item::model::view::View;
+    use fgos_work_item::ItemLog;
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+    use std::path::{Path, PathBuf};
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static OPS: AtomicU64 = AtomicU64::new(0);
+
+    fn copy_tree(from: &Path, to: &Path) {
+        fs::create_dir_all(to).unwrap();
+        for entry in fs::read_dir(from).unwrap() {
+            let entry = entry.unwrap();
+            let target = to.join(entry.file_name());
+            if entry.file_type().unwrap().is_dir() {
+                copy_tree(&entry.path(), &target);
+            } else {
+                fs::copy(entry.path(), target).unwrap();
+            }
+        }
+    }
+
+    struct RepoScene {
+        root: PathBuf,
+        project: PathBuf,
+        remote: PathBuf,
+        other: PathBuf,
+        state: PathBuf,
+    }
+
+    impl RepoScene {
+        fn new(label: &str) -> Self {
+            let root =
+                std::env::temp_dir().join(format!("fgos-ckpt-int-{label}-{}", std::process::id()));
+            let _ = fs::remove_dir_all(&root);
+            fs::create_dir_all(root.join("home")).unwrap();
+            fs::create_dir_all(root.join("state")).unwrap();
+            let root = fs::canonicalize(root).unwrap();
+            let (project, remote, other, state) = (
+                root.join("project"),
+                root.join("remote.git"),
+                root.join("other"),
+                root.join("state"),
+            );
+            git(
+                &root,
+                &[
+                    "init",
+                    "-q",
+                    "--bare",
+                    "--initial-branch=trunk",
+                    "remote.git",
+                ],
+            );
+            git(&root, &["init", "-q", "--initial-branch=trunk", "project"]);
+            git(&project, &["config", "user.name", "Fixture"]);
+            git(
+                &project,
+                &["config", "user.email", "fixture@example.invalid"],
+            );
+            git(&project, &["config", "fgos.machineid", "m-test"]);
+            fs::write(project.join(".git/info/exclude"), ".fgos/\n").unwrap();
+            fs::create_dir_all(project.join("plans/backlog")).unwrap();
+            fs::create_dir_all(project.join("plans/backlog-archive")).unwrap();
+            fs::write(project.join("plans/backlog.md"), "# Backlog\n").unwrap();
+            copy_tree(
+                &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../domains"),
+                &project.join("domains"),
+            );
+            fs::create_dir_all(project.join(".fgos")).unwrap();
+            fs::write(
+                project.join(".fgos/config.yaml"),
+                "land:\n  gates:\n    - run: \"true\"\n",
+            )
+            .unwrap();
+            git(&project, &["add", "."]);
+            git(&project, &["commit", "-qm", "base"]);
+            git(
+                &project,
+                &["remote", "add", "origin", remote.to_str().unwrap()],
+            );
+            git(&project, &["push", "-q", "-u", "origin", "trunk"]);
+            git(&project, &["remote", "set-head", "origin", "-a"]);
+            let fence = project.join(".fgos/locks/activation.lock");
+            fs::create_dir_all(&fence).unwrap();
+            fs::write(
+                fence.join("TOMBSTONE"),
+                r#"{"lock":"activation","by":"fgos git","at":"fixture"}"#,
+            )
+            .unwrap();
+            for dir in [&state, &project.join(".git")] {
+                fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).unwrap();
+            }
+            let locks = project.join(".git/fgos/events/locks");
+            fs::create_dir_all(&locks).unwrap();
+            for dir in [".git/fgos", ".git/fgos/events", ".git/fgos/events/locks"] {
+                fs::set_permissions(project.join(dir), fs::Permissions::from_mode(0o700)).unwrap();
+            }
+            git(&root, &["clone", "-q", remote.to_str().unwrap(), "other"]);
+            git(&other, &["config", "user.name", "Other"]);
+            git(&other, &["config", "user.email", "other@example.invalid"]);
+            git(&other, &["config", "fgos.machineid", "m-other"]);
+            fs::write(other.join(".git/info/exclude"), ".fgos/\n").unwrap();
+            let other_fence = other.join(".fgos/locks/activation.lock");
+            fs::create_dir_all(&other_fence).unwrap();
+            fs::write(
+                other_fence.join("TOMBSTONE"),
+                r#"{"lock":"activation","by":"fgos git","at":"fixture"}"#,
+            )
+            .unwrap();
+            fs::set_permissions(other.join(".git"), fs::Permissions::from_mode(0o700)).unwrap();
+            let other_locks = other.join(".git/fgos/events/locks");
+            fs::create_dir_all(&other_locks).unwrap();
+            for dir in [".git/fgos", ".git/fgos/events", ".git/fgos/events/locks"] {
+                fs::set_permissions(other.join(dir), fs::Permissions::from_mode(0o700)).unwrap();
+            }
+
+            fgos_identity::machine::mint_here(&state).unwrap();
+            std::env::set_var("FGOS_STATE_ROOT", &state);
+            std::env::set_var("HOME", root.join("home"));
+
+            Self {
+                root,
+                project,
+                remote,
+                other,
+                state,
+            }
+        }
+
+        fn caller(&self) -> AddCaller {
+            AddCaller {
+                persona: "lead".into(),
+                handle: "sam".into(),
+                writer: "att-own".into(),
+                machine: "m-test".into(),
+                is_agent: true,
+            }
+        }
+
+        fn shipped() -> Result<PathBuf, String> {
+            Ok(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
+        }
+
+        fn add_row(&self, id: &str, title: &str, slug: &str) -> String {
+            let path = format!("plans/backlog/{id}-{slug}.md");
+            let row = NewBacklogRow {
+                id: id.into(),
+                title: title.into(),
+                priority: "P2".into(),
+                area: "supervision".into(),
+                path: path.clone(),
+                prose: "# Why\n\nbecause\n\n# Done when\n\ndone\n\n# Notes\n\nnone\n".into(),
+            };
+            backlog_host::record_row(&self.project, Self::shipped, &row, &self.caller()).unwrap();
+            path
+        }
+
+        fn set_item(&self, id: &str, waiting_on: Option<&str>) {
+            let call = DoorCall {
+                sub: "set".into(),
+                positional: vec![id.into()],
+                status: None,
+                reason: None,
+                lifts: None,
+                layer_c: None,
+                work_type: None,
+                ceiling: None,
+                goal_rank: None,
+                reviewed: None,
+                active: None,
+                not_before: None,
+                waiting_on: waiting_on.map(str::to_owned),
+                relations: Vec::new(),
+                remove: false,
+                base: None,
+                key: None,
+            };
+            backlog_host::run_call(&self.project, Self::shipped, &call, &self.caller()).unwrap();
+        }
+
+        fn view(&self) -> View {
+            let log = StoreItemLog::open(&self.project, "reader").unwrap();
+            View::fold_converging(log.read_since(0).unwrap())
+        }
+
+        fn events(&self) -> Vec<Event> {
+            let log = StoreItemLog::open(&self.project, "reader").unwrap();
+            log.read_since(0)
+                .unwrap()
+                .into_iter()
+                .map(|(_, e)| e)
+                .collect()
+        }
+
+        fn land_in(
+            &self,
+            dir: &Path,
+            command: &LandCommand,
+            writer: &str,
+        ) -> Result<fgos_supervision::land::LandOutcome, LandRefusal> {
+            self.land_with_port(dir, command, writer, None)
+        }
+
+        fn land_in_as(
+            &self,
+            dir: &Path,
+            command: &LandCommand,
+            writer: &str,
+            caller: CheckpointCaller,
+        ) -> Result<fgos_supervision::land::LandOutcome, LandRefusal> {
+            self.land_with_port(dir, command, writer, Some(caller))
+        }
+
+        fn land_with_port(
+            &self,
+            dir: &Path,
+            command: &LandCommand,
+            writer: &str,
+            caller: Option<CheckpointCaller>,
+        ) -> Result<fgos_supervision::land::LandOutcome, LandRefusal> {
+            let driver = GitDriver::new(&self.state).unwrap();
+            let repo = match driver.resolve_repo(dir, dir).unwrap() {
+                ResolveRepo::Repository(repo) => repo,
+                _ => panic!("not a repo"),
+            };
+            let grant = RemoteGrant {
+                name: "origin".into(),
+                pinned_url: self.remote.to_string_lossy().into_owned(),
+            };
+            let next = || format!("op-{}", OPS.fetch_add(1, Ordering::Relaxed));
+            let dead = |_: &str| false;
+            let config = session_write_publish::land_config_of(&serde_json::json!({
+                "land": { "gates": [{"run": fs::read_to_string(dir.join(".fgos/config.yaml")).unwrap().lines().last().unwrap().trim().trim_start_matches("- run: ").trim_matches('"') }] }
+            }))
+            .unwrap_or_else(|_| {
+                let raw = fs::read_to_string(dir.join(".fgos/config.yaml")).unwrap();
+                let doc: serde_json::Value = serde_json::from_str("{}").unwrap();
+                let _ = doc;
+                let run = if raw.contains("\"false\"") { "false" } else { "true" };
+                LandConfig {
+                    gates: vec![fgos_supervision::land::Gate {
+                        run: run.into(),
+                        when: Vec::new(),
+                    }],
+                    regenerate: None,
+                }
+            });
+            let index = |root: &Path, committing: &[String]| {
+                portfolio::backlog_index(&driver, &repo, root, committing)
+            };
+            let exec_land = |port: fgos_supervision::land::BacklogPort<'_>| {
+                let ports = LandPorts {
+                    git: &driver,
+                    repo: &repo,
+                    remote: &grant,
+                    writer,
+                    operation_id: &next,
+                    runner: &ShellRunner,
+                    writer_is_dead: &dead,
+                    log_dir: &dir.join(".fgos/runtime/land"),
+                    wait_ms: 30_000,
+                    slot_wait_ms: 30_000,
+                    backlog_index: Some(port),
+                    worktree_removal: None,
+                    load_1m: None,
+                };
+                land(command, &config, &ports)
+            };
+            match caller {
+                Some(caller) => with_backlog_port_as(dir, writer, caller, &index, exec_land),
+                None => with_backlog_port(dir, writer, &index, exec_land),
+            }
+        }
+
+        fn remote_tip(&self) -> String {
+            git(&self.remote, &["rev-parse", "refs/heads/trunk"])
+        }
+    }
+
+    impl Drop for RepoScene {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.root);
+        }
+    }
+
+    #[test]
+    fn two_publishes_through_publish_within_listing_the_same_pending_row_never_revert_a_store_fact()
+    {
+        run_in_child(
+            "integration::two_publishes_through_publish_within_listing_the_same_pending_row_never_revert_a_store_fact",
+            || {
+                let scene = RepoScene::new("two-publishes");
+                let row_path = scene.add_row("p-abcdefghij", "First row", "first-row");
+                fs::create_dir_all(scene.project.join("plans/demo")).unwrap();
+                fs::write(
+                    scene.project.join("plans/demo/plan.md"),
+                    "---\nstatus: draft\n---\n\n# Demo\n",
+                )
+                .unwrap();
+                let c1 = publish_within(&scene.project, "plans/demo/plan.md", ROLE, "att-own", 30_000)
+                    .expect("first publish succeeds");
+                assert!(git(&scene.project, &["show", &format!("{c1}:{row_path}")]).contains("status: proposed"));
+
+                // Advance store fact, then re-record the stale pending row so the second publish sees it again.
+                scene.set_item("p-abcdefghij", Some("store fact"));
+                PendingFileStore::under(&scene.project)
+                    .record(&PendingFile {
+                        path: row_path.clone(),
+                        bytes: b"# Why\n\nstale raw bytes\n".to_vec(),
+                    })
+                    .unwrap();
+                fs::write(
+                    scene.project.join("plans/demo/plan.md"),
+                    "---\nstatus: draft\n---\n\n# Demo v2\n",
+                )
+                .unwrap();
+                let c2 = publish_within(&scene.project, "plans/demo/plan.md", ROLE, "att-own", 30_000)
+                    .expect("second publish succeeds");
+                let committed_row = git(&scene.project, &["show", &format!("{c2}:{row_path}")]);
+                assert!(
+                    committed_row.contains("waitingOn: store fact"),
+                    "second publish commits rendered store fact, never stale raw bytes: {committed_row}"
+                );
+                assert_eq!(
+                    scene.view().items["p-abcdefghij"].waiting_on.as_deref(),
+                    Some("store fact"),
+                    "store fact must never be reverted"
+                );
+            },
+        );
+    }
+
+    #[test]
+    fn backlog_add_then_paths_land_of_a_plan_file_with_real_index_lists_the_new_row() {
+        run_in_child(
+            "integration::backlog_add_then_paths_land_of_a_plan_file_with_real_index_lists_the_new_row",
+            || {
+                let scene = RepoScene::new("add-then-plan");
+                // One pre-store tracked row ensures `checkpoint_index` defers to the real `portfolio::backlog_index`.
+                let existing = "plans/backlog/p-aaaaaaaaaa-existing.md";
+                fs::write(scene.project.join(existing), item_text("p-aaaaaaaaaa", "Existing")).unwrap();
+                git(&scene.project, &["add", existing]);
+                git(&scene.project, &["commit", "-qm", "pre-store row"]);
+                git(&scene.project, &["push", "-q", "origin", "trunk"]);
+
+                let new_path = scene.add_row("p-bcdefghijk", "Added via door", "added-via-door");
+                fs::create_dir_all(scene.project.join("plans/demo")).unwrap();
+                fs::write(
+                    scene.project.join("plans/demo/plan.md"),
+                    "---\nstatus: draft\n---\n\n# Demo\n",
+                )
+                .unwrap();
+                let cmd = LandCommand {
+                    paths: Some(vec!["plans/demo/plan.md".into()]),
+                    message: "plan: add demo".into(),
+                    ..LandCommand::default()
+                };
+                let out = scene.land_in(&scene.project, &cmd, "att-own").unwrap();
+                let index = git(&scene.project, &["show", &format!("{}:plans/backlog.md", out.main_sha)]);
+                assert!(index.contains("p-aaaaaaaaaa"), "{index}");
+                assert!(index.contains("p-bcdefghijk"), "real index must list new row: {index}");
+                assert!(git(&scene.project, &["show", &format!("{}:{new_path}", out.main_sha)]).contains("Added via door"));
+            },
+        );
+    }
+
+    #[test]
+    fn a_plan_citing_an_archived_item_turns_done_without_refusal_for_store_known_and_unknown() {
+        run_in_child(
+            "integration::a_plan_citing_an_archived_item_turns_done_without_refusal_for_store_known_and_unknown",
+            || {
+                let scene = RepoScene::new("archive-cited");
+                // 1. Store-unknown archived item (`status: in-flight` -> closed to `done` by file).
+                let unknown_path = "plans/backlog-archive/p-2222222222-unknown-arch.md";
+                fs::write(
+                    scene.project.join(unknown_path),
+                    item_text("p-2222222222", "Unknown arch").replace("status: proposed", "status: in-flight"),
+                )
+                .unwrap();
+
+                // 2. Store-known archived item (`delivered` in store and file -> closed via `checkpoint_close_items`).
+                let known_id = "p-bcdefghijk";
+                let known_path = "plans/backlog-archive/p-bcdefghijk-known-arch.md";
+                scene.add_row(known_id, "Known arch", "known-arch");
+                let log = StoreItemLog::open(&scene.project, "sam").unwrap();
+                let view = scene.view();
+                let base_ver = view.version(known_id).to_owned();
+                log.append(&Event::StatusSet(StatusSet {
+                    id: known_id.into(),
+                    status: "delivered".into(),
+                    status_b: None,
+                    status_c: None,
+                    status_category: "active".into(),
+                    reason: None,
+                    park_reason: None,
+                    not_before: None,
+                    waiting_on: None,
+                    envelope: Envelope {
+                        writer: Writer {
+                            kind: Some("person".into()),
+                            session_id: None,
+                            handle: "sam".into(),
+                            roles: vec![],
+                            persona: None,
+                            pane: None,
+                            machine: "m-test".into(),
+                            author: None,
+                            commit: None,
+                        },
+                        base_version: base_ver,
+                        idempotency_key: "deliver-known".into(),
+                        at: "2026-12-10T00:00:00Z".into(),
+                    },
+                }))
+                .unwrap();
+                log.append(&Event::StageSet(StageSet {
+                    id: known_id.into(),
+                    stage: "execute".into(),
+                    step: None,
+                    workflow: None,
+                    workflow_digest: None,
+                    envelope: Envelope {
+                        writer: Writer {
+                            kind: Some("person".into()),
+                            session_id: None,
+                            handle: "sam".into(),
+                            roles: vec![],
+                            persona: None,
+                            pane: None,
+                            machine: "m-test".into(),
+                            author: None,
+                            commit: None,
+                        },
+                        base_version: "deliver-known".into(),
+                        idempotency_key: "stage-known".into(),
+                        at: "2026-12-10T00:00:00Z".into(),
+                    },
+                }))
+                .unwrap();
+                let delivered_text =
+                    fgos_work_item::render::render_item_over(&scene.view(), known_id, &item_text(known_id, "Known arch"))
+                        .unwrap()
+                        .text;
+                fs::write(scene.project.join(known_path), &delivered_text).unwrap();
+                PendingFileStore::under(&scene.project)
+                    .clear(&PendingFileStore::under(&scene.project).list().unwrap())
+                    .unwrap();
+
+                fs::create_dir_all(scene.project.join("plans/demo")).unwrap();
+                let plan_path = "plans/demo/plan.md";
+                fs::write(
+                    scene.project.join(plan_path),
+                    format!("---\nstatus: running\nsource:\n  - p-2222222222\n  - {known_id}\n---\n\n# Demo\n"),
+                )
+                .unwrap();
+                git(&scene.project, &["add", unknown_path, known_path, plan_path]);
+                git(&scene.project, &["commit", "-qm", "archived items and running plan"]);
+                git(&scene.project, &["push", "-q", "origin", "trunk"]);
+
+                // Plan turns `done`.
+                fs::write(
+                    scene.project.join(plan_path),
+                    format!("---\nstatus: done\nsource:\n  - p-2222222222\n  - {known_id}\n---\n\n# Demo\n"),
+                )
+                .unwrap();
+                let cmd = LandCommand {
+                    paths: Some(vec![plan_path.into()]),
+                    message: "plan: done".into(),
+                    ..LandCommand::default()
+                };
+                let out = scene.land_in(&scene.project, &cmd, "att-own").unwrap();
+                assert_eq!(scene.view().items[known_id].status, "done");
+                assert!(git(&scene.project, &["show", &format!("{}:{unknown_path}", out.main_sha)]).contains("status: done"));
+                assert!(git(&scene.project, &["show", &format!("{}:{known_path}", out.main_sha)]).contains("status: done"));
+                let index = git(&scene.project, &["show", &format!("{}:plans/backlog.md", out.main_sha)]);
+                assert!(index.contains("(backlog-archive/p-2222222222-unknown-arch.md)"), "{index}");
+                assert!(index.contains("(backlog-archive/p-bcdefghijk-known-arch.md)"), "{index}");
+            },
+        );
+    }
+
+    #[test]
+    fn a_land_refused_by_its_gate_after_an_import_through_with_backlog_port_leaves_no_import_event()
+    {
+        run_in_child(
+            "integration::a_land_refused_by_its_gate_after_an_import_through_with_backlog_port_leaves_no_import_event",
+            || {
+                let scene = RepoScene::new("gate-refused");
+                let row_path = scene.add_row("p-cdefghijkl", "Before gate", "before-gate");
+                fs::create_dir_all(scene.project.join("plans/demo")).unwrap();
+                fs::write(
+                    scene.project.join("plans/demo/plan.md"),
+                    "---\nstatus: draft\n---\n\n# Demo\n",
+                )
+                .unwrap();
+                publish_within(&scene.project, "plans/demo/plan.md", ROLE, "att-own", 30_000).unwrap();
+                let events_before = scene.events().len();
+
+                let edited = fs::read_to_string(scene.project.join(&row_path))
+                    .unwrap()
+                    .replace("title: Before gate", "title: After gate");
+                fs::write(scene.project.join(&row_path), &edited).unwrap();
+                fs::write(
+                    scene.project.join(".fgos/config.yaml"),
+                    "land:\n  gates:\n    - run: \"false\"\n",
+                )
+                .unwrap();
+                let cmd = LandCommand {
+                    paths: Some(vec![row_path.clone()]),
+                    message: "edit row".into(),
+                    ..LandCommand::default()
+                };
+                let err = scene.land_in(&scene.project, &cmd, "att-own").unwrap_err();
+                assert_eq!(err.code, "land-gate-failed", "{err}");
+                assert_eq!(scene.view().items["p-cdefghijkl"].title, "Before gate");
+                assert_eq!(scene.events().len(), events_before, "gate refusal leaves no import event");
+            },
+        );
+    }
+
+    #[test]
+    fn with_backlog_port_refuses_store_and_pending_errors() {
+        run_in_child(
+            "integration::with_backlog_port_refuses_store_and_pending_errors",
+            || {
+                let scene = RepoScene::new("open-errors");
+                let index = |_: &Path, _: &[String]| Ok(String::new());
+
+                // Absent repository turns checkpoint off cleanly.
+                let non_repo = scene.root.join("plain-dir");
+                fs::create_dir_all(&non_repo).unwrap();
+                let ckpt_none = with_backlog_port(&non_repo, "att-own", &index, |port| {
+                    Ok(port.checkpoint.is_none())
+                })
+                .unwrap();
+                assert!(ckpt_none);
+
+                // Store open error (untrusted git config) refuses instead of turning checkpoint off.
+                git(&scene.project, &["config", "core.sshCommand", "false"]);
+                let err =
+                    with_backlog_port(&scene.project, "att-own", &index, |_| Ok(())).unwrap_err();
+                git(&scene.project, &["config", "--unset", "core.sshCommand"]);
+                assert_eq!(err.code, "land-checkpoint-store-unreadable", "{err}");
+
+                // Unreadable pending-files store refuses the land instead of returning empty.
+                let row_path = scene.add_row("p-defghijklm", "Pending err", "pending-err");
+                let _ = row_path;
+                fs::create_dir_all(scene.project.join("plans/demo")).unwrap();
+                fs::write(
+                    scene.project.join("plans/demo/plan.md"),
+                    "---\nstatus: draft\n---\n\n# Demo\n",
+                )
+                .unwrap();
+                publish_within(
+                    &scene.project,
+                    "plans/demo/plan.md",
+                    ROLE,
+                    "att-own",
+                    30_000,
+                )
+                .unwrap();
+                let pending_dir = scene.project.join(".fgos/runtime/pending-files");
+                let _ = fs::remove_dir_all(&pending_dir);
+                fs::write(&pending_dir, "not a directory").unwrap();
+                fs::write(
+                    scene.project.join("plans/demo/plan.md"),
+                    "---\nstatus: draft\n---\n\n# Demo 2\n",
+                )
+                .unwrap();
+                let cmd = LandCommand {
+                    paths: Some(vec!["plans/demo/plan.md".into()]),
+                    message: "plan".into(),
+                    ..LandCommand::default()
+                };
+                let err = scene.land_in(&scene.project, &cmd, "att-own").unwrap_err();
+                assert_eq!(err.code, "pending-file-unreadable", "{err}");
+            },
+        );
+    }
+
+    // Existing reverse-load proofs cover head/branch edits, not the legacy supervision door's own delta.
+    #[test]
+    fn supervision_edits_record_claims_only_after_publish_and_still_refuse_hand_edits() {
+        run_in_child(
+            "integration::supervision_edits_record_claims_only_after_publish_and_still_refuse_hand_edits",
+            || {
+                let scene = RepoScene::new("supervision-edit");
+                scene.add_row("p-efghijklmn", "Initial title", "initial-title");
+                let plan = "plans/demo/plan.md";
+                let discussion = "plans/discussions/ds-demo-topic/DISCUSSION.md";
+                for (path, status) in [(plan, "ready"), (discussion, "settled")] {
+                    fs::create_dir_all(scene.project.join(path).parent().unwrap()).unwrap();
+                    fs::write(scene.project.join(path), format!("---\nstatus: {status}\n---\n\n# Demo\n")).unwrap();
+                    publish_within(&scene.project, path, ROLE, "att-own", 30_000).unwrap();
+                    let call = DoorCall {
+                        sub: "set".into(),
+                        positional: vec![if path == plan { "plan:demo" } else { "discussion:ds-demo" }.into()],
+                        status: Some(status.into()),
+                        reason: None, lifts: None, layer_c: None, work_type: None, ceiling: None,
+                        goal_rank: None, reviewed: None, active: None, not_before: None, waiting_on: None,
+                        relations: Vec::new(), remove: false, base: None, key: None,
+                    };
+                    backlog_host::run_call(&scene.project, RepoScene::shipped, &call, &scene.caller()).unwrap();
+                }
+                // This publish first renders both artifacts, so the claim must work with an existing ledger too.
+                fs::write(scene.project.join(plan), "---\nstatus: ready\n---\n\n# Demo 2\n").unwrap();
+                publish_within(&scene.project, plan, ROLE, "att-own", 30_000).unwrap();
+                let machine = fgos_identity::machine::read(&scene.state).unwrap();
+                let edit_plan = |original: &str| fgos_supervision::portfolio::admitted_text(original, "head:lead-demo", "base-tip", &machine).map(Some);
+                let before = fs::read_to_string(scene.project.join(plan)).unwrap();
+                let events_before = scene.events().len();
+                let tip_before = scene.remote_tip();
+                fs::write(scene.project.join(".fgos/config.yaml"), "land:\n  gates:\n    - run: \"false\"\n").unwrap();
+                assert!(session_write_publish::publish_edit(&scene.project, plan, "keeper", "att-own", 30_000, edit_plan).is_err());
+                assert_eq!(scene.events().len(), events_before, "a refused land records no claim or status");
+                assert_eq!(scene.remote_tip(), tip_before);
+                assert_eq!(fs::read_to_string(scene.project.join(plan)).unwrap(), before);
+                fs::write(scene.project.join(".fgos/config.yaml"), "land:\n  gates:\n    - run: \"true\"\n").unwrap();
+                session_write_publish::publish_edit(&scene.project, plan, "keeper", "att-own", 30_000, edit_plan).unwrap();
+                let view = scene.view();
+                let admitted = &view.artifacts["plan:demo"];
+                assert_eq!(admitted.status.as_deref(), Some("running"));
+                assert_eq!(admitted.claim.as_ref().unwrap().holder, "head:lead-demo");
+                assert_eq!(admitted.claim.as_ref().unwrap().host, machine);
+                let input = fgos_supervision::portfolio::PLANNER_INPUTS.iter().find(|i| i.kind == "discussion").unwrap();
+                session_write_publish::publish_edit(&scene.project, discussion, "planner", "att-own", 30_000, |original| {
+                    fgos_supervision::portfolio::claimed_planner_text(original, "head:planner-demo", &machine, input).map(Some)
+                }).unwrap();
+                assert_eq!(scene.view().artifacts["discussion:ds-demo"].claim.as_ref().unwrap().holder, "head:planner-demo");
+                // A later normal checkpoint must retain both facts, not strip them as stale frontmatter.
+                let claimed = fs::read_to_string(scene.project.join(discussion)).unwrap();
+                fs::write(scene.project.join(discussion), format!("{claimed}\nprose\n")).unwrap();
+                publish_within(&scene.project, discussion, ROLE, "att-own", 30_000).unwrap();
+                let plan_text = fs::read_to_string(scene.project.join(plan)).unwrap();
+                assert!(plan_text.contains("status: running"));
+                assert!(plan_text.contains("lead: head:lead-demo"));
+                assert!(git(&scene.remote, &["show", &format!("trunk:{discussion}")]).contains("planner: head:planner-demo"));
+                let claimed = fs::read_to_string(scene.project.join(discussion)).unwrap();
+                let hand_edit = claimed.replace(&machine, "foreign-machine");
+                fs::write(scene.project.join(discussion), &hand_edit).unwrap();
+                let events_before = scene.events().len();
+                let refused = publish_within(&scene.project, discussion, "planner", "att-own", 30_000).unwrap_err();
+                assert_eq!(refused.refusal.code, "land-reverse-load-refused", "a role name grants no bypass");
+                // Even a foreign hand edit already committed on the target tip is checked before a door edit.
+                git(&scene.project, &["add", discussion]);
+                git(&scene.project, &["commit", "-qm", "hand edit"]);
+                git(&scene.project, &["push", "-q", "origin", "trunk"]);
+                let refused = session_write_publish::publish_edit(&scene.project, discussion, "planner", "att-own", 30_000, |original| Ok(Some(format!("{original}\nmore prose\n")))).unwrap_err();
+                assert_eq!(refused.code, "land-reverse-load-refused");
+                assert_eq!(scene.events().len(), events_before);
+                assert_eq!(fs::read_to_string(scene.project.join(discussion)).unwrap(), hand_edit);
+            },
+        );
+    }
+
+    #[test]
+    fn publish_within_reverse_load_import_refusal_question_lost_race_and_branch_land() {
+        run_in_child(
+            "integration::publish_within_reverse_load_import_refusal_question_lost_race_and_branch_land",
+            || {
+                let scene = RepoScene::new("publish-within-rl");
+                let row_path = scene.add_row("p-efghijklmn", "Initial title", "initial-title");
+                fs::create_dir_all(scene.project.join("plans/demo")).unwrap();
+                fs::write(
+                    scene.project.join("plans/demo/plan.md"),
+                    "---\nstatus: draft\n---\n\n# Demo\n",
+                )
+                .unwrap();
+                publish_within(&scene.project, "plans/demo/plan.md", ROLE, "att-own", 30_000).unwrap();
+
+                // 1. Valid edit driven through `publish_within`.
+                let expected_caller = resolve_checkpoint_caller("att-own");
+                let v1 = fs::read_to_string(scene.project.join(&row_path)).unwrap();
+                fs::write(
+                    scene.project.join(&row_path),
+                    v1.replace("title: Initial title", "title: Edited via publish"),
+                )
+                .unwrap();
+                publish_within(&scene.project, &row_path, ROLE, "att-own", 30_000).unwrap();
+                assert_eq!(scene.view().items["p-efghijklmn"].title, "Edited via publish");
+                let last_env = scene.events().last().unwrap().envelope().clone();
+                assert_eq!(last_env.writer.handle, expected_caller.handle);
+                assert_eq!(last_env.writer.machine, expected_caller.machine);
+
+                // 2. Invalid transition (`backlog` -> `done`) passes `check_backlog_item` and is refused by `checkpoint_load`.
+                let v2 = fs::read_to_string(scene.project.join(&row_path)).unwrap();
+                let tip_before = scene.remote_tip();
+                let events_before = scene.events().len();
+                fs::write(
+                    scene.project.join(&row_path),
+                    v2.replace("status: proposed", "status: done"),
+                )
+                .unwrap();
+                let err = publish_within(&scene.project, &row_path, ROLE, "att-own", 30_000)
+                    .expect_err("invalid transition refused");
+                assert_eq!(err.refusal.code, "land-reverse-load-refused", "{:?}", err.refusal);
+                assert_eq!(scene.remote_tip(), tip_before);
+                assert_eq!(scene.events().len(), events_before);
+                fs::write(scene.project.join(&row_path), &v2).unwrap();
+
+                // 3. Both-sides change driven through `publish_within` keeps the store's value.
+                scene.set_item("p-efghijklmn", Some("store wins"));
+                fs::write(
+                    scene.project.join(&row_path),
+                    v2.replace("\n---\n", "\nwaitingOn: file loses\n---\n"),
+                )
+                .unwrap();
+                let err_no_plan = publish_within(&scene.project, &row_path, ROLE, "att-own", 30_000)
+                    .expect_err("item-only both-sides has no question ref");
+                assert_eq!(err_no_plan.refusal.code, "land-question-ref-missing", "{:?}", err_no_plan.refusal);
+                // Re-sync working file with plan: here `publish_within` lands one file, so put plan's `status: draft`
+                // both-sides on `plans/demo/plan.md` to drive `publish_within` on a ref-bearing file.
+                fs::write(scene.project.join(&row_path), &v2).unwrap();
+                let call_plan = DoorCall {
+                    sub: "set".into(),
+                    positional: vec!["plan:demo".into()],
+                    status: Some("ready".into()),
+                    reason: None,
+                    lifts: None,
+                    layer_c: None,
+                    work_type: None,
+                    ceiling: None,
+                    goal_rank: None,
+                    reviewed: None,
+                    active: None,
+                    not_before: None,
+                    waiting_on: None,
+                    relations: Vec::new(),
+                    remove: false,
+                    base: None,
+                    key: None,
+                };
+                backlog_host::run_call(&scene.project, RepoScene::shipped, &call_plan, &scene.caller()).unwrap();
+                fs::write(
+                    scene.project.join("plans/demo/plan.md"),
+                    "---\nstatus: withdrawn\n---\n\n# Demo\n",
+                )
+                .unwrap();
+                let c_both = publish_within(&scene.project, "plans/demo/plan.md", ROLE, "att-own", 30_000)
+                    .expect("both-sides keeps store value");
+                assert!(
+                    git(&scene.project, &["show", &format!("{c_both}:plans/demo/plan.md")]).contains("status: ready")
+                );
+                assert_eq!(
+                    scene.view().artifacts["plan:demo"].status.as_deref(),
+                    Some("ready")
+                );
+
+                // 4. Lost race (`Ok(None)`) retries once and records exactly ONE import; permanent lost race writes zero.
+                let mover = scene.root.join("mover.sh");
+                let marker = scene.root.join("moved-once");
+                fs::write(
+                    &mover,
+                    format!(
+                        "[ -e {m} ] && exit 0; touch {m}; cd {o} && git pull -q --ff-only origin trunk && echo x > moved-race.md && git add . && git commit -qm race && git push -q origin trunk\n",
+                        m = marker.display(),
+                        o = scene.other.display()
+                    ),
+                )
+                .unwrap();
+                fs::write(
+                    scene.project.join(".fgos/config.yaml"),
+                    format!("land:\n  gates:\n    - run: \"sh {}\"\n", mover.display()),
+                )
+                .unwrap();
+                let current_row = git(&scene.project, &["show", &format!("{}:{}", scene.remote_tip(), row_path)]);
+                fs::write(
+                    scene.project.join(&row_path),
+                    format!("{}\n", current_row.replace("title: Edited via publish", "title: After race")),
+                )
+                .unwrap();
+                let before_race_imports = scene
+                    .events()
+                    .iter()
+                    .filter(|e| matches!(e, Event::Imported(_)))
+                    .count();
+                publish_within(&scene.project, &row_path, ROLE, "att-own", 30_000).unwrap();
+                let after_race_imports = scene
+                    .events()
+                    .iter()
+                    .filter(|e| matches!(e, Event::Imported(_)))
+                    .count();
+                assert_eq!(after_race_imports - before_race_imports, 1, "lost-race retry imports once");
+                assert_eq!(scene.view().items["p-efghijklmn"].title, "After race");
+
+                // Permanent lost race writes zero imports and leaves remote/store unchanged.
+                let always_mover = scene.root.join("always-mover.sh");
+                fs::write(
+                    &always_mover,
+                    format!(
+                        "cd {} && git pull -q --ff-only origin trunk && git commit --allow-empty -qm perm-race && git push -q origin trunk\n",
+                        scene.other.display()
+                    ),
+                )
+                .unwrap();
+                fs::write(
+                    scene.project.join(".fgos/config.yaml"),
+                    format!("land:\n  gates:\n    - run: \"sh {}\"\n", always_mover.display()),
+                )
+                .unwrap();
+                git(&scene.project, &["pull", "-q", "--ff-only", "origin", "trunk"]);
+                let row_before_perm = fs::read_to_string(scene.project.join(&row_path)).unwrap();
+                fs::write(
+                    scene.project.join(&row_path),
+                    row_before_perm.replace("title: After race", "title: Never landed"),
+                )
+                .unwrap();
+                let before_perm_imports = scene
+                    .events()
+                    .iter()
+                    .filter(|e| matches!(e, Event::Imported(_)))
+                    .count();
+                let perm_err = publish_within(&scene.project, &row_path, ROLE, "att-own", 30_000)
+                    .expect_err("permanent lost race refuses");
+                assert_eq!(perm_err.refusal.code, "land-retries-exhausted", "{:?}", perm_err.refusal);
+                assert_eq!(
+                    scene
+                        .events()
+                        .iter()
+                        .filter(|e| matches!(e, Event::Imported(_)))
+                        .count(),
+                    before_perm_imports,
+                    "permanent lost race writes zero imports"
+                );
+                assert_eq!(scene.view().items["p-efghijklmn"].title, "After race");
+                fs::write(scene.project.join(&row_path), &row_before_perm).unwrap();
+
+                // 5. Second clone with empty `.fgos/cache` and a foreign-push hand edit already on tip imports it.
+                git(&scene.other, &["pull", "-q", "--ff-only", "origin", "trunk"]);
+                let other_row = fs::read_to_string(scene.other.join(&row_path)).unwrap();
+                fs::write(
+                    scene.other.join(&row_path),
+                    other_row.replace("title: After race", "title: Foreign push on tip"),
+                )
+                .unwrap();
+                git(&scene.other, &["commit", "-qam", "foreign hand edit"]);
+                git(&scene.other, &["push", "-q", "origin", "trunk"]);
+                // Clear project's `.fgos/cache` (simulating a second clone with empty cache) and sync to tip.
+                let _ = fs::remove_dir_all(scene.project.join(".fgos/cache"));
+                fs::write(
+                    scene.project.join(".fgos/config.yaml"),
+                    "land:\n  gates:\n    - run: \"true\"\n",
+                )
+                .unwrap();
+                git(&scene.project, &["pull", "-q", "--ff-only", "origin", "trunk"]);
+                fs::write(
+                    scene.project.join("plans/demo/plan.md"),
+                    "---\nstatus: ready\n---\n\n# Demo 3\n",
+                )
+                .unwrap();
+                publish_within(&scene.project, "plans/demo/plan.md", ROLE, "att-own", 30_000).unwrap();
+                assert_eq!(
+                    scene.view().items["p-efghijklmn"].title,
+                    "Foreign push on tip",
+                    "empty-cache second clone must import tip hand edit"
+                );
+                assert!(!RenderLedger::read(&scene.project).unwrap().renders.is_empty());
+
+                // 6. Branch land (`land` branch) with `with_backlog_port`: imports valid branch edit and renders store facts.
+                git(&scene.project, &["checkout", "-qb", "feat"]);
+                let branch_row = fs::read_to_string(scene.project.join(&row_path)).unwrap();
+                fs::write(
+                    scene.project.join(&row_path),
+                    branch_row.replace("title: Foreign push on tip", "title: Branch edit"),
+                )
+                .unwrap();
+                git(&scene.project, &["commit", "-qam", "branch item edit"]);
+                git(&scene.project, &["checkout", "-q", "trunk"]);
+                scene.set_item("p-efghijklmn", Some("store in branch land"));
+                let out = scene
+                    .land_in(
+                        &scene.project,
+                        &LandCommand {
+                            branch: Some("feat".into()),
+                            message: "land feat".into(),
+                            ..LandCommand::default()
+                        },
+                        "att-own",
+                    )
+                    .unwrap();
+                assert_eq!(scene.view().items["p-efghijklmn"].title, "Branch edit");
+                let landed_row = git(&scene.project, &["show", &format!("{}:{row_path}", out.main_sha)]);
+                assert!(landed_row.contains("title: Branch edit"), "{landed_row}");
+                assert!(landed_row.contains("waitingOn: store in branch land"), "{landed_row}");
+            },
+        );
+    }
+
+    #[test]
+    fn plan_turned_done_closes_cited_items_through_real_checkpoint_close_items_and_settle() {
+        run_in_child(
+            "integration::plan_turned_done_closes_cited_items_through_real_checkpoint_close_items_and_settle",
+            || {
+                let scene = RepoScene::new("close-cited");
+                let id = "p-fghijklmno";
+                let row_path = scene.add_row(id, "To close", "to-close");
+                let log = StoreItemLog::open(&scene.project, "sam").unwrap();
+                let base_ver = scene.view().version(id).to_owned();
+                log.append(&Event::StatusSet(StatusSet {
+                    id: id.into(),
+                    status: "delivered".into(),
+                    status_b: None,
+                    status_c: None,
+                    status_category: "active".into(),
+                    reason: None,
+                    park_reason: None,
+                    not_before: None,
+                    waiting_on: None,
+                    envelope: Envelope {
+                        writer: Writer {
+                            kind: Some("person".into()),
+                            session_id: None,
+                            handle: "sam".into(),
+                            roles: vec![],
+                            persona: None,
+                            pane: None,
+                            machine: "m-test".into(),
+                            author: None,
+                            commit: None,
+                        },
+                        base_version: base_ver,
+                        idempotency_key: "deliver-item".into(),
+                        at: "2026-12-10T00:00:00Z".into(),
+                    },
+                }))
+                .unwrap();
+                log.append(&Event::StageSet(StageSet {
+                    id: id.into(),
+                    stage: "execute".into(),
+                    step: None,
+                    workflow: None,
+                    workflow_digest: None,
+                    envelope: Envelope {
+                        writer: Writer {
+                            kind: Some("person".into()),
+                            session_id: None,
+                            handle: "sam".into(),
+                            roles: vec![],
+                            persona: None,
+                            pane: None,
+                            machine: "m-test".into(),
+                            author: None,
+                            commit: None,
+                        },
+                        base_version: "deliver-item".into(),
+                        idempotency_key: "stage-item".into(),
+                        at: "2026-12-10T00:00:00Z".into(),
+                    },
+                }))
+                .unwrap();
+
+                fs::create_dir_all(scene.project.join("plans/demo")).unwrap();
+                let plan_path = "plans/demo/plan.md";
+                fs::write(
+                    scene.project.join(plan_path),
+                    format!("---\nstatus: running\nsource:\n  - {id}\n---\n\n# Demo\n"),
+                )
+                .unwrap();
+                publish_within(&scene.project, plan_path, ROLE, "att-own", 30_000).unwrap();
+                assert!(scene.project.join(&row_path).exists());
+
+                // Turn the plan `done` on `land`: `checkpoint_close_items` + `checkpoint_load` + `checkpoint_settle`.
+                fs::write(
+                    scene.project.join(plan_path),
+                    format!("---\nstatus: done\nsource:\n  - {id}\n---\n\n# Demo\n"),
+                )
+                .unwrap();
+                let out = scene
+                    .land_in(
+                        &scene.project,
+                        &LandCommand {
+                            paths: Some(vec![plan_path.into()]),
+                            message: "plan: close cited".into(),
+                            ..LandCommand::default()
+                        },
+                        "att-own",
+                    )
+                    .unwrap();
+                assert_eq!(scene.view().items[id].status, "done");
+                let archived = "plans/backlog-archive/p-fghijklmno-to-close.md";
+                assert!(git(&scene.project, &["show", &format!("{}:{archived}", out.main_sha)]).contains("status: done"));
+                assert!(!scene.project.join(&row_path).exists());
+                let index = git(&scene.project, &["show", &format!("{}:plans/backlog.md", out.main_sha)]);
+                assert!(index.contains("(backlog-archive/p-fghijklmno-to-close.md)"), "{index}");
+            },
+        );
+    }
+
+    #[test]
+    fn a_concurrent_land_between_publish_and_settle_cannot_revert_the_import() {
+        run_in_child(
+            "integration::a_concurrent_land_between_publish_and_settle_cannot_revert_the_import",
+            || {
+                let scene = RepoScene::new("between-publish-and-settle");
+                let row_a = scene.add_row("p-ghijklmnop", "Original title", "orig-title");
+                let row_close = scene.add_row("p-closeaaaaa", "To close", "to-close");
+                fs::create_dir_all(scene.project.join("plans/demo")).unwrap();
+                fs::create_dir_all(scene.project.join("plans/other")).unwrap();
+                fs::write(
+                    scene.project.join("plans/demo/plan.md"),
+                    "---\nstatus: running\nsource:\n  - p-closeaaaaa\n---\n\n# Demo\n",
+                )
+                .unwrap();
+                fs::write(
+                    scene.project.join("plans/other/plan.md"),
+                    "---\nstatus: draft\n---\n\n# Other\n",
+                )
+                .unwrap();
+                publish_within(
+                    &scene.project,
+                    "plans/demo/plan.md",
+                    ROLE,
+                    "att-own",
+                    30_000,
+                )
+                .unwrap();
+                publish_within(
+                    &scene.project,
+                    "plans/other/plan.md",
+                    ROLE,
+                    "att-own",
+                    30_000,
+                )
+                .unwrap();
+
+                // Advance `row_a` priority in the store (triggers a deferred both-sides question on A),
+                // and mark `row_close` `delivered` at the last stage so A's plan turning `done` closes it.
+                let call_prio = DoorCall {
+                    sub: "set".into(),
+                    positional: vec!["p-ghijklmnop".into()],
+                    status: None,
+                    reason: None,
+                    lifts: None,
+                    layer_c: None,
+                    work_type: None,
+                    ceiling: None,
+                    goal_rank: None,
+                    reviewed: None,
+                    active: None,
+                    not_before: None,
+                    waiting_on: Some("store prio".into()),
+                    relations: Vec::new(),
+                    remove: false,
+                    base: None,
+                    key: None,
+                };
+                backlog_host::run_call(
+                    &scene.project,
+                    RepoScene::shipped,
+                    &call_prio,
+                    &scene.caller(),
+                )
+                .unwrap();
+                {
+                    let log = StoreItemLog::open(&scene.project, "att-own").unwrap();
+                    let base = scene.view().version("p-closeaaaaa").to_owned();
+                    log.append(&Event::StatusSet(StatusSet {
+                        id: "p-closeaaaaa".into(),
+                        status: "delivered".into(),
+                        status_b: None,
+                        status_c: None,
+                        status_category: "active".into(),
+                        reason: None,
+                        park_reason: None,
+                        not_before: None,
+                        waiting_on: None,
+                        envelope: Envelope {
+                            writer: Writer {
+                                kind: Some("person".into()),
+                                session_id: None,
+                                handle: "sam".into(),
+                                roles: vec![],
+                                persona: None,
+                                pane: None,
+                                machine: "m-test".into(),
+                                author: None,
+                                commit: None,
+                            },
+                            base_version: base,
+                            idempotency_key: "deliver-close".into(),
+                            at: "2026-12-10T00:00:00Z".into(),
+                        },
+                    }))
+                    .unwrap();
+                    log.append(&Event::StageSet(StageSet {
+                        id: "p-closeaaaaa".into(),
+                        stage: "execute".into(),
+                        step: None,
+                        workflow: None,
+                        workflow_digest: None,
+                        envelope: Envelope {
+                            writer: Writer {
+                                kind: Some("person".into()),
+                                session_id: None,
+                                handle: "sam".into(),
+                                roles: vec![],
+                                persona: None,
+                                pane: None,
+                                machine: "m-test".into(),
+                                author: None,
+                                commit: None,
+                            },
+                            base_version: "deliver-close".into(),
+                            idempotency_key: "deliver-close-stage".into(),
+                            at: "2026-12-10T00:00:00Z".into(),
+                        },
+                    }))
+                    .unwrap();
+                }
+
+                // Branch `topic` makes: (1) a valid hand edit on `row_a` title, (2) a both-sides edit on
+                // `row_a` waitingOn, and (3) `plans/demo/plan.md` turning `done` citing `row_close`.
+                git(&scene.project, &["checkout", "-qb", "topic"]);
+                let row_a_text = fs::read_to_string(scene.project.join(&row_a)).unwrap();
+                fs::write(
+                    scene.project.join(&row_a),
+                    row_a_text
+                        .replace("title: Original title", "title: A's import")
+                        .replace("\n---\n", "\nwaitingOn: branch edit\n---\n"),
+                )
+                .unwrap();
+                fs::write(
+                    scene.project.join("plans/demo/plan.md"),
+                    "---\nstatus: done\nsource:\n  - p-closeaaaaa\n---\n\n# Demo\n",
+                )
+                .unwrap();
+                git(&scene.project, &["commit", "-qam", "topic edits"]);
+                git(&scene.project, &["checkout", "-q", "trunk"]);
+
+                // Run Land A (branch land) with a settle hook that triggers Land B concurrently while A still
+                // holds the merge slot and has NOT yet run `checkpoint_settle`.
+                let asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+                let b_done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+                let b_handle: std::sync::Arc<
+                    std::sync::Mutex<
+                        Option<
+                            std::thread::JoinHandle<(
+                                std::time::Instant,
+                                fgos_supervision::land::LandOutcome,
+                            )>,
+                        >,
+                    >,
+                > = std::sync::Arc::default();
+                let settle_finished = std::sync::Arc::new(std::sync::Mutex::new(None));
+
+                let driver_a = GitDriver::new(&scene.state).unwrap();
+                let repo_a = match driver_a
+                    .resolve_repo(&scene.project, &scene.project)
+                    .unwrap()
+                {
+                    ResolveRepo::Repository(r) => r,
+                    _ => panic!("not a repo"),
+                };
+                let grant_a = RemoteGrant {
+                    name: "origin".into(),
+                    pinned_url: scene.remote.to_string_lossy().into_owned(),
+                };
+                let next_a = || format!("op-{}", OPS.fetch_add(1, Ordering::Relaxed));
+                let dead_a = |_: &str| false;
+                let config_a = LandConfig {
+                    gates: vec![fgos_supervision::land::Gate {
+                        run: "true".into(),
+                        when: Vec::new(),
+                    }],
+                    regenerate: None,
+                };
+                let index_a = |root: &Path, committing: &[String]| {
+                    portfolio::backlog_index(&driver_a, &repo_a, root, committing)
+                };
+                let log_a = StoreItemLog::open(&scene.project, "att-own").unwrap();
+                let registry_a = super::backlog_door::CompiledRegistry {
+                    root: scene.project.clone(),
+                };
+                let pending_a = PendingFileStore::under(&scene.project);
+                let asked_a = std::sync::Arc::clone(&asked);
+                let ask_a = |q: &super::session_write_publish::OwnerQuestion| {
+                    asked_a.lock().unwrap().push(q.clone());
+                    Ok(())
+                };
+                let door_a = super::backlog_door::Door {
+                    log: &log_a,
+                    caller: &TestCaller("att-own"),
+                    registry: &registry_a,
+                    clock: &super::backlog_door::SystemClock,
+                    claims: &NoClaimsTest,
+                    pending: &pending_a,
+                };
+                let env_a = super::session_write_publish::CheckpointEnv {
+                    door: &door_a,
+                    main: &scene.project,
+                    ask: &ask_a,
+                };
+                let held_a = || {
+                    super::backlog_host::hold_write(&scene.project).map_err(|e| {
+                        fgos_supervision::land::CheckpointRefusal {
+                            code: e.code,
+                            detail: e.detail,
+                        }
+                    })
+                };
+                let pending_fn = || {
+                    pending_a
+                        .list()
+                        .map_err(|why| fgos_supervision::land::CheckpointRefusal {
+                            code: "pending-file-unreadable".into(),
+                            detail: why,
+                        })
+                };
+                let load_a = |req: &fgos_supervision::land::CheckpointRequest<'_>| {
+                    let _guard = held_a()?;
+                    super::session_write_publish::checkpoint_load(&env_a, req)
+                };
+                let close_a = |ids: &[String]| {
+                    super::session_write_publish::checkpoint_close_items(&env_a, ids)
+                };
+
+                // Clone another working directory for Land B so Land B can run concurrently on the same project.
+                let project_b = scene.project.clone();
+                let remote_b = scene.remote.clone();
+                let state_b = scene.state.clone();
+                let b_done_flag = std::sync::Arc::clone(&b_done);
+                let b_handle_slot = std::sync::Arc::clone(&b_handle);
+                let settle_finished_a = std::sync::Arc::clone(&settle_finished);
+
+                let settle_a = |s: &fgos_supervision::land::Settlement<'_>| {
+                    // Launch Land B right as A enters settle (before A settles store writes/ledger).
+                    let project_b = project_b.clone();
+                    let remote_b = remote_b.clone();
+                    let state_b = state_b.clone();
+                    let b_done_flag = std::sync::Arc::clone(&b_done_flag);
+                    let handle = std::thread::spawn(move || {
+                        let driver_b = GitDriver::new(&state_b).unwrap();
+                        let repo_b = match driver_b.resolve_repo(&project_b, &project_b).unwrap() {
+                            ResolveRepo::Repository(r) => r,
+                            _ => panic!("not a repo"),
+                        };
+                        let grant_b = RemoteGrant {
+                            name: "origin".into(),
+                            pinned_url: remote_b.to_string_lossy().into_owned(),
+                        };
+                        let next_b = || format!("op-{}", OPS.fetch_add(1, Ordering::Relaxed));
+                        let dead_b = |_: &str| false;
+                        let config_b = LandConfig {
+                            gates: vec![fgos_supervision::land::Gate {
+                                run: "true".into(),
+                                when: Vec::new(),
+                            }],
+                            regenerate: None,
+                        };
+                        let index_b = |root: &Path, committing: &[String]| {
+                            portfolio::backlog_index(&driver_b, &repo_b, root, committing)
+                        };
+                        let out = with_backlog_port(&project_b, "att-own", &index_b, |port_b| {
+                            let ports_b = LandPorts {
+                                git: &driver_b,
+                                repo: &repo_b,
+                                remote: &grant_b,
+                                writer: "att-own",
+                                operation_id: &next_b,
+                                runner: &ShellRunner,
+                                writer_is_dead: &dead_b,
+                                log_dir: &project_b.join(".fgos/runtime/land"),
+                                wait_ms: 30_000,
+                                slot_wait_ms: 30_000,
+                                backlog_index: Some(port_b),
+                                worktree_removal: None,
+                                load_1m: None,
+                            };
+                            land(
+                                &LandCommand {
+                                    paths: Some(vec!["plans/other/plan.md".into()]),
+                                    message: "land B".into(),
+                                    ..LandCommand::default()
+                                },
+                                &config_b,
+                                &ports_b,
+                            )
+                        })
+                        .unwrap();
+                        let done_at = std::time::Instant::now();
+                        b_done_flag.store(true, Ordering::SeqCst);
+                        (done_at, out)
+                    });
+                    *b_handle_slot.lock().unwrap() = Some(handle);
+                    // Wait briefly before running `checkpoint_settle`: Land B must still be blocked on the slot.
+                    std::thread::sleep(std::time::Duration::from_millis(200));
+                    assert!(
+                        !b_done.load(Ordering::SeqCst),
+                        "Land B must wait on the merge slot while Land A settles"
+                    );
+                    let _guard = held_a().map_err(|e| e.detail)?;
+                    let res =
+                        super::session_write_publish::checkpoint_settle(&env_a, &pending_a, s);
+                    *settle_finished_a.lock().unwrap() = Some(std::time::Instant::now());
+                    res
+                };
+
+                let caller_a = CheckpointCaller {
+                    handle: "att-own".into(),
+                    roles: Vec::new(),
+                    machine: "m-test".into(),
+                    is_agent: true,
+                };
+                let port_a = fgos_supervision::land::BacklogPort {
+                    classify: &portfolio::classify_backlog_ref,
+                    index: &index_a,
+                    checkpoint: Some(fgos_supervision::land::CheckpointPort {
+                        caller: &caller_a,
+                        pending: &pending_fn,
+                        load: &load_a,
+                        close_items: &close_a,
+                        settle: &settle_a,
+                    }),
+                };
+                let ports_a = LandPorts {
+                    git: &driver_a,
+                    repo: &repo_a,
+                    remote: &grant_a,
+                    writer: "att-own",
+                    operation_id: &next_a,
+                    runner: &ShellRunner,
+                    writer_is_dead: &dead_a,
+                    log_dir: &scene.project.join(".fgos/runtime/land"),
+                    wait_ms: 30_000,
+                    slot_wait_ms: 30_000,
+                    backlog_index: Some(port_a),
+                    worktree_removal: None,
+                    load_1m: None,
+                };
+                // Write Land B's plan change before Land A starts; B commits what is on disk when it takes the slot.
+                fs::write(
+                    scene.project.join("plans/other/plan.md"),
+                    "---\nstatus: draft\n---\n\n# Other B\n",
+                )
+                .unwrap();
+                let out_a = land(
+                    &LandCommand {
+                        branch: Some("topic".into()),
+                        message: "land A".into(),
+                        ..LandCommand::default()
+                    },
+                    &config_a,
+                    &ports_a,
+                )
+                .unwrap();
+                assert!(out_a.checkpoint_warning.is_none(), "{out_a:?}");
+
+                let (b_finished, out_b) = b_handle
+                    .lock()
+                    .unwrap()
+                    .take()
+                    .expect("Land B spawned")
+                    .join()
+                    .expect("Land B joined");
+                let a_settled = settle_finished.lock().unwrap().expect("A settled");
+                assert!(
+                    b_finished >= a_settled,
+                    "Land B must finish only after Land A finishes settling"
+                );
+                assert!(
+                    git(
+                        &scene.project,
+                        &["show", &format!("{}:{row_a}", out_b.main_sha)]
+                    )
+                    .contains("title: A's import"),
+                    "concurrent Land B must not revert A's import"
+                );
+                assert!(
+                    git(
+                        &scene.project,
+                        &["show", &format!("{}:{row_a}", out_b.main_sha)]
+                    )
+                    .contains("waitingOn: store prio"),
+                    "store value must win over both-sides branch edit"
+                );
+                let archived_close = "plans/backlog-archive/p-closeaaaaa-to-close.md";
+                let archived_a = git(
+                    &scene.project,
+                    &["show", &format!("{}:{archived_close}", out_a.main_sha)],
+                );
+                let archived_text = git(
+                    &scene.project,
+                    &["show", &format!("{}:{archived_close}", out_b.main_sha)],
+                );
+                let store_close = scene.view().items.get("p-closeaaaaa").cloned();
+                assert!(
+                    archived_text.contains("status: done"),
+                    "cited item close and archive move must be settled before Land B reads it; a:\n{archived_a}\nb:\n{archived_text}\nstore: {store_close:?}"
+                );
+                assert!(
+                    !scene.project.join(&row_close).exists(),
+                    "archived source path must be removed"
+                );
+                let view = scene.view();
+                assert_eq!(view.items["p-ghijklmnop"].title, "A's import");
+                assert_eq!(
+                    view.items["p-ghijklmnop"].waiting_on.as_deref(),
+                    Some("store prio")
+                );
+                assert_eq!(view.items["p-closeaaaaa"].status, "done");
+                assert_eq!(
+                    asked.lock().unwrap().len(),
+                    1,
+                    "both-sides owner question settled once during A before B runs"
+                );
+            },
+        );
+    }
+
+    #[test]
+    fn reverse_load_imports_person_only_transition_for_owner_and_refuses_for_agent() {
+        run_in_child(
+            "integration::reverse_load_imports_person_only_transition_for_owner_and_refuses_for_agent",
+            || {
+                let scene = RepoScene::new("writer-identity");
+                let row_path = scene.add_row("p-pausedaaaa", "Paused row", "paused-row");
+                for status in ["todo", "paused"] {
+                    let call = DoorCall {
+                        sub: "set".into(),
+                        positional: vec!["p-pausedaaaa".into()],
+                        status: Some(status.into()),
+                        reason: None,
+                        lifts: None,
+                        layer_c: None,
+                        work_type: None,
+                        ceiling: None,
+                        goal_rank: None,
+                        reviewed: None,
+                        active: None,
+                        not_before: None,
+                        waiting_on: None,
+                        relations: Vec::new(),
+                        remove: false,
+                        base: None,
+                        key: None,
+                    };
+                    backlog_host::run_call(&scene.project, RepoScene::shipped, &call, &scene.caller())
+                        .unwrap();
+                }
+                fs::create_dir_all(scene.project.join("plans/demo")).unwrap();
+                fs::write(
+                    scene.project.join("plans/demo/plan.md"),
+                    "---\nstatus: draft\n---\n\n# Demo\n",
+                )
+                .unwrap();
+                publish_within(&scene.project, "plans/demo/plan.md", ROLE, "att-own", 30_000)
+                    .unwrap();
+                assert_eq!(scene.view().items["p-pausedaaaa"].status, "paused");
+
+                // Hand edit paused -> todo (in-flight in markdown frontmatter, person-only in vocabulary).
+                let paused_text = fs::read_to_string(scene.project.join(&row_path)).unwrap();
+                let edited = paused_text.replace("status: paused", "status: in-flight");
+                fs::write(scene.project.join(&row_path), &edited).unwrap();
+
+                // 1. Agent caller injected through the same seam is refused with transition-not-allowed (person-only).
+                let agent_caller = CheckpointCaller {
+                    handle: "agent@m-test".into(),
+                    roles: vec!["lead:P09".into()],
+                    machine: "m-test".into(),
+                    is_agent: true,
+                };
+                let err = scene
+                    .land_in_as(
+                        &scene.project,
+                        &LandCommand {
+                            paths: Some(vec![row_path.clone()]),
+                            message: "agent attempt".into(),
+                            ..LandCommand::default()
+                        },
+                        "att-own",
+                        agent_caller,
+                    )
+                    .expect_err("agent cannot perform person-only transition");
+                assert_eq!(err.code, "land-reverse-load-refused", "{err}");
+                assert!(
+                    err.detail.contains("transition-not-allowed"),
+                    "expected person-only transition refusal: {err}"
+                );
+                assert_eq!(scene.view().items["p-pausedaaaa"].status, "paused");
+
+                // 2. Person caller carried through load and settle imports paused -> todo even when the process
+                // environment holds an agent session / unminted state root (never re-resolved at settle).
+                std::env::set_var("CLAUDE_CODE_SESSION_ID", "sess-agent-env");
+                let empty_state = scene.root.join("empty-state");
+                fs::create_dir_all(&empty_state).unwrap();
+                fs::set_permissions(&empty_state, fs::Permissions::from_mode(0o700)).unwrap();
+                std::env::set_var("FGOS_STATE_ROOT", &empty_state);
+                let owner_caller = CheckpointCaller {
+                    handle: "owner@m-test".into(),
+                    roles: vec!["work:tsk-4f2a7q9zb3".into()],
+                    machine: "m-test".into(),
+                    is_agent: false,
+                };
+                let outcome = scene
+                    .land_in_as(
+                        &scene.project,
+                        &LandCommand {
+                            paths: Some(vec![row_path.clone()]),
+                            message: "owner hand edit".into(),
+                            ..LandCommand::default()
+                        },
+                        "att-own",
+                        owner_caller,
+                    )
+                    .expect("carried person caller must succeed at both load and settle");
+                assert!(outcome.checkpoint_warning.is_none(), "{outcome:?}");
+                assert_eq!(scene.view().items["p-pausedaaaa"].status, "todo");
+                let last_env = scene.events().last().unwrap().envelope().clone();
+                assert_eq!(last_env.writer.handle, "owner@m-test");
+                assert_eq!(last_env.writer.roles, vec!["work:tsk-4f2a7q9zb3".to_owned()]);
+                assert_eq!(last_env.writer.machine, "m-test");
+                assert_eq!(last_env.writer.kind.as_deref(), Some("person"));
+            },
+        );
+    }
+
+    #[test]
+    fn unresolvable_caller_and_unreadable_process_table_fail_closed_as_agent() {
+        run_in_child(
+            "integration::unresolvable_caller_and_unreadable_process_table_fail_closed_as_agent",
+            || {
+                let scene = RepoScene::new("unresolvable-caller");
+                let row_path = scene.add_row("p-pausedbbbb", "Paused row", "paused-row-2");
+                for status in ["todo", "paused"] {
+                    let call = DoorCall {
+                        sub: "set".into(),
+                        positional: vec!["p-pausedbbbb".into()],
+                        status: Some(status.into()),
+                        reason: None,
+                        lifts: None,
+                        layer_c: None,
+                        work_type: None,
+                        ceiling: None,
+                        goal_rank: None,
+                        reviewed: None,
+                        active: None,
+                        not_before: None,
+                        waiting_on: None,
+                        relations: Vec::new(),
+                        remove: false,
+                        base: None,
+                        key: None,
+                    };
+                    backlog_host::run_call(
+                        &scene.project,
+                        RepoScene::shipped,
+                        &call,
+                        &scene.caller(),
+                    )
+                    .unwrap();
+                }
+                fs::create_dir_all(scene.project.join("plans/demo")).unwrap();
+                fs::write(
+                    scene.project.join("plans/demo/plan.md"),
+                    "---\nstatus: draft\n---\n\n# Demo\n",
+                )
+                .unwrap();
+                publish_within(
+                    &scene.project,
+                    "plans/demo/plan.md",
+                    ROLE,
+                    "att-own",
+                    30_000,
+                )
+                .unwrap();
+
+                // When the state root has a minted machine id but IdentityCaller fails (no session key and
+                // unreadable pid), the unresolved fallback keeps the machine id and fails closed as agent.
+                for var in [
+                    "FGOS_SESSION_ID",
+                    "CLAUDE_CODE_SESSION_ID",
+                    "CODEX_THREAD_ID",
+                    "PI_SESSION_ID",
+                ] {
+                    std::env::remove_var(var);
+                }
+                let minted_id = fgos_identity::machine_info(&scene.state).unwrap().id;
+                let with_minted = resolve_checkpoint_caller_at(&scene.state, u32::MAX, "att-own");
+                assert!(with_minted.is_agent);
+                assert_eq!(with_minted.handle, "att-own");
+                assert_eq!(with_minted.machine, minted_id);
+
+                // Point FGOS_STATE_ROOT to an unminted directory so IdentityCaller cannot resolve the caller.
+                let unminted = scene.root.join("unminted-state");
+                fs::create_dir_all(&unminted).unwrap();
+                fs::set_permissions(&unminted, fs::Permissions::from_mode(0o700)).unwrap();
+                let resolved =
+                    resolve_checkpoint_caller_at(&unminted, std::process::id(), "att-own");
+                assert!(
+                    resolved.is_agent,
+                    "unresolvable caller must fail closed as agent"
+                );
+                assert_eq!(resolved.handle, "att-own");
+                assert_eq!(resolved.machine, "");
+
+                std::env::set_var("FGOS_STATE_ROOT", &unminted);
+                let paused_text = fs::read_to_string(scene.project.join(&row_path)).unwrap();
+                fs::write(
+                    scene.project.join(&row_path),
+                    paused_text.replace("status: paused", "status: in-flight"),
+                )
+                .unwrap();
+                let err = scene
+                    .land_in(
+                        &scene.project,
+                        &LandCommand {
+                            paths: Some(vec![row_path]),
+                            message: "unresolvable caller attempt".into(),
+                            ..LandCommand::default()
+                        },
+                        "att-own",
+                    )
+                    .expect_err("unresolvable caller must be treated as agent and refuse person-only transition");
+                assert_eq!(err.code, "land-reverse-load-refused", "{err}");
+                assert!(
+                    err.detail.contains("transition-not-allowed"),
+                    "expected person-only transition refusal: {err}"
+                );
+                assert_eq!(scene.view().items["p-pausedbbbb"].status, "paused");
+            },
+        );
+    }
+
+    #[test]
+    fn lead_role_caller_with_no_agent_ancestor_refuses_person_only_transition() {
+        run_reparented_in_child(
+            "integration::lead_role_caller_with_no_agent_ancestor_refuses_person_only_transition",
+            || {
+                assert_eq!(
+                    fgos_identity::resolve::agent_in_ancestry(
+                        fgos_identity::os_process_tree().as_ref(),
+                        Some(std::process::id()),
+                    ),
+                    None,
+                    "reparented child must have no agent CLI ancestor"
+                );
+
+                let scene = RepoScene::new("lead-role-no-agent");
+                let pid = std::process::id();
+                let head = fgos_identity::HeadRef {
+                    pid,
+                    start_time: fgos_process::facts::identity_of(fgos_process::ProcId(pid))
+                        .unwrap()
+                        .start_time,
+                };
+                let key = fgos_identity::WriterKey {
+                    source: "FGOS_SESSION_ID",
+                    value: "att-lead",
+                };
+                fgos_identity::directory::register_writer(
+                    &scene.state,
+                    None,
+                    &key,
+                    &head,
+                    &["lead:P09".to_owned()],
+                    false,
+                    None,
+                )
+                .unwrap();
+                std::env::set_var("FGOS_SESSION_ID", "att-lead");
+                std::env::remove_var("FGOS_HEAD_PERSONA");
+
+                let resolved = resolve_checkpoint_caller("att-lead");
+                assert!(
+                    resolved.is_agent,
+                    "resolved lead: role caller must be agent even with no agent ancestor: {resolved:?}"
+                );
+                assert_eq!(resolved.roles, vec!["lead:P09".to_owned()]);
+
+                let row_path = scene.add_row("p-pausedcccc", "Paused row", "paused-row-3");
+                for status in ["todo", "paused"] {
+                    let call = DoorCall {
+                        sub: "set".into(),
+                        positional: vec!["p-pausedcccc".into()],
+                        status: Some(status.into()),
+                        reason: None,
+                        lifts: None,
+                        layer_c: None,
+                        work_type: None,
+                        ceiling: None,
+                        goal_rank: None,
+                        reviewed: None,
+                        active: None,
+                        not_before: None,
+                        waiting_on: None,
+                        relations: Vec::new(),
+                        remove: false,
+                        base: None,
+                        key: None,
+                    };
+                    backlog_host::run_call(
+                        &scene.project,
+                        RepoScene::shipped,
+                        &call,
+                        &scene.caller(),
+                    )
+                    .unwrap();
+                }
+                fs::create_dir_all(scene.project.join("plans/demo")).unwrap();
+                fs::write(
+                    scene.project.join("plans/demo/plan.md"),
+                    "---\nstatus: draft\n---\n\n# Demo\n",
+                )
+                .unwrap();
+                publish_within(
+                    &scene.project,
+                    "plans/demo/plan.md",
+                    ROLE,
+                    "att-lead",
+                    30_000,
+                )
+                .unwrap();
+
+                let paused_text = fs::read_to_string(scene.project.join(&row_path)).unwrap();
+                fs::write(
+                    scene.project.join(&row_path),
+                    paused_text.replace("status: paused", "status: in-flight"),
+                )
+                .unwrap();
+                let err = scene
+                    .land_in(
+                        &scene.project,
+                        &LandCommand {
+                            paths: Some(vec![row_path]),
+                            message: "lead role hand edit".into(),
+                            ..LandCommand::default()
+                        },
+                        "att-lead",
+                    )
+                    .expect_err(
+                        "lead: role caller must be treated as agent and refuse paused -> in-flight",
+                    );
+                assert_eq!(err.code, "land-reverse-load-refused", "{err}");
+                assert!(
+                    err.detail.contains("transition-not-allowed"),
+                    "expected person-only transition refusal: {err}"
+                );
+                assert_eq!(scene.view().items["p-pausedcccc"].status, "paused");
+            },
+        );
+    }
+
+    #[test]
+    fn checkpoint_load_refuses_when_question_store_is_unreadable() {
+        run_in_child(
+            "integration::checkpoint_load_refuses_when_question_store_is_unreadable",
+            || {
+                let scene = RepoScene::new("bad-qstore");
+                let disc_path = "plans/discussions/ds-aaaaaaaaaa-q/DISCUSSION.md";
+                fs::create_dir_all(scene.project.join("plans/discussions/ds-aaaaaaaaaa-q"))
+                    .unwrap();
+                fs::write(
+                    scene.project.join(disc_path),
+                    "---\nid: ds-aaaaaaaaaa\ntitle: Q\nstatus: open\nsource: []\ncreated: 2026-12-10\n---\n\n# Q\n",
+                )
+                .unwrap();
+                git(&scene.project, &["add", disc_path]);
+                git(&scene.project, &["commit", "-qm", "add discussion"]);
+                git(&scene.project, &["push", "-q", "origin", "trunk"]);
+
+                // Seed the discussion in the work-item store, render it once, then create a both-sides change.
+                let log = StoreItemLog::open(&scene.project, "att-own").unwrap();
+                let caller = TestCaller("att-own");
+                let registry = super::backlog_door::CompiledRegistry {
+                    root: scene.project.clone(),
+                };
+                let pending = PendingFileStore::under(&scene.project);
+                let door = super::backlog_door::Door {
+                    log: &log,
+                    caller: &caller,
+                    registry: &registry,
+                    clock: &super::backlog_door::SystemClock,
+                    claims: &NoClaimsTest,
+                    pending: &pending,
+                };
+                door.set_artifact(
+                    "discussion:ds-aaaaaaaaaa",
+                    "open",
+                    None,
+                    None,
+                    &super::backlog_door::WriteOpts::default(),
+                )
+                .unwrap();
+                publish_within(&scene.project, disc_path, ROLE, "att-own", 30_000).unwrap();
+
+                // Both sides change `status`.
+                door.set_artifact(
+                    "discussion:ds-aaaaaaaaaa",
+                    "settled",
+                    None,
+                    None,
+                    &super::backlog_door::WriteOpts::default(),
+                )
+                .unwrap();
+                let current = fs::read_to_string(scene.project.join(disc_path)).unwrap();
+                fs::write(
+                    scene.project.join(disc_path),
+                    current.replace("status: open", "status: paused"),
+                )
+                .unwrap();
+
+                // Make the `project:questions` stream active log unreadable so reading ordinals fails.
+                let q_stream_dir = scene.project.join(".git/fgos/events/project:questions");
+                fs::create_dir_all(q_stream_dir.join("active.jsonl")).unwrap();
+
+                let err = publish_within(&scene.project, disc_path, ROLE, "att-own", 30_000)
+                    .expect_err(
+                        "corrupt question store must refuse instead of reading as 0 questions",
+                    );
+                assert_eq!(
+                    err.refusal.code, "land-question-store-unreadable",
+                    "{err:?}"
+                );
+            },
+        );
+    }
+
+    struct TestCaller(&'static str);
+    impl fgos_work_item::Caller for TestCaller {
+        fn caller(&self) -> Result<fgos_work_item::CallerInfo, fgos_work_item::Refusal> {
+            Ok(fgos_work_item::CallerInfo {
+                handle: self.0.to_owned(),
+                roles: Vec::new(),
+                machine: String::new(),
+                is_agent: true,
+            })
+        }
+    }
+
+    struct NoClaimsTest;
+    impl fgos_work_item::ClaimRef for NoClaimsTest {
+        fn create(
+            &self,
+            _: &str,
+            _: &str,
+            _: &str,
+            _: &str,
+        ) -> Result<fgos_work_item::ClaimHolder, fgos_work_item::Refusal> {
+            Err(fgos_work_item::Refusal::new("claims-unavailable"))
+        }
+        fn advance(
+            &self,
+            _: &str,
+            _: &str,
+            _: &str,
+        ) -> Result<fgos_work_item::ClaimHolder, fgos_work_item::Refusal> {
+            Err(fgos_work_item::Refusal::new("claims-unavailable"))
+        }
+        fn read_holder(
+            &self,
+            _: &str,
+        ) -> Result<Option<fgos_work_item::ClaimHolder>, fgos_work_item::Refusal> {
+            Ok(None)
+        }
+        fn delete(&self, _: &str, _: &str) -> Result<(), fgos_work_item::Refusal> {
+            Err(fgos_work_item::Refusal::new("claims-unavailable"))
+        }
+    }
 }

@@ -2876,6 +2876,7 @@ fn land_with_index_config(
     with_port.backlog_index = Some(BacklogPort {
         classify: &classify,
         index: &fixture_index,
+        checkpoint: None,
     });
     land(command, config, &with_port)
 }
@@ -3676,6 +3677,10 @@ fn branch_land_worktree_listing_failure_is_reported_without_failing_land() {
         branch_kept: None,
         widens_settled: Vec::new(),
         widens_dropped: Vec::new(),
+        files_settled: Vec::new(),
+        checkpoint_rendered: Vec::new(),
+        checkpoint_deferred: Vec::new(),
+        checkpoint_warning: None,
         slot_held_ms: 0,
         slot_wait_ms: 0,
         tail_ms: 0,
@@ -4090,6 +4095,10 @@ fn blank_outcome() -> LandOutcome {
         branch_kept: None,
         widens_settled: vec![],
         widens_dropped: vec![],
+        files_settled: vec![],
+        checkpoint_rendered: vec![],
+        checkpoint_deferred: vec![],
+        checkpoint_warning: None,
         slot_held_ms: 0,
         slot_wait_ms: 0,
         tail_ms: 0,
@@ -4167,6 +4176,7 @@ fn an_index_builder_refusal_reaches_the_land_refusal_with_its_items_and_row_flag
     with_port.backlog_index = Some(BacklogPort {
         classify: &classify,
         index: &refusing_index,
+        checkpoint: None,
     });
     let refusal = land(
         &paths(&[PLAN_PATH]),
@@ -4928,6 +4938,7 @@ fn a_land_whose_slotted_index_differs_from_the_gated_one_is_gated_again_on_the_f
     with_port.backlog_index = Some(BacklogPort {
         classify: &classify,
         index: &index,
+        checkpoint: None,
     });
     let out = land(
         &row_branch_command(),
@@ -5071,4 +5082,747 @@ fn a_gate_command_runs_without_the_session_variables_and_keeps_the_rest() {
         out.contains(&format!("home=[{}]", std::env::var("HOME").unwrap())),
         "{out}"
     );
+}
+
+// ---- the portfolio checkpoint ------------------------------------------------------------------------------------
+//
+// The land's side of the checkpoint: what it hands the port, what it commits from the answer, what it settles. The
+// reverse load, the render and the owner question are the composition root's, proven in
+// `apps/fgos/tests/session_write_publish.rs` over the real record.
+
+mod checkpoint {
+    use super::*;
+    use fgos_supervision::land::{
+        Checkpoint, CheckpointCaller, CheckpointFile, CheckpointPort, CheckpointRefusal,
+        CheckpointRequest, LandRefusal, RenderedBlob, Settlement,
+    };
+    use fgos_supervision::pending::PendingFile;
+    use std::cell::RefCell;
+
+    fn fixture_caller() -> CheckpointCaller {
+        CheckpointCaller {
+            handle: "fixture".into(),
+            roles: vec!["lead:P09".into()],
+            machine: "m1".into(),
+            is_agent: true,
+        }
+    }
+
+    type LoadFn<'a> = dyn Fn(&CheckpointRequest<'_>) -> Result<Checkpoint, CheckpointRefusal> + 'a;
+
+    /// What the stand-in checkpoint's settle saw: the caller, the pending files carried and the deferred writes.
+    type Settled = RefCell<Vec<(CheckpointCaller, Vec<PendingFile>, Vec<String>)>>;
+
+    type PendingFn<'a> = dyn Fn() -> Result<Vec<PendingFile>, CheckpointRefusal> + 'a;
+
+    fn land_settling(
+        f: &Fixture,
+        command: &LandCommand,
+        pending: &PendingFn<'_>,
+        load: &LoadFn<'_>,
+        settled: &Settled,
+        settle_error: Option<&str>,
+    ) -> Result<LandOutcome, LandRefusal> {
+        let next = || format!("ckpt-{}", f.ids.fetch_add(1, Ordering::Relaxed));
+        let mut with_port = ports(&f.env, &next, 30_000);
+        let caller = fixture_caller();
+        let close = |_: &[String]| Ok(Vec::new());
+        let settle = |s: &Settlement<'_>| {
+            settled.borrow_mut().push((
+                s.caller.clone(),
+                s.files.to_vec(),
+                s.after_publish.to_vec(),
+            ));
+            settle_error.map_or(Ok(()), |why| Err(why.to_owned()))
+        };
+        with_port.backlog_index = Some(BacklogPort {
+            classify: &classify,
+            index: &fixture_index,
+            checkpoint: Some(CheckpointPort {
+                caller: &caller,
+                pending,
+                load,
+                close_items: &close,
+                settle: &settle,
+            }),
+        });
+        land(command, &config(vec![gate("true")]), &with_port)
+    }
+
+    fn land_through(
+        f: &Fixture,
+        command: &LandCommand,
+        pending: &[PendingFile],
+        load: &LoadFn<'_>,
+    ) -> Result<LandOutcome, LandRefusal> {
+        let list = || Ok(pending.to_vec());
+        land_settling(f, command, &list, load, &RefCell::default(), None)
+    }
+
+    #[test]
+    fn the_land_settles_its_checkpoint_only_after_publishing_and_reports_a_failed_settle() {
+        let f = Fixture::new();
+        running_plan_with_items(&f);
+        let row = PendingFile {
+            path: "plans/backlog/p-eeeeeeeeee-new.md".into(),
+            bytes: item_text("p-eeeeeeeeee", "proposed").into_bytes(),
+        };
+        let load = |_: &CheckpointRequest<'_>| {
+            Ok(Checkpoint {
+                after_publish: vec!["write-1".into()],
+                ..Checkpoint::default()
+            })
+        };
+        let list = || Ok(vec![row.clone()]);
+        // A land the gate refuses has no outcome and settles nothing: no deferred store write is replayed.
+        let settled = Settled::default();
+        fs::write(f.main.join(PLAN_PATH), plan_with_sources("running", &CITED)).unwrap();
+        let next = || format!("ckpt-{}", f.ids.fetch_add(1, Ordering::Relaxed));
+        let mut with_port = ports(&f.env, &next, 30_000);
+        let caller = fixture_caller();
+        let close = |_: &[String]| Ok(Vec::new());
+        let settle = |s: &Settlement<'_>| {
+            settled.borrow_mut().push((
+                s.caller.clone(),
+                s.files.to_vec(),
+                s.after_publish.to_vec(),
+            ));
+            Ok(())
+        };
+        with_port.backlog_index = Some(BacklogPort {
+            classify: &classify,
+            index: &fixture_index,
+            checkpoint: Some(CheckpointPort {
+                caller: &caller,
+                pending: &list,
+                load: &load,
+                close_items: &close,
+                settle: &settle,
+            }),
+        });
+        land(
+            &lead_paths(&[PLAN_PATH]),
+            &config(vec![gate("false")]),
+            &with_port,
+        )
+        .unwrap_err();
+        assert!(
+            settled.borrow().is_empty(),
+            "a refused land settles nothing"
+        );
+
+        // A published land settles once while still holding the merge slot; a failing settle is its warning.
+        let settled = Settled::default();
+        let slot_held_in_settle = RefCell::new(false);
+        let trunk_ref = fgos_git::RefName::parse("refs/heads/trunk").unwrap();
+        let settle_checking_slot = |s: &Settlement<'_>| {
+            let busy = f
+                .env
+                .driver
+                .acquire_merge_slot(&f.env.repo, &trunk_ref, 0)
+                .is_err();
+            *slot_held_in_settle.borrow_mut() = busy;
+            settled.borrow_mut().push((
+                s.caller.clone(),
+                s.files.to_vec(),
+                s.after_publish.to_vec(),
+            ));
+            Err("render record not written".to_owned())
+        };
+        let next = || format!("ckpt-{}", f.ids.fetch_add(1, Ordering::Relaxed));
+        let mut slot_port = ports(&f.env, &next, 30_000);
+        slot_port.backlog_index = Some(BacklogPort {
+            classify: &classify,
+            index: &fixture_index,
+            checkpoint: Some(CheckpointPort {
+                caller: &caller,
+                pending: &list,
+                load: &load,
+                close_items: &close,
+                settle: &settle_checking_slot,
+            }),
+        });
+        let out = land(
+            &lead_paths(&[PLAN_PATH]),
+            &config(vec![gate("true")]),
+            &slot_port,
+        )
+        .unwrap();
+        assert!(
+            *slot_held_in_settle.borrow(),
+            "paths land must settle before releasing the merge slot"
+        );
+        assert_eq!(
+            settled.borrow().as_slice(),
+            [(
+                fixture_caller(),
+                vec![row.clone()],
+                vec!["write-1".to_owned()]
+            )]
+        );
+        assert_eq!(
+            out.checkpoint_warning.as_deref(),
+            Some("render record not written")
+        );
+
+        // A branch land settles once while still holding the merge slot, and releases it after.
+        f.topic("topic-slot", &[("note.txt", "hi\n")]);
+        let branch_settled = Settled::default();
+        let branch_slot_held = RefCell::new(false);
+        let branch_settle = |s: &Settlement<'_>| {
+            let busy = f
+                .env
+                .driver
+                .acquire_merge_slot(&f.env.repo, &trunk_ref, 0)
+                .is_err();
+            *branch_slot_held.borrow_mut() = busy;
+            branch_settled.borrow_mut().push((
+                s.caller.clone(),
+                s.files.to_vec(),
+                s.after_publish.to_vec(),
+            ));
+            Ok(())
+        };
+        let next = || format!("ckpt-{}", f.ids.fetch_add(1, Ordering::Relaxed));
+        let mut branch_port = ports(&f.env, &next, 30_000);
+        branch_port.backlog_index = Some(BacklogPort {
+            classify: &classify,
+            index: &fixture_index,
+            checkpoint: Some(CheckpointPort {
+                caller: &caller,
+                pending: &list,
+                load: &load,
+                close_items: &close,
+                settle: &branch_settle,
+            }),
+        });
+        land(
+            &branch("topic-slot"),
+            &config(vec![gate("true")]),
+            &branch_port,
+        )
+        .unwrap();
+        assert!(
+            *branch_slot_held.borrow(),
+            "branch land must settle before releasing the merge slot"
+        );
+        assert_eq!(branch_settled.borrow().len(), 1, "branch land settled once");
+        let after = f
+            .env
+            .driver
+            .acquire_merge_slot(&f.env.repo, &trunk_ref, 0)
+            .expect("branch land releases merge slot once settle finishes");
+        drop(after);
+    }
+
+    #[test]
+    fn a_pending_row_is_counted_by_the_index_in_the_land_that_carries_it() {
+        let f = Fixture::new();
+        running_plan_with_items(&f);
+        let row = PendingFile {
+            path: "plans/backlog/p-ffffffffff-new.md".into(),
+            bytes: item_text("p-ffffffffff", "proposed").into_bytes(),
+        };
+        fs::write(f.main.join(PLAN_PATH), plan_with_sources("running", &CITED)).unwrap();
+        let nothing = |_: &CheckpointRequest<'_>| Ok(Checkpoint::default());
+        land_through(
+            &f,
+            &lead_paths(&[PLAN_PATH]),
+            std::slice::from_ref(&row),
+            &nothing,
+        )
+        .unwrap();
+        assert!(
+            committed(&f, INDEX).contains("p-ffffffffff-new.md"),
+            "the generator saw the carried row: {}",
+            committed(&f, INDEX)
+        );
+    }
+
+    #[test]
+    fn a_pending_row_the_checkpoint_renders_is_committed_rendered_never_as_its_raw_bytes() {
+        let f = Fixture::new();
+        running_plan_with_items(&f);
+        let row = PendingFile {
+            path: "plans/backlog/p-gggggggggg-new.md".into(),
+            bytes: item_text("p-gggggggggg", "proposed").into_bytes(),
+        };
+        let current = item_text("p-gggggggggg", "in-flight");
+        fs::write(f.main.join(PLAN_PATH), plan_with_sources("running", &CITED)).unwrap();
+        let load = |_: &CheckpointRequest<'_>| {
+            Ok(Checkpoint {
+                files: vec![CheckpointFile {
+                    path: row.path.clone(),
+                    bytes: Some(current.clone().into_bytes()),
+                }],
+                ..Checkpoint::default()
+            })
+        };
+        land_through(
+            &f,
+            &lead_paths(&[PLAN_PATH]),
+            std::slice::from_ref(&row),
+            &load,
+        )
+        .unwrap();
+        assert_eq!(committed(&f, &row.path), current.trim_end());
+    }
+
+    fn blob(target: &str, path: &str, text: &str) -> RenderedBlob {
+        RenderedBlob {
+            target: target.into(),
+            path: path.into(),
+            sha: "0".repeat(40),
+            text: text.into(),
+            version: "v1".into(),
+            position: 3,
+        }
+    }
+
+    fn committed(f: &Fixture, path: &str) -> String {
+        git(&f.main, &["show", &format!("HEAD:{path}")])
+    }
+
+    #[test]
+    fn land_commits_checkpoint_answer_and_passes_the_writer() {
+        let f = Fixture::new();
+        running_plan_with_items(&f);
+        let edited = item_text(ID_A, "proposed");
+        fs::write(f.main.join(ITEM_A), &edited).unwrap();
+        let seen: RefCell<Vec<(Vec<String>, CheckpointCaller, String)>> = RefCell::default();
+        let load = |req: &CheckpointRequest<'_>| {
+            let text = fs::read_to_string(req.root.join(ITEM_A)).unwrap();
+            seen.borrow_mut()
+                .push((req.committing.to_vec(), req.caller.clone(), text.clone()));
+            let rendered = text.replace("priority: P2\n", "priority: P2\nrendered: yes\n");
+            Ok(Checkpoint {
+                files: vec![CheckpointFile {
+                    path: ITEM_A.into(),
+                    bytes: Some(rendered.clone().into_bytes()),
+                }],
+                rendered: vec![blob(ID_A, ITEM_A, &rendered)],
+                after_publish: Vec::new(),
+            })
+        };
+        let out = land_through(&f, &paths(&[ITEM_A]), &[], &load).unwrap();
+        let seen = seen.borrow();
+        let (committing, caller, text) = &seen[0];
+        assert!(committing.contains(&ITEM_A.to_owned()), "{committing:?}");
+        assert_eq!(
+            caller,
+            &fixture_caller(),
+            "the resolved caller is passed through"
+        );
+        assert_eq!(text, &edited, "the checkpoint reads the edit as landed");
+        assert!(committed(&f, ITEM_A).contains("rendered: yes"));
+        assert!(committed(&f, ITEM_A).contains("status: proposed"));
+        assert_eq!(out.checkpoint_rendered.len(), 1);
+        assert_eq!(out.checkpoint_rendered[0].target, ID_A);
+        assert!(out.files_settled.is_empty());
+    }
+
+    #[test]
+    fn land_refused_by_checkpoint_leaves_tips_and_files() {
+        let f = Fixture::new();
+        running_plan_with_items(&f);
+        let edited = item_text(ID_A, "not-a-status");
+        fs::write(f.main.join(ITEM_A), &edited).unwrap();
+        let (tip, index) = (
+            f.remote_tip(),
+            fs::read_to_string(f.main.join(INDEX)).unwrap(),
+        );
+        let load = |_: &CheckpointRequest<'_>| {
+            Err(CheckpointRefusal {
+                code: "land-reverse-load-refused".into(),
+                detail: format!("{ITEM_A}: status: status-transition-refused"),
+            })
+        };
+        let refusal = land_through(&f, &paths(&[ITEM_A]), &[], &load).unwrap_err();
+        assert_eq!(refusal.code, "land-reverse-load-refused", "{refusal}");
+        assert!(refusal.detail.contains("status-transition-refused"));
+        assert_eq!((f.remote_tip(), f.local_tip()), (tip.clone(), tip));
+        // The caller's edit stays as it was; the door's own index write is put back.
+        assert_eq!(fs::read_to_string(f.main.join(ITEM_A)).unwrap(), edited);
+        assert_eq!(fs::read_to_string(f.main.join(INDEX)).unwrap(), index);
+    }
+
+    #[test]
+    fn land_commits_the_checkpoint_render_over_a_hand_edit() {
+        let f = Fixture::new();
+        running_plan_with_items(&f);
+        fs::write(f.main.join(ITEM_A), item_text(ID_A, "proposed")).unwrap();
+        let asked = RefCell::new(0u32);
+        // The store's value wins: the checkpoint asks once and answers the file re-rendered to the store's.
+        let load = |_: &CheckpointRequest<'_>| {
+            *asked.borrow_mut() += 1;
+            let store = item_text(ID_A, "in-flight").replace("priority: P2\n", "priority: P1\n");
+            Ok(Checkpoint {
+                files: vec![CheckpointFile {
+                    path: ITEM_A.into(),
+                    bytes: Some(store.clone().into_bytes()),
+                }],
+                rendered: vec![blob(ID_A, ITEM_A, &store)],
+                after_publish: Vec::new(),
+            })
+        };
+        land_through(&f, &paths(&[ITEM_A]), &[], &load).unwrap();
+        assert_eq!(*asked.borrow(), 1);
+        assert_eq!(
+            committed(&f, ITEM_A),
+            item_text(ID_A, "in-flight")
+                .replace("priority: P2\n", "priority: P1\n")
+                .trim_end()
+        );
+    }
+
+    #[test]
+    fn checkpoint_renders_changed_items() {
+        let f = Fixture::new();
+        running_plan_with_items(&f);
+        // The land names only the plan; the item changed in the store is not a path the caller named.
+        fs::write(
+            f.main.join(PLAN_PATH),
+            plan_with_sources("running", &["p-bbbbbbbbbb"]),
+        )
+        .unwrap();
+        let rendered = item_text(ID_B, "in-flight");
+        let load = |req: &CheckpointRequest<'_>| {
+            assert!(req.committing.contains(&PLAN_PATH.to_owned()));
+            Ok(Checkpoint {
+                files: vec![CheckpointFile {
+                    path: ITEM_B.into(),
+                    bytes: Some(rendered.clone().into_bytes()),
+                }],
+                rendered: vec![blob(ID_B, ITEM_B, &rendered)],
+                after_publish: Vec::new(),
+            })
+        };
+        land_through(&f, &lead_paths(&[PLAN_PATH]), &[], &load).unwrap();
+        assert_eq!(committed(&f, ITEM_B), rendered.trim_end());
+        let changed = git(&f.main, &["show", "--name-only", "--format=", "HEAD"]);
+        assert!(changed.lines().any(|l| l == ITEM_B), "{changed}");
+        assert!(!changed.lines().any(|l| l == ITEM_A), "{changed}");
+    }
+
+    #[test]
+    fn checkpoint_renders_artifact_facts() {
+        let f = Fixture::new();
+        running_plan_with_items(&f);
+        fs::write(f.main.join(PLAN_PATH), plan_with_sources("running", &CITED)).unwrap();
+        // A plan whose status the store holds as `ready` lands with it in its frontmatter and its phase table.
+        let ready = format!(
+            "{}\n| 01 | one | ready |\n",
+            plan_with_sources("ready", &CITED)
+        );
+        let load = |_: &CheckpointRequest<'_>| {
+            Ok(Checkpoint {
+                files: vec![CheckpointFile {
+                    path: PLAN_PATH.into(),
+                    bytes: Some(ready.clone().into_bytes()),
+                }],
+                rendered: vec![blob("plan:260101-0000-demo", PLAN_PATH, &ready)],
+                after_publish: Vec::new(),
+            })
+        };
+        let out = land_through(&f, &paths(&[PLAN_PATH]), &[], &load).unwrap();
+        let text = committed(&f, PLAN_PATH);
+        assert!(text.contains("status: ready"), "{text}");
+        assert!(text.contains("| 01 | one | ready |"), "{text}");
+        assert_eq!(out.checkpoint_rendered[0].target, "plan:260101-0000-demo");
+    }
+
+    #[test]
+    fn pending_row_rides_next_portfolio_land() {
+        let f = Fixture::new();
+        running_plan_with_items(&f);
+        let row = PendingFile {
+            path: "plans/backlog/p-dddddddddd-new.md".into(),
+            bytes: item_text("p-dddddddddd", "proposed").into_bytes(),
+        };
+        let nothing = |_: &CheckpointRequest<'_>| Ok(Checkpoint::default());
+
+        // A land that touches no portfolio file leaves the row waiting.
+        fs::write(f.main.join("code.txt"), "x\n").unwrap();
+        let out = land_through(
+            &f,
+            &paths(&["code.txt"]),
+            std::slice::from_ref(&row),
+            &nothing,
+        )
+        .unwrap();
+        assert!(out.files_settled.is_empty());
+        assert_eq!(git(&f.main, &["ls-files", &row.path]).trim(), "");
+
+        // A refused land carries nothing and settles nothing.
+        fs::write(f.main.join(PLAN_PATH), plan_with_sources("running", &CITED)).unwrap();
+        let tip = f.remote_tip();
+        let refuse = |_: &CheckpointRequest<'_>| {
+            Err(CheckpointRefusal {
+                code: "land-reverse-load-refused".into(),
+                detail: "no".into(),
+            })
+        };
+        land_through(
+            &f,
+            &lead_paths(&[PLAN_PATH]),
+            std::slice::from_ref(&row),
+            &refuse,
+        )
+        .unwrap_err();
+        assert_eq!(f.remote_tip(), tip);
+        assert!(
+            !f.main.join(&row.path).exists(),
+            "a refused land leaves no row file"
+        );
+
+        // The next land that touches the portfolio carries it, and the outcome names exactly what it carried.
+        let seen = RefCell::new(Vec::new());
+        let load = |req: &CheckpointRequest<'_>| {
+            seen.borrow_mut()
+                .push((req.pending.to_vec(), req.committing.to_vec()));
+            Ok(Checkpoint::default())
+        };
+        let out = land_through(
+            &f,
+            &lead_paths(&[PLAN_PATH]),
+            std::slice::from_ref(&row),
+            &load,
+        )
+        .unwrap();
+        assert_eq!(out.files_settled, vec![row.clone()]);
+        assert_eq!(seen.borrow()[0].0, vec![row.clone()]);
+        assert!(seen.borrow()[0].1.contains(&row.path));
+        assert_eq!(
+            committed(&f, &row.path).as_bytes(),
+            row.bytes.trim_ascii_end()
+        );
+    }
+
+    #[test]
+    fn a_branch_land_never_commits_a_stale_outside_slot_render_or_raw_pending_row() {
+        let f = Fixture::new();
+        running_plan_with_items(&f);
+        // `trunk` already holds v2 of ITEM_A (from land B).
+        let v1 = item_text(ID_A, "proposed");
+        let v2 = item_text(ID_A, "parked");
+        fs::write(f.main.join(ITEM_A), &v2).unwrap();
+        let nothing = |_: &CheckpointRequest<'_>| Ok(Checkpoint::default());
+        land_through(&f, &paths(&[ITEM_A]), &[], &nothing).unwrap();
+        assert_eq!(committed(&f, ITEM_A), v2.trim_end());
+
+        // Branch A edits a plan file (portfolio-touching branch land).
+        f.topic(
+            "topic-stale",
+            &[(PLAN_PATH, &plan_with_sources("draft", &CITED))],
+        );
+        let pending_row = PendingFile {
+            path: "plans/backlog/p-9999999999-stale.md".into(),
+            bytes: item_text("p-9999999999", "proposed").into_bytes(),
+        };
+        // Call 1 (outside slot): returns v1 for ITEM_A and sees `pending_row`.
+        // Call 2 (under slot, after land B settled): pending is empty and checkpoint skips ITEM_A
+        // (simulating `unchanged && !pending_row`). Neither v1 nor raw `pending_row` may reach trunk.
+        let calls = RefCell::new(0u32);
+        let pending = || {
+            if *calls.borrow() == 0 {
+                Ok(vec![pending_row.clone()])
+            } else {
+                Ok(Vec::new())
+            }
+        };
+        let load = |_: &CheckpointRequest<'_>| {
+            let mut n = calls.borrow_mut();
+            *n += 1;
+            if *n == 1 {
+                Ok(Checkpoint {
+                    files: vec![CheckpointFile {
+                        path: ITEM_A.into(),
+                        bytes: Some(v1.clone().into_bytes()),
+                    }],
+                    rendered: vec![blob(ID_A, ITEM_A, &v1)],
+                    after_publish: Vec::new(),
+                })
+            } else {
+                Ok(Checkpoint::default())
+            }
+        };
+        land_settling(
+            &f,
+            &branch("topic-stale"),
+            &pending,
+            &load,
+            &Settled::default(),
+            None,
+        )
+        .unwrap();
+        assert_eq!(
+            committed(&f, ITEM_A),
+            v2.trim_end(),
+            "stale outside-slot render must not revert target tip"
+        );
+        assert_eq!(
+            git(&f.main, &["ls-files", &pending_row.path]).trim(),
+            "",
+            "stale outside-slot raw pending row must not reach trunk"
+        );
+    }
+
+    #[test]
+    fn land_refuses_when_pending_or_base_blob_read_fails() {
+        let f = Fixture::new();
+        running_plan_with_items(&f);
+        fs::write(f.main.join(PLAN_PATH), plan_with_sources("running", &CITED)).unwrap();
+        let pending_err = || {
+            Err(CheckpointRefusal {
+                code: "pending-file-unreadable".into(),
+                detail: "permission denied".into(),
+            })
+        };
+        let load = |_: &CheckpointRequest<'_>| Ok(Checkpoint::default());
+        let refused = land_settling(
+            &f,
+            &lead_paths(&[PLAN_PATH]),
+            &pending_err,
+            &load,
+            &Settled::default(),
+            None,
+        )
+        .unwrap_err();
+        assert_eq!(refused.code, "pending-file-unreadable", "{refused}");
+        assert!(refused.detail.contains("permission denied"), "{refused}");
+
+        // `base` reading a non-UTF-8 portfolio blob at the target tip refuses instead of returning None.
+        let non_utf8_path = "plans/demo/notes.md";
+        fs::create_dir_all(f.main.join("plans/demo")).unwrap();
+        fs::write(
+            f.main.join(non_utf8_path),
+            b"---\nstatus: draft\n---\n\xff\xfe\n",
+        )
+        .unwrap();
+        git(&f.main, &["add", non_utf8_path]);
+        git(&f.main, &["commit", "-qm", "non-utf8 tip blob"]);
+        git(&f.main, &["push", "-q", "origin", "trunk"]);
+        fs::write(f.main.join(PLAN_PATH), plan_with_sources("running", &CITED)).unwrap();
+        let load_reads_base = |req: &CheckpointRequest<'_>| {
+            (req.base)(non_utf8_path)?;
+            Ok(Checkpoint::default())
+        };
+        let refused =
+            land_through(&f, &lead_paths(&[PLAN_PATH]), &[], &load_reads_base).unwrap_err();
+        assert_eq!(refused.code, "invalid-field", "{refused}");
+        assert!(refused.detail.contains("not UTF-8"), "{refused}");
+
+        // `base` reading a listed blob under `plans/` whose object is missing refuses as corruption, not absent.
+        let missing_path = "plans/demo/missing.md";
+        fs::write(f.main.join(missing_path), "missing\n").unwrap();
+        git(&f.main, &["add", missing_path]);
+        git(&f.main, &["commit", "-qm", "missing blob"]);
+        git(&f.main, &["push", "-q", "origin", "trunk"]);
+        let missing_oid = git(&f.main, &["rev-parse", &format!("HEAD:{missing_path}")]);
+        fs::remove_file(
+            f.main
+                .join(".git/objects")
+                .join(&missing_oid[..2])
+                .join(&missing_oid[2..]),
+        )
+        .unwrap();
+        fs::write(f.main.join(PLAN_PATH), plan_with_sources("running", &CITED)).unwrap();
+        let load_reads_missing = |req: &CheckpointRequest<'_>| {
+            (req.base)(missing_path)?;
+            Ok(Checkpoint::default())
+        };
+        let refused =
+            land_through(&f, &lead_paths(&[PLAN_PATH]), &[], &load_reads_missing).unwrap_err();
+        assert_eq!(refused.code, "land-object-unreadable", "{refused}");
+        assert!(
+            refused.detail.contains("missing from object store"),
+            "{refused}"
+        );
+
+        // An unrelated non-UTF-8 tree entry path elsewhere under `plans/` is skipped, so landing a valid
+        // portfolio path succeeds instead of stopping every land.
+        let f2 = Fixture::new();
+        running_plan_with_items(&f2);
+        let blob_oid = git(&f2.main, &["rev-parse", &format!("HEAD:{PLAN_PATH}")]);
+        let mut plans_tree_in = Command::new("git")
+            .arg("-C")
+            .arg(&f2.main)
+            .args(["ls-tree", "-z", "HEAD:plans"])
+            .output()
+            .unwrap()
+            .stdout;
+        plans_tree_in.extend_from_slice(format!("100644 blob {blob_oid}\t").as_bytes());
+        plans_tree_in.extend_from_slice(b"bad\xff.md\0");
+        let mut mktree = Command::new("git")
+            .arg("-C")
+            .arg(&f2.main)
+            .args(["mktree", "-z"])
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        use std::io::Write as _;
+        mktree
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(&plans_tree_in)
+            .unwrap();
+        let plans_tree = String::from_utf8(mktree.wait_with_output().unwrap().stdout)
+            .unwrap()
+            .trim()
+            .to_owned();
+        let root_ls = Command::new("git")
+            .arg("-C")
+            .arg(&f2.main)
+            .args(["ls-tree", "-z", "HEAD"])
+            .output()
+            .unwrap()
+            .stdout;
+        let old_plans_oid = git(&f2.main, &["rev-parse", "HEAD:plans"]);
+        let root_tree_in = String::from_utf8(root_ls)
+            .unwrap()
+            .replace(&old_plans_oid, &plans_tree);
+        let mut root_mktree = Command::new("git")
+            .arg("-C")
+            .arg(&f2.main)
+            .args(["mktree", "-z"])
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        root_mktree
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(root_tree_in.as_bytes())
+            .unwrap();
+        let root_tree = String::from_utf8(root_mktree.wait_with_output().unwrap().stdout)
+            .unwrap()
+            .trim()
+            .to_owned();
+        let commit = git(
+            &f2.main,
+            &["commit-tree", &root_tree, "-p", "HEAD", "-m", "bad path"],
+        );
+        git(&f2.main, &["update-ref", "refs/heads/trunk", &commit]);
+        git(&f2.main, &["reset", "--hard", "-q", "HEAD"]);
+        git(&f2.main, &["push", "-qf", "origin", "trunk"]);
+        f2.topic(
+            "topic-non-utf8",
+            &[(
+                PLAN_PATH,
+                &format!("{}\nextra line\n", plan_with_sources("running", &CITED)),
+            )],
+        );
+        let load_reads_plan = |req: &CheckpointRequest<'_>| {
+            assert!(
+                (req.base)(PLAN_PATH)?.is_some(),
+                "looked-up valid UTF-8 path must still be read"
+            );
+            Ok(Checkpoint::default())
+        };
+        land_through(&f2, &branch("topic-non-utf8"), &[], &load_reads_plan)
+            .expect("unrelated non-UTF-8 entry under plans/ must be skipped, not stop the land");
+    }
 }

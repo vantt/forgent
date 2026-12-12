@@ -1278,6 +1278,21 @@ impl GitDriver {
         filesystem: &F,
         wait_ms: u64,
     ) -> Result<Receipt> {
+        self.publish_land_with_settle(repo, session, evidence, filesystem, wait_ms, |_| {})
+    }
+
+    /// [`Self::publish_land`], running `settle` after publication succeeds and `main-checkout` /
+    /// `worktree-admin` are dropped, while `session.slot` still holds the destination's merge slot,
+    /// before releasing the slot. A refused or replayed call does not invoke `settle`.
+    pub fn publish_land_with_settle<F: wal::FileSystem>(
+        &self,
+        repo: &RepoHandle,
+        session: &mut LandSession,
+        evidence: &LandEvidence,
+        filesystem: &F,
+        wait_ms: u64,
+        settle: impl FnOnce(&Receipt),
+    ) -> Result<Receipt> {
         if let Some(receipt) = &session.receipt {
             replay_land_receipt(receipt)?;
             return Ok(receipt.clone());
@@ -1506,6 +1521,7 @@ impl GitDriver {
         let receipt = land_receipt(&terminal, repo)?;
         drop(scope);
         session.receipt = Some(receipt.clone());
+        settle(&receipt);
         session.slot = LockScope::seeded(vec![]).map_err(failure)?;
         Ok(receipt)
     }

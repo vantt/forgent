@@ -5,8 +5,23 @@
 #![cfg(target_os = "linux")]
 
 #[allow(dead_code)]
+#[path = "../src/wiring/authority_model_dir.rs"]
+mod authority_model_dir;
+#[allow(dead_code)]
 #[path = "../src/wiring/backlog_door.rs"]
 mod backlog_door;
+#[allow(dead_code)]
+#[path = "../src/wiring/backlog_host.rs"]
+mod backlog_host;
+#[allow(dead_code)]
+#[path = "../src/wiring/event_store_clone.rs"]
+mod event_store_clone;
+#[allow(dead_code)]
+#[path = "../src/wiring/identity_log.rs"]
+mod identity_log;
+#[allow(dead_code)]
+#[path = "../src/wiring/portfolio.rs"]
+mod portfolio;
 
 use backlog_door::{CompiledRegistry, Door, NewRow, SetItem, SystemClock, WriteOpts};
 use fgos_supervision::pending::PendingFileStore;
@@ -896,4 +911,173 @@ fn a_released_claim_frees_the_ref_for_another_holder() {
 #[test]
 fn the_clock_gives_a_utc_timestamp() {
     assert!(SystemClock.now().ends_with('Z'));
+}
+
+#[test]
+fn show_reports_unrendered_sha_for_a_foreign_push_with_an_empty_ledger_and_imports_nothing() {
+    const CHILD: &str = "FGOS_TEST_BACKLOG_SHOW_UNRENDERED";
+    if std::env::var_os(CHILD).is_none() {
+        let output = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "show_reports_unrendered_sha_for_a_foreign_push_with_an_empty_ledger_and_imports_nothing",
+                "--nocapture",
+            ])
+            .env(CHILD, "1")
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        return;
+    }
+
+    use fgos_work_item::ItemLog;
+    use std::os::unix::fs::PermissionsExt;
+
+    let scene = Scene::new("show-unrendered");
+    let state = scene.base.join("state");
+    let home = scene.base.join("home");
+    fs::create_dir_all(&state).unwrap();
+    fs::create_dir_all(&home).unwrap();
+    fs::set_permissions(&state, fs::Permissions::from_mode(0o700)).unwrap();
+    fgos_identity::machine::mint_here(&state).unwrap();
+    std::env::set_var("FGOS_STATE_ROOT", &state);
+    std::env::set_var("HOME", &home);
+    git(&scene.project, &["config", "fgos.machineid", "m1"]);
+    fs::set_permissions(
+        scene.project.join(".git"),
+        fs::Permissions::from_mode(0o700),
+    )
+    .unwrap();
+    let locks = scene.project.join(".git/fgos/events/locks");
+    fs::create_dir_all(&locks).unwrap();
+    for dir in [".git/fgos", ".git/fgos/events", ".git/fgos/events/locks"] {
+        fs::set_permissions(scene.project.join(dir), fs::Permissions::from_mode(0o700)).unwrap();
+    }
+
+    let caller = portfolio::AddCaller {
+        persona: "lead".into(),
+        handle: "sam".into(),
+        writer: "m1/sam".into(),
+        machine: "m1".into(),
+        is_agent: false,
+    };
+    let shipped = || Ok(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."));
+    let new_row = portfolio::NewBacklogRow {
+        id: "p-aaaaaaaaaa".into(),
+        title: "A row".into(),
+        priority: "P2".into(),
+        area: "supervision".into(),
+        path: "plans/backlog/p-aaaaaaaaaa-a-row.md".into(),
+        prose: "# Why\n\nbecause\n\n# Done when\n\ndone\n\n# Notes\n\nnone\n".into(),
+    };
+    backlog_host::record_row(&scene.project, shipped, &new_row, &caller).unwrap();
+
+    // Render as another clone would have landed it, with an empty ledger on this machine.
+    let log = backlog_host::StoreItemLog::open(&scene.project, "reader").unwrap();
+    let view = fgos_work_item::model::view::View::fold_converging(log.read_since(0).unwrap());
+    let rendered =
+        fgos_work_item::render::render_item_over(&view, "p-aaaaaaaaaa", &new_row.prose).unwrap();
+    let item_path = scene.project.join(&new_row.path);
+    fs::create_dir_all(item_path.parent().unwrap()).unwrap();
+    fs::write(&item_path, &rendered.text).unwrap();
+    assert!(!scene.project.join(".fgos/cache/work-render.json").exists());
+
+    let show_call = portfolio::DoorCall {
+        sub: "show".into(),
+        positional: vec!["p-aaaaaaaaaa".into()],
+        status: None,
+        reason: None,
+        lifts: None,
+        layer_c: None,
+        work_type: None,
+        ceiling: None,
+        goal_rank: None,
+        reviewed: None,
+        active: None,
+        not_before: None,
+        waiting_on: None,
+        relations: Vec::new(),
+        remove: false,
+        base: None,
+        key: None,
+    };
+    let clean = backlog_host::run_call(&scene.project, shipped, &show_call, &caller).unwrap();
+    assert!(clean.get("unrenderedSha").is_none(), "{clean}");
+
+    // A foreign push edits the file on disk; this clone still has an empty ledger.
+    let foreign = rendered.text.replace("title: A row", "title: Foreign push");
+    fs::write(&item_path, &foreign).unwrap();
+    let expected_sha = fgos_work_item::render::blob_sha(&foreign);
+    let shown = backlog_host::run_call(&scene.project, shipped, &show_call, &caller).unwrap();
+    assert_eq!(shown["unrenderedSha"], expected_sha, "{shown}");
+    assert_eq!(shown["unrenderedPath"], new_row.path, "{shown}");
+    assert_eq!(shown["title"], "A row", "show must import nothing: {shown}");
+    assert_eq!(
+        log.read_since(0).unwrap().len(),
+        1,
+        "no import event recorded by show"
+    );
+}
+
+#[test]
+fn show_reports_corrupt_render_ledger_without_overwriting_it() {
+    let scene = Scene::new("show-corrupt-ledger");
+    let log = MemoryLog::default();
+    let pending = PendingFileStore::under(&scene.project);
+    let caller = who("m1", false);
+    let claims = MemoryClaims::default();
+    let door = Door {
+        log: &log,
+        caller: &caller,
+        registry: &scene.registry,
+        clock: &SystemClock,
+        claims: &claims,
+        pending: &pending,
+    };
+    door.add(
+        &NewRow {
+            id: "p-bbbbbbbbbb".into(),
+            title: "Row".into(),
+            priority: "P2".into(),
+            area: "supervision".into(),
+            domain: "coding".into(),
+            work_type: "task".into(),
+            path: "plans/backlog/p-bbbbbbbbbb-row.md".into(),
+            prose: "# Why\n\nbecause\n".into(),
+        },
+        &WriteOpts::default(),
+    )
+    .unwrap();
+    let ledger_path = scene.project.join(".fgos/cache/work-render.json");
+    fs::create_dir_all(ledger_path.parent().unwrap()).unwrap();
+    fs::write(&ledger_path, b"{not valid json").unwrap();
+
+    let mut out = door.show("p-bbbbbbbbbb").unwrap();
+    let view = door.view().unwrap();
+    backlog_host::note_unrendered(&scene.project, "p-bbbbbbbbbb", Some(&view), &mut out);
+    assert!(
+        out["renderLedgerWarning"]
+            .as_str()
+            .is_some_and(|w| w.contains("corrupt render ledger")),
+        "corrupt ledger must be reported: {out}"
+    );
+    let err = backlog_host::RenderLedger::record(
+        &scene.project,
+        &[fgos_supervision::land::RenderedBlob {
+            target: "p-bbbbbbbbbb".into(),
+            path: "plans/backlog/p-bbbbbbbbbb-row.md".into(),
+            sha: "0".repeat(40),
+            text: "x".into(),
+            version: "v1".into(),
+            position: 1,
+        }],
+    )
+    .unwrap_err();
+    assert!(err.contains("corrupt render ledger"), "{err}");
+    assert_eq!(fs::read_to_string(&ledger_path).unwrap(), "{not valid json");
 }
