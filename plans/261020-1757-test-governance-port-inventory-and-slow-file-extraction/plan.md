@@ -2,8 +2,7 @@
 contract: plan-v1
 title: "Test governance: one owning proof per behaviour and a faster suite (phases 2-4: port inventory, slow-file extraction, second slow-file pass)"
 description: "Retire Node copies of Rust-owned cases in the five ported areas (one route proof per port stays), move business cases of the slowest CLI-spawn files into direct use-case tests with one CLI parity test per verb, then repeat the slow-file pass on the 2026-12 profile until the suite is near 5 minutes."
-status: running
-lead: session:claude-fg-server-3633c8ca
+status: done
 priority: P2
 effort: 2-4 agent-days left (phase 4)
 blockedBy: []
@@ -93,10 +92,10 @@ Phases 2 and 3 are done (ledger below); the table holds phase 4.
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
 | 4a | [Fresh profile and the top-20 list](phase-4a-profile.md) | - | plans/261020-1757-test-governance-port-inventory-and-slow-file-extraction/reports/p4a-profile.md | 1 | done |
-| 4b | [rust-host slow files](phase-4b-rust-host.md) | 4a | test/rust-host/**, apps/fgctl/tests/**, plans/261020-1757-test-governance-port-inventory-and-slow-file-extraction/reports/p4b-rust-host.md | 2 | ready |
-| 4c | [runner, e2e and workflow slow files](phase-4c-runner-e2e-workflow.md) | 4a | test/runner/**, test/e2e/**, test/workflow/**, plans/261020-1757-test-governance-port-inventory-and-slow-file-extraction/reports/p4c-runner-e2e-workflow.md | 2 | ready |
-| 4d | [cli and direct slow files](phase-4d-cli-direct.md) | 4a | test/cli/**, test/direct/**, test/intake/**, test/architecture.test.mjs, plans/261020-1757-test-governance-port-inventory-and-slow-file-extraction/reports/p4d-cli-direct.md | 2 | ready |
-| 4e | [Integration, re-measure and close](phase-4e-close.md) | 4b, 4c, 4d | test/suite-baseline.json, plans/261020-1757-test-governance-port-inventory-and-slow-file-extraction/plan.md, plans/261020-1757-test-governance-port-inventory-and-slow-file-extraction/reports/p4e-closing.md | 3 | ready |
+| 4b | [rust-host slow files](phase-4b-rust-host.md) | 4a | test/rust-host/**, apps/fgctl/tests/**, plans/261020-1757-test-governance-port-inventory-and-slow-file-extraction/reports/p4b-rust-host.md | 2 | done |
+| 4c | [runner, e2e and workflow slow files](phase-4c-runner-e2e-workflow.md) | 4a | test/runner/**, test/e2e/**, test/workflow/**, plans/261020-1757-test-governance-port-inventory-and-slow-file-extraction/reports/p4c-runner-e2e-workflow.md | 2 | done |
+| 4d | [cli and direct slow files](phase-4d-cli-direct.md) | 4a | test/cli/**, test/direct/**, test/intake/**, test/architecture.test.mjs, plans/261020-1757-test-governance-port-inventory-and-slow-file-extraction/reports/p4d-cli-direct.md | 2 | done |
+| 4e | [Integration, re-measure and close](phase-4e-close.md) | 4b, 4c, 4d | test/suite-baseline.json, plans/261020-1757-test-governance-port-inventory-and-slow-file-extraction/plan.md, plans/261020-1757-test-governance-port-inventory-and-slow-file-extraction/reports/p4e-closing.md | 3 | done |
 
 Starting list (12-10 run, CPU s; 4a replaces it): 4b `closing-block` 254, `fgctl-init-download-sources` 92, `release-tree` 57, `dev-host` 50; 4c `e2e/runner-loop` 108, `workflow/playbook-observable-order` 68, `runner/loop-rununit` 66, `fanout-batch-runner-commit` 64, `loop` 59, `loop/loop-verify-retry-breaker` 58, `advisory-m-contracts` 57, `spawn-worker` 56, `worktree-admin-multiprocess` 53, `e2e/pr-gate` 53, `loop/loop-discovery-capture-watch` 53, `operation-choice` 52; 4d `cli/fgos-return` 146 and `fgos-claim` 61 (no seam, report), `direct/fgos-merge` 73, `architecture` 74, `fgos-post-merge` 59, `fgos-post-merge-4` 54. Before 4b changes `closing-block.test.mjs`, its lead checks whether `p-5ltd7wkj7v` is claimed and, if so, works with that owner. The footprint check warns of overlap with two active plans: `261125-2137-domain-agnostic-item-component` (running; it writes `test/cli/**`, `test/e2e/**`, `test/direct/fgos-merge.test.mjs` and has a claim-verb phase) and `261205-2218-work-pull-one-order-for-preparation-and-admission` (ready; `test/intake/**`). Before 4c or 4d edits a file in that overlap, its lead checks with `git log main -- <file>` and that plan's phase table whether the file is being changed there, and rebases on it rather than editing beside it. A shared helper under `test/helpers/` is a hot file and in no footprint: a phase that needs it changes the test file instead, or names the helper change in its report for 4e.
 
@@ -118,7 +117,11 @@ Parallel by area (4b–4d, disjoint footprints, one worktree each), then 4e merg
 
 ### Owner questions
 
-None open. DQ1 (b) is asked in 4e only if the closing wall stays above about 300 s.
+- `q-ytrch7mqcy` (2026-12-12): DQ1 (b), build the pairwise test generator or not; closing wall 489 s. Recommendation A (no generator; the remaining cost is product cost). Default if unanswered: A. The plan is done either way.
+
+### Close (2026-12-12)
+
+Done: [closing report](reports/p4e-closing.md). Top-20 CPU 1539 → 1402 s on the merged tree (1444 → 1083 s without the load-swinging `closing-block`); 39 tests retired or merged with named owners, 24 mutation checks caught. Baseline rewritten (489 s wall, 5262 s CPU). Named debt: `closing-block` load swing (`p-5ltd7wkj7v`), Work verb use cases (raised `d3a6efb9f96baafd`). The host step `fgos release check --worktree` runs on the land machine (it needs a lead head session).
 
 ## History: phases 2-3 ledger (2026-10-20 to 2026-11-06)
 

@@ -678,10 +678,12 @@ test('return --timeout refusals: a non-numeric value, --timeout together with --
   await take(cwd, 'pull-return-bad-timeout');
   commitFile(cwd, 'proof.txt');
 
+  // boundary: --timeout parsing lives inline in the return case of bin/fgos.mjs; no use-case function exists to call below the CLI.
   const nonNumeric = run(cwd, ['return', 'pull-return-bad-timeout', '--timeout', 'soon']);
   assert.equal(nonNumeric.status, 4);
   assert.equal(stateView(cwd).work['pull-return-bad-timeout'].status, 'doing', 'a rejected --timeout never runs verify or moves the item');
 
+  // boundary: the flag-combination refusal is argv parsing of the inline return case; only the CLI observes it.
   const together = run(cwd, ['return', 'pull-return-bad-timeout', '--timeout', '1000', '--no-timeout']);
   assert.equal(together.status, 4);
   assert.match(together.stderr, /mutually exclusive/);
@@ -690,6 +692,7 @@ test('return --timeout refusals: a non-numeric value, --timeout together with --
   // A bare --timeout (no value, last arg) is what actually triggers this
   // specific message -- 'soon' fails the separate numeric-check message
   // instead, which never carried the old "omit ... for no timeout" wording.
+  // boundary: a bare trailing --timeout is argv parsing of the inline return case; only the CLI observes it.
   const bare = run(cwd, ['return', 'pull-return-bad-timeout', '--timeout']);
   assert.equal(bare.status, 4);
   assert.doesNotMatch(bare.stderr, /omit --timeout entirely for no timeout/);
@@ -740,6 +743,7 @@ test('fgos reject prints the fgos.v1 envelope of the awaiting-approval -> todo m
   addOk(cwd, 'reject-cli-item');
   assert.equal(moveOk(cwd, 'reject-cli-item', 'awaiting-approval', SKIP_RETURN_GUARD).status, 0);
 
+  // boundary: the one CLI wiring proof of reject (argv, exit code, fgos.v1 envelope); its business cases are in test/direct/fgos-merge.test.mjs.
   const result = run(cwd, ['reject', 'reject-cli-item', '--reason', 'needs more test coverage']);
   assert.equal(result.status, 0, result.stderr);
   const data = envelopeData(result.stdout);

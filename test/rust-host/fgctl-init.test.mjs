@@ -118,6 +118,7 @@ test('R11 & R1-R8, R10: fgctl init in a fresh git project publishes shims, root.
 
   // The checkout's own `node bin/fgos.mjs` is the npm channel: it ships no native addon, and Work reads the Event
   // Store through it, so it refuses by name and points at fgctl. Only the shim (the activated release) answers.
+  // boundary: the claim is about the npm channel entry as a process (it refuses without the addon); only a real child observes it.
   const nodeReadyRes = spawnSync('node', [path.resolve(REPO_ROOT, 'bin/fgos.mjs'), 'ready', '--json'], {
     cwd: tempProj,
     env: { ...withoutActiveRelease(process.env), FGOS_STATE_HOME: tempState, HOME: tempHome },
