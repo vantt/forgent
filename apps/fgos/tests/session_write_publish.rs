@@ -3878,7 +3878,10 @@ mod integration {
         let scene = RepoScene::new(name);
         fs::create_dir_all(scene.project.join("plans/demo")).unwrap();
         fs::write(scene.project.join(UNCLAIMED_PLAN), CLAIMED_TEXT).unwrap();
-        git(&scene.project, &["add", UNCLAIMED_PLAN]);
+        // A branch land runs the checkpoint only where the portfolio's backlog folder exists.
+        fs::create_dir_all(scene.project.join("plans/backlog")).unwrap();
+        fs::write(scene.project.join("plans/backlog/.gitkeep"), "").unwrap();
+        git(&scene.project, &["add", UNCLAIMED_PLAN, "plans/backlog/.gitkeep"]);
         git(&scene.project, &["commit", "-qm", "add plan"]);
         git(&scene.project, &["push", "-q", "origin", "trunk"]);
         let log = StoreItemLog::open(&scene.project, "att-own").unwrap();
@@ -3909,7 +3912,7 @@ mod integration {
     fn land_branch(
         scene: &RepoScene,
     ) -> Result<fgos_supervision::land::LandOutcome, LandRefusal> {
-        scene.land_in(
+        scene.land_in_as(
             &scene.project,
             &LandCommand {
                 branch: Some("feat".into()),
@@ -3917,6 +3920,12 @@ mod integration {
                 ..LandCommand::default()
             },
             "att-own",
+            CheckpointCaller {
+                handle: "att-own".into(),
+                roles: vec!["lead:P09".into()],
+                machine: "m-test".into(),
+                is_agent: true,
+            },
         )
     }
 
@@ -3927,9 +3936,11 @@ mod integration {
             || {
                 let scene = scene_with_plan_the_record_knows_without_a_claim("unclaimed-plan-untouched");
                 git(&scene.project, &["checkout", "-qb", "feat"]);
-                fs::write(scene.project.join("docs-note.md"), "note\n").unwrap();
-                git(&scene.project, &["add", "docs-note.md"]);
-                git(&scene.project, &["commit", "-qm", "unrelated"]);
+                // The branch changes another portfolio file, so the land's checkpoint runs, and leaves the demo plan alone.
+                fs::create_dir_all(scene.project.join("plans/other")).unwrap();
+                fs::write(scene.project.join("plans/other/plan.md"), "---\nstatus: draft\n---\n\n# Other\n").unwrap();
+                git(&scene.project, &["add", "plans/other/plan.md"]);
+                git(&scene.project, &["commit", "-qm", "another plan"]);
                 git(&scene.project, &["checkout", "-q", "trunk"]);
                 let out = land_branch(&scene).expect("a land that never touched the plan is not refused");
                 let landed = git(&scene.project, &["show", &format!("{}:{UNCLAIMED_PLAN}", out.main_sha)]);
