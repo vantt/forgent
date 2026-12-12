@@ -4,8 +4,8 @@
 Document type: Spec
 Audience: Human reviewer, architect, maintainer, implementation agent
 Purpose: Own the observable behavior, state model, records, stages, verbs and rules of the work state area.
-Design status: Accepted at atomic cutover
-Last reviewed: 2026-10-06
+Design status: Accepted at atomic cutover; the work item record (section 1a) supersedes the frozen Work store for structured facts
+Last reviewed: 2026-12-12
 Related:
 - Source coordinate (provenance only; not a reader destination): `docs/specs/work-state.md` at `8c4d3280eb8893acca785e27285fadecb12a4ba6`
 - docs/platform/work-state/contracts/cli-io-contract.md
@@ -14,7 +14,7 @@ Related:
 - docs/platform/work-state/history/multi-role-harness-distill-record.md
 - docs/platform/work-state/README.md
 - docs/platform/work-state/contracts/cli-io-contract.md
-Implementation: The Work item store this spec describes is frozen as history (D-ADR0082 §6, `docs/platform/runner/decisions/h-36d872fbb0e5.md`): backlog items, discussions and plans are files under `plans/`, and the Event Store keeps what happens. The text below is carried source material and describes the frozen store; read it for history, not as the current portfolio model
+Implementation: The current model is the work item record of section 1a (`packages/work-item/`, the `fgos backlog` door). The sections after 1a describe the frozen Work store (D-ADR0082 §6, `docs/platform/runner/decisions/h-36d872fbb0e5.md`) and are carried source material: read them for history, not as the current portfolio model
 Provenance: Retained work-state source text from `docs/specs/work-state.md` at `947dc310396071a4d530216d5c06d05993d63bf5`; existing Related references retained
 Writer type: Original writer attribution not recorded; retained source provenance
 Canonical for: The stated document scope; source implementation limits remain explicit
@@ -27,6 +27,87 @@ Superseded by: None recorded
 ## 1. Purpose And Scope
 
 Bộ nhớ công việc tự quản của forgent: nơi duy nhất ghi nhận "đang có việc gì, việc nào ở trạng thái nào, quyết định nào đã chốt". Người dùng: người vận hành repo và agent làm việc trong repo — cả hai thao tác qua đúng một cửa lệnh `fgos`. Sự thật nằm ở **nhật ký sự kiện** append-only trong **Event Store** (changeset niêm phong lên `refs/fgos/events/<machine-id>`, chia sẻ giữa các máy bằng `fgos events sync`; `docs/platform/event-store/spec.md`), không còn là file tracked trong cây làm việc; **bản chiếu trạng thái** hiện hành chỉ là dẫn xuất (`.fgos/cache/state.json`), xóa đi dựng lại được nguyên vẹn.
+
+## 1a. The Work Item Record
+
+Component `work-item` (the former `work-state` row; `work-state` stays as an alias and keeps its decision kind). It owns the record of a backlog item, the one write door, the view and the queries. Prose stays markdown; structured facts live in the Event Store. This section is the current model; sections 2-16 describe the frozen Work store.
+
+**Facts in the Event Store.** An item's structured facts (status, stage, `workType`, layer-c name, links `source`/`dependsOn`/`discoveredFrom`/`parent`/`mergedInto`, goal rank, `reviewed`, `active`, `ceiling`, `notBefore`, `waitingOn`, priority keys) are events sealed on the machine's own ref `refs/fgos/events/<machine>`, written by the Rust crate `packages/work-item/rust`. No write commits to main. The event and refusal vocabularies are `packages/work-item/contracts/work-item-events.v1.json`, `work-item-event-streams.v1.json`, `work-item-vocabulary.v2.json` and `work-item-refusals.v1.json`. The authored text of a row (why, done-when, notes) and every plan, discussion and spec body stay markdown and stay the truth for prose.
+
+**The door.** One verb family, `fgos backlog`, with the contract `packages/work-item/contracts/backlog-door.v1.json` (arguments, answers, refusal codes):
+
+| Verb | Does |
+|---|---|
+| `add` | Creates a row: one `created` event plus a pending file; no commit, and `plans/backlog.md` is untouched until a later portfolio land carries the pending file |
+| `set` | Changes facts (status, `--reason`, `--lifts`, layer c, `--work-type`, `--ceiling`, goal rank, `--reviewed`, `--active`/`--inactive`, `--not-before`, `--waiting-on`), one event per fact; the stage is derived, never set; also addresses `plan:<dir>`, `plan:<dir>#phase-<id>` and `discussion:<ds-id>` for their status |
+| `link` | Adds or, with `--remove`, drops relations; a cycle is refused |
+| `show` | One item's facts, version and pending file, or an artifact's facts and claim |
+| `query` | `ready`, `order`, `what-if`, `stale-blocked`, `top-unblock`, `goal`, `goals`, answered from the view |
+| `import` | The reverse load: classifies each edited frontmatter field against the view and imports the valid ones as events |
+| `claim` | `plan:<dir>` or `discussion:<ds-id>` with `--holder <role>`: the cross-machine exclusion (see "Claim ref") |
+
+Every write carries the caller's identity (from the host), the item's base version (`--base`, the key of the last accepted event) and an idempotency key (`--key`); a stale base, a replayed key or a failed check is refused with a reason code. There is no second door and no separate portfolio verb family. The goal-focus verbs and the goal tier are retired: a goal is an item of `workType: goal`, ordered by `--goal-rank`, with a `reviewed` date, at most N `active`.
+
+**View and queries.** The view is derived from the events (rebuildable, never authority). It answers readiness by the key chain (one P0 expedite, the owner's goal order, unblockers inside a goal, a stated tie-break; no numeric score, and nothing ranked is stored), stale-blocked, top-unblock, what-if and goal scope. Cycle, component, critical-path and layer questions stay with `fgos-graph`.
+
+**Render and reverse load.** Each write re-renders the item's frontmatter, and `plans/backlog.md` is a checkpoint render that reaches main with the artifact work that lands anyway. Every render records the blob sha it wrote. At land (inside the land door, beside its gates), and on a read that meets a sha the store did not render, the frontmatter is compared with the last render: a valid hand edit is imported as an event attributed to its writer; an invalid one is refused at land with the check's message (reported, not imported, on read); a field changed on both sides since the last render becomes one owner question, never a silent overwrite. Prose is never imported. The guide for other agent systems is the work-item-door block of AGENTS.md plus the JSON schema in the contract; an agent with none of it still works through markdown and the reverse load.
+
+**Archive folder.** An item file stays in `plans/backlog/` while open, whatever its stage. When its status becomes `done` or `wontfix` the door moves the file once to the archive folder for closed items (named by the archive phase of the plan), batched into the checkpoint render, and repoints every path link in the same commit.
+
+**Claim ref.** `fgos backlog claim plan:<dir>|discussion:<ds-id> --holder <role>` pushes a parentless claim commit (holder role, machine, time) with a plain create-only push to `refs/fgos/claims/<kind>/<id>` on origin through the Git Remote port. A lost race reads the winner from the remote ref and refuses `held-other-machine:<host>` (same machine, other holder: `held-claimed:<role>`). On success the door writes the claim fact (`lead` or `planner`, `host`) as an event. The ref holds exclusion only; the facts live in the store. It is released when the artifact reaches `done` or `withdrawn`. No takeover of another machine's claim exists.
+
+**Plan and discussion facts.** A plan's `status`, `lead`, `host` and phase progress, and a discussion's `status`, `planner` and `host`, are facts of their artifact in the same store, written directly by the door; the frontmatter is a render of them.
+
+**Three-layer status model (wording kept verbatim).**
+
+1. **Lớp a, category gốc.** Nền tảng sở hữu, đóng. Đã có.
+2. **Lớp b, bộ status chuẩn của domain.** Tech có một bộ, marketing có một bộ khác, mỗi bộ ánh xạ lên lớp a. Hiện chỉ tồn tại dưới dạng 11 status chung cộng một ánh xạ.
+3. **Lớp c, status chi tiết theo loại việc (workflow).** Mỗi status ánh xạ lên lớp b. Chưa có.
+
+Board người ngoài ngành đọc lớp a. Board người trong domain đọc lớp b. Người làm đúng loại việc đó đọc lớp c.
+
+Layer a is coarse and for the machine: what the machine does with the item now. With stage and step it is the whole machine state, and it is one set for every domain. Layers b and c are for people; the chain is c, then b, then layer a, then category, each step pointing only to the one above. A domain with no layer b uses the layer-a names; a `workType` with no layer c uses layer b. Each event stores the layer-a status, category, wait reason, stage, step, the layer-c id (a stable id, never a label, validated at write only) and the accompanying facts (waiting on whom, `notBefore`, outcome). Layer-b and display names are read from c at view time. Adding a layer-a status needs evidence that the machine must act differently (pull, stop or wake differently); the owner keeps that door.
+
+Layer-a statuses (the category is fixed at layer a and is a snapshot, never used to decide):
+
+| Status | The machine | Category |
+|---|---|---|
+| `backlog` | does not pull: not committed | backlog |
+| `todo` | may pull, waits for an agent | todo |
+| `doing` | an agent is working; derived from the claim, never written | in-progress |
+| `awaiting-human` | waits on a person's answer | in-progress |
+| `awaiting-approval` | work done, waits on an approver or a gate | review |
+| `blocked` | a system fault, starts a repair | in-progress |
+| `paused` | a person stopped it on purpose, no date; resumes only on a person's word | in-progress |
+| `wontfix` | dropped | canceled |
+| `delivered` | result delivered; the optional Retrospective and Cleanup stages still run when the workflow declares them | completed |
+| `done` | finished | completed |
+
+`retrospective` and `cleanup` are no longer statuses: after delivery the status stays `delivered` through both stages. The workflow declares its after-delivery recipe (both, one or none, each with an optional delay written as `notBefore`); `done` follows the last declared stage, or delivery itself when none is declared.
+
+**Root stage list.** A closed list stored per item: Init, Discover, Exploring (after Discover, only when it ends incomplete; skippable), Plan, Execute (ends at `awaiting-approval`; merge stays human), Retrospective, Cleanup. Clarify happens at intake before the item exists and is not stored. Each workflow maps its stages onto this list; a workflow that declares none sits wholly in Execute. Hierarchy: Stage > Step > Unit (one run). A wait between two stages belongs to the next stage, queued. `phase` stays only for a plan's own breakdown.
+
+**Transition table.** One shared table; no domain edits it. `doing` is never written, so every old "from doing" edge is an edge from `todo` that only the claim holder may take.
+
+| From | To | Condition |
+|---|---|---|
+| `backlog` | `todo`, `wontfix` | |
+| `todo` | `awaiting-human`, `awaiting-approval`, `blocked`, `paused`, `wontfix` | |
+| `todo` | `delivered` | only the claim holder (shown as `doing`) |
+| `awaiting-human` | `todo`, `paused`, `wontfix` | |
+| `awaiting-approval` | `delivered` | |
+| `awaiting-approval` | `todo`, `blocked` | a reason is required (returned) |
+| `awaiting-approval` | `paused` | |
+| `blocked` | `todo`, `awaiting-approval`, `paused`, `wontfix` | |
+| `paused` | `todo`, `wontfix` | only on a person's word |
+| `delivered` | `done` | after the last declared stage, or at delivery when none is declared |
+| `done`, `wontfix` | none | terminal; reopening creates a new linked item |
+
+Releasing a claim is not a status change: the item stays `todo` and stops showing `doing`. Leaving `paused` always goes to `todo`; the engine reads the stored stage and step to resume. Compared with the frozen Work table, `paused` and `backlog` to `wontfix` are added, and `retrospective`, `cleanup` and the `blocked` to `delivered` edge are removed. `done` stays terminal (RUL50 (done is terminal) kept).
+
+**Goals and ceiling.** A goal is an item of `workType: goal` with a measurable Done-when. The owner's commitment is a `ceiling` on the item: the last stage it may finish (inclusive), checked before entering the next stage; person and system stops win over any ceiling.
+
+**The frozen store.** Work's Node store and status machine (`src/state/store.mjs`, `src/state/status-fsm.mjs`; the 11 statuses and the verbs of sections 2-16) remain only as the reader of the 298 imported open items and are deleted, not ported, by the last of the item-record plans.
 
 ## 2. Entry Points And Triggers
 
@@ -1212,3 +1293,22 @@ coverage: partial
 - [history/multi-role-harness-distill-record.md](history/multi-role-harness-distill-record.md)
 - [spec.md](spec.md)
 - [docs/platform/work-state/contracts/cli-io-contract.md](contracts/cli-io-contract.md)
+
+## 17. Lịch sử quyết định
+
+### D-ADR0087: the work item record, structured facts in the Event Store, three-layer status, goals (2026-12-12)
+
+Source: discussion `ds-3in4yb5thk-work-item-record` (its numbered decisions), the amendment of `ds-aj3jnoasai`, plan `261125-2137-domain-agnostic-item-component`.
+
+**Decision.** This record supersedes D-ADR0082 (the backlog and plan file-truth decision) §1 and §6 (`docs/platform/runner/decisions/h-36d872fbb0e5.md`, never edited in place) for structured facts only: a backlog item's status, stage, `workType`, links, goal, ceiling and priority keys are events behind the one `fgos backlog` door. Prose (why, done-when, discussion, design, plan body) stays file truth. By the amendment it also supersedes four numbered items of D-ADR0082 (the backlog and plan file-truth decision):
+
+- item 1: the `plans/backlog.md` index and the item frontmatter are renders of the record, not the truth;
+- item 5: a plan turning `done` closes its rows by event, not by an edit of a file;
+- item 6: portfolio facts are store events, not git history on main; no portfolio write makes its own commit on main;
+- item 7: the cross-machine claim is the create-only claim ref `refs/fgos/claims/<kind>/<id>`, not the land push under the slot.
+
+**Grounds.** The store is the Event Store of D-ADR0055 (events on a machine's own ref instead of git commits): events on the machine's ref, no commit per write, which is measurably faster; the db view and `fgos-graph` stay the second-level view. An earlier wording "committed JSONL" was corrected because L3 points 1 and 4 were superseded. One door and no second family beside it (L10); every write is identified, versioned and idempotent; a render records its blob sha so a foreign agent's markdown-only edit is imported at land and never silently lost. One closed layer-a set for every domain, with b and c as people's names, `paused` added, `retrospective` and `cleanup` moved from statuses to stages, one shared transition table. Closed items move to an archive folder. The core is Rust; Work's Node store and status machine are deleted, not ported. The 298 open frozen Work items are imported once as `parked`, tagged with origin and old `tsk-` id.
+
+**Rejected.** A claim as an Event Store event with a tie-break after sync (the store has no online compare-and-swap); a claim as a commit on main under the slot (a commit per claim, against the amendment); a second door beside `fgos backlog`; a numeric ranking score.
+
+**Consequences.** Taking over another machine's claim is not added: `held-other-machine` stays a refusal. The supervision and event-store specs name the claim ref and point here.
