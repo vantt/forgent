@@ -14,12 +14,13 @@ pub use artifact::{
     PhaseRow, Scope,
 };
 pub use blob::blob_sha;
-pub use diff::{classify, diff, Change, Classified, Verdict, INVALID_FIELD};
+pub use diff::{classify, diff, Change, Classified, Verdict};
 pub use frontmatter::{
     emit_entry, emit_scalar, entries, patch_front, split, Entry, Field, ParseError, Split,
 };
 pub use index::{archive_moves, render_index, ArchiveMove, CitingDiscussion, CitingPlan};
 pub use item::{
-    item_fields, item_fields_of_text, priorities, prose_of, render_frontmatter, render_item,
-    render_item_over, Fields, RenderedItem, DEFAULT_DOMAIN, DEFAULT_WORK_TYPE,
+    event_value, item_fields, item_fields_of_text, item_of_text, priorities, prose_of,
+    render_frontmatter, render_item, render_item_over, Fields, RenderedItem, DEFAULT_DOMAIN,
+    DEFAULT_WORK_TYPE, INVALID_FIELD,
 };

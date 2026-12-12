@@ -141,6 +141,10 @@ fn an_artifact_enters_the_store_at_any_status_its_kind_declares() {
     let empty = View::default();
     check_artifact_status(&empty, PLAN, "done", None, None).unwrap();
     check_artifact_status(&empty, DISCUSSION, "settled", None, None).unwrap();
+    // The first status is the fact the file names, not a move: a plan whose file says `running` enters running
+    // without a claim, and a phase whose file says `parked` enters parked without a reason.
+    check_artifact_status(&empty, PLAN, "running", None, None).unwrap();
+    check_artifact_status(&empty, PHASE, "parked", None, None).unwrap();
     assert!(check_artifact_status(&empty, DISCUSSION, "done", None, None).is_err());
     assert!(check_artifact_status(&empty, PLAN, "parked", Some("r"), Some("l")).is_err());
 }

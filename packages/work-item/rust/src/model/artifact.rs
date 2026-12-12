@@ -62,7 +62,9 @@ fn refuse(from: &str, to: &str) -> Refusal {
 /// Write-time check of an artifact status change. `reason` and `lifts` are what the writer gave. A status the
 /// kind does not declare is refused; between declared statuses any move is allowed (an artifact enters the store
 /// at whatever status its file already has). A plan goes `running` only with a claim fact in the view; `parked`
-/// needs a reason and a lifter, and an unmet one is refused with the `reason-required` condition.
+/// needs a reason and a lifter, and an unmet one is refused with the `reason-required` condition. Both conditions
+/// are about a move: the artifact's first status is the fact its file already carries, so it is not checked
+/// against the claim or the park facts the record does not hold yet.
 pub fn check_artifact_status(
     view: &View,
     address: &str,
@@ -77,6 +79,9 @@ pub fn check_artifact_status(
     let from = current.and_then(|a| a.status.as_deref()).unwrap_or("");
     if !spec.statuses.iter().any(|s| s == to) {
         return Err(refuse(from, to));
+    }
+    if from.is_empty() {
+        return Ok(());
     }
     if to == "parked" {
         let given = |name: &str| match name {

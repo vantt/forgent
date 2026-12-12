@@ -154,7 +154,10 @@ pub fn artifact_fields_of_text(scope: Scope, text: &str) -> Result<Fields, Parse
     }
     if scope == Scope::Plan {
         for row in phase_rows(text) {
-            fields.insert(format!("{PHASE_PREFIX}{}", row.id), Field::Str(row.status));
+            // A blank status cell says nothing about the phase: it is no field, so the record's own status stands.
+            if !row.status.trim().is_empty() {
+                fields.insert(format!("{PHASE_PREFIX}{}", row.id), Field::Str(row.status));
+            }
         }
     }
     Ok(fields)

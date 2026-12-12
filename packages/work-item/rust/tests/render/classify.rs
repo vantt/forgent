@@ -172,6 +172,27 @@ fn a_plan_file_cannot_start_a_run_or_write_a_claim_fact() {
 }
 
 #[test]
+fn a_plan_or_phase_status_the_file_says_nothing_about_is_not_checked_as_a_move() {
+    // The plan's status line was dropped and a phase cell was emptied. Neither says the record's own status is
+    // wrong, so neither is a transition, and neither is refused for the empty `from` the record never had.
+    let view = view_of(vec![
+        artifact_status("plan:alpha", "running", "a"),
+        artifact_status("plan:alpha#phase-1", "done", "b"),
+    ]);
+    let last =
+        "---\nstatus: running\n---\n\n| id | title | status |\n|---|---|---|\n| 1 | One | done |\n";
+    let edited = "---\n---\n\n| id | title | status |\n|---|---|---|\n| 1 | One |  |\n";
+    let got = classified(&view, Scope::Plan, "plan:alpha", last, edited, &[]);
+    for field in ["status", "phase:1"] {
+        assert!(
+            matches!(verdict_of(&got, field), Verdict::Import),
+            "{field}: {:?}",
+            verdict_of(&got, field)
+        );
+    }
+}
+
+#[test]
 fn a_plan_status_the_store_also_moved_is_both_sides() {
     let text = "---\ntitle: p\nstatus: draft\n---\n";
     let view = view_of(vec![artifact_status("plan:alpha", "withdrawn", "k1")]);

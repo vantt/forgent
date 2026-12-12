@@ -6,9 +6,13 @@ use fgos_yaml_doc::{write_frontmatter, Value as YamlValue};
 
 use super::blob::blob_sha;
 use super::frontmatter::{emit_entry, entries, patch_front, split, Field, ParseError};
+use crate::model::checks::{check_classification, check_link};
 use crate::model::item::Item;
 use crate::model::refusal::{code, Refusal};
+use crate::model::stage::{derive_stage, StageInput};
 use crate::model::view::View;
+use crate::model::vocabulary::vocabulary;
+use crate::Registry;
 
 /// What an item with no `domain` or `workType` line belongs to; a line naming either value is not written.
 pub const DEFAULT_DOMAIN: &str = "coding";
@@ -65,6 +69,50 @@ pub fn priorities() -> &'static [String] {
             .filter_map(|p| p.as_str().map(str::to_string))
             .collect()
     })
+}
+
+/// The reason code of a field a file wrote in a shape the item cannot hold (a required fact dropped, a
+/// priority outside the vocabulary, a value of the wrong type). The refusal contract has no code for it yet.
+pub const INVALID_FIELD: &str = "invalid-field";
+
+pub(crate) fn invalid(field: &str, reason: &str) -> Refusal {
+    Refusal::new(INVALID_FIELD)
+        .with("field", field)
+        .with("reason", reason)
+}
+
+/// A file's value must be a value the item's field can hold.
+pub(crate) fn check_shape(field: &str, now: Option<&Field>) -> Result<(), Refusal> {
+    match field {
+        "title" | "priority" | "area" => {
+            let text = now.and_then(Field::text).map(str::trim);
+            match text {
+                None | Some("") => return Err(invalid(field, "required")),
+                Some(p) if field == "priority" && !priorities().iter().any(|x| x == p) => {
+                    return Err(invalid(field, "not-in-vocabulary"))
+                }
+                _ => {}
+            }
+        }
+        "goalRank" if now.is_some_and(|f| !matches!(f, Field::Int(i) if *i >= 0)) => {
+            return Err(invalid(field, "not-an-integer"))
+        }
+        "active" if now.is_some_and(|f| !matches!(f, Field::Bool(_))) => {
+            return Err(invalid(field, "not-a-boolean"))
+        }
+        "source" | "dependsOn" if now.is_some_and(|f| !matches!(f, Field::List(_))) => {
+            return Err(invalid(field, "not-a-list"))
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+/// A file that writes a fact the door owns (the stage it derives, the workflow it runs) is refused.
+pub(crate) fn refuse_by_hand(field: &str) -> Refusal {
+    Refusal::new(code::HAND_WRITTEN_STAGE)
+        .with("stage", field)
+        .with("field", field)
 }
 
 /// The rendered fields of an item. The status is the layer-b name when the item has one, the layer-a name
@@ -247,4 +295,156 @@ pub fn item_fields_of_text(text: &str) -> Result<Fields, ParseError> {
         }
     }
     Ok(fields)
+}
+
+/// The event value of a rendered field: a list stays a list, a rank a number, a flag a flag, so a fold reads
+/// back exactly what the file said.
+pub fn event_value(field: &Field) -> serde_json::Value {
+    match field {
+        Field::Str(s) => serde_json::Value::String(s.clone()),
+        Field::Int(i) => serde_json::json!(i),
+        Field::Bool(b) => serde_json::json!(b),
+        Field::List(items) => serde_json::json!(items),
+        Field::Raw(s) => serde_json::Value::String(s.trim().to_string()),
+    }
+}
+
+/// The item a row file creates when the record does not hold its id yet: the initial load. Every fact the file
+/// carries becomes the item's, the layer-b status it shows becomes its layer-a status, and the stage is derived
+/// from what it says. A fact the door owns (the stage, the workflow), a value the item cannot hold, a
+/// classification the registry does not have, and a link target the record does not hold are refused the way the
+/// same edit is refused on an item the record has; `today` is the `created` date a file without one gets.
+pub fn item_of_text(
+    view: &View,
+    registry: &dyn Registry,
+    id: &str,
+    text: &str,
+    today: &str,
+) -> Result<Item, Refusal> {
+    let fields = item_fields_of_text(text).map_err(|e| invalid("frontmatter", &e.0))?;
+    for field in ["workflow", "workflowDigest"] {
+        if fields.contains_key(field) {
+            return Err(refuse_by_hand(field));
+        }
+    }
+    for field in DERIVED_KEYS {
+        if fields.contains_key(field) {
+            return Err(refuse_by_hand(field));
+        }
+    }
+    for (key, field) in &fields {
+        check_shape(key, Some(field))?;
+    }
+    if let Some(named) = fields.get("id").and_then(Field::text).map(str::trim) {
+        if named != id {
+            return Err(invalid("id", "does-not-name-the-file"));
+        }
+    }
+    let value = |key: &str| {
+        fields
+            .get(key)
+            .and_then(Field::text)
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+            .map(str::to_string)
+    };
+    let required = |key: &str| value(key).ok_or_else(|| invalid(key, "required"));
+    let domain = value("domain").unwrap_or_else(|| DEFAULT_DOMAIN.to_string());
+    let work_type = value("workType").unwrap_or_else(|| DEFAULT_WORK_TYPE.to_string());
+    let ceiling = value("ceiling");
+    check_classification(registry, &domain, &work_type, ceiling.as_deref())?;
+    let spec = registry.domain(&domain).unwrap_or_default();
+    // The file shows the layer-b name when the item has one; a file writing a layer-a name directly is read as
+    // the transition path reads it, and a name the vocabulary does not declare is refused.
+    let shown = required("status")?;
+    let status = spec.a_of_b(&shown).unwrap_or_else(|| shown.clone());
+    if !vocabulary().layer_a_statuses.contains_key(&status) {
+        return Err(invalid("status", "not-in-vocabulary"));
+    }
+    if let Some(c) = value("statusC") {
+        spec.check_layer_c(&work_type, &c, &status)?;
+    }
+    let stage = derive_stage(
+        spec.workflows
+            .get(&work_type)
+            .unwrap_or(&spec.default_workflow),
+        &StageInput {
+            domain: &domain,
+            work_type: &work_type,
+            status: &status,
+            ceiling: ceiling.as_deref(),
+            ..StageInput::default()
+        },
+    )?;
+    let mut item = Item::blank(id);
+    item.title = required("title")?;
+    item.priority = required("priority")?;
+    item.area = required("area")?;
+    item.domain = domain;
+    item.work_type = work_type;
+    item.status_category = vocabulary().category(&status);
+    if status != shown {
+        item.status_b = Some(shown);
+    }
+    item.status = status;
+    item.status_c = value("statusC");
+    item.stage = Some(stage.stage);
+    item.step = stage.step;
+    item.ceiling = ceiling;
+    item.goal = value("goal");
+    item.goal_rank = fields.get("goalRank").and_then(|f| match f {
+        Field::Int(rank) => u64::try_from(*rank).ok(),
+        _ => None,
+    });
+    item.reviewed = value("reviewed");
+    item.active = fields.get("active").and_then(|f| match f {
+        Field::Bool(active) => Some(*active),
+        _ => None,
+    });
+    item.park_reason = value("parkReason");
+    item.not_before = value("notBefore");
+    item.waiting_on = value("waitingOn");
+    item.created = value("created").unwrap_or_else(|| today.get(..10).unwrap_or(today).to_string());
+    item.created_by = value("createdBy");
+    let list = |key: &str| match fields.get(key) {
+        Some(Field::List(targets)) => targets.clone(),
+        Some(field) => field
+            .text()
+            .map(|t| vec![t.to_string()])
+            .unwrap_or_default(),
+        None => Vec::new(),
+    };
+    item.links.source = list("source");
+    item.links.depends_on = list("dependsOn");
+    item.links.discovered_from = value("discoveredFrom");
+    item.links.parent = value("parent");
+    item.links.merged_into = value("mergedInto");
+    // The links are checked against the record as this row would leave it: the row is its own first item.
+    let mut after = view.clone();
+    after.items.insert(id.to_string(), item.clone());
+    let mut links: Vec<(&str, &str)> = item
+        .links
+        .source
+        .iter()
+        .map(|t| ("source", t.as_str()))
+        .collect();
+    links.extend(
+        item.links
+            .depends_on
+            .iter()
+            .map(|t| ("dependsOn", t.as_str())),
+    );
+    for (relation, slot) in [
+        ("discoveredFrom", &item.links.discovered_from),
+        ("parent", &item.links.parent),
+        ("mergedInto", &item.links.merged_into),
+    ] {
+        if let Some(target) = slot {
+            links.push((relation, target.as_str()));
+        }
+    }
+    for (relation, target) in links {
+        check_link(&after, id, relation, target)?;
+    }
+    Ok(item)
 }

@@ -27,7 +27,9 @@ use fgos_work_item::model::stage::{check_ceiling, derive_stage, is_last_stage, S
 use fgos_work_item::model::transition::{check_status_transition, TransitionCtx};
 use fgos_work_item::model::view::View;
 use fgos_work_item::model::vocabulary::vocabulary;
-use fgos_work_item::render::{blob_sha, classify, diff, render_item, Scope, Verdict};
+use fgos_work_item::render::{
+    blob_sha, classify, diff, event_value, item_of_text, render_item, Scope, Verdict,
+};
 use fgos_work_item::{
     query, Caller, CallerInfo, ClaimHolder, ClaimRef, Clock, ItemLog, Refusal, Registry,
 };
@@ -228,7 +230,7 @@ impl Door<'_> {
         } else {
             "proposed".to_owned()
         });
-        let category = category_of(&status);
+        let category = vocabulary().category(&status);
         let now = self.clock.now();
         let stage = derive_stage(
             spec.workflows
@@ -388,7 +390,7 @@ impl Door<'_> {
                     status: to_s.clone(),
                     status_b: Some(wanted),
                     status_c,
-                    status_category: category_of(&to_s),
+                    status_category: vocabulary().category(&to_s),
                     reason,
                     park_reason: None,
                     not_before: not_before.map(Some),
@@ -659,7 +661,8 @@ impl Door<'_> {
     }
 
     /// `import <path>`: one file's rendered fields, classified against the view; the valid ones become one
-    /// `imported` event attributed to the caller. Answers each field's verdict.
+    /// `imported` event attributed to the caller. Answers each field's verdict. The import of a row the record
+    /// does not hold yet is its initial load: the file creates the item.
     pub fn import(
         &self,
         id: &str,
@@ -672,7 +675,7 @@ impl Door<'_> {
         let scope = if view.items.contains_key(id) {
             Scope::Item
         } else {
-            return Err(Refusal::new(code::UNKNOWN_ITEM).with("id", id));
+            return self.import_new(&view, id, file_text, opts);
         };
         let changes = diff(scope, last_render, file_text)
             .map_err(|e| Refusal::new("invalid-field").with("detail", e.0))?;
@@ -688,10 +691,7 @@ impl Door<'_> {
                 Verdict::Import => {
                     fields.insert(
                         c.change.field.clone(),
-                        c.change
-                            .now
-                            .as_ref()
-                            .map_or(Value::Null, |f| Value::String(f.display())),
+                        c.change.now.as_ref().map_or(Value::Null, event_value),
                     );
                     (&c.change.field, "import".to_owned())
                 }
@@ -717,6 +717,88 @@ impl Door<'_> {
                 })],
             )?;
         }
+        Ok(json!({ "id": id, "fields": verdicts }))
+    }
+
+    /// The initial load: a row whose item the record does not hold yet creates it. One `imported` event carries
+    /// every fact the file gives the item, the layer-a status and the stage the door derived from it, and the
+    /// file's blob sha, attributed to the caller; the file then renders back to itself. Re-importing the unchanged
+    /// file writes nothing, and a later hand edit is classified against the item this created, as any import of an
+    /// item the record holds.
+    fn import_new(
+        &self,
+        view: &View,
+        id: &str,
+        file_text: &str,
+        opts: &WriteOpts,
+    ) -> Result<Value, Refusal> {
+        let now = self.clock.now();
+        let item = item_of_text(view, self.registry, id, file_text, &now)?;
+        let mut facts: Vec<(&str, Value)> = vec![
+            ("title", json!(item.title)),
+            ("status", json!(item.status)),
+            ("statusCategory", json!(item.status_category)),
+            ("priority", json!(item.priority)),
+            ("area", json!(item.area)),
+            ("domain", json!(item.domain)),
+            ("workType", json!(item.work_type)),
+            ("created", json!(item.created)),
+        ];
+        for (key, value) in [
+            ("statusB", &item.status_b),
+            ("statusC", &item.status_c),
+            ("stage", &item.stage),
+            ("step", &item.step),
+            ("goal", &item.goal),
+            ("reviewed", &item.reviewed),
+            ("ceiling", &item.ceiling),
+            ("parkReason", &item.park_reason),
+            ("notBefore", &item.not_before),
+            ("waitingOn", &item.waiting_on),
+            ("createdBy", &item.created_by),
+            ("discoveredFrom", &item.links.discovered_from),
+            ("parent", &item.links.parent),
+            ("mergedInto", &item.links.merged_into),
+        ] {
+            if let Some(value) = value {
+                facts.push((key, json!(value)));
+            }
+        }
+        if let Some(rank) = item.goal_rank {
+            facts.push(("goalRank", json!(rank)));
+        }
+        if let Some(active) = item.active {
+            facts.push(("active", json!(active)));
+        }
+        if !item.links.source.is_empty() {
+            facts.push(("source", json!(item.links.source)));
+        }
+        if !item.links.depends_on.is_empty() {
+            facts.push(("dependsOn", json!(item.links.depends_on)));
+        }
+        let verdicts: Vec<Value> = facts
+            .iter()
+            .map(|(field, _)| json!({ "field": field, "verdict": "import" }))
+            .collect();
+        let fields: BTreeMap<String, Value> = facts
+            .into_iter()
+            .map(|(field, value)| (field.to_owned(), value))
+            .collect();
+        let (target, sha) = (id.to_owned(), blob_sha(file_text));
+        self.append_all(
+            id,
+            opts,
+            vec![Box::new(move |envelope| {
+                Event::Imported(Imported {
+                    target,
+                    source: "file".to_owned(),
+                    fields,
+                    blob_sha: Some(sha),
+                    legacy_id: None,
+                    envelope,
+                })
+            })],
+        )?;
         Ok(json!({ "id": id, "fields": verdicts }))
     }
 
@@ -874,13 +956,6 @@ fn claimed(view: &View, id: &str) -> bool {
             item.split('#').next() == Some(id)
         }
     })
-}
-
-fn category_of(status: &str) -> String {
-    vocabulary()
-        .layer_a_statuses
-        .get(status)
-        .map_or_else(|| "todo".to_owned(), |l| l.category.clone())
 }
 
 /// `now` minus `days`, as a UTC timestamp, by civil-day arithmetic on the date part.

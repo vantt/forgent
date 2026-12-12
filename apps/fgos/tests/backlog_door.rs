@@ -1287,3 +1287,128 @@ fn show_reports_corrupt_render_ledger_without_overwriting_it() {
     assert!(err.contains("corrupt render ledger"), "{err}");
     assert_eq!(fs::read_to_string(&ledger_path).unwrap(), "{not valid json");
 }
+
+/// A row file as the frozen backlog has it on disk: the fields the renderer writes, and the prose under them.
+const FROZEN_ROW: &str = "\
+---
+id: p-ffffffffff
+title: A frozen row
+status: proposed
+priority: P1
+area: platform
+created: 2026-11-20
+---
+
+# Why
+
+because
+
+# Done when
+
+done
+";
+
+#[test]
+fn the_import_of_a_row_the_record_does_not_hold_creates_it_and_show_answers_with_its_facts() {
+    let scene = Scene::new("import-creates");
+    let (me, claims, pending) = (
+        who("m1", false),
+        scene.claims(),
+        PendingFileStore::under(&scene.project),
+    );
+    let cache = scene.base.join("work-items.json");
+    let door = scene.door(&me, &claims, &cache, &pending);
+    let id = "p-ffffffffff";
+
+    let answered = door
+        .import(id, "", FROZEN_ROW, &WriteOpts::default())
+        .unwrap();
+    assert!(
+        !answered["fields"].as_array().unwrap().is_empty(),
+        "the initial load answers every field it created: {answered}"
+    );
+
+    let shown = door.show(id).unwrap();
+    assert_eq!(shown["title"], "A frozen row", "{shown}");
+    assert_eq!(
+        shown["status"], "backlog",
+        "the record keeps the layer-a status: {shown}"
+    );
+    assert_eq!(
+        shown["status_b"], "proposed",
+        "the name the file shows is the layer-b one: {shown}"
+    );
+    assert_eq!(shown["priority"], "P1", "{shown}");
+    assert_eq!(shown["area"], "platform", "{shown}");
+    assert_eq!(shown["created"], "2026-11-20", "{shown}");
+    assert_eq!(
+        shown["imported_blob"],
+        fgos_work_item::render::blob_sha(FROZEN_ROW),
+        "the file's blob sha is recorded with the load: {shown}"
+    );
+    assert!(
+        shown["stage"].as_str().is_some_and(|s| !s.is_empty()),
+        "the stage is derived, not left empty: {shown}"
+    );
+
+    // The file renders back to itself: the record carries exactly what the row said.
+    let view = door.view().unwrap();
+    let last_render = fgos_work_item::render::render_item_over(&view, id, FROZEN_ROW)
+        .unwrap()
+        .text;
+    let again = door
+        .import(id, &last_render, FROZEN_ROW, &WriteOpts::default())
+        .unwrap();
+    assert_eq!(
+        again["fields"].as_array().unwrap().len(),
+        0,
+        "importing the unchanged row writes nothing: {again}"
+    );
+    assert_eq!(
+        door.view().unwrap().version(id),
+        view.version(id),
+        "the unchanged re-import leaves the version where it was"
+    );
+
+    // A hand edit lands against the item the load created, as any import of an item the record holds.
+    let edited = FROZEN_ROW.replace("title: A frozen row", "title: A hand edit");
+    let landed = door
+        .import(id, &last_render, &edited, &WriteOpts::default())
+        .unwrap();
+    assert_eq!(landed["fields"][0]["field"], "title", "{landed}");
+    assert_eq!(landed["fields"][0]["verdict"], "import", "{landed}");
+    assert_eq!(door.show(id).unwrap()["title"], "A hand edit");
+}
+
+#[test]
+fn the_first_status_of_a_plan_a_discussion_and_a_phase_is_the_fact_its_file_names() {
+    let scene = Scene::new("first-status");
+    let (me, claims, pending) = (
+        who("m1", false),
+        scene.claims(),
+        PendingFileStore::under(&scene.project),
+    );
+    let cache = scene.base.join("work-items.json");
+    let door = scene.door(&me, &claims, &cache, &pending);
+
+    // A plan whose file says `running` enters the record running; the claim is a separate fact that follows.
+    door.set_artifact(PLAN, "running", None, None, &WriteOpts::default())
+        .unwrap();
+    assert_eq!(door.show(PLAN).unwrap()["status"], "running");
+    let phase = format!("{PLAN}#phase-3");
+    door.set_artifact(&phase, "done", None, None, &WriteOpts::default())
+        .unwrap();
+    assert_eq!(door.show(&phase).unwrap()["status"], "done");
+    let discussion = "discussion:ds-que32ftgg6-ready-plan-runs-unattended";
+    door.set_artifact(discussion, "settled", None, None, &WriteOpts::default())
+        .unwrap();
+    assert_eq!(door.show(discussion).unwrap()["status"], "settled");
+
+    // The first fact is not a transition; a later move is still held to the plan's rule.
+    door.set_artifact(PLAN, "draft", None, None, &WriteOpts::default())
+        .unwrap();
+    let refused = door
+        .set_artifact(PLAN, "running", None, None, &WriteOpts::default())
+        .unwrap_err();
+    assert_eq!(refused.code, "claim-not-held", "{refused:?}");
+}
