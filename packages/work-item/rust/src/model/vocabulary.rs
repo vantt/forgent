@@ -77,4 +77,11 @@ impl Vocabulary {
             .iter()
             .find(|t| t.from == from && t.to == to)
     }
+
+    /// The category of a layer-a status: a name the vocabulary does not declare reads as `todo`.
+    pub fn category(&self, status: &str) -> String {
+        self.layer_a_statuses
+            .get(status)
+            .map_or_else(|| "todo".to_owned(), |a| a.category.clone())
+    }
 }

@@ -173,3 +173,14 @@ fn a_phase_status_cell_keeps_the_note_after_its_status() {
         "---\nstatus: ready\n---\n\n| id | status |\n|---|---|\n| 1 | done (waits on 2) |\n| 2 | done |\n"
     );
 }
+
+#[test]
+fn a_blank_status_cell_is_no_field_so_the_record_keeps_its_own_status() {
+    let text = "---\nstatus: ready\n---\n\n| id | title | status |\n|---|---|---|\n| 1 | One |  |\n| 2 | Two | done |\n";
+    let fields = artifact_fields_of_text(Scope::Plan, text).unwrap();
+    assert!(
+        !fields.contains_key("phase:1"),
+        "a blank cell says nothing about the phase: {fields:?}"
+    );
+    assert_eq!(fields.get("phase:2"), Some(&Field::Str("done".to_owned())));
+}

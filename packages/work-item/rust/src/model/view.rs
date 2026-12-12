@@ -163,72 +163,105 @@ impl View {
     }
 
     fn import(&mut self, e: &super::event::Imported) -> bool {
-        if let Some(item) = self.items.get_mut(&e.target) {
-            let text = |key: &str| {
-                e.fields
-                    .get(key)
-                    .and_then(Value::as_str)
-                    .map(str::to_string)
-            };
-            let patch = |slot: &mut String, key: &str| {
-                if let Some(v) = text(key) {
-                    *slot = v;
-                }
-            };
-            patch(&mut item.title, "title");
-            patch(&mut item.priority, "priority");
-            patch(&mut item.area, "area");
-            patch(&mut item.domain, "domain");
-            patch(&mut item.work_type, "workType");
-            patch(&mut item.status, "status");
-            patch(&mut item.status_category, "statusCategory");
-            for (key, slot) in [
-                ("statusB", &mut item.status_b),
-                ("statusC", &mut item.status_c),
-                ("goal", &mut item.goal),
-                ("ceiling", &mut item.ceiling),
-                ("reviewed", &mut item.reviewed),
-                ("notBefore", &mut item.not_before),
-                ("waitingOn", &mut item.waiting_on),
-                ("parkReason", &mut item.park_reason),
-            ] {
-                match e.fields.get(key) {
-                    Some(Value::Null) => *slot = None,
-                    Some(Value::String(v)) => *slot = Some(v.clone()),
-                    _ => {}
-                }
-            }
-            match e.fields.get("goalRank") {
-                Some(Value::Null) => item.goal_rank = None,
-                Some(v) => item.goal_rank = v.as_u64().or(item.goal_rank),
-                None => {}
-            }
-            match e.fields.get("active") {
-                Some(Value::Null) => item.active = None,
-                Some(v) => item.active = v.as_bool().or(item.active),
-                None => {}
-            }
-            if let Some(links) = e
-                .fields
-                .get("links")
-                .and_then(|v| serde_json::from_value::<Links>(v.clone()).ok())
-            {
-                item.links = links;
-            }
-            if e.blob_sha.is_some() {
-                item.imported_blob = e.blob_sha.clone();
-            }
-            return true;
-        }
-        // An artifact enters the view at its first event, which may be this import.
-        if super::artifact::kind_of(&e.target).is_some() {
+        // An artifact enters the view at its first event, which may be this import; an item row does not.
+        if !self.items.contains_key(&e.target) && super::artifact::kind_of(&e.target).is_some() {
             let artifact = self.artifact_mut(&e.target);
             if e.blob_sha.is_some() {
                 artifact.imported_blob = e.blob_sha.clone();
             }
             return true;
         }
-        false
+        // Initial load: the import of a row the record does not hold yet creates the item, and the patch below
+        // fills it from the file's fields. Every later import is an edit of the item it created.
+        let item = self
+            .items
+            .entry(e.target.clone())
+            .or_insert_with(|| Item::blank(&e.target));
+        let text = |key: &str| {
+            e.fields
+                .get(key)
+                .and_then(Value::as_str)
+                .map(str::to_string)
+        };
+        let patch = |slot: &mut String, key: &str| {
+            if let Some(v) = text(key) {
+                *slot = v;
+            }
+        };
+        patch(&mut item.title, "title");
+        patch(&mut item.priority, "priority");
+        patch(&mut item.area, "area");
+        patch(&mut item.domain, "domain");
+        patch(&mut item.work_type, "workType");
+        patch(&mut item.status, "status");
+        patch(&mut item.status_category, "statusCategory");
+        patch(&mut item.created, "created");
+        for (key, slot) in [
+            ("statusB", &mut item.status_b),
+            ("statusC", &mut item.status_c),
+            ("goal", &mut item.goal),
+            ("ceiling", &mut item.ceiling),
+            ("reviewed", &mut item.reviewed),
+            ("notBefore", &mut item.not_before),
+            ("waitingOn", &mut item.waiting_on),
+            ("parkReason", &mut item.park_reason),
+            ("createdBy", &mut item.created_by),
+            ("workflow", &mut item.workflow),
+            ("workflowDigest", &mut item.workflow_digest),
+            ("step", &mut item.step),
+            ("stage", &mut item.stage),
+        ] {
+            match e.fields.get(key) {
+                Some(Value::Null) => *slot = None,
+                Some(Value::String(v)) => *slot = Some(v.clone()),
+                _ => {}
+            }
+        }
+        match e.fields.get("goalRank") {
+            Some(Value::Null) => item.goal_rank = None,
+            Some(v) => item.goal_rank = v.as_u64().or(item.goal_rank),
+            None => {}
+        }
+        match e.fields.get("active") {
+            Some(Value::Null) => item.active = None,
+            Some(v) => item.active = v.as_bool().or(item.active),
+            None => {}
+        }
+        // The links the file carries stay under their rendered names: a list relation, or one target.
+        let relation = |key: &str| e.fields.get(key).cloned();
+        let list = |v: Option<Value>| -> Option<Vec<String>> {
+            match v? {
+                Value::Array(items) => Some(
+                    items
+                        .into_iter()
+                        .filter_map(|i| i.as_str().map(str::to_string))
+                        .collect(),
+                ),
+                other => other.as_str().map(|s| vec![s.to_string()]),
+            }
+        };
+        let one = |v: Option<Value>| v?.as_str().map(str::to_string);
+        for (key, slot) in [
+            ("source", &mut item.links.source),
+            ("dependsOn", &mut item.links.depends_on),
+        ] {
+            if let Some(v) = list(relation(key)) {
+                *slot = v;
+            }
+        }
+        for (key, slot) in [
+            ("discoveredFrom", &mut item.links.discovered_from),
+            ("parent", &mut item.links.parent),
+            ("mergedInto", &mut item.links.merged_into),
+        ] {
+            if let Some(v) = one(relation(key)) {
+                *slot = Some(v);
+            }
+        }
+        if e.blob_sha.is_some() {
+            item.imported_blob = e.blob_sha.clone();
+        }
+        true
     }
 
     /// A claim is released only by its current holder.

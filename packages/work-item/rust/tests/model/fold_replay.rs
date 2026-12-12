@@ -22,6 +22,15 @@ fn stream() -> Vec<(u64, fgos_work_item::Event)> {
         artifact_status("plan:alpha", "running", "k5"),
         release("plan:alpha", "k6"),
         status_set("p-aaaaaaaa", "paused", "k1", "k7"),
+        imported(
+            "p-dddddddd",
+            json!({
+                "title": "a row", "status": "proposed", "statusCategory": "todo",
+                "priority": "P1", "area": "platform", "created": "2026-11-20"
+            }),
+            Some(&"d".repeat(40)),
+            "k8",
+        ),
     ])
 }
 
@@ -47,7 +56,7 @@ fn an_import_applies_every_field_it_carries() {
     let fields = json!({
         "status": "todo", "statusCategory": "todo", "statusB": "b1", "statusC": "c1",
         "goal": "g", "goalRank": 3, "ceiling": "plan",
-        "links": {"dependsOn": ["p-bbbbbbbb"], "parent": "p-cccccccc"}
+        "dependsOn": ["p-bbbbbbbb"], "parent": "p-cccccccc"
     });
     let view = View::fold(sequenced(vec![
         created("p-aaaaaaaa", "backlog"),
@@ -64,6 +73,36 @@ fn an_import_applies_every_field_it_carries() {
     assert_eq!(item.links.depends_on, vec!["p-bbbbbbbb".to_string()]);
     assert_eq!(item.links.parent.as_deref(), Some("p-cccccccc"));
     assert_eq!(item.imported_blob.as_deref(), Some(sha.as_str()));
+}
+
+#[test]
+fn an_import_of_a_row_the_record_does_not_hold_creates_the_item() {
+    let sha = "c".repeat(40);
+    let view = View::fold(sequenced(vec![imported(
+        "p-eeeeeeee",
+        json!({
+            "title": "a frozen row", "status": "proposed", "statusCategory": "todo",
+            "statusB": "proposed", "priority": "P2", "area": "platform",
+            "domain": "coding", "workType": "feature", "created": "2026-11-20",
+            "stage": "plan", "dependsOn": ["p-bbbbbbbb"]
+        }),
+        Some(&sha),
+        "k1",
+    )]));
+    let item = &view.items["p-eeeeeeee"];
+    assert_eq!(item.title, "a frozen row");
+    assert_eq!(item.status, "proposed");
+    assert_eq!(item.status_b.as_deref(), Some("proposed"));
+    assert_eq!(item.status_category, "todo");
+    assert_eq!(item.priority, "P2");
+    assert_eq!(item.area, "platform");
+    assert_eq!(item.domain, "coding");
+    assert_eq!(item.work_type, "feature");
+    assert_eq!(item.created, "2026-11-20");
+    assert_eq!(item.stage.as_deref(), Some("plan"));
+    assert_eq!(item.links.depends_on, vec!["p-bbbbbbbb".to_string()]);
+    assert_eq!(item.imported_blob.as_deref(), Some(sha.as_str()));
+    assert_eq!(view.version("p-eeeeeeee"), "k1");
 }
 
 #[test]
@@ -129,7 +168,7 @@ fn fold_replay_tracks_versions_keys_links_and_claims() {
     let plan = &view.artifacts["plan:alpha"];
     assert_eq!(plan.status.as_deref(), Some("running"));
     assert!(plan.claim.is_none(), "released");
-    assert_eq!(view.sequence, 9);
+    assert_eq!(view.sequence, 10);
 }
 
 #[test]
