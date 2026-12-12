@@ -292,11 +292,14 @@ test('the session-rotation mutex is a repo leaf at rank 80 owned by the session 
   assert.match(registry.ranks['80'].note, /\bsession-rotation\b/);
 });
 
-test('the work-item record lock is a repo mutex ranked below event-append, which runs inside it', () => {
+test('the work-item record lock permits claim publication before event settlement inside its critical section', () => {
   const row = registry.locks.find((lock) => lock.name === 'work-item-record');
   assert.deepEqual({ kind: row.kind, scope: row.scope, rank: row.rank, owner: row.owner, v3Path: row.v3Path },
-    { kind: 'mutex', scope: 'repo', rank: 65, owner: 'work-item', v3Path: '<fgosDir>/locks/work-item-record.lock' });
+    { kind: 'mutex', scope: 'repo', rank: 57, owner: 'work-item', v3Path: '<fgosDir>/locks/work-item-record.lock' });
+  const seal = registry.locks.find((lock) => lock.name === 'event-seal');
   const append = registry.locks.find((lock) => lock.name === 'event-append');
-  assert.ok(row.rank < append.rank, 'the event append is taken inside the record write');
-  assert.ok(registry.ranks['65'].kinds.includes('mutex'));
+  assert.ok(row.rank < seal.rank, 'claim objects and local CAS take event-seal inside the record write');
+  assert.ok(row.rank < 60, 'Git transport refuses a caller holding rank 60 or above');
+  assert.ok(seal.rank < append.rank, 'event append follows publication');
+  assert.ok(registry.ranks[String(row.rank)].kinds.includes('mutex'));
 });

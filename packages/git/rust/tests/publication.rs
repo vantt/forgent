@@ -331,117 +331,123 @@ fn hooks_symbolic_refs_and_replaced_authority_are_refused() {
 fn remote_mirrors_and_non_fast_forward_are_typed() {
     for format in ["sha1", "sha256"] {
         for backend in ["files", "reftable"] {
-            let t = Temp::new();
-            let root = t.0.join("repo");
-            let remote = t.0.join("remote");
-            init(&root, format, backend);
-            init(&remote, format, backend);
-            git(
-                &root,
-                &["remote", "add", "origin", remote.to_str().unwrap()],
-            );
-            let marker = t.0.join("remote-hook-fired");
-            for hook in [
-                "pre-receive",
-                "update",
-                "post-receive",
-                "reference-transaction",
-            ] {
-                use std::os::unix::fs::PermissionsExt;
-                let path = remote.join("hooks").join(hook);
-                fs::write(
-                    &path,
-                    format!("#!/bin/sh\necho ran >> '{}'\nexit 0\n", marker.display()),
-                )
-                .unwrap();
-                fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
-            }
-            let driver = GitDriver::new(&t.0).unwrap();
-            let repo = resolve(&driver, &root);
-            let mut h = handle(&t.0.join("seal.lock"));
-            let port =
-                PublicationPort::new(&driver, authority(&repo, &mut h)).with_remote(RemoteGrant {
+            // The same namespace/transport proof owns claims too; no parallel proof of these guarantees.
+            for family in ["events/machine", "claims/plan/example"] {
+                let reference = || RefName::parse(&format!("refs/fgos/{family}")).unwrap();
+                let t = Temp::new();
+                let root = t.0.join("repo");
+                let remote = t.0.join("remote");
+                init(&root, format, backend);
+                init(&remote, format, backend);
+                git(
+                    &root,
+                    &["remote", "add", "origin", remote.to_str().unwrap()],
+                );
+                let marker = t.0.join("remote-hook-fired");
+                for hook in [
+                    "pre-receive",
+                    "update",
+                    "post-receive",
+                    "reference-transaction",
+                ] {
+                    use std::os::unix::fs::PermissionsExt;
+                    let path = remote.join("hooks").join(hook);
+                    fs::write(
+                        &path,
+                        format!("#!/bin/sh\necho ran >> '{}'\nexit 0\n", marker.display()),
+                    )
+                    .unwrap();
+                    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+                }
+                let driver = GitDriver::new(&t.0).unwrap();
+                let repo = resolve(&driver, &root);
+                let mut h = handle(&t.0.join("seal.lock"));
+                let seal_path = h.path().to_path_buf();
+                let bound =
+                    HolderAuthority::new(&repo, &mut h, &seal_path, reference(), "test-writer")
+                        .unwrap();
+                let port = PublicationPort::new(&driver, bound).with_remote(RemoteGrant {
                     name: "origin".into(),
                     pinned_url: remote.to_str().unwrap().into(),
                 });
-            let a = commit(&port, &repo, vec![], "a");
-            let b = commit(&port, &repo, vec![], "b");
-            port.compare_and_swap(
-                &repo,
-                &reference(),
-                &ExpectedTip::Absent,
-                &ExpectedTip::Oid(a.clone()),
-                "initial",
-            )
-            .unwrap();
-            let pushed = port
-                .push_refs(&repo, "origin", &[(reference(), reference())])
-                .unwrap();
-            assert!(
-                matches!(pushed.refs[0].1, PushOutcome::Accepted),
-                "{:?}",
-                pushed.refs
-            );
-            port.compare_and_swap(
-                &repo,
-                &reference(),
-                &ExpectedTip::Oid(a.clone()),
-                &ExpectedTip::Oid(b),
-                "diverge",
-            )
-            .unwrap();
-            let pushed = port
-                .push_refs(&repo, "origin", &[(reference(), reference())])
-                .unwrap();
-            assert!(
-                matches!(pushed.refs[0].1, PushOutcome::RejectedNonFastForward { .. }),
-                "{:?}",
-                pushed.refs
-            );
-            assert!(!marker.exists(), "remote receive hooks must be suppressed");
-            let mapping = "+refs/fgos/events/*:refs/fgos/remotes/origin/events/*".to_owned();
-            port.fetch_refs(&repo, "origin", &[mapping]).unwrap();
-            let discovered = port
-                .list_refs(&repo, &[RefPrefix::parse("refs/fgos/").unwrap()], None, 100)
-                .unwrap();
-            assert!(discovered.complete);
-            assert!(discovered
-                .entries
-                .iter()
-                .any(|e| e.name.as_str() == "refs/fgos/events/machine"));
-            assert!(discovered
-                .entries
-                .iter()
-                .any(|e| e.name.as_str() == "refs/fgos/remotes/origin/events/machine"));
-            assert!(!discovered
-                .entries
-                .iter()
-                .any(|e| e.name.as_str().starts_with("refs/fgos/git-operations/")));
-
-            assert!(
-                matches!(port.read_ref(&repo,&RefName::parse("refs/fgos/remotes/origin/events/machine").unwrap()).unwrap(),RefValue::Direct(o) if o==a)
-            );
-            assert!(!marker.exists());
-            assert!(
-                fs::read_dir(root.join("fgos/git/operations"))
-                    .unwrap()
-                    .all(|e| !e
-                        .unwrap()
-                        .file_name()
-                        .to_string_lossy()
-                        .starts_with("remote-")),
-                "terminal transfers must compact"
-            );
-            assert!(port
-                .fetch_refs(&repo, "origin", &["+refs/*:refs/heads/*".into()])
-                .is_err());
-            assert!(port
-                .push_refs(
+                let a = commit(&port, &repo, vec![], "a");
+                let b = commit(&port, &repo, vec![], "b");
+                port.compare_and_swap(
                     &repo,
-                    "origin",
-                    &[(reference(), RefName::parse("refs/heads/main").unwrap())]
+                    &reference(),
+                    &ExpectedTip::Absent,
+                    &ExpectedTip::Oid(a.clone()),
+                    "initial",
                 )
-                .is_err());
+                .unwrap();
+                let pushed = port
+                    .push_refs(&repo, "origin", &[(reference(), reference())])
+                    .unwrap();
+                assert!(
+                    matches!(pushed.refs[0].1, PushOutcome::Accepted),
+                    "{:?}",
+                    pushed.refs
+                );
+                port.compare_and_swap(
+                    &repo,
+                    &reference(),
+                    &ExpectedTip::Oid(a.clone()),
+                    &ExpectedTip::Oid(b),
+                    "diverge",
+                )
+                .unwrap();
+                let pushed = port
+                    .push_refs(&repo, "origin", &[(reference(), reference())])
+                    .unwrap();
+                assert!(
+                    matches!(pushed.refs[0].1, PushOutcome::RejectedNonFastForward { .. }),
+                    "{:?}",
+                    pushed.refs
+                );
+                assert!(!marker.exists(), "remote receive hooks must be suppressed");
+                let namespace = family.split('/').next().unwrap();
+                let mapping =
+                    format!("+refs/fgos/{namespace}/*:refs/fgos/remotes/origin/{namespace}/*");
+                port.fetch_refs(&repo, "origin", &[mapping]).unwrap();
+                let discovered = port
+                    .list_refs(&repo, &[RefPrefix::parse("refs/fgos/").unwrap()], None, 100)
+                    .unwrap();
+                assert!(discovered.complete);
+                assert!(discovered.entries.iter().any(|e| e.name == reference()));
+                assert!(discovered
+                    .entries
+                    .iter()
+                    .any(|e| e.name.as_str() == format!("refs/fgos/remotes/origin/{family}")));
+                assert!(!discovered
+                    .entries
+                    .iter()
+                    .any(|e| e.name.as_str().starts_with("refs/fgos/git-operations/")));
+
+                assert!(
+                    matches!(port.read_ref(&repo,&RefName::parse(&format!("refs/fgos/remotes/origin/{family}")).unwrap()).unwrap(),RefValue::Direct(o) if o==a)
+                );
+                assert!(!marker.exists());
+                assert!(
+                    fs::read_dir(root.join("fgos/git/operations"))
+                        .unwrap()
+                        .all(|e| !e
+                            .unwrap()
+                            .file_name()
+                            .to_string_lossy()
+                            .starts_with("remote-")),
+                    "terminal transfers must compact"
+                );
+                assert!(port
+                    .fetch_refs(&repo, "origin", &["+refs/*:refs/heads/*".into()])
+                    .is_err());
+                assert!(port
+                    .push_refs(
+                        &repo,
+                        "origin",
+                        &[(reference(), RefName::parse("refs/heads/main").unwrap())]
+                    )
+                    .is_err());
+            }
         }
     }
 }

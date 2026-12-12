@@ -32,6 +32,7 @@ fn own_ref(name: &RefName) -> bool {
         "refs/fgos/local-events/",
         "refs/fgos/branch-events/",
         "refs/fgos/mail-bodies/",
+        "refs/fgos/claims/",
     ]
     .iter()
     .any(|p| name.as_str().starts_with(p))
@@ -273,6 +274,15 @@ impl<'a, F: FileSystem> PublicationPort<'a, F> {
                 continue;
             }
             let named = |e: OperationError| settled.attach_for(e, blocking);
+            // Claim objects/local CAS use Publication while their non-force send uses Remote. A completed
+            // Remote push cannot constrain the next local CAS (the sent commit is immutable). Remote retains
+            // its own terminal evidence; never try to borrow it under this ref's publication binding.
+            if crate::remote::claim_ref(self.authority.reference.as_str())
+                && chain.outcome().is_some()
+                && matches!(chain.intent().kind, wal::OperationKind::RemotePush { .. })
+            {
+                continue;
+            }
             if let Err(cause) = self.authority.validate_publication_borrow(chain.intent()) {
                 let mut e = OperationError::from(cause);
                 e.operation_id = Some(blocking.clone());
@@ -1563,10 +1573,14 @@ impl<F: FileSystem> PublicationPort<'_, F> {
     }
     fn fetch(&self, repo: &RepoHandle, remote: &str, refspecs: &[String]) -> Result<Receipt> {
         let (url, scheme) = self.remote_url(repo, remote)?;
-        if refspecs.is_empty() || refspecs.len() > 3 {
+        if refspecs.is_empty() || refspecs.len() > 4 {
             return Err(failure("invalid-publication-fetch-mapping"));
         }
-        let allowed = crate::granted_fetch_mappings(remote)?;
+        let mut allowed = crate::granted_fetch_mappings(remote)?;
+        // Claims are fetched explicitly; ordinary Event Store sync need not fetch them.
+        allowed.push(format!(
+            "+refs/fgos/claims/*:refs/fgos/remotes/{remote}/claims/*"
+        ));
         if refspecs.iter().any(|r| !allowed.contains(r)) {
             return Err(failure("fetch-destination-not-granted"));
         }
@@ -1576,6 +1590,10 @@ impl<F: FileSystem> PublicationPort<'_, F> {
             .any(|r| r.starts_with("+refs/fgos/mail-bodies/"));
         if bodies {
             patterns.push("refs/fgos/mail-bodies/*".into());
+        }
+        let claims = refspecs.iter().any(|r| r.starts_with("+refs/fgos/claims/"));
+        if claims {
+            patterns.push("refs/fgos/claims/*".into());
         }
         let mut ls_remote = vec![
             "ls-remote".to_string(),
@@ -1607,6 +1625,11 @@ impl<F: FileSystem> PublicationPort<'_, F> {
                 format!(
                     "refs/fgos/remotes/{remote}/mail-bodies/{}",
                     &source["refs/fgos/mail-bodies/".len()..]
+                )
+            } else if claims && crate::remote::claim_ref(source) {
+                format!(
+                    "refs/fgos/remotes/{remote}/claims/{}",
+                    &source["refs/fgos/claims/".len()..]
                 )
             } else if source == "refs/fgos/legacy"
                 && refspecs
@@ -1754,6 +1777,7 @@ impl<F: FileSystem> PublicationPort<'_, F> {
             || refs[0].1 != self.authority.reference
             || !(refs[0].0.as_str().starts_with("refs/fgos/events/")
                 || is_mail_body_ref(refs[0].0.as_str())
+                || crate::remote::claim_ref(refs[0].0.as_str())
                 || refs[0].0.as_str() == "refs/fgos/legacy")
         {
             return Err(failure("push-ref-not-granted"));

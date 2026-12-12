@@ -1345,9 +1345,20 @@ impl Intent {
                 RefName::parse(name).map_err(|_| corrupt("remote target"))?;
                 validate_tip(old, self.object_format)?;
                 validate_tip(next, self.object_format)?;
+                // Only a claim release may delete through Remote. Bind the sole
+                // destination, exact deletion refspec and caller-checked old tip to this intent.
+                // Remote uses that old tip as the deletion's exact compare-and-delete lease.
+                let claim_release = !fetch
+                    && name.starts_with("refs/fgos/claims/")
+                    && self.resource_set == [name.clone()]
+                    && targets.len() == 1
+                    && refspecs == &[format!(":{name}")]
+                    && *old != Tip::Absent
+                    && self.expected == Tip::Absent
+                    && self.next == Tip::Absent;
                 if !self.resource_set.contains(name)
                     || !seen.insert(name)
-                    || *next == Tip::Absent
+                    || (*next == Tip::Absent && !claim_release)
                     || (publication && fetch && !name.starts_with("refs/fgos/remotes/"))
                     || (publication && !fetch && name != &self.resource_set[0])
                     || (!publication && fetch && !name.starts_with("refs/remotes/"))
@@ -4032,6 +4043,69 @@ mod tests {
             intact: true,
         }
     }
+    #[test]
+    fn remote_deletion_is_valid_only_for_one_bound_claim_release() {
+        // This owns intent validation; the transport tests cannot exercise corrupt WAL bindings.
+        let t = Temp::new();
+        let w = Wal::with_filesystem(&t.0, OsFileSystem).unwrap();
+        let name = "refs/fgos/claims/plan/example".to_owned();
+        let old = Tip::Oid("b".repeat(40));
+        let mut release = intent(&w);
+        release.resource_set = vec![name.clone()];
+        release.expected = Tip::Absent;
+        release.next = Tip::Absent;
+        release.kind = OperationKind::RemotePush {
+            url: "origin".into(),
+            refspecs: vec![format!(":{name}")],
+            targets: vec![(name.clone(), old.clone(), Tip::Absent)],
+        };
+        release.validate().unwrap();
+        for case in 0..11 {
+            let mut invalid = release.clone();
+            let OperationKind::RemotePush {
+                url,
+                refspecs,
+                targets,
+            } = &mut invalid.kind
+            else {
+                unreachable!()
+            };
+            match case {
+                0 => {
+                    let mirror = "refs/fgos/remotes/origin/claims/plan/example".to_owned();
+                    invalid.resource_set = vec![mirror.clone()];
+                    invalid.kind = OperationKind::RemoteFetch {
+                        url: url.clone(),
+                        refspecs: vec![format!("{name}:{mirror}")],
+                        targets: vec![(mirror, old.clone(), Tip::Absent)],
+                    }
+                }
+                1 => refspecs[0] = format!("{name}:{name}"),
+                2 => refspecs.push(format!(":{name}")),
+                3 => targets.push(targets[0].clone()),
+                4 => invalid.expected = old.clone(),
+                5 => targets[0].1 = Tip::Absent,
+                6 | 7 => {
+                    let other = if case == 6 {
+                        "refs/fgos/events/machine"
+                    } else {
+                        "refs/heads/trunk"
+                    };
+                    invalid.resource_set = vec![other.into()];
+                    refspecs[0] = format!(":{other}");
+                    targets[0].0 = other.into();
+                }
+                8 => invalid
+                    .resource_set
+                    .push("refs/fgos/claims/plan/other".into()),
+                9 => refspecs[0] = ":refs/fgos/claims/plan/other".into(),
+                10 => invalid.next = old.clone(),
+                _ => unreachable!(),
+            }
+            assert!(invalid.validate().is_err(), "case {case}");
+        }
+    }
+
     #[test]
     fn immutable_binding_and_transition_loser_stop() {
         let t = Temp::new();

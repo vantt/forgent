@@ -1304,7 +1304,8 @@ pub const WRITE_OPERATION_ID: &str = "backlog.write";
 pub const READ_OPERATION_ID: &str = "backlog.read";
 
 /// The sub-commands `backlog` serves.
-pub const BACKLOG_SUBCOMMANDS: &[&str] = &["add", "set", "link", "show", "query", "import"];
+pub const BACKLOG_SUBCOMMANDS: &[&str] =
+    &["add", "set", "link", "show", "query", "import", "claim"];
 
 /// The sub-commands that only read; the others write, and only a write needs write authority.
 const READ_SUBCOMMANDS: &[&str] = &["show", "query"];
@@ -1924,6 +1925,10 @@ pub struct DoorCall {
     /// `link`: the relation (`source`, `dependsOn`, `discoveredFrom`, `parent`, `mergedInto`) and its target.
     pub relations: Vec<(String, String)>,
     pub remove: bool,
+    pub holder: Option<String>,
+    pub claim_base: Option<String>,
+    pub release: bool,
+    pub advance: bool,
 }
 
 /// The relation flags of `link` and the relation each names.
@@ -2027,6 +2032,21 @@ pub fn project_backlog_request(
         ..DoorCall::default()
     };
     match sub.as_str() {
+        "claim" => {
+            call.holder =
+                Some(value("holder")?.filter(|h| !h.is_empty()).ok_or_else(|| {
+                    refuse("bad-args: backlog claim needs --holder <role>".into())
+                })?);
+            call.claim_base = value("claim-base")?;
+            call.release = switch("release")?;
+            call.advance = switch("advance")?;
+            call.reason = value("reason")?;
+            if call.release && call.advance {
+                return Err(refuse(
+                    "bad-args: backlog claim: --release and --advance exclude each other".into(),
+                ));
+            }
+        }
         "set" => {
             call.status = value("status")?;
             call.reason = value("reason")?;

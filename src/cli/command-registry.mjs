@@ -1947,8 +1947,8 @@ export const COMMAND_REGISTRY = [
   }),
   withSubcommands({
     name: 'backlog',
-    invoke: 'fgos backlog <add|set|link|show|query|import> ...',
-    description: 'Backlog work items on the work-item event stream (served natively by the Rust host): "add" opens a row, "set" and "link" change its facts and relations, "import" takes the edits made in a row file, "show" and "query" read the view. The writes are recorded as events (no commit); the reads need no write authority.',
+    invoke: 'fgos backlog <add|set|link|claim|show|query|import> ...',
+    description: 'Backlog work items on the work-item event stream (served natively by the Rust host): "add" opens a row, "set" and "link" change its facts and relations, "import" takes the edits made in a row file, "claim" acquires, advances or releases a plan/discussion claim on origin, "show" and "query" read the view. Writes are recorded as events; claim also writes Git objects and pushes its claim ref. Reads need no write authority.',
     subcommands: {
       add: {
         description: 'Create one backlog row: the host caps and checks the text, refuses a near duplicate of an open row by naming it, mints the id, and records one work-item.created event (status proposed, today (UTC) as created, the caller\'s role and handle as createdBy) plus a pending file for the row; nothing is committed and plans/backlog.md is untouched until a later land carries the pending file. Answers {id, path, version, pending, warnings}; a search that cannot run keeps the row and adds the warning dup-check-skipped. Any id, created or createdBy in the input is dropped. Refusals: section-missing, text-over-cap, status-not-proposed, priority-owner-only (P0 is the secretary\'s), near-duplicate, caller-unresolved.',
@@ -2003,6 +2003,23 @@ export const COMMAND_REGISTRY = [
         },
         examples: ['fgos backlog link p-abc123 --depends-on p-def456', 'fgos backlog link p-abc123 --parent p-def456 --remove'],
       },
+      claim: {
+        description: 'Acquire a plan or discussion claim on origin by a non-force push to refs/fgos/claims/<kind>/<id>, then append its claim fact. An existing claim refuses held-other-machine:<host> or held-claimed:<role>. --advance fast-forwards a claim on this machine to its successor; --release deletes only this machine and holder\'s claim ref before recording release. No work branch is committed or pushed. --advance and --release are mutually exclusive.',
+        parameters: {
+          type: 'object',
+          properties: {
+            holder: { type: 'string', description: 'The role taking or releasing the claim.' },
+            'claim-base': { type: 'string', description: 'The base recorded for the holder or successor; omitted means an empty base.' },
+            advance: { type: 'boolean', description: 'Advance this machine\'s claim to a successor holder and --claim-base.' },
+            release: { type: 'boolean', description: 'Delete the origin claim ref held by this machine and --holder.' },
+            reason: { type: 'string', description: 'Why the claim is released.' },
+            base: { type: 'string', description: 'The event version last read; refuse a stale work-item version before pushing.' },
+            key: { type: 'string', description: 'The event key for recording the acknowledged claim fact.' },
+          },
+          required: ['holder'],
+        },
+        examples: ['fgos backlog claim plan:261125-2137-example --holder lead', 'fgos backlog claim discussion:ds-example --holder shaper --advance --claim-base HEAD', 'fgos backlog claim plan:261125-2137-example --holder lead --release --reason done'],
+      },
       show: {
         description: 'Show one item\'s facts and its pending file when a land has not carried it yet; for a plan or discussion address, its facts and claim. Reads only.',
         parameters: { type: 'object', properties: {}, required: [] },
@@ -2029,13 +2046,13 @@ export const COMMAND_REGISTRY = [
     examples: ['fgos backlog add --input "$TMPDIR/row.json"', 'fgos backlog show p-abc123', 'fgos backlog query ready'],
     touchesState: true,
     store: 'open',
-    mutatesStore: ['add', 'set', 'link', 'import'],
-    externalEffect: false,
+    mutatesStore: ['add', 'set', 'link', 'claim', 'import'],
+    externalEffect: true,
     paginated: false,
     deprecated: null,
     native: true,
     guide: {
-      changes: 'add, set, link and import append events to the project work-item stream (add also writes one pending file under the main checkout); show and query change nothing. No call commits or pushes.',
+      changes: 'add, set, link, claim and import append events to the project work-item stream (add also writes one pending file under the main checkout); show and query change nothing. claim writes claim commits and pushes or deletes only its refs/fgos/claims/ ref on origin; no call commits or pushes a work branch.',
       prerequisites: 'A head session (the caller\'s role and handle come from its Identity) in a project with the Event Store.',
       exitCodes: [
         '0 done',
