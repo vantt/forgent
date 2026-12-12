@@ -163,22 +163,6 @@ function worktreeCount(repoRoot) {
   return out.split('\n').filter((line) => line.startsWith('worktree ')).length;
 }
 
-/** A well-behaved fake executor: writes the file the item's own verify
- * checks for, commits it on the current branch. Self-contained (no deps
- * beyond node:fs/node:child_process), never touches `.fgos/`. */
-function writeCommittingExecutor(scriptDir, produce = 'output.txt') {
-  const scriptPath = path.join(scriptDir, 'committing-executor.mjs');
-  fs.writeFileSync(
-    scriptPath,
-    `
-import fs from 'node:fs';
-import { execFileSync } from 'node:child_process';
-fs.writeFileSync(${JSON.stringify(produce)}, 'produced by worker\\n');
-`,
-  );
-  return scriptPath;
-}
-
 /** A fake executor that only edits files and never touches git — the
  * contract: the runner commits what the worker leaves behind. With
  * `summary` it also writes the result claim its Unit run asks for, whose
@@ -588,7 +572,7 @@ test('e2e S2-pull: submit pass-throughs 2 stages via discover, a human takes the
 
 // --- case 1: full journey, two items with a dep -----------------------------
 
-test('e2e full journey: item1 (no deps) -> awaiting-approval with a worker commit on fgw/, item2 (dep on item1) stays closed while item1 is only proposed, second --once dispatches nothing', () => {
+test('e2e full journey: item1 (no deps) -> awaiting-approval with the runner\'s commit of the worker\'s edits (subject: the Result summary) on fgw/ and a trailing fgos.v1 envelope, item2 (dep on item1) stays closed while item1 is only proposed, second --once dispatches nothing', () => {
   const repoRoot = initTempRepo();
   const scriptDir = mkTempDir('fgos-runner-e2e-exec-');
 
@@ -596,7 +580,9 @@ test('e2e full journey: item1 (no deps) -> awaiting-approval with a worker commi
   add(repoRoot, 'item1', { verify: 'test -f output.txt && echo VERIFY_OK' });
   add(repoRoot, 'item2', { deps: ['item1'], verify: 'test -f output2.txt' });
 
-  writeRunnerConfig(repoRoot, writeCommittingExecutor(scriptDir, 'output.txt'));
+  // The worker only edits files and writes its Result claim; the runner commits what it left,
+  // before goal-check, under the claim's summary.
+  writeRunnerConfig(repoRoot, writeEditOnlyExecutor(scriptDir, 'output.txt', { summary: 'add output file' }));
 
   const eventsBeforeAdds = events(repoRoot);
   assert.equal(eventsBeforeAdds.length, 2, 'only the two work.add events so far');
@@ -607,6 +593,17 @@ test('e2e full journey: item1 (no deps) -> awaiting-approval with a worker commi
   assert.equal(first.status, 0, `first --once failed: ${first.stderr}`);
   assert.match(first.stdout, /awaiting-approval/);
   assert.match(first.stdout, /item1/);
+  // CoS evidence (D2/l2-3): those substrings match loop.mjs's own progress-trace lines; the
+  // runner's trailing line is a real, parseable fgos.v1 envelope with the dispatched outcome.
+  // The trace lines and printResult()'s one compact envelope are two interleaved stdout
+  // writers; the envelope is the LAST non-empty line because printResult() writes it after
+  // runOnce settles.
+  const firstLines = first.stdout.split('\n').filter(Boolean);
+  const envelope = JSON.parse(firstLines[firstLines.length - 1]);
+  assert.equal(envelope.contract, 'fgos.v1');
+  assert.equal(typeof envelope.data_hash, 'string');
+  assert.ok(envelope.data_hash.length > 0, 'data_hash is a non-empty string');
+  assert.equal(envelope.data.dispatched[0].outcome, 'awaiting-approval');
 
   // item1 proposed, item2 untouched (still todo — its dep is not `done`).
   const afterFirst = stateView(repoRoot);
@@ -617,6 +614,9 @@ test('e2e full journey: item1 (no deps) -> awaiting-approval with a worker commi
   assert.equal(branchExists(repoRoot, 'fgw/item1'), true);
   assert.match(branchLog(repoRoot, 'fgw/item1'), /chore\(work-item1-executing\): /);
   assert.equal(branchAheadCount(repoRoot, 'fgw/item1'), 1);
+  assert.match(branchLog(repoRoot, 'fgw/item1'), /add output file/, 'the runner commit is named after the Result summary');
+  assert.match(`${first.stdout}${first.stderr}`, /commit for "item1": runner/);
+  assert.match(fs.readFileSync(path.join(repoRoot, '.fgos', 'logs', 'item1.log'), 'utf8'), /commit runner/);
   assert.equal(branchExists(repoRoot, 'fgw/item2'), false, 'item2 was never dispatched');
 
   // the runner ran the item's OWN verify itself (goal-check) — its stdout
@@ -673,56 +673,6 @@ test('e2e full journey: item1 (no deps) -> awaiting-approval with a worker commi
   assert.equal(outcome1.predicted.size, 'standard', 'predicted half carries the real claimed size');
   assert.equal(outcome1.actual.outcome, 'awaiting-approval', 'actual half carries the real dispatch outcome');
   assert.equal(outcome1.actual.passed, true);
-});
-
-// CoS evidence (D2/l2-3): the "full journey" test above already asserts
-// `first.stdout` against /awaiting-approval/ and /item1/ substring regexes, but those
-// match loop.mjs's own untouched progress-trace lines (loop.mjs:730-731), not
-// printResult()'s envelope line — it never parses stdout as structured data.
-// This test covers that new case: the runner's own trailing line is a real,
-// parseable fgos.v1 envelope, not just a string containing the right words.
-test('e2e runner --once prints a trailing fgos.v1 envelope: the last stdout line parses as fgos.v1 with the real dispatched outcome', () => {
-  const repoRoot = initTempRepo();
-  const scriptDir = mkTempDir('fgos-runner-e2e-exec-');
-
-  assert.equal(fgos(repoRoot, ['init']).status, 0);
-  add(repoRoot, 'item1', { verify: 'test -f output.txt && echo VERIFY_OK' });
-  writeRunnerConfig(repoRoot, writeCommittingExecutor(scriptDir));
-
-  const result = runner(repoRoot, ['--once']);
-  assert.equal(result.status, 0, `--once failed: ${result.stderr}`);
-
-  // loop.mjs's own progress-trace lines (untouched, D2) and printResult()'s
-  // one compact single-line envelope are two independent, interleaved stdout
-  // writers — the envelope is reliably the LAST non-empty line because it is
-  // the only thing printResult() writes, and it writes after runOnce settles.
-  const lines = result.stdout.split('\n').filter(Boolean);
-  const envelope = JSON.parse(lines[lines.length - 1]);
-  assert.equal(envelope.contract, 'fgos.v1');
-  assert.equal(typeof envelope.data_hash, 'string');
-  assert.ok(envelope.data_hash.length > 0, 'data_hash is a non-empty string');
-  assert.equal(envelope.data.dispatched[0].outcome, 'awaiting-approval');
-});
-
-// --- case 2: the runner commits what the worker left ------------------------
-
-test('e2e runner commit: a worker that only edits files gets its work committed by the runner before goal-check -> awaiting-approval with exactly one commit whose subject is the Result summary', () => {
-  const repoRoot = initTempRepo();
-  const scriptDir = mkTempDir('fgos-runner-e2e-exec-');
-
-  assert.equal(fgos(repoRoot, ['init']).status, 0);
-  add(repoRoot, 'item-edit', { verify: 'test -f output.txt' });
-  writeRunnerConfig(repoRoot, writeEditOnlyExecutor(scriptDir, 'output.txt', { summary: 'add output file' }));
-
-  const result = runner(repoRoot, ['--once']);
-  assert.equal(result.status, 0, `--once failed: ${result.stderr}`);
-  assert.match(result.stdout, /awaiting-approval/);
-  assert.equal(stateView(repoRoot).work['item-edit'].status, 'awaiting-approval');
-  assert.equal(branchAheadCount(repoRoot, 'fgw/item-edit'), 1);
-  assert.match(branchLog(repoRoot, 'fgw/item-edit'), /add output file/);
-  assert.match(`${result.stdout}${result.stderr}`, /commit for "item-edit": runner/);
-  const workerLog = fs.readFileSync(path.join(repoRoot, '.fgos', 'logs', 'item-edit.log'), 'utf8');
-  assert.match(workerLog, /commit runner/);
 });
 
 // --- case 3: crash-idempotency ----------------------------------------------

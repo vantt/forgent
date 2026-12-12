@@ -85,9 +85,11 @@ async function runLoop({ repoRoot, worktreeDir }, config, log = noLog) {
 /** The actual work.outcome event the loop wrote for `id`. */
 const actualOutcome = (dir, id) => readRawEvents(dir).find((e) => e.type === 'work.outcome' && e.payload.actual && e.payload.id === id)?.payload.actual;
 
-test('a loop worker runs as a Unit run: the run records the item, the runner commits, and the dispatch event and worker log name the run', async () => {
+test('a loop worker runs as a Unit run: the run records the item, the human feedback rides into its objective, the runner commits, and the dispatch event and worker log name the run', async () => {
   const fx = setup();
-  seedItem(fx.dir, { id: 'item-unit' });
+  // A rejected proposal: back to todo with the reviewer's reason.
+  seedItem(fx.dir, { id: 'item-unit', status: 'awaiting-approval' });
+  moveWork(fx.dir, { id: 'item-unit', to: 'todo', expectedStatus: 'awaiting-approval', reason: 'the first proposal used the wrong file name', role: 'human' });
   const script = writeWorker(fx.scriptDir, 'producing', PRODUCING);
 
   const result = await runLoop(fx, { executors: { 'fgos-coding-implement': executorFor(script) }, modelPolicies: modelPolicies('node') });
@@ -97,6 +99,8 @@ test('a loop worker runs as a Unit run: the run records the item, the runner com
   assert.equal(rest.length, 0, 'one item, one Unit run');
   assert.equal(run.record.unit.id, 'work-item-unit-executing');
   assert.deepEqual(run.record.unit.writes, ['**']);
+  assert.match(run.record.unit.objective, /# Human feedback/);
+  assert.match(run.record.unit.objective, /the first proposal used the wrong file name/);
   assert.ok(run.record.worktree.startsWith(path.join(fx.worktreeDir, 'item-unit')), 'the Unit ran in the item worktree');
   const attempt = run.record.bindings['producer/1'][0];
   assert.equal(attempt.commit.status, 'committed', 'the runner committed inside the Unit run');
@@ -109,20 +113,6 @@ test('a loop worker runs as a Unit run: the run records the item, the runner com
   const log = fs.readFileSync(path.join(fx.dir, 'logs', 'item-unit.log'), 'utf8');
   assert.match(log, new RegExp(`unit run ${run.unitRunId}`));
   assert.match(log, /worker done/, 'the worker stdout reached the item log');
-});
-
-test('the human feedback of an item rides into the Unit objective', async () => {
-  const fx = setup();
-  // A rejected proposal: back to todo with the reviewer's reason.
-  seedItem(fx.dir, { id: 'item-feedback', status: 'awaiting-approval' });
-  moveWork(fx.dir, { id: 'item-feedback', to: 'todo', expectedStatus: 'awaiting-approval', reason: 'the first proposal used the wrong file name', role: 'human' });
-  const script = writeWorker(fx.scriptDir, 'producing', PRODUCING);
-
-  await runLoop(fx, { executors: { 'fgos-coding-implement': executorFor(script) }, modelPolicies: modelPolicies('node') });
-
-  const [run] = unitRuns(fx.repoRoot);
-  assert.match(run.record.unit.objective, /# Human feedback/);
-  assert.match(run.record.unit.objective, /the first proposal used the wrong file name/);
 });
 
 test('an index someone else staged in the worktree refuses the launch before the worker spawns: worktree-fail, then the retry starts clean', async () => {

@@ -11,7 +11,10 @@ import { readFrictionRecords, runOnce, noLog, seedItem, writeCommittingExecutor,
 
 // --- verify-miss: retry then park ----------------------------------------
 
-test('verify-miss: worker commits the wrong thing -> retry once, then park to blocked (never proposed)', async () => {
+// Run under the default config (no breakerThreshold override), this case is also the regression
+// witness of phase2-p1-breaker-inert-fix (b307b637ce): the default breaker stays inert, so the
+// matrix's retry runs and the item parks instead of tripping the breaker and halting the run.
+test('verify-miss: worker commits the wrong thing -> retry once, then park to blocked (never proposed); the default config leaves the breaker inert', async () => {
   const { repoRoot, dir, scriptDir, worktreeDir, counterFile } = setup();
   seedItem(dir, { id: 'item-miss' });
   // commits junk.txt, but verify demands output.txt -> goal-check miss
@@ -27,7 +30,7 @@ test('verify-miss: worker commits the wrong thing -> retry once, then park to bl
   assert.equal(result.dispatched[0].outcome, 'parked');
   assert.equal(result.dispatched[0].errorClass, 'verify-miss');
   assert.equal(result.dispatched[0].attempts, 2);
-  assert.equal(countRuns(counterFile), 2); // retry really re-dispatched
+  assert.equal(countRuns(counterFile), 2); // retry really re-dispatched, unvetoed by the default (inert) breaker
   assert.equal(listWork(dir).work['item-miss'].status, 'blocked');
   assert.deepEqual(fs.readdirSync(worktreeDir), []);
 
@@ -164,7 +167,7 @@ test('worker-spawn-fail: an executor the operating system cannot start -> retry 
 // exists the item's log names it and where its stdout lives; the terminal
 // block, once the worker settles, still carries the full stdout recap.
 
-test('live log: the item log names the Unit run and its stdout log before the worker settles, and the terminal block carries the full stdout', async () => {
+test('live log: the item log names the Unit run and its stdout log before the worker settles, the terminal block carries the full stdout, and .fgos/logs is never committed', async () => {
   const { repoRoot, dir, scriptDir, worktreeDir, counterFile } = setup();
   seedItem(dir, { id: 'item-live' });
   const config = configFor(writeChunkyCommittingExecutor(scriptDir, counterFile));
@@ -187,6 +190,13 @@ test('live log: the item log names the Unit run and its stdout log before the wo
   assert.match(content, /exit 0/);
   const recap = content.slice(terminalBlock);
   assert.ok(recap.indexOf('chunk-1-for-output.txt') >= 0 && recap.indexOf('chunk-2-for-output.txt') > recap.indexOf('chunk-1-for-output.txt'), 'terminal block carries the full stdout, in order');
+  // main only ever gains the runner's commit of the worker's file —
+  // .fgos/logs never enters a git object at all, tracked or not.
+  // .fgos/events.jsonl itself IS expected to be committed here (tsk-1ji:
+  // claimWork's own opportunistic periodic checkpoint runs on every claim),
+  // so this only asserts the live-tee surface, not .fgos as a whole.
+  const tracked = execFileSync('git', ['ls-files'], { cwd: repoRoot, encoding: 'utf8' });
+  assert.doesNotMatch(tracked, /\.fgos\/logs/, 'no .fgos/logs path is ever committed');
 });
 
 test('live log: two items dispatched in the same parallel wave never interleave into each other\'s log file', async () => {
@@ -214,23 +224,6 @@ test('live log: two items dispatched in the same parallel wave never interleave 
   assert.doesNotMatch(contentB, /for-a\.txt/, 'item-b\'s log carries no trace of item-a\'s chunks');
 });
 
-test('live log: .fgos/logs is never committed (the item log did not change the committed surface)', async () => {
-  const { repoRoot, dir, scriptDir, worktreeDir, counterFile } = setup();
-  seedItem(dir, { id: 'item-live-clean' });
-  const config = configFor(writeChunkyCommittingExecutor(scriptDir, counterFile));
-
-  await runOnce({ repoRoot, config, worktreeDir, log: noLog });
-
-  assert.ok(fs.existsSync(path.join(dir, 'logs', 'item-live-clean.log')));
-  // main only ever gains the runner's commit of the worker's file —
-  // .fgos/logs never enters a git object at all, tracked or not.
-  // .fgos/events.jsonl itself IS expected to be committed here (tsk-1ji:
-  // claimWork's own opportunistic periodic checkpoint runs on every claim),
-  // so this only asserts the live-tee surface, not .fgos as a whole.
-  const tracked = execFileSync('git', ['ls-files'], { cwd: repoRoot, encoding: 'utf8' });
-  assert.doesNotMatch(tracked, /\.fgos\/logs/, 'no .fgos/logs path is ever committed');
-});
-
 // --- anti-loop: max-visits parks the item OFF the frontier ----------------
 
 test('anti-loop: an item at MAX_VISITS is parked todo -> blocked and truly leaves the frontier — the next item runs in the same pass', async () => {
@@ -242,6 +235,9 @@ test('anti-loop: an item at MAX_VISITS is parked todo -> blocked and truly leave
   // events now, never a raw doing-move — hard migration, no dual-count
   // legacy), then parked back to todo via blocked (todo -> doing is
   // retired; blocked stands in for the same "parked mid-flight" shape).
+  // That blocked -> todo move carries no reason and no human role: a bare
+  // resume, which (human-rounds D1c) must NOT reset the gate, so the park
+  // below is also the loop-level proof of that rule.
   recordClaimAttempt(dir, { id: 'item-loopy', phase: 'execute', result: 'failed' });
   moveWork(dir, { id: 'item-loopy', to: 'blocked', expectedStatus: 'todo' });
   moveWork(dir, { id: 'item-loopy', to: 'todo', expectedStatus: 'blocked' });
@@ -283,24 +279,6 @@ test('anti-loop: a human reject (with reason) resets the runner gate — visits 
   assert.equal(result.dispatched[0].outcome, 'awaiting-approval');
 });
 
-test('anti-loop: a BARE resume (no reason, no human role) does NOT reset the gate — the machine-only loop still dies at the cap', async () => {
-  const { repoRoot, dir, scriptDir, worktreeDir, counterFile } = setup();
-  seedItem(dir, { id: 'item-loopy-bare' });
-  // a real prior visit (work.attempt), then blocked -> todo with no reason,
-  // no role: a bare resume, never a human trigger per D1c. The prior visit
-  // must still count.
-  recordClaimAttempt(dir, { id: 'item-loopy-bare', phase: 'execute', result: 'failed' });
-  moveWork(dir, { id: 'item-loopy-bare', to: 'blocked', expectedStatus: 'todo' });
-  moveWork(dir, { id: 'item-loopy-bare', to: 'todo', expectedStatus: 'blocked' });
-  const config = configFor(writeCommittingExecutor(scriptDir, counterFile));
-
-  const result = await runOnce({ repoRoot, config, worktreeDir, maxVisits: 1, log: noLog });
-
-  assert.deepEqual(result.parked, [{ id: 'item-loopy-bare', reason: 'anti-loop-max-visits', visits: 1 }]);
-  assert.equal(listWork(dir).work['item-loopy-bare'].status, 'blocked');
-  assert.equal(result.dispatched.length, 0);
-});
-
 // --- circuit breaker: consecutive misses halt the whole run ---------------
 
 test('breaker trip: a goal-check miss at threshold parks the item and halts the run — worktree gone, branch kept (halt path teardown)', async () => {
@@ -329,19 +307,3 @@ test('breaker trip: a goal-check miss at threshold parks the item and halts the 
   assert.equal(friction.errorClass, 'verify-miss');
   assert.equal(friction.layer, 'verification');
 });
-
-test('breaker inert under default config: same goal-check miss with no breakerThreshold override parks the item instead of tripping the breaker (phase2-p1-breaker-inert-fix)', async () => {
-  const { repoRoot, dir, scriptDir, worktreeDir, counterFile } = setup();
-  seedItem(dir, { id: 'item-breaker-default' });
-  const config = configFor(writeCommittingExecutor(scriptDir, counterFile, 'junk.txt'));
-
-  const result = await runOnce({ repoRoot, config, worktreeDir, log: noLog });
-
-  assert.equal(result.outcome, 'drained');
-  assert.equal(result.exitCode, 0);
-  assert.equal(result.dispatched[0].outcome, 'parked');
-  assert.equal(result.dispatched[0].errorClass, 'verify-miss');
-  assert.equal(result.dispatched[0].attempts, 2);
-  assert.equal(countRuns(counterFile), 2); // DEFAULT_MAX_RETRIES retried once, unvetoed by the breaker
-});
-
