@@ -2051,3 +2051,189 @@ fn publish_land_with_settle_runs_hook_while_merge_slot_is_still_held_and_release
         .expect("merge slot is released once publish_land_with_settle returns");
     drop(slot_after);
 }
+
+// Why no existing test proves it: `gate_candidate` only built one immutable tree per checkout, so
+// nothing proved `GateCandidate::apply_files` rewrites the same checkout, refuses escaping or
+// symlinked paths, preserves the owner record and WAL absence, and cleans up on drop.
+#[test]
+fn gate_candidate_apply_files_rewrites_the_same_checkout() {
+    let f = Fixture::new();
+    let mut gate = f
+        .driver
+        .gate_candidate(&f.repo, &f.request, "fixture", "gate-apply")
+        .unwrap();
+    let worktree = gate.worktree.clone();
+    let first_candidate = gate.candidate.clone();
+    let first_tree = gate.tree.clone();
+
+    let owners_dir = f.main.join(".git/fgos/git/gate-owners");
+    let owner_files: Vec<_> = fs::read_dir(&owners_dir)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .collect();
+    assert_eq!(owner_files.len(), 1);
+    let owner_before = fs::read(&owner_files[0]).unwrap();
+
+    let escape = gate
+        .apply_files(&[LandFile {
+            path: "../escape".into(),
+            bytes: Some(b"nope".to_vec()),
+        }])
+        .unwrap_err();
+    assert_eq!(escape.cause, "invalid-land-file");
+    assert_eq!(gate.candidate, first_candidate);
+    assert_eq!(gate.tree, first_tree);
+
+    std::os::unix::fs::symlink(f.main.join("a"), gate.worktree.join("link")).unwrap();
+    let symlink_err = gate
+        .apply_files(&[LandFile {
+            path: "link".into(),
+            bytes: Some(b"nope".to_vec()),
+        }])
+        .unwrap_err();
+    assert_eq!(symlink_err.cause, "land-file-symlink");
+    fs::remove_file(gate.worktree.join("link")).unwrap();
+    assert_eq!(gate.candidate, first_candidate);
+    assert_eq!(gate.tree, first_tree);
+
+    gate.apply_files(&[
+        LandFile {
+            path: "b".into(),
+            bytes: Some(b"applied\n".to_vec()),
+        },
+        LandFile {
+            path: "c".into(),
+            bytes: None,
+        },
+    ])
+    .unwrap();
+
+    assert_eq!(gate.worktree, worktree, "same worktree path is reused");
+    assert_ne!(gate.candidate, first_candidate);
+    assert_ne!(gate.tree, first_tree);
+    assert_eq!(git(&gate.worktree, &["rev-parse", "HEAD"]), gate.candidate);
+    assert_eq!(
+        git(&gate.worktree, &["rev-parse", "HEAD^{tree}"]),
+        gate.tree
+    );
+    assert_eq!(
+        git(&gate.worktree, &["show", "-s", "--format=%P", "HEAD"]),
+        format!("{} {}", f.request.target, f.request.source),
+        "candidate commit keeps its merge parents"
+    );
+    assert_eq!(git(&gate.worktree, &["show", "HEAD:a"]), "incoming");
+    assert_eq!(git(&gate.worktree, &["show", "HEAD:b"]), "applied");
+    assert!(
+        !gate.worktree.join("c").exists(),
+        "deleted file is absent from worktree"
+    );
+    assert!(
+        !Command::new("git")
+            .arg("-C")
+            .arg(&gate.worktree)
+            .args(["cat-file", "-e", "HEAD:c"])
+            .output()
+            .unwrap()
+            .status
+            .success(),
+        "deleted file is absent from candidate tree"
+    );
+    assert_eq!(
+        git(
+            &gate.worktree,
+            &["status", "--porcelain", "--untracked-files=all"]
+        ),
+        ""
+    );
+
+    let second_candidate = gate.candidate.clone();
+    gate.apply_files(&[LandFile {
+        path: "d".into(),
+        bytes: Some(b"second pass\n".to_vec()),
+    }])
+    .unwrap();
+    assert_ne!(gate.candidate, second_candidate);
+    assert_eq!(git(&gate.worktree, &["show", "HEAD:d"]), "second pass");
+
+    let candidate_dirs = fs::read_dir(f.main.join(".fgos/runtime/git-candidates"))
+        .unwrap()
+        .count();
+    assert_eq!(
+        candidate_dirs, 1,
+        "no second candidate directory was created"
+    );
+    assert_eq!(
+        fs::read(&owner_files[0]).unwrap(),
+        owner_before,
+        "owner record is unchanged"
+    );
+    assert!(
+        wal::Wal::open(&f.repo)
+            .unwrap()
+            .active(wal::WAL_SCAN_BOUND)
+            .unwrap()
+            .is_empty(),
+        "no WAL chain is recorded"
+    );
+
+    drop(gate);
+    no_gate_leftovers(&f);
+}
+
+// Why no existing test proves it: the existing `dirty_own_paths_block_before_cas` test only checks
+// the slotted `publish_land` refusal; nothing proved the read-only `main_checkout_overlap` door
+// names a dirty overlapping path and ignores unrelated dirt while another writer holds the slot.
+#[test]
+fn main_checkout_overlap_names_the_dirty_path_without_the_slot() {
+    let f = Fixture::new();
+    let dest = fgos_git::RefName::parse(&f.request.destination).unwrap();
+    let slot = f.driver.acquire_merge_slot(&f.repo, &dest, 0).unwrap();
+
+    assert_eq!(
+        f.driver
+            .main_checkout_overlap(&f.repo, &["a".into()])
+            .unwrap(),
+        None,
+        "clean checkout has no overlap"
+    );
+
+    fs::create_dir_all(f.main.join(".fgos/runtime")).unwrap();
+    fs::write(f.main.join(".fgos/runtime/tmp.txt"), "store\n").unwrap();
+    assert_eq!(
+        f.driver
+            .main_checkout_overlap(&f.repo, &[".fgos/runtime/tmp.txt".into()])
+            .unwrap(),
+        None,
+        "untracked .fgos/ store bytes are ignored"
+    );
+
+    fs::write(f.main.join("b"), "unrelated dirty\n").unwrap();
+    assert_eq!(
+        f.driver
+            .main_checkout_overlap(&f.repo, &["a".into()])
+            .unwrap(),
+        None,
+        "dirty path outside land paths does not overlap"
+    );
+
+    fs::write(f.main.join("a"), "overlapping dirty\n").unwrap();
+    assert_eq!(
+        f.driver
+            .main_checkout_overlap(&f.repo, &["a".into()])
+            .unwrap(),
+        Some("a".into()),
+        "dirty path inside land paths is named while slot is held"
+    );
+
+    assert_eq!(git(&f.main, &["worktree", "list"]).lines().count(), 1);
+    assert!(wal::Wal::open(&f.repo)
+        .unwrap()
+        .active(wal::WAL_SCAN_BOUND)
+        .unwrap()
+        .is_empty());
+    assert_eq!(
+        fs::read_to_string(f.main.join("a")).unwrap(),
+        "overlapping dirty\n"
+    );
+    drop(slot);
+}

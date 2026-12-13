@@ -234,11 +234,50 @@ pub struct GateCandidate<'d> {
     id: String,
     /// The process record of the writer that built it, which `free_dead_gate_candidates` judges.
     owner: PathBuf,
+    squash: bool,
+    message: String,
     pub worktree: PathBuf,
     pub source: String,
     pub target: String,
     pub candidate: String,
     pub tree: String,
+}
+impl GateCandidate<'_> {
+    /// Writes each declared file (a `None` body deletes) into this candidate's worktree,
+    /// stages it, and rewrites the candidate tree and commit in place without creating a new
+    /// worktree, touching the owner record, or recording a WAL chain.
+    pub fn apply_files(&mut self, files: &[LandFile]) -> Result<()> {
+        validate_declared_files(files, "land")?;
+        let admin = crate::refs::acquire_worktree_admin(
+            &self.repo,
+            vec![],
+            fgos_holder_lock::Wait::Ms(5000),
+        )?;
+        let candidate_repo = match self
+            .driver
+            .resolve_repo(&self.worktree, self.repo.trusted_main_root())?
+        {
+            ResolveRepo::Repository(r) => self.driver.checkout_repository(&r)?,
+            _ => return Err(recovery("land-candidate-missing")),
+        };
+        let (tree, candidate) = self.driver.commit_candidate_files(
+            &candidate_repo,
+            &admin,
+            &self.worktree,
+            CandidateCommitSpec {
+                target: &self.target,
+                source: &self.source,
+                squash: self.squash,
+                message: &self.message,
+                expected_head: &self.candidate,
+                files,
+            },
+            &wal::OsFileSystem,
+        )?;
+        self.candidate = candidate;
+        self.tree = tree;
+        Ok(())
+    }
 }
 impl Drop for GateCandidate<'_> {
     fn drop(&mut self) {
@@ -372,6 +411,15 @@ fn validate_land_request(
     validate_declared_files(&req.files, "land")?;
     Ok((destination, source))
 }
+/// Parameters for writing declared files and committing a candidate tree onto `expected_head`.
+struct CandidateCommitSpec<'a> {
+    target: &'a str,
+    source: &'a str,
+    squash: bool,
+    message: &'a str,
+    expected_head: &'a str,
+    files: &'a [LandFile],
+}
 /// A built candidate: the merged tree and commit, checked out in its detached worktree.
 struct BuiltCandidate {
     repo: RepoHandle,
@@ -457,6 +505,74 @@ impl GitDriver {
         }
         Ok(())
     }
+    /// The first dirty main-checkout path that overlaps any path in `paths`, ignoring untracked
+    /// `.fgos/` store bytes. Read-only: takes no merge slot and writes nothing.
+    pub fn main_checkout_overlap(
+        &self,
+        repo: &RepoHandle,
+        paths: &[String],
+    ) -> Result<Option<String>> {
+        let owned;
+        let main = if repo.work_tree.as_deref() == Some(repo.trusted_main_root()) {
+            repo
+        } else {
+            match self.resolve_repo(repo.trusted_main_root(), repo.trusted_main_root())? {
+                ResolveRepo::Repository(r) => {
+                    owned = self.checkout_repository(&r)?;
+                    &owned
+                }
+                _ => return Ok(None),
+            }
+        };
+        self.preflight(main)?;
+        if paths.is_empty() {
+            return Ok(None);
+        }
+        let (_, overlap) = self.scan_main_checkout_dirty(main, paths, None, None)?;
+        Ok(overlap)
+    }
+    fn scan_main_checkout_dirty(
+        &self,
+        repo: &RepoHandle,
+        own: &[String],
+        footprint: Option<&[String]>,
+        subtree: Option<&str>,
+    ) -> Result<(bool, Option<String>)> {
+        let matcher =
+            fgos_write_scope::canonicalize_all(footprint.unwrap_or(&[])).map_err(failure)?;
+        let mut cursor = None;
+        let mut dirty = false;
+        loop {
+            let page = self.status(
+                repo,
+                Untracked::All,
+                Submodules::Configured,
+                Ignored::Excluded,
+                cursor,
+                4096,
+            )?;
+            for entry in page.entries {
+                let p = fgos_write_scope::path_text(&entry.path).map_err(failure)?;
+                if entry.untracked && is_store_path(p) {
+                    continue;
+                }
+                dirty = true;
+                if subtree.is_some_and(|s| p != s && !p.starts_with(&format!("{s}/"))) {
+                    continue;
+                }
+                if own.iter().any(|s| fgos_write_scope::overlaps(s, p))
+                    || fgos_write_scope::matches(p.as_bytes(), &matcher).map_err(failure)?
+                {
+                    return Ok((true, Some(p.to_string())));
+                }
+            }
+            if page.complete {
+                break;
+            }
+            cursor = page.next_cursor;
+        }
+        Ok((dirty, None))
+    }
     /// Refuses only a dirty main-checkout path the land would write: a path that
     /// differs between the target tip and the candidate, or one in the declared
     /// footprint. Every other dirty path stays untouched through the two-tree
@@ -491,42 +607,14 @@ impl GitDriver {
             return Err(out.error("land-diff-failed"));
         }
         let own = paths(&out.stdout)?;
-        let matcher = fgos_write_scope::canonicalize_all(req.footprint.as_deref().unwrap_or(&[]))
-            .map_err(failure)?;
-        let mut cursor = None;
-        let mut dirty = false;
-        loop {
-            let page = self.status(
-                repo,
-                Untracked::All,
-                Submodules::Configured,
-                Ignored::Excluded,
-                cursor,
-                4096,
-            )?;
-            for entry in page.entries {
-                let p = fgos_write_scope::path_text(&entry.path).map_err(failure)?;
-                if entry.untracked && is_store_path(p) {
-                    continue;
-                }
-                dirty = true;
-                if req
-                    .subtree
-                    .as_ref()
-                    .is_some_and(|s| p != s && !p.starts_with(&format!("{s}/")))
-                {
-                    continue;
-                }
-                if own.iter().any(|s| fgos_write_scope::overlaps(s, p))
-                    || fgos_write_scope::matches(p.as_bytes(), &matcher).map_err(failure)?
-                {
-                    return Err(dirty_overlap(p));
-                }
-            }
-            if page.complete {
-                break;
-            }
-            cursor = page.next_cursor;
+        let (dirty, overlap) = self.scan_main_checkout_dirty(
+            repo,
+            &own,
+            req.footprint.as_deref(),
+            req.subtree.as_deref(),
+        )?;
+        if let Some(path) = overlap {
+            return Err(dirty_overlap(&path));
         }
         let mut store_collision = false;
         for p in self.ignored_checkout_collisions(repo, candidate)? {
@@ -940,13 +1028,42 @@ impl GitDriver {
                 return Err(merged.error("land-conflict-aborted"));
             }
         }
+        let (tree, candidate) = self.commit_candidate_files(
+            &candidate_repo,
+            scope,
+            worktree,
+            CandidateCommitSpec {
+                target: &req.target,
+                source: &req.source,
+                squash: req.squash,
+                message: &req.message,
+                expected_head: &req.target,
+                files: &req.files,
+            },
+            filesystem,
+        )?;
+        Ok(BuiltCandidate {
+            repo: candidate_repo,
+            tree,
+            candidate,
+        })
+    }
+    /// Writes and stages `spec.files` into `worktree`, writes the candidate tree and commit, and
+    /// moves `HEAD` from `spec.expected_head` to that commit. Shared by `build_candidate` and
+    /// `GateCandidate::apply_files`.
+    fn commit_candidate_files<F: wal::FileSystem>(
+        &self,
+        candidate_repo: &RepoHandle,
+        scope: &LockScope<'_>,
+        worktree: &std::path::Path,
+        spec: CandidateCommitSpec<'_>,
+        filesystem: &F,
+    ) -> Result<(String, String)> {
         // Consumer transformations are literal bytes; no business-state interpretation.
-        for file in &req.files {
+        for file in spec.files {
             write_declared_file(worktree, file, "land")?;
             let input = format!("{}\0", file.path);
-            self.land_text(
-                &candidate_repo,
-                scope,
+            let stage_args: &[&str] = if file.bytes.is_some() {
                 &[
                     "--literal-pathspecs",
                     "add",
@@ -954,16 +1071,26 @@ impl GitDriver {
                     "-A",
                     "--pathspec-from-file=-",
                     "--pathspec-file-nul",
-                ],
-                input.as_bytes(),
-            )?;
+                ]
+            } else {
+                &[
+                    "--literal-pathspecs",
+                    "rm",
+                    "-q",
+                    "--cached",
+                    "--ignore-unmatch",
+                    "--pathspec-from-file=-",
+                    "--pathspec-file-nul",
+                ]
+            };
+            self.land_text(candidate_repo, scope, stage_args, input.as_bytes())?;
         }
-        let tree = self.land_text(&candidate_repo, scope, &["write-tree"], &[])?;
-        let mut args = vec!["commit-tree", &tree, "-p", &req.target];
-        if !req.squash {
-            args.extend(["-p", &req.source]);
+        let tree = self.land_text(candidate_repo, scope, &["write-tree"], &[])?;
+        let mut args = vec!["commit-tree", &tree, "-p", spec.target];
+        if !spec.squash {
+            args.extend(["-p", spec.source]);
         }
-        let candidate = self.land_text(&candidate_repo, scope, &args, req.message.as_bytes())?;
+        let candidate = self.land_text(candidate_repo, scope, &args, spec.message.as_bytes())?;
         // The merge is still staged here: a failure before the ref moves is a prepare failure
         // whose no-chain path rewinds the checkout to the target.
         filesystem
@@ -971,24 +1098,26 @@ impl GitDriver {
             .map_err(failure)?;
         // Materialize the exact immutable candidate for consumer verification.
         self.land_text(
-            &candidate_repo,
+            candidate_repo,
             scope,
-            &["update-ref", "--no-deref", "HEAD", &candidate, &req.target],
+            &[
+                "update-ref",
+                "--no-deref",
+                "HEAD",
+                &candidate,
+                spec.expected_head,
+            ],
             &[],
         )?;
         if candidate_repo.git_dir().join("MERGE_HEAD").exists() {
-            self.land_text(&candidate_repo, scope, &["merge", "--quit"], &[])?;
+            self.land_text(candidate_repo, scope, &["merge", "--quit"], &[])?;
         }
         // The candidate commit exists but no chain names it yet: a failure here is a
         // prepare failure that discards the candidate through the no-chain path.
         filesystem
             .checkpoint("land-candidate-committed")
             .map_err(failure)?;
-        Ok(BuiltCandidate {
-            repo: candidate_repo,
-            tree,
-            candidate,
-        })
+        Ok((tree, candidate))
     }
     /// The candidate a consumer gates on, built without the target's merge slot: the same merge
     /// `prepare_land` builds, in its own detached worktree. It is no Land: it appends nothing to
@@ -1052,6 +1181,8 @@ impl GitDriver {
             writer: writer.into(),
             id: id.into(),
             owner,
+            squash: req.squash,
+            message: req.message.clone(),
             worktree: worktree.path,
             source: req.source.clone(),
             target: req.target.clone(),
