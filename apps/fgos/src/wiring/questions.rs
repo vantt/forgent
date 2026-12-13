@@ -380,16 +380,29 @@ fn state_word(state: State) -> &'static str {
     }
 }
 
+/// The state `list` and `show` report: a defaulted question stays `defaulted` until an answer
+/// (or cancel) arrives, even after the asker acks the default, so `answer still accepted` and
+/// `scripts/plan-contract-check.mjs` (`ANSWERED_STATES`) never mistake an acked default for an
+/// owner answer. The ack itself stays visible in its own `acked` field.
+fn display_state(question: &Question) -> State {
+    if question.state == State::Acked && question.answer.is_none() {
+        State::Defaulted
+    } else {
+        question.state
+    }
+}
+
 fn one_line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 fn question_row(question: &Question, now: i64) -> Value {
     let asked = &question.asked;
+    let state = display_state(question);
     let recommended = recommended(question).map(|shown| shown.option.label.clone());
     let mut row = json!({
         "id": asked.id,
-        "state": state_word(question.state),
+        "state": state_word(state),
         "headline": asked.headline,
         "blocks": asked.blocks,
         "stage": asked.stage,
@@ -414,12 +427,13 @@ fn question_row(question: &Question, now: i64) -> Value {
     if let Some(defaulted) = &question.defaulted {
         row["defaulted"] = json!(defaulted);
     }
-    if matches!(question.state, State::Open | State::Defaulted)
-        || (question.state == State::Acked && question.answer.is_none())
-    {
+    if let Some(acked) = &question.acked {
+        row["acked"] = json!(acked);
+    }
+    if matches!(state, State::Open | State::Defaulted) {
         row["answerCommand"] = json!(answer_command(question));
     }
-    if question.state == State::Defaulted {
+    if state == State::Defaulted {
         row["answerStillAccepted"] = json!(true);
     }
     row
@@ -444,7 +458,7 @@ fn question_line(question: &Question, now: i64) -> String {
             one_line(&pending.reason)
         ));
     }
-    match question.state {
+    match display_state(question) {
         State::Open => {
             line.push_str(&format!("  answer: {}", answer_command(question)));
         }
@@ -455,16 +469,31 @@ fn question_line(question: &Question, now: i64) -> String {
                 .map(|d| one_line(&d.default))
                 .or_else(|| asked.parts.default.as_deref().map(one_line))
                 .unwrap_or_default();
+            let ack = question
+                .acked
+                .as_ref()
+                .map_or(String::new(), |acked| format!("; acked by {}", one_line(&acked.by)));
             line.push_str(&format!(
-                "  (defaulted: {taken}; answer still accepted)  answer: {}",
+                "  (defaulted: {taken}{ack}; answer still accepted)  answer: {}",
                 answer_command(question)
             ));
         }
-        _ => {
-            line.push_str(&format!("  ({})", state_word(question.state)));
+        other => {
+            line.push_str(&format!("  ({})", state_word(other)));
         }
     }
     line
+}
+
+fn show_data(question: &Question) -> Result<Value, CategorisedRefusal> {
+    let mut shown = serde_json::to_value(question)
+        .map_err(|e| refused(&Refusal::new("event-store-io", format!("show: {e}"))))?;
+    let state = display_state(question);
+    shown["state"] = json!(state_word(state));
+    if state == State::Defaulted {
+        shown["answerStillAccepted"] = json!(true);
+    }
+    Ok(json!({ "question": shown }))
 }
 
 fn show_text(question: &Question) -> String {
@@ -474,7 +503,7 @@ fn show_text(question: &Question) -> String {
         format!("{}  {}", asked.id, one_line(&asked.headline)),
         format!(
             "state: {}  stage: {}  ref: {}  blocks: {}",
-            state_word(question.state),
+            state_word(display_state(question)),
             asked.stage,
             asked.origin.value,
             one_line(&asked.blocks)
@@ -767,7 +796,7 @@ pub fn answer(
         Verb::Show { id } => {
             let Done { value, warning } = questions.show(id).map_err(pass)?;
             warn(warning);
-            let data = json!({ "question": value });
+            let data = show_data(&value)?;
             Ok(present(request, data, show_text(&value)))
         }
         Verb::Ask {
@@ -1243,5 +1272,62 @@ mod tests {
         assert_eq!(plan_priority(&dir, "plan:../x"), None);
         assert_eq!(plan_priority(&dir, "case:r1"), None);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn defaulted_question_keeps_state_defaulted_and_shows_ack_separately_in_list_and_show() {
+        let mut q = question("q-def", "plan:p", "2026-11-26T00:00:00Z");
+        q.state = State::Defaulted;
+        q.defaulted = Some(fgos_questions::record::Defaulted {
+            id: "q-def".into(),
+            at: "2026-11-26T02:00:00Z".into(),
+            default: "keep store A".into(),
+            deadline: "2026-11-26T02:00:00Z".into(),
+        });
+        assert_eq!(question_row(&q, 0)["state"], "defaulted");
+        assert_eq!(question_row(&q, 0)["answerStillAccepted"], true);
+        assert_eq!(show_data(&q).unwrap()["question"]["state"], "defaulted");
+        assert!(show_text(&q).contains("state: defaulted"));
+
+        // After acking the default (before any owner answer arrives), list and show still report
+        // state `defaulted` and `answer still accepted`, while exposing `acked` separately.
+        q.state = State::Acked;
+        q.acked = Some(fgos_questions::record::Acked {
+            id: "q-def".into(),
+            by: "asker".into(),
+            at: "2026-11-26T02:05:00Z".into(),
+        });
+        let row = question_row(&q, 0);
+        assert_eq!(row["state"], "defaulted");
+        assert_eq!(row["answerStillAccepted"], true);
+        assert_eq!(row["acked"]["by"], "asker");
+        assert!(row["answerCommand"].is_string());
+        let line = question_line(&q, 0);
+        assert!(line.contains("defaulted: keep store A; acked by asker; answer still accepted"));
+
+        let shown = show_data(&q).unwrap();
+        assert_eq!(shown["question"]["state"], "defaulted");
+        assert_eq!(shown["question"]["answerStillAccepted"], true);
+        assert_eq!(shown["question"]["acked"]["by"], "asker");
+        let shown_text = show_text(&q);
+        assert!(shown_text.contains("state: defaulted"));
+        assert!(shown_text.contains("(answer still accepted)"));
+        assert!(shown_text.contains("Acknowledged at 2026-11-26T02:05:00Z by asker"));
+
+        // Once an owner answer arrives and is acked, state becomes `acked`.
+        q.answer = Some(fgos_questions::record::Answered {
+            id: "q-def".into(),
+            option: Some("A".into()),
+            text: None,
+            by: "owner".into(),
+            via: None,
+            answered_at: "2026-11-26T03:00:00Z".into(),
+            answerer: None,
+            channel: None,
+            untrusted: false,
+        });
+        assert_eq!(question_row(&q, 0)["state"], "acked");
+        assert!(question_row(&q, 0)["answerStillAccepted"].is_null());
+        assert_eq!(show_data(&q).unwrap()["question"]["state"], "acked");
     }
 }

@@ -1244,13 +1244,21 @@ fn apply_due_defaults_defaults_eligible_open_questions_once_and_respects_boundar
     boundary["boundary"] = json!("protected-config");
     let q_boundary = q.ask(&boundary).unwrap().value;
 
-    // 5) Discovery question (never defaults).
+    // 5) Discovery question (never defaults — neither without options nor when options and default are given).
     let mut discovery = input("plan:p");
     for part in ["options", "recommendation", "default"] {
         discovery["parts"].as_object_mut().unwrap().remove(part);
     }
     discovery["stage"] = json!("discovery");
     let q_discovery = q.ask(&discovery).unwrap().value;
+
+    let mut discovery_with_default = input("plan:p");
+    discovery_with_default["stage"] = json!("discovery");
+    let q_discovery_with_default = q.ask(&discovery_with_default).unwrap().value;
+
+    let mut exploring_with_default = input("plan:p");
+    exploring_with_default["stage"] = json!("exploring");
+    let q_exploring_with_default = q.ask(&exploring_with_default).unwrap().value;
 
     // 6) Already answered and 7) already cancelled (never default).
     let q_answered = q.ask(&input("plan:p")).unwrap().value;
@@ -1306,6 +1314,14 @@ fn apply_due_defaults_defaults_eligible_open_questions_once_and_respects_boundar
     assert_eq!(q.show(&q_future).unwrap().value.state, State::Open);
     assert_eq!(q.show(&q_boundary).unwrap().value.state, State::Open);
     assert_eq!(q.show(&q_discovery).unwrap().value.state, State::Open);
+    assert_eq!(
+        q.show(&q_discovery_with_default).unwrap().value.state,
+        State::Open
+    );
+    assert_eq!(
+        q.show(&q_exploring_with_default).unwrap().value.state,
+        State::Open
+    );
     assert_eq!(q.show(&q_answered).unwrap().value.state, State::Answered);
     assert_eq!(q.show(&q_cancelled).unwrap().value.state, State::Cancelled);
     assert_eq!(q.show(&q_other_machine).unwrap().value.state, State::Open);

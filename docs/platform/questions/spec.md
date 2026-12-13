@@ -107,8 +107,8 @@ copy and receive the answer back); the wake-up of an idle or gone asker (supervi
 
 | Verb | Effect |
 |---|---|
-| `fgos questions [list] [--all] [--answered] [--json]` | One line per question: headline, recommended option, `blocks`, age, answer command (or for `defaulted` in `--all`: the default taken and `answer still accepted`); a "needs you" count first (`open` owner questions only). Open gates and `fgos ask` items appear beside the store's questions through the doctor bridge request `work-questions`, fail-open (`work-sources: unavailable <reason>`). `--open` is not accepted. |
-| `show <id>` | The five parts, each option's cost, the asker's handle and role, any conflict. Options are shown recommended first, each prefixed `A.` to `D.`; the `Recommendation:` line names the recommended option by the letter of its place and its own words, and a line `Default if no answer: <default>` follows it. A `defaulted` question shows state `defaulted`, the default taken, its deadline, and `answer still accepted`. |
+| `fgos questions [list] [--all] [--answered] [--json]` | One line per question: headline, recommended option, `blocks`, age, answer command (or for `defaulted` in `--all`: the default taken and `answer still accepted`, including after an ack with the ack shown beside it); a "needs you" count first (`open` owner questions only). Open gates and `fgos ask` items appear beside the store's questions through the doctor bridge request `work-questions`, fail-open (`work-sources: unavailable <reason>`). `--open` is not accepted. |
+| `show <id>` | The five parts, each option's cost, the asker's handle and role, any conflict. Options are shown recommended first, each prefixed `A.` to `D.`; the `Recommendation:` line names the recommended option by the letter of its place and its own words, and a line `Default if no answer: <default>` follows it. A `defaulted` question shows state `defaulted`, the default taken, its deadline, and `answer still accepted` until an answer arrives (including after an ack, with the ack shown as a separate field). |
 | `ask --ref <ref> --input <file\|-> [--migrated] [--supersedes <id>]` | Checks shape (including optional `deadline` and `boundary`) and ref, fills the asker, mints the id, appends `questions.asked`, returns the id. A decision question states `parts.default` (section 2), refused `question-unclear` naming the field when absent. `--supersedes` cancels the old question with reason `superseded:<new id>`. |
 | `answer <id> [--option <label\|letter>] [--text <t>] [--source <s>]` | Appends `questions.answered` once (from `open`, `defaulted`, or `acked` after a default). `--source` is the caller's route (`secretary`, `gateway:<caller>`) and is kept as `via`. |
 | `ack <id>` | Appends `questions.acked` (from `answered` or `defaulted`). |
@@ -174,13 +174,15 @@ Each refusal is a stable code with an exit category from `packages/host-runtime/
 ## 7. Events
 
 - The six store events of section 3 (`asked`, `defaulted`, `answered`, `acked`, `cancelled`, `delivery-pending`) are the only writes.
-- **Observe sees them as a record source, not as a second write.** The crate projects the Event Store fold into records
-  of the kinds `fgos.question.asked`, `defaulted`, `answered`, `acked` and `cancelled`, declared in
+- **Observe sees them as a record source, not as a second write.** The host metrics source projects the Event Store fold into records
+  of the kinds `fgos.question.asked`, `answered`, `acked` and `cancelled`, declared in
   `packages/questions/rust/observe-kinds.json`, with the question id as subject. Attrs carry the asker's session,
-  handle, role, persona, pane and machine, the origin ref, `answeredAt`/`defaultedAt`, `deadline`, `by` and `via`. An Observe write would stay on
+  handle, role, persona, pane and machine, the origin ref, `answeredAt`, `by` and `via`. `fgos.question.defaulted`
+  (with `defaulted_at` and `deadline`) is also declared in `packages/questions/rust/observe-kinds.json`, and is not yet
+  projected by the host metrics source. An Observe write would stay on
   the machine that answered and keep a second copy; the projection reads what has synced.
 - The detections `question-answered` (answered and not acked) and `question-defaulted` (defaulted and not acked,
-  cancelled, or answered) are defined under `core/questions/definitions/` as anti-joins over this source; the action
+  cancelled, or answered; awaiting metrics-source projection of `fgos.question.defaulted`) are defined under `core/questions/definitions/` as anti-joins over this source; the action
   belongs to the supervisor plan.
 
 ## 8. Hook

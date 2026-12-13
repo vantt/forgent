@@ -13,7 +13,7 @@ use crate::refcheck;
 use crate::refusal::Refusal;
 use crate::shape;
 use crate::store::{fold, Fold, Question, QuestionLog, State};
-use fgos_host_runtime::civil_time::{format_unix_millis_rfc3339, parse_rfc3339_millis};
+use crate::time::{format_utc_millis, parse_rfc3339_millis};
 use serde_json::{json, Value};
 use std::path::Path;
 
@@ -642,7 +642,9 @@ pub fn apply_due_defaults(
         if asked.asker.machine != machine || asked.boundary.is_some() {
             continue;
         }
-        if asked.parts.options.is_empty() {
+        if shape::is_exempt(&asked.stage, &asked.origin.value, asked.migrated)
+            || asked.parts.options.is_empty()
+        {
             continue;
         }
         let Some(default_text) = asked
@@ -667,7 +669,7 @@ pub fn apply_due_defaults(
                 let Some(ms) = asked_ms.checked_add(default_after_ms) else {
                     continue;
                 };
-                let Some(formatted) = format_unix_millis_rfc3339(ms, 0) else {
+                let Some(formatted) = format_utc_millis(ms) else {
                     continue;
                 };
                 (formatted, ms)

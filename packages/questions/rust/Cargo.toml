@@ -6,7 +6,6 @@ rust-version.workspace = true
 
 [dependencies]
 fgos-convention = { path = "../../convention/rust" }
-fgos-host-runtime = { path = "../../host-runtime/rust" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 

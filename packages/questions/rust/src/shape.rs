@@ -4,7 +4,7 @@
 use crate::facts::Facts;
 use crate::record::{Boundary, Parts, QuestionOption, Recipient, Scope};
 use crate::refusal::Refusal;
-use fgos_host_runtime::civil_time::parse_rfc3339_millis;
+use crate::time::{parse_rfc3339_millis, parse_utc_instant_millis};
 use serde_json::Value;
 use std::sync::OnceLock;
 
@@ -94,11 +94,14 @@ fn chars(text: &str) -> usize {
     text.chars().count()
 }
 
-fn parse_utc_instant(text: &str) -> Option<i64> {
-    if text.as_bytes().get(10) != Some(&b'T') || !text.ends_with('Z') {
-        return None;
-    }
-    parse_rfc3339_millis(text)
+/// Whether a question falls under the discovery exception in `questions-input.v1.json` (discovery or
+/// exploring stages, `shaping` on a `discussion:` ref, or `migrated`). Such a question is not a decision
+/// question and never carries a deadline or defaults.
+pub(crate) fn is_exempt(stage: &str, reference: &str, migrated: bool) -> bool {
+    let limits = limits();
+    migrated
+        || limits.discovery_stages.iter().any(|d| d == stage)
+        || (stage == "shaping" && reference.starts_with("discussion:"))
 }
 
 /// A string field: absent is `None`; present but not text is a shape error.
@@ -279,9 +282,7 @@ pub fn check(facts: &dyn Facts, input: &Value) -> Result<AskInput, Refusal> {
     };
     let deadline_raw = text_of(input, "deadline", "")?;
     let boundary_raw = text_of(input, "boundary", "")?;
-    let exempt = migrated
-        || stage.is_some_and(|s| limits.discovery_stages.iter().any(|d| d == s))
-        || (stage == Some("shaping") && reference.is_some_and(|r| r.starts_with("discussion:")));
+    let exempt = is_exempt(stage.unwrap_or_default(), reference.unwrap_or_default(), migrated);
     let options_value = parts_value.get("options");
     let recommendation = text_of(parts_value, "recommendation", "parts.")?;
     let default = text_of(parts_value, "default", "parts.")?;
@@ -384,7 +385,7 @@ pub fn check(facts: &dyn Facts, input: &Value) -> Result<AskInput, Refusal> {
             ));
         }
         Some(text) => {
-            let instant = parse_utc_instant(text).ok_or_else(|| {
+            let instant = parse_utc_instant_millis(text).ok_or_else(|| {
                 Refusal::unclear("deadline", "must be an RFC 3339 UTC instant")
             })?;
             let now = parse_rfc3339_millis(&facts.now())
