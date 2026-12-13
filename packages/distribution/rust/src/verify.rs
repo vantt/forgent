@@ -4,8 +4,9 @@
 
 use crate::canonical::{canonicalize_manifest_files, CanonicalError};
 use crate::manifest::{read_manifest_from_path, ReleaseManifest};
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 #[derive(Debug, thiserror::Error)]
 pub enum VerificationError {
@@ -40,6 +41,20 @@ pub enum VerificationError {
     Io(#[from] std::io::Error),
     #[error("json error: {0}")]
     Json(#[from] serde_json::Error),
+    /// A stat taken before hashing a file no longer described it after the read: the file changed under the
+    /// verifier, so the digest just computed proves bytes that are no longer on disk.
+    #[error("file changed while it was being verified: {path}")]
+    FileChangedWhileVerifying { path: String },
+    /// The stamp beside the release does not describe this release now. The caller hashes instead, so this is
+    /// never a refusal of its own.
+    #[error("activation stamp does not describe this release")]
+    StampMismatch,
+    /// There is no stamp to check: this tree is not a staged release, or this platform keeps no change time a
+    /// user cannot set back, so a stat proves nothing about a file's bytes.
+    #[error("this release cannot be verified by an activation stamp")]
+    StampUnavailable,
+    #[error("activation stamp could not be written: {0}")]
+    StampUnwritable(String),
 }
 
 /// Deterministic, key-sorted canonical JSON serializer matching RFC 8785 / JCS.
@@ -111,11 +126,14 @@ pub fn recompute_artifact_digest(manifest_path: &Path) -> Result<String, Verific
     Ok(recomputed)
 }
 
-/// Proof that the full per-file verifier passed, including the native addon's
-/// bytes. Only the file verifiers construct it, and `verify_legacy_node` takes it,
-/// so a caller cannot reach the legacy node check without hashing the files first.
-#[derive(Debug)]
-pub struct FilesVerified(());
+/// Proof that the release's declared files were verified — by their bytes, or by a stamp that still describes
+/// every one of them — and the stat the verifier saw of each. Only the file verifiers construct it, and
+/// `verify_legacy_node` takes it, so a caller cannot reach the legacy node check without proving the files
+/// first. The stat rows are what the stamp writer records, so a stamp only ever describes what a verifier saw.
+#[derive(Debug, Default)]
+pub struct FilesVerified {
+    observed: Vec<StampedFile>,
+}
 
 /// Per-file verifier re-hashing each `files[]` entry's bytes at its declared path
 /// under the release root and comparing to its declared `digest`.
@@ -144,6 +162,53 @@ pub fn verify_release_files_except_running(
     verify_files(release_root, manifest, running.as_deref())
 }
 
+/// The real path of one declared path under `release_root`, after the rules every verifier applies: no symlink
+/// path component, release-root containment, and the path exists. Reads no byte of the file.
+///
+/// A `.`, an empty or a `..` segment is skipped, as both the file verifier and the legacy node check always did. A
+/// `files[]` path never carries one — [`canonicalize_manifest_files`] refuses all three before this runs — and the
+/// legacy node locators, which it does not canonicalize, are reached by skipping them only after containment is
+/// checked below, so a skipped `..` still cannot leave the release root.
+fn resolve_declared(
+    release_root: &Path,
+    declared: &str,
+    normalized: &str,
+    real_root: Option<&Path>,
+) -> Result<PathBuf, VerificationError> {
+    let mut current = release_root.to_path_buf();
+
+    for seg in normalized.split('/') {
+        if seg.is_empty() || seg == "." || seg == ".." {
+            continue;
+        }
+        current.push(seg);
+        let meta = match std::fs::symlink_metadata(&current) {
+            Ok(m) => m,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                return Err(VerificationError::MissingFile {
+                    path: declared.to_string(),
+                });
+            }
+            Err(e) => return Err(VerificationError::Io(e)),
+        };
+        if meta.file_type().is_symlink() {
+            return Err(VerificationError::SymlinkRefused {
+                path: declared.to_string(),
+            });
+        }
+    }
+
+    let real_path = current.canonicalize()?;
+    if let Some(real_root) = real_root {
+        if !real_path.starts_with(real_root) {
+            return Err(VerificationError::Canonical(CanonicalError::PathTraversal(
+                declared.to_string(),
+            )));
+        }
+    }
+    Ok(real_path)
+}
+
 fn verify_files(
     release_root: &Path,
     manifest: &ReleaseManifest,
@@ -157,47 +222,41 @@ fn verify_files(
         None
     };
 
+    let mut observed = Vec::with_capacity(canonical_entries.len());
+
     for canonical in &canonical_entries {
         let entry = &canonical.original;
-        let mut current = release_root.to_path_buf();
+        let real_path = resolve_declared(
+            release_root,
+            &entry.path,
+            &canonical.normalized_path,
+            release_root_canonical.as_deref(),
+        )?;
 
-        for seg in canonical.normalized_path.split('/') {
-            if seg.is_empty() || seg == "." || seg == ".." {
-                continue;
-            }
-            current.push(seg);
-            let meta = match std::fs::symlink_metadata(&current) {
-                Ok(m) => m,
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                    return Err(VerificationError::MissingFile {
-                        path: entry.path.clone(),
-                    });
-                }
-                Err(e) => return Err(VerificationError::Io(e)),
-            };
-            if meta.file_type().is_symlink() {
-                return Err(VerificationError::SymlinkRefused {
-                    path: entry.path.clone(),
-                });
-            }
+        let before = observed_stat(
+            &std::fs::symlink_metadata(&real_path)?,
+            &canonical.normalized_path,
+        );
+
+        if running.is_some_and(|running| real_path == running) {
+            // Not re-hashed, but still stamped: a stamp describes every declared file, so the skip cannot
+            // leave a hole a later stat check would read as a mismatch.
+            observed.push(before);
+            continue;
         }
 
-        if let Some(ref real_root) = release_root_canonical {
-            let real_path = current.canonicalize()?;
-            if !real_path.starts_with(real_root) {
-                return Err(VerificationError::Canonical(CanonicalError::PathTraversal(
-                    entry.path.clone(),
-                )));
-            }
+        let bytes = std::fs::read(&real_path)?;
+        // A file that changed between the stat and the read would leave the digest proving bytes that are no
+        // longer on disk, and the stamp would then attest the change. Refuse instead of accepting either.
+        if observed_stat(
+            &std::fs::symlink_metadata(&real_path)?,
+            &canonical.normalized_path,
+        ) != before
+        {
+            return Err(VerificationError::FileChangedWhileVerifying {
+                path: entry.path.clone(),
+            });
         }
-
-        if let Some(running) = running {
-            if current.canonicalize()? == running {
-                continue;
-            }
-        }
-
-        let bytes = std::fs::read(&current)?;
         let mut hasher = Sha256::new();
         hasher.update(&bytes);
         let actual = format!("sha256:{:x}", hasher.finalize());
@@ -209,9 +268,151 @@ fn verify_files(
                 actual,
             });
         }
+        observed.push(before);
     }
 
-    Ok(FilesVerified(()))
+    Ok(FilesVerified { observed })
+}
+
+/// The record an activated release carries beside its own manifest: what the verifier saw of every declared
+/// file when it last hashed them.
+pub const STAMP_FILE_NAME: &str = "activation-stamp.json";
+
+const STAMP_SCHEMA_VERSION: u32 = 1;
+
+/// One declared file as a verifier saw it. `ctime` is the field that carries the weight: a user cannot set it
+/// back, so bytes changed after verification always change this row.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StampedFile {
+    pub path: String,
+    pub size: u64,
+    pub inode: u64,
+    pub mtime_ns: i128,
+    pub ctime_ns: i128,
+}
+
+/// What a release's stamp records: the manifest it was taken for, and every declared file's stat.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReleaseStamp {
+    pub schema_version: u32,
+    pub manifest_digest: String,
+    pub files: Vec<StampedFile>,
+}
+
+/// Whether this platform keeps a change time a user cannot set back. Only there does a stat prove the bytes a
+/// verifier hashed, so only there is a stamp written or trusted; elsewhere every call hashes as before.
+const fn stamps_are_proof() -> bool {
+    cfg!(unix)
+}
+
+/// One instant as whole nanoseconds since the epoch, so a stamp compares exactly what the filesystem records.
+#[cfg(unix)]
+fn nanoseconds(seconds: i64, nanos: i64) -> i128 {
+    i128::from(seconds) * 1_000_000_000 + i128::from(nanos)
+}
+
+#[cfg(unix)]
+fn observed_stat(meta: &std::fs::Metadata, path: &str) -> StampedFile {
+    use std::os::unix::fs::MetadataExt;
+    StampedFile {
+        path: path.to_string(),
+        size: meta.len(),
+        inode: meta.ino(),
+        mtime_ns: nanoseconds(meta.mtime(), meta.mtime_nsec()),
+        ctime_ns: nanoseconds(meta.ctime(), meta.ctime_nsec()),
+    }
+}
+
+#[cfg(not(unix))]
+fn observed_stat(meta: &std::fs::Metadata, path: &str) -> StampedFile {
+    StampedFile {
+        path: path.to_string(),
+        size: meta.len(),
+        inode: 0,
+        mtime_ns: 0,
+        ctime_ns: 0,
+    }
+}
+
+/// Where a staged release keeps its stamp, or `None` for a tree that is not one: a dev host's checkout has no
+/// `manifest.json` of its own, so it is never stamped and never trusted on a stamp.
+pub fn stamp_path(release_root: &Path) -> Option<PathBuf> {
+    release_root
+        .join("manifest.json")
+        .is_file()
+        .then(|| release_root.join(STAMP_FILE_NAME))
+}
+
+/// Records what the verifier just saw of every declared file, beside the release, so the calls after this one
+/// can accept the release on those stats instead of re-reading it. Takes the proof, so a stamp cannot describe
+/// files no verifier accepted, and the digest of the manifest it was taken for, so a stamp cannot outlive it.
+pub fn write_release_stamp(
+    release_root: &Path,
+    manifest_digest: &str,
+    files: &FilesVerified,
+) -> Result<(), VerificationError> {
+    if !stamps_are_proof() || stamp_path(release_root).is_none() {
+        return Err(VerificationError::StampUnavailable);
+    }
+    let stamp = ReleaseStamp {
+        schema_version: STAMP_SCHEMA_VERSION,
+        manifest_digest: manifest_digest.to_string(),
+        files: files.observed.clone(),
+    };
+    let bytes = serde_json::to_vec_pretty(&stamp)?;
+    fgos_durable_file::replace_durably(release_root, STAMP_FILE_NAME, &bytes)
+        .map_err(|error| VerificationError::StampUnwritable(error.to_string()))?;
+    Ok(())
+}
+
+/// The declared files proved by the release's own stamp instead of by re-reading them: same rules, same order,
+/// no byte read. Any disagreement is a [`VerificationError::StampMismatch`], which the caller answers by
+/// hashing, so a release this refuses is refused by the hashing verifier with its own precise error.
+pub fn verify_release_files_by_stamp(
+    release_root: &Path,
+    manifest: &ReleaseManifest,
+    manifest_digest: &str,
+) -> Result<FilesVerified, VerificationError> {
+    if !stamps_are_proof() || stamp_path(release_root).is_none() {
+        return Err(VerificationError::StampUnavailable);
+    }
+    let stamp: ReleaseStamp =
+        serde_json::from_slice(&std::fs::read(release_root.join(STAMP_FILE_NAME))?)
+            .map_err(|_| VerificationError::StampMismatch)?;
+    if stamp.schema_version != STAMP_SCHEMA_VERSION || stamp.manifest_digest != manifest_digest {
+        return Err(VerificationError::StampMismatch);
+    }
+
+    let canonical_entries = canonicalize_manifest_files(manifest)?;
+    if stamp.files.len() != canonical_entries.len() {
+        return Err(VerificationError::StampMismatch);
+    }
+    let release_root_canonical = release_root.canonicalize()?;
+
+    let mut observed = Vec::with_capacity(canonical_entries.len());
+    for (canonical, stamped) in canonical_entries.iter().zip(&stamp.files) {
+        if stamped.path != canonical.normalized_path {
+            return Err(VerificationError::StampMismatch);
+        }
+        let real_path = resolve_declared(
+            release_root,
+            &canonical.original.path,
+            &canonical.normalized_path,
+            Some(&release_root_canonical),
+        )?;
+        let now = observed_stat(
+            &std::fs::symlink_metadata(&real_path)?,
+            &canonical.normalized_path,
+        );
+        if now != *stamped {
+            return Err(VerificationError::StampMismatch);
+        }
+        observed.push(now);
+    }
+
+    Ok(FilesVerified { observed })
 }
 
 /// Activation admission for the Git WAL capability, independent of the
@@ -249,19 +450,21 @@ pub fn require_git_addon(manifest: &ReleaseManifest) -> Result<(), VerificationE
     Ok(())
 }
 
-/// Verifies the legacy node component locator and payload file. The native addon's
-/// bytes are not read here: the `FilesVerified` proof means the full file verifier
-/// already hashed the addon's `files[]` entry once, and the addon invariant below
-/// proves that entry exists and matches the declared digest:
-/// 1. Enforces that `components.legacyNode.root` and `entry` are valid relative locators.
-/// 2. Rejects any symlink path component in `root` or `entry` (including unlisted payload symlinks).
-/// 3. Confirms containment under `release_root`.
-/// 4. Verifies the payload file exists and its SHA-256 digest matches `components.legacyNode.digest`.
-pub fn verify_legacy_node(
+/// What the full verifier accepted: the payload entry it proved, and the file proof that proved it. The stamp
+/// writer takes this, so a stamp can only ever be written for a release the whole verifier accepted.
+#[derive(Debug)]
+pub struct VerifiedRelease {
+    pub entry: PathBuf,
+    pub files: FilesVerified,
+}
+
+/// The payload entry's real path and its release-relative `root/entry` path, after every rule the legacy node
+/// check applies: the legacy node and native addon invariants, valid relative locators, no symlink component,
+/// containment under the release root, and the entry must exist. Reads no byte of the file.
+fn payload_entry(
     release_root: &Path,
     manifest: &ReleaseManifest,
-    _files: FilesVerified,
-) -> Result<std::path::PathBuf, VerificationError> {
+) -> Result<(PathBuf, String), VerificationError> {
     manifest
         .validate_native_addon_invariant()
         .map_err(|error| {
@@ -273,7 +476,6 @@ pub fn verify_legacy_node(
 
     let root = &manifest.components.legacy_node.root;
     let entry = &manifest.components.legacy_node.entry;
-    let declared_digest = &manifest.components.legacy_node.digest;
 
     if root.starts_with('/')
         || entry.starts_with('/')
@@ -285,50 +487,47 @@ pub fn verify_legacy_node(
         )));
     }
 
-    let joined_rel = Path::new(root).join(entry);
-    let rel_str = joined_rel.to_string_lossy().replace('\\', "/");
-
-    let mut current = release_root.to_path_buf();
-    for seg in rel_str.split('/') {
-        if seg.is_empty() || seg == "." {
-            continue;
-        }
-        if seg == ".." {
-            return Err(VerificationError::Canonical(CanonicalError::PathTraversal(
-                rel_str.clone(),
-            )));
-        }
-        current.push(seg);
-        let meta = match std::fs::symlink_metadata(&current) {
-            Ok(m) => m,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                return Err(VerificationError::MissingFile {
-                    path: rel_str.clone(),
-                });
-            }
-            Err(e) => return Err(VerificationError::Io(e)),
-        };
-        if meta.file_type().is_symlink() {
-            return Err(VerificationError::SymlinkRefused {
-                path: rel_str.clone(),
-            });
-        }
-    }
-
+    let rel_str = Path::new(root)
+        .join(entry)
+        .to_string_lossy()
+        .replace('\\', "/");
     let release_root_canonical = if release_root.exists() {
         Some(release_root.canonicalize()?)
     } else {
         None
     };
+    let real_path = resolve_declared(
+        release_root,
+        &rel_str,
+        &rel_str,
+        release_root_canonical.as_deref(),
+    )?;
+    Ok((real_path, rel_str))
+}
 
-    let real_path = current.canonicalize()?;
-    if let Some(ref real_root) = release_root_canonical {
-        if !real_path.starts_with(real_root) {
-            return Err(VerificationError::Canonical(CanonicalError::PathTraversal(
-                rel_str.clone(),
-            )));
-        }
-    }
+/// A path's key in a stamp: `/`-separated with no `.` or empty segment, the form `files[]` holds.
+fn stamp_key(path: &str) -> String {
+    path.split('/')
+        .filter(|segment| !segment.is_empty() && *segment != ".")
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+/// Verifies the legacy node component locator and payload file. The native addon's
+/// bytes are not read here: the `FilesVerified` proof means the full file verifier
+/// already hashed the addon's `files[]` entry once, and the addon invariant below
+/// proves that entry exists and matches the declared digest:
+/// 1. Enforces that `components.legacyNode.root` and `entry` are valid relative locators.
+/// 2. Rejects any symlink path component in `root` or `entry` (including unlisted payload symlinks).
+/// 3. Confirms containment under `release_root`.
+/// 4. Verifies the payload file exists and its SHA-256 digest matches `components.legacyNode.digest`.
+pub fn verify_legacy_node(
+    release_root: &Path,
+    manifest: &ReleaseManifest,
+    files: FilesVerified,
+) -> Result<VerifiedRelease, VerificationError> {
+    let (real_path, rel_str) = payload_entry(release_root, manifest)?;
+    let declared_digest = &manifest.components.legacy_node.digest;
 
     let bytes = std::fs::read(&real_path)?;
     let mut hasher = Sha256::new();
@@ -343,7 +542,53 @@ pub fn verify_legacy_node(
         });
     }
 
+    Ok(VerifiedRelease {
+        entry: fgos_process::path::plain_path(&real_path),
+        files,
+    })
+}
+
+/// The payload entry proved by the stat the stamp recorded for it, without reading a byte: the entry must be
+/// one of the declared files the stamp covers, and its stat must still match it. Anything else is a
+/// [`VerificationError::StampMismatch`] for the caller to answer by hashing.
+pub fn verify_legacy_node_by_stamp(
+    release_root: &Path,
+    manifest: &ReleaseManifest,
+    files: FilesVerified,
+) -> Result<PathBuf, VerificationError> {
+    let (real_path, rel_str) = payload_entry(release_root, manifest)?;
+    let relative = stamp_key(&rel_str);
+    // A stat proves the `files[]` row's declared digest, never the legacy node's own one, so the two must agree
+    // before the row can stand for the payload. The hashing path enforces this by hashing the bytes; the addon
+    // carries the same invariant in `validate_native_addon_invariant`. A stamp may not skip it, and a manifest
+    // that fails it is answered by hashing, which refuses it with its own precise error.
+    let declared = manifest
+        .files
+        .iter()
+        .find(|file| stamp_key(&file.path) == relative)
+        .map(|file| file.digest.as_str());
+    if declared != Some(manifest.components.legacy_node.digest.as_str()) {
+        return Err(VerificationError::StampMismatch);
+    }
+    let stamped = files
+        .observed
+        .iter()
+        .find(|file| file.path == relative)
+        .ok_or(VerificationError::StampMismatch)?;
+    if observed_stat(&std::fs::symlink_metadata(&real_path)?, &relative) != *stamped {
+        return Err(VerificationError::StampMismatch);
+    }
     Ok(fgos_process::path::plain_path(&real_path))
+}
+
+/// Verifies a release tree end-to-end and stamps what it accepted, so the calls after activation read stats instead
+/// of the whole release (`verify_release_files_by_stamp`, `verify_legacy_node_by_stamp`). Activation calls this once,
+/// where it used to run the same verification itself; the stamp carries exactly what that verification saw.
+pub fn verify_release_tree_and_stamp(release_root: &Path) -> Result<String, VerificationError> {
+    let (digest, accepted) = verify_tree(release_root)?;
+    // A release directory that cannot be written is still a release, verified on every call as before.
+    let _ = write_release_stamp(release_root, &digest, &accepted);
+    Ok(digest)
 }
 
 /// Verifies a release tree end-to-end:
@@ -352,6 +597,12 @@ pub fn verify_legacy_node(
 /// 3. Re-hashes every declared file against declared digest.
 /// 4. Validates legacy node payload file digest and rejects symlinks.
 pub fn verify_release_tree(release_root: &Path) -> Result<String, VerificationError> {
+    Ok(verify_tree(release_root)?.0)
+}
+
+/// The one end-to-end verification both doors above answer from: the manifest digest it recomputed, and the files
+/// it accepted, for a caller that stamps them.
+fn verify_tree(release_root: &Path) -> Result<(String, FilesVerified), VerificationError> {
     let manifest_path = release_root.join("manifest.json");
     let digest = recompute_artifact_digest(&manifest_path)?;
     let manifest = read_manifest_from_path(&manifest_path).map_err(|e| match e {
@@ -367,9 +618,9 @@ pub fn verify_release_tree(release_root: &Path) -> Result<String, VerificationEr
 
     canonicalize_manifest_files(&manifest)?;
     let files = verify_release_files(release_root, &manifest)?;
-    verify_legacy_node(release_root, &manifest, files)?;
+    let verified = verify_legacy_node(release_root, &manifest, files)?;
 
-    Ok(digest)
+    Ok((digest, verified.files))
 }
 
 #[cfg(test)]
@@ -671,14 +922,15 @@ mod tests {
         };
 
         // 1. Success case
-        let res = verify_legacy_node(&temp_dir, &base_manifest, FilesVerified(()));
+        let res = verify_legacy_node(&temp_dir, &base_manifest, FilesVerified::default());
         assert!(res.is_ok());
 
         // 2. Digest mismatch case
         let mut mismatch_manifest = base_manifest.clone();
         mismatch_manifest.components.legacy_node.digest =
             "sha256:0000000000000000000000000000000000000000000000000000000000000000".to_string();
-        let err = verify_legacy_node(&temp_dir, &mismatch_manifest, FilesVerified(())).unwrap_err();
+        let err = verify_legacy_node(&temp_dir, &mismatch_manifest, FilesVerified::default())
+            .unwrap_err();
         assert!(matches!(
             err,
             VerificationError::LegacyNodeDigestMismatch { .. }
@@ -687,7 +939,8 @@ mod tests {
         // 3. Missing payload file
         let mut missing_manifest = base_manifest.clone();
         missing_manifest.components.legacy_node.entry = "bin/missing.mjs".to_string();
-        let err = verify_legacy_node(&temp_dir, &missing_manifest, FilesVerified(())).unwrap_err();
+        let err =
+            verify_legacy_node(&temp_dir, &missing_manifest, FilesVerified::default()).unwrap_err();
         assert!(matches!(err, VerificationError::MissingFile { .. }));
 
         // 4. Unlisted payload file symlink
@@ -698,7 +951,8 @@ mod tests {
 
             let mut sym_manifest = base_manifest.clone();
             sym_manifest.components.legacy_node.entry = "bin/sym_entry.mjs".to_string();
-            let err = verify_legacy_node(&temp_dir, &sym_manifest, FilesVerified(())).unwrap_err();
+            let err =
+                verify_legacy_node(&temp_dir, &sym_manifest, FilesVerified::default()).unwrap_err();
             assert!(matches!(err, VerificationError::SymlinkRefused { .. }));
         }
 
@@ -710,11 +964,90 @@ mod tests {
 
             let mut sym_dir_manifest = base_manifest.clone();
             sym_dir_manifest.components.legacy_node.root = "sym_libexec/legacy-node".to_string();
-            let err =
-                verify_legacy_node(&temp_dir, &sym_dir_manifest, FilesVerified(())).unwrap_err();
+            let err = verify_legacy_node(&temp_dir, &sym_dir_manifest, FilesVerified::default())
+                .unwrap_err();
             assert!(matches!(err, VerificationError::SymlinkRefused { .. }));
         }
 
         let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    /// A stamp stands for the `files[]` row's digest — a stat proves the row, never the legacy node's own digest
+    /// beside it — so a manifest whose two disagree is answered by hashing, which refuses it for the disagreement.
+    /// The same manifest with the two agreeing is what every stamped path proves elsewhere.
+    #[cfg(unix)]
+    #[test]
+    fn a_stamp_stands_for_the_files_row_digest_and_never_for_a_legacy_node_digest_that_disagrees_with_it(
+    ) {
+        let root = crate::test_scratch::scratch("stamp-legacy-node");
+        std::fs::create_dir_all(root.join("bin")).unwrap();
+        std::fs::write(root.join("bin/fgos.mjs"), b"payload").unwrap();
+        // A staged release is a tree that carries its own manifest: that is what a stamp may describe.
+        std::fs::write(root.join("manifest.json"), b"{}").unwrap();
+        let digest = format!("sha256:{:x}", Sha256::digest(b"payload"));
+        let agree = staged_manifest(&digest, &digest);
+
+        let files = verify_release_files(&root, &agree).unwrap();
+        write_release_stamp(&root, "sha256:sealed", &files).unwrap();
+
+        let files = verify_release_files_by_stamp(&root, &agree, "sha256:sealed").unwrap();
+        assert!(verify_legacy_node_by_stamp(&root, &agree, files).is_ok());
+
+        let disagree = staged_manifest(&digest, &format!("sha256:{}", "0".repeat(64)));
+        let files = verify_release_files_by_stamp(&root, &disagree, "sha256:sealed").unwrap();
+        assert!(matches!(
+            verify_legacy_node_by_stamp(&root, &disagree, files),
+            Err(VerificationError::StampMismatch)
+        ));
+        assert!(matches!(
+            verify_legacy_node(&root, &disagree, FilesVerified::default()),
+            Err(VerificationError::LegacyNodeDigestMismatch { .. })
+        ));
+    }
+
+    /// One staged release's manifest: a single declared payload row, and the legacy node declaring `legacy_digest`
+    /// for it.
+    fn staged_manifest(row_digest: &str, legacy_digest: &str) -> ReleaseManifest {
+        ReleaseManifest {
+            schema_version: 1,
+            artifact_digest: "sha256:dummy".to_string(),
+            digest_kind: None,
+            release_version: None,
+            source_revision: None,
+            created_at: None,
+            target: TargetInfo {
+                os: "linux".to_string(),
+                arch: "x64".to_string(),
+                libc: None,
+            },
+            entries: EntriesInfo {
+                fgos: "bin/fgos".to_string(),
+                fgos_runner: None,
+                fgctl: None,
+            },
+            components: ComponentsInfo {
+                native_addon: None,
+                legacy_node: LegacyNodeComponent {
+                    root: ".".to_string(),
+                    entry: "bin/fgos.mjs".to_string(),
+                    digest: legacy_digest.to_string(),
+                },
+                runner: None,
+                workshop: None,
+            },
+            requires: RequiresInfo {
+                node: None,
+                git: None,
+            },
+            state_schemas: None,
+            capabilities: vec![],
+            files: vec![ManifestFileEntry {
+                path: "bin/fgos.mjs".to_string(),
+                kind: "file".to_string(),
+                digest: row_digest.to_string(),
+                mode: "755".to_string(),
+                class: "legacy-node".to_string(),
+            }],
+        }
     }
 }

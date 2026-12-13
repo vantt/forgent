@@ -5,7 +5,8 @@
 //! enforces recursion guard, and records invocation lifecycle.
 
 use fgos_distribution::verify::{
-    recompute_artifact_digest, verify_legacy_node, verify_release_files_except_running,
+    recompute_artifact_digest, verify_legacy_node, verify_legacy_node_by_stamp,
+    verify_release_files_by_stamp, verify_release_files_except_running, write_release_stamp,
 };
 use fgos_distribution::ReleaseManifest;
 use fgos_host_runtime::invocation_service::LifecycleTracker;
@@ -83,8 +84,9 @@ pub struct Payload {
 /// [`resolve_payload_path`] with the root the entry sits under: a module of the payload (the doctor bridge) is
 /// found as `root/<its path>`, never by PATH or cwd.
 ///
-/// The release is verified once per host process (the answer, a refusal included, is kept): a real release costs
-/// about 0.19 s to verify, and the doctor makes several calls.
+/// The release is verified once per host process (the answer, a refusal included, is kept), and an accepted
+/// release carries a stamp of what its last full verification saw, so a host process after that one checks the
+/// declared files' stats instead of re-reading the whole release: a real release is 931 files and about 0.19 s.
 pub fn resolve_payload() -> Result<Payload, String> {
     static VERIFIED: std::sync::OnceLock<Result<Payload, String>> = std::sync::OnceLock::new();
     VERIFIED.get_or_init(verify_payload).clone()
@@ -166,16 +168,18 @@ fn verify_payload() -> Result<Payload, String> {
         .validate_v1_invariants()
         .map_err(|err| format!("manifest {}", err))?;
 
-    recompute_artifact_digest(&manifest_path)
+    let manifest_digest = recompute_artifact_digest(&manifest_path)
         .map_err(|err| format!("manifest verification failed: {}", err))?;
     let running = env::current_exe()
         .map_err(|e| format!("cannot determine current executable path: {}", e))?;
-    let files =
-        verify_release_files_except_running(Path::new(&active_release_path), &manifest, &running)
-            .map_err(|err| format!("manifest file verification failed: {}", err))?;
-
-    let entry = verify_legacy_node(Path::new(&active_release_path), &manifest, files)
-        .map_err(|err| format!("{}", err))?;
+    let release_root = Path::new(&active_release_path);
+    // An activated release carries the stamp its last full verification left: the declared files are accepted on
+    // their stats instead of being re-hashed on every host call. Anything the stamp cannot prove falls back to
+    // hashing the whole release, so a refusal is exactly the refusal it always was.
+    let entry = match accept_on_stamp(release_root, &manifest, &manifest_digest) {
+        Some(entry) => entry,
+        None => accept_by_hash(release_root, &manifest, &manifest_digest, &running)?,
+    };
     // The entry is `root/<legacyNode.entry>`: the root is that many components above it.
     let depth = Path::new(&manifest.components.legacy_node.entry)
         .components()
@@ -191,6 +195,35 @@ fn verify_payload() -> Result<Payload, String> {
         entry,
         requires_node: manifest.requires.node.clone(),
     })
+}
+
+/// The payload entry of a release proved by the stamp beside it — every declared file's stat still matches, and
+/// the entry is one of them — or `None` when the stamp cannot prove it and the caller has to hash.
+fn accept_on_stamp(
+    release_root: &Path,
+    manifest: &ReleaseManifest,
+    manifest_digest: &str,
+) -> Option<PathBuf> {
+    let files = verify_release_files_by_stamp(release_root, manifest, manifest_digest).ok()?;
+    verify_legacy_node_by_stamp(release_root, manifest, files).ok()
+}
+
+/// The payload entry of a release proved by hashing every declared file, then stamped for the calls after it, so a
+/// release activation has not stamped is stamped by the first host process that hashed it and no call is left
+/// hashing a sealed release for good. A refusal comes back as the message it always was.
+fn accept_by_hash(
+    release_root: &Path,
+    manifest: &ReleaseManifest,
+    manifest_digest: &str,
+    running: &Path,
+) -> Result<PathBuf, String> {
+    let files = verify_release_files_except_running(release_root, manifest, running)
+        .map_err(|err| format!("manifest file verification failed: {}", err))?;
+    let verified =
+        verify_legacy_node(release_root, manifest, files).map_err(|err| format!("{}", err))?;
+    // A release directory that cannot be written stays verified on every call, exactly as before.
+    let _ = write_release_stamp(release_root, manifest_digest, &verified.files);
+    Ok(verified.entry)
 }
 
 #[cfg(unix)]

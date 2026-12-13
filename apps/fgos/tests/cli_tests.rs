@@ -6833,3 +6833,189 @@ mod pending_chain {
         );
     }
 }
+
+/// A staged release on disk, with the manifest beside it that makes it one: a payload that proves it ran, and a
+/// second declared file so the stamp covers more than the entry.
+#[cfg(unix)]
+struct StagedRelease {
+    root: PathBuf,
+    manifest_path: PathBuf,
+    manifest: serde_json::Value,
+}
+
+#[cfg(unix)]
+impl Drop for StagedRelease {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.root);
+    }
+}
+
+#[cfg(unix)]
+impl StagedRelease {
+    fn new(name: &str) -> Self {
+        let root = std::env::temp_dir().join(format!(
+            "fgos_stamped_release_{}_{}_{}",
+            name,
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("payload")).unwrap();
+        fs::write(
+            root.join("payload/fgos.mjs"),
+            b"console.log('stamped payload served');\n",
+        )
+        .unwrap();
+        fs::write(root.join("payload/data.txt"), b"declared data\n").unwrap();
+        let entry = sha256_file(root.join("payload/fgos.mjs"));
+        let data = sha256_file(root.join("payload/data.txt"));
+        let manifest = Self::manifest(&entry, &data);
+        let manifest_path = root.join("manifest.json");
+        fs::write(&manifest_path, manifest.to_string()).unwrap();
+        Self {
+            root,
+            manifest_path,
+            manifest,
+        }
+    }
+
+    fn manifest(entry: &str, data: &str) -> serde_json::Value {
+        let mut manifest = serde_json::json!({
+            "schemaVersion": 1,
+            "entries": { "fgos": "payload/fgos.mjs" },
+            "components": {
+                "legacyNode": { "root": ".", "entry": "payload/fgos.mjs", "digest": entry },
+            },
+            "requires": { "node": ">=18" },
+            "target": { "os": "linux", "arch": "x64" },
+            "stateSchemas": { "read": ["2"], "write": ["2"], "migrations": [] },
+            "files": [
+                {
+                    "path": "payload/data.txt",
+                    "kind": "file",
+                    "digest": data,
+                    "mode": "644",
+                    "class": "legacy-node",
+                },
+                {
+                    "path": "payload/fgos.mjs",
+                    "kind": "file",
+                    "digest": entry,
+                    "mode": "755",
+                    "class": "legacy-node",
+                },
+            ],
+        });
+        let canonical = fgos_distribution::verify::to_canonical_json(&manifest);
+        manifest["artifactDigest"] =
+            serde_json::json!(format!("sha256:{:x}", Sha256::digest(canonical.as_bytes())));
+        manifest
+    }
+
+    fn parsed(&self) -> fgos_distribution::manifest::ReleaseManifest {
+        serde_json::from_value(self.manifest.clone()).unwrap()
+    }
+
+    fn artifact_digest(&self) -> String {
+        fgos_distribution::verify::recompute_artifact_digest(&self.manifest_path).unwrap()
+    }
+
+    /// Repoints a declared file's entry at another digest and re-seals the manifest around it, without touching the
+    /// file: the only thing that can then tell a stat check from a hash is whether the bytes get read.
+    fn redeclare_data_digest(&mut self, digest: &str) {
+        self.manifest = Self::manifest(
+            self.manifest["components"]["legacyNode"]["digest"]
+                .as_str()
+                .unwrap(),
+            digest,
+        );
+        fs::write(&self.manifest_path, self.manifest.to_string()).unwrap();
+    }
+
+    /// The proof the host's own full verification produces.
+    fn proof(&self) -> fgos_distribution::verify::FilesVerified {
+        fgos_distribution::verify::verify_release_files(&self.root, &self.parsed()).unwrap()
+    }
+
+    /// That proof stamped under a named manifest digest, as the host leaves it after it has verified.
+    fn stamp(&self, manifest_digest: &str, files: &fgos_distribution::verify::FilesVerified) {
+        fgos_distribution::verify::write_release_stamp(&self.root, manifest_digest, files).unwrap();
+    }
+
+    /// One payload verb through the host, bound to this release as activation binds it.
+    fn host(&self) -> std::process::Output {
+        host_command()
+            .args(["workflow", "list"])
+            .env("FGOS_ACTIVE_RELEASE_PATH", &self.root)
+            .env("FGOS_ACTIVE_MANIFEST_PATH", &self.manifest_path)
+            .output()
+            .expect("the host runs")
+    }
+}
+
+/// An intact activated release serves a payload verb by stat check. The stamp names the manifest as it stands now,
+/// while that manifest declares a data-file digest its bytes do not have: only a call that trusted the stamp's stats
+/// can serve this release, so the served payload is the proof no file was read.
+#[cfg(unix)]
+#[test]
+fn an_intact_activated_release_serves_a_payload_verb_by_stat_check() {
+    let mut release = StagedRelease::new("intact");
+    let proof = release.proof();
+    release.redeclare_data_digest(&format!("sha256:{}", "0".repeat(64)));
+    release.stamp(&release.artifact_digest(), &proof);
+
+    assert!(
+        fgos_distribution::verify::verify_release_files(&release.root, &release.parsed()).is_err(),
+        "hashing this release would refuse the declared digest"
+    );
+    let output = release.host();
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        String::from_utf8_lossy(&output.stdout).contains("stamped payload served"),
+        "stdout: {}",
+        String::from_utf8_lossy(&output.stdout)
+    );
+}
+
+/// A declared file whose bytes changed is refused even with a stamp present: the stamp disagrees, and the full
+/// verification it falls back to refuses the bytes themselves.
+#[cfg(unix)]
+#[test]
+fn a_declared_file_whose_bytes_changed_is_refused_even_with_a_stamp_present() {
+    let release = StagedRelease::new("changed");
+    release.stamp(&release.artifact_digest(), &release.proof());
+    assert!(
+        fgos_distribution::verify::verify_release_files_by_stamp(
+            &release.root,
+            &release.parsed(),
+            &release.artifact_digest()
+        )
+        .is_ok(),
+        "the stamp proves an untouched release"
+    );
+
+    fs::write(release.root.join("payload/data.txt"), b"declared datz\n").unwrap();
+    let output = release.host();
+    assert_ne!(
+        output.status.code(),
+        Some(0),
+        "the host refuses the release"
+    );
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("file digest mismatch for payload/data.txt"),
+        "stderr: {stderr}"
+    );
+    assert!(
+        !String::from_utf8_lossy(&output.stdout).contains("stamped payload served"),
+        "the payload never ran"
+    );
+}
