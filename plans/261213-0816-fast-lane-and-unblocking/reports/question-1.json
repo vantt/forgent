@@ -1,0 +1,40 @@
+{
+  "stage": "planning",
+  "ref": "plan:261213-0816-fast-lane-and-unblocking",
+  "headline": "Fast lane: may the lead take a small backlog row as a one-phase plan, with its own grant, slot and gate?",
+  "blocks": "Phases 1, 2 and 7 of plan 261213-0816-fast-lane-and-unblocking (the fast-lane rules, the fast-lane door, the skill text); the other phases go on.",
+  "parts": {
+    "what": "A one-hunk change (plan 261209-1124, 8 lines) took 4 h 24 min, of which about 35 min was work. It crossed 14 to 16 hand-offs: shaper or planner, a 126-line plan, the contract check, admission, a lead, the release check and three main commits for status alone.",
+    "cause": "Every change takes the full plan path whatever its size. Making the lead door take a row directly needs three things outside the rules a plan may set itself: a new verb grant (supervisor and secretary), a reserved lead slot outside supervisor.maxLeads, and a closing gate that is the land gate on the diff instead of fgos release check.",
+    "options": [
+      {
+        "label": "Fast lane through the lead door",
+        "does": "New verb fgos supervisor fast-lane <row> renders a one-phase plan (lane: fast) from the row and admits it in the same call. The lead widens to at most 6 files, runs one unit, one review, lands with the named tests; the land gate replaces fgos release check. One extra lead slot (supervisor.fastLaneLeads, default 1). Not small (more files, a contract, config, laws, sandbox) refuses fast-lane-not-small and the row goes to the full path.",
+        "gain": "A one-hunk row reaches main in about 30 to 45 min once the land fixes of the sibling plans are in, with 2 agent sessions and 3 main commits.",
+        "harm": "A change judged small may hide a larger one; the file cap, the guarded paths, the review and the land gate catch most of it, not all. The release check no longer runs before a fast land, only at release.",
+        "cost": "About 3 to 4 days of work in this plan.",
+        "recommended": true
+      },
+      {
+        "label": "Shorter plan template only",
+        "does": "Keep planner, admission and release check; the planner writes a fixed short template for tiny changes.",
+        "gain": "No new grant, slot or gate rule.",
+        "harm": "Saves about 30 min per change; the change still takes 1 to 1.5 h after the land fixes.",
+        "cost": "About 1 day."
+      },
+      {
+        "label": "No change",
+        "does": "Every change keeps the full plan path.",
+        "gain": "Nothing to build or watch.",
+        "harm": "Small changes keep costing 3 to 8 h.",
+        "cost": "None."
+      }
+    ],
+    "recommendation": "Fast lane through the lead door: it is the option you chose on 2026-12-13, and it keeps worktree isolation, the land gate on the diff, one review pass and the merge slot.",
+    "default": "If no answer comes by the time phases 1 and 2 are next in line, the lead keeps them parked and runs the other phases; nothing of the fast lane is built without an answer.",
+    "scope": {
+      "allows": "The new verb grant to supervisor and secretary, one reserved fast-lane lead slot, the land gate as the closing gate of a lane: fast plan, and the small rules (one phase, at most 6 files, no guarded path).",
+      "forbids": "Any change to multi-phase plans, to a locked law, or to the release recipe; no fast-lane plan without the land gate, the review or a worktree."
+    }
+  }
+}

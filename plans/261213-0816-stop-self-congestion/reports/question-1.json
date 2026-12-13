@@ -1,0 +1,40 @@
+{
+  "stage": "planning",
+  "ref": "plan:261213-0816-stop-self-congestion",
+  "headline": "Stop the opportunistic sync pile-up and archive remote receipts after 6 h? (5A, decided in chat)",
+  "blocks": "Phases 1, 2 and 3 of plan 261213-0816-stop-self-congestion: single-flight sync, provenance without the whole-ledger scan, and the 6-hour archive age for remote-transfer receipts.",
+  "parts": {
+    "what": "Every fgOS command whose sync window passed starts a detached `events sync --opportunistic` child; 14 to 18 ran at once, each reading the 126 000-file (506 MB) git ledger before finding the seal lock busy, so cold commands took 4 to 47 s instead of 36 ms to 2 s.",
+    "cause": "The child scans the ledger (diagnostics facts, fetch-mapping provenance) before it takes the seal lock, and remote-transfer receipts (5 000 a day) stay in the scanned ledger for 30 days, an owner-set constant.",
+    "options": [
+      {
+        "label": "A: single-flight sync, no scan, 6 h receipt archive",
+        "does": "The end trigger starts no child while the seal lock is held; the child takes the lock before reading anything; provenance reads only retained chains; `remote-*` receipts move to the archive after 6 hours (other entries keep 30 days). The interval stays 60 s.",
+        "gain": "Cold commands back near warm times; each sync well under a second; the 124 000-receipt backlog drains through the existing sweep.",
+        "harm": "An archived remote receipt no longer answers a same-id replay after 6 h; transfer ids are never reused, so no caller is known.",
+        "cost": "About 2 to 3 days of code in the event-store and git crates; reverse with a revert and `fgos git compact --restore-archive`.",
+        "recommended": true
+      },
+      {
+        "label": "B: only single-flight sync, keep 30-day retention",
+        "does": "Fix the child pile-up and the scan order; leave the retention constant.",
+        "gain": "No change to an owner-set constant.",
+        "harm": "The ledger keeps growing 5 000 entries a day; recovery, activation and doctor scans stay slow.",
+        "cost": "About 1 to 2 days."
+      },
+      {
+        "label": "C: no change",
+        "does": "Nothing.",
+        "gain": "No risk of change.",
+        "harm": "Every agent keeps paying 4 to 47 s per cold command, growing daily.",
+        "cost": "None now; the cost grows every day."
+      }
+    ],
+    "recommendation": "A, which the owner chose in chat on 2026-12-13: it removes the cause without deleting any evidence, and both parts reverse cleanly.",
+    "default": "Recorded as already decided: the plan runs A; this question only records the owner's chat decision of 2026-12-13.",
+    "scope": {
+      "allows": "Single-flight opportunistic sync, provenance from retained chains, a 6-hour archive age for remote-transfer ledger receipts only.",
+      "forbids": "Deleting any ledger entry, changing the WAL format, changing eventStore.sync.intervalSec (stays 60), changing retention of non-remote entries."
+    }
+  }
+}

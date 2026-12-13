@@ -1,0 +1,40 @@
+{
+  "stage": "planning",
+  "ref": "plan:261213-0816-stop-self-congestion",
+  "headline": "Queue every heavy test job on the one full-suite queue; gate seat waits instead of failing? (2A)",
+  "blocks": "Phases 6 and 7 of plan 261213-0816-stop-self-congestion: heavy test runs on the full-suite lock, and the release gate seat waiting in line by default.",
+  "parts": {
+    "what": "The machine (24 cores, 30 GB RAM, swap full, load up to 233, about 25 agent processes) runs full test suites, cargo test --workspace and release checks side by side; 61 of 62 red tests passed alone, and a second release check waits 30 minutes then fails gate-lane-busy.",
+    "cause": "Only a full npm test takes the machine-wide full-suite queue; heavy chosen runs, test-affected runs and their cargo step take none, and the release gate seat fails after release.gate.waitSec (1800 s).",
+    "options": [
+      {
+        "label": "A: one heavy-job queue, gate waits, plus hardware",
+        "does": "Heavy test runs (full, chosen above 100 files, heavy test-affected incl. whole-workspace cargo) take the existing full-suite lock; the release gate seat waits with no limit by default (a configured waitSec keeps the bound); RAM to 64 GB or a gate machine is an owner action.",
+        "gain": "No overlapping heavy jobs, fewer load-only red runs, no 30-minute fail-and-restart.",
+        "harm": "Peak throughput is one heavy job at a time until hardware grows; a long queue is visible but slow.",
+        "cost": "About 2 days of code plus the hardware cost.",
+        "recommended": true
+      },
+      {
+        "label": "B: queue only, no hardware",
+        "does": "The same code, no hardware change.",
+        "gain": "No money spent.",
+        "harm": "Lower peak throughput, longer gate queues.",
+        "cost": "About 2 days."
+      },
+      {
+        "label": "C: hardware only",
+        "does": "Add RAM or a gate machine, no code change.",
+        "gain": "Fast to do.",
+        "harm": "Does not fix the cause; load fills up again as plans are added.",
+        "cost": "Hardware cost only."
+      }
+    ],
+    "recommendation": "A, which the owner chose in chat on 2026-12-13: it reuses the existing queue and seat (no new mechanism) and the hardware lifts the one-at-a-time ceiling.",
+    "default": "Recorded as already decided: the plan runs A; this question only records the owner's chat decision of 2026-12-13.",
+    "scope": {
+      "allows": "Using the existing full-suite lock for heavy test runs and an unset release.gate.waitSec meaning wait in line; a non-code follow-up row for hardware.",
+      "forbids": "A new queue, daemon or second gate seat; changes to land gates (sibling plan) or to the test selector (sibling plan)."
+    }
+  }
+}

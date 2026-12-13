@@ -1,0 +1,44 @@
+precision over 40 code commits of main: median 381 Node test files selected
+  rust-src: 30 commits, median selected 381, median run 312, max 505, median crates tested 21
+  js-only: 9 commits, median selected 10, median run 9, max 391, median crates tested 0
+  other: 1 commits, median selected 397, median run 328, max 397, median crates tested 40
+  46698287b9 rust-src       selected 379 run 310 crates 20
+  5b3866fa41 rust-src       selected 379 run 310 crates 20
+  b7476cc3c8 rust-src       selected 380 run 311 crates 21
+  90289fc3b7 js-only        selected   8 run   7 crates 0
+  c7d5c00f74 rust-src       selected 399 run 330 crates 25
+  a0255eaf14 rust-src       selected 381 run 312 crates 20
+  56000f0646 rust-src       selected 383 run 314 crates 20
+  0cbd89abed rust-src       selected 393 run 332 crates 21
+  a3c6726463 js-only        selected 391 run 322 crates 19
+  8f9046b3cc rust-src       selected 389 run 320 crates 19
+  1dc17afb22 rust-src       selected 395 run 326 crates 24
+  ac528a8df1 rust-src       selected 378 run 309 crates 22
+  9351c71b92 rust-src       selected 379 run 310 crates 19
+  ba8119dab5 rust-src       selected  20 run   6 crates 0
+  19069ac0f9 rust-src       selected 391 run 322 crates 19
+  aa5fdaea11 rust-src       selected 383 run 314 crates 21
+  6e40a23ba2 js-only        selected 390 run 321 crates 20
+  b1dd5b9833 rust-src       selected 380 run 311 crates 21
+  81a4db1fae rust-src       selected 408 run 355 crates 25
+  e82930d61d js-only        selected   8 run   7 crates 0
+  3fbeb87234 rust-src       selected 386 run 317 crates 27
+  f4ee31a6c3 rust-src       selected 396 run 330 crates all
+  5778095e8d rust-src       selected 378 run 309 crates 19
+  11127ebb9f rust-src       selected 505 run 451 crates 29
+  f3c826034d rust-src       selected 378 run 309 crates 23
+  324f1258c3 js-only        selected   7 run   6 crates 0
+  4444e3e47f rust-src       selected 417 run 348 crates 26
+  cdb3985fcb rust-src       selected 378 run 309 crates 19
+  7f30bd2da3 js-only        selected   7 run   6 crates 0
+  62d929dedc js-only        selected 385 run 316 crates 20
+  fd9a4be4c6 rust-src       selected 380 run 311 crates 19
+  13fe2bd868 rust-src       selected 399 run 330 crates all
+  94b84bc6a5 rust-src       selected 378 run 309 crates all
+  1b444781d2 rust-src       selected 389 run 320 crates 19
+  773715de50 js-only        selected  10 run   9 crates 0
+  81ed9d7dc0 rust-src       selected 378 run 309 crates 20
+  3137f4454e rust-src       selected 378 run 309 crates all
+  920a281c96 other          selected 397 run 328 crates all
+  f5c8ae8ccc rust-src       selected 412 run 344 crates 21
+  9340eaf72f js-only        selected 385 run 316 crates 19

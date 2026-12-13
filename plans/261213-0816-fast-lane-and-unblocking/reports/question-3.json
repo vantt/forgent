@@ -1,0 +1,40 @@
+{
+  "stage": "planning",
+  "ref": "plan:261213-0816-fast-lane-and-unblocking",
+  "headline": "Confined workers: may they run the land regenerate chain and write inside the plan footprint?",
+  "blocks": "Phase 4 of plan 261213-0816-fast-lane-and-unblocking (worker regenerate and footprint writes) and the config switch in phase 7; the other phases go on.",
+  "parts": {
+    "what": "Units hand-edit generated files (skill copies, AGENTS.md, census, component views) because npm run build:skills and fgos authority render are refused in the seat, and a unit that needs one more file of the plan is blocked first, then widened, then run again.",
+    "cause": "The worker's write scope is only the phase's --writes, and the seat cannot run the commands of land.regenerate.run. Letting it do either widens a trust boundary.",
+    "options": [
+      {
+        "label": "Regenerate chain and plan-footprint writes",
+        "does": "Two protected switches under runner.confinement, off in the standard and on in this project: regenerateChain lets the seat run exactly the land.regenerate.run command of the config; planFootprintWrites makes the worker's write scope the plan's effective footprint instead of the phase's --writes. Every path written outside --writes is recorded as selfWidened in the run result the lead reads. Turning a switch off revokes it at the next run.",
+        "gain": "No more hand-edited generated files and no blocked-then-widened rerun: one unit round fewer for each missed path.",
+        "harm": "A worker may write files of another phase of the same plan; the record names them and the land merges or refuses them. The regenerate command runs inside the seat with the seat's writes.",
+        "cost": "About 2 to 3 days of work in this plan.",
+        "recommended": true
+      },
+      {
+        "label": "Regenerate chain only",
+        "does": "Only regenerateChain; the write scope stays the phase's --writes.",
+        "gain": "Smaller widening.",
+        "harm": "The blocked-then-widened round stays.",
+        "cost": "About 2 days."
+      },
+      {
+        "label": "No change",
+        "does": "The land keeps regenerating; units keep hand-editing or handing off.",
+        "gain": "No trust change.",
+        "harm": "Review rounds and hand edits of generated files stay.",
+        "cost": "None."
+      }
+    ],
+    "recommendation": "Regenerate chain and plan-footprint writes: it is the option you chose on 2026-12-13, bounded to paths the plan already declares, recorded and revocable.",
+    "default": "If no answer comes by the time phase 4 is next in line, the lead keeps it parked and runs the other phases; no seat gains a power without an answer.",
+    "scope": {
+      "allows": "The two runner.confinement switches, the seat running exactly land.regenerate.run, worker writes inside the plan's effective footprint, the selfWidened record.",
+      "forbids": "Any write outside the plan's declared footprint; any command other than land.regenerate.run; turning a switch on in the release standard."
+    }
+  }
+}

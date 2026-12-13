@@ -1,0 +1,33 @@
+{
+  "stage": "planning",
+  "ref": "plan:261213-0816-stop-self-congestion",
+  "headline": "Verify the release once at activation and check it by stat on each call?",
+  "blocks": "Phase 5 of plan 261213-0816-stop-self-congestion only; every other phase goes on without this answer.",
+  "parts": {
+    "what": "Every host call that needs the payload re-hashes the 117 MB, 931-file release (the 20 MB addon included); doctor pays it 101 more times through seat-binding sub-calls. The audit measured 190 ms against 36 ms for a verb that skips it.",
+    "cause": "Your decision of 2026-11-12 kept per-call verification without a cache because a cache adds a trust surface; it is reopened if host overhead stays above 30 ms, and the measured overhead is about 150 ms.",
+    "options": [
+      {
+        "label": "A: stamp at activation, stat-only per call",
+        "does": "Activation, which already hashes every file, writes a stamp (size, inode, mtime, ctime per file plus the manifest digest); each call compares stats only and runs the full hash on any mismatch or missing stamp.",
+        "gain": "About 100 to 190 ms less per payload call and far less page-cache churn; doctor much faster.",
+        "harm": "A new trust surface: a change that keeps size, inode and both times passes without a hash; ctime cannot be set back without root.",
+        "cost": "About 1 to 2 days; reverse by revert, an older host ignores the stamp.",
+        "recommended": true
+      },
+      {
+        "label": "B: keep verifying every call",
+        "does": "No change to verification; only the read-only backlog verbs stop resolving the payload (phase 4, already in scope).",
+        "gain": "No new trust surface.",
+        "harm": "Every legacy verb and doctor keep paying the full hash.",
+        "cost": "None."
+      }
+    ],
+    "recommendation": "A: the stamp is written by the same activation that already hashes everything, a byte change still forces a full hash through ctime, and the gain is paid on every call of every agent.",
+    "default": "If no answer comes before the plan's integration phase starts, phase 5 is withdrawn, criterion 6 becomes named debt with a backlog row, and the rest of the plan lands.",
+    "scope": {
+      "allows": "An activation stamp and a stat-only check in the host's payload resolution for the activated release.",
+      "forbids": "Skipping verification for an unstamped or mismatched release, or any change to stage, fgctl verify or the launcher checks."
+    }
+  }
+}

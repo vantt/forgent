@@ -1,0 +1,40 @@
+{
+  "stage": "planning",
+  "ref": "plan:261213-0816-fast-lane-and-unblocking",
+  "headline": "Owner questions: apply the stated default at the deadline, except trust-boundary questions?",
+  "blocks": "Phases 3 and 6 of plan 261213-0816-fast-lane-and-unblocking (the question default and its watcher step); the other phases go on.",
+  "parts": {
+    "what": "About 14 owner questions a day; an answered one waited a median 2.6 h, p90 12.5 h, and leads park phases on them. Every decision question already states parts.default, but nothing ever applies it.",
+    "cause": "The question door has no deadline field and no way to say a default was taken, so an open question holds its phase until someone answers. Applying a default without the owner changes what an agent may decide on its own, so it needs your answer.",
+    "options": [
+      {
+        "label": "Default applies at the deadline",
+        "does": "A question may carry deadline and boundary. A question without its own deadline defaults watcher.questionDefaultAfterMinutes (120) after it was asked. At the deadline the watcher records questions.defaulted, the asker goes on with the stated default, and a later answer of yours is still taken. A question marked boundary (grant, sandbox, protected config, locked law) never defaults. A defaulted question never counts as answered for an approval (authority declare, Beyond the rule).",
+        "gain": "A phase waits at most 2 h on an open question instead of a median 2.6 h and a tail of 12 h or more.",
+        "harm": "When your later answer differs from the default, the work done meanwhile is redone. An asker who forgets to mark a trust question boundary lets it default; the approval doors still refuse a default.",
+        "cost": "About 2 days of work in this plan.",
+        "recommended": true
+      },
+      {
+        "label": "Default applies, but only on plan phases",
+        "does": "Same rule, but only for questions with a plan:...#phase ref; discussion and case questions keep waiting.",
+        "gain": "Smaller reach; shaping questions keep waiting for you.",
+        "harm": "Still parks the lead questions about whole plans.",
+        "cost": "About 2 days."
+      },
+      {
+        "label": "No change",
+        "does": "Questions wait for your answer as today.",
+        "gain": "Nothing is decided without you.",
+        "harm": "The largest wait bucket stays.",
+        "cost": "None."
+      }
+    ],
+    "recommendation": "Default applies at the deadline: it is the option you chose on 2026-12-13, and trust-boundary questions and approvals stay yours.",
+    "default": "If no answer comes by the time phases 3 and 6 are next in line, the lead keeps them parked and runs the other phases; no default is ever applied without an answer to this question.",
+    "scope": {
+      "allows": "New optional question fields deadline and boundary, the questions.defaulted event, the watcher step that records it, the config key watcher.questionDefaultAfterMinutes (0 turns it off).",
+      "forbids": "Defaulting a question marked boundary; counting a defaulted question as answered for any approval; the ticket-settle wake of heads (a sibling plan)."
+    }
+  }
+}

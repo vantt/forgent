@@ -1,0 +1,33 @@
+{
+  "stage": "planning",
+  "ref": "plan:261213-0816-land-and-run-fail-early-visible",
+  "headline": "Wake a lead by mailbox when its ticket settles, and drop the hold-the-turn rule?",
+  "blocks": "Phase 6 of plan 261213-0816-land-and-run-fail-early-visible only; phases 1-5 and 7-9 run without this answer.",
+  "parts": {
+    "what": "A lead polls `fgos request result --wait 50` up to 18 times per run or land ticket, holding its turn, then parks the phase; a ticket longer than 15 minutes becomes a park plus a supervisor round trip. Run tickets take a median 4-9 minutes and branch lands 3.4 minutes, with tails of 20-40 minutes.",
+    "cause": "Nothing tells a head when its ticket settles, so the lead skill forbids ending the turn while a ticket runs. The mailbox can already wake an idle head (`fgos mailbox send --wake`), but the ticket runner does not use it.",
+    "options": [
+      {
+        "label": "A: runner mails the owning head on settle",
+        "does": "When a ticket settles done or failed, its runner sends one `mailbox send --wake` to the owning head naming the ticket, verb, state and code; the lead skill drops the hold-the-turn and 18-wait park rule in the same change and may still wait up to 110 s inside a turn.",
+        "gain": "Removes 5-17 polling turns per run (up to 40 on the tail) and the park-then-supervisor round trip for every ticket over 15 minutes; leads stop burning turns while waiting.",
+        "harm": "A lost or undelivered wake leaves a lead asleep until the watcher's idle check wakes it; the wake outcome is recorded on the ticket.",
+        "cost": "About 1 day inside this plan (one runner call, one test, one skill paragraph); reuses the existing mailbox door, no new transport.",
+        "recommended": true
+      },
+      {
+        "label": "B: keep polling, only longer waits",
+        "does": "Keep the hold-the-turn rule; the lead polls with `--wait 110` and a status line every 10 s (already in this plan's scope).",
+        "gain": "No new behaviour; halves the poll count.",
+        "harm": "Leads still hold their turn for the whole ticket and still park after the wait count.",
+        "cost": "Nothing beyond the rest of the plan."
+      }
+    ],
+    "recommendation": "A. It removes the largest share of polling turns with one call to a door that already exists, and the watcher remains the safety net.",
+    "default": "If no answer comes by the time phases 1-5 have landed, the lead keeps phase 6 parked and closes the rest of the plan; it does not build the wake without an answer.",
+    "scope": {
+      "allows": "One wake mail per settled ticket from the ticket runner to the head that owns the ticket, and the change to the lead skill's request-result paragraph.",
+      "forbids": "Any new mailbox kind, channel or transport; waking any session other than the ticket's owning head; the question-default half of decision 3A, which belongs to the sibling plan 261213-0816-fast-lane-and-unblocking."
+    }
+  }
+}
