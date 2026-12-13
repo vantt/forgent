@@ -128,10 +128,10 @@ bin/fgos
 bin/fgos-runner
 libexec/legacy-node/
 manifest.json
-activation-stamp.json   # once a full verification has accepted the tree
+activation-stamp.json   # written by activation after a full verification
 ```
 
-The release tree builder refuses unsafe payload shapes such as source entries escaping the checkout, symlinks in release payloads, and non-empty arbitrary output directories. In Git checkouts the shared source walker selects tracked and non-ignored untracked files, so ignored setup output never enters the payload; unpacked tarballs retain filesystem selection. This changes a release digest once when the previous builder included ignored output. The manifest carries `artifactDigest`, computed from canonical manifest content rather than archive bytes. The tree also carries `activation-stamp.json` once a full verification has accepted it — each declared file's path, size, inode, `mtime_ns`, `ctime_ns` and the manifest digest, written through the durable-file door — so the host accepts the release on those stats instead of re-reading it; the stamp is not part of `files[]`, an older host ignores it, and it is deleted with its release (`docs/platform/host-invocation-routing/spec.md`, 2026-12-13).
+The release tree builder refuses unsafe payload shapes such as source entries escaping the checkout, symlinks in release payloads, and non-empty arbitrary output directories. In Git checkouts the shared source walker selects tracked and non-ignored untracked files, so ignored setup output never enters the payload; unpacked tarballs retain filesystem selection. This changes a release digest once when the previous builder included ignored output. The manifest carries `artifactDigest`, computed from canonical manifest content rather than archive bytes. `activation-stamp.json` is written into this tree by activation, not by the tree builder (`docs/platform/host-invocation-routing/spec.md`, 2026-12-13, and "Activation Boundary" below).
 
 Since documentation build step 1 (2026-11-24), the release's `fgos` host binary links pkm and a static ONNX Runtime, so a release ships no ONNX Runtime library and the Linux binary still needs no glibc newer than 2.35 (`scripts/check-glibc-ceiling.sh`). Measured on design-lap on 2026-11-24, the Linux host binary of release `648d59dc` is 77.6 MB, against 17.5 MB for release `29ea8197`, the last one before pkm was linked. The difference also holds every other Rust change between the two releases, so ONNX Runtime's own share is not isolated; the plan's estimate for it alone was about 20 MB. The payload carries pkm's licence files under `packages/documentation/third-party/pkm/` (`third-party.json` and `LICENSE`).
 
@@ -564,6 +564,18 @@ workspace binding publication, repair, upgrade, rollback, and quarantine.
 Local `fgos` owns project semantics only after this workspace has a ready
 activation binding and the runtime is write-compatible with the selected
 work-state root.
+
+Verification at step 3 leaves `activation-stamp.json` beside the release's own
+`manifest.json`: each declared file's path, size, inode, `mtime_ns`, `ctime_ns`
+and the digest of the manifest it was taken for, written through the
+durable-file door once `fgctl init`, `upgrade` or `repair` has verified the
+whole candidate. Activation is its only writer, and the running host only reads
+it: a call after activation compares those stats and reads no byte of the
+release, and hashes the whole release when the stamp is missing or disagrees.
+The stamp is not part of `files[]`, an older host ignores it, it is deleted
+with its release, and it proves the declared files are unchanged since that
+verification, never that their bytes are the intended ones
+(`docs/platform/host-invocation-routing/spec.md`, 2026-12-13).
 
 
 

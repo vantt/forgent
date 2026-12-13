@@ -6935,14 +6935,39 @@ impl StagedRelease {
         fs::write(&self.manifest_path, self.manifest.to_string()).unwrap();
     }
 
-    /// The proof the host's own full verification produces.
-    fn proof(&self) -> fgos_distribution::verify::FilesVerified {
-        fgos_distribution::verify::verify_release_files(&self.root, &self.parsed()).unwrap()
-    }
-
-    /// That proof stamped under a named manifest digest, as the host leaves it after it has verified.
-    fn stamp(&self, manifest_digest: &str, files: &fgos_distribution::verify::FilesVerified) {
-        fgos_distribution::verify::write_release_stamp(&self.root, manifest_digest, files).unwrap();
+    /// The stamp activation leaves beside a release it has verified: every declared file's stat, under the digest of
+    /// the manifest the release carries. Built here because activation is its only writer — the host only ever reads
+    /// one — and because these tests need a stamp that names the manifest as it stands after a redeclare.
+    fn stamp(&self) {
+        use std::os::unix::fs::MetadataExt;
+        let files = self.manifest["files"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|file| {
+                let path = file["path"].as_str().unwrap();
+                let meta = fs::symlink_metadata(self.root.join(path)).unwrap();
+                fgos_distribution::verify::StampedFile {
+                    path: path.to_string(),
+                    size: meta.len(),
+                    inode: meta.ino(),
+                    mtime_ns: i128::from(meta.mtime()) * 1_000_000_000
+                        + i128::from(meta.mtime_nsec()),
+                    ctime_ns: i128::from(meta.ctime()) * 1_000_000_000
+                        + i128::from(meta.ctime_nsec()),
+                }
+            })
+            .collect();
+        let stamp = fgos_distribution::verify::ReleaseStamp {
+            schema_version: 1,
+            manifest_digest: self.artifact_digest(),
+            files,
+        };
+        fs::write(
+            self.root.join(fgos_distribution::verify::STAMP_FILE_NAME),
+            serde_json::to_vec_pretty(&stamp).unwrap(),
+        )
+        .unwrap();
     }
 
     /// One payload verb through the host, bound to this release as activation binds it.
@@ -6958,14 +6983,15 @@ impl StagedRelease {
 
 /// An intact activated release serves a payload verb by stat check. The stamp names the manifest as it stands now,
 /// while that manifest declares a data-file digest its bytes do not have: only a call that trusted the stamp's stats
-/// can serve this release, so the served payload is the proof no file was read.
+/// can serve this release, so the served payload is the proof no file was read. What a stamp guarantees is that the
+/// declared files are unchanged since the last full verification, and not that those bytes are the ones the manifest
+/// means — a writer of the release directory could already re-seal the manifest itself.
 #[cfg(unix)]
 #[test]
 fn an_intact_activated_release_serves_a_payload_verb_by_stat_check() {
     let mut release = StagedRelease::new("intact");
-    let proof = release.proof();
     release.redeclare_data_digest(&format!("sha256:{}", "0".repeat(64)));
-    release.stamp(&release.artifact_digest(), &proof);
+    release.stamp();
 
     assert!(
         fgos_distribution::verify::verify_release_files(&release.root, &release.parsed()).is_err(),
@@ -6986,12 +7012,13 @@ fn an_intact_activated_release_serves_a_payload_verb_by_stat_check() {
 }
 
 /// A declared file whose bytes changed is refused even with a stamp present: the stamp disagrees, and the full
-/// verification it falls back to refuses the bytes themselves.
+/// verification it falls back to refuses the bytes themselves. The change alters the file's size as well as its
+/// bytes, so a stamp taken in the same coarse timestamp tick cannot still match it.
 #[cfg(unix)]
 #[test]
 fn a_declared_file_whose_bytes_changed_is_refused_even_with_a_stamp_present() {
     let release = StagedRelease::new("changed");
-    release.stamp(&release.artifact_digest(), &release.proof());
+    release.stamp();
     assert!(
         fgos_distribution::verify::verify_release_files_by_stamp(
             &release.root,
@@ -7002,7 +7029,11 @@ fn a_declared_file_whose_bytes_changed_is_refused_even_with_a_stamp_present() {
         "the stamp proves an untouched release"
     );
 
-    fs::write(release.root.join("payload/data.txt"), b"declared datz\n").unwrap();
+    fs::write(
+        release.root.join("payload/data.txt"),
+        b"declared data, changed\n",
+    )
+    .unwrap();
     let output = release.host();
     assert_ne!(
         output.status.code(),
@@ -7017,5 +7048,36 @@ fn a_declared_file_whose_bytes_changed_is_refused_even_with_a_stamp_present() {
     assert!(
         !String::from_utf8_lossy(&output.stdout).contains("stamped payload served"),
         "the payload never ran"
+    );
+}
+
+/// Activation is the only writer of a stamp. A host that finds none hashes the whole release and leaves the release
+/// directory exactly as it found it, so an unstamped release stays unstamped and no later call can be served on a
+/// stat it never had.
+#[cfg(unix)]
+#[test]
+fn a_host_that_hashes_a_release_writes_no_stamp() {
+    let release = StagedRelease::new("unstamped");
+    let stamp = release
+        .root
+        .join(fgos_distribution::verify::STAMP_FILE_NAME);
+    assert!(!stamp.exists());
+
+    let output = release.host();
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        String::from_utf8_lossy(&output.stdout).contains("stamped payload served"),
+        "stdout: {}",
+        String::from_utf8_lossy(&output.stdout)
+    );
+    assert!(
+        !stamp.exists(),
+        "the host wrote {} into the release directory",
+        stamp.display()
     );
 }

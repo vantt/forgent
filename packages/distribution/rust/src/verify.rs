@@ -132,7 +132,20 @@ pub fn recompute_artifact_digest(manifest_path: &Path) -> Result<String, Verific
 /// first. The stat rows are what the stamp writer records, so a stamp only ever describes what a verifier saw.
 #[derive(Debug, Default)]
 pub struct FilesVerified {
+    /// The manifest digest this proof was accepted under: the hashing verifiers recompute it from the manifest the
+    /// release carries beside the files, which also checks its `artifactDigest`, and the stamp verifier matched it
+    /// to the stamp's before trusting a row. `None` for a tree that carries no manifest of its own, which is never
+    /// stamped on. It travels inside the proof so a stamp can only name a manifest some verifier accepted these
+    /// files under.
+    manifest_digest: Option<String>,
     observed: Vec<StampedFile>,
+}
+
+impl FilesVerified {
+    /// The manifest digest this proof was accepted under, when the release carried a manifest of its own.
+    pub fn manifest_digest(&self) -> Option<&str> {
+        self.manifest_digest.as_deref()
+    }
 }
 
 /// Per-file verifier re-hashing each `files[]` entry's bytes at its declared path
@@ -152,7 +165,9 @@ pub fn verify_release_files(
 /// Same as [`verify_release_files`], except the entry that resolves to `running`
 /// (the executable doing the verifying) is checked for containment and symlinks
 /// but its bytes are not re-hashed: a binary cannot vouch for itself, and the
-/// stage, activation and admission boundaries already hash it.
+/// stage, activation and admission boundaries already hash it. Its proof therefore says nothing about that one
+/// row, which is why the only writer of stamps, activation, verifies with every byte read here: no stat row is
+/// ever stamped unhashed.
 pub fn verify_release_files_except_running(
     release_root: &Path,
     manifest: &ReleaseManifest,
@@ -165,10 +180,11 @@ pub fn verify_release_files_except_running(
 /// The real path of one declared path under `release_root`, after the rules every verifier applies: no symlink
 /// path component, release-root containment, and the path exists. Reads no byte of the file.
 ///
-/// A `.`, an empty or a `..` segment is skipped, as both the file verifier and the legacy node check always did. A
-/// `files[]` path never carries one — [`canonicalize_manifest_files`] refuses all three before this runs — and the
-/// legacy node locators, which it does not canonicalize, are reached by skipping them only after containment is
-/// checked below, so a skipped `..` still cannot leave the release root.
+/// A `.`, an empty or a `..` segment is skipped, as both the file verifier and the legacy node check always did.
+/// No caller reaches here with a `..`: [`canonicalize_manifest_files`] refuses one in a `files[]` path, and
+/// `validate_relative_component_path` (run by the legacy node check in [`payload_entry`]) refuses one, and an
+/// absolute path, in `components.legacyNode.root` and `entry`. Containment is checked below regardless, so the skip
+/// is defence in depth, never the rule that keeps a declared path inside the release root.
 fn resolve_declared(
     release_root: &Path,
     declared: &str,
@@ -214,6 +230,7 @@ fn verify_files(
     manifest: &ReleaseManifest,
     running: Option<&Path>,
 ) -> Result<FilesVerified, VerificationError> {
+    let manifest_digest = staged_manifest_digest(release_root)?;
     let canonical_entries = canonicalize_manifest_files(manifest)?;
 
     let release_root_canonical = if release_root.exists() {
@@ -271,7 +288,10 @@ fn verify_files(
         observed.push(before);
     }
 
-    Ok(FilesVerified { observed })
+    Ok(FilesVerified {
+        manifest_digest,
+        observed,
+    })
 }
 
 /// The record an activated release carries beside its own manifest: what the verifier saw of every declared
@@ -345,17 +365,34 @@ pub fn stamp_path(release_root: &Path) -> Option<PathBuf> {
         .then(|| release_root.join(STAMP_FILE_NAME))
 }
 
+/// The digest of the manifest the release carries beside its own files, recomputed here so the `artifactDigest` it
+/// declares is checked too: `Some` for a staged release, `None` for a tree with no manifest of its own (a dev
+/// checkout), which a stamp never describes.
+fn staged_manifest_digest(release_root: &Path) -> Result<Option<String>, VerificationError> {
+    let manifest_path = release_root.join("manifest.json");
+    if !manifest_path.is_file() {
+        return Ok(None);
+    }
+    recompute_artifact_digest(&manifest_path).map(Some)
+}
+
 /// Records what the verifier just saw of every declared file, beside the release, so the calls after this one
-/// can accept the release on those stats instead of re-reading it. Takes the proof, so a stamp cannot describe
-/// files no verifier accepted, and the digest of the manifest it was taken for, so a stamp cannot outlive it.
+/// can accept the release on those stats instead of re-reading it.
+///
+/// Activation is the only writer: a running host reads a stamp and hashes the whole release when it is missing or
+/// disagrees, and never writes into a release directory. The proof decides both what a stamp may say and whether
+/// there is a stamp to write at all — it carries the manifest digest it was taken under, so a stamp cannot name a
+/// manifest no verifier accepted these files under, and it is `None` for a tree that carries no manifest of its own.
 pub fn write_release_stamp(
     release_root: &Path,
-    manifest_digest: &str,
     files: &FilesVerified,
 ) -> Result<(), VerificationError> {
-    if !stamps_are_proof() || stamp_path(release_root).is_none() {
+    if !stamps_are_proof() {
         return Err(VerificationError::StampUnavailable);
     }
+    let Some(manifest_digest) = files.manifest_digest() else {
+        return Err(VerificationError::StampUnavailable);
+    };
     let stamp = ReleaseStamp {
         schema_version: STAMP_SCHEMA_VERSION,
         manifest_digest: manifest_digest.to_string(),
@@ -412,7 +449,10 @@ pub fn verify_release_files_by_stamp(
         observed.push(now);
     }
 
-    Ok(FilesVerified { observed })
+    Ok(FilesVerified {
+        manifest_digest: Some(manifest_digest.to_string()),
+        observed,
+    })
 }
 
 /// Activation admission for the Git WAL capability, independent of the
@@ -581,28 +621,12 @@ pub fn verify_legacy_node_by_stamp(
     Ok(fgos_process::path::plain_path(&real_path))
 }
 
-/// Verifies a release tree end-to-end and stamps what it accepted, so the calls after activation read stats instead
-/// of the whole release (`verify_release_files_by_stamp`, `verify_legacy_node_by_stamp`). Activation calls this once,
-/// where it used to run the same verification itself; the stamp carries exactly what that verification saw.
-pub fn verify_release_tree_and_stamp(release_root: &Path) -> Result<String, VerificationError> {
-    let (digest, accepted) = verify_tree(release_root)?;
-    // A release directory that cannot be written is still a release, verified on every call as before.
-    let _ = write_release_stamp(release_root, &digest, &accepted);
-    Ok(digest)
-}
-
 /// Verifies a release tree end-to-end:
 /// 1. Recomputes and validates manifest artifactDigest.
 /// 2. Validates release tree canonicalization (§5 rules).
 /// 3. Re-hashes every declared file against declared digest.
 /// 4. Validates legacy node payload file digest and rejects symlinks.
 pub fn verify_release_tree(release_root: &Path) -> Result<String, VerificationError> {
-    Ok(verify_tree(release_root)?.0)
-}
-
-/// The one end-to-end verification both doors above answer from: the manifest digest it recomputed, and the files
-/// it accepted, for a caller that stamps them.
-fn verify_tree(release_root: &Path) -> Result<(String, FilesVerified), VerificationError> {
     let manifest_path = release_root.join("manifest.json");
     let digest = recompute_artifact_digest(&manifest_path)?;
     let manifest = read_manifest_from_path(&manifest_path).map_err(|e| match e {
@@ -618,9 +642,9 @@ fn verify_tree(release_root: &Path) -> Result<(String, FilesVerified), Verificat
 
     canonicalize_manifest_files(&manifest)?;
     let files = verify_release_files(release_root, &manifest)?;
-    let verified = verify_legacy_node(release_root, &manifest, files)?;
+    verify_legacy_node(release_root, &manifest, files)?;
 
-    Ok((digest, verified.files))
+    Ok(digest)
 }
 
 #[cfg(test)]
@@ -974,7 +998,8 @@ mod tests {
 
     /// A stamp stands for the `files[]` row's digest — a stat proves the row, never the legacy node's own digest
     /// beside it — so a manifest whose two disagree is answered by hashing, which refuses it for the disagreement.
-    /// The same manifest with the two agreeing is what every stamped path proves elsewhere.
+    /// The same manifest with the two agreeing is what every stamped path proves elsewhere, and the stamp carries
+    /// the digest of the manifest the verifier read beside the files, never one a caller hands it separately.
     #[cfg(unix)]
     #[test]
     fn a_stamp_stands_for_the_files_row_digest_and_never_for_a_legacy_node_digest_that_disagrees_with_it(
@@ -985,16 +1010,18 @@ mod tests {
         // A staged release is a tree that carries its own manifest: that is what a stamp may describe.
         std::fs::write(root.join("manifest.json"), b"{}").unwrap();
         let digest = format!("sha256:{:x}", Sha256::digest(b"payload"));
+        let sealed = recompute_artifact_digest(&root.join("manifest.json")).unwrap();
         let agree = staged_manifest(&digest, &digest);
 
         let files = verify_release_files(&root, &agree).unwrap();
-        write_release_stamp(&root, "sha256:sealed", &files).unwrap();
+        assert_eq!(files.manifest_digest(), Some(sealed.as_str()));
+        write_release_stamp(&root, &files).unwrap();
 
-        let files = verify_release_files_by_stamp(&root, &agree, "sha256:sealed").unwrap();
+        let files = verify_release_files_by_stamp(&root, &agree, &sealed).unwrap();
         assert!(verify_legacy_node_by_stamp(&root, &agree, files).is_ok());
 
         let disagree = staged_manifest(&digest, &format!("sha256:{}", "0".repeat(64)));
-        let files = verify_release_files_by_stamp(&root, &disagree, "sha256:sealed").unwrap();
+        let files = verify_release_files_by_stamp(&root, &disagree, &sealed).unwrap();
         assert!(matches!(
             verify_legacy_node_by_stamp(&root, &disagree, files),
             Err(VerificationError::StampMismatch)
@@ -1003,6 +1030,25 @@ mod tests {
             verify_legacy_node(&root, &disagree, FilesVerified::default()),
             Err(VerificationError::LegacyNodeDigestMismatch { .. })
         ));
+    }
+
+    /// A tree that carries no manifest of its own is a dev checkout, not a staged release: its proof names no
+    /// manifest digest, so there is no stamp to write for it and the calls after it hash as they always did.
+    #[test]
+    fn a_tree_with_no_manifest_of_its_own_is_never_stamped() {
+        let root = crate::test_scratch::scratch("no-manifest");
+        std::fs::create_dir_all(root.join("bin")).unwrap();
+        std::fs::write(root.join("bin/fgos.mjs"), b"payload").unwrap();
+        let digest = format!("sha256:{:x}", Sha256::digest(b"payload"));
+        let manifest = staged_manifest(&digest, &digest);
+
+        let files = verify_release_files(&root, &manifest).unwrap();
+        assert_eq!(files.manifest_digest(), None);
+        assert!(matches!(
+            write_release_stamp(&root, &files),
+            Err(VerificationError::StampUnavailable)
+        ));
+        assert!(!root.join(STAMP_FILE_NAME).exists());
     }
 
     /// One staged release's manifest: a single declared payload row, and the legacy node declaring `legacy_digest`
