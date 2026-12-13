@@ -29,10 +29,10 @@ pub use homes::CleanupHomes;
 pub use host::{CleanupHost, SystemHost};
 pub use live_seats::AttemptHomeRecords;
 pub use marker::{
-    ensure_private_dir, read_attempt_ownership_marker, read_ownership_marker,
-    remove_empty_dispatch_parent, resolve_confinement_temp_root, write_ownership_marker,
-    write_ownership_marker_v2, ATTEMPT_HOME_MARKER_CONTRACT, MAX_HOME_MARKER_BYTES,
-    OWNERSHIP_CONTRACT, OWNERSHIP_CREATOR, OWNERSHIP_MARKER_FILE,
+    default_private_tmp_root, ensure_private_dir, read_attempt_ownership_marker,
+    read_ownership_marker, remove_empty_dispatch_parent, resolve_confinement_temp_root,
+    write_ownership_marker, write_ownership_marker_v2, ATTEMPT_HOME_MARKER_CONTRACT,
+    MAX_HOME_MARKER_BYTES, OWNERSHIP_CONTRACT, OWNERSHIP_CREATOR, OWNERSHIP_MARKER_FILE,
 };
 pub use orphans::{
     canonical_root, credential_scan_roots, default_temp_roots, judge_confinement_orphans,

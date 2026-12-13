@@ -91,7 +91,8 @@ impl RecordingHomes {
 }
 impl PrivateHomeHost for RecordingHomes {
     fn ensure_private_dir(&self, dir: &Path, root: &Path) -> Result<(), DriverError> {
-        std::fs::create_dir_all(dir).unwrap();
+        // A vector's fixed root need not exist, so a directory that cannot be made is only logged.
+        let _ = std::fs::create_dir_all(dir);
         self.log(format!("ensure {} under {}", dir.display(), root.display()));
         Ok(())
     }
@@ -191,6 +192,7 @@ fn vector_driver() -> BwrapDriver {
         FakeCredentials::default(),
         env_of(&[
             ("XDG_RUNTIME_DIR", "/run/user/1000"),
+            ("XDG_CACHE_HOME", "/srv/cache"),
             ("FGOS_CONFINEMENT_ATTESTATION_STORE_PATH", "/srv/state/att"),
         ]),
     )
@@ -842,14 +844,34 @@ fn a_temporary_private_home_receives_the_logins_the_store_declares_and_is_remove
     assert!(args
         .windows(3)
         .any(|w| w == ["--bind", f.home.to_str().unwrap(), "/home/w"]));
-    let calls = homes.calls();
+    // The launch's /tmp: a per-dispatch directory under the user's cache directory ($HOME/.cache here), bound
+    // writable at /tmp; the sandbox gets no RAM-backed tmpfs there.
+    let tmp_root = "/home/u/.cache/fgos-confinement";
+    let private_tmp = format!("{tmp_root}/d1/tmp");
+    assert!(args
+        .windows(3)
+        .any(|w| w == ["--bind", private_tmp.as_str(), "/tmp"]));
     assert!(
-        calls[0].starts_with("ensure ")
-            && calls[0].ends_with(&format!("under {}", f.dir.join("tmp").display())),
+        !args.windows(2).any(|w| w == ["--tmpfs", "/tmp"]),
+        "{args:?}"
+    );
+    assert_eq!(
+        prepared.allocated_paths,
+        [PathBuf::from(&private_tmp), f.home.clone()]
+    );
+    let calls = homes.calls();
+    assert_eq!(calls[0], format!("ensure {private_tmp} under {tmp_root}"));
+    assert_eq!(
+        calls[1],
+        format!("ownership-marker {private_tmp} d1 private-tmp")
+    );
+    assert!(
+        calls[2].starts_with("ensure ")
+            && calls[2].ends_with(&format!("under {}", f.dir.join("tmp").display())),
         "{calls:?}"
     );
     assert_eq!(
-        calls[1],
+        calls[3],
         format!("ownership-marker {} d1 private-home", f.home.display())
     );
     bwrap::cleanup_prepared(&prepared, homes.as_ref()).unwrap();
@@ -857,6 +879,7 @@ fn a_temporary_private_home_receives_the_logins_the_store_declares_and_is_remove
         !f.home.exists(),
         "the settle removes exactly the home the launch allocated"
     );
+    assert!(homes.calls().contains(&format!("cleanup {private_tmp} d1")));
 }
 
 #[test]
@@ -872,9 +895,13 @@ fn an_attempt_home_is_marked_for_its_attempt_recorded_beside_it_and_written_back
         Some(json!({ "accountId": "acct", "runtimeDir": "/srv/rt" }))
     );
     let calls = homes.calls();
-    assert_eq!(calls[1], format!("attempt-marker {} a1", f.home.display()));
+    assert_eq!(
+        calls[1], "attempt-marker /home/u/.cache/fgos-confinement/d1/tmp a1",
+        "an attempt's /tmp is its attempt's, like its home"
+    );
+    assert_eq!(calls[3], format!("attempt-marker {} a1", f.home.display()));
     assert!(
-        calls[2].starts_with("home-record ") && calls[2].ends_with("a1.home-record"),
+        calls[4].starts_with("home-record ") && calls[4].ends_with("a1.home-record"),
         "{calls:?}"
     );
 }
@@ -1294,13 +1321,13 @@ fn a_private_home_over_the_real_ports_is_owner_only_at_every_level_and_its_settl
     request["providerCapacity"]["credentialSource"]["files"] =
         json!([".codex/auth.json", "plain-auth.json"]);
     request["invocation"]["credentialStore"]["files"] = Value::Null;
-    let prepared = driver
-        .prepare(&home_plan(&f), &request, &json!({}))
-        .unwrap();
     let root = f.dir.join("tmp");
+    let backend = json!({ "config": { "tempRoot": root.to_str().unwrap() } });
+    let prepared = driver.prepare(&home_plan(&f), &request, &backend).unwrap();
     assert_eq!(mode(&root), 0o700, "root");
     assert_eq!(mode(&root.join("d1")), 0o700, "<dispatchId>");
     assert_eq!(mode(&f.home), 0o700, "home");
+    assert_eq!(mode(&root.join("d1/tmp")), 0o700, "the launch's /tmp");
     assert_eq!(
         mode(&f.home.join(".codex")),
         0o700,
@@ -1311,7 +1338,7 @@ fn a_private_home_over_the_real_ports_is_owner_only_at_every_level_and_its_settl
     bwrap::cleanup_prepared(&prepared, homes.as_ref()).unwrap();
     assert!(
         !root.join("d1").exists(),
-        "the <dispatchId> directory goes with its home"
+        "the <dispatchId> directory goes with its home and its /tmp"
     );
 
     // A codex home is copied owner-only too.
@@ -1321,9 +1348,8 @@ fn a_private_home_over_the_real_ports_is_owner_only_at_every_level_and_its_settl
     request["providerCapacity"]["credentialSource"] =
         json!({ "kind": "codex-home", "home": f.login_home.to_str().unwrap() });
     request["invocation"]["credentialStore"]["files"] = Value::Null;
-    driver
-        .prepare(&home_plan(&f), &request, &json!({}))
-        .unwrap();
+    let backend = json!({ "config": { "tempRoot": f.dir.join("tmp").to_str().unwrap() } });
+    driver.prepare(&home_plan(&f), &request, &backend).unwrap();
     assert_eq!(mode(&f.home.join("auth.json")), 0o600);
 }
 
@@ -1398,11 +1424,12 @@ fn prepared_prefix_runs(label: &str, request: Value) -> Option<(common::Scratch,
     }
     let dir = scratch(label);
     let plan = json!({ "coverage": {}, "resources": [resource("workspace", dir.to_str().unwrap(), dir.to_str().unwrap(), json!({ "access": "read-write" }))] });
+    let temp_root = dir.join("temp-root");
     let prepared = vector_driver()
         .prepare(
             &plan,
             &request,
-            &json!({ "config": { "executable": "bwrap" } }),
+            &json!({ "config": { "executable": "bwrap", "tempRoot": temp_root.to_str().unwrap() } }),
         )
         .unwrap();
     Some((dir, prepared.bwrap_prefix.unwrap()))
@@ -1414,7 +1441,7 @@ fn the_prepared_prefix_puts_the_command_at_pid_1_of_a_fresh_namespace_and_keeps_
 ) {
     use std::os::unix::fs::PermissionsExt;
     let _exec = SCRIPT_EXEC.lock().unwrap_or_else(|e| e.into_inner());
-    // The run directory and the gate binary live under /tmp, which the sandbox replaces with a private tmpfs.
+    // The run directory and the gate binary live under /tmp, which the sandbox replaces with its private directory.
     let run = std::fs::canonicalize(std::env::temp_dir())
         .unwrap()
         .join(format!("fgos-cd-bwrap-run-{}", std::process::id()));

@@ -437,6 +437,63 @@ fn a_home_of_a_live_dispatcher_is_never_removed_by_the_orphan_sweep() {
     let _ = fs::remove_dir_all(&base);
 }
 
+// A launch's /tmp moved off a RAM tmpfs onto disk (a per-dispatch directory under the user's cache directory); no test
+// above proves that directory is settled and swept like a home, nor that the sweep's default roots reach it.
+#[test]
+fn a_launchs_private_tmp_is_removed_by_its_settle_and_one_a_crash_left_is_found_under_the_default_disk_root(
+) {
+    use fgos_execution_engine::confinement::driver::PrivateHomeHost;
+    let base = scratch("private-tmp");
+    let env =
+        |key: &str| (key == "XDG_CACHE_HOME").then(|| base.join("cache").display().to_string());
+    let root = cleanup::default_private_tmp_root(&env);
+    assert_eq!(
+        root,
+        base.join("cache/fgos-confinement"),
+        "on disk, in the user's cache directory"
+    );
+    let without_cache = |key: &str| (key == "HOME").then(|| "/home/u".to_string());
+    assert_eq!(
+        cleanup::default_private_tmp_root(&without_cache),
+        PathBuf::from("/home/u/.cache/fgos-confinement")
+    );
+    assert!(
+        cleanup::default_temp_roots().contains(&cleanup::default_private_tmp_root(&|key| {
+            std::env::var(key).ok()
+        })),
+        "the orphan sweep's default roots include the disk root"
+    );
+
+    // Settled: the dispatch's own removal takes its /tmp and the empty dispatch directory.
+    let homes = cleanup::CleanupHomes::<SystemHost>::default();
+    let tmp = root.join("d1/tmp");
+    homes.ensure_private_dir(&tmp, &root).unwrap();
+    homes
+        .write_ownership_marker(&tmp, "d1", "private-tmp")
+        .unwrap();
+    fs::write(tmp.join("scratch.bin"), "x").unwrap();
+    homes.cleanup_resource(&tmp, "d1").unwrap();
+    assert!(!root.join("d1").exists());
+
+    // Crashed: a dead dispatcher's /tmp is judged an orphan and removed; a live one's stays.
+    plant_owned_home(&root.join("dead/tmp"), "dead", DEAD_PID);
+    plant_owned_home(&root.join("live/tmp"), "live", std::process::id());
+    set_mode(&root, 0o700);
+    let host = SystemHost::default();
+    let judged = cleanup::judge_confinement_orphans(std::slice::from_ref(&root), NOW, &host);
+    assert_eq!(
+        judged.dead_owned,
+        vec![(root.join("dead/tmp"), "dead".to_string())]
+    );
+    assert_eq!(
+        cleanup::remove_confinement_orphans(&judged, &host).removed_homes,
+        1
+    );
+    assert!(!root.join("dead").exists());
+    assert!(root.join("live/tmp").exists());
+    let _ = fs::remove_dir_all(&base);
+}
+
 struct Staging {
     outcome: fn() -> WriteBackOutcome,
     asked: std::sync::Mutex<Vec<(PathBuf, Option<Value>)>>,

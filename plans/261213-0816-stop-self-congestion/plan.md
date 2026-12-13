@@ -10,6 +10,7 @@ source:
   - plans/reports/audit-261213-0036-coding-domain-speed-audit/audit-4-infra.md
   - plans/reports/audit-261213-0036-coding-domain-speed-audit/audit-3-tests.md
   - p-pe3zvyr3sk
+  - p-7svdtjfsij
 created: 2026-12-13
 footprint:
   - plans/261213-0816-stop-self-congestion/**
@@ -47,6 +48,16 @@ footprint:
   - core/config-standard/release.yaml
   - core/config-schema/release.schema.yaml
   - docs/platform/run-supervisor/spec.md
+  - packages/execution/engine/src/confinement/driver/bwrap.rs
+  - packages/execution/engine/src/confinement/cleanup/marker.rs
+  - packages/execution/engine/src/confinement/cleanup/orphans.rs
+  - packages/execution/engine/src/confinement/request/launch.rs
+  - packages/execution/engine/src/confinement/cleanup/mod.rs
+  - packages/execution/contracts/confinement-driver/bwrap.v1.json
+  - packages/execution/engine/tests/confinement_driver.rs
+  - packages/execution/engine/tests/confinement_cleanup.rs
+  - src/session-host/head-start.mjs
+  - docs/platform/agent-confinement/spec.md
   - changelog.d/261213-0816-stop-self-congestion.md
 ---
 
@@ -142,6 +153,10 @@ release gate). The fixes serve missions #1 and #2, not only fgOS's own developme
     passes.
 11. [core] **The closing gate shows no new red.** `fgos release check --worktree <integrated worktree>` shows no new red
     compared with trunk at `base`, recorded in `reports/closing-report.md`.
+12. [core] **A confined launch's /tmp is on disk.** In `cargo test -p fgos-execution-engine --test confinement_driver`,
+    the prepared bwrap argv binds an owner-only per-dispatch directory at `/tmp`, and the argv has no `--tmpfs /tmp`. In
+    `--test confinement_cleanup`, settling the dispatch removes that directory and the orphan sweep finds one left by
+    a crash. The live check (a head's `/tmp` is on the disk filesystem and `Shmem` stays flat) is part of criterion 9.
 
 ## Non-goals
 
@@ -187,7 +202,8 @@ release gate). The fixes serve missions #1 and #2, not only fgOS's own developme
 | 5 | [verify the release once at activation](phase-05-verify-at-activation.md) | - | apps/fgos/src/legacy_exec.rs, apps/fgos/tests/cli_tests.rs, packages/distribution/rust/src/verify.rs, packages/distribution/rust/src/lib.rs, packages/distribution/rust/tests/native_addon.rs, docs/platform/host-invocation-routing/spec.md, docs/platform/packaging-distribution/spec.md | 1 | ready |
 | 6 | [heavy test runs queue on the full-suite lock](phase-06-heavy-runs-queue.md) | - | scripts/lib/full-suite-queue.mjs, scripts/run-tests.mjs, scripts/test-affected.mjs, test/scripts/full-suite-queue.test.mjs, test/scripts/run-tests.test.mjs | 1 | ready |
 | 7 | [the release gate seat queues instead of failing](phase-07-gate-seat-queues.md) | - | packages/run-supervisor/rust/src/head_request.rs, packages/run-supervisor/rust/tests/head_request.rs, core/config-standard/release.yaml, core/config-schema/release.schema.yaml, docs/platform/run-supervisor/spec.md | 1 | ready |
-| 8 | [integrate, closing gate, close](phase-08-integrate-and-close.md) | 1, 2, 3, 4, 5, 6, 7 | plans/261213-0816-stop-self-congestion/**, changelog.d/261213-0816-stop-self-congestion.md | 2 | draft |
+| 9 | [a confined launch's private /tmp lives on disk](phase-09-sandbox-tmp-on-disk.md) | - | packages/execution/engine/src/confinement/driver/bwrap.rs, packages/execution/engine/src/confinement/cleanup/marker.rs, packages/execution/engine/src/confinement/cleanup/orphans.rs, packages/execution/engine/src/confinement/request/launch.rs, packages/execution/engine/src/confinement/cleanup/mod.rs, packages/execution/contracts/confinement-driver/bwrap.v1.json, packages/execution/engine/tests/confinement_driver.rs, packages/execution/engine/tests/confinement_cleanup.rs, src/session-host/head-start.mjs, docs/platform/agent-confinement/spec.md | 1 | done |
+| 8 | [integrate, closing gate, close](phase-08-integrate-and-close.md) | 1, 2, 3, 4, 5, 6, 7, 9 | plans/261213-0816-stop-self-congestion/**, changelog.d/261213-0816-stop-self-congestion.md | 2 | draft |
 
 Phases 2 and 3 were run by the owner's session on 2026-12-13 (owner choice A after the leads stalled on host memory), on branch `stop-self-congestion/p02`: commits 133cb9e681 (phase 2), afdd9d1081 (phase 3) and f244cf05ee, which also updates the `fgos git compact` help (src/cli/command-registry.mjs and its generated manifest) and the three doctor git warnings in apps/fgos/src/wiring/doctor/git.rs to the two-row rule, plus the one-line `pub(crate)` TRANSFER_ID_PREFIX in packages/git/rust/src/publication.rs. Phase 1 was run the same way on branch `stop-self-congestion/p01` (commit b338027f22, rebased). Phases 4 to 7 are ready: every owner answer is recorded.
 

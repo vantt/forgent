@@ -3,7 +3,7 @@
 ## Inputs
 
 - `plans/261213-0816-stop-self-congestion/plan.md`: the acceptance criteria and the Unattended run section.
-- The branches of phases 1 to 7. Phase 5 may be `withdrawn` if question 3 is answered "keep verifying every call".
+- The branches of phases 1 to 7 and 9. Phase 5 may be `withdrawn` if question 3 is answered "keep verifying every call".
 - `core/instructions/ready-plan-runs-unattended.md`, "Done means others can rely on it".
 
 ## Footprint

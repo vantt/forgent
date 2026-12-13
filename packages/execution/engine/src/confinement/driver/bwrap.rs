@@ -10,6 +10,7 @@ use super::attestation::assert_store_isolated;
 use super::contract::{Assessment, BackendDriver, Mismatch, Prepared};
 use super::ports::{Credentials, EnvFn, PrivateHomeHost, ResourceResolver};
 use super::{js, DriverError, ErrorKind};
+use crate::confinement::cleanup::default_private_tmp_root;
 use fgos_canonical_json::canonical_json;
 use fgos_execution::handoff::sha256_hex;
 use fgos_run_supervisor::controller::trust_store::{
@@ -31,6 +32,8 @@ pub use crate::confinement::policy::{
     DEFAULT_SEAT_TIMEOUT_MS, MAILBOX_RECORD_RESOURCE, PEER_SESSIONS_RESOURCE,
 };
 const DEFAULT_EXECUTABLE: &str = "/usr/bin/bwrap";
+/// The resource name a launch's private `/tmp` carries in its marker and its finalization entry.
+pub const PRIVATE_TMP_RESOURCE: &str = "private-tmp";
 const ALLOWED_CONFIG_KEYS: [&str; 5] = [
     "type",
     "enabled",
@@ -942,20 +945,18 @@ impl BwrapDriver {
         let host_pid_space = resources
             .iter()
             .any(|r| resource_name(r) == PEER_SESSIONS_RESOURCE);
-        let mut args: Vec<String> = [
-            "--ro-bind",
-            "/",
-            "/",
-            "--dev",
-            "/dev",
-            "--proc",
-            "/proc",
-            "--tmpfs",
-            "/tmp",
-        ]
-        .iter()
-        .map(|s| s.to_string())
-        .collect();
+        let attempt_id = js::str_at(request, &["attemptId"]).filter(|a| !a.is_empty());
+        let private_tmp = self.allocate_private_tmp(backend, request, &dispatch_id, attempt_id)?;
+        allocated.push(private_tmp.clone());
+        let mut args: Vec<String> = ["--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        args.extend([
+            "--bind".into(),
+            private_tmp.to_string_lossy().into_owned(),
+            "/tmp".into(),
+        ]);
         if !host_pid_space {
             args.extend(["--unshare-pid".into(), "--as-pid-1".into()]);
         }
@@ -965,7 +966,6 @@ impl BwrapDriver {
         if terminal {
             args.push("--die-with-parent".into());
         }
-        let attempt_id = js::str_at(request, &["attemptId"]).filter(|a| !a.is_empty());
         let gate_command = request.get("gateCommand");
         // The private /tmp hides what lives under the host's /tmp; the gate reads its envelope from the run directory
         // and is itself a host binary, so each is bound back where it sits.
@@ -1204,6 +1204,45 @@ impl BwrapDriver {
             allocated_paths: allocated.clone(),
             dispatch_id,
         })
+    }
+}
+
+impl BwrapDriver {
+    /// A launch's private `/tmp`: `<root>/<dispatchId>/tmp` on disk, owner-only and marked like a temporary home
+    /// (for its attempt, or for its dispatch), so the settle, adopt's finalize-home or the orphan sweep removes it.
+    /// `<root>` is the backend's `tempRoot`, else [`default_private_tmp_root`] of the driver's environment.
+    fn allocate_private_tmp(
+        &self,
+        backend: &Value,
+        request: &Value,
+        dispatch_id: &str,
+        attempt_id: Option<&str>,
+    ) -> Result<PathBuf, DriverError> {
+        if dispatch_id.is_empty() {
+            return Err(refuse(
+                "the request has no dispatchId to own its private /tmp.",
+            ));
+        }
+        let root = js::str_at(backend, &["config", "tempRoot"])
+            .filter(|r| !r.is_empty())
+            .map_or_else(
+                || default_private_tmp_root(&|key| (self.env)(key)),
+                PathBuf::from,
+            );
+        let dir = root.join(dispatch_id).join("tmp");
+        self.homes.ensure_private_dir(&dir, &root)?;
+        match attempt_id {
+            Some(attempt) => {
+                let run_dir = js::at(context_of(request), &["runDir"])
+                    .cloned()
+                    .unwrap_or(Value::Null);
+                self.homes.write_attempt_marker(&dir, &json!({ "attemptId": attempt, "runDir": run_dir, "dispatchId": dispatch_id, "resource": PRIVATE_TMP_RESOURCE }))?;
+            }
+            None => self
+                .homes
+                .write_ownership_marker(&dir, dispatch_id, PRIVATE_TMP_RESOURCE)?,
+        }
+        Ok(dir)
     }
 }
 
