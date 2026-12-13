@@ -187,6 +187,9 @@ pub struct DeadHeadSocket {
 pub const HEAD_SOCKET_DEAD_KIND: &str = "head-socket-dead";
 /// The row kind that says the systemd user manager is gone while a head is alive.
 pub const USER_MANAGER_GONE_KIND: &str = "user-manager-gone";
+/// The row kind raised once per idle period when a live lead ends its turn with unfinished phases
+/// left and no running request ticket.
+pub const LEAD_TURN_ENDED_KIND: &str = "lead-turn-ended";
 /// What stopping a stuck supervisor did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StopOutcome {
@@ -430,6 +433,60 @@ pub fn idle_nudge_step(
             }),
         ),
     }
+}
+
+/// Pure decision to raise [`LEAD_TURN_ENDED_KIND`] when a live lead ends its turn with unfinished
+/// phases left and no running request ticket.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LeadTurnEnded {
+    pub kind: &'static str,
+    pub plan: String,
+    pub reason: String,
+}
+
+impl LeadTurnEnded {
+    /// Builds the queue event for `role` at its last-activity `instant` so one idle period raises once.
+    pub fn into_event(self, role: &str, instant: &str) -> RaisedEvent {
+        RaisedEvent {
+            id: event_id(self.kind, role, instant),
+            kind: self.kind.to_owned(),
+            subject: role.to_owned(),
+            ts: instant.to_owned(),
+            reason: self.reason,
+            next_command: format!("fgos session read {role}"),
+        }
+    }
+}
+
+/// Raises only for a live lead whose pane is `Idle`, with no running request ticket
+/// (`tickets_activity` is `None`), and whose `running` plan has at least one phase not `done`,
+/// `withdrawn` or `parked`.
+pub fn lead_turn_ended(
+    activity: crate::wake::Activity,
+    running_ticket: Option<crate::wake::Activity>,
+    plan: &crate::portfolio::Plan,
+) -> Option<LeadTurnEnded> {
+    if activity != crate::wake::Activity::Idle || running_ticket.is_some() {
+        return None;
+    }
+    if plan.status != "running" {
+        return None;
+    }
+    let unfinished = plan
+        .phases
+        .iter()
+        .any(|p| !matches!(p.status.as_str(), "done" | "withdrawn" | "parked"));
+    if !unfinished {
+        return None;
+    }
+    Some(LeadTurnEnded {
+        kind: LEAD_TURN_ENDED_KIND,
+        plan: plan.dir.clone(),
+        reason: format!(
+            "live lead of running plan {} is idle with unfinished phases and no running ticket",
+            plan.dir
+        ),
+    })
 }
 
 /// Event id: the first 16 hex characters of sha256 of `kind|subject|ts`.
@@ -873,7 +930,7 @@ fn run_action(
     false
 }
 
-fn action(settings: &Settings, kind: &str) -> Action {
+pub fn action(settings: &Settings, kind: &str) -> Action {
     settings
         .actions
         .get(kind)
