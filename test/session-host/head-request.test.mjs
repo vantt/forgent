@@ -373,7 +373,7 @@ test('a land answers a ticket at once, the runner finishes it and request result
   assert.deepEqual(written.argv, ['land', '--json', '--paths', 'plans/p/a.md', '--message', 'docs(p): a', '--footprint', 'src/a/**,docs/x.md', '--test', 'test/a.test.mjs']);
   assert.equal((await ask('request result', { id: 't1' }, 'r1')).line.data.state, 'running');
   let hostEnv;
-  runTicket(ticketFile('t1'), { selfRecord: () => ({ pid: 1, startTime: 1 }), exec: (_bin, _argv, opts) => { hostEnv = opts.env; return { status: 0, stdout: 'noise\n{"result":"done","data":{"mainSha":"abc"}}\n' }; } });
+  runTicket(ticketFile('t1'), { selfRecord: () => ({ pid: 1, startTime: 1 }), exec: (_bin, _argv, opts) => { if (_argv[0] !== 'mailbox') hostEnv = opts.env; return { status: 0, stdout: 'noise\n{"result":"done","data":{"mainSha":"abc"}}\n' }; } });
   assert.equal(hostEnv.FGOS_HEAD_TICKET, `${path.basename(path.dirname(ticketFile('t1')))}/t1`, 'the host verb is told its ticket and the head that asked');
   assert.equal(hostEnv.FGOS_HEAD_TICKET_PROGRESS, path.join(path.dirname(ticketFile('t1')), 't1.progress'), 'the host verb receives the progress sidecar path beside the ticket');
   const done = (await ask('request result', { id: 't1' }, 'r2')).line.data;
@@ -417,7 +417,7 @@ test('the request release supplies nested host calls, questions and tickets with
   assert.equal((await ask('run', { prompt: 'do it' }, 't1')).exit, 0);
   const ticket = JSON.parse(fs.readFileSync(ticketFile('t1'), 'utf8'));
   assert.equal(ticket.hostBin, requestHostBin);
-  runTicket(ticketFile('t1'), { selfRecord: SELF, exec: (bin) => { seen.push(bin); return { status: 0, stdout: '{}' }; } });
+  runTicket(ticketFile('t1'), { selfRecord: SELF, exec: (bin, argv) => { if (argv[0] !== 'mailbox') seen.push(bin); return { status: 0, stdout: '{}' }; } });
   assert.deepEqual(seen, [requestHostBin, requestHostBin, requestHostBin]);
   assert.equal(fs.readFileSync(file, 'utf8'), before);
   assert.equal(JSON.parse(before).hostBin, '/the/fgos');
@@ -700,6 +700,40 @@ test('a running ticket shows its progress, the slot queue ahead of it and the un
   assert.equal(fs.existsSync(progressFile), false);
 });
 
+test('a settled ticket wakes its head once through mailbox send and a refused wake never changes the ticket state', async (t) => {
+  const { ask, ticketFile } = headCase(t);
+  const head = path.basename(path.dirname(ticketFile('r1')));
+  const wakeArgv = (id, tail) => ['mailbox', 'send', '--wake', '--to', `head:${head}`, '--', `ticket ${id} (run) ${tail}; read it with fgos request result ${id}`];
+  await ask('run', { prompt: 'x' }, 'r1');
+  let calls = [];
+  const exec = (result) => (bin, argv, opts) => { calls.push({ argv, timeout: opts.timeout }); return calls.length === 1 ? result : { status: 0 }; };
+  runTicket(ticketFile('r1'), { selfRecord: SELF, exec: exec({ status: 0, stdout: '{}' }) });
+  assert.equal(calls.length, 2);
+  assert.deepEqual(calls[1].argv, wakeArgv('r1', 'done'));
+  assert.equal(calls[1].timeout, 10_000);
+  await ask('run', { prompt: 'y' }, 'r2');
+  calls = [];
+  const failedRun = runTicket(ticketFile('r2'), { selfRecord: SELF, exec: exec({ status: 4, stdout: '{"result":"error","code":"writes-need-worktree","message":"bad"}\n' }) });
+  assert.equal(calls.length, 2);
+  assert.deepEqual(calls[1].argv, wakeArgv('r2', 'failed: writes-need-worktree'));
+  assert.equal(failedRun.wake, undefined);
+  await ask('run', { prompt: 'z' }, 'r3');
+  const refused = runTicket(ticketFile('r3'), { selfRecord: SELF, exec: (bin, argv) => (argv[0] === 'mailbox' ? { status: 3 } : { status: 0, stdout: '{}' }) });
+  const stored = JSON.parse(fs.readFileSync(ticketFile('r3'), 'utf8'));
+  assert.equal(stored.state, 'done');
+  assert.equal(stored.wake, 'refused:3');
+  assert.equal(refused.wake, 'refused:3');
+});
+
+test('a failed run ticket keeps the unit run id its progress file held when the host printed no JSON, and an exit-11 run with no outcome names its cause', async (t) => {
+  const { ask, ticketFile } = headCase(t);
+  await ask('run', { prompt: 'x' }, 'r1');
+  fs.writeFileSync(path.join(path.dirname(ticketFile('r1')), 'r1.progress'), JSON.stringify({ unitRunId: 'unit-run-live-9' }));
+  const failed = runTicket(ticketFile('r1'), { selfRecord: SELF, exec: (bin, argv) => (argv[0] === 'mailbox' ? { status: 0 } : { status: 11, stdout: '' }) });
+  assert.equal(failed.unitRunId, 'unit-run-live-9');
+  assert.equal(failed.code, 'run-ended-without-outcome');
+});
+
 test('a run ticket starts fgos run without the dispatch depth marker, with the prompt as its own argument', async (t) => {
   const { ask, ticketFile } = headCase(t);
   process.env.FGOS_DISPATCH_DEPTH = '2';
@@ -708,7 +742,7 @@ test('a run ticket starts fgos run without the dispatch depth marker, with the p
   const ticket = JSON.parse(fs.readFileSync(ticketFile('t1'), 'utf8'));
   assert.deepEqual(ticket.argv, ['run', 'do the work', '--writes', 'src/a/b.mjs', '--provider', 'codex', '--worktree', '../wt', '--plan', 'plans/p', '--json']);
   let seen;
-  runTicket(ticketFile('t1'), { selfRecord: () => ({ pid: 1, startTime: 1 }), exec: (bin, argv, options) => { seen = { bin, argv, env: options.env }; return { status: 0, stdout: '{}' }; } });
+  runTicket(ticketFile('t1'), { selfRecord: () => ({ pid: 1, startTime: 1 }), exec: (bin, argv, options) => { if (argv[0] !== 'mailbox') seen = { bin, argv, env: options.env }; return { status: 0, stdout: '{}' }; } });
   assert.equal(seen.bin, '/the/fgos');
   assert.equal(seen.argv[0], 'run');
   assert.equal(Object.hasOwn(seen.env, 'FGOS_DISPATCH_DEPTH'), false);
