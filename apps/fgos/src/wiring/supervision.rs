@@ -1040,7 +1040,10 @@ impl DoorRecord {
         }
     }
 
-    fn call(&self, call: &super::portfolio::DoorCall) -> Result<Value, super::portfolio::AddRefusal> {
+    fn call(
+        &self,
+        call: &super::portfolio::DoorCall,
+    ) -> Result<Value, super::portfolio::AddRefusal> {
         super::backlog_host::run_call(&self.root, crate::active_payload_root, call, &self.caller)
     }
 
@@ -6012,6 +6015,52 @@ mod tests {
         dir
     }
 
+    /// The two events a plan's admission writes through the work-item door — the lead's claim, then the status —
+    /// appended to the record of the clone at `root`. A fixture appends them itself: the door's own checks on those
+    /// writes belong to `fgos_work_item`'s model tests, and a scratch clone here has no remote to hold a claim ref.
+    fn record_plan_running(root: &std::path::Path, dir: &str, holder: &str, host: &str) {
+        use fgos_work_item::model::event::{
+            ArtifactClaimSet, ArtifactStatusSet, Envelope, Event, Writer,
+        };
+        use fgos_work_item::ItemLog;
+        let envelope = |key: String| Envelope {
+            writer: Writer {
+                kind: Some("session".to_owned()),
+                session_id: None,
+                handle: holder.to_owned(),
+                roles: Vec::new(),
+                persona: Some("lead".to_owned()),
+                pane: None,
+                machine: host.to_owned(),
+                author: None,
+                commit: None,
+            },
+            base_version: String::new(),
+            idempotency_key: key,
+            at: "2026-12-12T00:00:00Z".to_owned(),
+        };
+        let address = format!("plan:{dir}");
+        let log =
+            crate::wiring::backlog_host::StoreItemLog::open(root, "fixture").expect("a record");
+        log.append(&Event::ArtifactClaimSet(ArtifactClaimSet {
+            artifact: address.clone(),
+            holder: holder.to_owned(),
+            host: host.to_owned(),
+            base: None,
+            claim_ref: None,
+            envelope: envelope(format!("claim-{dir}")),
+        }))
+        .expect("the lead's claim recorded");
+        log.append(&Event::ArtifactStatusSet(ArtifactStatusSet {
+            artifact: address,
+            status: "running".to_owned(),
+            reason: None,
+            lifts: None,
+            envelope: envelope(format!("status-{dir}")),
+        }))
+        .expect("the plan's status recorded");
+    }
+
     #[test]
     fn a_review_is_held_with_decides_cause_only_when_decide_says_nothing_can_bind() {
         use fgos_execution::decide::DecideAnswer;
@@ -6978,6 +7027,16 @@ mod tests {
             assert!(out.status.success(), "git {args:?}: {out:?}");
         };
         git(&["init", "-q"]);
+        // The record this fixture reads is the clone's own: its machine id is the clone's config, as `fgos init`
+        // writes it, so the reader opens the store from the clone and never from the ambient machine state root.
+        git(&["config", "fgos.machineid", "m1"]);
+        // The store keeps its locks in an owner-only directory; a scratch clone has none, so the fixture makes one.
+        let locks = root.join(".git/fgos/events/locks");
+        std::fs::create_dir_all(&locks).unwrap();
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&locks, std::fs::Permissions::from_mode(0o700)).unwrap();
+        }
         let dir = root.join("plans/p-parked");
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(
@@ -6992,6 +7051,9 @@ mod tests {
         .unwrap();
         git(&["add", "-A"]);
         git(&["commit", "-q", "-m", "plan"]);
+        // Phase 17 reads a plan's status, lead and host from the work-item record, not from its file, so the record
+        // holds the plan the file describes: `running`, claimed by the lead whose parked phase it reports.
+        record_plan_running(&root, "p-parked", "head:lead-project-parked", "m1");
         let (plans, refusals) = HostPortfolio { root: root.clone() }
             .read_with_refusals()
             .unwrap();

@@ -130,6 +130,8 @@ fn every_refusal_code_the_schema_names_is_registered() {
     const CHECKS: &str = "packages/work-item/rust/src/model/checks.rs";
     const STAGE: &str = "packages/work-item/rust/src/model/stage.rs";
     const ARTIFACT: &str = "packages/work-item/rust/src/model/artifact.rs";
+    const LAYER: &str = "packages/work-item/rust/src/model/layer.rs";
+    const ITEM: &str = "packages/work-item/rust/src/render/item.rs";
     let schema = contract("backlog-door.v1.json");
     let registry = contract("work-item-refusals.v1.json");
     let model_codes: BTreeSet<&str> = registry["refusals"]
@@ -177,10 +179,7 @@ fn every_refusal_code_the_schema_names_is_registered() {
                 (STAGE, "check_ceiling"),
                 (STAGE, "derive_stage"),
                 (STAGE, "not_derivable"),
-                (
-                    "packages/work-item/rust/src/model/layer.rs",
-                    "check_layer_c",
-                ),
+                (LAYER, "check_layer_c"),
             ]),
             "link" => paths.extend([
                 (CHECKS, "check_item_exists"),
@@ -188,7 +187,18 @@ fn every_refusal_code_the_schema_names_is_registered() {
                 (CHECKS, "check_not_self"),
             ]),
             "query" => paths.push((CHECKS, "check_item_exists")),
-            "import" => paths.push((HOST, "run_call")),
+            "import" => paths.extend([
+                (HOST, "run_call"),
+                (DOOR, "import_new"),
+                (ITEM, "item_of_text"),
+                (ITEM, "refuse_by_hand"),
+                (CHECKS, "check_item_exists"),
+                (CHECKS, "check_classification"),
+                (CHECKS, "check_link"),
+                (STAGE, "check_ceiling"),
+                (STAGE, "not_derivable"),
+                (LAYER, "check_layer_c"),
+            ]),
             "claim" => paths.extend([
                 (HOST, "serve_call"),
                 (DOOR, "advance"),

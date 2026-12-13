@@ -1200,8 +1200,7 @@ fn a_failed_publication_never_starts_a_lead() {
         decisions(&f),
         vec![(
             "plan:alpha".into(),
-            "admission-claim-refused:land-gate-failed plan=plans/alpha/plan.md source=[]"
-                .into()
+            "admission-claim-refused:land-gate-failed plan=plans/alpha/plan.md source=[]".into()
         )]
     );
     assert_eq!(
@@ -1542,8 +1541,10 @@ struct AdmissionRecord {
 impl fgos_supervision::portfolio::ArtifactRecord for AdmissionRecord {
     fn artifacts(
         &self,
-    ) -> Result<std::collections::BTreeMap<String, fgos_supervision::portfolio::ArtifactFacts>, String>
-    {
+    ) -> Result<
+        std::collections::BTreeMap<String, fgos_supervision::portfolio::ArtifactFacts>,
+        String,
+    > {
         let facts = fgos_supervision::portfolio::ArtifactFacts {
             status: Some(self.status.to_owned()),
             ..Default::default()
@@ -1560,7 +1561,9 @@ impl fgos_supervision::portfolio::ArtifactRecord for AdmissionRecord {
         self.claim_answer.map_err(str::to_owned)
     }
     fn set_status(&self, address: &str, status: &str) -> Result<(), String> {
-        self.log.borrow_mut().push(format!("set {address} {status}"));
+        self.log
+            .borrow_mut()
+            .push(format!("set {address} {status}"));
         Ok(())
     }
 }
@@ -1579,8 +1582,13 @@ fn admission_reads_ready_from_the_record() {
         claim_answer: Ok(()),
         log: RefCell::default(),
     };
-    fgos_supervision::wake::admit_on_record(&record, &plan_file_says_draft(), "head:lead-a", "tip1")
-        .unwrap();
+    fgos_supervision::wake::admit_on_record(
+        &record,
+        &plan_file_says_draft(),
+        "head:lead-a",
+        "tip1",
+    )
+    .unwrap();
     assert_eq!(
         *record.log.borrow(),
         [
@@ -1594,9 +1602,13 @@ fn admission_reads_ready_from_the_record() {
         claim_answer: Ok(()),
         log: RefCell::default(),
     };
-    let refused =
-        fgos_supervision::wake::admit_on_record(&stale, &plan_file_says_draft(), "head:lead-a", "tip1")
-            .unwrap_err();
+    let refused = fgos_supervision::wake::admit_on_record(
+        &stale,
+        &plan_file_says_draft(),
+        "head:lead-a",
+        "tip1",
+    )
+    .unwrap_err();
     assert_eq!(refused.code, "admission-plan-stale");
     assert!(stale.log.borrow().is_empty());
 }
@@ -1624,11 +1636,18 @@ fn a_claim_this_role_already_holds_is_ours_and_admission_goes_on_to_running() {
         claim_answer: Err("held-claimed:head:lead-b"),
         log: RefCell::default(),
     };
-    let refused =
-        fgos_supervision::wake::admit_on_record(&other, &plan_file_says_draft(), "head:lead-a", "tip1")
-            .unwrap_err();
+    let refused = fgos_supervision::wake::admit_on_record(
+        &other,
+        &plan_file_says_draft(),
+        "head:lead-a",
+        "tip1",
+    )
+    .unwrap_err();
     assert_eq!(refused.code, "held-claimed:head:lead-b");
-    assert_eq!(*other.log.borrow(), ["claim plan:ready-plan head:lead-a tip1"]);
+    assert_eq!(
+        *other.log.borrow(),
+        ["claim plan:ready-plan head:lead-a tip1"]
+    );
 }
 
 #[test]
@@ -1639,9 +1658,16 @@ fn admission_starts_nothing_without_the_claim() {
         claim_answer: Err("held-other-machine:m2"),
         log: RefCell::default(),
     };
-    let refused =
-        fgos_supervision::wake::admit_on_record(&record, &plan_file_says_draft(), "head:lead-a", "tip1")
-            .unwrap_err();
+    let refused = fgos_supervision::wake::admit_on_record(
+        &record,
+        &plan_file_says_draft(),
+        "head:lead-a",
+        "tip1",
+    )
+    .unwrap_err();
     assert_eq!(refused.code, "held-other-machine:m2");
-    assert_eq!(*record.log.borrow(), ["claim plan:ready-plan head:lead-a tip1"]);
+    assert_eq!(
+        *record.log.borrow(),
+        ["claim plan:ready-plan head:lead-a tip1"]
+    );
 }

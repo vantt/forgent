@@ -7,8 +7,8 @@ use super::artifact::{
 };
 use super::frontmatter::{Field, ParseError};
 use super::item::{
-    item_fields, item_fields_of_text, priorities, Fields, DEFAULT_DOMAIN, DEFAULT_WORK_TYPE,
-    DERIVED_KEYS,
+    check_shape, item_fields, item_fields_of_text, refuse_by_hand, Fields, DEFAULT_DOMAIN,
+    DEFAULT_WORK_TYPE, DERIVED_KEYS,
 };
 use crate::model::artifact::{check_artifact_status, check_claim_fact_path, WritePath};
 use crate::model::checks::{check_classification, check_link};
@@ -158,51 +158,6 @@ fn belongs(event: &Event, target: &str, scope: Scope) -> bool {
         || (scope == Scope::Plan && event.target().starts_with(&format!("{target}#phase-")))
 }
 
-fn refuse_by_hand(field: &str) -> Refusal {
-    Refusal::new(code::HAND_WRITTEN_STAGE)
-        .with("stage", field)
-        .with("field", field)
-}
-
-/// The reason code of a field a file wrote in a shape the item cannot hold (a required fact dropped, a
-/// priority outside the vocabulary, a value of the wrong type). The refusal contract has no code for it yet.
-pub const INVALID_FIELD: &str = "invalid-field";
-
-fn invalid(field: &str, reason: &str) -> Refusal {
-    Refusal::new(INVALID_FIELD)
-        .with("field", field)
-        .with("reason", reason)
-}
-
-/// A file's value must be a value the item's field can hold.
-fn check_shape(change: &Change) -> Result<(), Refusal> {
-    let field = change.field.as_str();
-    let now = change.now.as_ref();
-    match field {
-        "title" | "priority" | "area" => {
-            let text = now.and_then(Field::text).map(str::trim);
-            match text {
-                None | Some("") => return Err(invalid(field, "required")),
-                Some(p) if field == "priority" && !priorities().iter().any(|x| x == p) => {
-                    return Err(invalid(field, "not-in-vocabulary"))
-                }
-                _ => {}
-            }
-        }
-        "goalRank" if now.is_some_and(|f| !matches!(f, Field::Int(i) if *i >= 0)) => {
-            return Err(invalid(field, "not-an-integer"))
-        }
-        "active" if now.is_some_and(|f| !matches!(f, Field::Bool(_))) => {
-            return Err(invalid(field, "not-a-boolean"))
-        }
-        "source" | "dependsOn" if now.is_some_and(|f| !matches!(f, Field::List(_))) => {
-            return Err(invalid(field, "not-a-list"))
-        }
-        _ => {}
-    }
-    Ok(())
-}
-
 /// The domain or workType the item has once the file's changes land: the file's value (the default when its
 /// line is gone), else the item's own.
 fn effective<'a>(item: &'a Item, changes: &'a [Change], field: &str) -> &'a str {
@@ -237,6 +192,22 @@ fn added_links(item: &Item, change: &Change) -> Vec<String> {
     now.into_iter().filter(|t| !have.contains(&t)).collect()
 }
 
+/// A plan's or a phase's status the file dropped or blanked says nothing about the record's own status: it is
+/// no change at all, never a both-sides owner question, whatever the store did since the render.
+fn says_nothing(scope: Scope, change: &Change) -> bool {
+    let status_line = match (scope, change.field.as_str()) {
+        (Scope::Plan | Scope::Discussion, "status") => true,
+        (Scope::Plan, field) => field.starts_with(PHASE_PREFIX),
+        _ => false,
+    };
+    status_line
+        && change
+            .now
+            .as_ref()
+            .and_then(Field::text)
+            .is_none_or(|text| text.trim().is_empty())
+}
+
 /// The model check a changed field must pass; `Ok` when it has none.
 fn check(
     view: &View,
@@ -252,7 +223,7 @@ fn check(
         return Err(refuse_by_hand(&change.field));
     }
     if scope == Scope::Item {
-        check_shape(change)?;
+        check_shape(&change.field, change.now.as_ref())?;
     }
     match (scope, change.field.as_str()) {
         (Scope::Item, "id" | "created" | "createdBy" | "workflow" | "workflowDigest") => {
@@ -306,11 +277,20 @@ fn check(
         }
         (Scope::Item, "ceiling") => now.map_or(Ok(()), check_ceiling),
         (Scope::Plan | Scope::Discussion, "status") => {
-            check_artifact_status(view, target, now.unwrap_or(""), None, None)
+            // A status the file dropped or blanked says nothing to write: the record keeps its own fact.
+            if says_nothing(scope, change) {
+                Ok(())
+            } else {
+                check_artifact_status(view, target, now.map(str::trim).unwrap_or(""), None, None)
+            }
         }
         (Scope::Plan, field) if field.starts_with(PHASE_PREFIX) => {
             let address = format!("{target}#phase-{}", &field[PHASE_PREFIX.len()..]);
-            check_artifact_status(view, &address, now.unwrap_or(""), None, None)
+            if says_nothing(scope, change) {
+                Ok(())
+            } else {
+                check_artifact_status(view, &address, now.map(str::trim).unwrap_or(""), None, None)
+            }
         }
         (Scope::Plan | Scope::Discussion, _) => {
             // A claim fact (lead, planner, host, base) is written only on the claim path.
@@ -325,10 +305,11 @@ fn check(
 /// (events about other targets are ignored). A field whose file value already equals the store's is an
 /// import with nothing to do; a derived or door-owned field the file wrote, or one failing its model check
 /// (`ctx` supplies the transition conditions, `registry` the domain's layers and work types), is refused; one
-/// the store also changed is both-sides. An item's checks: the status moves layer a by the table (a layer-b
-/// name in the file maps to its layer a first), `statusC` and `domain`/`workType` against the registry, each
-/// added `dependsOn`, `parent`, `mergedInto` or `discoveredFrom` target through the link check (unknown item,
-/// cycle), the ceiling, and the shape of each value ([`INVALID_FIELD`]).
+/// the store also changed is both-sides. A plan's or a phase's status the file dropped or blanked is neither:
+/// it says nothing, so it is an import with nothing to do. An item's checks: the status moves layer a by the
+/// table (a layer-b name in the file maps to its layer a first), `statusC` and `domain`/`workType` against the
+/// registry, each added `dependsOn`, `parent`, `mergedInto` or `discoveredFrom` target through the link check
+/// (unknown item, cycle), the ceiling, and the shape of each value ([`INVALID_FIELD`]).
 pub fn classify(
     view: &View,
     registry: &dyn Registry,
@@ -357,7 +338,7 @@ pub fn classify(
             } else if let Err(refusal) = check(view, registry, target, scope, changes, change, ctx)
             {
                 Verdict::Refuse(refusal)
-            } else if store_changed.contains(&change.field) {
+            } else if store_changed.contains(&change.field) && !says_nothing(scope, change) {
                 Verdict::BothSides
             } else {
                 Verdict::Import

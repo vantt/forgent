@@ -117,7 +117,7 @@
       },
       "required": [],
       "answer": { "id": "item id", "fields": [{ "field": "rendered field name", "verdict": "import | refused:<code> | both-sides (a field verdict, NOT a door refusal)" }] },
-      "refusals": ["stale-base-version", "replayed-key", "unknown-item", "invalid-field", "input-invalid", "caller-unresolved", "lock-busy"]
+      "refusals": ["stale-base-version", "replayed-key", "invalid-field", "input-invalid", "caller-unresolved", "lock-busy", "unknown-item", "hand-written-stage", "stage-not-derivable", "unknown-domain", "unknown-work-type", "invalid-ceiling", "unknown-layer-c", "cycle"]
     }
   ]
 }
