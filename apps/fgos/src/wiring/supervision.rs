@@ -756,6 +756,8 @@ impl HostPortfolio {
         let reads = driver
             .read_paths_at(&repo, &tip, &paths, 256 * 1024)
             .map_err(|e| e.cause)?;
+        // Status, lead and host of every plan come from the record; the files give the bodies.
+        let record = portfolio::ArtifactRecord::artifacts(&DoorRecord::reader(&self.root))?;
         let mut plans: Vec<Plan> = Vec::new();
         let mut refused: Vec<Value> = Vec::new();
         for ((dir, _), read) in files.iter().zip(reads) {
@@ -769,7 +771,8 @@ impl HostPortfolio {
                 continue;
             };
             match portfolio::read_plan(dir, &text) {
-                Ok(mut plan) => {
+                Ok(plan) => {
+                    let mut plan = portfolio::plan_on_record(plan, &record);
                     // Admission overlap and every other reader of a plan's footprint see the effective one.
                     plan.footprint = portfolio::effective_footprint(
                         &plan.footprint,
@@ -780,7 +783,10 @@ impl HostPortfolio {
                 }
                 Err(why) => refused.push(json!({
                     "dir": dir, "code": why.code(), "detail": why.to_string(),
-                    "needsJudgement": portfolio::refused_ready_plan(&text)
+                    "needsJudgement": match record.get(&format!("plan:{dir}")).and_then(|f| f.status.as_deref()) {
+                        Some(status) => status == "ready",
+                        None => portfolio::refused_ready_plan(&text),
+                    }
                 })),
             }
         }
@@ -994,42 +1000,126 @@ impl wake::Admission for HostAdmission {
         let main = fgos_git::main_checkout_root(&self.root)
             .map_err(|_| "land-root-unreadable".to_owned())?
             .ok_or("land-root-not-a-repository".to_owned())?;
-        let path = format!("plans/{}/plan.md", plan.dir);
-        let actor = writer();
-        // The helper's catch-up holds the merge slot first and waits 30 s: a confined supervisor reaches
-        // `supervisor wake` through the head-request forwarder, which kills the child after 60 s (VERB_TIMEOUT in
-        // packages/run-supervisor/rust/src/head_request.rs); a longer catch-up could be killed mid-publish and
-        // leave plan.md uncommitted. A refusal never starts a session; the helper undoes only our own bytes.
-        super::session_write_publish::publish_edit(
-            &main,
-            &path,
-            "keeper",
-            &actor,
-            ADMISSION_WAIT_MS,
-            |original| {
-                if portfolio::read_plan(&plan.dir, original).map_err(|e| e.code())?
-                    != portfolio::without_parked(plan)
-                {
-                    return Err("admission-plan-stale".to_owned());
-                }
-                let (driver, repo) = GitDriver::open_at(&main)
-                    .map_err(|_| "land-git-unavailable")?
-                    .ok_or("land-root-not-a-repository")?;
-                let base = trunk_tip(&driver, &repo)?;
-                let machine = machine_id()?;
-                portfolio::admitted_text(original, role, base.as_str(), &machine).map(Some)
-            },
-        )
-        .map(|_| ())
-        .map_err(|refused| wake::AdmitRefusal {
-            code: refused.code,
-            items: refused.items,
-        })
+        let (driver, repo) = GitDriver::open_at(&main)
+            .map_err(|_| "land-git-unavailable")?
+            .ok_or("land-root-not-a-repository")?;
+        let base = trunk_tip(&driver, &repo)?;
+        let record = DoorRecord::resolved(&main)?;
+        wake::admit_on_record(&record, plan, role, base.as_str())
     }
 }
 
-/// Lock-wait budget of a plan admission's publish (a confined supervisor's request is killed after 60 s).
-const ADMISSION_WAIT_MS: u64 = 30_000;
+/// The work-item door as the supervision's [`portfolio::ArtifactRecord`]: reads fold the door's view, the claim
+/// and status writes are the door's own `claim` and `set` calls (no file written, no commit, no merge-slot wait).
+struct DoorRecord {
+    root: PathBuf,
+    caller: super::portfolio::AddCaller,
+}
+
+impl DoorRecord {
+    /// The record as the calling head: the door's claim and set write under its Identity.
+    fn resolved(root: &Path) -> Result<Self, String> {
+        let caller = super::portfolio::resolve_caller().map_err(|e| e.code)?;
+        Ok(Self {
+            root: root.to_path_buf(),
+            caller,
+        })
+    }
+
+    /// A reader of the record: it writes nothing, so no Identity answer is needed.
+    fn reader(root: &Path) -> Self {
+        Self {
+            root: root.to_path_buf(),
+            caller: super::portfolio::AddCaller {
+                persona: "reader".to_owned(),
+                handle: "reader".to_owned(),
+                writer: "backlog-reader".to_owned(),
+                machine: String::new(),
+                is_agent: false,
+            },
+        }
+    }
+
+    fn call(
+        &self,
+        call: &super::portfolio::DoorCall,
+    ) -> Result<Value, super::portfolio::AddRefusal> {
+        super::backlog_host::run_call(&self.root, crate::active_payload_root, call, &self.caller)
+    }
+
+    /// The door's refusal text: a claim refusal carries its host or role after a colon (`detail`).
+    fn text(refusal: super::portfolio::AddRefusal) -> String {
+        if refusal.code.starts_with("held-") {
+            refusal.detail
+        } else {
+            refusal.code
+        }
+    }
+}
+
+impl portfolio::ArtifactRecord for DoorRecord {
+    fn artifacts(&self) -> Result<BTreeMap<String, portfolio::ArtifactFacts>, String> {
+        let all = super::backlog_host::read_artifacts(
+            &self.root,
+            crate::active_payload_root,
+            &self.caller,
+        )
+        .map_err(Self::text)?;
+        let artifacts: BTreeMap<String, fgos_work_item::model::item::Artifact> =
+            serde_json::from_value(all).map_err(|e| format!("record-unreadable: {e}"))?;
+        Ok(artifacts
+            .into_iter()
+            .map(|(address, artifact)| {
+                let claim = artifact.claim;
+                (
+                    address,
+                    portfolio::ArtifactFacts {
+                        status: artifact.status,
+                        holder: claim.as_ref().map(|c| c.holder.clone()),
+                        host: claim.as_ref().map(|c| c.host.clone()),
+                    },
+                )
+            })
+            .collect())
+    }
+
+    fn item_status(&self, id: &str) -> Result<Option<String>, String> {
+        let call = super::portfolio::DoorCall {
+            sub: "show".to_owned(),
+            positional: vec![id.to_owned()],
+            ..Default::default()
+        };
+        match self.call(&call) {
+            Ok(item) => Ok(item["status_b"]
+                .as_str()
+                .or_else(|| item["status"].as_str())
+                .map(str::to_owned)),
+            Err(refusal) if refusal.code == "unknown-item" => Ok(None),
+            Err(refusal) => Err(Self::text(refusal)),
+        }
+    }
+
+    fn claim(&self, address: &str, holder: &str, base: Option<&str>) -> Result<(), String> {
+        let call = super::portfolio::DoorCall {
+            sub: "claim".to_owned(),
+            positional: vec![address.to_owned()],
+            holder: Some(holder.to_owned()),
+            claim_base: base.map(str::to_owned),
+            ..Default::default()
+        };
+        self.call(&call).map(|_| ()).map_err(Self::text)
+    }
+
+    fn set_status(&self, address: &str, status: &str) -> Result<(), String> {
+        let call = super::portfolio::DoorCall {
+            sub: "set".to_owned(),
+            positional: vec![address.to_owned()],
+            status: Some(status.to_owned()),
+            ..Default::default()
+        };
+        self.call(&call).map(|_| ()).map_err(Self::text)
+    }
+}
 
 /// A backlog row id: `p-` and ten base32 characters.
 fn is_row_id(id: &str) -> bool {
@@ -1053,11 +1143,12 @@ fn backlog_row_path(main: &Path, id: &str) -> Result<String, &'static str> {
     }
 }
 
-/// `fgos internal claim-planner (--discussion <dir> | --row <id>) --planner <head name> [--wait-ms <n>] --json`: writes `planner`
-/// and `host` into the settled discussion's, or the proposed backlog row's, frontmatter on origin (readiness comes
-/// from `portfolio::PLANNER_INPUTS`) before the planner head is placed. Prints one JSON line:
-/// `{"claim":"claimed"|"ours"}` (exit 0) or `{"code":"<refusal>"}` (exit 1). A claim that lost the race to another
-/// machine answers `held-other-machine:<host>` from what the catch-up read.
+/// `fgos internal claim-planner (--discussion <dir> | --row <id>) --planner <head name> [--wait-ms <n>] --json`: takes
+/// the planner claim through the work-item door (the record's claim fact plus its claim ref; no file is written and
+/// nothing is committed) on the settled discussion or the proposed backlog row; readiness comes from
+/// `portfolio::PLANNER_INPUTS`, before the planner head is placed. `--wait-ms` only bounds the catch-up read of
+/// origin's backlog rows. Prints one JSON line: `{"claim":"claimed"|"ours"}` (exit 0) or `{"code":"<refusal>"}`
+/// (exit 1). A claim held by another machine answers `held-other-machine:<host>`.
 pub fn claim_planner(args: &[String]) -> i32 {
     let say = |value: Value, code: i32| {
         println!("{value}");
@@ -1133,35 +1224,31 @@ pub fn claim_planner(args: &[String]) -> i32 {
             }
         }
     } else {
-        format!("plans/discussions/{item}/DISCUSSION.md")
+        String::new()
     };
-    let actor = writer();
-    let outcome = super::session_write_publish::publish_edit(
-        &main,
-        &path,
-        "planner",
-        &actor,
-        wait_ms,
-        |original| match portfolio::planner_claim(original, &planner, &machine, input) {
-            portfolio::PlannerClaim::Claim => {
-                portfolio::claimed_planner_text(original, &planner, &machine, input).map(Some)
-            }
-            portfolio::PlannerClaim::Ours => Ok(None),
-            portfolio::PlannerClaim::Refused(code) => Err(code),
-        },
-    );
-    match outcome {
-        Ok(true) => say(json!({ "claim": "claimed" }), 0),
-        Ok(false) => say(json!({ "claim": "ours" }), 0),
-        Err(super::session_write_publish::EditRefusal { code, .. }) => {
-            // A lost race left the winner's bytes in this checkout: name the winner, not the push failure.
-            let seen = std::fs::read_to_string(main.join(&path))
-                .map(|text| portfolio::planner_claim(&text, &planner, &machine, input));
-            match seen {
-                Ok(portfolio::PlannerClaim::Refused(held)) => refuse(&held),
-                _ => refuse(&code),
-            }
+    // A row needs its `Done when` heading, which the record does not hold: the row file's body is read, never its
+    // frontmatter. Status and claim come from the record.
+    if let Some(heading) = input.needs_heading {
+        let ready = std::fs::read_to_string(main.join(&path))
+            .ok()
+            .and_then(|text| {
+                portfolio::split_frontmatter(&text)
+                    .map(|(_, body)| portfolio::body_has_heading(body, heading))
+            })
+            .unwrap_or(false);
+        if !ready {
+            return refuse(input.not_ready);
         }
+    }
+    let record = match DoorRecord::resolved(&main) {
+        Ok(record) => record,
+        Err(code) => return refuse(&code),
+    };
+    let address = format!("discussion:{item}");
+    match portfolio::claim_planner_on_record(&record, &address, &planner, &machine, input) {
+        Ok(portfolio::PlannerClaim::Claim) => say(json!({ "claim": "claimed" }), 0),
+        Ok(portfolio::PlannerClaim::Ours) => say(json!({ "claim": "ours" }), 0),
+        Ok(portfolio::PlannerClaim::Refused(code)) | Err(code) => refuse(&code),
     }
 }
 
@@ -4768,6 +4855,9 @@ fn run_widen(root: &Path, command: &WidenCommand) -> Result<Value, CategorisedRe
     let candidate_text = widened.text.as_deref().unwrap_or(&with_waiting);
     let candidate_plan = portfolio::read_plan(&command.dir, candidate_text)
         .map_err(|why| refused(why.code(), why))?;
+    let record = portfolio::ArtifactRecord::artifacts(&DoorRecord::reader(&main))
+        .map_err(|e| refused("portfolio-unreadable", e))?;
+    let candidate_plan = portfolio::plan_on_record(candidate_plan, &record);
     // The widened candidate replaces its own entry, and the verdict is focused on it; its collision advice
     // against every other active plan is the overlap list.
     all_plans.retain(|p| p.dir != candidate_plan.dir);
@@ -5925,6 +6015,52 @@ mod tests {
         dir
     }
 
+    /// The two events a plan's admission writes through the work-item door — the lead's claim, then the status —
+    /// appended to the record of the clone at `root`. A fixture appends them itself: the door's own checks on those
+    /// writes belong to `fgos_work_item`'s model tests, and a scratch clone here has no remote to hold a claim ref.
+    fn record_plan_running(root: &std::path::Path, dir: &str, holder: &str, host: &str) {
+        use fgos_work_item::model::event::{
+            ArtifactClaimSet, ArtifactStatusSet, Envelope, Event, Writer,
+        };
+        use fgos_work_item::ItemLog;
+        let envelope = |key: String| Envelope {
+            writer: Writer {
+                kind: Some("session".to_owned()),
+                session_id: None,
+                handle: holder.to_owned(),
+                roles: Vec::new(),
+                persona: Some("lead".to_owned()),
+                pane: None,
+                machine: host.to_owned(),
+                author: None,
+                commit: None,
+            },
+            base_version: String::new(),
+            idempotency_key: key,
+            at: "2026-12-12T00:00:00Z".to_owned(),
+        };
+        let address = format!("plan:{dir}");
+        let log =
+            crate::wiring::backlog_host::StoreItemLog::open(root, "fixture").expect("a record");
+        log.append(&Event::ArtifactClaimSet(ArtifactClaimSet {
+            artifact: address.clone(),
+            holder: holder.to_owned(),
+            host: host.to_owned(),
+            base: None,
+            claim_ref: None,
+            envelope: envelope(format!("claim-{dir}")),
+        }))
+        .expect("the lead's claim recorded");
+        log.append(&Event::ArtifactStatusSet(ArtifactStatusSet {
+            artifact: address,
+            status: "running".to_owned(),
+            reason: None,
+            lifts: None,
+            envelope: envelope(format!("status-{dir}")),
+        }))
+        .expect("the plan's status recorded");
+    }
+
     #[test]
     fn a_review_is_held_with_decides_cause_only_when_decide_says_nothing_can_bind() {
         use fgos_execution::decide::DecideAnswer;
@@ -6891,6 +7027,16 @@ mod tests {
             assert!(out.status.success(), "git {args:?}: {out:?}");
         };
         git(&["init", "-q"]);
+        // The record this fixture reads is the clone's own: its machine id is the clone's config, as `fgos init`
+        // writes it, so the reader opens the store from the clone and never from the ambient machine state root.
+        git(&["config", "fgos.machineid", "m1"]);
+        // The store keeps its locks in an owner-only directory; a scratch clone has none, so the fixture makes one.
+        let locks = root.join(".git/fgos/events/locks");
+        std::fs::create_dir_all(&locks).unwrap();
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&locks, std::fs::Permissions::from_mode(0o700)).unwrap();
+        }
         let dir = root.join("plans/p-parked");
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(
@@ -6905,6 +7051,9 @@ mod tests {
         .unwrap();
         git(&["add", "-A"]);
         git(&["commit", "-q", "-m", "plan"]);
+        // Phase 17 reads a plan's status, lead and host from the work-item record, not from its file, so the record
+        // holds the plan the file describes: `running`, claimed by the lead whose parked phase it reports.
+        record_plan_running(&root, "p-parked", "head:lead-project-parked", "m1");
         let (plans, refusals) = HostPortfolio { root: root.clone() }
             .read_with_refusals()
             .unwrap();

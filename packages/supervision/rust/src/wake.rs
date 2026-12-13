@@ -162,6 +162,31 @@ pub trait Admission {
     }
 }
 
+/// Admits `plan` as `role` through the record: the plan must still be `ready` there (`admission-plan-stale`
+/// otherwise), the claim `plan:<dir>` is taken at `base` (refusals keep the door's text, `held-other-machine:<host>`
+/// or `held-claimed:<role>`), and only then `running` is written. No file is written and nothing is committed; a
+/// refusal means the caller starts no session.
+pub fn admit_on_record(
+    record: &dyn crate::portfolio::ArtifactRecord,
+    plan: &Plan,
+    role: &str,
+    base: &str,
+) -> Result<(), AdmitRefusal> {
+    let address = format!("plan:{}", plan.dir);
+    let facts = record.artifacts()?.remove(&address).unwrap_or_default();
+    if facts.status.as_deref() != Some("ready") {
+        return Err("admission-plan-stale".into());
+    }
+    match record.claim(&address, role, Some(base)) {
+        Ok(()) => {}
+        // A claim this role already holds (an earlier wake claimed, then failed to write `running`) is ours.
+        Err(refusal) if refusal == format!("held-claimed:{role}") => {}
+        Err(refusal) => return Err(refusal.into()),
+    }
+    record.set_status(&address, "running")?;
+    Ok(())
+}
+
 /// The last start attempt and the consecutive failures since the last success.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct WakeState {
@@ -629,12 +654,12 @@ fn admit_ready(
                     let code = &refused.code;
                     if refused.items.is_empty() {
                         format!(
-                            "publish-failed:{code} item=plans/{}/plan.md source=[{}] rule={code}",
+                            "admission-claim-refused:{code} plan=plans/{}/plan.md source=[{}]",
                             plans[i].dir,
                             plans[i].source.join(",")
                         )
                     } else {
-                        let mut record = format!("publish-failed:{code}");
+                        let mut record = format!("admission-claim-refused:{code}");
                         for named in &refused.items {
                             record.push_str(&format!(" item={} rule={}", named.item, named.rule));
                         }

@@ -1,11 +1,57 @@
 use std::fs;
 use std::path::PathBuf;
 
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+
 use fgos_supervision::portfolio::{
-    admission_hold, admission_verdict, admitted_text, claimed_discussion_text,
-    claimed_planner_text, collisions, head_name, name_tag, order, plan_overlaps, planner_claim,
-    read_plan, supervisor_name, widened_text, Plan, PlannerClaim, DISCUSSION_INPUT, ROW_INPUT,
+    admission_hold, admission_verdict, body_has_heading, claim_planner_on_record, collisions,
+    head_name, name_tag, order, plan_on_record, plan_overlaps, planner_claim, read_plan,
+    supervisor_name, widened_text, ArtifactFacts, ArtifactRecord, Plan, PlannerClaim,
+    DISCUSSION_INPUT, ROW_INPUT,
 };
+
+/// A fake work-item record: artifact facts and row statuses in memory, claims taken and refused by script.
+#[derive(Default)]
+struct Record {
+    artifacts: BTreeMap<String, ArtifactFacts>,
+    rows: BTreeMap<String, String>,
+    refuse_claim: Option<String>,
+    claims: RefCell<Vec<(String, String)>>,
+}
+
+impl ArtifactRecord for Record {
+    fn artifacts(&self) -> Result<BTreeMap<String, ArtifactFacts>, String> {
+        Ok(self.artifacts.clone())
+    }
+    fn item_status(&self, id: &str) -> Result<Option<String>, String> {
+        Ok(self.rows.get(id).cloned())
+    }
+    fn claim(&self, address: &str, holder: &str, _: Option<&str>) -> Result<(), String> {
+        if let Some(text) = &self.refuse_claim {
+            return Err(text.clone());
+        }
+        self.claims
+            .borrow_mut()
+            .push((address.to_owned(), holder.to_owned()));
+        Ok(())
+    }
+    fn set_status(&self, _: &str, _: &str) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+fn discussion_record(status: &str) -> Record {
+    let mut record = Record::default();
+    record.artifacts.insert(
+        "discussion:ds-aaaaaaaaaa".to_owned(),
+        ArtifactFacts {
+            status: Some(status.to_owned()),
+            ..ArtifactFacts::default()
+        },
+    );
+    record
+}
 
 /// The plans a supervisor may start under one portfolio verdict, no unreadable directories.
 fn open<'a>(plans: &'a [Plan], done: &[String]) -> Vec<&'a Plan> {
@@ -24,38 +70,138 @@ fn overlaps_of(plans: &[Plan], at: usize) -> Vec<(String, Vec<String>)> {
 
 const SETTLED: &str = "---\nid: ds-aaaaaaaaaa\ntitle: \"d\"\nstatus: settled # keep inline\nsource:\n  - p-aaaaaaaaaa\ncreated: 2026-11-28\n---\n\ndiscussion: settled\n\n## Body\n\nKeep this body.\n";
 
+// The byte-edit tests of the frontmatter claim writer are retired with the writer: the claim is a fact of the
+// record, so `planner_claim_goes_through_the_door` owns "a settled discussion is claimed and the planner then
+// holds it", and the two-machine exclusion is owned by phase 8's `two_machine_claims_end_with_one_holder`.
 #[test]
-fn a_claim_adds_planner_and_host_and_keeps_the_marker_status_and_body_byte_for_byte() {
-    for newline in ["\n", "\r\n"] {
-        let original = SETTLED.replace('\n', newline);
-        let edited = claimed_discussion_text(&original, "head:planner-d", "fg-box-abc123").unwrap();
-        assert!(edited.contains("status: settled # keep inline"));
-        assert!(edited.contains("planner: head:planner-d"));
-        assert!(edited.contains("host: fg-box-abc123"));
-        let body_start = original.find("discussion: settled").unwrap();
-        assert!(
-            edited.ends_with(&original[body_start..]),
-            "marker and body untouched: {edited:?}"
-        );
-        assert_eq!(
-            planner_claim(
-                &edited,
-                "head:planner-d",
-                "fg-box-abc123",
-                &DISCUSSION_INPUT
-            ),
-            PlannerClaim::Ours
-        );
-    }
+fn planner_claim_goes_through_the_door() {
+    let record = discussion_record("settled");
+    let claimed = claim_planner_on_record(
+        &record,
+        "discussion:ds-aaaaaaaaaa",
+        "head:planner-d",
+        "m1",
+        &DISCUSSION_INPUT,
+    );
+    assert_eq!(claimed, Ok(PlannerClaim::Claim));
+    assert_eq!(
+        *record.claims.borrow(),
+        [(
+            "discussion:ds-aaaaaaaaaa".to_owned(),
+            "head:planner-d".to_owned()
+        )]
+    );
+    // The door's refusal text is the answer; it records nothing.
+    let mut refused = discussion_record("settled");
+    refused.refuse_claim = Some("held-other-machine:m2".to_owned());
+    assert_eq!(
+        claim_planner_on_record(
+            &refused,
+            "discussion:ds-aaaaaaaaaa",
+            "head:planner-d",
+            "m1",
+            &DISCUSSION_INPUT
+        ),
+        Ok(PlannerClaim::Refused("held-other-machine:m2".to_owned()))
+    );
+    assert!(refused.claims.borrow().is_empty());
 }
 
 #[test]
-fn a_claim_of_a_discussion_that_is_not_settled_is_refused() {
-    let draft = SETTLED.replace("status: settled", "status: open");
+fn a_claim_held_in_the_record_is_ours_for_the_same_planner_and_refused_for_any_other() {
+    let mut record = discussion_record("settled");
+    let facts = record
+        .artifacts
+        .get_mut("discussion:ds-aaaaaaaaaa")
+        .unwrap();
+    facts.holder = Some("head:planner-d".to_owned());
+    facts.host = Some("m1".to_owned());
+    let claim = |planner: &str, machine: &str| {
+        claim_planner_on_record(
+            &record,
+            "discussion:ds-aaaaaaaaaa",
+            planner,
+            machine,
+            &DISCUSSION_INPUT,
+        )
+    };
+    assert_eq!(claim("head:planner-d", "m1"), Ok(PlannerClaim::Ours));
     assert_eq!(
-        claimed_discussion_text(&draft, "head:planner-d", "fg-box-abc123").unwrap_err(),
-        "discussion-not-settled"
+        claim("head:planner-x", "m1"),
+        Ok(PlannerClaim::Refused(
+            "held-claimed:head:planner-d".to_owned()
+        ))
     );
+    assert_eq!(
+        claim("head:planner-d", "m2"),
+        Ok(PlannerClaim::Refused("held-other-machine:m1".to_owned()))
+    );
+    assert!(record.claims.borrow().is_empty());
+}
+
+#[test]
+fn a_claim_of_a_discussion_that_is_not_settled_in_the_record_is_refused() {
+    // The file may say settled; only the record's status counts.
+    let record = discussion_record("open");
+    assert_eq!(
+        claim_planner_on_record(
+            &record,
+            "discussion:ds-aaaaaaaaaa",
+            "head:planner-d",
+            "m1",
+            &DISCUSSION_INPUT
+        ),
+        Err("discussion-not-settled".to_owned())
+    );
+}
+
+#[test]
+fn a_plan_file_that_says_draft_reads_as_ready_when_the_record_says_ready() {
+    let body = "| ID | Title | DependsOn | Footprint | Wave | Status |\n|---|---|---|---|---|---|\n| 1 | a | - | x/ | 1 | todo |\n";
+    let file =
+        format!("---\ntitle: t\nstatus: draft\npriority: P1\ncreated: 2026-11-01\n---\n\n{body}");
+    let plan = read_plan("p", &file).unwrap();
+    let mut facts = BTreeMap::new();
+    assert_eq!(plan_on_record(plan.clone(), &facts).status, "draft");
+    facts.insert(
+        "plan:p".to_owned(),
+        ArtifactFacts {
+            status: Some("ready".to_owned()),
+            ..ArtifactFacts::default()
+        },
+    );
+    let on_record = plan_on_record(plan, &facts);
+    assert_eq!(on_record.status, "ready");
+    assert_eq!(on_record.phases.len(), 1, "the body stays the file's");
+}
+
+#[test]
+fn a_plan_the_record_does_not_hold_is_never_ready_whatever_its_file_says() {
+    let body = "| ID | Title | DependsOn | Footprint | Wave | Status |\n|---|---|---|---|---|---|\n| 1 | a | - | x/ | 1 | todo |\n";
+    let file =
+        format!("---\ntitle: t\nstatus: ready\npriority: P1\ncreated: 2026-11-01\n---\n\n{body}");
+    let plan = read_plan("p", &file).unwrap();
+    assert_eq!(plan.status, "ready");
+    let mut facts = BTreeMap::new();
+    assert_eq!(
+        plan_on_record(plan.clone(), &facts).status,
+        "draft",
+        "no entry"
+    );
+    facts.insert("plan:p".to_owned(), ArtifactFacts::default());
+    assert_eq!(
+        plan_on_record(plan.clone(), &facts).status,
+        "draft",
+        "an entry without a status"
+    );
+    facts.insert(
+        "plan:p".to_owned(),
+        ArtifactFacts {
+            status: Some("ready".to_owned()),
+            ..ArtifactFacts::default()
+        },
+    );
+    assert_eq!(plan_on_record(plan, &facts).status, "ready");
 }
 
 #[test]
@@ -83,59 +229,50 @@ fn a_planner_start_claims_an_unheld_discussion_keeps_its_own_and_never_takes_ano
 const ROW: &str = "---\nid: p-aaaaaaaaaa\ntitle: \"r\"\nstatus: proposed # keep inline\npriority: P2\n---\n\n# Row\n\nIntro.\n\n# Done when\n\n- it works\n";
 
 #[test]
-fn a_proposed_row_with_done_when_is_claimed_keeping_every_other_byte() {
-    let edited = claimed_planner_text(ROW, "head:planner-r", "m1", &ROW_INPUT).unwrap();
-    assert!(edited.contains("status: proposed # keep inline"));
-    assert!(edited.contains("planner: head:planner-r"));
-    assert!(edited.contains("host: m1"));
-    let body_start = ROW.find("\n# Row").unwrap();
-    assert!(edited.ends_with(&ROW[body_start..]), "{edited:?}");
-    assert_eq!(
-        planner_claim(&edited, "head:planner-r", "m1", &ROW_INPUT),
-        PlannerClaim::Ours
-    );
-}
-
-#[test]
-fn a_row_not_proposed_or_without_done_when_is_refused_row_not_ready() {
+fn a_proposed_row_is_claimed_through_the_record_and_any_other_row_status_is_refused_row_not_ready()
+{
+    let claim = |status: &str| {
+        let mut record = Record::default();
+        record
+            .rows
+            .insert("p-aaaaaaaaaa".to_owned(), status.to_owned());
+        let answer = claim_planner_on_record(
+            &record,
+            "discussion:p-aaaaaaaaaa",
+            "head:planner-r",
+            "m1",
+            &ROW_INPUT,
+        );
+        let taken = record.claims.borrow().len();
+        (answer, taken)
+    };
+    assert_eq!(claim("proposed"), (Ok(PlannerClaim::Claim), 1));
     for status in ["in-flight", "done", "parked", "dropped"] {
-        let row = ROW.replace("status: proposed", &format!("status: {status}"));
         assert_eq!(
-            claimed_planner_text(&row, "head:planner-r", "m1", &ROW_INPUT).unwrap_err(),
-            "row-not-ready",
+            claim(status),
+            (Err("row-not-ready".to_owned()), 0),
             "{status}"
         );
     }
-    let bare = ROW.replace("# Done when", "# Notes");
-    assert_eq!(
-        claimed_planner_text(&bare, "head:planner-r", "m1", &ROW_INPUT).unwrap_err(),
-        "row-not-ready"
-    );
-    assert_eq!(
-        claimed_planner_text("no front", "p", "m", &ROW_INPUT).unwrap_err(),
-        "row-frontmatter-missing"
-    );
 }
 
 #[test]
 fn a_done_when_heading_matches_at_any_level_but_not_inside_a_code_fence() {
+    let body = |row: &str| row.split_once("\n---\n").unwrap().1.to_owned();
     for heading in ["## Done when", "###### Done when  "] {
         let row = ROW.replace("# Done when", heading);
-        assert!(
-            claimed_planner_text(&row, "head:planner-r", "m1", &ROW_INPUT).is_ok(),
-            "{heading}"
-        );
+        assert!(body_has_heading(&body(&row), "Done when"), "{heading}");
     }
+    assert!(!body_has_heading(
+        &body(&ROW.replace("# Done when", "# Notes")),
+        "Done when"
+    ));
     for fence in ["```", "~~~"] {
         let fenced = ROW.replace(
             "# Done when\n\n- it works\n",
             &format!("{fence}\n# Done when\n{fence}\n"),
         );
-        assert_eq!(
-            claimed_planner_text(&fenced, "head:planner-r", "m1", &ROW_INPUT).unwrap_err(),
-            "row-not-ready",
-            "{fence}"
-        );
+        assert!(!body_has_heading(&body(&fenced), "Done when"), "{fence}");
     }
 }
 
@@ -687,52 +824,9 @@ fn only_whole_entry_markdown_is_unwrapped_in_a_footprint_cell() {
     );
 }
 
-// The reader's existing cases do not prove admission's byte edit or publication fields.
-#[test]
-fn admission_edits_only_status_lead_base_and_host_and_keeps_the_plan_body_and_notes() {
-    for newline in ["\n", "\r\n"] {
-        let body = format!("{HEAD}| 1 | a | - | x/ | 1 | todo |\n\nKeep this body.\n");
-        let original = text_with(
-            "# keep above\nlead: 'old' # keep inline\nbase: old-base\n",
-            &body,
-        )
-        .replace('\n', newline);
-        let edited = admitted_text(
-            &original,
-            "head:lead-project-plan",
-            "abc123",
-            "fg-box-abc123",
-        )
-        .unwrap();
-        let read = read_plan("p", &edited).unwrap();
-        assert_eq!(read.status, "running");
-        assert_eq!(read.host.as_deref(), Some("fg-box-abc123"));
-        assert_eq!(read.lead.as_deref(), Some("head:lead-project-plan"));
-        assert!(edited.contains("base: abc123"));
-        assert!(edited.contains("# keep above"));
-        assert!(edited.contains("# keep inline"));
-        assert!(edited.ends_with(&body.replace('\n', newline)));
-    }
-}
-
-#[test]
-fn admission_adds_missing_lead_and_base_through_the_frontmatter_editor() {
-    let body = format!("{HEAD}| 1 | a | - | x/ | 1 | todo |\n");
-    let original = text_with("", &body);
-    let edited = admitted_text(
-        &original,
-        "head:lead-project-plan",
-        "abc123",
-        "fg-box-abc123",
-    )
-    .unwrap();
-    assert_eq!(
-        read_plan("p", &edited).unwrap().lead.as_deref(),
-        Some("head:lead-project-plan")
-    );
-    assert!(edited.contains("base: abc123"));
-    assert!(edited.ends_with(&body));
-}
+// The admission byte-edit tests are retired with the frontmatter writer: admission writes no file. Their behaviour
+// (status, lead, host and base land on the plan) is owned by `admission_reads_ready_from_the_record` in
+// tests/wake.rs, over the record's claim and status.
 
 #[test]
 fn host_frontmatter_is_read_and_a_malformed_machine_id_is_refused() {

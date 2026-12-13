@@ -339,7 +339,7 @@ pub fn refused_ready_plan(text: &str) -> bool {
 }
 
 /// The text between the opening `---` line and the next `---` line, and what follows.
-fn split_frontmatter(text: &str) -> Option<(&str, &str)> {
+pub fn split_frontmatter(text: &str) -> Option<(&str, &str)> {
     let text = text.strip_prefix('\u{FEFF}').unwrap_or(text);
     let mut lines = text.split_inclusive('\n');
     if lines.next()?.trim_end() != "---" {
@@ -551,33 +551,47 @@ pub fn keeper_plans(plans: &[Plan], machine: &str, not_live: &dyn Fn(&str) -> bo
         .collect()
 }
 
-/// Edit only admission frontmatter through the YAML document door, preserving the phase table,
-/// notes and all other fields. The adapter publishes these bytes through the paths land door.
-/// `machine` is the admitting machine's Identity id, written as `host`.
-pub fn admitted_text(text: &str, role: &str, base: &str, machine: &str) -> Result<String, String> {
-    let (front, _) = split_frontmatter(text).ok_or("plan-frontmatter-missing")?;
-    let mut doc = parse(front.as_bytes(), Profile::Tool, "plan.md").map_err(|e| e.to_string())?;
-    for (key, value) in [
-        ("status", "running"),
-        ("lead", role),
-        ("base", base),
-        ("host", machine),
-    ] {
-        doc.set(
-            &[Segment::Key(key.to_owned())],
-            Value::Str(value.to_owned()),
-            CommentLoss::Refuse,
-        )
-        .map_err(|e| e.to_string())?;
+/// What the work-item record holds of one plan or discussion: its status and the claim fact.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ArtifactFacts {
+    pub status: Option<String>,
+    pub holder: Option<String>,
+    pub host: Option<String>,
+}
+
+/// The port to the one work-item door: every supervision reader of a plan's or discussion's status and claim, and
+/// its claim and status writes, go through the record. The adapter lives in `apps/fgos` over the door's view and
+/// its `claim` and `set` verbs; nothing here keeps a second copy of the claim.
+pub trait ArtifactRecord {
+    /// Every artifact fact of the record, by address (`plan:<dir>`, `discussion:<id>`).
+    fn artifacts(&self) -> Result<std::collections::BTreeMap<String, ArtifactFacts>, String>;
+    /// The status of a backlog row (an item of the record); `None` for an unknown row.
+    fn item_status(&self, id: &str) -> Result<Option<String>, String>;
+    /// `claim <address> --holder <holder> [--claim-base <base>]`. `Err` carries the door's refusal text
+    /// (`held-other-machine:<host>`, `held-claimed:<role>`, ...); a refusal records no fact.
+    fn claim(&self, address: &str, holder: &str, base: Option<&str>) -> Result<(), String>;
+    /// `set <address> --status <status>`.
+    fn set_status(&self, address: &str, status: &str) -> Result<(), String>;
+}
+
+/// A plan read from its file, with status, lead and host taken from the record. The body (footprint, phases,
+/// `blockedBy`) stays the file's. The record is the one authority for readiness: a plan it does not hold, or
+/// holds without a status, is never `ready`, whatever its file says.
+pub fn plan_on_record(
+    mut plan: Plan,
+    artifacts: &std::collections::BTreeMap<String, ArtifactFacts>,
+) -> Plan {
+    let facts = artifacts.get(&format!("plan:{}", plan.dir));
+    match facts.and_then(|f| f.status.as_ref()) {
+        Some(status) => plan.status = status.clone(),
+        None if plan.status == "ready" => plan.status = "draft".to_owned(),
+        None => {}
     }
-    let start = text.find('\n').ok_or("plan-frontmatter-missing")? + 1;
-    let edited = String::from_utf8(doc.to_bytes()).map_err(|e| e.to_string())?;
-    Ok(format!(
-        "{}{}{}",
-        &text[..start],
-        edited,
-        &text[start + front.len()..]
-    ))
+    if let Some(facts) = facts.filter(|f| f.holder.is_some()) {
+        plan.lead = facts.holder.clone();
+        plan.host = facts.host.clone();
+    }
+    plan
 }
 
 /// What a planner start finds in a settled discussion's frontmatter.
@@ -667,7 +681,7 @@ pub fn planner_claim(
 
 /// True when the body carries an ATX heading (1 to 6 `#`, a space, then `text`, trailing whitespace ignored)
 /// outside fenced code blocks (opened by three backticks or three tildes).
-fn body_has_heading(body: &str, text: &str) -> bool {
+pub fn body_has_heading(body: &str, text: &str) -> bool {
     let mut fence: Option<&str> = None;
     for line in body.lines() {
         let t = line.trim_start();
@@ -699,47 +713,43 @@ fn body_has_heading(body: &str, text: &str) -> bool {
     false
 }
 
-/// The discussion-kind call of the one writer, [`claimed_planner_text`].
-pub fn claimed_discussion_text(text: &str, planner: &str, machine: &str) -> Result<String, String> {
-    claimed_planner_text(text, planner, machine, &DISCUSSION_INPUT)
-}
-
-/// Writes `planner` and `host` into a planner input's frontmatter through the YAML document door, keeping
-/// `status`, any marker, the body and every other byte. An item not in the input's ready status, or lacking its
-/// needed heading, is refused with the input's `not_ready` code.
-pub fn claimed_planner_text(
-    text: &str,
+/// Takes the planner claim of `address` through the record: `discussion:<id>` for a settled discussion, and
+/// `discussion:<row id>` for a backlog row (the door cites an item by the claimed artifact's own id). The item must
+/// be in the input's ready status unless a claim already names it: this machine and planner name hold it (`Ours`);
+/// another machine or planner is refused with the door's text. The claim ref is taken before any fact is recorded,
+/// so a refusal leaves nothing behind.
+pub fn claim_planner_on_record(
+    record: &dyn ArtifactRecord,
+    address: &str,
     planner: &str,
     machine: &str,
     input: &PlannerInput,
-) -> Result<String, String> {
-    let (front, body) = split_frontmatter(text).ok_or(input.frontmatter_missing)?;
-    let mut doc = parse(front.as_bytes(), Profile::Tool, input.file).map_err(|e| e.to_string())?;
-    let Value::Map(entries) = doc.value() else {
-        return Err(input.frontmatter_missing.to_owned());
+) -> Result<PlannerClaim, String> {
+    let artifacts = record.artifacts()?;
+    let facts = artifacts.get(address).cloned().unwrap_or_default();
+    if let Some(host) = &facts.host {
+        let held = facts.holder.clone().unwrap_or_default();
+        return Ok(if host != machine {
+            PlannerClaim::Refused(format!("held-other-machine:{host}"))
+        } else if held == planner {
+            PlannerClaim::Ours
+        } else {
+            PlannerClaim::Refused(format!("held-claimed:{held}"))
+        });
+    }
+    let status = if input.kind == "discussion" {
+        facts.status
+    } else {
+        record.item_status(address.strip_prefix("discussion:").unwrap_or(address))?
     };
-    let heading_ok = input
-        .needs_heading
-        .is_none_or(|h| body_has_heading(body, h));
-    if scalar_of(entries, "status").as_deref() != Some(input.ready_status) || !heading_ok {
+    if status.as_deref() != Some(input.ready_status) {
         return Err(input.not_ready.to_owned());
     }
-    for (key, value) in [("planner", planner), ("host", machine)] {
-        doc.set(
-            &[Segment::Key(key.to_owned())],
-            Value::Str(value.to_owned()),
-            CommentLoss::Refuse,
-        )
-        .map_err(|e| e.to_string())?;
+    match record.claim(address, planner, None) {
+        Ok(()) => Ok(PlannerClaim::Claim),
+        Err(text) if text.starts_with("held-") => Ok(PlannerClaim::Refused(text)),
+        Err(other) => Err(other),
     }
-    let start = text.find('\n').ok_or(input.frontmatter_missing)? + 1;
-    let edited = String::from_utf8(doc.to_bytes()).map_err(|e| e.to_string())?;
-    Ok(format!(
-        "{}{}{}",
-        &text[..start],
-        edited,
-        &text[start + front.len()..]
-    ))
 }
 
 /// Widens a plan's footprint by one or more paths for a numbered acceptance criterion.

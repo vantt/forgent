@@ -388,6 +388,19 @@ fn with_door(
     serve(&door).map_err(refuse)
 }
 
+/// Every artifact fact (plan, phase, discussion: status and claim) of the view, keyed by address, in one fold of the
+/// stream. The supervision's readers of plan and discussion status take it through the door's view, never from a
+/// file's frontmatter.
+pub fn read_artifacts(
+    root: &Path,
+    payload_root: fn() -> Result<PathBuf, String>,
+    caller: &AddCaller,
+) -> Result<Value, AddRefusal> {
+    with_door(root, payload_root, caller, false, None, |door| {
+        Ok(serde_json::to_value(&door.view()?.artifacts).unwrap_or(Value::Null))
+    })
+}
+
 /// The id a rendered item file names in its frontmatter.
 fn id_of_file(text: &str) -> Option<String> {
     let body = text.strip_prefix("---\n")?;

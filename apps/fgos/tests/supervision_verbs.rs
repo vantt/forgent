@@ -653,6 +653,8 @@ fn wake_with_no_live_supervisor_and_an_unhandled_event_starts_one_through_sessio
         "  defaultAction: none\n  actions:\n    discussion-settled: wake-supervisor\n",
     );
     let scene = Scene::new("wake", &config);
+    seed_ready_plan(&scene);
+    let origin_tip = git(&scene.root.join("remote.git"), &["rev-parse", "main"]);
     // Admission runs even without an event; only the supervisor has nothing to wake for.
     let idle = scene.data(&["supervisor", "wake", "--json"]);
     assert_eq!(idle["outcome"], "nothing-unhandled", "{idle}");
@@ -665,14 +667,17 @@ fn wake_with_no_live_supervisor_and_an_unhandled_event_starts_one_through_sessio
         "--json"
     ]);
     assert_eq!(scene.payload_calls(), vec![lead.clone()]);
-    let admitted = git(
-        &scene.root.join("remote.git"),
-        &["show", &format!("main:plans/{PLAN}/plan.md")],
-    );
-    assert!(admitted.contains("status: running\n"), "{admitted}");
-    assert!(
-        admitted.contains("lead: head:lead-demo-260101-0000-demo\n"),
+    // Admission records `running` and the claim on the record; it writes no `plan.md` and makes no commit.
+    let admitted = scene.data(&["backlog", "show", &format!("plan:{PLAN}"), "--json"]);
+    assert_eq!(admitted["status"], "running", "{admitted}");
+    assert_eq!(
+        admitted["claim"]["holder"], "head:lead-demo-260101-0000-demo",
         "{admitted}"
+    );
+    assert_eq!(
+        git(&scene.root.join("remote.git"), &["rev-parse", "main"]),
+        origin_tip,
+        "admission publishes nothing to origin"
     );
 
     // A tick that leaves a judgement event unhandled starts the supervisor, not another lead.
@@ -690,6 +695,18 @@ fn wake_with_no_live_supervisor_and_an_unhandled_event_starts_one_through_sessio
     let woke = scene.data(&["supervisor", "wake", "--json"]);
     assert_eq!(woke["outcome"], "started", "{woke}");
     assert_eq!(scene.payload_calls(), vec![lead, start.clone(), start]);
+}
+
+/// Puts `PLAN` in this clone's record as `ready`. A plan's status is a fact of the record: whatever its `plan.md` says,
+/// admission reads the record, so a fixture that wants an admissible plan writes it there.
+fn seed_ready_plan(scene: &Scene) {
+    scene.data(&[
+        "backlog",
+        "set",
+        &format!("plan:{PLAN}"),
+        "--status",
+        "ready",
+    ]);
 }
 
 /// The `fgos.supervisor.error` values this clone's wake spans recorded (an admission refusal is one of them).
@@ -712,139 +729,12 @@ fn wake_errors(scene: &Scene) -> Vec<String> {
         .collect()
 }
 
-/// Two machines, each with its own state root, machine id and clone of one bare remote.
-fn two_machines() -> (Scene, Scene, String, String) {
-    let winner = Scene::new("claim-winner", WATCHER_CONFIG);
-    let loser = Scene::clone_of(&winner, "claim-loser", WATCHER_CONFIG);
-    let machine = |scene: &Scene| {
-        fs::read_to_string(scene.root.join("state/machine-id"))
-            .unwrap()
-            .trim()
-            .to_owned()
-    };
-    let (won, lost) = (machine(&winner), machine(&loser));
-    assert_ne!(won, lost, "the two clones are two machines");
-    let git_id = |scene: &Scene| git(&scene.project(), &["config", "fgos.machineid"]);
-    assert_ne!(
-        git_id(&winner),
-        git_id(&loser),
-        "the two clones are two git machines"
-    );
-    (winner, loser, won, lost)
-}
-
-fn claim_count(remote: &Path) -> usize {
-    let plan_path = format!("plans/{PLAN}/plan.md");
-    git(remote, &["log", "--format=%H", "main", "--", &plan_path])
-        .lines()
-        .count()
-}
-
-#[test]
-fn a_ready_plan_with_a_parked_phase_is_admitted_and_never_refused_as_stale() {
-    if fgos_identity::confined_by_os() == Some(true) {
-        eprintln!("skip: a_ready_plan_with_a_parked_phase_is_admitted_and_never_refused_as_stale: running under the fgOS gate");
-        return;
-    }
-    let scene = Scene::new("parked-admit", WATCHER_CONFIG);
-    let project = scene.project();
-    let plan_path = project.join(format!("plans/{PLAN}/plan.md"));
-    let mut text = fs::read_to_string(&plan_path).unwrap();
-    text.push_str("| 2 | [two](phase-02.md) | 1 | `src/**` | 2 | parked |\n");
-    fs::write(&plan_path, text).unwrap();
-    fs::write(
-        project.join(format!("plans/{PLAN}/phase-02.md")),
-        "# Phase 2\n\nParked: waits on the owner; lifts: q-abc123\n",
-    )
-    .unwrap();
-    git(&project, &["add", "-f", "."]);
-    git(&project, &["commit", "-q", "-m", "park a phase"]);
-    git(&project, &["push", "-q", "origin", "main"]);
-
-    // The parked phase's park line is attached to the plan the wake reads; the publish compares the same bare view.
-    scene.data(&["supervisor", "wake", "--json"]);
-    let admitted = git(
-        &scene.root.join("remote.git"),
-        &["show", &format!("main:plans/{PLAN}/plan.md")],
-    );
-    assert!(admitted.contains("status: running\n"), "{admitted}");
-    assert!(
-        !wake_errors(&scene)
-            .iter()
-            .any(|e| e.contains("admission-plan-stale")),
-        "a parked phase alone never makes the plan look changed: {:?}",
-        wake_errors(&scene)
-    );
-    // The edit-between-read-and-publish refusal keeps its owning proof in the stale-trunk test below.
-}
-
-#[test]
-fn a_clone_with_a_stale_trunk_refuses_the_plan_the_winner_already_claimed() {
-    if fgos_identity::confined_by_os() == Some(true) {
-        eprintln!("skip: a_clone_with_a_stale_trunk_refuses_the_plan_the_winner_already_claimed: running under the fgOS gate");
-        return;
-    }
-    let (winner, loser, won, lost) = two_machines();
-    let before = claim_count(&winner.root.join("remote.git"));
-    winner.data(&["supervisor", "wake", "--json"]);
-    // The loser's trunk is stale: it still reads the plan as ready when it wakes.
-    loser.data(&["supervisor", "wake", "--json"]);
-    let errors = wake_errors(&loser);
-    assert!(
-        errors.iter().any(
-            |e| e.starts_with("publish-failed:admission-plan-stale item=plans/")
-                && e.ends_with("rule=admission-plan-stale")
-        ),
-        "{errors:?}"
-    );
-    assert_loser_converged(&winner, &loser, &won, &lost, before);
-}
-
-#[test]
-fn a_clone_whose_push_loses_the_race_undoes_its_claim_and_reads_the_winners_host() {
-    if fgos_identity::confined_by_os() == Some(true) {
-        eprintln!("skip: a_clone_whose_push_loses_the_race_undoes_its_claim_and_reads_the_winners_host: running under the fgOS gate");
-        return;
-    }
-    let (winner, loser, won, lost) = two_machines();
-    let before = claim_count(&winner.root.join("remote.git"));
-    // Between the loser's catch-up and its push the winner's whole wake runs and claims the plan on origin.
-    let quote = |s: &std::ffi::OsStr| format!("'{}'", s.to_string_lossy().replace('\'', r"'\''"));
-    let wake = winner.command(&["supervisor", "wake", "--json"]);
-    let envs: Vec<String> = wake
-        .get_envs()
-        .filter_map(|(k, v)| v.map(|v| format!("{}={}", quote(k), quote(v))))
-        .collect();
-    let args: Vec<String> = wake.get_args().map(quote).collect();
-    let script = format!(
-        "#!/bin/sh\ncd {} || exit 0\nenv -i {} {} {} >/dev/null 2>&1\nexit 0\n",
-        quote(wake.get_current_dir().unwrap().as_os_str()),
-        envs.join(" "),
-        quote(wake.get_program()),
-        args.join(" ")
-    );
-    // The land door runs the project's gates after its catch-up and before its push; the loser's gate is that step.
-    let gate = loser.root.join("race-gate.sh");
-    fs::write(&gate, script).unwrap();
-    fs::set_permissions(&gate, fs::Permissions::from_mode(0o755)).unwrap();
-    fs::write(
-        loser.project().join(".fgos/config.yaml"),
-        WATCHER_CONFIG.replace("run: \"true\"", &format!("run: \"{}\"", gate.display())),
-    )
-    .unwrap();
-
-    loser.data(&["supervisor", "wake", "--json"]);
-    let errors = wake_errors(&loser);
-    // Its catch-up found nothing new, so the claim was written and the land door refused it over the dirty file.
-    assert!(
-        errors.iter().any(|e| e
-            .starts_with("publish-failed:main-checkout-dirty-overlap item=plans/")
-            && e.ends_with("rule=main-checkout-dirty-overlap")),
-        "the loser's publish is refused after its catch-up: {errors:?}"
-    );
-    assert_loser_converged(&winner, &loser, &won, &lost, before);
-}
-
+// The admission tests that asserted a `plan.md` commit on origin are retired with that commit: admission claims
+// and sets `running` through the record, and writes no file. Their behaviours are owned as follows. The
+// stale-trunk and lost-push races ended with the push; the one claim winner is owned by phase 8's
+// `two_machine_claims_end_with_one_holder` (door side) and a stale `ready` by
+// `admission_reads_ready_from_the_record` (crates/supervision wake tests). A parked phase can no longer make a
+// plan look changed, because admission no longer compares the plan file; that behaviour was removed.
 #[test]
 fn a_missing_or_invalid_machine_id_refuses_admission_without_a_lead_or_a_commit() {
     if fgos_identity::confined_by_os() == Some(true) {
@@ -852,6 +742,7 @@ fn a_missing_or_invalid_machine_id_refuses_admission_without_a_lead_or_a_commit(
         return;
     }
     let scene = Scene::new("no-machine-id", WATCHER_CONFIG);
+    seed_ready_plan(&scene);
     let remote = scene.root.join("remote.git");
     let tip = git(&remote, &["rev-parse", "main"]);
     let local = git(&scene.project(), &["rev-parse", "main"]);
@@ -882,485 +773,135 @@ fn a_missing_or_invalid_machine_id_refuses_admission_without_a_lead_or_a_commit(
     }
 }
 
-/// Origin holds exactly the winner's claim, and the loser's checkout has converged on it: the loser's own bytes
-/// are gone, its trunk equals origin, and the portfolio read on the loser's checkout shows the winner's host.
-fn assert_loser_converged(winner: &Scene, loser: &Scene, won: &str, lost: &str, before: usize) {
-    let remote = winner.root.join("remote.git");
-    let plan_path = format!("plans/{PLAN}/plan.md");
-    let origin_plan = git(&remote, &["show", &format!("main:{plan_path}")]);
-    assert!(origin_plan.contains("status: running\n"), "{origin_plan}");
-    assert!(
-        origin_plan.contains(&format!("host: {won}\n")),
-        "{origin_plan}"
-    );
-    assert!(
-        !origin_plan.contains(lost),
-        "the loser's machine id never reaches origin"
-    );
-    assert_eq!(
-        claim_count(&remote),
-        before + 1,
-        "exactly one claim reaches origin"
-    );
-    let loser_project = loser.project();
-    assert_eq!(
-        fs::read_to_string(loser_project.join(&plan_path))
-            .unwrap()
-            .trim_end(),
-        origin_plan.trim_end(),
-        "the loser's plan.md is origin's bytes"
-    );
-    assert_eq!(
-        git(&loser_project, &["rev-parse", "main"]),
-        git(&remote, &["rev-parse", "main"]),
-        "the loser's local main equals origin"
-    );
-    let view = loser.data(&["supervisor", "plans", "--json"]);
-    assert_eq!(view["plans"][0]["status"], "running", "{view}");
-    let seen = portfolio_host(&fs::read_to_string(loser_project.join(&plan_path)).unwrap());
-    assert_eq!(seen.as_deref(), Some(won));
-}
+// The planner-claim CLI tests that asserted a claim commit on origin, the merge-slot wait budgets and the loser
+// restoring its bytes are retired with the frontmatter write: the claim is a fact of the record plus a claim ref.
+// Owners: `planner_claim_goes_through_the_door` and `a_claim_held_in_the_record_is_ours_for_the_same_planner_and_refused_for_any_other`
+// (portfolio tests) for claimed / ours / held-claimed / held-other-machine, the row's status refusal
+// (`row-not-ready`) by `a_proposed_row_is_claimed_through_the_record_and_any_other_row_status_is_refused_row_not_ready`,
+// and the one winner across two machines by phase 8's `two_machine_claims_end_with_one_holder`. The slot-wait
+// budgets of a claim were removed with the merge-slot wait the claim no longer takes; `--wait-ms` is still parsed
+// and bounds the catch-up read of origin's backlog rows.
 
-/// The `host` the plan text names, read through the portfolio reader.
-fn portfolio_host(text: &str) -> Option<String> {
-    fgos_supervision::portfolio::read_plan(PLAN, text)
+/// Opens a backlog row through the door (`backlog add`) in `scene`, lands the row's pending file in the checkout and
+/// returns the row's id. The claim reads the row's `Done when` heading from the checkout, and `add` parks that file for
+/// the next land instead of committing it.
+fn add_backlog_row(scene: &Scene, title: &str) -> String {
+    let domain = scene.project().join("domains/coding");
+    fs::create_dir_all(&domain).unwrap();
+    fs::copy(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../domains/coding/compiled.json"),
+        domain.join("compiled.json"),
+    )
+    .unwrap();
+    let row = serde_json::json!({
+        "title": title,
+        "why": "A planner needs a proposed row to claim.",
+        "doneWhen": "The planner claim is taken through the record.",
+        "notes": "none",
+        "area": "supervision",
+        "priority": "P2",
+    });
+    let mut child = scene
+        .command(&["backlog", "add", "--input", "-", "--json"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
         .unwrap()
-        .host
-}
-
-const CLAIM_DIR: &str = "ds-bbbbbbbbbb-claim";
-
-/// Puts a settled discussion with frontmatter on origin from the winner's clone (the seed discussion carries only
-/// the marker). Returns its path.
-fn settle_claimable_discussion(winner: &Scene) -> String {
-    let path = format!("plans/discussions/{CLAIM_DIR}/DISCUSSION.md");
-    let project = winner.project();
-    fs::create_dir_all(project.join(format!("plans/discussions/{CLAIM_DIR}"))).unwrap();
-    fs::write(
-        project.join(&path),
-        "---\nid: ds-bbbbbbbbbb\ntitle: claim\nstatus: settled\nsource:\n  - p-aaaaaaaaaa\ncreated: 2026-11-28\n---\n\ndiscussion: settled\n\n# Claim\n",
-    )
-    .unwrap();
-    git(&project, &["add", &path]);
-    git(&project, &["commit", "-q", "-m", "settle claim discussion"]);
-    git(&project, &["push", "-q", "origin", "main"]);
-    path
-}
-
-fn claim_args(planner: &str) -> [&str; 7] {
-    [
-        "internal",
-        "claim-planner",
-        "--discussion",
-        CLAIM_DIR,
-        "--planner",
-        planner,
-        "--json",
-    ]
-}
-
-/// What `internal claim-planner` printed, and whether it exited zero.
-fn claim_answer(scene: &Scene, planner: &str) -> (bool, Value) {
-    claim_answer_within(scene, planner, None)
-}
-
-/// As `claim_answer`, with the per-step merge-slot wait budget passed as `--wait-ms` (none: the door's own ceiling).
-fn claim_answer_within(scene: &Scene, planner: &str, wait_ms: Option<u64>) -> (bool, Value) {
-    let budget = wait_ms.map(|ms| ms.to_string());
-    let mut argv: Vec<&str> = claim_args(planner).to_vec();
-    if let Some(ms) = budget.as_deref() {
-        argv.extend(["--wait-ms", ms]);
-    }
-    let out = scene.run(&argv);
-    let line = String::from_utf8_lossy(&out.stdout);
-    let value = serde_json::from_str(line.trim()).unwrap_or_else(|e| panic!("{e}: {}", text(&out)));
-    (out.status.success(), value)
-}
-
-fn claim_commits(remote: &Path, path: &str) -> usize {
-    git(remote, &["log", "--format=%H", "main", "--", path])
-        .lines()
-        .count()
-}
-
-/// Makes `scene`'s land gate run `claim` (a command built by a scene) inside the land's own publish step.
-fn install_claim_gate(scene: &Scene, claim: &Command) {
-    let quote = |s: &std::ffi::OsStr| format!("'{}'", s.to_string_lossy().replace('\'', r"'\''"));
-    let envs: Vec<String> = claim
-        .get_envs()
-        .filter_map(|(k, v)| v.map(|v| format!("{}={}", quote(k), quote(v))))
-        .collect();
-    let args: Vec<String> = claim.get_args().map(quote).collect();
-    let script = format!(
-        "#!/bin/sh\ncd {} || exit 0\nenv -i {} {} {} >/dev/null 2>&1\nexit 0\n",
-        quote(claim.get_current_dir().unwrap().as_os_str()),
-        envs.join(" "),
-        quote(claim.get_program()),
-        args.join(" ")
-    );
-    let gate = scene.root.join("claim-race-gate.sh");
-    fs::write(&gate, script).unwrap();
-    fs::set_permissions(&gate, fs::Permissions::from_mode(0o755)).unwrap();
-    fs::write(
-        scene.project().join(".fgos/config.yaml"),
-        WATCHER_CONFIG.replace("run: \"true\"", &format!("run: \"{}\"", gate.display())),
-    )
-    .unwrap();
-}
-
-/// Starts a land whose gate runs 12 s (its first run only: a later land's gate, a claim's own, passes at once), and returns once the gate has started. A `--paths` land holds the
-/// merge slot through that gate; a branch land gates outside it.
-fn start_slow_gate_land(scene: &Scene, args: &[&str]) -> std::process::Child {
-    let project = scene.project();
-    let started = scene.root.join("gate-started");
-    if args.contains(&"--paths") {
-        fs::write(project.join("note.txt"), "note\n").unwrap();
+        .write_all(row.to_string().as_bytes())
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success(), "backlog add: {}", text(&out));
+    let answer: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let data = if answer["data"].is_object() {
+        &answer["data"]
     } else {
-        git(&project, &["checkout", "-q", "-b", "topic"]);
-        fs::write(project.join("src.txt"), "topic\n").unwrap();
-        git(&project, &["add", "src.txt"]);
-        git(&project, &["commit", "-q", "-m", "topic"]);
-        git(&project, &["checkout", "-q", "main"]);
-    }
-    fs::write(
-        project.join(".fgos/config.yaml"),
-        WATCHER_CONFIG.replace(
-            "run: \"true\"",
-            &format!(
-                "run: \"if [ -e {0} ]; then exit 0; fi; touch {0}; sleep 12\"",
-                started.display()
-            ),
-        ),
-    )
-    .unwrap();
-    let holder = scene
-        .command(args)
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .unwrap();
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
-    while !started.exists() {
-        assert!(
-            std::time::Instant::now() < deadline,
-            "the gate never started"
-        );
-        std::thread::sleep(std::time::Duration::from_millis(50));
-    }
-    holder
+        &answer
+    };
+    let id = data["id"].as_str().unwrap().to_owned();
+    // The row file rides the next land (D2). This helper is that land: the claim reads the row's own file.
+    let path = data["path"].as_str().expect("add answers the row's path");
+    let file = fgos_supervision::pending::PendingFileStore::under(&scene.project())
+        .find(path)
+        .unwrap()
+        .unwrap_or_else(|| panic!("{path} is pending after add"));
+    let landed = scene.project().join(path);
+    fs::create_dir_all(landed.parent().unwrap()).unwrap();
+    fs::write(&landed, &file.bytes).unwrap();
+    git(&scene.project(), &["add", "-f", path]);
+    git(
+        &scene.project(),
+        &["commit", "-q", "-m", &format!("row: {id}")],
+    );
+    id
 }
 
-#[test]
-fn a_claim_made_while_a_branch_land_runs_its_slow_gate_is_not_refused_and_commits_within_its_budget(
-) {
-    if fgos_identity::confined_by_os() == Some(true) {
-        eprintln!("skip: a_claim_made_while_a_branch_land_runs_its_slow_gate_is_not_refused_and_commits_within_its_budget: running under the fgOS gate");
-        return;
-    }
-    let scene = Scene::new("claim-beside-branch-land", WATCHER_CONFIG);
-    let path = settle_claimable_discussion(&scene);
-    let mut holder = start_slow_gate_land(&scene, &["land", "topic", "--json"]);
-    let started = std::time::Instant::now();
-    let (ok, answer) = claim_answer(&scene, "head:planner-a");
-    let waited = started.elapsed();
-    assert!(ok, "{answer}");
-    assert_eq!(
-        answer["claim"], "claimed",
-        "the branch land's gate holds no slot"
-    );
-    assert!(
-        waited < std::time::Duration::from_secs(10),
-        "the claim did not wait for the 12 s gate: {waited:?}"
-    );
-    let remote = scene.root.join("remote.git");
-    let origin = git(&remote, &["show", &format!("main:{path}")]);
-    assert!(origin.contains("planner: head:planner-a\n"), "{origin}");
-    let _ = holder.wait();
-}
-
-#[test]
-fn a_claim_that_finds_the_merge_slot_held_past_its_budget_is_refused_with_the_bytes_untouched_and_main_clean(
-) {
-    if fgos_identity::confined_by_os() == Some(true) {
-        eprintln!("skip: a_claim_that_finds_the_merge_slot_held_past_its_budget_is_refused_with_the_bytes_untouched_and_main_clean: running under the fgOS gate");
-        return;
-    }
-    let scene = Scene::new("claim-budget", WATCHER_CONFIG);
-    let path = settle_claimable_discussion(&scene);
-    let remote = scene.root.join("remote.git");
-    let settled_at = claim_commits(&remote, &path);
-    // A paths land holds the merge slot through a slow gate; the claim must give up inside its wait budget
-    // instead of waiting on the slot until the request that runs it is killed.
-    let project = scene.project();
-    let mut holder = start_slow_gate_land(
-        &scene,
-        &[
-            "land",
-            "--paths",
-            "note.txt",
-            "--message",
-            "docs: note",
-            "--json",
-        ],
-    );
-    let started = std::time::Instant::now();
-    let (ok, answer) = claim_answer_within(&scene, "head:planner-a", Some(2_000));
-    let waited = started.elapsed();
-    assert!(!ok, "{answer}");
-    assert!(
-        answer["code"].as_str().is_some_and(|c| c.contains("busy")),
-        "the over-budget claim is refused as busy: {answer}"
-    );
-    assert!(
-        waited < std::time::Duration::from_secs(10),
-        "the claim ended inside its wait budget, not the holder's: {waited:?}"
-    );
-    // The holder's own uncommitted `note.txt` is the only change: the claim left nothing in the checkout.
-    assert_eq!(
-        git(&project, &["status", "--porcelain"]).trim(),
-        "?? note.txt"
-    );
-    let original = git(&remote, &["show", &format!("main:{path}")]);
-    assert!(!original.contains("planner:"), "{original}");
-    assert_eq!(
-        fs::read_to_string(project.join(&path)).unwrap().trim_end(),
-        original.trim_end(),
-        "the checkout holds the bytes it started with"
-    );
-    assert_eq!(claim_commits(&remote, &path), settled_at, "no claim commit");
-    let _ = holder.wait();
-}
-
-#[test]
-fn a_claim_that_finds_the_merge_slot_held_waits_for_it_within_its_budget_and_publishes_the_claim() {
-    if fgos_identity::confined_by_os() == Some(true) {
-        eprintln!("skip: a_claim_that_finds_the_merge_slot_held_waits_for_it_within_its_budget_and_publishes_the_claim: running under the fgOS gate");
-        return;
-    }
-    let scene = Scene::new("claim-wait", WATCHER_CONFIG);
-    let path = settle_claimable_discussion(&scene);
-    let remote = scene.root.join("remote.git");
-    let project = scene.project();
-    git(&project, &["checkout", "-q", "-b", "topic"]);
-    fs::write(project.join("src.txt"), "topic\n").unwrap();
-    git(&project, &["add", "src.txt"]);
-    git(&project, &["commit", "-q", "-m", "topic"]);
-    git(&project, &["checkout", "-q", "main"]);
-    fs::write(
-        project.join(".fgos/config.yaml"),
-        WATCHER_CONFIG.replace("run: \"true\"", "run: \"sleep 6\""),
-    )
-    .unwrap();
-    let mut holder = scene
-        .command(&["land", "topic", "--json"])
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .unwrap();
-    std::thread::sleep(std::time::Duration::from_secs(2));
-    // The slot frees well inside the budget: the claim waits for it and then publishes.
-    let (ok, answer) = claim_answer_within(&scene, "head:planner-a", Some(60_000));
-    assert!(ok, "{answer}");
-    assert_eq!(answer["claim"], "claimed");
-    let origin = git(&remote, &["show", &format!("main:{path}")]);
-    assert!(origin.contains("planner: head:planner-a\n"), "{origin}");
-    let _ = holder.wait();
-}
-
-#[test]
-fn a_planner_claim_reaches_origin_once_and_a_second_machine_or_planner_is_refused_without_a_commit()
-{
-    let (winner, loser, won, _lost) = two_machines();
-    let path = settle_claimable_discussion(&winner);
-    let remote = winner.root.join("remote.git");
-    let settled_at = claim_commits(&remote, &path);
-
-    let (ok, answer) = claim_answer(&winner, "head:planner-a");
-    assert!(ok, "{answer}");
-    assert_eq!(answer["claim"], "claimed");
-    let origin = git(&remote, &["show", &format!("main:{path}")]);
-    assert!(origin.contains("planner: head:planner-a\n"), "{origin}");
-    assert!(origin.contains(&format!("host: {won}\n")), "{origin}");
-    assert!(origin.contains("status: settled\n"), "{origin}");
-    assert!(
-        origin.contains("\ndiscussion: settled\n\n# Claim"),
-        "{origin}"
-    );
-    assert_eq!(claim_commits(&remote, &path), settled_at + 1);
-    let tip = git(&remote, &["rev-parse", "main"]);
-
-    // A restart or a rotation successor of the same planner on the same machine commits nothing.
-    let (ok, answer) = claim_answer(&winner, "head:planner-a");
-    assert!(ok, "{answer}");
-    assert_eq!(answer["claim"], "ours");
-    assert_eq!(
-        git(&remote, &["rev-parse", "main"]),
-        tip,
-        "no second commit"
-    );
-
-    // Another planner name on the same machine is raised, never taken over.
-    let (ok, answer) = claim_answer(&winner, "head:planner-b");
-    assert!(!ok);
-    assert_eq!(answer["code"], "held-claimed:head:planner-a");
-
-    // Another machine reads the winner's host and refuses.
-    let (ok, answer) = claim_answer(&loser, "head:planner-a");
-    assert!(!ok);
-    assert_eq!(answer["code"], format!("held-other-machine:{won}"));
-    assert_eq!(
-        git(&remote, &["rev-parse", "main"]),
-        tip,
-        "nothing new on origin"
-    );
-    assert!(git(&loser.project(), &["status", "--porcelain"]).is_empty());
-    assert_eq!(
-        fs::read_to_string(loser.project().join(&path))
-            .unwrap()
-            .trim_end(),
-        origin.trim_end()
-    );
-}
-
-const CLAIM_ROW: &str = "p-bbbbbbbbbb";
-
-/// Puts a backlog row with the given status on origin from the winner's clone. Returns its path.
-fn put_row(winner: &Scene, status: &str) -> String {
-    let path = format!("plans/backlog/{CLAIM_ROW}-claim.md");
-    let project = winner.project();
-    fs::create_dir_all(project.join("plans/backlog")).unwrap();
-    fs::write(
-        project.join(&path),
-        format!("---\nid: {CLAIM_ROW}\ntitle: claim\nstatus: {status}\npriority: P2\narea: unplaced\ncreated: 2026-12-06\n---\n\n# Claim\n\n## Why\n\nbecause\n\n# Done when\n\n- ok\n\n## Notes\n\nnone\n"),
-    )
-    .unwrap();
-    // Landing a row regenerates the backlog index over the whole portfolio, and the seed discussion carries only
-    // the marker: give it the frontmatter the portfolio check requires.
-    let seed = "plans/discussions/ds-aaaaaaaaaa-demo/DISCUSSION.md";
-    fs::write(
-        project.join(seed),
-        format!("---\nid: ds-aaaaaaaaaa\ntitle: demo\nstatus: settled\nsource:\n  - {CLAIM_ROW}\ncreated: 2026-11-28\n---\n\ndiscussion: settled\n\n# Demo\n"),
-    )
-    .unwrap();
-    git(&project, &["add", &path, seed]);
-    git(&project, &["commit", "-q", "-m", "put row"]);
-    git(&project, &["push", "-q", "origin", "main"]);
-    path
-}
-
-fn row_answer(scene: &Scene, row: &str, planner: &str) -> (bool, Value) {
+/// What `fgos internal claim-planner --row <id>` answered: its exit success and its one JSON line.
+fn claim_row(scene: &Scene, id: &str) -> (bool, Value) {
     let out = scene.run(&[
         "internal",
         "claim-planner",
         "--row",
-        row,
+        id,
         "--planner",
-        planner,
+        "head:planner-demo",
         "--json",
     ]);
-    let line = String::from_utf8_lossy(&out.stdout);
-    let value = serde_json::from_str(line.trim()).unwrap_or_else(|e| panic!("{e}: {}", text(&out)));
-    (out.status.success(), value)
+    let line: Value = serde_json::from_slice(&out.stdout)
+        .unwrap_or_else(|e| panic!("claim-planner {id}: {e}: {}", text(&out)));
+    (out.status.success(), line)
 }
 
 #[test]
-fn a_planner_claim_by_row_id_writes_a_proposed_row_and_refuses_unknown_or_malformed_ids() {
-    let (winner, loser, won, _lost) = two_machines();
-    let path = put_row(&winner, "proposed");
-    let remote = winner.root.join("remote.git");
+fn claim_planner_takes_a_proposed_row_through_the_record_and_refuses_every_other_input_by_its_code()
+{
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: claim_planner_takes_a_proposed_row_through_the_record_and_refuses_every_other_input_by_its_code: running under the fgOS gate");
+        return;
+    }
+    let scene = Scene::new("claim-row", WATCHER_CONFIG);
+    let refused = |id: &str, code: &str| {
+        let (ok, line) = claim_row(&scene, id);
+        assert!(!ok, "{id}: {line}");
+        assert_eq!(line["code"], code, "{id}: {line}");
+    };
+    refused("p-aaaaaaaaaa", "row-not-found");
+    refused("not-a-row-id", "claim-usage");
 
-    let (ok, answer) = row_answer(&winner, CLAIM_ROW, "head:planner-a");
-    assert!(ok, "{answer}");
-    assert_eq!(answer["claim"], "claimed");
-    let origin = git(&remote, &["show", &format!("main:{path}")]);
-    assert!(origin.contains("planner: head:planner-a\n"), "{origin}");
-    assert!(origin.contains(&format!("host: {won}\n")), "{origin}");
-    assert!(origin.contains("status: proposed\n"), "{origin}");
+    // A row without its `Done when` heading is not ready, whatever its status.
+    let headless = add_backlog_row(&scene, "Headless row");
+    let file = fs::read_dir(scene.project().join("plans/backlog"))
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .find(|p| {
+            p.file_name()
+                .unwrap()
+                .to_string_lossy()
+                .starts_with(&format!("{headless}-"))
+        })
+        .expect("the row file is in the checkout");
+    let body = fs::read_to_string(&file).unwrap();
+    fs::write(&file, body.replace("Done when", "Finished when")).unwrap();
+    refused(&headless, "row-not-ready");
 
-    let (ok, answer) = row_answer(&winner, CLAIM_ROW, "head:planner-a");
-    assert!(ok && answer["claim"] == "ours", "{answer}");
-    let (ok, answer) = row_answer(&loser, CLAIM_ROW, "head:planner-a");
-    assert!(!ok);
-    assert_eq!(answer["code"], format!("held-other-machine:{won}"));
+    // A proposed row with the heading is claimed, and a second claim by the same planner is ours.
+    let proposed = add_backlog_row(&scene, "Proposed row");
+    let (ok, line) = claim_row(&scene, &proposed);
+    assert!(ok, "{line}");
+    assert_eq!(line["claim"], "claimed", "{line}");
+    let (ok, line) = claim_row(&scene, &proposed);
+    assert!(ok, "{line}");
+    assert_eq!(line["claim"], "ours", "{line}");
 
-    let (ok, answer) = row_answer(&winner, "p-cccccccccc", "head:planner-a");
-    assert!(!ok);
-    assert_eq!(answer["code"], "row-not-found");
-    let (ok, answer) = row_answer(&winner, "not-a-row", "head:planner-a");
-    assert!(!ok);
-    assert_eq!(answer["code"], "claim-usage");
-
-    let out = winner.run(&[
-        "internal",
-        "claim-planner",
-        "--discussion",
-        "ds-aaaaaaaaaa-demo",
-        "--row",
-        CLAIM_ROW,
-        "--planner",
-        "head:planner-a",
-        "--json",
-    ]);
-    assert!(!out.status.success());
-    assert!(text(&out).contains("claim-usage"), "{}", text(&out));
-
-    let twin = format!("plans/backlog/{CLAIM_ROW}-twin.md");
-    let project = winner.project();
-    fs::copy(project.join(&path), project.join(&twin)).unwrap();
-    git(&project, &["add", &twin]);
-    git(&project, &["commit", "-q", "-m", "twin row"]);
-    git(&project, &["push", "-q", "origin", "main"]);
-    let (ok, answer) = row_answer(&winner, CLAIM_ROW, "head:planner-a");
-    assert!(!ok);
-    assert_eq!(answer["code"], "claim-usage", "{answer}");
-}
-
-#[test]
-fn a_row_that_is_not_proposed_is_refused_row_not_ready_over_the_cli() {
-    let (winner, _loser, _won, _lost) = two_machines();
-    put_row(&winner, "in-flight");
-    let (ok, answer) = row_answer(&winner, CLAIM_ROW, "head:planner-a");
-    assert!(!ok);
-    assert_eq!(answer["code"], "row-not-ready", "{answer}");
-}
-
-#[test]
-fn two_clones_claiming_one_discussion_end_with_one_claim_and_the_loser_restores_its_bytes() {
-    let (winner, loser, won, lost) = two_machines();
-    let path = settle_claimable_discussion(&winner);
-    let remote = winner.root.join("remote.git");
-    let settled_at = claim_commits(&remote, &path);
-    // Between the loser's catch-up and its push the winner's whole claim runs and reaches origin.
-    install_claim_gate(&loser, &winner.command(&claim_args("head:planner-a")));
-
-    let (ok, answer) = claim_answer(&loser, "head:planner-b");
-    assert!(!ok, "{answer}");
-    assert_eq!(answer["code"], format!("held-other-machine:{won}"));
-    let origin = git(&remote, &["show", &format!("main:{path}")]);
-    assert!(origin.contains("planner: head:planner-a\n"), "{origin}");
-    assert!(origin.contains(&format!("host: {won}\n")), "{origin}");
-    assert!(
-        !origin.contains(&lost),
-        "the loser's machine id never reaches origin"
-    );
-    assert_eq!(
-        claim_commits(&remote, &path),
-        settled_at + 1,
-        "one claim on origin"
-    );
-    let loser_project = loser.project();
-    assert_eq!(
-        fs::read_to_string(loser_project.join(&path))
-            .unwrap()
-            .trim_end(),
-        origin.trim_end(),
-        "the loser's file is origin's bytes"
-    );
-    assert_eq!(
-        git(&loser_project, &["rev-parse", "main"]),
-        git(&remote, &["rev-parse", "main"])
-    );
-    assert!(git(&loser_project, &["status", "--porcelain"]).is_empty());
+    // A row that is no longer proposed is refused. `in-flight` is the row status next to `proposed`; `ready` is a
+    // plan's status and the door refuses it on a row.
+    let moved = add_backlog_row(&scene, "Moved row");
+    scene.data(&["backlog", "set", &moved, "--status", "in-flight", "--json"]);
+    refused(&moved, "row-not-ready");
 }
 
 /// A fake herdr (the run-supervisor crate's stand-in CLI, answering from files) whose one allocated slot `key` reads as
@@ -1569,6 +1110,7 @@ fn plans_lists_the_trunk_portfolio_with_what_the_supervisor_may_start() {
         return;
     }
     let scene = Scene::new("plans", WATCHER_CONFIG);
+    seed_ready_plan(&scene);
     let view = scene.data(&["supervisor", "plans", "--json"]);
     let plans = view["plans"].as_array().unwrap();
     assert_eq!(plans.len(), 1, "{view}");
@@ -1585,21 +1127,25 @@ fn plans_hold_a_ready_plan_of_another_machine_and_show_its_running_one_as_elsewh
         return;
     }
     let scene = Scene::new("plans-other-machine", WATCHER_CONFIG);
-    let project = scene.project();
-    let plan = project.join(format!("plans/{PLAN}/plan.md"));
-    let text = fs::read_to_string(&plan).unwrap();
+    seed_ready_plan(&scene);
+    // The other machine's claim is a fact of this record: the door resolves the writer's identity once, so the one
+    // `claim` runs under that machine's id and the record keeps `host: <that machine>` from then on.
     let other = "fg-other-abc123";
-    fs::write(
-        &plan,
-        text.replace(
-            "status: ready\n",
-            &format!("status: ready\nhost: {other}\n"),
-        ),
-    )
-    .unwrap();
-    git(&project, &["add", "-f", "."]);
-    git(&project, &["commit", "-q", "-m", "pin plan"]);
-    git(&project, &["push", "-q", "origin", "main"]);
+    let id_file = scene.root.join("state/machine-id");
+    let mine = fs::read_to_string(&id_file).unwrap();
+    fs::write(&id_file, format!("{other}\n")).unwrap();
+    let base = git(&scene.root.join("remote.git"), &["rev-parse", "main"]);
+    scene.data(&[
+        "backlog",
+        "claim",
+        &format!("plan:{PLAN}"),
+        "--holder",
+        "lead:S6A",
+        "--claim-base",
+        &base,
+        "--json",
+    ]);
+    fs::write(&id_file, &mine).unwrap();
     let view = scene.data(&["supervisor", "plans", "--json"]);
     assert_eq!(view["plans"][0]["admissible"], false, "{view}");
     scene.data(&["supervisor", "wake", "--json"]);
@@ -1607,15 +1153,14 @@ fn plans_hold_a_ready_plan_of_another_machine_and_show_its_running_one_as_elsewh
         .iter()
         .any(|e| e == &format!("held-other-machine:{other}")));
 
-    let text = fs::read_to_string(&plan).unwrap();
-    fs::write(
-        &plan,
-        text.replace("status: ready\n", "status: running\nlead: lead:S6A\n"),
-    )
-    .unwrap();
-    git(&project, &["add", "-f", "."]);
-    git(&project, &["commit", "-q", "-m", "take plan"]);
-    git(&project, &["push", "-q", "origin", "main"]);
+    // The machine that holds the claim sets the plan running; its `lead` and `host` stay the claim's.
+    scene.data(&[
+        "backlog",
+        "set",
+        &format!("plan:{PLAN}"),
+        "--status",
+        "running",
+    ]);
     let view = scene.data(&["supervisor", "plans", "--json"]);
     assert_eq!(view["plans"][0]["runningElsewhere"], true, "{view}");
     assert_eq!(view["plans"][0]["host"], other, "{view}");
@@ -1724,6 +1269,7 @@ fn one_malformed_plan_is_named_and_does_not_hide_the_other_plans() {
         return;
     }
     let scene = Scene::new("plans-malformed", WATCHER_CONFIG);
+    seed_ready_plan(&scene);
     let project = scene.project();
     fs::create_dir_all(project.join("plans/broken")).unwrap();
     fs::write(
