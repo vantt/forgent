@@ -86,7 +86,10 @@ fn planner_claim_goes_through_the_door() {
     assert_eq!(claimed, Ok(PlannerClaim::Claim));
     assert_eq!(
         *record.claims.borrow(),
-        [("discussion:ds-aaaaaaaaaa".to_owned(), "head:planner-d".to_owned())]
+        [(
+            "discussion:ds-aaaaaaaaaa".to_owned(),
+            "head:planner-d".to_owned()
+        )]
     );
     // The door's refusal text is the answer; it records nothing.
     let mut refused = discussion_record("settled");
@@ -107,7 +110,10 @@ fn planner_claim_goes_through_the_door() {
 #[test]
 fn a_claim_held_in_the_record_is_ours_for_the_same_planner_and_refused_for_any_other() {
     let mut record = discussion_record("settled");
-    let facts = record.artifacts.get_mut("discussion:ds-aaaaaaaaaa").unwrap();
+    let facts = record
+        .artifacts
+        .get_mut("discussion:ds-aaaaaaaaaa")
+        .unwrap();
     facts.holder = Some("head:planner-d".to_owned());
     facts.host = Some("m1".to_owned());
     let claim = |planner: &str, machine: &str| {
@@ -122,7 +128,9 @@ fn a_claim_held_in_the_record_is_ours_for_the_same_planner_and_refused_for_any_o
     assert_eq!(claim("head:planner-d", "m1"), Ok(PlannerClaim::Ours));
     assert_eq!(
         claim("head:planner-x", "m1"),
-        Ok(PlannerClaim::Refused("held-claimed:head:planner-d".to_owned()))
+        Ok(PlannerClaim::Refused(
+            "held-claimed:head:planner-d".to_owned()
+        ))
     );
     assert_eq!(
         claim("head:planner-d", "m2"),
@@ -150,7 +158,8 @@ fn a_claim_of_a_discussion_that_is_not_settled_in_the_record_is_refused() {
 #[test]
 fn a_plan_file_that_says_draft_reads_as_ready_when_the_record_says_ready() {
     let body = "| ID | Title | DependsOn | Footprint | Wave | Status |\n|---|---|---|---|---|---|\n| 1 | a | - | x/ | 1 | todo |\n";
-    let file = format!("---\ntitle: t\nstatus: draft\npriority: P1\ncreated: 2026-11-01\n---\n\n{body}");
+    let file =
+        format!("---\ntitle: t\nstatus: draft\npriority: P1\ncreated: 2026-11-01\n---\n\n{body}");
     let plan = read_plan("p", &file).unwrap();
     let mut facts = BTreeMap::new();
     assert_eq!(plan_on_record(plan.clone(), &facts).status, "draft");
@@ -169,13 +178,22 @@ fn a_plan_file_that_says_draft_reads_as_ready_when_the_record_says_ready() {
 #[test]
 fn a_plan_the_record_does_not_hold_is_never_ready_whatever_its_file_says() {
     let body = "| ID | Title | DependsOn | Footprint | Wave | Status |\n|---|---|---|---|---|---|\n| 1 | a | - | x/ | 1 | todo |\n";
-    let file = format!("---\ntitle: t\nstatus: ready\npriority: P1\ncreated: 2026-11-01\n---\n\n{body}");
+    let file =
+        format!("---\ntitle: t\nstatus: ready\npriority: P1\ncreated: 2026-11-01\n---\n\n{body}");
     let plan = read_plan("p", &file).unwrap();
     assert_eq!(plan.status, "ready");
     let mut facts = BTreeMap::new();
-    assert_eq!(plan_on_record(plan.clone(), &facts).status, "draft", "no entry");
+    assert_eq!(
+        plan_on_record(plan.clone(), &facts).status,
+        "draft",
+        "no entry"
+    );
     facts.insert("plan:p".to_owned(), ArtifactFacts::default());
-    assert_eq!(plan_on_record(plan.clone(), &facts).status, "draft", "an entry without a status");
+    assert_eq!(
+        plan_on_record(plan.clone(), &facts).status,
+        "draft",
+        "an entry without a status"
+    );
     facts.insert(
         "plan:p".to_owned(),
         ArtifactFacts {
@@ -211,10 +229,13 @@ fn a_planner_start_claims_an_unheld_discussion_keeps_its_own_and_never_takes_ano
 const ROW: &str = "---\nid: p-aaaaaaaaaa\ntitle: \"r\"\nstatus: proposed # keep inline\npriority: P2\n---\n\n# Row\n\nIntro.\n\n# Done when\n\n- it works\n";
 
 #[test]
-fn a_proposed_row_is_claimed_through_the_record_and_any_other_row_status_is_refused_row_not_ready() {
+fn a_proposed_row_is_claimed_through_the_record_and_any_other_row_status_is_refused_row_not_ready()
+{
     let claim = |status: &str| {
         let mut record = Record::default();
-        record.rows.insert("p-aaaaaaaaaa".to_owned(), status.to_owned());
+        record
+            .rows
+            .insert("p-aaaaaaaaaa".to_owned(), status.to_owned());
         let answer = claim_planner_on_record(
             &record,
             "discussion:p-aaaaaaaaaa",
@@ -227,7 +248,11 @@ fn a_proposed_row_is_claimed_through_the_record_and_any_other_row_status_is_refu
     };
     assert_eq!(claim("proposed"), (Ok(PlannerClaim::Claim), 1));
     for status in ["in-flight", "done", "parked", "dropped"] {
-        assert_eq!(claim(status), (Err("row-not-ready".to_owned()), 0), "{status}");
+        assert_eq!(
+            claim(status),
+            (Err("row-not-ready".to_owned()), 0),
+            "{status}"
+        );
     }
 }
 

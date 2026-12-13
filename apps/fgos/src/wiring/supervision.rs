@@ -1040,7 +1040,10 @@ impl DoorRecord {
         }
     }
 
-    fn call(&self, call: &super::portfolio::DoorCall) -> Result<Value, super::portfolio::AddRefusal> {
+    fn call(
+        &self,
+        call: &super::portfolio::DoorCall,
+    ) -> Result<Value, super::portfolio::AddRefusal> {
         super::backlog_host::run_call(&self.root, crate::active_payload_root, call, &self.caller)
     }
 

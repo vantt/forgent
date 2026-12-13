@@ -653,8 +653,7 @@ fn wake_with_no_live_supervisor_and_an_unhandled_event_starts_one_through_sessio
         "  defaultAction: none\n  actions:\n    discussion-settled: wake-supervisor\n",
     );
     let scene = Scene::new("wake", &config);
-    // The plan's status is a fact of the record: the fixture's plan is `ready` there, whatever its file says.
-    scene.data(&["backlog", "set", &format!("plan:{PLAN}"), "--status", "ready"]);
+    seed_ready_plan(&scene);
     let origin_tip = git(&scene.root.join("remote.git"), &["rev-parse", "main"]);
     // Admission runs even without an event; only the supervisor has nothing to wake for.
     let idle = scene.data(&["supervisor", "wake", "--json"]);
@@ -698,6 +697,18 @@ fn wake_with_no_live_supervisor_and_an_unhandled_event_starts_one_through_sessio
     assert_eq!(scene.payload_calls(), vec![lead, start.clone(), start]);
 }
 
+/// Puts `PLAN` in this clone's record as `ready`. A plan's status is a fact of the record: whatever its `plan.md` says,
+/// admission reads the record, so a fixture that wants an admissible plan writes it there.
+fn seed_ready_plan(scene: &Scene) {
+    scene.data(&[
+        "backlog",
+        "set",
+        &format!("plan:{PLAN}"),
+        "--status",
+        "ready",
+    ]);
+}
+
 /// The `fgos.supervisor.error` values this clone's wake spans recorded (an admission refusal is one of them).
 fn wake_errors(scene: &Scene) -> Vec<String> {
     let spans = scene.data(&[
@@ -731,6 +742,7 @@ fn a_missing_or_invalid_machine_id_refuses_admission_without_a_lead_or_a_commit(
         return;
     }
     let scene = Scene::new("no-machine-id", WATCHER_CONFIG);
+    seed_ready_plan(&scene);
     let remote = scene.root.join("remote.git");
     let tip = git(&remote, &["rev-parse", "main"]);
     let local = git(&scene.project(), &["rev-parse", "main"]);
@@ -770,7 +782,9 @@ fn a_missing_or_invalid_machine_id_refuses_admission_without_a_lead_or_a_commit(
 // budgets of a claim were removed with the merge-slot wait the claim no longer takes; `--wait-ms` is still parsed
 // and bounds the catch-up read of origin's backlog rows.
 
-/// Opens a backlog row through the door (`backlog add`) in `scene` and returns its id; its file lands in the checkout.
+/// Opens a backlog row through the door (`backlog add`) in `scene`, lands the row's pending file in the checkout and
+/// returns the row's id. The claim reads the row's `Done when` heading from the checkout, and `add` parks that file for
+/// the next land instead of committing it.
 fn add_backlog_row(scene: &Scene, title: &str) -> String {
     let domain = scene.project().join("domains/coding");
     fs::create_dir_all(&domain).unwrap();
@@ -803,8 +817,27 @@ fn add_backlog_row(scene: &Scene, title: &str) -> String {
     let out = child.wait_with_output().unwrap();
     assert!(out.status.success(), "backlog add: {}", text(&out));
     let answer: Value = serde_json::from_slice(&out.stdout).unwrap();
-    let data = if answer["data"].is_object() { &answer["data"] } else { &answer };
-    data["id"].as_str().unwrap().to_owned()
+    let data = if answer["data"].is_object() {
+        &answer["data"]
+    } else {
+        &answer
+    };
+    let id = data["id"].as_str().unwrap().to_owned();
+    // The row file rides the next land (D2). This helper is that land: the claim reads the row's own file.
+    let path = data["path"].as_str().expect("add answers the row's path");
+    let file = fgos_supervision::pending::PendingFileStore::under(&scene.project())
+        .find(path)
+        .unwrap()
+        .unwrap_or_else(|| panic!("{path} is pending after add"));
+    let landed = scene.project().join(path);
+    fs::create_dir_all(landed.parent().unwrap()).unwrap();
+    fs::write(&landed, &file.bytes).unwrap();
+    git(&scene.project(), &["add", "-f", path]);
+    git(
+        &scene.project(),
+        &["commit", "-q", "-m", &format!("row: {id}")],
+    );
+    id
 }
 
 /// What `fgos internal claim-planner --row <id>` answered: its exit success and its one JSON line.
@@ -824,7 +857,8 @@ fn claim_row(scene: &Scene, id: &str) -> (bool, Value) {
 }
 
 #[test]
-fn claim_planner_takes_a_proposed_row_through_the_record_and_refuses_every_other_input_by_its_code() {
+fn claim_planner_takes_a_proposed_row_through_the_record_and_refuses_every_other_input_by_its_code()
+{
     if fgos_identity::confined_by_os() == Some(true) {
         eprintln!("skip: claim_planner_takes_a_proposed_row_through_the_record_and_refuses_every_other_input_by_its_code: running under the fgOS gate");
         return;
@@ -843,7 +877,12 @@ fn claim_planner_takes_a_proposed_row_through_the_record_and_refuses_every_other
     let file = fs::read_dir(scene.project().join("plans/backlog"))
         .unwrap()
         .map(|e| e.unwrap().path())
-        .find(|p| p.file_name().unwrap().to_string_lossy().starts_with(&format!("{headless}-")))
+        .find(|p| {
+            p.file_name()
+                .unwrap()
+                .to_string_lossy()
+                .starts_with(&format!("{headless}-"))
+        })
         .expect("the row file is in the checkout");
     let body = fs::read_to_string(&file).unwrap();
     fs::write(&file, body.replace("Done when", "Finished when")).unwrap();
@@ -858,9 +897,10 @@ fn claim_planner_takes_a_proposed_row_through_the_record_and_refuses_every_other
     assert!(ok, "{line}");
     assert_eq!(line["claim"], "ours", "{line}");
 
-    // A row that is no longer proposed is refused.
+    // A row that is no longer proposed is refused. `in-flight` is the row status next to `proposed`; `ready` is a
+    // plan's status and the door refuses it on a row.
     let moved = add_backlog_row(&scene, "Moved row");
-    scene.data(&["backlog", "set", &moved, "--status", "ready", "--json"]);
+    scene.data(&["backlog", "set", &moved, "--status", "in-flight", "--json"]);
     refused(&moved, "row-not-ready");
 }
 
@@ -1070,6 +1110,7 @@ fn plans_lists_the_trunk_portfolio_with_what_the_supervisor_may_start() {
         return;
     }
     let scene = Scene::new("plans", WATCHER_CONFIG);
+    seed_ready_plan(&scene);
     let view = scene.data(&["supervisor", "plans", "--json"]);
     let plans = view["plans"].as_array().unwrap();
     assert_eq!(plans.len(), 1, "{view}");
@@ -1086,21 +1127,25 @@ fn plans_hold_a_ready_plan_of_another_machine_and_show_its_running_one_as_elsewh
         return;
     }
     let scene = Scene::new("plans-other-machine", WATCHER_CONFIG);
-    let project = scene.project();
-    let plan = project.join(format!("plans/{PLAN}/plan.md"));
-    let text = fs::read_to_string(&plan).unwrap();
+    seed_ready_plan(&scene);
+    // The other machine's claim is a fact of this record: the door resolves the writer's identity once, so the one
+    // `claim` runs under that machine's id and the record keeps `host: <that machine>` from then on.
     let other = "fg-other-abc123";
-    fs::write(
-        &plan,
-        text.replace(
-            "status: ready\n",
-            &format!("status: ready\nhost: {other}\n"),
-        ),
-    )
-    .unwrap();
-    git(&project, &["add", "-f", "."]);
-    git(&project, &["commit", "-q", "-m", "pin plan"]);
-    git(&project, &["push", "-q", "origin", "main"]);
+    let id_file = scene.root.join("state/machine-id");
+    let mine = fs::read_to_string(&id_file).unwrap();
+    fs::write(&id_file, format!("{other}\n")).unwrap();
+    let base = git(&scene.root.join("remote.git"), &["rev-parse", "main"]);
+    scene.data(&[
+        "backlog",
+        "claim",
+        &format!("plan:{PLAN}"),
+        "--holder",
+        "lead:S6A",
+        "--claim-base",
+        &base,
+        "--json",
+    ]);
+    fs::write(&id_file, &mine).unwrap();
     let view = scene.data(&["supervisor", "plans", "--json"]);
     assert_eq!(view["plans"][0]["admissible"], false, "{view}");
     scene.data(&["supervisor", "wake", "--json"]);
@@ -1108,15 +1153,14 @@ fn plans_hold_a_ready_plan_of_another_machine_and_show_its_running_one_as_elsewh
         .iter()
         .any(|e| e == &format!("held-other-machine:{other}")));
 
-    let text = fs::read_to_string(&plan).unwrap();
-    fs::write(
-        &plan,
-        text.replace("status: ready\n", "status: running\nlead: lead:S6A\n"),
-    )
-    .unwrap();
-    git(&project, &["add", "-f", "."]);
-    git(&project, &["commit", "-q", "-m", "take plan"]);
-    git(&project, &["push", "-q", "origin", "main"]);
+    // The machine that holds the claim sets the plan running; its `lead` and `host` stay the claim's.
+    scene.data(&[
+        "backlog",
+        "set",
+        &format!("plan:{PLAN}"),
+        "--status",
+        "running",
+    ]);
     let view = scene.data(&["supervisor", "plans", "--json"]);
     assert_eq!(view["plans"][0]["runningElsewhere"], true, "{view}");
     assert_eq!(view["plans"][0]["host"], other, "{view}");
@@ -1225,6 +1269,7 @@ fn one_malformed_plan_is_named_and_does_not_hide_the_other_plans() {
         return;
     }
     let scene = Scene::new("plans-malformed", WATCHER_CONFIG);
+    seed_ready_plan(&scene);
     let project = scene.project();
     fs::create_dir_all(project.join("plans/broken")).unwrap();
     fs::write(
