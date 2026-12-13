@@ -18,7 +18,9 @@ use super::shape::validate_confinement_request;
 use crate::confinement::driver::attestation::{
     assert_store_isolated, save_attestation_record, save_plan_record, verify_store_isolation,
 };
-use crate::confinement::driver::bwrap::{CONFINED_MARKER_ENV, DEFAULT_SEAT_TIMEOUT_MS};
+use crate::confinement::driver::bwrap::{
+    CONFINED_MARKER_ENV, DEFAULT_SEAT_TIMEOUT_MS, PRIVATE_TMP_RESOURCE,
+};
 use crate::confinement::driver::registry::{
     load_machine_registry, registry_path, DriverRegistry, RegistrySnapshot, ResolvedBackend,
 };
@@ -892,6 +894,17 @@ fn make_private_dir(path: &Path) {
     }
 }
 
+/// The digest of the ownership marker in a temporary directory (of its raw text when it does not parse), or null
+/// when it has none.
+fn marker_digest_of(dir: &Path) -> Value {
+    std::fs::read_to_string(dir.join(OWNERSHIP_MARKER_FILE)).map_or(Value::Null, |raw| {
+        match serde_json::from_str::<Value>(&raw) {
+            Ok(parsed) => json!(digest(&parsed)),
+            Err(_) => json!(digest_text(&raw)),
+        }
+    })
+}
+
 /// Per planned resource: its binding for the prepared invocation and, for a temporary directory, its finalization
 /// entry; both carry the digest of the ownership marker found in it.
 fn bind_plan_resources(
@@ -910,13 +923,7 @@ fn bind_plan_resources(
         let mut marker_digest = Value::Null;
         if get(res, "allocation").and_then(Value::as_str) == Some("temporary") {
             if let Some(target) = host_target.and_then(Value::as_str) {
-                let marker = Path::new(target).join(OWNERSHIP_MARKER_FILE);
-                if let Ok(raw) = std::fs::read_to_string(&marker) {
-                    marker_digest = match serde_json::from_str::<Value>(&raw) {
-                        Ok(parsed) => json!(digest(&parsed)),
-                        Err(_) => json!(digest_text(&raw)),
-                    };
-                }
+                marker_digest = marker_digest_of(Path::new(target));
                 let is_home = get(res, "resource").and_then(Value::as_str) == Some("private-home");
                 let mut entry = json!({
                     "kind": "temporary-directory",
@@ -956,6 +963,20 @@ fn bind_plan_resources(
             "hostTargetDigest": host_target_digest,
             "executionTarget": execution_target,
             "ownershipMarkerDigest": marker_digest,
+        }));
+    }
+    // What the driver allocated beyond the plan (a launch's private /tmp) is finalized the same way: finalize-home
+    // reads only this record, and the orphan sweep never judges an attempt's directory.
+    for path in prepared.into_iter().flat_map(|p| &p.allocated_paths) {
+        let target = path.to_string_lossy();
+        if finalization.iter().any(|entry| entry["pathRef"] == *target) {
+            continue;
+        }
+        finalization.push(json!({
+            "kind": "temporary-directory",
+            "resourceId": PRIVATE_TMP_RESOURCE,
+            "ownershipMarkerDigest": marker_digest_of(path),
+            "pathRef": target,
         }));
     }
     (bindings, finalization)
@@ -1273,4 +1294,52 @@ pub fn prepare_confinement_for_launch(
         backend_plan: prep.backend_plan,
         prepared: prep.prepared,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // finalize-home removes only what this record names, so a directory the driver allocated beyond the plan (a
+    // launch's private /tmp) must be named in it too; the request vectors use a fake driver that allocates nothing.
+    #[test]
+    fn a_directory_the_driver_allocated_beyond_the_plan_is_finalized_like_a_planned_home() {
+        let base = std::env::temp_dir().join(format!("fgos-bind-plan-{}", std::process::id()));
+        let (home, tmp) = (base.join("d1/home"), base.join("d1/tmp"));
+        for dir in [&home, &tmp] {
+            std::fs::create_dir_all(dir).unwrap();
+        }
+        let marker =
+            json!({ "attemptId": "a1", "dispatchId": "d1", "resource": PRIVATE_TMP_RESOURCE });
+        std::fs::write(tmp.join(OWNERSHIP_MARKER_FILE), marker.to_string()).unwrap();
+        let plan = json!({ "resources": [{ "resource": "private-home", "access": "read-write",
+            "allocation": "temporary", "hostTarget": home.to_str().unwrap() }] });
+        let prepared = Prepared {
+            invocation: Value::Null,
+            claims: Map::new(),
+            bwrap_prefix: None,
+            agent_argv: None,
+            launch_digest: None,
+            provider_capacity: None,
+            credential_write_back: None,
+            allocated_paths: vec![tmp.clone(), home.clone()],
+            dispatch_id: "d1".into(),
+        };
+        let (_, finalization) = bind_plan_resources(Some(&plan), Some(&prepared), None);
+        let refs: Vec<&str> = finalization
+            .iter()
+            .map(|entry| entry["pathRef"].as_str().unwrap())
+            .collect();
+        assert_eq!(
+            refs,
+            [home.to_str().unwrap(), tmp.to_str().unwrap()],
+            "the planned home once, then the driver's own directory"
+        );
+        assert_eq!(
+            finalization[1],
+            json!({ "kind": "temporary-directory", "resourceId": "private-tmp",
+                "ownershipMarkerDigest": digest(&marker), "pathRef": tmp.to_str().unwrap() })
+        );
+        let _ = std::fs::remove_dir_all(&base);
+    }
 }

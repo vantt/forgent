@@ -3,7 +3,8 @@
 
 use super::host::CleanupHost;
 use super::marker::{
-    read_attempt_ownership_marker, read_ownership_marker, resolve_confinement_temp_root,
+    default_private_tmp_root, read_attempt_ownership_marker, read_ownership_marker,
+    resolve_confinement_temp_root,
 };
 use super::record::{read_attempt_home_record, remove_attempt_home, CREDENTIAL_KEEP_MAX_ATTEMPTS};
 use super::remove::cleanup_confinement_resource;
@@ -318,9 +319,15 @@ fn chmod_700(path: &Path) -> bool {
     }
 }
 
-/// The temp root of private homes under the system temp directory.
+/// The default roots confinement allocates under: private homes under the system temp directory, and a launch's
+/// private `/tmp` under the user's cache directory ([`default_private_tmp_root`]), each once.
 pub fn default_temp_roots() -> Vec<PathBuf> {
-    vec![resolve_confinement_temp_root(&std::env::temp_dir())]
+    let mut roots = vec![resolve_confinement_temp_root(&std::env::temp_dir())];
+    let tmp_root = default_private_tmp_root(&|key| std::env::var(key).ok());
+    if !roots.contains(&tmp_root) {
+        roots.push(tmp_root);
+    }
+    roots
 }
 
 /// The roots kept logins are looked for under: the default temp roots and the `tempRoot` and `privateHomeRoot` of

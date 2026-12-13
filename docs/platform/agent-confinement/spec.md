@@ -171,10 +171,10 @@ probe chứng minh. Attestation phải nói rõ các kênh đã được cover v
 ngoài phạm vi. Nó không đảm bảo bí mật không bị đọc, network bị chặn, hay
 process namespace được cô lập.
 
-Backend-private scratch (ví dụ tmpfs /tmp) không ghi persistent host filesystem,
-không cần host resource grant. Driver phải công bố scratch trong proof profile;
-probe được phép ghi ở đó, nhưng phải chứng minh không alias sang host path.
-Private home trên host disk vẫn cần grant, khác với scratch tmpfs.
+Backend-private scratch (ví dụ `/tmp` riêng của launch, §9.1) không cần host resource grant.
+Driver phải công bố scratch trong proof profile;
+probe được phép ghi ở đó, nhưng phải chứng minh không alias sang host path của ai khác.
+Private home trên host disk vẫn cần grant, khác với scratch.
 
 Contract có thể thêm control về secret, network, syscall, CPU/memory và remote
 execution sau này mà không đổi nghĩa các control đã có.
@@ -450,6 +450,15 @@ backend, generic composition cho mọi tổ hợp control, hoặc đổi tên ex
 
 **Launch context `kind`.** `assignmentLaunchContext` mang một discriminator duy nhất, `kind: 'assignment' | 'session'` (vắng nghĩa là `assignment`). `assignment` giữ nguyên mọi field bắt buộc (run control epoch, digest của dispatch plan và evaluator baseline). `session` (session head) cần `run {runId, assignmentId = head key, attempt}`, `command {launchCommandId}` và `session {role}`, và từ chối nếu có `controlEpoch`, `controlTokenDigest`, `dispatchPlanDigest` hay `evaluatorBaselineDigest`. Một session không có run control vì không có gì để settle, và một head sống duy nhất của persona và tên được rào bằng việc Identity đăng ký role, không phải bằng control epoch.
 
+**`/tmp` của launch (2026-12-13).** Mỗi launch bwrap có `/tmp` riêng trên đĩa, không phải tmpfs trong
+RAM: driver bind ghi `<root>/<dispatchId>/tmp` tại `/tmp`, tạo owner-only (0700) và đặt marker như home
+tạm (marker bản 2 cho attempt, bản 1 cho dispatch ngoài cửa assignment). `<root>` là `tempRoot` của
+backend, không có thì `fgos-confinement` (luật per-uid như root của private home) dưới thư mục cache
+của user (`$XDG_CACHE_HOME`, không có thì `~/.cache`). Thư mục bị xoá khi settle (dispatch) hoặc ở
+bước finalize-home (attempt; descriptor finalization ghi nó với `resourceId: "private-tmp"`); launch
+crash để lại thì orphan sweep tìm thấy, vì root mặc định nằm trong root mặc định của sweep. Vì sao: agent
+CLI đặt scratchpad và cả cargo target dưới `/tmp`; một lead đầy 13 GB tmpfs làm host hết RAM.
+
 Việc parser hiểu một field không có nghĩa backend đã support field đó. Default
 phải từ chối requirement ngoài matrix thay vì nhận rồi bỏ qua.
 
@@ -564,8 +573,8 @@ mục đó. Danh sách là dữ liệu của contract, không phải code của 
   cho user, `/run/user/<uid>`, khi nó là thư mục thật (không phải symlink) của chính user, mode 0700
   (runner chạy từ cron, `su`, unit dịch vụ có env đã lọc vẫn nằm cạnh bus và agent của user ở đó);
   không có cả hai thì bỏ qua mục. Fallback nằm ở resolver mask, không ở `userRuntimeDir`: thư mục
-  socket của run supervisor (`resolveRuntimeSocketDir`, dự phòng `/tmp/fgos-<uid>`, đã dưới
-  `--tmpfs /tmp`) và base socket của Claude Code đi theo đúng biến như chương trình bind ở đó.
+  socket của run supervisor (`resolveRuntimeSocketDir`, dự phòng `/tmp/fgos-<uid>`, đã bị `/tmp`
+  riêng của launch thay) và base socket của Claude Code đi theo đúng biến như chương trình bind ở đó.
   Root `/` (vd. `XDG_RUNTIME_DIR=/`) che mọi thứ: resolver chỉ giữ nó, và workspace bị từ chối
   `machine-private-hides-workspace` trước khi chạy. Ở đó listen: systemd user manager
   (`systemd/private`; `systemd-run --user` chạy lệnh ngoài sandbox), session bus (`bus`, kèm secret
@@ -688,7 +697,7 @@ logind xoá `/run/user/<uid>` khi user đăng xuất phiên cuối, và tmpfs m�
 sandbox không có mask, nên worker sống qua một lần đăng xuất lại thấy `cc-socks`; base mà runner và
 phiên Claude thấy khác nhau (`XDG_RUNTIME_DIR` khác nhau, hoặc không có `XDG_RUNTIME_DIR` và
 `TMPDIR` của hai bên khác nhau) và socket đặt bằng `--messaging-socket-path` nằm ngoài mục này;
-`/tmp` thì đã bị `--tmpfs /tmp` che sẵn; điều này cũng đúng cho cả runtime dir: logind tạo lại
+`/tmp` thì đã bị `/tmp` riêng của launch che sẵn; điều này cũng đúng cho cả runtime dir: logind tạo lại
 `/run/user/<uid>` sau lần đăng xuất cuối thì worker sống qua đó thấy runtime dir mới không mask;
 runtime dir của runner khác của phiên (khác `XDG_RUNTIME_DIR`) thì chỉ thư mục runner thấy bị che;
 server herdr chạy với `XDG_CONFIG_HOME` khác của runner (và không qua `$HERDR_SOCKET_PATH` của
@@ -786,8 +795,9 @@ vector của chúng dùng đường dẫn cố định không tồn tại nên g
 
 ### 9.5 Seat target — build ra đĩa dùng chung, không ra `/tmp` của lồng
 
-Mỗi launch bị confine có `/tmp` tmpfs riêng nằm trong RAM; cargo của một seat không ghi được land target
-nên rơi về một target dưới `/tmp` đó (2026-12-06: 14 GB, OOM killer giết một lần release check).
+Mỗi launch bị confine có `/tmp` riêng (khi đó là tmpfs trong RAM, nay trên đĩa, §9.1); cargo của một seat
+không ghi được land target nên rơi về một target dưới `/tmp` đó (2026-12-06: 14 GB, OOM killer giết một lần
+release check).
 
 Resolver thêm resource `seat-cargo-target` cho **seat assignment có grant `workspace` ghi được**: bind
 `<fgosDir>/runtime/seat/cargo-target` (`.fgos/runtime/seat/cargo-target` của project) đọc-ghi và đặt

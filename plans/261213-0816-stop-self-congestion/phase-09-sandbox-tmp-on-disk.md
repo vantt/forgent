@@ -31,6 +31,9 @@
 - `packages/execution/engine/src/confinement/driver/bwrap.rs`
 - `packages/execution/engine/src/confinement/cleanup/marker.rs`
 - `packages/execution/engine/src/confinement/cleanup/orphans.rs`
+- `packages/execution/engine/src/confinement/request/launch.rs` (added 2026-12-13 22:55: an attempt launch's directories are removed by `finalize-home` from the finalization record, which `bind_plan_resources` builds from plan resources only; every path in `prepared.allocated_paths` that is not already a plan resource gets the same `temporary-directory` entry, `resourceId: "private-tmp"`)
+- `packages/execution/engine/src/confinement/cleanup/mod.rs` (added at implementation: one re-export, `default_private_tmp_root`, so the driver reaches the disk root `marker.rs` owns; `marker` is a private module)
+- `packages/execution/contracts/confinement-driver/bwrap.v1.json` (added at implementation: the fixed corpus `confinement_driver.rs` owns pins the prepared argv, so its base `--tmpfs /tmp` becomes the bind and five launch digests follow)
 - `packages/execution/engine/tests/confinement_driver.rs`
 - `packages/execution/engine/tests/confinement_cleanup.rs`
 - `src/session-host/head-start.mjs`
@@ -42,7 +45,7 @@
    - Replace the base `--tmpfs /tmp` in `bwrap.rs` with `--bind <root>/<dispatchId>/tmp /tmp`.
    - Create the directory through the same `ensure_private_dir` and marker calls the `temporary` allocation uses:
      an attempt marker for an attempt launch, otherwise an ownership marker.
-   - Push it to `allocated`, so `cleanup_prepared` and adopt's finalize step remove it.
+   - Push it to `allocated`. `cleanup_prepared` removes it for a plain dispatch. For an attempt launch, `bind_plan_resources` (`request/launch.rs`) adds it to the finalization record, so `finalize-home` removes it. Without that, an attempt's `/tmp` would stay on disk forever, because the orphan sweep skips attempt markers by design.
    - Keep the later binds that put the run directory and the gate binary back under `/tmp`. They must come after the
      new bind.
    - Leave the `--tmpfs` masks over hidden roots as they are. They are empty and cost no memory.

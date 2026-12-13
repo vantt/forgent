@@ -59,6 +59,21 @@ pub fn resolve_confinement_temp_root(base: &Path) -> PathBuf {
     shared
 }
 
+/// The default root a launch's private `/tmp` lives under, on disk even where the host's `/tmp` is a tmpfs:
+/// [`resolve_confinement_temp_root`] of the user's cache directory (`$XDG_CACHE_HOME` when absolute, else
+/// `$HOME/.cache`), or of the system temp directory when `env` names neither. A backend's `tempRoot` overrides it.
+pub fn default_private_tmp_root(env: &dyn Fn(&str) -> Option<String>) -> PathBuf {
+    let absolute = |key: &str| {
+        env(key)
+            .filter(|v| Path::new(v).is_absolute())
+            .map(PathBuf::from)
+    };
+    let base = absolute("XDG_CACHE_HOME")
+        .or_else(|| absolute("HOME").map(|home| home.join(".cache")))
+        .unwrap_or_else(std::env::temp_dir);
+    resolve_confinement_temp_root(&base)
+}
+
 /// Creates `dir` and every missing level between `root` and it owner-only (0700). `mkdir` ignores a mode for a
 /// parent that already exists and the umask masks the rest, so each level is chmod'ed explicitly. Levels above
 /// `root` are never touched.
