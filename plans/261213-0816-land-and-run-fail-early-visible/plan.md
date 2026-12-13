@@ -1,10 +1,10 @@
 ---
 contract: plan-v1
 title: "Land and run fail early, cheaply and visibly; a head is woken when its ticket settles"
-status: ready
+status: running
 priority: P0
 blockedBy: []
-base: 46698287b975fe275f0d069ceb894b121c61c6c9
+base: 1ab5d85e5abd9b15c1d8043497507714ce87e384
 created: 2026-12-13
 source:
   - plans/reports/audit-261213-0036-coding-domain-speed-audit.md
@@ -39,6 +39,8 @@ footprint:
   - docs/platform/git/spec.md
   - docs/platform/runner/subcomponents/h-6979005beaf7/spec.md
   - changelog.d/261213-0816-land-and-run-fail-early-visible.md
+lead: head:lead-forgent-261213-0816-land-a-24bb6
+host: fg-server-sqs7es
 ---
 
 # Land and run fail early, cheaply and visibly; a head is woken when its ticket settles
