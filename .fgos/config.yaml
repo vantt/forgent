@@ -414,8 +414,8 @@ land:
 # @fgos:doc The project watcher: a no-LLM timer tick that runs detection definitions and records each raised event once.
 watcher:
   # @fgos:doc Idle periods (each watcher.idleIntervalSec long) a session must have been silent before a session-idle row is raised, and the periods an idle head's unread mail and each nudge for it may wait before the next nudge and then an event; 0 raises a row for every session with recent activity and wakes no head. Minimum: 0. Maximum: 1000. Default: 4.
-  # @fgos:why [ec7babd2-fd99-4d4f-97c9-4625f87523b8] five idle periods so a head between two tool calls does not wake the supervisor, but a lead idle for an hour does
-  sessionIdleLimit: 5
+  # @fgos:why [969b6849-f5ee-4f55-9784-4dc63c778b13] audit-261213-0036 coding-domain speed audit: a stopped lead is seen within two idle periods (owner, 2026-12-13)
+  sessionIdleLimit: 2
   # @fgos:doc The action per row kind.
   actions:
     # @fgos:doc The action for this row kind. Values: wake-supervisor | start-review | notify | none.
