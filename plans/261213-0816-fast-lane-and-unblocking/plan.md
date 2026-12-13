@@ -1,10 +1,10 @@
 ---
 contract: plan-v1
 title: "Fast lane and unblocking: a small row runs as a one-phase plan through the lead door, question defaults apply at their deadline, confined workers regenerate and write inside the plan footprint, a lead that stops with phases left is seen at once"
-status: ready
+status: running
 priority: P0
 blockedBy: []
-base: 46698287b975fe275f0d069ceb894b121c61c6c9
+base: 05af4367a8036875ea7eb8ef16d790ac19cb1f52
 created: 2026-12-13
 source:
   - plans/reports/audit-261213-0036-coding-domain-speed-audit.md
@@ -95,6 +95,8 @@ footprint:
   - docs/platform/observe/spec.md
   - docs/platform/workflow/spec.md
   - docs/platform/architecture-map.md
+lead: head:lead-forgent-261213-0816-fast-l-09347
+host: fg-server-sqs7es
 ---
 
 # Fast lane and unblocking
