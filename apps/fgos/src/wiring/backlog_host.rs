@@ -142,7 +142,11 @@ impl ProjectRegistry {
     /// The shipped release's registry, resolved on the first domain the project's own registry does not answer.
     fn shipped(&self) -> Option<&CompiledRegistry> {
         self.shipped
-            .get_or_init(|| (self.payload_root)().ok().map(|root| CompiledRegistry { root }))
+            .get_or_init(|| {
+                (self.payload_root)()
+                    .ok()
+                    .map(|root| CompiledRegistry { root })
+            })
             .as_ref()
     }
 }

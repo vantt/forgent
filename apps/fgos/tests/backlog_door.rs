@@ -285,7 +285,8 @@ impl Scene {
         let locks = scene.project.join(".git/fgos/events/locks");
         fs::create_dir_all(&locks).unwrap();
         for dir in [".git/fgos", ".git/fgos/events", ".git/fgos/events/locks"] {
-            fs::set_permissions(scene.project.join(dir), fs::Permissions::from_mode(0o700)).unwrap();
+            fs::set_permissions(scene.project.join(dir), fs::Permissions::from_mode(0o700))
+                .unwrap();
         }
         scene
     }
@@ -1464,7 +1465,11 @@ fn write_domain_registry(root: &Path, domain: &str, work_types: &[&str]) {
             "statusLayerB": {},
         },
     });
-    fs::write(dir.join("compiled.json"), serde_json::to_vec(&compiled).unwrap()).unwrap();
+    fs::write(
+        dir.join("compiled.json"),
+        serde_json::to_vec(&compiled).unwrap(),
+    )
+    .unwrap();
 }
 
 /// How often this process asked for the active release's payload root: a verb that answers from what the project
@@ -1472,8 +1477,11 @@ fn write_domain_registry(root: &Path, domain: &str, work_types: &[&str]) {
 static PAYLOAD_RESOLUTIONS: AtomicUsize = AtomicUsize::new(0);
 
 /// The payload root of a release that fails its own file verification, because one of its declared files was
-/// changed after the digest was taken. That is the answer `resolve_payload` gives such a release (proved in
-/// `src/legacy_exec.rs`), so a query that still answers never paid for it.
+/// changed after the digest was taken. That is the answer `resolve_payload` gives such a release; the refusal itself
+/// is proved in `tests/cli_tests.rs` (`test_host_rejects_full_manifest_with_mismatched_file_digest` and
+/// `test_host_rejects_tampered_native_addon_byte`), whose cases point `FGOS_ACTIVE_RELEASE_PATH` at a tampered
+/// release. This stand-in answers the same error while counting the resolutions, so a query that still answers never
+/// paid for one.
 fn unverified_payload_root() -> Result<PathBuf, String> {
     PAYLOAD_RESOLUTIONS.fetch_add(1, Ordering::SeqCst);
     Err("manifest file verification failed: file digest mismatch".to_owned())
@@ -1490,7 +1498,8 @@ fn shipped_payload_root() -> Result<PathBuf, String> {
 }
 
 #[test]
-fn a_read_only_backlog_query_in_a_project_with_its_own_domain_registry_answers_without_verifying_the_release_payload() {
+fn a_read_only_backlog_query_in_a_project_with_its_own_domain_registry_answers_without_verifying_the_release_payload(
+) {
     const CHILD: &str = "FGOS_TEST_BACKLOG_QUERY_OWN_REGISTRY";
     if in_child_process(
         "a_read_only_backlog_query_in_a_project_with_its_own_domain_registry_answers_without_verifying_the_release_payload",
@@ -1500,7 +1509,8 @@ fn a_read_only_backlog_query_in_a_project_with_its_own_domain_registry_answers_w
     }
 
     let scene = Scene::with_store("query-own-registry");
-    // The project carries its own registry for the asked domain, so no shipped domain is ever needed.
+    // A query never asks the registry, so it resolves no payload at all; the project's own registry is written only
+    // so this scene matches the brief's case (a project holding its own registry for the domain).
     write_domain_registry(&scene.project, "coding", &["task"]);
     let caller = portfolio::AddCaller {
         persona: "lead".into(),
