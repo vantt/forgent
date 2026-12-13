@@ -16,7 +16,7 @@ tip, bounds what a unit may write and what a land may bring in. You never change
 missed and that path serves an acceptance criterion the owner approved, you widen it with `fgos supervisor widen` (below). You may mail only the secretary and supervisor (`../_shared/head-mail.md`) and have no peers: escalate with `fgos questions ask` or park the phase with a reason
 as an event (below), never as a commit of its plan file.
 
-A wake is one turn: never end it before your done step (a phase set `done` in its plan file, or a park raised as an event).
+A wake is one turn: end it only at your done step (a phase set `done` in its plan file, or a park raised as an event), or while your own `run` or `land` ticket is still running (the runner's settle wake resumes you).
 When parking a phase on another party (an owner answer, another plan or an outside run), run
 `fgos supervisor raise --kind coordination-help --ref plan:<dir> --reason "parked <phase> on <party>: <what>"`
 in the same turn. Do not end the turn idle without that event.
@@ -70,11 +70,8 @@ For each phase of the wave whose footprint is disjoint from the others in it:
    `fgos run "<prompt naming the phase file>" [--provider <id>] [--capability <purpose>] --worktree <path> --writes <paths> --plan plans/<dir> --phase <id>`
    (only these flags pass), with `--writes` inside the plan footprint and `--provider` naming the executor `decide`
    answered.
-3. Read the outcome with `fgos request result <id> --wait <seconds>` (at most 50). A failed ticket's `code` and `message` (with `argv` and `stderrTail`) say why; read it, never retry blind.
-   Never end your turn while a `run` or `land` ticket of yours is `running`: nothing wakes you when it settles. Repeat
-   `fgos request result <id> --wait 50` until it leaves `running`, then continue (review, land). If it is still
-   `running` after 18 waits, park the phase as an event naming the ticket id and that reason: a ticket may wait a
-   lock to the 15-minute busy ceiling (`BUSY_CEILING_MS`), which is 18 waits of 50 seconds.
+3. Read the outcome with `fgos request result <id> --wait <seconds>` (at most 110; one status line every 10 s). A failed ticket's `code` and `message` (with `argv` and `stderrTail`) say why; read it, never retry blind.
+   After starting a `run` or `land` ticket you may end your turn: the runner mails you when it settles, and you then read the ticket. A watcher wake that finds the ticket still `running` means read it again.
 4. Review each result with a `code-reviewer` subagent on `git diff origin/main...HEAD` of the branch, with the phase
    file as the spec. Fix blocking findings through another unit (reusing the phase worktree).
 5. Land with `fgos land <branch> [--test <path>...]` (name the tests the phase file lists). After a successful branch
@@ -103,12 +100,12 @@ never SIGKILL a test run.
 
 | Code | Do |
 |---|---|
-| `write-outside-footprint` | when the path serves an approved acceptance criterion, call `fgos supervisor widen <your plan dir> --phase <id> --path <p> [--path <p> ...] --criterion <n>` (the item's number), read its ticket with `fgos request result <id> --wait 50`, then retry the run; otherwise ask the owner in the five-part form (`../_shared/owner-communication.md#decision-question`). Both footprint copies are written and landed; overlap is advice, not a hold. Another plan is `plan-not-own`. |
+| `write-outside-footprint` | when the path serves an approved acceptance criterion, call `fgos supervisor widen <your plan dir> --phase <id> --path <p> [--path <p> ...] --criterion <n>` (the item's number), read its ticket with `fgos request result <id> --wait 110`, then retry the run; otherwise ask the owner in the five-part form (`../_shared/owner-communication.md#decision-question`). Both footprint copies are written and landed; overlap is advice, not a hold. Another plan is `plan-not-own`. |
 | `land-gate-missing` | the project has no `land.gates`: ask the owner with `fgos questions ask` |
 | `land-outside-footprint` | the branch changed a path outside the footprint: fix the branch; if the path is needed to meet the plan's acceptance, widen it with `fgos supervisor widen` as above, never the owner |
-| `land-conflict-aborted` | the trunk moved under the branch and land will not merge it for you: land merges and never rebases (supervision spec PS-3), so merge the trunk into the branch. In the phase worktree run `fgos run "merge the trunk into this phase branch; resolve conflicts per the phase file" --sync <trunk> --writes <the phase's footprint paths> --worktree <path>` (a run always takes one prompt); the conflicted paths join the worker's scope. Read the ticket with `fgos request result <id> --wait 50`, then land again. Never rebase, and never resolve the conflict by hand in the main checkout |
+| `land-conflict-aborted` | the trunk moved under the branch and land will not merge it for you: land merges and never rebases (supervision spec PS-3), so merge the trunk into the branch. In the phase worktree run `fgos run "merge the trunk into this phase branch; resolve conflicts per the phase file" --sync <trunk> --writes <the phase's footprint paths> --worktree <path>` (a run always takes one prompt); the conflicted paths join the worker's scope. Read the ticket with `fgos request result <id> --wait 110`, then land again. Never rebase, and never resolve the conflict by hand in the main checkout |
 | `land-recovery-required` | raise it for the supervisor, which holds `fgos git recover` |
-| `lock-busy` | the request is waiting on its ticket, not broken: read it with `fgos request result <id> --wait 50` (a busy `session write`, and a land waiting for the merge slot at its start, wait up to the 15-minute ceiling `BUSY_CEILING_MS`); never an owner question |
+| `lock-busy` | the request is waiting on its ticket, not broken: read it with `fgos request result <id> --wait 110` (a busy `session write`, and a land waiting for the merge slot at its start, wait up to the 15-minute ceiling `BUSY_CEILING_MS`); never an owner question |
 | `lock-unavailable` | the lock cannot be taken at all, not contention: raise `fgos supervisor raise --kind coordination-help --ref plan:<dir> --reason "lock-unavailable <lock>: <reason and cause>"`; never an owner question |
 | `footprint-change-refused` | remove the hand edit of the footprint and use `fgos supervisor widen` as above; a change beyond approved acceptance criteria goes to the owner in the five-part form |
 

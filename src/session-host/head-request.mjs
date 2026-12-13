@@ -622,6 +622,40 @@ function runOutcomeFailure(line) {
   return { code, message: runOutcomeMessage(data) };
 }
 
+const WAKE_TIMEOUT_MS = 10_000;
+/**
+ * Session-identity variables a wake must not carry: the mailbox refuses a send to the caller's own session. The names
+ * come from the identity door (the sender rule's env order plus the launcher scrub list), both decided by the Rust
+ * crate; with no native door nothing extra is stripped.
+ */
+function sessionIdentityNames() {
+  try {
+    const identity = nativeDoor().sessionIdentity;
+    return [...new Set([...identity.envOrder(), ...identity.launcherEnv('wake', null).unset])];
+  } catch {
+    return [];
+  }
+}
+
+/** Mails the owning head once that its ticket settled; a refused wake only adds `wake` to the ticket, never changing state or result. */
+function wakeOwner(file, done, ports) {
+  const line = `ticket ${done.id} (${done.verb}) ${done.state}${done.state === 'failed' && done.code ? `: ${done.code}` : ''}; read it with fgos request result ${done.id}`;
+  const argv = ['mailbox', 'send', '--wake', '--to', `head:${path.basename(path.dirname(file))}`, '--', line];
+  let refused = null;
+  const env = { ...process.env, ...(ports.env ?? {}) };
+  for (const name of ports.identityNames ?? sessionIdentityNames()) delete env[name];
+  try {
+    const sent = (ports.exec ?? spawnSync)(done.hostBin, argv, { cwd: done.cwd, env, encoding: 'utf8', timeout: WAKE_TIMEOUT_MS, maxBuffer: MAX_REQUEST_BYTES });
+    if (sent?.error || sent?.status !== 0) refused = `refused:${sent?.error?.code ?? sent?.status ?? 'signal'}`;
+  } catch (error) {
+    refused = `refused:${error?.code ?? 'spawn-error'}`;
+  }
+  if (refused === null) return done;
+  const withWake = { ...done, wake: refused };
+  writeTicket(file, withWake);
+  return withWake;
+}
+
 /**
  * The detached runner of one ticket (`head-request.mjs --ticket <file>`): records its own process identity, runs the host
  * verb to its end and rewrites the ticket `done` or `failed`. A `land` keeps the host's JSON, a `run` only its unitRunId.
@@ -638,6 +672,8 @@ export function runTicket(file, ports = {}) {
   env.FGOS_HEAD_TICKET_PROGRESS = progressFile;
   const run = (ports.exec ?? spawnSync)(ticket.hostBin, ticket.argv, { cwd: ticket.cwd, env, encoding: 'utf8', timeout: RUNNER_TIMEOUT_MS, maxBuffer: MAX_REQUEST_BYTES });
   const line = lastJsonLine(run.stdout);
+  // Read after the verb ran: the host writes the progress file while it runs.
+  const progressUnitRunId = ticket.verb === HEAD_RUN_VERB ? unitRunIdOf(readProgressFile(progressFile) ?? {}) : null;
   const ok = run.status === 0;
   const done = { ...ticket, runner: (ports.selfRecord ?? selfRecord)(), state: ok ? 'done' : 'failed', exit: run.status, endedAt: new Date().toISOString() };
   if (!ok) {
@@ -648,7 +684,7 @@ export function runTicket(file, ports = {}) {
       const message = outcomeFailure.message ?? refusal.message ?? run.error?.message ?? outcomeFailure.code;
       done.message = message.slice(0, FAILURE_MESSAGE_MAX_CHARS);
     } else {
-      done.code = refusal.code ?? `exit-${run.status ?? 'signal'}`;
+      done.code = refusal.code ?? (ticket.verb === HEAD_RUN_VERB && run.status === 11 && line === null ? 'run-ended-without-outcome' : `exit-${run.status ?? 'signal'}`);
       const message = refusal.message ?? run.error?.message;
       if (message) done.message = message.slice(0, FAILURE_MESSAGE_MAX_CHARS);
     }
@@ -657,13 +693,13 @@ export function runTicket(file, ports = {}) {
   }
   if (ticket.verb === HEAD_RUN_VERB) {
     const unitRunId = unitRunIdOf(line);
-    if (unitRunId) done.unitRunId = unitRunId;
+    if (unitRunId ?? progressUnitRunId) done.unitRunId = unitRunId ?? progressUnitRunId;
   } else if (line !== null) {
     done.result = JSON.stringify(line).length > RESULT_MAX_CHARS ? { truncated: true } : line;
   }
   writeTicket(file, done);
   try { fs.rmSync(progressFile, { force: true }); } catch { /* best-effort cleanup of settled progress sidecar */ }
-  return done;
+  return wakeOwner(file, done, ports);
 }
 
 /** The outcome of a run, read from its assignment record through the Unit-run readers: whether it exists, is settled, and its summary outcome. */
