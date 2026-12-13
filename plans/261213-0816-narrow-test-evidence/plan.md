@@ -4,7 +4,8 @@ title: "Narrow test evidence: a precise affected-test selector, phases verify wi
 description: "Item A5, A8, B6 and B7 of the 2026-12-13 speed audit as simplifications of existing mechanisms: the selector stops counting harness reads and crate tests/ edits, follows an import edge only when it is new since the map; phase and unit verify text names the selector and keeps whole suites for release; the release check sizes Node concurrency from measured memory; each crate's integration tests share one binary where cheap; the land test's long pole is cut; two clippy errors and the known load-flaky tests are fixed."
 status: ready
 priority: P0
-blockedBy: []
+blockedBy:
+  - 261213-0816-stop-self-congestion
 base: 46698287b975fe275f0d069ceb894b121c61c6c9
 source:
   - plans/reports/audit-261213-0036-coding-domain-speed-audit.md
