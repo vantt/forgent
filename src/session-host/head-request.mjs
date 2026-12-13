@@ -23,7 +23,6 @@ import { HeadPlanError, discussionBranchOf, discussionOfHead, isPlanHeadName, pl
 import { listHeads } from './head-list.mjs';
 import { stopHeadSession } from './head-stop.mjs';
 import { activeReleaseEntry, envForRelease, spawnDetachedCli } from '../native/spawn-detached-fgos.mjs';
-import { identityDoor, launcherEnv } from '../identity/session-identity.mjs';
 import { judge, observe, selfRecord } from '../native/process-identity.mjs';
 import { fgosDirFromRoot } from '../convention/fgos-file-registry.mjs';
 import { assignmentDir, readStoredUnitSummary, unitRunFacts } from '../native/execution-door.mjs';
@@ -631,7 +630,8 @@ const WAKE_TIMEOUT_MS = 10_000;
  */
 function sessionIdentityNames() {
   try {
-    return [...new Set([...identityDoor().envOrder(), ...launcherEnv('wake').unset])];
+    const identity = nativeDoor().sessionIdentity;
+    return [...new Set([...identity.envOrder(), ...identity.launcherEnv('wake', null).unset])];
   } catch {
     return [];
   }
