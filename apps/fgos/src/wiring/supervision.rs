@@ -7051,8 +7051,8 @@ mod tests {
         .unwrap();
         git(&["add", "-A"]);
         git(&["commit", "-q", "-m", "plan"]);
-        // Phase 17 reads a plan's status, lead and host from the work-item record, not from its file, so the record
-        // holds the plan the file describes: `running`, claimed by the lead whose parked phase it reports.
+        // A plan's status, lead and host come from the work-item record, not from its file, so the record holds the
+        // plan the file describes: `running`, claimed by the lead whose parked phase it reports.
         record_plan_running(&root, "p-parked", "head:lead-project-parked", "m1");
         let (plans, refusals) = HostPortfolio { root: root.clone() }
             .read_with_refusals()

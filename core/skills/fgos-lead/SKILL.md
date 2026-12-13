@@ -4,7 +4,7 @@ user-invocable: false
 description: >-
   Procedure of a plan's lead: run one plan to done wave by wave. Create a worktree per phase with a disjoint
   footprint, run each phase as a unit with the phase file as brief, review each result with a code-reviewer subagent,
-  land the branch through the land door and record progress in the plan's phase table. Writes only its plan
+  land the branch through the land door and record each phase's progress through the work-item door. Writes only its plan
   directory. Never starts or stops a session. Examples: "the lead started for a plan", "run the next wave".
 ---
 
@@ -19,18 +19,26 @@ A wake is one turn: never end it before your done step (a phase set `done` in it
 When parking a phase on another party (an owner answer, another plan or an outside run), run
 `fgos supervisor raise --kind coordination-help --ref plan:<dir> --reason "parked <phase> on <party>: <what>"`
 in the same turn. Do not end the turn idle without that event.
-When no phase of the plan can run until the party answers, also set that phase `parked` in the phase table and put
-`Parked: <reason>; lifts: <q-id | plan dir | persona>` directly under the phase file's H1, landed once with
-`fgos land --paths` (a checkpoint, not a note per step). `fgos supervisor plans` then reports the plan parked and no
-lead is restarted for it; the lifter sets the phase back to `ready`: you do, while you are live; with no live lead and the lifter an answered owner question or a `done` plan, the supervisor lands it back to `ready` with `fgos land --paths`. `parked` is a phase status only, never a plan status.
+When no phase of the plan can run until the party answers, also park that phase with
+`fgos backlog set plan:<dir>#phase-<id> --status parked --reason "<why>" --lifts "<q-id | plan dir | persona>"` and put
+the same line directly under the phase file's H1, landed once with `fgos land --paths` (a checkpoint, not a note per
+step). `fgos supervisor plans` then reports the plan parked and no lead is restarted for it; the lifter sets the phase
+back to `ready` with `fgos backlog set plan:<dir>#phase-<id> --status ready`: you do, while you are live; with no live
+lead and the lifter an answered owner question or a `done` plan, the supervisor does. `parked` is a phase status only,
+never a plan status.
 Parking is an event, not a commit (Rule: writes-to-main, in AGENTS.md; set in .fgos/instructions/effective/rules.json). The event carries the reason; the owner's
 question is in the question store. Land the plan directory only when a phase becomes `done`, when the plan changes
 status, or when a file's meaning changes for a later session (a decision, a corrected brief).
 
 ## Start
 
-0. Taking a plan: in the same `fgos land --paths` commit that sets its `status: running`, write `lead: <your role>` (for
-   example `lead:S6A` or your `head:lead-...` role) into its frontmatter, so the supervisor can read your liveness.
+0. Taking a plan: its `status` and its `lead` are facts of the artifact, written through the work-item door, never in
+   its frontmatter. Take the claim first, then the status: `fgos backlog claim plan:<dir> --holder <your role>` (the
+   claim records the role whole, so it is written bare and never prefixed: `--holder lead:S6A`, or the
+   `--holder head:lead-<handle>-<plan>` role admission gave you), then `fgos backlog set plan:<dir> --status running`. The door
+   refuses `running` on a plan no claim holds (`claim-not-held`), and the claim fact is the `lead`, `host` and `base` the
+   supervisor reads for your liveness. Admission by the wake door writes the same two facts; a lead that takes a plan
+   itself writes them the same way.
 1. `fgos request result` with no id lists this role's tickets. A restarted lead reads them first and resumes runs
    already started instead of starting them again.
 2. Read `plan.md` (outcome, footprint, phase table) and the phase files of the next wave. Phases not `done` and whose
@@ -79,8 +87,11 @@ For each phase of the wave whose footprint is disjoint from the others in it:
    `fgos release check --worktree <path>`; it checks the worktree's committed tip (the ticket's `result.tip`), so commit first: uncommitted edits are not checked. The gate proves no new red against trunk at the branch point, not trunk-wide green; red you did not cause goes to a trunk-red owner, and each `[live-proof]` criterion becomes one named follow-up row. At close, follow the cleanup,
    debt-recording and done steps of the unit `ready-plan-runs-unattended` (Rule: in AGENTS.md; set in
    .fgos/instructions/effective/rules.json).
-6. Update the phase table in the plan directory with `fgos land --paths` and set the phase `done`. To park a phase,
-   raise the event above instead of landing a note. After the last phase set the plan `done` once every merge-provable core criterion has evidence and is on main (the unit above).
+6. Record each phase's progress through the door, not in the phase table: `fgos backlog set plan:<dir>#phase-<id>
+   --status done` after its land, `--status parked --reason <why> --lifts <lifter>` to park it. `fgos land --paths` is for
+the plan directory's text (the phase file's note, a decision, a corrected brief), never for a status. To park a phase,
+   raise the event above as well. After the last phase set the plan `done` with `fgos backlog set plan:<dir> --status
+   done` once every merge-provable core criterion has evidence and is on main (the unit above).
 
 Run the Node tests the phase names outside the unit's sandbox when the unit could not run them; stage explicit paths;
 never SIGKILL a test run.
@@ -116,6 +127,8 @@ In the status-report shape of `../_shared/owner-communication.md`. Put the full 
 
 A repeatable fact you learned that must not be lost is a backlog row, and you open it yourself with `fgos backlog add --input -`
 (one JSON object on stdin: `title`, `why`, `doneWhen`, `notes`, `area`, `priority`; the door mints the id, stamps
-`createdBy` from your own Identity and lands the row with the regenerated index). `fgos session write` on
-`plans/backlog/*` edits an existing row, never opens one. Mail the secretary only for a row that needs the owner's own
+`createdBy` from your own Identity and leaves the row's file pending for the next portfolio land, which also renders the
+index). `fgos session write` on `plans/backlog/*` edits a row's prose, never a fact; a row's facts are `fgos backlog
+set|link`, and the link to the work it came out of is written in the same breath: `fgos backlog link <new id>
+--discovered-from <the row the plan answers>`. Mail the secretary only for a row that needs the owner's own
 wording.

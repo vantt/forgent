@@ -21,7 +21,8 @@ are locked and before `fgos-coding-validating`'s reality check. "Shaping"
 and "proving" are a judgment split inside the one `planning` stage, never
 two separate stage values.
 
-A wake is one turn: never end it before your done step (the plan landed with `fgos land --paths`).
+A wake is one turn: never end it before your done step (the plan landed with `fgos land --paths`, its `ready` written
+through the door).
 
 ## Hard rules
 
@@ -148,9 +149,12 @@ exploring` edge). Full mechanics: `references/verify-sync-and-gap.md`.
 A real problem the plan must not absorb (outside its frame, and not a CONTEXT.md
 gap) is a backlog row you open yourself with `fgos backlog add --input -`: one JSON
 object on stdin carrying `title`, `why`, `doneWhen`, `notes`, `area` and `priority`;
-the door mints the id, stamps `created` and `createdBy` from your own Identity and
-lands the row with the regenerated `plans/backlog.md` in one commit. Never open a row
-with `fgos session write`, which edits an existing row only, and never edit the index.
+the door mints the id, stamps `created` and `createdBy` from your own Identity and leaves
+the row's file pending for the next portfolio land, which also renders the index. Never open a row
+with `fgos session write`, which edits a row's prose only, and never edit the index
+`plans/backlog.md`. Link it to the work it came out of in the same breath: `fgos backlog link <new id>
+--discovered-from <the item you are planning>`; with no claimed item, name what you read instead (`fgos backlog link
+<new id> --source discussion:<ds-id>`).
 Mail the secretary only for a row that needs the owner's own wording.
 
 ## No claimed item: the plan path
@@ -167,8 +171,9 @@ item steps (bootstrap, `Mode:` lane, split specs, verify sync) and:
    plan; otherwise leave it out, so any machine may claim it.
 3. Run `node scripts/plan-contract-check.mjs --plan plans/<dir>` and fix every error.
 4. Land the plan directory with `fgos land --paths plans/<dir> --message "..."`, with `status: draft`, then set
-   `status: ready` last with a second `fgos land --paths` of `plan.md` alone. The `ready` flip is what wakes the
-   supervisor, so it comes after the files are on `main`.
+   `status: ready` through the work-item door: `fgos backlog set plan:<dir> --status ready`. `ready` is a fact of the
+   artifact, not a second land of `plan.md`; it is what wakes the supervisor, so it comes after the files are on
+   `main`. The plan's frontmatter and the phase table are renders the next portfolio land writes.
 
 The item path above stays as is whenever an item is claimed.
 
@@ -247,6 +252,8 @@ Once `plan.md` is written, hand off for validation. Before Step 05 adoption, loa
   such edge exists; hand back via direct invocation instead
 - opening a backlog row with `fgos session write`, or editing `plans/backlog.md`
   by hand, instead of `fgos backlog add --input -`
+- flipping the plan's `status` by editing `plan.md` instead of
+  `fgos backlog set plan:<dir> --status ready`
 
 Violating the letter of the rules is violating the spirit of the rules.
 

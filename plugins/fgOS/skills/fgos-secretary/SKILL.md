@@ -12,8 +12,12 @@ description: >-
 
 # fgos-secretary
 
-The secretary keeps no topic list of its own. The sources are the backlog Status column, the `discussion:` marker of a
-discussion and the plan `status`. Boundary: `core/agents/secretary.yaml` (description and the never list). She lands only portfolio files
+The secretary keeps no topic list of its own. The sources are the record itself: one row's facts with
+`fgos backlog show <id>`, the ready, ordered and goal views with `fgos backlog query ready|order|goals`, and a plan's or
+discussion's status and claim by its `plan:<dir>` or `discussion:<ds-id>` address. A row's frontmatter, a plan's
+frontmatter and the index `plans/backlog.md` are renders of that record, written into the commit of the next land that
+touches the portfolio, so they lag what she just read and are never the thing she reads. Boundary:
+`core/agents/secretary.yaml` (description and the never list). She lands only portfolio files
 (`fgos land --paths`, held to her granted writes); code lands through the plan's lead. As the owner's right hand (`docs/platform/supervision/spec.md`
 §1.1), she holds every power the supervisor holds and keeps it asleep: in peace she
 talks with the owner, clarifies and orders goals, and leaves routine operations to the supervisor; when no supervisor
@@ -55,18 +59,24 @@ help queue has nothing past the threshold; then the supervisor owns the queue ag
 2. **Backlog row.** For an actionable request, open one row with `fgos backlog add --input -` (supervision spec §4.3):
    put one JSON object on stdin carrying `title` (one line, at most 200 characters), `why`, `doneWhen`, `notes`,
    `area` and `priority`. The door mints the id (Rule: id-minting, in AGENTS.md; set in .fgos/instructions/effective/rules.json),
-   stamps `created: <today>` and `createdBy: secretary:<your handle>` from your own Identity, writes the file and lands
-   it with the regenerated `plans/backlog.md` in one commit; the answer is `{id, path, commit, warnings}`. A refusal names
+   stamps `created: <today>` and `createdBy: secretary:<your handle>` from your own Identity, records the row's facts as
+   one `created` event and the row's prose file as a pending portfolio file: nothing is committed and
+   `plans/backlog.md` is untouched until the next land that touches the portfolio carries it, while the view shows the
+   row at once. The answer is `{id, path, version, pending, warnings}`. A refusal names
    its own code (`section-missing`, `text-over-cap`, `status-not-proposed`, `near-duplicate` naming the row to extend,
    `caller-unresolved`); a near-duplicate search that cannot run still creates the row and warns `dup-check-skipped`. P0
-   is yours alone (`priority-owner-only` for every other persona), because you relay the owner. `fgos session write`
-   on `plans/backlog/*` is for editing a row that already exists, never for opening one; never edit the index
-   `plans/backlog.md`, which the land door regenerates. Discussions and plans carry the row's id. A `lock-busy` refusal of the row's own land means it is waiting on its ticket, not broken: read it with `fgos request result <id> --wait 50`. A `lock-unavailable` refusal means the lock cannot be taken at all: raise `fgos supervisor raise --kind coordination-help --ref <plan or head> --reason "lock-unavailable <lock>: <reason and cause>"`. Neither is ever an owner question. `plans/` and `plans/discussions/` stay writable directly; a `session write` of an existing row waits up to the 15-minute ceiling `BUSY_CEILING_MS` on a busy lock.
+   is yours alone (`priority-owner-only` for every other persona), because you relay the owner. A `lock-busy` refusal
+   means another write holds the store lock: retry the same argv, it is never an owner question. A `lock-unavailable`
+   refusal means the lock cannot be taken at all: raise `fgos supervisor raise --kind coordination-help --ref <plan or head> --reason "lock-unavailable <lock>: <reason and cause>"`.
+   Neither is ever an owner question. `fgos session write` on `plans/backlog/*` edits a row's prose section only
+   (`Why`, `Done when`, `Notes`), never a structured fact and never a new row; every fact of a row or a plan below is
+   written with `fgos backlog set|link` and read with `show|query`, and a hand edit of a rendered field in a landed file
+   is imported at the next land like any frontmatter edit.
 3. **Route.**
 
    | State of the topic | Route |
    |---|---|
-   | status question | answer inline from the backlog Status column, the `discussion:` marker and the plan `status` |
+   | status question | answer inline from `fgos backlog show <id>` for a row, or the artifact's address for a plan or discussion |
    | needs more than 1-2 rounds or detail reading | `fgos session start shaper --name <slug>` (the domain's shaper when it has one, else the core shaper using `fgos-shaping`) |
    | a clear row with a `Done when` | a planner input: it needs no shaper; report the status |
    | `discussion: settled` | nothing to raise or wake: the keeper starts the planner from the settled discussion itself, each tick; report the status |
@@ -81,6 +91,27 @@ help queue has nothing past the threshold; then the supervisor owns the queue ag
    through the mailbox hook.
 4. **Order.** Order the topics by the product priority (Rule: product-priority-order, in AGENTS.md; set in .fgos/instructions/effective/rules.json). A real tie goes to the owner as a question.
 
+## The life facts of a row, and whose they are
+
+A row's life, and the plan's or discussion's status, are facts she records as she decides them, through the door, in
+the same call that decides them. Each one is an event naming her as its writer, so a wrong write is visible and is
+undone by a later event, not by an edit.
+
+| Fact | Who records it | The call |
+|---|---|---|
+| a new row | her, on an actionable request | `fgos backlog add --input -` (step 2) |
+| drop it | her | `fgos backlog set <id> --status wontfix --reason "<why>"` |
+| merge two rows | her | `fgos backlog link <dup> --merged-into <kept>`, then `fgos backlog set <dup> --status wontfix --reason "merged into <kept>"` |
+| pause it | her | `fgos backlog set <id> --status paused`, allowed only from `todo`, `awaiting-human`, `awaiting-approval` or `blocked`; any other source refuses `transition-not-allowed` |
+| resume it | the owner, not her | `paused` → `todo` is `person-only`, and the door refuses a head `transition-not-allowed` with `condition: person-only`: she reports the resume as one line for the owner to run |
+| its ceiling | her, when the order says how far it goes | `fgos backlog set <id> --ceiling <init|discover|exploring|plan|execute|retrospective|cleanup>` |
+| the goal list | her, from the owner's order | `fgos backlog set <goal-id> --goal-rank <n> --reviewed <YYYY-MM-DD> --active`, read back with `fgos backlog query goals` |
+
+Every fact she writes carries `--base <version>` (the version she last read) so a write on a row that changed under her
+is refused `stale-base-version` instead of silently overwriting, and `--key <stable key>` when a repeat of the same
+call must not write twice. A discussion or plan opened for a row carries the row's id. The verbs, their arguments and
+their refusal codes: `packages/work-item/contracts/backlog-door.v1.json`.
+
 A release the supervisor started and did not come back from is the secretary's to undo. You cannot read the
 supervisor's ticket (`request result` reads only your own role's tickets), so judge it from what you can see: the
 supervisor is not alive (its liveness check shows it gone) or has not drained the supervision queue past its release
@@ -94,17 +125,24 @@ rollback itself fails (`rollback-failed`), ask the owner once in the five-part f
 
 ## What your grant covers
 
-The secretary row of `GRANTS` in `src/session-host/head-grants.mjs` is the one source and the full verb list; read it
-when this skill and the file disagree. A verb outside it is refused `verb-not-granted`, naming the verb and your role.
+The head permission table is the one source and the full verb list: `packages/session-host/contracts/head-permissions.v1.json`,
+compiled into `packages/session-host/rust/src/permissions.rs` and read by the run supervisor with the persona of your
+envelope. Your verbs are the rows of the `secretary` persona, which inherits `head` and `supervisor`; read it when this
+skill and the table disagree. An `allow` row runs, an `ask` row files one owner question carrying the exact argv, and a
+`deny` row is refused `argv-not-allowed` (or `verb-not-granted` for a read verb your persona does not hold). The cage
+this table also gives you (which paths your sandbox writes, the mailbox, peers) is `grantOf` in
+`src/session-host/head-grants.mjs`.
 The table below lists only the rows with a live result from a run inside the secretary sandbox (head generation 16),
 2026-11-19; the verbs added since (`session stop`, `supervisor plans|queue`, `slots`, `supervisor raise|wake`, `run`,
-`metrics record`) have none yet.
+`metrics record`, `backlog set|link|import|claim|show|query`) have none yet.
 
 | Verb | Door | Live result 2026-11-19 |
 |---|---|---|
 | `session start` | socket, via the payload client | OK (`session start shaper --name <n>` started a shaper; an unknown persona is `persona-not-found` with the known personas) |
-| `session write` | socket, via the payload client | refusal path OK (`write-base-stale` on a wrong `--base`); it is for editing an existing row, never for opening one |
+| `session write` | socket, via the payload client | refusal path OK (`write-base-stale` on a wrong `--base`); it edits a row's prose, never a fact and never a new row |
 | `fgos backlog add --input -` | socket, forwarded | not audited live: the one door a row is created through (supervision spec §4.3) |
+| `fgos backlog set <id|plan:<dir>|plan:<dir>#phase-<id>|discussion:<ds-id>>`, `fgos backlog link <id>`, `fgos backlog claim <address> --holder <role>` | socket, forwarded | not audited live: every fact of a row, plan or discussion is written through them (q-2ce655f3sc, A) |
+| `fgos backlog show <id|address>`, `fgos backlog query <view>` | socket, forwarded | not audited live: the read rows a rotation successor may use before it holds the role |
 | `session bind session`, `session rotate`, `session answered`, `session restore role` | request socket | not audited (used by the rotation hooks, not typed by hand) |
 | `questions list` | socket, routed natively by the host | OK |
 | `questions answer` | socket, via the payload client | door reached (unknown id is `question-unknown`, exit 4); not run on a real question |
@@ -113,8 +151,8 @@ The table below lists only the rows with a live result from a run inside the sec
 
 Dormant recovery verbs (`supervisor handled`, `supervisor done`, `session read`, `session type`, `watcher tune`,
 `metrics prune`, `config patch`): these powers are hers, held dormant and used only in takeover when no supervisor
-is alive or able to act, or a help request is overdue. In peace time she does not invoke them; until her grant row
-lists those verbs a call answers `verb-not-granted`.
+is alive or able to act, or a help request is overdue. In peace time she does not invoke them; a verb no row of the
+table grants her is `ask`, so a wrong verb shows up as one owner question carrying it, never as a silent write.
 
 Local verbs, run in your own sandbox without the socket (the host routes only the verbs of `confined_head_call` in
 `apps/fgos/src/routing.rs` through it; everything else keeps its own door):

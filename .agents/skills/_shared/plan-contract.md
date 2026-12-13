@@ -46,8 +46,8 @@ the YAML door (`src/config/yaml.mjs`), never a private parser.
 | `blockedBy` | list of plan dir names | each must exist under `plans/`; `[]` when none |
 | `footprint` | list of repo-relative paths or globs | everything the plan may write: code, tests, docs, changelog.d/<fragment>, the plan dir. Required at every status for a plan whose `created` is on or after 2026-12-01; for an older plan, required when `ready` or `running` |
 | `base` | 40-char commit sha | the commit the plan was written against; required when `ready` or `running` |
-| `host` | Identity machine id (2-63 of `a-z0-9-`) | optional placement. On `ready`, only that machine may run the plan (another machine holds it `held-other-machine:<host>`); with no `host`, the first machine whose admission push reaches origin claims it. On `running`, written by admission in the same commit as `lead` and `base`; a land that changes `host` on a running plan is refused `host-change-refused`. The check warns, never errors, when Identity does not know the machine |
-| `lead` | Identity role string, e.g. `lead:S6A` or `head:lead-<handle>-<plan>` | the role of the lead that runs the plan; written in the same commit that sets `status: running`. Required when `status: running` (the check fails if a `running` plan lacks it); the supervisor holds a running plan with no `lead` and never restarts it |
+| `host` | Identity machine id (2-63 of `a-z0-9-`) | optional placement. On `ready`, only that machine may run the plan (another machine holds it `held-other-machine:<host>`); with no `host`, the first machine whose admission push reaches origin claims it. On `running`, written by admission's claim beside `lead` and `base`; a change of `host` on a running plan is refused `host-change-refused`. The check warns, never errors, when Identity does not know the machine |
+| `lead` | Identity role string, e.g. `lead:S6A` or `head:lead-<handle>-<plan>` | the role of the lead that runs the plan, a fact of the plan's claim (`fgos backlog claim plan:<dir> --holder <role>`); this line is its render. Required when `status: running` (the check fails a `running` plan whose render lacks it); the supervisor holds a running plan with no `lead` and never restarts it |
 | `source` | list of strings | the DISCUSSION.md path and/or backlog ids the plan answers |
 | `keepOpen` | list of backlog ids | optional: the source rows the plan keeps open at close; the land door leaves them untouched while it closes every other cited row. A `done` plan created on or after 2026-12-09 lists here every source row its closing report names under `## Named debt` (section 3); the check fails it otherwise |
 | `created` | `YYYY-MM-DD` | |
@@ -59,8 +59,16 @@ dropped (kept for history).
 A phase row (never the plan's `status`) may also be `parked`: the phase waits on another party. Its phase file
 carries one line `Parked: <reason>; lifts: <q-id | plan dir | persona>` directly under its H1, and the check fails a
 `parked` row whose file lacks it. A running plan whose phases not `done`/`withdrawn` are all `parked` is reported
-parked by `fgos supervisor plans` (reason and lifter per phase) and is not restarted; lifting is a land that sets the
-phase back to `ready`.
+parked by `fgos supervisor plans` (reason and lifter per phase) and is not restarted; lifting is
+`fgos backlog set plan:<dir>#phase-<id> --status ready`, which the lead (or, with no live lead, the supervisor) writes
+when the lifter is satisfied.
+
+The `status` of the plan, of each phase row and of a discussion, and the plan's `lead` and `host`, are facts of
+the work-item record: written with `fgos backlog set|claim` and read with `fgos backlog show|query`. `base` is a fact
+of the claim alone, written by `fgos backlog claim --claim-base <sha>` and by `--advance --claim-base` when the claim
+passes to a successor, never by a status write and never by hand. This file's
+frontmatter and phase table are their render, written into the commit of the next land that touches the portfolio (the
+checkpoint), never by hand for a fact.
 
 Legacy values map when a plan is migrated (add `contract: plan-v1` and rewrite the status):
 `pending`, `proposed` -> `draft` (or `ready` once it passes the check); `todo`, `approved` -> `ready`;
@@ -174,9 +182,12 @@ The phase table has exactly these columns (order free):
 ## 5. Rules
 
 - `ready` is set last, and only after the check passes with no error: the script in the
-  fgOS repo, the planner's stated reading check elsewhere.
-- `lead` is required with `running` (written in the same commit that sets `status: running`;
-  the check fails if a `running` plan lacks it).
+  fgOS repo, the planner's stated reading check elsewhere. It is a fact, so it is written through the door —
+  `fgos backlog set plan:<dir> --status ready` — after the plan text has landed as `draft`: never a second land of the
+  same file.
+- `lead` and `running` come from the claim: `fgos backlog claim plan:<dir> --holder <role>`, then
+  `fgos backlog set plan:<dir> --status running`. The door refuses `running` on a plan no claim holds
+  (`claim-not-held`), and the check fails a `running` plan whose frontmatter render lacks `lead`.
 - The land door runs the check on every landed plan (`node scripts/plan-contract-check.mjs --plan`);
   a marked plan that breaks the contract cannot land, a legacy plan warns on the missing marker and fails
   only a legacy or missing status, and a land that drops `contract: plan-v1` from a marked plan is refused.
@@ -186,12 +197,16 @@ The phase table has exactly these columns (order free):
   `blockedBy` is an error. Where no host binary resolves the check fails by name and never judges by hand;
   `blockedBy` is for a real ordering, never a workaround for a shared file.
 - A plan blocked by an owner question stays `draft` as a whole, but every phase the answer
-  does not touch is marked `ready` in the phase table and may start. List the blocked phase
+  does not touch is marked `ready` in the phase record (`fgos backlog set plan:<dir>#phase-<id> --status ready`) and may
+  start. List the blocked phase
   and its question; do not hold the others.
 - Prior art before design: Rule: before-touching-code, in AGENTS.md; set in .fgos/instructions/effective/rules.json.
 - A follow-up on a topic whose plan is `done` (a new discussion, a new backlog row) either extends that plan or is a
-  new plan. Extend it only when it keeps the same owner and footprint: set `status: draft`, drop `lead` and reset
-  `base`, keep every finished phase `done` and add the new ones, list the new discussion and rows in `source`, and
+  new plan. Extend it only when it keeps the same owner and footprint: its status goes back through the door
+  (`fgos backlog set plan:<dir> --status draft`); a `done` plan holds no claim, so there is none to release, and `base`
+  is never reset by hand — it is set by the claim that reopens the plan (`fgos backlog claim plan:<dir> --holder <role>
+  --claim-base <sha>`, or `--advance --claim-base` when the claim passes to a successor). Keep every finished phase
+  `done` and add the new ones, list the new discussion and rows in `source`, and
   say in the body why it was extended and what the earlier title meant. Before reopening, check that no plan
   lists it in `blockedBy` (reopening un-satisfies that wait); if one does, write a new plan instead. Otherwise write a
   new plan and cite the old one in `source`.
