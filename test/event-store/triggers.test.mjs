@@ -131,6 +131,32 @@ test('end triggers that run while a publish child is in flight start no second c
   }
 });
 
+// The test above starts its burst once the first child holds the lock; this one fires the burst before any child can
+// start, the window a facts scan before the lock used to stretch to minutes (spec §14, 2026-12-13).
+test('a burst of 20 simultaneous end triggers leaves at most one publish child past the seal lock and at most one alive 3 s later', async (t) => {
+  const { temp, repo, store } = workRepo(t, { remote: true });
+  // Every child that gets past the seal lock reaches the network: the stalling git writes its parent's pid there.
+  const real = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
+  const bin = path.join(temp, 'slow-git'); fs.mkdirSync(bin);
+  const past = path.join(temp, 'past-the-lock');
+  fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\nfor a in "$@"; do case "$a" in fetch|push|ls-remote) echo "$PPID" >> ${JSON.stringify(past)}; exec sleep 8;; esac; done\nexec ${JSON.stringify(real)} "$@"\n`, { mode: 0o755 });
+  addAt(store, 3600);
+  const priorPath = process.env.PATH;
+  process.env.PATH = `${bin}${path.delimiter}${priorPath}`;
+  try {
+    for (let burst = 0; burst < 20; burst += 1) assert.equal(maintainEventStore(repo, { trustedMain: repo, end: true }).error, null);
+    const burstEnded = Date.now();
+    await waitFor('one child to get past the seal lock', () => fs.existsSync(past));
+    await new Promise((resolve) => setTimeout(resolve, Math.max(0, burstEnded + 3000 - Date.now())));
+    assert.ok(syncChildren(repo).length <= 1, `at most one publish child alive 3 s after the burst: ${syncChildren(repo).length}`);
+    const publishers = new Set(fs.readFileSync(past, 'utf8').trim().split('\n'));
+    assert.equal(publishers.size, 1, 'exactly one child got past the seal lock');
+  } finally {
+    process.env.PATH = priorPath;
+    for (const child of syncChildren(repo)) signalByIdentity(child.tuple, 'kill');
+  }
+});
+
 test('a shared config that exists but does not parse still seals and never publishes', (t) => {
   const { repo, store } = workRepo(t, { remote: true });
   addAt(store, 3600);

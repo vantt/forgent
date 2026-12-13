@@ -98,6 +98,16 @@ pub struct Synced {
     /// An opportunistic sync found the seal lock held and did nothing.
     pub busy: bool,
 }
+impl Synced {
+    /// The answer of an opportunistic sync that found the seal lock held: nothing ran.
+    pub fn busy() -> Self {
+        Self {
+            mirrors_changed: false,
+            warnings: Vec::new(),
+            busy: true,
+        }
+    }
+}
 fn now() -> Result<u64, Error> {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -252,26 +262,34 @@ fn push(
 pub fn sync(driver: &GitDriver, repo: &RepoHandle, req: SyncRequest<'_>) -> Result<Synced, Error> {
     sync_with_fs(driver, repo, req, &crate::fsio::OsFileSystem)
 }
-/// Uses the same filesystem boundary port as seal and append.
+/// Uses the same filesystem boundary port as seal and append. Takes the seal lock the request asks for (`opportunistic`:
+/// try, else wait) and runs [`sync_guarded`] under it; a try that finds the lock held answers `busy`.
 pub fn sync_with_fs(
     driver: &GitDriver,
     repo: &RepoHandle,
     req: SyncRequest<'_>,
     filesystem: &dyn crate::fsio::FileSystem,
 ) -> Result<Synced, Error> {
-    let Some(mut guard) = acquire_seal(
+    match acquire_seal(
         req.layout,
         req.held_ranks,
         req.hot_lock_depth,
         req.opportunistic,
-    )?
-    else {
-        return Ok(Synced {
-            mirrors_changed: false,
-            warnings: Vec::new(),
-            busy: true,
-        });
-    };
+    )? {
+        Some(guard) => sync_guarded(driver, repo, req, guard, filesystem),
+        None => Ok(Synced::busy()),
+    }
+}
+/// The sync itself, under a seal lock its caller already holds: a caller that must hold the lock before it reads
+/// anything else (the opportunistic child) takes it first and hands it in. The window claim is the first act under it.
+pub fn sync_guarded(
+    driver: &GitDriver,
+    repo: &RepoHandle,
+    req: SyncRequest<'_>,
+    mut guard: crate::locks::SealGuard,
+    filesystem: &dyn crate::fsio::FileSystem,
+) -> Result<Synced, Error> {
+    guard.validate(req.layout)?;
     if repo.common_dir() != req.layout.common_dir {
         return Err(invalid("repository/layout mismatch"));
     }

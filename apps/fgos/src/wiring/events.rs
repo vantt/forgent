@@ -28,10 +28,12 @@ use fgos_event_store::{
     fsio::OsFileSystem,
     identity::StoreIdentity,
     layout::{Layout, StreamId},
-    lifecycle, refspec,
+    lifecycle,
+    locks::{acquire_seal, SealGuard},
+    refspec,
     resolve::{self, ResolveError},
     seal::{seal_checkpointed, SealRequest, Sealed},
-    sync::{sync, SyncRequest, Synced},
+    sync::{sync_guarded, SyncRequest, Synced},
 };
 use fgos_git::invocation_root::{resolve_invocation_root, RootPolicy, RootRequest};
 use fgos_git::{OperationError, RepoHandle};
@@ -228,7 +230,8 @@ fn state_root_gone() -> Value {
     json!({"skipped": "state root gone"})
 }
 
-/// The authority of one resolved clone with its facts: everything an operation of the verb needs.
+/// The authority of one resolved clone: everything an operation of the verb needs. The diagnostic facts are not
+/// part of it: they scan the whole Git ledger, so only the verbs that report status read them (`facts_of`).
 struct Open {
     driver: std::sync::Arc<fgos_git::GitDriver>,
     repo: std::sync::Arc<RepoHandle>,
@@ -236,21 +239,31 @@ struct Open {
     layout: Layout,
     trusted_main: PathBuf,
     config: EventStoreConfig,
-    /// The remote the verb acts on and the facts read for it.
+    /// The remote the verb acts on.
     remote: String,
-    facts: Value,
+    /// The seal lock, when `open` was asked to take it before anything else.
+    seal: Option<SealGuard>,
+}
+
+/// What `open` found: a detached child whose state root is gone, a seal lock another process holds (only when asked
+/// to take it), or the clone.
+enum Opened {
+    Gone,
+    Busy,
+    Ready(Open),
 }
 
 /// The store of the project at `root`, in the order the Node CLI reads it: the state root a detached child
-/// must find, the main checkout, the repository and its facts, the `eventStore` section (strict: a refused file
-/// is an error here), the publication remote's mappings, then the machine id. `None`: a detached child whose
-/// state root is gone.
+/// must find, the main checkout, the repository and its layout, the seal lock when `seal_first` asks for it (a try:
+/// held is `Busy`, and nothing else was read), the `eventStore` section (strict: a refused file is an error here),
+/// the publication remote's mappings, then the machine id.
 fn open(
     root: &Path,
     detached: bool,
     remote: Option<&str>,
     env: &Environment,
-) -> Result<Option<Open>, Refused> {
+    seal_first: bool,
+) -> Result<Opened, Refused> {
     let state = env.state_root.as_path();
     let hint = resolve_invocation_root(&RootRequest {
         cwd: root,
@@ -260,31 +273,31 @@ fn open(
     })
     .map_err(|refusal| failed(refusal.message))?
     .root;
-    let (driver, repo) = match resolve::resolve_repo(root, state, &hint, detached) {
-        Ok(pair) => pair,
-        Err(ResolveError::StateRootGone) => return Ok(None),
+    let repo = match resolve::resolve_repo(root, state, &hint, detached) {
+        Ok((_, repo)) => repo,
+        Err(ResolveError::StateRootGone) => return Ok(Opened::Gone),
         Err(other) => return Err(resolve_failure(other)),
     };
-    let default_facts =
-        diagnostics::facts(&driver, &repo, state, "origin").map_err(store_failure)?;
+    let layout = Layout::from_common_dir(Some(repo.common_dir())).map_err(store_failure)?;
+    let seal = if seal_first {
+        match acquire_seal(&layout, &[], 0, true).map_err(store_failure)? {
+            Some(guard) => Some(guard),
+            None => return Ok(Opened::Busy),
+        }
+    } else {
+        None
+    };
     let trusted_main = repo.trusted_main_root().to_path_buf();
     let config =
         EventStoreConfig::read_project(&trusted_main, env.lookup, true).map_err(config_failure)?;
     let remote = remote.map_or_else(|| config.remote.clone(), str::to_owned);
-    let facts = if remote == "origin" {
-        default_facts
-    } else {
-        diagnostics::facts(&driver, &repo, state, &remote).map_err(store_failure)?
-    };
     refspec::mappings(&config.remote).map_err(store_failure)?;
     let resolved = match resolve::resolve(root, state, &trusted_main, detached) {
         Ok(resolved) => resolved,
-        Err(ResolveError::StateRootGone) => return Ok(None),
+        Err(ResolveError::StateRootGone) => return Ok(Opened::Gone),
         Err(other) => return Err(resolve_failure(other)),
     };
-    let layout =
-        Layout::from_common_dir(Some(resolved.repo.common_dir())).map_err(store_failure)?;
-    Ok(Some(Open {
+    Ok(Opened::Ready(Open {
         driver: resolved.driver,
         repo: resolved.repo,
         machine: resolved.machine,
@@ -292,8 +305,15 @@ fn open(
         trusted_main,
         config,
         remote,
-        facts,
+        seal,
     }))
+}
+
+/// The diagnostic facts of the verb's remote: a whole-ledger read, so only `events status` and an explicit sync
+/// (which reports status) pay it.
+fn facts_of(open: &Open, env: &Environment) -> Result<Value, Refused> {
+    diagnostics::facts(&open.driver, &open.repo, &env.state_root, &open.remote)
+        .map_err(store_failure)
 }
 
 fn synced_json(result: Synced) -> Value {
@@ -323,9 +343,26 @@ fn status_of(open: &Open, remote: &str) -> Result<Value, Refused> {
     .map_err(store_failure)
 }
 
-fn sync_verb(open: &Open, no_push: bool, opportunistic: bool) -> Result<Value, Refused> {
+/// An opportunistic sync arrives holding the seal lock `open` tried first; an explicit one reads the facts, then
+/// waits for the lock. Both hand the held lock to the one guarded sync.
+fn sync_verb(
+    mut open: Open,
+    no_push: bool,
+    opportunistic: bool,
+    env: &Environment,
+) -> Result<Value, Refused> {
+    let guard = match open.seal.take() {
+        Some(guard) => guard,
+        None => {
+            facts_of(&open, env)?;
+            acquire_seal(&open.layout, &[], 0, false)
+                .map_err(store_failure)?
+                .expect("waited seal")
+        }
+    };
+    let open = &open;
     let run = || {
-        sync(
+        sync_guarded(
             &open.driver,
             &open.repo,
             SyncRequest {
@@ -337,6 +374,8 @@ fn sync_verb(open: &Open, no_push: bool, opportunistic: bool) -> Result<Value, R
                 held_ranks: &[],
                 hot_lock_depth: 0,
             },
+            guard,
+            &OsFileSystem,
         )
     };
     if !opportunistic {
@@ -367,9 +406,9 @@ fn sync_verb(open: &Open, no_push: bool, opportunistic: bool) -> Result<Value, R
     }
 }
 
-fn status_verb(open: &Open) -> Result<Value, Refused> {
+fn status_verb(open: &Open, env: &Environment) -> Result<Value, Refused> {
     let mut answer = status_of(open, &open.remote)?;
-    let facts = &open.facts;
+    let facts = &facts_of(open, env)?;
     let strings = |key: &str| -> Vec<&str> {
         facts[key]
             .as_array()
@@ -536,8 +575,9 @@ fn run(request: &EventsRequest, env: &Environment) -> Result<Value, Refused> {
                 .filter(|name| is_stream_name(name))
                 .ok_or_else(|| validation("events seal requires --stream <name>"))?;
             ensure_platform()?;
-            let Some(open) = open(&request.root, request.detached, None, env)? else {
-                return Ok(state_root_gone());
+            let open = match open(&request.root, request.detached, None, env, false)? {
+                Opened::Ready(open) => open,
+                _ => return Ok(state_root_gone()),
             };
             let stream = StreamId::parse(stream).map_err(store_failure)?;
             seal_verb(&open, &stream, history.as_deref())
@@ -548,8 +588,9 @@ fn run(request: &EventsRequest, env: &Environment) -> Result<Value, Refused> {
                 .filter(|out| !out.is_empty())
                 .ok_or_else(|| failed("events export requires --out <dir>"))?;
             ensure_platform()?;
-            let Some(open) = open(&request.root, request.detached, None, env)? else {
-                return Ok(state_root_gone());
+            let open = match open(&request.root, request.detached, None, env, false)? {
+                Opened::Ready(open) => open,
+                _ => return Ok(state_root_gone()),
             };
             export_verb(
                 &open,
@@ -565,17 +606,32 @@ fn run(request: &EventsRequest, env: &Environment) -> Result<Value, Refused> {
             opportunistic,
         } => {
             ensure_platform()?;
-            let Some(open) = open(&request.root, request.detached, remote.as_deref(), env)? else {
-                return Ok(state_root_gone());
-            };
-            sync_verb(&open, *no_push, *opportunistic)
+            match open(
+                &request.root,
+                request.detached,
+                remote.as_deref(),
+                env,
+                *opportunistic,
+            )? {
+                Opened::Ready(open) => sync_verb(open, *no_push, *opportunistic, env),
+                // The publisher already running holds the lock: this child read nothing and leaves.
+                Opened::Busy => Ok(synced_json(Synced::busy())),
+                Opened::Gone => Ok(state_root_gone()),
+            }
         }
         Verb::Status { remote } => {
             ensure_platform()?;
-            let Some(open) = open(&request.root, request.detached, remote.as_deref(), env)? else {
-                return Ok(state_root_gone());
+            let open = match open(
+                &request.root,
+                request.detached,
+                remote.as_deref(),
+                env,
+                false,
+            )? {
+                Opened::Ready(open) => open,
+                _ => return Ok(state_root_gone()),
             };
-            status_verb(&open)
+            status_verb(&open, env)
         }
     }
 }
@@ -874,6 +930,59 @@ mod tests {
         assert_eq!(data["remoteUrl"], Value::Null);
         assert_eq!(data["refspecMissing"], json!(false));
         assert_eq!(data["facts"]["remote"], json!("origin"));
+    }
+
+    /// No other test reaches the opportunistic child's order: it must hold the seal lock before it reads anything a
+    /// whole-ledger scan would. A corrupt retained Git chain fails the facts (`git-wal-unreadable`), so the old order,
+    /// facts first, would fail here; the child that finds the lock held answers busy instead.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn an_opportunistic_sync_whose_seal_lock_is_held_answers_busy_without_reading_the_facts() {
+        use std::os::unix::fs::PermissionsExt;
+        let (state, repo) = repository("busy");
+        let lookup = |key: &str| (key == "HOME").then(|| repo.to_string_lossy().into_owned());
+        let env = Environment {
+            state_root: state,
+            lookup: &lookup,
+        };
+        let git = repo.join(".git");
+        let layout = Layout::from_common_dir(Some(&git)).unwrap();
+        fgos_event_store::locks::prepare_directories(&layout.root).unwrap();
+        let corrupt = git.join("fgos/git/operations/corrupt");
+        std::fs::create_dir_all(&corrupt).unwrap();
+        std::fs::create_dir_all(git.join("fgos/git/compacted")).unwrap();
+        for dir in [
+            git.join("fgos/git"),
+            git.join("fgos/git/operations"),
+            git.join("fgos/git/compacted"),
+        ] {
+            std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        std::fs::write(corrupt.join("0000.json"), b"bad evidence").unwrap();
+        let status = refusal_of(answer(
+            &request(Verb::Status { remote: None }, &repo, false),
+            &env,
+        ));
+        assert!(
+            status.message.contains("git-wal-unreadable"),
+            "the fixture breaks the facts: {}",
+            status.message
+        );
+        let _held = acquire_seal(&layout, &[], 0, false).unwrap().unwrap();
+        let sync = request(
+            Verb::Sync {
+                remote: None,
+                no_push: false,
+                opportunistic: true,
+            },
+            &repo,
+            true,
+        );
+        assert_eq!(answer(&sync, &env).unwrap()["busy"], json!(true));
+        assert!(
+            !layout.root.join("sync.json").exists(),
+            "a busy child claims no sync window"
+        );
     }
 
     #[cfg(target_os = "linux")]
