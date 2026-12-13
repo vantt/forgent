@@ -2,8 +2,9 @@
 //! the rule authority; characters are counted, not bytes. A violation names the field and the rule.
 
 use crate::facts::Facts;
-use crate::record::{Parts, QuestionOption, Recipient, Scope};
+use crate::record::{Boundary, Parts, QuestionOption, Recipient, Scope};
 use crate::refusal::Refusal;
+use fgos_host_runtime::civil_time::parse_rfc3339_millis;
 use serde_json::Value;
 use std::sync::OnceLock;
 
@@ -19,7 +20,15 @@ pub struct AskInput {
     pub blocks: String,
     pub migrated: bool,
     pub supersedes: Option<String>,
+    pub deadline: Option<String>,
+    pub boundary: Option<String>,
     pub parts: Parts,
+}
+
+impl AskInput {
+    pub fn parsed_boundary(&self) -> Option<Boundary> {
+        self.boundary.as_deref().and_then(Boundary::parse)
+    }
 }
 
 struct Limits {
@@ -33,6 +42,7 @@ struct Limits {
     /// The rule `parts.default` breaks when a decision question omits it, worded by the contract itself.
     default_rule: String,
     discovery_stages: Vec<String>,
+    boundaries: Vec<String>,
 }
 
 fn limits() -> &'static Limits {
@@ -47,6 +57,12 @@ fn limits() -> &'static Limits {
         let discovery_stages = contract["if"]["not"]["anyOf"][0]["properties"]["stage"]["enum"]
             .as_array()
             .expect("the discovery stages in the contract")
+            .iter()
+            .filter_map(|v| v.as_str().map(str::to_owned))
+            .collect();
+        let boundaries = props["boundary"]["enum"]
+            .as_array()
+            .expect("boundary enum in the contract")
             .iter()
             .filter_map(|v| v.as_str().map(str::to_owned))
             .collect();
@@ -69,12 +85,20 @@ fn limits() -> &'static Limits {
                 .expect("a description on parts.default")
                 .to_owned(),
             discovery_stages,
+            boundaries,
         }
     })
 }
 
 fn chars(text: &str) -> usize {
     text.chars().count()
+}
+
+fn parse_utc_instant(text: &str) -> Option<i64> {
+    if text.as_bytes().get(10) != Some(&b'T') || !text.ends_with('Z') {
+        return None;
+    }
+    parse_rfc3339_millis(text)
 }
 
 /// A string field: absent is `None`; present but not text is a shape error.
@@ -190,6 +214,8 @@ pub fn check(facts: &dyn Facts, input: &Value) -> Result<AskInput, Refusal> {
             "blocks",
             "migrated",
             "supersedes",
+            "deadline",
+            "boundary",
             "parts",
         ],
         "",
@@ -251,6 +277,8 @@ pub fn check(facts: &dyn Facts, input: &Value) -> Result<AskInput, Refusal> {
         Some(id) if valid_id(id) => Some(id.to_owned()),
         Some(_) => return Err(Refusal::unclear("supersedes", "a question id (q-...)")),
     };
+    let deadline_raw = text_of(input, "deadline", "")?;
+    let boundary_raw = text_of(input, "boundary", "")?;
     let exempt = migrated
         || stage.is_some_and(|s| limits.discovery_stages.iter().any(|d| d == s))
         || (stage == Some("shaping") && reference.is_some_and(|r| r.starts_with("discussion:")));
@@ -341,6 +369,52 @@ pub fn check(facts: &dyn Facts, input: &Value) -> Result<AskInput, Refusal> {
             }
         }
     }
+    if deadline_raw.is_some() && boundary_raw.is_some() {
+        return Err(Refusal::unclear(
+            "deadline",
+            "deadline and boundary exclude each other",
+        ));
+    }
+    let deadline = match deadline_raw {
+        None => None,
+        Some(_) if exempt || options.is_empty() => {
+            return Err(Refusal::unclear(
+                "deadline",
+                "allowed only on a decision question",
+            ));
+        }
+        Some(text) => {
+            let instant = parse_utc_instant(text).ok_or_else(|| {
+                Refusal::unclear("deadline", "must be an RFC 3339 UTC instant")
+            })?;
+            let now = parse_rfc3339_millis(&facts.now())
+                .ok_or_else(|| Refusal::unclear("deadline", "cannot compare against current time"))?;
+            if instant <= now {
+                return Err(Refusal::unclear("deadline", "must be later than now"));
+            }
+            Some(text.to_owned())
+        }
+    };
+    let boundary = match boundary_raw {
+        None => None,
+        Some(_) if exempt || options.is_empty() => {
+            return Err(Refusal::unclear(
+                "boundary",
+                "allowed only on a decision question",
+            ));
+        }
+        Some(text) => {
+            if !limits.boundaries.iter().any(|allowed| allowed == text)
+                || Boundary::parse(text).is_none()
+            {
+                return Err(Refusal::unclear(
+                    "boundary",
+                    format!("must be one of: {}", limits.boundaries.join(", ")),
+                ));
+            }
+            Some(text.to_owned())
+        }
+    };
     Ok(AskInput {
         to,
         stage: stage.to_owned(),
@@ -349,6 +423,8 @@ pub fn check(facts: &dyn Facts, input: &Value) -> Result<AskInput, Refusal> {
         blocks: blocks.to_owned(),
         migrated,
         supersedes,
+        deadline,
+        boundary,
         parts: Parts {
             what: what.to_owned(),
             cause: cause.to_owned(),

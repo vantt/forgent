@@ -1,6 +1,9 @@
 //! The port to the stream the events travel in, and the fold of a read into one state per question.
 
-use crate::record::{Acked, Answered, Asked, Cancelled, DeliveryPending, Event, DELIVERY_PENDING};
+use crate::record::{
+    Acked, Answered, Asked, Cancelled, Defaulted, DeliveryPending, Event, DEFAULTED,
+    DELIVERY_PENDING,
+};
 use crate::refusal::Refusal;
 use serde::Serialize;
 use serde_json::Value;
@@ -31,6 +34,7 @@ pub trait LogOpener: Send + Sync {
 #[serde(rename_all = "lowercase")]
 pub enum State {
     Open,
+    Defaulted,
     Answered,
     Acked,
     Cancelled,
@@ -45,6 +49,8 @@ pub struct Question {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub delivery_pending: Option<DeliveryPending>,
     pub asked: Asked,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub defaulted: Option<Defaulted>,
     /// The answer that counts: the first in the store's order.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub answer: Option<Answered>,
@@ -75,8 +81,10 @@ impl Fold {
     }
 }
 
-/// Folds events in the store's order. A record that does not fit the state is ignored: `answered` needs
-/// `open`, `acked` needs `answered`, `cancelled` needs `open` or `answered`; a second answer is a conflict.
+/// Folds events in the store's order. A record that does not fit the state is ignored: `defaulted` needs
+/// `open` and no answer; `answered` is taken when no earlier answer exists and the question is not cancelled
+/// (from `open`, `defaulted`, or `acked` after a default); `acked` needs `answered` or `defaulted`; `cancelled`
+/// needs `open`, `defaulted` or `answered`; a second answer is a conflict.
 pub fn fold(events: &[LoggedEvent]) -> Fold {
     let mut out = Fold::default();
     for event in events {
@@ -86,6 +94,20 @@ pub fn fold(events: &[LoggedEvent]) -> Fold {
                 if let Some(question) = out.by_id.get_mut(&pending.id) {
                     if question.state == State::Open {
                         question.delivery_pending = Some(pending);
+                    }
+                }
+            }
+            continue;
+        }
+        // Parse `questions.defaulted` directly here so `record::Event` stays compatible until
+        // `apps/fgos/src/wiring/metrics_sources.rs` is wired to project `fgos.question.defaulted`.
+        if event.event_type == DEFAULTED {
+            if let Ok(defaulted) = serde_json::from_value::<Defaulted>(event.payload.clone()) {
+                if let Some(question) = out.by_id.get_mut(&defaulted.id) {
+                    if question.state == State::Open && question.answer.is_none() {
+                        question.state = State::Defaulted;
+                        question.delivery_pending = None;
+                        question.defaulted = Some(defaulted);
                     }
                 }
             }
@@ -104,6 +126,7 @@ pub fn fold(events: &[LoggedEvent]) -> Fold {
                             state: State::Open,
                             delivery_pending: None,
                             asked: *asked,
+                            defaulted: None,
                             answer: None,
                             conflicts: Vec::new(),
                             acked: None,
@@ -117,9 +140,15 @@ pub fn fold(events: &[LoggedEvent]) -> Fold {
                     continue;
                 };
                 match question.state {
-                    State::Open => {
+                    State::Open | State::Defaulted => {
                         question.state = State::Answered;
                         question.delivery_pending = None;
+                        question.answer = Some(answered);
+                    }
+                    State::Acked if question.answer.is_none() => {
+                        question.state = State::Answered;
+                        question.delivery_pending = None;
+                        question.acked = None;
                         question.answer = Some(answered);
                     }
                     State::Answered | State::Acked => question.conflicts.push(answered),
@@ -128,7 +157,7 @@ pub fn fold(events: &[LoggedEvent]) -> Fold {
             }
             Event::Acked(acked) => {
                 if let Some(question) = out.by_id.get_mut(&acked.id) {
-                    if question.state == State::Answered {
+                    if matches!(question.state, State::Answered | State::Defaulted) {
                         question.state = State::Acked;
                         question.acked = Some(acked);
                     }
@@ -136,7 +165,10 @@ pub fn fold(events: &[LoggedEvent]) -> Fold {
             }
             Event::Cancelled(cancelled) => {
                 if let Some(question) = out.by_id.get_mut(&cancelled.id) {
-                    if matches!(question.state, State::Open | State::Answered) {
+                    if matches!(
+                        question.state,
+                        State::Open | State::Defaulted | State::Answered
+                    ) {
                         question.state = State::Cancelled;
                         question.delivery_pending = None;
                         question.cancelled = Some(cancelled);

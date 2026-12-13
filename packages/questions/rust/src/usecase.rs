@@ -6,13 +6,14 @@ use crate::caller::{Caller, CallerSource};
 use crate::facts::Facts;
 use crate::notifier::{Notifier, OwnerMailbox};
 use crate::record::{
-    Acked, AnswerPayload, Answered, Asked, Asker, Cancelled, DeliveryPending, QuestionOption,
-    Recipient, ACKED, ANSWERED, ASKED, CANCELLED, DELIVERY_PENDING,
+    Acked, AnswerPayload, Answered, Asked, Asker, Cancelled, Defaulted, DeliveryPending,
+    QuestionOption, Recipient, ACKED, ANSWERED, ASKED, CANCELLED, DEFAULTED, DELIVERY_PENDING,
 };
 use crate::refcheck;
 use crate::refusal::Refusal;
 use crate::shape;
 use crate::store::{fold, Fold, Question, QuestionLog, State};
+use fgos_host_runtime::civil_time::{format_unix_millis_rfc3339, parse_rfc3339_millis};
 use serde_json::{json, Value};
 use std::path::Path;
 
@@ -308,7 +309,10 @@ impl Questions<'_> {
         let fold = self.read()?;
         if let Some(old) = &checked.supersedes {
             let question = fold.get(old).ok_or_else(|| unknown(old))?;
-            if !matches!(question.state, State::Open | State::Answered) {
+            if !matches!(
+                question.state,
+                State::Open | State::Defaulted | State::Answered
+            ) {
                 return Err(not_open(old, "supersede", question.state));
             }
             if !may_close(&caller, question) {
@@ -320,6 +324,7 @@ impl Questions<'_> {
             .mint_question_id()
             .map_err(|e| io_refusal(format!("minting a question id: {e}")))?;
         let now = self.facts.now();
+        let boundary = checked.parsed_boundary();
         let asked = Asked {
             id: id.clone(),
             to: checked.to,
@@ -339,6 +344,8 @@ impl Questions<'_> {
             parts: checked.parts,
             migrated: checked.migrated,
             supersedes: checked.supersedes.clone(),
+            deadline: checked.deadline,
+            boundary,
         };
         self.append(ASKED, &asked)?;
         let mut earlier = notifier.deliver(&asked).err().map(|refusal| {
@@ -431,7 +438,8 @@ impl Questions<'_> {
         let fold = self.read()?;
         let question = fold.get(id).ok_or_else(|| unknown(id))?;
         match question.state {
-            State::Open => {}
+            State::Open | State::Defaulted => {}
+            State::Acked if question.answer.is_none() => {}
             State::Answered | State::Acked => {
                 return Err(Refusal::new(
                     "question-already-answered",
@@ -471,7 +479,9 @@ impl Questions<'_> {
         platform()?;
         let fold = self.read()?;
         let question = fold.get(id).ok_or_else(|| unknown(id))?;
-        if question.state != State::Open {
+        if !(matches!(question.state, State::Open | State::Defaulted)
+            || (question.state == State::Acked && question.answer.is_none()))
+        {
             return Err(not_open(id, "answer_external", question.state));
         }
         if question.asked.to.as_ref() != Some(answerer) {
@@ -515,7 +525,7 @@ impl Questions<'_> {
         if !may_close(&caller, question) {
             return Err(not_asker(id));
         }
-        if question.state != State::Answered {
+        if !matches!(question.state, State::Answered | State::Defaulted) {
             return Err(not_open(id, "ack", question.state));
         }
         self.append(
@@ -545,7 +555,10 @@ impl Questions<'_> {
         if !may_cancel(&caller, question) {
             return Err(not_asker_cancel(id));
         }
-        if !matches!(question.state, State::Open | State::Answered) {
+        if !matches!(
+            question.state,
+            State::Open | State::Defaulted | State::Answered
+        ) {
             return Err(not_open(id, "cancel", question.state));
         }
         self.append(
@@ -596,4 +609,81 @@ impl Questions<'_> {
             value: question,
         })
     }
+}
+
+/// Appends one `questions.defaulted` event for each open decision question asked on `machine`, with no
+/// `boundary` and a stated default, whose deadline (`asked.deadline`, else `askedAt + default_after_minutes`)
+/// is at or before `now`. Returns the ids defaulted in ask order. When `default_after_minutes` is 0, nothing
+/// is appended (own deadlines included). Idempotent: questions already defaulted, answered, acked or
+/// cancelled are skipped.
+pub fn apply_due_defaults(
+    log: &dyn QuestionLog,
+    machine: &str,
+    now: &str,
+    default_after_minutes: u64,
+) -> Result<Vec<String>, Refusal> {
+    if default_after_minutes == 0 {
+        return Ok(Vec::new());
+    }
+    platform()?;
+    let now_ms = parse_rfc3339_millis(now)
+        .ok_or_else(|| Refusal::unclear("now", "must be an RFC 3339 UTC instant"))?;
+    let default_after_ms = i64::try_from(default_after_minutes)
+        .ok()
+        .and_then(|minutes| minutes.checked_mul(60_000))
+        .ok_or_else(|| Refusal::unclear("default_after_minutes", "duration overflow"))?;
+    let folded = fold(&log.read()?);
+    let mut applied = Vec::new();
+    for question in folded.questions() {
+        if question.state != State::Open || question.answer.is_some() {
+            continue;
+        }
+        let asked = &question.asked;
+        if asked.asker.machine != machine || asked.boundary.is_some() {
+            continue;
+        }
+        if asked.parts.options.is_empty() {
+            continue;
+        }
+        let Some(default_text) = asked
+            .parts
+            .default
+            .as_deref()
+            .filter(|text| !text.trim().is_empty())
+        else {
+            continue;
+        };
+        let (deadline_str, deadline_ms) = match &asked.deadline {
+            Some(own) => {
+                let Some(ms) = parse_rfc3339_millis(own) else {
+                    continue;
+                };
+                (own.clone(), ms)
+            }
+            None => {
+                let Some(asked_ms) = parse_rfc3339_millis(&asked.asked_at) else {
+                    continue;
+                };
+                let Some(ms) = asked_ms.checked_add(default_after_ms) else {
+                    continue;
+                };
+                let Some(formatted) = format_unix_millis_rfc3339(ms, 0) else {
+                    continue;
+                };
+                (formatted, ms)
+            }
+        };
+        if deadline_ms <= now_ms {
+            let payload = serde_json::to_value(Defaulted {
+                id: asked.id.clone(),
+                at: now.to_owned(),
+                default: default_text.to_owned(),
+                deadline: deadline_str,
+            })
+            .map_err(|e| io_refusal(format!("event payload: {e}")))?;
+            log.append(DEFAULTED, payload)?;
+            applied.push(asked.id.clone());
+        }
+    }
+    Ok(applied)
 }

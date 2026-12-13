@@ -462,3 +462,88 @@ fn a_read_after_a_checkpoint_folds_only_the_events_after_it() {
     assert!(before.status.success(), "show: {before:?}");
     assert!(text(&before).starts_with(&first), "{}", text(&before));
 }
+
+#[test]
+fn list_and_show_print_a_defaulted_question_with_state_defaulted_the_default_taken_and_answer_still_accepted(
+) {
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: list_and_show_print_a_defaulted_question_with_state_defaulted_the_default_taken_and_answer_still_accepted: running under the fgOS gate");
+        return;
+    }
+    use fgos_event_store::{
+        append::{append, AppendRequest, EventInput},
+        layout::{Layout, StreamId},
+        registry::Registry,
+    };
+    use fgos_git::{GitDriver, ResolveRepo};
+
+    let scene = Scene::new("defaulted-display", BRIDGE_WITH_WORK);
+    let id = scene.ask();
+    let driver = GitDriver::new(&scene.root.join("state")).unwrap();
+    let repo = match driver
+        .resolve_repo(&scene.project(), &scene.project())
+        .unwrap()
+    {
+        ResolveRepo::Repository(repo) => repo,
+        _ => panic!("fixture repository"),
+    };
+    let layout = Layout::from_common_dir(Some(repo.common_dir())).unwrap();
+    let stream = StreamId::parse("project:questions").unwrap();
+    append(
+        &layout,
+        &Registry::shipped().unwrap(),
+        AppendRequest {
+            stream: &stream,
+            events: &[EventInput {
+                event_type: "questions.defaulted".into(),
+                schema_version: 1,
+                payload: serde_json::json!({
+                    "id": id,
+                    "at": "2026-11-18T12:00:00.000Z",
+                    "default": "fold into one after two days",
+                    "deadline": "2026-11-18T12:00:00.000Z"
+                }),
+                ts: "2026-11-18T12:00:00.000Z".into(),
+            }],
+            cursor: &Default::default(),
+            writer: "fixture",
+            machine: "m-test",
+            held_ranks: &[],
+        },
+    )
+    .unwrap();
+
+    let listed = scene.run(&["questions", "list", "--all"], b"");
+    assert!(listed.status.success(), "list: {listed:?}");
+    let list_text = text(&listed);
+    let line = list_text
+        .lines()
+        .find(|line| line.starts_with(&id))
+        .unwrap_or_else(|| panic!("missing {id} in {list_text}"));
+    for expected in [
+        "defaulted",
+        "fold into one after two days",
+        "answer still accepted",
+    ] {
+        assert!(line.contains(expected), "{expected} in {line}");
+    }
+
+    let list_json = scene.run(&["questions", "list", "--all", "--json"], b"");
+    assert!(list_json.status.success(), "list json: {list_json:?}");
+    let doc: serde_json::Value = serde_json::from_slice(&list_json.stdout).unwrap();
+    let row = &doc["data"]["questions"][0];
+    assert_eq!(row["state"], "defaulted");
+    assert_eq!(row["defaulted"]["default"], "fold into one after two days");
+    assert_eq!(row["answerStillAccepted"], true);
+
+    let shown = scene.run(&["questions", "show", &id], b"");
+    assert!(shown.status.success(), "show: {shown:?}");
+    let show_output = text(&shown);
+    for expected in [
+        "state: defaulted",
+        "fold into one after two days",
+        "answer still accepted",
+    ] {
+        assert!(show_output.contains(expected), "{expected} in {show_output}");
+    }
+}

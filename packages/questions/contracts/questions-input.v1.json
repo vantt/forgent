@@ -17,6 +17,15 @@
     "blocks": { "type": "string", "minLength": 1 },
     "migrated": { "type": "boolean" },
     "supersedes": { "type": "string", "pattern": "^q-[a-z0-9]+$" },
+    "deadline": {
+      "$ref": "question-event-payloads.v1.json#/$defs/instant",
+      "description": "RFC 3339 UTC instant later than now; when no answer arrives by this instant the stated default applies. Mutually exclusive with boundary; allowed only on a decision question."
+    },
+    "boundary": {
+      "type": "string",
+      "enum": ["grant", "sandbox", "protected-config", "locked-law"],
+      "description": "Marks a trust-boundary decision question so no default applies at its deadline. Mutually exclusive with deadline; allowed only on a decision question."
+    },
     "parts": {
       "type": "object",
       "additionalProperties": false,
@@ -62,6 +71,7 @@
   "$defs": {
     "decided": {
       "description": "A decision question: 2-4 options, exactly one recommended, a recommendation, and the default the asker takes if no answer comes.",
+      "not": { "required": ["deadline", "boundary"] },
       "properties": {
         "parts": {
           "required": ["options", "recommendation", "default"],
@@ -87,5 +97,13 @@
       ]
     }
   },
-  "then": { "$ref": "#/$defs/decided" }
+  "then": { "$ref": "#/$defs/decided" },
+  "else": {
+    "not": {
+      "anyOf": [
+        { "required": ["deadline"] },
+        { "required": ["boundary"] }
+      ]
+    }
+  }
 }

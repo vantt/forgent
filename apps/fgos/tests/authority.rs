@@ -658,4 +658,81 @@ mod project_without_a_model {
         assert_eq!(found["matches"][0]["id"], "billing", "{found}");
         assert_ne!(found["authority"], "inactive", "{found}");
     }
+
+    #[test]
+    fn a_defaulted_question_is_not_an_approval_even_after_ack() {
+        use fgos_event_store::{
+            append::{append, AppendRequest, EventInput},
+            layout::{Layout, StreamId},
+            registry::Registry,
+        };
+        use fgos_git::{GitDriver, ResolveRepo};
+
+        let scene = Scene::new();
+        let asked = scene.run(
+            &["questions", "ask", "--ref", "plan:p", "--input", "-"],
+            QUESTION.as_bytes(),
+        );
+        assert!(asked.status.success(), "ask: {asked:?}");
+        let question = String::from_utf8(asked.stdout).unwrap().trim().to_owned();
+
+        let driver = GitDriver::new(&scene.root.join("state")).unwrap();
+        let repo = match driver
+            .resolve_repo(&scene.project(), &scene.project())
+            .unwrap()
+        {
+            ResolveRepo::Repository(repo) => repo,
+            _ => panic!("fixture repository"),
+        };
+        let layout = Layout::from_common_dir(Some(repo.common_dir())).unwrap();
+        let stream = StreamId::parse("project:questions").unwrap();
+        append(
+            &layout,
+            &Registry::shipped().unwrap(),
+            AppendRequest {
+                stream: &stream,
+                events: &[EventInput {
+                    event_type: "questions.defaulted".into(),
+                    schema_version: 1,
+                    payload: serde_json::json!({
+                        "id": question,
+                        "at": "2026-11-18T12:00:00.000Z",
+                        "default": "Without an answer the asker declares no component and the project keeps no model",
+                        "deadline": "2026-11-18T12:00:00.000Z"
+                    }),
+                    ts: "2026-11-18T12:00:00.000Z".into(),
+                }],
+                cursor: &Default::default(),
+                writer: "fixture",
+                machine: "m-test",
+                held_ranks: &[],
+            },
+        )
+        .unwrap();
+
+        let defaulted = scene.declare(ROW, Some(&question));
+        assert!(
+            !defaulted.status.success(),
+            "a defaulted question approves nothing: {defaulted:?}"
+        );
+        assert!(
+            String::from_utf8_lossy(&defaulted.stderr).contains("approval-not-answered"),
+            "{}",
+            String::from_utf8_lossy(&defaulted.stderr)
+        );
+        assert!(!scene.project().join(".fgos/authority").exists());
+
+        let acked = scene.run(&["questions", "ack", &question], b"");
+        assert!(acked.status.success(), "ack: {acked:?}");
+        let acked_default = scene.declare(ROW, Some(&question));
+        assert!(
+            !acked_default.status.success(),
+            "an acked default still approves nothing: {acked_default:?}"
+        );
+        assert!(
+            String::from_utf8_lossy(&acked_default.stderr).contains("approval-not-answered"),
+            "{}",
+            String::from_utf8_lossy(&acked_default.stderr)
+        );
+    }
 }

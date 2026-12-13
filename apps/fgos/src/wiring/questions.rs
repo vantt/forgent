@@ -373,6 +373,7 @@ fn ordered(
 fn state_word(state: State) -> &'static str {
     match state {
         State::Open => "open",
+        State::Defaulted => "defaulted",
         State::Answered => "answered",
         State::Acked => "acked",
         State::Cancelled => "cancelled",
@@ -401,11 +402,25 @@ fn question_row(question: &Question, now: i64) -> Value {
     if let Some(to) = &asked.to {
         row["to"] = json!(to);
     }
+    if let Some(deadline) = &asked.deadline {
+        row["deadline"] = json!(deadline);
+    }
+    if let Some(boundary) = &asked.boundary {
+        row["boundary"] = json!(boundary);
+    }
     if let Some(pending) = &question.delivery_pending {
         row["deliveryPending"] = json!(pending);
     }
-    if question.state == State::Open {
+    if let Some(defaulted) = &question.defaulted {
+        row["defaulted"] = json!(defaulted);
+    }
+    if matches!(question.state, State::Open | State::Defaulted)
+        || (question.state == State::Acked && question.answer.is_none())
+    {
         row["answerCommand"] = json!(answer_command(question));
+    }
+    if question.state == State::Defaulted {
+        row["answerStillAccepted"] = json!(true);
     }
     row
 }
@@ -429,10 +444,25 @@ fn question_line(question: &Question, now: i64) -> String {
             one_line(&pending.reason)
         ));
     }
-    if question.state == State::Open {
-        line.push_str(&format!("  answer: {}", answer_command(question)));
-    } else {
-        line.push_str(&format!("  ({})", state_word(question.state)));
+    match question.state {
+        State::Open => {
+            line.push_str(&format!("  answer: {}", answer_command(question)));
+        }
+        State::Defaulted => {
+            let taken = question
+                .defaulted
+                .as_ref()
+                .map(|d| one_line(&d.default))
+                .or_else(|| asked.parts.default.as_deref().map(one_line))
+                .unwrap_or_default();
+            line.push_str(&format!(
+                "  (defaulted: {taken}; answer still accepted)  answer: {}",
+                answer_command(question)
+            ));
+        }
+        _ => {
+            line.push_str(&format!("  ({})", state_word(question.state)));
+        }
     }
     line
 }
@@ -493,6 +523,24 @@ fn show_text(question: &Question) -> String {
         "Scope of the answer: allows {}; forbids {}",
         parts.scope.allows, parts.scope.forbids
     ));
+    if let Some(deadline) = &asked.deadline {
+        out.push(format!("Deadline: {deadline}"));
+    }
+    if let Some(boundary) = &asked.boundary {
+        out.push(format!("Boundary: {}", boundary.as_str()));
+    }
+    if let Some(defaulted) = &question.defaulted {
+        out.push(String::new());
+        let suffix = if question.answer.is_none() && question.state != State::Cancelled {
+            " (answer still accepted)"
+        } else {
+            ""
+        };
+        out.push(format!(
+            "Defaulted at {} (deadline {}): {}{}",
+            defaulted.at, defaulted.deadline, defaulted.default, suffix
+        ));
+    }
     if let Some(answer) = &question.answer {
         out.push(String::new());
         out.push(format!(
@@ -1129,6 +1177,7 @@ mod tests {
             state: State::Open,
             delivery_pending: None,
             asked,
+            defaulted: None,
             answer: None,
             conflicts: Vec::new(),
             acked: None,

@@ -23,6 +23,7 @@
     },
     "questionId": { "type": "string", "pattern": "^q-[a-z0-9]+$" },
     "instant": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$" },
+    "boundary": { "type": "string", "enum": ["grant", "sandbox", "protected-config", "locked-law"] },
     "text": { "type": "string", "minLength": 1 },
     "asker": {
       "type": "object",
@@ -99,7 +100,9 @@
         "blocks": { "$ref": "#/$defs/text" },
         "parts": { "$ref": "#/$defs/parts" },
         "migrated": { "type": "boolean" },
-        "supersedes": { "$ref": "#/$defs/questionId" }
+        "supersedes": { "$ref": "#/$defs/questionId" },
+        "deadline": { "$ref": "#/$defs/instant" },
+        "boundary": { "$ref": "#/$defs/boundary" }
       }
     },
     {
@@ -153,6 +156,18 @@
         "by": { "$ref": "#/$defs/text" },
         "reason": { "$ref": "#/$defs/text" },
         "at": { "$ref": "#/$defs/instant" }
+      }
+    },
+    {
+      "title": "questions.defaulted",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "at", "default", "deadline"],
+      "properties": {
+        "id": { "$ref": "#/$defs/questionId" },
+        "at": { "$ref": "#/$defs/instant" },
+        "default": { "$ref": "#/$defs/text" },
+        "deadline": { "$ref": "#/$defs/instant" }
       }
     }
   ]

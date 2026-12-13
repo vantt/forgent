@@ -1,0 +1,34 @@
+{
+  "name": "question-defaulted",
+  "requires": [
+    "fgos.question.defaulted",
+    "fgos.question.acked",
+    "fgos.question.cancelled",
+    "fgos.question.answered"
+  ],
+  "query": {
+    "kind": ["fgos.question.defaulted"],
+    "without": [
+      { "kind": ["fgos.question.acked"], "on": "question", "within": "3650d" },
+      { "kind": ["fgos.question.cancelled"], "on": "question", "within": "3650d" },
+      { "kind": ["fgos.question.answered"], "on": "question", "within": "3650d" }
+    ],
+    "by": [
+      "subject.id",
+      "fgos.question.asker.role",
+      "fgos.question.asker.session",
+      "fgos.question.asker.handle",
+      "fgos.question.asker.persona",
+      "fgos.question.origin_ref",
+      "fgos.question.defaulted_at",
+      "fgos.question.asker.pane",
+      "fgos.question.asker.machine"
+    ],
+    "agg": ["count", "max:ts"]
+  },
+  "row": {
+    "kind": "question-defaulted",
+    "reason": "A question reached its deadline and took its stated default without acknowledgement, cancellation, or an owner answer.",
+    "nextCommand": "fgos questions show <subject.id>"
+  }
+}
