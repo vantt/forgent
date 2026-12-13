@@ -665,6 +665,19 @@ pub struct GitRecovered {
 
 /// How long a ledger entry stays in the scanned directory before `compact` archives it (the owner's decision).
 pub const LEDGER_ARCHIVE_AFTER_DAYS: u64 = 30;
+/// How long a remote-transfer receipt (`remote-*`) stays there instead (owner decision of 2026-12-13): thousands
+/// arrive each day, their ids are never reused, and recovering an unfinished transfer reads its operation directory,
+/// which is never archived.
+pub const REMOTE_RECEIPT_ARCHIVE_AFTER_HOURS: u64 = 6;
+
+/// The archive age of one ledger entry, by its operation id: the one place the two-row rule lives.
+fn ledger_archive_age(id: &str) -> std::time::Duration {
+    if id.starts_with(crate::publication::TRANSFER_ID_PREFIX) {
+        std::time::Duration::from_secs(REMOTE_RECEIPT_ARCHIVE_AFTER_HOURS * 3_600)
+    } else {
+        std::time::Duration::from_secs(LEDGER_ARCHIVE_AFTER_DAYS * 86_400)
+    }
+}
 
 /// What `compact` did. A request to restore the archive does nothing else.
 #[derive(Debug, Serialize)]
@@ -676,8 +689,8 @@ pub struct GitCompacted {
 }
 
 /// The one housekeeping door of the journal: compacts the finished Worktree, Refs and remote-transfer chains (a worktree create
-/// stays while its checkout or registration exists), then archives ledger entries older than
-/// `LEDGER_ARCHIVE_AFTER_DAYS` out of the scanned directory. With `restore` it only moves the archive back. Run off
+/// stays while its checkout or registration exists), then archives ledger entries older than their
+/// `ledger_archive_age` out of the scanned directory. With `restore` it only moves the archive back. Run off
 /// the hot path: it needs the activation fence like every WAL writer, and takes no operation's locks.
 pub fn compact_git_journal(
     state_root: &Path,
@@ -719,14 +732,10 @@ pub fn compact_git_journal(
         )
         .map_err(plain)?;
     let archived = journal
-        .archive_old_ledger(
-            now,
-            std::time::Duration::from_secs(LEDGER_ARCHIVE_AFTER_DAYS * 86_400),
-            bound,
-        )
+        .archive_old_ledger(now, &ledger_archive_age, bound)
         .map_err(plain)?;
     let mut message = format!(
-        "compacted {} finished Worktree/Refs/transfer chain(s); kept {} (checkout or registration still exists); {} refused; archived {} ledger entr{} older than {LEDGER_ARCHIVE_AFTER_DAYS} days",
+        "compacted {} finished Worktree/Refs/transfer chain(s); kept {} (checkout or registration still exists); {} refused; archived {} ledger entr{} (remote-transfer receipts after {REMOTE_RECEIPT_ARCHIVE_AFTER_HOURS} hours, others after {LEDGER_ARCHIVE_AFTER_DAYS} days)",
         drained.compacted.len(),
         drained.kept.len(),
         drained.skipped.len(),

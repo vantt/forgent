@@ -1397,6 +1397,64 @@ fn compaction_drains_settled_transfer_chains_and_keeps_an_interrupted_one_recove
         .any(|id| id.starts_with("settled")));
 }
 
+/// Why no existing test proves it: the archive tests in `wal.rs` pass one age for every entry; this is the per-kind
+/// rule `compact_git_journal` applies.
+#[test]
+fn compaction_archives_remote_transfer_receipts_older_than_6_hours_and_keeps_other_ledger_entries_for_30_days(
+) {
+    let f = Fixture::new();
+    let now = std::time::SystemTime::now();
+    let state = f.temp.join("state");
+    let ago = |hours: u64| now - std::time::Duration::from_secs(hours * 3_600);
+    // (id, age of its ledger entry, archived by the pass)
+    let cases = [
+        ("remote-1-7-0", ago(7), true),
+        ("remote-1-1-0", ago(1), false),
+        ("settled-10-days", ago(10 * 24), false),
+        ("settled-31-days", ago(31 * 24), true),
+    ];
+    for (id, _, _) in cases {
+        transfer_chain(&f, id, Some(false));
+    }
+    let compact = |restore| {
+        fgos_git::incidents::compact_git_journal(
+            &state,
+            &f.main,
+            now,
+            restore,
+            &wal::PassBound::UNBOUNDED,
+        )
+        .unwrap()
+    };
+    // The first pass compacts the chains into the ledger; entries are only as old as their mtime says.
+    assert_eq!(compact(false).drained.compacted.len(), cases.len());
+    let git = f.repo.common_dir().join("fgos/git");
+    for (id, written, _) in cases {
+        fs::File::open(git.join("compacted").join(id))
+            .unwrap()
+            .set_modified(written)
+            .unwrap();
+    }
+    let pass = compact(false);
+    assert_eq!(pass.archived.moved, 2, "{:?}", pass.archived);
+    assert!(pass
+        .message
+        .contains("(remote-transfer receipts after 6 hours, others after 30 days)"));
+    for (id, _, archived) in cases {
+        assert_eq!(
+            git.join("compacted-archive/entries").join(id).exists(),
+            archived,
+            "{id}"
+        );
+        assert_eq!(git.join("compacted").join(id).exists(), !archived, "{id}");
+    }
+    let restored = compact(true);
+    assert_eq!(restored.archived.moved, 2, "{:?}", restored.archived);
+    for (id, _, _) in cases {
+        assert!(git.join("compacted").join(id).exists(), "{id}");
+    }
+}
+
 #[test]
 fn the_sweeps_pass_compacts_finished_chains_only_when_crowded_within_its_bound_and_keeps_unfinished_ones(
 ) {
