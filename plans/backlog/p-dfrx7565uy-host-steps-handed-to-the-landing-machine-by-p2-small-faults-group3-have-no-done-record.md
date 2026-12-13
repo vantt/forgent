@@ -4,6 +4,7 @@ title: Host steps handed to the landing machine by p2-small-faults-group3 have n
 status: proposed
 priority: P2
 area: unplaced
+workType: task
 created: 2026-12-10
 createdBy: agent:claude-jpko@fg-server2
 ---

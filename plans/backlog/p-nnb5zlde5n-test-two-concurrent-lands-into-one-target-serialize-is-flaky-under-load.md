@@ -4,6 +4,7 @@ title: Test two_concurrent_lands_into_one_target_serialize is flaky under load
 status: proposed
 priority: P2
 area: unplaced
+workType: task
 created: 2026-12-10
 createdBy: agent:claude-jpko@fg-server2
 ---

@@ -4,6 +4,7 @@ title: No-waiting-on-people review unit hardening and live proof
 status: proposed
 priority: P2
 area: unplaced
+workType: task
 created: 2026-12-11
 createdBy: agent:claude-jpko@fg-server2
 ---

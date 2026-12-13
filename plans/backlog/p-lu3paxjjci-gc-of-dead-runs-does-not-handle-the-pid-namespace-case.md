@@ -4,6 +4,7 @@ title: Gc of dead runs does not handle the PID-namespace case
 status: proposed
 priority: P3
 area: unplaced
+workType: task
 created: 2026-12-11
 createdBy: agent:claude-jpko@fg-server2
 ---

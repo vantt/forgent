@@ -4,6 +4,7 @@ title: "Windows tests still red on GitHub: fgos-git wal and driver tests, fgos-d
 status: proposed
 priority: P1
 area: unplaced
+workType: task
 created: 2026-12-10
 createdBy: agent:claude-jpko@fg-server2
 ---

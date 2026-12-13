@@ -4,6 +4,7 @@ title: authority check cannot see contract consumption by exec, request, event o
 status: proposed
 priority: P3
 area: component-authority
+workType: task
 created: 2026-12-11
 createdBy: agent:claude-jpko@fg-server2
 ---

@@ -4,6 +4,7 @@ title: The land door does not refuse an origin branch of the same plan, and its 
 status: proposed
 priority: P2
 area: unplaced
+workType: task
 created: 2026-12-10
 createdBy: agent:claude-jpko@fg-server2
 ---

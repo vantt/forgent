@@ -4,6 +4,7 @@ title: A land can break the start of the supervisor and the gate does not see it
 status: proposed
 priority: P1
 area: unplaced
+workType: task
 created: 2026-12-10
 createdBy: agent:claude-jpko@fg-server2
 ---

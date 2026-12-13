@@ -4,6 +4,7 @@ title: "Outside-tool plan: land-warning test and live run with the real tools ar
 status: proposed
 priority: P2
 area: unplaced
+workType: task
 created: 2026-12-11
 createdBy: agent:claude-jpko@fg-server2
 ---

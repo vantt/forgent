@@ -4,6 +4,7 @@ title: The doctor warning threshold for retained items (64) and the auto-clean t
 status: proposed
 priority: P3
 area: supervision
+workType: task
 created: 2026-12-11
 createdBy: agent:claude-b3fr@fg-server
 ---

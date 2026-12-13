@@ -4,6 +4,7 @@ title: "The closing-block test 'a doctor that still names a fix runs doctor --fi
 status: proposed
 priority: P2
 area: distribution
+workType: task
 created: 2026-12-12
 createdBy: agent:claude-b3fr@fg-server
 ---

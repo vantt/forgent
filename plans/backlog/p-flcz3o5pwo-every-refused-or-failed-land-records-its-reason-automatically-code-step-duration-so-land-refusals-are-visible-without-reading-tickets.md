@@ -4,6 +4,7 @@ title: Every refused or failed land records its reason automatically (code, step
 status: proposed
 priority: P1
 area: supervision
+workType: task
 created: 2026-12-11
 createdBy: agent:claude-77sg@fg-server
 ---

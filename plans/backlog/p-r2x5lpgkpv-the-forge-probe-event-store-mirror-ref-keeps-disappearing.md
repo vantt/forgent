@@ -4,6 +4,7 @@ title: The forge-probe event-store mirror ref keeps disappearing
 status: proposed
 priority: P1
 area: unplaced
+workType: task
 created: 2026-12-10
 createdBy: agent:claude-jpko@fg-server2
 ---

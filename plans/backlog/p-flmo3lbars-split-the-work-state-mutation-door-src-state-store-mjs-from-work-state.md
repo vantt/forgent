@@ -4,6 +4,7 @@ title: Split the work-state mutation door src/state/store.mjs from work-state
 status: proposed
 priority: P3
 area: unplaced
+workType: task
 created: 2026-12-11
 createdBy: agent:claude-jpko@fg-server2
 ---

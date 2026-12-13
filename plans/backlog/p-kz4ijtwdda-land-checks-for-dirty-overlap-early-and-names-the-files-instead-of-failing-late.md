@@ -4,6 +4,7 @@ title: Land checks for dirty-overlap early and names the files, instead of faili
 status: proposed
 priority: P2
 area: supervision
+workType: task
 created: 2026-12-11
 createdBy: agent:claude-b3fr@fg-server
 ---

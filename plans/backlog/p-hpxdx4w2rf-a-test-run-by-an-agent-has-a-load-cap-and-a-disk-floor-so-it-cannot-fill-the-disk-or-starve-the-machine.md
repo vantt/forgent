@@ -4,6 +4,7 @@ title: A test run by an agent has a load cap and a disk floor, so it cannot fill
 status: proposed
 priority: P2
 area: supervision
+workType: task
 created: 2026-12-11
 createdBy: agent:claude-b3fr@fg-server
 ---

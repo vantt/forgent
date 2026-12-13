@@ -4,6 +4,7 @@ title: Run the outside-text capture on the main checkout (plan 261201-1234 accep
 status: proposed
 priority: P1
 area: packaging-distribution
+workType: task
 created: 2026-12-10
 createdBy: supervisor:fgos-o7qx@fg-server2
 ---

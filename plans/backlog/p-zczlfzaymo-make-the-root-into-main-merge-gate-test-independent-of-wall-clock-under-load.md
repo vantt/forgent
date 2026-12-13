@@ -4,6 +4,7 @@ title: Make the root-into-main merge-gate test independent of wall-clock under l
 status: proposed
 priority: P1
 area: git
+workType: task
 created: 2026-12-11
 createdBy: secretary:fgos-utxo@fg-server2
 ---

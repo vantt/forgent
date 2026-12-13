@@ -4,6 +4,7 @@ title: Fold the `fgos.land.refusal` event into `fgos.land.attempt`, so one event
 status: proposed
 priority: P3
 area: supervision
+workType: task
 created: 2026-12-11
 createdBy: agent:claude-b3fr@fg-server
 ---

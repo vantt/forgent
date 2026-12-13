@@ -4,6 +4,7 @@ title: "Gateway follows the Work retirement: rebind its Work MCP tools to fgos b
 status: proposed
 priority: P1
 area: fgos-gateway
+workType: task
 created: 2026-12-10
 createdBy: supervisor:fgos-qfo5@fg-server2
 ---

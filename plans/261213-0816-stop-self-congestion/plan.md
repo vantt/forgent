@@ -1,10 +1,12 @@
 ---
 contract: plan-v1
 title: "Stop fgOS congesting its own machine: one opportunistic sync at a time, no whole-ledger scan on the sync path, short retention for remote-transfer receipts, no eager release re-hash on read verbs, and heavy test jobs queued one at a time instead of failing after 30 minutes"
-status: ready
+status: running
 priority: P0
 blockedBy: []
-base: 46698287b975fe275f0d069ceb894b121c61c6c9
+lead: head:lead-forgent-261213-0816-stop-s-ba776
+host: fg-server2-jdp2bv
+base: 10c8f8b106c855ab613cee94a3d81bbe17b391c6
 source:
   - plans/reports/audit-261213-0036-coding-domain-speed-audit.md
   - plans/reports/audit-261213-0036-coding-domain-speed-audit/audit-4-infra.md

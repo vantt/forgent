@@ -4,6 +4,7 @@ title: Install readiness refuses on a provider-capacity quarantine, even an expi
 status: proposed
 priority: P1
 area: packaging-distribution
+workType: task
 created: 2026-12-11
 createdBy: agent:claude-77sg@fg-server
 ---

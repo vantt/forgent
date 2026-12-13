@@ -4,6 +4,7 @@ title: "A backlog row written by `fgos backlog add` never reaches main: the pend
 status: proposed
 priority: P2
 area: supervision
+workType: task
 created: 2026-12-11
 createdBy: agent:claude-b3fr@fg-server
 ---

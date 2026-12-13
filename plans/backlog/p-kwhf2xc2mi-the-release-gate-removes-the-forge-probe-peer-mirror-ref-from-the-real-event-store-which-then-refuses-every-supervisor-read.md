@@ -4,6 +4,7 @@ title: The release gate removes the forge-probe peer mirror ref from the real ev
 status: proposed
 priority: P1
 area: event-store
+workType: task
 created: 2026-12-10
 createdBy: agent:claude-jpko@fg-server2
 ---

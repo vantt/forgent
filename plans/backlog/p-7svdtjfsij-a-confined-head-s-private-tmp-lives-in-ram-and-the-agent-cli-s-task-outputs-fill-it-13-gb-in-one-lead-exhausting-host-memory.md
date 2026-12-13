@@ -4,6 +4,7 @@ title: A confined head's private /tmp lives in RAM and the agent CLI's task outp
 status: proposed
 priority: P1
 area: runner
+workType: task
 created: 2026-12-13
 createdBy: agent:claude-ejwo@fg-server
 ---

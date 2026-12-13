@@ -4,6 +4,7 @@ title: supervise_terminal_fake_herdr test can hang under load
 status: proposed
 priority: P2
 area: unplaced
+workType: task
 created: 2026-12-10
 createdBy: agent:claude-jpko@fg-server2
 ---
