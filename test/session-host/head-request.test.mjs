@@ -710,7 +710,7 @@ test('a settled ticket wakes its head once through mailbox send and a refused wa
   for (const name of identityNames) process.env[name] = 'head-own';
   t.after(() => { for (const name of identityNames) delete process.env[name]; });
   const exec = (result) => (bin, argv, opts) => { calls.push({ argv, timeout: opts.timeout, env: opts.env }); return calls.length === 1 ? result : { status: 0 }; };
-  runTicket(ticketFile('r1'), { selfRecord: SELF, exec: exec({ status: 0, stdout: '{}' }) });
+  runTicket(ticketFile('r1'), { selfRecord: SELF, identityNames, exec: exec({ status: 0, stdout: '{}' }) });
   assert.equal(calls.length, 2);
   assert.deepEqual(calls[1].argv, wakeArgv('r1', 'done'));
   assert.equal(calls[1].timeout, 10_000);

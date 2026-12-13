@@ -23,6 +23,7 @@ import { HeadPlanError, discussionBranchOf, discussionOfHead, isPlanHeadName, pl
 import { listHeads } from './head-list.mjs';
 import { stopHeadSession } from './head-stop.mjs';
 import { activeReleaseEntry, envForRelease, spawnDetachedCli } from '../native/spawn-detached-fgos.mjs';
+import { identityDoor, launcherEnv } from '../identity/session-identity.mjs';
 import { judge, observe, selfRecord } from '../native/process-identity.mjs';
 import { fgosDirFromRoot } from '../convention/fgos-file-registry.mjs';
 import { assignmentDir, readStoredUnitSummary, unitRunFacts } from '../native/execution-door.mjs';
@@ -624,11 +625,17 @@ function runOutcomeFailure(line) {
 
 const WAKE_TIMEOUT_MS = 10_000;
 /**
- * Session-identity variables a wake must not carry: the mailbox refuses a send to the caller's own session.
- * Source: the names packages/identity/rust/src/resolve.rs reads for the sender, plus the launcher scrub list
- * (SCRUBBED in packages/identity/rust/src/launcher.rs); keep them in step.
+ * Session-identity variables a wake must not carry: the mailbox refuses a send to the caller's own session. The names
+ * come from the identity door (the sender rule's env order plus the launcher scrub list), both decided by the Rust
+ * crate; with no native door nothing extra is stripped.
  */
-const SESSION_IDENTITY_ENV = ['FGOS_SESSION_ID', 'CLAUDE_CODE_SESSION_ID', 'CODEX_THREAD_ID', 'PI_SESSION_ID', 'PI_SESSION_FILE', 'FGOS_PARENT_WRITER_ID'];
+function sessionIdentityNames() {
+  try {
+    return [...new Set([...identityDoor().envOrder(), ...launcherEnv('wake').unset])];
+  } catch {
+    return [];
+  }
+}
 
 /** Mails the owning head once that its ticket settled; a refused wake only adds `wake` to the ticket, never changing state or result. */
 function wakeOwner(file, done, ports) {
@@ -636,7 +643,7 @@ function wakeOwner(file, done, ports) {
   const argv = ['mailbox', 'send', '--wake', '--to', `head:${path.basename(path.dirname(file))}`, '--', line];
   let refused = null;
   const env = { ...process.env, ...(ports.env ?? {}) };
-  for (const name of SESSION_IDENTITY_ENV) delete env[name];
+  for (const name of ports.identityNames ?? sessionIdentityNames()) delete env[name];
   try {
     const sent = (ports.exec ?? spawnSync)(done.hostBin, argv, { cwd: done.cwd, env, encoding: 'utf8', timeout: WAKE_TIMEOUT_MS, maxBuffer: MAX_REQUEST_BYTES });
     if (sent?.error || sent?.status !== 0) refused = `refused:${sent?.error?.code ?? sent?.status ?? 'signal'}`;
