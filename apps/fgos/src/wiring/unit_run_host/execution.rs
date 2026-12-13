@@ -620,7 +620,7 @@ impl SeatPorts for HostExecution {
             .main_checkout_root(&ask.attest_root.to_string_lossy())
             .map(PathBuf::from);
         let fgos_dir = main.as_deref().map(super::machine::fgos_dir);
-        resolve_executor_command(
+        let mut resolved = resolve_executor_command(
             &executor,
             &CommandRequest {
                 prompt: ask.prompt,
@@ -632,7 +632,12 @@ impl SeatPorts for HostExecution {
                 requested_model: ask.requested_model,
             },
         )
-        .map_err(|e| RunnerConfigError::new(e.message))
+        .map_err(|e| RunnerConfigError::new(e.message))?;
+        fgos_execution_engine::confinement::policy::apply_regenerate_chain_to_resolved_command(
+            &mut resolved,
+            fgos_dir.as_deref(),
+        );
+        Ok(resolved)
     }
 
     /// `prepareConfinementForLaunch(request)` (`src/runner/dispatch/confinement/authority.mjs`): the Confinement

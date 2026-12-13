@@ -844,6 +844,9 @@ impl<'h, 'c, H: UnitRunHost> Ctx<'h, 'c, H> {
         ] {
             settlement.insert(key.into(), facts.get(key).cloned().unwrap_or(Value::Null));
         }
+        if let Some(widened) = facts.get("selfWidened").filter(|v| v.is_array()) {
+            settlement.insert("selfWidened".into(), widened.clone());
+        }
         if let Some(detail) = facts.get("infrastructureDetail").filter(|d| truthy(d)) {
             settlement.insert("infrastructureDetail".into(), detail.clone());
         }
@@ -883,6 +886,16 @@ impl<'h, 'c, H: UnitRunHost> Ctx<'h, 'c, H> {
     }
 
     fn branch_paths_outside_scope(&mut self) -> Result<Vec<String>, String> {
+        let scope = strs(
+            self.record
+                .get("writeScope")
+                .filter(|v| !v.is_null())
+                .or_else(|| self.record.pointer("/unit/writes")),
+        );
+        self.branch_paths_outside_scope_of(&scope)
+    }
+
+    fn branch_paths_outside_scope_of(&mut self, scope: &[String]) -> Result<Vec<String>, String> {
         let (Some(branch), Some(base)) = (
             text(self.record.pointer("/branchBase/branch"))
                 .filter(|s| !s.is_empty())
@@ -893,14 +906,49 @@ impl<'h, 'c, H: UnitRunHost> Ctx<'h, 'c, H> {
         ) else {
             return Ok(Vec::new());
         };
-        let scope = strs(
+        self.with_git(false, |g| g.paths_outside_scope(&branch, &base, scope))
+            .map_err(|e| e.message)?
+    }
+
+    /// When `planFootprintWrites` widened `writeScope` to the plan's effective footprint, returns the
+    /// sorted, repo-relative changed paths outside `--writes` (from round commits and any `branchBase`
+    /// diff, excluding `outOfScope`); `None` when the switch was not active on this run.
+    fn self_widened_paths(
+        &mut self,
+        results: &[Value],
+        out_of_scope: &[String],
+    ) -> Result<Option<Vec<String>>, String> {
+        if self.record.get("planFootprintWrites") != Some(&Value::Bool(true)) {
+            return Ok(None);
+        }
+        let requested = strs(
             self.record
-                .get("writeScope")
+                .get("requestedWriteScope")
                 .filter(|v| !v.is_null())
                 .or_else(|| self.record.pointer("/unit/writes")),
         );
-        self.with_git(false, |g| g.paths_outside_scope(&branch, &base, &scope))
-            .map_err(|e| e.message)?
+        let mut widened = self.branch_paths_outside_scope_of(&requested)?;
+        let mut consider = |files: Option<&Value>| {
+            for path in strs(files) {
+                if !fgos_write_scope::matches(path.as_bytes(), &requested).unwrap_or(false) {
+                    widened.push(path);
+                }
+            }
+        };
+        for r in results {
+            consider(r.pointer("/commit/files"));
+        }
+        if let Some(bindings) = self.record.get("bindings").and_then(Value::as_object) {
+            for attempts in bindings.values() {
+                for attempt in attempts.as_array().into_iter().flatten() {
+                    consider(attempt.pointer("/commit/files"));
+                }
+            }
+        }
+        widened.retain(|p| !out_of_scope.contains(p));
+        widened.sort();
+        widened.dedup();
+        Ok(Some(widened))
     }
 
     fn activity_of(&self, result: &Value) -> Res<Value> {
@@ -983,6 +1031,20 @@ impl<'h, 'c, H: UnitRunHost> Ctx<'h, 'c, H> {
             out_of_scope,
             out_of_scope_on_branch,
         } = self.apply_scope_rule(outcome, &results);
+        let (self_widened, ruled, error) = match self.self_widened_paths(&results, &out_of_scope) {
+            Ok(widened) => (widened, ruled, error),
+            Err(why) => {
+                let msg = error.unwrap_or_else(|| {
+                    format!("could not check self-widened writes of the unit: {why}")
+                });
+                let next_outcome = if ruled == "pass" {
+                    "execution-failure".to_string()
+                } else {
+                    ruled
+                };
+                (None, next_outcome, Some(msg))
+            }
+        };
         let started = if ruled != "pass" && no_brief_delivered(&self.record) {
             json!({ "value": false, "reason": "brief-not-delivered" })
         } else {
@@ -1057,12 +1119,15 @@ impl<'h, 'c, H: UnitRunHost> Ctx<'h, 'c, H> {
         } else {
             Value::Null
         };
-        let facts = json!({
+        let mut facts = json!({
             "outcome": ruled,
             "infrastructure": unit_infrastructure,
             "infrastructureReason": reason,
             "refused": refused_seats_of(&attempts),
         });
+        if let Some(widened) = &self_widened {
+            facts["selfWidened"] = json!(widened);
+        }
         self.settle_unit_run(scope, &facts, verify_record.as_ref())?;
         let mut out = Map::new();
         out.insert("unitRunId".into(), json!(self.unit_run_id));
@@ -1078,6 +1143,9 @@ impl<'h, 'c, H: UnitRunHost> Ctx<'h, 'c, H> {
         out.insert("infrastructure".into(), json!(unit_infrastructure));
         out.insert("outOfScope".into(), json!(out_of_scope));
         out.insert("outOfScopeOnBranch".into(), json!(out_of_scope_on_branch));
+        if let Some(widened) = self_widened {
+            out.insert("selfWidened".into(), json!(widened));
+        }
         out.insert("evaluations".into(), json!(evaluations_of(&attempts)));
         out.insert("started".into(), started);
         out.insert("launches".into(), launches_of(scope));

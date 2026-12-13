@@ -172,6 +172,16 @@ pub trait UnitRunHost {
     ) -> Result<Value, RunUnitError>;
     /// `expandGenerated`.
     fn expand_generated(&self, writes: &Value, generated: &Value) -> Value;
+    /// Effective writable footprint of `plan_dir` (`fgos_supervision::portfolio::effective_footprint`),
+    /// or `None` if the plan carries no footprint.
+    fn plan_effective_footprint(
+        &self,
+        plan_dir: &str,
+        main_root: &Path,
+    ) -> Result<Option<Vec<String>>, RunUnitError> {
+        let _ = (plan_dir, main_root);
+        Ok(None)
+    }
     fn acquire_unit_control(
         &self,
         unit_dir: &Path,

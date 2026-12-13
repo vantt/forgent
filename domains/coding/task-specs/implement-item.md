@@ -10,6 +10,8 @@ domain: coding | stage: executing | role: implementer | requires-skill: fgos-cod
 ## Output
 - Code (and test) changes matching the plan's own file list, one commit
   (or a small coherent sequence) on `fgw/<id>`.
+- Never hand-edit a file listed in `land.regenerate.files`; run the
+  `land.regenerate.run` chain from `.fgos/config.yaml` to regenerate it.
 - The item's own `verify` command running green.
 
 ## Gates

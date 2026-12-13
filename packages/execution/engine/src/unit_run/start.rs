@@ -748,7 +748,30 @@ pub fn admit_fresh_unit<H: UnitRunHost>(
         .filter(|v| !v.is_null())
         .cloned()
         .unwrap_or_else(|| json!([]));
-    let write_scope = host.expand_generated(unit.get("writes").unwrap_or(&json!([])), &generated);
+    let requested_write_scope =
+        host.expand_generated(unit.get("writes").unwrap_or(&json!([])), &generated);
+    let plan_footprint_enabled = config_snapshot.pointer("/runner/confinement/planFootprintWrites")
+        == Some(&Value::Bool(true));
+    let plan_dir = unit
+        .pointer("/plan/dir")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty());
+    let plan_footprint = if plan_footprint_enabled && !writes_of(&unit).is_empty() {
+        match plan_dir {
+            Some(dir) => host.plan_effective_footprint(dir, &base.main_root)?,
+            None => None,
+        }
+    } else {
+        None
+    };
+    let write_scope = match plan_footprint {
+        Some(footprint) => {
+            record.insert("planFootprintWrites".into(), json!(true));
+            record.insert("requestedWriteScope".into(), requested_write_scope);
+            host.expand_generated(&json!(footprint), &generated)
+        }
+        None => requested_write_scope,
+    };
     record.insert("configSnapshot".into(), config_snapshot);
     record.insert("writeScope".into(), write_scope);
     if let Some(p) = persona_pin {

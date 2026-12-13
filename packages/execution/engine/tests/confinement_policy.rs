@@ -1199,3 +1199,85 @@ fn a_write_seat_gets_the_host_binary_bind_and_host_bin_when_the_setting_is_on_an
     assert!(host_binds(&off).is_empty(), "{off:?}");
     assert!(off.iter().all(|r| r.resource != "seat-cargo-target"));
 }
+
+/// No existing test proves this: `runner.confinement.regenerateChain` gates both the exact `--allowedTools` entry
+/// for `land.regenerate.run` (adding nothing else) and the host-binary bind when `seatTarget` is off.
+#[test]
+fn regenerate_chain_allows_only_the_configured_command_when_on_and_leaves_args_unchanged_when_off()
+{
+    use fgos_execution_engine::confinement::policy::{
+        allow_regenerate_chain_in_args, regenerate_chain_command,
+    };
+
+    let template = mailbox_lock_template();
+    let fixture = Fixture::in_temp_dir(&json!({ "dirs": ["main/.fgos", "main/work"] }));
+    let fgos = format!("{}/main/.fgos", fixture.root);
+    let base_args: Vec<String> = [
+        "-p",
+        "{prompt}",
+        "--permission-mode",
+        "acceptEdits",
+        "--allowedTools",
+        "Bash(cargo:*),Bash(node:*),Bash(npm test:*)",
+    ]
+    .into_iter()
+    .map(String::from)
+    .collect();
+
+    let host_binds = |found: &[ResolvedResource]| -> Vec<ResolvedResource> {
+        found
+            .iter()
+            .filter(|r| r.resource == "seat-host-binary")
+            .cloned()
+            .collect()
+    };
+    let resolve_write_seat = || {
+        let input = json!({
+            "dispatchId": "d1",
+            "context": { "fgosDir": fgos, "repoRoot": format!("{}/main/work", fixture.root), "assignmentLaunchContext": true },
+            "grants": [{ "resource": "workspace", "access": "read-write" }],
+            "homeDir": format!("{}/home", fixture.root),
+            "claudeSocketBase": format!("{}/sock", fixture.root),
+        });
+        resolve_confinement_resources(&resolve_input(&fixture, &input, &template)).unwrap()
+    };
+
+    // Standard default (false) and explicit false: nothing added to args or resources when seatTarget is false.
+    fs::write(
+        format!("{}/main/.fgos/config.yaml", fixture.root),
+        "runner:\n  confinement:\n    seatTarget: false\n    regenerateChain: false\nland:\n  regenerate:\n    run: \"cargo fmt --all && fgos authority render\"\n    files: [\"AGENTS.md\"]\n",
+    )
+    .unwrap();
+    let off_cmd = regenerate_chain_command(&fgos);
+    assert_eq!(off_cmd, None);
+    assert_eq!(
+        allow_regenerate_chain_in_args(&base_args, off_cmd.as_deref()),
+        base_args
+    );
+    assert!(host_binds(&resolve_write_seat()).is_empty());
+
+    // Enabled: exact `land.regenerate.run` string is allowed and nothing else; host binary is still bound.
+    fs::write(
+        format!("{}/main/.fgos/config.yaml", fixture.root),
+        "runner:\n  confinement:\n    seatTarget: false\n    regenerateChain: true\nland:\n  regenerate:\n    run: \"cargo fmt --all && fgos authority render\"\n    files: [\"AGENTS.md\"]\n",
+    )
+    .unwrap();
+    let on_cmd = regenerate_chain_command(&fgos);
+    assert_eq!(
+        on_cmd.as_deref(),
+        Some("cargo fmt --all && fgos authority render")
+    );
+    let updated = allow_regenerate_chain_in_args(&base_args, on_cmd.as_deref());
+    assert_eq!(
+        updated,
+        vec![
+            "-p",
+            "{prompt}",
+            "--permission-mode",
+            "acceptEdits",
+            "--allowedTools",
+            "Bash(cargo:*),Bash(node:*),Bash(npm test:*),Bash(cargo fmt --all && fgos authority render)",
+        ]
+    );
+    assert_eq!(host_binds(&resolve_write_seat()).len(), 1);
+}

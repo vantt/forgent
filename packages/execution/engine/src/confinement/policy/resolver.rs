@@ -1067,9 +1067,24 @@ pub fn resolve_confinement_resources(input: &ResolveInput) -> Resolved<Vec<Resol
     if let Some(target) = seat_target_resource(input, &machine_private) {
         resolved.push(target);
         resolved.extend(seat_host_binary_resource(&machine_private));
+    } else if regenerate_host_binary_needed(input) {
+        resolved.extend(seat_host_binary_resource(&machine_private));
     }
 
     Ok(resolved)
+}
+
+fn regenerate_host_binary_needed(input: &ResolveInput) -> bool {
+    let writes = input.context.assignment_launch_context
+        && grant_of(&input.grants, "workspace")
+            .is_some_and(|g| matches!(g.access.as_str(), "write" | "read-write"));
+    writes
+        && input
+            .context
+            .fgos_dir
+            .as_deref()
+            .filter(|d| !d.is_empty())
+            .is_some_and(|d| super::regenerate::regenerate_chain_command(d).is_some())
 }
 
 #[cfg(test)]
