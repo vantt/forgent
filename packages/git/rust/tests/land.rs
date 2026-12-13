@@ -2123,6 +2123,35 @@ fn gate_candidate_apply_files_rewrites_the_same_checkout() {
         "half applied\n"
     );
 
+    // A failure after writing started (`a` is a tracked file, so `a/x` cannot be created) rolls
+    // back the first file already written.
+    let b_before = fs::read(gate.worktree.join("b")).unwrap();
+    let late_fail = gate
+        .apply_files(&[
+            LandFile {
+                path: "b".into(),
+                bytes: Some(b"half applied\n".to_vec()),
+            },
+            LandFile {
+                path: "a/x".into(),
+                bytes: Some(b"nope".to_vec()),
+            },
+        ])
+        .unwrap_err();
+    assert_ne!(late_fail.cause, "land-file-symlink");
+    assert_eq!(gate.candidate, first_candidate);
+    assert_eq!(gate.tree, first_tree);
+    assert_eq!(git(&gate.worktree, &["rev-parse", "HEAD"]), first_candidate);
+    assert_eq!(
+        git(
+            &gate.worktree,
+            &["status", "--porcelain", "--untracked-files=all"]
+        ),
+        "",
+        "rollback restores worktree and index after a failure mid-write"
+    );
+    assert_eq!(fs::read(gate.worktree.join("b")).unwrap(), b_before);
+
     gate.apply_files(&[
         LandFile {
             path: "b".into(),

@@ -549,6 +549,16 @@ impl GitDriver {
         footprint: Option<&[String]>,
         subtree: Option<&str>,
     ) -> Result<Option<String>> {
+        Ok(self.main_checkout_scan(repo, paths, footprint, subtree)?.1)
+    }
+    /// One status pass over the resolved main checkout: (any dirty path, first overlap).
+    fn main_checkout_scan(
+        &self,
+        repo: &RepoHandle,
+        paths: &[String],
+        footprint: Option<&[String]>,
+        subtree: Option<&str>,
+    ) -> Result<(bool, Option<String>)> {
         let owned;
         let main = if repo.work_tree.as_deref() == Some(repo.trusted_main_root()) {
             repo
@@ -562,8 +572,7 @@ impl GitDriver {
             }
         };
         self.preflight(main)?;
-        let (_, overlap) = self.scan_main_checkout_dirty(main, paths, footprint, subtree)?;
-        Ok(overlap)
+        self.scan_main_checkout_dirty(main, paths, footprint, subtree)
     }
     fn scan_main_checkout_dirty(
         &self,
@@ -641,13 +650,8 @@ impl GitDriver {
             return Err(out.error("land-diff-failed"));
         }
         let own = paths(&out.stdout)?;
-        let overlap = self.main_checkout_overlap(
-            repo,
-            &own,
-            req.footprint.as_deref(),
-            req.subtree.as_deref(),
-        )?;
-        let (dirty, _) = self.scan_main_checkout_dirty(repo, &[], None, None)?;
+        let (dirty, overlap) =
+            self.main_checkout_scan(repo, &own, req.footprint.as_deref(), req.subtree.as_deref())?;
         if let Some(path) = overlap {
             return Err(dirty_overlap(&path));
         }
