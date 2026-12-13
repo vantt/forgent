@@ -623,8 +623,12 @@ function runOutcomeFailure(line) {
 }
 
 const WAKE_TIMEOUT_MS = 10_000;
-/** Session-identity variables a wake must not carry: the mailbox refuses a send to the caller's own session. */
-const SESSION_IDENTITY_ENV = ['FGOS_SESSION_ID', 'CLAUDE_CODE_SESSION_ID'];
+/**
+ * Session-identity variables a wake must not carry: the mailbox refuses a send to the caller's own session.
+ * Source: the names packages/identity/rust/src/resolve.rs reads for the sender, plus the launcher scrub list
+ * (SCRUBBED in packages/identity/rust/src/launcher.rs); keep them in step.
+ */
+const SESSION_IDENTITY_ENV = ['FGOS_SESSION_ID', 'CLAUDE_CODE_SESSION_ID', 'CODEX_THREAD_ID', 'PI_SESSION_ID', 'PI_SESSION_FILE', 'FGOS_PARENT_WRITER_ID'];
 
 /** Mails the owning head once that its ticket settled; a refused wake only adds `wake` to the ticket, never changing state or result. */
 function wakeOwner(file, done, ports) {
@@ -659,7 +663,7 @@ export function runTicket(file, ports = {}) {
   env.FGOS_HEAD_TICKET = `${path.basename(path.dirname(file))}/${ticket.id}`;
   const progressFile = path.join(path.dirname(file), `${ticket.id}.progress`);
   env.FGOS_HEAD_TICKET_PROGRESS = progressFile;
-  const run =(ports.exec ?? spawnSync)(ticket.hostBin, ticket.argv, { cwd: ticket.cwd, env, encoding: 'utf8', timeout: RUNNER_TIMEOUT_MS, maxBuffer: MAX_REQUEST_BYTES });
+  const run = (ports.exec ?? spawnSync)(ticket.hostBin, ticket.argv, { cwd: ticket.cwd, env, encoding: 'utf8', timeout: RUNNER_TIMEOUT_MS, maxBuffer: MAX_REQUEST_BYTES });
   const line = lastJsonLine(run.stdout);
   // Read after the verb ran: the host writes the progress file while it runs.
   const progressUnitRunId = ticket.verb === HEAD_RUN_VERB ? unitRunIdOf(readProgressFile(progressFile) ?? {}) : null;
