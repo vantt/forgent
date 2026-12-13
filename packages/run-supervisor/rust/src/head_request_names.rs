@@ -16,3 +16,6 @@ pub const HEAD_ROLE_ENV: &str = "FGOS_HEAD_ROLE";
 /// The variable a ticket runner (`runTicket` in `src/session-host/head-request.mjs`) gives the host verb it runs:
 /// `<head folder>/<ticket id>`, so a refused land is recorded against its own ticket and the head that asked.
 pub const HEAD_TICKET_ENV: &str = "FGOS_HEAD_TICKET";
+/// The variable a ticket runner gives the host verb for its sidecar progress file (`<ticket dir>/<id>.progress`),
+/// replaced atomically by the running verb through `ticket_progress::record`.
+pub const HEAD_TICKET_PROGRESS_ENV: &str = "FGOS_HEAD_TICKET_PROGRESS";

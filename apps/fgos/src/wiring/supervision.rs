@@ -5258,6 +5258,80 @@ fn records_on_stdin() -> Result<Value, String> {
     }
 }
 
+#[cfg(unix)]
+const CONFINED_WAIT_CAP_SECS: f64 = 110.0;
+#[cfg(unix)]
+const CONFINED_WAIT_FRAME_SECS: f64 = 10.0;
+
+#[cfg(unix)]
+fn format_wait_elapsed(elapsed: std::time::Duration) -> String {
+    let secs = elapsed.as_secs();
+    if secs < 60 {
+        format!("{secs}s")
+    } else {
+        format!("{}m{:02}s", secs / 60, secs % 60)
+    }
+}
+
+#[cfg(unix)]
+fn running_status_line(id: &str, reply: &Value, elapsed: std::time::Duration) -> String {
+    match reply
+        .get("status")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+    {
+        Some(status) if status.starts_with("fgos: ") => status.to_owned(),
+        Some(status) => format!("fgos: {status}"),
+        None => format!("fgos: ticket {id} running {}", format_wait_elapsed(elapsed)),
+    }
+}
+
+#[cfg(unix)]
+fn send_confined_with(
+    call: crate::routing::ConfinedCall,
+    mut request: impl FnMut(
+        &str,
+        &Value,
+        &str,
+    ) -> Result<Value, fgos_run_supervisor::head_client::ClientError>,
+    mut now: impl FnMut() -> std::time::Instant,
+    mut on_status: impl FnMut(&str),
+    mut on_reply: impl FnMut(&Value),
+) -> Result<(), fgos_run_supervisor::head_client::ClientError> {
+    let ticket_id = (call.verb == "request result")
+        .then(|| call.args.get("id").and_then(Value::as_str))
+        .flatten();
+    let wait_secs = call
+        .args
+        .get("wait")
+        .and_then(Value::as_f64)
+        .filter(|w| w.is_finite() && *w > 0.0);
+    let (Some(id), Some(wait_secs)) = (ticket_id, wait_secs) else {
+        let reply = request(call.verb, &call.args, "c")?;
+        on_reply(&reply);
+        return Ok(());
+    };
+    let total = std::time::Duration::from_secs_f64(wait_secs.min(CONFINED_WAIT_CAP_SECS));
+    let start = now();
+    let deadline = start + total;
+    loop {
+        let remaining = deadline.saturating_duration_since(now());
+        let frame_wait = remaining.as_secs_f64().min(CONFINED_WAIT_FRAME_SECS);
+        let mut frame_args = call.args.clone();
+        if let Some(obj) = frame_args.as_object_mut() {
+            obj.insert("wait".to_owned(), json!(frame_wait));
+        }
+        let reply = request(call.verb, &frame_args, "c")?;
+        let is_running = reply.get("state").and_then(Value::as_str) == Some("running");
+        let elapsed = now().saturating_duration_since(start);
+        if !is_running || elapsed >= total {
+            on_reply(&reply);
+            return Ok(());
+        }
+        on_status(&running_status_line(id, &reply, elapsed));
+    }
+}
+
 /// Sends a confined call through the request socket and prints the reply's data as the verb's JSON line, or the
 /// socket's refusal code. Returns the process exit status. The reply is the supervisor's: this decides nothing.
 #[cfg(unix)]
@@ -5288,11 +5362,14 @@ pub fn send_confined(call: Result<crate::routing::ConfinedCall, String>) -> i32 
             Err(detail) => return refuse("bad-args", &detail),
         }
     }
-    match confined_request(call.verb, &call.args, "c") {
-        Ok(data) => {
-            println!("{data}");
-            fgos_host_runtime::exit_codes::ok()
-        }
+    match send_confined_with(
+        call,
+        confined_request,
+        std::time::Instant::now,
+        |line| eprintln!("{line}"),
+        |data| println!("{data}"),
+    ) {
+        Ok(()) => fgos_host_runtime::exit_codes::ok(),
         Err(error) => refuse(&error.code, &error.explanation()),
     }
 }
@@ -5862,6 +5939,118 @@ mod tests {
             (calls, out.unwrap_err().code.as_str()),
             (1, "verb-not-granted")
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_confined_request_result_waits_in_short_frames_and_prints_a_status_line_per_frame() {
+        use std::time::{Duration, Instant};
+
+        // Case 1: running without status, then running with status, then done on the 3rd frame.
+        let clock = std::cell::Cell::new(Instant::now());
+        let mut sent = Vec::new();
+        let mut stderr_lines = Vec::new();
+        let mut replies = Vec::new();
+        let mut frame = 0usize;
+        let out = send_confined_with(
+            crate::routing::ConfinedCall {
+                verb: "request result",
+                args: json!({"id": "t1", "wait": 25.0}),
+            },
+            |verb, args, _prefix| {
+                assert_eq!(verb, "request result");
+                sent.push(args.clone());
+                frame += 1;
+                match frame {
+                    1 => {
+                        clock.set(clock.get() + Duration::from_secs(10));
+                        Ok(json!({"id": "t1", "state": "running"}))
+                    }
+                    2 => {
+                        clock.set(clock.get() + Duration::from_secs(10));
+                        Ok(json!({
+                            "id": "t1",
+                            "state": "running",
+                            "status": "ticket t1 running 20s: land gate \"cargo test\" (attempt 1)"
+                        }))
+                    }
+                    _ => {
+                        clock.set(clock.get() + Duration::from_secs(2));
+                        Ok(json!({"id": "t1", "state": "done"}))
+                    }
+                }
+            },
+            || clock.get(),
+            |line| stderr_lines.push(line.to_owned()),
+            |reply| replies.push(reply.clone()),
+        );
+        assert!(out.is_ok());
+        assert_eq!(sent.len(), 3);
+        assert_eq!(sent[0]["wait"].as_f64(), Some(10.0));
+        assert_eq!(sent[1]["wait"].as_f64(), Some(10.0));
+        assert_eq!(sent[2]["wait"].as_f64(), Some(5.0));
+        assert!(sent
+            .iter()
+            .all(|a| a["wait"].as_f64().is_some_and(|w| w <= 10.0)));
+        assert_eq!(
+            stderr_lines,
+            vec![
+                "fgos: ticket t1 running 10s".to_owned(),
+                "fgos: ticket t1 running 20s: land gate \"cargo test\" (attempt 1)".to_owned(),
+            ]
+        );
+        assert_eq!(replies, vec![json!({"id": "t1", "state": "done"})]);
+
+        // Case 2: wait > 110 is capped at 110 s and stops once total is reached.
+        let clock = std::cell::Cell::new(Instant::now());
+        let mut sent = Vec::new();
+        let mut stderr_lines = Vec::new();
+        let mut replies = Vec::new();
+        let out = send_confined_with(
+            crate::routing::ConfinedCall {
+                verb: "request result",
+                args: json!({"id": "t2", "wait": 200.0}),
+            },
+            |_verb, args, _prefix| {
+                let w = args["wait"].as_f64().unwrap();
+                assert!(w <= 10.0);
+                sent.push(args.clone());
+                clock.set(clock.get() + Duration::from_secs_f64(w));
+                Ok(json!({"id": "t2", "state": "running"}))
+            },
+            || clock.get(),
+            |line| stderr_lines.push(line.to_owned()),
+            |reply| replies.push(reply.clone()),
+        );
+        assert!(out.is_ok());
+        assert_eq!(sent.len(), 11);
+        assert_eq!(stderr_lines.len(), 10);
+        assert_eq!(replies, vec![json!({"id": "t2", "state": "running"})]);
+
+        // Case 3: --wait 0 and the list form each send exactly one frame.
+        for args in [json!({"id": "t3", "wait": 0.0}), json!({"wait": 30.0})] {
+            let clock = std::cell::Cell::new(Instant::now());
+            let mut sent = Vec::new();
+            let mut stderr_lines = Vec::new();
+            let mut replies = Vec::new();
+            let out = send_confined_with(
+                crate::routing::ConfinedCall {
+                    verb: "request result",
+                    args: args.clone(),
+                },
+                |_verb, a, _prefix| {
+                    sent.push(a.clone());
+                    Ok(json!({"state": "running"}))
+                },
+                || clock.get(),
+                |line| stderr_lines.push(line.to_owned()),
+                |reply| replies.push(reply.clone()),
+            );
+            assert!(out.is_ok());
+            assert_eq!(sent, vec![args]);
+            assert!(stderr_lines.is_empty());
+            assert_eq!(replies, vec![json!({"state": "running"})]);
+        }
     }
 
     #[test]

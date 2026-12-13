@@ -357,7 +357,11 @@ impl<A: CaseAdmission + Sync> UnitRunHost for HostUnitRun<A> {
         unit_dir: &Path,
         unit_run_id: &str,
     ) -> Result<Box<dyn UnitControl>, ControlHeld> {
-        records::acquire_unit_control(unit_dir, unit_run_id)
+        let control = records::acquire_unit_control(unit_dir, unit_run_id)?;
+        let mut fields = serde_json::Map::new();
+        fields.insert("unitRunId".to_owned(), json!(unit_run_id));
+        fgos_run_supervisor::ticket_progress::record(&fields);
+        Ok(control)
     }
 
     fn is_seat_record(&self, record: &Value) -> bool {
