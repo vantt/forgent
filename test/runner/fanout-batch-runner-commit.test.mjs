@@ -74,11 +74,11 @@ function branchSubjects(repoRoot) {
   return execFileSync('git', ['log', '--format=%s', 'main..fgw/cand1'], { cwd: repoRoot, encoding: 'utf8' }).trim();
 }
 
-test('fanout batch: a worker that only edits files is committed by its Unit run, so return advances the item', async () => {
+test('fanout batch: a worker that only edits files is committed by its Unit run, so return advances the item; the item\'s rigor and risk never raise the tier its Unit run binds', async () => {
   const { repoRoot, fgosDir } = setup(`
     import fs from 'node:fs';
     fs.writeFileSync('output.txt', 'produced\\n');
-  `);
+  `, { rigor: 'critical', risk: 'heavy' });
 
   const result = await fanoutBatchExecutorCli(['cand1'], { repoRoot, hasLiveTaskAccess: false });
 
@@ -94,18 +94,7 @@ test('fanout batch: a worker that only edits files is committed by its Unit run,
   // No claim summary: the subject is the goal line of the Unit objective (the item's title line).
   assert.equal(branchSubjects(repoRoot), 'chore(work-cand1-executing): Produce the file (kind: task)');
   assert.equal(execFileSync('git', ['rev-parse', 'fgw/cand1'], { cwd: repoRoot, encoding: 'utf8' }).trim(), fired.commit.sha, 'return judged the Unit run commit');
-});
-
-test('fanout batch: a Work item\'s rigor and risk never raise the tier its Unit run binds, and the door authorizes no raise', async () => {
-  const { repoRoot, fgosDir } = setup(`
-    import fs from 'node:fs';
-    fs.writeFileSync('output.txt', 'produced\\n');
-  `, { rigor: 'critical', risk: 'heavy' });
-
-  const result = await fanoutBatchExecutorCli(['cand1'], { repoRoot, hasLiveTaskAccess: false });
-
-  const [fired] = result.fired;
-  assert.equal(fired.outcome, 'pass');
+  // The item demands critical rigor and carries heavy risk; neither raises the tier, and the door authorizes no raise.
   const record = JSON.parse(fs.readFileSync(path.join(fgosDir, 'assignments', fired.unitRunId, 'unit.json'), 'utf8'));
   assert.equal(record.unit.rigor, 'critical', 'the demand reaches the unit');
   const { binding } = record.bindings['producer/1'][0];
@@ -147,28 +136,14 @@ test('fanout batch: a failing runner commit returns the item blocked, never left
   assert.equal(listWork(fgosDir).work.cand1.status, 'blocked');
 });
 
-test('fanout batch runs from its own node entry: `node src/runner/fanout-batch.mjs "<ids>"` prints the same result JSON', () => {
-  const { repoRoot, fgosDir } = setup(`
-    import fs from 'node:fs';
-    fs.writeFileSync('output.txt', 'produced\\n');
-  `);
-  const env = { ...process.env };
-  delete env.CLAUDE_CODE_SESSION_ID;
-  const out = spawnSync(process.execPath, [FANOUT_ENTRY, 'cand1'], { cwd: repoRoot, encoding: 'utf8', env });
-
-  assert.equal(out.status, 0, out.stderr);
-  const result = JSON.parse(out.stdout.trim().split('\n').at(-1));
-  assert.deepEqual(result.fired.map((f) => [f.id, f.outcome, f.commit?.status]), [['cand1', 'pass', 'committed']]);
-  assert.deepEqual(result.deferred, []);
-  assert.equal(listWork(fgosDir).work.cand1.status, 'awaiting-approval');
-});
-
 test('fanout batch node entry with no candidate ids is a usage error, not an empty batch', () => {
   const out = spawnSync(process.execPath, [FANOUT_ENTRY], { cwd: mkTempDir(), encoding: 'utf8' });
   assert.equal(out.status, 1);
   assert.match(out.stderr, /usage: node src\/runner\/fanout-batch\.mjs "<id>,<id>\.\.\." \[--has-live-task-access\]/);
 });
 
+// The one proof of the node entry: `node src/runner/fanout-batch.mjs "<ids>"` runs the batch and
+// prints its result JSON as the last stdout line, spelled the way the fgos-fanout skill teaches it.
 test('the fanout command the fgos-fanout skill teaches runs as written: node src/runner/fanout-batch.mjs "<ids>" --has-live-task-access', () => {
   const { repoRoot, fgosDir } = setup(`
     import fs from 'node:fs';
@@ -184,6 +159,7 @@ test('the fanout command the fgos-fanout skill teaches runs as written: node src
   assert.equal(out.status, 0, out.stderr);
   const result = JSON.parse(out.stdout.trim().split('\n').at(-1));
   for (const key of ['fired', 'mechanismChanged', 'unavailable', 'deferred']) assert.ok(Array.isArray(result[key]), key);
+  assert.deepEqual(result.deferred, []);
   assert.deepEqual(result.fired.map((f) => [f.id, f.outcome, f.commit?.status]), [['cand1', 'pass', 'committed']]);
   assert.equal(listWork(fgosDir).work.cand1.status, 'awaiting-approval');
 });

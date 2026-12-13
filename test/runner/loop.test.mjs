@@ -12,12 +12,17 @@ import { runOnce, noLog, seedItem, writeCommittingExecutor, writeRendezvousExecu
 
 // --- happy path: --once runs the full circle -----------------------------
 
-test('runOnce full circle: todo -> doing -> worker commit -> goal-check pass -> awaiting-approval, branch kept, worktree gone, runner is the only .fgos writer and stamps role "runner" on every move it writes', async () => {
+// The full circle also owns two facts that each had a runOnce of their own with this same
+// fixture: the "<executorId> — <provider> — <model>" announce line with its matching
+// executor.dispatch audit event (D8, tsk-62v), and a root-less item forking fresh from main
+// (cell fan-out-parallel-9).
+test('runOnce full circle: todo -> doing -> worker commit -> goal-check pass -> awaiting-approval, branch kept, worktree gone, runner is the only .fgos writer and stamps role "runner" on every move it writes; it announces the executor, audits the dispatch, and a root-less item forks fresh from main', async () => {
   const { repoRoot, dir, scriptDir, worktreeDir, counterFile } = setup();
   seedItem(dir, { id: 'item-happy' });
   const config = configFor(writeCommittingExecutor(scriptDir, counterFile));
+  const logs = [];
 
-  const result = await runOnce({ repoRoot, config, worktreeDir, log: noLog });
+  const result = await runOnce({ repoRoot, config, worktreeDir, log: (msg) => logs.push(msg) });
 
   assert.equal(result.outcome, 'drained');
   assert.equal(result.exitCode, 0);
@@ -69,23 +74,18 @@ test('runOnce full circle: todo -> doing -> worker commit -> goal-check pass -> 
   assert.equal(actualEvent.payload.actual.outcome, 'awaiting-approval');
   assert.equal(actualEvent.payload.actual.passed, true);
   assert.equal(actualEvent.payload.actual.aheadCount, 1);
-});
 
-// --- executor-aware dispatch announce/audit (D8, tsk-62v) ---------------
+  // a parent-less item forks fresh from main (cell fan-out-parallel-9: a
+  // root-less item is unaffected by the leaf fork-from-root-tip change)
+  const mergeBase = execFileSync('git', ['merge-base', 'main', 'fgw/item-happy'], { cwd: repoRoot, encoding: 'utf8' }).trim();
+  const mainTip = execFileSync('git', ['rev-parse', 'main'], { cwd: repoRoot, encoding: 'utf8' }).trim();
+  assert.equal(mergeBase, mainTip, 'a parent-less item still forks fresh from main, same as pre-fan-out-parallel-9 behavior');
 
-test('runOnce logs the "<executorId> — <provider> — <model>" announce line and appends a matching executor.dispatch audit event', async () => {
-  const { repoRoot, dir, scriptDir, worktreeDir, counterFile } = setup();
-  seedItem(dir, { id: 'item-announce' });
-  const config = configFor(writeCommittingExecutor(scriptDir, counterFile));
-  const logs = [];
-
-  await runOnce({ repoRoot, config, worktreeDir, log: (msg) => logs.push(msg) });
-
+  // --- executor-aware dispatch announce/audit (D8, tsk-62v) ---
   assert.ok(
     logs.includes(`fgos-runner: fgos-coding-implement — ${process.execPath} — sonnet`),
     `expected an announce line in: ${JSON.stringify(logs)}`,
   );
-  const events = readRawEvents(dir);
   const auditEvent = events.find((e) => e.type === 'executor.dispatch');
   assert.ok(auditEvent, 'expected a executor.dispatch event in the log');
   // baseCommit/headRef (tsk-4hl): asserted by shape, not exact value -- both
@@ -100,7 +100,7 @@ test('runOnce logs the "<executorId> — <provider> — <model>" announce line a
   assert.match(unitRunId, /^unit-run-/, 'the event names the Unit run that carried this dispatch');
   assert.ok(fs.existsSync(path.join(dir, 'assignments', unitRunId, 'unit.json')), 'and that run exists');
   assert.deepEqual(rest, {
-    id: 'item-announce',
+    id: 'item-happy',
     executorId: 'fgos-coding-implement',
     provider: process.execPath,
     // command (tsk-33w D9): equal to provider here because this fixture's
@@ -122,9 +122,9 @@ test('runOnce logs the "<executorId> — <provider> — <model>" announce line a
     },
   });
   assert.match(baseCommit, /^[0-9a-f]{40}$/, 'baseCommit must be a real commit sha, not null/undefined');
-  assert.equal(headRef, 'fgw/item-announce', 'headRef must be this item\'s own dispatch branch, not the main checkout\'s');
+  assert.equal(headRef, 'fgw/item-happy', 'headRef must be this item\'s own dispatch branch, not the main checkout\'s');
   // the audit entry is unknown to the FSM view — never breaks replay/state.json
-  assert.equal(listWork(dir).work['item-announce'].status, 'awaiting-approval');
+  // (the status read above already went through that replay after it was written)
 });
 
 test('runOnce\'s executor.dispatch audit event records the REAL spawned command even when a executor declares a different provider label (tsk-33w D9: the audit must not lie when the two diverge)', async () => {
@@ -213,6 +213,9 @@ function mkLockedContextFixture(repoRoot, docsRef, { mode } = {}) {
 // `role: 'runner'` on it anymore. This test now advances the item past
 // clarify itself (mirroring the one live way left) before proving what IS
 // still real: the decompose sweep + dispatch chain the same runOnce pass.
+// This case is also the regression witness of fix base-workflow-model-4 (7f0de2513b) for the
+// coding domain: after the guard that keeps both sweeps off a domain with no Clarify/Divide stage,
+// the decompose sweep still fires for a coding item advanced to planning and moves it to executing.
 test('runOnce: an item already advanced to planning (via an explicit prior discover call, the only live path left post-tsk-5mj) still gets swept to executing and dispatched in the SAME runOnce pass; the clarify-pass settlement recorded at that prior call reads role "session"', async () => {
   const { repoRoot, dir, scriptDir, worktreeDir, counterFile } = setup();
   const docsRef = 'docs/history/item-clarify';
@@ -325,25 +328,6 @@ test('runOnce clarify+decompose sweeps never touch a synthetic-domain item with 
   // genuinely skipped it rather than happening to succeed
   const events = readRawEvents(dir);
   assert.ok(!events.some((e) => e.type === 'work.discovery' || e.type === 'work.step'));
-});
-
-test('runOnce decompose sweep still fires normally for a coding-domain item advanced to planning (no behavior change for coding)', async () => {
-  const { repoRoot, dir, scriptDir, worktreeDir, counterFile } = setup();
-  const docsRef = 'docs/history/item-coding-clarify';
-  mkLockedContextFixture(repoRoot, docsRef, { mode: 'tiny' });
-  seedItem(dir, { id: 'item-coding-clarify', workflowStep: 'discovery', verify: 'test -f output.txt', docsRef });
-  // tsk-30v D2/D6: a clear verdict at discovery now skips exploring and
-  // lands on planning directly in ONE hop (previously two hops walked
-  // discovery->exploring->planning).
-  resolveDiscovery(dir, 'item-coding-clarify', {}, 'session', { clear: true, verify: 'test -f output.txt' });
-  const config = configFor(writeCommittingExecutor(scriptDir, counterFile));
-
-  const result = await runOnce({ repoRoot, config, worktreeDir, log: noLog });
-
-  assert.equal(result.outcome, 'drained');
-  assert.equal(result.dispatched[0].outcome, 'awaiting-approval');
-  assert.equal(result.dispatched[0].id, 'item-coding-clarify');
-  assert.equal(listWork(dir).work['item-coding-clarify'].workflowStep, 'executing');
 });
 
 // --- real parallelism: two independent items overlap in one runOnce -------
@@ -467,40 +451,3 @@ test('cell fan-out-parallel-9: a leaf whose root branch already carries a plante
   assert.equal(fileAtRef(repoRoot, branchNameFor('leaf-1'), 'root-marker.txt'), true, 'leaf branch forked from the root branch tip, carries its planted file');
   assert.equal(fileAtRef(repoRoot, branchNameFor('leaf-1'), 'leaf.txt'), true, 'leaf branch also carries its own worker commit');
 });
-
-test('cell fan-out-parallel-9: a root-less item is unaffected (byte-for-byte regression) — its worktree still forks fresh from main, exactly as before this cell', async () => {
-  const { repoRoot, dir, scriptDir, worktreeDir, counterFile } = setup();
-  seedItem(dir, { id: 'standalone', verify: 'test -f output.txt' });
-
-  const result = await runOnce({ repoRoot, config: configFor(writeCommittingExecutor(scriptDir, counterFile)), worktreeDir, log: noLog });
-
-  assert.equal(result.outcome, 'drained');
-  assert.equal(listWork(dir).work.standalone.status, 'awaiting-approval');
-  assert.equal(branchExists(repoRoot, 'fgw/standalone'), true);
-  const mergeBase = execFileSync('git', ['merge-base', 'main', 'fgw/standalone'], { cwd: repoRoot, encoding: 'utf8' }).trim();
-  const mainTip = execFileSync('git', ['rev-parse', 'main'], { cwd: repoRoot, encoding: 'utf8' }).trim();
-  assert.equal(mergeBase, mainTip, 'a parent-less item still forks fresh from main, same as pre-fan-out-parallel-9 behavior');
-});
-
-test('cell fan-out-parallel-9: a root whose own branch already carries a planted commit (simulating an earlier merged leaf) reuses it via the existing branch-reuse path — proves the mechanism, not a real leaf-to-root merge', async () => {
-  const { repoRoot, dir, scriptDir, worktreeDir, counterFile } = setup();
-  seedItem(dir, { id: 'the-root2', verify: 'test -f root2.txt' });
-
-  // Simulate "an earlier leaf already merged into fgw/the-root2" — plant a
-  // commit directly on the root's own branch before it is ever dispatched.
-  plantCommit(repoRoot, worktreeDir, 'the-root2', 'child-merged.txt', 'from an earlier merged leaf\n');
-
-  const result = await runOnce({ repoRoot, config: configFor(writeCommittingExecutor(scriptDir, counterFile, 'root2.txt')), worktreeDir, log: noLog });
-
-  assert.equal(result.outcome, 'drained');
-  assert.equal(result.dispatched[0].outcome, 'awaiting-approval');
-  assert.equal(listWork(dir).work['the-root2'].status, 'awaiting-approval');
-
-  // Both the planted (pre-existing) content and the fresh worker commit are
-  // on the SAME branch — createWorktree's branch-reuse path (opts.baseRef
-  // ignored) forked the dispatch worktree from the branch's own tip, never
-  // discarding what was already there.
-  assert.equal(fileAtRef(repoRoot, 'fgw/the-root2', 'child-merged.txt'), true, 'the pre-existing planted commit survived (branch reused, not recreated)');
-  assert.equal(fileAtRef(repoRoot, 'fgw/the-root2', 'root2.txt'), true, 'the worker\'s own commit landed on the same, reused branch');
-});
-

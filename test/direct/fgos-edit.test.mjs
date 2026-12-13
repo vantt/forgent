@@ -34,7 +34,7 @@ function eventLines(dir) {
   return readRawEvents(dir).map((event) => JSON.stringify(event));
 }
 
-test('edit use case changes only the targeted field, every other field unchanged', () => {
+test('edit use case changes only the targeted field, every other field unchanged, and a second edit does not undo the first', () => {
   const cwd = tmpCwdFast();
   const dir = path.join(cwd, '.fgos');
   addTestWork(dir, 'edit-risk', { risk: 'light' });
@@ -47,6 +47,11 @@ test('edit use case changes only the targeted field, every other field unchanged
   assert.equal(item.title, 'Title edit-risk');
   assert.equal(item.kind, 'task');
   assert.equal(item.status, 'todo');
+
+  editUseCase({ dir }, { id: 'edit-risk', patch: { verify: 'npm run check' } });
+  const twice = listWork(dir).work['edit-risk'];
+  assert.equal(twice.verify, 'npm run check');
+  assert.equal(twice.risk, 'heavy', 'the second patch must not undo the first');
 });
 
 test('edit on an unknown id is rejected as validation error, no event written', () => {

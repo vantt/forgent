@@ -7,9 +7,13 @@ import path from 'node:path';
 import { spawnSync, execFileSync } from 'node:child_process';
 import { computeArtifactDigest, hashFile } from '../../scripts/lib/release-artifact.mjs';
 import { holdLock } from './fgctl-lock-holder.mjs';
-import { useReleaseFixture, releaseDirName, fixture, runFgctl, runShim, pathWithGcLeakingGit, processesUnder, withoutActiveRelease, removeTree, removeStateHome, restampRelease, injectTailFailure } from './fgctl-init-fixture.mjs';
+import { useReleaseFixture, releaseDirName, fixture, runFgctl, runShim, withoutActiveRelease, removeTree, removeStateHome, restampRelease, injectTailFailure } from './fgctl-init-fixture.mjs';
 
 useReleaseFixture();
+
+// The holder-lock gate that publish runs is proven on the gate itself (init.rs holder_lock_gate_* unit tests); its
+// wiring through a PATH git that leaks a gc is fgctl-upgrade.test.mjs's case, and a plain init's probe of both lock
+// directories is asserted by the fresh init of fgctl-init.test.mjs.
 
 test('P7: Candidate preflight failure refuses init before publishing activation and writes no host-visible projections or activation.json', () => {
   const tempHome = fs.mkdtempSync(path.join(os.tmpdir(), 'fgctl-preflight-fail-home-'));
@@ -170,51 +174,6 @@ test('P7 (red-team HIGH): a hostile candidate that passes every static preflight
   }
 });
 
-test('P7: Atomic activation publish ensures valid activation.json without partial tmp artifacts', () => {
-  const tempHome = fs.mkdtempSync(path.join(os.tmpdir(), 'fgctl-atomic-home-'));
-  const tempState = fs.mkdtempSync(path.join(os.tmpdir(), 'fgctl-atomic-state-'));
-  const tempProj = fs.mkdtempSync(path.join(os.tmpdir(), 'fgctl-atomic-proj-'));
-
-  try {
-    execFileSync('git', ['init'], { cwd: tempProj });
-    execFileSync('git', ['config', 'user.name', 'Test User'], { cwd: tempProj });
-    execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: tempProj });
-
-    const installDir = path.join(tempProj, '.fgos', 'installation');
-    fs.mkdirSync(installDir, { recursive: true });
-    // Pre-seed an orphaned .tmp file left behind by a previous interrupted process
-    const orphanedTmp = path.join(installDir, 'activation.json.tmp.orphaned999');
-    fs.writeFileSync(orphanedTmp, '{"status": "partial-junk"}');
-
-    const res = runFgctl(['init', '--from', fixture.releaseDir], {
-      cwd: tempProj,
-      stateHome: tempState,
-      env: { HOME: tempHome },
-    });
-
-    assert.equal(res.status, 0, `Init must succeed: ${res.stderr}`);
-
-    // Orphaned tmp file must be cleaned up
-    assert.ok(!fs.existsSync(orphanedTmp), 'Stale tmp files must be cleaned up');
-
-    // activation.json must exist and be fully parseable
-    const activationPath = path.join(installDir, 'activation.json');
-    assert.ok(fs.existsSync(activationPath), 'activation.json must exist');
-    const activation = JSON.parse(fs.readFileSync(activationPath, 'utf8'));
-    assert.equal(activation.status, 'ready');
-    assert.equal(activation.schemaVersion, 1);
-    assert.equal(activation.artifactDigest, fixture.digest);
-
-    // No tmp files remaining
-    const remaining = fs.readdirSync(installDir);
-    assert.ok(!remaining.some((f) => f.startsWith('activation.json.tmp.')), 'No tmp files should remain');
-  } finally {
-    removeTree(tempHome);
-    removeStateHome(tempState);
-    removeTree(tempProj);
-  }
-});
-
 test('P7: Local runtime tail failure leaves workspace in diagnosable state with ready-degraded transaction record', () => {
   const tempHome = fs.mkdtempSync(path.join(os.tmpdir(), 'fgctl-tailfail-home-'));
   const tempState = fs.mkdtempSync(path.join(os.tmpdir(), 'fgctl-tailfail-state-'));
@@ -272,52 +231,3 @@ test('P7: Local runtime tail failure leaves workspace in diagnosable state with 
   }
 });
 
-
-test('holder-lock gate: a git that leaves a background gc while it borrows a lock passes init, and the escaped gc is ended with nothing left holding a lock', { skip: process.platform === 'win32' && 'no holder-lock driver on Windows' }, () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'fgctl-lock-gate-gc-'));
-  const tempHome = path.join(root, 'home');
-  const tempState = path.join(root, 'state');
-  const tempProj = path.join(root, 'proj');
-  // The borrow vectors build their throwaway repository under TMPDIR: pin it so the escaped gc can be looked for.
-  const tempTmp = path.join(root, 'tmp');
-  try {
-    for (const dir of [tempHome, tempState, tempProj, tempTmp]) fs.mkdirSync(dir, { mode: 0o700 });
-    execFileSync('git', ['init'], { cwd: tempProj });
-
-    const res = runFgctl(['init', '--from', fixture.releaseDir], {
-      cwd: tempProj,
-      stateHome: tempState,
-      env: { HOME: tempHome, TMPDIR: tempTmp, PATH: pathWithGcLeakingGit(root) },
-    });
-
-    // The refined description rule: an escaped holder of a borrowed description is killed, drained and verified.
-    assert.equal(res.status, 0, `init must pass the gate: ${res.stderr}`);
-    assert.doesNotMatch(res.stderr, /lock-(kernel-semantics|borrow-vectors)-failed/);
-    assert.ok(fs.existsSync(path.join(tempProj, '.fgos', 'installation', 'activation.json')), 'activation.json written');
-    const left = processesUnder([path.join(tempTmp, 'fgos-borrow-vectors-'), path.join(tempProj, '.fgos', 'locks'), path.join(tempState, 'locks')]);
-    if (left !== null) assert.deepEqual(left, [], 'the escaped gc is gone and no process holds a lock file');
-  } finally {
-    removeStateHome(root);
-  }
-});
-
-test('holder-lock gate: init with the real git passes the gate and checks both lock directories', { skip: process.platform === 'win32' && 'no holder-lock driver on Windows' }, () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'fgctl-lock-gate-green-'));
-  const tempHome = path.join(root, 'home');
-  const tempState = path.join(root, 'state');
-  const tempProj = path.join(root, 'proj');
-  try {
-    for (const dir of [tempHome, tempState, tempProj]) fs.mkdirSync(dir, { mode: 0o700 });
-    execFileSync('git', ['init'], { cwd: tempProj });
-
-    const res = runFgctl(['init', '--from', fixture.releaseDir], { cwd: tempProj, stateHome: tempState, env: { HOME: tempHome } });
-
-    assert.equal(res.status, 0, `init must pass the gate: ${res.stderr}`);
-    assert.doesNotMatch(res.stderr, /lock-(kernel-semantics|borrow-vectors)-failed/);
-    assert.ok(fs.statSync(path.join(tempProj, '.fgos', 'locks')).isDirectory(), 'workspace lock directory probed');
-    assert.ok(fs.statSync(path.join(tempState, 'locks')).isDirectory(), 'lock root probed');
-    assert.deepEqual(fs.readdirSync(path.join(tempState, 'locks')).filter((f) => f.startsWith('.semantics-probe-')), [], 'probe files removed');
-  } finally {
-    removeStateHome(root);
-  }
-});

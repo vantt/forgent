@@ -133,16 +133,19 @@ test('spawnWorker reports the template its prompt was rendered from, for the exe
 test('spawnWorker binds the default tier whatever rigor the work item declares: rigor never moves the tier', async () => {
   const echo = writeScript(scriptDir(), 'echo', ECHO);
   const fx = fixture(baseConfig([echo, '{prompt}']));
-  for (const work of [sampleWork(), sampleWork({ rigor: 'critical' }), sampleWork({ risk: 'heavy' })]) {
-    const result = await fx.run(work);
-    assert.equal(result.tier, 'standard');
-    assert.equal(result.model, 'sonnet');
-  }
+  // One item carries both demands: neither moves the tier, so together they bind the default.
+  const result = await fx.run(sampleWork({ rigor: 'critical', risk: 'heavy' }));
+  assert.equal(result.tier, 'standard');
+  assert.equal(result.model, 'sonnet');
 });
 
-test('spawnWorker prints one "fgos: dispatch ..." line naming the unit run, executor, transport, model, tier and outcome', async () => {
+test('spawnWorker result names what really ran: executor, provider, command, and the attested worktree commit and branch; it prints one "fgos: dispatch ..." line naming the unit run, executor, transport, model, tier and outcome', async () => {
   const echo = writeScript(scriptDir(), 'echo', ECHO);
   const fx = fixture(baseConfig([echo, '{prompt}']));
+  fs.writeFileSync(path.join(fx.worktree, 'second.txt'), 'second\n');
+  git(fx.worktree, 'add', 'second.txt');
+  git(fx.worktree, 'commit', '-q', '-m', 'second');
+  const worktreeHead = git(fx.worktree, 'rev-parse', 'HEAD');
   const original = process.stderr.write.bind(process.stderr);
   let captured = '';
   process.stderr.write = (chunk) => { captured += chunk; return true; };
@@ -152,19 +155,8 @@ test('spawnWorker prints one "fgos: dispatch ..." line naming the unit run, exec
   } finally {
     process.stderr.write = original;
   }
+
   assert.match(captured, new RegExp(`fgos: dispatch unit=${result.unitRunId} executor=fgos-coding-implement via=cli model=sonnet tier=standard outcome=pass`));
-});
-
-test('spawnWorker result names what really ran: executor, provider, command, and the attested worktree commit and branch', async () => {
-  const echo = writeScript(scriptDir(), 'echo', ECHO);
-  const fx = fixture(baseConfig([echo, '{prompt}']));
-  fs.writeFileSync(path.join(fx.worktree, 'second.txt'), 'second\n');
-  git(fx.worktree, 'add', 'second.txt');
-  git(fx.worktree, 'commit', '-q', '-m', 'second');
-  const worktreeHead = git(fx.worktree, 'rev-parse', 'HEAD');
-
-  const result = await fx.run();
-
   assert.equal(result.executorId, 'fgos-coding-implement');
   assert.equal(result.provider, process.execPath);
   assert.equal(result.command, process.execPath);
@@ -220,7 +212,7 @@ test('spawnWorker: a round that fails after writing files is worker-failed and c
 });
 
 test('spawnWorker throws worker-timeout past the time budget and keeps what the worker printed before the kill', async () => {
-  const hanging = writeScript(scriptDir(), 'hanging', `process.stdout.write('partial stdout before hang');\nprocess.stderr.write('partial stderr before hang');\nconst until = Date.now() + 30000;\nwhile (Date.now() < until) { /* busy-wait */ }\n`);
+  const hanging = writeScript(scriptDir(), 'hanging', `process.stdout.write('partial stdout before hang');\nprocess.stderr.write('partial stderr before hang');\nsetTimeout(() => {}, 30000);\n`);
   const fx = fixture(baseConfig([hanging], { timeoutMs: 3000 }));
 
   await assert.rejects(() => fx.run(), (err) => {
@@ -270,8 +262,7 @@ test('the process GROUP is killed on timeout: a grandchild the worker itself sta
 const grandchild = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000);'], { stdio: 'ignore' });
 grandchild.unref();
 process.stdout.write('grandchild=' + grandchild.pid + '\\n');
-const until = Date.now() + 30000;
-while (Date.now() < until) { /* busy-wait */ }
+setTimeout(() => {}, 30000);
 `);
   const fx = fixture(baseConfig([spawner], { timeoutMs: 3000 }));
 
@@ -298,7 +289,7 @@ while (Date.now() < until) { /* busy-wait */ }
 
 test('idleTimeoutMs kills a worker that went silent well before the hard cap; unset, only the hard cap applies; output resets it', async () => {
   const dir = scriptDir();
-  const silent = writeScript(dir, 'goes-silent', `process.stdout.write('alive\\n');\nconst until = Date.now() + 30000;\nwhile (Date.now() < until) { /* no more output */ }\n`);
+  const silent = writeScript(dir, 'goes-silent', `process.stdout.write('alive\\n');\nsetTimeout(() => {}, 30000);\n`);
   const idle = fixture(baseConfig([silent], { timeoutMs: 20000, idleTimeoutMs: 1500 }));
   const start = Date.now();
   await assert.rejects(() => idle.run(), (err) => {

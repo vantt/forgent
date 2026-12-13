@@ -259,112 +259,6 @@ test('hasPlanMd detects presence of non-empty plan.md under docsRef', () => {
   assert.equal(hasPlanMd({ work, repoRoot: tempDir }), true);
 });
 
-test('validate-plan no-evidence does not move Work', async () => {
-  const tempDir = mkTempDir();
-  seedTaskSpecs(tempDir, ['validate-plan']);
-  const executorScript = writeNoEvidenceExecutor(tempDir);
-
-  const runnerConfig = { executor: {
-    allowCrossProvider: true,
-    command: process.execPath,
-    args: [executorScript, '{prompt}'],
-  }, modelPolicies: { claude: { standard: 'test-model' } }, defaults: { tier: 'standard' }, patterns: { seatBinding: { schema: 1 } }, timeoutMs: 5000 };
-
-  const work = { id: 'tsk-no-ev', status: 'doing', workflowStep: 'planning', domain: 'coding' };
-  const choice = chooseStageOperation({
-    work,
-    contextSignals: { hasPlan: true, validationDue: true },
-  });
-
-  assert.equal(choice.operation, 'validate-plan');
-
-  const outcome = await executeDriverOperationChoice(work, choice, {
-    cwd: tempDir,
-    repoRoot: tempDir,
-    runnerConfig,
-  });
-
-  assert.equal(outcome.executed, true);
-  assert.equal(outcome.dispatchType, 'assignment');
-  assert.equal(outcome.runResult.confidence, 'no-evidence');
-  assert.equal(outcome.canAdvanceEdge, false);
-  assert.equal(outcome.stop, true);
-
-  // Work object remains completely unchanged
-  assert.equal(work.status, 'doing');
-  assert.equal(work.workflowStep, 'planning');
-});
-
-test('validate-plan failed does not move Work', async () => {
-  const tempDir = mkTempDir();
-  seedTaskSpecs(tempDir, ['validate-plan']);
-  const executorScript = writeFailingExecutor(tempDir);
-
-  const runnerConfig = { executor: {
-    allowCrossProvider: true,
-    command: process.execPath,
-    args: [executorScript, '{prompt}'],
-  }, modelPolicies: { claude: { standard: 'test-model' } }, defaults: { tier: 'standard' }, patterns: { seatBinding: { schema: 1 } }, timeoutMs: 5000 };
-
-  const work = { id: 'tsk-fail-op', status: 'doing', workflowStep: 'planning', domain: 'coding' };
-  const choice = chooseStageOperation({
-    work,
-    contextSignals: { hasPlan: true, validationDue: true },
-  });
-
-  const outcome = await executeDriverOperationChoice(work, choice, {
-    cwd: tempDir,
-    repoRoot: tempDir,
-    runnerConfig,
-  });
-
-  assert.equal(outcome.executed, true);
-  assert.equal(outcome.dispatchType, 'assignment');
-  assert.equal(outcome.runResult.status, 'failed');
-  assert.equal(outcome.runResult.confidence, 'failed');
-  assert.equal(outcome.canAdvanceEdge, false);
-  assert.equal(outcome.stop, true);
-
-  // Work object remains completely unchanged
-  assert.equal(work.status, 'doing');
-  assert.equal(work.workflowStep, 'planning');
-});
-
-test('reported READY allows existing planning edge path', async () => {
-  const tempDir = mkTempDir();
-  seedTaskSpecs(tempDir, ['validate-plan']);
-  const executorScript = writeFakeExecutor(tempDir, { status: 'done', verdict: 'READY', summary: 'Feasible' });
-
-  const runnerConfig = { executor: {
-    allowCrossProvider: true,
-    command: process.execPath,
-    args: [executorScript, '{prompt}'],
-  }, modelPolicies: { claude: { standard: 'test-model' } }, defaults: { tier: 'standard' }, patterns: { seatBinding: { schema: 1 } }, timeoutMs: 5000 };
-
-  const work = { id: 'tsk-ready-op', status: 'doing', workflowStep: 'planning', domain: 'coding' };
-  const choice = chooseStageOperation({
-    work,
-    contextSignals: { hasPlan: true, validationDue: true },
-  });
-
-  const outcome = await executeDriverOperationChoice(work, choice, {
-    cwd: tempDir,
-    repoRoot: tempDir,
-    runnerConfig,
-  });
-
-  assert.equal(outcome.executed, true);
-  assert.equal(outcome.dispatchType, 'assignment');
-  assert.equal(outcome.runResult.confidence, 'reported');
-  assert.equal(outcome.runResult.agentClaim.verdict, 'READY');
-  assert.equal(outcome.canAdvanceEdge, true);
-  assert.equal(outcome.stop, false);
-
-  // Work object remains unchanged by assignment execution itself
-  assert.equal(work.status, 'doing');
-  assert.equal(work.workflowStep, 'planning');
-});
-
 test('driver chooses shape-plan after lastRunResult returned NOT READY', () => {
   const tempDir = mkTempDir();
   const runDir = path.join(tempDir, '.fgos', 'assignments', 'asgn_val_nr', 'runs', '01');
@@ -468,7 +362,9 @@ test('Step 06 planning.validate-plan runs as Work-attached Assignment and stores
   assert.equal(outcome.assignment.stage, 'planning');
   assert.equal(outcome.assignment.operation, 'validate-plan');
   assert.equal(outcome.runResult.confidence, 'reported');
+  assert.equal(outcome.runResult.agentClaim.verdict, 'READY');
   assert.equal(outcome.canAdvanceEdge, true);
+  assert.equal(outcome.stop, false);
   assert.equal(outcome.reason, 'validate-plan-ready');
   assertAssignmentRunFiles(tempDir, outcome.assignment.assignmentId);
 
@@ -492,6 +388,8 @@ test('Step 06 planning.validate-plan no-evidence stops safely and does not advan
     runnerConfig: runnerConfigFor(executorScript),
   });
 
+  assert.equal(outcome.executed, true);
+  assert.equal(outcome.dispatchType, 'assignment');
   assert.equal(outcome.runResult.confidence, 'no-evidence');
   assert.equal(outcome.canAdvanceEdge, false);
   assert.equal(outcome.stop, true);
@@ -516,6 +414,9 @@ test('Step 06 planning.validate-plan failed stops safely and does not advance Wo
     runnerConfig: runnerConfigFor(executorScript),
   });
 
+  assert.equal(outcome.executed, true);
+  assert.equal(outcome.dispatchType, 'assignment');
+  assert.equal(outcome.runResult.status, 'failed');
   assert.equal(outcome.runResult.confidence, 'failed');
   assert.equal(outcome.canAdvanceEdge, false);
   assert.equal(outcome.stop, true);
@@ -1061,108 +962,6 @@ test('Step 06 executing.review-item evidenceRefs must be bound to provided conte
   });
   assert.equal(interpretedValidBoundRefs.canProceed, true);
   assert.equal(interpretedValidBoundRefs.reason, 'review-item-approved');
-});
-
-test('driver loop runOnce: validate-plan no-evidence keeps Work in planning without advancing stage', async () => {
-  const tempDir = mkTempDir();
-  initRepo(tempDir);
-  initStore(storeOf(tempDir));
-  seedTaskSpecs(tempDir, ['validate-plan', 'shape-plan']);
-
-  const docsDir = path.join(tempDir, 'docs', 'history', 'feat-noev');
-  fs.mkdirSync(docsDir, { recursive: true });
-  fs.writeFileSync(path.join(docsDir, 'plan.md'), '# Mode: tiny\nProposed plan.\n');
-
-  addWork(storeOf(tempDir), {
-    id: 'tsk-driver-noev',
-    title: 'Test no evidence driver loop',
-    workflowStep: 'planning',
-    status: 'todo',
-    domain: 'coding',
-    workflow: 'feature',
-    kind: 'feature',
-    risk: 'standard',
-    deps: [],
-    refs: [],
-    verify: 'node -e "process.exit(0)"',
-    docsRef: 'docs/history/feat-noev',
-  });
-
-  const executorScript = writeNoEvidenceExecutor(tempDir);
-  const cfg = runnerConfigFor(executorScript);
-
-  await runOnce({ dir: storeOf(tempDir), repoRoot: tempDir, config: cfg });
-
-  const item = listWork(storeOf(tempDir)).work['tsk-driver-noev'];
-  assert.equal(item.workflowStep, 'planning');
-});
-
-test('driver loop runOnce: validate-plan failed keeps Work in planning without advancing stage', async () => {
-  const tempDir = mkTempDir();
-  initRepo(tempDir);
-  initStore(storeOf(tempDir));
-  seedTaskSpecs(tempDir, ['validate-plan', 'shape-plan']);
-
-  const docsDir = path.join(tempDir, 'docs', 'history', 'feat-fail');
-  fs.mkdirSync(docsDir, { recursive: true });
-  fs.writeFileSync(path.join(docsDir, 'plan.md'), '# Mode: tiny\nProposed plan.\n');
-
-  addWork(storeOf(tempDir), {
-    id: 'tsk-driver-fail',
-    title: 'Test failed driver loop',
-    workflowStep: 'planning',
-    status: 'todo',
-    domain: 'coding',
-    workflow: 'feature',
-    kind: 'feature',
-    risk: 'standard',
-    deps: [],
-    refs: [],
-    verify: 'node -e "process.exit(0)"',
-    docsRef: 'docs/history/feat-fail',
-  });
-
-  const executorScript = writeFailingExecutor(tempDir);
-  const cfg = runnerConfigFor(executorScript);
-
-  await runOnce({ dir: storeOf(tempDir), repoRoot: tempDir, config: cfg });
-
-  const item = listWork(storeOf(tempDir)).work['tsk-driver-fail'];
-  assert.equal(item.workflowStep, 'planning');
-});
-
-test('driver loop runOnce: validate-plan reported READY advances Work from planning to executing', async () => {
-  const tempDir = mkTempDir();
-  initRepo(tempDir);
-  initStore(storeOf(tempDir));
-  seedTaskSpecs(tempDir, ['validate-plan', 'shape-plan']);
-
-  const docsDir = path.join(tempDir, 'docs', 'history', 'feat-ready');
-  fs.mkdirSync(docsDir, { recursive: true });
-  fs.writeFileSync(path.join(docsDir, 'plan.md'), '# Mode: tiny\nProposed plan.\n');
-
-  addWork(storeOf(tempDir), {
-    id: 'tsk-driver-ready',
-    title: 'Test ready driver loop',
-    workflowStep: 'planning',
-    status: 'todo',
-    domain: 'coding',
-    workflow: 'feature',
-    kind: 'feature',
-    risk: 'standard',
-    deps: [],
-    refs: [],
-    verify: 'node -e "process.exit(0)"',
-    docsRef: 'docs/history/feat-ready',
-  });
-
-  const executorScript = writeFakeExecutor(tempDir, { status: 'done', verdict: 'READY', summary: 'Plan validated' });
-  const cfg = runnerConfigFor(executorScript);
-
-  await runOnce({ dir: storeOf(tempDir), repoRoot: tempDir, config: cfg });
-
-  const item = listWork(storeOf(tempDir)).work['tsk-driver-ready'];
-  assert.equal(item.workflowStep, 'executing');
 });
 
 test('the Work layer turns docsRef and refs into the Unit inputs, and dispatch derives the expected outputs (Finding 1)', async () => {

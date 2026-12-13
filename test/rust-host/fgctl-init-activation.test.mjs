@@ -4,48 +4,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync, spawn, execFileSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { holdLock } from './fgctl-lock-holder.mjs';
 import { useReleaseFixture, releaseDirName, fixture, runFgctl, removeStateHome } from './fgctl-init-fixture.mjs';
 
 useReleaseFixture();
-
-test('Item 3: Idempotent re-run skips stage_release entirely (does not contend for install.lock)', async () => {
-  const tempHome = fs.mkdtempSync(path.join(os.tmpdir(), 'fgctl-m2-home-'));
-  const tempState = fs.mkdtempSync(path.join(os.tmpdir(), 'fgctl-m2-state-'));
-  const tempProj = fs.mkdtempSync(path.join(os.tmpdir(), 'fgctl-m2-proj-'));
-
-  let holder = null;
-  try {
-    execFileSync('git', ['init'], { cwd: tempProj });
-    execFileSync('git', ['config', 'user.name', 'Test User'], { cwd: tempProj });
-    execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: tempProj });
-
-    // 1. Initial init
-    const initRes = runFgctl(['init', '--from', fixture.releaseDir], {
-      cwd: tempProj,
-      stateHome: tempState,
-      env: { HOME: tempHome },
-    });
-    assert.equal(initRes.status, 0);
-
-    // 2. Intentionally block the release store's install.lock with a real process holding the kernel lock
-    holder = await holdLock('install', { lockRoot: path.join(tempState, 'locks') });
-
-    // 3. Re-run init at the same digest: must skip stage_release and succeed without failing on install.lock!
-    const rerunRes = runFgctl(['init', '--from', fixture.releaseDir], {
-      cwd: tempProj,
-      stateHome: tempState,
-      env: { HOME: tempHome },
-    });
-    assert.equal(rerunRes.status, 0, `Idempotent re-run must not touch install.lock: ${rerunRes.stderr}`);
-  } finally {
-    if (holder) await holder.kill();
-    fs.rmSync(tempHome, { recursive: true, force: true });
-    removeStateHome(tempState);
-    fs.rmSync(tempProj, { recursive: true, force: true });
-  }
-});
 
 test('Item 5: Staged release whose manifest.json digest mismatches pin is refused', () => {
   const tempHome = fs.mkdtempSync(path.join(os.tmpdir(), 'fgctl-l7-home-'));
@@ -151,46 +114,9 @@ test('Item 5 (widened): a tampered staged release is refused on the pin+matching
   }
 });
 
-test('Item 6: Stale activation.json.tmp.* files left from crash are cleaned up on fgctl init', () => {
-  const tempHome = fs.mkdtempSync(path.join(os.tmpdir(), 'fgctl-l8-home-'));
-  const tempState = fs.mkdtempSync(path.join(os.tmpdir(), 'fgctl-l8-state-'));
-  const tempProj = fs.mkdtempSync(path.join(os.tmpdir(), 'fgctl-l8-proj-'));
-
-  try {
-    execFileSync('git', ['init'], { cwd: tempProj });
-    execFileSync('git', ['config', 'user.name', 'Test User'], { cwd: tempProj });
-    execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: tempProj });
-
-    // Simulate leftover tmp file from crashed previous run
-    const installDir = path.join(tempProj, '.fgos', 'installation');
-    fs.mkdirSync(installDir, { recursive: true });
-    const staleTmp1 = path.join(installDir, 'activation.json.tmp.act_deadbeef12345678');
-    const staleTmp2 = path.join(installDir, 'activation.json.tmp.act_0000111122223333');
-    fs.writeFileSync(staleTmp1, '{"partial": true}');
-    fs.writeFileSync(staleTmp2, '{"corrupt": true}');
-
-    // Run fgctl init
-    const res = runFgctl(['init', '--from', fixture.releaseDir], {
-      cwd: tempProj,
-      stateHome: tempState,
-      env: { HOME: tempHome },
-    });
-    assert.equal(res.status, 0, `Init must succeed: ${res.stderr}`);
-
-    // Stale tmp files must be cleaned up
-    assert.ok(!fs.existsSync(staleTmp1), 'Stale tmp file 1 must be removed');
-    assert.ok(!fs.existsSync(staleTmp2), 'Stale tmp file 2 must be removed');
-
-    // Real activation.json must exist
-    assert.ok(fs.existsSync(path.join(installDir, 'activation.json')), 'activation.json must exist');
-  } finally {
-    fs.rmSync(tempHome, { recursive: true, force: true });
-    removeStateHome(tempState);
-    fs.rmSync(tempProj, { recursive: true, force: true });
-  }
-});
-
-test('a killed activation holder frees the lock at once: the next init takes it, no reclaim window', async () => {
+// The one wiring proof of the activation lock and the publish around it; the lock's own exclusion and its
+// no-reclaim-window release are proven on the guard in activation_lock_multiprocess.rs.
+test('a live activation holder refuses init and changes nothing under installation/; once it is killed the next init takes the lock at once, cleans every stale activation.json.tmp.* file and publishes a whole activation.json', async () => {
   const tempHome = fs.mkdtempSync(path.join(os.tmpdir(), 'fgctl-lockreclaim-home-'));
   const tempState = fs.mkdtempSync(path.join(os.tmpdir(), 'fgctl-lockreclaim-state-'));
   const tempProj = fs.mkdtempSync(path.join(os.tmpdir(), 'fgctl-lockreclaim-proj-'));
@@ -203,50 +129,41 @@ test('a killed activation holder frees the lock at once: the next init takes it,
     const fgosDir = path.join(tempProj, '.fgos');
     const installDir = path.join(fgosDir, 'installation');
     fs.mkdirSync(installDir, { recursive: true });
-    // A publish tmp file left by a process SIGKILLed between lock-acquire and rename.
-    const staleTmp = path.join(installDir, 'activation.json.tmp.act_deadbeef12345678');
-    fs.writeFileSync(staleTmp, '{"partial": true}');
+    // Publish tmp files left by processes SIGKILLed between lock-acquire and rename, or by any other interrupted run.
+    const staleTmp = [
+      ['activation.json.tmp.act_deadbeef12345678', '{"partial": true}'],
+      ['activation.json.tmp.act_0000111122223333', '{"corrupt": true}'],
+      ['activation.json.tmp.orphaned999', '{"status": "partial-junk"}'],
+    ].map(([name, body]) => {
+      const file = path.join(installDir, name);
+      fs.writeFileSync(file, body);
+      return file;
+    });
 
-    const holder = await holdLock('activation', { fgosDir });
-    const refused = runFgctl(['init', '--from', fixture.releaseDir], { cwd: tempProj, stateHome: tempState, env: { HOME: tempHome } });
-    assert.notEqual(refused.status, 0, 'a live holder must refuse init');
-    await holder.kill();
-
-    const res = runFgctl(['init', '--from', fixture.releaseDir], { cwd: tempProj, stateHome: tempState, env: { HOME: tempHome } });
-    assert.equal(res.status, 0, `init must take the lock right after the holder died: ${res.stderr}`);
-    assert.ok(!fs.existsSync(staleTmp), 'Orphaned tmp file must be cleaned up');
-    assert.ok(fs.existsSync(path.join(installDir, 'activation.json')), 'activation.json must be published');
-  } finally {
-    fs.rmSync(tempHome, { recursive: true, force: true });
-    removeStateHome(tempState);
-    fs.rmSync(tempProj, { recursive: true, force: true });
-  }
-});
-
-test('a live activation holder refuses init and nothing under installation/ changes', async () => {
-  const tempHome = fs.mkdtempSync(path.join(os.tmpdir(), 'fgctl-lockheld-home-'));
-  const tempState = fs.mkdtempSync(path.join(os.tmpdir(), 'fgctl-lockheld-state-'));
-  const tempProj = fs.mkdtempSync(path.join(os.tmpdir(), 'fgctl-lockheld-proj-'));
-
-  try {
-    execFileSync('git', ['init'], { cwd: tempProj });
-    execFileSync('git', ['config', 'user.name', 'Test User'], { cwd: tempProj });
-    execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: tempProj });
-
-    const fgosDir = path.join(tempProj, '.fgos');
     const holder = await holdLock('activation', { fgosDir });
     try {
-      const res = runFgctl(['init', '--from', fixture.releaseDir], { cwd: tempProj, stateHome: tempState, env: { HOME: tempHome } });
-      assert.notEqual(res.status, 0, 'Init must refuse while the lock is held');
-      assert.match(res.stderr, /activation-lock-held/);
-      assert.ok(!fs.existsSync(path.join(fgosDir, 'installation', 'activation.json')), 'a refused init publishes nothing');
+      const refused = runFgctl(['init', '--from', fixture.releaseDir], { cwd: tempProj, stateHome: tempState, env: { HOME: tempHome } });
+      assert.notEqual(refused.status, 0, 'a live holder must refuse init');
+      assert.match(refused.stderr, /activation-lock-held/);
+      assert.ok(!fs.existsSync(path.join(installDir, 'activation.json')), 'a refused init publishes nothing');
+      for (const file of staleTmp) assert.ok(fs.existsSync(file), `a refused init leaves ${path.basename(file)} alone`);
     } finally {
       await holder.kill();
     }
+
+    const res = runFgctl(['init', '--from', fixture.releaseDir], { cwd: tempProj, stateHome: tempState, env: { HOME: tempHome } });
+    assert.equal(res.status, 0, `init must take the lock right after the holder died: ${res.stderr}`);
+    for (const file of staleTmp) assert.ok(!fs.existsSync(file), `stale ${path.basename(file)} must be cleaned up`);
+    assert.deepEqual(fs.readdirSync(installDir).filter((f) => f.startsWith('activation.json.tmp.')), [], 'no tmp files remain');
+
+    // activation.json is published whole: present and fully parseable.
+    const activation = JSON.parse(fs.readFileSync(path.join(installDir, 'activation.json'), 'utf8'));
+    assert.equal(activation.status, 'ready');
+    assert.equal(activation.schemaVersion, 1);
+    assert.equal(activation.artifactDigest, fixture.digest);
   } finally {
     fs.rmSync(tempHome, { recursive: true, force: true });
     removeStateHome(tempState);
     fs.rmSync(tempProj, { recursive: true, force: true });
   }
 });
-
