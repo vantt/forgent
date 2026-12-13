@@ -716,52 +716,21 @@ impl GitDriver {
         Ok(self.hooks_provenance(repo, path)?.is_some())
     }
     fn hooks_provenance(&self, repo: &RepoHandle, path: &str) -> Result<Option<String>> {
-        let wal = match Wal::open_existing(repo.common_dir(), wal::OsFileSystem) {
-            Ok(w) => w,
-            Err(wal::WalError::Io(e)) if e.kind() == std::io::ErrorKind::NotFound => {
-                return Ok(None)
-            }
-            Err(e) => return Err(e.into()),
-        };
-        let scan = wal.scan(crate::wal::WAL_SCAN_BOUND)?;
-        if !scan.complete || scan.entries.iter().any(|e| e.error.is_some()) {
-            return Err(recovery("git-wal-unreadable"));
-        }
         let mut latest = None;
         let mut ambiguous = false;
-        for entry in scan.entries {
-            // scan includes the terminal ledger; those operation directories
-            // have already been removed. Config ownership chains stay retained.
-            if wal.compacted(&entry.operation_id)?.is_some() {
-                continue;
-            }
-            let chain = wal.inspect(&entry.operation_id)?;
-            if matches!(
-                chain.outcome(),
-                Some(Outcome::ConfigApproved)
-                    | Some(Outcome::Transfer {
-                        acknowledged: true,
-                        unknown: false,
-                        ..
-                    })
-            ) {
-                if let OperationKind::ConfigChange(c) = &chain.intent().kind {
-                    if let Some(h) = &c.hooks {
-                        if h.owner_path == path {
-                            let stamp = chain.config_sequence();
-                            // Multiple historical records have no durable relative
-                            // order. Refuse ownership rather than guess from mtimes.
-                            if latest.as_ref().is_some_and(|(old, _)| *old == stamp) {
-                                ambiguous = true;
-                            }
-                            if latest.as_ref().is_none_or(|(old, _)| stamp > *old) {
-                                ambiguous = false;
-                                latest = Some((
-                                    stamp,
-                                    h.next.as_ref().map(|_| entry.operation_id.clone()),
-                                ));
-                            }
-                        }
+        for (stamp, operation_id, change) in crate::driver::approved_config_changes(repo)
+            .map_err(|_| recovery("git-wal-unreadable"))?
+        {
+            if let Some(h) = &change.hooks {
+                if h.owner_path == path {
+                    // Multiple historical records have no durable relative
+                    // order. Refuse ownership rather than guess from mtimes.
+                    if latest.as_ref().is_some_and(|(old, _)| *old == stamp) {
+                        ambiguous = true;
+                    }
+                    if latest.as_ref().is_none_or(|(old, _)| stamp > *old) {
+                        ambiguous = false;
+                        latest = Some((stamp, h.next.as_ref().map(|_| operation_id)));
                     }
                 }
             }

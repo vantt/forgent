@@ -2183,6 +2183,52 @@ fn sigkill_before_target_allows_a_new_nonidentical_operation_and_terminal_supers
     );
 }
 
+/// Why no existing test proves it: the fetch-mapping tests run on a ledger of a few entries, where a whole-ledger
+/// scan costs nothing and a corrupt ledger entry never appears.
+#[test]
+fn fetch_mapping_provenance_opens_no_ledger_entry_and_fails_closed_on_a_corrupt_retained_chain() {
+    let t = Temp::new();
+    let root = t.0.join("repo");
+    init(&root, "sha1", "files");
+    git(
+        &root,
+        &[
+            "remote",
+            "add",
+            "origin",
+            "https://example.invalid/project.git",
+        ],
+    );
+    let driver = GitDriver::new(&t.0).unwrap();
+    let repo = resolve(&driver, &root);
+    let maps = publication_fetch_mappings("origin").unwrap();
+    driver
+        .ensure_fetch_mapping(&repo, "origin", &maps, "mapping-first")
+        .unwrap();
+    let git_dir = repo.common_dir().join("fgos/git");
+    // 20 000 remote-transfer receipts and one corrupt entry: opening any of them would fail the read.
+    for n in 0..20_000 {
+        fs::write(git_dir.join(format!("compacted/remote-1-{n}-0")), b"").unwrap();
+    }
+    fs::write(git_dir.join("compacted/corrupt"), b"bad evidence").unwrap();
+    let started = std::time::Instant::now();
+    let provenance = driver
+        .fetch_mapping_provenance(&repo, "origin")
+        .unwrap()
+        .unwrap();
+    assert!(started.elapsed() < std::time::Duration::from_secs(1));
+    assert_eq!(provenance.operation_id, "mapping-first");
+    assert_eq!(provenance.remote_url, "https://example.invalid/project.git");
+    assert_eq!(provenance.refspecs, maps);
+    let bad = git_dir.join("operations/corrupt");
+    fs::create_dir(&bad).unwrap();
+    fs::write(bad.join("0000.json"), b"bad evidence").unwrap();
+    let error = driver
+        .fetch_mapping_provenance(&repo, "origin")
+        .unwrap_err();
+    assert_eq!(error.cause, "git-wal-unreadable");
+}
+
 #[test]
 fn fetch_mapping_is_additive_idempotent_and_records_remote_url() {
     let t = Temp::new();

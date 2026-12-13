@@ -6787,7 +6787,7 @@
     {
       "name": "git",
       "invoke": "fgos git <status|recover|compact>",
-      "description": "Open Git incidents of this repository. `status` reads every one (journal, pending and retained operations, worktree findings, native locks, a merge in progress) and changes nothing; `recover` settles interrupted Land, ScopedCommit and remote-transfer operations under their own locks and never deletes worktrees, locks or refs (`fgos init` runs the same recovery); `compact` keeps the journal short by compacting finished Worktree and Refs chains and archiving ledger entries older than 30 days.",
+      "description": "Open Git incidents of this repository. `status` reads every one (journal, pending and retained operations, worktree findings, native locks, a merge in progress) and changes nothing; `recover` settles interrupted Land, ScopedCommit and remote-transfer operations under their own locks and never deletes worktrees, locks or refs (`fgos init` runs the same recovery); `compact` keeps the journal short by compacting finished Worktree and Refs chains and archiving ledger entries (remote-transfer receipts after 6 hours, others after 30 days).",
       "parameters": {
         "type": "object",
         "properties": {
@@ -6846,7 +6846,7 @@
           }
         },
         "compact": {
-          "description": "Compact finished Worktree, Refs and remote transfer operation chains (a worktree create stays while its checkout or registration exists) and move ledger entries older than 30 days into an archive the journal scan never reads, recording the move. Answers drained, archived and message. With --restore-archive it moves the archived entries back and does nothing else.",
+          "description": "Compact finished Worktree, Refs and remote transfer operation chains (a worktree create stays while its checkout or registration exists) and move ledger entries (remote-transfer receipts older than 6 hours, others older than 30 days) into an archive the journal scan never reads, recording the move. Answers drained, archived and message. With --restore-archive it moves the archived entries back and does nothing else.",
           "examples": [
             "fgos git compact --json",
             "fgos git compact --restore-archive --json"

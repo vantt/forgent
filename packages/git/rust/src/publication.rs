@@ -1443,9 +1443,11 @@ impl<F: FileSystem> Publication for PublicationPort<'_, F> {
 }
 
 static TRANSFER_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+/// Every remote-transfer operation id starts with this; the journal archives these receipts sooner than others.
+pub(crate) const TRANSFER_ID_PREFIX: &str = "remote-";
 fn transfer_id() -> Result<String> {
     Ok(format!(
-        "remote-{}-{}-{}",
+        "{TRANSFER_ID_PREFIX}{}-{}-{}",
         std::process::id(),
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)

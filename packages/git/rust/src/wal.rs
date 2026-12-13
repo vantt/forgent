@@ -3460,14 +3460,14 @@ impl<F: FileSystem> Wal<F> {
             .join(LEDGER_ARCHIVE)
     }
 
-    /// Moves every ledger entry last written before `now - max_age` into the archive directory, which the scan
+    /// Moves every ledger entry last written before `now - max_age(id)` into the archive directory, which the scan
     /// never reads. Nothing is deleted or rewritten: an entry keeps its bytes and its name, a move is a hard link then an unlink (a re-run finishes one that stopped between them),
     /// and the move is recorded before the first link so an interrupted pass names what it meant to move.
     /// `restore_ledger_archive` reverses it. An id in the archive no longer answers a same-id replay.
     pub fn archive_old_ledger(
         &self,
         now: std::time::SystemTime,
-        max_age: std::time::Duration,
+        max_age: &dyn Fn(&str) -> std::time::Duration,
         bound: &PassBound,
     ) -> WalResult<Archived> {
         let mut archived = Archived::default();
@@ -3486,7 +3486,7 @@ impl<F: FileSystem> Wal<F> {
                 .modified()
                 .ok()
                 .and_then(|written| now.duration_since(written).ok())
-                .is_some_and(|age| age >= max_age);
+                .is_some_and(|age| age >= max_age(&id));
             if !old {
                 continue;
             }
@@ -4957,7 +4957,7 @@ mod tests {
         let archived = w
             .archive_old_ledger(
                 std::time::SystemTime::now(),
-                std::time::Duration::from_secs(30 * 86_400),
+                &|_| std::time::Duration::from_secs(30 * 86_400),
                 &PassBound::UNBOUNDED,
             )
             .unwrap();
@@ -5034,7 +5034,11 @@ mod tests {
         .unwrap();
         let day30 = std::time::Duration::from_secs(30 * 86_400);
         let archived = w
-            .archive_old_ledger(std::time::SystemTime::now(), day30, &PassBound::UNBOUNDED)
+            .archive_old_ledger(
+                std::time::SystemTime::now(),
+                &|_| day30,
+                &PassBound::UNBOUNDED,
+            )
             .unwrap();
         assert_eq!(archived.moved, 1, "only the entry with no directory moves");
         assert_eq!(archived.left.len(), 1);
@@ -5073,7 +5077,11 @@ mod tests {
         fs::hard_link(w.ledger.path().join("half"), archive.join("half")).unwrap();
         let day30 = std::time::Duration::from_secs(30 * 86_400);
         let archived = w
-            .archive_old_ledger(std::time::SystemTime::now(), day30, &PassBound::UNBOUNDED)
+            .archive_old_ledger(
+                std::time::SystemTime::now(),
+                &|_| day30,
+                &PassBound::UNBOUNDED,
+            )
             .unwrap();
         assert_eq!((archived.moved, archived.left.len()), (1, 0));
         assert!(!w.ledger.path().join("half").exists());
