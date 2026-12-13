@@ -58,7 +58,8 @@ pub struct Outcome {
     /// The code of the first step that failed, followed by `": "` and its detail when it has one (for an io error: the
     /// kind, the operation and the path); later steps still ran.
     pub error: Option<String>,
-    /// A publish is due and the caller starts the one detached child. Only ever set when `end` and not `dispatched`.
+    /// A publish is due and the caller starts the one detached child. Only ever set when `end` and not `dispatched`,
+    /// and never while another process holds the store's `event-seal` lock.
     pub sync_due: bool,
 }
 
@@ -157,7 +158,17 @@ pub fn maintain(request: &Request) -> Outcome {
         let last = attempt
             .as_ref()
             .map(|(time, remote)| (*time, remote.as_str()));
-        outcome.sync_due = sync_due(request.timers, last, request.now_sec);
+        // A publish already running holds the seal lock: a second child would only find it busy. The probe runs after
+        // this trigger's own seals dropped the lock, so it sees only another process.
+        let due = sync_due(request.timers, last, request.now_sec)
+            && match crate::locks::seal_held(&layout) {
+                Ok(held) => !held,
+                Err(e) => {
+                    fail(describe(&e));
+                    true
+                }
+            };
+        outcome.sync_due = due;
     }
     outcome
 }

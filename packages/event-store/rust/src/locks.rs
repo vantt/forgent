@@ -4,7 +4,7 @@ use crate::{
     fsio::FileSystem,
     layout::Layout,
 };
-use fgos_holder_lock::{Acquire, Handle, Mode, Resource, Wait, DEFAULT_KILL_WAIT_MS};
+use fgos_holder_lock::{Acquire, Handle, Mode, Probe, Resource, Wait, DEFAULT_KILL_WAIT_MS};
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -107,6 +107,15 @@ pub fn acquire_seal(
             format!("{}: {detail}", reason.as_str()),
         )),
     }
+}
+
+/// Whether another process holds this store's `event-seal` lock now: one probe on a description of its own, opened
+/// and closed inside this call, so it never obstructs a holder (holder-lock rule 6). A trigger asks it before it starts
+/// a publish child, so a burst of commands never starts a child the running publisher would only turn away.
+pub fn seal_held(layout: &Layout) -> Result<bool, Error> {
+    fgos_holder_lock::probe(&Resource::new(SEAL_NAME, layout.seal_lock()))
+        .map(|answer| answer == Probe::Held)
+        .map_err(|e| Error::new(ErrorCode::EventStoreIo, format!("probe event-seal: {e}")))
 }
 
 /// The one rule for a lock directory: a real directory (never a link) with mode 0700. Where modes do not exist

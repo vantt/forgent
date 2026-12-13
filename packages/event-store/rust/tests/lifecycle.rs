@@ -201,6 +201,35 @@ fn a_publish_is_due_only_at_an_end_trigger_of_a_worker_that_is_not_dispatched() 
     );
 }
 
+/// The decision above reads only the sync record; this one proves the running publisher is seen too: a child that
+/// would only find the seal lock held is never started. The holder is a description of its own, as another process's
+/// would be (flock excludes per description).
+#[test]
+fn a_due_end_trigger_answers_no_sync_while_another_process_holds_the_seal_lock() {
+    let w = World::new();
+    let end = Policy {
+        end: true,
+        ..TRIGGER
+    };
+    let held = fgos_event_store::locks::acquire_seal(&w.repo.layout, &[], 0, false)
+        .unwrap()
+        .expect("waited seal");
+    let outcome = w.run(&timers(300, 300), end);
+    assert_eq!(
+        outcome,
+        Outcome {
+            error: None,
+            sync_due: false
+        },
+        "a publisher holds the seal lock"
+    );
+    drop(held);
+    assert!(
+        w.run(&timers(300, 300), end).sync_due,
+        "once the lock is free the same trigger publishes"
+    );
+}
+
 #[test]
 fn the_publish_decision_follows_the_last_attempt_the_remote_and_the_interval() {
     let t = timers(300, 300);

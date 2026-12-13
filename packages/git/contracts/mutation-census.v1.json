@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "0b85d417d5e9812205a26f6eb597b85fe3be1d044c4bcb2f461a4ee9b3549e4e",
+  "payloadDigest": "da7fc8714bde2fccdfd17419be24f9ab2de604658ed18f9bafd3b1d09bf0a788",
   "files": {
     ".githooks/pre-commit": "be61bc40ee70777bce0137d1d9e9ee922226e652d3352930463329b37b6c45ed",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -69,7 +69,7 @@
     "apps/fgos/src/wiring/doctor/supervision.rs": "4581f3dd563da9135dce6c128d407a8d467a4206f1b98d85038fe5fc0e96ed05",
     "apps/fgos/src/wiring/doctor/terminal.rs": "2442b265d88d1479a54c5fccc8104c51373794d93637ded99ec453c62610d768",
     "apps/fgos/src/wiring/event_store_clone.rs": "807f238ee7198fdad9baa25158d46a1c4a0b44c2946e6d1aa0bb47bf8f7c0a78",
-    "apps/fgos/src/wiring/events.rs": "ebe624e5972230f1e7f96cdd98534ddd4aebc008aed41f3862fa0fedcb43461b",
+    "apps/fgos/src/wiring/events.rs": "ee91e8ce47ea0a69fd842ce0c744ef9352aae940e70240e45e21546d2742b710",
     "apps/fgos/src/wiring/execution_routes.rs": "da0dbd7fe5ae14c2f10adc84886b4bc3ce3892ead33687091d2d1e48a6613688",
     "apps/fgos/src/wiring/gateway_control.rs": "94ceee3167b437e00d28d0cca517883082138d830acaa96e768de8615047cbe8",
     "apps/fgos/src/wiring/git_housekeeping.rs": "d801481f8a324e627d234e492492ea092d42204ba4d6fcff6eea9556e69d4683",
@@ -468,8 +468,8 @@
     "packages/event-store/rust/src/legacy.rs": "acd6ea10650e7f962a3f008ba313e3f9c48fb761a96ed40d575839c3cdc68e83",
     "packages/event-store/rust/src/legacy_import.rs": "8a2910c54b33ed62508b7ff5a1a31835aa7c3ff8ca1b60a8bf0814ac14f6c43a",
     "packages/event-store/rust/src/lib.rs": "a8b1df7da6fd5b7a437c77b356cfae946e75ee4139ae5a6d8675cc5cdec5366e",
-    "packages/event-store/rust/src/lifecycle.rs": "31cf1f3b03d5669f732881b106852a0da043113239a46448e4adac67fd9de9a7",
-    "packages/event-store/rust/src/locks.rs": "7a4089a680d9d5f8df68f5ab3101c9af4e327976a67102cabce964b2538ea217",
+    "packages/event-store/rust/src/lifecycle.rs": "6c291a209727ba4d19a9bf96865ae413cc995e3c9a555fe45a55344354613a70",
+    "packages/event-store/rust/src/locks.rs": "f3a6493d88782206722ca72301927001846e9d0a18bd9475fae1905527e4439b",
     "packages/event-store/rust/src/open_read.rs": "02717d942623ead2a4838efa949f15169932400161dd494f472589505f5c50a2",
     "packages/event-store/rust/src/order.rs": "c3601442697d6689bfc79548596e5fa818234ee69f0ed4846f732eae9d989c69",
     "packages/event-store/rust/src/promote.rs": "ce990b186835778c3a7011f6f3c1e21000df6ffb9745ca663837522d186839bd",
@@ -483,7 +483,7 @@
     "packages/event-store/rust/src/resolve.rs": "f7bbe7a26cfcb3d65effc6e57f7cc0d0c065d103c4d214fe5b39e177fcab8c7f",
     "packages/event-store/rust/src/rotate.rs": "525d81651efc045d3a94b11ae342eef0bffb6ba8b729c54db0973899dea71836",
     "packages/event-store/rust/src/seal.rs": "c112adf0d0d3d8662f592e5f901c898531abedbad1eff34e70bc887500b772e9",
-    "packages/event-store/rust/src/sync.rs": "88665ee901908cf9c073246465539eb367515c0b8c95907c91d698dc9180e009",
+    "packages/event-store/rust/src/sync.rs": "453754f1f712e1f398a51a155d4e743e23e1c1571bf00666482d7f327af286d3",
     "packages/event-store/rust/src/validation.rs": "9410d9665f97aeadff6eafe8855a92a36f189f3ae5523e39c8e4ece57a266390",
     "packages/event-store/rust/src/walk.rs": "5e7a84debdf3d880fbe791624967183cfb7e796db3f83043f359943f443be991",
     "packages/event-store/rust/tests/append_recovery.rs": "4975385958382ce08595f2601e5d29556ba64804fcf1596912c194449f3b6057",
@@ -497,7 +497,7 @@
     "packages/event-store/rust/tests/kill_append.rs": "cb2994d5e7c635094828133334a6e16e7e535426491a00e0be7ebc75d793adf7",
     "packages/event-store/rust/tests/legacy_import.rs": "12dadfe4495157350690fe0db21afe73f85fc9dfd892abdfda0c52d178e747e7",
     "packages/event-store/rust/tests/legacy_reader.rs": "b60b9170f66d26eac2c8b8037f5fead896625504bed65881c57833d6ce428ff9",
-    "packages/event-store/rust/tests/lifecycle.rs": "a6475c63f71282f012995464773d16cb1035854f4ef7523aa42883ac71b548bd",
+    "packages/event-store/rust/tests/lifecycle.rs": "b961b2def7c80d06058af8a18d68980f4eabe5b16b6f262e6fb4d326ef153a19",
     "packages/event-store/rust/tests/offline_sync.rs": "e4d0e7bce0836e4a6a97c1b0c579c95b2e2b6ada20786daf6005ccec84eeda60",
     "packages/event-store/rust/tests/order_kahn.rs": "c2b1004b8772de30aace61b1f8279c2131b1678a3be45f64b15b171c1728b6e1",
     "packages/event-store/rust/tests/p02_review.rs": "af008df60702eaddcf05d45dfc38da0f731cd442721f4ca1a5befabac6679f2a",
@@ -2410,7 +2410,7 @@
     },
     {
       "path": "apps/fgos/src/wiring/events.rs",
-      "line": 835,
+      "line": 891,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"
@@ -3198,7 +3198,7 @@
     },
     {
       "path": "packages/event-store/rust/tests/lifecycle.rs",
-      "line": 327,
+      "line": 356,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"
