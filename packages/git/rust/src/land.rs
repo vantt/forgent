@@ -1101,6 +1101,18 @@ impl GitDriver {
         // Consumer transformations are literal bytes; no business-state interpretation.
         for file in spec.files {
             write_declared_file(worktree, file, "land")?;
+            if file.bytes.is_none() {
+                // A declared removal of a path git never tracked has nothing to stage.
+                let tracked = self.land_text(
+                    &candidate_repo,
+                    scope,
+                    &["--literal-pathspecs", "ls-files", "--", &file.path],
+                    &[],
+                )?;
+                if tracked.trim().is_empty() {
+                    continue;
+                }
+            }
             let input = format!("{}\0", file.path);
             let stage_args: &[&str] = &[
                 "--literal-pathspecs",
