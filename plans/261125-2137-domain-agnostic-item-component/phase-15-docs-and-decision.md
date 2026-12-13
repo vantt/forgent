@@ -1,6 +1,6 @@
 # Phase 15: Spec, decision record, changelog
 
-Status: ready. Capability: code:implement. Decisions: D24-D36, criterion 7, L5 question 6, documentation write door; D2 of ds-aj3jnoasai.
+Status: done (landed 9909bb1545). Capability: code:implement. Decisions: D24-D36, criterion 7, L5 question 6, documentation write door; D2 of ds-aj3jnoasai.
 
 ## Inputs
 - `plans/discussions/ds-3in4yb5thk-work-item-record/DISCUSSION.md` §4 (D9-D36) and §6 in full.

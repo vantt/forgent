@@ -1,6 +1,6 @@
 # Phase 11: Heads record their own facts
 
-Status: ready. Capability: code:implement. Decisions: A4 (the decider records the fact), D27, criterion 11; owner answer to q-2ce655f3sc (2026-12-05): A, grant at head level; D2 of ds-aj3jnoasai, criterion 15.
+Status: done (landed 8b49696e1a). Capability: code:implement. Decisions: A4 (the decider records the fact), D27, criterion 11; owner answer to q-2ce655f3sc (2026-12-05): A, grant at head level; D2 of ds-aj3jnoasai, criterion 15.
 
 ## Inputs
 - Phase 8's verbs; plan.md "Decisions taken in planning".

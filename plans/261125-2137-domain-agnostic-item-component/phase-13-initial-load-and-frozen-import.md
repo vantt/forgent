@@ -1,6 +1,6 @@
 # Phase 13: Initial load and the 298 frozen items
 
-Status: ready. Capability: code:implement (load and import), then the triage as its own step. Decisions: D25, criterion 10 (`debt-ok`), D24; D2 of ds-aj3jnoasai.
+Status: done (load run 2026-12-13; triage question q-mfgdgdechh; layer-b `parked` refusal recorded as debt in reports/frozen-work-triage.md). Capability: code:implement (load and import), then the triage as its own step. Decisions: D25, criterion 10 (`debt-ok`), D24; D2 of ds-aj3jnoasai.
 
 ## Inputs
 - Phase 8's `fgos backlog import` and `add`; phase 9's checkpoint render.

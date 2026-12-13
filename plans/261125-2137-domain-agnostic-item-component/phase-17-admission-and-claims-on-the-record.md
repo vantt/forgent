@@ -1,6 +1,6 @@
 # Phase 17: Admission, planner claim and plan readers on the record
 
-Status: ready. Capability: code:implement. Decisions: D2 of `ds-aj3jnoasai` (plan and discussion status and claim are
+Status: done (landed 23ce7e71a4). Capability: code:implement. Decisions: D2 of `ds-aj3jnoasai` (plan and discussion status and claim are
 store facts; the cross-machine claim keeps a compare-and-swap), D27 (1); criteria 15, 16.
 
 ## Inputs

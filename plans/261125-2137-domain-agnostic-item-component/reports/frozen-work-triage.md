@@ -334,4 +334,8 @@ Triage of the 286 open items of the frozen Work store (`reports/frozen-work-open
 
 The lead imports every item (all 286) as `parked` with origin `work-store` and its `tsk-` id as facts (phase 13 step 2), keeping `deps` as `dependsOn` where both ends are imported. Once a release with the new door is active, the lead closes the 235 items of the Close table as `wontfix`, using the reason of each row. The 7 Keep items stay parked as live work; the 44 Uncertain items stay parked until the owner answers them as one question (each row names what decides it).
 
-Owner question: pending
+Owner question: q-mfgdgdechh (the 44 Uncertain items as one list; default A, they stay open backlog rows for normal grooming).
+
+## Load result (2026-12-13)
+
+The load script (`reports/phase-13-load.py`, log `reports/phase-13-load.log.jsonl`) ran both steps: 915 row imports, 263 plan and 119 discussion statuses, 1 claim, 286 adds, and 235 `wontfix` verdicts, all ok. The 51 `parked` verdicts (7 Keep, 44 Uncertain) were refused `transition-not-allowed from=backlog to=backlog`: an added row starts at layer-b `proposed`, which stands for the same generic status `backlog` as `parked`, and the door checks a layer-a edge even when only the layer-b name changes. The 51 rows therefore stay open as `proposed` (generic `backlog`), which is the same machine state. Whether a layer-b name change inside one generic status should pass the door is a design question of the status model, recorded as named debt (criterion 10 is `debt-ok`) in a backlog row, not changed here.
