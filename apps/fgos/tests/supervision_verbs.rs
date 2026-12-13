@@ -823,7 +823,7 @@ fn add_backlog_row(scene: &Scene, title: &str) -> String {
         &answer
     };
     let id = data["id"].as_str().unwrap().to_owned();
-    // The row file rides the next land (D2). This helper is that land: the claim reads the row's own file.
+    // The row file rides the next land. This helper is that land: the claim reads the row's own file.
     let path = data["path"].as_str().expect("add answers the row's path");
     let file = fgos_supervision::pending::PendingFileStore::under(&scene.project())
         .find(path)
@@ -1153,7 +1153,8 @@ fn plans_hold_a_ready_plan_of_another_machine_and_show_its_running_one_as_elsewh
         .iter()
         .any(|e| e == &format!("held-other-machine:{other}")));
 
-    // The machine that holds the claim sets the plan running; its `lead` and `host` stay the claim's.
+    // This machine writes the status: the id file is back to its own id by now, so the `set` runs as this machine,
+    // while the plan's `lead` and `host` stay the other machine's.
     scene.data(&[
         "backlog",
         "set",
