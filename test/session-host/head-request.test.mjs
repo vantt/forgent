@@ -706,11 +706,16 @@ test('a settled ticket wakes its head once through mailbox send and a refused wa
   const wakeArgv = (id, tail) => ['mailbox', 'send', '--wake', '--to', `head:${head}`, '--', `ticket ${id} (run) ${tail}; read it with fgos request result ${id}`];
   await ask('run', { prompt: 'x' }, 'r1');
   let calls = [];
-  const exec = (result) => (bin, argv, opts) => { calls.push({ argv, timeout: opts.timeout }); return calls.length === 1 ? result : { status: 0 }; };
+  process.env.FGOS_SESSION_ID = 'head-own';
+  process.env.CLAUDE_CODE_SESSION_ID = 'head-own';
+  t.after(() => { delete process.env.FGOS_SESSION_ID; delete process.env.CLAUDE_CODE_SESSION_ID; });
+  const exec = (result) => (bin, argv, opts) => { calls.push({ argv, timeout: opts.timeout, env: opts.env }); return calls.length === 1 ? result : { status: 0 }; };
   runTicket(ticketFile('r1'), { selfRecord: SELF, exec: exec({ status: 0, stdout: '{}' }) });
   assert.equal(calls.length, 2);
   assert.deepEqual(calls[1].argv, wakeArgv('r1', 'done'));
   assert.equal(calls[1].timeout, 10_000);
+  assert.equal(Object.hasOwn(calls[1].env, 'FGOS_SESSION_ID'), false);
+  assert.equal(Object.hasOwn(calls[1].env, 'CLAUDE_CODE_SESSION_ID'), false);
   await ask('run', { prompt: 'y' }, 'r2');
   calls = [];
   const failedRun = runTicket(ticketFile('r2'), { selfRecord: SELF, exec: exec({ status: 4, stdout: '{"result":"error","code":"writes-need-worktree","message":"bad"}\n' }) });
@@ -728,8 +733,12 @@ test('a settled ticket wakes its head once through mailbox send and a refused wa
 test('a failed run ticket keeps the unit run id its progress file held when the host printed no JSON, and an exit-11 run with no outcome names its cause', async (t) => {
   const { ask, ticketFile } = headCase(t);
   await ask('run', { prompt: 'x' }, 'r1');
-  fs.writeFileSync(path.join(path.dirname(ticketFile('r1')), 'r1.progress'), JSON.stringify({ unitRunId: 'unit-run-live-9' }));
-  const failed = runTicket(ticketFile('r1'), { selfRecord: SELF, exec: (bin, argv) => (argv[0] === 'mailbox' ? { status: 0 } : { status: 11, stdout: '' }) });
+  const progress = path.join(path.dirname(ticketFile('r1')), 'r1.progress');
+  const failed = runTicket(ticketFile('r1'), { selfRecord: SELF, exec: (bin, argv) => {
+    if (argv[0] === 'mailbox') return { status: 0 };
+    fs.writeFileSync(progress, JSON.stringify({ unitRunId: 'unit-run-live-9' }));
+    return { status: 11, stdout: '' };
+  } });
   assert.equal(failed.unitRunId, 'unit-run-live-9');
   assert.equal(failed.code, 'run-ended-without-outcome');
 });

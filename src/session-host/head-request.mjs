@@ -623,14 +623,18 @@ function runOutcomeFailure(line) {
 }
 
 const WAKE_TIMEOUT_MS = 10_000;
+/** Session-identity variables a wake must not carry: the mailbox refuses a send to the caller's own session. */
+const SESSION_IDENTITY_ENV = ['FGOS_SESSION_ID', 'CLAUDE_CODE_SESSION_ID'];
 
 /** Mails the owning head once that its ticket settled; a refused wake only adds `wake` to the ticket, never changing state or result. */
 function wakeOwner(file, done, ports) {
   const line = `ticket ${done.id} (${done.verb}) ${done.state}${done.state === 'failed' && done.code ? `: ${done.code}` : ''}; read it with fgos request result ${done.id}`;
   const argv = ['mailbox', 'send', '--wake', '--to', `head:${path.basename(path.dirname(file))}`, '--', line];
   let refused = null;
+  const env = { ...process.env, ...(ports.env ?? {}) };
+  for (const name of SESSION_IDENTITY_ENV) delete env[name];
   try {
-    const sent = (ports.exec ?? spawnSync)(done.hostBin, argv, { cwd: done.cwd, encoding: 'utf8', timeout: WAKE_TIMEOUT_MS, maxBuffer: MAX_REQUEST_BYTES });
+    const sent = (ports.exec ?? spawnSync)(done.hostBin, argv, { cwd: done.cwd, env, encoding: 'utf8', timeout: WAKE_TIMEOUT_MS, maxBuffer: MAX_REQUEST_BYTES });
     if (sent?.error || sent?.status !== 0) refused = `refused:${sent?.error?.code ?? sent?.status ?? 'signal'}`;
   } catch (error) {
     refused = `refused:${error?.code ?? 'spawn-error'}`;
@@ -655,9 +659,10 @@ export function runTicket(file, ports = {}) {
   env.FGOS_HEAD_TICKET = `${path.basename(path.dirname(file))}/${ticket.id}`;
   const progressFile = path.join(path.dirname(file), `${ticket.id}.progress`);
   env.FGOS_HEAD_TICKET_PROGRESS = progressFile;
-  const progressUnitRunId = ticket.verb === HEAD_RUN_VERB ? unitRunIdOf(readProgressFile(progressFile) ?? {}) : null;
-  const run = (ports.exec ?? spawnSync)(ticket.hostBin, ticket.argv, { cwd: ticket.cwd, env, encoding: 'utf8', timeout: RUNNER_TIMEOUT_MS, maxBuffer: MAX_REQUEST_BYTES });
+  const run =(ports.exec ?? spawnSync)(ticket.hostBin, ticket.argv, { cwd: ticket.cwd, env, encoding: 'utf8', timeout: RUNNER_TIMEOUT_MS, maxBuffer: MAX_REQUEST_BYTES });
   const line = lastJsonLine(run.stdout);
+  // Read after the verb ran: the host writes the progress file while it runs.
+  const progressUnitRunId = ticket.verb === HEAD_RUN_VERB ? unitRunIdOf(readProgressFile(progressFile) ?? {}) : null;
   const ok = run.status === 0;
   const done = { ...ticket, runner: (ports.selfRecord ?? selfRecord)(), state: ok ? 'done' : 'failed', exit: run.status, endedAt: new Date().toISOString() };
   if (!ok) {

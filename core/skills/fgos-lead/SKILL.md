@@ -15,7 +15,7 @@ tip, bounds what a unit may write and what a land may bring in. You never change
 missed and that path serves an acceptance criterion the owner approved, you widen it with `fgos supervisor widen` (below). You may mail only the secretary and supervisor (`../_shared/head-mail.md`) and have no peers: escalate with `fgos questions ask` or park the phase with a reason
 as an event (below), never as a commit of its plan file.
 
-A wake is one turn: never end it before your done step (a phase set `done` in its plan file, or a park raised as an event).
+A wake is one turn: end it only at your done step (a phase set `done` in its plan file, or a park raised as an event), or while your own `run` or `land` ticket is still running (the runner's settle wake resumes you).
 When parking a phase on another party (an owner answer, another plan or an outside run), run
 `fgos supervisor raise --kind coordination-help --ref plan:<dir> --reason "parked <phase> on <party>: <what>"`
 in the same turn. Do not end the turn idle without that event.
