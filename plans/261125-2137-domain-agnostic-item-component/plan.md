@@ -88,6 +88,8 @@ footprint:
   - packages/git/rust/src/wal.rs
   - packages/git/rust/tests/wal.rs
   - packages/git/rust/tests/refs_remote.rs
+  - packages/supervision/rust/tests/discussion_source.rs
+  - scripts/check-decision-citation-drift.baseline.json
 base: 77f620ae5125a9abd3c40a7b9f8218560fa8ce5a
 source:
   - plans/discussions/ds-3in4yb5thk-work-item-record/DISCUSSION.md
@@ -334,10 +336,10 @@ Numbers follow the discussion's exit block (3, 4, 5 moved to sets B and C).
 | 11 | [Heads record their own facts](phase-11-holders-record-facts.md) | 8, 17 | core/skills/**, domains/coding/skills/**, core/instructions/writes-to-main.md, AGENTS.md, .fgos/instructions/**, packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/**, src/session-host/head-grants.mjs, test/session-host/**, .agents/skills/**, plugins/fgOS/skills/**, .claude/skills/** | 11 | ready |
 | 12 | [Integration kit: schema and guide block](phase-12-integration-kit.md) | 8 | packages/work-item/contracts/backlog-door.v1.json, core/instructions/work-item-door.md, core/instructions/index.yaml, AGENTS.md, .fgos/instructions/** | 8 | done |
 | 13 | [Initial load and the 298 frozen items](phase-13-initial-load-and-frozen-import.md) | 9, 10 | plans/backlog/**, plans/261125-2137-domain-agnostic-item-component/reports/frozen-work-triage.md | 9 | ready |
-| 14 | [Closed items move to the archive](phase-14-closed-items-archive.md) | 13 | plans/backlog/**, plans/backlog-archive/**, plans/**/*.md, docs/** | 10 | ready |
+| 14 | [Closed items move to the archive](phase-14-closed-items-archive.md) | 13 | plans/backlog/**, plans/backlog-archive/**, plans/**/*.md, docs/**, `scripts/check-decision-citation-drift.baseline.json` | 10 | done |
 | 15 | [Spec, decision record, changelog](phase-15-docs-and-decision.md) | 9, 10 | docs/platform/work-state/**, docs/platform/system-overview/spec.md, docs/decisions/index.md, docs/reading-map.md, docs/platform/supervision/spec.md, docs/platform/event-store/spec.md, changelog.d/261205-work-item-record.md | 9 | ready |
-| 16 | [Integration](phase-16-integration.md) | 11, 12, 14, 15, 17 | plans/261125-2137-domain-agnostic-item-component/reports/** | 12 | ready |
-| 17 | [Admission, planner claim and plan readers on the record](phase-17-admission-and-claims-on-the-record.md) | 8b, 9, 13 | packages/supervision/rust/src/portfolio.rs, packages/supervision/rust/src/wake.rs, packages/supervision/rust/tests/portfolio.rs, packages/supervision/rust/tests/wake.rs, apps/fgos/src/wiring/supervision.rs, apps/fgos/tests/supervision_verbs.rs | 10 | ready |
+| 16 | [Integration](phase-16-integration.md) | 11, 12, 14, 15, 17 | plans/261125-2137-domain-agnostic-item-component/reports/** | 12 | parked |
+| 17 | [Admission, planner claim and plan readers on the record](phase-17-admission-and-claims-on-the-record.md) | 8b, 9, 13 | packages/supervision/rust/src/portfolio.rs, packages/supervision/rust/src/wake.rs, packages/supervision/rust/tests/portfolio.rs, packages/supervision/rust/tests/wake.rs, apps/fgos/src/wiring/supervision.rs, apps/fgos/tests/supervision_verbs.rs, `packages/supervision/rust/tests/discussion_source.rs` | 10 | ready |
 
 Phase 11's grants were answered by the owner on q-2ce655f3sc (2026-12-05: A, grant at head level); no phase waits
 on an owner answer except phase 15's mint (Host steps).

@@ -1,35 +1,51 @@
 ---
+contract: plan-v1
 title: "Rust verb migration program (F0 through S7)"
 description: "Move the legacy-Node CLI verbs onto the Rust host, foundations first, one layer at a time, retiring each Node path in the same change."
-status: running
+status: done
 priority: P1
-effort: 22d (F0 only; S1-S7 sized when each starts)
+effort: 22d (F0 only; S2-S6a sized in their own plans; S1, S6b, S7 moved to 261124-1026)
 branch: plan/rust-verb-migration-program
 tags: [refactor, infra, host, rust, migration]
 blockedBy: []
 blocks: []
 created: 2026-11-14
+source:
+  - plans/reports/research-261114-1142-rust-verb-migration-assessment.md
 ---
 
 # Rust verb migration program
 
-Program index. The research that defines the steps is
-`git show origin/research/rust-verb-migration:plans/reports/research-261114-1142-rust-verb-migration-assessment.md`
-(read from `origin/main` `4f76cb385`; this plan re-read every named symbol on `origin/main` `781537524`).
+**Closed 2026-12-13 (status `done`).** F0, S2, S3, S4, S5 and S6a landed on `main`. Steps S1, S6b and S7 were never
+started here: owner decisions D12 and D18 of `plans/discussions/ds-wqsrwmiier-harden-next-round/DISCUSSION.md` made them
+phases of `plans/261124-1026-harden-next-round` (one owner each), whose T7 phase opens with the decision 78 council
+(keep, shrink or delete Work; D18 and D-ADR0076, "Work is the surface"). The step rows below point to those phases. "S6b" and "S7" in `retiredBy` lines, `bridge:S6b`/`bridge:S7` labels
+and test regexes are owned by that plan, whose phase 0 step 5 assigns each such row to T6, T7 or T9. See "Program close" at the end.
 
-**Only F0 has phase files.** S1-S7 each get their own detailed plan (facts phase, file-disjoint phases,
+Program index. The research that defines the steps is
+`plans/reports/research-261114-1142-rust-verb-migration-assessment.md` (on `main`; first read from `origin/main` `4f76cb385`; this plan re-read every named symbol on `origin/main` `781537524`).
+
+**Only F0 has phase files.** (Historical: S2-S6a got their own plans; S1, S6b and S7 moved, see the close note above.) S1-S7 each get their own detailed plan (facts phase, file-disjoint phases,
 parallel map) when they start, written against the code as it is then. The step rows below fix scope,
 order, entry and exit, and where the owner questions fall.
 
 ## Outcome
 
-Every `fgos` verb runs in the Rust host with no Node process, one step at a time, foundations first.
+Delivered by this plan: F0 (host foundations) and steps S2 to S6a, each landed green on its own. The end state below
+("zero `legacy-cli` routes, no Node process") is re-owned by `plans/261124-1026-harden-next-round` (its acceptance items
+on `legacy-cli` routes and the `legacy-node` payload); it is not this plan's acceptance any more (D18).
+
+Original outcome: every `fgos` verb runs in the Rust host with no Node process, one step at a time, foundations first.
 Each step moves a whole use-case boundary, retires the Node arm, its Node tests and its registry
 special-casing in the same change (L10, design principle 8), and lands green on its own.
 
-Non-goals: no new verbs, flags or behaviours (RUL104); no dual-run of a write (migration doc §11);
-no change to the `fgos.v1` envelope or the exit-code table; no Windows-without-Node commitment
-before Q2 is answered at S4.
+## Non-goals
+
+- No new verbs, flags or behaviours (RUL104); no dual-run of a write (migration doc §11).
+- No change to the `fgos.v1` envelope or the exit-code table.
+- No Windows-without-Node commitment (Q2 answered (b) at S4: Node stays required until the runner layers move).
+- S1, S6b and S7: re-owned by `plans/261124-1026-harden-next-round` phases 1, 3 and 5 (D12, D18, N3), not done here.
+  That plan may shrink or delete Work at its decision 78 council, so their exit items are its to keep or drop.
 
 ## One-door guard (every step)
 
@@ -45,6 +61,14 @@ be removed; every entry needs a reason, and adding one is a manifest diff that r
 and scripts (`bin/`, `src/`, `scripts/`, `apps/`, `packages/`, `.githooks/`); comment lines and Rust `#[cfg(test)] mod`
 blocks do not count. A `ratchet` row (verb-wide patterns such as `renameSync(`, `Command::new(`, `child_process`) only
 stops growth: it is never cited as proof of one path, here or in any later step.
+
+*Where this lives now (re-checked 2026-12-13 on `46698287b9`):* `docs/architecture-manifest.json` is gone. The rows are
+one YAML file each under `packages/component-authority/model/doors/` (85 files), owned by the `component-authority`
+component; `test/architecture.test.mjs` still runs them (`checkDoors`), reading them through `fgos authority model
+--json`. The rules have tightened since: every row is `kind: door` (no `ratchet` row is left), every row has a
+`severity`, an `allowed` entry's `count` is exact (more matches fail, fewer are stale), and `debt` is allowed only on
+the rows listed in `NAMED_DOOR_DEBT` (`test/architecture.test.mjs:1286-1287`, `:1334-1344`). A later step's leftover leak
+therefore goes on a `NAMED_DOOR_DEBT` row, with its reason, or is fixed; the exit criterion below reads that way.
 
 **Exit criterion of every step F0-S7:** each job the step owns has a `door` row that fails on any other path in the
 repository, including the old Node path the step retired; any leak the step does not fix is in that row's `debt` with
@@ -65,6 +89,10 @@ F0 host foundations
 S1 hooks (delete guard, decision-question): any time after F0 and Q1, file-disjoint, may run beside any step
 ```
 
+Re-pointed 2026-12-13 (D12, D18, N3 of ds-wqsrwmiier): S6b = phase 3 (T6) and S7 = phase 5 (T7) of
+`plans/261124-1026-harden-next-round`, whose order is T2–T3, T8, T6, T9, then T7 (Work last). S1 is split: the
+delete guard goes to its phase 1 (T2–T3), `decision-question` and `runner/hook.mjs` go to its phase 5 (T7).
+
 Layers stay serial. Inside one step every file-disjoint phase starts at once. Packaging (S4) comes
 once the layers it reads are Rust, so `doctor`/`init` never call back into Node for a layer that has
 already moved.
@@ -73,39 +101,43 @@ already moved.
 
 | Step | Goal | Verbs | Main files (today) | Entry | Exit | Depends on | Owner question |
 |---|---|---|---|---|---|---|---|
-| **F0** host foundations | Host owns help; route data names a native sub-verb; parity lane; the cross-cutting doors (invocation root, global directory, argument parse, store admission, fault record, Event Store maintain) have one Rust owner or a proven twin; one one-door guard mechanism with first-tier rows | none flipped (help door moves) | see "F0 file set" | this plan approved | see "F0 exit" | T9 `main()` doors settled (on main) | none |
-| **S1** hook verdicts | `hook decision-question` and `hook main-checkout-delete-guard` run natively | `hook` kinds | `src/runner/hook.mjs`, `src/state/decision-question.mjs`, `scripts/main-checkout-delete-guard-hook.mjs`, `src/git/main-checkout-delete-guard.mjs` | F0 landed; **Q1 answered yes** | both kinds in the registry `native` list of `hook`; Node verdict code deleted; shared vector file read by Rust tests; `doors` rows for both verdicts | F0 | **Q1 asked here** |
+| **F0** host foundations (landed on main 2026-11-15; close report `reports/phase-261115-0117-f0-p11-docs.md`, `fd053bdcd5`) | Host owns help; route data names a native sub-verb; parity lane; the cross-cutting doors (invocation root, global directory, argument parse, store admission, fault record, Event Store maintain) have one Rust owner or a proven twin; one one-door guard mechanism with first-tier rows | none flipped (help door moves) | see "F0 file set" | this plan approved | see "F0 exit" | T9 `main()` doors settled (on main) | none |
+| **S1** hook verdicts (moved 2026-12-13, not started here: the delete guard `src/git/main-checkout-delete-guard.mjs` and its hook script `scripts/main-checkout-delete-guard-hook.mjs` go to `261124-1026-harden-next-round` phase 1, T2–T3, whose council settles its authority (D12); Q1 is in backlog row `p-kmjpeyui2e`; `src/state/decision-question.mjs` and `src/runner/hook.mjs` go to phase 5, T7 (N3)) | `hook decision-question` and `hook main-checkout-delete-guard` run natively | `hook` kinds | `src/runner/hook.mjs`, `src/state/decision-question.mjs`, `scripts/main-checkout-delete-guard-hook.mjs`, `src/git/main-checkout-delete-guard.mjs` | F0 landed; **Q1 answered yes** | both kinds in the registry `native` list of `hook`; Node verdict code deleted; shared vector file read by Rust tests; `doors` rows for both verdicts | F0 | **Q1 asked here** |
 | **S2** T0-T2 verbs (landed on main dfcec566b, 2026-11-15) | `lock`, `lock-status`, `git` native | 3 | `src/runner/lock-status.mjs`, `src/runner/lock-fence.mjs`, `src/git/status.mjs` | F0 landed | each verb native; Node arm, use case and their tests retired; the first store-touching native verb proves the F0 doors through the binary; every ported verb removes its own argv-parser entry from the `parse` row's debt (the last verb's step decides whether `--flag=value` stays accepted everywhere or goes away everywhere, an owner question); `doors` rows per verb | F0 | none |
 | **S3** T3 verbs (landed on main 5723d8453, 2026-11-15) | `events`, `session`, `gateway` native | 3 | `src/verbs/events/*`, `src/runner/session.mjs`, `src/runner/gateway-control.mjs` | F0 landed; runs beside S2 with a file split agreed in both plans | as S2 | F0 | none |
 | **S4** packaging (landed on main ec27d2be8, 2026-11-17; was planned, owner answers recorded 2026-11-15: Q3 = (a), Q2 = (b)) | retire `setup`; native `wire-agents`, `uninstall`, `init`, `doctor` | 5 | `src/setup/setup-use-case.mjs`, `src/setup/agent-wiring.mjs`, `src/setup/uninstall-project.mjs`, `src/verbs/state/init.mjs`, `src/setup/checks.mjs`, `src/setup/registrations.mjs`, `packages/distribution/rust/src/init.rs` | S2+S3 landed; **Q2, Q3 answered** | `setup` gone; the other four native or hybrid per Q3; `requires.node` per Q2 with its doctor row; `doors` rows (doctor row registry, init steps) | S2, S3 | **Q2, Q3 asked here** |
-| **S5** Execution read door (all 16 phases closed on the integration head, 2026-11-18; landing commit on main: filled in by the big lead; report `plans/261115-2328-execution-read-door/reports/erd-p12-close.md`; deviations: the `tool` verb was already retired, `seat-binding-route` and `agent-type-names-unique` stay on the Node bridge as `bridge:S6a`, the Node twins launch code needs are declared `debt` with `retiredBy` S6a, the parity runner was restored once and deleted, and capability step 2 and the llmAccounts-only reader rode along) | `bind()` and the executor model in Rust; `dispatch decide`/`explain`, `hook dispatch-decide`, `tool`, `agents` native | 4 | `src/runner/agent-listing.mjs`, `src/runner/execution/bind.mjs`, `src/runner/dispatch/decide.mjs`, `src/runner/dispatch/config.mjs`, `src/state/tool-registry.mjs`, `src/runner/dispatch/hook.mjs` | S4 landed; executor-model contract written (Execution owns it) S4 phase 07 item: `agent_config.rs` carries `find_agy_sub_homes` and `check_agy_sub_homes_configured` with no caller; S5 moves the `agy-sub-homes-configured` row onto them or deletes them. | one `bind()`; a `doors` row allowing only the Rust `bind` plus the remaining Node callers, named with S6a as their owner; S4 plan item: move the step's bridged doctor rows into Rust and remove them from the bridge; restore the parity runner from history for those rows and keep the S4 doctor fixtures. (`plans/261115-1501-rust-verb-migration-s4/plan.md`, Items for the program plan) | S4 | none (S6 scope follows Q2)  |
+| **S5** Execution read door (all 16 phases closed on the integration head, 2026-11-18; closing commit on main `56c909b09e`; report `plans/261115-2328-execution-read-door/reports/erd-p12-close.md`; deviations: the `tool` verb was already retired, `seat-binding-route` and `agent-type-names-unique` stay on the Node bridge as `bridge:S6a`, the Node twins launch code needs are declared `debt` with `retiredBy` S6a, the parity runner was restored once and deleted, and capability step 2 and the llmAccounts-only reader rode along) | `bind()` and the executor model in Rust; `dispatch decide`/`explain`, `hook dispatch-decide`, `tool`, `agents` native | 4 | `src/runner/agent-listing.mjs`, `src/runner/execution/bind.mjs`, `src/runner/dispatch/decide.mjs`, `src/runner/dispatch/config.mjs`, `src/state/tool-registry.mjs`, `src/runner/dispatch/hook.mjs` | S4 landed; executor-model contract written (Execution owns it) S4 phase 07 item: `agent_config.rs` carries `find_agy_sub_homes` and `check_agy_sub_homes_configured` with no caller; S5 moves the `agy-sub-homes-configured` row onto them or deletes them. | one `bind()`; a `doors` row allowing only the Rust `bind` plus the remaining Node callers, named with S6a as their owner; S4 plan item: move the step's bridged doctor rows into Rust and remove them from the bridge; restore the parity runner from history for those rows and keep the S4 doctor fixtures. (`plans/261115-1501-rust-verb-migration-s4/plan.md`, Items for the program plan) | S4 | none (S6 scope follows Q2)  |
 | **S6a** Execution | runner core, remaining `dispatch` subs, `run` (plan `261118-1341-s6a-execution-tier-rust`: landed 2026-11-22, last `8ed5e8cdb`; tier-5 Node partly deleted per owner decision B, the dead Node closure is backlog p-24xw2cwdvo; D-ADR0083); `worktree`, `resync-worktree` and Work's checkout wrappers (plan `261118-1455-s6a-worktree-door`, lands first, one series) | 4 | `src/verbs/worktree/*`, the checkout-lifecycle part of `src/runner/worktree.mjs`, `src/runner/execution/**`, `src/runner/dispatch/**`, `src/run-supervisor/**` (Node side) | S5 landed | tier-5 Node deleted; `doors` rows retire every tier-5 Node name; S4 plan item: move the step's bridged doctor rows into Rust and remove them from the bridge; restore the parity runner from history for those rows and keep the S4 doctor fixtures. (`plans/261115-1501-rust-verb-migration-s4/plan.md`, Items for the program plan) | S5 | scope per Q2  |
-| **S6b** Workflow | `workflow` | 1 | `src/workflow/**` | S6a landed | tier-6 Node deleted; `doors` rows; S4 plan item: move the step's bridged doctor rows into Rust and remove them from the bridge; restore the parity runner from history for those rows and keep the S4 doctor fixtures. (`plans/261115-1501-rust-verb-migration-s4/plan.md`, Items for the program plan) | S6a | none  |
-| **S7** Work | Work core (replay first, writers with the §11 gates), about 52 Work and Knowledge arms, tier-7 rest of `src/runner` (`work-dispatch.mjs`, `fanout-batch.mjs`, `work-compat.mjs`, `merge.mjs`, ...), knowledge/docs verbs, `fgos-runner` entry (`bin/fgos-runner.mjs`; moved from S6a, S6a plan D3/D5) | ~52 | `src/state/**`, `src/intake/**`, `src/report/**`, `src/verbs/state/**`, `src/runner/*.mjs` tier 7 | S6b landed; Work council (decision 78) held | zero `legacy-cli` routes; migration doc §12 removal gates; every F0 twin row (argument parse, invocation fault) retired; S4 plan item: move the step's bridged doctor rows into Rust and remove them from the bridge; restore the parity runner from history for those rows and keep the S4 doctor fixtures, and move `init`'s Work-store step into Rust; delete the bridge module `src/setup/doctor-bridge.mjs` and its host caller. (`plans/261115-1501-rust-verb-migration-s4/plan.md`, Items for the program plan) | S6b | Work council  |
+| **S6b** Workflow (moved 2026-12-13: = phase 3, T6, of `plans/261124-1026-harden-next-round`, D18; the exit items below are carried there) | `workflow` | 1 | `src/workflow/**` | S6a landed | tier-6 Node deleted; `doors` rows; S4 plan item: move the step's bridged doctor rows into Rust and remove them from the bridge; restore the parity runner from history for those rows and keep the S4 doctor fixtures. (`plans/261115-1501-rust-verb-migration-s4/plan.md`, Items for the program plan) | S6a | none  |
+| **S7** Work (moved 2026-12-13: = phase 5, T7, of `plans/261124-1026-harden-next-round`, D18, after the decision 78 council; also carries S1's `src/state/decision-question.mjs` and `src/runner/hook.mjs`, N3) | Work core (replay first, writers with the §11 gates), about 52 Work and Knowledge arms, tier-7 rest of `src/runner` (`work-dispatch.mjs`, `fanout-batch.mjs`, `work-compat.mjs`, `merge.mjs`, ...), knowledge/docs verbs, `fgos-runner` entry (`bin/fgos-runner.mjs`; moved from S6a, S6a plan D3/D5) | ~52 | `src/state/**`, `src/intake/**`, `src/report/**`, `src/verbs/state/**`, `src/runner/*.mjs` tier 7 | S6b landed; Work council (decision 78) held | zero `legacy-cli` routes; migration doc §12 removal gates; every F0 twin row (argument parse, invocation fault) retired; S4 plan item: move the step's bridged doctor rows into Rust and remove them from the bridge; restore the parity runner from history for those rows and keep the S4 doctor fixtures, and move `init`'s Work-store step into Rust; delete the bridge module `src/setup/doctor-bridge.mjs` and its host caller. (`plans/261115-1501-rust-verb-migration-s4/plan.md`, Items for the program plan) | S6b | Work council  |
 
 S2 and S3 detailed plan (one plan, file split, parallel map, owner questions Q1 and Q2): [`plans/261115-0759-rust-verb-migration-s2-s3/plan.md`](../261115-0759-rust-verb-migration-s2-s3/plan.md).
 S4 detailed plan (packaging; Q2 and Q3 refined there): [`plans/261115-1501-rust-verb-migration-s4/plan.md`](../261115-1501-rust-verb-migration-s4/plan.md).
 
-S1 is the one step allowed to run beside another: its files (`hook` registry entry, hook verdict
+(Historical; S1 moved, see row S1.) S1 is the one step allowed to run beside another: its files (`hook` registry entry, hook verdict
 modules, a new host hook handler) do not overlap S2-S7. If S1 starts while F0's phase 08 is open, it
 waits: both touch `apps/fgos/src/main.rs` and `routing.rs`.
 
 ## F0 phases
 
-| # | Phase | Wave | Blocked by | Effort | File |
+| id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 00 | Facts and baselines (part A); first-tier door rows, old guards retired (part B) | A; B | - ; part B after 01 | 0.5d + 1d | [phase-00-facts-and-baselines.md](phase-00-facts-and-baselines.md) |
-| 01 | Manifest artifact and one-door guard mechanism | A | - | 1.5d | [phase-01-manifest-artifact.md](phase-01-manifest-artifact.md) |
-| 02 | Host help door | B | 00, 01; lands after 10 | 2d | [phase-02-host-help-door.md](phase-02-host-help-door.md) |
-| 03 | Native and store declarations as data | B | 00, 01 | 1.5d | [phase-03-native-and-store-declarations.md](phase-03-native-and-store-declarations.md) |
-| 04 | Worktree-tier doors: invocation root (three walks to one) and store admission | B | 00 | 3d | [phase-04-store-admission-authority.md](phase-04-store-admission-authority.md) |
-| 05 | Invocation-fault record: Rust writer, shared contract | B | 00 | 1d | [phase-05-invocation-fault-authority.md](phase-05-invocation-fault-authority.md) |
-| 06 | Event Store maintain, config authority and the global directory | B | 00 | 3.5d | [phase-06-event-store-lifecycle-authority.md](phase-06-event-store-lifecycle-authority.md) |
-| 07 | Parity lane | B | 00, 01; lands after 03 | 1.5d | [phase-07-parity-lane.md](phase-07-parity-lane.md) |
-| 10 | Rust argument parser, shared contract | B | 00 | 1d | [phase-10-rust-argument-parser.md](phase-10-rust-argument-parser.md) |
-| 08 | Host routing, doors and F0 guard rows | C | 02, 03, 04, 05, 06, 10 | 3d | [phase-08-host-routing-and-doors.md](phase-08-host-routing-and-doors.md) |
-| 09 | Node help retirement | D | 07, 08 | 1.5d | [phase-09-node-help-retirement.md](phase-09-node-help-retirement.md) |
-| 11 | F0 close: docs, proof consolidation, gates | E | all | 1d | [phase-11-f0-close.md](phase-11-f0-close.md) |
+| 00 | [Facts and baselines (part A); first-tier door rows, old guards retired (part B)](phase-00-facts-and-baselines.md) | - | docs/platform/component-boundary.md, docs/architecture-manifest.json, test/architecture.test.mjs, test/holder-lock/driver-unavailable.test.mjs, test/suite-baseline.json, test/process/one-door.test.mjs, plans/261114-2051-rust-verb-migration-program/reports/** | 1 | done |
+| 01 | [Manifest artifact and one-door guard mechanism](phase-01-manifest-artifact.md) | - | packages/host-runtime/contracts/command-manifest.json, scripts/lib/rust-source.mjs, scripts/git-one-door-scan.mjs, src/cli/command-registry.mjs, bin/fgos.mjs, scripts/export-command-selectors.mjs, test/rust-host/command-routes.test.mjs, test/cli/fgos-manifest.test.mjs, docs/architecture-manifest.json, test/architecture.test.mjs, packages/git/contracts/mutation-census.v1.json, plans/261114-2051-rust-verb-migration-program/reports/** | 1 | done |
+| 02 | [Host help door](phase-02-host-help-door.md) | 00, 01, 10 | apps/fgos/src/help.rs, apps/fgos/src/main.rs, apps/fgos/tests/cli_tests.rs, apps/fgos/tests/mailbox_routes.rs, plans/261114-2051-rust-verb-migration-program/reports/** | 2 | done |
+| 03 | [Native and store declarations as data](phase-03-native-and-store-declarations.md) | 00, 01 | test/rust-host/fixtures/store-declaration-vectors.json, src/cli/command-registry.mjs, scripts/export-command-selectors.mjs, packages/host-runtime/contracts/command-route-annotations.json, packages/host-runtime/contracts/command-routes.json, bin/fgos.mjs, src/runner/hook.mjs, test/rust-host/command-routes.test.mjs, test/cli/fgos-manifest.test.mjs, test/cli/unknown-flag-rejection.test.mjs, test/cli/subcommand-flag-drift.test.mjs, test/cli/fgos-disconnected-worktree-guard.test.mjs, plans/261114-2051-rust-verb-migration-program/reports/** | 2 | done |
+| 04 | [Worktree-tier doors: invocation root and store admission](phase-04-store-admission-authority.md) | 00 | packages/git/rust/src/invocation_root.rs, packages/git/rust/src/store_admission.rs, packages/git/rust/src/lib.rs, packages/git/node-addon/src/git.rs, src/runner/paths.mjs, packages/work-state/rust/src/lib.rs, src/runner/worktree.mjs, test/rust-host/fixtures/invocation-root-table.json, test/rust-host/invocation-root-table.test.mjs, test/runner/worktree.test.mjs, test/runner/session.test.mjs, plans/261114-2051-rust-verb-migration-program/reports/** | 2 | done |
+| 05 | [Invocation-fault record: Rust writer, shared contract](phase-05-invocation-fault-authority.md) | 00 | packages/observe/rust/src/invocation_fault.rs, test/rust-host/fixtures/invocation-fault-vectors.json, packages/observe/rust/src/lib.rs, test/observe/invocation-fault-log.test.mjs, src/observe/invocation-fault-log.mjs, plans/261114-2051-rust-verb-migration-program/reports/** | 2 | done |
+| 06 | [Event Store maintain, config authority and the global directory](phase-06-event-store-lifecycle-authority.md) | 00 | packages/event-store/rust/src/lifecycle.rs, packages/event-store/rust/src/lib.rs, packages/config/rust/src/lib.rs, packages/config/rust/src/machine.rs, packages/git/node-addon/src/event_store.rs, packages/git/node-addon/src/config.rs, src/event-store/maintenance.mjs, src/event-store/config.mjs, src/config/facade.mjs, src/setup/bin-discovery.mjs, src/setup/runner-config-conversion.mjs, src/runner/dispatch/confinement/backend-registry.mjs, src/runner/dispatch/confinement/resources.mjs, src/runner/dispatch/provider-capacity.mjs, test/event-store/triggers.test.mjs, plans/261114-2051-rust-verb-migration-program/reports/** | 2 | done |
+| 07 | [Parity lane](phase-07-parity-lane.md) | 00, 01, 03 | test/rust-host/parity-cases/help.cases.mjs, test/rust-host/verb-parity.test.mjs, test/rust-host/harness.mjs, test/rust-host/harness.test.mjs, test/cli/helpers/fgos-cli-harness.mjs, plans/261114-2051-rust-verb-migration-program/reports/** | 2 | done |
+| 10 | [Rust argument parser, shared contract](phase-10-rust-argument-parser.md) | 00 | packages/host-runtime/rust/src/cli_args.rs, test/rust-host/fixtures/parse-args-vectors.json, test/cli/parse-args-vectors.test.mjs, packages/host-runtime/rust/src/lib.rs, plans/261114-2051-rust-verb-migration-program/reports/** | 2 | done |
+| 08 | [Host routing, doors and F0 guard rows](phase-08-host-routing-and-doors.md) | 02, 03, 04, 05, 06, 10 | apps/fgos/src/routing.rs, apps/fgos/src/invocation_doors.rs, apps/fgos/src/main.rs, apps/fgos/src/cli_projector.rs, apps/fgos/src/wiring/mailbox_config.rs, apps/fgos/src/wiring/mailbox_hook.rs, apps/fgos/tests/cli_tests.rs, scripts/export-command-selectors.mjs, src/cli/command-registry.mjs, packages/host-runtime/contracts/command-routes.json, packages/distribution/rust/src/lib.rs, docs/architecture-manifest.json, test/rust-host/command-routes.test.mjs, test/rust-host/help-routes.test.mjs, scripts/explain-command-route.mjs, plans/261114-2051-rust-verb-migration-program/reports/** | 3 | done |
+| 09 | [Node help retirement](phase-09-node-help-retirement.md) | 07, 08 | bin/fgos.mjs, docs/architecture-manifest.json, test/architecture.test.mjs, scripts/test-proof-inventory.mjs, test/cli/fgos-manifest.test.mjs, test/rust-host/help-routes.test.mjs, test/rust-host/harness.mjs, test/rust-host/harness.test.mjs, test/rust-host/command-routes.test.mjs, test/cli/fgos-claim-2.test.mjs, test/cli/fgos-gateway.test.mjs, test/cli/dispatch-operability.test.mjs, test/cli/run-verb.test.mjs, test/rust-host/internal-routes.test.mjs, apps/fgos/src/help.rs, test/suite-baseline.json, src/cli/deprecation.mjs, test/cli/fgos-help.test.mjs, test/cli/fgos-verb-help-json.test.mjs, test/rust-host/parity-cases/help.cases.mjs, test/rust-host/verb-parity.test.mjs, plans/261114-2051-rust-verb-migration-program/reports/** | 4 | done |
+| 11 | [F0 close: docs, proof consolidation, gates](phase-11-f0-close.md) | 00, 01, 02, 03, 04, 05, 06, 07, 08, 09, 10 | test/cli/fgos-disconnected-worktree-guard.test.mjs, scripts/check-decision-citation-drift.baseline.json, docs/platform/**, plans/261114-2051-rust-verb-migration-program/reports/** | 5 | done |
+
+Waves above are the original letters as numbers (A = 1 ... E = 5; phase 00 part B ran in wave 2). Footprints are
+the paths each phase file names under "Files"; the complete set, with what execution added, is "F0 file set" below.
+Efforts as planned: 00 0.5d + 1d, 01 1.5d, 02 2d, 03 1.5d, 04 3d, 05 1d, 06 3.5d, 07 1.5d, 10 1d, 08 3d, 09 1.5d, 11 1d.
 
 Critical path: 00 (part A) -> 06 -> 08 -> 09 -> 11, about 9.5 lead-days (0.5 + 3.5 + 3 + 1.5 + 1); the next longest
 is 01 -> 02 -> 08 at 3.5 days before 08. Total work about 22 lead-days (the research said 11.5; the difference is that
@@ -312,9 +344,63 @@ separate item), direct help spawners listed by phase 00, docs consumers of remov
   old phase 10 removed everywhere; `spawn_detached` Windows text replaced; Node door order corrected.
 - Unresolved contradictions: 0.
 
+### Session — 2026-12-13 (close)
+**Scope:** the close edit (status, re-pointed rows S1/S6b/S7, acceptance, F0 re-verification, hand-offs).
+**Findings:** 15 raw from 2 reviewers (Assumption Destroyer with Scope Auditor; Failure Mode Analyst with Flow Tracer
+and Security Adversary), merged to 13; every one carried `file:line` evidence. **Severity:** 1 Critical, 4 High, 8 Medium.
+
+| # | Finding | Severity | Disposition | Applied to |
+|---|---|---|---|---|
+| 1 | Criterion "nothing left without an owner" contradicted by the hand-off list; a queue event is not an owner | Critical | Accept: backlog rows `p-kmjpeyui2e`, `p-w7s7slljx6` | Program close |
+| 2 | Hand-off target `261124-1026` is an unadmitted draft | High | Reject keeping this plan `running` (D18 names one owner; two running owners contradict it); `p-kmjpeyui2e` keeps the hand-off visible if that plan is reshaped | - |
+| 3 | "Delivered by" overstates D18, whose T7 may keep, shrink or delete Work | High | Accept: "re-owned by" | Non-goals, Outcome |
+| 4 | F0 criteria 1, 5, 8 cannot be re-measured as worded; 7 is absolute, D-ADR0086 is baseline-relative | High | Accept: lasting vs historical split; gates judged against the base | F0 exit table |
+| 5 | First argv token stored verbatim by both fault writers (vector pins it) | High | Accept as named debt: row `p-w7s7slljx6`; the index-0 rule is the observe owner's choice (advisor: a bare-word rule still leaks lowercase keys) | Named debt |
+| 6 | `source` entries of the wrong kind; a cited settled discussion counts as planned | Medium | Accept: only the research report this program answers | frontmatter |
+| 7 | `capped-jsonl-log` readers have no owning phase; S6a partly landed | Medium | Accept: row `p-kmjpeyui2e`; S6a's partial deletion and its remainder stated | Acceptance, Named debt |
+| 8 | Proof cited as a fixture, not the owning tests | Medium | Accept | Named debt |
+| 9 | Specs still say S7; the mapping lives only in a done plan | Medium | Accept: decision-history line in `docs/platform/host-invocation-routing/spec.md` | spec |
+| 10 | Commit ancestry cannot fail as landing proof | Medium | Accept: each step's close report | Acceptance |
+| 11 | Orphaned atomic-writer debt from F0 phase 01 | Medium | Accept: row `p-jrp477tz4r` (round 2: closed `wontfix`, not debt) | Named debt |
+| 12 | D-ADR0076 cited as a ban; dead `origin/research/...` refs | Medium | Accept | header, Amendment |
+| 13 | Land machinery reaction to `done` + `plan-v1` | Medium | Traced, nothing harmful; the full test run then found the portfolio reader needs a v1 phase table: fixed | F0 phases table |
+
+### Whole-Plan Consistency Sweep (2026-12-13)
+- Files reread: plan.md, the twelve phase files (status only), the routing spec entry.
+- Decision deltas checked: 13; stale references reconciled: placeholders, "delivered by", dead refs, the `source`
+  wording, one count and one line range (final independent sweep).
+- Unresolved contradictions: 0.
+
+### Session — 2026-12-13 (close, round 2, `ak-plan red-team`)
+**Scope:** the closed plan and its branch. **Findings:** 31 raw from 4 reviewers (Security Adversary with Fact Checker,
+Failure Mode Analyst with Flow Tracer, Assumption Destroyer with Scope Auditor, Scope & Complexity Critic with Contract
+Verifier), merged to 16. **Severity:** 5 High, 11 Medium. Every finding carried `file:line` evidence.
+
+| # | Finding | Severity | Disposition | Applied to |
+|---|---|---|---|---|
+| 1 | The branch fixed trunk clippy red in files of running plan `261125-2137`, against D-ADR0086 rule 3 | High | Accept: both code commits dropped (the branch is docs only); reported as event `e4d0511230ced70a` | branch, row 7 |
+| 2 | Row 7 "green" while 28 files were cleared by running them alone, not against the base | High | Accept: row 7 restated per gate; a docs-only branch cannot add code red; trunk measured with `TMPDIR` on disk | row 7 |
+| 3 | F0 criterion 7's msvc, darwin and scan clauses not reported; scan grew 303 to 311 at F0 | High | Accept: stated as historical with the F0 numbers | row 7 |
+| 4 | "Row shape and rules unchanged" is false (named debt list, exact counts, severity, no ratchet) | High | Accept | Where this lives now |
+| 5 | Some of the 22 `S7` rows are lasting doors; a grep-to-zero in `261124-1026` would delete them | High | Accept: named, and handed to its phase 0 step 5 through `p-kmjpeyui2e` | Named debt |
+| 6 | "S6b/S7 mean T6/T7" contradicts phase 0, which can assign T9 | Medium | Accept | header, Named debt, spec |
+| 7 | `p-jrp477tz4r` is wrong: one writer already uses the durable door, the other is the accepted shape | Medium | Accept: row closed `wontfix` | Named debt |
+| 8 | The index-0 leak reaches transcripts through `fgos metrics faults` | Medium | Accept: wording | Named debt |
+| 9 | Trunk red (environment) has no owner row | Medium | Accept: event `a2a3f3933dba8c10` | row 7 |
+| 10 | F0 close concerns (help-routes boundary reason, identity-dependent fault test) unplaced | Medium | Accept: row `p-zxcx57q2fz` | Acceptance |
+| 11 | Stale "Items for the big lead" and Q1 text; wrong `src/util/` path | Medium | Accept | those sections |
+| 12 | "Close review" duplicated the session table | Medium | Accept: deleted | Program close |
+| 13 | Land keeps main's bytes on a `.rs` conflict | Medium | Accept as a separate row `p-2sckfs43kh` (land door, outside this plan) | Named debt |
+| 14 | Worktree cleanup unnamed | Medium | Accept | Named debt |
+| 15 | Hand-off rows not on main; they reach it with fg-server's next portfolio land | Medium | Accept as stated: the rows are events on the remote (`fgos backlog show` answers on any machine); their files ride fg-server's pending store | - |
+| 16 | Criterion 6 is checked through the activated release, and an empty list would pass | Medium | Accept as wording in row 6; the empty-list guard is the component-authority owner's (`261124-1026` phase 0 recounts the rows) | row 6 |
+
+Rejected: "the hand-off rows are empty" (each has Why, Done when and Notes, kept in its pending file); "clippy must be
+guarded at land" is a new gate, recorded as an idea for the owner, not added here (RUL104).
+
 ## Amendment — big lead review of `3509d10f3` (2026-11-14)
 
-Source: `git show origin/research/one-door-census:plans/reports/research-261114-2201-one-door-census-existing-doors.md` (sections 3, 4.4, 6, 7).
+Source: `plans/reports/research-261114-2201-one-door-census-existing-doors.md` (on `main`; the `origin/research/one-door-census` ref is gone) (sections 3, 4.4, 6, 7).
 
 | # | Decision | Applied to |
 |---|---|---|
@@ -351,9 +437,33 @@ Decision log, owner via HARDEN, 2026-11-15 08:41: S23-Q1 = (b) `worktree` moves 
   rest below. Decided here: Node help forwards instead of refusing; parser and fault writer are twins
   with shared vectors; the guard is a `doors` table in the architecture test.
 
+### Session — 2026-12-13 (close)
+- Tier: Full. Claims checked: about 60 (F0 exit criteria against `46698287b9` by an independent fact checker, every
+  claim the close added, a final sweep of 24 citations). Verified: all but 3; failed 3, all fixed (an order sentence
+  putting T6 after T9, Q1 claimed as owned by D12, a count). Unverified: none.
+- No owner interview: the scope question (port S1/S6b/S7 here, or close and re-point) was settled by the owner's own
+  decisions D12, D18 and D-ADR0076 and confirmed by an independent advisor; the fault-log index-0 question went to an
+  advisor and then to the observe owner as a row. Both are decisions inside the approved goal, reported, not asked.
+- Contract check: `node scripts/plan-contract-check.mjs --plan plans/261114-2051-rust-verb-migration-program` ok.
+- Owner answer, 2026-12-13 08:0x (decision question, option (a) of four): keep this plan `done`; S1, S6b and S7 follow
+  `261124-1026-harden-next-round` as D18 says; no port in this plan.
+
+### Session — 2026-12-13 (close, round 2, `ak-plan validate`)
+- Tier: Full, verification only (the Red Team Review already carries evidence). Claims checked: 58 (every claim the
+  round-2 edits added or changed). Verified: 53; failed 3, all fixed (a line range, "verbatim" for a reworded
+  hand-off, and the drop of `p-jrp477tz4r` not yet recorded; it is now closed `wontfix`); unverified 2 (row
+  `p-24xw2cwdvo` is no longer served by `fgos backlog show`, its plan `261122-2108` is `done`; the source pointer of
+  `p-kmjpeyui2e` is in its pending file on fg-server).
+- No owner interview: every round-2 finding was settled by a standing rule (D-ADR0086 rule 3 for trunk red, RUL104 for
+  new mechanisms, the door model's own rules) or by evidence. One idea for the owner, not applied: a clippy land gate
+  (put to the owner).
+- Interview (Step 4), owner answers 2026-12-13: (1) clippy trunk red: (a) report only, `261125-2137` fixes it; the
+  branch stays docs only. (2) clippy land gate: (a) track as backlog row `p-cjwu5qtesl`, no config change now.
+
 ## Owner questions (batch)
 
-None blocks F0. Each is asked when its step starts, in the decision-question template.
+None blocks F0. Each is asked when its step starts, in the decision-question template. Closed 2026-12-13: Q1 was
+never asked, because S1 never started here; it moved to backlog row `p-kmjpeyui2e`. Q2 and Q3 were settled by S4.
 
 ### Q1 (asked at S1 entry): native Rust hooks — supersede decision 76(b)?
 
@@ -397,7 +507,83 @@ None blocks F0. Each is asked when its step starts, in the decision-question tem
 
 ## Items for the big lead (outside F0 scope)
 
+*Superseded 2026-12-13 by "Program close › Named debt and hand-offs", which states where each item went.*
+
 - Node `src/cli/flag-check.mjs:45-52` puts a `--flag=value` token, value included, into the unknown-flag
   message, which `recordInvocationFault` stores; a secret passed that way reaches the fault log. Separate item.
-- `src/util/capped-jsonl-log.mjs` keeps two non-F0 readers (`src/observe/approve-fault-log.mjs`,
+- `src/observe/capped-jsonl-log.mjs` (then under `src/util/`) keeps two non-F0 readers (`src/observe/approve-fault-log.mjs`,
   `src/runner/dispatch/provider-capacity.mjs`); they move with S7 and S6a.
+
+## Program close (2026-12-13)
+
+Validated against `main` at `46698287b9` (2026-12-12), then red-teamed twice and checked by an independent advisor;
+findings and dispositions are in "Red Team Review", sessions of 2026-12-13.
+
+### Acceptance criteria
+
+- [core] Each delivered step reached `main`, evidenced by its closing report: F0
+  `reports/phase-261115-0117-f0-p11-docs.md`; S2 `plans/261115-0759-rust-verb-migration-s2-s3/reports/phase-261115-1332-s2-p11-close.md`;
+  S3 `.../phase-261115-1350-s3-p12-close.md`; S4 `plans/261115-1501-rust-verb-migration-s4/reports/phase-261117-0859-s4-p12-close.md`;
+  S5 `plans/261115-2328-execution-read-door/reports/erd-p12-close.md`; S6a `plans/261118-1341-s6a-execution-tier-rust/reports/close.md`.
+  S6a deleted tier-5 Node only partly (owner decision B); the dead closure was removed by `261122-2108` (row
+  `p-24xw2cwdvo`, both done); the tier-5 Node still live (`src/runner/dispatch/**`) falls under the acceptance of
+  `261124-1026` that no Node logic and no `legacy-node` payload remain.
+- [core] The F0 exit criteria that describe a lasting state hold on `46698287b9`; the ones that describe the F0 landing
+  itself are history, evidenced by the F0 close report. The table below says which is which.
+- [core] Every item the program hands over has a named owner: a phase of `261124-1026` (D12, D18, N3, D21) or a backlog
+  row (`p-kmjpeyui2e` for what that plan's phase files do not yet name, `p-w7s7slljx6` for the fault-log index-0 leak,
+  `p-zxcx57q2fz` for the F0 close report's two test leftovers). Trunk red seen at close has an owner through a
+  coordination event (D-ADR0086 rule 3): clippy `e4d0511230ced70a`, the environment red `a2a3f3933dba8c10`, the `native-addon` file timeout `1ae5e02dfe735dac` (correcting `dc8d3912348bab06`).
+
+### F0 exit criteria on `46698287b9`
+
+| # | Kind | Verdict on `46698287b9` | Evidence |
+|---|---|---|---|
+| 1 | lasting (host answers help); bytes and timing historical | holds | `apps/fgos/src/help.rs`, wired at `apps/fgos/src/main.rs:13`, `:374`, `:389`; byte equality and the 5 ms timing were measured at the F0 landing (`reports/phase-261115-0117-f0-p11-docs.md`, "Measurements") |
+| 2 | lasting | holds | no Node help renderer; `bin/fgos.mjs:3399-3416` forwards `--help`/`-h` through `resolveHostBin` (`src/native/host-bin.mjs:16`, the plan's `src/util/host-bin.mjs` moved) and exits 4 with a pointer when no host is found; `main()` sends every help token there (`:3500`); door row `retired-node-help-renderer` |
+| 3 | lasting | holds | `command-routes.json` has no `native_kinds` and no `--help`/`-h` selector; the registry `native` field is the one declaration (`src/cli/command-registry.mjs:51-53`); `nativeOnly`, `native_kinds`, `NATIVE_HOOK_KINDS`, `HELP_SELECTORS` appear only as banned patterns of door row `retired-native-declarations` |
+| 4 | lasting | holds | one Rust owner each: `packages/git/rust/src/invocation_root.rs` and `store_admission.rs` (Node through `worktreeDoor`, `src/runner/paths.mjs:103-106`, `src/runner/worktree.mjs:238-242`), `packages/event-store/rust/src/lifecycle.rs`, `packages/config/rust/src/event_store.rs` (Node through `src/config/facade.mjs:126`); the twins share vector files read by both languages: `parse-args-vectors.json` (`cli_args.rs:173`, `test/cli/parse-args-vectors.test.mjs:13`) and `invocation-fault-vectors.json` (`invocation_fault.rs:394`, `test/observe/invocation-fault-log.test.mjs:230`); both still `retiredBy: S7`, owned by `261124-1026` |
+| 5 | lasting (harness follows routes); the node-vs-host table historical | holds | `test/helpers/cli-entry.mjs:9`, `:17`; the help parity table ran green before phase 09 deleted it (F0 close report) |
+| 6 | lasting, mechanism moved | holds | rows are 85 YAML files under `packages/component-authority/model/doors/`, checked by `checkDoors` in `test/architecture.test.mjs` (`:1398`, run at `:1545`) through `fgos authority model --json` (`:38-39`, served by the activated release, not the branch's reader); the unit cases for stale debt, debt without reason, comment and `#[cfg(test)]` skips and a match outside `allowed` are at `:1552`, `:1891`, `:1902`, `:1913`; the three old guards are gone (`test/process/one-door.test.mjs` deleted; YAML guard now row `yaml-parser-loads`; holder-lock scan now row `take-a-holder-lock-from-node`); a door row exists for every F0 job (help, lane, root, global directory, admission, fault record, argument parser, Event Store maintain, config, kernel lock, holder-lock take, process control, `/proc` facts, canonical JSON, YAML loads) |
+| 7 | gates, judged against the branch-point baseline (D-ADR0086) | no new red from this branch; trunk red named with owners; two F0 clauses historical | **This branch:** it changes only this plan's directory and one paragraph of `docs/platform/host-invocation-routing/spec.md` (`git diff --name-only origin/main`), so it cannot add red to a code gate; its own gates pass: plan contract check ok, doc-health 0 findings (as on the base), citation drift no new finding. **Trunk at `46698287b9`**, measured 2026-12-13 in plain full-tree checkouts (an `fgos worktree create` checkout hides the tracked `.fgos/` files and gave false red; corrected in coordination event `4ca5294483562a35`): `cargo fmt --all --check` green; `cargo test --workspace` 5,851 passed, 0 failed; `cargo clippy --locked --workspace --all-targets -- -D warnings` red in six places (lines landed by running plan `261125-2137-domain-agnostic-item-component`; reported to it as event `e4d0511230ced70a`, not fixed here, because those files are outside this plan's footprint); `npm test` full run with `TMPDIR` on disk, during an I/O stall (load about 44): 6,224 tests, 6,112 passed, 90 failed in 21 files, 1 cancelled; those 21 files rerun on a clean checkout of `46698287b9` at low load: 5 pass, and the other 16 are each killed at the runner's 600 s per-file limit (SIGKILL) with no failed assertion, among them `native-addon` and `mailbox-live-confined` (event `dc8d3912348bab06` names the 16 and asks for an owner row); then each of the 16 alone on the same base, `TMPDIR` on disk, low load: all pass. 14 pass at default limits with 0 failures (493 tests). `native-addon` passes 11/11 with `FGOS_TEST_FILE_TIMEOUT_MS=1800000` (about 1,075 s, because it compiles the addon cold into its own temp cargo directory, over the 600 s default on this machine; trunk red, event `1ae5e02dfe735dac`). `test/terminal-control/client-route.test.mjs` passes 4/4 in 6 s with a short `TMPDIR`; with a long one its `before` hook gets `listen EINVAL` (socket path over the Unix limit) and waits until the watchdog, recorded as friction. Event `1ae5e02dfe735dac` corrects `dc8d3912348bab06`: the other 15 are not trunk red. **Final tip** (this branch, rebased on `origin/main` 2026-12-13 evening), full `npm test` with `TMPDIR` on disk and `FGOS_TEST_FILE_TIMEOUT_MS=1800000` at load 30-50: 6,429 tests, 6,351 passed, 55 failed, all in 4 files killed at the 30-minute limit, plus one lock-timeout case of `test/cli/fgos-iron-law-gate.test.mjs`; each of those 5 files then passes alone on the same tip (93, 10, 19, 11 and 12 tests, 0 failures); `native-addon` and `mailbox-live-confined` fail with `EDQUOT` (errno -122) in this machine's `/tmp` tmpfs, and with `TMPDIR` on disk `mailbox-live-confined` passes 19/19 while `native-addon` reaches the runner's 600 s file limit building the addon (event `a2a3f3933dba8c10` asks for an owner row). **F0's own clauses:** the msvc and `aarch64-apple-darwin` `cargo check` and the Git one-door scan were measured at the F0 landing and not re-run (no Rust changes here): both checks exited 0; the scan went from 303 to 311 sites with 0 undeclared, recorded as concern (5) of the F0 close report, so "count not above the baseline" held only as "no undeclared site" |
+| 8 | historical | held at the F0 landing | no selector changed `route_kind` in F0 except the two help selectors (F0 close report); S2 to S6a flipped selectors on purpose since, so today's table (55 `legacy-cli`, 33 `native`) is not F0's |
+
+### Named debt and hand-offs
+
+- Re-owned by `261124-1026` (D21), not debt of this plan: zero `legacy-cli` routes, the `legacy-node` payload removed,
+  every door row whose `retiredBy` names S6b or S7 settled. On `46698287b9`: 55 `legacy-cli` and 33 `native` routes;
+  22 door rows name S6b (1) or S7 (21) in `retiredBy`. Not all 22 are twins to delete: some are lasting doors whose
+  `retiredBy` text says they stay (`decide-the-lane-of-an-invocation.yaml:13`, `render-cli-help-from-the-manifest.yaml:13`,
+  `classify-a-failed-event-store-child.yaml:10`, `capability-rows-hold-jobs-and-tool-abilities.yaml:11`); phase 0 step 5
+  of `261124-1026` must sort them into "re-label, keep" and "retire in T6, T7 or T9", and its footprint must cover the
+  22 files (`p-kmjpeyui2e` points to this section as its source); the S4 items carried in rows S6a-S7 (bridged doctor rows,
+  `init`'s Work-store step, `src/setup/doctor-bridge.mjs`) are carried, reworded, in its phase 3 and phase 5 files (the parity-runner item through `p-kmjpeyui2e`).
+- `p-kmjpeyui2e` (P2, host-surface): what `261124-1026` does not name yet: `scripts/main-checkout-delete-guard-hook.mjs`
+  (phase 1), Q1 (supersede decision 76(b) for native hooks; never asked, because S1 never started), the two S1
+  verdicts `src/state/decision-question.mjs` and `src/runner/hook.mjs` (phase 5, N3), S7's "restore the parity runner"
+  item, and the two readers of `src/observe/capped-jsonl-log.mjs` (`src/runner/dispatch/provider-capacity.mjs`,
+  `src/observe/approve-fault-log.mjs`), which the program said move with S6a and S7. The same request went to the
+  supervisor as coordination event `fc3865e9520e2a35`.
+- Not debt, row `p-jrp477tz4r` closed `wontfix`: of the two "private atomic writers" handed down by F0 phase 01,
+  `writeFileAtomic` (`src/runner/dispatch/provider-credential-renewal.mjs:130`) already calls the durable-file door
+  (`replaceDurably`, `src/native/door.mjs:114`), and a module-local write-then-rename such as
+  `scripts/export-command-selectors.mjs:373` is the shape the door row `temp-file-name-of-a-node-write-then-rename`
+  accepts ("there is no shared write helper (each module keeps its own)").
+- Items for the big lead: (1) the `--flag=value` leak is closed: the unknown-flag message still quotes the token, but
+  every fault writer stores it redacted (`redactMessage`, `src/observe/invocation-fault-log.mjs:69`, used at `:137`;
+  `redact_message`, `packages/observe/rust/src/invocation_fault.rs:105`), owned by the tests
+  `test/observe/invocation-fault-log.test.mjs` (the `messageRedaction` vectors) and `message_redaction_follows_the_shared_vectors`.
+  It leaves one exception, found by the close red team: both writers keep argv index 0 verbatim, so a secret typed as
+  the verb is stored raw in the git-ignored local log, and `fgos metrics faults` prints the records whole
+  (`packages/observe/rust/src/metrics_cli/faults.rs:56`), so a triage run copies the secret into an agent's transcript;
+  the index-0 rule is the observe owner's choice, row
+  `p-w7s7slljx6` (P2, observe). (2) The `capped-jsonl-log` readers: row `p-kmjpeyui2e` above.
+- Step names stay a glossary until `261124-1026` rewrites them: `retiredBy: S6b|S7` in door rows,
+  `bridge:S6b`/`bridge:S7` doctor-registry labels and the regexes in `test/architecture.test.mjs` are owned by that plan,
+  whose phase 0 step 5 assigns each row to T6, T7 or T9. The host-invocation-routing spec's decision history records
+  this for its own items; door rows and doctor labels are read through this paragraph.
+- Found by the close red team, outside this plan: a land that conflicts on a hand-written Rust file keeps main's whole
+  file without refusing (`packages/supervision/rust/src/land.rs:2479-2499`), row `p-2sckfs43kh` (P1, supervision).
+- Cleanup after the land (fg-server): the worktree `forgent-worktrees/rvmp-close` (branch
+  `plan/rust-verb-migration-program`) goes through `fgos worktree remove --delivered-to origin/main`; the measuring
+  checkouts were removed at close.

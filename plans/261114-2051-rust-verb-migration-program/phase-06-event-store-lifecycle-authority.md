@@ -1,7 +1,7 @@
 ---
 phase: 6
 title: "Event Store maintain, config authority and the global directory"
-status: pending
+status: done
 effort: 3.5d
 wave: B
 blockedBy: [0]

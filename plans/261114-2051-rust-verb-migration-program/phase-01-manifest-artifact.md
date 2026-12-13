@@ -1,7 +1,7 @@
 ---
 phase: 1
 title: "Manifest artifact and one-door guard"
-status: pending
+status: done
 effort: 1.5d
 wave: A
 blockedBy: []

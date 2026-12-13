@@ -1,7 +1,7 @@
 ---
 phase: 5
 title: "Invocation-fault record: Rust writer, shared contract"
-status: pending
+status: done
 effort: 1d
 wave: B
 blockedBy: [0]

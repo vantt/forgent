@@ -1,7 +1,7 @@
 ---
 phase: 0
 title: "Facts, baselines and the first-tier door rows"
-status: pending
+status: done
 effort: 1.5d
 wave: "A (part A), B (part B)"
 blockedBy: []

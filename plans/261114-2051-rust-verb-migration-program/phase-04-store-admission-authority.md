@@ -1,7 +1,7 @@
 ---
 phase: 4
 title: "Worktree-tier doors: invocation root and store admission"
-status: pending
+status: done
 effort: 3d
 wave: B
 blockedBy: [0]
