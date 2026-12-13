@@ -2972,56 +2972,24 @@ impl Inspect for GitDriver {
     }
     fn fetch_mapping_provenance(
         &self,
-        _repo: &RepoHandle,
-        _remote: &str,
+        repo: &RepoHandle,
+        remote: &str,
     ) -> Result<Option<FetchMappingProvenance>> {
-        let wal = match crate::wal::Wal::open_existing(_repo.common_dir(), crate::wal::OsFileSystem)
-        {
-            Ok(wal) => wal,
-            Err(crate::wal::WalError::Io(e)) if e.kind() == std::io::ErrorKind::NotFound => {
-                return Ok(None)
-            }
-            Err(e) => return Err(failure(format!("git-wal-unreadable: {e}"))),
-        };
-        let scan = wal.scan(crate::wal::WAL_SCAN_BOUND)?;
-        if !scan.complete || scan.entries.iter().any(|e| e.error.is_some()) {
-            return Err(failure("git-wal-unreadable"));
-        }
-        let mut facts = Vec::new();
-        for entry in scan.entries {
-            if wal.compacted(&entry.operation_id)?.is_some() {
-                continue;
-            }
-            let chain = wal.inspect(&entry.operation_id)?;
-            if matches!(
-                chain.outcome(),
-                Some(crate::wal::Outcome::ConfigApproved)
-                    | Some(crate::wal::Outcome::Transfer {
-                        acknowledged: true,
-                        unknown: false,
-                        ..
-                    })
-            ) {
-                if let crate::wal::OperationKind::ConfigChange(change) = &chain.intent().kind {
-                    let crate::wal::ConfigChange {
-                        remote,
-                        url,
-                        refspecs,
-                        ..
-                    } = change.as_ref();
-                    if remote == _remote {
-                        facts.push((
-                            chain.config_sequence(),
-                            FetchMappingProvenance {
-                                operation_id: entry.operation_id,
-                                remote_url: url.clone(),
-                                refspecs: refspecs.clone(),
-                            },
-                        ));
-                    }
-                }
-            }
-        }
+        let mut facts: Vec<_> = approved_config_changes(repo)
+            .map_err(|_| failure("git-wal-unreadable"))?
+            .into_iter()
+            .filter(|(_, _, change)| change.remote == remote)
+            .map(|(sequence, operation_id, change)| {
+                (
+                    sequence,
+                    FetchMappingProvenance {
+                        operation_id,
+                        remote_url: change.url,
+                        refspecs: change.refspecs,
+                    },
+                )
+            })
+            .collect();
         facts.sort_by_key(|(sequence, _)| *sequence);
         if facts.len() > 1 && facts[facts.len() - 1].0 == facts[facts.len() - 2].0 {
             return Err(failure("fetch-provenance-order-unknown"));
@@ -3032,6 +3000,43 @@ impl Inspect for GitDriver {
     fn resolve_repo(&self, path: &Path) -> Result<ResolveRepo> {
         GitDriver::resolve_repo(self, path, path)
     }
+}
+/// Every retained ConfigChange chain whose outcome approved the change, as (config sequence, operation id, change).
+/// It reads the operation directories only (`Wal::retained`) and opens no ledger entry: no compaction path drains a
+/// ConfigChange chain, so the ledger never holds one. A corrupt retained chain fails closed; a repository with no WAL
+/// yet has none.
+pub(crate) fn approved_config_changes(
+    repo: &RepoHandle,
+) -> crate::wal::WalResult<Vec<(Option<u64>, String, crate::wal::ConfigChange)>> {
+    use crate::wal::{OperationKind, Outcome, Wal, WalError};
+    let wal = match Wal::open_existing(repo.common_dir(), crate::wal::OsFileSystem) {
+        Ok(wal) => wal,
+        Err(WalError::Io(e)) if e.kind() == std::io::ErrorKind::NotFound => return Ok(vec![]),
+        Err(e) => return Err(e),
+    };
+    Ok(wal
+        .retained(crate::wal::WAL_SCAN_BOUND)?
+        .into_iter()
+        .filter(|chain| {
+            matches!(
+                chain.outcome(),
+                Some(Outcome::ConfigApproved)
+                    | Some(Outcome::Transfer {
+                        acknowledged: true,
+                        unknown: false,
+                        ..
+                    })
+            )
+        })
+        .filter_map(|chain| match &chain.intent().kind {
+            OperationKind::ConfigChange(change) => Some((
+                chain.config_sequence(),
+                chain.last().operation_id.clone(),
+                change.as_ref().clone(),
+            )),
+            _ => None,
+        })
+        .collect())
 }
 pub(crate) fn config_facts(
     driver: &GitDriver,

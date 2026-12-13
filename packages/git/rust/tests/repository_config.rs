@@ -68,6 +68,29 @@ fn hooks_fill_empty_preserve_custom_diagnose_and_remove_only_owned() {
     assert!(Wal::open(&f.repo).unwrap().inspect("custom").is_err());
     let _ = evidence as fn(&LandSession) -> LandEvidence;
 }
+/// Why no existing test proves it: the hooks tests run on a ledger of a few entries, where a whole-ledger scan costs
+/// nothing and a corrupt ledger entry never appears.
+#[test]
+fn hooks_provenance_opens_no_ledger_entry_and_fails_closed_on_a_corrupt_retained_chain() {
+    let f = Fixture::new();
+    let path = f.main.join(".githooks");
+    f.driver.ensure_hooks(&f.repo, &path, "hooks").unwrap();
+    let git_dir = f.main.join(".git/fgos/git");
+    // 20 000 remote-transfer receipts and one corrupt entry: opening any of them would fail the read.
+    for n in 0..20_000 {
+        fs::write(git_dir.join(format!("compacted/remote-1-{n}-0")), b"").unwrap();
+    }
+    fs::write(git_dir.join("compacted/corrupt"), b"bad evidence").unwrap();
+    let started = std::time::Instant::now();
+    let report = f.driver.inspect_hooks(&f.repo, &path).unwrap();
+    assert_eq!(report.provenance.as_deref(), Some("hooks"));
+    assert!(started.elapsed() < std::time::Duration::from_secs(1));
+    let bad = git_dir.join("operations/corrupt");
+    fs::create_dir(&bad).unwrap();
+    fs::write(bad.join("0000.json"), b"bad evidence").unwrap();
+    let error = f.driver.inspect_hooks(&f.repo, &path).unwrap_err();
+    assert_eq!(error.cause, "git-wal-unreadable");
+}
 struct EditConfig(PathBuf);
 impl FileSystem for EditConfig {
     fn checkpoint(&self, step: &'static str) -> std::io::Result<()> {
