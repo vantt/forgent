@@ -153,20 +153,27 @@ impl GitDriver {
 /// Write one declared file's literal bytes under `root`, or remove it when it
 /// declares an absence. Git never interprets them. Symlink ancestors and
 /// targets are refused rather than written through.
-pub(crate) fn write_declared_file(
+pub(crate) fn check_declared_file(
     root: &std::path::Path,
     file: &LandFile,
     kind: &str,
 ) -> Result<()> {
-    let path = std::path::Path::new(&file.path);
-    let full = root.join(path);
     let mut at = root.to_path_buf();
-    for part in path.components() {
+    for part in std::path::Path::new(&file.path).components() {
         at.push(part);
         if std::fs::symlink_metadata(&at).is_ok_and(|m| m.file_type().is_symlink()) {
             return Err(failure(format!("{kind}-file-symlink")));
         }
     }
+    Ok(())
+}
+pub(crate) fn write_declared_file(
+    root: &std::path::Path,
+    file: &LandFile,
+    kind: &str,
+) -> Result<()> {
+    check_declared_file(root, file, kind)?;
+    let full = root.join(&file.path);
     if let Some(bytes) = &file.bytes {
         if let Some(p) = full.parent() {
             std::fs::create_dir_all(p).map_err(failure)?;
@@ -248,6 +255,9 @@ impl GateCandidate<'_> {
     /// worktree, touching the owner record, or recording a WAL chain.
     pub fn apply_files(&mut self, files: &[LandFile]) -> Result<()> {
         validate_declared_files(files, "land")?;
+        for file in files {
+            check_declared_file(&self.worktree, file, "land")?;
+        }
         let admin = crate::refs::acquire_worktree_admin(
             &self.repo,
             vec![],
@@ -260,7 +270,7 @@ impl GateCandidate<'_> {
             ResolveRepo::Repository(r) => self.driver.checkout_repository(&r)?,
             _ => return Err(recovery("land-candidate-missing")),
         };
-        let (tree, candidate) = self.driver.commit_candidate_files(
+        let applied = self.driver.commit_candidate_files(
             &candidate_repo,
             &admin,
             &self.worktree,
@@ -273,7 +283,32 @@ impl GateCandidate<'_> {
                 files,
             },
             &wal::OsFileSystem,
-        )?;
+        );
+        let (tree, candidate) = match applied {
+            Ok(v) => v,
+            Err(e) => {
+                // All-or-nothing: put worktree, index and HEAD back on the last candidate.
+                let _ = self.driver.land_text(
+                    &candidate_repo,
+                    &admin,
+                    &["reset", "--hard", "-q", &self.candidate],
+                    &[],
+                );
+                for file in files {
+                    let spec = format!("HEAD:{}", file.path);
+                    let tracked = self.driver.land_call(
+                        &candidate_repo,
+                        &admin,
+                        &["cat-file", "-e", &spec],
+                        &[],
+                    );
+                    if tracked.is_ok_and(|o| !o.success) {
+                        let _ = std::fs::remove_file(self.worktree.join(&file.path));
+                    }
+                }
+                return Err(e);
+            }
+        };
         self.candidate = candidate;
         self.tree = tree;
         Ok(())
@@ -511,6 +546,8 @@ impl GitDriver {
         &self,
         repo: &RepoHandle,
         paths: &[String],
+        footprint: Option<&[String]>,
+        subtree: Option<&str>,
     ) -> Result<Option<String>> {
         let owned;
         let main = if repo.work_tree.as_deref() == Some(repo.trusted_main_root()) {
@@ -521,14 +558,11 @@ impl GitDriver {
                     owned = self.checkout_repository(&r)?;
                     &owned
                 }
-                _ => return Ok(None),
+                _ => return Err(failure("main-checkout-unresolved")),
             }
         };
         self.preflight(main)?;
-        if paths.is_empty() {
-            return Ok(None);
-        }
-        let (_, overlap) = self.scan_main_checkout_dirty(main, paths, None, None)?;
+        let (_, overlap) = self.scan_main_checkout_dirty(main, paths, footprint, subtree)?;
         Ok(overlap)
     }
     fn scan_main_checkout_dirty(
@@ -607,12 +641,13 @@ impl GitDriver {
             return Err(out.error("land-diff-failed"));
         }
         let own = paths(&out.stdout)?;
-        let (dirty, overlap) = self.scan_main_checkout_dirty(
+        let overlap = self.main_checkout_overlap(
             repo,
             &own,
             req.footprint.as_deref(),
             req.subtree.as_deref(),
         )?;
+        let (dirty, _) = self.scan_main_checkout_dirty(repo, &[], None, None)?;
         if let Some(path) = overlap {
             return Err(dirty_overlap(&path));
         }
@@ -1063,26 +1098,14 @@ impl GitDriver {
         for file in spec.files {
             write_declared_file(worktree, file, "land")?;
             let input = format!("{}\0", file.path);
-            let stage_args: &[&str] = if file.bytes.is_some() {
-                &[
-                    "--literal-pathspecs",
-                    "add",
-                    "-f",
-                    "-A",
-                    "--pathspec-from-file=-",
-                    "--pathspec-file-nul",
-                ]
-            } else {
-                &[
-                    "--literal-pathspecs",
-                    "rm",
-                    "-q",
-                    "--cached",
-                    "--ignore-unmatch",
-                    "--pathspec-from-file=-",
-                    "--pathspec-file-nul",
-                ]
-            };
+            let stage_args: &[&str] = &[
+                "--literal-pathspecs",
+                "add",
+                "-f",
+                "-A",
+                "--pathspec-from-file=-",
+                "--pathspec-file-nul",
+            ];
             self.land_text(candidate_repo, scope, stage_args, input.as_bytes())?;
         }
         let tree = self.land_text(candidate_repo, scope, &["write-tree"], &[])?;

@@ -2092,9 +2092,36 @@ fn gate_candidate_apply_files_rewrites_the_same_checkout() {
         }])
         .unwrap_err();
     assert_eq!(symlink_err.cause, "land-file-symlink");
+    // A failure on the second file leaves nothing of the first written or staged.
+    let second_fails = gate
+        .apply_files(&[
+            LandFile {
+                path: "b".into(),
+                bytes: Some(b"half applied\n".to_vec()),
+            },
+            LandFile {
+                path: "link".into(),
+                bytes: Some(b"nope".to_vec()),
+            },
+        ])
+        .unwrap_err();
+    assert_eq!(second_fails.cause, "land-file-symlink");
     fs::remove_file(gate.worktree.join("link")).unwrap();
     assert_eq!(gate.candidate, first_candidate);
     assert_eq!(gate.tree, first_tree);
+    assert_eq!(git(&gate.worktree, &["rev-parse", "HEAD"]), first_candidate);
+    assert_eq!(
+        git(
+            &gate.worktree,
+            &["status", "--porcelain", "--untracked-files=all"]
+        ),
+        "",
+        "worktree and index are unchanged after a later file fails"
+    );
+    assert_ne!(
+        fs::read_to_string(gate.worktree.join("b")).unwrap_or_default(),
+        "half applied\n"
+    );
 
     gate.apply_files(&[
         LandFile {
@@ -2191,7 +2218,7 @@ fn main_checkout_overlap_names_the_dirty_path_without_the_slot() {
 
     assert_eq!(
         f.driver
-            .main_checkout_overlap(&f.repo, &["a".into()])
+            .main_checkout_overlap(&f.repo, &["a".into()], None, None)
             .unwrap(),
         None,
         "clean checkout has no overlap"
@@ -2201,7 +2228,7 @@ fn main_checkout_overlap_names_the_dirty_path_without_the_slot() {
     fs::write(f.main.join(".fgos/runtime/tmp.txt"), "store\n").unwrap();
     assert_eq!(
         f.driver
-            .main_checkout_overlap(&f.repo, &[".fgos/runtime/tmp.txt".into()])
+            .main_checkout_overlap(&f.repo, &[".fgos/runtime/tmp.txt".into()], None, None)
             .unwrap(),
         None,
         "untracked .fgos/ store bytes are ignored"
@@ -2210,7 +2237,7 @@ fn main_checkout_overlap_names_the_dirty_path_without_the_slot() {
     fs::write(f.main.join("b"), "unrelated dirty\n").unwrap();
     assert_eq!(
         f.driver
-            .main_checkout_overlap(&f.repo, &["a".into()])
+            .main_checkout_overlap(&f.repo, &["a".into()], None, None)
             .unwrap(),
         None,
         "dirty path outside land paths does not overlap"
@@ -2219,7 +2246,7 @@ fn main_checkout_overlap_names_the_dirty_path_without_the_slot() {
     fs::write(f.main.join("a"), "overlapping dirty\n").unwrap();
     assert_eq!(
         f.driver
-            .main_checkout_overlap(&f.repo, &["a".into()])
+            .main_checkout_overlap(&f.repo, &["a".into()], None, None)
             .unwrap(),
         Some("a".into()),
         "dirty path inside land paths is named while slot is held"
