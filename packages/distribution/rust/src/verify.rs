@@ -134,9 +134,9 @@ pub fn recompute_artifact_digest(manifest_path: &Path) -> Result<String, Verific
 pub struct FilesVerified {
     /// The manifest digest this proof was accepted under: the hashing verifiers recompute it from the manifest the
     /// release carries beside the files, which also checks its `artifactDigest`, and the stamp verifier matched it
-    /// to the stamp's before trusting a row. `None` for a tree that carries no manifest of its own, which is never
-    /// stamped on. It travels inside the proof so a stamp can only name a manifest some verifier accepted these
-    /// files under.
+    /// to the stamp's before trusting a row. `None` in the two cases a stamp may not describe: a tree that carries
+    /// no manifest of its own, and a proof taken with one declared file's bytes unread. It travels inside the proof
+    /// so a stamp can only name a manifest some verifier accepted every one of these files under.
     manifest_digest: Option<String>,
     observed: Vec<StampedFile>,
 }
@@ -166,8 +166,9 @@ pub fn verify_release_files(
 /// (the executable doing the verifying) is checked for containment and symlinks
 /// but its bytes are not re-hashed: a binary cannot vouch for itself, and the
 /// stage, activation and admission boundaries already hash it. Its proof therefore says nothing about that one
-/// row, which is why the only writer of stamps, activation, verifies with every byte read here: no stat row is
-/// ever stamped unhashed.
+/// row, so it names no manifest digest at all and [`write_release_stamp`] refuses it: only a verification that
+/// read every declared file can be stamped. This is the proof a running host's own payload check uses, which
+/// never stamps.
 pub fn verify_release_files_except_running(
     release_root: &Path,
     manifest: &ReleaseManifest,
@@ -230,7 +231,9 @@ fn verify_files(
     manifest: &ReleaseManifest,
     running: Option<&Path>,
 ) -> Result<FilesVerified, VerificationError> {
-    let manifest_digest = staged_manifest_digest(release_root)?;
+    // Recomputed on every path, because it checks the manifest's own `artifactDigest`; only a proof that read
+    // every declared file carries it into a stamp.
+    let staged_manifest_digest = staged_manifest_digest(release_root)?;
     let canonical_entries = canonicalize_manifest_files(manifest)?;
 
     let release_root_canonical = if release_root.exists() {
@@ -240,6 +243,7 @@ fn verify_files(
     };
 
     let mut observed = Vec::with_capacity(canonical_entries.len());
+    let mut unread_row = false;
 
     for canonical in &canonical_entries {
         let entry = &canonical.original;
@@ -256,8 +260,10 @@ fn verify_files(
         );
 
         if running.is_some_and(|running| real_path == running) {
-            // Not re-hashed, but still stamped: a stamp describes every declared file, so the skip cannot
-            // leave a hole a later stat check would read as a mismatch.
+            // Not re-hashed, and so never stamped: the row is kept because the caller's legacy node check compares
+            // it against the stat it sees, but the proof loses its manifest digest below and the stamp writer
+            // refuses it. A stamp describes every declared file, and this one was not read.
+            unread_row = true;
             observed.push(before);
             continue;
         }
@@ -289,7 +295,13 @@ fn verify_files(
     }
 
     Ok(FilesVerified {
-        manifest_digest,
+        // A proof that left one declared file's bytes unread cannot stand for the release a stamp describes, so it
+        // names no manifest digest and `write_release_stamp` refuses it by construction.
+        manifest_digest: if unread_row {
+            None
+        } else {
+            staged_manifest_digest
+        },
         observed,
     })
 }
@@ -1049,6 +1061,37 @@ mod tests {
             Err(VerificationError::StampUnavailable)
         ));
         assert!(!root.join(STAMP_FILE_NAME).exists());
+    }
+
+    /// The proof a running host's payload check takes leaves its own executable's bytes unread, so it carries no
+    /// manifest digest and the stamp writer refuses it: only a verification that read every declared file can be
+    /// stamped, and a leave-it-alone proof never leaves a stamp behind describing a row nobody hashed.
+    #[test]
+    fn a_proof_with_the_running_executable_unhashed_is_never_stamped() {
+        let root = crate::test_scratch::scratch("stamp-running-unhashed");
+        std::fs::create_dir_all(root.join("bin")).unwrap();
+        std::fs::write(root.join("bin/fgos.mjs"), b"payload").unwrap();
+        // A staged release is a tree that carries its own manifest: that is what a stamp may describe, so the
+        // refusal below can only come from the unread row.
+        std::fs::write(root.join("manifest.json"), b"{}").unwrap();
+        let digest = format!("sha256:{:x}", Sha256::digest(b"payload"));
+        let manifest = staged_manifest(&digest, &digest);
+        let running = root.join("bin/fgos.mjs");
+
+        let except_running =
+            verify_release_files_except_running(&root, &manifest, &running).unwrap();
+        assert_eq!(except_running.manifest_digest(), None);
+        assert!(matches!(
+            write_release_stamp(&root, &except_running),
+            Err(VerificationError::StampUnavailable)
+        ));
+        assert!(!root.join(STAMP_FILE_NAME).exists());
+
+        // Every byte read is what a stamp stands on: the same tree verifies fully and stamps.
+        let full = verify_release_files(&root, &manifest).unwrap();
+        assert!(full.manifest_digest().is_some());
+        write_release_stamp(&root, &full).unwrap();
+        assert!(root.join(STAMP_FILE_NAME).exists());
     }
 
     /// One staged release's manifest: a single declared payload row, and the legacy node declaring `legacy_digest`
