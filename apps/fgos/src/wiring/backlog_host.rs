@@ -3,6 +3,7 @@
 //! wait. The caller is the one Identity resolved for the verb (`AddCaller`), written as the event's writer.
 
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use fgos_identity::shared::EntryLog;
 use fgos_supervision::land::RenderedBlob;
@@ -126,16 +127,35 @@ impl ClaimRef for NoClaims {
 }
 
 /// The domain registry of a project: its own `domains/<domain>/compiled.json`, else the shipped release's.
+///
+/// The shipped release is resolved on first use, so the project's own registry answers every domain it carries
+/// without resolving (and so verifying) the release: a read verb of a project that ships its own domains pays no
+/// release check. A release that cannot be resolved answers no domain; the door's own refusals are unaffected.
 struct ProjectRegistry {
     own: CompiledRegistry,
-    shipped: Option<CompiledRegistry>,
+    shipped: OnceLock<Option<CompiledRegistry>>,
+    /// The active release's payload root, resolved at most once per door.
+    payload_root: fn() -> Result<PathBuf, String>,
+}
+
+impl ProjectRegistry {
+    /// The shipped release's registry, resolved on the first domain the project's own registry does not answer.
+    fn shipped(&self) -> Option<&CompiledRegistry> {
+        self.shipped
+            .get_or_init(|| {
+                (self.payload_root)()
+                    .ok()
+                    .map(|root| CompiledRegistry { root })
+            })
+            .as_ref()
+    }
 }
 
 impl Registry for ProjectRegistry {
     fn domain(&self, domain: &str) -> Option<DomainSpec> {
         self.own
             .domain(domain)
-            .or_else(|| self.shipped.as_ref().and_then(|r| r.domain(domain)))
+            .or_else(|| self.shipped().and_then(|r| r.domain(domain)))
     }
 }
 
@@ -329,7 +349,8 @@ pub fn note_unrendered(root: &Path, id: &str, view: Option<&View>, out: &mut Val
 
 /// Builds the door of the clone `root` as `caller` and runs `serve` on it; a refusal of the crate is answered as the
 /// verb's refusal with its code and text. A `write` runs under the write lock; the caller of a door that passes
-/// `false` either only reads or already holds it.
+/// `false` either only reads or already holds it. `payload_root` is resolved only when the project's own registry
+/// does not answer the asked domain, so a verb that needs no shipped domain never resolves the release.
 fn with_door(
     root: &Path,
     payload_root: fn() -> Result<PathBuf, String>,
@@ -359,7 +380,8 @@ fn with_door(
         own: CompiledRegistry {
             root: root.to_path_buf(),
         },
-        shipped: payload_root().ok().map(|root| CompiledRegistry { root }),
+        shipped: OnceLock::new(),
+        payload_root,
     };
     let claims = if let Some(state) = claim_state {
         Some(

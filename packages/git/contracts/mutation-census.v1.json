@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "24724252e0f9dd2ab0d52e3f74e5bf77f92a5d1f765a1f42d032f6d0190ced66",
+  "payloadDigest": "a5a0e79030486d10574f6cf7d530501317ca684dd58517d0eff8e1abf9a35ba9",
   "files": {
     ".githooks/pre-commit": "be61bc40ee70777bce0137d1d9e9ee922226e652d3352930463329b37b6c45ed",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -35,7 +35,7 @@
     "apps/fgos/src/wiring/authority_model_dir.rs": "144000668e5c7f915a47a6c8a4b26675c89d0c1596b998535ae5abefe9a92500",
     "apps/fgos/src/wiring/authority_score.rs": "d7e096b565f4305a0a98d124879863db90c5852fd2638612b9ea4175cec38797",
     "apps/fgos/src/wiring/backlog_door.rs": "b5f72d89c5649725ebbeaf4c8f8f5963a69152e5d47c0c9272545ae2215ff8fe",
-    "apps/fgos/src/wiring/backlog_host.rs": "2dcfcbde9a4dbcb78a3c4bf36eeaf05d7519b6ebf71b06f2a07a47fdb7d55a0e",
+    "apps/fgos/src/wiring/backlog_host.rs": "e7a5d37b0df3568a768cffc48b6527432a6c6952e262917a96f81c8254eb70ba",
     "apps/fgos/src/wiring/broad_root.rs": "8223277bf8631348b81b886e67c3a2b0bda2bfaf7ed1680d5a2178e695ae1ce1",
     "apps/fgos/src/wiring/can_i.rs": "043f30be2659fc37a94975cc3bc96511d5f9bfd6b64edf888825912bb6c6d978",
     "apps/fgos/src/wiring/context_engine.rs": "867a101c58935bea93c2c4a5b67afe42c40a32322cbae6051d3685ebefd5b452",
@@ -147,7 +147,7 @@
     "apps/fgos/tests/authority.rs": "036d5516e45ae4f84c66b82236c7910da58c031dc0d5e6db2e453b38f9a45694",
     "apps/fgos/tests/authority_check.rs": "91a975dbbf163e84b6964bb6f7e35f63e4bb3d5e15a2279939da24b5e5cb4662",
     "apps/fgos/tests/backlog_add.rs": "384a1ccc008809e9bd3a694fd6e15fa5e99ae3a1394ccabff535a9f479a00698",
-    "apps/fgos/tests/backlog_door.rs": "03701b3cc9d4114dc7e23d2b709ac792577868d2088c43126d6b7886978025b5",
+    "apps/fgos/tests/backlog_door.rs": "0f97427cb4b0868d820cc6af36891843e36510ac1f3198ecf83b1493ad4dd355",
     "apps/fgos/tests/backlog_door_schema.rs": "af40423946f6a5e7b708d9db4c5141e27456bf133f60eed7eae4bf2218b3b640",
     "apps/fgos/tests/cli_tests.rs": "69be09c06e9267f4d034060c2dcc7e216534ab8f2f486ac240d278b9501df831",
     "apps/fgos/tests/context_engine.rs": "276d53887f6889fb35c28b9802742fd039cdfbefaeac96aa3ed0501d575246bd",
@@ -2569,7 +2569,7 @@
     },
     {
       "path": "apps/fgos/tests/backlog_door.rs",
-      "line": 38,
+      "line": 39,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"
