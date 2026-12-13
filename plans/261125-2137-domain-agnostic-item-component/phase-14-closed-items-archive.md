@@ -1,8 +1,7 @@
 # Phase 14: Closed items move to the archive
 
-Parked: branch domain-agnostic-item-component/p14 is reviewed and gate-green in a dry run, but its land is refused git-output-limit at prepare (ticket c-22197-1797179805785); lifts: supervisor
 
-Status: ready. Capability: code:implement. Decision: D32 (only closed items leave `plans/backlog/`, once, batched, links repointed).
+Status: done (closed items archived by the land render; links repointed, landed cec9a6aa79). Capability: code:implement. Decision: D32 (only closed items leave `plans/backlog/`, once, batched, links repointed).
 
 ## Inputs
 - Phase 7's `archive_moves`, phase 9's checkpoint render (which moves future closes).

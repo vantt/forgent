@@ -1,5 +1,7 @@
 # Phase 16: Integration
 
+Parked: the query bench measured 158 to 163 ms against 100 ms (reports/query-bench.md); lifts: q-owwkoecwk2
+
 Status: ready. Capability: code:test. Criteria: 6, 13, 17 (named debt), and the check of every other criterion.
 
 ## Inputs
