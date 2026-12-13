@@ -1,6 +1,6 @@
 # Phase 6: Wake the owning head on settle; retire the lead's polling rule
 
-Status: draft (waits on q-PENDING, owner decision 3A wake half; `reports/question-1.json`). Capability:
+Status: ready (owner answered q-trjgk3ikyk A on 2026-12-13: the runner mails the owning head on settle). Capability:
 code:implement. Criteria: 4, 5.
 
 ## Inputs
@@ -32,6 +32,12 @@ code:implement. Criteria: 4, 5.
    Delete "Never end your turn", the 18-wait count and the park rule. Change the `--wait 50` mentions in the refusal
    table to `--wait 110`.
 4. `npm run build:skills` is not run here: the land regenerates the skill copies.
+
+## Carried over from the phase 3 review (`reports/lead-261213-2052-wave-1-reviews.md`)
+5. When the host prints no JSON line (killed or crashed), a failed run ticket keeps the `unitRunId` its progress file
+   held: `runTicket` reads it from `<id>.progress` before it deletes that file. Extend the phase 3 progress test.
+6. A run that exits 11 with no outcome line on stdout settles with a code naming the cause (not a bare `exit-11`),
+   proven by one case in the same test file.
 
 ## Verify
 `node scripts/run-tests.mjs test/session-host/head-request.test.mjs` passes;

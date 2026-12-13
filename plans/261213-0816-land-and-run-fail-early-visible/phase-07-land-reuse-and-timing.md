@@ -57,6 +57,13 @@ Status: ready. Capability: code:implement. Criteria: 2 (land writer), 9, 10, 11,
    - wiring: extend the `record_land_attempt` test in `supervision.rs` (~:6064) to see one measure per outside step;
      add one assertion that the progress closure writes `phase` under a set `FGOS_HEAD_TICKET_PROGRESS`.
 
+## Carried over from the phase 2 review (`reports/lead-261213-2052-wave-1-reviews.md`)
+- The Rust confined `request result` client prints the server's `status` string unchanged (no `fgos: ` prefix), so its line
+  equals the Node client's; its fallback elapsed time counts from the ticket's `startedAt` in the reply, not from the
+  client call. Extend `a_confined_request_result...` in `supervision.rs`.
+- Confirm `FGOS_HEAD_TICKET_PROGRESS` is not passed on to worker processes the land or a unit run spawns (a nested
+  `fgos` verb must not write the parent ticket's progress); remove it from the child environment if it is.
+
 ## Verify
 `cargo test -p fgos-supervision --test land` passes (the crate's own land tests, not the workspace);
 `cargo test -p fgos --bin fgos wiring::supervision::tests` passes; `cargo clippy -p fgos-supervision -p fgos -- -D warnings`
