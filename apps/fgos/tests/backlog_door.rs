@@ -30,7 +30,8 @@ use serde_json::Value;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 
 const PLAN: &str = "plan:261201-0000-example";
 
@@ -260,6 +261,33 @@ impl Scene {
 
     fn head(&self) -> String {
         git(&self.project, &["rev-parse", "HEAD"])
+    }
+
+    /// A scene whose clone can open its Event Store and take a write: this process's machine state root and HOME are
+    /// pinned under the scene (a child process, so the tests beside it keep theirs), an identity is minted there, and
+    /// the store's lock directory exists.
+    fn with_store(label: &str) -> Self {
+        use std::os::unix::fs::PermissionsExt;
+        let scene = Self::new(label);
+        let (state, home) = (scene.base.join("state"), scene.base.join("home"));
+        fs::create_dir_all(&state).unwrap();
+        fs::create_dir_all(&home).unwrap();
+        fs::set_permissions(&state, fs::Permissions::from_mode(0o700)).unwrap();
+        fgos_identity::machine::mint_here(&state).unwrap();
+        std::env::set_var("FGOS_STATE_ROOT", &state);
+        std::env::set_var("HOME", &home);
+        git(&scene.project, &["config", "fgos.machineid", "m1"]);
+        fs::set_permissions(
+            scene.project.join(".git"),
+            fs::Permissions::from_mode(0o700),
+        )
+        .unwrap();
+        let locks = scene.project.join(".git/fgos/events/locks");
+        fs::create_dir_all(&locks).unwrap();
+        for dir in [".git/fgos", ".git/fgos/events", ".git/fgos/events/locks"] {
+            fs::set_permissions(scene.project.join(dir), fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        scene
     }
 }
 
@@ -1118,51 +1146,40 @@ fn the_clock_gives_a_utc_timestamp() {
     assert!(SystemClock.now().ends_with('Z'));
 }
 
+/// Whether this process is the child that runs `test`: the parent starts the same test again in a child of this
+/// binary (where `marker` is set) and answers with the child's own verdict. A test that pins the machine's state root
+/// and HOME does this so it decides neither for the tests that run beside it in one process.
+fn in_child_process(test: &str, marker: &str) -> bool {
+    if std::env::var_os(marker).is_some() {
+        return false;
+    }
+    let output = Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", test, "--nocapture"])
+        .env(marker, "1")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    true
+}
+
 #[test]
 fn show_reports_unrendered_sha_for_a_foreign_push_with_an_empty_ledger_and_imports_nothing() {
     const CHILD: &str = "FGOS_TEST_BACKLOG_SHOW_UNRENDERED";
-    if std::env::var_os(CHILD).is_none() {
-        let output = Command::new(std::env::current_exe().unwrap())
-            .args([
-                "--exact",
-                "show_reports_unrendered_sha_for_a_foreign_push_with_an_empty_ledger_and_imports_nothing",
-                "--nocapture",
-            ])
-            .env(CHILD, "1")
-            .output()
-            .unwrap();
-        assert!(
-            output.status.success(),
-            "{}\n{}",
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr)
-        );
+    if in_child_process(
+        "show_reports_unrendered_sha_for_a_foreign_push_with_an_empty_ledger_and_imports_nothing",
+        CHILD,
+    ) {
         return;
     }
 
     use fgos_work_item::ItemLog;
-    use std::os::unix::fs::PermissionsExt;
 
-    let scene = Scene::new("show-unrendered");
-    let state = scene.base.join("state");
-    let home = scene.base.join("home");
-    fs::create_dir_all(&state).unwrap();
-    fs::create_dir_all(&home).unwrap();
-    fs::set_permissions(&state, fs::Permissions::from_mode(0o700)).unwrap();
-    fgos_identity::machine::mint_here(&state).unwrap();
-    std::env::set_var("FGOS_STATE_ROOT", &state);
-    std::env::set_var("HOME", &home);
-    git(&scene.project, &["config", "fgos.machineid", "m1"]);
-    fs::set_permissions(
-        scene.project.join(".git"),
-        fs::Permissions::from_mode(0o700),
-    )
-    .unwrap();
-    let locks = scene.project.join(".git/fgos/events/locks");
-    fs::create_dir_all(&locks).unwrap();
-    for dir in [".git/fgos", ".git/fgos/events", ".git/fgos/events/locks"] {
-        fs::set_permissions(scene.project.join(dir), fs::Permissions::from_mode(0o700)).unwrap();
-    }
+    let scene = Scene::with_store("show-unrendered");
 
     let caller = portfolio::AddCaller {
         persona: "lead".into(),
@@ -1434,4 +1451,117 @@ fn the_first_status_of_a_plan_a_discussion_and_a_phase_is_the_fact_its_file_name
         .set_artifact(PLAN, "running", None, None, &WriteOpts::default())
         .unwrap_err();
     assert_eq!(refused.code, "claim-not-held", "{refused:?}");
+}
+
+/// A `domains/<domain>/compiled.json` under `root` as the compiler writes one: its work types under the
+/// classification's `kind`, which is what the door reads a domain's work types from.
+fn write_domain_registry(root: &Path, domain: &str, work_types: &[&str]) {
+    let dir = root.join("domains").join(domain);
+    fs::create_dir_all(&dir).unwrap();
+    let compiled = serde_json::json!({
+        "registry": {
+            "classification": { "kind": work_types },
+            "statusLayerB": {},
+        },
+    });
+    fs::write(dir.join("compiled.json"), serde_json::to_vec(&compiled).unwrap()).unwrap();
+}
+
+/// How often this process asked for the active release's payload root: a verb that answers from what the project
+/// itself carries resolves none.
+static PAYLOAD_RESOLUTIONS: AtomicUsize = AtomicUsize::new(0);
+
+/// The payload root of a release that fails its own file verification, because one of its declared files was
+/// changed after the digest was taken. That is the answer `resolve_payload` gives such a release (proved in
+/// `src/legacy_exec.rs`), so a query that still answers never paid for it.
+fn unverified_payload_root() -> Result<PathBuf, String> {
+    PAYLOAD_RESOLUTIONS.fetch_add(1, Ordering::SeqCst);
+    Err("manifest file verification failed: file digest mismatch".to_owned())
+}
+
+/// The payload root this process's fallback reads: a release that ships some domains.
+static SHIPPED_PAYLOAD: OnceLock<PathBuf> = OnceLock::new();
+
+fn shipped_payload_root() -> Result<PathBuf, String> {
+    SHIPPED_PAYLOAD
+        .get()
+        .cloned()
+        .ok_or_else(|| "this process pins no shipped payload".to_owned())
+}
+
+#[test]
+fn a_read_only_backlog_query_in_a_project_with_its_own_domain_registry_answers_without_verifying_the_release_payload() {
+    const CHILD: &str = "FGOS_TEST_BACKLOG_QUERY_OWN_REGISTRY";
+    if in_child_process(
+        "a_read_only_backlog_query_in_a_project_with_its_own_domain_registry_answers_without_verifying_the_release_payload",
+        CHILD,
+    ) {
+        return;
+    }
+
+    let scene = Scene::with_store("query-own-registry");
+    // The project carries its own registry for the asked domain, so no shipped domain is ever needed.
+    write_domain_registry(&scene.project, "coding", &["task"]);
+    let caller = portfolio::AddCaller {
+        persona: "lead".into(),
+        handle: "sam".into(),
+        writer: "m1/sam".into(),
+        machine: "m1".into(),
+        is_agent: false,
+    };
+    let query = portfolio::DoorCall {
+        sub: "query".into(),
+        positional: vec!["ready".into()],
+        ..Default::default()
+    };
+
+    let answer =
+        backlog_host::run_call(&scene.project, unverified_payload_root, &query, &caller).unwrap();
+    assert_eq!(answer["ready"], serde_json::json!([]), "{answer}");
+    assert_eq!(
+        PAYLOAD_RESOLUTIONS.load(Ordering::SeqCst),
+        0,
+        "a read verb of a project with its own registry resolves no release payload: {answer}"
+    );
+}
+
+#[test]
+fn a_project_without_its_own_registry_still_reads_the_shipped_one() {
+    const CHILD: &str = "FGOS_TEST_BACKLOG_SHIPPED_REGISTRY";
+    if in_child_process(
+        "a_project_without_its_own_registry_still_reads_the_shipped_one",
+        CHILD,
+    ) {
+        return;
+    }
+
+    let scene = Scene::with_store("shipped-registry");
+    // The release ships the coding domain; the clone has no `domains/` of its own to answer with.
+    let release = scene.base.join("release");
+    write_domain_registry(&release, "coding", &["task"]);
+    SHIPPED_PAYLOAD.set(release).unwrap();
+    let caller = portfolio::AddCaller {
+        persona: "lead".into(),
+        handle: "sam".into(),
+        writer: "m1/sam".into(),
+        machine: "m1".into(),
+        is_agent: false,
+    };
+    let new_row = portfolio::NewBacklogRow {
+        id: "p-cccccccccc".into(),
+        title: "A row".into(),
+        priority: "P2".into(),
+        area: "supervision".into(),
+        path: "plans/backlog/p-cccccccccc-a-row.md".into(),
+        prose: "# Why\n\nbecause\n\n# Done when\n\ndone\n\n# Notes\n\nnone\n".into(),
+    };
+
+    // The add names `coding`/`task`, which only the shipped registry classifies here: the door answers the row.
+    backlog_host::record_row(&scene.project, shipped_payload_root, &new_row, &caller)
+        .expect("the shipped registry classifies the row");
+    let recorded = backlog_host::StoreItemLog::open(&scene.project, "reader")
+        .unwrap()
+        .read_since(0)
+        .unwrap();
+    assert_eq!(recorded.len(), 1, "the classified row is recorded");
 }
