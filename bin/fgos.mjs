@@ -3321,6 +3321,8 @@ async function runVerb(verb, flags, positional, dir, rawArgv = process.argv.slic
           role,
           id: positional[1],
           wait,
+        }, {
+          onStatus: (line) => process.stderr.write(`fgos: ${line}\n`),
         });
       } catch (err) {
         throw new StoreError(HEAD_ARGUMENT_CODES.has(err?.code) ? 'validation' : 'precondition', `${err?.code ?? 'internal'}: ${String(err?.message ?? err).slice(0, 500)}`);

@@ -29,6 +29,7 @@ import { assignmentDir, readStoredUnitSummary, unitRunFacts } from '../native/ex
 import { installOnce, nativeDoor, replaceDurably } from '../native/door.mjs';
 import { MAX_TEXT, NO_ROTATION_REASON, ROTATION_ID_PATTERN, fail, incident, readJson, recordStopTrace, rotationHolds, writeJson } from '../session-rotation/rotate.mjs';
 import { redactText } from '../session-rotation/handoff-store.mjs';
+import { formatLockDurationMs } from '../holder-lock/format-lock-duration.mjs';
 
 export const HEAD_SUPERVISOR_WIDEN_VERB = 'supervisor widen';
 
@@ -124,8 +125,11 @@ const SELF_PATH = fileURLToPath(import.meta.url);
 const HOST_VERB_TIMEOUT_MS = 55_000;
 /** A reply frame holds 65536 bytes with its own envelope; a host answer over this is refused rather than lost. */
 const HOST_ANSWER_MAX_BYTES = 60_000;
-const RESULT_WAIT_MAX_S = 50;
+const RESULT_WAIT_MAX_S = 110;
+/** Under the 60 s route child bound: the socket route's own wait cap. */
+const ROUTE_RESULT_WAIT_MAX_S = 50;
 const RESULT_POLL_MS = 200;
+const RESULT_STATUS_INTERVAL_MS = 10_000;
 const RESULT_MAX_CHARS = 20_000;
 const LIST_MAX = 50;
 const RUNNER_TIMEOUT_MS = 2 * 60 * 60 * 1000;
@@ -537,12 +541,86 @@ async function runVerb({ args, envelope, projectRoot, id, ports }) {
   return startTicket({ id, verb: HEAD_RUN_VERB, argv, envelope, projectRoot, ports });
 }
 
+const UNIT_RUN_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
+
 const unitRunIdOf = (json, depth = 0) => {
   if (json === null || typeof json !== 'object' || depth > 6) return null;
-  let found = typeof json.unitRunId === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(json.unitRunId) ? json.unitRunId : null;
+  let found = typeof json.unitRunId === 'string' && UNIT_RUN_ID_PATTERN.test(json.unitRunId) ? json.unitRunId : null;
   for (const value of Object.values(json)) found = unitRunIdOf(value, depth + 1) ?? found;
   return found;
 };
+
+const nonEmptyString = (v) => (typeof v === 'string' && v.trim() !== '' ? v.trim() : null);
+const errorTextOf = (err) => nonEmptyString(typeof err === 'string' ? err : err?.message);
+
+function runOutcomeReason(data) {
+  const direct = nonEmptyString(data.infrastructureReason) ?? nonEmptyString(data.reason);
+  if (direct) return direct;
+  if (Array.isArray(data.results)) {
+    for (const r of data.results) {
+      if (r?.commit?.status === 'failed') {
+        const commitReason = nonEmptyString(r.commit.reason);
+        if (commitReason) return commitReason.startsWith('commit-failed:') ? commitReason : `commit-failed:${commitReason}`;
+      }
+      if (r?.seat === 'verify') {
+        const vr = nonEmptyString(r.infrastructureReason);
+        if (vr) return vr.startsWith('verify-') ? vr : `verify-${vr}`;
+      }
+      const outcomeReason = nonEmptyString(r?.runResult?.classification?.outcome?.reason)
+        ?? nonEmptyString(r?.runResult?.classification?.failure?.code)
+        ?? nonEmptyString(r?.refused?.reason);
+      if (outcomeReason) return outcomeReason;
+    }
+  }
+  if (data.started?.value === false) {
+    const startedReason = nonEmptyString(data.started.reason);
+    if (startedReason) return startedReason;
+  }
+  return null;
+}
+
+function runOutcomeMessage(data) {
+  const direct = nonEmptyString(data.message)
+    ?? errorTextOf(data.error)
+    ?? nonEmptyString(data.infrastructureDetail);
+  if (direct) return direct;
+  if (Array.isArray(data.results)) {
+    for (const r of data.results) {
+      const msg = errorTextOf(r?.commit?.error)
+        ?? nonEmptyString(r?.commit?.stderr)
+        ?? errorTextOf(r?.error)
+        ?? nonEmptyString(r?.refused?.detail)
+        ?? nonEmptyString(r?.refused?.message)
+        ?? nonEmptyString(r?.runResult?.classification?.failure?.message)
+        ?? nonEmptyString(r?.runResult?.classification?.outcome?.detail)
+        ?? nonEmptyString(r?.runResult?.agentClaim?.blocker)
+        ?? errorTextOf(r?.runResult?.agentClaim?.error)
+        ?? nonEmptyString(r?.runResult?.agentClaim?.summary);
+      if (msg) return msg;
+    }
+  }
+  if (Array.isArray(data.findings) && data.findings.length > 0) {
+    const first = data.findings[0];
+    return nonEmptyString(typeof first === 'string' ? first : first?.summary ?? first?.message ?? first?.detail ?? first?.title)
+      ?? `${data.findings.length} finding(s)`;
+  }
+  return null;
+}
+
+/**
+ * Extracts failure code and message when a failed run exits non-zero printing an outcome JSON document
+ * (wrapped in `{ data }` or bare). A refusal JSON line keeps `refusalOf`'s own handling.
+ */
+function runOutcomeFailure(line) {
+  if (!line || typeof line !== 'object' || line.result === 'error' || line.code || line.error?.code) return null;
+  const data = typeof line.outcome === 'string'
+    ? line
+    : (line.data && typeof line.data === 'object' && !Array.isArray(line.data) && typeof line.data.outcome === 'string' ? line.data : null);
+  if (!data || data.outcome === '') return null;
+  const reason = runOutcomeReason(data);
+  const code = reason ? `${data.outcome}:${reason}` : data.outcome;
+  return { code, message: runOutcomeMessage(data) };
+}
 
 /**
  * The detached runner of one ticket (`head-request.mjs --ticket <file>`): records its own process identity, runs the host
@@ -556,15 +634,23 @@ export function runTicket(file, ports = {}) {
   delete env.FGOS_DISPATCH_DEPTH;
   // Names the ticket to the host verb (`<head folder>/<id>`, HEAD_TICKET_ENV in head_request_names.rs), so a refused land is recorded against it.
   env.FGOS_HEAD_TICKET = `${path.basename(path.dirname(file))}/${ticket.id}`;
+  env.FGOS_HEAD_TICKET_PROGRESS = path.join(path.dirname(file), `${ticket.id}.progress`);
   const run = (ports.exec ?? spawnSync)(ticket.hostBin, ticket.argv, { cwd: ticket.cwd, env, encoding: 'utf8', timeout: RUNNER_TIMEOUT_MS, maxBuffer: MAX_REQUEST_BYTES });
   const line = lastJsonLine(run.stdout);
   const ok = run.status === 0;
   const done = { ...ticket, runner: (ports.selfRecord ?? selfRecord)(), state: ok ? 'done' : 'failed', exit: run.status, endedAt: new Date().toISOString() };
   if (!ok) {
+    const outcomeFailure = runOutcomeFailure(line);
     const refusal = refusalOf(run, line);
-    done.code = refusal.code ?? `exit-${run.status ?? 'signal'}`;
-    const message = refusal.message ?? run.error?.message;
-    if (message) done.message = message.slice(0, FAILURE_MESSAGE_MAX_CHARS);
+    if (outcomeFailure) {
+      done.code = outcomeFailure.code;
+      const message = outcomeFailure.message ?? refusal.message ?? run.error?.message ?? outcomeFailure.code;
+      done.message = message.slice(0, FAILURE_MESSAGE_MAX_CHARS);
+    } else {
+      done.code = refusal.code ?? `exit-${run.status ?? 'signal'}`;
+      const message = refusal.message ?? run.error?.message;
+      if (message) done.message = message.slice(0, FAILURE_MESSAGE_MAX_CHARS);
+    }
     const tail = String(run.stderr ?? '').trim().split('\n').slice(-STDERR_TAIL_LINES).join('\n').slice(-FAILURE_MESSAGE_MAX_CHARS);
     if (tail) done.stderrTail = tail;
   }
@@ -595,8 +681,72 @@ function assignmentOf(projectRoot, unitRunId) {
   return view;
 }
 
+const readProgressFile = (file) => {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
+    return parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * Counts other `*.progress` files under the same `head-tickets/<head>` directory whose `phase` is `slot-wait`
+ * and whose `since` is strictly earlier than `ownProgress.since`. Unreadable files are ignored.
+ */
+function slotWaitAheadCount(ownProgressFile, ownProgress) {
+  const ownSince = typeof ownProgress?.since === 'string' ? Date.parse(ownProgress.since) : NaN;
+  if (!Number.isFinite(ownSince)) return 0;
+  const ownResolved = path.resolve(ownProgressFile);
+  const ticketsRoot = path.dirname(path.dirname(ownProgressFile));
+  let dirs;
+  try { dirs = fs.readdirSync(ticketsRoot, { withFileTypes: true }); } catch { return 0; }
+  let count = 0;
+  for (const entry of dirs) {
+    if (!entry.isDirectory()) continue;
+    const roleDir = path.join(ticketsRoot, entry.name);
+    let files;
+    try { files = fs.readdirSync(roleDir); } catch { continue; }
+    for (const name of files) {
+      if (!name.endsWith('.progress')) continue;
+      const candidate = path.join(roleDir, name);
+      if (path.resolve(candidate) === ownResolved) continue;
+      const other = readProgressFile(candidate);
+      if (other?.phase !== 'slot-wait') continue;
+      const otherSince = typeof other.since === 'string' ? Date.parse(other.since) : NaN;
+      if (Number.isFinite(otherSince) && otherSince < ownSince) count += 1;
+    }
+  }
+  return count;
+}
+
+function ticketElapsedText(ticket, now) {
+  const startMs = typeof ticket.startedAt === 'string' ? Date.parse(ticket.startedAt) : NaN;
+  if (!Number.isFinite(startMs)) return 'unknown';
+  const endMs = ticket.endedAt ? Date.parse(ticket.endedAt) : now();
+  if (!Number.isFinite(endMs)) return 'unknown';
+  return formatLockDurationMs(Math.max(0, endMs - startMs));
+}
+
+function ticketStatusLine(ticket, progress, elapsed) {
+  const base = `ticket ${ticket.id} ${ticket.state} ${elapsed}`;
+  if (ticket.state !== 'running' || typeof progress?.phase !== 'string' || progress.phase === '') return base;
+  const phase = progress.phase.replace(/[\r\n]+/g, ' ');
+  let detail = `: ${ticket.verb} ${phase}`;
+  if (typeof progress.gate === 'string' && progress.gate !== '') {
+    detail += ` ${JSON.stringify(progress.gate)}`;
+  }
+  if (typeof progress.attempt === 'number' && Number.isFinite(progress.attempt)) {
+    detail += ` (attempt ${progress.attempt})`;
+  }
+  if (progress.phase === 'slot-wait' && typeof progress.ahead === 'number') {
+    detail += `, ${progress.ahead} ahead`;
+  }
+  return `${base}${detail}`;
+}
+
 /** What `request result` shows of a ticket as stored: the Rust door settles a dead runner's ticket `failed`/`runner-gone` before it forwards the read. */
-function viewOf(ticket, projectRoot, { withResult }) {
+function viewOf(ticket, projectRoot, { withResult, ticketDir, now = () => Date.now() }) {
   const { state, code } = ticket;
   const view = { id: ticket.id, verb: ticket.verb, state, startedAt: ticket.startedAt };
   if (ticket.endedAt) view.endedAt = ticket.endedAt;
@@ -605,42 +755,66 @@ function viewOf(ticket, projectRoot, { withResult }) {
   if (ticket.message) view.message = ticket.message;
   if (ticket.stderrTail) view.stderrTail = ticket.stderrTail;
   if (ticket.argv) view.argv = ticket.argv;
-  if (ticket.unitRunId) {
-    view.unitRunId = ticket.unitRunId;
-    view.assignment = assignmentOf(projectRoot, ticket.unitRunId);
+  let progress = null;
+  if (state === 'running' && ticketDir) {
+    const progressFile = path.join(ticketDir, `${ticket.id}.progress`);
+    const raw = readProgressFile(progressFile);
+    if (raw) {
+      progress = raw.phase === 'slot-wait'
+        ? { ...raw, ahead: slotWaitAheadCount(progressFile, raw) }
+        : raw;
+      view.progress = progress;
+    }
+  }
+  const unitRunId = ticket.unitRunId
+    ?? (state === 'running' && ticket.verb === HEAD_RUN_VERB && typeof progress?.unitRunId === 'string' && UNIT_RUN_ID_PATTERN.test(progress.unitRunId)
+      ? progress.unitRunId
+      : undefined);
+  if (unitRunId) {
+    view.unitRunId = unitRunId;
+    view.assignment = assignmentOf(projectRoot, unitRunId);
   }
   if (withResult && ticket.result !== undefined) view.result = ticket.result;
+  view.status = ticketStatusLine(ticket, progress, ticketElapsedText(ticket, now));
   return view;
 }
 
 /** The tickets of `role` under `projectRoot`: one ticket by `id` (waiting up to `wait` seconds while it runs), or the recent list. */
 export async function requestResult({ projectRoot, role, id, wait }, ports = {}) {
-  return readTickets({ args: { ...(id !== undefined ? { id } : {}), ...(wait !== undefined ? { wait } : {}) }, envelope: { session: { role } }, projectRoot, ports });
+  return readTickets({ args: { ...(id !== undefined ? { id } : {}), ...(wait !== undefined ? { wait } : {}) }, envelope: { session: { role } }, projectRoot, ports, maxWaitS: RESULT_WAIT_MAX_S });
 }
 
-async function readTickets({ args, envelope, projectRoot, ports }) {
+async function readTickets({ args, envelope, projectRoot, ports, maxWaitS = RESULT_WAIT_MAX_S }) {
   exactKeys(args, ['id', 'wait']);
   if (args.wait !== undefined && !(typeof args.wait === 'number' && Number.isFinite(args.wait) && args.wait >= 0)) throw badArgs('wait must be a number of seconds');
   if (args.id !== undefined && typeof args.id !== 'string') throw badArgs('id must be a string');
   const dir = ticketDirOf(projectRoot, envelope.session.role);
+  const now = ports.now ?? (() => Date.now());
   if (args.id === undefined) {
     let names = [];
     try { names = fs.readdirSync(dir).filter((n) => n.endsWith('.json')); } catch (err) { if (err.code !== 'ENOENT') throw err; }
     const tickets = names.map((n) => readTicketFile(path.join(dir, n))).filter(Boolean)
       .sort((a, b) => String(b.startedAt).localeCompare(String(a.startedAt))).slice(0, LIST_MAX)
-      .map((t) => viewOf(t, projectRoot, { withResult: false }));
+      .map((t) => viewOf(t, projectRoot, { withResult: false, ticketDir: dir, now }));
     return { tickets };
   }
   const file = path.join(dir, `${args.id}.json`);
   const unknown = () => Object.assign(new Error(`this role has no ticket ${JSON.stringify(args.id)}`), { code: 'ticket-unknown' });
   if (!ID_PATTERN.test(args.id)) throw unknown();
   const sleep = ports.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
-  const until = Date.now() + Math.min(args.wait ?? 0, RESULT_WAIT_MAX_S) * 1000;
+  const startAt = now();
+  const until = startAt + Math.min(args.wait ?? 0, maxWaitS) * 1000;
+  let nextStatusAt = startAt + RESULT_STATUS_INTERVAL_MS;
   for (;;) {
     const ticket = readTicketFile(file);
     if (!ticket) throw unknown();
-    const view = viewOf(ticket, projectRoot, { withResult: true });
-    if (view.state !== 'running' || Date.now() >= until) return view;
+    const currentAt = now();
+    const view = viewOf(ticket, projectRoot, { withResult: true, ticketDir: dir, now: () => currentAt });
+    if (view.state !== 'running' || currentAt >= until) return view;
+    if (ports.onStatus && currentAt >= nextStatusAt) {
+      ports.onStatus(view.status);
+      while (nextStatusAt <= currentAt) nextStatusAt += RESULT_STATUS_INTERVAL_MS;
+    }
     await sleep(RESULT_POLL_MS);
   }
 }
@@ -796,7 +970,7 @@ export async function runHeadRequest({ runDir, request, requestHostBin }, ports 
         data = await runVerb({ args, envelope, projectRoot, id: request.id, ports });
         break;
       case HEAD_REQUEST_RESULT_VERB:
-        data = await readTickets({ args, envelope, projectRoot, ports });
+        data = await readTickets({ args, envelope, projectRoot, ports, maxWaitS: ROUTE_RESULT_WAIT_MAX_S });
         break;
       case HEAD_WORKTREE_CREATE_VERB:
         data = worktreeCreate({ args, envelope, projectRoot, ports });

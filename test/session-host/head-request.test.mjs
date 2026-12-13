@@ -14,7 +14,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { HeadRequestError, MAX_FRAME_BYTES, MAX_REQUEST_BYTES, requestHead, requestHeadCanI, requestHeadFgos, requestHeadStart, requestHeadWrite } from '../../src/session-host/head-request-client.mjs';
-import { HEAD_SUPERVISOR_WIDEN_VERB, rotateHead, runHeadRequest, runStopSelf, runTicket, startHead } from '../../src/session-host/head-request.mjs';
+import { HEAD_SUPERVISOR_WIDEN_VERB, requestResult, rotateHead, runHeadRequest, runStopSelf, runTicket, startHead } from '../../src/session-host/head-request.mjs';
 import { discussionBranchOf, discussionWorktreeOf } from '../../src/session-host/head-plan.mjs';
 import { parseArgs } from '../../src/cli/parse-args.mjs';
 import { lineageDirOf, writeHeadPlacement } from '../../src/session-host/head-start.mjs';
@@ -375,6 +375,7 @@ test('a land answers a ticket at once, the runner finishes it and request result
   let hostEnv;
   runTicket(ticketFile('t1'), { selfRecord: () => ({ pid: 1, startTime: 1 }), exec: (_bin, _argv, opts) => { hostEnv = opts.env; return { status: 0, stdout: 'noise\n{"result":"done","data":{"mainSha":"abc"}}\n' }; } });
   assert.equal(hostEnv.FGOS_HEAD_TICKET, `${path.basename(path.dirname(ticketFile('t1')))}/t1`, 'the host verb is told its ticket and the head that asked');
+  assert.equal(hostEnv.FGOS_HEAD_TICKET_PROGRESS, path.join(path.dirname(ticketFile('t1')), 't1.progress'), 'the host verb receives the progress sidecar path beside the ticket');
   const done = (await ask('request result', { id: 't1' }, 'r2')).line.data;
   assert.deepEqual([done.state, done.exit, done.result.data.mainSha], ['done', 0, 'abc']);
   runTicket(ticketFile('t1'), { exec: () => assert.fail('a finished ticket is never run twice') });
@@ -482,6 +483,36 @@ test('a failed host run leaves its argv and the host refusal code and message in
   assert.deepEqual([failed.state, failed.exit, failed.code, failed.message], ['failed', 4, 'writes-need-worktree', '--writes needs a linked worktree']);
   assert.deepEqual(failed.argv, ['run', 'do it', '--writes', 'src/a/b.mjs', '--worktree', '../wt', '--plan', 'plans/p', '--json']);
   assert.equal(JSON.parse(fs.readFileSync(ticketFile('t1'), 'utf8')).code, 'writes-need-worktree');
+
+  await ask('run', { prompt: 'commit fails' }, 't2');
+  runTicket(ticketFile('t2'), {
+    selfRecord: SELF,
+    exec: () => ({
+      status: 11,
+      stdout: `${JSON.stringify({
+        contract: 'fgos.v1',
+        data: {
+          unitRunId: 'unit-run-11-hook',
+          outcome: 'execution-failure',
+          results: [{ outcome: 'execution-failure', commit: { status: 'failed', reason: 'hook-refused', error: 'pre-commit refused: plan check failed' } }],
+        },
+      })}\n`,
+      stderr: '',
+    }),
+  });
+  const hookFailed = (await ask('request result', { id: 't2' }, 'r2')).line.data;
+  assert.deepEqual([hookFailed.state, hookFailed.exit, hookFailed.code, hookFailed.unitRunId], ['failed', 11, 'execution-failure:commit-failed:hook-refused', 'unit-run-11-hook']);
+  assert.equal(hookFailed.message, 'pre-commit refused: plan check failed');
+
+  await ask('run', { prompt: 'blocked run' }, 't3');
+  runTicket(ticketFile('t3'), { selfRecord: SELF, exec: () => ({ status: 13, stdout: '{"outcome":"blocked","reason":"missing-credential","error":"no token"}\n', stderr: '' }) });
+  const blocked = (await ask('request result', { id: 't3' }, 'r3')).line.data;
+  assert.deepEqual([blocked.exit, blocked.code, blocked.message], [13, 'blocked:missing-credential', 'no token']);
+
+  await ask('run', { prompt: 'findings run' }, 't4');
+  runTicket(ticketFile('t4'), { selfRecord: SELF, exec: () => ({ status: 14, stdout: '{"outcome":"findings","findings":[{"summary":"missing test"}]}\n', stderr: '' }) });
+  const findings = (await ask('request result', { id: 't4' }, 'r4')).line.data;
+  assert.deepEqual([findings.exit, findings.code, findings.message], [14, 'findings', 'missing test']);
 });
 
 test('a host refusal printed only on stderr as `fgos: <message> [<code>]` is parsed into the ticket code and message', async (t) => {
@@ -557,6 +588,101 @@ test('request result of a run ticket reads the settled outcome from its assignme
   fs.writeFileSync(path.join(unitDir, 'unit-summary.json'), JSON.stringify({ outcome: 'pass', settledAt: '2026-11-19T01:00:00Z' }));
   const view = (await ask('request result', { id: 't1' }, 'r1')).line.data;
   assert.deepEqual(view.assignment, { dir: '.fgos/assignments/unit-run-5-abc', present: true, settled: true, outcome: 'pass', settledAt: '2026-11-19T01:00:00Z' });
+});
+
+test('request result waits up to 110 seconds unconfined, 50 through the route, and reports a status line each 10 seconds', async (t) => {
+  const { ask, ticketFile, project } = headCase(t);
+  await ask('land', { branch: 'task/p-1' }, 't1');
+  const ticket = JSON.parse(fs.readFileSync(ticketFile('t1'), 'utf8'));
+  const startMs = Date.parse(ticket.startedAt);
+
+  let unconfinedClock = startMs;
+  const statuses = [];
+  const unconfined = await requestResult(
+    { projectRoot: project, role: 'head:lead-proj-p', id: 't1', wait: 200 },
+    {
+      now: () => unconfinedClock,
+      sleep: async (ms) => { unconfinedClock += ms; },
+      onStatus: (line) => { statuses.push({ atS: (unconfinedClock - startMs) / 1000, line }); },
+    },
+  );
+  assert.equal(unconfined.state, 'running');
+  assert.equal(unconfinedClock - startMs, 110_000, 'unconfined wait caps at 110 s');
+  assert.deepEqual(statuses.map((s) => s.atS), [10, 20, 30, 40, 50, 60, 70, 80, 90, 100]);
+  assert.equal(statuses[0].line, 'ticket t1 running 10s');
+  assert.equal(statuses[9].line, 'ticket t1 running 1m40s');
+
+  let routeClock = startMs;
+  const routed = (await ask('request result', { id: 't1', wait: 200 }, 'r1', {
+    now: () => routeClock,
+    sleep: async (ms) => { routeClock += ms; },
+  })).line.data;
+  assert.equal(routed.state, 'running');
+  assert.equal(routeClock - startMs, 50_000, 'route wait caps at 50 s under the 60 s route bound');
+});
+
+test('a running ticket shows its progress, the slot queue ahead of it and the unit run id from its progress file', async (t) => {
+  const { ask, ticketFile, project } = headCase(t);
+  await ask('land', { branch: 'task/p-1' }, 'l1');
+  const l1File = ticketFile('l1');
+  const l1Dir = path.dirname(l1File);
+  const l1 = JSON.parse(fs.readFileSync(l1File, 'utf8'));
+  const startedMs = Date.parse(l1.startedAt);
+  const progressFile = path.join(l1Dir, 'l1.progress');
+
+  fs.writeFileSync(progressFile, JSON.stringify({
+    at: '2026-12-13T00:03:12.000Z',
+    since: '2026-12-13T00:02:00.000Z',
+    phase: 'gate',
+    gate: 'cargo test',
+    attempt: 2,
+  }));
+  const gateView = (await ask('request result', { id: 'l1' }, 'g1', { now: () => startedMs + 192_000 })).line.data;
+  assert.equal(gateView.progress.phase, 'gate');
+  assert.equal(gateView.progress.gate, 'cargo test');
+  assert.equal(gateView.progress.attempt, 2);
+  assert.equal(gateView.progress.ahead, undefined);
+  assert.equal(gateView.status, 'ticket l1 running 3m12s: land gate "cargo test" (attempt 2)');
+
+  const otherHeadDir = path.join(path.dirname(l1Dir), 'lead-other');
+  fs.mkdirSync(otherHeadDir, { recursive: true });
+  fs.writeFileSync(path.join(otherHeadDir, 'o1.progress'), JSON.stringify({ phase: 'slot-wait', since: '2026-12-13T00:01:00.000Z' }));
+  fs.writeFileSync(path.join(l1Dir, 'l0.progress'), JSON.stringify({ phase: 'slot-wait', since: '2026-12-13T00:01:30.000Z' }));
+  fs.writeFileSync(path.join(otherHeadDir, 'later.progress'), JSON.stringify({ phase: 'slot-wait', since: '2026-12-13T00:03:00.000Z' }));
+  fs.writeFileSync(path.join(otherHeadDir, 'gating.progress'), JSON.stringify({ phase: 'gate', since: '2026-12-13T00:00:30.000Z' }));
+  fs.writeFileSync(path.join(otherHeadDir, 'corrupt.progress'), '{not-json');
+  fs.writeFileSync(progressFile, JSON.stringify({
+    at: '2026-12-13T00:02:10.000Z',
+    since: '2026-12-13T00:02:00.000Z',
+    phase: 'slot-wait',
+    attempt: 1,
+  }));
+  const slotView = (await ask('request result', { id: 'l1' }, 'g2', { now: () => startedMs + 45_000 })).line.data;
+  assert.equal(slotView.progress.phase, 'slot-wait');
+  assert.equal(slotView.progress.ahead, 2);
+  assert.equal(slotView.status, 'ticket l1 running 45s: land slot-wait (attempt 1), 2 ahead');
+
+  // List form ignores *.progress as ticket files.
+  const listed = (await ask('request result', {}, 'list1')).line.data.tickets;
+  assert.deepEqual(listed.map((x) => x.id), ['l1']);
+
+  // An unreadable progress file is ignored cleanly.
+  fs.writeFileSync(progressFile, '{broken');
+  const unreadableView = (await ask('request result', { id: 'l1' }, 'g3', { now: () => startedMs + 12_000 })).line.data;
+  assert.equal(unreadableView.progress, undefined);
+  assert.equal(unreadableView.status, 'ticket l1 running 12s');
+
+  // A running run ticket reads unitRunId and assignment from its progress file.
+  await ask('run', { prompt: 'work' }, 'r1');
+  fs.writeFileSync(path.join(l1Dir, 'r1.progress'), JSON.stringify({
+    at: '2026-12-13T00:00:05.000Z',
+    since: '2026-12-13T00:00:05.000Z',
+    unitRunId: 'unit-run-live-9',
+  }));
+  const runView = (await ask('request result', { id: 'r1' }, 'g4')).line.data;
+  assert.equal(runView.unitRunId, 'unit-run-live-9');
+  assert.deepEqual(runView.assignment, { dir: '.fgos/assignments/unit-run-live-9', present: false, settled: false });
+  assert.ok(fs.existsSync(path.join(fgosDirFromRoot(project), 'runtime', 'head-tickets', 'lead-proj-p', 'r1.progress')));
 });
 
 test('a run ticket starts fgos run without the dispatch depth marker, with the prompt as its own argument', async (t) => {
