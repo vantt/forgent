@@ -11,6 +11,8 @@ import { parseEtime, parsePs, treeOf, findOverdue, reapRunDirs } from '../../scr
 import { ensureReleaseArtifacts, withRunRoot, discoverTestFiles, buildTestArgv, TEST_DEP_RECORDER_PATH, GIT_CONFIG_GUARD_PATH, GIT_SPAWN_SPY_PATH, FGOS_WRITE_WITNESS_PATH, snapshotGitIdentity, diffGitIdentity, buildTestEnv, runTests as runTestsRaw, runChosenTests as runChosenTestsRaw, runSelectedTests as runSelectedTestsRaw, KEEP_TMP_ENV, REPO_ROOT, DEFAULT_TEST_ROOT, diffFgosWrites, SENSITIVE_FGOS_FILES, leftoverTempPrefixes, describeLeftoverTemps, strayFgosAbove, RUN_OWNER_MARKER, sweepDeadRunTemps, runOwnerRecord, RUNNER_OWN_FILES, declaredTestCases, vanishedCases, cappedRunCommand, configuredMemoryPercent } from '../../scripts/run-tests.mjs';
 import { observe, selfRecord } from '../../src/native/process-identity.mjs';
 import { asWitnessedSpawn } from '../../scripts/lib/fgos-write-witness.mjs';
+import { HEAVY_CRATES, HEAVY_NODE_FILES, QUEUE_HELD_ENV } from '../../scripts/lib/full-suite-queue.mjs';
+import { run as runAffected } from '../../scripts/test-affected.mjs';
 import { writeRawProjectConfig } from '../helpers/config-fixture.mjs';
 
 // A fake `spawn` stands for a test process that loaded the `.fgos` write witness (its argv preloads it):
@@ -301,6 +303,80 @@ test('a chosen run builds the release artifacts only when it names a release-tre
   assert.equal(run(['via-helper.test.mjs']), 1, 'a test reaching it through helper modules is release-tree');
   assert.equal(run(['string-only.test.mjs']), 0, 'the word in a string or comment is not a read');
   assert.equal(run(['cycle.test.mjs']), 0, 'an import cycle terminates and reads nothing');
+});
+
+test('a heavy chosen run waits on the full-suite lock and a light one does not', () => {
+  const root = tmpFixtureRoot();
+  const heavy = Array.from({ length: HEAVY_NODE_FILES }, (_, i) => path.relative(root, write(root, `chosen/heavy-${i}.test.mjs`)));
+  const light = path.relative(root, write(root, 'light.test.mjs'));
+  const env = { PATH: process.env.PATH, FGOS_HOST_BIN: process.env.FGOS_HOST_BIN, FGOS_ACTIVE_MANIFEST_PATH: process.env.FGOS_ACTIVE_MANIFEST_PATH };
+  const order = [];
+  let childEnv = null;
+  const queue = () => { order.push('queue'); return () => order.push('release'); };
+  const run = (files) => {
+    order.length = 0;
+    const result = runChosenTests(files, {
+      cwd: root,
+      env,
+      queue,
+      // Staging is a cargo build, so a run that never queues must never stage either.
+      stage: () => order.push('stage'),
+      spawn: (_exec, _argv, opts) => { order.push('run'); childEnv = opts.env; return { status: 0 }; },
+    });
+    return result.status;
+  };
+  assert.equal(run(heavy), 0);
+  assert.deepEqual(order, ['stage', 'queue', 'run', 'release'], 'the lock driver is staged, then the queue is taken, and the run happens inside it');
+  assert.equal(childEnv[QUEUE_HELD_ENV], '1', 'the child never waits on the queue its own parent holds');
+
+  assert.equal(run([light]), 0);
+  assert.deepEqual(order, ['run'], 'a light chosen run takes no queue and stages nothing');
+  assert.equal(QUEUE_HELD_ENV in childEnv, false, 'nothing claims a hold a light run never took');
+});
+
+test('a test-affected heavy run stages the lock driver, holds the queue across node and cargo, and its node child does not queue again', () => {
+  const runtime = tmpFixtureRoot();
+  const files = Array.from({ length: HEAVY_NODE_FILES }, (_, i) => `test/fixture-${i}.test.mjs`);
+  const light = files.slice(0, 5);
+  const crates = Array.from({ length: HEAVY_CRATES }, (_, i) => `crate-${i}`);
+  const planned = (overrides) => ({
+    base: 'main', full: false, allTests: files, paths: ['scripts/x.mjs'], refreshedEntries: 0,
+    selected: files, reasons: Object.fromEntries(files.map((file) => [file, 'reads scripts/x.mjs'])), unmapped: [], untouched: [],
+    run: files, deferred: [], crates: { artifacts: crates, tests: crates }, rustWhy: `${crates.length} crate(s) rebuilt, ${crates.length} with tests to run`,
+    ...overrides,
+  });
+  const order = [];
+  const nodeRuns = [];
+  const drive = (plan) => {
+    order.length = 0;
+    nodeRuns.length = 0;
+    return runAffected(
+      { base: 'main', only: null, deferOver: null, record: false, rest: [] },
+      {
+        planRun: () => plan,
+        stage: () => { order.push('stage'); },
+        queue: () => { order.push('queue'); return () => order.push('release'); },
+        spawnNode: (_exec, argv, opts) => { order.push('node'); nodeRuns.push({ argv, env: opts.env }); return { status: 0 }; },
+        spawnCargo: () => { order.push('cargo'); return { status: 0 }; },
+        runtime,
+        env: {},
+      },
+    );
+  };
+
+  assert.equal(drive(planned()), 0);
+  assert.deepEqual(order, ['stage', 'queue', 'node', 'cargo', 'release'], 'the lock driver is staged, one hold covers both children, and it is given back once at the end');
+  assert.equal(nodeRuns[0].argv.filter((arg) => arg.endsWith('.test.mjs')).length, HEAVY_NODE_FILES, 'the node child runs the planned files, not the whole suite');
+  assert.equal(nodeRuns[0].env[QUEUE_HELD_ENV], '1', 'the node child never queues behind the parent that already holds it');
+
+  assert.equal(drive(planned({ run: light, selected: light, allTests: light, crates: null })), 0);
+  assert.deepEqual(order, ['stage', 'queue', 'node', 'cargo', 'release'], 'a few files beside `cargo test --workspace` is the whole workspace on the Rust side, so the job is heavy');
+  assert.equal(nodeRuns[0].env[QUEUE_HELD_ENV], '1', 'the node child of a queued run never waits on its parent');
+
+  const twoCrates = { artifacts: crates.slice(0, 2), tests: crates.slice(0, 2) };
+  assert.equal(drive(planned({ run: light, selected: light, allTests: light, crates: twoCrates })), 0);
+  assert.deepEqual(order, ['node', 'cargo'], 'five files and two crates fit beside another run: no queue step and nothing staged');
+  assert.equal(QUEUE_HELD_ENV in nodeRuns[0].env, false, 'nothing claims a hold a light run never took');
 });
 
 test('runTests forwards extra runner args without letting them replace the full file list (R5)', () => {

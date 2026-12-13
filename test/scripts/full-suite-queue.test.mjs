@@ -13,6 +13,9 @@ import { resolveActiveHostBin } from '../../src/native/host-bin-path.mjs';
 import { probe } from '../../src/holder-lock/index.mjs';
 import {
   acquireFullSuiteQueue,
+  HEAVY_CRATES,
+  HEAVY_NODE_FILES,
+  isHeavyRun,
   POLL_MS,
   QUEUE_HELD_ENV,
   QUEUE_SWITCH_ENV,
@@ -94,6 +97,17 @@ function firstLine(text) {
   const line = text.split('\n').find((l) => l.trim() !== '');
   return line ? JSON.parse(line) : null;
 }
+
+test('isHeavyRun calls a 100-file chosen run and a whole-workspace rust scope heavy, and a 5-file run light', () => {
+  assert.equal(isHeavyRun({ nodeFiles: HEAVY_NODE_FILES }), true, 'a chosen run of as many files as the threshold is a suite-sized job');
+  assert.equal(isHeavyRun({ nodeFiles: HEAVY_NODE_FILES - 1 }), false, 'one file under the threshold still fits beside another run');
+  assert.equal(isHeavyRun({ nodeFiles: 5 }), false, 'a look at a few files never waits');
+  assert.equal(isHeavyRun({}), false, 'no work at all is light');
+  assert.equal(isHeavyRun({ rustScope: 'workspace' }), true, '`cargo test --workspace` is the whole workspace, whatever the node side');
+  assert.equal(isHeavyRun({ rustScope: Array.from({ length: HEAVY_CRATES }, (_, i) => `c${i}`) }), true, 'the threshold of crates is heavy');
+  assert.equal(isHeavyRun({ nodeFiles: 5, rustScope: Array.from({ length: HEAVY_CRATES - 1 }, (_, i) => `c${i}`) }), false, 'fewer crates than the threshold stay light');
+  assert.equal(isHeavyRun({ nodeFiles: 5, rustScope: [] }), false, 'no reached crate is light');
+});
 
 test('acquires a free queue as a kernel lock under lockRoot; release frees it and is idempotent', { skip: NEEDS_HOST }, () => {
   const lockRoot = tmpDir('full-suite-queue-');

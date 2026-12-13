@@ -19,7 +19,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { REPO_ROOT, DEFAULT_TEST_ROOT, DEP_RECORD_ENV, FAILED_FILES_ENV, discoverTestFiles } from './run-tests.mjs';
+import { REPO_ROOT, DEFAULT_TEST_ROOT, DEP_RECORD_ENV, FAILED_FILES_ENV, discoverTestFiles, stageLockDriver } from './run-tests.mjs';
+import { acquireFullSuiteQueue, isHeavyRun, QUEUE_HELD_ENV } from './lib/full-suite-queue.mjs';
 import { isMainModule } from './lib/is-main-module.mjs';
 import { readSuiteBaseline } from './test-proof-inventory.mjs';
 import { inspectRepo, mainCheckoutRoot } from './lib/git-ports.mjs';
@@ -193,16 +194,38 @@ export function rerunFailed({ failed, rest, spawn = spawnSync }) {
   return { files: failed, status, seconds, ...(status === 0 && { flaky: failed }) };
 }
 
-function run({ base, only, deferOver, record, rest }) {
-  const result = plan({ base, ...(deferOver === null ? {} : { deferOverSeconds: deferOver }) });
-  printPlan(result, false);
-  let status = 0;
+/**
+ * What a plan will run, read once so the queue rule and the run itself cannot disagree: the argv and files each child
+ * gets, whether each child runs at all, and the two heaviness inputs `isHeavyRun` reads. `nodeFiles` counts what the
+ * Node child is given (a full run is every test file); `rustScope` is `'workspace'`, the reached crates, or null for no
+ * cargo at all.
+ */
+function jobShape(result, { only, rest }) {
   const nodeArgs = result.full ? [...rest] : [...result.run, ...rest];
   const ranFiles = result.full ? result.allTests : result.run;
   const runsNode = only !== 'rust' && (result.full || result.run.length > 0);
+  const rustNone = !result.full && result.crates !== null && result.crates.tests.length === 0;
+  const runsCargo = only !== 'node' && !rustNone;
+  const cargoArgs = result.full || result.crates === null ? ['--workspace'] : result.crates.tests.flatMap((name) => ['-p', name]);
+  return {
+    nodeArgs, ranFiles, runsNode, runsCargo, cargoArgs,
+    nodeFiles: runsNode ? ranFiles.length : 0,
+    rustScope: !runsCargo ? null : result.full || result.crates === null ? 'workspace' : result.crates.tests,
+  };
+}
+
+/**
+ * The run itself: the Node child over the selected files, then cargo over the reached crates. `queued` says the caller
+ * already holds the machine-wide queue, so the Node child is marked never to wait on its own parent. Seams, so a run
+ * is provable without a real suite: `spawnNode`/`spawnCargo` (the two children), `runtime` (the main checkout's
+ * `.fgos/runtime`) and `env`.
+ */
+function runBody(result, { base, only, record, rest }, { spawnNode, spawnCargo, runtime, env, queued = false }) {
+  let status = 0;
+  const { nodeArgs, ranFiles, runsNode, runsCargo, cargoArgs } = jobShape(result, { only, rest });
   const recording = record && runsNode && !(result.full && rest.length > 0);
   if (record && runsNode && !recording) console.error('test-affected: --record needs the whole file set: not recording a full run with extra run-tests arguments');
-  const scratch = runtimeFile('tmp');
+  const scratch = path.join(runtime, 'tmp');
   const recordFile = path.join(scratch, `test-deps-${process.pid}.jsonl`);
   const failedLog = path.join(scratch, `test-failed-${process.pid}.txt`);
   let nodeSeconds = null;
@@ -210,9 +233,9 @@ function run({ base, only, deferOver, record, rest }) {
   let rerun = null;
   if (runsNode) {
     fs.mkdirSync(scratch, { recursive: true });
-    const childEnv = { ...process.env, [FAILED_FILES_ENV]: failedLog, ...(recording && { [DEP_RECORD_ENV]: recordFile }) };
+    const childEnv = { ...env, [FAILED_FILES_ENV]: failedLog, ...(queued && { [QUEUE_HELD_ENV]: '1' }), ...(recording && { [DEP_RECORD_ENV]: recordFile }) };
     const started = Date.now();
-    nodeStatus = spawnSync(process.execPath, [path.join(REPO_ROOT, 'scripts', 'run-tests.mjs'), ...nodeArgs], { cwd: REPO_ROOT, stdio: 'inherit', env: childEnv }).status ?? 1;
+    nodeStatus = spawnNode(process.execPath, [path.join(REPO_ROOT, 'scripts', 'run-tests.mjs'), ...nodeArgs], { cwd: REPO_ROOT, stdio: 'inherit', env: childEnv }).status ?? 1;
     nodeSeconds = (Date.now() - started) / 1000;
     if (recording) mergeRecorded({ record: recordFile, failedLog, ranFiles, status: nodeStatus });
     if (nodeStatus !== 0) {
@@ -223,23 +246,53 @@ function run({ base, only, deferOver, record, rest }) {
     fs.rmSync(recordFile, { force: true });
     fs.rmSync(failedLog, { force: true });
   }
-  const rustNone = !result.full && result.crates !== null && result.crates.tests.length === 0;
-  const cargoArgs = result.full || result.crates === null ? ['--workspace'] : result.crates.tests.flatMap((name) => ['-p', name]);
   let cargoSeconds = null;
   let cargoStatus = null;
-  if (only !== 'node' && !rustNone) {
+  if (runsCargo) {
     const started = Date.now();
-    cargoStatus = spawnSync('cargo', ['test', ...cargoArgs], { cwd: REPO_ROOT, stdio: 'inherit' }).status ?? 1;
+    cargoStatus = spawnCargo('cargo', ['test', ...cargoArgs], { cwd: REPO_ROOT, stdio: 'inherit' }).status ?? 1;
     cargoSeconds = (Date.now() - started) / 1000;
     status = status || cargoStatus;
   }
   try {
     const rust = result.full || result.crates === null ? 'all' : result.crates.tests.length === 0 ? 'none' : { artifacts: result.crates.artifacts.length, tests: result.crates.tests.length };
-    appendJsonLine(runtimeFile(path.basename(RUN_METRICS_PATH)), runMetrics({ base, result, ran: runsNode ? ranFiles.length : 0, nodeSeconds, cargoSeconds, nodeStatus, cargoStatus, rust, rerun }));
+    appendJsonLine(path.join(runtime, path.basename(RUN_METRICS_PATH)), runMetrics({ base, result, ran: runsNode ? ranFiles.length : 0, nodeSeconds, cargoSeconds, nodeStatus, cargoStatus, rust, rerun }));
   } catch (err) {
     console.error(`test-affected: run metrics not written: ${err.message}`);
   }
   return status;
+}
+
+/**
+ * Runs the plan, inside the machine-wide full-suite queue when the job is heavy: the plan is computed and printed first
+ * (so a run made to wait says what it is about to run), then `isHeavyRun` decides once -- a job as big as a suite stages
+ * this checkout's lock driver, takes the queue and holds it across both children, and the Node child is marked so the
+ * run it starts never waits on its own parent. A light job never stages and never waits. Returns the exit status.
+ *
+ * Seams, so the hold is provable without a real suite: `planRun` (what to run), `stage` (the lock driver), `queue` (the
+ * lock), plus `runBody`'s own `spawnNode`/`spawnCargo`/`runtime`/`env`.
+ */
+export function run({ base, only, deferOver, record, rest }, {
+  planRun = plan,
+  stage = stageLockDriver,
+  queue = acquireFullSuiteQueue,
+  spawnNode = spawnSync,
+  spawnCargo = spawnSync,
+  runtime = runtimeFile(),
+  env = process.env,
+} = {}) {
+  const result = planRun({ base, ...(deferOver === null ? {} : { deferOverSeconds: deferOver }) });
+  printPlan(result, false);
+  const seams = { spawnNode, spawnCargo, runtime, env };
+  if (!isHeavyRun(jobShape(result, { only, rest }))) return runBody(result, { base, only, record, rest }, seams);
+  // The queue is a kernel lock taken through this checkout's door: stage its driver before asking for it.
+  stage(env);
+  const release = queue({ env });
+  try {
+    return runBody(result, { base, only, record, rest }, { ...seams, queued: true });
+  } finally {
+    release();
+  }
 }
 
 /**
