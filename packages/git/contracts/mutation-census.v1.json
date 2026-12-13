@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "f240058312506af7f6565ccf7659b7f039ef0014d99757f8512644472ed9327b",
+  "payloadDigest": "43052410aaaef2b9cfd73f3b3b1260d405a83a5f148549748ac22ced285316b3",
   "files": {
     ".githooks/pre-commit": "be61bc40ee70777bce0137d1d9e9ee922226e652d3352930463329b37b6c45ed",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -1249,7 +1249,7 @@
     "packages/run-supervisor/rust/tests/release_slot_step.rs": "b53f4b66c19e74d2f184b57d9e6a47bab002efe315c1342a91d5c3366d6fbbe5",
     "packages/run-supervisor/rust/tests/steps_portable.rs": "212a3a5313cdb6e1595c35578e8851533cbf040bfb4ae78fa5624cb29410c3fa",
     "packages/run-supervisor/rust/tests/steps_runner.rs": "a5772de17c33584c1adc23823798e631b996e757261c564f9b000f5e829da100",
-    "packages/run-supervisor/rust/tests/supervise_crash.rs": "41d0a0e75d6129e32cf5430ff046c6b113ccaf05097824831645b85fe5186882",
+    "packages/run-supervisor/rust/tests/supervise_crash.rs": "ab2fdc4b81ccf7726a68c8ea753797ea9de9e3cc5a536dfb7af7d0c69f930753",
     "packages/run-supervisor/rust/tests/supervise_guard.rs": "a0f7a70a2619bcd676994aa337550be71d75609db144bda210913aae6d5cdb2d",
     "packages/run-supervisor/rust/tests/supervise_lifecycle.rs": "29157f64698abdc6802a3cd5c29d285b7ec236e129572dda94f3bd10c6a8870c",
     "packages/run-supervisor/rust/tests/supervise_portable.rs": "0f667d7d6e87a540194a2619710f88981bdf4e43a8b65ca0bd8b98d7f7341cc3",
