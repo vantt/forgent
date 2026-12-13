@@ -8,7 +8,7 @@
 
 - `CHANGELOG.md`, added back to the plan footprint at step 3 (see there)
 - `plans/backlog.md`
-- `plans/backlog/p-pv7ha3l5ss-head-lifecycle-events-end-of-work-stop-rule-and-lead-slots.md`
+- `plans/backlog-archive/p-pv7ha3l5ss-head-lifecycle-events-end-of-work-stop-rule-and-lead-slots.md`
 - `plans/backlog/p-iatzcg2gee-*.md`, `plans/backlog/p-6hqvgokerb-*.md`, `plans/backlog/p-tyowvhthul-*.md`
 - `plans/261124-2143-head-lifecycle-events/reports/integration.md`
 

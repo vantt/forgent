@@ -5,7 +5,7 @@ Mail queued for a head's old generation is offered to its successor exactly once
 
 ## Inputs
 
-- `plans/backlog/p-bifjfd5rix-mail-queued-for-a-head-s-old-generation-is-never-offered.md` (mail
+- `plans/backlog-archive/p-bifjfd5rix-mail-queued-for-a-head-s-old-generation-is-never-offered.md` (mail
   `6c641a476c514265`, notice `ack-not-offered`).
 - `docs/platform/agent-mailbox/spec.md` §5.1 (address, per-process generation), §5.2 (states), §6.4 (record).
 - `packages/mailbox/rust/core/src/registry.rs`, `state.rs`, `policy.rs`; `packages/mailbox/rust/store/src/record/`

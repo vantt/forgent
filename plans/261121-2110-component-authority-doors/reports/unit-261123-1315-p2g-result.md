@@ -51,7 +51,7 @@ the same commit). That is out of this phase's write scope twice over:
 The phase's "Waits" section and the plan's waits list both say 2g stays `draft` until backlog item
 `p-rypvkc3kai` lands. It has not:
 
-- `plans/backlog/p-rypvkc3kai-the-herdr-driver-resolves-the-installation-shim.md` — `status: proposed`.
+- `plans/backlog-archive/p-rypvkc3kai-the-herdr-driver-resolves-the-installation-shim.md` — `status: proposed`.
 - `plans/backlog.md:471` — the row still reads `proposed`.
 
 That item's Done-when also fixes the shape this phase must wait on: "One Rust owner of the shim path lives in a

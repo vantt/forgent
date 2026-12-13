@@ -5,7 +5,7 @@ Capability: `code:implement`.
 ## Inputs
 
 - `test/report/decision-index.test.mjs`, the `run` helper (line ~39) and the CLI tests from line ~162.
-- Backlog row `plans/backlog/p-cg4w6nn5l6-event-store-io-errors-drop-the-path-and-the.md` ("Done when", second clause).
+- Backlog row `plans/backlog-archive/p-cg4w6nn5l6-event-store-io-errors-drop-the-path-and-the.md` ("Done when", second clause).
 
 ## Footprint
 

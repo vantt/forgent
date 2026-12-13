@@ -6,14 +6,14 @@ Capability: `code:test`.
 
 - `plans/261123-0828-head-stop-rotation-bad-measure/plan.md` (acceptance criteria 2 to 6)
 - `plans/261123-0828-head-stop-rotation-bad-measure/reports/planner-261123-0829-head-stop-rotation-bad-measure-cause.md`
-- `plans/backlog/p-vbv57yc4d5-every-head-stop-rotation-request-is-refused-bad-measure.md`, row `p-vbv57yc4d5` in
+- `plans/backlog-archive/p-vbv57yc4d5-every-head-stop-rotation-request-is-refused-bad-measure.md`, row `p-vbv57yc4d5` in
   `plans/backlog.md`
 
 ## Files it may write
 
 - `plans/261123-0828-head-stop-rotation-bad-measure/reports/` (the phase report)
 - `plans/backlog.md` (row `p-vbv57yc4d5` only)
-- `plans/backlog/p-vbv57yc4d5-every-head-stop-rotation-request-is-refused-bad-measure.md`
+- `plans/backlog-archive/p-vbv57yc4d5-every-head-stop-rotation-request-is-refused-bad-measure.md`
 
 ## Steps
 

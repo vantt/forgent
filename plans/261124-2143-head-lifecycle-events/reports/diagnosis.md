@@ -2,7 +2,7 @@
 
 ## Outcome & Named Cause
 
-This diagnosis identifies the root cause of why `fgos supervisor queue` remained empty after two leads completed phases at 19:29 on 2026-11-23 (described in `plans/backlog/p-iatzcg2gee-a-lead-that-finishes-raises-no-event-so-nobody-checks-its-result.md`).
+This diagnosis identifies the root cause of why `fgos supervisor queue` remained empty after two leads completed phases at 19:29 on 2026-11-23 (described in `plans/backlog-archive/p-iatzcg2gee-a-lead-that-finishes-raises-no-event-so-nobody-checks-its-result.md`).
 
 **Root Cause:**
 **Candidate (a) from `plans/261124-2143-head-lifecycle-events/plan.md` ("Prior art"): A finished lead stays live and idle, so no `retiredAt` is set on its placement, and `fgos.head.state` projects `live`, not `retired`.**

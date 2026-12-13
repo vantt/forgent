@@ -36,7 +36,7 @@ created: 2026-11-22
 
 The owner settled the scope through Miu on 2026-11-22: one plan that closes every gap of `p-vquz26ibnn` and the rows
 folded into it, with no owner question tonight. Owner decisions already recorded in
-`plans/backlog/p-vquz26ibnn-make-the-secretary-and-the-supervisor-stable.md` (2026-11-21 17:39 and 21:28) are scope and
+`plans/backlog-archive/p-vquz26ibnn-make-the-secretary-and-the-supervisor-stable.md` (2026-11-21 17:39 and 21:28) are scope and
 are not reopened here.
 
 ## Outcome
@@ -361,7 +361,7 @@ The status column holds only the contract's vocabulary; the waits that sat there
   - Ticket `c-80805-1795354765816` passed its gates and then failed `fast-forward main: resource-recovery-required`
     (`q-pfecbg6ffn`).
   - A retry at 20:45 got past that step but failed the citation gate on a finding that is not this plan's:
-    `plans/backlog/p-24xw2cwdvo-delete-the-dead-tier-5-node-execution-modules-and-their-tests.md:30` cites `ADR0083`
+    `plans/backlog-archive/p-24xw2cwdvo-delete-the-dead-tier-5-node-execution-modules-and-their-tests.md:30` cites `ADR0083`
     with no gloss. It came in through the paths land `958532a25`, which skips that gate.
   Every branch land is red until that row is glossed. `p11` lands with the same command right after.
 - **Phase 11 stays `ready`** for its remaining steps:
@@ -377,8 +377,8 @@ The status column holds only the contract's vocabulary; the waits that sat there
   `cargo clippy -p fgos-execution-engine --all-targets -- -D warnings` are clean, and credentials pass 26/26.
 - **Its land is parked on a red main gate that is not this plan's.** Ticket `c-67254-1795352250452` failed
   `test/scripts/check-decision-citation-drift.test.mjs:485` with 3 new findings: `D12` cited at
-  `plans/backlog/p-kihregmfxm-a-moot-owner-question-cannot-be-closed-once-its-asking-head-is-gone.md:22`, and `D13` at
-  `plans/backlog/p-kmavlfevvu-a-coach-the-supervisor-starts-from-observe-metrics-and-friction.md:12,20`. Both files came
+  `plans/backlog-archive/p-kihregmfxm-a-moot-owner-question-cannot-be-closed-once-its-asking-head-is-gone.md:22`, and `D13` at
+  `plans/backlog-archive/p-kmavlfevvu-a-coach-the-supervisor-starts-from-observe-metrics-and-friction.md:12,20`. Both files came
   in through paths lands, which skip that gate, and neither is in this footprint. Every branch land stays red until
   their owner inlines those ids. `p12c` lands with the same command right after.
 

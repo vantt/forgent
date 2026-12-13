@@ -11,7 +11,7 @@ discussion: settled
 
 Builds on discussion ds-wham5txfkv (Appendix A at commit 97a1fba58; §3, §4, §6).
 
-Opened by the secretary for backlog row `plans/backlog/p-2qle2tjflb-harden-next-round-per-layer-loop-for-the-remaining-node-layers.md`.
+Opened by the secretary for backlog row `plans/backlog-archive/p-2qle2tjflb-harden-next-round-per-layer-loop-for-the-remaining-node-layers.md`.
 This file is the source of truth for "HARDEN next round". Its seed was Appendix A of
 `plans/discussions/ds-wham5txfkv-node-rust-port-inventory/DISCUSSION.md` (commit `97a1fba58`), which is now history.
 This discussion must block neither `261121-2110-component-authority-doors` nor `261122-0118-heads-stable-and-able`. It enters

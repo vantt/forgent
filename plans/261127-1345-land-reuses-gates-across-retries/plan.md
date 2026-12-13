@@ -17,7 +17,7 @@ footprint:
   - .githooks/pre-commit
   - test/githooks/plan-contract.test.mjs
   - plans/backlog.md
-  - plans/backlog/p-vspcgis5e3-land-is-slow-on-a-busy-trunk.md
+  - plans/backlog-archive/p-vspcgis5e3-land-is-slow-on-a-busy-trunk.md
 source:
   - p-vspcgis5e3
   - owner request 2026-11-27 12:54 ("lâu quá, land xong tìm cách nào để mỗi lần land nhanh hơn")

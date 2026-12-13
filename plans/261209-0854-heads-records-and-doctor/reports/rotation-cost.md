@@ -72,7 +72,7 @@ V's full first conversational turn ends at line 178 after **14** unique API requ
 
 ## Eight rotations per day: owner-facing arithmetic
 
-The row `plans/backlog/p-lkbkcthzmi-the-secretary-rotates-every-one-to-two-hours-and-no-owner-visible-threshold-explains-it.md`, “Why”, records **eight soft rotations on 2026-11-23** for one head. That is **8/day**, equivalent to 24/8 = **3 hours per rotation averaged over a full day**, not a uniform observed schedule or a forecast. Apply that count to each sample separately; do not add the heads together.
+The row `plans/backlog-archive/p-lkbkcthzmi-the-secretary-rotates-every-one-to-two-hours-and-no-owner-visible-threshold-explains-it.md`, “Why”, records **eight soft rotations on 2026-11-23** for one head. That is **8/day**, equivalent to 24/8 = **3 hours per rotation averaged over a full day**, not a uniform observed schedule or a forecast. Apply that count to each sample separately; do not add the heads together.
 
 | Basis × 8/day | New input/day | Cache-read input/day | Total processed input/day |
 |---|---:|---:|---:|

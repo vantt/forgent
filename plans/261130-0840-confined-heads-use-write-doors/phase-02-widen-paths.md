@@ -4,7 +4,7 @@ Host side of criterion 2 (p-3w52u3aw72). Capability: `code:implement`.
 
 ## Inputs
 
-- Backlog row `plans/backlog/p-3w52u3aw72-supervisor-widen-keeps-only-the-last-path.md`
+- Backlog row `plans/backlog-archive/p-3w52u3aw72-supervisor-widen-keeps-only-the-last-path.md`
 - `packages/host-runtime/rust/src/cli_args.rs:5,83-138` (a flag is kept once unless the verb lists it repeatable)
 - `apps/fgos/src/wiring/supervision.rs:254-262` (the widen verb), `packages/supervision/rust/src/portfolio.rs`
 - `src/cli/command-registry.mjs` (`supervisor.widen.parameters.properties.path` is `type: 'string'`)

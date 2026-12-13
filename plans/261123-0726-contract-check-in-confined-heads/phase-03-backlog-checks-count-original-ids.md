@@ -6,7 +6,7 @@ This phase keeps the "every proposed item has a section" rule and does not recon
 
 ## Inputs
 
-- `plans/backlog/p-mtqil2rpyy-backlog-checks-count-a-migrated-item-s-original-id.md`.
+- `plans/backlog-archive/p-mtqil2rpyy-backlog-checks-count-a-migrated-item-s-original-id.md`.
 - `scripts/check-backlog-reconciliation.mjs`, `scripts/identity-ids-unique.mjs`, `test/scripts/doc-health.test.mjs`
   (`checkIdentityIdsUnique` is its import).
 - `packages/portfolio/item.mjs` (`parseBacklogItem`): the portfolio's one reader of a backlog item file.

@@ -5,7 +5,7 @@ Capability: `code:implement`. Wave 1, no dependencies. Row: `p-5i2avek4we`.
 ## Inputs
 
 - `plan.md` Outcomes 2-3 and criteria 3 and 5; row evidence (2026-11-29 repeat) in
-  `plans/backlog/p-5i2avek4we-one-shared-claude-login-lets-a-renewal-log-out-other-running-heads.md`.
+  `plans/backlog-archive/p-5i2avek4we-one-shared-claude-login-lets-a-renewal-log-out-other-running-heads.md`.
 - `docs/platform/agent-confinement/spec.md` §13.1 point 4 and §13.2 (copies carry the source's refresh token; claude
   renewals in homes are staged, never applied).
 - `packages/execution/engine/src/credentials/renew.rs` `refresh_ahead` (line 237; account lock, threshold),

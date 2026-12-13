@@ -11,7 +11,7 @@ Row: p-7ww4jlg745. Capability: `code:implement`.
   (`packages/git/rust/src/inspect.rs`, fixed 30 s), and a proof that a failed stage leaves a virgin directory.
 
 ## Inputs
-- `plans/backlog/p-7ww4jlg745-git-inspect-reads-time-out-under-host-load.md` (all of it).
+- `plans/backlog-archive/p-7ww4jlg745-git-inspect-reads-time-out-under-host-load.md` (all of it).
 - `packages/git/rust/src/inspect.rs` :225-240 (`inspect_command`), the paged `status` reads in `source_payload.rs`
   :118-190 (index-moved retry), `packages/git/rust/tests/inspect.rs`.
 - `docs/platform/git/spec.md` section on step timing (decision history, 2026-12 tier-2 entry) and the Inspect policy.

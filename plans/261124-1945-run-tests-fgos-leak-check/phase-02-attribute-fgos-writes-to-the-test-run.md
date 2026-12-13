@@ -12,7 +12,7 @@ Capability: `code:implement`.
 
 - `plans/discussions/ds-lvxt3vde7k-land-gate-live-writes/DISCUSSION.md` (outcome,
   constraints, acceptance) and backlog row
-  `plans/backlog/p-427ymxp33q-land-gate-fails-when-live-heads-write-into-fgos-during-the-test-run.md`.
+  `plans/backlog-archive/p-427ymxp33q-land-gate-fails-when-live-heads-write-into-fgos-during-the-test-run.md`.
 - `plan.md` of this directory: Outcome, Acceptance criteria (phase 2), Non-goals, Risks.
 - `scripts/run-tests.mjs`: `buildTestArgv` (around line 100), `SENSITIVE_FGOS_FILES`,
   `LIVE_FGOS_DIRS`, `snapshotFgos`, `diffFgosSnapshots` (around lines 422-515), and

@@ -22,7 +22,7 @@ This is a brief, not a shaped discussion. The owner settled the scope through Mi
 `b9985d221c480224`, kind `coordination-handoff`, ref `p-vquz26ibnn`): open ONE plan that closes every gap of
 `p-vquz26ibnn` together instead of separate rows, and do not ask the owner tonight. The supervisor wrote this file only
 so the planner door has a task to bind to (a planner binds to a discussion directory). The owner decisions recorded in
-`plans/backlog/p-vquz26ibnn-make-the-secretary-and-the-supervisor-stable.md` (2026-11-21 17:39 and 21:28) are part of
+`plans/backlog-archive/p-vquz26ibnn-make-the-secretary-and-the-supervisor-stable.md` (2026-11-21 17:39 and 21:28) are part of
 the settled scope; read that row first.
 
 ## Hand-off to the planner

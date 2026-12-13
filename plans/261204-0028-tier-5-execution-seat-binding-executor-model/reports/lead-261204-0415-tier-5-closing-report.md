@@ -108,7 +108,7 @@ owner's `models.json` or a pi flag that does not exist yet); drop or re-baseline
 - Final land blocked: `fgos land tier-5-execution-seat-binding-executor-model/p09c` (the 20 closed rows, the p-3zreemu6m3 row
   created closed, and `plan.md` set `done` with phases 8 and 9 `done`) is refused `main-checkout-dirty-overlap` because
   the main checkout holds an untracked, never-committed copy of
-  `plans/backlog/p-3zreemu6m3-a-unit-s-fallback-attempt-is-refused-with-binding-mismatch-after-its-first-attempt-never-started-lane-pool-full.md`
+  `plans/backlog-archive/p-3zreemu6m3-a-unit-s-fallback-attempt-is-refused-with-binding-mismatch-after-its-first-attempt-never-started-lane-pool-full.md`
   (created 2026-12-03 by a lead of plan 261203-1922). Remove that untracked file (the branch carries the same row,
   closed), then land the branch; the backlog index door needs the rows and the plan `done` in one land.
 

@@ -4,7 +4,7 @@ Capability: `code:test` (an evidence read; changes no code).
 
 ## Inputs
 
-- `plans/backlog/p-vquz26ibnn-make-the-secretary-and-the-supervisor-stable.md`, item (7): the supervisor head restarted
+- `plans/backlog-archive/p-vquz26ibnn-make-the-secretary-and-the-supervisor-stable.md`, item (7): the supervisor head restarted
   85 times in about 8 hours on 2026-11-21 (generation 41 at 01:22Z, 126 at 09:25Z), mostly on false `session-idle` alarms.
 - `core/config-standard/watcher.yaml` (thresholds and actions) and the project values under `watcher:` in
   `.fgos/config.yaml` (absent keys take the standard default).

@@ -282,7 +282,7 @@ A pi-backed run keeps no transcript, so a blocked or failed claim cannot be audi
 
 ### p-24dxhwq7zr — verdict: open
 
-Councils cost many tokens because they are unstable, not because they think much (`plans/backlog/p-24dxhwq7zr-councils-cost-many-tokens-because-they-are.md`, P1, `workflow`).
+Councils cost many tokens because they are unstable, not because they think much (`plans/backlog-archive/p-24dxhwq7zr-councils-cost-many-tokens-because-they-are.md`, P1, `workflow`).
 
 **Why:** Architecture-advisory councils fail seats (hooks dialog hang, early exits, reopen refs pointing to failed rounds) and re-read full context on resume. **Done when:** Each council records per-seat attempts/tokens/outcomes, reports cost lost to instability, fixes the top causes at source, and completes without manual resume. **Status:** Per-row notes record that measurement landed in `plans/261118-0936-ops-metrics` (`80d1349a1`, `725522d1e`, `36445e48f`); the instability cost report and source fixes remain open (full verification needs live council metrics beyond this row).
 
@@ -324,7 +324,7 @@ Other projects use component authority: first model, default layerings, and next
 
 ### p-2rrz76g6lv — verdict: open
 
-One umbrella plan for speed, bottleneck removal and stability (`plans/backlog/p-2rrz76g6lv-one-umbrella-plan-for-speed-bottleneck-removal-and-stability-every-related-backlog-row-discussion-and-plan-gathered-landing-and-release-blockers-first-supervision-p1-owner-2026-12-07.md`, P1, `supervision`).
+One umbrella plan for speed, bottleneck removal and stability (`plans/backlog-archive/p-2rrz76g6lv-one-umbrella-plan-for-speed-bottleneck-removal-and-stability-every-related-backlog-row-discussion-and-plan-gathered-landing-and-release-blockers-first-supervision-p1-owner-2026-12-07.md`, P1, `supervision`).
 
 **Why:** Speed/stability fixes are fragmented across many rows, discussions (`ds-pr6dpmhutx`, `ds-dprl34qtmj`), and plans (`261205-1653-*`, `261207-1357`, `261205-1709`, `261205-2218`) without a single prioritized disposition. **Done when:** One settled discussion and ready plan order every related row, discussion, and plan with blockers first. **Status:** `261207-1719-speed-stability-umbrella` and `261208-1033-full-gate-green-under-load` exist, while full umbrella disposition across all listed candidates remains open.
 
@@ -342,7 +342,7 @@ The Git fetch-mapping fix does not repair missing or stale provenance (`plans/ba
 
 ### p-33ekaafjer — verdict: open
 
-`fgos release check` on a branch tip that edits a skill source fails the skill drift guard (`plans/backlog/p-33ekaafjer-fgos-release-check-on-a-branch-tip-that-edits-a-skill-source-fails-the-skill-drift-guard-because-land-regenerate-rebuilds-agents-skills-only-at-land.md`, P2, `session-host`).
+`fgos release check` on a branch tip that edits a skill source fails the skill drift guard (`plans/backlog-archive/p-33ekaafjer-fgos-release-check-on-a-branch-tip-that-edits-a-skill-source-fails-the-skill-drift-guard-because-land-regenerate-rebuilds-agents-skills-only-at-land.md`, P2, `session-host`).
 
 **Why:** `land.regenerate` (`npm run build:skills`) rebuilds `.agents/skills` only at land, so pre-land `fgos release check` on a branch editing skill sources fails `test/setup/skill-wrappers.test.mjs`. **Done when:** Either the check runs `land.regenerate` on its check checkout or the lead procedure names the post-land gate as the path. **Status:** Still open (no decision/fix applied yet).
 
@@ -360,19 +360,19 @@ Every third-party dependency gets an upgrade record and acceptance tests in its 
 
 ### p-3kjg52xfaa — verdict: open
 
-Split `src/util/` to the components that own its files (`plans/backlog/p-3kjg52xfaa-split-src-util-to-the-owning-components.md`, P2, `platform-foundations`).
+Split `src/util/` to the components that own its files (`plans/backlog-archive/p-3kjg52xfaa-split-src-util-to-the-owning-components.md`, P2, `platform-foundations`).
 
 **Why:** `src/util/` mixes code belonging to multiple components, blocking layering placement (`ds-zfqskcns7j`). **Done when:** Every `src/util/` file moves to an owning component with callers updated and no new shared bucket (L10). **Status:** Open; depends on step A of `ds-zfqskcns7j`.
 
 ### p-3rqqbow2zp — verdict: open
 
-A head ticket stays `running` after its runner died, and a head that lost its host scope keeps a live pane with a dead socket (`plans/backlog/p-3rqqbow2zp-a-head-ticket-stays-running-after-its-runner-died-and-a-head-that-lost-its-host-scope-keeps-a-live-pane-with-a-dead-socket-so-its-wake-cannot-close.md`, P1, `runner`).
+A head ticket stays `running` after its runner died, and a head that lost its host scope keeps a live pane with a dead socket (`plans/backlog-archive/p-3rqqbow2zp-a-head-ticket-stays-running-after-its-runner-died-and-a-head-that-lost-its-host-scope-keeps-a-live-pane-with-a-dead-socket-so-its-wake-cannot-close.md`, P1, `runner`).
 
 **Why:** Ticket `c-80027` stayed `running` after runner death, `c-3966-1796621538824` stayed `running` after ENOSPC killed its gate and ticket write, and a head losing host scope leaves a dead request socket so wakes cannot close. **Done when:** Tickets with dead runners/units or ENOSPC ticket-write failures settle terminally, and socket/host-scope-lost wakes close or replace automatically, with proofs. **Status:** Open; no fix landed.
 
 ### p-3s3x2sjk7e — verdict: stale
 
-`merge-gate` no-wait test asserts a 5 s wall-clock bound and fails the release check under full-suite load (`plans/backlog/p-3s3x2sjk7e-merge-gate-no-wait-test-asserts-a-5-s-wall-clock-bound-and-fails-the-release-check-under-full-suite-load.md`, P1, `git`).
+`merge-gate` no-wait test asserts a 5 s wall-clock bound and fails the release check under full-suite load (`plans/backlog-archive/p-3s3x2sjk7e-merge-gate-no-wait-test-asserts-a-5-s-wall-clock-bound-and-fails-the-release-check-under-full-suite-load.md`, P1, `git`).
 
 **Why:** The row cites `test/direct/merge-gate.test.mjs:374` asserting `Date.now() - started < 5000` under load. **Evidence:** The 5000 ms literal is gone — `test/direct/merge-gate.test.mjs:375` now asserts `Date.now() - started < DEFAULT_LOCK_WAIT_MS / 2` (changed in commit `fa5fe80ec3` on 2026-12-07). **Remaining:** `plans/261208-1033-full-gate-green-under-load/plan.md:91` assigns phase 10 to confirm under full-gate load and close the row.
 
@@ -408,7 +408,7 @@ Three cross-platform test gaps left by the S4 gate (`plans/backlog/p-4qbpdv2cfw-
 
 ### p-4vd4wcbl5d — verdict: open
 
-`fgos` run from a linked worktree outside the main checkout cannot find its installation (`plans/backlog/p-4vd4wcbl5d-fgos-run-from-a-linked-worktree-outside-the.md`, P2, `packaging-distribution`).
+`fgos` run from a linked worktree outside the main checkout cannot find its installation (`plans/backlog-archive/p-4vd4wcbl5d-fgos-run-from-a-linked-worktree-outside-the.md`, P2, `packaging-distribution`).
 
 **Why:** `packages/distribution/rust/src/launcher.sh:6` and `launcher-cmd.txt:60` walk up only from `$PWD` for `.fgos/installation`, failing in `forgent-worktrees/<wt>`. **Done when:** The launcher resolves the main checkout's activation via git common dir on Linux, macOS, and Windows, proven by a linked-worktree launcher test. **Status:** Open (note: `plans/261126-0856-launcher-runs-owning-release-in-linked-worktree` touched adjacent territory; verifying whether any part of this launcher defect remains open requires reading `launcher.sh` and `launcher-cmd.txt` against Windows/macOS/Linux).
 
@@ -426,7 +426,7 @@ Split the identity directory store and the identity crate root by role (`plans/b
 
 ### p-52fegurlvx — verdict: open
 
-Finished `RemoteFetch` and `RemotePush` journal chains are never compacted, so every git journal scan grows (`plans/backlog/p-52fegurlvx-finished-remotefetch-and-remotepush-journal-chains-are-never-compacted-so-every-git-journal-scan-grows-33-650-retained-chains-fgos-git-status-near-its-60-s-verb-limit.md`, P1, `git`).
+Finished `RemoteFetch` and `RemotePush` journal chains are never compacted, so every git journal scan grows (`plans/backlog-archive/p-52fegurlvx-finished-remotefetch-and-remotepush-journal-chains-are-never-compacted-so-every-git-journal-scan-grows-33-650-retained-chains-fgos-git-status-near-its-60-s-verb-limit.md`, P1, `git`).
 
 **Why:** 23,827 of 33,650 finished chains on fg-server2 were `RemoteFetch`/`RemotePush` not drained by `fgos git compact`, driving `fgos git status` to 36–59 s near the 60 s verb timeout. **Done when:** Finished transfer chains leave the scanned journal through `fgos git compact` or transfer settle (documented in git spec first), proven by a test draining finished chains while keeping interrupted-transfer recovery. **Status:** Open; not yet implemented.
 
@@ -450,19 +450,19 @@ The lead skill does not say how a lead picks the worker that fits each task (`pl
 
 ### p-5d2e1c9a — verdict: open
 
-18 tests fail on a clean main on a machine whose umask is 002 (`plans/backlog/p-5d2e1c9a-18-tests-fail-on-a-clean-main-on-a-machine.md`, P3, `packaging-distribution`).
+18 tests fail on a clean main on a machine whose umask is 002 (`plans/backlog-archive/p-5d2e1c9a-18-tests-fail-on-a-clean-main-on-a-machine.md`, P3, `packaging-distribution`).
 
 **Why:** 17 `fgctl-init-download-sources.test.mjs` and `fgctl-upgrade.test.mjs` tests inherit umask 002 (`0775` rejected by Git driver) and `test/runner/dispatch.test.mjs` reads machine config (`pool-unusable`). **Done when:** Fixtures set explicit modes so the suite passes under both umask 002 and 022, and the dispatch test reads no machine config. **Status:** Assigned to `plans/261208-1033-full-gate-green-under-load/phase-06-fgctl-fixtures.md`; unlanded at `base`.
 
 ### p-5iq6tnsjdl — verdict: open
 
-When a running plan's footprint widens onto another active plan's paths, the system orders the two itself (`plans/backlog/p-5iq6tnsjdl-a-running-plan-whose-footprint-widens-onto-another-active-plan-s-paths-is-ordered-by-the-system.md`, P2, `supervision`).
+When a running plan's footprint widens onto another active plan's paths, the system orders the two itself (`plans/backlog-archive/p-5iq6tnsjdl-a-running-plan-whose-footprint-widens-onto-another-active-plan-s-paths-is-ordered-by-the-system.md`, P2, `supervision`).
 
 **Why:** `core/skills/_shared/plan-contract.md` only warns on overlap; when a running plan widens onto another plan's hot logic file (distinguishing append-only/generated files from logic files), the widened phase should wait and rebase without asking the owner. **Done when:** Automated wait-and-rebase ordering on widened overlap with one-line logging and a lowest-layer test. **Status:** Open; split out of `ds-mzyircswox`.
 
 ### p-5t2dc4k7va — verdict: open
 
-A new component-authority model field cannot land in one step (`plans/backlog/p-5t2dc4k7va-a-new-component-authority-model-field-cannot-land-in-one-step.md`, P2, `component-authority`).
+A new component-authority model field cannot land in one step (`plans/backlog-archive/p-5t2dc4k7va-a-new-component-authority-model-field-cannot-land-in-one-step.md`, P2, `component-authority`).
 
 **Why:** Pre-commit and `land.regenerate` run `fgos internal context-engine check` on the activated host, whose parser rejects unknown `components.yaml` fields in the worktree until a release with the new parser is activated (hit by `261201-1206` phase 10). **Done when:** Either a branch adding a model field and editing a rule unit lands in one step without intermediate release activation, or the two-step procedure is documented in the component-authority spec. **Status:** Open.
 
@@ -474,13 +474,13 @@ Stop the `herdr-transport` crate root from calling the config crate (`plans/back
 
 ### p-5zmej72z2l — verdict: open
 
-A plan-done land flips every source backlog row to done, even rows its closing report keeps open as named debt (`plans/backlog/p-5zmej72z2l-a-plan-done-land-flips-every-source-backlog-row-to-done-even-rows-its-closing-report-keeps-open-as-named-debt-supervision-priority-medium.md`, P2, `supervision`).
+A plan-done land flips every source backlog row to done, even rows its closing report keeps open as named debt (`plans/backlog-archive/p-5zmej72z2l-a-plan-done-land-flips-every-source-backlog-row-to-done-even-rows-its-closing-report-keeps-open-as-named-debt-supervision-priority-medium.md`, P2, `supervision`).
 
 **Why:** Plan `261205-1653` commit `31c7af96bd` flipped 9 source rows to `done` despite its closing report keeping them open as debt (`p-sejldapfcy`, `p-wwegrs5c6e`, etc.), forcing manual restoration. **Done when:** Closing a plan marks a source row `done` only when the plan or closing report says so, keeping named debt open, with one proof. **Status:** Open.
 
 ### p-68be2ae3 — verdict: open
 
-`fgos doctor --fix` is all-or-nothing and can disturb working configs (`plans/backlog/p-68be2ae3-fgos-doctor-fix-is-all-or-nothing-and-can.md`, P3, `packaging-distribution`).
+`fgos doctor --fix` is all-or-nothing and can disturb working configs (`plans/backlog-archive/p-68be2ae3-fgos-doctor-fix-is-all-or-nothing-and-can.md`, P3, `packaging-distribution`).
 
 **Why:** `doctor --fix` runs all fixes at once with no single-fix flag, no `--dry-run`, no backup, and rewrites whole JSON files via `JSON.stringify` (agent-hooks moved from `src/setup/agent-hooks.mjs` to `packages/distribution/rust/src/agent_hooks.rs`). **Done when:** `fgos doctor --fix <check-id>`, `--dry-run`, minimal key-level edits with backups, syntax error line/column reporting, and per-fix time limits are implemented and tested. **Status:** Open.
 
@@ -492,7 +492,7 @@ The skill assembly render (`src/setup/skill-wrappers.mjs`) moves to Rust, so the
 
 ### p-6ock5utzfd — verdict: open
 
-A shaper can write its files, land its own discussion branch, answer questions, and talk directly to Miu and the supervisor (`plans/backlog/p-6ock5utzfd-a-shaper-can-write-answer-questions-and-talk-to-miu-and-the-supervisor.md`, P1, `session-host`).
+A shaper can write its files, land its own discussion branch, answer questions, and talk directly to Miu and the supervisor (`plans/backlog-archive/p-6ock5utzfd-a-shaper-can-write-answer-questions-and-talk-to-miu-and-the-supervisor.md`, P1, `session-host`).
 
 **Why:** Shapers lacked grants/paths to land new discussion branches (`discussion-not-found`, `bad-args` on `--footprint`), submit owner answers typed into shaper panes, and raise/mail without unconfined workarounds. **Done when:** Shapers can land discussion branches, record owner answers for their discussions, mail Miu/supervisor, and prove each in a confined live probe. **Status:** Open; builds on `p-nnaksnxtwu` / `src/session-host/head-grants.mjs`.
 
@@ -504,7 +504,7 @@ Rerun the live head-mail suite when every head is idle (`plans/backlog/p-6rkfzc5
 
 ### p-6rrwwlke77 — verdict: open
 
-A lead's paths land through the request route is refused `land-outside-footprint` for paths that `supervisor widen` added to its plan on main (`plans/backlog/p-6rrwwlke77-a-lead-s-paths-land-through-the-request-route-is-refused-land-outside-footprint-for-paths-that-supervisor-widen-added-to-its-plan-on-main.md`, P1, `supervision`).
+A lead's paths land through the request route is refused `land-outside-footprint` for paths that `supervisor widen` added to its plan on main (`plans/backlog-archive/p-6rrwwlke77-a-lead-s-paths-land-through-the-request-route-is-refused-land-outside-footprint-for-paths-that-supervisor-widen-added-to-its-plan-on-main.md`, P1, `supervision`).
 
 **Why:** Plan `261205-0611` widened phase 6 on main, yet the `--footprint` sent by the request route lacked the widened paths and refused closing lands (plus `plan-not-found` after plan close). **Done when:** Request-route footprints include widened paths from main and closing lands after plan-done are not refused, proven by a test. **Status:** Open.
 
@@ -516,25 +516,25 @@ A lead's paths land through the request route is refused `land-outside-footprint
 
 ### p-724nd5ouro — verdict: open
 
-`fgos doctor` eats about 16 GB of RAM and is OOM-killed (exit 137), so `fgctl upgrade` fails at `doctor --json` (`plans/backlog/p-724nd5ouro-fgos-doctor-eats-about-16-gb-of-ram-and-is-oom-killed-exit-137-so-fgctl-upgrade-fails-at-its-last-step-which-calls-doctor-json.md`, P1, `packaging-distribution`).
+`fgos doctor` eats about 16 GB of RAM and is OOM-killed (exit 137), so `fgctl upgrade` fails at `doctor --json` (`plans/backlog-archive/p-724nd5ouro-fgos-doctor-eats-about-16-gb-of-ram-and-is-oom-killed-exit-137-so-fgctl-upgrade-fails-at-its-last-step-which-calls-doctor-json.md`, P1, `packaging-distribution`).
 
 **Why:** On both rc.13 and newer builds, `fgos doctor --json` consumes ~16 GB and OOM-kills under a 4 GB cap, blocking manual releases. **Done when:** `fgos doctor` and `fgos doctor --json` complete within 4 GB RAM on the owner's machine, naming the offending check and bounding its memory with a test. **Status:** Open.
 
 ### p-7eb9e65b — verdict: open
 
-fgOS and AgentKit (`ak`) overwrite each other's registrations (`plans/backlog/p-7eb9e65b-fgos-and-agentkit-ak-overwrite-each-other-s.md`, P3, `packaging-distribution`).
+fgOS and AgentKit (`ak`) overwrite each other's registrations (`plans/backlog-archive/p-7eb9e65b-fgos-and-agentkit-ak-overwrite-each-other-s.md`, P3, `packaging-distribution`).
 
 **Why:** Both installers write overlapping rules and hooks into `.claude/settings.json`, `.claude/rules/`, and `AGENTS.md` (causing ~35 KB duplicate rule text and duplicate hooks). **Done when:** A written ownership contract separates fgOS vs kit files/blocks, `fgos doctor` detects duplicates via `instruction-audit.mjs` logic and `--fix` removes only fgOS duplicates, `docs/platform/coexistence/spec.md` is updated, and tests verify idempotence. **Status:** Open; relates to `p-pwk2jfpvqv`.
 
 ### p-7lbid77g4g — verdict: open
 
-`fgctl init` cannot activate a fresh clone of a repository that already uses fgOS (`plans/backlog/p-7lbid77g4g-fgctl-init-cannot-activate-a-fresh-clone-of-a.md`, P3, `packaging-distribution`).
+`fgctl init` cannot activate a fresh clone of a repository that already uses fgOS (`plans/backlog-archive/p-7lbid77g4g-fgctl-init-cannot-activate-a-fresh-clone-of-a.md`, P3, `packaging-distribution`).
 
 **Why:** While `--override-pin` closed `pin-mismatch` (`492d4ee59`), `git-addon-missing` has no recovery path (`packages/distribution/rust/src/verify.rs`) and `test/rust-host/fgctl-init.test.mjs` does not test `clone -> init -> setup`. **Done when:** Fresh clones activate with/without `--from`, `fgos setup` passes without hand-made files, and an owning test covers `clone -> init -> setup`. **Status:** Open.
 
 ### p-7pkr6ojufv — verdict: open
 
-Acquire may proceed before a dead holder's declared gate is gone: `predecessor_gate_is_killed_before_the_next_holder_proceeds` round 13 (`plans/backlog/p-7pkr6ojufv-acquire-may-proceed-before-a-dead-holder-s-declared-gate-is-gone-predecessor-gate-is-killed-before-the-next-holder-proceeds-round-13.md`, P1, `holder-lock`).
+Acquire may proceed before a dead holder's declared gate is gone: `predecessor_gate_is_killed_before_the_next_holder_proceeds` round 13 (`plans/backlog-archive/p-7pkr6ojufv-acquire-may-proceed-before-a-dead-holder-s-declared-gate-is-gone-predecessor-gate-is-killed-before-the-next-holder-proceeds-round-13.md`, P1, `holder-lock`).
 
 **Why:** `packages/holder-lock/rust/tests/multiprocess.rs:166` failed under full-gate load with `round 13: acquired while the gate <pid> was still alive`. **Done when:** The kill-then-proceed or dying-process observation cause is proven and fixed so the test passes 20 consecutive runs under parallel load. **Status:** Assigned to `plans/261208-1033-full-gate-green-under-load/phase-02-holder-lock-under-load.md`; unlanded at `base`.
 
@@ -546,7 +546,7 @@ Ping the TEST lane when the per-CLI release check (H13) is confirmed (`plans/bac
 
 ### p-7ww4jlg745 — verdict: open
 
-A read-only `git inspect` call under host load says which step waited and for how long (`plans/backlog/p-7ww4jlg745-git-inspect-reads-time-out-under-host-load.md`, P2, `git`).
+A read-only `git inspect` call under host load says which step waited and for how long (`plans/backlog-archive/p-7ww4jlg745-git-inspect-reads-time-out-under-host-load.md`, P2, `git`).
 
 **Why:** Release landings timed out with `git-timeout` (30 s deadline) during `fgos internal source-payload` / `inspect.rs` under load 10–23, leaving partial staging directories. **Done when:** `git-timeout` reports per-step durations, the measured slow step is fixed (not masked by blind retries/deadlines), and failed staging leaves no blocking dir. **Status:** Row notes report `261203-0800` phase 11 (`fa735620e1`) added per-step timings; the load-only timeout cause remains unmeasured and open.
 
@@ -576,13 +576,13 @@ Doc edits for the DOC lane have no receiver (`plans/backlog/p-a4763bywbo-doc-edi
 
 ### p-a6uqmeqbvs — verdict: open
 
-A shaper cannot record an owner question, and cannot ask Miu to record it (`plans/backlog/p-a6uqmeqbvs-shaper-cannot-record-or-hand-off-an-owner-question.md`, P1, `questions`).
+A shaper cannot record an owner question, and cannot ask Miu to record it (`plans/backlog-archive/p-a6uqmeqbvs-shaper-cannot-record-or-hand-off-an-owner-question.md`, P1, `questions`).
 
 **Why:** Shapers lacked a working path to record owner questions or delegate them to Miu, silently stalling discussions (related to `261130-0840` write doors for confined heads). **Done when:** Shapers record questions directly (or via Miu), failures raise visible incidents, and a confined-shaper test proves the path. **Status:** Open; requires verifying whether `261130-0840` closed all shaper failure modes or left gaps.
 
 ### p-ancvomg2vt — verdict: open
 
-A unit run settles `pass` and commits a `.mjs` file that does not parse (`plans/backlog/p-ancvomg2vt-a-unit-run-settles-pass-and-commits-a-mjs-file-that-does-not-parse.md`, P2, `unplaced`).
+A unit run settles `pass` and commits a `.mjs` file that does not parse (`plans/backlog-archive/p-ancvomg2vt-a-unit-run-settles-pass-and-commits-a-mjs-file-that-does-not-parse.md`, P2, `unplaced`).
 
 **Why:** Unit `c-157260-1796516893846` committed `7d84ddadf3` with a `SyntaxError` in `src/session-host/head-start.mjs`; commit `d7e52470b7` fixed that one typo, not the settle gate. **Done when:** A writer unit cannot settle `pass` when committed `.mjs`/`.js` files fail `node --check`. **Status:** Assigned to `plans/261208-1033-full-gate-green-under-load/phase-07-unit-pass-syntax.md`; unlanded at `base`.
 
@@ -600,7 +600,7 @@ The legacy `.fgos/gate-bypass.json` is still read when effective `gateBypass.lev
 
 ### p-b74au44z64 — verdict: open
 
-A manual `fgctl upgrade --from` rewrites the tracked pin `.fgos/distribution.json` to an unpublished local digest (`plans/backlog/p-b74au44z64-a-manual-fgctl-upgrade-from-rewrites-the-tracked-pin-fgos-distribution-json-to-an-unpublished-local-digest-leaving-main-s-checkout-dirty-after-every-manual-release.md`, P2, `packaging-distribution`).
+A manual `fgctl upgrade --from` rewrites the tracked pin `.fgos/distribution.json` to an unpublished local digest (`plans/backlog-archive/p-b74au44z64-a-manual-fgctl-upgrade-from-rewrites-the-tracked-pin-fgos-distribution-json-to-an-unpublished-local-digest-leaving-main-s-checkout-dirty-after-every-manual-release.md`, P2, `packaging-distribution`).
 
 **Why:** Dirtying tracked `.fgos/distribution.json` blocks lands on main (`writes-to-main`); `dd43f091f2` fixed only plain `fgctl upgrade --from <path>`. **Done when:** All three paths (`fgctl upgrade --from`, `fgctl repair` at `packages/distribution/rust/src/init.rs:2185-2196`, and `file://` fetch at `packages/distribution/rust/src/fetch.rs:227-245`) leave `.fgos/distribution.json` clean. **Status:** Open for the remaining `repair` and `file://` paths.
 
@@ -636,7 +636,7 @@ Rename the supervision event queue to 'attention queue' and its events to 'atten
 
 ### p-bssnrehp7e — verdict: open
 
-`ak update` for `claude-code` re-adds every AgentKit hook as a second registration in `.claude/settings.json` (`plans/backlog/p-bssnrehp7e-ak-update-for-claude-code-re-adds-every.md`, P2, `packaging-distribution`).
+`ak update` for `claude-code` re-adds every AgentKit hook as a second registration in `.claude/settings.json` (`plans/backlog-archive/p-bssnrehp7e-ak-update-for-claude-code-re-adds-every.md`, P2, `packaging-distribution`).
 
 **Why:** `ak` 3.0.0 does not recognize the `P=…; [ -f "$P" ] || exit 0; exec node "$P"` wrapper (`036884908`) and duplicates 18 hooks. **Done when:** After `ak update --target claude-code --yes`, each `.claude/hooks/*.cjs` is registered once and missing-hook worktrees still succeed. **Status:** Open.
 
@@ -660,13 +660,13 @@ A milestone can be accepted by an evaluator kind its guard does not name (`plans
 
 ### p-dtvtgigpcf — verdict: open
 
-Live checks after `confinement-to-rust` lands (`plans/backlog/p-dtvtgigpcf-live-checks-after-confinement-to-rust-lands-heads-cargo-dirs-mailbox-friction-and-the-two-peer-spike-on-an-activated-release-that-contains-the-branch-supervision-p1-owner-2026-12-07.md`, P1, `supervision`).
+Live checks after `confinement-to-rust` lands (`plans/backlog-archive/p-dtvtgigpcf-live-checks-after-confinement-to-rust-lands-heads-cargo-dirs-mailbox-friction-and-the-two-peer-spike-on-an-activated-release-that-contains-the-branch-supervision-p1-owner-2026-12-07.md`, P1, `supervision`).
 
 **Why:** `261124-1853-confinement-to-rust` claims (`head-grant-probe.live.mjs`, writable per-head cargo dirs, confined friction/mailbox/questions verbs, two-peer spike) require verification on an activated release carrying the branch. **Done when:** All live checks pass on the activated release and results are written to the plan's reports. **Status:** Open; tracks post-release live verification alongside `p-mle4cta4rt`.
 
 ### p-du3gbevrs5 — verdict: open
 
-The watcher's oldest-unhandled-event fallback wakes the supervisor even for kinds whose action is `none` (`plans/backlog/p-du3gbevrs5-the-watcher-s-unhandled-event-fallback-wakes-the-supervisor-for-kinds-whose-action-is-none.md`, P1, `supervision`).
+The watcher's oldest-unhandled-event fallback wakes the supervisor even for kinds whose action is `none` (`plans/backlog-archive/p-du3gbevrs5-the-watcher-s-unhandled-event-fallback-wakes-the-supervisor-for-kinds-whose-action-is-none.md`, P1, `supervision`).
 
 **Why:** `packages/supervision/rust/src/watcher.rs:352-358` wakes the supervisor on the oldest unhandled event without checking `watcher.actions`, causing false `session-idle` wakes (~146/day). **Done when:** Fallback skips non-wake actions, covered by a watcher crate test and a 24 h measurement paired with `p-4uqiyjwrtd`. **Status:** Open.
 
@@ -684,13 +684,13 @@ Write-once self record for the hot mutex (`plans/backlog/p-ed6pdv7kgn-write-once
 
 ### p-eiwz6yypdg — verdict: open
 
-Some legacy calls still spawn the host or Git many times (`plans/backlog/p-eiwz6yypdg-some-legacy-calls-still-spawn-the-host-or-git.md`, P2, `host-surface`).
+Some legacy calls still spawn the host or Git many times (`plans/backlog-archive/p-eiwz6yypdg-some-legacy-calls-still-spawn-the-host-or-git.md`, P2, `host-surface`).
 
 **Why:** Seat-binding doctor rows spawned the host 98/84 times, `fgos lock-status` took 349 ms, `getMainFgosDir` started 5 git processes, and `fgos doctor` ran ~15 s vs a 12 s target. **Done when:** Each call drops to one spawn per fact with before/after measurements and `fgos doctor` meets 12 s or owner sign-off. **Status:** Open; requires fresh measurement on current Rust doctor paths.
 
 ### p-em5ihsb2mq — verdict: open
 
-`land --paths` commits untracked files under a named plan directory beyond the exact paths it was given (`plans/backlog/p-em5ihsb2mq-land-paths-commits-untracked-files-under-a-named-plan-directory-beyond-the-exact-paths-it-was-given.md`, P2, `git`).
+`land --paths` commits untracked files under a named plan directory beyond the exact paths it was given (`plans/backlog-archive/p-em5ihsb2mq-land-paths-commits-untracked-files-under-a-named-plan-directory-beyond-the-exact-paths-it-was-given.md`, P2, `git`).
 
 **Why:** On 2026-12-08 `land --paths` with three named files committed untracked sibling reports (`068a7c1b80`) under `plans/261124-1853-confinement-to-rust/`. **Done when:** `land --paths` commits only exact argv paths (or an explicitly named directory) and a test proves untracked siblings stay untracked. **Status:** Open (filed 2026-12-08; relates to `p-xeq6vfva6j`).
 
@@ -708,7 +708,7 @@ Split infra work out of the `merge`, `state`, and `events` verbs so `host-surfac
 
 ### p-f5cdjbk5lq — verdict: open
 
-The door check does not scan `plugins/`, so plugin scripts are never held to a door row (`plans/backlog/p-f5cdjbk5lq-the-door-check-does-not-scan-plugins-so-plugin-scripts-are-never-held-to-a-door-row.md`, P3, `component-authority`).
+The door check does not scan `plugins/`, so plugin scripts are never held to a door row (`plans/backlog-archive/p-f5cdjbk5lq-the-door-check-does-not-scan-plugins-so-plugin-scripts-are-never-held-to-a-door-row.md`, P3, `component-authority`).
 
 **Why:** `test/architecture.test.mjs` omits `plugins/`, leaving `plugins/fgOS/skills/terminal/rename.sh:79` reading `FGOS_SESSION_ID` directly despite `writer-and-session-id-environment`. **Done when:** `plugins/` is checked (or enforced equivalently), `rename.sh` calls `fgos identity`, and all door checks pass. **Status:** Open debt from `261202-0538`.
 
@@ -738,7 +738,7 @@ Split the config facade and the config crate root so `config` ranks without exce
 
 ### p-g3btj3bpqc — verdict: open
 
-`fgctl init` or `repair` in a scratch clone or fixture installs live per-project watcher and mailbox timers (`plans/backlog/p-g3btj3bpqc-fgctl-init-in-a-scratch-clone-installs-live-watcher-timers.md`, P1, `packaging-distribution`).
+`fgctl init` or `repair` in a scratch clone or fixture installs live per-project watcher and mailbox timers (`plans/backlog-archive/p-g3btj3bpqc-fgctl-init-in-a-scratch-clone-installs-live-watcher-timers.md`, P1, `packaging-distribution`).
 
 **Why:** Running `doctor --fix` in scratch clones/fixtures armed real systemd user timers (e.g., `/home/vantt/projects/doors-audit-fixture`), waking supervisor heads needlessly. **Done when:** Scratch/canary/fixture projects do not arm live timers unless asked, cleanup disarms timers, and `fgos doctor` flags armed timers for missing/scratch paths. **Status:** Open; relates to `p-mkhfs6wwbx`.
 
@@ -774,7 +774,7 @@ Measure two release gates meeting on the new host and the warm `npm test` time a
 
 ### p-gyn72duyeg — verdict: open
 
-When to split a subcomponent and when to use a path exception (`plans/backlog/p-gyn72duyeg-when-to-split-a-subcomponent-and-when-to-use-a-path-exception.md`, P2, `component-authority`).
+When to split a subcomponent and when to use a path exception (`plans/backlog-archive/p-gyn72duyeg-when-to-split-a-subcomponent-and-when-to-use-a-path-exception.md`, P2, `component-authority`).
 
 **Why:** Without an explicit rule, similar splits vs path exceptions are modeled inconsistently. **Done when:** `docs/platform/component-authority/spec.md` defines the rule, `fgos authority declare` enforces it, and existing rows comply or carry named exceptions. **Status:** Open.
 
@@ -786,19 +786,19 @@ Mess found around agent start and ambient context, outside the start-door scope 
 
 ### p-hegep72cd2 — verdict: open
 
-`fgos session type` answers `unknown` `nothing was typed` on every Claude head pane again (`plans/backlog/p-hegep72cd2-fgos-session-type-answers-unknown-nothing-was-typed-on-every-claude-head-pane-again-regression-of-p-ljatpf2sfr.md`, P1, `session-host`).
+`fgos session type` answers `unknown` `nothing was typed` on every Claude head pane again (`plans/backlog-archive/p-hegep72cd2-fgos-session-type-answers-unknown-nothing-was-typed-on-every-claude-head-pane-again-regression-of-p-ljatpf2sfr.md`, P1, `session-host`).
 
 **Why:** On Claude CLI 2.1.337 (`claude-b7ye`, `claude-l55q`), `session type` failed with `unknown` `nothing was typed` and `mailbox --wake` reported `version-not-tested` (regression of `p-ljatpf2sfr`). **Done when:** `session type` submits on the installed Claude CLI version, unsupported versions return a named refusal instead of `unknown`, and owning proofs cover it. **Status:** Open.
 
 ### p-hmgeirtvfb — verdict: open
 
-A `codex` seat hangs when its pane shows a `"codex update available"` banner, and nothing stops the one run (`plans/backlog/p-hmgeirtvfb-a-codex-seat-hangs-when-its-pane-shows-a-codex.md`, P1, `agent-protocol`).
+A `codex` seat hangs when its pane shows a `"codex update available"` banner, and nothing stops the one run (`plans/backlog-archive/p-hmgeirtvfb-a-codex-seat-hangs-when-its-pane-shows-a-codex.md`, P1, `agent-protocol`).
 
 **Why:** Update banner blocked prompt delivery, 600 s step timeout did not fire, and no verb stops a single run (`plans/261117-1435-solo-driving-trial/reports/measures-template.md`). **Done when:** Codex profile dismisses or fails `needs-setup` on the banner, step timeout enforces regardless of delivery, a stop verb settles a single run, and a live probe passes with the banner present. **Status:** Open.
 
 ### p-hp7nru5cwz — verdict: open
 
-Committed `.fgos/config.yaml` lags `core/config-standard`, so regeneration dirties main and blocks lands (`plans/backlog/p-hp7nru5cwz-committed-fgos-config-yaml-lags-core-config-standard-so-a-regeneration-dirties-the-main-checkout-and-blocks-lands.md`, P2, `config`).
+Committed `.fgos/config.yaml` lags `core/config-standard`, so regeneration dirties main and blocks lands (`plans/backlog-archive/p-hp7nru5cwz-committed-fgos-config-yaml-lags-core-config-standard-so-a-regeneration-dirties-the-main-checkout-and-blocks-lands.md`, P2, `config`).
 
 **Why:** `fgctl upgrade` / regeneration re-renders `@fgos:doc` lines in `.fgos/config.yaml`, dirtying main and blocking lands with `main-checkout-dirty-overlap`. **Done when:** Committed `.fgos/config.yaml` matches `core/config-standard` and a test/gate refuses `core/config-standard` edits without regenerating `.fgos/config.yaml`. **Status:** Open.
 
@@ -816,7 +816,7 @@ Restore the gateway, split it into components, and join gateways across machines
 
 ### p-i3wtdpfeyk — verdict: open
 
-A confined `fgos session stop` drops `--wake-at`, `--plan`, and `--phase` when forwarding to the host (`plans/backlog/p-i3wtdpfeyk-confined-session-stop-drops-wake-at-plan-and-phase.md`, P2, `session-host`).
+A confined `fgos session stop` drops `--wake-at`, `--plan`, and `--phase` when forwarding to the host (`plans/backlog-archive/p-i3wtdpfeyk-confined-session-stop-drops-wake-at-plan-and-phase.md`, P2, `session-host`).
 
 **Why:** `apps/fgos/src/routing.rs:781` forwards confined `session stop` without `--wake-at`, `--plan`, and `--phase`, dropping Keeper sleep bindings. **Done when:** Confined `session stop` forwards every unconfined flag with a wiring proof. **Status:** Open.
 
@@ -828,7 +828,7 @@ RUL ids collide across specs (`RUL1`, `RUL2`, `RUL3`, `RUL10`, `RUL24`, `RUL101`
 
 ### p-inh62ci72t — verdict: open
 
-Root disk fills to 100% with dead land candidates, release-check checkouts, test leaks, and delivered worktrees (`plans/backlog/p-inh62ci72t-the-root-disk-fills-to-100-with-dead-land-candidates-release-check-checkouts-test-leaks-and-delivered-worktrees-and-nothing-refuses-or-sweeps-host-priority-high.md`, P1, `host-runtime`).
+Root disk fills to 100% with dead land candidates, release-check checkouts, test leaks, and delivered worktrees (`plans/backlog-archive/p-inh62ci72t-the-root-disk-fills-to-100-with-dead-land-candidates-release-check-checkouts-test-leaks-and-delivered-worktrees-and-nothing-refuses-or-sweeps-host-priority-high.md`, P1, `host-runtime`).
 
 **Why:** Root hit 100% twice (12-07/08), killing lands and gates due to 19 GB dead candidates, stale release checkouts, 8 GB `/tmp/mbx-confined-*` leaks, 139 GB delivered worktrees, and 11 GB staged releases. **Done when:** Land/gate refuse below a free-space floor, a periodic sweep cleans candidates/checkouts/leaks, and delivered worktrees are removed at plan close. **Status:** Open (separate planner `head:planner-p-inh62ci72t`; explicit non-goal of `261208-1033-full-gate-green-under-load`).
 
@@ -882,19 +882,19 @@ On macOS the Git driver fails to start Git with `git-spawn-failed` in identity m
 
 ### p-jue66ckosx — verdict: open
 
-The door ledger and the contract ledger match the code (`plans/backlog/p-jue66ckosx-door-and-contract-ledgers-match-the-code.md`, P2, `component-authority`).
+The door ledger and the contract ledger match the code (`plans/backlog-archive/p-jue66ckosx-door-and-contract-ledgers-match-the-code.md`, P2, `component-authority`).
 
 **Why:** Hand-written door and contract ledgers can declare doors/consumers with no backing import, crate edge, or contract reference. **Done when:** A check reports unbacked doors/consumers, existing mismatches are fixed or excepted, and the check gates alongside other model checks. **Status:** Open; relates to `261127-1247-component-authority-layerings` and `ds-zfqskcns7j`.
 
 ### p-k264v7n6an — verdict: open
 
-The periodic review unit cannot read or raise on the supervision queue: confined review runs have no request socket (`plans/backlog/p-k264v7n6an-the-periodic-review-unit-cannot-read-or-raise-on-the-supervision-queue-confined-review-runs-have-no-request-socket.md`, P1, `supervision`).
+The periodic review unit cannot read or raise on the supervision queue: confined review runs have no request socket (`plans/backlog-archive/p-k264v7n6an-the-periodic-review-unit-cannot-read-or-raise-on-the-supervision-queue-confined-review-runs-have-no-request-socket.md`, P1, `supervision`).
 
 **Why:** Confined review units fail with `request-socket-unavailable` on `supervisor` verbs, fail opening `event-append.lock` on read-only mounts, and fail Claude permission checks (`projects[<root>].hasTrustDialogAccepted` missing in composed `.claude.json`). **Done when:** Periodic review units read `supervisor plans/queue`, raise findings, run read-only event-store verbs, and trust the project root in Claude homes. **Status:** Open; follows `p-vxklimatrs`.
 
 ### p-k4tf5aerpc — verdict: open
 
-The `holder-lock` gc upgrade test fails the full gate when any other process on the machine is unreadable during its process scan (`plans/backlog/p-k4tf5aerpc-the-holder-lock-gc-upgrade-test-fails-the-full-gate-when-any-other-process-on-the-machine-is-unreadable-during-its-process-scan.md`, P2, `holder-lock`).
+The `holder-lock` gc upgrade test fails the full gate when any other process on the machine is unreadable during its process scan (`plans/backlog-archive/p-k4tf5aerpc-the-holder-lock-gc-upgrade-test-fails-the-full-gate-when-any-other-process-on-the-machine-is-unreadable-during-its-process-scan.md`, P2, `holder-lock`).
 
 **Why:** `test/rust-host/fgctl-upgrade.test.mjs:716` scans real `/proc` while other confined workers run; `b1f2a1e4ee` narrowed `could_hold` to hidden argvs/fgOS argvs, leaving the isolated test proof open (`q-hpop5mji6y`). **Done when:** The test runs its gate in an owned PID namespace (or isolated process table) without failing on unrelated processes. **Status:** Assigned to `plans/261208-1033-full-gate-green-under-load/phase-06-fgctl-fixtures.md`; unlanded at `base`.
 
@@ -948,7 +948,7 @@ Full-gate tests fail only under parallel host load (`questions_head` lock timeou
 
 ### p-lkbkcthzmi — verdict: open
 
-The secretary session rotates every one to two hours and no owner-visible threshold explains it (`plans/backlog/p-lkbkcthzmi-the-secretary-rotates-every-one-to-two-hours-and-no-owner-visible-threshold-explains-it.md`, P2, `session-rotation`).
+The secretary session rotates every one to two hours and no owner-visible threshold explains it (`plans/backlog-archive/p-lkbkcthzmi-the-secretary-rotates-every-one-to-two-hours-and-no-owner-visible-threshold-explains-it.md`, P2, `session-rotation`).
 
 **Why:** Secretary sessions rotated 8 times in one day without logging context levels or exposing threshold config in `.fgos/config.yaml`. **Done when:** Rotation logs record reason and context level, threshold lives in `session-host` spec and `core/config-standard`, token cost of one rotation is measured, and owner decides threshold. **Status:** Open; measurement-first.
 
@@ -960,13 +960,13 @@ Integration phase and dormant switch in the plan contract (`plans/backlog/p-lkzx
 
 ### p-llul5d2tzw — verdict: open
 
-The full gate is never green in one run: tests that pass alone fail under full-suite load, and each run costs 35 minutes (`plans/backlog/p-llul5d2tzw-the-full-gate-is-never-green-in-one-run-tests-that-pass-alone-fail-under-full-suite-load-and-each-run-costs-35-minutes-tests-priority-high.md`, P1, `unplaced`).
+The full gate is never green in one run: tests that pass alone fail under full-suite load, and each run costs 35 minutes (`plans/backlog-archive/p-llul5d2tzw-the-full-gate-is-never-green-in-one-run-tests-that-pass-alone-fail-under-full-suite-load-and-each-run-costs-35-minutes-tests-priority-high.md`, P1, `unplaced`).
 
 **Why:** Multiple tests flake under full-suite load (npm 1513, 2497, 3893, `an_interrupt_of_the_host_ends_the_bridge_child`, `mailbox_*` `ssh-keygen-missing`, temp-dir leak). **Done when:** Full gate on an idle machine passes twice in a row with every flaky test fixed or bounded with evidence. **Status:** Bound by `plans/261208-1033-full-gate-green-under-load/plan.md` (this active plan); unlanded at `base`.
 
 ### p-lndtbwbjjl — verdict: open
 
-Upgrading a third machine (`design-lap`) to rc.10 surfaced five setup/runtime faults (`plans/backlog/p-lndtbwbjjl-upgrading-a-third-machine-design-lap-to-rc-10.md`, P2, `config`).
+Upgrading a third machine (`design-lap`) to rc.10 surfaced five setup/runtime faults (`plans/backlog-archive/p-lndtbwbjjl-upgrading-a-third-machine-design-lap-to-rc-10.md`, P2, `config`).
 
 **Why:** Five distinct faults: (a) `cargo run` outside worktree ignoring `rust-toolchain.toml`, (b) global `executors.<id>.invocations` replacing rather than merging, (c) `executor-family-unique` failing on legacy `pi` openai executor, (d) `refresh-ahead` noise (`p-d3vxsgz6to`), (e) default `fgos run` picking `agy-herdr` failing `infra-exec-failed`. **Done when:** Each of (a)–(e) has a proven cause and fix or decision. **Status:** Open.
 
@@ -984,19 +984,19 @@ The owner's chosen assessor seat (option (a)) exists only as advice, with no def
 
 ### p-mkhfs6wwbx — verdict: open
 
-A bench test project installed a real watcher timer into systemd user, and it failed 166 times after its release was cleaned up (`plans/backlog/p-mkhfs6wwbx-a-bench-test-project-installed-a-real-watcher-timer-into-systemd-user-and-it-failed-166-times-after-its-release-was-cleaned-up.md`, P2, `runner`).
+A bench test project installed a real watcher timer into systemd user, and it failed 166 times after its release was cleaned up (`plans/backlog-archive/p-mkhfs6wwbx-a-bench-test-project-installed-a-real-watcher-timer-into-systemd-user-and-it-failed-166-times-after-its-release-was-cleaned-up.md`, P2, `runner`).
 
 **Why:** Bench projects `/var/tmp/r/cli-bench-2` and `cli-bench-3` installed real user systemd timers that kept failing after release removal. **Done when:** Scratch/bench projects cannot install real user timers or cleanup removes them, with one proof. **Status:** Open; relates to `p-g3btj3bpqc`.
 
 ### p-mle4cta4rt — verdict: open
 
-Run the confinement live after-table on a release containing `180703e57d` (`plans/backlog/p-mle4cta4rt-run-the-confinement-live-after-table-declared-verify-commands-friction-record-mail-send-and-questions-answer-inside-confined-heads-on-a-release-containing-180703e57d.md`, P1, `agent-confinement`).
+Run the confinement live after-table on a release containing `180703e57d` (`plans/backlog-archive/p-mle4cta4rt-run-the-confinement-live-after-table-declared-verify-commands-friction-record-mail-send-and-questions-answer-inside-confined-heads-on-a-release-containing-180703e57d.md`, P1, `agent-confinement`).
 
 **Why:** Plan `261124-1853-confinement-to-rust` closed with criterion 4's live after-table deferred because it needs an activated release containing `180703e57d` and live confined heads. **Done when:** Declared verify commands, friction record, mail send, questions answer, and `head-grant-probe.live.mjs` pass in confined heads and fill `plans/261124-1853-confinement-to-rust/reports/integration.md`. **Status:** Open; waits on next rc release.
 
 ### p-mqxnwwhnf4 — verdict: open
 
-A plan takes days to deliver and nothing measures where the time goes (`plans/backlog/p-mqxnwwhnf4-a-plan-takes-days-to-deliver-and-nothing-measures-where-the-time-goes.md`, P1, `observe`).
+A plan takes days to deliver and nothing measures where the time goes (`plans/backlog-archive/p-mqxnwwhnf4-a-plan-takes-days-to-deliver-and-nothing-measures-where-the-time-goes.md`, P1, `observe`).
 
 **Why:** Plans can take 16–40 hours without per-phase time breakdown across unit runs, reviews, owner waits, refused lands, seat/account waits, and machine stalls. **Done when:** Per-plan/phase report breaks down wait minutes from system records (with leads able to record waits via friction, `p-dbh2oykqk5`) and diagnoses the top cause on the last 5 plans. **Status:** Open.
 
@@ -1008,7 +1008,7 @@ TEMPORARY (owner 2026-11-17): the coding capability rows stay as named debt unti
 
 ### p-nncz5kvdtl — verdict: open
 
-`fgos release run` fails `trunk-unreadable` because git refuses `git-floor-unsupported` on a machine with git 2.53.0 (`plans/backlog/p-nncz5kvdtl-fgos-release-run-fails-trunk-unreadable-because-git-refuses-git-floor-unsupported-on-a-machine-with-git-2-53-0.md`, P1, `git`).
+`fgos release run` fails `trunk-unreadable` because git refuses `git-floor-unsupported` on a machine with git 2.53.0 (`plans/backlog-archive/p-nncz5kvdtl-fgos-release-run-fails-trunk-unreadable-because-git-refuses-git-floor-unsupported-on-a-machine-with-git-2-53-0.md`, P1, `git`).
 
 **Why:** A full root disk caused floor probes to fail and `driver.rs` `record_floor` persisted `supported=false` into `~/.local/state/fgos/git-floor-verdict.json`, poisoning subsequent runs; supervisor cleared the poisoned entry, leaving the code bug and end-to-end release-run proof open. **Done when:** `fgos release run` succeeds, write/I/O probe errors are never cached persistently (proven by test), and floor verdict is verified. **Status:** Open.
 
@@ -1020,7 +1020,7 @@ Landing gates run branch code unconfined as the owner (`plans/backlog/p-nqftk5hy
 
 ### p-nr4c6h5oz2 — verdict: open
 
-A plan's last phase can land its code, row closes, and plan close together (`plans/backlog/p-nr4c6h5oz2-a-plan-s-last-phase-can-land-its-code-row-closes-and-plan-close-together-today-rows-done-while-the-plan-runs-are-refused-and-closing-the-plan-first-shuts-the-lead-s-doors-and-strands-its-branch.md`, P1, `supervision`).
+A plan's last phase can land its code, row closes, and plan close together (`plans/backlog-archive/p-nr4c6h5oz2-a-plan-s-last-phase-can-land-its-code-row-closes-and-plan-close-together-today-rows-done-while-the-plan-runs-are-refused-and-closing-the-plan-first-shuts-the-lead-s-doors-and-strands-its-branch.md`, P1, `supervision`).
 
 **Why:** Backlog index check (`apps/fgos/src/wiring/portfolio.rs`) refuses closing source rows while the plan is `running`, yet closing the plan first causes `plan-not-found` and strands the final phase branch (`261204-2320` phase 11). **Done when:** A lead can land final phase, closed source rows, and plan `done` cleanly without hand lands or owner questions, proven by a test. **Status:** Open.
 
@@ -1044,7 +1044,7 @@ Measure the real effect of the Agent Context Engine and start-context after rele
 
 ### p-oltzcvhioi — verdict: open
 
-A supervisor release run and a lead `release check --worktree` share the one gate seat; the loser waits 30 min and fails `gate-lane-busy` (`plans/backlog/p-oltzcvhioi-a-supervisor-release-run-and-a-lead-release-check-worktree-share-the-one-gate-seat-the-loser-waits-30-min-and-fails-gate-lane-busy-supervision-priority-medium.md`, P2, `supervision`).
+A supervisor release run and a lead `release check --worktree` share the one gate seat; the loser waits 30 min and fails `gate-lane-busy` (`plans/backlog-archive/p-oltzcvhioi-a-supervisor-release-run-and-a-lead-release-check-worktree-share-the-one-gate-seat-the-loser-waits-30-min-and-fails-gate-lane-busy-supervision-priority-medium.md`, P2, `supervision`).
 
 **Why:** Gate seat contention returns `gate-lane-busy` after 1800 s without naming the holder or letting queued lead checks precede a release run. **Done when:** Wait/refusal names the holder and expected free time, and release runs do not jump queued lead checks, with a proof. **Status:** Holder-naming part is assigned to `plans/261208-1033-full-gate-green-under-load/phase-04-gate-env-and-seat.md`; unlanded at `base`, and queue priority remains open.
 
@@ -1086,7 +1086,7 @@ Native door: separate the addon loading from the port callers rely on (`plans/ba
 
 ### p-pwk2jfpvqv — verdict: open
 
-One general way to hold the instruction text that outside tools write into `AGENTS.md` or `.claude/rules` and load it by persona and context (`plans/backlog/p-pwk2jfpvqv-one-general-way-to-hold-the-instruction-text-that-outside-tools-write-into-agents-md-and-load-it-by-context.md`, P1, `agent-context-engine`).
+One general way to hold the instruction text that outside tools write into `AGENTS.md` or `.claude/rules` and load it by persona and context (`plans/backlog-archive/p-pwk2jfpvqv-one-general-way-to-hold-the-instruction-text-that-outside-tools-write-into-agents-md-and-load-it-by-context.md`, P1, `agent-context-engine`).
 
 **Why:** Outside tools (AgentKit ~17 KB × 3, GitNexus ~2.9 KB, MDView ~0.8 KB) inflate `AGENTS.md` past Codex's 32 KiB limit and duplicate instructions. **Done when:** Outside tool text is stored as data, selected by persona/context without editing content, drift-checked by digest, deduplicated per session, and measured in the start token table (`ds-2la64d7syu`). **Status:** Open; note `261201-1234-outside-tool-instructions-held-and-selected` exists — requires verifying whether that plan delivered all CoS before closing.
 
@@ -1104,7 +1104,7 @@ The verification and eval engine gets a separate plan for its phase 5: the judge
 
 ### p-qu6inz54uz — verdict: open
 
-Rename overloaded `kind` fields by subject (`workType`, `sessionType`, `agentLifecycle`, `agentFamily`, `agentCli`) (`plans/backlog/p-qu6inz54uz-rename-overloaded-kind-fields-by-subject-worktype-agentrole-agentlifecycle.md`, P1, `agent-context-engine`).
+Rename overloaded `kind` fields by subject (`workType`, `sessionType`, `agentLifecycle`, `agentFamily`, `agentCli`) (`plans/backlog-archive/p-qu6inz54uz-rename-overloaded-kind-fields-by-subject-worktype-agentrole-agentlifecycle.md`, P1, `agent-context-engine`).
 
 **Why:** `kind` is overloaded across 136 contract files; `workType` shipped for ACE in `261126-1851-ace-when-keys-v2`, while Work item `kind -> workType` (with replay migration) and ACE start `kind` split + `core/agents/*.yaml` `role:` rename remain open (`ds-que32ftgg6`, `ds-3in4yb5thk`). **Done when:** Work item `kind` renames to `workType` with migration, and remaining ACE/agent fields settle and move all callers (L10). **Status:** Open.
 
@@ -1116,7 +1116,7 @@ Merge queue with independent review (`plans/backlog/p-r3qqgwtcai-merge-queue-wit
 
 ### p-r6xet7742u — verdict: open
 
-`land --test` accepts a path the test runner cannot run and loses a whole land cycle (`plans/backlog/p-r6xet7742u-land-test-accepts-a-path-the-test-runner-cannot-run-and-loses-a-whole-land-cycle-land-priority-high.md`, P1, `unplaced`).
+`land --test` accepts a path the test runner cannot run and loses a whole land cycle (`plans/backlog-archive/p-r6xet7742u-land-test-accepts-a-path-the-test-runner-cannot-run-and-loses-a-whole-land-cycle-land-priority-high.md`, P1, `unplaced`).
 
 **Why:** `packages/supervision/rust/src/land.rs` substitutes `{tests}` unchecked, feeding `.rs` paths to `node` (`ERR_UNKNOWN_FILE_EXTENSION`) after a full land cycle. **Done when:** `fgos land` refuses an unrunnable `--test` path by name before any gate runs. **Status:** Assigned to `plans/261208-1033-full-gate-green-under-load/phase-05-land-test-path.md`; unlanded at `base`.
 
@@ -1146,7 +1146,7 @@ Failure ladder and caps (`plans/backlog/p-sdwybf7yre-failure-ladder-and-caps-sup
 
 ### p-sejldapfcy — verdict: open
 
-A plan's land gate skips `cargo test`, so a Rust test can break main unseen until the full release check (`plans/backlog/p-sejldapfcy-a-plan-s-land-gate-skips-cargo-test-so-a-rust-test-can-break-main-unseen-until-the-full-release-check.md`, P2, `supervision`).
+A plan's land gate skips `cargo test`, so a Rust test can break main unseen until the full release check (`plans/backlog-archive/p-sejldapfcy-a-plan-s-land-gate-skips-cargo-test-so-a-rust-test-can-break-main-unseen-until-the-full-release-check.md`, P2, `supervision`).
 
 **Why:** Tier-3 commit `290f267ae3` broke `apps/fgos/tests/cli_tests.rs:3208` because its land gates ran no Rust tests (`261203-0800` closing report). **Done when:** A land touching Rust sources runs the owning crate's `cargo test` (or explicitly records which Rust proof was skipped and why). **Status:** Open.
 
@@ -1176,13 +1176,13 @@ The seat binding picked a gemini seat for the secretary head (Miu) when the owne
 
 ### p-sr2f5prpnl — verdict: open
 
-Main CI is red on Linux: `shell-lint`, `cargo clippy` in `fgos-observe`, and `herdr-dashboard` `Cargo.lock` under `--locked` (`plans/backlog/p-sr2f5prpnl-main-ci-is-red-on-linux-shell-lint-cargo-clippy-in-fgos-observe-and-herdr-dashboard-cargo-lock-under-locked.md`, P1, `platform-foundations`).
+Main CI is red on Linux: `shell-lint`, `cargo clippy` in `fgos-observe`, and `herdr-dashboard` `Cargo.lock` under `--locked` (`plans/backlog-archive/p-sr2f5prpnl-main-ci-is-red-on-linux-shell-lint-cargo-clippy-in-fgos-observe-and-herdr-dashboard-cargo-lock-under-locked.md`, P1, `platform-foundations`).
 
 **Why:** Main CI runs `47496882529` and `47496135175` failed on Linux (`shell-lint`, `fgos-observe` clippy, `herdr-dashboard` `--locked`), masking regressions across lanes. **Done when:** Main CI passes `shell-lint`, `cargo (workspace)`, and `herdr-dashboard` `--locked` on Linux. **Status:** Open (requires checking `261204-1306` phase 6 overlap for `shell-lint` and fixing remaining Linux CI failures).
 
 ### p-sted27obso — verdict: open
 
-Each head's own cargo directory has no space budget: one cold build is about 46 GB, so the cage in `confinement-to-rust` can fill the disk (`plans/backlog/p-sted27obso-each-head-s-own-cargo-directory-has-no-space-budget-one-cold-build-is-about-46-gb-so-the-cage-in-confinement-to-rust-can-fill-the-disk-runner-p1-owner-2026-12-07.md`, P1, `runner`).
+Each head's own cargo directory has no space budget: one cold build is about 46 GB, so the cage in `confinement-to-rust` can fill the disk (`plans/backlog-archive/p-sted27obso-each-head-s-own-cargo-directory-has-no-space-budget-one-cold-build-is-about-46-gb-so-the-cage-in-confinement-to-rust-can-fill-the-disk-runner-p1-owner-2026-12-07.md`, P1, `runner`).
 
 **Why:** Confinement-to-rust isolates per-head `head-<role>` cargo dirs without a space cap or automatic trim. **Done when:** Each head's cargo dir has an automated space budget/trim keeping disk above an owner-accepted floor, with before/after size measurements. **Status:** Open; relates to `p-owuhoifa2p` and `261207-1719` M0.
 
@@ -1212,7 +1212,7 @@ One `spawn.rs` extension: caller-owned containment, an output cap, and descripto
 
 ### p-u45wrvmnre — verdict: open
 
-Urgent yield: an urgent item is never given to a busy lead (`plans/backlog/p-u45wrvmnre-urgent-yield-never-give-urgent-item-to-busy-lead.md`, P2, `supervision`).
+Urgent yield: an urgent item is never given to a busy lead (`plans/backlog-archive/p-u45wrvmnre-urgent-yield-never-give-urgent-item-to-busy-lead.md`, P2, `supervision`).
 
 **Why:** Plan `261129-0719` phase 6 closed `debt-ok` with skill text only (`967d6f6067`), keeping code enforcement unlanded (`stop-wake-never-fire/p06` `27f1659314`). **Done when:** Code enforces skipping busy leads for urgent items. **Status:** Open.
 
@@ -1230,7 +1230,7 @@ Old plans fail `plan-contract-check --all`: 89 plan directories are unreadable t
 
 ### p-uasaspfcmd — verdict: open
 
-The gate environment has traps that turn a worktree gate red falsely (`plans/backlog/p-uasaspfcmd-the-gate-environment-has-traps-that-turn-a-worktree-gate-red-falsely-tests-priority-high.md`, P1, `unplaced`).
+The gate environment has traps that turn a worktree gate red falsely (`plans/backlog-archive/p-uasaspfcmd-the-gate-environment-has-traps-that-turn-a-worktree-gate-red-falsely-tests-priority-high.md`, P1, `unplaced`).
 
 **Why:** `fgos worktree create` sets skip-worktree and strips tracked `.fgos` files, and gate children inherit `CLAUDE_CONFIG_DIR` from the calling session. **Done when:** Gates run in a clean environment with tracked `.fgos` files present and agent-session env vars scrubbed. **Status:** Assigned to `plans/261208-1033-full-gate-green-under-load/phase-04-gate-env-and-seat.md`; unlanded at `base`.
 
@@ -1254,13 +1254,13 @@ Probe leg for `agy` accounts so quota quarantine can be lifted, then one real `a
 
 ### p-uknpx5rgp5 — verdict: open
 
-An idle head never sees queued mail or an open event (`plans/backlog/p-uknpx5rgp5-an-idle-head-never-sees-queued-mail-or-an-open-event-supervision-priority-high.md`, P1, `supervision`).
+An idle head never sees queued mail or an open event (`plans/backlog-archive/p-uknpx5rgp5-an-idle-head-never-sees-queued-mail-or-an-open-event-supervision-priority-high.md`, P1, `supervision`).
 
 **Why:** Mail delivers only on the next tool call, `session type` refuses `target-not-stuck` without a session event, and `watcher` `session-idle` was just re-enabled and remains unproven on a live idle lead. **Done when:** An idle head with queued mail or an open event wakes within the idle limit, proven on a real idle lead. **Status:** Open.
 
 ### p-umgnowaomw — verdict: open
 
-Component status is checked against the code (`plans/backlog/p-umgnowaomw-component-status-is-checked-against-the-code.md`, P2, `component-authority`).
+Component status is checked against the code (`plans/backlog-archive/p-umgnowaomw-component-status-is-checked-against-the-code.md`, P2, `component-authority`).
 
 **Why:** Nothing compares a component's declared `status` (`live`, `designed`, `planned`, `retired`) with code paths/crates on disk (`ds-zfqskcns7j`). **Done when:** `fgos authority declare` or `check` refuses status/code contradictions, existing wrong rows are fixed, and tests prove each contradiction refusal. **Status:** Open.
 
@@ -1284,13 +1284,13 @@ Two rules for one token shape: a word after a switch (`plans/backlog/p-vhbgs3rtv
 
 ### p-vhofak3qik — verdict: open
 
-Managed timer rendering is not host-independent (`plans/backlog/p-vhofak3qik-managed-timer-rendering-is-not-host-independent.md`, P3, `packaging-distribution`).
+Managed timer rendering is not host-independent (`plans/backlog-archive/p-vhofak3qik-managed-timer-rendering-is-not-host-independent.md`, P3, `packaging-distribution`).
 
 **Why:** `timer.rs` uses host `Path` operations for paths and unit label hashes, so five tests pass only on Unix hosts. **Done when:** Rendering uses target-platform path rules and all five tests pass on every host. **Status:** Open.
 
 ### p-vqwpkam4be — verdict: open
 
-Flake: `"ending a confined run leaves no process, whether it ignores SIGTERM or forked a setsid child"` in `test/scripts/mailbox-live-confined.test.mjs` leaves a pid behind (`plans/backlog/p-vqwpkam4be-flake-ending-a-confined-run-leaves-no-process-whether-it-ignores-sigterm-or-forked-a-setsid-child-in-test-scripts-mailbox-live-confined-test-mjs-leaves-a-pid-behind-tests-priority-medium.md`, P2, `agent-mailbox`).
+Flake: `"ending a confined run leaves no process, whether it ignores SIGTERM or forked a setsid child"` in `test/scripts/mailbox-live-confined.test.mjs` leaves a pid behind (`plans/backlog-archive/p-vqwpkam4be-flake-ending-a-confined-run-leaves-no-process-whether-it-ignores-sigterm-or-forked-a-setsid-child-in-test-scripts-mailbox-live-confined-test-mjs-leaves-a-pid-behind-tests-priority-medium.md`, P2, `agent-mailbox`).
 
 **Why:** `test/scripts/mailbox-live-confined.test.mjs:292` failed under release load (`expected [] got [1183728]`). **Done when:** Passes 20 consecutive runs under load or has a proven fix with no weakened proof. **Status:** Assigned to `plans/261208-1033-full-gate-green-under-load/phase-03-confined-mailbox-interrupt.md`; unlanded at `base`.
 
@@ -1344,7 +1344,7 @@ Verification and eval system for the fgOS harness (`plans/backlog/p-wrohrsasnp-v
 
 ### p-wwegrs5c6e — verdict: open
 
-Flake: `"two heads in two sandboxes share one record"` in `test/scripts/mailbox-live-confined.test.mjs` (`plans/backlog/p-wwegrs5c6e-flake-two-heads-in-two-sandboxes-share-one.md`, P2, `agent-mailbox`).
+Flake: `"two heads in two sandboxes share one record"` in `test/scripts/mailbox-live-confined.test.mjs` (`plans/backlog-archive/p-wwegrs5c6e-flake-two-heads-in-two-sandboxes-share-one.md`, P2, `agent-mailbox`).
 
 **Why:** Failed in CI PR run `43736170525` (`actual null`) in a frozen V7n measurement file. **Done when:** Cause is proven, fix aligns with V7n re-measure, and test passes repeatedly under CI load. **Status:** Assigned to `plans/261208-1033-full-gate-green-under-load/phase-03-confined-mailbox-interrupt.md`; unlanded at `base`.
 
@@ -1356,7 +1356,7 @@ Ingest OpenTelemetry (OTLP) from agent CLIs (`plans/backlog/p-wyxefmikmt-ingest-
 
 ### p-x27xexadzk — verdict: open
 
-When a lane frees, the supervisor does not open the next step's planner from the standing order by itself (`plans/backlog/p-x27xexadzk-when-a-lane-frees-the-supervisor-does-not-open-the-next-step-s-planner-from-the-standing-order-by-itself.md`, P1, `supervision`).
+When a lane frees, the supervisor does not open the next step's planner from the standing order by itself (`plans/backlog-archive/p-x27xexadzk-when-a-lane-frees-the-supervisor-does-not-open-the-next-step-s-planner-from-the-standing-order-by-itself.md`, P1, `supervision`).
 
 **Why:** Nothing reads `plans/standing-orders.md` on `plan-done` / lane-free to launch the next step's planner automatically. **Done when:** On plan-done/lane-free, supervisor reads the newest standing order and starts the next unplanned planner (up to two lanes) without human push. **Status:** Open.
 
@@ -1404,7 +1404,7 @@ Backlog-to-ready pipeline as an independent, domain-agnostic workflow (`plans/ba
 
 ### p-xzc4voe4zh — verdict: open
 
-`test/runner/loop.test.mjs` runs 490 s of its 600 s file limit even alone (`plans/backlog/p-xzc4voe4zh-test-runner-loop-test-mjs-runs-490-s-of-its-600.md`, P2, `runner`).
+`test/runner/loop.test.mjs` runs 490 s of its 600 s file limit even alone (`plans/backlog-archive/p-xzc4voe4zh-test-runner-loop-test-mjs-runs-490-s-of-its-600.md`, P2, `runner`).
 
 **Why:** Reopened 2026-12-08 after `261205-1653` closed only the toolchain half: `loop.test.mjs` still timed out / was SIGKILLed at 603 s under release concurrency 6 (`c-3840904-1796662049165`). **Done when:** `loop.test.mjs` is split/cut so each file runs alone well under half the 600 s limit with no weakened proof. **Status:** Assigned to `plans/261208-1033-full-gate-green-under-load/phase-01-loop-test-split.md`; unlanded at `base`.
 
@@ -1428,13 +1428,13 @@ Main checkout housekeeping: move `permissions.allow` out of tracked `.claude/set
 
 ### p-yiowsownsw — verdict: open
 
-`fgos git recover`, a planner's discussion claim, and `backlog add` wait for the merge slot instead of refusing `merge-slot-busy` within seconds (`plans/backlog/p-yiowsownsw-fgos-git-recover-a-planner-s-discussion-claim-and-backlog-add-wait-for-the-merge-slot-instead-of-refusing-merge-slot-busy-within-seconds.md`, P1, `git`).
+`fgos git recover`, a planner's discussion claim, and `backlog add` wait for the merge slot instead of refusing `merge-slot-busy` within seconds (`plans/backlog-archive/p-yiowsownsw-fgos-git-recover-a-planner-s-discussion-claim-and-backlog-add-wait-for-the-merge-slot-instead-of-refusing-merge-slot-busy-within-seconds.md`, P1, `git`).
 
 **Why:** `fgos land` waits up to `BUSY_CEILING_MS`, whereas `git recover`, discussion claims, and `backlog add` fail within seconds under back-to-back landings. **Done when:** All three wait up to the same busy ceiling and each has an owning test proving execution after slot release. **Status:** Open.
 
 ### p-yold5al67r — verdict: open
 
-The same plan can run on two machines at once and produce two divergent implementations (`plans/backlog/p-yold5al67r-the-same-plan-can-run-on-two-machines-at-once-and-produce-two-divergent-implementations-supervision-priority-high.md`, P1, `supervision`).
+The same plan can run on two machines at once and produce two divergent implementations (`plans/backlog-archive/p-yold5al67r-the-same-plan-can-run-on-two-machines-at-once-and-produce-two-divergent-implementations-supervision-priority-high.md`, P1, `supervision`).
 
 **Why:** Plan `261205-1709` ran concurrently on `fg-server2` and `fg-server`, producing divergent branches (`a3` vs `w1`). **Done when:** Starting a plan fails naming the other machine when its branch or lead already exists on `origin`. **Status:** Open (explicit non-goal of `261208-1033-full-gate-green-under-load`).
 
@@ -1458,7 +1458,7 @@ Three branches hold finished documents that never reached main, and 88 branches 
 
 ### p-zeudjtunww — verdict: open
 
-A branch built on one machine reaches land not ready: it needs merge main, census regeneration, and `cargo fmt` (`plans/backlog/p-zeudjtunww-a-branch-built-on-one-machine-reaches-land-not-ready-it-needs-merge-main-census-regeneration-and-cargo-fmt-land-priority-high.md`, P1, `unplaced`).
+A branch built on one machine reaches land not ready: it needs merge main, census regeneration, and `cargo fmt` (`plans/backlog-archive/p-zeudjtunww-a-branch-built-on-one-machine-reaches-land-not-ready-it-needs-merge-main-census-regeneration-and-cargo-fmt-land-priority-high.md`, P1, `unplaced`).
 
 **Why:** Branches from `fg-server` repeatedly conflicted on `mutation-census.v1.json` or failed `cargo fmt --all --check` at land time. **Done when:** The lead's close step runs `cargo fmt`, census/regeneration, merge main, and land gates locally before pushing. **Status:** Assigned to `plans/261208-1033-full-gate-green-under-load/phase-08-lead-close-step.md`; unlanded at `base`.
 
@@ -1470,7 +1470,7 @@ Where `"a team under a lead per task type"` was settled is not found; today a le
 
 ### p-zoy4wbg5xx — verdict: open
 
-`fgos init --dir $HOME`, or a `HOME` that is itself a Git repository, creates `$HOME/.fgos` (`plans/backlog/p-zoy4wbg5xx-fgos-init-dir-home-or-a-home-that-is-itself-a.md`, P3, `packaging-distribution`).
+`fgos init --dir $HOME`, or a `HOME` that is itself a Git repository, creates `$HOME/.fgos` (`plans/backlog-archive/p-zoy4wbg5xx-fgos-init-dir-home-or-a-home-that-is-itself-a.md`, P3, `packaging-distribution`).
 
 **Why:** `fgos uninstall` refuses `/`, `$HOME`, and ancestors, whereas `fgos init` still permits `$HOME` and creates `$HOME/.fgos`. **Done when:** Owner decides whether `fgos init` refuses `/` and `$HOME` (exit 2) or documents/tests it as intended. **Status:** Open awaiting owner decision.
 

@@ -4,7 +4,7 @@ Criterion 5 (p-b4bf2p4iv7). Decision D2. Capability: `code:implement`.
 
 ## Inputs
 
-- `plans/backlog/p-b4bf2p4iv7-a-confined-shaper-cannot-land-a-discussion-that-exists-only-on-its-branch.md`
+- `plans/backlog-archive/p-b4bf2p4iv7-a-confined-shaper-cannot-land-a-discussion-that-exists-only-on-its-branch.md`
 - `src/session-host/head-plan.mjs:200-225` (`discussionOfHead`, `listDiscussionDirs` reads the main checkout)
 - `src/session-host/head-request.mjs` land verb (read only here; owned by phase 1 in this wave)
 

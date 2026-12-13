@@ -9,7 +9,7 @@ base: fa7f61288083289bbb39d84ff0d7a11c3f2a1bda
 footprint:
   - plans/261123-0828-head-stop-rotation-bad-measure/**
   - plans/backlog.md
-  - plans/backlog/p-vbv57yc4d5-every-head-stop-rotation-request-is-refused-bad-measure.md
+  - plans/backlog-archive/p-vbv57yc4d5-every-head-stop-rotation-request-is-refused-bad-measure.md
 source:
   - plans/discussions/ds-p7bc4sheox-head-stop-rotation-refused-bad-measure/DISCUSSION.md
   - p-vbv57yc4d5
@@ -64,7 +64,7 @@ Missing: nothing. Found by `git log -S checkMeasure` and `git log -S 'private::N
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Verify on main and close the row](phase-01-verify-and-close.md) | - | plans/261123-0828-head-stop-rotation-bad-measure/reports/, plans/backlog.md, plans/backlog/p-vbv57yc4d5-every-head-stop-rotation-request-is-refused-bad-measure.md | 1 | done |
+| 1 | [Verify on main and close the row](phase-01-verify-and-close.md) | - | plans/261123-0828-head-stop-rotation-bad-measure/reports/, plans/backlog.md, plans/backlog-archive/p-vbv57yc4d5-every-head-stop-rotation-request-is-refused-bad-measure.md | 1 | done |
 
 Phase 1 is parked, with status `running`, since 2026-11-23 21:12 +07: run ticket `c-1493-1795442268950` (unit-run `unit-run-1795442269420-67ac68f8`,
 worktree `/home/vantt/projects/forgent-worktrees/261123-0828-head-stop-rotation-bad-measure-p01`, branch
