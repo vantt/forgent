@@ -41,6 +41,41 @@ pub struct Item {
 }
 
 impl Item {
+    /// An item with no fact yet, at the id it enters the record under: what an initial load fills in from the row
+    /// file it reads.
+    pub(crate) fn blank(id: &str) -> Item {
+        Item {
+            id: id.to_string(),
+            title: String::new(),
+            domain: String::new(),
+            work_type: String::new(),
+            priority: String::new(),
+            area: String::new(),
+            status: String::new(),
+            status_b: None,
+            status_c: None,
+            status_category: String::new(),
+            reason: None,
+            stage: None,
+            step: None,
+            workflow: None,
+            workflow_digest: None,
+            goal: None,
+            goal_rank: None,
+            reviewed: None,
+            active: None,
+            ceiling: None,
+            park_reason: None,
+            not_before: None,
+            waiting_on: None,
+            links: Links::default(),
+            origin: None,
+            created: String::new(),
+            created_by: None,
+            imported_blob: None,
+        }
+    }
+
     /// `doing` is what a `todo` item is while an agent holds it; it is derived, never written.
     pub fn effective_status(&self, claimed: bool) -> &str {
         if claimed && self.status == "todo" {

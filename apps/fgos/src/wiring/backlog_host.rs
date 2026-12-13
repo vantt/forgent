@@ -576,7 +576,13 @@ fn serve_call(
                         Refusal::new("invalid-field")
                             .with("detail", "the file names no id in its frontmatter")
                     })?;
-                    let last_render = render_item_over(&door.view()?, &id, text)?.text;
+                    let view = door.view()?;
+                    // A row the record does not hold has been rendered nowhere yet: its import creates the item.
+                    let last_render = if view.items.contains_key(&id) {
+                        render_item_over(&view, &id, text)?.text
+                    } else {
+                        String::new()
+                    };
                     door.import(&id, &last_render, text, &opts)
                 }
                 other => Err(Refusal::new("unknown-subcommand").with("detail", other.to_owned())),
