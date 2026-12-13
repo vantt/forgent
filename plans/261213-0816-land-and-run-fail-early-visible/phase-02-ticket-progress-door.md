@@ -1,5 +1,7 @@
 # Phase 2: Ticket progress door, short-frame confined wait, unit run id at start
 
+Parked: branch land-and-run-fail-early-visible/p02 (16f8327ce4) is reviewed and ready, but its land gate fails on trunk red apps/fgos/tests/questions_head.rs:852 from dee0cfb63d; land it once that test is green on main; lifts: plans/261213-0816-stop-self-congestion
+
 Status: ready. Capability: code:implement. Criteria: 1 (confined half), 2 (writer half).
 
 ## Inputs

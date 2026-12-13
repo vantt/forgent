@@ -1,5 +1,7 @@
 # Phase 4: Keep a passed worker's work when its commit fails
 
+Parked: steps 2-4 are on branch .../p04 (cd219f32f8, ea86fb0f50); the step 5 transient-retry test (criterion 6 core) needs packages/execution/engine/src/unit_run/host.rs (a Host port for the commit, wrapped by the test Host), and fgos supervisor widen --phase 4 --path packages/execution/engine/src/unit_run/host.rs --criterion 6 failed twice with git-timeout; lifts: supervisor
+
 Status: ready. Capability: code:implement. Criteria: 6 (core), 7 (debt-ok).
 
 ## Inputs

@@ -61,3 +61,49 @@ unconfined wait has no runner-gone check) is a watch item.
 The first land (`c-1803-1797166740218`) ran 30 minutes and then refused with `land-test-unrunnable`: `--test` takes only
 JS/TS files. Friction `rnd:6e0cd5c6e789391c7a161316653acec0`. Relanded without `--test` as `c-7841-1797168655483`.
 The early refusal of an unrunnable `--test` is not in this plan's criteria; it goes to a separate backlog row.
+
+## Update 2026-12-14 01:30
+
+Landed: phase 3 (cb609d78ae), phase 5 (c297dc1ac0), phase 1 (aaaf8ef3e4, after the A and C/D fixes, rechecked: 43/43
+`fgos-git --test land`), phase 6 (01f838c7e4).
+
+### Phase 6 (`.../p06`)
+
+- 1, the unitRunId was read from the progress file before the run: **accepted, blocking**, fixed (the read now follows the host verb, and the
+  test's fake exec writes the file while it runs); rechecked.
+- 2, `SKILL.md` line 18 still forbade ending the turn: **accepted, blocking**, fixed (a turn may end while the lead's own ticket
+  runs); rechecked.
+- 4, the wake carried the head's session id (refused as `self`): **accepted**. It is fixed in three steps. The first fix covered two names. The second
+  listed all six literally, and the land's door check refused that (`writer and session id environment`). The third takes the names through the
+  native identity door, after the authority check refused a new use-case to infra import of `session-identity.mjs`.
+- 5, a confined wait is capped at 50 s per frame: **rejected**; phase 2's client loops 10 s frames up to 110 s.
+- 6, `core/skills/fgos-supervisor/SKILL.md:62` and `core/skills/fgos-shaping/SKILL.md:64` still say `--wait 50`: **deferred** to
+  closing (outside the footprint).
+
+### Phase 4
+
+The fix unit did #2 and #4. The step 5 test could not be written. A linked-worktree scoped commit takes no contended lock
+(`packages/git/rust/src/scoped_commit.rs` `scope`: dispatch-cwd custody only; a foreign `index.lock` is
+`native-index-lock-unowned`, which is not transient), so no real transient cause can be injected from a test. The engine
+commits through the concrete `UnitGit`. Decision: route the commit through a Host port whose default is the real
+commit, so the test Host wraps it and fails the first try. That is a test double, not a test-only branch. It needs
+`unit_run/host.rs`, and the widen of that path failed twice. Phase 4 is parked.
+
+### Phase 2
+
+Reviewed and ready. Its land gate fails on trunk red `apps/fgos/tests/questions_head.rs:852` (dee0cfb63d, plan
+261213-0816-stop-self-congestion, phase 9, expects `--tmpfs /tmp`). Raised for its owner. Phase 7 waits on phase 2.
+
+### Land cost observed (evidence for this plan's goal)
+
+Eight lands failed for reasons unrelated to their branches:
+- a `--test` path refused after 30 minutes;
+- disk exhaustion from two concurrent candidate builds (both failed);
+- the ETXTBSY flake in `controller_launch.rs`;
+- the architecture test's 5 s host timeout under load, twice;
+- a CAS race;
+- trunk red, twice (phase 2 and another plan's door row).
+
+Each failed land took 30 to 60 minutes. Frictions: rnd:6e0cd5c6e789391c7a161316653acec0,
+rnd:892ce2b0d7f954f371b6c66112e9b85f, rnd:bf1f7f220e4e377e63a58194764dfc93, rnd:78a7caa3c094fb086a6969566926df37,
+rnd:3e035b1a7ef14da14ffc965ab490ec11.
