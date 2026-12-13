@@ -28,7 +28,7 @@ use question_ports::IdentityCaller;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-pub const ITEM_STATUSES: &[&str] = &["proposed", "parked", "in-flight", "done", "dropped"];
+pub const ITEM_STATUSES: &[&str] = &["proposed", "parked", "in-flight", "done", "dropped", "wontfix"];
 pub const ITEM_PRIORITIES: &[&str] = &["P0", "P1", "P2", "P3"];
 pub const ITEM_BODY_SECTIONS: &[&str] = &["Why", "Done when", "Notes"];
 

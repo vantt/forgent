@@ -847,8 +847,9 @@ fn head_sandbox(scene: &Scene, socket: &Path) -> Result<(String, Vec<String>, Pa
     // fixture lives under /tmp, which the sandbox replaces with its own; a real project does not, so the project
     // and the binary are bound back read-only right after it.
     let tmp_at = args
-        .windows(2)
-        .position(|pair| pair[0] == "--tmpfs" && pair[1] == "/tmp")
+        .windows(3)
+        .position(|triple| triple[0] == "--bind" && triple[2] == "/tmp")
+        .map(|at| at + 1)
         .expect("the sandbox has a private /tmp");
     let bind_back: Vec<String> = [project.clone(), fgos_bin()]
         .iter()
