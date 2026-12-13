@@ -1244,6 +1244,7 @@ impl<'h, 'c, H: UnitRunHost> Ctx<'h, 'c, H> {
         {
             attempts
                 .iter()
+                .rev()
                 .find(|a| {
                     is_infrastructure(text(a.get("outcome")).unwrap_or(""))
                         && text(a.pointer("/commit/status")) == Some("failed")
@@ -2511,7 +2512,9 @@ impl<'h, 'c, H: UnitRunHost> Ctx<'h, 'c, H> {
         }
         let mut merge: Option<Value> = None;
         if sync_conflicts.is_some() {
-            if self.record.pointer("/sync/nextOperationId").is_none_or(Value::is_null) {
+            if in_run_retry
+                && self.record.pointer("/sync/nextOperationId").is_none_or(Value::is_null)
+            {
                 self.assert_sync_resumable()?;
             }
             let sync = self.record["sync"].clone();
