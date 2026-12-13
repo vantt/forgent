@@ -634,7 +634,8 @@ export function runTicket(file, ports = {}) {
   delete env.FGOS_DISPATCH_DEPTH;
   // Names the ticket to the host verb (`<head folder>/<id>`, HEAD_TICKET_ENV in head_request_names.rs), so a refused land is recorded against it.
   env.FGOS_HEAD_TICKET = `${path.basename(path.dirname(file))}/${ticket.id}`;
-  env.FGOS_HEAD_TICKET_PROGRESS = path.join(path.dirname(file), `${ticket.id}.progress`);
+  const progressFile = path.join(path.dirname(file), `${ticket.id}.progress`);
+  env.FGOS_HEAD_TICKET_PROGRESS = progressFile;
   const run = (ports.exec ?? spawnSync)(ticket.hostBin, ticket.argv, { cwd: ticket.cwd, env, encoding: 'utf8', timeout: RUNNER_TIMEOUT_MS, maxBuffer: MAX_REQUEST_BYTES });
   const line = lastJsonLine(run.stdout);
   const ok = run.status === 0;
@@ -661,6 +662,7 @@ export function runTicket(file, ports = {}) {
     done.result = JSON.stringify(line).length > RESULT_MAX_CHARS ? { truncated: true } : line;
   }
   writeTicket(file, done);
+  try { fs.rmSync(progressFile, { force: true }); } catch { /* best-effort cleanup of settled progress sidecar */ }
   return done;
 }
 
@@ -691,8 +693,8 @@ const readProgressFile = (file) => {
 };
 
 /**
- * Counts other `*.progress` files under the same `head-tickets/<head>` directory whose `phase` is `slot-wait`
- * and whose `since` is strictly earlier than `ownProgress.since`. Unreadable files are ignored.
+ * Counts other `*.progress` files under every `head-tickets` head folder whose sibling `<id>.json` ticket is still `running`,
+ * whose `phase` is `slot-wait`, and whose `since` is strictly earlier than `ownProgress.since`. Unreadable files are ignored.
  */
 function slotWaitAheadCount(ownProgressFile, ownProgress) {
   const ownSince = typeof ownProgress?.since === 'string' ? Date.parse(ownProgress.since) : NaN;
@@ -709,8 +711,12 @@ function slotWaitAheadCount(ownProgressFile, ownProgress) {
     try { files = fs.readdirSync(roleDir); } catch { continue; }
     for (const name of files) {
       if (!name.endsWith('.progress')) continue;
+      const ticketId = name.slice(0, -'.progress'.length);
+      if (!ID_PATTERN.test(ticketId)) continue;
       const candidate = path.join(roleDir, name);
       if (path.resolve(candidate) === ownResolved) continue;
+      const siblingTicket = readTicketFile(path.join(roleDir, `${ticketId}.json`));
+      if (siblingTicket?.state !== 'running') continue;
       const other = readProgressFile(candidate);
       if (other?.phase !== 'slot-wait') continue;
       const otherSince = typeof other.since === 'string' ? Date.parse(other.since) : NaN;

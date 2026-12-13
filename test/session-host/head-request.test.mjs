@@ -646,11 +646,18 @@ test('a running ticket shows its progress, the slot queue ahead of it and the un
 
   const otherHeadDir = path.join(path.dirname(l1Dir), 'lead-other');
   fs.mkdirSync(otherHeadDir, { recursive: true });
-  fs.writeFileSync(path.join(otherHeadDir, 'o1.progress'), JSON.stringify({ phase: 'slot-wait', since: '2026-12-13T00:01:00.000Z' }));
-  fs.writeFileSync(path.join(l1Dir, 'l0.progress'), JSON.stringify({ phase: 'slot-wait', since: '2026-12-13T00:01:30.000Z' }));
-  fs.writeFileSync(path.join(otherHeadDir, 'later.progress'), JSON.stringify({ phase: 'slot-wait', since: '2026-12-13T00:03:00.000Z' }));
-  fs.writeFileSync(path.join(otherHeadDir, 'gating.progress'), JSON.stringify({ phase: 'gate', since: '2026-12-13T00:00:30.000Z' }));
-  fs.writeFileSync(path.join(otherHeadDir, 'corrupt.progress'), '{not-json');
+  const writeSidecar = (dir, id, ticket, progress) => {
+    if (ticket !== null) fs.writeFileSync(path.join(dir, `${id}.json`), JSON.stringify({ id, verb: 'land', ...ticket }));
+    fs.writeFileSync(path.join(dir, `${id}.progress`), typeof progress === 'string' ? progress : JSON.stringify(progress));
+  };
+  writeSidecar(otherHeadDir, 'o1', { state: 'running', startedAt: '2026-12-13T00:01:00.000Z' }, { phase: 'slot-wait', since: '2026-12-13T00:01:00.000Z' });
+  writeSidecar(l1Dir, 'l0', { state: 'running', startedAt: new Date(startedMs - 30_000).toISOString() }, { phase: 'slot-wait', since: '2026-12-13T00:01:30.000Z' });
+  writeSidecar(otherHeadDir, 'later', { state: 'running', startedAt: '2026-12-13T00:03:00.000Z' }, { phase: 'slot-wait', since: '2026-12-13T00:03:00.000Z' });
+  writeSidecar(otherHeadDir, 'gating', { state: 'running', startedAt: '2026-12-13T00:00:30.000Z' }, { phase: 'gate', since: '2026-12-13T00:00:30.000Z' });
+  writeSidecar(otherHeadDir, 'settled-done', { state: 'done', startedAt: '2026-12-13T00:00:10.000Z' }, { phase: 'slot-wait', since: '2026-12-13T00:00:10.000Z' });
+  writeSidecar(otherHeadDir, 'settled-failed', { state: 'failed', code: 'runner-gone', startedAt: '2026-12-13T00:00:20.000Z' }, { phase: 'slot-wait', since: '2026-12-13T00:00:20.000Z' });
+  writeSidecar(otherHeadDir, 'orphan', null, { phase: 'slot-wait', since: '2026-12-13T00:00:25.000Z' });
+  writeSidecar(otherHeadDir, 'corrupt', { state: 'running', startedAt: '2026-12-13T00:00:05.000Z' }, '{not-json');
   fs.writeFileSync(progressFile, JSON.stringify({
     at: '2026-12-13T00:02:10.000Z',
     since: '2026-12-13T00:02:00.000Z',
@@ -664,7 +671,7 @@ test('a running ticket shows its progress, the slot queue ahead of it and the un
 
   // List form ignores *.progress as ticket files.
   const listed = (await ask('request result', {}, 'list1')).line.data.tickets;
-  assert.deepEqual(listed.map((x) => x.id), ['l1']);
+  assert.deepEqual(listed.map((x) => x.id), ['l1', 'l0']);
 
   // An unreadable progress file is ignored cleanly.
   fs.writeFileSync(progressFile, '{broken');
@@ -674,7 +681,8 @@ test('a running ticket shows its progress, the slot queue ahead of it and the un
 
   // A running run ticket reads unitRunId and assignment from its progress file.
   await ask('run', { prompt: 'work' }, 'r1');
-  fs.writeFileSync(path.join(l1Dir, 'r1.progress'), JSON.stringify({
+  const r1ProgressFile = path.join(l1Dir, 'r1.progress');
+  fs.writeFileSync(r1ProgressFile, JSON.stringify({
     at: '2026-12-13T00:00:05.000Z',
     since: '2026-12-13T00:00:05.000Z',
     unitRunId: 'unit-run-live-9',
@@ -683,6 +691,13 @@ test('a running ticket shows its progress, the slot queue ahead of it and the un
   assert.equal(runView.unitRunId, 'unit-run-live-9');
   assert.deepEqual(runView.assignment, { dir: '.fgos/assignments/unit-run-live-9', present: false, settled: false });
   assert.ok(fs.existsSync(path.join(fgosDirFromRoot(project), 'runtime', 'head-tickets', 'lead-proj-p', 'r1.progress')));
+
+  // Settling a ticket removes its <id>.progress file on both done and failed outcomes.
+  runTicket(ticketFile('r1'), { selfRecord: SELF, exec: () => ({ status: 0, stdout: '{"data":{"results":[{"unitRunId":"unit-run-live-9"}]}}\n' }) });
+  assert.equal(fs.existsSync(r1ProgressFile), false);
+  fs.writeFileSync(progressFile, JSON.stringify({ phase: 'slot-wait', since: '2026-12-13T00:02:00.000Z' }));
+  runTicket(l1File, { selfRecord: SELF, exec: () => ({ status: 4, stdout: '{"result":"error","code":"land-remote-diverged","message":"moved"}\n' }) });
+  assert.equal(fs.existsSync(progressFile), false);
 });
 
 test('a run ticket starts fgos run without the dispatch depth marker, with the prompt as its own argument', async (t) => {
