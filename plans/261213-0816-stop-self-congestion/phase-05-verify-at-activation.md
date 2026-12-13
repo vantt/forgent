@@ -1,5 +1,7 @@
 # Phase 5: verify the release once at activation
 
+Parked: reviewed and committed on its branch (see reports/lead-261214-0039-wave-1-review-dispositions.md), but the land door refuses git-output-limit at prepare; lifts: supervisor
+
 This phase waits on owner question 3 (`reports/question-3.json`, q-id pending). It reverses the 2026-11-12 owner decision
 "The host verifies a release without a cache" (`docs/platform/host-invocation-routing/spec.md:234`), so it is a
 trust-boundary change. If the answer is "keep verifying every call", the phase is set `withdrawn`, and the lead

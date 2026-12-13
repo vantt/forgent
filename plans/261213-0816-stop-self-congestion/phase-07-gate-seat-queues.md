@@ -1,5 +1,7 @@
 # Phase 7: the release gate seat queues instead of failing
 
+Parked: reviewed and committed on its branch (see reports/lead-261214-0039-wave-1-review-dispositions.md), but the land door refuses git-output-limit at prepare; lifts: supervisor
+
 ## Inputs
 
 - Owner decision 2A (2026-12-13, question 2 records it): the queue must wait instead of failing after 30 minutes.

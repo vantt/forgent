@@ -1,5 +1,7 @@
 # Phase 6: heavy test runs queue on the full-suite lock
 
+Parked: reviewed and committed on its branch (see reports/lead-261214-0039-wave-1-review-dispositions.md), but the land door refuses git-output-limit at prepare; lifts: supervisor
+
 ## Inputs
 
 - Owner decision 2A (2026-12-13, question 2 records it). The machine has 24 cores, 30 GB of RAM, a full swap, a load
