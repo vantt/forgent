@@ -770,7 +770,15 @@ export function main(argv, out = console.log) {
           const name = path.basename(dir);
           try {
             const answer = REFEREE.portfolio(flags.root ? path.resolve(flags.root) : path.dirname(dir), name);
-            errors.push(...blockingErrorsOf(answer, 'plans'));
+            // A blocking finding fails this plan only when it holds it: it names this plan or names no plan (the rule
+            // of supervision's portfolio.rs `blocking_code`). Another plan's finding is that plan's to fix and is shown
+            // as a warning, so one broken plan never refuses every other plan's land.
+            const holds = (f) => !f.nodes?.length || f.nodes.includes(name);
+            const blocking = answer.findings.filter((f) => f.class === 'blocking');
+            const verdict = blocking.length && !blocking.some(holds) ? 'accept' : answer.verdict;
+            errors.push(...blockingErrorsOf({ verdict, findings: answer.findings.filter(holds) }, 'plans'));
+            warnings.push(...blockingErrorsOf({ verdict: 'accept', findings: blocking.filter((f) => !holds(f)) }, 'plans')
+              .map((e) => `another plan's finding, not this plan's: ${e}`));
             warnings.push(...overlapWarningsOf(answer, name));
           } catch (e) { errors.push(`cannot judge the plans together: ${e.message}`); }
         }

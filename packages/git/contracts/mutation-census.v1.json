@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "e7b1fc68e5f01b36e3fb8b7d5be4509ab7fdc4a5a613221571225f054e8db2b3",
+  "payloadDigest": "a3371c037e79542a487928dd3127a4b9ace4f57427a72c1a723f998bcbcaf99b",
   "files": {
     ".githooks/pre-commit": "be61bc40ee70777bce0137d1d9e9ee922226e652d3352930463329b37b6c45ed",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -1537,7 +1537,7 @@
     "scripts/merge-test-shards.mjs": "bd5868bb24fd51a042ddabca60d8a3d5bca12c33b4837e54fb19fbfe10001c77",
     "scripts/ort-static.mjs": "306426ce23822f5187c447fd07f30fc150181e7c1539b7f5a38d5d6645b0d4b2",
     "scripts/package-release-assets.mjs": "e9f0827d48dea2bdc954965628d702de5e92289e641aae819751a307638c921f",
-    "scripts/plan-contract-check.mjs": "7a59700b895ba21878ca465e121282cc951f10ba1c9ca895b0db51e97d4ab3c1",
+    "scripts/plan-contract-check.mjs": "4fc0be4426b8affb8c10120044234bbfe082f40d5a9967ab36b76575d6407768",
     "scripts/prepare-release.mjs": "9bfc454f0a5c90f4ad121c107fbe16f16d7e60a5f03e7c1b35641ce3bc561c69",
     "scripts/previous-release-tag.mjs": "d79809904f630061da723099f65817f18367462d1d9d64982426c58eb05d6a0f",
     "scripts/probe-storytelling-material.mjs": "b2991c1c14879193953d901e9122a9e511136a91907949643b7f1af008590df4",
