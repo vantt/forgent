@@ -462,7 +462,7 @@ release:
     - - env
       - -u
       - FGOS_STATE_ROOT
-      - TMPDIR=/tmp/r
+      - TMPDIR=/var/tmp/r
       - node
       - scripts/test-affected.mjs
       - run
