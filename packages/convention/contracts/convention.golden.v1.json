@@ -114,6 +114,23 @@
       "expected": {"checked":1,"violations":[{"path":"plans/backlog/bad-x.md","code":"pattern-mismatch","message":"name does not match an accepted template"}]}
     },
     {
+      "name": "archived legacy backlog names are accepted in each legacy shape, and p-abcdefghij-minted-id-form is the canonical template case the compatibility must not shadow",
+      "operation": "check",
+      "input": {"paths":["plans/backlog-archive/STR1-forgent-t-qu-n-work.md","plans/backlog-archive/STR69a-chi-u-nguy-n.md","plans/backlog-archive/p-4b7dd2ed-fgos-coding-exploring.md","plans/backlog-archive/p-abcdefghij-minted-id-form.md"]},
+      "expected": {"checked":4,"violations":[]}
+    },
+    {
+      "name": "archived backlog names outside the legacy shapes are refused",
+      "operation": "check",
+      "input": {"paths":["plans/backlog-archive/STRx-not-a-number.md","plans/backlog-archive/p-4b7dd2e-short-hex.md","plans/backlog-archive/p-4b7dd2ed-Bad_Slug.md","plans/backlog-archive/random-name.md"]},
+      "expected": {"checked":4,"violations":[
+        {"path":"plans/backlog-archive/STRx-not-a-number.md","code":"pattern-mismatch","message":"name does not match an accepted template"},
+        {"path":"plans/backlog-archive/p-4b7dd2e-short-hex.md","code":"pattern-mismatch","message":"name does not match an accepted template"},
+        {"path":"plans/backlog-archive/p-4b7dd2ed-Bad_Slug.md","code":"pattern-mismatch","message":"name does not match an accepted template"},
+        {"path":"plans/backlog-archive/random-name.md","code":"pattern-mismatch","message":"name does not match an accepted template"}
+      ]}
+    },
+    {
       "name": "invalid discussion id",
       "operation": "check",
       "input": {"paths":["plans/discussions/bad-x/DISCUSSION.md"]},

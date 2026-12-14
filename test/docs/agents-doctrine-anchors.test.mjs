@@ -17,7 +17,7 @@ const anchors = [
   {
     unit: 'core/instructions/writes-to-main.md',
     command: 'Land on main only what another session must rely on later',
-    required: ['a settled decision', 'a plan status change', 'never a wake or progress report', 'a discussion round'],
+    required: ['a settled decision', "a backlog row's prose", 'never a wake or progress report', 'a discussion round'],
   },
 ];
 

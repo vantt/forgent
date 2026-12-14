@@ -200,7 +200,7 @@
       "scope": ["plans/backlog/*.md", "plans/backlog-archive/*.md"],
       "posture": "warn",
       "cutoff": "a1022572a878e18ac9ee0f4004f0c10d6ad3c9f3",
-      "compatibility": [],
+      "compatibility": ["legacy-backlog-name"],
       "canonical": false,
       "metadataExempt": true,
       "generated": false,
