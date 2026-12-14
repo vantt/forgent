@@ -382,7 +382,7 @@ impl Asker for RealAsker<'_> {
             .filter_map(|id| {
                 let question = fold.get(id)?;
                 let state = match question.state {
-                    State::Open => AskState::Open,
+                    State::Open | State::Defaulted => AskState::Open,
                     State::Cancelled => AskState::Closed,
                     State::Answered | State::Acked => {
                         let answer = question.answer.as_ref()?;
