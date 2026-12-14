@@ -1,12 +1,11 @@
 //! The GO handshake, through a real gate in a real bwrap namespace.
 #![cfg(target_os = "linux")]
 
-mod support;
 
 use std::time::Duration;
 
 use fgos_run_supervisor::go_channel::read_frame;
-use support::*;
+use crate::support::*;
 
 fn quick_agent(attempt_name: &str) -> (Options, std::path::PathBuf) {
     let marker = std::env::temp_dir().join(format!(

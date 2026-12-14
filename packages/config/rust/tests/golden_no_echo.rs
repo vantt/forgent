@@ -1,7 +1,7 @@
 //! Owning proof that no error, finding or display form echoes a value (spec section 9, acceptance
 //! 7 and 15): every case puts sentinels beside a fault and checks every text a person could read.
 #![cfg(unix)]
-mod common;
+use crate::common as common;
 
 use std::fs;
 

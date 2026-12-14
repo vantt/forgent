@@ -1,5 +1,4 @@
-mod common;
-use common::{batch, Repo};
+use crate::common::{batch, Repo};
 use fgos_event_store::{
     envelope::BatchCommit,
     open_read::{decode, read_own},

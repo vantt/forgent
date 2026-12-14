@@ -1,6 +1,5 @@
 #![cfg(target_os = "linux")]
-mod common;
-use common::{append_with_fs, batch, inputs, Repo};
+use crate::common::{append_with_fs, batch, inputs, Repo};
 use fgos_event_store::{
     append::{AppendRequest, Positions},
     fsio::{FileSystem, OsFileSystem, Point},

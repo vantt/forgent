@@ -1,12 +1,11 @@
 //! Owning proof of the cache rules on real files: what is reused and what misses.
 #![cfg(unix)]
-mod common;
 
 use std::fs::{self, File};
 use std::path::PathBuf;
 use std::time::SystemTime;
 
-use common::{files, refs};
+use crate::common::{files, refs};
 use fgos_config::cache::{machine_cached, snapshot_cached, SnapshotCache};
 use fgos_config::detect::{Detectors, NoDetectors};
 use fgos_config::schema::Schemas;

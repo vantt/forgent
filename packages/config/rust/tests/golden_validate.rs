@@ -1,9 +1,9 @@
 //! Owning proof of how the effective value is judged against the section schemas (wiring of
 //! `Schemas::validate`): section lookup, paths, `required` on the merged value, null, sorted output
 //! and no input value in a finding. Keyword semantics are proven in `validator_acceptance.rs`.
-mod common;
+use crate::common as common;
 
-use common::{cases, files, refs};
+use crate::common::{cases, files, refs};
 use fgos_config::schema::Schemas;
 use fgos_yaml_doc::path::format_path;
 use fgos_yaml_doc::{parse, Profile};

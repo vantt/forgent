@@ -3,12 +3,11 @@
 //! owner-specific string is in the standard, and that the real `runner` keys sit in the files and
 //! scopes the spec gives them. The generic scope and placement rules are owned by `golden_scope.rs`.
 #![cfg(unix)]
-mod common;
 
 use std::fs;
 use std::path::PathBuf;
 
-use common::{at, contracts, machine_differences, paths, put, remove, KeyPath as Path};
+use crate::common::{at, contracts, machine_differences, paths, put, remove, KeyPath as Path};
 use fgos_config::bundle;
 use fgos_config::detect::NoDetectors;
 use fgos_config::grammar::doc_lines;

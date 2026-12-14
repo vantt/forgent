@@ -2,7 +2,7 @@
 //! file state raises, with which fix and severity per consumer, that each source is judged on its
 //! own, that no finding holds a value, and that the repairs are idempotent.
 #![cfg(unix)]
-mod common;
+use crate::common as common;
 
 use std::collections::BTreeSet;
 use std::fs;

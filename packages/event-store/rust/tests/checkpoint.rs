@@ -1,5 +1,4 @@
 #![cfg(target_os = "linux")]
-mod reader_support;
 use fgos_event_store::{
     checkpoint::Checkpoint,
     cursor::Cursor,
@@ -8,7 +7,7 @@ use fgos_event_store::{
     read::{read, read_checkpointed, ReadRequest, ReadResult},
 };
 use fgos_git::{Inspect, Oid, Publication, PublicationPort, RefName, RefValue};
-use reader_support::*;
+use crate::reader_support::*;
 use std::{collections::BTreeSet, fs, path::PathBuf};
 
 const REF: &str = "refs/fgos/events/test-aa";

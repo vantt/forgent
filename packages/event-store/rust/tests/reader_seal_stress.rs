@@ -1,8 +1,7 @@
 #![cfg(target_os = "linux")]
 //! Long qualification uses real repos, locks, Publication and file boundaries.
-mod common;
-mod reader_support;
-use common::Repo;
+use crate::reader_support as reader_support;
+use crate::common::Repo;
 use fgos_event_store::{
     append::Positions,
     fsio::{FileSystem, Point},

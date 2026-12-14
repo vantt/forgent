@@ -1,7 +1,6 @@
 #![cfg(target_os = "linux")]
-mod reader_support;
 use fgos_event_store::legacy_import::*;
-use reader_support::{fenced_legacy, Fixture};
+use crate::reader_support::{fenced_legacy, Fixture};
 use std::{fs, process::Command};
 fn git(f: &Fixture, args: &[&str]) -> String {
     let out = Command::new("git")

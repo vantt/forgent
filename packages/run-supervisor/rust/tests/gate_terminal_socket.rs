@@ -3,7 +3,7 @@
 //! environment and the tty foreground. The test plays the supervisor.
 #![cfg(target_os = "linux")]
 
-mod support;
+use crate::support as support;
 
 use std::fs;
 use std::os::fd::AsRawFd;
@@ -13,8 +13,8 @@ use std::time::Duration;
 use fgos_run_supervisor::gate::EXIT_NO_GO;
 use fgos_run_supervisor::go_channel::read_frame;
 use fgos_run_supervisor::route::EXIT_ENVELOPE_INVALID;
-use support::terminal::*;
-use support::*;
+use crate::support::terminal::*;
+use crate::support::*;
 
 const LIMIT: Duration = Duration::from_secs(15);
 

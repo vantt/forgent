@@ -1,9 +1,8 @@
 //! Owning proof of the meta-schema rules (`contracts/config-schema.meta.v1.json`): each fixture is
 //! a section schema, run through the meta rules of lint, and either passes or breaks exactly the named rule. That the
 //! rule id is recovered from the crate's absolute keyword location is proven here too.
-mod common;
 
-use common::cases;
+use crate::common::cases;
 use fgos_config::lint::meta;
 use fgos_config::schema::Schemas;
 

@@ -1,8 +1,7 @@
 #![cfg(unix)]
 //! A confined process whose state root is read-only still opens the event store: the Git driver
 //! probes its floor in temp scratch and records nothing, so a sandboxed census scan finishes.
-mod common;
-use common::Repo;
+use crate::common::Repo;
 use fgos_event_store::resolve::resolve_repo;
 use std::{fs, os::unix::fs::PermissionsExt};
 

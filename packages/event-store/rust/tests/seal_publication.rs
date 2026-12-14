@@ -1,6 +1,6 @@
 #![cfg(target_os = "linux")]
-mod common;
-use common::Repo;
+use crate::common as common;
+use crate::common::Repo;
 use fgos_event_store::{
     errors::ErrorCode,
     fsio::{FileSystem, Point},

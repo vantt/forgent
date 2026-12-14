@@ -3,7 +3,7 @@
 //! and the run that finishes it, a changed JSON file, and two writers. The decisions that shape
 //! the YAML are owned by `golden_migrate.rs`.
 #![cfg(unix)]
-mod common;
+use crate::common as common;
 
 use std::fs;
 use std::io;

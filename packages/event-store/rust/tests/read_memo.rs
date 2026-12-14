@@ -1,7 +1,6 @@
 #![cfg(target_os = "linux")]
 //! A process's repeat read: answered from what the last read concluded only
 //! while every real input it observes is exactly the remembered one.
-mod reader_support;
 use fgos_event_store::{
     cursor::{Cursor, Fold},
     envelope::Envelope,
@@ -10,7 +9,7 @@ use fgos_event_store::{
     read::{read_with_view, Memoized, ReadMemo, ReadRequest, ReadResult},
 };
 use fgos_git::{Inspect, Oid, Publication, PublicationPort, RefName, RefValue};
-use reader_support::*;
+use crate::reader_support::*;
 use std::fs;
 
 const REF: &str = "refs/fgos/events/test-aa";

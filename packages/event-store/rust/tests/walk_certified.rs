@@ -1,11 +1,10 @@
 #![cfg(target_os = "linux")]
-mod reader_support;
 use fgos_event_store::{
     append::Positions,
     order::{order, stream_key},
     walk::walk,
 };
-use reader_support::*;
+use crate::reader_support::*;
 use std::collections::BTreeSet;
 
 #[test]

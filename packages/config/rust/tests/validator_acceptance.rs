@@ -1,12 +1,11 @@
 //! Acceptance of the pinned JSON Schema validator crate (`packages/config/upgrade-record.md`): the
 //! official suite for the keywords fgOS schemas use, and one test per known defect that proves the
 //! defect is still there, so a bump that fixes one fails here and says what to review.
-mod common;
 
 use jsonschema::Draft;
 use serde_json::Value;
 
-use common::contracts;
+use crate::common::contracts;
 
 fn compile(schema: &Value) -> Result<jsonschema::Validator, String> {
     jsonschema::options()

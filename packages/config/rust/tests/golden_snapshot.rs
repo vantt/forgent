@@ -1,12 +1,12 @@
 //! Owning proof of the snapshot: ladder, merge rules, absent versus null, provenance, trusted root,
 //! confined accounts, detected values and refusals. Cases write real files under a temp directory.
 #![cfg(unix)]
-mod common;
+use crate::common as common;
 
 use std::fs;
 use std::path::PathBuf;
 
-use common::{cases, files, refs};
+use crate::common::{cases, files, refs};
 use fgos_config::detect::Detectors;
 use fgos_config::schema::Schemas;
 use fgos_config::snapshot::{snapshot, AccountsState, Context, Snapshot, SnapshotError};

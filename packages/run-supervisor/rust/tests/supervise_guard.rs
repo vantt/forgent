@@ -2,7 +2,6 @@
 //! taking it would end the still-live domain the design promises to keep alive. The attempt is left to adopt.
 #![cfg(target_os = "linux")]
 
-mod support;
 
 use std::fs::OpenOptions;
 use std::os::unix::fs::OpenOptionsExt;
@@ -11,8 +10,8 @@ use std::time::Duration;
 use fgos_process::control::{signal_by_identity, Signal};
 use fgos_process::mapped::{spawn_mapped, MappedLead, MappedSpawn, MappedStdio};
 use fgos_process::{facts, FdSlot, ProcId};
-use support::supervisor::*;
-use support::*;
+use crate::support::supervisor::*;
+use crate::support::*;
 
 #[test]
 fn a_second_supervisor_refuses_a_bound_attempt_and_leaves_the_live_agent_alone() {

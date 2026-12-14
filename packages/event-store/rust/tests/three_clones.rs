@@ -1,6 +1,5 @@
 #![cfg(target_os = "linux")]
-mod sync_support;
-use sync_support::*;
+use crate::sync_support::*;
 #[test]
 fn three_real_clones_join_offline_and_retain_a_departed_machine() {
     let w = World::new();
