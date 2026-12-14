@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.2.0-rc.26] - 2026-12-14
+
+- Fixed: the release workflow's addon digest and asset steps import `hashFile` and `nativeAddonLibraryName` from `scripts/lib/release-artifact.mjs`, where they now live, instead of from `scripts/build-rust-distribution.mjs`, so the `assets` and `independent addon` jobs run.
+
 ## [v0.2.0-rc.25] - 2026-12-14
 
 - Changed: `fgos backlog query` starts 4 git children instead of 9. The Git driver keeps the proven Git config facts in `git-config-memo.json` in the state root and reuses them across processes until a config file, the Git binary or its environment changes (median 106-114 ms, from 118-143 ms under load).
