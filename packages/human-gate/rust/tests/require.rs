@@ -75,7 +75,10 @@ impl Asker for FakeQuestions {
 
     fn answer_as_owner(&self, id: &str, option: &str, source: Option<&str>) -> Result<(), Refusal> {
         if self.agent {
-            return Err(Refusal::new("answer-not-owner", "an agent CLI is among the ancestors"));
+            return Err(Refusal::new(
+                "answer-not-owner",
+                "an agent CLI is among the ancestors",
+            ));
         }
         self.answered(id, option, source, false);
         Ok(())
@@ -176,9 +179,15 @@ fn require_refuses_consent_missing_and_names_the_pending_ask() {
     let (log, questions) = (MemLog::default(), FakeQuestions::default());
     let door = door(&log, &questions, &ASKS);
     let subject = plan(&["docs/a.md"]);
-    assert_eq!(code(door.require(&subject)), ("consent-missing".into(), None));
+    assert_eq!(
+        code(door.require(&subject)),
+        ("consent-missing".into(), None)
+    );
     let id = door.ask(&subject, &question()).unwrap();
-    assert_eq!(code(door.require(&subject)), ("consent-missing".into(), Some(id.clone())));
+    assert_eq!(
+        code(door.require(&subject)),
+        ("consent-missing".into(), Some(id.clone()))
+    );
     // The question asked carries the subject's ref, and its first option is the approving one.
     assert_eq!(questions.asked.borrow()[0].1["ref"], "work:w-1");
     assert_eq!(door.show(None).unwrap()[0].pending[0].approve_option, "go");
@@ -209,7 +218,10 @@ fn a_human_answer_grants_through_the_terminal_the_dashboard_and_the_claude_hook(
         let subject = plan(&["docs/a.md"]);
         let id = door.ask(&subject, &question()).unwrap();
         let granted = door.grant(GrantTarget::Ask(&id), None, via).unwrap();
-        assert_eq!((granted.ask_id.as_str(), granted.option.as_str()), (id.as_str(), "go"));
+        assert_eq!(
+            (granted.ask_id.as_str(), granted.option.as_str()),
+            (id.as_str(), "go")
+        );
         let grant = door.require(&subject).unwrap();
         assert_eq!(grant.source, GrantSource::Answer, "via {via:?}");
         assert_eq!(grant.via.as_deref(), via);
@@ -219,7 +231,12 @@ fn a_human_answer_grants_through_the_terminal_the_dashboard_and_the_claude_hook(
 #[test]
 fn a_relayed_attested_or_declining_answer_is_not_a_grant() {
     let rows: &[(&str, Option<&str>, bool, DeclineReason)] = &[
-        ("go", Some("secretary"), false, DeclineReason::NotHumanChannel),
+        (
+            "go",
+            Some("secretary"),
+            false,
+            DeclineReason::NotHumanChannel,
+        ),
         ("go", Some("shaper"), false, DeclineReason::NotHumanChannel),
         ("go", None, true, DeclineReason::NotHumanChannel),
         ("stop", None, false, DeclineReason::Declined),
@@ -230,7 +247,11 @@ fn a_relayed_attested_or_declining_answer_is_not_a_grant() {
         let subject = plan(&["docs/a.md"]);
         let id = door.ask(&subject, &question()).unwrap();
         questions.answered(&id, option, *via, *external);
-        assert_eq!(code(door.require(&subject)).0, "consent-missing", "{option} via {via:?}");
+        assert_eq!(
+            code(door.require(&subject)).0,
+            "consent-missing",
+            "{option} via {via:?}"
+        );
         let state = door.show(Some("work:w-1")).unwrap();
         assert_eq!(state[0].declines[0].reason, *reason);
         assert!(state[0].pending.is_empty() && state[0].grants.is_empty());
@@ -240,7 +261,10 @@ fn a_relayed_attested_or_declining_answer_is_not_a_grant() {
     let door = door(&log, &questions, &ASKS);
     let id = door.ask(&plan(&[]), &question()).unwrap();
     questions.record(&id, AskState::Closed);
-    assert_eq!(door.show(None).unwrap()[0].declines[0].reason, DeclineReason::Cancelled);
+    assert_eq!(
+        door.show(None).unwrap()[0].declines[0].reason,
+        DeclineReason::Cancelled
+    );
 }
 
 #[test]
@@ -249,12 +273,18 @@ fn one_subject_never_asks_twice_while_its_ask_waits() {
     let door = door(&log, &questions, &ASKS);
     let subject = plan(&["docs/a.md"]);
     let id = door.ask(&subject, &question()).unwrap();
-    assert_eq!(code(door.ask(&subject, &question())), ("ask-pending".into(), Some(id)));
+    assert_eq!(
+        code(door.ask(&subject, &question())),
+        ("ask-pending".into(), Some(id))
+    );
     assert_eq!(questions.asked.borrow().len(), 1);
     // A subject that wants more than it asked for asks again.
-    door.ask(&plan(&["docs/a.md", "docs/b.md"]), &question()).unwrap();
+    door.ask(&plan(&["docs/a.md", "docs/b.md"]), &question())
+        .unwrap();
     // Granting the subject answers its pending ask rather than asking again.
-    let granted = door.grant(GrantTarget::Subject(&subject), None, None).unwrap();
+    let granted = door
+        .grant(GrantTarget::Subject(&subject), None, None)
+        .unwrap();
     assert_eq!(granted.ask_id, "q-t0");
     assert_eq!(questions.asked.borrow().len(), 2);
 }
@@ -264,7 +294,9 @@ fn a_terminal_grants_a_subject_nobody_asked_about_by_asking_and_answering_at_onc
     let (log, questions) = (MemLog::default(), FakeQuestions::default());
     let door = door(&log, &questions, &ASKS);
     let subject = plan(&["docs/a.md"]);
-    let granted = door.grant(GrantTarget::Subject(&subject), None, None).unwrap();
+    let granted = door
+        .grant(GrantTarget::Subject(&subject), None, None)
+        .unwrap();
     assert_eq!(granted.option, "approve");
     assert_eq!(door.require(&subject).unwrap().ask_id, Some(granted.ask_id));
 }
@@ -273,18 +305,27 @@ fn a_terminal_grants_a_subject_nobody_asked_about_by_asking_and_answering_at_onc
 fn an_agent_channel_or_an_agent_caller_cannot_grant() {
     let (log, questions) = (MemLog::default(), FakeQuestions::default());
     let subject = plan(&["docs/a.md"]);
-    let id = door(&log, &questions, &ASKS).ask(&subject, &question()).unwrap();
+    let id = door(&log, &questions, &ASKS)
+        .ask(&subject, &question())
+        .unwrap();
     let written = log.events.borrow().len();
     let mcp = Door {
         channel: Some("mcp"),
         ..door(&log, &questions, &ASKS)
     };
-    assert_eq!(code(mcp.grant(GrantTarget::Ask(&id), None, None)).0, "agent-channel-cannot-grant");
+    assert_eq!(
+        code(mcp.grant(GrantTarget::Ask(&id), None, None)).0,
+        "agent-channel-cannot-grant"
+    );
     assert_eq!(
         code(mcp.grant(GrantTarget::Subject(&plan(&["x"])), None, None)).0,
         "agent-channel-cannot-grant"
     );
-    assert_eq!(log.events.borrow().len(), written, "an agent channel writes nothing");
+    assert_eq!(
+        log.events.borrow().len(),
+        written,
+        "an agent channel writes nothing"
+    );
     assert!(questions.states.borrow().is_empty());
 
     let agent = FakeQuestions {
@@ -292,17 +333,30 @@ fn an_agent_channel_or_an_agent_caller_cannot_grant() {
         ..FakeQuestions::default()
     };
     let door = door(&log, &agent, &ASKS);
-    assert_eq!(code(door.grant(GrantTarget::Ask(&id), None, None)).0, "answer-not-owner");
-    assert_eq!(code(door.grant(GrantTarget::Ask("q-none"), None, None)).0, "ask-unknown");
+    assert_eq!(
+        code(door.grant(GrantTarget::Ask(&id), None, None)).0,
+        "answer-not-owner"
+    );
+    assert_eq!(
+        code(door.grant(GrantTarget::Ask("q-none"), None, None)).0,
+        "ask-unknown"
+    );
 }
 
 #[test]
 fn a_digest_bound_subject_refuses_without_a_digest_and_a_grant_for_another_digest_is_stale() {
     let (log, questions) = (MemLog::default(), FakeQuestions::default());
     let door = door(&log, &questions, &ASKS);
-    assert_eq!(code(door.require(&merge(None))).0, "consent-subject-unknown");
-    assert_eq!(code(door.ask(&merge(None), &question())).0, "consent-subject-unknown");
-    door.grant(GrantTarget::Subject(&merge(Some("d1"))), None, None).unwrap();
+    assert_eq!(
+        code(door.require(&merge(None))).0,
+        "consent-subject-unknown"
+    );
+    assert_eq!(
+        code(door.ask(&merge(None), &question())).0,
+        "consent-subject-unknown"
+    );
+    door.grant(GrantTarget::Subject(&merge(Some("d1"))), None, None)
+        .unwrap();
     door.require(&merge(Some("d1"))).unwrap();
     assert_eq!(code(door.require(&merge(Some("d2")))).0, "consent-stale");
 }
@@ -311,9 +365,13 @@ fn a_digest_bound_subject_refuses_without_a_digest_and_a_grant_for_another_diges
 fn a_step_outside_the_granted_frame_or_above_its_risk_class_is_refused() {
     let (log, questions) = (MemLog::default(), FakeQuestions::default());
     let door = door(&log, &questions, &ASKS);
-    door.grant(GrantTarget::Subject(&plan(&["docs/**"])), None, None).unwrap();
+    door.grant(GrantTarget::Subject(&plan(&["docs/**"])), None, None)
+        .unwrap();
     door.require(&plan(&["docs/a.md"])).unwrap();
-    assert_eq!(code(door.require(&plan(&["src/a.mjs"]))).0, "grant-outside-frame");
+    assert_eq!(
+        code(door.require(&plan(&["src/a.mjs"]))).0,
+        "grant-outside-frame"
+    );
     let higher = FixedPolicy {
         verdict: Verdict::Ask,
         risk: RiskClass::High,
@@ -322,7 +380,10 @@ fn a_step_outside_the_granted_frame_or_above_its_risk_class_is_refused() {
         policy: &higher,
         ..door
     };
-    assert_eq!(code(door.require(&plan(&["docs/a.md"]))).0, "grant-outside-frame");
+    assert_eq!(
+        code(door.require(&plan(&["docs/a.md"]))).0,
+        "grant-outside-frame"
+    );
 }
 
 /// The door is the only writer of its events: no code outside this crate names a `human-gate.` event type.
@@ -346,12 +407,21 @@ fn no_code_outside_the_crate_appends_a_human_gate_event() {
                 let skipped = name.starts_with('.')
                     || matches!(
                         name.as_ref(),
-                        "node_modules" | "target" | "human-gate" | "dist" | "third-party" | "fixtures" | "goldens"
+                        "node_modules"
+                            | "target"
+                            | "human-gate"
+                            | "dist"
+                            | "third-party"
+                            | "fixtures"
+                            | "goldens"
                     );
                 if !skipped {
                     stack.push(path);
                 }
-            } else if [".rs", ".mjs", ".js", ".ts", ".tsx"].iter().any(|ext| name.ends_with(ext)) {
+            } else if [".rs", ".mjs", ".js", ".ts", ".tsx"]
+                .iter()
+                .any(|ext| name.ends_with(ext))
+            {
                 let text = std::fs::read_to_string(&path).unwrap_or_default();
                 if text.contains("\"human-gate.asked\"") || text.contains("\"human-gate.auto\"") {
                     offenders.push(path.display().to_string());
@@ -359,5 +429,8 @@ fn no_code_outside_the_crate_appends_a_human_gate_event() {
             }
         }
     }
-    assert!(offenders.is_empty(), "human-gate events named outside the crate: {offenders:?}");
+    assert!(
+        offenders.is_empty(),
+        "human-gate events named outside the crate: {offenders:?}"
+    );
 }

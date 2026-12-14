@@ -370,6 +370,9 @@ fn the_context_gate_reads_no_cost_and_asks_without_work_facts() {
 fn a_merge_or_a_workflow_step_always_asks_under_v0() {
     for kind in [SubjectKind::Merge, SubjectKind::WorkflowStep] {
         let got = decide_v0(&Subject::new(kind, "work:w-1"), "heavy");
-        assert_eq!((got.decision, got.reasons), (Verdict::Ask, vec!["kind-always-asks".to_owned()]));
+        assert_eq!(
+            (got.decision, got.reasons),
+            (Verdict::Ask, vec!["kind-always-asks".to_owned()])
+        );
     }
 }

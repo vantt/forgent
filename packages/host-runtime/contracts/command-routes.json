@@ -795,13 +795,20 @@
   "gate": {
     "selector": "gate",
     "route_kind": "native",
-    "operation_id": "gate.check",
+    "operation_id": "gate.read",
     "owner_path": "apps/fgos",
     "compatibility_tests": [
       "test/rust-host/command-routes.test.mjs"
     ],
     "subcommands": true,
     "subcommand_flags": {
+      "ask": [
+        "dir",
+        "json",
+        "help",
+        "subject",
+        "input"
+      ],
       "check": [
         "dir",
         "json",
@@ -812,9 +819,43 @@
         "plan",
         "children",
         "cost"
+      ],
+      "grant": [
+        "dir",
+        "json",
+        "help",
+        "ask",
+        "subject",
+        "option",
+        "source"
+      ],
+      "require": [
+        "dir",
+        "json",
+        "help",
+        "subject"
+      ],
+      "risk": [
+        "dir",
+        "json",
+        "help",
+        "paths"
+      ],
+      "show": [
+        "dir",
+        "json",
+        "help",
+        "work",
+        "case",
+        "pending"
       ]
     },
-    "store": "none"
+    "store": "open",
+    "mutates_store": [
+      "check",
+      "ask",
+      "grant"
+    ]
   },
   "gate-approve": {
     "selector": "gate-approve",

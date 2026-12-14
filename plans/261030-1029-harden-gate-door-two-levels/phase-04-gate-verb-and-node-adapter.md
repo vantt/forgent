@@ -97,3 +97,25 @@ Pass: green; the last command answers an empty pending list in this checkout.
 ## Rollback
 
 `git revert` of the phase commit. Questions asked with `work:` refs stay in the store as ordinary questions.
+
+## Deviations (implementation, 2026-12-14)
+
+- The verb runs as two operations, `gate.read` (`show`, `require`, `risk`) and `gate.write` (`check`, `ask`,
+  `grant`), replacing `gate.check`, as `questions.read`/`questions.write` do; the route keeps `gate.read` and the
+  projector picks the operation by sub-command.
+- `LevelPolicy` carries the `riskPaths` classes (`risk_of` over the subject's writes and deletes); the effective
+  config already admits an unknown `riskPaths` section, so `risk` reads it before phase 7 adds the schema.
+- `check` records `human-gate.auto` through `ops::decide`; when the clone has no store (or Identity names no caller)
+  the answer stands, `recorded: false` is set, and a warning names why. A write whose caller Identity cannot name
+  writes nothing (no placeholder writer).
+- `grant --source` other than `gateway:<caller>` is refused `source-not-allowed` (added to `refusals.v1.json`).
+- The Node adapter does not import the kernel modules `src/cli/exit-codes.mjs` and `src/util/store-error.mjs` (an
+  `infra -> kernel` edge breaks order-downward): it throws an error carrying `code` and `category`, the category read
+  from the door's own `refusals.v1.json` (listed in `package.json` `files`); `categoryOf` and the CLI read `category`.
+- `refcheck.rs` accepts `work:<id>[#<gate>]` on form only; the gate wiring checks the item in the Work view before
+  `ask` and `grant --subject` (`work-item-unknown`).
+- Verify: `cargo test -p fgos-human-gate -p fgos-questions`, `-p fgos --test human_gate_verb --test questions_verb
+  --test cli_tests`, `-p fgos-host-runtime --lib catalog`, clippy of the four crates with `-D warnings`,
+  `export-command-selectors.mjs --check`, the three Node test files (109 pass after staging the adapter) all green;
+  `npm run fgos:dev -- gate show --pending --json` answers `{"subjects": []}`. `fgos authority check --diff
+  74d843425c` reports no new finding from this phase (the remaining ones are recorded in plan.md, Owner questions).

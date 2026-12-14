@@ -45,6 +45,8 @@ fn native_invocation_reads_stdin(op_id: &str, cli_args: &[std::ffi::OsString]) -
                 && call.parsed().flag("input")
                     == Some(&FlagValue::One(FlagScalar::Str("-".to_owned())))
         }
+        // `gate ask|grant|require|risk` read a `-` file flag from stdin.
+        "gate.read" | "gate.write" => wiring::human_gate::reads_stdin(cli_args),
         // `backlog add --input -` carries the row on stdin.
         "backlog.write" => {
             use fgos_host_runtime::cli_args::{FlagScalar, FlagValue};
@@ -194,7 +196,8 @@ static COMPOSITION_PROVIDERS: &[ProviderDescriptor] = &[
     wiring::dispatch_subs::PROBE_SESSION_DESCRIPTOR,
     wiring::agents::DESCRIPTOR,
     wiring::can_i::DESCRIPTOR,
-    wiring::human_gate::CHECK_DESCRIPTOR,
+    wiring::human_gate::READ_DESCRIPTOR,
+    wiring::human_gate::WRITE_DESCRIPTOR,
     wiring::run::DESCRIPTOR,
     wiring::worktree::CREATE_DESCRIPTOR,
     wiring::worktree::REMOVE_DESCRIPTOR,
@@ -560,7 +563,14 @@ fn main() {
         active_payload_root,
     )));
     service.register_provider(Arc::new(wiring::can_i::CanIProvider::new()));
-    service.register_provider(Arc::new(wiring::human_gate::CheckProvider::default()));
+    for descriptor in [
+        wiring::human_gate::READ_DESCRIPTOR,
+        wiring::human_gate::WRITE_DESCRIPTOR,
+    ] {
+        service.register_provider(Arc::new(wiring::human_gate::GateProvider::for_descriptor(
+            descriptor,
+        )));
+    }
     service.register_provider(Arc::new(wiring::run::RunProvider::new()));
     for descriptor in [
         wiring::doc_locate::LOCATE_DESCRIPTOR,

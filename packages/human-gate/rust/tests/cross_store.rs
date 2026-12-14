@@ -37,7 +37,11 @@ fn git(dir: &Path, args: &[&str]) {
         .current_dir(dir)
         .output()
         .unwrap();
-    assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
 }
 
 static NEXT: AtomicU32 = AtomicU32::new(0);
@@ -46,7 +50,8 @@ static STATE: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
 /// The Git driver's state root, private to this test process and pinned once (tests run on parallel threads).
 fn pin_state_root() -> &'static Path {
     STATE.get_or_init(|| {
-        let state = std::env::temp_dir().join(format!("fgos-human-gate-state-{}", std::process::id()));
+        let state =
+            std::env::temp_dir().join(format!("fgos-human-gate-state-{}", std::process::id()));
         std::fs::create_dir_all(&state).unwrap();
         std::fs::set_permissions(&state, std::fs::Permissions::from_mode(0o700)).unwrap();
         std::env::set_var("FGOS_STATE_ROOT", &state);
@@ -70,7 +75,17 @@ impl World {
         std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700)).unwrap();
         pin_state_root();
         let remote = root.join("remote.git");
-        git(&root, &["init", "--bare", "-q", "-b", "main", remote.to_str().unwrap()]);
+        git(
+            &root,
+            &[
+                "init",
+                "--bare",
+                "-q",
+                "-b",
+                "main",
+                remote.to_str().unwrap(),
+            ],
+        );
         // One commit, with the workflow run the case ref names.
         let seed = root.join("seed");
         git(&root, &["init", "-q", "-b", "main", seed.to_str().unwrap()]);
@@ -84,7 +99,15 @@ impl World {
 
     fn clone(&self, name: &str, machine: &str) -> Store {
         let root = self.root.join(name);
-        git(&self.root, &["clone", "-q", self.remote.to_str().unwrap(), root.to_str().unwrap()]);
+        git(
+            &self.root,
+            &[
+                "clone",
+                "-q",
+                self.remote.to_str().unwrap(),
+                root.to_str().unwrap(),
+            ],
+        );
         std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700)).unwrap();
         let driver = GitDriver::new(pin_state_root()).unwrap();
         let ResolveRepo::Repository(repo) = driver.resolve_repo(&root, &root).unwrap() else {
@@ -143,12 +166,19 @@ fn fault(e: impl std::fmt::Debug) -> Refusal {
 impl Store {
     fn origin(&self) -> String {
         match std::fs::symlink_metadata(self.layout.store()) {
-            Ok(_) => StoreIdentity::open(&self.layout, &self.machine).unwrap().store_id,
+            Ok(_) => {
+                StoreIdentity::open(&self.layout, &self.machine)
+                    .unwrap()
+                    .store_id
+            }
             Err(_) => String::new(),
         }
     }
 
-    fn read_stream(&self, stream: &StreamId) -> Result<fgos_event_store::read::ReadResult, Refusal> {
+    fn read_stream(
+        &self,
+        stream: &StreamId,
+    ) -> Result<fgos_event_store::read::ReadResult, Refusal> {
         let origin = self.origin();
         read(
             &self.driver,
@@ -242,7 +272,10 @@ struct QuestionStream<'a>(&'a Store);
 impl QuestionLog for QuestionStream<'_> {
     fn append(&self, event_type: &str, payload: Value) -> Result<(), fgos_questions::Refusal> {
         self.0
-            .append_all(fgos_questions::record::STREAM, vec![(event_type.to_owned(), payload)])
+            .append_all(
+                fgos_questions::record::STREAM,
+                vec![(event_type.to_owned(), payload)],
+            )
             .map_err(|r| fgos_questions::Refusal::new(r.code, r.detail))
     }
 
@@ -295,7 +328,10 @@ impl Facts for TestFacts {
         None
     }
     fn checkout_head(&self, _root: &Path) -> Result<(String, String), String> {
-        Ok(("main".into(), "abcdef0123456789abcdef0123456789abcdef01".into()))
+        Ok((
+            "main".into(),
+            "abcdef0123456789abcdef0123456789abcdef01".into(),
+        ))
     }
     fn replace_file(&self, dir: &Path, file: &str, bytes: &[u8]) -> Result<(), String> {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
@@ -405,6 +441,7 @@ fn a_grant_answered_on_store_b_is_honoured_by_require_on_store_a_after_one_sync(
     let b = world.clone("b", "machine-bb");
     let policy = LevelPolicy {
         level: "off".into(),
+        classes: Vec::new(),
     };
     // An agent session on A asks; its question and the door's ask travel to B.
     let asker_a = RealAsker {
@@ -440,7 +477,10 @@ fn a_grant_answered_on_store_b_is_honoured_by_require_on_store_a_after_one_sync(
 
     // A has not synced since: the answer is not there, and require names the pending question.
     let refusal = on_a.require(&step()).unwrap_err();
-    assert_eq!((refusal.code.as_str(), refusal.pending.as_deref()), ("consent-missing", Some(id.as_str())));
+    assert_eq!(
+        (refusal.code.as_str(), refusal.pending.as_deref()),
+        ("consent-missing", Some(id.as_str()))
+    );
 
     a.sync();
     let grant = on_a.require(&step()).unwrap();
@@ -458,6 +498,7 @@ fn require_folds_a_stream_of_a_thousand_events() {
     let a = world.clone("a", "machine-aa");
     let policy = LevelPolicy {
         level: "off".into(),
+        classes: Vec::new(),
     };
     let asker = RealAsker {
         store: &a,

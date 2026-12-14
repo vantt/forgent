@@ -55,7 +55,7 @@
     "subcommands": true
   },
   "gate": {
-    "operation_id": "gate.check",
+    "operation_id": "gate.read",
     "owner_path": "apps/fgos",
     "subcommands": true
   },

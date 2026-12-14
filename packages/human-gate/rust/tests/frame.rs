@@ -23,21 +23,61 @@ fn frame(paths: &[&str], capabilities: &[&str], risk_class: RiskClass) -> Frame 
 }
 
 /// Writes, deletes, capabilities, the subject's risk class, and the coverage expected.
-type Row<'a> = (&'a [&'a str], &'a [&'a str], &'a [&'a str], RiskClass, Coverage);
+type Row<'a> = (
+    &'a [&'a str],
+    &'a [&'a str],
+    &'a [&'a str],
+    RiskClass,
+    Coverage,
+);
 
 #[test]
 fn a_subject_inside_its_frame_is_covered_and_one_outside_it_is_not() {
-    let granted = frame(&["packages/human-gate/**", "docs/a.md"], &["net"], RiskClass::Medium);
+    let granted = frame(
+        &["packages/human-gate/**", "docs/a.md"],
+        &["net"],
+        RiskClass::Medium,
+    );
     let rows: &[Row] = &[
-        (&["packages/human-gate/rust/src/ops.rs"], &[], &[], RiskClass::Low, Coverage::Covered),
-        (&["docs/a.md"], &["packages/human-gate/x"], &["net"], RiskClass::Medium, Coverage::Covered),
+        (
+            &["packages/human-gate/rust/src/ops.rs"],
+            &[],
+            &[],
+            RiskClass::Low,
+            Coverage::Covered,
+        ),
+        (
+            &["docs/a.md"],
+            &["packages/human-gate/x"],
+            &["net"],
+            RiskClass::Medium,
+            Coverage::Covered,
+        ),
         (&[], &[], &[], RiskClass::Low, Coverage::Covered),
         // A write outside the frame.
-        (&["packages/questions/rust/src/lib.rs"], &[], &[], RiskClass::Low, Coverage::Outside),
+        (
+            &["packages/questions/rust/src/lib.rs"],
+            &[],
+            &[],
+            RiskClass::Low,
+            Coverage::Outside,
+        ),
         // A deletion outside the frame.
-        (&["docs/a.md"], &["docs/b.md"], &[], RiskClass::Low, Coverage::Outside),
+        (
+            &["docs/a.md"],
+            &["docs/b.md"],
+            &[],
+            RiskClass::Low,
+            Coverage::Outside,
+        ),
         // A capability the frame lacks.
-        (&["docs/a.md"], &[], &["push"], RiskClass::Low, Coverage::Outside),
+        (
+            &["docs/a.md"],
+            &[],
+            &["push"],
+            RiskClass::Low,
+            Coverage::Outside,
+        ),
         // A higher risk class.
         (&["docs/a.md"], &[], &[], RiskClass::High, Coverage::Outside),
     ];
@@ -53,7 +93,12 @@ fn a_subject_inside_its_frame_is_covered_and_one_outside_it_is_not() {
 
 #[test]
 fn the_frame_of_a_subject_covers_that_subject() {
-    let s = subject(SubjectKind::Context, &["a/b.rs", "c/**"], &["a/b.rs"], &["net"]);
+    let s = subject(
+        SubjectKind::Context,
+        &["a/b.rs", "c/**"],
+        &["a/b.rs"],
+        &["net"],
+    );
     let own = Frame::of(&s, RiskClass::Medium);
     assert_eq!(own.paths, vec!["a/b.rs".to_owned(), "c/**".to_owned()]);
     assert_eq!(coverage(&own, &s, RiskClass::Medium), Coverage::Covered);
@@ -70,7 +115,10 @@ fn a_merge_is_covered_only_by_the_same_digest() {
     granted.digest = Some("patch-0".into());
     assert_eq!(coverage(&granted, &merge, RiskClass::Low), Coverage::Stale);
     granted.digest = Some("patch-1".into());
-    assert_eq!(coverage(&granted, &merge, RiskClass::High), Coverage::Covered);
+    assert_eq!(
+        coverage(&granted, &merge, RiskClass::High),
+        Coverage::Covered
+    );
 }
 
 #[test]
@@ -81,7 +129,10 @@ fn a_frame_glob_matches_as_a_write_scope_does() {
     assert!(path_in("src/a/b.mjs", &globs(&["src/*/b.mjs"])));
     assert!(!path_in("src/ab/c.mjs", &globs(&["src/a"])));
     assert!(path_in(".fgos/config.yaml", &globs(&[".fgos/config.yaml"])));
-    assert!(!path_in(".fgos/config.yaml", &globs(&["**"])), ".fgos/** never matches by wildcard");
+    assert!(
+        !path_in(".fgos/config.yaml", &globs(&["**"])),
+        ".fgos/** never matches by wildcard"
+    );
     // A malformed glob matches nothing, so it never widens a grant.
     assert!(!path_in("etc/passwd", &globs(&["/etc/**"])));
 }

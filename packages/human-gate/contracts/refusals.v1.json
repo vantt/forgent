@@ -10,6 +10,7 @@
     { "code": "ask-unknown", "category": "not-found", "verbs": ["grant"], "when": "No ask of the door has this q- id." },
     { "code": "approve-option-missing", "category": "validation", "verbs": ["ask"], "when": "The question input has no option: the door's approving option is the input's first option." },
     { "code": "subject-invalid", "category": "validation", "verbs": ["check", "ask", "grant", "require"], "when": "The subject is not of the contract's shape: an unknown kind, a ref of neither form work:<id>[#<gate>] nor case:<run>#<step>, or an unknown field." },
+    { "code": "source-not-allowed", "category": "validation", "verbs": ["grant"], "when": "--source names a route other than gateway:<caller>: only the dashboard relays a human answer. Nothing is written." },
     { "code": "agent-channel-cannot-grant", "category": "precondition", "verbs": ["grant"], "when": "The calling process runs for the MCP channel (FGOS_CALLER_CHANNEL=mcp): an agent channel never grants. Nothing is written." },
     { "code": "answer-not-owner", "category": "precondition", "verbs": ["grant"], "when": "Passed through from the questions door: an agent CLI is among the caller's process ancestors.", "passThrough": true },
     { "code": "question-already-answered", "category": "conflict", "verbs": ["grant"], "when": "Passed through from the questions door: the ask already has an answer.", "passThrough": true },

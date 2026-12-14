@@ -3037,8 +3037,8 @@
     },
     {
       "name": "gate",
-      "invoke": "fgos gate check",
-      "description": "The human gate door (docs/platform/human-gate/spec.md): whether a guarded step may run without asking a human. Native Rust host command.",
+      "invoke": "fgos gate [check|ask|grant|require|show|risk]",
+      "description": "The human gate door (docs/platform/human-gate/spec.md): the one authority that decides whether a guarded step needs a human, asks the owner through the owner-question store, turns a human answer into a grant and refuses a guarded step without one. Its events (human-gate.asked, human-gate.auto) ride the Event Store. Native Rust host command.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -3046,7 +3046,12 @@
             "type": "string",
             "description": "Sub-verb (positional); its own flags are under subcommands.<sub>.parameters.",
             "enum": [
-              "check"
+              "check",
+              "ask",
+              "grant",
+              "require",
+              "show",
+              "risk"
             ]
           }
         },
@@ -3058,11 +3063,12 @@
         ]
       },
       "examples": [
-        "fgos gate check tsk-19j --gate contextApprove --artifact docs/history/tsk-19j/CONTEXT.md"
+        "fgos gate check tsk-19j --gate contextApprove --artifact docs/history/tsk-19j/CONTEXT.md",
+        "fgos gate show --pending"
       ],
       "subcommands": {
         "check": {
-          "description": "Read-only: whether one of the 2 skill-embedded Gates (contextApprove/validateApprove) may auto-approve at the project's gate-bypass level. Asks on a risk keyword in the item's own words, a size the level does not cover, an open item in the gated artifact, and (validateApprove) any cost verdict but REVERSIBLE. Answers {canAutoApprove, decision: auto|ask, reasons}; an unknown item is refused work-item-unknown.",
+          "description": "Whether one of the 2 skill-embedded Gates (contextApprove/validateApprove) may auto-approve at the project's gate-bypass level. Asks on a risk keyword in the item's own words, a size the level does not cover, an open item in the gated artifact, and (validateApprove) any cost verdict but REVERSIBLE. An auto answer is recorded as a policy grant (human-gate.auto). Answers {canAutoApprove, decision: auto|ask, reasons}; an unknown item is refused work-item-unknown.",
           "parameters": {
             "type": "object",
             "properties": {
@@ -3103,9 +3109,122 @@
             "fgos gate check tsk-19j --gate contextApprove --artifact docs/history/tsk-19j/CONTEXT.md",
             "fgos gate check tsk-19j --gate validateApprove --plan docs/history/tsk-19j/plan.md --children \"[]\" --cost REVERSIBLE"
           ]
+        },
+        "ask": {
+          "description": "Asks the owner about a subject through the owner-question store and records the ask (human-gate.asked). The subject is {kind: context|plan|merge|workflow-step, ref: work:<id>[#<gate>]|case:<run>#<step>, facts, digest?, raise?}; the input is a questions-input.v1.json question whose first option is the approving one. With both --subject - and --input -, stdin is {\"subject\": ..., \"input\": ...}. Refuses ask-pending when the same subject already waits with the same frame. Prints the q- id and where to answer.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "subject": {
+                "type": "string",
+                "description": "Path to the subject JSON, or - for stdin."
+              },
+              "input": {
+                "type": "string",
+                "description": "Path to the question JSON, or - for stdin."
+              }
+            },
+            "required": [
+              "subject",
+              "input"
+            ]
+          },
+          "examples": [
+            "fgos gate ask --subject subject.json --input question.json"
+          ]
+        },
+        "grant": {
+          "description": "Answers an ask of the door as the owner (the questions door's owner check runs: an agent CLI among the caller's ancestors is refused answer-not-owner). With --subject and no pending ask, asks and answers at once. --source takes only gateway:<caller>. A verb run for the MCP channel is refused agent-channel-cannot-grant.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "ask": {
+                "type": "string",
+                "description": "The q- id of the door's ask."
+              },
+              "subject": {
+                "type": "string",
+                "description": "Path to the subject JSON, or - for stdin (instead of --ask)."
+              },
+              "option": {
+                "type": "string",
+                "description": "The option to answer (default: the ask's approving option)."
+              },
+              "source": {
+                "type": "string",
+                "description": "The route recorded as the answer's via: only gateway:<caller>."
+              }
+            },
+            "required": []
+          },
+          "examples": [
+            "fgos gate grant --ask q-abc123",
+            "fgos gate grant --subject subject.json"
+          ]
+        },
+        "require": {
+          "description": "The grant that covers a subject, or a refusal by name (exit category conflict): consent-missing (names the pending q- id), consent-stale, consent-subject-unknown, grant-outside-frame.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "subject": {
+                "type": "string",
+                "description": "Path to the subject JSON, or - for stdin."
+              }
+            },
+            "required": [
+              "subject"
+            ]
+          },
+          "examples": [
+            "fgos gate require --subject subject.json"
+          ]
+        },
+        "show": {
+          "description": "Display only: the gate state (pending asks, grants, declines) of every subject, of one Work item or of one Workflow case.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "work": {
+                "type": "string",
+                "description": "Only the subjects of this Work item id."
+              },
+              "case": {
+                "type": "string",
+                "description": "Only the subjects of this Workflow run id."
+              },
+              "pending": {
+                "type": "boolean",
+                "description": "Only the subjects with a pending ask."
+              }
+            },
+            "required": []
+          },
+          "examples": [
+            "fgos gate show --pending --json",
+            "fgos gate show --work tsk-19j"
+          ]
+        },
+        "risk": {
+          "description": "The risk class of a list of paths under the project's riskPaths classes: {riskClass: high|medium|low, matched: [{class, path}], ironLaw}.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "paths": {
+                "type": "string",
+                "description": "Path to a JSON array of repo-relative paths, or - for stdin."
+              }
+            },
+            "required": [
+              "paths"
+            ]
+          },
+          "examples": [
+            "fgos gate risk --paths changed.json"
+          ]
         }
       },
-      "touchesState": false,
+      "touchesState": true,
       "externalEffect": false,
       "paginated": false,
       "deprecated": null

@@ -13,6 +13,7 @@ pub mod level;
 pub mod log;
 pub mod ops;
 pub mod project;
+pub mod risk;
 pub mod subject;
 
 use serde::Serialize;

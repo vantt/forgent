@@ -245,9 +245,12 @@ pub fn project_cli_invocation(
             ContractRef::new(format!("{operation_id_str}.request"), "1.0.0"),
             Box::new(crate::wiring::doc_locate::project_request(args, root?)?),
         ),
-        crate::wiring::human_gate::CHECK_OPERATION_ID => (
-            ContractRef::from_static("gate.check.request", "1.0.0"),
-            Box::new(crate::wiring::human_gate::project_request(args, root)),
+        crate::wiring::human_gate::READ_OPERATION_ID
+        | crate::wiring::human_gate::WRITE_OPERATION_ID => (
+            ContractRef::new(format!("{operation_id_str}.request"), "1.0.0"),
+            Box::new(crate::wiring::human_gate::project_request(
+                args, root, stdin,
+            )),
         ),
         crate::wiring::can_i::OPERATION_ID => (
             ContractRef::from_static("can-i.decide.request", "1.0.0"),
@@ -332,6 +335,12 @@ pub fn native_operation_id(
     if route_operation == crate::wiring::events::STATUS_OPERATION_ID {
         let request = project_events_request(args, std::path::PathBuf::new())?;
         return Ok(request.operation_id().to_string());
+    }
+    if route_operation == crate::wiring::human_gate::READ_OPERATION_ID {
+        let call = crate::routing::Call::new(args);
+        return Ok(
+            crate::wiring::human_gate::operation_for(call.sub_word().unwrap_or("")).to_owned(),
+        );
     }
     if route_operation == crate::wiring::questions::READ_OPERATION_ID {
         let request = project_questions_request(args, std::path::PathBuf::new(), None)?;

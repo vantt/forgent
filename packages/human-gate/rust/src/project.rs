@@ -107,10 +107,7 @@ pub fn ask_ids(events: &[LoggedEvent]) -> Vec<String> {
 
 /// Folds the stream in the store's order with `answer`, which tells what the questions store holds for an ask id.
 /// Subjects come in the order they first appear.
-pub fn project(
-    events: &[LoggedEvent],
-    answer: &dyn Fn(&str) -> AskState,
-) -> Vec<SubjectState> {
+pub fn project(events: &[LoggedEvent], answer: &dyn Fn(&str) -> AskState) -> Vec<SubjectState> {
     let mut out: Vec<SubjectState> = Vec::new();
     for event in events {
         let Some(parsed) = Event::parse(event) else {
