@@ -192,7 +192,7 @@ phase that only adds Rust or text shares a wave with one of them.
 | 4d | [Delete dead setup, convention and identity files](phase-04d-dead-setup-files.md) | 0 | src/setup/checks.mjs, src/setup/mailbox-limits.mjs, src/setup/registrations.mjs, src/convention/seat-id.mjs, src/convention/convention-client.mjs, src/identity/directory-store.mjs, scripts/doc-health.mjs, scripts/convention-conformance.mjs, packages/event-store/contracts/consumers.v1.json, packages/component-authority/model/doors/global-fgos-path-cache.yaml, test/setup/, test/scripts/doc-health.test.mjs, test/convention/, test/identity/, test/node-files-baseline.txt, test/suite-baseline.json, packages/component-authority/model/doors/node-rows-bridge.yaml, packages/component-authority/model/doors/doctor-readiness-registry.yaml | 13 | draft |
 | 4e | [Repo tooling moves to scripts/lib](phase-04e-repo-tooling-to-scripts.md) | 1f, 4d | src/setup/instruction-projections.mjs, src/setup/outside-labels.mjs, src/setup/release-targets.mjs, src/setup/release-binary-path.mjs, src/setup/git-hooks.mjs, src/session-host/start-context.mjs, scripts/lib/, scripts/install-git-hooks.mjs, scripts/project-agents.mjs, scripts/write-test-marker.mjs, package.json, test/setup/, test/scripts/, test/rust-host/release-targets.test.mjs, test/node-files-baseline.txt, test/suite-baseline.json, src/setup/registrations.mjs | 14 | draft |
 | 4g | [Delete the frozen mailbox harnesses, the dispatch twins and the terminal-control facade](phase-04g-frozen-harnesses-and-twins.md) | 3b | scripts/lib/mailbox-behaviour-ack.mjs, scripts/lib/mailbox-behaviour-run.mjs, scripts/lib/mailbox-behaviour-score.mjs, scripts/lib/mailbox-behaviour-v7*.mjs, scripts/lib/mailbox-live-cli.mjs, scripts/lib/mailbox-live-confined.mjs, scripts/lib/mailbox-role-recorder.mjs, scripts/lib/mailbox-wake-probe.mjs, scripts/record-mailbox-hook-fixtures.mjs, test/scripts/mailbox-*, test/live/mailbox-behaviour*, test/fixtures/mailbox-behaviour/, src/runner/dispatch/, src/terminal-control/, test/runner/dispatch-*, test/runner/llm-accounts.test.mjs, test/runner/provider-*.test.mjs, test/runner/tier-cell.test.mjs, test/golden-recorders/credentials.recorder.mjs, test/terminal-control/, test/setup/terminal-config.test.mjs, packages/component-authority/model/doors/agent-hook-table.yaml, packages/component-authority/model/doors/process-facts-proc.yaml, packages/component-authority/model/components.yaml, test/node-files-baseline.txt, test/suite-baseline.json, .fgos/config.yaml, packages/component-authority/model/doors/derive-executor-facts.yaml, packages/component-authority/model/doors/global-fgos-directory.yaml | 15 | draft |
-| 5c | [Porting store moves into the distill skill](phase-05c-porting-store-to-distill.md) | 0 | src/state/porting.mjs, src/state/porting-store.mjs, core/skills/distill/scripts/, package.json, docs/platform/distillery/spec.md, packages/event-store/contracts/consumers.v1.json, test/state/porting.test.mjs, test/state/porting-store.test.mjs, test/skills/, test/node-files-baseline.txt, test/suite-baseline.json, changelog.d/261214-2000-harden-5c.md, core/skills/distill/, test/skills/distill-move.test.mjs, packages/component-authority/model/components.yaml, docs/platform/event-store/spec.md, docs/platform/architecture-map.md | 16 | parked |
+| 5c | [Porting store moves into the distill skill](phase-05c-porting-store-to-distill.md) | 0 | src/state/porting.mjs, src/state/porting-store.mjs, core/skills/distill/scripts/, package.json, docs/platform/distillery/spec.md, packages/event-store/contracts/consumers.v1.json, test/state/porting.test.mjs, test/state/porting-store.test.mjs, test/skills/, test/node-files-baseline.txt, test/suite-baseline.json, changelog.d/261214-2000-harden-5c.md, core/skills/distill/, test/skills/distill-move.test.mjs, packages/component-authority/model/components.yaml, docs/platform/event-store/spec.md, docs/platform/architecture-map.md | 16 | draft |
 | 4a | [Verb manifest becomes checked-in data](phase-04a-verb-manifest-as-data.md) | 0 | src/cli/command-registry.mjs, src/cli/flag-check.mjs, scripts/export-command-selectors.mjs, packages/host-runtime/contracts/command-routes.json, packages/host-runtime/contracts/command-manifest.json, packages/host-runtime/contracts/command-route-annotations.json, apps/fgos/src/routing.rs, apps/fgos/src/help.rs, .fgos/config.yaml, test/cli/command-registry.test.mjs, test/cli/fgos-manifest.test.mjs, test/rust-host/, docs/platform/host-invocation-routing/spec.md, packages/component-authority/model/doors/verb-manifest-projection.yaml, packages/component-authority/model/doors/render-cli-help-from-the-manifest.yaml, packages/component-authority/model/doors/decide-the-lane-of-an-invocation.yaml, packages/component-authority/model/doors/writer-and-session-id-environment.yaml, test/node-files-baseline.txt, test/suite-baseline.json, packages/component-authority/model/contracts.yaml, docs/platform/host-invocation-routing/contracts/command-route-descriptor.md, docs/platform/architecture-map.md | 17 | parked |
 | 4h | [T9 layer close](phase-04h-t9-layer-close.md) | 4a, 4g | plans/261124-1026-harden-next-round/reports/phase-04h-close.md | 18 | parked |
 | 3e | [Workflow ledger read side; status and records native](phase-03e-workflow-ledger-read-native.md) | 3d, 4a | packages/workflow/rust/src/ledger/, packages/workflow/rust/src/projection.rs, packages/workflow/rust/src/records.rs, packages/workflow/rust/src/digests.rs, packages/workflow/rust/src/admission/consent.rs, packages/workflow/rust/tests/projection.rs, apps/fgos/src/wiring/workflow.rs, apps/fgos/src/wiring/mod.rs, apps/fgos/src/wiring/supervision.rs, apps/fgos/src/wiring/questions.rs, src/setup/doctor-bridge.mjs, packages/host-runtime/contracts/command-routes.json, packages/host-runtime/rust/src/catalog.rs, bin/fgos.mjs, src/workflow/records.mjs, src/workflow/case-verbs.mjs, test/workflow/, test/node-files-baseline.txt, test/suite-baseline.json | 18 | parked |
@@ -217,7 +217,7 @@ phase that only adds Rust or text shares a wave with one of them.
 | 5q | [Release ships without Node](phase-05q-release-without-node.md) | 5p | packages/distribution/, packages/host-runtime/, packages/execution/node-addon/, apps/fgos/src/legacy_exec.rs, apps/fgos/src/main.rs, apps/fgctl/, Cargo.toml, Cargo.lock, package.json, scripts/build-rust-distribution.mjs, scripts/lib/, docs/platform/packaging-distribution/, docs/platform/host-invocation-routing/contracts/legacy-payload.md, packages/component-authority/model/doors/no-node-from-native-packaging.yaml, packages/component-authority/model/doors/decide-the-lane-of-an-invocation.yaml, packages/component-authority/model/doors/kernel-lock-primitive.yaml, test/, changelog.d/261214-2000-harden-5q.md, .github/workflows/release-assets.yml, packages/run-supervisor/, apps/fgos/ | 37 | parked |
 | 5r | [Program close and integration](phase-05r-program-close.md) | 5q, 1h, 4h | plans/261124-1026-harden-next-round/reports/program-close.md, plans/261124-1026-harden-next-round/reports/phase-00-recount.md | 38 | parked |
 
-Every `draft` phase can run now; the `parked` ones wait on the gate door plan or an owner answer and, after that,
+Every `draft` phase can run now; the `parked` ones wait on the gate door plan and, after that,
 run in table order. Phases that share a wave touch disjoint files: 2 with 1a, 3a and 5b with 1b, 3c and 5j
 with 1c, 4f with 1d, 3b with 1h, 3e with 4h. A tree with only some phases landed is green: each phase moves every caller of what
 it deletes in the same change (L10) and leaves no twin, and a parked phase starts from whatever the gate plan landed.
@@ -266,15 +266,15 @@ them with `fgos worktree remove --delivered-to plan/harden-next-round` once merg
 
 | item | question |
 |---|---|
-| Merge consent moves when `fgos approve` is deleted (trust boundary; owner decision 55) | Q-D, asked in the owner hand-off (no `q-` id: owner instruction 2026-12-14); holds 5f |
-| Release manifest V1 is a frozen contract; dropping Node changes it | Q-E, in the hand-off; holds 5q |
-| Porting state and L3 (truth in JSONL) | Q-C, in the hand-off; holds 5c |
+| Merge consent moves when `fgos approve` is deleted (trust boundary; owner decision 55) | Q-D, answered (a) 2026-12-14: `fgos land` calls the human gate's `require` (question store `q-wvjqtaxbze`); 5f still waits on the gate door plan |
+| Release manifest V1 is a frozen contract; dropping Node changes it | Q-E, answered (a) 2026-12-14: schema version 2, release notes tell users to upgrade fgctl first (question store `q-robkowdwg2`); 5q still waits on the gate door plan chain |
+| Porting state and L3 (truth in JSONL) | Q-C, default (b) taken 2026-12-14 21:46 (owner did not object): the events stay the truth; 5c no longer parked |
 
 No new component or locked-law change: the workflow crate is a path of an existing row, and the native hooks run with
 the grants of the Node hooks they replace. HARDEN decision 76(b) ("no native Rust hook") is superseded by agent
 decision D-R4, because the owner-approved zero-Node outcome leaves no Node to keep the hook in; this closes program Q1
-of hand-off row `p-kmjpeyui2e` (phase 1a records it) and is reported to the owner, not asked. The plan stays `draft`
-until Q-C, Q-D and Q-E carry answers; every phase they do not hold may start.
+of hand-off row `p-kmjpeyui2e` (phase 1a records it) and is reported to the owner, not asked. Q-C, Q-D and Q-E carry
+answers since 2026-12-14; no owner question holds a phase any more.
 
 ### Split
 
@@ -285,19 +285,23 @@ a staged twin; Workflow's ledger writers (3h–3j) are three phases on one branc
 ## Owner questions
 
 Not asked through `fgos questions` (owner instruction 2026-12-14: no ceremony); they are in the hand-off to the
-owner and in `reports/phase-00-recount.md` §7. Q-A, Q-B and Q-F have a default a phase applies when it starts without an
-answer; Q-C, Q-D and Q-E hold their phase until answered.
+owner and in `reports/phase-00-recount.md` §7. Answers recorded 2026-12-14: Q-D and Q-E answered by the owner (store
+ids below); Q-A, Q-B, Q-C and Q-F take their defaults, the owner did not object (2026-12-14 21:46).
 
-- Q-A: open items of other projects in the old Work store: changelog note (default) or a `fgos migrate` importer. Phases 5g–5m.
+- Q-A: open items of other projects in the old Work store: changelog note (default) or a `fgos migrate` importer.
+  Phases 5g–5m. **Default (a) taken: changelog note.**
 - Q-B: coding-domain skills that drive the old Work lifecycle: rewrite onto native doors (default) or retire. Phase 5a.
+  **Default (a) taken: rewrite onto native doors.**
 - Q-C: where porting state lives once `src/state` goes (L3): event stream through the host (recommended), the distill
-  skill's own markdown, or a native porting verb. Phase 5c (parked).
+  skill's own markdown, or a native porting verb. Phase 5c. **Default (b) taken: the events stay the truth.**
 - Q-D: where human merge consent lives once `fgos approve` is deleted: `fgos land` calls `require` (recommended), a
-  thin native `approve`, or consent ends with `approve`. Phase 5f (parked).
+  thin native `approve`, or consent ends with `approve`. Phase 5f. **Answered (a): `fgos land` calls the human gate's
+  `require` (`q-wvjqtaxbze`).**
 - Q-E: the release manifest without Node: schema version 2 with an exactly-one-payload rule (recommended) or V1 kept
-  with an added optional field. Phase 5q (parked).
+  with an added optional field. Phase 5q. **Answered (a): schema version 2; release notes tell users to upgrade fgctl
+  first (`q-robkowdwg2`).**
 - Q-F: approve the carry-over items phase 0 declines (`reports/phase-00-recount.md` §5: H9c, first-run text, H11, the
-  H3 MUST fails) or name the ones to reopen. Default: the declines stand. Program close (5r).
+  H3 MUST fails) or name the ones to reopen. Program close (5r). **Default (a) taken: the declines stand.**
 
 ## Risks and rollback
 
@@ -314,7 +318,7 @@ answer; Q-C, Q-D and Q-E hold their phase until answered.
 Rollback: revert phase commits in reverse order from the branch tip (a middle phase does not revert alone: later
 phases edit the same baseline and registry lines). Reverting restores the Node path; no phase changes the format of
 state outside the tree (beacon v1, lineage files, case ledgers, tickets, Work events and caches stay as they are),
-except 5q's manifest (Q-E) and 5c under some Q-C answers. After a land, `fgctl repair` reactivates the previous
+except 5q's manifest (Q-E answered (a): schema version 2). After a land, `fgctl repair` reactivates the previous
 release.
 
 **Landable checkpoints.** fg-server2 lands the branch only at the end of one of these, never between: after 1g and 2

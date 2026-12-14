@@ -1,6 +1,6 @@
 # Phase 5c: Porting store moves into the distill skill
 
-Parked: the owner chooses where porting state lives (Q-C in plan.md, L3); lifts: owner
+Q-C took its default (b) on 2026-12-14 (owner did not object): porting events stay the truth (L3).
 
 Layer: T7 Work (porting). Size: 0.5 agent session(s). Depends on: 0. Wave 16.
 
@@ -35,7 +35,7 @@ The phase's footprint in `plan.md` (and the files `land.regenerate` rebuilds):
 
 ## Steps
 
-1. Apply the owner's Q-C answer. Under (b), the recommended one, porting events stay in their event-store stream (L3: truth in JSONL) and `distill.mjs` reads and appends them through the host's event door; rewrite its `move`/`list` (`distill.mjs:588-622`) in the same change and add a smoke test that runs `distill.mjs move` against a temporary root. Delete `src/state/porting{,-store}.mjs` and the `package.json` exports (`:59-60`); drop the exception in `components.yaml:676` and update `docs/platform/event-store/spec.md` and `docs/platform/architecture-map.md`.
+1. Apply the owner's Q-C answer (b): porting events stay in their event-store stream (L3: truth in JSONL) and `distill.mjs` reads and appends them through the host's event door; rewrite its `move`/`list` (`distill.mjs:588-622`) in the same change and add a smoke test that runs `distill.mjs move` against a temporary root. Delete `src/state/porting{,-store}.mjs` and the `package.json` exports (`:59-60`); drop the exception in `components.yaml:676` and update `docs/platform/event-store/spec.md` and `docs/platform/architecture-map.md`.
 2. Only the Node `rebuildModule`/`cachePath` of the porting consumer leave `consumers.v1.json`; the stream and its lock stay registered.
 3. Update the distillery spec (one line for forgent-workshop) and one `changelog.d/261214-2000-harden-<phase>.md` fragment naming the removed export.
 

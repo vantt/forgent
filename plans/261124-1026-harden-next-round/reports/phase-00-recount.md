@@ -225,6 +225,8 @@ Doctor rows on the bridge:
 
 Only these depend on owner intent. Q-A, Q-B and Q-F have a default the plan follows if no answer comes before the phase starts; Q-C, Q-D and Q-E hold their phase until answered.
 
+**Answers (2026-12-14).** Q-D: (a), `fgos land` calls the human gate's `require` (question store `q-wvjqtaxbze`). Q-E: (a), schema version 2, release notes tell users to upgrade fgctl first (`q-robkowdwg2`). Q-A (a), Q-B (a), Q-C (b) and Q-F (a) take their defaults; the owner did not object (2026-12-14 21:46). No owner question holds a phase any more; 5f and 5q still wait on the gate door plan.
+
 **Q-A. Other projects with open items in the old Work store (mission #1).**
 - What is happening: phases 5d–5m delete the Work verbs (`add`, `take`, `return`, `approve`, `list`, …). Projects outside
   this repo that still keep items in the old store lose those verbs; their events stay readable (`fgos events export`).

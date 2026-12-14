@@ -1,6 +1,6 @@
 # Phase 5f: approve, sync-root, merge and Work Land deleted; consent and Iron Law on land
 
-Parked: waits for the gate door plan and the owner's Q-D answer (where merge consent lives once approve goes); lifts: 261030-1029-harden-gate-door-two-levels
+Parked: waits for the gate door plan (Q-D answered (a) 2026-12-14, `q-wvjqtaxbze`: `fgos land` calls the human gate's `require`); lifts: 261030-1029-harden-gate-door-two-levels
 
 Layer: T7 Work (merge). Size: 1.5 agent session(s). Depends on: 5e. Wave 27.
 
@@ -14,7 +14,7 @@ Retires: routes `approve`, `sync-root`, `merge`; bridged doctor rows −2.
 - reports/phase-00-inventory-t7-runner.md §0.4, §4 S2b
 - the gate plan as landed: `packages/human-gate` (`fgos gate require`), its merge consent at `approve`/`sync-root`, `src/native/human-gate-door.mjs`
 - packages/supervision/rust/src/land.rs
-- owner decision 55; the owner's answer to Q-D
+- owner decision 55; the owner's answer to Q-D: (a), `q-wvjqtaxbze`
 
 ## Files it may write
 
@@ -42,7 +42,7 @@ The phase's footprint in `plan.md` (and the files `land.regenerate` rebuilds):
 ## Steps
 
 1. Re-read what the gate plan landed for `approve`, `sync-root` and the Iron Law.
-2. Apply the owner's Q-D answer for where merge consent lives once `approve` goes; under the recommended (a), `fgos land` calls `fgos-human-gate` `require` in-process for a guarded change, with a test that land refuses without a grant and passes with a policy grant.
+2. Apply the owner's Q-D answer (a) for where merge consent lives once `approve` goes: `fgos land` calls `fgos-human-gate` `require` in-process for a guarded change, with a test that land refuses without a grant and passes with a policy grant.
 3. Delete `approve`, `sync-root`, `merge` and the Work Land path, `iron-law-gate.mjs` and `iron-law-level.mjs` once caller-less, the callers of `human-gate-door.mjs` among them, and the doctor rows `root-drift`, `delivered-not-on-trunk` (and their catalogue rows in `setup-doctor-registry.md`); delete the gateway `approve_work` endpoint.
 4. Record the runner spec change; one `changelog.d/261214-2000-harden-<phase>.md` fragment.
 

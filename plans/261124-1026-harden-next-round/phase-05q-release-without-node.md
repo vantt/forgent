@@ -1,6 +1,6 @@
 # Phase 5q: Release ships without Node
 
-Parked: waits for the gate door plan chain and the owner's Q-E answer (release manifest V1 is a frozen contract); lifts: 261030-1029-harden-gate-door-two-levels
+Parked: waits for the gate door plan chain (Q-E answered (a) 2026-12-14, `q-robkowdwg2`: schema version 2, release notes tell users to upgrade fgctl first); lifts: 261030-1029-harden-gate-door-two-levels
 
 Layer: T7 Work (packaging; T9 hand-over F3). Size: 1.5 agent session(s). Depends on: 5p. Wave 37.
 
@@ -42,7 +42,7 @@ The phase's footprint in `plan.md` (and the files `land.regenerate` rebuilds):
 
 ## Steps
 
-1. Apply the owner's Q-E answer on the manifest schema. Under the recommended (a): drop `requires.node` and `components.nativeAddon`, rename `components.legacyNode` to a content payload `{root,digest}`, bump the schema version; a manifest must carry exactly one payload entry, digest-verified (negative test for one with none); retire `require_git_addon` (`verify.rs:475-500`); update every Rust user (`rg legacyNode --type rust`: 28 files at `base`, including `run-supervisor/attempt_step.rs:151`, `cli_presenter.rs`, `wiring/agents.rs`, `wiring/doctor/packaging.rs` and their tests) and the release workflow (`.github/workflows/release-assets.yml:141,153,233`); test the older-fgctl direction.
+1. Apply the owner's Q-E answer (a) on the manifest schema: drop `requires.node` and `components.nativeAddon`, rename `components.legacyNode` to a content payload `{root,digest}`, bump the schema version; a manifest must carry exactly one payload entry, digest-verified (negative test for one with none); retire `require_git_addon` (`verify.rs:475-500`); update every Rust user (`rg legacyNode --type rust`: 28 files at `base`, including `run-supervisor/attempt_step.rs:151`, `cli_presenter.rs`, `wiring/agents.rs`, `wiring/doctor/packaging.rs` and their tests) and the release workflow (`.github/workflows/release-assets.yml:141,153,233`); test the older-fgctl direction; the `changelog.d/` fragment tells users to upgrade fgctl first.
 2. fgctl: drop the Node version probe. Host: shrink `legacy_exec.rs` to the payload locator; drop the legacy lane from `routing.rs`; delete `decide-the-lane-of-an-invocation`; keep `git_gate.rs` recognising `node … fgos.mjs` predecessors for one release.
 3. Builder: stop staging `bin/`, `src/`, production dependencies and the addon; delete `packages/execution/node-addon` and its workspace member; `package.json` drops `bin` and `engines.node`.
 4. Doctor `check_legacy_node_payload_present` becomes the content-payload row; close `no-node-from-native-packaging` and `kernel-lock-primitive`; record the decision in the packaging spec; `changelog.d/`.
