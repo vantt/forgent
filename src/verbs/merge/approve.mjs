@@ -50,8 +50,8 @@ import {
   currentHead,
   resolveRefSha,
 } from '../../runner/worktree.mjs';
-import { ironLawForItem, ironLawMatches, ironLawRefusal, mergeConsent } from '../../runner/iron-law-gate.mjs';
-import { readIronLawLevel, recordIronLawSkip, recordIronLawAcknowledge } from './iron-law-level.mjs';
+import { ironLawForItem, mergeConsent } from '../../runner/iron-law-gate.mjs';
+import { ironLawMatches, ironLawRefusal, readIronLawLevel, recordIronLawSkip, recordIronLawAcknowledge } from './iron-law-level.mjs';
 import { runGoalCheck } from '../../runner/goal-check.mjs';
 import { mergeGitHubPR } from '../../runner/github-adapter.mjs';
 import { recordApprovePostSuccessFault } from '../../observe/approve-fault-log.mjs';

@@ -27,8 +27,8 @@ import {
   isMainWorktree,
   resolveRefSha,
 } from '../../runner/worktree.mjs';
-import { ironLawForItem, ironLawMatches, ironLawRefusal, mergeConsent } from '../../runner/iron-law-gate.mjs';
-import { readIronLawLevel, recordIronLawSkip, recordIronLawAcknowledge } from './iron-law-level.mjs';
+import { ironLawForItem, mergeConsent } from '../../runner/iron-law-gate.mjs';
+import { ironLawMatches, ironLawRefusal, readIronLawLevel, recordIronLawSkip, recordIronLawAcknowledge } from './iron-law-level.mjs';
 
 /**
  * @param {{dir: string, repoRoot: string}} ctx - `repoRoot` follows this

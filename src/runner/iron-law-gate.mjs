@@ -1,5 +1,6 @@
 // iron-law-gate.mjs — the one place that turns a work item into an Iron Law
-// verdict, and the one place that words the refusal. It also builds the merge
+// verdict; the refusal and record wording lives with the verbs that report it
+// (src/verbs/merge/iron-law-level.mjs). It also builds the merge
 // subject the human gate door decides merge consent on, from the same one diff
 // read (`mergeConsent`).
 //
@@ -8,7 +9,7 @@
 // `riskPaths.classes`; the Iron Law is required when a changed path is in a
 // class with `ironLaw: true`. Never from the item's words. Every caller
 // needs the same preamble first: which branch to diff against, the item's own
-// changed-file list, and the refusal text, so it lives here once (tsk-49i D1).
+// changed-file list, so it lives here once (tsk-49i D1).
 //
 // Deliberately NOT part of the gate: whether the caller acknowledged the law
 // (`--acknowledge-iron-law`), and whether the item is even runner-sourced.
@@ -93,20 +94,4 @@ export function mergeSubject(repoRoot, item, { filesChanged, filesDeleted, diff 
  */
 export function mergeConsent(repoRoot, item, ironLaw) {
   return gateMergeConsent(mergeSubject(repoRoot, item, ironLaw), { dir: repoRoot }).consent;
-}
-
-/** What tripped the law, as every refusal, warning and record words it. */
-export function ironLawMatches({ matchedClasses, matchedPaths }) {
-  return `Matched classes: [${matchedClasses.join(', ') || 'none'}]; matched paths: [${matchedPaths.join(', ') || 'none'}].`;
-}
-
-/** The refusal a verb reports when `ironLawForItem` says required and the
- * caller did not acknowledge. `verb` is the reporting verb's own name so the
- * message names the command the user actually ran. */
-export function ironLawRefusal(verb, id, ironLaw) {
-  return (
-    `${verb}: "${id}" trips the Iron Law — a failing test must precede this self-modifying diff before it can land. `
-    + `${ironLawMatches(ironLaw)} `
-    + `Re-run with --acknowledge-iron-law to confirm failing-test-first proof and proceed.`
-  );
 }

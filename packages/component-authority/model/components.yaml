@@ -167,8 +167,8 @@
       hexagon: use-case
       reason: "the state move verb: moves a work item to a new status, checking its branch against the trunk through git"
     - path: src/verbs/state/read.mjs
-      hexagon: use-case
-      reason: "the state read verbs: list, graph metrics, what-if and stale advisories read from the state store and the native execution door"
+      hexagon: infra
+      reason: "the state read verbs: list, graph metrics, what-if and stale advisories read from the state store and the native execution door; it calls the human-gate door adapter src/native/human-gate-door.mjs directly, so it reaches an infra adapter; removed by p-wqd7c2tfii"
     - path: src/verbs/state/step.mjs
       hexagon: use-case
       reason: "the state step verbs: resolve discovery and plan, choose the stage operation through the runner's operation choice and advance a work item's step"
@@ -560,9 +560,6 @@
     - path: src/workflow/seats.mjs
       hexagon: domain
       reason: pure validation of the seat list of a unit, inside the infra-ranked workflow component; old Node owned by p-rdl2guk75f
-    - path: src/workflow/case-admission.mjs
-      hexagon: domain
-      reason: pure admission answer over recorded state (it reads no file, lock or clock; the write-scope matcher it calls through the native door is pure), inside the infra-ranked workflow component; old Node owned by p-rdl2guk75f
     - path: src/workflow/definition.mjs
       hexagon: kernel
       orchestration-ring: none
@@ -577,9 +574,6 @@
     - path: src/workflow/case-start.mjs
       hexagon: use-case
       reason: "how a Workflow case begins: the start sources, the opening events and the detached spawn, an application sequence"
-    - path: src/workflow/case-verbs.mjs
-      hexagon: use-case
-      reason: the case verbs start, status, answer, resume and close, sequenced over the case doors
     - path: src/workflow/runner.mjs
       hexagon: use-case
       reason: "the Playbook proposer: proposes the routes a guide lists at each decision point, an application sequence"
@@ -625,8 +619,8 @@
     - scripts/check-decision-citation-drift.mjs
   exceptions:
     - path: src/intake/plan.mjs
-      hexagon: use-case
-      reason: sequences the work store, the domain registry and the plan readers to turn a plan into work items, so it is a use case; old Node owned by p-rdl2guk75f
+      hexagon: infra
+      reason: sequences the work store, the domain registry and the plan readers to turn a plan into work items; old Node owned by p-rdl2guk75f; it calls the human-gate door adapter src/native/human-gate-door.mjs directly, so it reaches an infra adapter; removed by p-wqd7c2tfii
     - path: scripts/check-decision-citation-drift.mjs
       reason: repository check script that reads backlog, specs and skills from disk and exits non-zero on a citation defect; its helpers moved to src/state/retrospective-doors.mjs
       hexagon: infra
@@ -649,8 +643,8 @@
       reason: picks the next item for a cleanup iteration; it keeps the infra value it had before because it is built on cleanup-harness.mjs, which inspects git
       hexagon: infra
     - path: src/intake/discovery.mjs
-      reason: "context-discovery engine for the clarify stage: a use case that resolves a work item's context through the doors it needs"
-      hexagon: use-case
+      reason: "context-discovery engine for the clarify stage: it resolves a work item's context through the doors it needs; it calls the human-gate door adapter src/native/human-gate-door.mjs directly, so it reaches an infra adapter; removed by p-wqd7c2tfii"
+      hexagon: infra
     - path: src/intake/plan-verdict-from-plan-md.mjs
       reason: derives a plan verdict from the raw text of plan.md; pure application logic with no store access
       hexagon: use-case
@@ -1033,6 +1027,9 @@
       stack: T5-execution
       orchestration-ring: none
       reason: reads agent definitions for dispatch; it stands at the execution tier (stack T5-execution) and plays no orchestration role, so ring none
+    - path: src/runner/iron-law-gate.mjs
+      hexagon: infra
+      reason: "the iron-law risk and merge-consent gate; it calls the human-gate door adapter src/native/human-gate-door.mjs directly, so it reaches an infra adapter; removed by p-wqd7c2tfii"
     - path: src/runner/github-adapter.mjs
       hexagon: infra
       reason: external adapter invoking GitHub CLI and API operations for PR merges
