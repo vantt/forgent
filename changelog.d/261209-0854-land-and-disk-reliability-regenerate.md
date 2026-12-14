@@ -1,1 +1,0 @@
-- Fixed: a land records only the regenerated files whose bytes differ, so a stale census or unformatted Rust no longer refuses `wal-record-too-large`.

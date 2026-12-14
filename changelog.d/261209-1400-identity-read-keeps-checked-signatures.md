@@ -1,1 +1,0 @@
-- Fixed: `fgos identity list`, `resolve` and `session start` no longer re-check every other machine's signatures on each call. A read that checks a signature the cache did not hold now keeps the result, so a stale cache stops making heads impossible to start.

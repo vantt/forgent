@@ -1,8 +1,0 @@
-- Fixed: a burst of fgOS commands no longer starts overlapping background `events sync --opportunistic` children; a command starts a publish child only when no process holds the store's seal lock, and a child takes that lock before it reads anything.
-- Fixed: the event sync, `fgos events status` and the doctor's event-store row no longer read the whole git ledger; fetch-mapping and hooks provenance read only the retained operation chains.
-- Changed: `fgos git compact` and the supervision sweep archive remote-transfer receipts (`remote-*` ledger entries) after 6 hours instead of 30 days; other entries keep 30 days, and `fgos git compact --restore-archive` brings archived entries back.
-- Fixed: read-only `fgos backlog` verbs no longer verify the release payload when the project has its own domain registry.
-- Changed: activation verifies the release once and stamps it; later calls check the release files by stat against that stamp and fall back to the full verification on any mismatch.
-- Changed: heavy test runs (a full `npm test`, a chosen run of 100 files or more, and a heavy `test-affected run` including a whole-workspace or 6-crate-or-more `cargo test`) wait in line on the machine-wide `full-suite` lock.
-- Changed: the release gate seat waits in line by default instead of failing `gate-lane-busy` after 1800 s; its waiting ticket names the holder, and setting `release.gate.waitSec` restores the bound.
-- Fixed: a confined launch's private `/tmp` is a per-dispatch directory on disk instead of a RAM-backed tmpfs, removed when the dispatch settles or by the orphan sweep after a crash.

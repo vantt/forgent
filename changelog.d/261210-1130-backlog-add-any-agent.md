@@ -1,1 +1,0 @@
-- Changed: `fgos backlog add` now accepts any agent session, not only a head. A caller that holds no head role is recorded as persona `agent` (`createdBy` `agent:<handle>`); a P0 row is still refused for anyone but the secretary.
