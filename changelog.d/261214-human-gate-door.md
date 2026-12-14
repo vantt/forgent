@@ -10,4 +10,4 @@
 - Changed: `fgos show` carries a `gate` field (pending questions and grants, display only); `fgos list` adds it to items with gate state. The scorecard counts gate answers given through a human channel (`work.interventions_source` says so).
 - Changed: open Workflow cases and parked items that were approved under the old flag ask once more after upgrade; check `fgos workflow status` and `fgos list --status awaiting-human` before activating.
 - Removed: `fgos gate-approve` and `fgos move --approve`. MCP `answer_work` no longer takes an approval, and MCP cannot grant (`agent-channel-cannot-grant`).
-- Changed: a Workflow run in a directory that is not a repository cannot have its gate approved (`event-store-no-repository`), because grants live in the Event Store; run it inside a repository (`git init`). How this case is handled is still an open owner question.
+- Changed: `fgos workflow start` in a directory that is not a repository refuses a Workflow that has a human gate (`event-store-no-repository`, naming `git init`), because its approval lives in the repository's Event Store; a Workflow with no human gate still runs there.

@@ -254,24 +254,26 @@ record of a grant and adds `grant` (the `q-` id); only the door's grant is the a
 - Doctor coverage: none new. The `AskUserQuestion` hook row is a row of the agent hook table
   (`packages/distribution/rust/src/agent_hooks.rs`), judged by the existing hook-wired rows.
 
-## 11. Open owner question: a gated Workflow outside a repository
+## 11. A gated Workflow outside a repository
 
-**Pending owner answer.** Owner decision 2026-10-18 (Git plan Q1, `docs/platform/git/spec.md` section 18 item 8) lets
-a read-only Workflow run in a directory that is not a repository. The door's stream and the questions store both need
-a repository, and no store outside a repository exists (the Event Store refuses one with `event-store-no-repository`
-and adds no second storage form). **Current behaviour:** a Workflow run outside a repository reaches its gate, and
-the approval (`fgos workflow answer --approve`, which asks the door) is refused `event-store-no-repository`, so the
-gate cannot be approved and the case does not complete (`test/git/e2e-consumer-noncoding.test.mjs`, "business-discussion completes in a
-directory that is not a repository", is red for this reason). A Workflow whose run needs no gate approval still runs there.
-No fallback was built: an unguarded consent outside a repository would be a second consent source.
+**Decided by default A per q-dwutzjmlz6 (pending an explicit owner answer; a later B or C answer opens its own
+change).** Owner decision 2026-10-18 (Git plan Q1, `docs/platform/git/spec.md` section 18 item 8) lets a read-only
+Workflow run in a directory that is not a repository. The door's stream and the questions store both need a
+repository, and no store outside a repository exists (the Event Store refuses one with `event-store-no-repository`
+and adds no second storage form), so a gate there could never be approved.
+
+**Behaviour.** `workflow start` outside a repository refuses a Workflow whose definition can stop at a human gate (a
+step with `gate.kind: human`, or a guide row guarded `human-consent`) before any run exists, with code
+`event-store-no-repository` and a message that says to run `git init` (`src/workflow/case-start.mjs`). A read-only
+Workflow with no human gate still runs there. Proof: `test/git/e2e-consumer-noncoding.test.mjs`, "outside a repository
+a gated Workflow is refused at start, naming git init, and a gate-less read-only one completes". No fallback store was
+built: an unguarded consent outside a repository would be a second consent source.
 
 | Option | What it does | Cost |
 |---|---|---|
-| A (recommended default) | refuse a Workflow that has a gate at `workflow start` outside a repository, naming the fix (`git init`) | narrows the 2026-10-18 decision to ungated Workflows; the test changes to the ungated case plus one refusal case |
+| A (built, default) | refuse a Workflow that has a gate at `workflow start` outside a repository, naming the fix (`git init`) | narrows the 2026-10-18 decision to ungated Workflows |
 | B | a per-machine consent store outside a repository | a new storage mechanism the Event Store spec rules out; a second consent source |
 | C | create a repository for the run | contradicts "nothing creates one" of the same decision |
-
-Until the owner answers, the behaviour above stands.
 
 ## 12. Lịch sử quyết định
 
