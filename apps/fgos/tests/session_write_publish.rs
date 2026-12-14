@@ -4,6 +4,9 @@
 //! owned by `packages/run-supervisor/rust/tests/head_request.rs` with stub ports; this file proves what only the real
 //! composition can: the land's fast-forward, scoped commit and non-forced push.
 #![cfg(target_os = "linux")]
+// LandRefusal is the public by-value error every land caller and test matches on, and refusals are rare, so boxing it
+// buys nothing (the same allowance as `fgos_supervision::land`).
+#![allow(clippy::result_large_err)]
 
 #[allow(dead_code)]
 #[path = "../src/wiring/authority_model_dir.rs"]
@@ -3262,16 +3265,12 @@ mod integration {
                 // holds the merge slot and has NOT yet run `checkpoint_settle`.
                 let asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
                 let b_done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-                let b_handle: std::sync::Arc<
-                    std::sync::Mutex<
-                        Option<
-                            std::thread::JoinHandle<(
-                                std::time::Instant,
-                                fgos_supervision::land::LandOutcome,
-                            )>,
-                        >,
-                    >,
-                > = std::sync::Arc::default();
+                type LandB = std::thread::JoinHandle<(
+                    std::time::Instant,
+                    fgos_supervision::land::LandOutcome,
+                )>;
+                let b_handle: std::sync::Arc<std::sync::Mutex<Option<LandB>>> =
+                    std::sync::Arc::default();
                 let settle_finished = std::sync::Arc::new(std::sync::Mutex::new(None));
 
                 let driver_a = GitDriver::new(&scene.state).unwrap();

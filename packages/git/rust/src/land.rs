@@ -1104,7 +1104,7 @@ impl GitDriver {
             if file.bytes.is_none() {
                 // A declared removal of a path git never tracked has nothing to stage.
                 let tracked = self.land_text(
-                    &candidate_repo,
+                    candidate_repo,
                     scope,
                     &["--literal-pathspecs", "ls-files", "--", &file.path],
                     &[],

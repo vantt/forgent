@@ -10,6 +10,9 @@ use fgos_session_host::release::{
 };
 use serde_json::{json, Value};
 
+/// One argv line and the environment it ran with beyond the inherited one.
+type ArgvEnv = (String, Vec<(String, String)>);
+
 const TIP: &str = "1bcb5a428aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const CHECKOUT: &str = "/work/release-check";
 
@@ -47,7 +50,7 @@ struct Fixture {
     /// The check checkout cannot be removed.
     remove_fails: bool,
     /// The environment each argv ran with beyond the inherited one, by argv line.
-    envs: RefCell<Vec<(String, Vec<(String, String)>)>>,
+    envs: RefCell<Vec<ArgvEnv>>,
 }
 
 impl Fixture {
