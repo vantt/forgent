@@ -301,6 +301,7 @@
     - git repository operations
     - worktree allocation and removal
     - refs management and publication
+    - main-checkout mass-delete verdict
   mustNotOwn:
     - work lifecycle semantics
     - event stream interpretation
@@ -534,6 +535,7 @@
   owns:
     - agent session placement port
     - direct and terminal adapters
+    - lineage folder of a head
   mustNotOwn:
     - pane allocation record
     - containment or receipts

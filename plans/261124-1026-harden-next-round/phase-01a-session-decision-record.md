@@ -34,6 +34,15 @@ Pass when every command below succeeds. `run-one <test files>` = `node -e "impor
 - `fgos authority check --all` exits 0
 - run-one `test/architecture.test.mjs` passes
 
+## Outcome (2026-12-14)
+
+- Decision ids: D-ADR0088 (packaging-distribution, D-R4), D-ADR0089 (git, D-R8), D-ADR0090 (session-host target shape).
+- `git.owns` gains "main-checkout mass-delete verdict"; `session-host.owns` gains "lineage folder of a head".
+- Deviation, step 5: `fgos authority check --all` does not tolerate the reverse case: dropping `src/portfolio/` while
+  `src/portfolio/plan-sections.mjs` still exists fails `unowned-file`. The path is dropped by phase 2 in the commit
+  that deletes the file (phase 2 writes `components.yaml` for that one line).
+- `fgos authority check --all`: ok (588 violations, 0 new, 0 problems).
+
 ## Rollback
 
 Revert the phase commits on the branch. No state outside the tree changes format.
