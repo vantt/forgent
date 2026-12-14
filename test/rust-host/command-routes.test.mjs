@@ -78,8 +78,8 @@ test('all COMMAND_REGISTRY selectors appear exactly once in generated output', (
 
   // Specific check for native gate-bypass
   assert.equal(routes['gate-bypass'].route_kind, 'native');
-  assert.equal(routes['gate-bypass'].operation_id, 'work.gate-bypass.show');
-  assert.equal(routes['gate-bypass'].owner_path, 'packages/work-state/rust');
+  assert.equal(routes['gate-bypass'].operation_id, 'gate.level.show');
+  assert.equal(routes['gate-bypass'].owner_path, 'packages/human-gate/rust');
   assert.equal(routes['gate-bypass'].legacy_payload, undefined);
   assert.deepEqual(routes['gate-bypass'].compatibility_tests, ['test/rust-host/command-routes.test.mjs']);
 
@@ -416,8 +416,8 @@ test('explain-command-route explains native and legacy selectors and rejects unk
   const gateBypassInfo = explainCommandRoute('gate-bypass');
   assert.equal(gateBypassInfo.selector, 'gate-bypass');
   assert.equal(gateBypassInfo.route_kind, 'native');
-  assert.equal(gateBypassInfo.operation_id, 'work.gate-bypass.show');
-  assert.equal(gateBypassInfo.owner_path, 'packages/work-state/rust');
+  assert.equal(gateBypassInfo.operation_id, 'gate.level.show');
+  assert.equal(gateBypassInfo.owner_path, 'packages/human-gate/rust');
   assert.deepEqual(gateBypassInfo.compatibility_tests, ['test/rust-host/command-routes.test.mjs']);
 
   const addInfo = explainCommandRoute('add');
@@ -448,8 +448,8 @@ test('explain-command-route explains native and legacy selectors and rejects unk
     encoding: 'utf8',
   });
   assert.match(gateBypassOutput, /route_kind: native/);
-  assert.match(gateBypassOutput, /operation_id: work\.gate-bypass\.show/);
-  assert.match(gateBypassOutput, /owner_path: packages\/work-state\/rust/);
+  assert.match(gateBypassOutput, /operation_id: gate\.level\.show/);
+  assert.match(gateBypassOutput, /owner_path: packages\/human-gate\/rust/);
 
   assert.throws(
     () => {

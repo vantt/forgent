@@ -806,8 +806,8 @@
   "gate-bypass": {
     "selector": "gate-bypass",
     "route_kind": "native",
-    "operation_id": "work.gate-bypass.show",
-    "owner_path": "packages/work-state/rust",
+    "operation_id": "gate.level.show",
+    "owner_path": "packages/human-gate/rust",
     "compatibility_tests": [
       "test/rust-host/command-routes.test.mjs"
     ],

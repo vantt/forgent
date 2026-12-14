@@ -54,9 +54,9 @@ pub fn project_cli_invocation(
                 Box::new(fgos_distribution::BuildShowRequest { include_runtime }),
             )
         }
-        "work.gate-bypass.show" => (
-            ContractRef::from_static("work.gate-bypass.show.request", "1.0.0"),
-            Box::new(fgos_work_state::GateBypassShowRequest::default()),
+        "gate.level.show" => (
+            ContractRef::from_static("gate.level.show.request", "1.0.0"),
+            Box::new(fgos_human_gate::level::LevelShowRequest::default()),
         ),
         "observe.metrics" | "observe.friction" => {
             let call = crate::routing::Call::new(args);
@@ -1086,19 +1086,19 @@ mod tests {
     #[test]
     fn test_project_cli_invocation_for_gate_bypass() {
         let (invocation, request) = project_cli_invocation(
-            "work.gate-bypass.show",
+            "gate.level.show",
             &[],
             Ok(std::path::PathBuf::from(".")),
             None,
         )
         .unwrap();
         assert_eq!(invocation.host_kind, "cli");
-        assert_eq!(request.operation.as_str(), "work.gate-bypass.show");
-        assert_eq!(request.contract.id(), "work.gate-bypass.show.request");
+        assert_eq!(request.operation.as_str(), "gate.level.show");
+        assert_eq!(request.contract.id(), "gate.level.show.request");
         assert_eq!(request.contract.version(), "1.0.0");
         assert!(request
             .input
-            .downcast_ref::<fgos_work_state::GateBypassShowRequest>()
+            .downcast_ref::<fgos_human_gate::level::LevelShowRequest>()
             .is_some());
     }
 

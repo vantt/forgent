@@ -25,13 +25,13 @@ pub const CATALOG: &[OperationDescriptor] = &[
         streaming_mode: StreamingMode::None,
     },
     OperationDescriptor {
-        operation_id: OperationId::from_static("work.gate-bypass.show"),
-        owning_component_id: Cow::Borrowed("work"),
-        request_contract: ContractRef::from_static("work.gate-bypass.show.request", "1.0.0"),
-        outcome_contract: ContractRef::from_static("work.gate-bypass.show.outcome", "1.0.0"),
+        operation_id: OperationId::from_static("gate.level.show"),
+        owning_component_id: Cow::Borrowed("human-gate"),
+        request_contract: ContractRef::from_static("gate.level.show.request", "1.0.0"),
+        outcome_contract: ContractRef::from_static("gate.level.show.outcome", "1.0.0"),
         effect: OperationEffect::Read,
         idempotency: OperationIdempotency::Safe,
-        authority_policy_id: Cow::Borrowed("work.read"),
+        authority_policy_id: Cow::Borrowed("gate.read"),
         allowed_host_kinds: &["cli", "remote"],
         streaming_mode: StreamingMode::None,
     },
@@ -679,7 +679,7 @@ mod tests {
         assert_eq!(CATALOG.len(), 59);
         let ids: Vec<&str> = CATALOG.iter().map(|op| op.operation_id.as_str()).collect();
         assert!(ids.contains(&"distribution.build.show"));
-        assert!(ids.contains(&"work.gate-bypass.show"));
+        assert!(ids.contains(&"gate.level.show"));
         assert!(!ids.iter().any(|id| id.starts_with("test.")));
         assert!(ids.contains(&"observe.metrics"));
         assert!(ids.contains(&"observe.friction"));

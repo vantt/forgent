@@ -1,0 +1,15 @@
+[package]
+name = "fgos-human-gate"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+fgos-config = { path = "../../config/rust" }
+fgos-git = { path = "../../git/rust" }
+fgos-host-runtime = { path = "../../host-runtime/rust" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true }

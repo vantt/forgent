@@ -542,6 +542,7 @@ dependencies = [
  "fgos-graph",
  "fgos-holder-lock",
  "fgos-host-runtime",
+ "fgos-human-gate",
  "fgos-identity",
  "fgos-mailbox",
  "fgos-mailbox-core",
@@ -828,6 +829,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "fgos-human-gate"
+version = "0.2.0"
+dependencies = [
+ "fgos-config",
+ "fgos-git",
+ "fgos-host-runtime",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "fgos-identity"
 version = "0.2.0"
 dependencies = [
@@ -1065,15 +1078,12 @@ dependencies = [
 name = "fgos-work-state"
 version = "0.2.0"
 dependencies = [
- "fgos-config",
  "fgos-event-store",
  "fgos-git",
  "fgos-holder-lock",
- "fgos-host-runtime",
  "fgos-observe",
  "serde",
  "serde_json",
- "tokio",
 ]
 
 [[package]]

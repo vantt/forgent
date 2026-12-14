@@ -8,7 +8,7 @@
 //!     invokes fixture.echo.echo end-to-end through the unmodified admission gate; selected provider
 //!     is fixture.echo.process, round-trips request id and negotiated protocol version (fgos.component.v1).
 //! (d) test.fixture.echo resolves only to built-in EchoProvider.
-//! (e) External provider claims to reserved namespaces (distribution.build.show, work.gate-bypass.show)
+//! (e) External provider claims to reserved namespaces (distribution.build.show, work.example.show)
 //!     are refused by ExternalProcessLinker with LinkerError::ReservedNamespace.
 
 #[path = "support/echo_operation.rs"]
@@ -330,7 +330,7 @@ async fn test_fixture_echo_resolves_only_to_builtin_provider() {
 #[test]
 fn test_claims_to_reserved_namespaces_are_refused() {
     // Attempting to claim reserved namespaces (distribution.build.show or
-    // work.gate-bypass.show) via external provider manifest is refused
+    // work.example.show) via external provider manifest is refused
     // by the linker with LinkerError::ReservedNamespace.
 
     // 1. Linker refuses reserved namespace "distribution"
@@ -368,9 +368,9 @@ runtime:
   command: "./echo-runner.sh"
 provides:
   operations:
-    - id: "work.gate-bypass.show"
-      request_contract: "work.gate-bypass.show.request@1.0.0"
-      outcome_contract: "work.gate-bypass.show.outcome@1.0.0"
+    - id: "work.example.show"
+      request_contract: "work.example.show.request@1.0.0"
+      outcome_contract: "work.example.show.outcome@1.0.0"
       protocol: "fgos.component.v1"
 capabilities: []
 "#;

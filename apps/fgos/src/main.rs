@@ -150,7 +150,7 @@ fn answer_help(answer: Result<String, help::Refusal>) -> ! {
 /// Static provider table for the composition root.
 static COMPOSITION_PROVIDERS: &[ProviderDescriptor] = &[
     fgos_distribution::DISTRIBUTION_BUILD_SHOW_DESCRIPTOR,
-    fgos_work_state::WORK_GATE_BYPASS_SHOW_DESCRIPTOR,
+    fgos_human_gate::level::LEVEL_SHOW_DESCRIPTOR,
     fgos_observe::OBSERVE_METRICS_DESCRIPTOR,
     fgos_observe::OBSERVE_FRICTION_DESCRIPTOR,
     fgos_convention::CONVENTION_DESCRIPTOR,
@@ -420,7 +420,7 @@ fn main() {
     let snapshot = build_snapshot(CATALOG, COMPOSITION_PROVIDERS, "fgos-composition-root-v1");
     let service = InvocationService::new(snapshot);
     service.register_provider(Arc::new(fgos_distribution::BuildShowProvider::new()));
-    service.register_provider(Arc::new(fgos_work_state::GateBypassShowProvider::new()));
+    service.register_provider(Arc::new(fgos_human_gate::level::LevelShowProvider::new()));
     let observe_wiring = Arc::new(fgos_observe::ObserveWiring {
         sources: wiring::metrics_sources::build_metrics_sources(),
         work_source: wiring::metrics_sources::build_work_observation_source(),

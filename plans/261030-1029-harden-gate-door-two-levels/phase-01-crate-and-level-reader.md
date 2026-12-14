@@ -101,3 +101,26 @@ Pass: all green; the last command prints `data.level` equal to `standard` in thi
 
 `git revert` of the phase commit restores the reader in `fgos-work-state` and the legacy file. No on-disk format
 change.
+
+## Deviations (implementation, 2026-12-14)
+
+- `tokio` is a dev-dependency of `fgos-human-gate` (only the provider test needs a runtime); `fgos-work-state` also
+  dropped `fgos-host-runtime` and `tokio`, which only the moved code used. `fgos-git` stays (the event reader uses it).
+- The test `test_level_never_reads_the_global_directory_as_the_project` is retired, not moved: with the legacy file
+  gone its only observable (a legacy file under the global directory) is never read anywhere, and a global
+  `config.yaml` is meant to apply to every project. Root resolution keeps its proof in
+  `test_level_is_read_from_the_project_a_subdirectory_belongs_to` (nested repository case) and in `fgos-git`.
+- Also edited, outside the listed footprint: `apps/fgos/src/cli_presenter.rs` (downcast of the outcome type) and the
+  two `fgos-host-runtime` external-provider tests, whose reserved-`work`-namespace example named the old id (now
+  `work.example.show`; the `work` namespace stays reserved, and `gate.level.show` is refused to an external provider
+  because a built-in serves it).
+- `invocation_doors.rs` needed no change (it keys on the verb `gate-bypass`, not the operation id).
+- The pass `rg` still finds `.fgos/gate-bypass.json` in `src/state/gate-bypass.mjs` and the `gate-bypass` registry
+  text (phase 2 deletes and corrects them) and in the new "legacy file ignored" test (by design).
+- `fgos authority check --diff 74d843425c` reports no new violation and no problem with the new paths undeclared; the
+  declare still waits for the owner question (Host steps). The `work-item` exception for
+  `packages/work-state/rust/src/lib.rs` is left for the declare in phase 13 (the file is now re-exports only).
+- Step 7 is not done on the branch: `.githooks/pre-commit` refuses any commit that stages a deletion under `.fgos/`
+  (tsk-56u guard), and bypassing the hook is not allowed. The file is now dead (never read). Its removal is left to
+  the land machine on main (phase 13 or after land: `git rm .fgos/gate-bypass.json` in the main checkout).
+- Cargo ran with `CARGO_TARGET_DIR` on tmpfs because the machine disk was full (167 MB free).
