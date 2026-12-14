@@ -33,6 +33,7 @@ pub const ITEM_STATUSES: &[&str] = &[
     "parked",
     "in-flight",
     "done",
+    "delivered",
     "dropped",
     "wontfix",
 ];

@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "6d02357b2f6cf5edd90096d4c0a89cf456a855575a7195cb91d5ac4d2e7f9532",
+  "payloadDigest": "4915928eb51e429b238b0fb3dfb83275d90c17c5c45e8f34a811e0103e1869db",
   "files": {
     ".githooks/pre-commit": "be61bc40ee70777bce0137d1d9e9ee922226e652d3352930463329b37b6c45ed",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -105,7 +105,7 @@
     "apps/fgos/src/wiring/observe_sources/plan_text.rs": "a71317e73180193a53d3e7f9b4b19ad18aef8c989a6e8981ba41108e1b1438c3",
     "apps/fgos/src/wiring/observe_sources/tests/mod.rs": "f4c938298f52c24132acbec8186c89a1115c922c234e0b07bb463f5aea231c22",
     "apps/fgos/src/wiring/outside_text.rs": "f81cf94bd494850268e1ba0bf42cd805ebc33f810e79c327a022d512749405e4",
-    "apps/fgos/src/wiring/portfolio.rs": "fc419f667dd772500b65a931a893b39fe495ba051954252f9027e5e6e8493124",
+    "apps/fgos/src/wiring/portfolio.rs": "47641b0dcbfbc298793863d9d2f50f99a18fca9ef63de4938c412d2505b88c6b",
     "apps/fgos/src/wiring/questions.rs": "d110cb5e94f0f4fcb59d443d818e23639e4bc10fbfb143a2eff9ebe3a004f3e3",
     "apps/fgos/src/wiring/questions_hook.rs": "fb52d30fda97d51e8aa6881114dea9d12f6ae1fae579ef79a795819ef32ff33e",
     "apps/fgos/src/wiring/questions_hook_unsupported.rs": "a95f0cf73750cc8878fb8ee62c0506e4f19473d8d8721e36eb274315370bf195",
