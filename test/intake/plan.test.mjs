@@ -6,9 +6,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { activateGitFixture } from '../helpers/git-fixture.mjs';
 import { execFileSync } from 'node:child_process';
-import { resolvePlan, resolveCallerPlanVerdict, resolveContentRoot, findUncoveredLockedDecisions } from '../../src/intake/plan.mjs';
+import { resolvePlan, resolveCallerPlanVerdict, resolveContentRoot, findUncoveredLockedDecisions, planGateSubject } from '../../src/intake/plan.mjs';
+import { grantAsOwner } from '../helpers/owner-and-agent-callers.mjs';
 import { computeImpact, computePriority } from '../../src/state/priority-formula.mjs';
-import { addWork, listWork, StoreError, categoryOf, moveWork, readRawEvents, recordGateApprove, addDecision } from '../../src/state/store.mjs';
+import { addWork, listWork, StoreError, categoryOf, moveWork, readRawEvents, addDecision } from '../../src/state/store.mjs';
 import { appendWorkEvent } from '../helpers/work-event-fixture.mjs';
 import { acquireClaim } from '../../src/state/runtime-coordination.mjs';
 import { initializeWorkRepository } from '../helpers/work-store-release.mjs';
@@ -29,7 +30,7 @@ import { createWorktree } from '../../src/runner/worktree.mjs';
 //   reaches a pass-through/need-human/decompose outcome;
 // - `resolvePlan`'s own write behavior (children written with
 //   parent/deps/verify/footprint/action/description, priority computed,
-//   claim released, heavy-risk/blast-radius/footprint-overlap gates,
+//   claim released, the plan gate of the human gate door, footprint-overlap,
 //   completeness advisory) is real and independent of how the verdict was
 //   produced — rewritten here to feed it via `callerVerdict` instead of a
 //   fake judge executor, since that is now the only live way to hand
@@ -89,8 +90,23 @@ function mkTempDir() {
   return mkNativeTempDir('fgos-decompose-test-');
 }
 
+// A seed commit: the owner-question store the human gate door asks through names the checkout's commit.
 function tmpStoreDir() {
-  return initializeWorkRepository(mkNativeTempDir('fgos-resolve-decompose-'));
+  const dir = initializeWorkRepository(mkNativeTempDir('fgos-resolve-decompose-'));
+  execFileSync('git', ['-C', path.dirname(dir), 'commit', '-q', '--allow-empty', '-m', 'seed']);
+  return dir;
+}
+
+// The owner's grant of item `id`'s plan gate for the children a test proposes, as `fgos gate grant` from a terminal.
+function grantPlan(storeDir, id, children = []) {
+  return grantAsOwner(path.dirname(storeDir), planGateSubject(listWork(storeDir).work[id], children));
+}
+
+// resolvePlan on a decompose verdict whose plan gate the owner granted first: for the cases about what a granted
+// plan writes, not about the gate (whose wiring the two plan-gate cases below own).
+function resolveGranted(storeDir, id, role, verdict) {
+  grantPlan(storeDir, id, verdict.children);
+  return resolvePlan(storeDir, id, cfg, role, verdict);
 }
 
 function sampleWork(overrides = {}) {
@@ -262,7 +278,7 @@ test('resolvePlan does not treat a stray child (no decompose decision logged) as
     parent: 'item-x',
   });
 
-  const result = resolvePlan(storeDir, 'item-x', cfg, 'session', {
+  const result = resolveGranted(storeDir, 'item-x', 'session', {
     verdict: 'decompose',
     reason: 'Two independent surfaces, no shared state',
     children: [
@@ -549,7 +565,7 @@ test('resolvePlan on a caller-supplied decompose verdict writes every child with
   const storeDir = tmpStoreDir();
   addWork(storeDir, sampleWork());
 
-  const result = resolvePlan(storeDir, 'item-x', cfg, 'runner', {
+  const result = resolveGranted(storeDir, 'item-x', 'runner', {
     verdict: 'decompose',
     reason: 'Two independent surfaces, no shared state',
     children: [
@@ -585,7 +601,7 @@ test('resolvePlan on a caller-supplied decompose verdict leaves a held claim (do
   addWork(storeDir, sampleWork());
   acquireClaim(storeDir, { id: 'item-x', actor: 'session', preClaimStatus: 'todo', claimRole: 'session' });
 
-  const result = resolvePlan(storeDir, 'item-x', cfg, 'session', {
+  const result = resolveGranted(storeDir, 'item-x', 'session', {
     verdict: 'decompose',
     reason: 'Two independent surfaces, no shared state',
     children: [{ title: 'Build parser', verify: 'npm test -- parser', action: 'implement the described change for this test.' }],
@@ -598,7 +614,7 @@ test('resolvePlan writes footprint on a child exactly when the verdict provided 
   const storeDir = tmpStoreDir();
   addWork(storeDir, sampleWork());
 
-  const result = resolvePlan(storeDir, 'item-x', cfg, 'runner', {
+  const result = resolveGranted(storeDir, 'item-x', 'runner', {
     verdict: 'decompose',
     reason: 'Two independent surfaces, no shared state',
     children: [
@@ -621,7 +637,7 @@ test('resolvePlan writes action on every child exactly as the verdict provided i
   const { docsRef } = mkContextFixture(storeDir, '## Locked decisions\n\nD1: placeholder — filled below.\n');
   addWork(storeDir, sampleWork({ docsRef }));
 
-  const result = resolvePlan(storeDir, 'item-x', cfg, 'runner', {
+  const result = resolveGranted(storeDir, 'item-x', 'runner', {
     verdict: 'decompose',
     reason: 'Two independent surfaces, no shared state',
     children: [
@@ -643,7 +659,7 @@ test('resolvePlan writes description on every child, equal to its own title (tsk
   const { docsRef } = mkContextFixture(storeDir, '## Locked decisions\n\nD1: placeholder — filled below.\n');
   addWork(storeDir, sampleWork({ docsRef }));
 
-  const result = resolvePlan(storeDir, 'item-x', cfg, 'runner', {
+  const result = resolveGranted(storeDir, 'item-x', 'runner', {
     verdict: 'decompose',
     reason: 'Two independent surfaces, no shared state',
     children: [
@@ -663,7 +679,7 @@ test('resolvePlan leaves footprint undefined when a child provides a malformed (
   const storeDir = tmpStoreDir();
   addWork(storeDir, sampleWork());
 
-  const result = resolvePlan(storeDir, 'item-x', cfg, 'runner', {
+  const result = resolveGranted(storeDir, 'item-x', 'runner', {
     verdict: 'decompose',
     reason: 'x',
     children: [{ title: 'Build parser', verify: 'npm test -- parser', action: 'x', footprint: 'not-an-array' }],
@@ -722,7 +738,7 @@ test('resolvePlan honors a declared deps edge between tentative children as the 
   const storeDir = tmpStoreDir();
   addWork(storeDir, sampleWork());
 
-  const result = resolvePlan(storeDir, 'item-x', cfg, 'runner', {
+  const result = resolveGranted(storeDir, 'item-x', 'runner', {
     verdict: 'decompose',
     reason: 'One child must finish before the other touches the same file',
     children: [
@@ -748,7 +764,7 @@ test('resolvePlan proceeds normally when tentative children declare disjoint (or
   const storeDir = tmpStoreDir();
   addWork(storeDir, sampleWork());
 
-  const result = resolvePlan(storeDir, 'item-x', cfg, 'runner', {
+  const result = resolveGranted(storeDir, 'item-x', 'runner', {
     verdict: 'decompose',
     reason: 'x',
     children: [
@@ -759,25 +775,6 @@ test('resolvePlan proceeds normally when tentative children declare disjoint (or
   assert.equal(result.outcome, 'decompose');
   assert.equal(result.childIds.length, 2);
   assert.equal(listWork(storeDir).work['item-x'].workflowStep, 'executing');
-});
-
-test('resolvePlan: the heavy-risk gate preempts the footprint-overlap check', () => {
-  const storeDir = tmpStoreDir();
-  addWork(storeDir, sampleWork({ risk: 'heavy' }));
-
-  const result = resolvePlan(storeDir, 'item-x', cfg, 'runner', {
-    verdict: 'decompose',
-    reason: 'x',
-    children: [
-      { title: 'Build parser', verify: 'npm test -- parser', action: 'x', footprint: ['src/parser.mjs', 'src/shared.mjs'] },
-      { title: 'Build renderer', verify: 'npm test -- renderer', action: 'x', footprint: ['src/shared.mjs'] },
-    ],
-  });
-  assert.equal(result.outcome, 'need-human');
-  const view = listWork(storeDir);
-  assert.match(view.gates['item-x'].ask, /risk cao \(heavy\)/);
-  assert.doesNotMatch(view.gates['item-x'].ask, /Footprint trùng/);
-  assert.equal(Object.values(view.work).filter((item) => item.parent === 'item-x').length, 0);
 });
 
 test('resolvePlan logs a decisionsById entry on a footprint-overlap need-human outcome, naming the conflict count', () => {
@@ -804,7 +801,7 @@ test('resolvePlan self-resolves the footprint-overlap gate once the next call pr
   const storeDir = tmpStoreDir();
   addWork(storeDir, sampleWork());
 
-  const first = resolvePlan(storeDir, 'item-x', cfg, 'human', {
+  const first = resolveGranted(storeDir, 'item-x', 'human', {
     verdict: 'decompose',
     reason: 'Two independent surfaces, no shared state',
     children: [
@@ -816,7 +813,7 @@ test('resolvePlan self-resolves the footprint-overlap gate once the next call pr
 
   moveWork(storeDir, { id: 'item-x', to: 'todo', expectedStatus: 'awaiting-human', answer: 'Đã re-slice, không còn trùng file.' });
 
-  const second = resolvePlan(storeDir, 'item-x', cfg, 'human', {
+  const second = resolveGranted(storeDir, 'item-x', 'human', {
     verdict: 'decompose',
     reason: 'Re-sliced after human input — no shared file left',
     children: [
@@ -833,7 +830,7 @@ test('resolvePlan assigns positional child ids `${work.id}-<n>` for n=1..N acros
   const storeDir = tmpStoreDir();
   addWork(storeDir, sampleWork());
 
-  const result = resolvePlan(storeDir, 'item-x', cfg, 'runner', {
+  const result = resolveGranted(storeDir, 'item-x', 'runner', {
     verdict: 'decompose',
     reason: 'x',
     children: [
@@ -864,7 +861,7 @@ test('resolvePlan on a grandchild decompose produces `<root>-<m>-<n>` ids with n
     parent: 'item-x',
   });
 
-  const result = resolvePlan(storeDir, 'item-x-2', cfg, 'runner', {
+  const result = resolveGranted(storeDir, 'item-x-2', 'runner', {
     verdict: 'decompose',
     reason: 'x',
     children: [{ title: 'Build sub-parser', verify: 'npm test -- sub-parser', action: 'x' }],
@@ -898,133 +895,36 @@ test('resolvePlan on a caller-supplied need-human verdict stamps statusAtAsk "do
   assert.equal(listWork(storeDir).gates['item-x'].statusAtAsk, 'doing');
 });
 
-test('resolvePlan routes a risk-heavy root through the human gate even on a clean caller-supplied decompose verdict, writing no children yet', () => {
+test('resolvePlan with no plan gate grant asks the human gate door once, parks naming the question and writes no child', () => {
   const storeDir = tmpStoreDir();
-  addWork(storeDir, sampleWork({ risk: 'heavy' }));
+  addWork(storeDir, sampleWork());
+  const verdict = { verdict: 'decompose', reason: 'x', children: [{ title: 'Build parser', verify: 'npm test -- parser', action: 'x', footprint: ['src/parser.mjs'] }] };
 
-  const result = resolvePlan(storeDir, 'item-x', cfg, 'runner', {
-    verdict: 'decompose',
-    reason: 'x',
-    children: [{ title: 'Build parser', verify: 'npm test -- parser', action: 'x' }],
-  });
+  const result = resolvePlan(storeDir, 'item-x', cfg, 'runner', verdict);
   assert.equal(result.outcome, 'need-human');
-
+  assert.match(result.askId, /^q-[a-z0-9]+$/);
   const view = listWork(storeDir);
   assert.equal(view.work['item-x'].status, 'awaiting-human');
+  assert.ok(view.gates['item-x'].ask.includes(result.askId), 'the park names the door\'s question');
   assert.match(view.gates['item-x'].ask, /Build parser/);
   assert.equal(Object.values(view.work).filter((item) => item.parent === 'item-x').length, 0);
-});
 
-test('resolvePlan routes a risk-heavy root through the human gate on a caller-supplied pass-through verdict too', () => {
-  const storeDir = tmpStoreDir();
-  addWork(storeDir, sampleWork({ risk: 'heavy' }));
-
-  const result = resolvePlan(storeDir, 'item-x', cfg, 'runner', { verdict: 'pass-through' });
-  assert.equal(result.outcome, 'need-human');
-  assert.equal(listWork(storeDir).work['item-x'].workflowStep, 'planning');
-});
-
-// --- heavy-risk gate release (tsk-3w8 follow-up): without this, a
-// risk-heavy root re-fires the SAME "confirm before splitting" ask forever
-// regardless of any answer a human gives -- the gate must release once a
-// human has genuinely answered ITS OWN prior ask, never a stale answer from
-// an unrelated question. ---
-
-test('resolvePlan releases a risk-heavy root only after an explicit --approve on THIS gate\'s own prior ask, proceeding with the caller-supplied verdict', () => {
-  const storeDir = tmpStoreDir();
-  addWork(storeDir, sampleWork({ risk: 'heavy' }));
-
-  const first = resolvePlan(storeDir, 'item-x', cfg, 'human', { verdict: 'pass-through' });
-  assert.equal(first.outcome, 'need-human');
-  assert.match(listWork(storeDir).gates['item-x'].ask, /risk cao \(heavy\)/);
-
-  // A plain answer is a clarification, not consent: the gate asks again.
+  // A clarification is no grant; the same proposal asks no second question.
   moveWork(storeDir, { id: 'item-x', to: 'todo', expectedStatus: 'awaiting-human', answer: 'chưa hiểu, giải thích lại' });
-  const clarified = resolvePlan(storeDir, 'item-x', cfg, 'human', { verdict: 'pass-through' });
-  assert.equal(clarified.outcome, 'need-human', 'an answer without --approve must not release the gate');
-
-  moveWork(storeDir, { id: 'item-x', to: 'todo', expectedStatus: 'awaiting-human', answer: 'Đã xác nhận, cứ pass-through.', approved: true });
-
-  const second = resolvePlan(storeDir, 'item-x', cfg, 'human', { verdict: 'pass-through' });
-  assert.equal(second.outcome, 'pass-through', 'the gate must release once its own prior ask has an explicit approval on record');
-  const finalView = listWork(storeDir);
-  assert.equal(finalView.work['item-x'].workflowStep, 'executing');
-
-  // tsk-6b6: both calls log a decisionsById entry, accumulating rather than
-  // overwriting -- the caller-supplied entry + the need-human entry from
-  // round 1, then the caller-supplied entry + the pass-through entry from
-  // round 2.
-  const entries = finalView.decisionsById['item-x'];
-  assert.equal(entries.length, 6);
-  assert.ok(entries.some((e) => /need-human/.test(e.text)));
-  assert.ok(entries.some((e) => /pass-through/.test(e.text)));
-  assert.ok(entries.every((e) => e.source === 'resolvePlan'));
+  assert.equal(resolvePlan(storeDir, 'item-x', cfg, 'runner', verdict).askId, result.askId);
 });
 
-test('an approval releases only the exact proposal it answered, never a different verdict', () => {
+test('resolvePlan writes the children once the owner granted the plan gate', () => {
   const storeDir = tmpStoreDir();
-  addWork(storeDir, sampleWork({ risk: 'heavy' }));
+  addWork(storeDir, sampleWork());
+  const children = [{ title: 'Build parser', verify: 'npm test -- parser', action: 'x', footprint: ['src/parser.mjs'] }];
+  grantPlan(storeDir, 'item-x', children);
 
-  resolvePlan(storeDir, 'item-x', cfg, 'human', { verdict: 'pass-through' });
-  moveWork(storeDir, { id: 'item-x', to: 'todo', expectedStatus: 'awaiting-human', answer: 'ok, pass-through', approved: true });
-
-  const other = resolvePlan(storeDir, 'item-x', cfg, 'human', {
-    verdict: 'decompose',
-    reason: 'Two independent surfaces, no shared state',
-    children: [
-      { title: 'Build parser', verify: 'npm test -- parser', action: 'x' },
-      { title: 'Build renderer', verify: 'npm test -- renderer', action: 'x' },
-    ],
-  });
-  assert.equal(other.outcome, 'need-human', 'approving pass-through must not release a decompose proposal');
-  assert.equal(Object.values(listWork(storeDir).work).filter((w) => w.parent === 'item-x').length, 0);
-});
-
-test('resolvePlan does NOT release the risk-heavy gate on a stale/unrelated gate answer (never a false bypass)', () => {
-  const storeDir = tmpStoreDir();
-  addWork(storeDir, sampleWork({ risk: 'heavy' }));
-  // A gate answer already on record, but from an unrelated question (e.g.
-  // the clarify-stage's own ask) — must never be read as confirming this
-  // gate's own distinct ask.
-  moveWork(storeDir, { id: 'item-x', to: 'awaiting-human', ask: '## Chuyện gì đang xảy ra\n\nA prior clarify-stage question already exists on this item, unrelated to the current gate.\n\n## Nguyên nhân\n\nThis directly affects the outcome: Which file exactly?\n\n## Các lựa chọn\n\n(a) giữ cách hiện tại; (b) đổi sang cách đã đề xuất ở trên.\n\n## Khuyến nghị\n\n(b), vì nó giải quyết đúng vấn đề đã nêu.\n\n## Phạm vi của câu trả lời\n\nĐồng ý chỉ cho phép làm đúng thay đổi này, không gì thêm.', statusAtAsk: 'todo' });
-  moveWork(storeDir, { id: 'item-x', to: 'todo', expectedStatus: 'awaiting-human', answer: 'The parser module.' });
-
-  const result = resolvePlan(storeDir, 'item-x', cfg, 'human', { verdict: 'pass-through' });
-  assert.equal(result.outcome, 'need-human', 'an unrelated prior answer must not bypass the heavy-risk gate');
-  assert.equal(listWork(storeDir).work['item-x'].workflowStep, 'planning');
-});
-
-// --- tsk-wve D1: the heavy-risk floor skips only when the verdict's own
-// reason cites a real, already-locked decision from the item's own
-// CONTEXT.md -- same D-ID-citation precedent normalizeChild already
-// applies to a decompose child's own action field. ---
-
-test('resolvePlan skips the risk-heavy gate when the verdict cites a real locked decision from the item\'s own CONTEXT.md (tsk-wve D1)', () => {
-  const storeDir = tmpStoreDir();
-  const { docsRef } = mkContextFixture(storeDir, '## Locked decisions\n\nD1: placeholder.\n');
-  addWork(storeDir, sampleWork({ risk: 'heavy', docsRef }));
-
-  const result = resolvePlan(storeDir, 'item-x', cfg, 'human', {
-    verdict: 'pass-through',
-    reason: 'D1: already grounded in the locked decision, no split needed.',
-  });
-  assert.equal(result.outcome, 'pass-through', 'a real D-ID citation grounds the verdict, releasing the heavy-risk floor');
+  const result = resolvePlan(storeDir, 'item-x', cfg, 'runner', { verdict: 'decompose', reason: 'x', children });
+  assert.equal(result.outcome, 'decompose');
+  assert.deepEqual(result.childIds, ['item-x-1']);
   assert.equal(listWork(storeDir).work['item-x'].workflowStep, 'executing');
 });
-
-test('resolvePlan still gates a risk-heavy root when its CONTEXT.md carries no locked decisions at all, even if the reason mentions a D-ID-shaped token (tsk-wve D1, fail-safe against a fabricated citation)', () => {
-  const storeDir = tmpStoreDir();
-  const { docsRef } = mkContextFixture(storeDir, '# CONTEXT\n\nNo locked decisions section here.\n');
-  addWork(storeDir, sampleWork({ risk: 'heavy', docsRef }));
-
-  const result = resolvePlan(storeDir, 'item-x', cfg, 'human', {
-    verdict: 'pass-through',
-    reason: 'D1: nothing real backs this -- the parent never locked a D1.',
-  });
-  assert.equal(result.outcome, 'need-human', 'a D-ID-shaped token with nothing real to cite must never bypass the floor');
-  assert.equal(listWork(storeDir).work['item-x'].workflowStep, 'planning');
-});
-
 test('resolvePlan rejects a caller-supplied decompose verdict with a child missing verify, same fail-safe an invalid shape always gets — no partial write', () => {
   const storeDir = tmpStoreDir();
   addWork(storeDir, sampleWork());
@@ -1071,7 +971,7 @@ test('resolvePlan still writes every child when the mechanical second-pass check
   const storeDir = tmpStoreDir();
   addWork(storeDir, sampleWork());
 
-  const result = resolvePlan(storeDir, 'item-x', cfg, 'runner', {
+  const result = resolveGranted(storeDir, 'item-x', 'runner', {
     verdict: 'decompose',
     reason: 'Two independent surfaces, no shared state',
     children: [
@@ -1097,7 +997,7 @@ test('resolvePlan --force never overrides a MECHANICAL disagreement (tsk-12t D6)
   assert.equal(Object.values(listWork(storeDir).work).filter((item) => item.parent === 'item-x').length, 0);
 });
 
-// --- tsk-4m4 (narrowed, D1): planApproveVerify itself gets the same
+// --- tsk-4m4 (narrowed, D1): the item's own verify gets the same
 // mechanical second-pass check the per-child verify already gets above --
 // one check, before ANY of the four call sites that reuse it (hasChildren
 // re-entrancy, tiny/small skip-and-advance, explicit pass-through, real
@@ -1115,7 +1015,7 @@ test('resolvePlan parks as verify-disputed (no stage move) when the item\'s own 
   assert.match(view.gates['item-x'].ask, /node --test/);
 });
 
-test('resolvePlan --force never overrides a MECHANICAL planApproveVerify disagreement either (tsk-12t D6) -- still parks', () => {
+test('resolvePlan --force never overrides a MECHANICAL item verify disagreement either (tsk-12t D6) -- still parks', () => {
   const storeDir = tmpStoreDir();
   addWork(storeDir, sampleWork({ verify: KNOWN_BAD_VERIFY }));
 
@@ -1137,7 +1037,7 @@ test('resolvePlan parks as verify-disputed on the real decompose success path to
   assert.equal(Object.values(listWork(storeDir).work).filter((item) => item.parent === 'item-x').length, 0, 'no partial write -- the root\'s own verify parked before any child was considered');
 });
 
-test('resolvePlan still proceeds normally (pass-through) when planApproveVerify agrees -- undisputed verify is unaffected', () => {
+test('resolvePlan still proceeds normally (pass-through) when the item verify agrees -- undisputed verify is unaffected', () => {
   const storeDir = tmpStoreDir();
   addWork(storeDir, sampleWork());
 
@@ -1205,7 +1105,7 @@ test('resolvePlan logs a decisionsById entry on a caller-supplied decompose verd
   const storeDir = tmpStoreDir();
   addWork(storeDir, sampleWork());
 
-  resolvePlan(storeDir, 'item-x', cfg, 'runner', {
+  resolveGranted(storeDir, 'item-x', 'runner', {
     verdict: 'decompose',
     reason: 'Two independent surfaces, no shared state',
     children: [
@@ -1225,9 +1125,8 @@ test('resolvePlan logs a decisionsById entry on a caller-supplied decompose verd
 // own recorded mode is tiny/small (single-piece by fgos-planning's mode
 // gate, so there is nothing to decide). Any other mode, or no locked
 // plan.md at all, now falls through to D16's no-op/refuse branch instead
-// of a subprocess judge call. Every advance to executing still prefers
-// gates[id].planApprove.verify over the item's existing verify when a
-// Track A approve record exists.
+// of a subprocess judge call. Every advance to executing stamps the
+// item's own verify.
 
 function mkPlanFixture(storeDir, planContent) {
   const repoRoot = path.basename(storeDir) === '.fgos' ? path.dirname(storeDir) : storeDir;
@@ -1248,27 +1147,25 @@ test('resolvePlan skips requiring a verdict and advances straight to executing w
   const storeDir = tmpStoreDir();
   const docsRef = mkPlanFixture(storeDir, '# plan\n\nmode = **tiny** (1 file, direct task).\n');
   addWork(storeDir, sampleWork({ docsRef }));
-  recordGateApprove(storeDir, { id: 'item-x', gate: 'planApprove', actor: 'human', verify: 'npm test -- tiny-item' });
 
   const result = resolvePlan(storeDir, 'item-x', cfg, 'session');
   assert.equal(result.outcome, 'pass-through');
 
   const view = listWork(storeDir);
   assert.equal(view.work['item-x'].workflowStep, 'executing');
-  assert.equal(view.work['item-x'].verify, 'npm test -- tiny-item');
   assert.equal(Object.values(view.work).some((item) => item.parent === 'item-x'), false, 'no children ever get written on the skip path');
   const decisions = view.decisionsById?.['item-x'] ?? [];
   assert.ok(decisions.some((d) => d.text.startsWith('decompose skip:')), 'skip must log an audit-trail decision');
 });
 
-test('resolvePlan skips for mode "small" too, falling back to the item\'s own verify when no planApprove record exists', () => {
+test('resolvePlan skips for mode "small" too, keeping the item\'s own verify', () => {
   const storeDir = tmpStoreDir();
   const docsRef = mkPlanFixture(storeDir, '# plan\n\nMode: small — a few files, no gray areas.\n');
   addWork(storeDir, sampleWork({ docsRef }));
 
   const result = resolvePlan(storeDir, 'item-x', cfg, 'session');
   assert.equal(result.outcome, 'pass-through');
-  assert.equal(listWork(storeDir).work['item-x'].verify, 'npm test -- reporting', 'unchanged from sampleWork\'s own verify — no planApprove to prefer');
+  assert.equal(listWork(storeDir).work['item-x'].verify, 'npm test -- reporting', 'unchanged from sampleWork\'s own verify');
 });
 
 test('resolvePlan never skips past mode "standard"/"high-risk" — role "session" refuses, role "runner" no-ops (D16, skip never applies past tiny/small)', () => {
@@ -1290,17 +1187,6 @@ test('resolvePlan never skips when no plan.md is locked at all (unchanged: docsR
 
   assert.throws(() => resolvePlan(storeDir, 'item-x', cfg, 'session'), StoreError);
   assert.equal(resolvePlan(storeDir, 'item-x', cfg, 'runner').outcome, 'noop');
-});
-
-test('resolvePlan real caller-supplied pass-through path still prefers gates[id].planApprove.verify when present, even for mode "standard"', () => {
-  const storeDir = tmpStoreDir();
-  const docsRef = mkPlanFixture(storeDir, '# plan\n\nmode = **standard** (real judgment needed).\n');
-  addWork(storeDir, sampleWork({ docsRef }));
-  recordGateApprove(storeDir, { id: 'item-x', gate: 'planApprove', actor: 'human', verify: 'node --test test/real-standard-item.test.mjs' });
-
-  const result = resolvePlan(storeDir, 'item-x', cfg, 'session', { verdict: 'pass-through', reason: 'simple enough' });
-  assert.equal(result.outcome, 'pass-through');
-  assert.equal(listWork(storeDir).work['item-x'].verify, 'node --test test/real-standard-item.test.mjs');
 });
 
 // --- resolveContentRoot (tsk-1ni D1): mkPlanFixture above builds its
@@ -1352,7 +1238,6 @@ test('resolvePlan skips (advances via trust signal) when plan.md is only reachab
   fs.writeFileSync(path.join(featureDir, 'plan.md'), 'mode = **tiny** (1 file, direct task).\n');
 
   addWork(storeDir, sampleWork({ docsRef: 'feature' }));
-  recordGateApprove(storeDir, { id: 'item-x', gate: 'planApprove', actor: 'human', verify: 'npm test -- cwd-hit' });
 
   const originalCwd = process.cwd();
   process.chdir(contentDir);
@@ -1402,7 +1287,6 @@ test('resolvePlan skips when plan.md is only reachable via a real registered wor
   execFileSync('git', ['commit', '-q', '-m', 'plan: item-x'], { cwd: worktreePath });
 
   addWork(storeDir, sampleWork({ docsRef: 'feature' }));
-  recordGateApprove(storeDir, { id: 'item-x', gate: 'planApprove', actor: 'human', verify: 'npm test -- worktree-hit' });
 
   const elsewhere = mkNativeTempDir('fgos-resolve-content-root-elsewhere-e2e-');
   const originalCwd = process.cwd();
@@ -1439,7 +1323,7 @@ test('resolveContentRoot falls back to stateRoot when neither cwd nor any regist
 // requiring a verdict entirely when a caller (e.g. a live fgos-planning
 // session) passes its own already-rendered verdict, checked BEFORE the
 // plan.md tiny/small mode skip-and-advance heuristic. Downstream safety
-// gates (heavy-risk/blast-radius/footprint-overlap) still apply
+// gates (the plan gate, footprint-overlap) still apply
 // unconditionally. ---
 
 test('resolvePlan advances to executing on a caller-supplied pass-through verdict even with no locked plan.md at all', () => {
@@ -1471,7 +1355,7 @@ test('resolvePlan writes real children on a caller-supplied decompose verdict, s
   const storeDir = tmpStoreDir();
   addWork(storeDir, sampleWork());
 
-  const result = resolvePlan(storeDir, 'item-x', cfg, 'session', {
+  const result = resolveGranted(storeDir, 'item-x', 'session', {
     verdict: 'decompose',
     reason: 'Two independent surfaces, no shared state',
     children: [
@@ -1507,15 +1391,6 @@ test('resolvePlan still gates a caller-supplied decompose verdict to awaiting-hu
   const view = listWork(storeDir);
   assert.match(view.gates['item-x'].ask, /src\/shared\.mjs/);
   assert.equal(Object.values(view.work).filter((item) => item.parent === 'item-x').length, 0);
-});
-
-test('resolvePlan still routes a caller-supplied verdict through the heavy-risk gate (D3 — gates apply regardless of verdict origin)', () => {
-  const storeDir = tmpStoreDir();
-  addWork(storeDir, sampleWork({ risk: 'heavy' }));
-
-  const result = resolvePlan(storeDir, 'item-x', cfg, 'session', { verdict: 'pass-through', reason: 'single-piece' });
-  assert.equal(result.outcome, 'need-human');
-  assert.match(listWork(storeDir).gates['item-x'].ask, /risk cao \(heavy\)/);
 });
 
 test('resolvePlan caller-supplied verdict takes precedence over the plan.md tiny/small mode skip-and-advance heuristic (D2)', () => {
@@ -1646,7 +1521,7 @@ test('resolvePlan caller-supplied decompose verdict: an uncovered locked-decisio
   );
   addWork(storeDir, sampleWork({ docsRef }));
 
-  const result = resolvePlan(storeDir, 'item-x', cfg, 'session', {
+  const result = resolveGranted(storeDir, 'item-x', 'session', {
     verdict: 'decompose',
     reason: 'Two independent surfaces, no shared state',
     children: [
@@ -1676,7 +1551,7 @@ test('resolvePlan caller-supplied decompose verdict: a child footprint that cove
   );
   addWork(storeDir, sampleWork({ docsRef }));
 
-  const result = resolvePlan(storeDir, 'item-x', cfg, 'session', {
+  const result = resolveGranted(storeDir, 'item-x', 'session', {
     verdict: 'decompose',
     reason: 'Two independent surfaces, no shared state',
     children: [{ title: 'Build parser', verify: 'npm test -- parser', action: 'D1: canonical output per parent CONTEXT.md.', footprint: [fixtureRelPath] }],

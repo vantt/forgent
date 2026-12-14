@@ -13,6 +13,8 @@ import { makeFixtureDir } from '../helpers/fixture-dir.mjs';
 import { activateGitFixture } from '../helpers/git-fixture.mjs';
 import { writeProjectConfig } from '../helpers/config-fixture.mjs';
 import { spawnFgos } from '../helpers/cli-entry.mjs';
+import { grantAsOwner } from '../helpers/owner-and-agent-callers.mjs';
+import { planGateSubject } from '../../src/intake/plan.mjs';
 
 // Workers run confined (bwrap) as Unit runs; the runner child inherits this
 // file-local backend registry through its environment.
@@ -263,18 +265,21 @@ test('domain-aware decompose child addWork inherits parent domain+stage', () => 
 
   // A REAL split (--verdict decompose, not pass-through) so decompose.mjs's
   // own child-addWork branch (the exact code this item fixes) actually runs.
+  // The owner grants the split first: writing children needs the plan gate's grant.
+  const children = [
+    {
+      title: 'Triage child piece one',
+      verify: 'test -f triage-child-1.txt && echo OK',
+      action: 'tsk-3xd fixture: triage the child piece.',
+      deps: [],
+    },
+  ];
+  grantAsOwner(repoRoot, planGateSubject(stateView(repoRoot).work[submitted.id], children));
   const decomposeResult = fgos(repoRoot, [
     'plan', submitted.id,
     '--verdict', 'decompose',
     '--reason', 'tsk-4sz regression: prove split children inherit the parent triage domain + stage, not coding literals',
-    '--children', JSON.stringify([
-      {
-        title: 'Triage child piece one',
-        verify: 'test -f triage-child-1.txt && echo OK',
-        action: 'tsk-3xd fixture: triage the child piece.',
-        deps: [],
-      },
-    ]),
+    '--children', JSON.stringify(children),
   ]);
   assert.equal(decomposeResult.status, 0, `fgos plan failed: ${decomposeResult.stderr}`);
   assert.equal(envelopeData(decomposeResult.stdout).outcome, 'decompose');

@@ -5,6 +5,7 @@ import { executionOp } from '../../native/execution-door.mjs';
 import { isResolvedStatus } from '../../state/frontier.mjs';
 import { paginate } from '../../state/cursor.mjs';
 import { computeAwaitingContext } from '../../state/awaiting-context.mjs';
+import { gateShow } from '../../native/human-gate-door.mjs';
 
 export function graphUseCase({ dir }, { whatIfId } = {}) {
   if (whatIfId !== undefined) return graphWhatIf(dir, whatIfId);
@@ -40,6 +41,35 @@ export function parseListFlag(value) {
     .map((s) => s.trim())
     .filter(Boolean);
 }
+
+/**
+ * The human gate door's state of Work items, read once: item id to `{pending[], granted[]}` (each entry names the
+ * gate's ref; a pending one its q- id, a granted one its source and q- id). `work` reads one item. Display only:
+ * nothing decides from it, and a door that cannot answer (no host, no repository) gives null.
+ */
+export function gateStateOfWork(dir, work) {
+  let subjects;
+  try {
+    subjects = gateShow(work ? { work } : {}, { dir }).subjects;
+  } catch {
+    return null;
+  }
+  const byWork = new Map();
+  for (const subject of subjects) {
+    const id = /^work:([^#]+)/.exec(subject.ref)?.[1];
+    if (!id) continue;
+    const state = byWork.get(id) ?? { pending: [], granted: [] };
+    state.pending.push(...subject.pending.map((p) => ({ ref: subject.ref, askId: p.askId })));
+    state.granted.push(...subject.grants.map((g) => ({ ref: subject.ref, source: g.source, ...(g.askId ? { askId: g.askId } : {}), at: g.at })));
+    byWork.set(id, state);
+  }
+  return byWork;
+}
+
+const withGate = (work, gates) =>
+  gates
+    ? Object.fromEntries(Object.entries(work).map(([id, item]) => [id, gates.has(id) ? { ...item, gate: gates.get(id) } : item]))
+    : work;
 
 export function withStepEffective(item) {
   return { ...item, workflowStepEffective: effectiveStep(item, getDomain(item.domain)) };
@@ -115,7 +145,7 @@ export function listUseCase({ dir }, { id, fields, all = false, cursor, limit } 
     const scopedById = (section) => (section?.[id] !== undefined ? { [id]: section[id] } : {});
     const singleView = {
       ...rawView,
-      work: { [id]: withStepEffective(item) },
+      work: withGate({ [id]: withStepEffective(item) }, gateStateOfWork(dir, id)),
       decisions: (rawView.decisions ?? []).filter((d) => d.id === id),
       discovery: scopedById(rawView.discovery),
       gates: scopedById(rawView.gates),
@@ -155,6 +185,9 @@ export function listUseCase({ dir }, { id, fields, all = false, cursor, limit } 
         }),
     );
   }
+
+  // Read once for the listed set.
+  view.work = withGate(view.work, gateStateOfWork(dir));
 
   const awaitingContext = {};
   for (const item of Object.values(view.work)) {

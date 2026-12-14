@@ -511,7 +511,7 @@ function sameLandSettlement(recorded, wanted) {
   return LAND_SETTLEMENT_KEYS.every(key => recorded?.[key] === wanted[key]);
 }
 
-function moveWorkOnce(dir, { id, to, expectedStatus, reason, ask, answer, role, engineDecision, headAtTake, headAtReturn, branchHeadAtTake, branchHeadAtReturn, parentSnapshotAtAsk, claimTrigger, statusAtAsk, releaseTrigger, rationale, alternatives, source, askSource, approved, mergedSha, mergedInto, landSettlement, landOperationIds } = {}, planSnapshot = null) {
+function moveWorkOnce(dir, { id, to, expectedStatus, reason, ask, answer, role, engineDecision, headAtTake, headAtReturn, branchHeadAtTake, branchHeadAtReturn, parentSnapshotAtAsk, claimTrigger, statusAtAsk, releaseTrigger, rationale, alternatives, source, askSource, mergedSha, mergedInto, landSettlement, landOperationIds } = {}, planSnapshot = null) {
   const result = withStateAndRefresh(dir, (tx) => {
   if (landOperationIds !== undefined
     && (to !== 'blocked' || !Array.isArray(landOperationIds) || !landOperationIds.length
@@ -713,11 +713,6 @@ function moveWorkOnce(dir, { id, to, expectedStatus, reason, ask, answer, role, 
   // ask text itself (decision-question template), not in side fields.
   if (askSource !== undefined) {
     rawEvent.payload.askSource = askSource;
-  }
-  // approved: the owner answered with an explicit `--approve`. Gates that
-  // need consent release only on this, never on any non-empty answer.
-  if (approved === true) {
-    rawEvent.payload.approved = true;
   }
   // Release-trigger marker (claim-lock §3b, tsk-2zv): what released this
   // specific `doing -> todo` move — additive, fsm-ignored, same
@@ -1307,12 +1302,12 @@ export function putInAwaiting(dir, { id, ask, expectedStatus, parentSnapshotAtAs
  * final default for pre-existing logs/gates with neither field,
  * preserving the historical hardcoded-`todo` behavior byte for byte.
  */
-export function answerAwaiting(dir, { id, answer, expectedStatus, role, rationale, alternatives, source, approved } = {}) {
+export function answerAwaiting(dir, { id, answer, expectedStatus, role, rationale, alternatives, source } = {}) {
   const view = listWork(dir);
   const gate = view.gates?.[id];
   const recorded = gate?.durableStatusAtAsk ?? gate?.statusAtAsk;
   const to = recorded === 'doing' ? 'todo' : (recorded ?? 'todo');
-  return moveWork(dir, { id, to, expectedStatus, answer, role, rationale, alternatives, source, approved });
+  return moveWork(dir, { id, to, expectedStatus, answer, role, rationale, alternatives, source });
 }
 
 /**

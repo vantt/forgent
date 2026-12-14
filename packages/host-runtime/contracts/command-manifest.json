@@ -1598,10 +1598,6 @@
           "answer": {
             "type": "string",
             "description": "Optional answer text when resuming or closing an item out of awaiting-human."
-          },
-          "approve": {
-            "type": "boolean",
-            "description": "The owner explicitly approves what the question proposed; only this releases a consent gate. Without it the answer is a clarification and the item is asked again."
           }
         },
         "positional": [
@@ -1614,7 +1610,7 @@
       },
       "examples": [
         "fgos move build-cli --to doing",
-        "fgos move build-cli --to todo --answer \"Approved\" --approve"
+        "fgos move build-cli --to wontfix --answer \"Dropped.\""
       ],
       "touchesState": true,
       "externalEffect": false,
@@ -1930,7 +1926,7 @@
           },
           "source": {
             "type": "string",
-            "description": "Where the answer came from."
+            "description": "Where the answer came from. With --approve it is the grant's route, and only gateway:<caller> (the dashboard) is taken."
           },
           "id": {
             "type": "string",
@@ -1942,7 +1938,7 @@
           },
           "approve": {
             "type": "boolean",
-            "description": "The owner explicitly approves what the question proposed; only this releases a consent gate. Without it the answer is a clarification and the item is asked again."
+            "description": "The owner grants the item's pending human gate questions first (fgos gate grant; refused answer-not-owner from an agent session, and then nothing moves), then the item resumes as with a plain answer. With no pending gate question the answer is a clarification and the answer carries warnings: [\"no-pending-gate\"]."
           },
           "expect": {
             "type": "string",
@@ -3068,7 +3064,7 @@
       ],
       "subcommands": {
         "check": {
-          "description": "Whether one of the 2 skill-embedded Gates (contextApprove/validateApprove) may auto-approve at the project's gate-bypass level. Asks on a risk keyword in the item's own words, a size the level does not cover, an open item in the gated artifact, and (validateApprove) any cost verdict but REVERSIBLE. An auto answer is recorded as a policy grant (human-gate.auto). Answers {canAutoApprove, decision: auto|ask, reasons}; an unknown item is refused work-item-unknown. With --subject instead of <id> --gate: the consent of a merge about to run, on the facts of its real diff and its digest (git patch-id --stable). It runs when the policy lets it (only high facts ask), when a grant for the same digest exists, or when the caller is the owner on a terminal (the call is the consent, recorded as a grant); otherwise the door asks once and refuses merge-consent-missing naming the q- id. Answers {consent: {by: policy|grant|caller, ...}}.",
+          "description": "Whether one of the 2 skill-embedded Gates (contextApprove/validateApprove) may auto-approve at the project's gate-bypass level. Asks on a written path of a riskPaths class above low, a size the level does not cover, an open item in the gated artifact, and (validateApprove) any cost verdict but REVERSIBLE; denies when the item's facts cannot be read. Never reads the item's words. An auto answer is recorded as a policy grant (human-gate.auto). Answers {canAutoApprove, decision: auto|ask|deny, reasons}; an unknown item is refused work-item-unknown. With --subject instead of <id> --gate: the consent of a merge about to run, on the facts of its real diff and its digest (git patch-id --stable). It runs when the policy lets it (only high facts ask), when a grant for the same digest exists, or when the caller is the owner on a terminal (the call is the consent, recorded as a grant); otherwise the door asks once and refuses merge-consent-missing naming the q- id. Answers {consent: {by: policy|grant|caller, ...}}.",
           "parameters": {
             "type": "object",
             "properties": {

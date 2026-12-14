@@ -50,6 +50,7 @@ import { mintWorkId } from '../src/identity/identity-mint.mjs';
 import { wrapEnvelope } from '../src/state/envelope.mjs';
 import { loadRunnerConfigForDir, RunnerConfigError, parseRunTimeout } from '../src/native/execution-door.mjs';
 import { currentDispatchDepth } from '../src/native/dispatch-depth.mjs';
+import { gateGrantPendingOf } from '../src/native/human-gate-door.mjs';
 import { checkDispatchAttestation } from '../src/runner/attestation-guard.mjs';
 import { checkDirDiffersFromCwd, attachDirWarning } from '../src/workflow/dir-guard.mjs';
 import { lintPlanCapabilityAnnotations, lintPhaseUnits } from '../src/report/capability-plan-lint.mjs';
@@ -82,7 +83,7 @@ import { editUseCase, parseEditFlags } from '../src/verbs/state/edit.mjs';
 import { unknownFlagMessage } from '../src/cli/flag-check.mjs';
 import { parseArgs, parseListFlag } from '../src/cli/parse-args.mjs';
 import { moveUseCase } from '../src/verbs/state/move.mjs';
-import { listUseCase, graphUseCase, workflowUseCase, staleUseCase } from '../src/verbs/state/read.mjs';
+import { listUseCase, graphUseCase, workflowUseCase, staleUseCase, gateStateOfWork } from '../src/verbs/state/read.mjs';
 import { branchNameFor, branchExists, detectTrunk, isMainWorktree, admitStoreAccess, currentHead, inspectGit, resolveRefSha, createVerifyCheckout, removeWorktree } from '../src/runner/worktree.mjs';
 import { claimWork, ClaimError } from '../src/runner/claim-port.mjs';
 import { isReclaimEligible } from '../src/runner/claim-liveness.mjs';
@@ -1091,10 +1092,9 @@ async function runVerb(verb, flags, positional, dir, rawArgv = process.argv.slic
       const skipReturnGuard = to === 'awaiting-approval'
         ? optionalField(flags['skip-return-guard'], 'move --to awaiting-approval --skip-return-guard requires a non-empty reason value (omit --skip-return-guard entirely when the item is not "doing", or use "fgos return" to prove real progress for real)')
         : undefined;
-      const approved = flags.approve === true || flags.approve === 'true';
       return moveUseCase(
         { dir, repoRoot: process.cwd() },
-        { id, to, expectedStatus, reason, answer, overrideReason, skipReturnGuard, role: 'human', approved },
+        { id, to, expectedStatus, reason, answer, overrideReason, skipReturnGuard, role: 'human' },
       );
     }
 
@@ -1684,11 +1684,18 @@ async function runVerb(verb, flags, positional, dir, rawArgv = process.argv.slic
       const rationale = optionalField(flags.rationale, 'answer --rationale requires a non-empty value (omit --rationale entirely to skip it)');
       const alternatives = optionalField(flags.alternatives, 'answer --alternatives requires a non-empty value (omit --alternatives entirely to skip it)');
       const source = optionalField(flags.source, 'answer --source requires a non-empty value (omit --source entirely to skip it)');
-      // --approve is the owner's explicit yes; only it releases a consent
-      // gate. An answer without it is a clarification, and the gate asks again.
-      const approved = flags.approve === true || flags.approve === 'true';
-      const { event } = answerAwaiting(dir, { id, answer: text, expectedStatus, role: 'human', rationale, alternatives, source, approved });
-      return { id, from: event.payload.from, to: event.payload.to, seq: event.seq };
+      // --approve grants the item's pending gate questions through the human
+      // gate door first (its owner check applies: from an agent session it
+      // refuses and nothing moves), then answers as a plain answer. With no
+      // pending gate question it is a clarification, and says so.
+      const approve = flags.approve === true || flags.approve === 'true';
+      const granted = approve ? gateGrantPendingOf(id, source, { dir }) : [];
+      const { event } = answerAwaiting(dir, { id, answer: text, expectedStatus, role: 'human', rationale, alternatives, source });
+      return {
+        id, from: event.payload.from, to: event.payload.to, seq: event.seq,
+        ...(granted.length ? { granted } : {}),
+        ...(approve && !granted.length ? { warnings: ['no-pending-gate'] } : {}),
+      };
     }
 
     // Multi-role team harness (tsk-2t9c D1/D4/D5/D8/D9): a role/holder call
@@ -2007,6 +2014,8 @@ async function runVerb(verb, flags, positional, dir, rawArgv = process.argv.slic
         discovery: rawView.discovery?.[id] ?? [],
         decisions: rawView.decisionsById?.[id] ?? [],
         gates: rawView.gates?.[id] ?? null,
+        // The human gate door's state of the item; display only.
+        gate: gateStateOfWork(dir, id)?.get(id) ?? { pending: [], granted: [] },
         outcome: collectOutcomeEntry(id, rawView.outcomes?.[id]),
         friction: null,
         settlement: collectSettlementData(rawView, id),

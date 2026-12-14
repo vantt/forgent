@@ -75,6 +75,33 @@ export function gateVerb(run, root, args, input = '') {
   return run([hostBin(), 'gate', ...args, '--json', '--dir', root], { cwd: root, input });
 }
 
+/** A decision question of the human gate door's shape: its first option approves. */
+export const GATE_QUESTION = {
+  stage: 'planning',
+  headline: 'Approve this plan?',
+  blocks: 'writing the plan',
+  parts: {
+    what: 'The engine proposes to write the plan.',
+    cause: 'Writing a plan needs a grant.',
+    options: [
+      { label: 'approve this split', does: 'grants the plan', gain: 'it goes on', harm: 'no second look', cost: 'none', recommended: true },
+      { label: 'decline', does: 'keeps it parked', gain: 'nothing written', harm: 'it waits', cost: 'a new round' },
+    ],
+    recommendation: 'approve this split',
+    default: 'Without an answer nothing is written.',
+    scope: { allows: 'this plan', forbids: 'any other' },
+  },
+};
+
+/** `fgos gate ask` about `subject` with `GATE_QUESTION`, as any caller (asking is not owner-only); returns the q- id. */
+export function askGate(root, subject, env = process.env) {
+  const out = spawnSync(hostBin(), ['gate', 'ask', '--subject', '-', '--input', '-', '--json', '--dir', root], {
+    cwd: root, env, input: JSON.stringify({ subject, input: GATE_QUESTION }), encoding: 'utf8',
+  });
+  if (out.status !== 0) throw new Error(`gate ask was refused (${out.status}): ${out.stderr}`);
+  return JSON.parse(out.stdout).data.askId;
+}
+
 /** The door subject of a Workflow gate step, at the digest of what its question shows now. */
 export function workflowGateSubject(repoRoot, caseId, stepId) {
   const { state } = readCaseProjection(repoRoot, caseId);
@@ -82,13 +109,18 @@ export function workflowGateSubject(repoRoot, caseId, stepId) {
 }
 
 /**
- * The owner grants a parked Workflow gate through the human gate door, as `fgos workflow answer --approve` does from
- * the owner's terminal. Returns the grant's q- id; throws with the door's answer when it refuses.
+ * The owner grants `subject` through the human gate door of the project at `root`, as `fgos gate grant` does from the
+ * owner's terminal. Returns the grant's q- id; throws with the door's answer when it refuses.
  */
-export function grantWorkflowGateAsOwner(repoRoot, caseId, stepId) {
-  const answer = gateVerb(runAsOwner, repoRoot, ['grant', '--subject', '-'], JSON.stringify(workflowGateSubject(repoRoot, caseId, stepId)));
+export function grantAsOwner(root, subject) {
+  const answer = gateVerb(runAsOwner, root, ['grant', '--subject', '-'], JSON.stringify(subject));
   if (answer.status !== 0) throw new Error(`the owner's gate grant was refused (${answer.status}): ${answer.stderr}${answer.stdout}`);
   return JSON.parse(answer.stdout).data.askId;
+}
+
+/** The owner grants a parked Workflow gate through the human gate door, as `fgos workflow answer --approve` does. */
+export function grantWorkflowGateAsOwner(repoRoot, caseId, stepId) {
+  return grantAsOwner(repoRoot, workflowGateSubject(repoRoot, caseId, stepId));
 }
 
 /**

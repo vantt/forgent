@@ -1,7 +1,8 @@
 // human-gate-door.mjs -- the one Node adapter to the human gate door (`fgos gate`, crate fgos-human-gate). Each
 // function runs one sub-command through `invokeHost` and returns the envelope's `data`, or throws an error whose `code`
-// is the door's refusal code (`consent-missing`, `answer-not-owner`, ...) and whose `category` is that code's category
-// in the door's refusal contract (`categoryOf` and the CLI exit map read it). Call it before taking the Work state
+// is the door's refusal code (`consent-missing`, `answer-not-owner`, ...), whose `category` is that code's category
+// in the door's refusal contract (`categoryOf` and the CLI exit map read it), and whose `pending` is the q- id a
+// `consent-missing` or `ask-pending` names. Call it before taking the Work state
 // lock: the hot guard refuses a host spawn under it. Spec: docs/platform/human-gate/spec.md.
 import fs from 'node:fs';
 import { invokeHost } from './host-bin.mjs';
@@ -19,6 +20,10 @@ function gate(sub, args, { input, dir } = {}) {
     refusal.name = 'GateRefusal';
     refusal.code = /\[([a-z0-9-]+)\]\s*$/.exec(message)?.[1] ?? 'gate-refused';
     refusal.category = CATEGORY_OF_CODE.get(refusal.code) ?? 'unexpected';
+    if (refusal.code === 'consent-missing' || refusal.code === 'ask-pending') {
+      const pending = /\b(q-[a-z0-9]+)\b/.exec(message)?.[1];
+      if (pending) refusal.pending = pending;
+    }
     refusal.status = err.status;
     throw refusal;
   }
@@ -45,6 +50,16 @@ export const gateShow = ({ work, kase, pending = false } = {}, options) =>
   gate('show', [...(work ? ['--work', work] : []), ...(kase ? ['--case', kase] : []), ...(pending ? ['--pending'] : [])], options);
 /** `gate risk`: the risk class of `paths` under the project's `riskPaths` classes. */
 export const gateRisk = (paths, options) => gate('risk', ['--paths', '-'], { ...options, input: json(paths) });
+/**
+ * Grants every pending ask of the door about Work item `work` with its approving option, recording `source` as the
+ * route (only `gateway:<caller>` is taken). Returns their q- ids, none when nothing waits. The door's owner check
+ * refuses the first grant from an agent session, before anything is answered.
+ */
+export function gateGrantPendingOf(work, source, options) {
+  const asks = gateShow({ work, pending: true }, options).subjects.flatMap((s) => s.pending.map((p) => p.askId));
+  for (const ask of asks) gateGrant({ ask, source }, options);
+  return asks;
+}
 /** `gate check --subject`: the consent of a merge about to run ({consent: {by: policy|grant|caller}}), or a thrown
  * refusal (`merge-consent-missing`, whose message names the q- id the owner answers). */
 export const gateMergeConsent = (subject, options) => gate('check', ['--subject', '-'], { ...options, input: json(subject) });

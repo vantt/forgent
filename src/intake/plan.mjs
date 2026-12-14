@@ -35,6 +35,7 @@ import { DEFAULTS } from '../state/work.mjs';
 import { computeImpact, computePriority, effortForMode, MODE_EFFORT, isRecognizedRisk } from '../state/priority-formula.mjs';
 import { footprintOverlapAmong } from '../state/graph-metrics.mjs';
 import { readLockedContext, resolveContentRoot } from '../runner/paths.mjs';
+import { gateRequire, gateAsk } from '../native/human-gate-door.mjs';
 
 // readLockedContext/resolveContentRoot MOVED to src/runner/paths.mjs (Cell
 // 6.7 G1): dispatch/runner code (e.g. assignment-runner.mjs, infra layer)
@@ -48,20 +49,7 @@ export { readLockedContext, resolveContentRoot };
 const DEFAULT_NEED_HUMAN_REASON =
   'Không phán được rõ ràng — cần người xác nhận cách chia.';
 
-// D3(b): risk-heavy root always routes through the human gate regardless of
-// what the verdict said — the threshold resolved at validating (feasibility
-// matrix row 4): risk domain mirrors tier (classify.mjs), and 'heavy' is
-// the one value that gates.
-const HEAVY_RISK = 'heavy';
-const DEFAULT_RISK_GATE_REASON = 'Item gốc có risk cao (heavy) — cần xác nhận trước khi chia.';
-
-// work-item-priority-matrix D4/D8, Phase C: a real blast-radius measurement
-// ADDS caution, never removes it -- a keyword-light item with a large
-// enough blast-radius still gates, same as HEAVY_RISK above, and neither
-// gate ever loosens the other (both are checked, either can force it).
-const BLAST_RADIUS_GATE_THRESHOLD = 20;
-const DEFAULT_BLAST_RADIUS_GATE_REASON =
-  'Blast-radius (impact-analysis) vượt ngưỡng cảnh báo — cần xác nhận trước khi chia.';
+const DEFAULT_PLAN_GATE_REASON = 'Chưa có grant của human gate door cho bước chia việc này.';
 
 // tsk-6b6 D1/D3: fixed rationale for the one branch with no trustworthy
 // text to draw from -- a parse/validation failure, never a real verdict.
@@ -78,8 +66,8 @@ const DEFAULT_CALLER_INVALID_RATIONALE =
 
 // tsk-6b6 D1: log every decompose verdict branch via the shipped
 // addDecision (tsk-63c, store.mjs) -- `outcome` is what resolvePlan
-// actually did (never just verdict.kind, since the heavy-risk gate can force
-// a `need-human` outcome out of a pass-through/decompose verdict), `label`
+// actually did (never just verdict.kind, since the plan gate can force a
+// `need-human` outcome out of a decompose verdict), `label`
 // is the extra bit worth naming in `text` (e.g. child count).
 function logDecomposeVerdict(dir, id, outcome, rationale, label) {
   const text = label ? `decompose verdict: ${outcome} (${label})` : `decompose verdict: ${outcome}`;
@@ -265,31 +253,90 @@ export function resolveCallerPlanVerdict(raw, lockedContext) {
   return { kind: 'invalid' };
 }
 
-function formatProposalAsk(verdict, reason, id) {
-  // The verdict itself is the engine's recommendation; it cannot price the
-  // alternatives, and says so instead of padding. A consent gate releases only
-  // when the owner approved this exact text (heavyRiskAlreadyConfirmed).
-  const proposal =
-    verdict.kind === 'decompose'
-      ? `chia thành các việc con dưới đây (chưa ghi vào queue) — ${reason}\n${verdict.children.map((c, i) => `${i + 1}. ${c.title} (verify: ${c.verify})`).join('\n')}`
-      : verdict.kind === 'pass-through'
-        ? `không chia, giữ item là một khối (pass-through) — ${reason}`
-        : `chia — ${reason}`;
+function describeProposal(verdict, reason) {
+  return verdict.kind === 'decompose'
+    ? `chia thành các việc con dưới đây (chưa ghi vào queue) — ${reason}\n${verdict.children.map((c, i) => `${i + 1}. ${c.title} (verify: ${c.verify})`).join('\n')}`
+    : verdict.kind === 'pass-through'
+      ? `không chia, giữ item là một khối (pass-through) — ${reason}`
+      : `chia — ${reason}`;
+}
+
+// The park text of a proposal. The verdict itself is the engine's
+// recommendation; it cannot price the alternatives, and says so instead of
+// padding. A plan-gate park names the human gate door's question `askId`:
+// only a grant of it lets the plan be written. Any other park (a disputed
+// verify, overlapping footprints) is released by a better proposal.
+function formatProposalAsk(verdict, reason, id, askId) {
   return formatDecisionQuestion({
-    happening: `Engine đề xuất ${proposal}`,
-    cause: 'Đề xuất cần người xác nhận trước khi ghi thật vào queue: sai ở đây tốn công dọn lại sau.',
-    options: `(a) Đồng ý đề xuất như trên: "fgos answer ${id} --approve --text ...". (b) Không đồng ý hoặc cần sửa: trả lời không kèm --approve, nêu lý do; item sẽ được hỏi lại. Engine không định giá được từng lựa chọn.`,
+    happening: `Engine đề xuất ${describeProposal(verdict, reason)}`,
+    cause: askId
+      ? `Bước chia việc cần grant của human gate door; câu hỏi ${askId} đang chờ trả lời.`
+      : 'Đề xuất cần người xác nhận trước khi ghi thật vào queue: sai ở đây tốn công dọn lại sau.',
+    options: askId
+      ? `(a) Đồng ý đề xuất như trên: trả lời ${askId} (dashboard, "fgos gate grant --ask ${askId}" ở terminal, hoặc "fgos answer ${id} --approve --text ..."), rồi chạy lại "fgos plan ${id}". (b) Không đồng ý hoặc cần sửa: trả lời không kèm --approve, nêu lý do; item sẽ được hỏi lại. Engine không định giá được từng lựa chọn.`
+      : `(a) Giữ đề xuất: trả lời "fgos answer ${id} --text ...". (b) Sửa đề xuất rồi chạy lại "fgos plan ${id}". Engine không định giá được từng lựa chọn.`,
     recommendation: '(a) — đây là verdict của vòng phán; chọn (b) nếu đề xuất sai ý định của item.',
     scope: 'Đồng ý chỉ cho phép ghi đúng đề xuất trên vào queue; không mở rộng phạm vi của item.',
   });
+}
+
+const clip = (text, max) => (text.length <= max ? text : `${text.slice(0, max - 3)}...`);
+
+/**
+ * The human gate door's subject of an item's plan gate: the same subject `fgos gate check --gate validateApprove`
+ * decides and records, so a grant from the skill's gate and from this park is one grant. Its facts are the paths
+ * the plan writes: the item's footprint and each child's.
+ */
+export function planGateSubject(work, children = []) {
+  const writes = [];
+  const paths = (footprint) => (Array.isArray(footprint) ? footprint : []);
+  for (const p of [...paths(work.footprint), ...children.flatMap((c) => paths(c.footprint))]) {
+    if (typeof p === 'string' && p && !writes.includes(p)) writes.push(p);
+  }
+  return { kind: 'plan', ref: `work:${work.id}#validateApprove`, facts: { writes } };
+}
+
+// The door's question for a plan gate: a decision question whose first option approves.
+function planGateQuestion(work, verdict, reason) {
+  return {
+    stage: 'planning',
+    ref: `work:${work.id}#validateApprove`,
+    headline: clip(`Approve the plan of ${work.id}?`, 120),
+    blocks: `writing the plan of work ${work.id}`,
+    parts: {
+      what: clip(`Engine đề xuất ${describeProposal(verdict, reason)}`, 600),
+      cause: 'Writing a plan into the queue needs a grant of the human gate door.',
+      options: [
+        { label: 'approve this split', does: 'grants the plan inside the paths it declares', gain: 'the plan is written on the next fgos plan', harm: 'its children run inside that frame without another look', cost: 'none', recommended: true },
+        { label: 'decline', does: 'keeps the plan from being written', gain: 'nothing is written', harm: 'the item waits for a new proposal', cost: 'a new planning round' },
+      ],
+      recommendation: 'approve this split',
+      default: 'Without an answer nothing is written and the item stays parked.',
+      scope: { allows: 'writing exactly this plan, inside the paths of its frame', forbids: 'any other split, and any path outside the frame' },
+    },
+  };
+}
+
+// Asks the door once about the plan subject (an ask already waiting on the same frame is reused) and parks the
+// item on that question. Every door call is made before the park's write takes the Work state lock.
+function parkOnPlanGate(dir, work, verdict, reason, subject) {
+  let askId;
+  try {
+    askId = gateAsk(subject, planGateQuestion(work, verdict, reason), { dir }).askId;
+  } catch (err) {
+    if (err.code !== 'ask-pending' || !err.pending) throw err;
+    askId = err.pending;
+  }
+  logDecomposeVerdict(dir, work.id, 'need-human', reason);
+  putInAwaiting(dir, { id: work.id, ask: formatProposalAsk(verdict, reason, work.id, askId), statusAtAsk: work.status }); // tsk-40m P1 fix: statusAtAsk is informational only now; moveWork computes the resume-safe durableStatusAtAsk itself
+  return { outcome: 'need-human', id: work.id, verdict, askId };
 }
 
 // tsk-5e97 D1 (docs/history/tsk-5e97-decompose-footprint-overlap-gate/
 // CONTEXT.md): footprint overlap among the tentative children of a
 // `decompose` verdict names each conflicting pair, their shared paths, and
 // footprintOverlapAmong's own resolution suggestions (sequence/hoist/
-// re-slice) -- surfaced as the `reason` fed into formatProposalAsk below,
-// same gate shape as keywordRiskGate/blastRadiusGate.
+// re-slice) -- surfaced as the `reason` fed into formatProposalAsk below.
 function formatFootprintOverlapReason(conflicts) {
   const lines = conflicts.map(
     (c) => `${c.a} ↔ ${c.b} (trùng: ${c.shared.join(', ')}; gợi ý: ${c.suggestions.join('/')})`,
@@ -442,8 +489,8 @@ export function findUncoveredLockedDecisions(contextText, children, repoRoot) {
  * 'decompose', reason?, children?}` — when supplied (`fgos decompose
  * --verdict ...`), resolved via `resolveCallerPlanVerdict` INSTEAD of
  * any subprocess judgment, checked before the plan.md tiny/small mode
- * skip-and-advance heuristic. Every downstream gate (heavy-risk,
- * blast-radius, footprint-overlap) still applies unconditionally (D3) —
+ * skip-and-advance heuristic. Every downstream gate (footprint-overlap,
+ * the plan gate of the human gate door) still applies unconditionally (D3) —
  * only the model/subprocess call itself is skipped.
  *
  * MISSING BOTH (tsk-1x3 D16): no `callerVerdict` and plan.md does not
@@ -516,21 +563,11 @@ export function resolvePlan(dir, id, cfg, role, callerVerdict) {
   const priorDecomposeCompleted = (view.decisionsById?.[id] ?? []).some(
     (d) => d.source === 'resolvePlan' && typeof d.text === 'string' && d.text.startsWith('decompose verdict: decompose'),
   );
-  // Real verify (tsk-19j D1/D11, closes gap 2): `gates[id].planApprove.verify`
-  // was the real command `fgos-coding-planning`'s now-retired `planApprove`
-  // gate recorded (coding-planning-validating-gate-redesign D9-D11 removed
-  // that gate; no live skill writes a new `planApprove` record). Read once,
-  // reused by every moveStep call below that advances this item to
-  // `executing`, so none of them silently carry FALLBACK_VERIFY or leave
-  // `verify` untouched (transitionStage only overwrites it when passed a
-  // value — stage-fsm.mjs:60-65). For every item post-redesign this falls
-  // through to the item's own current `verify` — the same value
-  // `fgos-coding-validating`'s merged gate itself reads fresh — kept only so
-  // pre-redesign items still carrying a historical `planApprove.verify`
-  // replay unchanged.
-  const planApproveVerify = view.gates?.[id]?.planApprove?.verify ?? work.verify;
+  // The verify stamped when the item reaches `executing`: the item's own, read
+  // once and reused by every moveStep call below that advances it.
+  const verify = work.verify;
 
-  // tsk-4m4 (narrowed, D1): `planApproveVerify` above feeds FOUR separate
+  // tsk-4m4 (narrowed, D1): `verify` above feeds FOUR separate
   // `moveStep` call sites below (hasChildren re-entrancy, tiny/small
   // skip-and-advance, explicit pass-through, and the real decompose
   // success path) with zero check on it — unlike resolveDiscovery's own
@@ -541,12 +578,12 @@ export function resolvePlan(dir, id, cfg, role, callerVerdict) {
   // resolveDiscovery's own dispute-handling (discovery.mjs:402-451):
   // mechanical-only (verify-pattern-check.mjs), park on disagreement
   // unless `--force` (never for a mechanical disagreement, tsk-12t D6).
-  const planVerifyDispute = judgeVerifySemanticCorrectness(planApproveVerify);
+  const planVerifyDispute = judgeVerifySemanticCorrectness(verify);
   if (!planVerifyDispute.agrees) {
     if (callerVerdict?.force === true && planVerifyDispute.mechanical !== true) {
       addDecision(dir, {
         id,
-        text: `plan --force overrode a disputed planApproveVerify: "${planApproveVerify}"`,
+        text: `plan --force overrode a disputed verify: "${verify}"`,
         source: 'resolvePlan',
         kind: 'engine',
         rationale: `second pass disagreed: ${planVerifyDispute.reason}`,
@@ -559,7 +596,7 @@ export function resolvePlan(dir, id, cfg, role, callerVerdict) {
         );
       }
       const ask = formatDecisionQuestion({
-        happening: `Verify của item (sẽ được stamp lúc sang executing) bị nghi ngờ. Verify: ${planApproveVerify}`,
+        happening: `Verify của item (sẽ được stamp lúc sang executing) bị nghi ngờ. Verify: ${verify}`,
         cause: `Vòng kiểm tra thứ hai không đồng ý: ${planVerifyDispute.reason}`,
         options: `(a) Giữ verify này: chạy lại "fgos plan ${id} --force". (b) Sửa verify trước khi sang executing.`,
         recommendation: 'Engine không chọn thay: hai vòng phán mâu thuẫn nhau, cần người đọc lý do ở trên.',
@@ -571,7 +608,7 @@ export function resolvePlan(dir, id, cfg, role, callerVerdict) {
   }
 
   if (priorDecomposeCompleted) {
-    moveStep(dir, { id, to: executeStep, expectedStep: currentStep, verify: planApproveVerify, role });
+    moveStep(dir, { id, to: executeStep, expectedStep: currentStep, verify: verify, role });
     releaseClaimOnExecuting();
     return { outcome: 'already-decomposed', id };
   }
@@ -603,7 +640,7 @@ export function resolvePlan(dir, id, cfg, role, callerVerdict) {
       source: 'resolvePlan',
       kind: 'engine',
       rationale:
-        'tsk-27y D2/D3: caller-supplied verdict — session already reasoned live (fgos-coding-planning); downstream gates (heavy-risk/blast-radius/footprint-overlap) still apply unconditionally, same as before',
+        'tsk-27y D2/D3: caller-supplied verdict — session already reasoned live (fgos-coding-planning); downstream gates (footprint-overlap, the plan gate) still apply unconditionally, same as before',
     });
   } else {
     // TINY/SMALL SKIP-AND-ADVANCE (tsk-19j D1/D3/D7, closes gap 3) —
@@ -629,7 +666,7 @@ export function resolvePlan(dir, id, cfg, role, callerVerdict) {
         rationale:
           'tsk-19j D7 trust signal: plan.md already committed to no split, so there is nothing to judge — skipping avoids a pointless round-trip, never a real child-generation decision',
       });
-      moveStep(dir, { id, to: executeStep, expectedStep: currentStep, verify: planApproveVerify, role });
+      moveStep(dir, { id, to: executeStep, expectedStep: currentStep, verify: verify, role });
       releaseClaimOnExecuting();
       return { outcome: 'pass-through', id };
     }
@@ -706,63 +743,17 @@ export function resolvePlan(dir, id, cfg, role, callerVerdict) {
     process.stderr.write(`fgos: priority write for "${id}" failed (${err?.message ?? err}) -- swallowed intentionally\n`);
   }
 
-  // D3: need-human (an explicit verdict) OR a risk-heavy root (classify's
-  // signal) routes through the human gate — carrying whatever the verdict
-  // proposed as context, but writing nothing into the queue yet (Terms:
-  // "Đề xuất chia" is the proposal BEFORE it is committed).
-  //
-  // Heavy-risk gate release (tsk-3w8 follow-up): released only by an
-  // explicit `fgos answer --approve` on THIS gate's own ask (gate.approved);
-  // any other answer is a clarification and re-parks. This hard risk gate used
-  // to re-fire unconditionally on every call — a human answering
-  // `fgos answer` never released it, re-parking the exact same question
-  // forever (dogfood, 2026-07-28). Bypassed only when the MOST RECENT gate
-  // ask/answer on record is genuinely THIS gate's own prior ask for THIS
-  // exact proposal (the ask text formatProposalAsk would write again) — never
-  // a stale answer from an unrelated question, and never an approval of a
-  // different proposal.
-  const gate = view?.gates?.[id];
-  const heavyRiskAlreadyConfirmed =
-    gate?.approved === true && gate.ask === formatProposalAsk(verdict, DEFAULT_RISK_GATE_REASON, id);
-  // tsk-wve D1: a heavy-risk verdict that cites a real, already-locked
-  // decision from this item's own CONTEXT.md is grounded, not off-the-cuff
-  // -- same D-ID-citation precedent normalizeChild already trusts for a
-  // decompose child's own `action` field (above). `lockedDecisionIds.size
-  // === 0` (no CONTEXT.md, or none with a "## Locked decisions" table)
-  // never counts as evidence -- the floor stays exactly as before for an
-  // item that never went through fgos-coding-exploring, same graceful-degrade
-  // normalizeChild already applies.
-  const lockedDecisionIds = extractLockedDecisionIds(lockedContext);
-  const citesRealEvidence =
-    lockedDecisionIds.size > 0 && (verdict.reason?.match(D_ID_PATTERN) ?? []).some((cited) => lockedDecisionIds.has(cited));
-  const keywordRiskGate = work.risk === HEAVY_RISK && !heavyRiskAlreadyConfirmed && !citesRealEvidence;
-
-  // work-item-priority-matrix D4/D8, Phase C: same bypass-detection shape as
-  // keywordRiskGate above (matched by its own reason text, never a stale
-  // answer from an unrelated gate) -- an INDEPENDENT gate, checked in
-  // addition to keywordRiskGate, never instead of it.
-  const blastRadiusAlreadyConfirmed =
-    gate?.approved === true && gate.ask === formatProposalAsk(verdict, DEFAULT_BLAST_RADIUS_GATE_REASON, id);
-  const blastRadiusGate =
-    Number.isFinite(verdict.blastRadius) && verdict.blastRadius >= BLAST_RADIUS_GATE_THRESHOLD && !blastRadiusAlreadyConfirmed;
-  const risksGate = keywordRiskGate || blastRadiusGate;
-
-  if (verdict.kind === 'need-human' || risksGate) {
-    // keywordRiskGate's reason always wins when both apply -- it is the
-    // existing floor (Phase C's own rule: capability signal only ever adds
-    // caution, never replaces the keyword check it sits alongside).
-    const reason = verdict.kind === 'need-human' ? verdict.reason : keywordRiskGate ? DEFAULT_RISK_GATE_REASON : DEFAULT_BLAST_RADIUS_GATE_REASON;
-    // Logged outcome is 'need-human' (what actually happened), not
-    // verdict.kind -- a risk-heavy root can force this parking out of a
-    // pass-through/decompose verdict underneath it.
-    logDecomposeVerdict(dir, id, 'need-human', reason);
-    putInAwaiting(dir, { id, ask: formatProposalAsk(verdict, reason, id), statusAtAsk: work.status }); // tsk-40m P1 fix: statusAtAsk is informational only now; moveWork computes the resume-safe durableStatusAtAsk itself
-    return { outcome: 'need-human', id, verdict };
+  // D3: a need-human verdict asks the human gate door about the plan
+  // subject (the verdict's own reason is the question's cause) and parks the
+  // item on that question, writing nothing into the queue yet (Terms: "Đề
+  // xuất chia" is the proposal BEFORE it is committed).
+  if (verdict.kind === 'need-human') {
+    return parkOnPlanGate(dir, work, verdict, verdict.reason, planGateSubject(work));
   }
 
   if (verdict.kind === 'pass-through') {
     logDecomposeVerdict(dir, id, 'pass-through', verdict.reason ?? DEFAULT_PASS_THROUGH_RATIONALE);
-    moveStep(dir, { id, to: executeStep, expectedStep: currentStep, verify: planApproveVerify, role });
+    moveStep(dir, { id, to: executeStep, expectedStep: currentStep, verify: verify, role });
     releaseClaimOnExecuting();
     return { outcome: 'pass-through', id };
   }
@@ -774,8 +765,8 @@ export function resolvePlan(dir, id, cfg, role, callerVerdict) {
   // verify-pattern-check.mjs's own header for what this no longer
   // catches), BEFORE any child is written: a disagreement on any one of
   // them parks the WHOLE decompose verdict as need-human (never a partial
-  // write) — same fail-safe stance the heavy-risk gate above already
-  // applies to this same edge.
+  // write) — same fail-safe stance the plan gate below applies to this
+  // same edge.
   const disputedChild = verdict.children
     .map((child, index) => ({
       index,
@@ -859,11 +850,8 @@ export function resolvePlan(dir, id, cfg, role, callerVerdict) {
   // resubmission that omits an already-materialized child's own spec (it
   // only lists the still-missing ones) must still have its NEW children's
   // footprints checked against that existing sibling's real footprint, not
-  // only against each other. No bypass-detection constant here (unlike
-  // keywordRiskGate/blastRadiusGate below): those gate on a static
-  // property of the root item that never changes call to call, so without
-  // a bypass a human's `fgos answer` would re-park on the identical reason
-  // forever. This check is re-derived from the FRESH verdict every call --
+  // only against each other. Nothing releases this park but a better
+  // proposal: the check is re-derived from the FRESH verdict every call --
   // once a human's answer leads the next call to propose non-overlapping
   // children, it passes on its own.
   const footprintCandidates = childReconciliation.map((entry) =>
@@ -897,6 +885,22 @@ export function resolvePlan(dir, id, cfg, role, callerVerdict) {
     logDecomposeVerdict(dir, id, 'need-human', reason, `${footprintConflicts.length} footprint conflicts`);
     putInAwaiting(dir, { id, ask: formatProposalAsk(verdict, reason, id), statusAtAsk: work.status }); // tsk-40m P1 fix: statusAtAsk is informational only now; moveWork computes the resume-safe durableStatusAtAsk itself
     return { outcome: 'need-human', id, verdict };
+  }
+
+  // The plan gate, before any child is written: a grant of the human gate
+  // door for the plan subject (an owner's answer, or the policy grant `fgos
+  // gate check --gate validateApprove` recorded for the same subject) lets
+  // the children be written; without one the door asks once and the item
+  // parks on that question. The door alone decides; nothing here reads the
+  // item's words or its Work view as consent.
+  const planSubject = planGateSubject(work, verdict.children);
+  try {
+    gateRequire(planSubject, { dir });
+  } catch (err) {
+    const reason = err.code === 'grant-outside-frame' || err.code === 'consent-stale'
+      ? `${DEFAULT_PLAN_GATE_REASON} (${err.code})`
+      : DEFAULT_PLAN_GATE_REASON;
+    return parkOnPlanGate(dir, work, verdict, reason, planSubject);
   }
 
   // tsk-1gr D1/D2: completeness advisory -- computed fresh here regardless
@@ -963,7 +967,7 @@ export function resolvePlan(dir, id, cfg, role, callerVerdict) {
   });
 
   logDecomposeVerdict(dir, id, 'decompose', verdict.reason, `${childIds.length} children`);
-  moveStep(dir, { id, to: executeStep, expectedStep: currentStep, verify: planApproveVerify, role });
+  moveStep(dir, { id, to: executeStep, expectedStep: currentStep, verify: verify, role });
   releaseClaimOnExecuting();
   return { outcome: 'decompose', id, childIds };
 }

@@ -76,7 +76,9 @@ import {
   writeRunnerConfig,
   writeShortRunnerConfig,
   writeViewFake,
+  CLI_SESSION_ID,
 } from './helpers/fgos-cli-harness.mjs';
+import { askGate, runAsOwner, runUnderAgent } from '../helpers/owner-and-agent-callers.mjs';
 
 
 // tsk-4fu-2: store require guard (command-registry.mjs) — a
@@ -149,7 +151,7 @@ test('ask/answer round-trip on a todo item: park removes from ready and surfaces
 // tsk-19zm D2: ask's checkpoint distillate and answer's authoritative word
 // live in SEPARATE gates[id] fields -- neither overwrites the other, unlike
 // rationale/alternatives/source before this item (answer-only fields).
-test('ask keeps only --source beside its text; answer --rationale/--alternatives and --approve land on gates[id]', () => {
+test('ask keeps only --source beside its text; answer --rationale/--alternatives land on gates[id]', () => {
   const cwd = tmpCwd();
   addOk(cwd, 'checkpoint-item');
 
@@ -157,10 +159,9 @@ test('ask keeps only --source beside its text; answer --rationale/--alternatives
   const afterAsk = envelopeData(run(cwd, ['list']).stdout).gates['checkpoint-item'];
   assert.equal(afterAsk.askSource, 'session');
   assert.equal(afterAsk.rationale, undefined);
-  assert.equal(afterAsk.approved, undefined);
 
   run(cwd, [
-    'answer', 'checkpoint-item', '--approve', '--text', 'OAuth',
+    'answer', 'checkpoint-item', '--text', 'OAuth',
     '--rationale', 'confirmed OAuth per compliance requirement',
     '--alternatives', 'password: rejected, extra reset-flow maintenance',
     '--source', 'human',
@@ -170,7 +171,37 @@ test('ask keeps only --source beside its text; answer --rationale/--alternatives
   assert.equal(afterAnswer.alternatives, 'password: rejected, extra reset-flow maintenance');
   assert.equal(afterAnswer.source, 'human');
   assert.equal(afterAnswer.askSource, 'session');
-  assert.equal(afterAnswer.approved, true);
+});
+
+test('answer --approve grants the item\'s pending gate question as the owner, refuses an agent and moves nothing, and warns when no gate waits', () => {
+  // Wiring of `fgos answer --approve` over the human gate door: the owner check of the questions door is owned by
+  // apps/fgos/tests/human_gate_verb.rs; this proves the verb grants before it moves and moves nothing when refused.
+  const cwd = initGitCwd();
+  addOk(cwd, 'gate-item');
+  addOk(cwd, 'plain-item');
+  const env = { ...process.env, FGOS_SESSION_ID: CLI_SESSION_ID };
+  const gate = (args, input) => spawnSync(process.env.FGOS_HOST_BIN, ['gate', ...args, '--json', '--dir', cwd], { cwd, env, input, encoding: 'utf8' });
+  const subject = { kind: 'plan', ref: 'work:gate-item#validateApprove' };
+  const askId = askGate(cwd, subject, env);
+  for (const id of ['gate-item', 'plain-item']) assert.equal(run(cwd, ['ask', id, '--text', VALID_ASK_TEXT]).status, 0);
+  const answer = [process.execPath, FGOS, 'answer', 'gate-item', '--approve', '--text', 'Split as proposed.'];
+
+  const refused = runUnderAgent(answer, { cwd, env });
+  assert.notEqual(refused.status, 0, refused.stdout);
+  assert.match(refused.stderr, /answer-not-owner/);
+  assert.equal(stateView(cwd).work['gate-item'].status, 'awaiting-human');
+
+  const granted = runAsOwner(answer, { cwd, env });
+  assert.equal(granted.status, 0, granted.stderr);
+  assert.deepEqual(envelopeData(granted.stdout).granted, [askId]);
+  assert.equal(stateView(cwd).work['gate-item'].status, 'todo');
+  const required = gate(['require', '--subject', '-'], JSON.stringify(subject));
+  assert.equal(required.status, 0, required.stderr);
+
+  const clarified = run(cwd, ['answer', 'plain-item', '--approve', '--text', 'Fine.']);
+  assert.equal(clarified.status, 0, clarified.stderr);
+  assert.deepEqual(envelopeData(clarified.stdout).warnings, ['no-pending-gate']);
+  assert.equal(stateView(cwd).work['plain-item'].status, 'todo');
 });
 
 

@@ -103,3 +103,65 @@ Pass: green; the `rg` prints nothing.
 
 `git revert` of the phase commit. Old Work events are unchanged; new `work.move` events simply lack `approved`, which
 the previous release reads as a clarification (toward asking).
+
+## Deviations (implementation, 2026-12-15)
+
+- **Subject refs carry the gate anchor.** The context subject is `work:<id>#contextApprove` and the plan subject
+  `work:<id>#validateApprove` (kind `context` / `plan`), not bare `work:<id>`: `fgos gate check` records its policy
+  grant under those refs, and the door matches a subject by kind and exact ref, so only the anchored ref makes "a
+  grant from either covers both" true. Facts are `writes` only (the item's footprint, plus each child's at the plan
+  gate, as `gate check` builds them); Work items carry no capabilities, so none are sent.
+- **No `gateDecide` in `resolvePlan`; `require` then `ask`.** `fgos gate check --gate validateApprove` needs the
+  plan file and the session's cost verdict, and anything but `REVERSIBLE` asks; the engine has neither, so a decide
+  there could never answer `auto` and would only cost a spawn. The skill's own `gate check` records the policy grant
+  (`human-gate.auto`) on the same subject, and `resolvePlan`'s `require` honours it. Without a covering grant the door
+  asks once (`ask-pending` reuses the waiting q- id) and the item parks on an ask text naming it; the result carries
+  `askId`. A `need-human` verdict always asks (its reason is the question's cause) and parks.
+- **Blast-radius raise dropped as dead.** No caller can set `verdict.blastRadius` (`resolveCallerPlanVerdict` never
+  copies it; recorded as dead code in `test/intake/plan.test.mjs`'s header since tsk-1x3), so
+  `BLAST_RADIUS_GATE_THRESHOLD` and its reason went with the keyword gate rather than becoming a raise nothing feeds.
+- **Scope of the plan gate: materialize only.** The gate stands before any child is written (after the
+  disputed-verify and footprint-overlap parks, which a better proposal releases). A `pass-through` verdict and the
+  tiny/small skip write no child and are not gated here; the risk the old `heavy` keyword guarded on them is now
+  judged on the real diff by merge consent (phase 9) and by the skill's `gate check`. Finding for the lead: gating
+  pass-through at the engine would need a grant in every runner/e2e path that advances a plan.
+- **`fgos answer --approve`** reads the pending asks with `gate show --work <id> --pending` and grants each through
+  `gateGrantPendingOf` in `src/native/human-gate-door.mjs` (one small function beside the adapter's others; the
+  adapter also exposes the q- id a `consent-missing` / `ask-pending` names as `err.pending`). It answers
+  `granted: [q-...]`, or `warnings: ["no-pending-gate"]`. `--source` is passed to the grant as given, so only
+  `gateway:<caller>` is taken with a pending gate. `src/verbs/state/move.mjs` (outside the listed footprint) lost its
+  `approved` pass-through with `move --approve`.
+- **Display join** lives in `src/verbs/state/read.mjs` `gateStateOfWork`: `list` reads `gate show` once for the
+  listed set and adds `gate: {pending[{ref, askId}], granted[{ref, source, askId?, at}]}` only to items that have
+  gate state; `show` always carries `gate` (empty lists when none). A door that cannot answer (no host, no
+  repository) leaves the field out; nothing decides from it.
+- **Registry.** Besides `answer --approve` and `move`, the `gate check` description lost its stale "risk keyword"
+  wording (phase 7 removed words from `decide`) and names `deny`.
+- **Tests.** Retired, behaviour removed or owned elsewhere: `plan.test.mjs` heavy-risk cases (park, release on
+  `--approve`, exact-proposal release, stale answer, D-ID escape, heavy before footprint) and the `planApprove.verify`
+  preference case, owned by `packages/human-gate/rust/tests/require.rs`, `tests/frame.rs` and `tests/facts.rs`;
+  `discovery.test.mjs` `contextApprove.verify` case (removed); `test/direct/fgos-move.test.mjs` `approved` case and
+  `test/state/awaiting.test.mjs` `--approve marks the gate approved` (flag removed). Added or rewritten: two plan-gate
+  wiring cases in `plan.test.mjs` (no grant asks once, parks, writes no child, a second call reuses the question; a
+  grant lets materialize proceed); the discovery skip case now proves refused-without-grant and advance-with-grant;
+  `awaiting.test.mjs` proves an old `approved: true` answer replays as a plain answer (requirement 4's history);
+  `fgos-intake-4` owns the `answer --approve` wiring (agent refused, owner grants, no-pending warning); one `fgos
+  show`/`list` case in `test/cli/fgos-read-3.test.mjs`; `questions_verb.rs` list case extended in place. Decompose
+  cases about what a plan writes grant first (`resolveGranted`); the plan and discovery fixtures gain a seed commit
+  (the question store names the checkout's commit). `test/helpers/owner-and-agent-callers.mjs` gains `grantAsOwner`
+  (which `grantWorkflowGateAsOwner` now uses), `GATE_QUESTION` and `askGate`. Outside the listed footprint, the
+  wiring cases that write children through the CLI, the step use case or the runner now grant the split first, and
+  run in a committed fixture where they ask: `test/direct/fgos-step.test.mjs`, `test/parity/step-parity.test.mjs`,
+  `test/e2e/runner-loop.test.mjs`, `test/e2e/domain-aware-stage-literals.test.mjs`,
+  `test/runner/loop/loop-validate-plan-happy.test.mjs`, `test/runner/operation-choice.test.mjs`. A `need-human`
+  plan verdict now asks the door, so it needs a checkout with a commit (`ref-invalid` otherwise), as every gate ask
+  does.
+- **Authority check.** `fgos authority check --diff 74d843425c` adds two findings of this phase, the same shape as
+  phases 6 and 7: `src/intake/discovery.mjs` and `src/verbs/state/read.mjs` (use-case) -> `src/native/human-gate-door.mjs`
+  (infra). Phase 13 resolves them with the others.
+- **Pre-existing red, not this phase:** `test/cli/subcommand-flag-drift.test.mjs` ("the drift scan covers the verbs
+  that branch on a positional sub-verb", and "gate (native) ... match the Rust sources") expects no native `gate`
+  verb; red since phases 2/4 added it, file unchanged here, in phase 10's footprint.
+  `test/git/e2e-consumer-noncoding.test.mjs` ("business-discussion completes in a directory that is not a
+  repository") is refused by the door with `event-store-no-repository` at the owner's grant: the non-repo store is
+  the Workflow follow-up's work in this worktree, not this phase's (the helper change here sends the same argv).

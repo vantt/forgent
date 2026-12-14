@@ -844,12 +844,11 @@ export const COMMAND_REGISTRY = [
         reason: { type: 'string', description: 'Optional reason; required by the FSM on specific edges (e.g. awaiting-approval -> blocked/todo).' },
         'skip-return-guard': { type: 'string', description: 'Required, non-empty reason to force --to awaiting-approval on a "doing" item without going through fgos return\'s own proof-of-progress checks (branch-advance, clean tree, verify pass). Omit entirely when the item is not "doing". Logged to the decision log.' },
         answer: { type: 'string', description: 'Optional answer text when resuming or closing an item out of awaiting-human.' },
-        approve: { type: 'boolean', description: 'The owner explicitly approves what the question proposed; only this releases a consent gate. Without it the answer is a clarification and the item is asked again.' },
       },
       positional: ['id'],
       required: ['id', 'to'],
     },
-    examples: ['fgos move build-cli --to doing', 'fgos move build-cli --to todo --answer "Approved" --approve'],
+    examples: ['fgos move build-cli --to doing', 'fgos move build-cli --to wontfix --answer "Dropped."'],
     touchesState: true,
     store: 'require',
     mutatesStore: true,
@@ -1018,10 +1017,10 @@ export const COMMAND_REGISTRY = [
       properties: {
         rationale: { type: 'string', description: "Why this answer." },
         alternatives: { type: 'string', description: "Alternatives that were considered." },
-        source: { type: 'string', description: "Where the answer came from." },
+        source: { type: 'string', description: "Where the answer came from. With --approve it is the grant's route, and only gateway:<caller> (the dashboard) is taken." },
         id: { type: 'string', description: 'Work item id (positional or --id).' },
         text: { type: 'string', description: 'The answer text.' },
-        approve: { type: 'boolean', description: 'The owner explicitly approves what the question proposed; only this releases a consent gate. Without it the answer is a clarification and the item is asked again.' },
+        approve: { type: 'boolean', description: 'The owner grants the item\'s pending human gate questions first (fgos gate grant; refused answer-not-owner from an agent session, and then nothing moves), then the item resumes as with a plain answer. With no pending gate question the answer is a clarification and the answer carries warnings: ["no-pending-gate"].' },
         expect: { type: 'string', description: 'Optional CAS guard: the expected current status.' },
       },
       positional: ['id'],
@@ -1499,7 +1498,7 @@ export const COMMAND_REGISTRY = [
     description: 'The human gate door (docs/platform/human-gate/spec.md): the one authority that decides whether a guarded step needs a human, asks the owner through the owner-question store, turns a human answer into a grant and refuses a guarded step without one. Its events (human-gate.asked, human-gate.auto) ride the Event Store. Native Rust host command.',
     subcommands: {
       check: {
-        description: 'Whether one of the 2 skill-embedded Gates (contextApprove/validateApprove) may auto-approve at the project\'s gate-bypass level. Asks on a risk keyword in the item\'s own words, a size the level does not cover, an open item in the gated artifact, and (validateApprove) any cost verdict but REVERSIBLE. An auto answer is recorded as a policy grant (human-gate.auto). Answers {canAutoApprove, decision: auto|ask, reasons}; an unknown item is refused work-item-unknown. With --subject instead of <id> --gate: the consent of a merge about to run, on the facts of its real diff and its digest (git patch-id --stable). It runs when the policy lets it (only high facts ask), when a grant for the same digest exists, or when the caller is the owner on a terminal (the call is the consent, recorded as a grant); otherwise the door asks once and refuses merge-consent-missing naming the q- id. Answers {consent: {by: policy|grant|caller, ...}}.',
+        description: 'Whether one of the 2 skill-embedded Gates (contextApprove/validateApprove) may auto-approve at the project\'s gate-bypass level. Asks on a written path of a riskPaths class above low, a size the level does not cover, an open item in the gated artifact, and (validateApprove) any cost verdict but REVERSIBLE; denies when the item\'s facts cannot be read. Never reads the item\'s words. An auto answer is recorded as a policy grant (human-gate.auto). Answers {canAutoApprove, decision: auto|ask|deny, reasons}; an unknown item is refused work-item-unknown. With --subject instead of <id> --gate: the consent of a merge about to run, on the facts of its real diff and its digest (git patch-id --stable). It runs when the policy lets it (only high facts ask), when a grant for the same digest exists, or when the caller is the owner on a terminal (the call is the consent, recorded as a grant); otherwise the door asks once and refuses merge-consent-missing naming the q- id. Answers {consent: {by: policy|grant|caller, ...}}.',
         parameters: {
           type: 'object',
           properties: {

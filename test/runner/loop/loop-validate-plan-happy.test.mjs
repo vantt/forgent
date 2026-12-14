@@ -7,6 +7,8 @@ import { execFileSync } from 'node:child_process';
 import { listWork } from '../../../src/state/store.mjs';
 import { resolveWorkerArtifactPath } from '../../../src/native/execution-door.mjs';
 import { runOnce, noLog, seedItem, configFor, setup, writeValidatePlanHappyExecutor, setupValidatePlanFixture, validatePlanDispatches } from './loop-fixture.helper.mjs';
+import { grantAsOwner } from '../../helpers/owner-and-agent-callers.mjs';
+import { planGateSubject } from '../../../src/intake/plan.mjs';
 
 // ---------------------------------------------------------------------------
 // Cell 6.1: planning.validate-plan fake-executor happy path (composed runOnce).
@@ -168,6 +170,8 @@ test('Cell P01.2: reviewer READY on an item whose plan.md declares split childre
     docsRef: 'docs/history/p012-decomp-item',
     children,
   });
+  // The owner granted the split: writing children needs the plan gate's grant.
+  grantAsOwner(repoRoot, planGateSubject(listWork(dir).work[id], children));
 
   const logs = [];
   await runOnce({ repoRoot, config: cfg, worktreeDir, log: (l) => logs.push(l) });

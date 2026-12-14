@@ -170,7 +170,7 @@ function applyEvent(view, event) {
       break;
     }
     case 'work.move': {
-      const { id, from, to, ask, answer, role, learning, headAtTake, headAtReturn, branchHeadAtTake, branchHeadAtReturn, mergedSha, mergedInto, landSettlement, reason, parentSnapshotAtAsk, claimTrigger, statusAtAsk, durableStatusAtAsk, writer, statusCategory, parkReason, rationale, alternatives, source, askSource, approved } = event.payload ?? {};
+      const { id, from, to, ask, answer, role, learning, headAtTake, headAtReturn, branchHeadAtTake, branchHeadAtReturn, mergedSha, mergedInto, landSettlement, reason, parentSnapshotAtAsk, claimTrigger, statusAtAsk, durableStatusAtAsk, writer, statusCategory, parkReason, rationale, alternatives, source, askSource } = event.payload ?? {};
       const item = view.work[id];
       if (item) {
         item.status = to;
@@ -374,10 +374,6 @@ function applyEvent(view, event) {
           // apart from the answer's `source` above.
           ...(askSource !== undefined ? { askSource } : {}),
         };
-        // approved: true only on an explicit `fgos answer --approve`. A fresh
-        // ask or any other answer clears it, so consent never carries over.
-        if (answer && approved === true) view.gates[id].approved = true;
-        else if (ask || answer) delete view.gates[id].approved;
       }
       // Settlement channel (kênh 1 của capture 2 kênh, per Phase 3
       // S3-closeout, vision §8) — two of the three settling kinds ride on

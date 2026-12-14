@@ -26,6 +26,8 @@ import { seedFileLocalBwrapRegistry } from './confinement-registry-fixture.helpe
 import { makeFixtureDir } from '../helpers/fixture-dir.mjs';
 import { confinedUnitConfig, ensureGitRepo } from './driver-unit-fixture.helper.mjs';
 import { workUnitFor } from '../../src/runner/work-dispatch.mjs';
+import { grantAsOwner } from '../helpers/owner-and-agent-callers.mjs';
+import { planGateSubject } from '../../src/intake/plan.mjs';
 
 // A driver operation runs as a Unit (runUnit): its worker runs confined (bwrap), and it binds
 // from the runner config the caller hands over, so that config needs confined executors.
@@ -3990,6 +3992,8 @@ test('Finding 1 fix: non-tiny/non-small plan where validate-plan returns READY a
   const cfg = runnerConfigFor(executorScript);
 
   const callerVerdict = { verdict: 'decompose', reason: 'Split into subtasks', children };
+  // The owner granted the split: writing children needs the plan gate's grant.
+  grantAsOwner(tempDir, planGateSubject(listWork(storeOf(tempDir)).work['tsk-med-decomp'], children));
   await runOnce({ dir: storeOf(tempDir), repoRoot: tempDir, config: cfg, callerVerdict });
 
   const view = listWork(storeOf(tempDir));

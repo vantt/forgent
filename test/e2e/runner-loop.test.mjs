@@ -14,6 +14,8 @@ import { seedFileLocalBwrapRegistry } from '../runner/confinement-registry-fixtu
 import { makeFixtureDir } from '../helpers/fixture-dir.mjs';
 import { writeProjectConfig } from '../helpers/config-fixture.mjs';
 import { spawnFgos } from '../helpers/cli-entry.mjs';
+import { grantAsOwner } from '../helpers/owner-and-agent-callers.mjs';
+import { planGateSubject } from '../../src/intake/plan.mjs';
 
 // Workers run confined (bwrap) as Unit runs; the runner child inherits this
 // file-local backend registry through its environment.
@@ -378,11 +380,13 @@ test('e2e stage-decompose (b) complex item: an explicit decompose --verdict deco
   // planning in ONE explicit discover call.
   assert.equal(fgos(repoRoot, ['discover', submitted.id, '--verdict', 'clear', '--verify', 'test -f root-done.txt && echo ROOT_OK']).status, 0);
 
-  const children = JSON.stringify([
+  const children = [
     { title: 'Build the base module', verify: 'test -f child-a.txt', action: 'tsk-3xd fixture: build the base module.', kind: 'task', risk: 'light' },
     { title: 'Wire the base module in', verify: 'test -f child-b.txt', action: 'tsk-3xd fixture: wire the base module in.', kind: 'task', risk: 'light', deps: [0] },
-  ]);
-  const decomposed = fgos(repoRoot, ['plan', submitted.id, '--verdict', 'decompose', '--reason', 'Two independent surfaces, no shared state', '--children', children]);
+  ];
+  // The owner grants the split: writing children needs the plan gate's grant.
+  grantAsOwner(repoRoot, planGateSubject(stateView(repoRoot).work[submitted.id], children));
+  const decomposed = fgos(repoRoot, ['plan', submitted.id, '--verdict', 'decompose', '--reason', 'Two independent surfaces, no shared state', '--children', JSON.stringify(children)]);
   assert.equal(decomposed.status, 0, `decompose failed: ${decomposed.stderr}`);
 
   // clarify/decompose->executing chained via two explicit CLI calls (D1/D9/
