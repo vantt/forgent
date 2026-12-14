@@ -1004,3 +1004,110 @@ fn a_leased_login_far_from_expiry_is_left_fresh_by_the_hosts_renewal_and_the_lea
         json!(runtime.to_string_lossy())
     );
 }
+
+/// No existing test proves this: `HostExecution::resolve_command` applies `runner.confinement.regenerateChain`
+/// only when marked as a write seat (`for_write_seat(true)`), leaving read-only seats (both the default and
+/// `for_write_seat(false)`) without any regenerate allow entry.
+#[test]
+fn resolve_command_applies_regenerate_chain_only_for_write_seats() {
+    use fgos_execution_engine::assignment_runner::seat::{CommandAsk, SeatPorts};
+    use fgos_run_supervisor::controller::launch::AttemptHost;
+
+    let scratch = Scratch::new("regen-seat");
+    let (main, tree) = repo(&scratch);
+    std::fs::create_dir_all(main.join(".fgos")).unwrap();
+    std::fs::write(
+        main.join(".fgos/config.yaml"),
+        "# @fgos:v1\nrunner:\n  confinement:\n    regenerateChain: true\nland:\n  regenerate:\n    run: \"cargo fmt --all && npm run build:skills\"\n    files: [\"AGENTS.md\"]\n",
+    )
+    .unwrap();
+    let cfg = json!({
+        "executors": {
+            "claude": {
+                "kind": "agent",
+                "providerModel": "claude",
+                "invocations": [{
+                    "id": "claude-cli-bwrap",
+                    "via": "cli",
+                    "adapter": "cli-spawn",
+                    "command": "claude",
+                    "args": ["-p", "{prompt}", "--model", "{model}", "--allowedTools", "Bash(cargo:*)"],
+                }]
+            }
+        }
+    });
+    let host = AttemptHost {
+        host_bin: "/nonexistent/fgos".into(),
+        payload_root: env!("CARGO_MANIFEST_DIR").replace("/apps/fgos", ""),
+    };
+    let ask = CommandAsk {
+        cfg: &cfg,
+        prompt: "hi",
+        model: "claude-sonnet",
+        requested_model: None,
+        reasoning_effort: None,
+        tier: None,
+        executor_id: "claude",
+        attest_root: &tree,
+        invocation_id: None,
+    };
+
+    for ro_ports in [
+        execution::HostExecution::new(host.clone(), &json!({})).unwrap(),
+        execution::HostExecution::new(host.clone(), &json!({}))
+            .unwrap()
+            .for_write_seat(false),
+    ] {
+        let ro = ro_ports.resolve_command(&ask).unwrap();
+        assert_eq!(
+            ro["args"],
+            json!([
+                "-p",
+                "hi",
+                "--model",
+                "claude-sonnet",
+                "--allowedTools",
+                "Bash(cargo:*)"
+            ])
+        );
+        assert_eq!(
+            ro["argsTemplate"],
+            json!([
+                "-p",
+                "{prompt}",
+                "--model",
+                "{model}",
+                "--allowedTools",
+                "Bash(cargo:*)"
+            ])
+        );
+    }
+
+    let rw = execution::HostExecution::new(host, &json!({}))
+        .unwrap()
+        .for_write_seat(true)
+        .resolve_command(&ask)
+        .unwrap();
+    assert_eq!(
+        rw["args"],
+        json!([
+            "-p",
+            "hi",
+            "--model",
+            "claude-sonnet",
+            "--allowedTools",
+            "Bash(cargo:*),Bash(cargo fmt --all),Bash(npm run build:skills)"
+        ])
+    );
+    assert_eq!(
+        rw["argsTemplate"],
+        json!([
+            "-p",
+            "{prompt}",
+            "--model",
+            "{model}",
+            "--allowedTools",
+            "Bash(cargo:*),Bash(cargo fmt --all),Bash(npm run build:skills)"
+        ])
+    );
+}

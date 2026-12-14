@@ -1200,13 +1200,15 @@ fn a_write_seat_gets_the_host_binary_bind_and_host_bin_when_the_setting_is_on_an
     assert!(off.iter().all(|r| r.resource != "seat-cargo-target"));
 }
 
-/// No existing test proves this: `runner.confinement.regenerateChain` gates both the exact `--allowedTools` entry
-/// for `land.regenerate.run` (adding nothing else) and the host-binary bind when `seatTarget` is off.
+/// No existing test proves this: `runner.confinement.regenerateChain` gates both the per-segment `--allowedTools`
+/// entries for `land.regenerate.run` (only on write seats, adding nothing else) and the host-binary bind when
+/// `seatTarget` is off.
 #[test]
 fn regenerate_chain_allows_only_the_configured_command_when_on_and_leaves_args_unchanged_when_off()
 {
     use fgos_execution_engine::confinement::policy::{
-        allow_regenerate_chain_in_args, regenerate_chain_command,
+        allow_regenerate_chain_in_args, apply_regenerate_chain_to_resolved_command,
+        regenerate_chain_command,
     };
 
     let template = mailbox_lock_template();
@@ -1245,7 +1247,7 @@ fn regenerate_chain_allows_only_the_configured_command_when_on_and_leaves_args_u
     // Standard default (false) and explicit false: nothing added to args or resources when seatTarget is false.
     fs::write(
         format!("{}/main/.fgos/config.yaml", fixture.root),
-        "runner:\n  confinement:\n    seatTarget: false\n    regenerateChain: false\nland:\n  regenerate:\n    run: \"cargo fmt --all && fgos authority render\"\n    files: [\"AGENTS.md\"]\n",
+        "runner:\n  confinement:\n    seatTarget: false\n    regenerateChain: false\nland:\n  regenerate:\n    run: \"cargo fmt --all && npm run build:skills && fgos authority render\"\n    files: [\"AGENTS.md\"]\n",
     )
     .unwrap();
     let off_cmd = regenerate_chain_command(&fgos);
@@ -1256,28 +1258,55 @@ fn regenerate_chain_allows_only_the_configured_command_when_on_and_leaves_args_u
     );
     assert!(host_binds(&resolve_write_seat()).is_empty());
 
-    // Enabled: exact `land.regenerate.run` string is allowed and nothing else; host binary is still bound.
+    // Enabled: emits one `Bash(<segment>)` allow entry per `&&` segment (Claude Code checks each segment
+    // separately) and nothing else; host binary is still bound.
     fs::write(
         format!("{}/main/.fgos/config.yaml", fixture.root),
-        "runner:\n  confinement:\n    seatTarget: false\n    regenerateChain: true\nland:\n  regenerate:\n    run: \"cargo fmt --all && fgos authority render\"\n    files: [\"AGENTS.md\"]\n",
+        "runner:\n  confinement:\n    seatTarget: false\n    regenerateChain: true\nland:\n  regenerate:\n    run: \"cargo fmt --all && npm run build:skills && fgos authority render\"\n    files: [\"AGENTS.md\"]\n",
     )
     .unwrap();
     let on_cmd = regenerate_chain_command(&fgos);
     assert_eq!(
         on_cmd.as_deref(),
-        Some("cargo fmt --all && fgos authority render")
+        Some("cargo fmt --all && npm run build:skills && fgos authority render")
     );
     let updated = allow_regenerate_chain_in_args(&base_args, on_cmd.as_deref());
+    let expected_args = vec![
+        "-p",
+        "{prompt}",
+        "--permission-mode",
+        "acceptEdits",
+        "--allowedTools",
+        "Bash(cargo:*),Bash(node:*),Bash(npm test:*),Bash(cargo fmt --all),Bash(npm run build:skills),Bash(fgos authority render)",
+    ];
+    assert_eq!(updated, expected_args);
     assert_eq!(
-        updated,
+        allow_regenerate_chain_in_args(&base_args, Some("echo \"a && b\" && fgos authority render")),
         vec![
             "-p",
             "{prompt}",
             "--permission-mode",
             "acceptEdits",
             "--allowedTools",
-            "Bash(cargo:*),Bash(node:*),Bash(npm test:*),Bash(cargo fmt --all && fgos authority render)",
+            "Bash(cargo:*),Bash(node:*),Bash(npm test:*),Bash(echo \"a && b\"),Bash(fgos authority render)",
         ]
     );
     assert_eq!(host_binds(&resolve_write_seat()).len(), 1);
+
+    // `apply_regenerate_chain_to_resolved_command` only applies to write seats, never read-only seats.
+    let mut read_only = json!({
+        "args": base_args,
+        "argsTemplate": base_args,
+    });
+    apply_regenerate_chain_to_resolved_command(&mut read_only, Some(Path::new(&fgos)), false);
+    assert_eq!(read_only["args"], json!(base_args));
+    assert_eq!(read_only["argsTemplate"], json!(base_args));
+
+    let mut write_seat = json!({
+        "args": base_args,
+        "argsTemplate": base_args,
+    });
+    apply_regenerate_chain_to_resolved_command(&mut write_seat, Some(Path::new(&fgos)), true);
+    assert_eq!(write_seat["args"], json!(expected_args));
+    assert_eq!(write_seat["argsTemplate"], json!(expected_args));
 }

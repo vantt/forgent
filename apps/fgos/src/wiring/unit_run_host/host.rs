@@ -526,7 +526,8 @@ impl<A: CaseAdmission + Sync> UnitRunHost for HostUnitRun<A> {
             target.extend(stated.clone());
         }
         let ports = HostExecution::new(self.attempt_host.clone(), &stage_session)
-            .map_err(|e| RunUnitError::other("git-error", e))?;
+            .map_err(|e| RunUnitError::other("git-error", e))?
+            .for_write_seat(!seat.read_only);
         let mut on_chunk = |_: &str, _: &str| {};
         execute_assignment(&assignment, &options, &ports, &mut on_chunk)
             .map(|interpreted| interpreted.record)

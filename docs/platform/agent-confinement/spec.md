@@ -845,9 +845,11 @@ nới thêm lệnh nào khác:
 
 - Command của `land.regenerate.run` đọc từ snapshot cấu hình hiệu lực (`project_snapshot`), không bao giờ chép
   cứng chuỗi lệnh trong mã nguồn.
-- `allow_regenerate_chain_in_args` (`packages/execution/engine/src/confinement/policy/regenerate.rs`) thêm đúng
-  một mục `Bash(<land.regenerate.run>)` vào `--allowedTools` của CLI invocation (không thêm `Bash(npm:*)` hay
-  wildcard rộng hơn).
+- `apply_regenerate_chain_to_resolved_command` và `allow_regenerate_chain_in_args`
+  (`packages/execution/engine/src/confinement/policy/regenerate.rs`) chỉ áp dụng cho write seat (`!seat.read_only`,
+  không áp dụng cho read-only seat), tách từng đoạn `&&` của `land.regenerate.run` và thêm một mục
+  `Bash(<đoạn>)` cho mỗi đoạn vào `--allowedTools` của CLI invocation (không thêm `Bash(npm:*)` hay wildcard rộng
+  hơn).
 - Nếu `seatTarget` tắt, resolver vẫn bind `seat-host-binary` (`FGOS_HOST_BIN`) chỉ đọc cho seat ghi để `fgos`
   trong chuỗi chạy được. Khi `regenerateChain` là `false`, hành vi giữ nguyên như trước.
 
