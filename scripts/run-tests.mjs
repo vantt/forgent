@@ -30,6 +30,7 @@ import { spec as specReporter, tap as tapReporter } from 'node:test/reporters';
 import { refusalAdvice } from './lib/test-file-watchdog.mjs';
 import { parseShard, partitionFiles, repoRelative, shardLoads } from './lib/test-shards.mjs';
 import { readMachineConfig } from '../src/config/facade.mjs';
+import { uniqueTmpTag } from '../src/util/unique-tmp-tag.mjs';
 import { loadNativeAddon, nativeDoor } from '../src/native/door.mjs';
 import { judge, scan, selfRecord } from '../src/native/process-identity.mjs';
 import { processesInside, stopProcessesInside } from '../src/native/stop-processes-inside.mjs';
@@ -330,7 +331,7 @@ export function sizeConcurrency({ record, percent, memory, cores }) {
 export function recordRunMemory(file, { peakBytes, concurrency, files }, now = new Date()) {
   if (!(peakBytes > 0) || !(concurrency >= 1) || files <= concurrency) return false;
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  const temp = `${file}.${process.pid}.tmp`;
+  const temp = `${file}.${uniqueTmpTag()}.tmp`;
   fs.writeFileSync(temp, `${JSON.stringify({ peakBytes, concurrency, files, at: now.toISOString() })}\n`);
   fs.renameSync(temp, file);
   return true;
