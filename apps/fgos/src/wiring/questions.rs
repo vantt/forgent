@@ -469,10 +469,9 @@ fn question_line(question: &Question, now: i64) -> String {
                 .map(|d| one_line(&d.default))
                 .or_else(|| asked.parts.default.as_deref().map(one_line))
                 .unwrap_or_default();
-            let ack = question
-                .acked
-                .as_ref()
-                .map_or(String::new(), |acked| format!("; acked by {}", one_line(&acked.by)));
+            let ack = question.acked.as_ref().map_or(String::new(), |acked| {
+                format!("; acked by {}", one_line(&acked.by))
+            });
             line.push_str(&format!(
                 "  (defaulted: {taken}{ack}; answer still accepted)  answer: {}",
                 answer_command(question)

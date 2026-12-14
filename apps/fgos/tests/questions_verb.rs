@@ -544,7 +544,10 @@ fn list_and_show_print_a_defaulted_question_with_state_defaulted_the_default_tak
         "fold into one after two days",
         "answer still accepted",
     ] {
-        assert!(show_output.contains(expected), "{expected} in {show_output}");
+        assert!(
+            show_output.contains(expected),
+            "{expected} in {show_output}"
+        );
     }
 
     let show_json = scene.run(&["questions", "show", &id, "--json"], b"");
@@ -591,7 +594,10 @@ fn list_and_show_print_a_defaulted_question_with_state_defaulted_the_default_tak
     assert_eq!(row["acked"]["id"], id);
 
     let shown_after = scene.run(&["questions", "show", &id], b"");
-    assert!(shown_after.status.success(), "show after ack: {shown_after:?}");
+    assert!(
+        shown_after.status.success(),
+        "show after ack: {shown_after:?}"
+    );
     let show_after_text = text(&shown_after);
     for expected in [
         "state: defaulted",

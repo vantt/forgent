@@ -1116,7 +1116,11 @@ fn a_head_can_ack_a_defaulted_question_through_its_socket() {
     assert_eq!(scene.show(&id)["state"], json!("defaulted"));
 
     let (exit, acked) = scene.request(&shaper, "questions ack", json!({ "id": id }));
-    assert_eq!((exit, acked["result"].as_str()), (0, Some("done")), "{acked}");
+    assert_eq!(
+        (exit, acked["result"].as_str()),
+        (0, Some("done")),
+        "{acked}"
+    );
     let shown = scene.show(&id);
     assert_eq!(shown["state"], json!("defaulted"));
     assert_eq!(shown["acked"]["id"], json!(id));

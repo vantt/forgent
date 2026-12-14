@@ -5358,7 +5358,12 @@ fn run_fast_lane(root: &Path, row_id: &str) -> Result<Value, CategorisedRefusal>
         message: format!("plan(fast-lane): {row_id} as {}", rendered.dir),
         ..LandCommand::default()
     };
-    let landed = match run_land(root, &command, fgos_holder_lock::BUSY_CEILING_MS) {
+    let landed = match run_land(
+        root,
+        &command,
+        fgos_holder_lock::BUSY_CEILING_MS,
+        &mut Vec::new(),
+    ) {
         Ok(landed) => landed,
         Err(refusal) => {
             for path in &paths {

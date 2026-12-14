@@ -305,11 +305,7 @@ fn a_defaulted_unacked_question_gives_one_prompt_line_and_blocks_one_stop_until_
     assert!(reason.contains("fgos questions ack q-da"));
 
     // Once the notice is in the transcript, Stop passes; once acked, prompt and Stop are silent.
-    fs::write(
-        &transcript,
-        "{\"context\":\"fgos questions ack q-da\"}\n",
-    )
-    .unwrap();
+    fs::write(&transcript, "{\"context\":\"fgos questions ack q-da\"}\n").unwrap();
     assert!(out(&scene.run(SESSION_A, "stop", &payload)).is_empty());
 
     scene.write_view(vec![json!({

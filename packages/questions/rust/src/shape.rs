@@ -282,7 +282,11 @@ pub fn check(facts: &dyn Facts, input: &Value) -> Result<AskInput, Refusal> {
     };
     let deadline_raw = text_of(input, "deadline", "")?;
     let boundary_raw = text_of(input, "boundary", "")?;
-    let exempt = is_exempt(stage.unwrap_or_default(), reference.unwrap_or_default(), migrated);
+    let exempt = is_exempt(
+        stage.unwrap_or_default(),
+        reference.unwrap_or_default(),
+        migrated,
+    );
     let options_value = parts_value.get("options");
     let recommendation = text_of(parts_value, "recommendation", "parts.")?;
     let default = text_of(parts_value, "default", "parts.")?;
@@ -385,11 +389,11 @@ pub fn check(facts: &dyn Facts, input: &Value) -> Result<AskInput, Refusal> {
             ));
         }
         Some(text) => {
-            let instant = parse_utc_instant_millis(text).ok_or_else(|| {
-                Refusal::unclear("deadline", "must be an RFC 3339 UTC instant")
+            let instant = parse_utc_instant_millis(text)
+                .ok_or_else(|| Refusal::unclear("deadline", "must be an RFC 3339 UTC instant"))?;
+            let now = parse_rfc3339_millis(&facts.now()).ok_or_else(|| {
+                Refusal::unclear("deadline", "cannot compare against current time")
             })?;
-            let now = parse_rfc3339_millis(&facts.now())
-                .ok_or_else(|| Refusal::unclear("deadline", "cannot compare against current time"))?;
             if instant <= now {
                 return Err(Refusal::unclear("deadline", "must be later than now"));
             }
