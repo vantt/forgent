@@ -194,10 +194,11 @@ driver / caller     -> applies authorized lifecycle action, if any
 ### V-006: Planning Is Pluggable And Composable
 
 Planning intelligence may come from a caller, declared Workflow or domain
-doctrine without forking governed execution. The current coding harness enriches
-and validates supporting inline contracts through its pure seam; it is not proof
-that research/marketing harnesses or a universal plugin SDK already exist.
-Evidence: `domains/coding/harness/enrich-and-validate-contract.mjs:102-147`.
+doctrine without forking governed execution. A domain harness may enrich and
+validate supporting inline contracts through the pure seam of ADR-007; no domain
+ships one today (the coding harness was retired on 2026-12-14 after its only
+caller was deleted), and no research/marketing harness or universal plugin SDK
+exists.
 
 ### V-007: Dispatch Is A Primary Foundation Capability
 

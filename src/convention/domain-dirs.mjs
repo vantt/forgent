@@ -8,6 +8,10 @@ import { fileURLToPath } from 'node:url';
  * else (owner decision 79 Q4); a project's own `domains/` directory is never doctrine. */
 export const PAYLOAD_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
+/** The domain every item without an explicit `domain` field belongs to: the one place the Node payload names it
+ * (the Rust side's one place is `fgos_work_item::render::DEFAULT_DOMAIN`). */
+export const DEFAULT_DOMAIN = 'coding';
+
 /** The contract a `compiled.json` carries; the reader refuses another major version by name. */
 export const DOMAIN_COMPILED_CONTRACT = Object.freeze({ id: 'domain-compiled', version: 1 });
 
