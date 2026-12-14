@@ -17,6 +17,7 @@
 /// One ceiling for a head's lock wait, including detached ticket retries (15 minutes).
 pub const BUSY_CEILING_MS: u64 = 15 * 60 * 1000;
 
+pub mod beacon;
 pub mod borrow_vectors;
 #[cfg(windows)]
 mod borrow_windows;

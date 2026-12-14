@@ -1,16 +1,19 @@
 {
   "contract": { "id": "internal-route-lock-fd", "version": 1 },
   "command": "fgos internal lock-fd",
-  "description": "Cold-path helper for the git hook, which runs from a checkout and cannot reach the in-process door. Every other lock operation (acquire, try, wait, probe, guarantee, drain, clear-domain, predecessor state, holders) runs in the caller's process through the `holderLock` namespace of the combined addon. The helper judges whether a descriptor a process inherited is the very description that holds a lock (`--borrowed-check`), and answers one non-blocking shared try on a description the caller hands over (`--shared-try`).",
+  "description": "Cold-path helper for the git hook, which runs from a checkout and cannot reach the in-process door. Every other lock operation (acquire, try, wait, probe, guarantee, drain, clear-domain, predecessor state, holders) runs in the caller's process through the `holderLock` namespace of the combined addon. The helper judges whether a descriptor a process inherited is the very description that holds a lock (`--borrowed-check`), answers one non-blocking shared try on a description the caller hands over (`--shared-try`), and judges, writes and clears the main checkout's commit-activity beacon (`--beacon-judge-write`, `--beacon-clear-own`; record main-checkout-activity.v1.json, reader and writer `packages/holder-lock/rust/src/beacon.rs`).",
   "argv": {
     "required": ["--protocol 2"],
     "mode": {
       "exactlyOne": [
         { "flag": "--borrowed-check <path>", "meaning": "borrower test for hooks: fd 3 must have the same dev:ino as <path> and a non-blocking LOCK_EX on it must succeed (a description that already holds the lock succeeds; a sibling that opened the file itself fails). On Windows it takes no slot and uses FGOS_LOCK_JOB (holder-lock.port.v1.json borrowerCheck)" },
         { "flag": "--shared-try", "meaning": "one non-blocking LOCK_SH attempt on fd 3; result free or held; the caller closes fd 3 afterwards. It never waits and never obstructs a holder. Windows answers unavailable (unsupported-platform): use --shared-try-path." },
-        { "flag": "--shared-try-path <lockFile>", "meaning": "the same single non-blocking shared try on a fresh description the route opens itself, on every platform; it is how Windows probes. The existing file is opened read-only (never created, truncated or cleaned) and no predecessor admission runs. The lock is released and the handle closed before the answer is written. Answers free, held or unavailable like --shared-try; an unopenable file is an error." }
+        { "flag": "--shared-try-path <lockFile>", "meaning": "the same single non-blocking shared try on a fresh description the route opens itself, on every platform; it is how Windows probes. The existing file is opened read-only (never created, truncated or cleaned) and no predecessor admission runs. The lock is released and the handle closed before the answer is written. Answers free, held or unavailable like --shared-try; an unopenable file is an error." },
+        { "flag": "--beacon-judge-write <fgosDir> --writer <id> --window-ms <ms> [--writer-source <text>]", "meaning": "the pre-commit hook's beacon step: allow (none, corrupt, same-writer, expired) and then write this writer's beacon atomically, or refuse (other-writer-active: a different writer's beacon younger than its own windowMs). A corrupt or unreadable beacon fails open and is overwritten; a failed write still allows; both are listed in warnings. An id of all digits is the positive integer Identity prints. auditPid is the caller's pid. Takes no fd." },
+        { "flag": "--beacon-clear-own <fgosDir> --writer <id>", "meaning": "removes the beacon only when this writer wrote it, re-read right before the unlink: cleared, no-beacon, not-owner or corrupt (a corrupt beacon is left for the hook to overwrite). Takes no fd." }
       ]
     },
+    "beaconFlags": "--writer, --writer-source and --window-ms belong to the beacon modes; given to another mode, or a missing --writer or --window-ms, they are a usage error (exit 2), so a caller without an identity refuses its commit",
     "unknownFlag": "usage error, exit 2"
   },
   "fds": {
@@ -26,14 +29,17 @@
       "borrower": { "result": "borrower" },
       "not-borrower": { "result": "not-borrower", "reason": { "enum": ["fd-missing", "inode-mismatch", "lock-not-held-by-description", "not-a-lock-file", "job-missing", "record-mismatch", "not-in-job", "holder-not-ancestor", "lock-not-held"] } },
       "unavailable": { "result": "unavailable", "reason": { "enum": ["unsupported-platform", "unsupported-filesystem", "io-error"] }, "detail": "string" },
+      "allow": { "result": "allow", "reason": { "enum": ["none", "corrupt", "same-writer", "expired"] }, "ageMs": "integer, when expired", "warnings": "string[]" },
+      "refuse": { "result": "refuse", "reason": "other-writer-active", "ageMs": "integer", "remainingMs": "integer", "warnings": "string[]" },
+      "cleared": { "result": { "enum": ["cleared", "no-beacon", "not-owner", "corrupt"] } },
       "error": { "result": "error", "code": { "enum": ["host-version-mismatch", "usage", "io", "internal"] }, "message": "string" }
     }
   },
   "exitCodes": {
-    "0": "free | borrower",
+    "0": "free | borrower | allow | cleared, no-beacon, not-owner, corrupt",
     "2": "usage error (result error, code usage)",
     "3": "protocol mismatch (result error, code host-version-mismatch; --protocol absent or != 2)",
-    "10": "held | not-borrower",
+    "10": "held | not-borrower | refuse",
     "12": "unavailable",
     "70": "internal or io error (result error)"
   },

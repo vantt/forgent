@@ -7,9 +7,9 @@ allowed:
   - path: src/runner/main-checkout-activity.mjs
     count: 1
     reason: the pre-commit hook's writer and the commit gate's reader
-  - path: packages/holder-lock/rust/src/status.rs
+  - path: packages/holder-lock/rust/src/beacon.rs
     count: 1
-    reason: the reader of the lock report
+    reason: the Rust reader, judge and writer (`beacon_path`); the lock report reads through it, and `fgos internal lock-fd --beacon-judge-write|--beacon-clear-own` serves it to the hook from 5o
   - path: src/cli/command-registry.mjs
     count: 1
     reason: description text

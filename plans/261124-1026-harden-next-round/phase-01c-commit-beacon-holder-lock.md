@@ -35,6 +35,28 @@ Pass when every command below succeeds. `run-one <test files>` = `node -e "impor
 - `cargo test -p fgos-holder-lock beacon`
 - `cargo test -p fgos --test internal_lock_routes`
 
+## Outcome (2026-12-14)
+
+- `packages/holder-lock/rust/src/beacon.rs`: `parse_beacon`, `read_beacon`, `judge_beacon`, `write_beacon`,
+  `clear_beacon_if_own`, `judge_and_write` (the hook's step: judge, then write only when allowed) and `beacon_path`.
+  `status.rs` reads the beacon through it. The write goes through `fgos_durable_file::replace_durably` (the one
+  atomic-replace door) instead of a hand-rolled temp-and-rename.
+- Route: `fgos internal lock-fd --protocol 2 --beacon-judge-write <fgosDir> --writer <id> --window-ms <ms>
+  [--writer-source <text>]` (allow exit 0, refuse exit 10, warnings listed) and `--beacon-clear-own <fgosDir>
+  --writer <id>` (cleared, no-beacon, not-owner, corrupt). A missing writer or window is a usage error (exit 2), so a
+  hook without an identity refuses. No caller changed.
+- Owning proof: `packages/holder-lock/rust/tests/beacon.rs` (contract vectors, moved from a `status.rs` unit test;
+  the judge table; write and refused write; corrupt fails open; unreadable and failed write warn and allow; clear
+  only by its writer). Wiring proof: `the_beacon_modes_judge_write_and_clear_the_commit_activity_beacon` in
+  `apps/fgos/tests/internal_lock_routes.rs`.
+- Verify: `cargo test -p fgos-holder-lock beacon` and `cargo test -p fgos --test internal_lock_routes` pass.
+
+Deviations:
+- Outside the footprint: `lib.rs` (module), `Cargo.toml`/`Cargo.lock` (durable-file dependency), the beacon door row
+  (the reader moved from `status.rs` to `beacon.rs`; tests name the path through `beacon_path`), the beacon contract's
+  reader list, holder-lock spec §14's beacon paragraph, and the route wiring test.
+- Warnings: an unreadable beacon gives one warning (it is overwritten), not a read warning and a corrupt warning.
+
 ## Rollback
 
 Revert the phase commits on the branch. No state outside the tree changes format. The beacon file stays v1.
