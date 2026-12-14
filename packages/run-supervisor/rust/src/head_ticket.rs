@@ -844,12 +844,25 @@ mod tests {
             (Some("done"), Some(true))
         );
         let long = "x\n".repeat(40) + &"y".repeat(3000);
-        let failed = settle(&land, &json!({}), Some(3), "", &long, None, None, "now");
+        let long_message = json!({"message": "m".repeat(5000)}).to_string();
+        let failed = settle(
+            &land,
+            &json!({}),
+            Some(3),
+            &long_message,
+            &long,
+            None,
+            None,
+            "now",
+        );
         assert_eq!(failed["code"], "exit-3");
         assert!(
             failed["stderrTail"].as_str().unwrap().chars().count() <= FAILURE_MESSAGE_MAX_CHARS
         );
-        assert!(failed["message"].as_str().unwrap().chars().count() <= FAILURE_MESSAGE_MAX_CHARS);
+        assert_eq!(
+            failed["message"].as_str().unwrap().chars().count(),
+            FAILURE_MESSAGE_MAX_CHARS
+        );
     }
 
     #[test]

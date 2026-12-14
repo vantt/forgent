@@ -1,6 +1,6 @@
 //! The one writer door for a running head-request ticket's sidecar progress file.
 //!
-//! A ticket runner (`runTicket`) sets [`HEAD_TICKET_PROGRESS_ENV`] to `<ticket dir>/<id>.progress`.
+//! A ticket runner (`fgos internal head-ticket`) sets [`HEAD_TICKET_PROGRESS_ENV`] to `<ticket dir>/<id>.progress`.
 //! Host verbs running under that ticket merge their progress fields through [`record`], replacing
 //! the sidecar atomically via `fgos_durable_file::replace_durably` without ever failing the caller.
 

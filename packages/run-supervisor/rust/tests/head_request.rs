@@ -5477,14 +5477,9 @@ fn head_write_without_a_base_is_refused_when_the_catch_up_changed_the_file_since
 #[test]
 fn a_busy_write_answers_a_ticket_and_retries_after_release_without_overwriting_a_changed_base() {
     for stale in [false, true] {
-        let module = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../../src/session-host/head-request.mjs")
-            .canonicalize()
-            .unwrap();
-        let script = format!(
-            "node --input-type=module -e 'import {{requestResult}} from \"{}\"; const data = await requestResult({{projectRoot:process.env.OUT,role:\"head:secretary-miu\",id:\"w1\"}}); console.log(JSON.stringify({{result:\"done\",data}}));' 2> \"$OUT/node-error\"", 
-            module.display()
-        );
+        // The host's `request result` route (`internal head-relay`), stubbed: it answers the ticket as it stands. How
+        // a ticket is read is owned by head_ticket's own tests; this proof is about the write ticket's settling.
+        let script = r#"printf '{"result":"done","data":%s}\n' "$(cat "$OUT/.fgos/runtime/head-tickets/secretary-miu/w1.json")""#.to_string();
         let served = serve_config(
             if stale {
                 "busy-write-stale"
