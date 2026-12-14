@@ -12,6 +12,9 @@
 //!   whose `when` matches the path; a land refusal comes back by its own name.
 //!
 //! The composition root hands it to the supervisor route as a parameter (`fgos_run_supervisor::route::main`).
+// LandRefusal is the public by-value error every land caller and test matches on, and refusals are rare, so boxing it
+// buys nothing (the same allowance as `fgos_supervision::land`).
+#![allow(clippy::result_large_err)]
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -1489,7 +1492,7 @@ fn checkpoint_load_with_edit(
         if *scope == Scope::Item {
             let status_import = classified
                 .iter()
-                .find(|c| imported(&c) && c.change.field == "status")
+                .find(|c| imported(c) && c.change.field == "status")
                 .and_then(|c| {
                     c.change
                         .now
@@ -1500,7 +1503,7 @@ fn checkpoint_load_with_edit(
             let status_c_import = if status_import.is_some() {
                 classified
                     .iter()
-                    .find(|c| imported(&c) && c.change.field == "statusC")
+                    .find(|c| imported(c) && c.change.field == "statusC")
                     .and_then(|c| {
                         c.change
                             .now

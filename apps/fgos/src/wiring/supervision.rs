@@ -4539,6 +4539,8 @@ fn run_land(
     pending_warnings.extend(super::outside_text::check_lines(root));
     // The backlog port is composed once for every land (`fgos land --paths`, a branch land, a head's publish): the
     // index generator and the portfolio checkpoint.
+    // LandRefusal is large by design (see `fgos_supervision::land`).
+    #[allow(clippy::result_large_err)]
     let landed = super::session_write_publish::with_backlog_port(&main, &writer, &index, |port| {
         let ports = LandPorts {
             git: &driver,

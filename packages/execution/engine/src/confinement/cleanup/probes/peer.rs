@@ -88,7 +88,9 @@ pub fn peer_run_hidden(
     let prepared = match driver.prepare(
         &json!({ "resources": resources }),
         &request,
-        &json!({ "id": "bwrap", "config": { "executable": bwrap } }),
+        // The launch's private /tmp goes under the probe's own temp root, so the probe leaves nothing in the
+        // machine's confinement root for the orphan and login-copy rows to find.
+        &json!({ "id": "bwrap", "config": { "executable": bwrap, "tempRoot": text(&temp_root) } }),
     ) {
         Ok(prepared) => prepared,
         Err(err) => return fail(format!("blind read probe failed: {err}")),

@@ -89,7 +89,11 @@ fn door_with(op: &str, extra: &[&str], env: &[(&str, &Path)], request: &Value) -
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-    writeln!(child.stdin.take().unwrap(), "{request}").unwrap();
+    // A door that answers before reading its request (a refusal) may exit before the write lands; its answer
+    // line, read below, is what the case asserts, so only a closed pipe is let through here.
+    if let Err(error) = writeln!(child.stdin.take().unwrap(), "{request}") {
+        assert_eq!(error.kind(), std::io::ErrorKind::BrokenPipe, "{error}");
+    }
     let out = child.wait_with_output().unwrap();
     let stdout = String::from_utf8(out.stdout).unwrap();
     let line = stdout
