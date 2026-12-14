@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "b6a73fb857df24cb328d4a9d86905e242f286613d66de35be89789b8e29053f7",
+  "payloadDigest": "1b87c20019d3f9d9e6dd77bdae6c7f2cba36d8f214cdbdebfb3b13a1479edbbd",
   "files": {
     ".githooks/pre-commit": "be61bc40ee70777bce0137d1d9e9ee922226e652d3352930463329b37b6c45ed",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -1499,7 +1499,7 @@
     "scripts/lib/dev-host-manifest.mjs": "e2fc1d35b55835344054dd9cc4b31ee0db9585027478c8616813ccbf351d2c07",
     "scripts/lib/doc-links.mjs": "a4f2720a80234e2f3d5000877efdf2be95dd7c5ca11eda519f025d65df711cd1",
     "scripts/lib/fgos-write-witness.mjs": "550fae7fb5d60089475b390d79d69742307f98103c5ac8eeca43a0a024bc7137",
-    "scripts/lib/full-suite-queue.mjs": "da176b9ad8a796ec13ede755dd2c2b12e6e29d5b5b12874ca8e6ae06803e3aba",
+    "scripts/lib/full-suite-queue.mjs": "488ffcd32f7465d4f12530b1cedf79227d60f11fef2b6a77490557c57a0788cc",
     "scripts/lib/git-addon-stage.mjs": "88cda6b157d5c48bd87a92b3c712975744f3bbd700d961dd3c33de7c95dd1a31",
     "scripts/lib/git-dir-layout.mjs": "20ca3557d024f47fcf2eec4ce0c7aadc684fa5e234cbcb232265d1352bdd4849",
     "scripts/lib/git-ports.mjs": "92437a918786d9d5bc902c557ae2993e36167ab2e866afca0395d107e247a0b2",
@@ -1546,9 +1546,9 @@
     "scripts/render-doctor-howto-tables.mjs": "242fc6e77cf5824e4d52cb003b19f67f35fb1cdc4f0f6d63cfb58090cf9a0456",
     "scripts/run-rust-dev-host.mjs": "ccbf6920c8b8d491147ada3c2afa50ed0aa4fc2ab7ec3b176396ee8e7c7e6cc2",
     "scripts/run-test-canary.mjs": "ef25e2f8237ffefddbf707c68289c0fe00ee95bd10da6a51a80fd965b30c42ba",
-    "scripts/run-tests.mjs": "e078e406aa93db41c43328ee87bff80bf8bc8da2786edb4e9372906b8a465859",
+    "scripts/run-tests.mjs": "e04aeeef5e6dfb9d3ca35e60c5e4aa58cff8dea049a305c5f0618895d37484bd",
     "scripts/stress-test-files.mjs": "1c9298587bae21b5971c2e1eba5effd3c2a0c85ba94372936fa5e0c1d70d4f4e",
-    "scripts/test-affected.mjs": "d8645287681c004aa31ec45428a8411c5e52ab38e96520f00a17141291563159",
+    "scripts/test-affected.mjs": "27fed17593b7b83e0dd189342f70178b13f1c7dd3b445a734479e2920a0c9c4a",
     "scripts/test-proof-inventory.mjs": "44a86070b999abb32fb68690a47ecf06b6575e99ab8580376e6a9ed67c29d13f",
     "scripts/test-timing.mjs": "9b9dd13f78f4aaeaf60d43909e3224c465a4e34270032bf9845c23529bc243c1",
     "scripts/verify-fanout-overlap.mjs": "b74a0ac9f350c5d62a47f3e3bf0896e9d142e5cbba15284527383d1b529ea435",

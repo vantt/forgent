@@ -22,7 +22,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { isMainModule } from './lib/is-main-module.mjs';
 import { ensureOrtStatic } from './ort-static.mjs';
 import { CPU_LOG_ENV, readTestFileCpu, waitedCpuSeconds } from './lib/test-file-cpu.mjs';
-import { acquireFullSuiteQueue, QUEUE_HELD_ENV, QUEUE_SWITCH_ENV } from './lib/full-suite-queue.mjs';
+import { acquireFullSuiteQueue, isHeavyRun, QUEUE_HELD_ENV, QUEUE_SWITCH_ENV } from './lib/full-suite-queue.mjs';
 import { configEntries, repositoryDirs, worktreeRegistrationsUnder } from './lib/git-dir-layout.mjs';
 import { pruneGoneCheckouts } from './lib/git-ports.mjs';
 import { lexSource } from './lib/js-source-lexer.mjs';
@@ -1081,24 +1081,32 @@ export function runTests({
 }
 
 /**
- * The CLI door's queue. The full-suite queue is a kernel lock taken through the
- * in-process door of the native addon, and this process runs from a checkout,
- * whose door loads only through the one staged manifest: so the checkout's addon
- * and host are staged (one cargo build per run, here, never per selected file)
- * and exported on this process's env before the lock is asked for. Staging
- * outside the queue is safe: it builds into this run's own CARGO_TARGET_DIR (cargo
- * serializes a shared one) and publishes into this checkout's own staging directory
- * by atomic rename, so a run queued in another worktree never executes bytes
- * replaced under it. What stays inside the queue is the heavy work: the release
- * artifacts and the suite itself.
+ * Takes the machine-wide full-suite queue after staging the checkout's lock driver, and returns its release. That
+ * order is what every queuing door needs: the queue is a kernel lock taken through the in-process door of the native
+ * addon, and this process runs from a checkout, whose door loads only through the one staged manifest -- so the
+ * checkout's addon and host are staged (one cargo build per run, here, never per selected file) and exported on this
+ * process's env before the lock is asked for. Staging outside the queue is safe: it builds into this run's own
+ * CARGO_TARGET_DIR (cargo serializes a shared one) and publishes into this checkout's own staging directory by atomic
+ * rename, so a run queued in another worktree never executes bytes replaced under it. What stays inside the queue is
+ * the heavy work.
+ */
+function stagedQueue(options, { stage, queue }) {
+  stage(options.env);
+  return queue(options);
+}
+
+/** Stages this checkout's addon and host into `env`, the one thing the queue needs before it can be asked for. */
+export const stageLockDriver = (env = process.env) => ensureGitAddon(env, REPO_ROOT);
+
+/**
+ * The full run's gate: the release artifacts and the suite itself are the heavy work and both stay inside the queue.
  */
 export function queueAfterStaging(options, {
-  stage = () => ensureGitAddon(process.env, REPO_ROOT),
+  stage = stageLockDriver,
   queue = acquireFullSuiteQueue,
   artifacts = () => ensureReleaseArtifacts(process.env, REPO_ROOT),
 } = {}) {
-  stage();
-  const release = queue(options);
+  const release = stagedQueue(options, { stage, queue });
   try {
     artifacts();
     return release;
@@ -1109,20 +1117,38 @@ export function queueAfterStaging(options, {
 }
 
 /**
- * Runs only the chosen test files, in the same staged environment as the full run (`runSelectedTests`
- * stages the addon and host through `buildTestEnv`), without the full-suite queue. Paths resolve against
+ * Runs only the chosen test files, in the same staged environment as the full run (`runSelectedTests` stages the addon
+ * and host through `buildTestEnv`). A chosen run as big as a suite is a suite-sized job: once it names
+ * HEAVY_NODE_FILES files it waits in the machine-wide queue, taken after staging exactly as the full run takes it, and
+ * marks its child so a nested run never waits on its own parent. A small chosen run never queues. Paths resolve against
  * `cwd`; one that is not an existing file fails the run by name before anything spawns.
  */
-export function runChosenTests(paths, { cwd = REPO_ROOT, artifacts = () => ensureReleaseArtifacts(process.env, REPO_ROOT), ...options } = {}) {
+export function runChosenTests(paths, {
+  cwd = REPO_ROOT,
+  artifacts = () => ensureReleaseArtifacts(process.env, REPO_ROOT),
+  queue = acquireFullSuiteQueue,
+  stage = stageLockDriver,
+  env = process.env,
+  ...options
+} = {}) {
   const files = paths.map((file) => path.resolve(cwd, file));
   const missing = paths.filter((_, i) => !fs.existsSync(files[i]) || !fs.statSync(files[i]).isFile());
   if (missing.length > 0) {
     return { status: 1, files: [], message: `run-tests: no such test file: ${missing.join(', ')}` };
   }
-  // A release-tree test stages from the release artifacts, so a chosen run that names one builds them first
-  // (the full run does it in `queueAfterStaging`); a run naming only other tests builds nothing.
-  if (files.some((file) => readsReleaseOutputDir(file))) artifacts();
-  return runSelectedTests(files, { cwd, ...options });
+  const run = (runEnv) => {
+    // A release-tree test stages from the release artifacts, so a chosen run that names one builds them first
+    // (the full run does it in `queueAfterStaging`); a run naming only other tests builds nothing.
+    if (files.some((file) => readsReleaseOutputDir(file))) artifacts();
+    return runSelectedTests(files, { cwd, env: runEnv, ...options });
+  };
+  if (!isHeavyRun({ nodeFiles: files.length })) return run(env);
+  const release = stagedQueue({ env }, { stage, queue });
+  try {
+    return run({ ...env, [QUEUE_HELD_ENV]: '1' });
+  } finally {
+    release();
+  }
 }
 
 /** The module that defines `releaseOutputDir`; reaching it as a dependency alone does not make a file release-tree. */

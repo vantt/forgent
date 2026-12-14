@@ -5,6 +5,12 @@
 // and timing-sensitive tests start flaking under the load. Queuing keeps
 // each run at full speed and makes the wait visible instead of silent.
 //
+// Not every test job is a full suite: a look at one test file does not need
+// the queue, and waiting for it would only delay the run behind it. `isHeavyRun`
+// is the one place that draws the line, so every door that starts work too big
+// to run beside another run (a chosen run of many files, the affected-test
+// selector and its whole-workspace cargo test) queues by the same rule.
+//
 // The queue is the `full-suite` kernel lock (src/holder-lock) at
 // `<state root>/locks/full-suite.lock`, one per machine and user. A run that
 // dies releases it at once: there is no record to read and nothing stale to
@@ -23,6 +29,22 @@ import { acquireSync, createLockScope, HolderLockError, lockHolders, resolveLock
 export const QUEUE_HELD_ENV = 'FGOS_FULL_SUITE_QUEUE_HELD';
 export const QUEUE_SWITCH_ENV = 'FGOS_FULL_SUITE_QUEUE';
 export const POLL_MS = 2000;
+/** From this many chosen test files a run is a suite-sized job, not a look at a file. */
+export const HEAVY_NODE_FILES = 100;
+/** From this many Rust crates a `cargo test -p ...` is a suite-sized job of its own. */
+export const HEAVY_CRATES = 6;
+
+/**
+ * Whether a job is heavy enough to wait in the queue. `nodeFiles` is the count of test files the job will run (a
+ * full run counts them all, so it is always heavy); `rustScope` is `'workspace'` for the whole workspace, an array of
+ * the crates `cargo test -p` will run, or null for no Rust at all. This is the repository's own harness rule, not a
+ * project setting: a config key for it would be a separate item.
+ */
+export function isHeavyRun({ nodeFiles = 0, rustScope = null } = {}) {
+  if (nodeFiles >= HEAVY_NODE_FILES) return true;
+  if (rustScope === 'workspace') return true;
+  return Array.isArray(rustScope) && rustScope.length >= HEAVY_CRATES;
+}
 
 function sleepSync(ms) {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
