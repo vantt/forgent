@@ -6,8 +6,8 @@
 //! are owned by `packages/git/rust/tests/land.rs`; one pass-through proof lives here.
 use fgos_git::{GitDriver, RemoteGrant, RepoHandle, ResolveRepo};
 use fgos_supervision::land::{
-    catch_up, clean_landed_worktree, land, BacklogPort, BacklogRef, Gate, LandCommand, LandConfig,
-    LandOutcome, LandPorts, Regenerate, ShellRunner,
+    catch_up, clean_landed_worktree, land, land_with, BacklogPort, BacklogRef, Gate, LandCommand,
+    LandConfig, LandHooks, LandOutcome, LandPorts, Regenerate, ShellRunner,
 };
 use std::fs;
 use std::fs::File;
@@ -233,6 +233,18 @@ fn run_land(
 ) -> Result<fgos_supervision::land::LandOutcome, fgos_supervision::land::LandRefusal> {
     let next = || format!("{prefix}-{}", ids.fetch_add(1, Ordering::Relaxed));
     land(command, config, &ports(env, &next, wait_ms))
+}
+
+/// `run_land` through `land_with`, so a test can inject the clock and read the steps a refused land reached.
+fn run_land_with(
+    env: &Env,
+    ids: &AtomicU64,
+    command: &LandCommand,
+    config: &LandConfig,
+    hooks: LandHooks<'_>,
+) -> fgos_supervision::land::LandRun {
+    let next = || format!("op-{}", ids.fetch_add(1, Ordering::Relaxed));
+    land_with(command, config, &ports(env, &next, 30_000), hooks)
 }
 
 impl Drop for Fixture {
@@ -910,6 +922,43 @@ fn the_remote_moving_every_time_ends_retries_exhausted_with_no_local_land() {
         &f.main,
         &["merge-base", "--is-ancestor", "topic", "trunk"]
     ));
+}
+
+#[test]
+fn a_land_that_keeps_losing_races_stops_after_its_retry_budget_naming_each_attempt() {
+    // Why no other test proves it: the retry-count test above ends on attempts, never on elapsed time. The clock is
+    // injected, so each reading advances 400 s and the second attempt ends past the 15-minute budget.
+    let f = Fixture::new();
+    f.topic("topic", &[("a", "incoming\n")]);
+    let base = std::time::Instant::now();
+    let reads = std::cell::Cell::new(0u64);
+    let clock = || {
+        reads.set(reads.get() + 1);
+        base + std::time::Duration::from_secs(reads.get() * 400)
+    };
+    let run = run_land_with(
+        &f.env,
+        &f.ids,
+        &branch("topic"),
+        &config(vec![gate(&mover(&f, false))]),
+        LandHooks {
+            progress: None,
+            now: Some(&clock),
+        },
+    );
+    let refusal = run.result.unwrap_err();
+    assert_eq!(refusal.code, "land-retries-exhausted");
+    assert!(
+        refusal.detail.contains("2 attempts") && refusal.detail.contains("400000, 400000"),
+        "{}",
+        refusal.detail
+    );
+    // A refused land's answer carries the steps it reached.
+    let names: Vec<&str> = run.outside_steps.iter().map(|s| s.name.as_str()).collect();
+    assert!(
+        names.contains(&"sync") && names.contains(&"candidate"),
+        "{names:?}"
+    );
 }
 
 #[test]
@@ -3686,6 +3735,8 @@ fn branch_land_worktree_listing_failure_is_reported_without_failing_land() {
         tail_ms: 0,
         gate_ms: Vec::new(),
         tail_steps: Vec::new(),
+        outside_steps: Vec::new(),
+        gates_reused: Vec::new(),
         journal_entries: 0,
         load_1m_centi: None,
     };
@@ -4104,6 +4155,8 @@ fn blank_outcome() -> LandOutcome {
         tail_ms: 0,
         gate_ms: Vec::new(),
         tail_steps: Vec::new(),
+        outside_steps: Vec::new(),
+        gates_reused: Vec::new(),
         journal_entries: 0,
         load_1m_centi: None,
     }
@@ -4551,20 +4604,57 @@ fn moved_tip_outside_gates_lands_without_regating() {
     assert_eq!(f.local_tip(), f.remote_tip());
     assert_eq!(git(&f.main, &["show", "trunk:a"]), "incoming");
     assert_eq!(git(&f.main, &["show", "trunk:e"]), "moved");
+
+    // Per gate: a cheap gate on `plans-*` and the expensive gate on `a`. A move of only a `plans-*` path reruns the
+    // cheap gate and keeps the expensive one's result, and the outcome names the gate it reused.
+    let f = Fixture::new();
+    f.topic("topic", &[("a", "incoming\n"), ("plans-a", "plan\n")]);
+    let expensive = blocking_gate(&f);
+    let cfg = config(vec![
+        gate_when(&expensive, &["a"]),
+        gate_when(&counting_gate(&f, "cheap"), &["plans-*"]),
+    ]);
+    let out = land_with_gate_open(&f, &branch("topic"), &cfg, || {
+        land_other_path(&f, "plans-b")
+    })
+    .unwrap();
+    assert_eq!(gate_runs(&f).len(), 1, "the expensive gate ran once");
+    assert_eq!(counted_runs(&f, "cheap"), 2, "the cheap gate ran again");
+    assert_eq!(out.gates_reused, vec![expensive]);
+    assert_eq!(out.main_sha, f.remote_tip());
+}
+
+fn counting_gate(f: &Fixture, name: &str) -> String {
+    format!("echo run >> {}/count-{name}", f.temp.display())
+}
+
+fn counted_runs(f: &Fixture, name: &str) -> usize {
+    fs::read_to_string(f.temp.join(format!("count-{name}")))
+        .map(|text| text.lines().count())
+        .unwrap_or(0)
 }
 
 #[test]
 fn moved_tip_in_gated_path_regates_on_new_tip() {
     // Owns: a trunk that moved in a gate-covered path forces the gates to run again on the new tip.
     let f = Fixture::new();
-    f.topic("topic", &[("a", "incoming\n")]);
-    let cfg = config(vec![gate_when(&blocking_gate(&f), &["a", "e"])]);
+    f.topic("topic", &[("a", "incoming\n"), ("plans-a", "plan\n")]);
+    let cfg = config(vec![
+        gate_when(&blocking_gate(&f), &["a", "e"]),
+        gate_when(&counting_gate(&f, "cheap"), &["plans-*", "e"]),
+    ]);
     let out = land_with_gate_open(&f, &branch("topic"), &cfg, || land_other_path(&f, "e")).unwrap();
     assert_eq!(
         gate_runs(&f),
         vec!["e=absent".to_string(), "e=present".to_string()],
         "the second run is on the moved tip"
     );
+    assert_eq!(
+        counted_runs(&f, "cheap"),
+        2,
+        "a code move reruns both gates"
+    );
+    assert!(out.gates_reused.is_empty());
     assert_eq!(out.retries, 1);
     assert_eq!(out.main_sha, f.remote_tip());
     assert_eq!(git(&f.main, &["show", "trunk:e"]), "moved");
@@ -4615,10 +4705,12 @@ fn fourth_attempt_gates_under_the_slot_and_lands() {
         ),
     )
     .unwrap();
-    let cfg = config(vec![gate_when(
-        &format!("sh {}", script.display()),
-        &["a", "moved-*"],
-    )]);
+    // The first gate names only `a`: the races move `moved-*` paths, so its result is kept and never runs under the slot.
+    let steady = counting_gate(&f, "steady");
+    let cfg = config(vec![
+        gate_when(&steady, &["a"]),
+        gate_when(&format!("sh {}", script.display()), &["a", "moved-*"]),
+    ]);
     let mut busy = false;
     let begun = std::time::Instant::now();
     let out = land_with_gate_open(&f, &branch("topic"), &cfg, || {
@@ -4635,7 +4727,28 @@ fn fourth_attempt_gates_under_the_slot_and_lands() {
     assert!(busy, "the fourth gate runs under the merge slot");
     assert_eq!(out.retries, 3);
     assert_eq!(gate_runs(&f).len(), 4);
+    assert_eq!(
+        counted_runs(&f, "steady"),
+        1,
+        "only invalidated gates run under the slot"
+    );
+    assert_eq!(out.gates_reused, vec![steady]);
     assert_eq!(out.main_sha, f.remote_tip());
+    // The steps before the slot are timed in run order and fit in the land's duration.
+    let outside: Vec<&str> = out.outside_steps.iter().map(|s| s.name.as_str()).collect();
+    for expected in ["sync", "candidate", "door-files", "slot-wait"] {
+        assert!(outside.contains(&expected), "{expected} in {outside:?}");
+    }
+    assert!(
+        outside.iter().any(|n| n.starts_with("gate:")),
+        "a gate step in {outside:?}"
+    );
+    assert_eq!(outside.first(), Some(&"sync"), "{outside:?}");
+    assert!(
+        out.outside_steps.iter().map(|s| s.ms).sum::<u64>() <= elapsed_ms,
+        "steps {:?} fit in the {elapsed_ms} ms land",
+        out.outside_steps
+    );
     assert!(
         out.slot_held_ms >= 1_000 && out.slot_held_ms <= elapsed_ms,
         "the hold covers the gate it ran under the slot: {} ms of {elapsed_ms} ms",
@@ -5054,12 +5167,13 @@ fn a_gate_command_runs_without_the_session_variables_and_keeps_the_rest() {
         "CLAUDE_PROJECT_DIR",
         "FGOS_HEAD_REQUEST_SOCKET",
         "FGOS_CONFINED",
+        "FGOS_HEAD_TICKET_PROGRESS",
     ];
     for name in names {
         std::env::set_var(name, "inherited");
     }
     let command = "echo \"claude_config=[$CLAUDE_CONFIG_DIR] claude_project=[$CLAUDE_PROJECT_DIR] \
-        socket=[$FGOS_HEAD_REQUEST_SOCKET] confined=[$FGOS_CONFINED]\"; \
+        socket=[$FGOS_HEAD_REQUEST_SOCKET] confined=[$FGOS_CONFINED] progress=[$FGOS_HEAD_TICKET_PROGRESS]\"; \
         echo \"path=[$PATH] home=[$HOME]\"";
     let ok = {
         use fgos_supervision::land::CommandRunner;
@@ -5071,7 +5185,7 @@ fn a_gate_command_runs_without_the_session_variables_and_keeps_the_rest() {
     let _ = fs::remove_dir_all(&dir);
     assert!(ok, "{out}");
     assert!(
-        out.contains("claude_config=[] claude_project=[] socket=[] confined=[]"),
+        out.contains("claude_config=[] claude_project=[] socket=[] confined=[] progress=[]"),
         "{out}"
     );
     assert!(
