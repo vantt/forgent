@@ -401,7 +401,9 @@ fn probe_in(
         let prepared = match driver.prepare(
             &json!({ "resources": resources }),
             &request,
-            &json!({ "id": "bwrap", "config": { "executable": bwrap } }),
+            // The launch's private /tmp goes under this variant's own directory, removed with the probe root, so the
+            // probe leaves nothing in the machine's confinement root for the orphan and login-copy rows to find.
+            &json!({ "id": "bwrap", "config": { "executable": bwrap, "tempRoot": text(&dir.join("confinement-temp")) } }),
         ) {
             Ok(prepared) => prepared,
             Err(err) => {
