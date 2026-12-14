@@ -2437,8 +2437,8 @@ impl<'h, 'c, H: UnitRunHost> Ctx<'h, 'c, H> {
                 CommitRound::Refused(gate) => return Ok(CommitRound::Refused(gate)),
                 CommitRound::Done(commit) => commit,
             };
-            if is_transient_commit_failure(&commit) && try_idx < COMMIT_RETRY_DELAYS_MS.len() {
-                let wait_ms = COMMIT_RETRY_DELAYS_MS[try_idx];
+            let wait = COMMIT_RETRY_DELAYS_MS.get(try_idx).copied();
+            if let (true, Some(wait_ms)) = (is_transient_commit_failure(&commit), wait) {
                 retries.push(json!({
                     "try": try_idx + 1,
                     "reason": commit.get("reason").cloned().unwrap_or(Value::Null),
@@ -2623,6 +2623,7 @@ impl<'h, 'c, H: UnitRunHost> Ctx<'h, 'c, H> {
             self.open_git()?;
             let writer = self.writer();
             let custody = self.custody;
+            let host = self.host;
             // Field by field, so the commit's `on_prepared` writes the record while the Git door is borrowed.
             let (driver, repo) = self.git.as_ref().expect("opened");
             let record = &mut self.record;
@@ -2633,7 +2634,8 @@ impl<'h, 'c, H: UnitRunHost> Ctx<'h, 'c, H> {
                 custody,
                 writer: &writer,
             };
-            let result = git.commit_unit_work_pinned(
+            let result = host.commit_unit_work(
+                &git,
                 &CommitArgs {
                     unit_id: &unit_id,
                     summary: summary.as_deref(),

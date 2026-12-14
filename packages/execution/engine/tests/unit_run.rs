@@ -1655,6 +1655,9 @@ mod run_loop {
         /// Whether an attempt's directory is findable, so the receipt the agent closure wrote under
         /// `<assignment dir>/runs/01` is read back.
         receipts: bool,
+        /// Commit records the commit port answers instead of the Git door, one per call, until none are left.
+        commit_faults: Mutex<std::collections::VecDeque<Value>>,
+        commit_calls: Mutex<usize>,
     }
 
     fn passed(changed: &[&str]) -> Value {
@@ -1685,6 +1688,8 @@ mod run_loop {
                 account_read: None,
                 bind_fn: None,
                 receipts: false,
+                commit_faults: Mutex::default(),
+                commit_calls: Mutex::default(),
             }
         }
 
@@ -1728,6 +1733,21 @@ mod run_loop {
         }
         fn shipped_catalog(&self) -> Value {
             json!({ "patterns": { "solo": {}, "reviewed": {} } })
+        }
+        fn commit_unit_work(
+            &self,
+            git: &fgos_execution_engine::unit_run::git_port::UnitGit<'_>,
+            args: &fgos_execution_engine::unit_run::git_port::CommitArgs<'_>,
+            pinned: &[(String, String)],
+            on_prepared: &mut dyn FnMut(
+                &fgos_execution_engine::unit_run::git_port::PreparedCommit,
+            ) -> Result<(), String>,
+        ) -> Value {
+            *self.commit_calls.lock().unwrap() += 1;
+            if let Some(fault) = self.commit_faults.lock().unwrap().pop_front() {
+                return fault;
+            }
+            git.commit_unit_work_pinned(args, pinned, on_prepared)
         }
         fn git(&self, worktree: &Path, main: &Path) -> Result<(GitDriver, RepoHandle), String> {
             let driver = GitDriver::new(&self.repo.temp).map_err(|e| e.cause)?;
@@ -4045,6 +4065,41 @@ mod run_loop {
         assert_eq!(report.status, "owned");
         assert!(!report.enforcement_missing);
         hooks_dir
+    }
+
+    #[test]
+    fn a_passed_round_whose_commit_hits_a_transient_git_error_is_committed_by_a_retry_and_passes() {
+        // No other test proves the in-run commit retry: the Git door cannot be made to time out on demand, so the
+        // host's commit port answers one transient `git-timeout` and then lets the real commit through.
+        let repo = Repo::new();
+        let host = Host::new(
+            &repo,
+            Some(Port::free()),
+            json!({ "loop": "solo", "params": {} }),
+            Box::new(|seat: &SeatDispatch<'_>| {
+                let tree = PathBuf::from(seat.unit_record["worktree"].as_str().unwrap());
+                fs::write(tree.join("b.txt"), "retried work\n").unwrap();
+                passed(&["b.txt"])
+            }),
+        );
+        host.commit_faults.lock().unwrap().push_back(json!({
+            "status": "failed",
+            "reason": "git-error",
+            "nativeCause": "git-timeout",
+            "error": "git timed out",
+            "outOfScope": [],
+            "preExistingInScope": [],
+        }));
+        let result = run_unit(&host.options(writing_unit()), &host).unwrap();
+        assert_eq!(result["outcome"], "pass", "{result:#}");
+        assert_eq!(host.dispatched.lock().unwrap().len(), 1, "the seat is not respawned");
+        assert_eq!(*host.commit_calls.lock().unwrap(), 2);
+        let commit = &result["results"][0]["commit"];
+        assert_eq!(commit["status"], "committed", "{result:#}");
+        let retries = commit["retries"].as_array().expect("commit.retries recorded");
+        assert_eq!(retries.len(), 1, "{commit:#}");
+        assert_eq!(retries[0]["nativeCause"], "git-timeout");
+        assert_eq!(git(&repo.tree, &["show", "HEAD:b.txt"]), "retried work");
     }
 
     #[test]
