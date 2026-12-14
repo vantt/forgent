@@ -46,9 +46,9 @@ the Work item's recorded `workflowStep`.
    that the foundation boundary does not depend on any domain.
 3. **Inline-on-Work is supporting, never driving.** When a Work item has a
    declared Workflow step:
-   - `supports` must name a legal step operation; the coding harness checks
+   - `supports` must name a legal step operation: a harness checks
      `operationsForStep(domain, work.workflowStep, work.kind)` and rejects an
-     unmatched operation (`enrich-and-validate-contract.mjs:109-119`);
+     unmatched operation;
    - a declared semantic operation uses its declared path rather than becoming
      an inline extension to the graph;
    - inline RunResult remains supporting evidence, not an independent Work
@@ -58,9 +58,15 @@ the Work item's recorded `workflowStep`.
 
 ## Consequences
 
-- The implemented coding seam adds repository read-only scope, Work context
-  and a required `agent-report.md` output for reported evidence
-  (`domains/coding/harness/enrich-and-validate-contract.mjs:126-147`).
+- No domain ships a harness today. The coding seam
+  (`domains/coding/harness/enrich-and-validate-contract.mjs`) added repository
+  read-only scope, Work context and a required report output for reported
+  evidence; its only caller, the inline `buildAssignment` of the Node execution
+  closure, was deleted in `92a633d514`, and the orphaned module, its loader
+  (`domainHarnessFor`, `loadHarnessModule` in `src/runner/work-dispatch.mjs`)
+  and their tests were retired on 2026-12-14. The boundary above still governs any
+  harness a domain adds later; domain code then runs behind a provider
+  boundary, not as a module imported into a core process.
 - The declared graph stays a hard constraint; inline cannot become a bypass.
 - Research/marketing harnesses are possible unlike consumers, not implemented
   seams or proof that the two-consumer threshold has already been met.

@@ -9,7 +9,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fgosDirFromRoot } from '../convention/fgos-file-registry.mjs';
-import { pathToFileURL } from 'node:url';
 import { resolveTaskSpecPath, resolveContentRoot } from './paths.mjs';
 import { loadAgentRoster, readTaskSpecHeader, resolveAgentTypeForTaskSpec } from './agent-roster.mjs';
 import { selectTemplate, hashTemplate } from './prompt-templates.mjs';
@@ -20,7 +19,7 @@ import { watchWritesOutsideWorkspace, strayWriteWarning } from './stray-writes.m
 import { resolveGitRoots } from '../git/inspect.mjs';
 import { createCaseAdmissionPort } from '../workflow/case-admission-port.mjs';
 import { executorIdForWork, resolveCapabilityIdentityDetails, workCapabilityHints, buildPrompt } from './work-compat.mjs';
-import { DOMAINS, getDomain, resolveDomainName, effectiveStep, bundleForStep, operationsForStep } from '../state/domain-registry.mjs';
+import { getDomain, resolveDomainName, effectiveStep, bundleForStep, operationsForStep } from '../state/domain-registry.mjs';
 import { listWork } from '../state/store.mjs';
 import { captureDispatchAttestation, safeGitHead } from './worktree.mjs';
 import { createGitInspect, gitPortOptions } from '../git/inspect.mjs';
@@ -312,40 +311,6 @@ export function workDispatchContext({ work, stage, cwd, executorId } = {}) {
     capabilityHints: workCapabilityHints({ work, stage, executorId }),
     agentType: work ? resolveAgentTypeForWork(work, cwd, stage) : null,
   };
-}
-
-// Each harness module, loaded once on first use. A module that fails to import (syntax error,
-// missing dependency, a throw at import time) counts as no harness, so one broken domain never
-// takes down every other one.
-const harnessModules = new Map();
-
-/** The `enrichAndValidateContract` export of the harness module at `harnessPath`, or undefined. */
-export async function loadHarnessModule(harnessPath) {
-  if (!harnessModules.has(harnessPath)) {
-    let enrich;
-    if (fs.existsSync(harnessPath)) {
-      try {
-        const mod = await import(pathToFileURL(harnessPath).href);
-        if (typeof mod.enrichAndValidateContract === 'function') enrich = mod.enrichAndValidateContract;
-      } catch { /* treated as no harness, see above */ }
-    }
-    harnessModules.set(harnessPath, enrich);
-  }
-  return harnessModules.get(harnessPath);
-}
-
-/**
- * The domain harness seam (ADR-007 §1/§2) for an inline contract proposed on behalf of `work`,
- * as the `options.domainHarness` function dispatch's inline `buildAssignment` takes. Only an
- * item at a declared Stage with a domain (its own, or `domain`) gets one, and only when that
- * domain ships a harness module; otherwise `undefined` and the contract passes on generic
- * validation alone.
- */
-export async function domainHarnessFor(work, { domain } = {}) {
-  const domainName = work?.workflowStep ? (work.domain ?? domain) : undefined;
-  if (!domainName || typeof domainName !== 'string' || !DOMAINS[domainName]) return undefined;
-  const enrich = await loadHarnessModule(path.resolve(import.meta.dirname, '../../domains', domainName, 'harness', 'enrich-and-validate-contract.mjs'));
-  return enrich ? (contract) => enrich(contract, { domain: domainName, work }) : undefined;
 }
 
 /**
