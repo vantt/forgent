@@ -128,6 +128,28 @@ export function reapRunDirs(dirs, { repo = null, prune = undefined } = {}) {
   return registrations.length ? pruneGoneCheckouts(repo, registrations, { prune }) : [];
 }
 
+/**
+ * The cgroup v2 memory file of the run's scope `unit`, found through a process of the run's tree whose cgroup ends in
+ * `<unit>.scope`; null when none is there yet. `readCgroup(pid)` is the text of `/proc/<pid>/cgroup`.
+ */
+export function scopeMemoryFile(procs, rootPid, unit, readCgroup = (pid) => fs.readFileSync(`/proc/${pid}/cgroup`, 'utf8')) {
+  for (const pid of treeOf(procs, rootPid)) {
+    let text;
+    try { text = readCgroup(pid); } catch { continue; }
+    const cgroup = /^0::(\/.*)$/m.exec(text)?.[1];
+    if (cgroup?.endsWith(`/${unit}.scope`)) return `/sys/fs/cgroup${cgroup}/memory.peak`;
+  }
+  return null;
+}
+
+/** Bytes in a cgroup memory file (`memory.peak`, else `memory.current` beside it), or null when neither reads. */
+function readScopeMemory(file) {
+  for (const candidate of [file, file.replace(/memory\.peak$/, 'memory.current')]) {
+    try { const bytes = Number(fs.readFileSync(candidate, 'utf8').trim()); if (bytes > 0) return bytes; } catch { /* next */ }
+  }
+  return null;
+}
+
 function snapshot() {
   return parsePs(execFileSync('ps', ['-A', '-o', 'pid=,ppid=,etime=,args='], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }));
 }
@@ -186,6 +208,18 @@ function main(argv) {
   fs.appendFileSync(opts.out, `${JSON.stringify({ ready: true })}\n`);
   const reported = new Set();
   const told = new Set();
+  // The run's memory: the highest reading of its scope's memory.peak, written to --memory-out each time it grows.
+  let memoryFile = null;
+  let memoryPeak = 0;
+  const sampleMemory = (procs) => {
+    if (!opts['memory-unit'] || !opts['memory-out']) return;
+    memoryFile ??= scopeMemoryFile(procs, parentPid, opts['memory-unit']);
+    const bytes = memoryFile ? readScopeMemory(memoryFile) : null;
+    if (bytes !== null && bytes > memoryPeak) {
+      memoryPeak = bytes;
+      try { fs.writeFileSync(opts['memory-out'], String(bytes)); } catch { /* the run is reported without a peak */ }
+    }
+  };
   const timer = setInterval(() => {
     if (!isAlive(parentRecord)) launcherGone();
     let procs;
@@ -195,6 +229,7 @@ function main(argv) {
       console.error(`test-file-watchdog: cannot read the process table: ${err.message}`);
       return;
     }
+    sampleMemory(procs);
     for (const hit of findOverdue(procs, parentPid, limits)) {
       // Killing the file can finish node --test immediately. Publish first:
       // its caller stops us, reads this journal, and removes the temp dir.

@@ -59,9 +59,13 @@ function pruneUnusedAddonDirectories(cwd, keep, now = Date.now()) {
 
 /**
  * Reuses this checkout's staged addon when it is fresh, setting the caller env through devHostEnv,
- * or returns undefined if missing, stale, or unloadable.
+ * or returns undefined if missing, stale, or unloadable. An env that already names a staged manifest serving this
+ * checkout (a test process: the runner staged it for the run) reuses that one as it is, without fingerprinting the
+ * sources again, so a test process never walks the workspace and its record never lists every crate.
  */
 export function reuseGitAddon(env = process.env, cwd = REPO_ROOT) {
+  const inherited = inheritedGitAddon(env, cwd);
+  if (inherited) return inherited;
   const digest = gitAddonSourceDigest(cwd);
   const staged = intactGitAddon(cwd, digest, true);
   if (!staged) return undefined;
@@ -226,6 +230,23 @@ function isTargetUnwritable(env, cwd, err) {
     return false;
   } catch (probeErr) {
     return UNWRITABLE_CODES.includes(probeErr.code);
+  }
+}
+
+/**
+ * The staged files the inherited manifest names when it serves this checkout and its host exists, or undefined.
+ */
+function inheritedGitAddon(env, cwd) {
+  if (!inheritedManifestServes(env, cwd)) return undefined;
+  try {
+    const manifest = env.FGOS_ACTIVE_MANIFEST_PATH;
+    const value = JSON.parse(fs.readFileSync(manifest, 'utf8'));
+    const releaseRoot = env.FGOS_ACTIVE_RELEASE_PATH || path.dirname(manifest);
+    const hostBin = path.resolve(releaseRoot, value.entries.fgos);
+    if (!value.components?.nativeAddon?.path || !fs.existsSync(hostBin)) return undefined;
+    return { manifest, hostBin, addon: path.resolve(releaseRoot, value.components.nativeAddon.path) };
+  } catch {
+    return undefined;
   }
 }
 

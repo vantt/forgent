@@ -175,7 +175,11 @@ The phase table has exactly these columns (order free):
   1. inputs (what to read, with paths),
   2. the files it may write (its footprint),
   3. steps in order,
-  4. the verify command and the pass condition,
+  4. the verify command and the pass condition: the phase's own tests plus the project's affected-test
+     command (in the fgOS repository `node scripts/test-affected.mjs run --base <branch point>`); a project
+     without such a command names its narrow test files. The whole suite (`npm test`, `cargo test --workspace`
+     or the project's equivalent) never runs inside a phase: it runs at release, and the closing gate runs its
+     own selection,
   5. rollback (how to undo the phase).
 
 ## 5. Rules

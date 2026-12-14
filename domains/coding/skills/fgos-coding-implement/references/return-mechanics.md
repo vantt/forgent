@@ -2,8 +2,8 @@
 
 The full detail behind SKILL.md's Step 5.
 
-> **Background, then wait for the notification:** Rule: run-door-contract, in AGENTS.md; set in .fgos/instructions/effective/rules.json. `fgos return` re-runs the item's own full verify
-> command (often `npm test && ...`), routinely 224-386 seconds, well past the Bash tool's 120s default timeout.
+> **Background, then wait for the notification:** Rule: run-door-contract, in AGENTS.md; set in .fgos/instructions/effective/rules.json. `fgos return` re-runs the item's own verify
+> command (by default its own tests plus the affected tests), which can run for minutes, well past the Bash tool's 120s default timeout.
 
 ```
 fgos return <id> [--worker-verified-sha <sha>]

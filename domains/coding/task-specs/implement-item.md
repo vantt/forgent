@@ -19,9 +19,11 @@ domain: coding | stage: executing | role: implementer | requires-skill: fgos-cod
   point is a new item, never a reopen.
 
 ## Verify-template
-- The item's own `verify` field, a real runnable command (`npm test`, or
-  a narrower scoped command for a tiny/small item) — never a placeholder
-  at return time.
+- The item's own `verify` field, a real runnable command: the item's own
+  tests plus the project's affected-test command (in the fgOS repository
+  `node scripts/test-affected.mjs run`); a project without one names its
+  narrow test files — never a placeholder at return time. The whole suite
+  is a declared gate at release, not a unit's verify.
 
 ## Collaboration
 
