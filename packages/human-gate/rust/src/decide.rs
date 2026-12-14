@@ -66,12 +66,20 @@ pub struct Decision {
     pub reasons: Vec<String>,
 }
 
-/// Decides one gate at `level`. Reasons, in check order: `work-facts-missing`, `risk-keyword:<word>`,
+/// Decides one gate at `level`. A merge or Workflow step always asks (`kind-always-asks`). Reasons, in check order:
+/// `work-facts-missing`, `risk-keyword:<word>`,
 /// `size-not-covered`, `open-items`, `cost-not-reversible`.
 pub fn decide_v0(subject: &Subject, level: &str) -> Decision {
     let mut reasons = Vec::new();
     let empty = WorkFacts::default();
-    let work = subject.work.as_ref().unwrap_or_else(|| {
+    if !matches!(subject.kind, SubjectKind::Context | SubjectKind::Plan) {
+        return Decision {
+            decision: Verdict::Ask,
+            reasons: vec!["kind-always-asks".to_owned()],
+        };
+    }
+    let hint = &subject.hint;
+    let work = hint.work.as_ref().unwrap_or_else(|| {
         reasons.push("work-facts-missing".to_owned());
         &empty
     });
@@ -86,13 +94,13 @@ pub fn decide_v0(subject: &Subject, level: &str) -> Decision {
         reasons.push("size-not-covered".to_owned());
     }
     let gated = match subject.kind {
-        SubjectKind::Context => subject.artifact_text.as_deref(),
-        SubjectKind::Plan => subject.plan_text.as_deref(),
+        SubjectKind::Plan => hint.plan_text.as_deref(),
+        _ => hint.artifact_text.as_deref(),
     };
     if has_open_items(gated) {
         reasons.push("open-items".to_owned());
     }
-    if subject.kind == SubjectKind::Plan && subject.cost.as_deref() != Some(COST_REVERSIBLE) {
+    if subject.kind == SubjectKind::Plan && hint.cost.as_deref() != Some(COST_REVERSIBLE) {
         reasons.push("cost-not-reversible".to_owned());
     }
     Decision {
@@ -110,14 +118,13 @@ pub fn decide_v0(subject: &Subject, level: &str) -> Decision {
 /// are stripped from the title and description only.
 fn haystack(subject: &Subject, work: &WorkFacts) -> String {
     match subject.kind {
-        SubjectKind::Context => strip_citations(&format!("{}\n{}", work.title, work.description)),
         SubjectKind::Plan => {
             let mut parts = vec![
                 strip_citations(&work.title),
                 strip_citations(&work.description),
             ];
             parts.extend(work.footprint.iter().cloned());
-            for child in &subject.child_specs {
+            for child in &subject.hint.child_specs {
                 parts.extend(
                     [&child.title, &child.verify, &child.action]
                         .into_iter()
@@ -128,6 +135,7 @@ fn haystack(subject: &Subject, work: &WorkFacts) -> String {
             }
             parts.join("\n")
         }
+        _ => strip_citations(&format!("{}\n{}", work.title, work.description)),
     }
 }
 

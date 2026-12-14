@@ -2,7 +2,7 @@
 //! gate). The cases are the rows of the retired `test/state/gate-bypass.test.mjs`.
 
 use fgos_human_gate::decide::{decide_v0, Decision, Verdict, COST_REVERSIBLE};
-use fgos_human_gate::subject::{ChildSpec, Subject, SubjectKind, WorkFacts};
+use fgos_human_gate::subject::{ChildSpec, Hint, Subject, SubjectKind, WorkFacts};
 use serde_json::json;
 
 const CLEAR_ARTIFACT: &str = "# feature — plan\n\n## Some section\n\nBody text.\n\n## Outstanding questions\n\nNone — all decisions locked.\n";
@@ -25,20 +25,27 @@ fn work(title: &str, description: &str, size: &str) -> WorkFacts {
     }
 }
 
+fn with_hint(kind: SubjectKind, hint: Hint) -> Subject {
+    Subject {
+        hint,
+        ..Subject::new(kind, "work:w-1")
+    }
+}
+
 fn toggle(size: &str) -> WorkFacts {
     work("Add a config toggle", "small ui tweak", size)
 }
 
 fn context(work: WorkFacts, artifact: Option<&str>, level: &str) -> Decision {
     decide_v0(
-        &Subject {
-            kind: SubjectKind::Context,
-            work: Some(work),
-            artifact_text: artifact.map(str::to_owned),
-            plan_text: None,
-            child_specs: Vec::new(),
-            cost: None,
-        },
+        &with_hint(
+            SubjectKind::Context,
+            Hint {
+                work: Some(work),
+                artifact_text: artifact.map(str::to_owned),
+                ..Hint::default()
+            },
+        ),
         level,
     )
 }
@@ -51,14 +58,16 @@ fn plan(
     level: &str,
 ) -> Decision {
     decide_v0(
-        &Subject {
-            kind: SubjectKind::Plan,
-            work: Some(work),
-            artifact_text: None,
-            plan_text: Some(plan.to_owned()),
-            child_specs: ChildSpec::list_from(&children),
-            cost: cost.map(str::to_owned),
-        },
+        &with_hint(
+            SubjectKind::Plan,
+            Hint {
+                work: Some(work),
+                plan_text: Some(plan.to_owned()),
+                child_specs: ChildSpec::list_from(&children),
+                cost: cost.map(str::to_owned),
+                ..Hint::default()
+            },
+        ),
         level,
     )
 }
@@ -345,15 +354,22 @@ fn the_context_gate_reads_no_cost_and_asks_without_work_facts() {
         "standard"
     )));
     let got = decide_v0(
-        &Subject {
-            kind: SubjectKind::Context,
-            work: None,
-            artifact_text: Some(CLEAR_ARTIFACT.to_owned()),
-            plan_text: None,
-            child_specs: Vec::new(),
-            cost: None,
-        },
+        &with_hint(
+            SubjectKind::Context,
+            Hint {
+                artifact_text: Some(CLEAR_ARTIFACT.to_owned()),
+                ..Hint::default()
+            },
+        ),
         "heavy",
     );
     assert_eq!(got.reasons, ["work-facts-missing", "size-not-covered"]);
+}
+
+#[test]
+fn a_merge_or_a_workflow_step_always_asks_under_v0() {
+    for kind in [SubjectKind::Merge, SubjectKind::WorkflowStep] {
+        let got = decide_v0(&Subject::new(kind, "work:w-1"), "heavy");
+        assert_eq!((got.decision, got.reasons), (Verdict::Ask, vec!["kind-always-asks".to_owned()]));
+    }
 }

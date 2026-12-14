@@ -102,3 +102,33 @@ outside `[dev-dependencies]` (`cargo tree -p fgos-human-gate -e normal`).
 ## Rollback
 
 `git revert` of the phase commit. Nothing writes the new stream until phase 4 wires a verb.
+
+## Deviations (implementation, 2026-12-14)
+
+- `Refusal` lives in `lib.rs` (code, detail, and the `pending` q- id that `consent-missing` and `ask-pending` name);
+  the three ports are `log::GateLog`, `ops::Asker` and `ops::Clock`, plus a `ops::Policy` port (decide and risk) so
+  phase 4 swaps in `riskPaths` risk and phase 7 the facts policy without touching the ops. `LevelPolicy` is v0:
+  `decide_v0` at the level, every subject `low`.
+- The subject's `hint` (Work facts, artifact and plan text, children, cost) feeds `decide_v0` only; it is never
+  serialized (`#[serde(skip)]`), so the log never records an item's text. `decide_v0` answers `ask`
+  (`kind-always-asks`) for `merge` and `workflow-step` subjects, which no Node decider covered.
+- Coverage: a `workflow-step` subject is digest-bound like `merge` (only an equal digest covers it). Without that a
+  Workflow step, which declares no paths, would be covered by any grant of its ref, and phase 6's `consent-stale`
+  could never fire.
+- The door's ask sets the question's `ref` to the subject's ref and takes the input's first option as the approving
+  one (`approve-option-missing` without options). `grant --subject` with no pending ask asks a fixed default question
+  (options `approve`/`decline`) and answers it; if the owner check then refuses, the ask stays pending (it is a valid
+  ask). `ask-pending` compares the subject key and the frame.
+- Projection: an approving answer through a non-human route or an attested answer is a decline with reason
+  `not-human-channel`; a cancelled question is a decline `cancelled`. A human-answer grant carries no writer or origin
+  (they belong to the answer event in the questions store, which the door does not read); a policy grant carries the
+  `human-gate.auto` envelope's `src` and `origin`.
+- Contract `refusals.v1.json` also lists `ask-unknown`, `approve-option-missing` and `subject-invalid`.
+- Outside the listed footprint: `package.json` `files` lists the new stream contract (the Node payload registers every
+  consumer of `consumers.v1.json` at run time from the packaged files), and `apps/fgos/src/wiring/human_gate.rs`
+  builds its subject with the widened shape (`work:<id>` ref, footprint as `facts.writes`).
+- Measured (`cross_store.rs`, `require_folds_a_stream_of_a_thousand_events`): p95 of `require` over 1000 events was
+  about 98 ms on a machine at load average about 180, above the 20 ms line of the risk table. Per that table a cache is
+  a later item, not this phase; the number is recorded for phase 13 to re-measure on a quiet machine.
+- `cargo test -p fgos-event-store` passed in full after a disk-full rerun (the first run's link step crashed `rust-lld`
+  when the disk hit 100%, environmental).

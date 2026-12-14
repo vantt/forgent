@@ -112,40 +112,33 @@ pub fn check(request: &CheckRequest) -> Result<Value, CategorisedRefusal> {
             "--gate must be \"contextApprove\" or \"validateApprove\", got \"{gate}\""
         ))
     })?;
-    let mut subject = Subject {
-        kind,
-        work: None,
-        artifact_text: None,
-        plan_text: None,
-        child_specs: Vec::new(),
-        cost: None,
-    };
+    let mut subject = Subject::new(kind, format!("work:{id}"));
     match kind {
-        SubjectKind::Context => {
-            let path = require(
-                &request.artifact,
-                "--gate contextApprove requires --artifact <path>",
-            )?;
-            subject.artifact_text = Some(read_text(path, "artifact")?);
-        }
         SubjectKind::Plan => {
             let path = require(
                 &request.plan,
                 "--gate validateApprove requires --plan <path>",
             )?;
-            subject.plan_text = Some(read_text(path, "plan")?);
+            subject.hint.plan_text = Some(read_text(path, "plan")?);
             if let Some(children) = &request.children {
                 let parsed: Value = serde_json::from_str(children)
                     .map_err(|e| refused(format!("--children is not valid JSON: {e}")))?;
-                subject.child_specs = ChildSpec::list_from(&parsed);
+                subject.hint.child_specs = ChildSpec::list_from(&parsed);
             }
-            subject.cost = Some(
+            subject.hint.cost = Some(
                 require(
                     &request.cost,
                     "--gate validateApprove requires --cost <REVERSIBLE|EXPENSIVE>",
                 )?
                 .to_owned(),
             );
+        }
+        _ => {
+            let path = require(
+                &request.artifact,
+                "--gate contextApprove requires --artifact <path>",
+            )?;
+            subject.hint.artifact_text = Some(read_text(path, "artifact")?);
         }
     }
     let root = request
@@ -154,7 +147,9 @@ pub fn check(request: &CheckRequest) -> Result<Value, CategorisedRefusal> {
         .map_err(|e| CategorisedRefusal::new("precondition", format!("gate check: {e}")))?;
     let item = work_item(root, id)
         .ok_or_else(|| refused(format!("no work item \"{id}\" (work-item-unknown)")))?;
-    subject.work = Some(WorkFacts::from_item(&item));
+    let work = WorkFacts::from_item(&item);
+    subject.facts.writes = work.footprint.clone();
+    subject.hint.work = Some(work);
     let decision = decide_v0(&subject, &fgos_human_gate::level::read_level(root));
     Ok(json!({
         "canAutoApprove": decision.decision == Verdict::Auto,

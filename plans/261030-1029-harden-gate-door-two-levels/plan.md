@@ -301,7 +301,7 @@ each); each was split by file boundary from the 2026-10-30 draft (phase 02 becam
 
 | step | argv | executor |
 |---|---|---|
-| declare the new component before its first code lands (phase 1 step 1) | fgos authority declare --kind component --row plans/261030-1029-harden-gate-door-two-levels/reports/human-gate-component-row.json --approved-by <q-id of the owner's approval> | implementing agent of phase 1, once the owner answers the approval question (Owner questions) |
+| declare the new component before its first code lands (phase 1 step 1) | fgos authority declare --kind component --row plans/261030-1029-harden-gate-door-two-levels/reports/human-gate-component-row.json --approved-by q-3fdusgenyz | implementing agent of phase 13 (first action), once the store shows q-3fdusgenyz answered |
 | mint the RUL35 supersede id (phase 12 step 1, needs the network) | fgos identity mint d-adr --json | implementing agent of phase 12 |
 | closing gate on the plan's change against the branch point | fgos release check --worktree /home/vantt/projects/forgent-worktrees/261030-1029-harden-gate-door-two-levels | fg-server2 land machine (lead), before land |
 | land the branch | fgos land --branch plan/gate-door-two-levels | fg-server2 land machine (lead) |
@@ -315,7 +315,7 @@ Standing rule. The implementing agents work only in this worktree; the land door
 
 | item | question |
 |---|---|
-| New component `human-gate` (`fgos authority declare`) | Approved in substance by owner decision 55 (2026-10-30, before the question store existed); the declare verb needs an answered `q-` id. Pending: the owner answers the approval question drafted in reports/validate-redteam-261214.md section "Owner action"; its id is written here and in Host steps |
+| New component `human-gate` (`fgos authority declare`) | q-3fdusgenyz, answer (a) "G-a" (owner, 2026-12-14 21:46): approve declaring the component. Phase 13 runs the declare citing it once the store shows the answer recorded |
 
 ### Split
 
@@ -337,10 +337,9 @@ the 2026-10-30 draft (`git show 74d843425c:plans/261030-1029-harden-gate-door-tw
 
 ## Owner questions
 
-One action, not a direction: the `fgos authority declare` verb needs an answered owner question to add the
-`human-gate` component, which decision 55 already approved. The question is drafted in five parts in
-`reports/validate-redteam-261214.md` ("Owner action"). Everything else was settled from code evidence and is
-recorded in that report.
+Answered: q-3fdusgenyz (approve declaring the `human-gate` component), answer (a) "G-a", owner, 2026-12-14 21:46.
+Phase 13 runs `fgos authority declare ... --approved-by q-3fdusgenyz` once the store shows the answer. Everything
+else was settled from code evidence and is recorded in `reports/validate-redteam-261214.md`.
 
 ## Landing
 
