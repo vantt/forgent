@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.2.0-rc.28] - 2026-12-14
+
+- Changed: in the fgOS source repository the list of files allowed at the repository root now lives in the Convention rules (`root-file` rows of `packages/convention/contracts/convention.rules.v1.json`) instead of the pre-commit hook; the hook asks the activated fgos host about each new root file, names the rule's answer when it refuses, and refuses a new root file when no host, or a host older than the root rules, can judge it.
+
 ## [v0.2.0-rc.27] - 2026-12-14
 
 - Added: `fgos supervisor fast-lane <row>` (supervisor and secretary) renders a small open backlog row as a one-phase `lane: fast` plan in one paths land and starts its lead in the same call when a lead slot is free; `supervisor.fastLaneLeads` (standard 1) reserves lead slots for fast plans, and the widen door refuses `fast-lane-not-small` for a fast plan that outgrows the lane. `scripts/plan-contract-check.mjs` checks the fast-lane shape.
