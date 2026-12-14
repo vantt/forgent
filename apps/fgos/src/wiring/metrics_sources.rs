@@ -97,6 +97,7 @@ pub mod question_source {
         "fgos.question.answered",
         "fgos.question.acked",
         "fgos.question.cancelled",
+        "fgos.question.defaulted",
     ];
 
     pub struct QuestionSource {
@@ -274,6 +275,23 @@ pub mod question_source {
                         refs,
                     ));
                 }
+                Event::Defaulted(defaulted) => {
+                    // A default needs the ask it applies to: the asker attrs let the definition resume that asker.
+                    if let Some(asked) = asked_by_id.get(&defaulted.id) {
+                        let mut attrs = BTreeMap::new();
+                        attrs.insert("fgos.question.origin_ref".into(), text(&asked.origin.value));
+                        asker_attrs(&mut attrs, asked);
+                        attrs.insert("fgos.question.defaulted_at".into(), text(&defaulted.at));
+                        attrs.insert("fgos.question.deadline".into(), text(&defaulted.deadline));
+                        out.push(record(
+                            &defaulted.id,
+                            "fgos.question.defaulted",
+                            &defaulted.at,
+                            attrs,
+                            plan_refs(&asked.origin.value),
+                        ));
+                    }
+                }
                 Event::Cancelled(cancelled) => {
                     let mut attrs = BTreeMap::new();
                     attrs.insert("fgos.question.by".into(), text(&cancelled.by));
@@ -328,7 +346,7 @@ pub mod question_source {
         use fgos_observe::metrics_cli::RecordEnvironment;
         use fgos_observe::record::registry::EmbeddedDeclaration;
         use fgos_observe::ObserveRequest;
-        use fgos_questions::record::{ACKED, ANSWERED, ASKED, CANCELLED, OBSERVE_KINDS};
+        use fgos_questions::record::{ACKED, ANSWERED, ASKED, CANCELLED, DEFAULTED, OBSERVE_KINDS};
         use fgos_questions::store::QuestionLog;
         use fgos_questions::Refusal;
         use serde_json::{json, Value};
@@ -386,6 +404,45 @@ pub mod question_source {
             event.payload["ref"]["value"] = json!(origin);
             event.payload["askedAt"] = json!(at);
             event
+        }
+
+        // No other test proves the default projection: `fgos.question.defaulted` is new (plan
+        // 261213-0816-fast-lane-and-unblocking); the `question-defaulted` definition groups by these attrs.
+        #[test]
+        fn a_default_projects_with_its_askers_attrs_and_a_default_without_its_ask_projects_nothing()
+        {
+            let events = vec![
+                asked_for("q-1", "plan:261209-1124-gate", "2026-12-09T04:00:00.000Z"),
+                ev(
+                    DEFAULTED,
+                    json!({ "id": "q-1", "at": "2026-12-09T06:00:00.000Z", "default": "d",
+                        "deadline": "2026-12-09T06:00:00.000Z" }),
+                ),
+                ev(
+                    DEFAULTED,
+                    json!({ "id": "q-unknown", "at": "2026-12-09T06:00:00.000Z", "default": "d",
+                        "deadline": "2026-12-09T06:00:00.000Z" }),
+                ),
+            ];
+            let records = project(&events);
+            let defaulted: Vec<_> = records
+                .iter()
+                .filter(|r| r.kind == "fgos.question.defaulted")
+                .collect();
+            assert_eq!(defaulted.len(), 1);
+            let record = defaulted[0];
+            assert_eq!(record.subject.id, "q-1");
+            assert_eq!(record.ts, "2026-12-09T06:00:00.000Z");
+            for attr in [
+                "fgos.question.asker.role",
+                "fgos.question.asker.machine",
+                "fgos.question.origin_ref",
+                "fgos.question.defaulted_at",
+                "fgos.question.deadline",
+            ] {
+                assert!(record.attrs.contains_key(attr), "{attr}");
+            }
+            assert_eq!(record.refs[0].id, "plans/261209-1124-gate");
         }
 
         #[test]

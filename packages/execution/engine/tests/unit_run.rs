@@ -1658,6 +1658,8 @@ mod run_loop {
         /// Commit records the commit port answers instead of the Git door, one per call, until none are left.
         commit_faults: Mutex<std::collections::VecDeque<Value>>,
         commit_calls: Mutex<usize>,
+        /// Plan effective footprint returned by `plan_effective_footprint` when set.
+        plan_footprint: Option<Vec<String>>,
     }
 
     fn passed(changed: &[&str]) -> Value {
@@ -1690,6 +1692,7 @@ mod run_loop {
                 receipts: false,
                 commit_faults: Mutex::default(),
                 commit_calls: Mutex::default(),
+                plan_footprint: None,
             }
         }
 
@@ -1813,6 +1816,13 @@ mod run_loop {
         }
         fn expand_generated(&self, writes: &Value, _: &Value) -> Value {
             writes.clone()
+        }
+        fn plan_effective_footprint(
+            &self,
+            _: &str,
+            _: &Path,
+        ) -> Result<Option<Vec<String>>, RunUnitError> {
+            Ok(self.plan_footprint.clone())
         }
         fn acquire_unit_control(
             &self,
@@ -4273,6 +4283,97 @@ mod run_loop {
             assert_eq!(result["results"][0]["commit"]["status"], "committed");
             assert_eq!(git(&repo.tree, &["show", "HEAD:b.txt"]), "GOOD");
         }
+    }
+
+    #[test]
+    fn plan_footprint_writes_allows_paths_inside_effective_footprint_and_records_self_widened() {
+        let make_unit = |with_plan: bool| {
+            let mut unit = json!({
+                "id": "u-fp",
+                "capability": "code:implement",
+                "objective": "write a and b",
+                "writes": ["a.txt"],
+            });
+            if with_plan {
+                unit["plan"] = json!({ "dir": "plans/p", "phase": "p01" });
+            }
+            unit
+        };
+        let writer = |files: &'static [(&'static str, &'static str)]| {
+            Box::new(move |seat: &SeatDispatch<'_>| {
+                let tree = PathBuf::from(seat.unit_record["worktree"].as_str().unwrap());
+                for (name, content) in files {
+                    fs::write(tree.join(name), content).unwrap();
+                }
+                let changed: Vec<&str> = files.iter().map(|(n, _)| *n).collect();
+                passed(&changed)
+            })
+        };
+
+        // 1. Switch on + --plan: writing inside effective footprint passes and records `selfWidened`.
+        let repo_on = Repo::new();
+        let mut host_on = Host::new(
+            &repo_on,
+            Some(Port::free()),
+            json!({ "loop": "solo", "params": {} }),
+            writer(&[("b.txt", "b\n"), ("a.txt", "a\n")]),
+        );
+        host_on.cfg["confinement"] = json!({ "planFootprintWrites": true });
+        host_on.plan_footprint = Some(vec!["a.txt".into(), "b.txt".into()]);
+        let result_on = run_unit(&host_on.options(make_unit(true)), &host_on).unwrap();
+        assert_eq!(result_on["outcome"], "pass", "{result_on:#}");
+        assert_eq!(result_on["outOfScope"], json!([]));
+        assert_eq!(result_on["selfWidened"], json!(["b.txt"]));
+
+        // 2. Switch on + --plan, but a write outside the effective footprint is still refused (`findings`).
+        let repo_out = Repo::new();
+        let mut host_out = Host::new(
+            &repo_out,
+            Some(Port::free()),
+            json!({ "loop": "solo", "params": {} }),
+            writer(&[("a.txt", "a\n"), ("b.txt", "b\n"), ("c.txt", "c\n")]),
+        );
+        host_out.cfg["confinement"] = json!({ "planFootprintWrites": true });
+        host_out.plan_footprint = Some(vec!["a.txt".into(), "b.txt".into()]);
+        let result_out = run_unit(&host_out.options(make_unit(true)), &host_out).unwrap();
+        assert_eq!(result_out["outcome"], "findings", "{result_out:#}");
+        assert_eq!(result_out["outOfScope"], json!(["c.txt"]));
+        assert_eq!(result_out["selfWidened"], json!(["b.txt"]));
+        assert_eq!(git(&repo_out.tree, &["status", "--porcelain"]), "?? c.txt");
+
+        // 3. Switch off: writing b.txt outside --writes is refused as today and omits `selfWidened`.
+        let repo_off = Repo::new();
+        let mut host_off = Host::new(
+            &repo_off,
+            Some(Port::free()),
+            json!({ "loop": "solo", "params": {} }),
+            writer(&[("a.txt", "a\n"), ("b.txt", "b\n")]),
+        );
+        host_off.cfg["confinement"] = json!({ "planFootprintWrites": false });
+        host_off.plan_footprint = Some(vec!["a.txt".into(), "b.txt".into()]);
+        let result_off = run_unit(&host_off.options(make_unit(true)), &host_off).unwrap();
+        assert_eq!(result_off["outcome"], "findings", "{result_off:#}");
+        assert_eq!(result_off["outOfScope"], json!(["b.txt"]));
+        assert!(result_off.get("selfWidened").is_none(), "{result_off:#}");
+
+        // 4. Switch on without --plan: unchanged (`b.txt` refused, no `selfWidened`).
+        let repo_no_plan = Repo::new();
+        let mut host_no_plan = Host::new(
+            &repo_no_plan,
+            Some(Port::free()),
+            json!({ "loop": "solo", "params": {} }),
+            writer(&[("a.txt", "a\n"), ("b.txt", "b\n")]),
+        );
+        host_no_plan.cfg["confinement"] = json!({ "planFootprintWrites": true });
+        host_no_plan.plan_footprint = Some(vec!["a.txt".into(), "b.txt".into()]);
+        let result_no_plan =
+            run_unit(&host_no_plan.options(make_unit(false)), &host_no_plan).unwrap();
+        assert_eq!(result_no_plan["outcome"], "findings", "{result_no_plan:#}");
+        assert_eq!(result_no_plan["outOfScope"], json!(["b.txt"]));
+        assert!(
+            result_no_plan.get("selfWidened").is_none(),
+            "{result_no_plan:#}"
+        );
     }
 }
 

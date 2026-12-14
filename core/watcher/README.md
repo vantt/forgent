@@ -23,6 +23,8 @@ The id is derived from `kind|subject|ts`, so a re-run over an overlapping window
 
 `user-manager-gone` is raised by the watcher itself, not by a definition file: while any head is alive and the systemd user manager is gone (the reading behind the doctor row `systemd-user-scope`, reason `no-user-manager`), the tick raises one event per outage, subject `systemd-user-manager`, whose `nextCommand` is `fgos doctor` (the row `systemd-user-scope` names the cause). It takes the default action; set `watcher.actions.user-manager-gone` to change it. The tick asks `Definitions::head_alive` and `Definitions::user_manager_gone_since`; both default to "no", so a source that does not override them raises nothing.
 
+`lead-turn-ended` is also raised by the watcher itself (in `tend_heads` in `apps/fgos/src/wiring/supervision.rs`, not by a definition file): for each live lead (`head:lead-` or `lead:`) of a `running` plan on this machine whose pane is `Idle`, with no running request ticket (`tickets_activity` is `None`), and at least one phase not `done`, `withdrawn` or `parked`, the tick raises one event per idle period, subject the lead role, `nextCommand` `fgos session read <role>`, and `id` derived from `lead-turn-ended|<role>|<instant>` where `<instant>` is the start of the head's current idle period (`.fgos/runtime/keeper/idle-since.json`). It takes the default action (`wake-supervisor`); set `watcher.actions.lead-turn-ended` to change it (`fgos watcher tune lead-turn-ended --disarm` sets `none`). Non-lead heads are never read here.
+
 `lane-freed` answers one row per host (`origin.host`, newest attempt per run) with `max:end`: the end of the host's newest ended attempt.
 
 `supervisor-wake-failed` and `supervisor-stuck` count the failures since the last `started` wake: an anti-join `after` drops a failure that a later `started` follows. Their window is their own (`"window": "own"`, `since` `-30d`), so the watcher's `--since` never moves the run's first record and the event id holds.
@@ -53,7 +55,16 @@ Re-measure after the release carrying this change is activated, over 24 hours, o
 
 ```sh
 fgos metrics query --kind fgos.supervisor.wake --by fgos.supervisor.trigger --by fgos.supervisor.outcome \
-  --where fgos.supervisor.trigger=session-idle --agg count --since <start> --until <end>
+  --agg count --since <start> --until <end>
 ```
 
-Repeat without the `--where` for wakes per trigger, and count `session-no-result` events as true or false by the rule above.
+And filter for `session-idle` or `lead-turn-ended` at the new limits (`watcher.sessionIdleLimit: 2`):
+
+```sh
+fgos metrics query --kind fgos.supervisor.wake --by fgos.supervisor.trigger --by fgos.supervisor.outcome \
+  --where fgos.supervisor.trigger=session-idle --agg count --since <start> --until <end>
+fgos metrics query --kind fgos.supervisor.wake --by fgos.supervisor.trigger --by fgos.supervisor.outcome \
+  --where fgos.supervisor.trigger=lead-turn-ended --agg count --since <start> --until <end>
+```
+
+Count `session-no-result`, `lead-turn-ended` and `session-idle` wakes as true or false (a false wake is a wake while the head was still mid-work, waiting on a settled ticket, or already done).

@@ -9,7 +9,39 @@ pub const ASKED: &str = "questions.asked";
 pub const ANSWERED: &str = "questions.answered";
 pub const ACKED: &str = "questions.acked";
 pub const CANCELLED: &str = "questions.cancelled";
+pub const DEFAULTED: &str = "questions.defaulted";
 pub const DELIVERY_PENDING: &str = "questions.delivery-pending";
+
+/// Trust-boundary category: a question carrying one never defaults at its deadline.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Boundary {
+    Grant,
+    Sandbox,
+    ProtectedConfig,
+    LockedLaw,
+}
+
+impl Boundary {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Grant => "grant",
+            Self::Sandbox => "sandbox",
+            Self::ProtectedConfig => "protected-config",
+            Self::LockedLaw => "locked-law",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "grant" => Some(Self::Grant),
+            "sandbox" => Some(Self::Sandbox),
+            "protected-config" => Some(Self::ProtectedConfig),
+            "locked-law" => Some(Self::LockedLaw),
+            _ => None,
+        }
+    }
+}
 
 /// A logical recipient, never a person's display name. Absence means the owner.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -132,6 +164,10 @@ pub struct Asked {
     pub migrated: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub supersedes: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deadline: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub boundary: Option<Boundary>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -171,6 +207,15 @@ pub struct Cancelled {
     pub at: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Defaulted {
+    pub id: String,
+    pub at: String,
+    pub default: String,
+    pub deadline: String,
+}
+
 /// One event of the stream, parsed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Event {
@@ -178,6 +223,7 @@ pub enum Event {
     Answered(Answered),
     Acked(Acked),
     Cancelled(Cancelled),
+    Defaulted(Defaulted),
 }
 
 impl Event {
@@ -191,6 +237,7 @@ impl Event {
             ANSWERED => serde_json::from_value(value).ok().map(Self::Answered),
             ACKED => serde_json::from_value(value).ok().map(Self::Acked),
             CANCELLED => serde_json::from_value(value).ok().map(Self::Cancelled),
+            DEFAULTED => serde_json::from_value(value).ok().map(Self::Defaulted),
             _ => None,
         }
     }
@@ -201,6 +248,7 @@ impl Event {
             Self::Answered(e) => &e.id,
             Self::Acked(e) => &e.id,
             Self::Cancelled(e) => &e.id,
+            Self::Defaulted(e) => &e.id,
         }
     }
 }

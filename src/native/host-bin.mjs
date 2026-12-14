@@ -45,9 +45,11 @@ export function runHostInherited(args, { dir = process.cwd() } = {}) {
  * @param {string|Buffer} [options.input] stdin payload
  * @param {string} [options.dir] starting directory (defaults to process.cwd())
  * @param {string} [options.cwd] working directory of the host child, for a verb that acts on the caller's own directory (defaults to this process's)
+ * @param {number} [options.timeoutMs] bound on a hung host (defaults to five seconds); a caller whose verb reads a whole
+ *   model or runs on a loaded machine gives a longer one
  * @returns {object} data field from the returned fgos.v1 envelope
  */
-export function invokeHost(args, { input, dir = process.cwd(), cwd } = {}) {
+export function invokeHost(args, { input, dir = process.cwd(), cwd, timeoutMs = HOST_TIMEOUT_MS } = {}) {
   const hostBin = resolveHostBin(dir);
   if (!hostBin) {
     const err = new Error('Rust host binary unavailable (FGOS_HOST_BIN unset and no active installation manifest)');
@@ -70,7 +72,7 @@ export function invokeHost(args, { input, dir = process.cwd(), cwd } = {}) {
       encoding: 'utf8',
       stdio: ['pipe', 'pipe', 'pipe'],
       maxBuffer: 10 * 1024 * 1024,
-      timeout: HOST_TIMEOUT_MS,
+      timeout: timeoutMs,
     });
   } catch (err) {
     const stderr = err.stderr ? err.stderr.toString('utf8') : '';
@@ -92,7 +94,7 @@ export function invokeHost(args, { input, dir = process.cwd(), cwd } = {}) {
     const timedOut = err.code === 'ETIMEDOUT';
     const hostErr = new Error(
       timedOut
-        ? `Rust host timed out after ${HOST_TIMEOUT_MS}ms`
+        ? `Rust host timed out after ${timeoutMs}ms`
         : (stderr.trim() || err.message)
     );
     hostErr.code = 'host-exec-error';

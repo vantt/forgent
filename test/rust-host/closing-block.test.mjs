@@ -108,6 +108,15 @@ function withMachineFiles(home) {
   fs.writeFileSync(path.join(home, '.fgos', 'confinement-backends.json'), `${JSON.stringify(registry)}\n`);
 }
 
+/** The machine environment of a case: its own home, and a temp and cache dir under it. The host's confinement rows
+ * (`confinement-orphaned-resources-reaped`, `credential-copies-retained`) scan the temp and cache roots, so an
+ * inherited TMPDIR would hand them whatever other runs on this machine left there. */
+function machineEnv(home) {
+  const tmp = path.join(home, 'tmp');
+  fs.mkdirSync(tmp, { recursive: true });
+  return { HOME: home, TMPDIR: tmp, XDG_CACHE_HOME: path.join(home, '.cache') };
+}
+
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
 /** What the host's own packaging rows read in a project that is set up: the Claude Code hook file the table writes
@@ -145,7 +154,7 @@ test('init ends on Ready and one runnable next step, exits 0 and completes the t
   withProject(({ home, state, proj }) => {
     const PATH = withHostPackagingRows(home, proj);
     const log = path.join(home, 'calls.log');
-    const env = { HOME: home, PATH, CANNED_DOCTOR: JSON.stringify(CANNED.ok), CALL_LOG: log };
+    const env = { ...machineEnv(home), PATH, CANNED_DOCTOR: JSON.stringify(CANNED.ok), CALL_LOG: log };
     const first = runFgctlRaw(['init', '--from', release.dir], { cwd: proj, stateHome: state, env });
     assert.equal(first.status, 0, first.stderr);
     const lines = first.stdout.trim().split('\n');
@@ -177,7 +186,7 @@ test('a doctor that still names a fix runs doctor --fix (its fixes, then its row
   withProject(({ home, state, proj }) => {
     const PATH = withHostPackagingRows(home, proj);
     const log = path.join(home, 'calls.log');
-    const env = { HOME: home, PATH, CANNED_DOCTOR: JSON.stringify(CANNED.pending), CALL_LOG: log };
+    const env = { ...machineEnv(home), PATH, CANNED_DOCTOR: JSON.stringify(CANNED.pending), CALL_LOG: log };
     assert.equal(runFgctlRaw(['init', '--from', release.dir], { cwd: proj, stateHome: state, env }).status, 0);
     fs.rmSync(log);
     const again = runFgctlRaw(['init', '--from', release.dir], { cwd: proj, stateHome: state, env });
@@ -190,7 +199,7 @@ test('a doctor that still names a fix runs doctor --fix (its fixes, then its row
 test('init lists each failing check with its fix, exits 2 (precondition) and marks the transaction degraded when doctor is not ok', () => {
   withProject(({ home, state, proj }) => {
     const PATH = withHostPackagingRows(home, proj);
-    const env = { HOME: home, PATH, CANNED_DOCTOR: JSON.stringify(CANNED.failing) };
+    const env = { ...machineEnv(home), PATH, CANNED_DOCTOR: JSON.stringify(CANNED.failing) };
     const res = runFgctlRaw(['init', '--from', release.dir], { cwd: proj, stateHome: state, env });
     assert.equal(res.status, 2, 'precondition, the exit-code table\'s code for a ready-later release');
     assert.equal(res.stdout, '2 checks need you:\n  1. domain-registry-compiled: the registry is not compiled\n  2. workflow-capabilities-configured: install the thing\n');

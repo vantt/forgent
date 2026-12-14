@@ -106,6 +106,11 @@ properties:
     minimum: 0
     maximum: 1000
     x-fgos-scope: both
+  questionDefaultAfterMinutes:
+    description: Minutes after an open decision question was asked (unless it carries its own deadline) at which a full watcher tick applies its stated default through the questions door (questions.defaulted), except a question marked boundary; the asker goes on with the default and a later owner answer is still taken (owner question q-kz3r3azmcc, option A). 0 turns the step off, own deadlines included.
+    type: integer
+    minimum: 0
+    x-fgos-scope: both
   sessionNoResultLimit:
     description: Consecutive runs without a result before a session-no-result row is raised.
     type: integer

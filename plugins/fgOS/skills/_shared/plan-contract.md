@@ -41,6 +41,7 @@ the YAML door (`src/config/yaml.mjs`), never a private parser.
 |---|---|---|
 | `contract` | `plan-v1` | marks the plan as under this contract; both modes warn on plans without it (legacy) and fail only a legacy or missing status |
 | `title` | string | one line |
+| `lane` | `fast` (optional) | omitted on normal plans; `fast` marks a one-phase fast-lane plan rendered by `fgos supervisor fast-lane`, never hand-written |
 | `status` | `draft` \| `ready` \| `running` \| `done` \| `withdrawn` | one vocabulary, below |
 | `priority` | `P0`..`P3` | |
 | `blockedBy` | list of plan dir names | each must exist under `plans/`; `[]` when none |
@@ -133,6 +134,8 @@ number or bullet; a core criterion provable only on the activated release is wri
 (what it means: `core/instructions/ready-plan-runs-unattended.md`, Done means others can rely on it). Required for a plan going `ready` that was created on or after 2026-11-28; earlier plans are
 not failed.
 
+A `lane: fast` plan carries the same sections as a normal plan but enforces stricter smallness rules at any status: at most `fastLane.maxPhases` (1) phase row, at most `fastLane.maxFiles` (6) concrete code paths in `footprint` (excluding `plans/<own dir>/` and `land.regenerate.files`), no glob code path, no code path matching a `fastLane.guarded` glob or `plans/` outside its own directory, no `declare:` row in the Authority map, and `Beyond the rule` must be `None.` (not a table). Its closing gate is its branch land (`fgos land <branch> --test <path>`) rather than `fgos release check`. All fast-lane limits and guarded globs live as data in `packages/supervision/contracts/plan-vocabulary.v1.json`.
+
 ## 4. Organize for parallel work
 
 Phases are the unit of parallel work. Write the plan so as many phases as possible can run
@@ -176,7 +179,11 @@ The phase table has exactly these columns (order free):
   1. inputs (what to read, with paths),
   2. the files it may write (its footprint),
   3. steps in order,
-  4. the verify command and the pass condition,
+  4. the verify command and the pass condition: the phase's own tests plus the project's affected-test
+     command (in the fgOS repository `node scripts/test-affected.mjs run --base <branch point>`); a project
+     without such a command names its narrow test files. The whole suite (`npm test`, `cargo test --workspace`
+     or the project's equivalent) never runs inside a phase: it runs at release, and the closing gate runs its
+     own selection,
   5. rollback (how to undo the phase).
 
 ## 5. Rules

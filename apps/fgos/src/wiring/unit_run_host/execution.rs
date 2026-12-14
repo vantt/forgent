@@ -91,6 +91,8 @@ pub struct HostExecution {
     attempt_host: AttemptHost,
     /// The root of the payload the templates and personas of core and the domains are read from.
     payload_root: PathBuf,
+    /// True only when resolving a mutating worker write seat.
+    write_seat: bool,
 }
 
 impl HostExecution {
@@ -113,7 +115,14 @@ impl HostExecution {
             host: SystemHost::new(),
             payload_root: PathBuf::from(&attempt_host.payload_root),
             attempt_host,
+            write_seat: false,
         })
+    }
+
+    /// Marks whether this execution serves a mutating worker write seat (`!seat.read_only`).
+    pub fn for_write_seat(mut self, write_seat: bool) -> Self {
+        self.write_seat = write_seat;
+        self
     }
 }
 
@@ -620,7 +629,7 @@ impl SeatPorts for HostExecution {
             .main_checkout_root(&ask.attest_root.to_string_lossy())
             .map(PathBuf::from);
         let fgos_dir = main.as_deref().map(super::machine::fgos_dir);
-        resolve_executor_command(
+        let mut resolved = resolve_executor_command(
             &executor,
             &CommandRequest {
                 prompt: ask.prompt,
@@ -632,7 +641,13 @@ impl SeatPorts for HostExecution {
                 requested_model: ask.requested_model,
             },
         )
-        .map_err(|e| RunnerConfigError::new(e.message))
+        .map_err(|e| RunnerConfigError::new(e.message))?;
+        fgos_execution_engine::confinement::policy::apply_regenerate_chain_to_resolved_command(
+            &mut resolved,
+            fgos_dir.as_deref(),
+            self.write_seat,
+        );
+        Ok(resolved)
     }
 
     /// `prepareConfinementForLaunch(request)` (`src/runner/dispatch/confinement/authority.mjs`): the Confinement

@@ -43,8 +43,11 @@ A stranger agent with no chat history should be able to answer, for any change:
    in-process contracts.
 4. **How much risk?** Does it change a locked law in `docs/platform/platform-foundations.md`,
    or existing covered behavior in the test suite? Either raises the bar.
-5. **What proof means done?** `npm test` (state + cli + runner + e2e suite) and
-   `cargo test --workspace` green. One owning proof per behaviour: rule
+5. **What proof means done?** For a change: its own tests plus the affected
+   tests (`node scripts/test-affected.mjs run --base <branch point>`) green, and
+   the closing gate `fgos release check --worktree <path>` showing no new red
+   against the branch point (D-ADR0086). `npm test` (state + cli + runner + e2e
+   suite) and `cargo test --workspace` green certify trunk at release. One owning proof per behaviour: rule
    design-principles, principle 8. Before adding a
    test, find the behaviour's owning proof and extend it; deleting or replacing a
    mechanism retires its tests in the same change. Green must come from real
@@ -483,6 +486,8 @@ Standing process law for every plan, recorded with no per-plan owner approval. W
 **Every acceptance criterion is marked `[core]` or `[debt-ok]`.** The owner marks them when the discussion settles; an unmarked criterion counts as `core`. A `debt-ok` criterion that cannot be met inside the plan's frame does not stop the plan: the lead records the remainder as named debt in its closing report in the plan directory and asks the secretary to open the backlog row (no head writes `plans/backlog.md`); the plan still reaches `done`. A `core` criterion that cannot be met is a real deviation and goes to the run-time ask rule (ds-jxoz3h2qgk).
 
 **Done means others can rely on it (D-ADR0086, owner-approved 2026-12-11; aligns practice with L9, changes no law).** A plan is `done` when every merge-provable `[core]` criterion has evidence and the change is on main. It does not wait for trunk-wide green or for an activated release. (1) Each `[core]` criterion is merge-provable (tests, code on main) unless it carries the qualifier `[core][live-proof: <owner>]`: provable only on the activated release (a live doctor re-measure, confinement live after an rc). A live-proof criterion never holds the plan: at close the lead records it in the closing report as ONE named follow-up, naming its owner, and asks the secretary to open the backlog row, as for debt; it is never dropped. An unmarked criterion still counts as `core` and merge-provable. (2) The closing gate proves the plan's own change against a baseline, not in absolute: the lead proves no new red compared with trunk at the branch point, by the plan's own tests plus the affected tests (`fgos release check --worktree <path>`, which measures against the base it is given), with the trunk's pre-existing red as the baseline; a red check that also fails on the branch point is trunk red, not the plan's. The whole-suite certification of trunk stays at release, mandatory and unchanged. (3) Trunk red has an owner: when the lead sees red it did not cause, it joins the existing trunk-red row or asks for one (`fgos supervisor raise --kind coordination-help --ref plan:<dir> --reason "trunk red: <check>"`, which the supervisor routes to the secretary's backlog route) naming an owner, and goes on. A plan never silently inherits another plan's red and never adds to it.
+
+**Fast-lane plans (`lane: fast`) close at branch land.** For a `lane: fast` plan, the closing gate is its branch land (`fgos land <branch> --test <path>`) with the land gates on the diff; `fgos release check --worktree` is not run. The release still certifies the trunk, unchanged.
 
 **Beyond the rule asks once, before `ready`.** One batched owner question, and only the phases it touches wait, for any of: debt on a `core` criterion or narrowing one; a new or widened trust boundary (a new grant, a sandbox read, a global config change, a `protectedConfigPaths` key); a new component (`fgos authority declare`) or a change to a locked law; an irreversible step; a plan-specific fallback ("if X, do Y") the plan wants pre-approved. Everything else in U1-U4 is decided by the agent and reported, never asked.
 

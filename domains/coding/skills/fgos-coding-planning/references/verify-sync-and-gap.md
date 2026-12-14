@@ -14,8 +14,8 @@ command that proves it done.
 If a piece touches a skill-prose path (`.claude/skills/**/SKILL.md`,
 `.agents/skills/**/SKILL.md`, `plugins/fgOS/skills/**/SKILL.md`), read
 `docs/knowledge/vi-t-verify-cho-m-t-item-thay-i-skill-prose/write-verify-for-a-skill-prose-change.md` before naming its
-verify command — it documents the correct `npm test && POSITIVE &&
-NEGATIVE` shape and the standing rebuttal for when the second-pass judge
+verify command — it documents the correct `<tests> && POSITIVE &&
+NEGATIVE` shape (`<tests>` is the project's affected-test command) and the standing rebuttal for when the second-pass judge
 demands proof of prose comprehension, a demand the doc says verify must
 never be asked to satisfy.
 
@@ -88,18 +88,21 @@ workable pieces" branch) only: once the split is decided, check the root
 item's own current `verify` (`fgos list --id <item-id> --json`'s
 `data.work[id].verify`) against the discovery-stage placeholder
 constants, the same way the pass-through check above does. If it still
-reads one of those placeholders, sync a whole-suite regression command
-onto the item's own current `verify` field before handing off to
-`fgos-coding-validating`:
+reads one of those placeholders, sync the project's affected-test command
+over the merged children onto the item's own current `verify` field before
+handing off to `fgos-coding-validating` (in the fgOS repository):
 
 ```bash
-fgos edit "<item-id>" --verify "npm test"
+fgos edit "<item-id>" --verify "node scripts/test-affected.mjs run"
 ```
 
 A root item has no single piece-specific proof surface of its own — its
-correctness is "does everything merged still pass" — so a whole-suite
-command is the honest choice here, unlike a pass-through item's own
-narrower, piece-specific command above. If the item already carries a
+correctness is "does everything merged still pass" — so the affected-test
+command over everything the children changed is the honest choice here,
+unlike a pass-through item's own narrower, piece-specific command above.
+Only a project with no affected-test command syncs its whole-suite command
+(`npm test` or its equivalent) instead; the whole suite otherwise runs at
+release. If the item already carries a
 real, distinct verify, do nothing — never overwrite a value already set
 deliberately. Without this sync, a decompose root's `verify` stays
 whatever placeholder `discovery` left behind, and `fgos sync-root`'s own
@@ -109,7 +112,9 @@ goal-check later executes that placeholder literally as a shell command
 ### Cases this needs to hold for
 
 - A split root whose `verify` is still the discovery-stage placeholder
-  (the reported failure mode, tsk-1vc) — gets synced to `npm test`.
+  (the reported failure mode, tsk-1vc) — gets synced to the project's
+  affected-test command (the whole-suite command only where the project
+  has none).
 - A split root whose `verify` is already real (e.g. `tsk-3ik`'s own
   informal `node --test 'test/**/*.test.mjs'`) — untouched, no redundant
   edit.

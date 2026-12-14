@@ -352,6 +352,40 @@ impl<A: CaseAdmission + Sync> UnitRunHost for HostUnitRun<A> {
     fn expand_generated(&self, writes: &Value, generated: &Value) -> Value {
         records::expand_generated(writes, generated)
     }
+    fn plan_effective_footprint(
+        &self,
+        plan_dir: &str,
+        main_root: &Path,
+    ) -> Result<Option<Vec<String>>, RunUnitError> {
+        let plan_md = main_root.join(plan_dir).join("plan.md");
+        let text = match std::fs::read_to_string(&plan_md) {
+            Ok(t) => t,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => {
+                return Err(RunUnitError::other(
+                    "plan-footprint-unreadable",
+                    format!("{}: {e}", plan_md.display()),
+                ))
+            }
+        };
+        let dir_name = Path::new(plan_dir)
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or(plan_dir);
+        let plan = fgos_supervision::portfolio::read_plan(dir_name, &text).map_err(|e| {
+            RunUnitError::other("plan-footprint-unreadable", format!("{plan_dir}: {e}"))
+        })?;
+        if plan.footprint.is_empty() {
+            return Ok(None);
+        }
+        let pending = fgos_supervision::pending::PendingStore::under(main_root)
+            .read(dir_name)
+            .map_err(|e| RunUnitError::other("plan-footprint-unreadable", e))?;
+        Ok(Some(fgos_supervision::portfolio::effective_footprint(
+            &plan.footprint,
+            &pending,
+        )))
+    }
     fn acquire_unit_control(
         &self,
         unit_dir: &Path,
@@ -496,7 +530,8 @@ impl<A: CaseAdmission + Sync> UnitRunHost for HostUnitRun<A> {
             target.extend(stated.clone());
         }
         let ports = HostExecution::new(self.attempt_host.clone(), &stage_session)
-            .map_err(|e| RunUnitError::other("git-error", e))?;
+            .map_err(|e| RunUnitError::other("git-error", e))?
+            .for_write_seat(!seat.read_only);
         let mut on_chunk = |_: &str, _: &str| {};
         execute_assignment(&assignment, &options, &ports, &mut on_chunk)
             .map(|interpreted| interpreted.record)

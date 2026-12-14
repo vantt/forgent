@@ -31,6 +31,9 @@ use std::time::{Duration, Instant};
 
 /// Failed fetch/push retries after the first attempt before `land-retries-exhausted`.
 const MAX_RETRIES: u32 = 3;
+/// How long a branch land keeps retrying after lost races, from its first attempt; `MAX_RETRIES` and
+/// `MAX_REREADS` keep their meaning inside it.
+const RETRY_BUDGET: Duration = Duration::from_secs(15 * 60);
 /// Reads of a moved target by the slot-first attempt, which spends no retry.
 const MAX_REREADS: u32 = 16;
 /// Bytes of a failing command's output kept in a refusal.
@@ -344,6 +347,12 @@ pub struct LandOutcome {
     pub gate_ms: Vec<u64>,
     /// Where `tail_ms` went, in the order the steps ran; the steps are disjoint, so they sum to at most `tail_ms`.
     pub tail_steps: Vec<TailStep>,
+    /// Where the time went before the merge slot was held, in run order (`sync`, `candidate`, `door-files`,
+    /// `regenerate`, `gate:<command>`, `slot-wait`); the steps are disjoint, so they sum to at most the land's duration.
+    pub outside_steps: Vec<TailStep>,
+    /// The gates of `gates_run` that were not run again: an earlier attempt passed them on a trunk that moved only
+    /// outside their `when`.
+    pub gates_reused: Vec<String>,
     /// Entries the land journal scan of the closing step read.
     pub journal_entries: u64,
     /// The machine's 1-minute load average at the slot's release, in hundredths.
@@ -507,12 +516,14 @@ pub trait CommandRunner {
 }
 
 /// Variables that bind a process to the session that started it; a gate must behave the same
-/// whoever started the land, so the child never inherits them.
-const SESSION_ENV: [&str; 4] = [
+/// whoever started the land, so the child never inherits them. The ticket progress path is one: a nested `fgos`
+/// verb a gate runs must not write the land ticket's progress.
+const SESSION_ENV: [&str; 5] = [
     "CLAUDE_CONFIG_DIR",
     "CLAUDE_PROJECT_DIR",
     "FGOS_HEAD_REQUEST_SOCKET",
     "FGOS_CONFINED",
+    "FGOS_HEAD_TICKET_PROGRESS",
 ];
 
 /// `sh -c` in `cwd` with the caller's environment minus the session-scoped variables.
@@ -590,6 +601,26 @@ fn failure_digest(log: &Path) -> String {
     hits.join("\n")
 }
 
+/// The progress callback of a land: `(phase, gate, attempt)`.
+pub type LandProgress<'a> = dyn Fn(&str, Option<&str>, u32) + 'a;
+
+/// Optional observers of one land, passed beside the ports: a progress callback and a clock. Both default to
+/// nothing, so a caller that wants neither calls `land`.
+#[derive(Clone, Copy, Default)]
+pub struct LandHooks<'a> {
+    /// Called as `(phase, gate, attempt)` at each step the land reaches, so a caller can show where a land is.
+    pub progress: Option<&'a LandProgress<'a>>,
+    /// The land's clock for its retry budget; `None` reads the system clock.
+    pub now: Option<&'a dyn Fn() -> Instant>,
+}
+
+/// What `land_with` answers: the land's result and the steps it timed outside the merge slot, which a refusal
+/// carries as well as an outcome.
+pub struct LandRun {
+    pub result: Result<LandOutcome, LandRefusal>,
+    pub outside_steps: Vec<TailStep>,
+}
+
 /// Everything the use case calls out to, supplied by the composition root.
 pub struct LandPorts<'a> {
     pub git: &'a GitDriver,
@@ -625,6 +656,9 @@ pub struct LandPorts<'a> {
     pub worktree_removal: Option<&'a WorktreeRemovalFn<'a>>,
     /// The machine's 1-minute load average, read when a delivered land releases its slot. `None` reads none.
     pub load_1m: Option<&'a dyn Fn() -> Option<f64>>,
+    /// The machine's capacity hold (free disk or memory under its floor), asked at the start of every branch attempt
+    /// before it builds a candidate: `Some(why)` refuses the land `capacity-held` with `why`. `None` asks nothing.
+    pub capacity: Option<&'a dyn Fn() -> Option<String>>,
 }
 
 /// What the composition root supplies to remove a worktree whose branch just landed.
@@ -789,16 +823,33 @@ pub fn land(
     config: &LandConfig,
     ports: &LandPorts<'_>,
 ) -> Result<LandOutcome, LandRefusal> {
+    land_with(command, config, ports, LandHooks::default()).result
+}
+
+/// `land` with its observers (progress at each step, an injected clock), answering the steps timed outside the
+/// merge slot beside the result.
+pub fn land_with(
+    command: &LandCommand,
+    config: &LandConfig,
+    ports: &LandPorts<'_>,
+    hooks: LandHooks<'_>,
+) -> LandRun {
+    let early = |refusal: LandRefusal| LandRun {
+        result: Err(refusal),
+        outside_steps: Vec::new(),
+    };
     let checkpoint = ports.backlog_index.and_then(|port| port.checkpoint);
     if config.gates.is_empty() {
-        return Err(refuse(
+        return early(refuse(
             "land-gate-missing",
             "land.gates is empty; configure at least one gate",
         ));
     }
     let regen_files = if let Some(regen) = &config.regenerate {
-        fgos_write_scope::canonicalize_all(&regen.files)
-            .map_err(|e| refuse("land-regenerate-failed", e.to_string()))?
+        match fgos_write_scope::canonicalize_all(&regen.files) {
+            Ok(files) => files,
+            Err(e) => return early(refuse("land-regenerate-failed", e.to_string())),
+        }
     } else {
         Vec::new()
     };
@@ -809,12 +860,14 @@ pub fn land(
         closing: RefCell::default(),
         regen_files,
         hold: SlotClock::default(),
+        hooks,
+        target: RefCell::default(),
     };
     let result = match (&command.branch, &command.paths) {
         (Some(branch), None) => lander.land_branch(command, branch),
         (None, Some(paths)) => lander.land_paths(command, paths),
         _ => {
-            return Err(refuse(
+            return early(refuse(
                 "land-request-invalid",
                 "give exactly one of a branch or a set of paths",
             ))
@@ -825,14 +878,20 @@ pub fn land(
     // the merge slot before it was released (`land_paths` before `slot` drops, and `drive` inside
     // `publish_land_with_settle` before `session.slot` drops).
     let note = free_retained_candidates(ports, &lander.hold);
-    result.map(|mut outcome| {
+    let outside_steps = lander.hold.outside.take();
+    let result = result.map(|mut outcome| {
         outcome.retained_note = note;
         outcome.tail_ms = lander.hold.since_release_millis();
         outcome.tail_steps = lander.hold.steps.take();
+        outcome.outside_steps = outside_steps.clone();
         outcome.journal_entries = lander.hold.journal_entries.get();
         outcome.load_1m_centi = lander.hold.load_centi.get();
         outcome
-    })
+    });
+    LandRun {
+        result,
+        outside_steps,
+    }
 }
 
 /// Delete `branch` through the Git door when its tip is on `target_branch`; otherwise report why it was
@@ -851,6 +910,8 @@ pub fn delete_merged_branch(
         closing: RefCell::default(),
         regen_files: Vec::new(),
         hold: SlotClock::default(),
+        hooks: LandHooks::default(),
+        target: RefCell::default(),
     }
     .delete_merged_branch(branch, target_branch, outcome);
 }
@@ -916,104 +977,33 @@ fn free_retained_candidates(ports: &LandPorts<'_>, clock: &SlotClock) -> Option<
             }
         }
     }
-    clock.step("free-orphaned-targets", || {
-        free_orphaned_candidate_targets(ports.repo.trusted_main_root())
-    });
     (!parts.is_empty()).then(|| parts.join("; "))
 }
 
-/// Directory under the land target that holds one Cargo target per candidate checkout.
-const CANDIDATE_TARGETS: &str = "candidates";
-/// File in a candidate's target that names the checkout it was built for.
-const CANDIDATE_TARGET_OWNER: &str = ".candidate-worktree";
+/// The lock registry row of one slot of the land's warm Cargo target pool.
+const TARGET_POOL: &str = "land-target";
+/// How many slots the pool has: two lands may gate at once, each in its own target.
+const TARGET_POOL_SLOTS: u64 = 2;
+/// How long a full pool is swept again while a land waits for a slot.
+const TARGET_POOL_STEP: Duration = Duration::from_millis(25);
 
-/// The one place that chooses the Cargo target a land command builds into: one target per candidate checkout,
-/// under the land target (so the disk trim and listing already see it), so a candidate never finds build
-/// output another candidate left newer than its own sources. A caller that names its own target keeps it
-/// (the command line only exports this one when `CARGO_TARGET_DIR` is empty).
-fn candidate_cargo_target(main: &Path, candidate: &Path) -> PathBuf {
+/// One slot of the target pool, held by this land: its number and the kernel lock (freed on drop).
+struct TargetSlot {
+    k: u64,
+    _scope: fgos_holder_lock::LockScope<'static>,
+}
+
+/// The Cargo target a land command builds into. A branch land holds a pool slot from before its candidate checkout
+/// exists until its last gate ends and builds into that slot's target, `<land target>/pool/<k>`; a checkout made
+/// after the slot is taken always has sources newer than every output in it, so cargo rebuilds what changed and
+/// reuses the rest, and two lands gating at once never share a target. A paths land gates in the main checkout and
+/// keeps the land target root. A caller that names its own target keeps it (the command line only exports this
+/// one when `CARGO_TARGET_DIR` is empty).
+fn land_cargo_target(main: &Path, slot: Option<u64>) -> PathBuf {
     let root = main.join(LAND_CARGO_TARGET);
-    let Some(name) = candidate.file_name() else {
-        return root;
-    };
-    // A paths land gates in the main checkout itself, which is no candidate; it keeps the land target.
-    if candidate == main {
-        return root;
-    }
-    let target = root.join(CANDIDATE_TARGETS).join(name);
-    if std::fs::create_dir_all(&target).is_ok() {
-        write_candidate_owner_once(&target, candidate);
-    }
-    target
-}
-
-/// The bytes an owner file holds for a checkout path: the raw bytes on Unix, the UTF-8 text on other systems, where
-/// a path that is not valid text has no owner file and so keeps its directory.
-#[cfg(unix)]
-fn path_to_owner_bytes(path: &Path) -> Option<Vec<u8>> {
-    use std::os::unix::ffi::OsStrExt;
-    Some(path.as_os_str().as_bytes().to_vec())
-}
-
-#[cfg(not(unix))]
-fn path_to_owner_bytes(path: &Path) -> Option<Vec<u8>> {
-    path.to_str().map(|text| text.as_bytes().to_vec())
-}
-
-/// The checkout path an owner file names, or `None` when its bytes are not a path on this system.
-#[cfg(unix)]
-fn owner_bytes_to_path(bytes: &[u8]) -> Option<std::path::PathBuf> {
-    use std::os::unix::ffi::OsStrExt;
-    Some(std::path::PathBuf::from(std::ffi::OsStr::from_bytes(bytes)))
-}
-
-#[cfg(not(unix))]
-fn owner_bytes_to_path(bytes: &[u8]) -> Option<std::path::PathBuf> {
-    std::str::from_utf8(bytes)
-        .ok()
-        .map(std::path::PathBuf::from)
-}
-
-/// Name the checkout a candidate target was built for, once: an existing owner file is never rewritten, and the
-/// file appears whole (written beside it, then renamed) so a reader never sees it empty or partial.
-fn write_candidate_owner_once(target: &Path, candidate: &Path) {
-    let owner = target.join(CANDIDATE_TARGET_OWNER);
-    if owner.exists() {
-        return;
-    }
-    let Some(owner_bytes) = path_to_owner_bytes(candidate) else {
-        return;
-    };
-    let temp = target.join(format!("{CANDIDATE_TARGET_OWNER}.{}", std::process::id()));
-    let written = std::fs::write(&temp, owner_bytes).and_then(|()| std::fs::rename(&temp, &owner));
-    if written.is_err() {
-        let _ = std::fs::remove_file(&temp);
-    }
-}
-
-/// Remove the Cargo target of every candidate whose checkout is gone, best-effort. An owner that is missing,
-/// empty or unreadable is unknown and keeps its directory; so does a checkout whose existence cannot be decided
-/// (only `Ok(false)` from `try_exists` means gone). A directory with no owner file stays until it is removed by
-/// hand or by a later change: the disk trim never reaches inside `candidates/<name>`.
-fn free_orphaned_candidate_targets(main: &Path) {
-    let dir = main.join(LAND_CARGO_TARGET).join(CANDIDATE_TARGETS);
-    let Ok(entries) = std::fs::read_dir(&dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let target = entry.path();
-        let Ok(owner) = std::fs::read(target.join(CANDIDATE_TARGET_OWNER)) else {
-            continue;
-        };
-        if owner.is_empty() {
-            continue;
-        }
-        let Some(checkout) = owner_bytes_to_path(&owner) else {
-            continue;
-        };
-        if matches!(checkout.try_exists(), Ok(false)) {
-            let _ = std::fs::remove_dir_all(&target);
-        }
+    match slot {
+        Some(k) => root.join("pool").join(k.to_string()),
+        None => root,
     }
 }
 
@@ -1087,6 +1077,8 @@ pub fn catch_up(command: &LandCommand, ports: &LandPorts<'_>) -> Result<(), Land
         closing: RefCell::default(),
         regen_files: Vec::new(),
         hold: SlotClock::default(),
+        hooks: LandHooks::default(),
+        target: RefCell::default(),
     };
     let target = lander.checked_out_target(command)?;
     let slot = ports
@@ -1232,6 +1224,9 @@ struct Lander<'a> {
     regen_files: Vec<String>,
     /// How long the current branch attempt has held the merge slot.
     hold: SlotClock,
+    hooks: LandHooks<'a>,
+    /// The target pool slot the current branch attempt holds, if any.
+    target: RefCell<Option<TargetSlot>>,
 }
 
 /// Time the merge slot is held: `start` at the instant the prepare took the slot (so the candidate built
@@ -1248,6 +1243,10 @@ struct SlotClock {
     load_centi: Cell<Option<u64>>,
     /// The timed steps that ran after the release.
     steps: RefCell<Vec<TailStep>>,
+    /// The timed steps that ran before the slot was held, over every attempt.
+    outside: RefCell<Vec<TailStep>>,
+    /// The attempt number (from 1) the land is on, for its progress calls.
+    attempt: Cell<u32>,
     journal_entries: Cell<u64>,
 }
 
@@ -1290,6 +1289,17 @@ impl SlotClock {
         let started = Instant::now();
         let done = work();
         self.push_step(name, millis_since(started));
+        done
+    }
+
+    /// Runs `work` and records how long it took as the step `name` outside the merge slot.
+    fn outside_step<T>(&self, name: &str, work: impl FnOnce() -> T) -> T {
+        let started = Instant::now();
+        let done = work();
+        self.outside.borrow_mut().push(TailStep {
+            name: name.to_owned(),
+            ms: millis_since(started),
+        });
         done
     }
 
@@ -1511,8 +1521,9 @@ struct Gated {
 
 /// What a branch attempt settles outside the merge slot, before its one slotted prepare.
 enum Outside<'a> {
-    /// The optimistic attempt: settle the files and run the gates.
-    Gate,
+    /// The optimistic attempt: settle the files and run the gates, except those an earlier attempt passed that the
+    /// trunk's move did not invalidate.
+    Gate(Option<GatesPassed>),
     /// The attempt that gates under the slot still settles the files outside it.
     Files,
     /// The gates are reused on a trunk that moved outside every gate: settle the door's files and carry the files
@@ -1526,6 +1537,8 @@ struct Planned {
     raw_door: Vec<LandFile>,
     gated: Option<Gated>,
     checkpoint_paths: Vec<String>,
+    /// The files this attempt's regeneration changed (or the carried ones), already inside `files`.
+    regenerated: Vec<LandFile>,
 }
 
 /// `more` laid over `files`: a file of `more` replaces the one of the same path.
@@ -1544,10 +1557,59 @@ fn already_in(files: &[LandFile], extra: &[LandFile]) -> bool {
 /// What passing the gates produced: the gates that ran and the report lines they printed.
 #[derive(Debug, Clone, Default)]
 struct GatesPassed {
-    run: Vec<String>,
-    /// Milliseconds each gate in `run` took.
-    ms: Vec<u64>,
+    /// The gates that passed, in config order.
+    gates: Vec<PassedGate>,
+}
+
+/// One gate that passed: its place in the config, what it printed, and whether this attempt ran it or took the
+/// result of an earlier one.
+#[derive(Debug, Clone)]
+struct PassedGate {
+    index: usize,
+    run: String,
+    ms: u64,
     reports: Vec<String>,
+    reused: bool,
+}
+
+impl GatesPassed {
+    fn runs(&self) -> Vec<String> {
+        self.gates.iter().map(|g| g.run.clone()).collect()
+    }
+
+    fn ms(&self) -> Vec<u64> {
+        self.gates.iter().map(|g| g.ms).collect()
+    }
+
+    fn reports(&self) -> Vec<String> {
+        self.gates
+            .iter()
+            .flat_map(|g| g.reports.iter().cloned())
+            .collect()
+    }
+
+    fn reused_runs(&self) -> Vec<String> {
+        self.gates
+            .iter()
+            .filter(|g| g.reused)
+            .map(|g| g.run.clone())
+            .collect()
+    }
+
+    /// The same gates, every one marked as taken from an earlier attempt.
+    fn into_reused(mut self) -> Self {
+        for gate in &mut self.gates {
+            gate.reused = true;
+        }
+        self
+    }
+}
+
+/// The gates an earlier attempt passed that this one may take as they are. `complete` when none was invalidated:
+/// the merge result this attempt lands is the tree they ran on.
+struct Reuse {
+    passed: GatesPassed,
+    complete: bool,
 }
 
 const GATE_REPORT_PREFIX: &str = "land-report: ";
@@ -2098,16 +2160,20 @@ impl Lander<'_> {
         Ok(false)
     }
 
-    /// Run the gates whose `when` matches a changed path, in order, stopping at the first failure.
+    /// Run the gates whose `when` matches a changed path, in order, stopping at the first failure. A gate already in
+    /// `kept` (passed on an earlier attempt and not invalidated) is not run again and stays in the answer, marked
+    /// reused. `outside` times each gate that runs as a step outside the merge slot.
     fn run_gates(
         &self,
         cwd: &Path,
         changed: &[String],
         tests: &[String],
         base: &Oid,
-        passed: &mut GatesPassed,
+        (kept, outside): (Option<GatesPassed>, bool),
         id: &str,
-    ) -> Result<(), LandRefusal> {
+    ) -> Result<GatesPassed, LandRefusal> {
+        let kept = kept.unwrap_or_default();
+        let mut passed = GatesPassed::default();
         let quoted_base = shell_quote(base.as_str());
         let quoted = tests
             .iter()
@@ -2128,7 +2194,11 @@ impl Lander<'_> {
             .collect::<Vec<_>>()
             .join(" ");
         let quoted_crates = changed_crates(cwd, changed).join(" ");
-        for gate in &self.config.gates {
+        for (index, gate) in self.config.gates.iter().enumerate() {
+            if let Some(earlier) = kept.gates.iter().find(|g| g.index == index) {
+                passed.gates.push(earlier.clone());
+                continue;
+            }
             if !self.any_matches(changed, &gate.when)? {
                 continue;
             }
@@ -2144,30 +2214,167 @@ impl Lander<'_> {
                 .replace("{plans}", &quoted_plans)
                 .replace("{base}", &quoted_base)
                 .replace("{crates}", &quoted_crates);
+            self.progress("gate", Some(&gate.run));
             let started = Instant::now();
-            let output = self
-                .run_logged(cwd, &command, &gate.run, id, "land-gate-failed")
-                .map_err(|mut refusal| {
-                    // Only a gate that ran and exited non-zero seals a log; a spawn or log-open failure has none.
-                    let ran_and_failed = refusal.gate_log.is_some();
-                    if let Some(repair) = check_repair_command(&gate.run).filter(|_| ran_and_failed)
-                    {
-                        refusal.detail = format!("{}\nrepair: {repair}", refusal.detail);
-                    }
-                    refusal
-                })?;
-            passed.reports.extend(
-                output
+            let ran = || self.run_logged(cwd, &command, &gate.run, id, "land-gate-failed");
+            let output = if outside {
+                self.hold.outside_step(&format!("gate:{}", gate.run), ran)
+            } else {
+                ran()
+            }
+            .map_err(|mut refusal| {
+                // Only a gate that ran and exited non-zero seals a log; a spawn or log-open failure has none.
+                let ran_and_failed = refusal.gate_log.is_some();
+                if let Some(repair) = check_repair_command(&gate.run).filter(|_| ran_and_failed) {
+                    refusal.detail = format!("{}\nrepair: {repair}", refusal.detail);
+                }
+                refusal
+            })?;
+            passed.gates.push(PassedGate {
+                index,
+                run: gate.run.clone(),
+                ms: millis_since(started),
+                reports: output
                     .lines()
                     .filter_map(|l| l.strip_prefix(GATE_REPORT_PREFIX))
-                    .map(str::to_owned),
-            );
-            passed.run.push(gate.run.clone());
-            passed
-                .ms
-                .push(u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX));
+                    .map(str::to_owned)
+                    .collect(),
+                reused: false,
+            });
+        }
+        Ok(passed)
+    }
+
+    /// Take a slot of the target pool for this attempt, before any candidate checkout of it exists: a free slot at
+    /// once, else wait up to `BUSY_CEILING_MS` (phase and step `target-wait`), else refuse `land-target-busy` naming
+    /// the holders. An attempt that already holds one keeps it.
+    fn take_target_slot(&self) -> Result<(), LandRefusal> {
+        use fgos_holder_lock::{Acquire, LockScope, ScopeError, Wait};
+        if self.target.borrow().is_some() {
+            return Ok(());
+        }
+        let fgos_dir = self.ports.repo.trusted_main_root().join(".fgos");
+        let unavailable = |e: ScopeError| refuse("land-target-unavailable", e.to_string());
+        // One sweep over the slots: the first free one, else every slot's busy answer.
+        let sweep = || -> Result<Result<TargetSlot, Vec<ScopeError>>, LandRefusal> {
+            let mut busy = Vec::new();
+            for k in 0..TARGET_POOL_SLOTS {
+                let params = std::collections::BTreeMap::from([
+                    (
+                        "fgosDir".to_owned(),
+                        fgos_dir.to_string_lossy().into_owned(),
+                    ),
+                    ("k".to_owned(), k.to_string()),
+                ]);
+                let mut scope = LockScope::seeded(Vec::new()).map_err(unavailable)?;
+                match scope.acquire(TARGET_POOL, &params, Wait::Try) {
+                    Ok(_) => return Ok(Ok(TargetSlot { k, _scope: scope })),
+                    Err(e) => {
+                        let held = matches!(
+                            &e,
+                            ScopeError::Acquire { acquire, .. }
+                                if matches!(acquire.as_ref(), Acquire::Held { .. } | Acquire::Timeout { .. })
+                        );
+                        if !held {
+                            return Err(unavailable(e));
+                        }
+                        busy.push(e);
+                    }
+                }
+            }
+            Ok(Err(busy))
+        };
+        let asked = Instant::now();
+        let deadline = asked + Duration::from_millis(fgos_holder_lock::BUSY_CEILING_MS);
+        let mut shown = false;
+        let taken = loop {
+            let busy = match sweep()? {
+                Ok(slot) => break slot,
+                Err(busy) => busy,
+            };
+            if !shown {
+                self.progress("target-wait", None);
+                shown = true;
+            }
+            let now = Instant::now();
+            if now >= deadline {
+                self.push_target_wait(asked);
+                let holders: Vec<String> = busy.iter().map(ToString::to_string).collect();
+                return Err(refuse(
+                    "land-target-busy",
+                    format!(
+                        "every slot of the land target pool stayed held for {} minutes: {}",
+                        fgos_holder_lock::BUSY_CEILING_MS / 60_000,
+                        holders.join("; ")
+                    ),
+                ));
+            }
+            std::thread::sleep(TARGET_POOL_STEP.min(deadline - now));
+        };
+        self.push_target_wait(asked);
+        *self.target.borrow_mut() = Some(taken);
+        self.progress("target-held", None);
+        Ok(())
+    }
+
+    fn push_target_wait(&self, asked: Instant) {
+        self.hold.outside.borrow_mut().push(TailStep {
+            name: "target-wait".to_owned(),
+            ms: millis_since(asked),
+        });
+    }
+
+    /// Free this attempt's target pool slot, if it holds one.
+    fn release_target_slot(&self) {
+        self.target.borrow_mut().take();
+    }
+
+    /// The checks that refuse a branch attempt before it takes a target slot or builds a candidate: a dirty
+    /// main-checkout path the branch writes (the rule the prepare applies, read-only here) and the machine's
+    /// capacity hold.
+    fn refuse_early(&self, source: &Oid, target: &Oid, dest: &str) -> Result<(), LandRefusal> {
+        let p = self.ports;
+        if self.main_checks_out(dest)? {
+            let base = self.merge_base(target, source)?;
+            let paths = self.changed_paths(&base, source)?;
+            if let Some(path) = p
+                .git
+                .main_checkout_overlap(p.repo, &paths, None, None)
+                .map_err(from_git)?
+            {
+                return Err(refuse(
+                    "main-checkout-dirty-overlap",
+                    format!("dirty path {path} is written by the land"),
+                ));
+            }
+        }
+        if let Some(hold) = p.capacity.and_then(|capacity| capacity()) {
+            return Err(refuse("capacity-held", hold));
         }
         Ok(())
+    }
+
+    /// Whether the main checkout (the first worktree Git lists) has `dest` checked out, so a land onto `dest` writes
+    /// the main checkout's files.
+    fn main_checks_out(&self, dest: &str) -> Result<bool, LandRefusal> {
+        let p = self.ports;
+        let page = p.git.list_worktrees(p.repo, None, 1).map_err(from_git)?;
+        Ok(page
+            .entries
+            .first()
+            .is_some_and(|main| main.branch.as_ref().map(|b| b.as_str()) == Some(dest)))
+    }
+
+    /// Tell the caller's progress callback which step the land reached.
+    fn progress(&self, phase: &str, gate: Option<&str>) {
+        if let Some(progress) = self.hooks.progress {
+            progress(phase, gate, self.hold.attempt.get());
+        }
+    }
+
+    /// The land's clock: the injected one, else the system's.
+    fn now(&self) -> Instant {
+        self.hooks.now.map_or_else(Instant::now, |now| now())
     }
 
     fn log_path(&self, id: &str, suffix: &str) -> PathBuf {
@@ -2195,7 +2402,8 @@ impl Lander<'_> {
             Ok(file)
         };
         let file = open().map_err(|e| refuse(code, format!("{shown}: output log: {e}")))?;
-        let target = candidate_cargo_target(self.ports.repo.trusted_main_root(), cwd);
+        let slot = self.target.borrow().as_ref().map(|slot| slot.k);
+        let target = land_cargo_target(self.ports.repo.trusted_main_root(), slot);
         let run = format!(
             "[ -n \"$CARGO_TARGET_DIR\" ] || export CARGO_TARGET_DIR={}; {command}",
             shell_quote(&target.to_string_lossy())
@@ -2232,8 +2440,41 @@ impl Lander<'_> {
         let mut retries = 0;
         let mut rereads = 0;
         let mut gated: Option<Gated> = None;
+        let first = self.now();
+        let mut attempt_ms: Vec<u64> = Vec::new();
         loop {
-            let attempt = self.branch_attempt(command, branch, &target, retries, gated.as_ref())?;
+            let began = self.now();
+            self.hold
+                .attempt
+                .set(u32::try_from(attempt_ms.len() + 1).unwrap_or(u32::MAX));
+            let attempt = self.branch_attempt(command, branch, &target, retries, gated.as_ref());
+            // Whatever the attempt answered, its target slot is free before the next one or the answer.
+            self.release_target_slot();
+            let attempt = attempt?;
+            let ended = self.now();
+            attempt_ms.push(
+                u64::try_from(ended.saturating_duration_since(began).as_millis())
+                    .unwrap_or(u64::MAX),
+            );
+            // A land that keeps losing races stops at the first retry decision past its budget.
+            if !matches!(attempt, Attempt::Landed(_))
+                && ended.saturating_duration_since(first) > RETRY_BUDGET
+            {
+                return Err(refuse(
+                    "land-retries-exhausted",
+                    format!(
+                        "the land lost the race on {} attempts over its retry budget of {} minutes \
+                         (attempt milliseconds: {})",
+                        attempt_ms.len(),
+                        RETRY_BUDGET.as_secs() / 60,
+                        attempt_ms
+                            .iter()
+                            .map(u64::to_string)
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    ),
+                ));
+            }
             match attempt {
                 Attempt::Landed(mut outcome) => {
                     self.hold.step("remove-worktree", || {
@@ -2273,8 +2514,10 @@ impl Lander<'_> {
                 Attempt::RemoteMoved(passed) | Attempt::TargetMoved(passed) => {
                     retries += 1;
                     // An attempt that lost the race before its gates keeps what an earlier one passed.
-                    if passed.is_some() {
-                        gated = passed;
+                    // From the next attempt's side, every gate it holds was passed by an earlier one.
+                    if let Some(mut passed) = passed {
+                        passed.passed = std::mem::take(&mut passed.passed).into_reused();
+                        gated = Some(passed);
                     }
                 }
             }
@@ -2343,6 +2586,7 @@ impl Lander<'_> {
     ) -> Result<(fgos_git::LandSession, String), LandRefusal> {
         let id = self.id();
         let request = branch_request(command, source, target, dest, files);
+        self.progress("slot-wait", None);
         let asked = Instant::now();
         let session = self
             .ports
@@ -2370,7 +2614,13 @@ impl Lander<'_> {
             })?;
         let taken = session.slot_taken().unwrap_or_else(Instant::now);
         self.hold.wait(asked, taken);
+        self.hold.outside.borrow_mut().push(TailStep {
+            name: "slot-wait".to_owned(),
+            ms: u64::try_from(taken.saturating_duration_since(asked).as_millis())
+                .unwrap_or(u64::MAX),
+        });
         self.hold.start(taken);
+        self.progress("slot-held", None);
         Ok((session, id))
     }
 
@@ -2437,7 +2687,9 @@ impl Lander<'_> {
         let dest = format!("refs/heads/{target_branch}");
         // No merge slot is held yet, so none is lent: a dead writer's chain this catch-up settles
         // runs under the slot the settle takes itself, and a busy slot keeps the original refusal.
-        self.sync_target(target_branch, &|| Ok(vec![]))?;
+        self.progress("sync", None);
+        self.hold
+            .outside_step("sync", || self.sync_target(target_branch, &|| Ok(vec![])))?;
         let source = self
             .resolve(&format!(
                 "refs/heads/{}",
@@ -2472,6 +2724,7 @@ impl Lander<'_> {
                 return Err(refuse("land-outside-footprint", outside.join(", ")));
             }
         }
+        self.refuse_early(&source, &target, &dest)?;
         let merged = p
             .git
             .merge_tree(p.repo, &target, &source)
@@ -2508,12 +2761,19 @@ impl Lander<'_> {
         let optimistic = retries < MAX_RETRIES;
         let at = (&source, &target, dest.as_str());
         let reuse = self.reusable(gated, &source, &target)?;
+        // Whole reuse skips every gate; a partial one keeps the gates the move did not touch and runs the rest.
+        let whole = reuse.as_ref().is_some_and(|r| r.complete);
         let mut fresh = None;
-        let (files, outside_checkpoint, raw_door) = match (gated, reuse.is_some()) {
+        let (files, outside_checkpoint, raw_door, regenerated) = match (gated, whole) {
             (Some(g), true) if g.target == target => {
                 // Reusing gates from this exact target tip: keep `g.files` and let `drive` compare against under-slot `checkpoint_paths`.
                 let ckpt = self.checkpoint_paths_from(&g.files)?;
-                (g.files.clone(), ckpt, g.raw_door.clone())
+                (
+                    g.files.clone(),
+                    ckpt,
+                    g.raw_door.clone(),
+                    g.regenerated.clone(),
+                )
             }
             (Some(g), true) => {
                 let planned = self.plan_outside_slot(
@@ -2522,20 +2782,44 @@ impl Lander<'_> {
                     base_files.clone(),
                     Outside::Carried(&g.regenerated),
                 )?;
-                (planned.files, planned.checkpoint_paths, planned.raw_door)
+                (
+                    planned.files,
+                    planned.checkpoint_paths,
+                    planned.raw_door,
+                    planned.regenerated,
+                )
             }
             _ if optimistic => {
-                let planned =
-                    self.plan_outside_slot(command, at, base_files.clone(), Outside::Gate)?;
+                let planned = self.plan_outside_slot(
+                    command,
+                    at,
+                    base_files.clone(),
+                    Outside::Gate(reuse.map(|r| r.passed)),
+                )?;
                 fresh = planned.gated;
-                (planned.files, planned.checkpoint_paths, planned.raw_door)
+                (
+                    planned.files,
+                    planned.checkpoint_paths,
+                    planned.raw_door,
+                    planned.regenerated,
+                )
             }
             _ => {
                 let planned =
                     self.plan_outside_slot(command, at, base_files.clone(), Outside::Files)?;
-                (planned.files, planned.checkpoint_paths, planned.raw_door)
+                (
+                    planned.files,
+                    planned.checkpoint_paths,
+                    planned.raw_door,
+                    planned.regenerated,
+                )
             }
         };
+        // Only the attempt that gates under the merge slot keeps its target slot into it; every other attempt's
+        // gates have ended, so its target slot is free before it asks for the merge slot.
+        if optimistic || whole {
+            self.release_target_slot();
+        }
         let gated = fresh.as_ref().or(gated);
         let prepared = match self.prepare(command, &source, &target, &dest, files.clone()) {
             Ok(prepared) => prepared,
@@ -2554,6 +2838,7 @@ impl Lander<'_> {
             &base_files,
             &outside_checkpoint,
             &raw_door,
+            &regenerated,
             &mut live,
             retries,
             gated,
@@ -2610,61 +2895,50 @@ impl Lander<'_> {
     ) -> Result<Planned, LandRefusal> {
         let p = self.ports;
         let log_id = self.id();
-        let build = |files: &[LandFile]| {
-            let request = branch_request(command, source, target, dest, files.to_vec());
-            p.git
-                .gate_candidate(p.repo, &request, p.writer, &self.id())
-                .map_err(at("prepare"))
-        };
         // The carried files belong to the candidate the door files are computed on, as they do to the slotted one.
-        if let Outside::Carried(carried) = mode {
+        if let Outside::Carried(carried) = &mode {
             files.retain(|f| !carried.iter().any(|r| r.path == f.path));
             files.extend(carried.iter().cloned());
         }
-        let mut gate = Some(build(&files)?);
-        let gone = || {
-            refuse(
-                "land-recovery-required",
-                "no gate candidate; run `fgos git recover`",
-            )
-        };
+        // The target slot is held before the candidate checkout exists, so every output in it is older than the
+        // sources the candidate builds.
+        self.take_target_slot()?;
+        self.progress("candidate", None);
+        let mut gate = self.hold.outside_step("candidate", || {
+            let request = branch_request(command, source, target, dest, files.clone());
+            p.git
+                .gate_candidate(p.repo, &request, p.writer, &self.id())
+                .map_err(at("prepare"))
+        })?;
         // The candidate as the rest of the door reads it: a path, the commits and the tree.
-        macro_rules! current {
-            () => {{
-                let g = gate.as_ref().ok_or_else(gone)?;
-                LandCandidate {
-                    worktree: g.worktree.clone(),
-                    source: g.source.clone(),
-                    target: g.target.clone(),
-                    candidate: g.candidate.clone(),
-                    tree: g.tree.clone(),
-                    tree_digest: String::new(),
-                }
-            }};
-        }
-        // A new candidate carrying `files`; the old one is scrubbed and removed first.
-        macro_rules! rebuild {
-            ($files:expr) => {{
-                drop(gate.take());
-                gate = Some(build($files)?);
-            }};
-        }
+        let current = |g: &fgos_git::GateCandidate<'_>| LandCandidate {
+            worktree: g.worktree.clone(),
+            source: g.source.clone(),
+            target: g.target.clone(),
+            candidate: g.candidate.clone(),
+            tree: g.tree.clone(),
+            tree_digest: String::new(),
+        };
         let planned = (|| -> Result<Planned, LandRefusal> {
-            let candidate = current!();
+            let candidate = current(&gate);
             // The settled widens belong to the slotted candidate; this ledger only lets the same bytes be gated.
             let mut ledger = WidenLedger::default();
-            let (door_files, checkpoint_paths) =
-                self.candidate_door_files(&candidate, target, &mut ledger)?;
-            if door_files.is_none() && self.ports.backlog_index.is_some() {
-                self.judge_unwritten_index(command, (source, target), &files)?;
-            }
-            let mut door_files = door_files.unwrap_or_default();
-            door_files.extend(self.candidate_widen_files(
-                command,
-                &candidate,
-                target,
-                &mut ledger,
-            )?);
+            self.progress("door-files", None);
+            let (door_files, checkpoint_paths) = self.hold.outside_step("door-files", || {
+                let (door_files, checkpoint_paths) =
+                    self.candidate_door_files(&candidate, target, &mut ledger)?;
+                if door_files.is_none() && self.ports.backlog_index.is_some() {
+                    self.judge_unwritten_index(command, (source, target), &files)?;
+                }
+                let mut door_files = door_files.unwrap_or_default();
+                door_files.extend(self.candidate_widen_files(
+                    command,
+                    &candidate,
+                    target,
+                    &mut ledger,
+                )?);
+                Ok::<_, LandRefusal>((door_files, checkpoint_paths))
+            })?;
             let mut raw_door = Vec::with_capacity(door_files.len());
             for d in &door_files {
                 let bytes = match std::fs::read(candidate.worktree.join(&d.path)) {
@@ -2682,26 +2956,25 @@ impl Lander<'_> {
                     bytes,
                 });
             }
-            if !door_files.is_empty() {
-                files.retain(|f| !door_files.iter().any(|d| d.path == f.path));
-                files.extend(door_files);
-                if !matches!(mode, Outside::Carried(_)) {
-                    rebuild!(&files);
-                }
-            }
-            let mut regenerated_files = Vec::new();
-            if let Outside::Carried(carried) = mode {
-                files.retain(|f| !carried.iter().any(|r| r.path == f.path));
-                files.extend(carried.iter().cloned());
+            if let Outside::Carried(carried) = &mode {
+                overlay(&mut files, door_files);
+                overlay(&mut files, carried.to_vec());
                 return Ok(Planned {
                     files,
                     raw_door,
                     gated: None,
                     checkpoint_paths,
+                    regenerated: carried.to_vec(),
                 });
             }
+            // The door's files are written into this one candidate, which then carries them as its commit.
+            if !door_files.is_empty() {
+                gate.apply_files(&door_files).map_err(at("door files"))?;
+                overlay(&mut files, door_files);
+            }
+            let mut regenerated_files = Vec::new();
             if let Some(regen) = &self.config.regenerate {
-                let candidate = current!();
+                let candidate = current(&gate);
                 let regenerates = if regen.when.is_empty() {
                     true
                 } else {
@@ -2710,18 +2983,16 @@ impl Lander<'_> {
                     self.any_matches(&changed, &regen.when)?
                 };
                 if regenerates {
-                    if let Some(regenerated) = self.regenerate(&candidate, regen, &log_id)? {
-                        files.retain(|f| !regenerated.iter().any(|r| r.path == f.path));
-                        files.extend(regenerated.clone());
+                    // The regeneration runs once per attempt; what it changed is written into the same candidate.
+                    self.progress("regenerate", None);
+                    let regenerated = self.hold.outside_step("regenerate", || {
+                        self.regenerate(&candidate, regen, &log_id)
+                    })?;
+                    if let Some(regenerated) = regenerated {
+                        gate.apply_files(&regenerated)
+                            .map_err(at("regenerated files"))?;
+                        overlay(&mut files, regenerated.clone());
                         regenerated_files = regenerated;
-                        rebuild!(&files);
-                        let candidate = current!();
-                        if self.regenerate(&candidate, regen, &log_id)?.is_some() {
-                            return Err(refuse(
-                                "land-regenerate-failed",
-                                "regeneration is not stable: a second run changed the files again",
-                            ));
-                        }
                     }
                 }
             }
@@ -2731,20 +3002,24 @@ impl Lander<'_> {
                     raw_door,
                     gated: None,
                     checkpoint_paths,
+                    regenerated: regenerated_files,
                 });
             }
-            let candidate = current!();
+            let candidate = current(&gate);
             let candidate_oid = oid_of(p.repo, &candidate.candidate)?;
             self.require_plan_marker_kept(target, &candidate_oid)?;
             let changed = self.changed_paths(target, &candidate_oid)?;
             self.check_tests(&candidate.worktree, Some(&changed), &command.tests)?;
-            let mut passed = GatesPassed::default();
-            self.run_gates(
+            let kept = match mode {
+                Outside::Gate(kept) => kept,
+                _ => None,
+            };
+            let passed = self.run_gates(
                 &candidate.worktree,
                 &changed,
                 &command.tests,
                 target,
-                &mut passed,
+                (kept, true),
                 &log_id,
             )?;
             // A gate that changed tracked or staged candidate bytes means the gated tree is not the candidate.
@@ -2754,17 +3029,18 @@ impl Lander<'_> {
                     target: target.clone(),
                     source: source.clone(),
                     passed,
-                    regenerated: regenerated_files,
+                    regenerated: regenerated_files.clone(),
                     files: files.clone(),
                     raw_door: raw_door.clone(),
                 }),
                 files,
                 raw_door,
                 checkpoint_paths,
+                regenerated: regenerated_files,
             })
         })();
         // Dropping the candidate removes its worktree through the Git door, untracked gate output included.
-        drop(gate.take());
+        drop(gate);
         planned
     }
 
@@ -2796,6 +3072,7 @@ impl Lander<'_> {
         base_files: &[LandFile],
         outside_checkpoint: &[String],
         raw_door: &[LandFile],
+        regenerated: &[LandFile],
         live: &mut Option<(fgos_git::LandSession, String)>,
         retries: u32,
         gated: Option<&Gated>,
@@ -2803,8 +3080,9 @@ impl Lander<'_> {
         let p = self.ports;
         // The trunk and branch tip are what the slotted step prepared, so this is what the attempt's
         // gates, passed earlier, are judged against.
-        let reused = self.reusable(gated, source, target)?;
-        if retries < MAX_RETRIES && reused.is_none() {
+        let reuse = self.reusable(gated, source, target)?;
+        let whole = reuse.as_ref().is_some_and(|r| r.complete);
+        if retries < MAX_RETRIES && !whole {
             // Optimistic attempt (every one before the last): never gate under the slot; release it, count a lost race and gate again.
             return Ok(Attempt::RemoteMoved(None));
         }
@@ -2871,7 +3149,7 @@ impl Lander<'_> {
             // Gates that passed outside the slot ran on a tree with stale or missing bytes: never land it.
             // Release the slot and have the next attempt gate the tree again. An attempt that still has to gate
             // (no reusable gates) gates after this prepare, so it takes the clean files in.
-            if reused.is_some() {
+            if reuse.is_some() {
                 return Ok(Attempt::Regate);
             }
             files.retain(|f| !stale_checkpoint.contains(&&f.path));
@@ -2894,55 +3172,12 @@ impl Lander<'_> {
                 Err(refusal) => return Err(refusal),
             };
         }
-        // Gates reused from a trunk this one differs from outside the regeneration: its regenerated files
-        // are not regenerated again, so they go into this merge result as they were.
-        let mut regenerated_now = Vec::new();
-        if let (Some(gated), true) = (gated, reused.is_some()) {
-            if !gated.regenerated.is_empty() {
-                regenerated_now = gated.regenerated.clone();
-                // Reused gates ran on a tree holding these files; a merge result without them was not gated.
-                if !already_in(&files, &regenerated_now) {
-                    return Ok(Attempt::Regate);
-                }
-            }
-        }
-        let regenerates = match &self.config.regenerate {
-            _ if reused.is_some() => false,
-            Some(regen) if !regen.when.is_empty() => {
-                let (session, _) = live.as_ref().ok_or_else(no_candidate)?;
-                let candidate = session.candidate().ok_or_else(no_candidate)?;
-                let oid = oid_of(p.repo, &candidate.candidate)?;
-                let changed = self.changed_paths(target, &oid)?;
-                self.any_matches(&changed, &regen.when)?
-            }
-            _ => true,
-        };
-        if let (Some(regen), true) = (&self.config.regenerate, regenerates) {
-            let (session, id) = live.as_ref().ok_or_else(no_candidate)?;
-            let candidate = session.candidate().ok_or_else(no_candidate)?;
-            let first = self.regenerate(candidate, regen, id)?;
-            if let Some(regenerated) = first {
-                files.retain(|f| !regenerated.iter().any(|r| r.path == f.path));
-                files.extend(regenerated.clone());
-                regenerated_now = regenerated;
-                let (session, id) = live.take().ok_or_else(no_candidate)?;
-                self.abandon(session, &id)?;
-                *live = match self.prepare(command, source, target, dest, files.clone()) {
-                    Ok(prepared) => Some(prepared),
-                    Err(refusal) if refusal.code == "land-target-changed" => {
-                        return Ok(Attempt::TargetMoved(None))
-                    }
-                    Err(refusal) => return Err(refusal),
-                };
-                let (session, id) = live.as_ref().ok_or_else(no_candidate)?;
-                let candidate = session.candidate().ok_or_else(no_candidate)?;
-                if self.regenerate(candidate, regen, id)?.is_some() {
-                    return Err(refuse(
-                        "land-regenerate-failed",
-                        "regeneration is not stable: a second run changed the files again",
-                    ));
-                }
-            }
+        // The attempt regenerated once, outside the slot, on this same target, or carried an earlier regeneration's
+        // files with reused gates: either way they are already in this merge result and never regenerate here.
+        let regenerated_now = regenerated.to_vec();
+        // Reused gates ran on a tree holding these files; a merge result without them was not gated.
+        if whole && !already_in(&files, &regenerated_now) {
+            return Ok(Attempt::Regate);
         }
         let (session, session_id) = live.as_ref().ok_or_else(no_candidate)?;
         let candidate = session.candidate().ok_or_else(no_candidate)?.clone();
@@ -2950,26 +3185,29 @@ impl Lander<'_> {
         self.require_plan_marker_kept(target, &candidate_oid)?;
         let changed = self.changed_paths(target, &candidate_oid)?;
         self.check_tests(&candidate.worktree, Some(&changed), &command.tests)?;
-        let passed = match reused {
-            Some(passed) => passed,
-            None => {
-                let mut passed = GatesPassed::default();
-                self.run_gates(
-                    &candidate.worktree,
-                    &changed,
-                    &command.tests,
-                    target,
-                    &mut passed,
-                    session_id,
-                )?;
-                passed
-            }
+        // Under the slot only the gates the trunk's moves invalidated run; the others keep their earlier result.
+        let passed = match reuse {
+            Some(Reuse {
+                passed,
+                complete: true,
+            }) => passed,
+            kept => self.run_gates(
+                &candidate.worktree,
+                &changed,
+                &command.tests,
+                target,
+                (kept.map(|r| r.passed), false),
+                session_id,
+            )?,
         };
+        // The attempt's last gate has ended: its target slot is free for another land.
+        self.release_target_slot();
         // A gate that changed tracked or staged candidate bytes means the gated tree is not the
         // candidate: refuse before anything reaches the remote.
         self.require_clean_candidate(&candidate)?;
 
         let mut push_record_warning: Option<String> = None;
+        self.progress("pushing", None);
         // Once the push was attempted, only a clean rejection proves nothing was published; any
         // other outcome leaves the session unsettled for `fgos git recover`.
         match self.push_candidate(session, target_branch) {
@@ -3014,7 +3252,7 @@ impl Lander<'_> {
         let digest = Sha256::digest(format!(
             "{}\n{}",
             candidate.candidate,
-            passed.run.join("\n")
+            passed.runs().join("\n")
         ));
         let evidence = LandEvidence {
             source: candidate.source.clone(),
@@ -3081,8 +3319,9 @@ impl Lander<'_> {
             main_sha: main.as_str().into(),
             landed_paths: changed,
             retries,
-            gates_run: passed.run,
-            gate_reports: passed.reports,
+            gates_run: passed.runs(),
+            gates_reused: passed.reused_runs(),
+            gate_reports: passed.reports(),
             worktrees_removed: Vec::new(),
             worktrees_kept: Vec::new(),
             worktree_list_error: None,
@@ -3100,14 +3339,16 @@ impl Lander<'_> {
             slot_held_ms: 0,
             slot_wait_ms: self.hold.wait_millis(),
             tail_ms: 0,
-            gate_ms: passed.ms,
+            gate_ms: passed.ms(),
             tail_steps: Vec::new(),
+            outside_steps: Vec::new(),
             journal_entries: 0,
             load_1m_centi: None,
         };
         if let Some((session, id)) = live.take() {
             self.release_delivered(session, &id);
         }
+        self.progress("tail", None);
         outcome.slot_held_ms = self.hold.millis();
         Ok(Attempt::Landed(outcome))
     }
@@ -3153,7 +3394,7 @@ impl Lander<'_> {
         gated: Option<&Gated>,
         source: &Oid,
         target: &Oid,
-    ) -> Result<Option<GatesPassed>, LandRefusal> {
+    ) -> Result<Option<Reuse>, LandRefusal> {
         let Some(gated) = gated else { return Ok(None) };
         // Gates passed on another tip of the branch say nothing about this one.
         if gated.source != *source {
@@ -3161,7 +3402,10 @@ impl Lander<'_> {
         }
         // Nothing moved: the tree this attempt merges is the one that was gated, whatever the gates' `when`.
         if gated.target == *target {
-            return Ok(Some(gated.passed.clone()));
+            return Ok(Some(Reuse {
+                passed: gated.passed.clone(),
+                complete: true,
+            }));
         }
         let moved = self.changed_paths(&gated.target, target)?;
         if let Some(regen) = &self.config.regenerate {
@@ -3177,12 +3421,22 @@ impl Lander<'_> {
                 }
             }
         }
-        for gate in &self.config.gates {
+        // Only a gate whose `when` names a moved path is invalidated; the others keep their result.
+        let mut kept = gated.passed.clone();
+        let mut complete = true;
+        for (index, gate) in self.config.gates.iter().enumerate() {
             if self.any_matches(&moved, &gate.when)? {
-                return Ok(None);
+                kept.gates.retain(|g| g.index != index);
+                complete = false;
             }
         }
-        Ok(Some(gated.passed.clone()))
+        if kept.gates.is_empty() && !complete {
+            return Ok(None);
+        }
+        Ok(Some(Reuse {
+            passed: kept,
+            complete,
+        }))
     }
 
     fn merge_base(&self, target: &Oid, source: &Oid) -> Result<Oid, LandRefusal> {
@@ -4794,13 +5048,12 @@ impl Lander<'_> {
             }
         }
         baseline.dirty = others;
-        let mut passed = GatesPassed::default();
-        self.run_gates(
+        let passed = self.run_gates(
             p.repo.trusted_main_root(),
             &gated,
             &command.tests,
             tip,
-            &mut passed,
+            (None, false),
             &self.id(),
         )?;
         let commit_id = self.id();
@@ -4937,8 +5190,9 @@ impl Lander<'_> {
             main_sha: commit.as_str().into(),
             landed_paths: result.files,
             retries,
-            gates_run: passed.run,
-            gate_reports: passed.reports,
+            gates_run: passed.runs(),
+            gates_reused: Vec::new(),
+            gate_reports: passed.reports(),
             worktrees_removed: Vec::new(),
             worktrees_kept: Vec::new(),
             worktree_list_error: None,
@@ -4956,8 +5210,9 @@ impl Lander<'_> {
             slot_held_ms: 0,
             slot_wait_ms: 0,
             tail_ms: 0,
-            gate_ms: passed.ms,
+            gate_ms: passed.ms(),
             tail_steps: Vec::new(),
+            outside_steps: Vec::new(),
             journal_entries: 0,
             load_1m_centi: None,
         }))

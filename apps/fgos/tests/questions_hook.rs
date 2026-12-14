@@ -257,6 +257,76 @@ fn after_the_ack_the_session_is_told_nothing() {
     assert!(out(&scene.run(SESSION_A, "stop", "{}")).is_empty());
 }
 
+#[test]
+fn a_defaulted_unacked_question_gives_one_prompt_line_and_blocks_one_stop_until_shown_or_acked() {
+    let scene = Scene::new("defaulted");
+    let id_a = scene.identity_of(SESSION_A);
+    let id_b = scene.identity_of(SESSION_B);
+    let defaulted = |id: &str, session: &str, handle: &str| {
+        json!({
+            "state": "defaulted",
+            "asked": {
+                "id": id,
+                "ref": { "value": "plan:p", "branch": "work", "commit": "c" },
+                "asker": { "sessionId": session, "handle": handle, "roles": [], "machine": "m-test" }
+            },
+            "defaulted": {
+                "id": id,
+                "at": "2026-11-19T02:00:00Z",
+                "default": "keep store A for this plan",
+                "deadline": "2026-11-19T02:00:00Z"
+            }
+        })
+    };
+    scene.write_view(vec![
+        defaulted("q-da", &id_a, "miu"),
+        defaulted("q-db", &id_b, "kai"),
+    ]);
+
+    let prompt = out(&scene.run(SESSION_A, "user-prompt-submit", ""));
+    assert_eq!(
+        prompt,
+        "default applied for q-da (plan:p, asked by miu): keep store A for this plan; apply it at plan:p, then: fgos questions ack q-da\n"
+    );
+
+    let transcript = scene.root.join("transcript.jsonl");
+    fs::write(&transcript, "{\"type\":\"user\"}\n").unwrap();
+    let payload = json!({
+        "hook_event_name": "Stop",
+        "stop_hook_active": false,
+        "transcript_path": transcript
+    })
+    .to_string();
+    let blocked = out(&scene.run(SESSION_A, "stop", &payload));
+    let doc: Value = serde_json::from_str(blocked.trim()).unwrap();
+    assert_eq!(doc["decision"], "block");
+    let reason = doc["reason"].as_str().unwrap();
+    assert!(reason.contains("q-da") && reason.contains("keep store A for this plan"));
+    assert!(reason.contains("fgos questions ack q-da"));
+
+    // Once the notice is in the transcript, Stop passes; once acked, prompt and Stop are silent.
+    fs::write(&transcript, "{\"context\":\"fgos questions ack q-da\"}\n").unwrap();
+    assert!(out(&scene.run(SESSION_A, "stop", &payload)).is_empty());
+
+    scene.write_view(vec![json!({
+        "state": "acked",
+        "asked": {
+            "id": "q-da",
+            "ref": { "value": "plan:p", "branch": "work", "commit": "c" },
+            "asker": { "sessionId": id_a, "handle": "miu", "roles": [], "machine": "m-test" }
+        },
+        "defaulted": {
+            "id": "q-da",
+            "at": "2026-11-19T02:00:00Z",
+            "default": "keep store A for this plan",
+            "deadline": "2026-11-19T02:00:00Z"
+        },
+        "acked": { "id": "q-da", "by": "miu", "at": "2026-11-19T02:05:00Z" }
+    })]);
+    assert!(out(&scene.run(SESSION_A, "user-prompt-submit", "")).is_empty());
+    assert!(out(&scene.run(SESSION_A, "stop", &payload)).is_empty());
+}
+
 /// The hook over a real repository and its real Event Store stream: heads ask and answer through the host.
 mod real_stream {
     use super::*;

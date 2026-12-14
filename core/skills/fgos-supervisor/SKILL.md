@@ -40,7 +40,7 @@ A wake is one turn: never end it before your done step (`fgos supervisor done`).
 
 1. `fgos supervisor queue` lists the unhandled events (including `coordination-help` raised by any head on the help
    queue, `coordination-handoff`, `coordination-chore`, `head-gone`, `session-idle`, `plan-no-progress`, `plan-done`,
-   `lane-freed`, and `question-answered`). For each event, do the action below, and only after the action
+   `lane-freed`, `lead-turn-ended`, `question-answered` and `question-defaulted`). For each event, do the action below, and only after the action
    is done run `fgos supervisor handled <id>`. A crash mid-drain leaves the event unhandled, so the next wake redoes
    it; make every action safe to redo (check before you start a session).
 2. `fgos questions --json` drains the owner questions that went moot on their own: for each open question whose `ref`
@@ -156,6 +156,11 @@ with unfinished phases"`, then `fgos session start lead --name <headName>`. The 
 A plan whose phases are all `done` is closed instead (Done plans). `already-live`, from a wake or a start, is never the
 whole answer to `plan-no-progress`.
 
+Event `lead-turn-ended` names a live lead that ended its turn with phases left and nothing running. Read it
+(`fgos session read head:lead-<headName>`) and type the same wait check as for `session-idle` above; if it is idle
+again at the next wake without a verified wait, stop and start it as for `plan-no-progress`. Mark the event handled once
+the lead answers, makes progress or is restarted.
+
 ## Done plans
 
 Close a `done` plan with one board line (plan program board rules in AGENTS.md, landed with `fgos land --paths` because
@@ -217,6 +222,10 @@ finish the event without step 4:
 4. `fgos supervisor handled <event id>`. The supervisor never acks a question and cancels one only in the drain step
    above.
 
+Event `question-defaulted`: a question reached its deadline and the watcher applied its stated default. Resume the
+asker exactly as for `question-answered` (the same four steps); the asker goes on with the default, and a later owner
+answer still reaches it the same way.
+
 ## Help queue (coordination-help)
 
 Event `coordination-help` (role charter: `docs/platform/supervision/spec.md` §1.1): `ref` may name a plan or item, not a
@@ -231,6 +240,10 @@ whole help queue each time. Answer one by acting through the window (an allowed 
 table says `ask` for the verb the help needs, or the need is a product decision, file one owner question with
 `fgos questions ask` in the five-part form carrying the exact argv and `parts.default` (what you do, and when, if no answer comes), and mark the event handled. An event left unhandled
 past `secretary.help.staleMinutes` makes the secretary take the work over.
+
+Help reason `fast-lane-escalated <row>: <rule>; worktree <path>`: a fast plan outgrew the fast lane and its lead set it
+`withdrawn`. Route the row to the full path (planner input, as the secretary routes a clear row) and name the kept
+worktree in that input so the planner can reuse its work; do not remove the worktree. Mark the event handled.
 
 ## On site and the drone
 

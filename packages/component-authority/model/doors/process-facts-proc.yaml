@@ -34,6 +34,12 @@ allowed:
   - path: scripts/lib/test-file-cpu.mjs
     count: 2
     reason: reads /proc/self/stat for waited CPU seconds of the test run, a measurement and not a process judgement
+  - path: scripts/lib/test-file-watchdog.mjs
+    count: 2
+    reason: the test watchdog samples the memory peak of its own run's cgroup scope through /proc/<pid>/cgroup, a measurement of the test run and not a process judgement (plan 261213-0816-narrow-test-evidence phase 3)
+  - path: scripts/run-tests.mjs
+    count: 2
+    reason: the test runner reads /proc/meminfo to size its own concurrency from available memory, a measurement and not a process judgement (plan 261213-0816-narrow-test-evidence phase 3)
   - path: scripts/lib/mailbox-live-cli.mjs
     count: 5
     reason: live probe reads /proc/meminfo and scans /proc/*/cmdline for the heavy-gate check, machine measurements and not process judgements

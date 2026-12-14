@@ -2392,6 +2392,7 @@ mod integration {
                     backlog_index: Some(port),
                     worktree_removal: None,
                     load_1m: None,
+                    capacity: None,
                 };
                 land(command, &config, &ports)
             };
@@ -3268,16 +3269,12 @@ mod integration {
                 // holds the merge slot and has NOT yet run `checkpoint_settle`.
                 let asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
                 let b_done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-                let b_handle: std::sync::Arc<
-                    std::sync::Mutex<
-                        Option<
-                            std::thread::JoinHandle<(
-                                std::time::Instant,
-                                fgos_supervision::land::LandOutcome,
-                            )>,
-                        >,
-                    >,
-                > = std::sync::Arc::default();
+                type LandB = std::thread::JoinHandle<(
+                    std::time::Instant,
+                    fgos_supervision::land::LandOutcome,
+                )>;
+                let b_handle: std::sync::Arc<std::sync::Mutex<Option<LandB>>> =
+                    std::sync::Arc::default();
                 let settle_finished = std::sync::Arc::new(std::sync::Mutex::new(None));
 
                 let driver_a = GitDriver::new(&scene.state).unwrap();
@@ -3402,6 +3399,7 @@ mod integration {
                                 backlog_index: Some(port_b),
                                 worktree_removal: None,
                                 load_1m: None,
+                                capacity: None,
                             };
                             land(
                                 &LandCommand {
@@ -3463,6 +3461,7 @@ mod integration {
                     backlog_index: Some(port_a),
                     worktree_removal: None,
                     load_1m: None,
+                    capacity: None,
                 };
                 // Write Land B's plan change before Land A starts; B commits what is on disk when it takes the slot.
                 fs::write(
