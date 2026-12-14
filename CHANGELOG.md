@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.2.0-rc.27] - 2026-12-14
+
+- Added: `fgos supervisor fast-lane <row>` (supervisor and secretary) renders a small open backlog row as a one-phase `lane: fast` plan in one paths land and starts its lead in the same call when a lead slot is free; `supervisor.fastLaneLeads` (standard 1) reserves lead slots for fast plans, and the widen door refuses `fast-lane-not-small` for a fast plan that outgrows the lane. `scripts/plan-contract-check.mjs` checks the fast-lane shape.
+- Added: an owner question with a stated default takes it at its deadline (its own `deadline`, else `watcher.questionDefaultAfterMinutes`, standard 120 minutes; never a `boundary` question): a full watcher tick records `questions.defaulted`, the asker resumes with the default, and a later owner answer is still taken.
+- Added: `runner.confinement.regenerateChain` lets a confined write seat run the exact `land.regenerate.run` command, and `runner.confinement.planFootprintWrites` lets a run carrying `--plan` write inside the plan footprint, reporting extra paths as `selfWidened`; both default off and this repository turns them on.
+- Added: the watcher raises `lead-turn-ended` on the next full tick when a live lead ends its turn with phases left and nothing running.
+- Changed: this repository's `watcher.sessionIdleLimit` is 2 idle periods instead of the standard, so a stopped lead is seen sooner.
+- Changed: a phase and a coding unit verify with their own tests plus the project's affected-test command (in this repository `node scripts/test-affected.mjs run`); the whole `npm test` and `cargo test --workspace` (or a project's equivalent) run only at release and in the closing gate's own selection. The plan contract's phase-file rule, the definition of done, the coding task spec, the verification discipline and the split-root verify sync say so.
+- Changed: `fgos authority check` judges the `hexagon` layering as canonical ports and adapters. In fgOS's own model the order is now `entry, infra, use-case, domain, kernel` (dependencies point inward only), so an adapter importing a pure shared primitive or a domain rule is no longer a violation, and `port-wiring` now names only an adapter (the second value of the layering) that reaches the value right after it (where ports are declared) through no port it implements; an edge that breaks the order is counted once, by `order-downward`. A project with its own model that lists its adapter value last should move it right after its entry value.
+
 ## [v0.2.0-rc.26] - 2026-12-14
 
 - Fixed: the release workflow's addon digest and asset steps import `hashFile` and `nativeAddonLibraryName` from `scripts/lib/release-artifact.mjs`, where they now live, instead of from `scripts/build-rust-distribution.mjs`, so the `assets` and `independent addon` jobs run.
