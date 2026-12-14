@@ -4,6 +4,7 @@
 //! owned by `packages/run-supervisor/rust/tests/head_request.rs` with stub ports; this file proves what only the real
 //! composition can: the land's fast-forward, scoped commit and non-forced push.
 #![cfg(target_os = "linux")]
+#![allow(clippy::result_large_err)] // `LandRefusal` is the land's own error, allowed the same way in `land.rs`
 
 #[allow(dead_code)]
 #[path = "../src/wiring/authority_model_dir.rs"]
@@ -2701,11 +2702,12 @@ mod integration {
         );
     }
 
-    // Existing reverse-load proofs cover head/branch edits, not the legacy supervision door's own delta.
+    // The other reverse-load proofs edit rows and plans; this one owns the claim facts the door writes on a plan and a
+    // discussion: a later checkpoint keeps them, and a hand edit of them is refused without side effects.
     #[test]
-    fn supervision_edits_record_claims_only_after_publish_and_still_refuse_hand_edits() {
+    fn door_claims_survive_a_checkpoint_and_a_hand_edit_of_them_is_refused() {
         run_in_child(
-            "integration::supervision_edits_record_claims_only_after_publish_and_still_refuse_hand_edits",
+            "integration::door_claims_survive_a_checkpoint_and_a_hand_edit_of_them_is_refused",
             || {
                 let scene = RepoScene::new("supervision-edit");
                 scene.add_row("p-efghijklmn", "Initial title", "initial-title");
@@ -2713,71 +2715,128 @@ mod integration {
                 let discussion = "plans/discussions/ds-demo-topic/DISCUSSION.md";
                 for (path, status) in [(plan, "ready"), (discussion, "settled")] {
                     fs::create_dir_all(scene.project.join(path).parent().unwrap()).unwrap();
-                    fs::write(scene.project.join(path), format!("---\nstatus: {status}\n---\n\n# Demo\n")).unwrap();
+                    fs::write(
+                        scene.project.join(path),
+                        format!("---\nstatus: {status}\n---\n\n# Demo\n"),
+                    )
+                    .unwrap();
                     publish_within(&scene.project, path, ROLE, "att-own", 30_000).unwrap();
                     let call = DoorCall {
                         sub: "set".into(),
-                        positional: vec![if path == plan { "plan:demo" } else { "discussion:ds-demo" }.into()],
+                        positional: vec![if path == plan {
+                            "plan:demo"
+                        } else {
+                            "discussion:ds-demo"
+                        }
+                        .into()],
                         status: Some(status.into()),
-                        reason: None, lifts: None, layer_c: None, work_type: None, ceiling: None,
-                        goal_rank: None, reviewed: None, active: None, not_before: None, waiting_on: None,
-                        relations: Vec::new(), remove: false, base: None, key: None,
+                        reason: None,
+                        lifts: None,
+                        layer_c: None,
+                        work_type: None,
+                        ceiling: None,
+                        goal_rank: None,
+                        reviewed: None,
+                        active: None,
+                        not_before: None,
+                        waiting_on: None,
+                        relations: Vec::new(),
+                        remove: false,
+                        base: None,
+                        key: None,
                         ..Default::default()
                     };
-                    backlog_host::run_call(&scene.project, RepoScene::shipped, &call, &scene.caller()).unwrap();
+                    backlog_host::run_call(
+                        &scene.project,
+                        RepoScene::shipped,
+                        &call,
+                        &scene.caller(),
+                    )
+                    .unwrap();
                 }
                 // This publish first renders both artifacts, so the claim must work with an existing ledger too.
-                fs::write(scene.project.join(plan), "---\nstatus: ready\n---\n\n# Demo 2\n").unwrap();
+                fs::write(
+                    scene.project.join(plan),
+                    "---\nstatus: ready\n---\n\n# Demo 2\n",
+                )
+                .unwrap();
                 publish_within(&scene.project, plan, ROLE, "att-own", 30_000).unwrap();
                 let machine = fgos_identity::machine::read(&scene.state).unwrap();
                 let caller = AddCaller {
                     machine: machine.clone(),
                     ..scene.caller()
                 };
-                let door = |sub: &str, address: &str, holder: Option<&str>, status: Option<&str>| {
-                    let call = DoorCall {
-                        sub: sub.into(),
-                        positional: vec![address.into()],
-                        holder: holder.map(str::to_owned),
-                        status: status.map(str::to_owned),
-                        ..Default::default()
+                let door =
+                    |sub: &str, address: &str, holder: Option<&str>, status: Option<&str>| {
+                        let call = DoorCall {
+                            sub: sub.into(),
+                            positional: vec![address.into()],
+                            holder: holder.map(str::to_owned),
+                            status: status.map(str::to_owned),
+                            ..Default::default()
+                        };
+                        backlog_host::run_call(&scene.project, RepoScene::shipped, &call, &caller)
+                            .unwrap();
                     };
-                    backlog_host::run_call(&scene.project, RepoScene::shipped, &call, &caller).unwrap();
-                };
                 // Admission is the door's claim then its status write: nothing is committed or pushed.
                 let tip_before = scene.remote_tip();
                 door("claim", "plan:demo", Some("head:lead-demo"), None);
                 door("set", "plan:demo", None, Some("running"));
-                assert_eq!(scene.remote_tip(), tip_before, "a claim and a status write commit nothing");
+                assert_eq!(
+                    scene.remote_tip(),
+                    tip_before,
+                    "a claim and a status write commit nothing"
+                );
                 let view = scene.view();
                 let admitted = &view.artifacts["plan:demo"];
                 assert_eq!(admitted.status.as_deref(), Some("running"));
                 assert_eq!(admitted.claim.as_ref().unwrap().holder, "head:lead-demo");
                 assert_eq!(admitted.claim.as_ref().unwrap().host, machine);
-                door("claim", "discussion:ds-demo", Some("head:planner-demo"), None);
-                assert_eq!(scene.view().artifacts["discussion:ds-demo"].claim.as_ref().unwrap().holder, "head:planner-demo");
+                door(
+                    "claim",
+                    "discussion:ds-demo",
+                    Some("head:planner-demo"),
+                    None,
+                );
+                assert_eq!(
+                    scene.view().artifacts["discussion:ds-demo"]
+                        .claim
+                        .as_ref()
+                        .unwrap()
+                        .holder,
+                    "head:planner-demo"
+                );
                 // A later normal checkpoint must retain both facts, not strip them as stale frontmatter.
                 let claimed = fs::read_to_string(scene.project.join(discussion)).unwrap();
-                fs::write(scene.project.join(discussion), format!("{claimed}\nprose\n")).unwrap();
+                fs::write(
+                    scene.project.join(discussion),
+                    format!("{claimed}\nprose\n"),
+                )
+                .unwrap();
                 publish_within(&scene.project, discussion, ROLE, "att-own", 30_000).unwrap();
                 let plan_text = fs::read_to_string(scene.project.join(plan)).unwrap();
                 assert!(plan_text.contains("status: running"));
                 assert!(plan_text.contains("lead: head:lead-demo"));
-                assert!(git(&scene.remote, &["show", &format!("trunk:{discussion}")]).contains("planner: head:planner-demo"));
+                assert!(
+                    git(&scene.remote, &["show", &format!("trunk:{discussion}")])
+                        .contains("planner: head:planner-demo")
+                );
                 let claimed = fs::read_to_string(scene.project.join(discussion)).unwrap();
                 let hand_edit = claimed.replace(&machine, "foreign-machine");
                 fs::write(scene.project.join(discussion), &hand_edit).unwrap();
                 let events_before = scene.events().len();
-                let refused = publish_within(&scene.project, discussion, "planner", "att-own", 30_000).unwrap_err();
-                assert_eq!(refused.refusal.code, "land-reverse-load-refused", "a role name grants no bypass");
-                // Even a foreign hand edit already committed on the target tip is checked before a door edit.
-                git(&scene.project, &["add", discussion]);
-                git(&scene.project, &["commit", "-qm", "hand edit"]);
-                git(&scene.project, &["push", "-q", "origin", "trunk"]);
-                let refused = session_write_publish::publish_edit(&scene.project, discussion, "planner", "att-own", 30_000, |original| Ok(Some(format!("{original}\nmore prose\n")))).unwrap_err();
-                assert_eq!(refused.code, "land-reverse-load-refused");
+                let refused =
+                    publish_within(&scene.project, discussion, "planner", "att-own", 30_000)
+                        .unwrap_err();
+                assert_eq!(
+                    refused.code, "land-reverse-load-refused",
+                    "a role name grants no bypass"
+                );
                 assert_eq!(scene.events().len(), events_before);
-                assert_eq!(fs::read_to_string(scene.project.join(discussion)).unwrap(), hand_edit);
+                assert_eq!(
+                    fs::read_to_string(scene.project.join(discussion)).unwrap(),
+                    hand_edit
+                );
             },
         );
     }
@@ -2822,7 +2881,7 @@ mod integration {
                 .unwrap();
                 let err = publish_within(&scene.project, &row_path, ROLE, "att-own", 30_000)
                     .expect_err("invalid transition refused");
-                assert_eq!(err.refusal.code, "land-reverse-load-refused", "{:?}", err.refusal);
+                assert_eq!(err.code, "land-reverse-load-refused", "{:?}", err);
                 assert_eq!(scene.remote_tip(), tip_before);
                 assert_eq!(scene.events().len(), events_before);
                 fs::write(scene.project.join(&row_path), &v2).unwrap();
@@ -2836,7 +2895,7 @@ mod integration {
                 .unwrap();
                 let err_no_plan = publish_within(&scene.project, &row_path, ROLE, "att-own", 30_000)
                     .expect_err("item-only both-sides has no question ref");
-                assert_eq!(err_no_plan.refusal.code, "land-question-ref-missing", "{:?}", err_no_plan.refusal);
+                assert_eq!(err_no_plan.code, "land-question-ref-missing", "{:?}", err_no_plan);
                 // Re-sync working file with plan: here `publish_within` lands one file, so put plan's `status: draft`
                 // both-sides on `plans/demo/plan.md` to drive `publish_within` on a ref-bearing file.
                 fs::write(scene.project.join(&row_path), &v2).unwrap();
@@ -2942,7 +3001,7 @@ mod integration {
                     .count();
                 let perm_err = publish_within(&scene.project, &row_path, ROLE, "att-own", 30_000)
                     .expect_err("permanent lost race refuses");
-                assert_eq!(perm_err.refusal.code, "land-retries-exhausted", "{:?}", perm_err.refusal);
+                assert_eq!(perm_err.code, "land-retries-exhausted", "{:?}", perm_err);
                 assert_eq!(
                     scene
                         .events()
@@ -3262,16 +3321,12 @@ mod integration {
                 // holds the merge slot and has NOT yet run `checkpoint_settle`.
                 let asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
                 let b_done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-                let b_handle: std::sync::Arc<
-                    std::sync::Mutex<
-                        Option<
-                            std::thread::JoinHandle<(
-                                std::time::Instant,
-                                fgos_supervision::land::LandOutcome,
-                            )>,
-                        >,
-                    >,
-                > = std::sync::Arc::default();
+                type LandB = std::thread::JoinHandle<(
+                    std::time::Instant,
+                    fgos_supervision::land::LandOutcome,
+                )>;
+                let b_handle: std::sync::Arc<std::sync::Mutex<Option<LandB>>> =
+                    std::sync::Arc::default();
                 let settle_finished = std::sync::Arc::new(std::sync::Mutex::new(None));
 
                 let driver_a = GitDriver::new(&scene.state).unwrap();
@@ -4045,10 +4100,7 @@ mod integration {
                     .expect_err(
                         "corrupt question store must refuse instead of reading as 0 questions",
                     );
-                assert_eq!(
-                    err.refusal.code, "land-question-store-unreadable",
-                    "{err:?}"
-                );
+                assert_eq!(err.code, "land-question-store-unreadable", "{err:?}");
             },
         );
     }

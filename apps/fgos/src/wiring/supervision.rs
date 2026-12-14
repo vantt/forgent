@@ -4442,6 +4442,7 @@ pub(super) fn worktree_removal_refusal_code(refusal: &CategorisedRefusal) -> Str
 
 /// `slot_wait_ms` bounds the wait for the target's merge slot; it is the caller's, because a caller that holds an
 /// uncommitted edit in the main checkout must not sit on a held slot while that edit waits.
+#[allow(clippy::result_large_err)] // the closure returns `LandRefusal`, the land's own error (allowed in `land.rs`)
 fn run_land(
     root: &Path,
     command: &LandCommand,
