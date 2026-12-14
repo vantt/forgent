@@ -5,7 +5,7 @@
 use fgos_human_gate::decide::{Decision, Verdict};
 use fgos_human_gate::frame::RiskClass;
 use fgos_human_gate::log::{GateLog, LoggedEvent};
-use fgos_human_gate::ops::{AskAnswer, Asker, Clock, Door, GrantTarget, Policy};
+use fgos_human_gate::ops::{AskAnswer, Asker, Clock, Consent, Door, GrantTarget, Policy};
 use fgos_human_gate::project::{AskState, DeclineReason, GrantSource};
 use fgos_human_gate::subject::{Subject, SubjectKind};
 use fgos_human_gate::Refusal;
@@ -434,4 +434,80 @@ fn no_code_outside_the_crate_appends_a_human_gate_event() {
         offenders.is_empty(),
         "human-gate events named outside the crate: {offenders:?}"
     );
+}
+
+#[test]
+fn merge_consent_runs_on_auto_or_a_same_digest_grant_lets_the_owner_consent_and_asks_an_agent_once()
+{
+    let auto = FixedPolicy {
+        verdict: Verdict::Auto,
+        risk: RiskClass::Low,
+    };
+    let (log, questions) = (MemLog::default(), FakeQuestions::default());
+    assert_eq!(
+        door(&log, &questions, &auto).merge_consent(&merge(Some("d1"))),
+        Ok(Consent::Policy)
+    );
+    assert!(questions.asked.borrow().is_empty(), "auto asks nothing");
+    assert_eq!(
+        code(door(&log, &questions, &auto).merge_consent(&merge(None))).0,
+        "consent-subject-unknown"
+    );
+
+    // An agent caller: the door asks once, names the ask, and asks no second time for the same digest.
+    let (log, agent) = (
+        MemLog::default(),
+        FakeQuestions {
+            agent: true,
+            ..FakeQuestions::default()
+        },
+    );
+    let refused = code(door(&log, &agent, &ASKS).merge_consent(&merge(Some("d1"))));
+    assert_eq!(
+        refused,
+        ("merge-consent-missing".into(), Some("q-t0".into()))
+    );
+    assert_eq!(
+        code(door(&log, &agent, &ASKS).merge_consent(&merge(Some("d1")))),
+        refused
+    );
+    assert_eq!(
+        agent.asked.borrow().len(),
+        1,
+        "one subject never asks twice"
+    );
+    // The owner answers it (dashboard); the merge of that digest then runs, another digest asks again.
+    agent.answered("q-t0", "approve", Some("gateway:owner"), false);
+    assert!(matches!(
+        door(&log, &agent, &ASKS).merge_consent(&merge(Some("d1"))),
+        Ok(Consent::Grant { .. })
+    ));
+    assert_eq!(
+        code(door(&log, &agent, &ASKS).merge_consent(&merge(Some("d2")))),
+        ("merge-consent-missing".into(), Some("q-t1".into()))
+    );
+
+    // The MCP channel never consents, even where the owner check would pass.
+    let (log, questions) = (MemLog::default(), FakeQuestions::default());
+    let mcp = Door {
+        channel: Some(fgos_human_gate::channel::MCP),
+        ..door(&log, &questions, &ASKS)
+    };
+    assert_eq!(
+        code(mcp.merge_consent(&merge(Some("d1")))).0,
+        "merge-consent-missing"
+    );
+
+    // The owner on a terminal: running the merge is the consent, recorded as a grant of that digest.
+    let (log, questions) = (MemLog::default(), FakeQuestions::default());
+    let owner = door(&log, &questions, &ASKS);
+    assert_eq!(
+        owner.merge_consent(&merge(Some("d1"))),
+        Ok(Consent::Caller {
+            ask_id: "q-t0".into(),
+            option: "approve".into()
+        })
+    );
+    owner.require(&merge(Some("d1"))).unwrap();
+    assert_eq!(code(owner.require(&merge(Some("d2")))).0, "consent-stale");
 }

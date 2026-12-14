@@ -77,3 +77,52 @@ Pass: green; the `rg` prints nothing.
 ## Rollback
 
 `git revert` of the phase commit. Merge grants already written stay in the store, unused.
+
+## Deviations (implementation, 2026-12-15)
+
+- **The consent procedure lives in the door, not in `approve`.** `Door::merge_consent` (crate `ops.rs`) runs the whole
+  sequence of requirement 2: `decide` (an `auto` is recorded), `require` for the same digest, the caller's own answer
+  when it is the owner on a human channel (the door asks and answers at once), else one ask (or the ask already
+  waiting for that digest) and the refusal `merge-consent-missing` naming the q- id (added to
+  `packages/human-gate/contracts/refusals.v1.json`, category `conflict`). The host serves it as
+  `fgos gate check --subject <file|->` (a merge subject only; `subject-invalid` otherwise), and the Node adapter as
+  `gateMergeConsent`. `approve` and `sync-root` make one call through `mergeConsent` in
+  `src/runner/iron-law-gate.mjs`. Moving merge consent to `fgos land` (q-wvjqtaxbze) is then a call of
+  `merge_consent` from Rust, no logic to port. `command-registry.mjs`, the regenerated `command-manifest.json` and
+  `command-routes.json` gain the `subject` flag of `check` (its `required` list is empty: either form).
+- **Merge policy.** `decide` no longer answers `kind-always-asks` for a merge: a merge asks only when the facts of its
+  real diff are `high` (a deleted tracked file, a reach outside the worktree, a path of a `high` class), plus raised
+  reasons; the gate-bypass level, size, open items and cost do not enter (the earlier gates asked about the declared
+  work; the merge asks late only about what it did not show, as the plan's Risk table says). A Workflow step still
+  always asks. Owner: `packages/human-gate/rust/tests/facts.rs` (`a_merge_asks_only_for_high_facts_...`);
+  `tests/decide.rs`'s always-asks case keeps only the Workflow step.
+- **Digest through the Git door.** Node reaches Git only through the Inspect port, which had no patch-id. The Git
+  crate gains `Inspect::patch_id(before, after)` -> `{patchId, changedLines}`: `git diff --binary` of the two commits
+  piped into `git patch-id --stable` (a binary edit changes the id too), with the changed-line count read from the
+  same diff (the subject's `sizeLines`). Wired in `packages/git/contracts/ports.v1.json`, the addon
+  (`packages/execution/node-addon/src/git/inspect.rs`) and `src/git/inspect.mjs`; owning proof
+  `packages/git/rust/tests/inspect.rs` (`a_patch_id_survives_a_clean_rebase_and_changes_with_the_content`). An empty
+  diff has the digest `empty`. Land (Rust) calls the same op after the move.
+- **The one diff read.** `src/runner/merge.mjs` gains `changedDiff` (`changedFiles` delegates to it): the paths, the
+  deleted ones (the Inspect entry's change byte) and the two commits the diff spans; the page loop is shared with
+  `diffPaths` (`diffEntries`). `ironLawForItem` returns `filesDeleted` and `diff: {base, head}` beside its verdict;
+  `mergeSubject` builds `{kind: merge, ref: work:<id>, facts: {writes, deletes, sizeLines}, digest}`.
+- **Trunk boundary only.** Consent is asked where the Iron Law is (RUL37): `approve` when `resolveRoot(view, id) ===
+  id`, `sync-root` when `!item.parent`; a leaf merging into `fgw/<root>` reaches no trunk and is not asked. The
+  fanout prose says so: leaves are approved, and `merge-consent-missing` (at a root) means wait.
+- **No `outsideReach` fact.** Work items carry no capability or reach fact today, so the merge subject's
+  `outsideReach` stays empty; the door already treats one as `high` when a later fact supplies it.
+- **`merge next` reports the wait.** `src/verbs/merge/merge.mjs` (outside the listed footprint) reports a
+  `merge-consent-missing` from its approve or sync-root as `{picked, blocked: 'merge-consent', message}` instead of
+  crashing, beside `iron-law` (`blockedByGate`); one case in `test/direct/fgos-merge.test.mjs` (MCP channel, so the
+  refusal holds whoever runs the suite).
+- **Tests.** The five wiring cases are in `test/verbs/merge/approve.test.mjs`: the happy path now also asserts a
+  low-risk merge asked nothing (one policy grant); an agent caller is refused and asks once, and an MCP caller on an
+  owner-shaped process is refused with the same question; an owner's approve merges and records a grant with the
+  digest; a clean rebase keeps the grant and a new commit asks again. Callers through
+  `test/helpers/owner-and-agent-callers.mjs`; fixtures (`approveAs`, `mergeSubjectNow`, `grantMergeAsOwner`,
+  `mergeGateOf`) in `approve-fixtures.mjs`. The Iron Law fixture class (`declareIronLawPaths` in
+  `test/cli/helpers/fgos-cli-harness.mjs`) is now `medium`, so the Iron Law tests test the law alone; the e2e keeps its
+  `high` class and asserts the agent's approve is asked and the owner's succeeds. No test retired.
+- **Skill prose.** `core/skills/fgos-fanout/references/wave-dispatch-mechanics.md` carried the same keyword rule and
+  changed with `SKILL.md` and the task spec; renders regenerated with `npm run build:skills`.

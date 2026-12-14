@@ -80,6 +80,19 @@ pub struct Granted {
     pub option: String,
 }
 
+/// Why `merge_consent` lets a merge run.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase", tag = "by")]
+pub enum Consent {
+    /// The policy lets it run alone; recorded as `human-gate.auto`.
+    Policy,
+    /// A grant already covers it (the same digest).
+    Grant { grant: Grant },
+    /// The caller is the owner on a human channel: its own call is the answer, recorded as a grant of `ask_id`.
+    #[serde(rename_all = "camelCase")]
+    Caller { ask_id: String, option: String },
+}
+
 /// The wiring of one call.
 pub struct Door<'a> {
     pub log: &'a dyn GateLog,
@@ -110,9 +123,28 @@ fn known(subject: &Subject) -> Result<(), Refusal> {
     Ok(())
 }
 
-/// The question the door asks when a terminal grants a subject nobody asked about yet.
-fn default_question(subject: &Subject) -> Value {
+/// The question the door asks when a terminal grants a subject nobody asked about yet, or when a merge needs the
+/// owner (`reasons`: why the policy asked; empty for a grant nobody asked about).
+fn default_question(subject: &Subject, reasons: &[String]) -> Value {
     let kind = subject.kind.as_str();
+    let cause = if reasons.is_empty() {
+        "A guarded step runs only with a grant of the human gate door.".to_owned()
+    } else {
+        format!(
+            "A guarded step runs only with a grant of the human gate door; the policy asked because: {}.",
+            reasons.join(", ")
+        )
+    };
+    let what = match &subject.digest {
+        Some(digest) => format!(
+            "The {kind} step of {} (digest {digest}) waits for a human gate.",
+            subject.reference
+        ),
+        None => format!(
+            "The {kind} step of {} waits for a human gate.",
+            subject.reference
+        ),
+    };
     let option = |label: &str, does: &str, recommended: bool| {
         json!({
             "label": label,
@@ -129,8 +161,8 @@ fn default_question(subject: &Subject) -> Value {
         "headline": format!("Approve this {kind} step?"),
         "blocks": format!("the {kind} step of {}", subject.reference),
         "parts": {
-            "what": format!("The {kind} step of {} waits for a human gate.", subject.reference),
-            "cause": "A guarded step runs only with a grant of the human gate door.",
+            "what": what,
+            "cause": cause,
             "options": [
                 option("approve", "grants the step inside its frame", true),
                 option("decline", "keeps the step from running", false),
@@ -276,7 +308,7 @@ impl Door<'_> {
                 match pending {
                     Some(p) => (p.ask_id, p.approve_option),
                     None => {
-                        let input = default_question(subject);
+                        let input = default_question(subject, &[]);
                         let id = self.ask(subject, &input)?;
                         (id, "approve".to_owned())
                     }
@@ -328,6 +360,56 @@ impl Door<'_> {
             .pending(&p.ask_id),
             None => missing,
         })
+    }
+
+    /// The consent of a merge about to run, on the facts of its real diff and its digest: `decide`, and an `auto`
+    /// runs (recorded); else a grant that covers the subject (the same digest); else the caller's own answer when
+    /// it is the owner on a human channel (running the merge is the consent; the door asks and answers at once).
+    /// Else the door asks once (or names the ask already waiting for this digest) and refuses
+    /// `merge-consent-missing` with that q- id; the owner answers it on a terminal, the dashboard or the Claude hook.
+    pub fn merge_consent(&self, subject: &Subject) -> Result<Consent, Refusal> {
+        known(subject)?;
+        let decision = self.decide(subject)?;
+        if decision.decision == Verdict::Auto {
+            return Ok(Consent::Policy);
+        }
+        match self.require(subject) {
+            Ok(grant) => return Ok(Consent::Grant { grant }),
+            Err(r)
+                if matches!(
+                    r.code.as_str(),
+                    "consent-missing" | "consent-stale" | "grant-outside-frame"
+                ) => {}
+            Err(r) => return Err(r),
+        }
+        let frame = self.frame(subject);
+        let pending = self
+            .state_of(subject)?
+            .and_then(|s| s.pending.into_iter().find(|p| p.frame == frame));
+        let (ask_id, option) = match pending {
+            Some(p) => (p.ask_id, p.approve_option),
+            None => (
+                self.ask(subject, &default_question(subject, &decision.reasons))?,
+                "approve".to_owned(),
+            ),
+        };
+        if !is_agent_channel(self.channel) {
+            match self.asker.answer_as_owner(&ask_id, &option, None) {
+                Ok(()) => return Ok(Consent::Caller { ask_id, option }),
+                Err(r) if r.code == "answer-not-owner" => {}
+                Err(r) => return Err(r),
+            }
+        }
+        Err(Refusal::new(
+            "merge-consent-missing",
+            format!(
+                "{} {} needs the owner's consent ({}); {ask_id} waits for an answer: at a terminal (fgos gate grant --ask {ask_id}), on the dashboard, or in the Claude AskUserQuestion prompt",
+                subject.kind.as_str(),
+                subject.reference,
+                decision.reasons.join(", ")
+            ),
+        )
+        .pending(&ask_id))
     }
 
     /// The gate state of every subject, or of those whose ref is `reference`. Display only.

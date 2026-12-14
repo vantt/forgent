@@ -45,3 +45,6 @@ export const gateShow = ({ work, kase, pending = false } = {}, options) =>
   gate('show', [...(work ? ['--work', work] : []), ...(kase ? ['--case', kase] : []), ...(pending ? ['--pending'] : [])], options);
 /** `gate risk`: the risk class of `paths` under the project's `riskPaths` classes. */
 export const gateRisk = (paths, options) => gate('risk', ['--paths', '-'], { ...options, input: json(paths) });
+/** `gate check --subject`: the consent of a merge about to run ({consent: {by: policy|grant|caller}}), or a thrown
+ * refusal (`merge-consent-missing`, whose message names the q- id the owner answers). */
+export const gateMergeConsent = (subject, options) => gate('check', ['--subject', '-'], { ...options, input: json(subject) });

@@ -55,11 +55,13 @@ fn paths_of(subject: &Subject) -> Vec<String> {
     facts.writes.iter().chain(&facts.deletes).cloned().collect()
 }
 
-/// Decides one gate at `level` under the path classes `classes`. A merge or Workflow step always asks
-/// (`kind-always-asks`). A context or plan gate without the Work item's facts denies (`work-facts-missing`).
-/// Otherwise the reasons, in check order: `risk:<class>` (with `deletes-tracked-files`, `outside-reach` and
-/// `risk-path:<name>` naming why), `size-not-covered`, `open-items`, `cost-not-reversible`, then `raised:<reason>`
-/// for each reason the caller raised.
+/// Decides one gate at `level` under the path classes `classes`. A Workflow step always asks
+/// (`kind-always-asks`). A merge is decided on the facts of its real diff alone, whatever the level: it asks only
+/// when they are `high` (the earlier gates already asked about the declared work; the merge asks late only about what
+/// the declared work did not show), then for each raised reason. A context or plan gate without the Work item's
+/// facts denies (`work-facts-missing`). Otherwise the reasons, in check order: `risk:<class>` (with
+/// `deletes-tracked-files`, `outside-reach` and `risk-path:<name>` naming why), `size-not-covered`, `open-items`,
+/// `cost-not-reversible`, then `raised:<reason>` for each reason the caller raised.
 pub fn decide(subject: &Subject, level: &str, classes: &[PathClass]) -> Decision {
     let ask = |reasons: Vec<String>| Decision {
         decision: if reasons.is_empty() {
@@ -69,8 +71,19 @@ pub fn decide(subject: &Subject, level: &str, classes: &[PathClass]) -> Decision
         },
         reasons,
     };
-    if !matches!(subject.kind, SubjectKind::Context | SubjectKind::Plan) {
-        return ask(vec!["kind-always-asks".to_owned()]);
+    let raised = || subject.raise.iter().map(|r| format!("raised:{r}"));
+    match subject.kind {
+        SubjectKind::WorkflowStep => return ask(vec!["kind-always-asks".to_owned()]),
+        SubjectKind::Merge => {
+            let mut reasons = if risk_class(subject, classes) == RiskClass::High {
+                risk_reasons(subject, classes)
+            } else {
+                Vec::new()
+            };
+            reasons.extend(raised());
+            return ask(reasons);
+        }
+        SubjectKind::Context | SubjectKind::Plan => {}
     }
     let hint = &subject.hint;
     let Some(work) = hint.work.as_ref() else {
@@ -93,7 +106,7 @@ pub fn decide(subject: &Subject, level: &str, classes: &[PathClass]) -> Decision
     if subject.kind == SubjectKind::Plan && hint.cost.as_deref() != Some(COST_REVERSIBLE) {
         reasons.push("cost-not-reversible".to_owned());
     }
-    reasons.extend(subject.raise.iter().map(|r| format!("raised:{r}")));
+    reasons.extend(raised());
     ask(reasons)
 }
 

@@ -776,11 +776,13 @@ async function makeRunnerProposedLeafItem(cwd, rootId, leafId, extra = {}) {
 // `ironLaw: true` in the project's own config, as this repository's
 // `.fgos/config.yaml` declares its self-modifying modules. A fixture that
 // exercises the law declares `src/runner/**` the same way, committed so the
-// main tree stays clean for approve.
+// main tree stays clean for approve. The class is `medium`, so these merges
+// test the Iron Law alone: only a `high` diff asks for merge consent, whose
+// cases test/verbs/merge/approve.test.mjs owns.
 function declareIronLawPaths(cwd, patterns = ['src/runner/**']) {
   writeProjectConfig(cwd, {
     ...readProjectConfig(cwd),
-    riskPaths: { classes: { 'iron-law': { risk: 'high', ironLaw: true, patterns } } },
+    riskPaths: { classes: { 'iron-law': { risk: 'medium', ironLaw: true, patterns } } },
   });
   commitPending(cwd, 'config: Iron Law paths');
 }

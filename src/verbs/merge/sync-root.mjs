@@ -27,7 +27,7 @@ import {
   isMainWorktree,
   resolveRefSha,
 } from '../../runner/worktree.mjs';
-import { ironLawForItem, ironLawMatches, ironLawRefusal } from '../../runner/iron-law-gate.mjs';
+import { ironLawForItem, ironLawMatches, ironLawRefusal, mergeConsent } from '../../runner/iron-law-gate.mjs';
 import { readIronLawLevel, recordIronLawSkip, recordIronLawAcknowledge } from './iron-law-level.mjs';
 
 /**
@@ -92,6 +92,9 @@ export async function syncRootUseCase({ dir, repoRoot }, { id, resolveTimeoutMs,
       throw new StoreError('validation', ironLawRefusal('sync-root', id, ironLaw));
     }
   }
+  // Merge consent on the real diff, at the same trunk boundary as `approve`
+  // (the door's refusal `merge-consent-missing` names the owner's question).
+  if (!item.parent) mergeConsent(repoRoot, item, ironLaw);
 
   // Both resolved here and not earlier — the exact positions
   // `case 'sync-root'` resolved them in before the use-case split. The

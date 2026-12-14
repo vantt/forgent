@@ -90,7 +90,7 @@ pub fn reads_stdin(args: &[OsString]) -> bool {
 }
 
 const CHECK_USAGE: &str =
-    "fgos gate check <id> --gate <contextApprove|validateApprove> [--artifact <path>] [--plan <path>] [--children <json>] [--cost <REVERSIBLE|EXPENSIVE>]";
+    "fgos gate check <id> --gate <contextApprove|validateApprove> [--artifact <path>] [--plan <path>] [--children <json>] [--cost <REVERSIBLE|EXPENSIVE>] | fgos gate check --subject <file|->";
 
 /// One `fgos gate` call as the projector read it; the door checks it.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -446,8 +446,39 @@ fn check_work_ref(root: &Path, subject: &Subject, sub: &str) -> Result<(), Categ
 // ---------------------------------------------------------------------------------------------
 // The sub-commands
 
-/// `check`: the skill gates' decision; an `auto` is recorded as a policy grant when the store takes it.
+/// `check --subject`: the consent of a merge about to run, on its real diff and digest (`Door::merge_consent`).
+fn check_merge(
+    request: &GateRequest,
+    root: &Path,
+    door: &Door<'_>,
+) -> Result<Value, CategorisedRefusal> {
+    if request.id.is_some() || request.gate.is_some() {
+        return Err(validation(
+            "check",
+            format!("give either <id> --gate or --subject, not both: {CHECK_USAGE}"),
+        ));
+    }
+    let subject = subject_of(request, "check")?;
+    if subject.kind != SubjectKind::Merge {
+        return Err(refused(&Refusal::new(
+            "subject-invalid",
+            format!(
+                "check --subject takes a merge subject, got {}; a skill gate is checked with <id> --gate",
+                subject.kind.as_str()
+            ),
+        )));
+    }
+    check_work_ref(root, &subject, "check")?;
+    let consent = door.merge_consent(&subject).map_err(|r| refused(&r))?;
+    Ok(json!({ "consent": consent }))
+}
+
+/// `check`: the skill gates' decision; an `auto` is recorded as a policy grant when the store takes it. With
+/// `--subject`, a merge's consent instead (`check_merge`).
 fn check(request: &GateRequest, root: &Path, door: &Door<'_>) -> Result<Value, CategorisedRefusal> {
+    if request.subject.is_some() {
+        return check_merge(request, root, door);
+    }
     let refuse = |m: &str| validation("check", m);
     let id = request
         .id
@@ -594,8 +625,10 @@ fn run(request: &GateRequest) -> Result<Box<dyn std::any::Any + Send>, Categoris
     let channel = fgos_human_gate::channel::caller_channel();
     let log: Box<dyn GateLog> = match log {
         Ok(log) => Box::new(log),
-        // `check` answers without a store; every other sub-command needs it.
-        Err(refusal) if sub != "check" => return Err(refused(&refusal)),
+        // A skill gate's `check` answers without a store; every other call needs it.
+        Err(refusal) if sub != "check" || request.subject.is_some() => {
+            return Err(refused(&refusal))
+        }
         Err(refusal) => Box::new(Unavailable(refusal)),
     };
     let door = Door {

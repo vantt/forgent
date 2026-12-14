@@ -50,7 +50,7 @@ import {
   currentHead,
   resolveRefSha,
 } from '../../runner/worktree.mjs';
-import { ironLawForItem, ironLawMatches, ironLawRefusal } from '../../runner/iron-law-gate.mjs';
+import { ironLawForItem, ironLawMatches, ironLawRefusal, mergeConsent } from '../../runner/iron-law-gate.mjs';
 import { readIronLawLevel, recordIronLawSkip, recordIronLawAcknowledge } from './iron-law-level.mjs';
 import { runGoalCheck } from '../../runner/goal-check.mjs';
 import { mergeGitHubPR } from '../../runner/github-adapter.mjs';
@@ -349,6 +349,12 @@ export async function approveUseCase(
           throw new StoreError('validation', ironLawRefusal('approve', id, ironLaw));
         }
       }
+      // Merge consent on the real diff, at the same trunk boundary: the human
+      // gate door decides from its facts and its digest, and an agent's merge
+      // it asks about waits for the owner's answer (`merge-consent-missing`,
+      // naming the question). The item stays `awaiting-approval`. Running
+      // approve from the owner's own terminal is the consent.
+      mergeConsent(repoRoot, item, ironLaw);
     }
   }
 

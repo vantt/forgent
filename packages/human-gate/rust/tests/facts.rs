@@ -141,6 +141,56 @@ fn a_raised_reason_turns_auto_into_ask_and_never_into_auto() {
 }
 
 #[test]
+fn a_merge_asks_only_for_high_facts_of_its_real_diff_at_any_level() {
+    // A merge has no Work hint: its facts are the real diff, and the level, size, artifact and cost never enter.
+    let merge = |facts: Facts, raise: &[&str]| Subject {
+        facts,
+        raise: strings(raise),
+        digest: Some("patch-1".into()),
+        ..Subject::new(SubjectKind::Merge, "work:w-1")
+    };
+    for level in ["off", "heavy"] {
+        for (facts, verdict, reasons) in [
+            (writes(&["src/a.rs"]), Verdict::Auto, Vec::<&str>::new()),
+            (
+                writes(&[".github/workflows/ci.yml"]),
+                Verdict::Auto,
+                Vec::new(),
+            ),
+            (
+                writes(&["db/migrations/1.sql"]),
+                Verdict::Ask,
+                vec!["risk:high", "risk-path:migrations"],
+            ),
+            (
+                Facts {
+                    deletes: strings(&["docs/old.md"]),
+                    ..writes(&["src/a.rs"])
+                },
+                Verdict::Ask,
+                vec!["risk:high", "deletes-tracked-files"],
+            ),
+        ] {
+            let got = decide(&merge(facts.clone(), &[]), level, &classes());
+            assert_eq!(
+                (got.decision, got.reasons),
+                (verdict, strings(&reasons)),
+                "{facts:?} at {level}"
+            );
+        }
+    }
+    let raised = decide(
+        &merge(writes(&["src/a.rs"]), &["owner asked"]),
+        "heavy",
+        &classes(),
+    );
+    assert_eq!(
+        (raised.decision, raised.reasons),
+        (Verdict::Ask, strings(&["raised:owner asked"]))
+    );
+}
+
+#[test]
 fn a_size_the_level_does_not_cover_asks_even_when_the_class_is_low() {
     let s = subject(SubjectKind::Context, writes(&["src/a.rs"]), &[]);
     let got = decide(&s, "off", &classes());

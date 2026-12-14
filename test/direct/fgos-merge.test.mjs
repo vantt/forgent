@@ -896,6 +896,27 @@ test('merge next with one Iron-Law-required ready item AND one ordinary ready it
   assert.equal(stateView(cwd).work['iron-next-item'].status, 'awaiting-approval', 'the skipped item is untouched -- still there for a human to acknowledge, next call');
 });
 
+test('merge next on a ready item whose merge waits for the owner\'s consent reports it blocked on merge-consent, naming the question, and merges nothing', async () => {
+  const cwd = initGitCwdMainFast();
+  await makeRunnerProposedItemTouching(cwd, 'consent-next-item', 'db/migrations/next.sql', { verify: 'test -f db/migrations/next.sql' });
+
+  const headBefore = gitHead(cwd);
+  // The MCP channel never consents, whoever this test process runs under.
+  process.env.FGOS_CALLER_CHANNEL = 'mcp';
+  let data;
+  try {
+    data = await next(cwd);
+  } finally {
+    delete process.env.FGOS_CALLER_CHANNEL;
+  }
+  assert.equal(data.picked, 'consent-next-item');
+  assert.equal(data.blocked, 'merge-consent');
+  assert.match(data.message, /\[merge-consent-missing\]/);
+  assert.match(data.message, /q-[a-z0-9]+/, 'the report names the owner\'s question');
+  assert.equal(stateView(cwd).work['consent-next-item'].status, 'awaiting-approval');
+  assert.equal(gitHead(cwd), headBefore, 'nothing was merged');
+});
+
 // Before giving up, merge next tries the single top-ranked blockedOnSync root
 // through sync-root. `picked` is the resolved root id on every real attempt,
 // never null: `picked: null` is merge-loop's frontier-empty signal, which

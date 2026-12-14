@@ -18,6 +18,7 @@ seedFileLocalBwrapRegistry();
 import { resolveHostBin } from '../../src/native/host-bin.mjs';
 import { readProjectConfig, writeProjectConfig } from '../helpers/config-fixture.mjs';
 import { spawnFgos } from '../helpers/cli-entry.mjs';
+import { runAsOwner, runUnderAgent } from '../helpers/owner-and-agent-callers.mjs';
 
 // e2e — the whole self-improve loop (self-improve-loop P13 D1-D17), exercised
 // as real fgos.mjs + fgos-runner.mjs subprocesses against a disposable
@@ -144,7 +145,7 @@ fs.writeFileSync(${JSON.stringify(produce)}, 'produced by worker\\n');
 test(
   'e2e self-improve loop full contract (D1-D17): friction w/ heavy keyword -> friction rank/show (read-only) '
     + '-> fgos submit -> runner dispatch of a change under an Iron Law path -> review -> approve refuses without --acknowledge-iron-law '
-    + '-> approve --acknowledge-iron-law succeeds -> done',
+    + '-> approve --acknowledge-iron-law from an agent asks the owner for merge consent -> the owner\'s approve succeeds -> done',
   () => {
     const repoRoot = initTempRepo();
     const scriptDir = mkTempDir('fgos-self-improve-e2e-exec-');
@@ -285,12 +286,19 @@ test(
     assert.equal(currentHead(repoRoot), headBeforeRefusal, 'a refused approve attempts no merge — HEAD unchanged');
     assert.equal(branchExists(repoRoot, `fgw/${submitted.id}`), true, 'the branch survives an Iron Law refusal');
 
-    // (8) `approve <id> --acknowledge-iron-law` — the deliberate override
-    // succeeds: merges, verifies, awaiting-approval -> delivered, branch
-    // cleaned up. done is now reached only via the sequential
-    // delivered->retrospective->cleanup->done chain (work-item-status-
-    // delivered-retrospective-cleanup D1/D2/D10).
-    const approved = fgos(repoRoot, ['approve', submitted.id, '--acknowledge-iron-law']);
+    // (8) `approve <id> --acknowledge-iron-law` — the deliberate override.
+    // The diff writes a `high` path, so the human gate door asks for merge
+    // consent: from an agent session the approve is refused and the owner is
+    // asked; the owner's own approve is the consent and succeeds: merges,
+    // verifies, awaiting-approval -> delivered, branch cleaned up. done is now
+    // reached only via the sequential delivered->retrospective->cleanup->done
+    // chain (work-item-status-delivered-retrospective-cleanup D1/D2/D10).
+    const approveArgv = [process.execPath, FGOS, 'approve', submitted.id, '--acknowledge-iron-law'];
+    const asked = runUnderAgent(approveArgv, { cwd: repoRoot });
+    assert.notEqual(asked.status, 0, 'an agent session never consents to a high-risk merge');
+    assert.match(asked.stderr, /\[merge-consent-missing\]/);
+    assert.equal(stateView(repoRoot).work[submitted.id].status, 'awaiting-approval');
+    const approved = runAsOwner(approveArgv, { cwd: repoRoot });
     assert.equal(approved.status, 0, `approve with acknowledgment must succeed: ${approved.stderr}`);
     const approvedData = envelopeData(approved.stdout);
     assert.equal(approvedData.to, 'delivered');

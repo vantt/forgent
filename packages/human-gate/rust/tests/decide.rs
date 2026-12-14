@@ -222,12 +222,14 @@ fn the_context_gate_reads_no_cost() {
 }
 
 #[test]
-fn a_merge_or_a_workflow_step_always_asks() {
-    for kind in [SubjectKind::Merge, SubjectKind::WorkflowStep] {
-        let got = decide(&Subject::new(kind, "work:w-1"), "heavy", &[]);
-        assert_eq!(
-            (got.decision, got.reasons),
-            (Verdict::Ask, vec!["kind-always-asks".to_owned()])
-        );
-    }
+fn a_workflow_step_always_asks() {
+    let got = decide(
+        &Subject::new(SubjectKind::WorkflowStep, "case:r-1#s"),
+        "heavy",
+        &[],
+    );
+    assert_eq!(
+        (got.decision, got.reasons),
+        (Verdict::Ask, vec!["kind-always-asks".to_owned()])
+    );
 }

@@ -44,6 +44,14 @@ export function mergeList({ dir, cwd }) {
   return { ...readiness, tree: mergeTree(mergeView, readiness, { drift }) };
 }
 
+/** Which trunk gate held a merge back: `iron-law` (the Iron Law refusal) or `merge-consent` (the human gate door's
+ * `merge-consent-missing`: the owner's answer to the question it names is awaited); null for any other error. */
+function blockedByGate(err) {
+  if (err instanceof StoreError && err.message.includes('Iron Law')) return 'iron-law';
+  if (err?.code === 'merge-consent-missing') return 'merge-consent';
+  return null;
+}
+
 /**
  * Picks the single top-ranked ready item and merges it by calling the SAME
  * `approve` use case directly (never a parallel merge path, D6,
@@ -122,9 +130,8 @@ export async function mergeNext({ dir, cwd, repoRoot }, { acknowledgeIronLaw, ap
           const approveResult = await approveUseCase({ dir, repoRoot }, { ...approveOptions, id: syncedId });
           return { picked: syncedId, approve: approveResult, syncRoot: { id: rootId, outcome: 'synced' } };
         } catch (err) {
-          if (err instanceof StoreError && err.message.includes('Iron Law')) {
-            return { picked: syncedId, blocked: 'iron-law', message: err.message, syncRoot: { id: rootId, outcome: 'synced' } };
-          }
+          const blocked = blockedByGate(err);
+          if (blocked) return { picked: syncedId, blocked, message: err.message, syncRoot: { id: rootId, outcome: 'synced' } };
           throw err;
         }
       }
@@ -133,9 +140,8 @@ export async function mergeNext({ dir, cwd, repoRoot }, { acknowledgeIronLaw, ap
       // a different blockedOnSync candidate (D2).
       return { picked: rootId, blocked: syncResult.reason, syncRoot: syncResult };
     } catch (err) {
-      if (err instanceof StoreError && err.message.includes('Iron Law')) {
-        return { picked: rootId, blocked: 'iron-law', message: err.message, syncRoot: { id: rootId } };
-      }
+      const blocked = blockedByGate(err);
+      if (blocked) return { picked: rootId, blocked, message: err.message, syncRoot: { id: rootId } };
       // tsk-66t: sync-root's own dirty-tree gate refuses the
       // same way Iron Law does — recognized here the same way, so an
       // unattended `merge next`/merge-loop run gets the graceful
@@ -177,14 +183,15 @@ export async function mergeNext({ dir, cwd, repoRoot }, { acknowledgeIronLaw, ap
     const approveResult = await approveUseCase({ dir, repoRoot }, { ...approveOptions, id });
     return { picked: id, approve: approveResult, ...(skipped.length > 0 ? { skipped } : {}) };
   } catch (err) {
-    if (err instanceof StoreError && err.message.includes('Iron Law')) {
+    const blocked = blockedByGate(err);
+    if (blocked) {
       // The pure pre-check said this one was safe, but the gate
       // is recomputed fresh inside approve too (never cached) -- a
       // description/diff change between the pre-check and this real
       // attempt (another session editing the item concurrently) can
       // still surface it here. Reported exactly as before; this is
       // not the "provable in advance" case the pre-check targets.
-      return { picked: id, blocked: 'iron-law', message: err.message, ...(skipped.length > 0 ? { skipped } : {}) };
+      return { picked: id, blocked, message: err.message, ...(skipped.length > 0 ? { skipped } : {}) };
     }
     throw err;
   }

@@ -3,7 +3,9 @@
 // and where approve may run from are in approve-leaf-and-worktree.test.mjs. test/cli/fgos-approve.test.mjs keeps what
 // only bin/fgos.mjs decides: flag parsing and forwarding, --trust-dir, the envelope and the exit code. The
 // trunk-boundary Iron Law gate (a root refuses, a leaf proceeds, --acknowledge-iron-law records its decision) is owned
-// by test/cli/fgos-iron-law-gate.test.mjs.
+// by test/cli/fgos-iron-law-gate.test.mjs. The merge consent cases here are the wiring of approve over the human gate
+// door: its policy is owned by packages/human-gate/rust/tests/facts.rs, its consent rules by require.rs, the digest by
+// packages/git/rust/tests/inspect.rs.
 import '../../helpers/process-tmp-root.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -33,9 +35,13 @@ import {
 } from '../../cli/helpers/fgos-cli-harness.mjs';
 import {
   approve,
+  approveAs,
   approveFaultRecord,
   branchesUnder,
   fgosDir,
+  grantMergeAsOwner,
+  mergeGateOf,
+  mergeSubjectNow,
   moveFixture,
   moveRootToResolved,
   proposeConflictingRunnerItem,
@@ -46,6 +52,8 @@ import {
   refusal,
   stageOtherItemsMerge,
 } from './approve-fixtures.mjs';
+import { runAsOwner, runUnderAgent } from '../../helpers/owner-and-agent-callers.mjs';
+import { EXIT_CODES } from '../../../src/cli/exit-codes.mjs';
 
 // ---------------------------------------------------------------------------
 // refusals before anything runs
@@ -113,6 +121,11 @@ test('approve of a runner item (happy path): merges fgw/<id> into main, verifies
   assert.equal(view.work['approve-runner-item'].mergedInto, 'main');
   assert.equal(view.work['approve-runner-item'].mergedSha, gitAtCwd(cwd, ['rev-parse', 'main']).trim());
   assert.match(branchesUnder(cwd), /fgw\/approve-runner-item/, 'the merged branch survives approve — the cleanup verb deletes it later');
+
+  // A low-risk diff merges on the door's policy grant: nothing was asked.
+  const gate = mergeGateOf(cwd, 'approve-runner-item');
+  assert.deepEqual(gate.pending, []);
+  assert.deepEqual(gate.grants.map((g) => g.source), ['policy']);
 
   const record = approveFaultRecord(cwd, 'approve-runner-item');
   assert.equal(record.phase, 'root-into-main merge');
@@ -251,6 +264,75 @@ test('approve of a root item never taken, whose merge into main hits an unrelate
   const view = stateView(cwd);
   assert.equal(view.work['approve-blocked-root-item'].status, 'blocked');
   assert.equal(view.frictions['approve-blocked-root-item'][0].errorClass, 'merge-blocked-other-item');
+});
+
+// ---------------------------------------------------------------------------
+// merge consent on the real diff, through the human gate door
+// ---------------------------------------------------------------------------
+
+/** A root item whose own branch adds a migration (a `high` path of the bundled riskPaths standard, not Iron Law). */
+async function proposeHighRiskMerge(cwd, id) {
+  await makeRunnerProposedItemTouching(cwd, id, `db/migrations/${id}.sql`, { verify: `test -f db/migrations/${id}.sql` });
+  commitPendingBeforeApprove(cwd, id);
+}
+
+const refusedForConsent = (answer) => {
+  assert.equal(answer.status, EXIT_CODES.conflict, answer.stderr + answer.stdout);
+  assert.match(answer.stderr, /\[merge-consent-missing\]/);
+  return /\b(q-[a-z0-9]+)\b/.exec(answer.stderr)?.[1];
+};
+
+test('a high-risk diff from an agent caller is refused merge-consent-missing, asks the owner once, and stays awaiting approval', async () => {
+  const cwd = initGitCwdMainFast();
+  await proposeHighRiskMerge(cwd, 'consent-agent');
+
+  const ask = refusedForConsent(approveAs(runUnderAgent, cwd, 'consent-agent'));
+  assert.ok(ask, 'the refusal names the question');
+  assert.equal(refusedForConsent(approveAs(runUnderAgent, cwd, 'consent-agent')), ask, 'a retry names the same question');
+  assert.deepEqual(mergeGateOf(cwd, 'consent-agent').pending.map((p) => p.askId), [ask], 'one question, asked once');
+  assert.equal(stateView(cwd).work['consent-agent'].status, 'awaiting-approval');
+  // The MCP channel never consents, even from an owner-shaped process.
+  assert.equal(refusedForConsent(approveAs(runAsOwner, cwd, 'consent-agent', { FGOS_CALLER_CHANNEL: 'mcp' })), ask);
+  assert.equal(stateView(cwd).work['consent-agent'].status, 'awaiting-approval');
+});
+
+test('the owner running approve is the consent: it merges and records a grant bound to the diff\'s digest', async () => {
+  const cwd = initGitCwdMainFast();
+  await proposeHighRiskMerge(cwd, 'consent-owner');
+  const { digest } = mergeSubjectNow(cwd, 'consent-owner');
+
+  const answer = approveAs(runAsOwner, cwd, 'consent-owner');
+  assert.equal(answer.status, 0, answer.stderr);
+  assert.equal(stateView(cwd).work['consent-owner'].status, 'delivered');
+  const [grant] = mergeGateOf(cwd, 'consent-owner').grants;
+  assert.equal(grant.source, 'answer');
+  assert.equal(grant.frame.digest, digest);
+});
+
+test('a merge grant binds to the digest: a clean rebase onto a moved trunk keeps it, a new commit asks again', async () => {
+  const cwd = initGitCwdMainFast();
+  await proposeHighRiskMerge(cwd, 'consent-rebased');
+  await proposeHighRiskMerge(cwd, 'consent-changed');
+  const granted = grantMergeAsOwner(cwd, 'consent-rebased');
+  grantMergeAsOwner(cwd, 'consent-changed');
+
+  // The trunk moves; consent-rebased is rebased onto it cleanly; consent-changed gains a commit.
+  fs.writeFileSync(path.join(cwd, 'trunk-moves.txt'), 'unrelated\n');
+  gitAtCwd(cwd, ['add', 'trunk-moves.txt']);
+  gitAtCwd(cwd, ['commit', '-q', '-m', 'the trunk moves']);
+  gitAtCwd(cwd, ['rebase', '-q', 'main', 'fgw/consent-rebased']);
+  gitAtCwd(cwd, ['checkout', '-q', 'fgw/consent-changed']);
+  fs.appendFileSync(path.join(cwd, 'db/migrations/consent-changed.sql'), '-- one more statement\n');
+  gitAtCwd(cwd, ['commit', '-q', '-am', 'more work after the grant']);
+  gitAtCwd(cwd, ['checkout', '-q', 'main']);
+
+  assert.equal(mergeSubjectNow(cwd, 'consent-rebased').digest, granted.digest, 'the rebase kept the digest');
+  const rebased = approveAs(runUnderAgent, cwd, 'consent-rebased');
+  assert.equal(rebased.status, 0, rebased.stderr);
+  assert.equal(stateView(cwd).work['consent-rebased'].status, 'delivered');
+
+  refusedForConsent(approveAs(runUnderAgent, cwd, 'consent-changed'));
+  assert.equal(stateView(cwd).work['consent-changed'].status, 'awaiting-approval');
 });
 
 // ---------------------------------------------------------------------------

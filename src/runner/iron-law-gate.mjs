@@ -1,5 +1,7 @@
 // iron-law-gate.mjs — the one place that turns a work item into an Iron Law
-// verdict, and the one place that words the refusal.
+// verdict, and the one place that words the refusal. It also builds the merge
+// subject the human gate door decides merge consent on, from the same one diff
+// read (`mergeConsent`).
 //
 // The verdict is read from facts only: the item's own changed files, matched
 // by the human gate door (`fgos gate risk`) against the project's
@@ -12,10 +14,10 @@
 // (`--acknowledge-iron-law`), and whether the item is even runner-sourced.
 // Both are the calling verb's own policy — this module only answers "does
 // this item's own diff trip the law, and what does refusing it say".
-import { changedFiles } from './merge.mjs';
-import { branchNameFor, branchExists } from './worktree.mjs';
+import { changedDiff } from './merge.mjs';
+import { branchNameFor, branchExists, inspectGit } from './worktree.mjs';
 import { resolveRoot } from '../state/frontier.mjs';
-import { gateRisk } from '../native/human-gate-door.mjs';
+import { gateRisk, gateMergeConsent } from '../native/human-gate-door.mjs';
 
 /**
  * Resolve the `changedFiles` options that scope an item's diff to ITS OWN
@@ -47,18 +49,50 @@ function ironLawDiffOpts(repoRoot, item, { view, trunk }) {
  * @param {{view?: object|null, trunk?: string|null}} [opts] - exactly one of
  *   `view` (walk to the resolved root branch) or `trunk` (an already-resolved
  *   target branch) is normally supplied; see `ironLawDiffOpts`.
- * @returns {{filesChanged: string[], required: boolean, matchedClasses: string[], matchedPaths: string[]}}
+ * @returns {{filesChanged: string[], filesDeleted: string[], diff: {base: string|null, head: string|null},
+ *   required: boolean, matchedClasses: string[], matchedPaths: string[]}}
  *   `matchedClasses` and `matchedPaths` name the `ironLaw: true` classes and
- *   the changed paths they matched. `filesChanged` is returned alongside the
- *   verdict so a caller that also needs the item's own diff (approve's
- *   clean-tree `ownFileSet`) reuses this one git read instead of recomputing it.
+ *   the changed paths they matched. `filesChanged` (and of them `filesDeleted`)
+ *   and the commits the diff spans are returned alongside the verdict so a
+ *   caller that also needs the item's own diff (approve's clean-tree
+ *   `ownFileSet`, the merge subject) reuses this one git read instead of
+ *   recomputing it.
  */
 export function ironLawForItem(repoRoot, item, { view = null, trunk = null } = {}) {
-  const filesChanged = changedFiles(repoRoot, item, ironLawDiffOpts(repoRoot, item, { view, trunk }));
+  const { paths: filesChanged, deleted: filesDeleted, base, head } = changedDiff(repoRoot, item, ironLawDiffOpts(repoRoot, item, { view, trunk }));
   const matched = filesChanged.length === 0 ? [] : gateRisk(filesChanged, { dir: repoRoot }).matched.filter((m) => m.ironLaw);
   const matchedClasses = [...new Set(matched.map((m) => m.class))];
   const matchedPaths = [...new Set(matched.map((m) => m.path))];
-  return { filesChanged, required: matchedPaths.length > 0, matchedClasses, matchedPaths };
+  return { filesChanged, filesDeleted, diff: { base, head }, required: matchedPaths.length > 0, matchedClasses, matchedPaths };
+}
+
+/**
+ * The merge subject of an item's own diff (`ironLawForItem`'s answer): the paths it writes and deletes, its size in
+ * changed lines, and its digest, `git patch-id --stable` of the diff from the merge base to the branch tip. A clean
+ * rebase onto a moved trunk keeps the digest; any change to the content changes it. A diff with no content has the
+ * digest `empty`. No Work item fact names a reach outside the worktree yet, so `outsideReach` stays empty.
+ */
+export function mergeSubject(repoRoot, item, { filesChanged, filesDeleted, diff }) {
+  const { patchId, changedLines } = diff.base && diff.head
+    ? inspectGit(repoRoot).patchId({ before: diff.base, after: diff.head })
+    : { patchId: null, changedLines: 0 };
+  const deleted = new Set(filesDeleted);
+  return {
+    kind: 'merge',
+    ref: `work:${item.id}`,
+    facts: { writes: filesChanged.filter((p) => !deleted.has(p)), deletes: filesDeleted, sizeLines: changedLines },
+    digest: patchId ?? 'empty',
+  };
+}
+
+/**
+ * The human gate door's consent to merge the item's own diff (RUL37's one trunk boundary; the caller decides when it
+ * stands there). Returns `{by: policy|grant|caller, ...}`; throws the door's refusal: `merge-consent-missing` when an
+ * agent or the MCP channel runs a merge the policy asks about and no grant has its digest, naming the question the
+ * door asked once. Call it before the Work state lock.
+ */
+export function mergeConsent(repoRoot, item, ironLaw) {
+  return gateMergeConsent(mergeSubject(repoRoot, item, ironLaw), { dir: repoRoot }).consent;
 }
 
 /** What tripped the law, as every refusal, warning and record words it. */

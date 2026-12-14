@@ -1499,7 +1499,7 @@ export const COMMAND_REGISTRY = [
     description: 'The human gate door (docs/platform/human-gate/spec.md): the one authority that decides whether a guarded step needs a human, asks the owner through the owner-question store, turns a human answer into a grant and refuses a guarded step without one. Its events (human-gate.asked, human-gate.auto) ride the Event Store. Native Rust host command.',
     subcommands: {
       check: {
-        description: 'Whether one of the 2 skill-embedded Gates (contextApprove/validateApprove) may auto-approve at the project\'s gate-bypass level. Asks on a risk keyword in the item\'s own words, a size the level does not cover, an open item in the gated artifact, and (validateApprove) any cost verdict but REVERSIBLE. An auto answer is recorded as a policy grant (human-gate.auto). Answers {canAutoApprove, decision: auto|ask, reasons}; an unknown item is refused work-item-unknown.',
+        description: 'Whether one of the 2 skill-embedded Gates (contextApprove/validateApprove) may auto-approve at the project\'s gate-bypass level. Asks on a risk keyword in the item\'s own words, a size the level does not cover, an open item in the gated artifact, and (validateApprove) any cost verdict but REVERSIBLE. An auto answer is recorded as a policy grant (human-gate.auto). Answers {canAutoApprove, decision: auto|ask, reasons}; an unknown item is refused work-item-unknown. With --subject instead of <id> --gate: the consent of a merge about to run, on the facts of its real diff and its digest (git patch-id --stable). It runs when the policy lets it (only high facts ask), when a grant for the same digest exists, or when the caller is the owner on a terminal (the call is the consent, recorded as a grant); otherwise the door asks once and refuses merge-consent-missing naming the q- id. Answers {consent: {by: policy|grant|caller, ...}}.',
         parameters: {
           type: 'object',
           properties: {
@@ -1509,12 +1509,14 @@ export const COMMAND_REGISTRY = [
             plan: { type: 'string', description: '--gate validateApprove only: path to the plan.md artifact to check.' },
             children: { type: 'string', description: '--gate validateApprove only: JSON array of child specs from plan.md step 4 (default "[]").' },
             cost: { type: 'string', description: '--gate validateApprove only: the cost verdict from this skill\'s own Step 1 ("REVERSIBLE" or anything else meaning a trigger fired).' },
+            subject: { type: 'string', description: 'Instead of <id> --gate: path to a merge subject JSON ({kind: merge, ref: work:<id>, facts, digest}), or - for stdin.' },
           },
           positional: ['id'],
-          required: ['id', 'gate'],
+          required: [],
         },
         examples: [
           'fgos gate check tsk-19j --gate contextApprove --artifact docs/history/tsk-19j/CONTEXT.md',
+          'fgos gate check --subject merge-subject.json',
           'fgos gate check tsk-19j --gate validateApprove --plan docs/history/tsk-19j/plan.md --children "[]" --cost REVERSIBLE',
         ],
       },
