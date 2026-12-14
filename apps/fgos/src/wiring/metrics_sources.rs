@@ -308,7 +308,7 @@ pub mod question_source {
                             "fgos.question.defaulted",
                             &defaulted.at,
                             attrs,
-                            plan_refs(&asked.origin.value),
+                            origin_refs(&asked.origin.value),
                         ));
                     }
                 }

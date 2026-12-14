@@ -290,7 +290,9 @@ impl Asker for HostAsker<'_> {
             .filter_map(|id| {
                 let question = fold.get(id)?;
                 let state = match question.state {
-                    State::Open => AskState::Open,
+                    // A default applied at a deadline is never a human's consent: the ask stays pending and an
+                    // answer is still accepted.
+                    State::Open | State::Defaulted => AskState::Open,
                     State::Cancelled => AskState::Closed,
                     State::Answered | State::Acked => {
                         let answer = question.answer.as_ref()?;
