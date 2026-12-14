@@ -68,7 +68,7 @@ owner instruction.
 ## Left for the land machine (fg-server2)
 
 1. `fgos release check --worktree <path>` (criterion 6), including the full `cargo test --workspace`.
-2. The land's `land.regenerate`. `AGENTS.md` and `.fgos/instructions/effective/rules.json` are already regenerated on
+2. The land's `land.regenerate`. `AGENTS.md`, `.fgos/instructions/effective/rules.json` and `packages/git/contracts/mutation-census.v1.json` are already regenerated on
    the branch, so it should produce no diff.
 3. Status facts through the door: `fgos backlog set plan:261021-1656-convention-second-wave ...` (the land sets
    `done`).

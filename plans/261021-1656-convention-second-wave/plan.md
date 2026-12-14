@@ -19,6 +19,7 @@ footprint:
   - core/instructions/scratch-artifacts.md
   - AGENTS.md
   - .fgos/instructions/effective/rules.json
+  - packages/git/contracts/mutation-census.v1.json
   - docs/platform/convention/spec.md
   - docs/platform/git/spec.md
   - docs/platform/packaging-distribution/contracts/setup-doctor-registry.md
@@ -105,7 +106,7 @@ file may not also change the root rules (the rule change lands on main first).
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Root allowlist into convention](phase-01-root-allowlist-into-convention.md) | - | packages/convention/contracts/convention.rules.v1.json, packages/convention/contracts/convention.golden.v1.json, packages/convention/rust/tests/golden.rs, .githooks/pre-commit, test/e2e/root-file-guard-hook.test.mjs, core/instructions/scratch-artifacts.md, AGENTS.md, .fgos/instructions/effective/rules.json, docs/platform/convention/spec.md, docs/platform/git/spec.md, docs/platform/packaging-distribution/contracts/setup-doctor-registry.md, changelog.d/261214-1130-root-allowlist-in-convention.md | 1 | draft |
+| 1 | [Root allowlist into convention](phase-01-root-allowlist-into-convention.md) | - | packages/convention/contracts/convention.rules.v1.json, packages/convention/contracts/convention.golden.v1.json, packages/convention/rust/tests/golden.rs, .githooks/pre-commit, test/e2e/root-file-guard-hook.test.mjs, core/instructions/scratch-artifacts.md, AGENTS.md, .fgos/instructions/effective/rules.json, packages/git/contracts/mutation-census.v1.json, docs/platform/convention/spec.md, docs/platform/git/spec.md, docs/platform/packaging-distribution/contracts/setup-doctor-registry.md, changelog.d/261214-1130-root-allowlist-in-convention.md | 1 | draft |
 
 One phase. The rules and the hook must change in the same commit: a hook without its list and with no root rules
 yet would admit any root file (L10: move the consumer and delete the old path in the same change). The work fits one

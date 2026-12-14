@@ -1,8 +1,8 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "6d02357b2f6cf5edd90096d4c0a89cf456a855575a7195cb91d5ac4d2e7f9532",
+  "payloadDigest": "3709be5e38401ba285491e0adf0f70deb8a62521c2c87106350ad77ebbab4e21",
   "files": {
-    ".githooks/pre-commit": "be61bc40ee70777bce0137d1d9e9ee922226e652d3352930463329b37b6c45ed",
+    ".githooks/pre-commit": "cf75c533d00cbf6e443e4cb56376d7c98fc57683d2cdcdb671fd88bb8e0e5283",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
     "apps/fgctl/src/help.rs": "f58512ad8bfb6491c4b5cb395b9fe4ea8b59713d39f6a30d6671b81d37c8c85e",
     "apps/fgctl/src/main.rs": "76ee45ff693ba1f3ec1f5363085adbc4af53de3d30a4be74ab00248af8e831e4",
@@ -396,7 +396,7 @@
     "packages/convention/rust/src/operations.rs": "9cafb756ee60b2a3a742d159359a3fbd842b8e551edf62642f314f1af0e1aeed",
     "packages/convention/rust/src/provider.rs": "8b2897c48d254f0bf5073752bc491165d7b1ca373074a3604f65d88368fe1af2",
     "packages/convention/rust/src/rules.rs": "2129412c7da6153e254852b24016910d52289b50f134fd74a33bafddeb34fe0c",
-    "packages/convention/rust/tests/golden.rs": "1b71da8cea27b56719dda523ae66c2d2a25c41df80477c251142fb032daeff23",
+    "packages/convention/rust/tests/golden.rs": "0e4f7bd55bf3f93b39aec36b690837bd1e990aa707f30b76ecc84a52237f2ba3",
     "packages/distribution/rust/examples/print-workspace-shim.rs": "767a8d526d1b030dd4327509a63c9e194ed03fe2ae5a2a263682cd62724dc6d4",
     "packages/distribution/rust/src/agent_config.rs": "5b63e181917275ef35bf04ddb207428e42210721692d165ceaa168e477c3b5c6",
     "packages/distribution/rust/src/agent_hooks.rs": "b1d4b4d231b44af1b8cfd3e5d4766cb47bc46bc4839503fc208872fcac9dea96",
@@ -1812,28 +1812,27 @@
   "classes": [
     {
       "path": ".githooks/pre-commit",
-      "line": 47,
+      "line": 60,
       "spawn": "execFileSync",
       "binary": "git",
       "family": "spawn",
       "callers": [
-        ".githooks/pre-commit:51",
-        ".githooks/pre-commit:53",
-        ".githooks/pre-commit:58",
-        ".githooks/pre-commit:63",
-        ".githooks/pre-commit:68",
-        ".githooks/pre-commit:266",
-        ".githooks/pre-commit:272",
-        ".githooks/pre-commit:275",
-        ".githooks/pre-commit:277",
-        ".githooks/pre-commit:433",
-        ".githooks/pre-commit:436",
-        ".githooks/pre-commit:439",
+        ".githooks/pre-commit:65",
+        ".githooks/pre-commit:67",
+        ".githooks/pre-commit:71",
+        ".githooks/pre-commit:74",
+        ".githooks/pre-commit:273",
+        ".githooks/pre-commit:279",
+        ".githooks/pre-commit:282",
+        ".githooks/pre-commit:284",
+        ".githooks/pre-commit:440",
         ".githooks/pre-commit:443",
-        ".githooks/pre-commit:459",
-        ".githooks/pre-commit:461",
-        ".githooks/pre-commit:470",
-        ".githooks/pre-commit:477"
+        ".githooks/pre-commit:446",
+        ".githooks/pre-commit:450",
+        ".githooks/pre-commit:466",
+        ".githooks/pre-commit:468",
+        ".githooks/pre-commit:477",
+        ".githooks/pre-commit:484"
       ],
       "class": "hook-read-context",
       "verbs": [
@@ -1841,7 +1840,6 @@
         "diff",
         "diff",
         "show",
-        "diff",
         "rev-parse",
         "ls-files",
         "ls-tree",
@@ -1858,12 +1856,12 @@
     },
     {
       "path": ".githooks/pre-commit",
-      "line": 249,
+      "line": 256,
       "spawn": "execFileSync",
       "binary": "git",
       "family": "spawn",
       "callers": [
-        ".githooks/pre-commit:764"
+        ".githooks/pre-commit:771"
       ],
       "class": "hook-read-context",
       "verbs": [
@@ -1872,28 +1870,27 @@
     },
     {
       "path": ".githooks/pre-commit",
-      "line": 265,
+      "line": 272,
       "spawn": "execFileSync",
       "binary": "git",
       "family": "spawn",
       "callers": [
-        ".githooks/pre-commit:51",
-        ".githooks/pre-commit:53",
-        ".githooks/pre-commit:58",
-        ".githooks/pre-commit:63",
-        ".githooks/pre-commit:68",
-        ".githooks/pre-commit:266",
-        ".githooks/pre-commit:272",
-        ".githooks/pre-commit:275",
-        ".githooks/pre-commit:277",
-        ".githooks/pre-commit:433",
-        ".githooks/pre-commit:436",
-        ".githooks/pre-commit:439",
+        ".githooks/pre-commit:65",
+        ".githooks/pre-commit:67",
+        ".githooks/pre-commit:71",
+        ".githooks/pre-commit:74",
+        ".githooks/pre-commit:273",
+        ".githooks/pre-commit:279",
+        ".githooks/pre-commit:282",
+        ".githooks/pre-commit:284",
+        ".githooks/pre-commit:440",
         ".githooks/pre-commit:443",
-        ".githooks/pre-commit:459",
-        ".githooks/pre-commit:461",
-        ".githooks/pre-commit:470",
-        ".githooks/pre-commit:477"
+        ".githooks/pre-commit:446",
+        ".githooks/pre-commit:450",
+        ".githooks/pre-commit:466",
+        ".githooks/pre-commit:468",
+        ".githooks/pre-commit:477",
+        ".githooks/pre-commit:484"
       ],
       "class": "hook-read-context",
       "verbs": [
@@ -1901,7 +1898,6 @@
         "diff",
         "diff",
         "show",
-        "diff",
         "rev-parse",
         "ls-files",
         "ls-tree",
@@ -1918,12 +1914,12 @@
     },
     {
       "path": ".githooks/pre-commit",
-      "line": 287,
+      "line": 294,
       "spawn": "execFileSync",
       "binary": "git",
       "family": "spawn",
       "callers": [
-        ".githooks/pre-commit:772"
+        ".githooks/pre-commit:779"
       ],
       "class": "hook-read-context",
       "verbs": [
@@ -1932,12 +1928,12 @@
     },
     {
       "path": ".githooks/pre-commit",
-      "line": 297,
+      "line": 304,
       "spawn": "execFileSync",
       "binary": "git",
       "family": "spawn",
       "callers": [
-        ".githooks/pre-commit:772"
+        ".githooks/pre-commit:779"
       ],
       "class": "hook-read-context",
       "verbs": [
@@ -1946,12 +1942,12 @@
     },
     {
       "path": ".githooks/pre-commit",
-      "line": 317,
+      "line": 324,
       "spawn": "execFileSync",
       "binary": "git",
       "family": "spawn",
       "callers": [
-        ".githooks/pre-commit:823"
+        ".githooks/pre-commit:830"
       ],
       "class": "hook-read-context",
       "verbs": [
@@ -1960,12 +1956,12 @@
     },
     {
       "path": ".githooks/pre-commit",
-      "line": 318,
+      "line": 325,
       "spawn": "execFileSync",
       "binary": "git",
       "family": "spawn",
       "callers": [
-        ".githooks/pre-commit:823"
+        ".githooks/pre-commit:830"
       ],
       "class": "hook-read-context",
       "verbs": [
@@ -1974,12 +1970,12 @@
     },
     {
       "path": ".githooks/pre-commit",
-      "line": 323,
+      "line": 330,
       "spawn": "execFileSync",
       "binary": "git",
       "family": "spawn",
       "callers": [
-        ".githooks/pre-commit:823"
+        ".githooks/pre-commit:830"
       ],
       "class": "hook-read-context",
       "verbs": [
@@ -1988,12 +1984,12 @@
     },
     {
       "path": ".githooks/pre-commit",
-      "line": 334,
+      "line": 341,
       "spawn": "execFileSync",
       "binary": "git",
       "family": "spawn",
       "callers": [
-        ".githooks/pre-commit:350"
+        ".githooks/pre-commit:357"
       ],
       "class": "hook-read-context",
       "verbs": [
@@ -2002,12 +1998,12 @@
     },
     {
       "path": ".githooks/pre-commit",
-      "line": 337,
+      "line": 344,
       "spawn": "execFileSync",
       "binary": "git",
       "family": "spawn",
       "callers": [
-        ".githooks/pre-commit:350"
+        ".githooks/pre-commit:357"
       ],
       "class": "hook-read-context",
       "verbs": [
@@ -2016,12 +2012,12 @@
     },
     {
       "path": ".githooks/pre-commit",
-      "line": 340,
+      "line": 347,
       "spawn": "spawnSync",
       "binary": "git",
       "family": "spawn",
       "callers": [
-        ".githooks/pre-commit:350"
+        ".githooks/pre-commit:357"
       ],
       "class": "hook-read-context",
       "verbs": [
@@ -2030,12 +2026,12 @@
     },
     {
       "path": ".githooks/pre-commit",
-      "line": 351,
+      "line": 358,
       "spawn": "execFileSync",
       "binary": "git",
       "family": "spawn",
       "callers": [
-        ".githooks/pre-commit:751"
+        ".githooks/pre-commit:758"
       ],
       "class": "hook-read-context",
       "verbs": [
@@ -2044,12 +2040,12 @@
     },
     {
       "path": ".githooks/pre-commit",
-      "line": 378,
+      "line": 385,
       "spawn": "execFileSync",
       "binary": "git",
       "family": "spawn",
       "callers": [
-        ".githooks/pre-commit:757"
+        ".githooks/pre-commit:764"
       ],
       "class": "hook-read-context",
       "verbs": [
@@ -2058,12 +2054,12 @@
     },
     {
       "path": ".githooks/pre-commit",
-      "line": 386,
+      "line": 393,
       "spawn": "execFileSync",
       "binary": "git",
       "family": "spawn",
       "callers": [
-        ".githooks/pre-commit:757"
+        ".githooks/pre-commit:764"
       ],
       "class": "hook-read-context",
       "verbs": [
@@ -2072,12 +2068,12 @@
     },
     {
       "path": ".githooks/pre-commit",
-      "line": 396,
+      "line": 403,
       "spawn": "execFileSync",
       "binary": "git",
       "family": "spawn",
       "callers": [
-        ".githooks/pre-commit:757"
+        ".githooks/pre-commit:764"
       ],
       "class": "hook-read-context",
       "verbs": [
@@ -2086,12 +2082,12 @@
     },
     {
       "path": ".githooks/pre-commit",
-      "line": 409,
+      "line": 416,
       "spawn": "execFileSync",
       "binary": "git",
       "family": "spawn",
       "callers": [
-        ".githooks/pre-commit:757"
+        ".githooks/pre-commit:764"
       ],
       "class": "hook-read-context",
       "verbs": [
@@ -2100,28 +2096,27 @@
     },
     {
       "path": ".githooks/pre-commit",
-      "line": 430,
+      "line": 437,
       "spawn": "execFileSync",
       "binary": "git",
       "family": "spawn",
       "callers": [
-        ".githooks/pre-commit:51",
-        ".githooks/pre-commit:53",
-        ".githooks/pre-commit:58",
-        ".githooks/pre-commit:63",
-        ".githooks/pre-commit:68",
-        ".githooks/pre-commit:266",
-        ".githooks/pre-commit:272",
-        ".githooks/pre-commit:275",
-        ".githooks/pre-commit:277",
-        ".githooks/pre-commit:433",
-        ".githooks/pre-commit:436",
-        ".githooks/pre-commit:439",
+        ".githooks/pre-commit:65",
+        ".githooks/pre-commit:67",
+        ".githooks/pre-commit:71",
+        ".githooks/pre-commit:74",
+        ".githooks/pre-commit:273",
+        ".githooks/pre-commit:279",
+        ".githooks/pre-commit:282",
+        ".githooks/pre-commit:284",
+        ".githooks/pre-commit:440",
         ".githooks/pre-commit:443",
-        ".githooks/pre-commit:459",
-        ".githooks/pre-commit:461",
-        ".githooks/pre-commit:470",
-        ".githooks/pre-commit:477"
+        ".githooks/pre-commit:446",
+        ".githooks/pre-commit:450",
+        ".githooks/pre-commit:466",
+        ".githooks/pre-commit:468",
+        ".githooks/pre-commit:477",
+        ".githooks/pre-commit:484"
       ],
       "class": "hook-read-context",
       "verbs": [
@@ -2129,7 +2124,6 @@
         "diff",
         "diff",
         "show",
-        "diff",
         "rev-parse",
         "ls-files",
         "ls-tree",
@@ -2146,12 +2140,12 @@
     },
     {
       "path": ".githooks/pre-commit",
-      "line": 496,
+      "line": 503,
       "spawn": "execFileSync",
       "binary": "git",
       "family": "spawn",
       "callers": [
-        ".githooks/pre-commit:792"
+        ".githooks/pre-commit:799"
       ],
       "class": "hook-read-context",
       "verbs": [
@@ -2160,20 +2154,20 @@
     },
     {
       "path": ".githooks/pre-commit",
-      "line": 514,
-      "spawn": "hostStdout -> .githooks/pre-commit:115",
+      "line": 521,
+      "spawn": "hostStdout -> .githooks/pre-commit:122",
       "binary": "(env FGOS_HOST_BIN)",
       "class": "configured-binary"
     },
     {
       "path": ".githooks/pre-commit",
-      "line": 554,
+      "line": 561,
       "spawn": "execFileSync",
       "binary": "git",
       "family": "spawn",
       "callers": [
-        ".githooks/pre-commit:475",
-        ".githooks/pre-commit:586"
+        ".githooks/pre-commit:482",
+        ".githooks/pre-commit:593"
       ],
       "class": "hook-read-context",
       "verbs": [
@@ -2182,12 +2176,12 @@
     },
     {
       "path": ".githooks/pre-commit",
-      "line": 575,
+      "line": 582,
       "spawn": "execFileSync",
       "binary": "git",
       "family": "spawn",
       "callers": [
-        ".githooks/pre-commit:648"
+        ".githooks/pre-commit:655"
       ],
       "class": "hook-read-context",
       "verbs": [
@@ -2196,12 +2190,12 @@
     },
     {
       "path": ".githooks/pre-commit",
-      "line": 607,
+      "line": 614,
       "spawn": "spawnSync",
       "binary": "git",
       "family": "spawn",
       "callers": [
-        ".githooks/pre-commit:210"
+        ".githooks/pre-commit:217"
       ],
       "class": "hook-read-context",
       "verbs": [
@@ -2210,12 +2204,12 @@
     },
     {
       "path": ".githooks/pre-commit",
-      "line": 622,
+      "line": 629,
       "spawn": "execFileSync",
       "binary": "git",
       "family": "spawn",
       "callers": [
-        ".githooks/pre-commit:804"
+        ".githooks/pre-commit:811"
       ],
       "class": "hook-read-context",
       "verbs": [
@@ -2224,12 +2218,12 @@
     },
     {
       "path": ".githooks/pre-commit",
-      "line": 683,
+      "line": 690,
       "spawn": "execFileSync",
       "binary": "git",
       "family": "spawn",
       "callers": [
-        ".githooks/pre-commit:810"
+        ".githooks/pre-commit:817"
       ],
       "class": "hook-read-context",
       "verbs": [
@@ -2238,19 +2232,19 @@
     },
     {
       "path": ".githooks/pre-commit",
-      "line": 705,
-      "spawn": "hostStdout -> .githooks/pre-commit:115",
+      "line": 712,
+      "spawn": "hostStdout -> .githooks/pre-commit:122",
       "binary": "(env FGOS_HOST_BIN)",
       "class": "configured-binary"
     },
     {
       "path": ".githooks/pre-commit",
-      "line": 739,
+      "line": 746,
       "spawn": "execFileSync",
       "binary": "git",
       "family": "spawn",
       "callers": [
-        ".githooks/pre-commit:798"
+        ".githooks/pre-commit:805"
       ],
       "class": "hook-read-context",
       "verbs": [
@@ -2259,12 +2253,12 @@
     },
     {
       "path": ".githooks/pre-commit",
-      "line": 755,
+      "line": 762,
       "spawn": "execFileSync",
       "binary": "git",
       "family": "spawn",
       "callers": [
-        ".githooks/pre-commit:888"
+        ".githooks/pre-commit:895"
       ],
       "class": "hook-read-context",
       "verbs": [
@@ -2273,15 +2267,15 @@
     },
     {
       "path": ".githooks/pre-commit",
-      "line": 831,
-      "spawn": "mainLockVerdict -> .githooks/pre-commit:172",
+      "line": 838,
+      "spawn": "mainLockVerdict -> .githooks/pre-commit:179",
       "binary": "(env FGOS_HOST_BIN)",
       "class": "configured-binary"
     },
     {
       "path": ".githooks/pre-commit",
-      "line": 858,
-      "spawn": "identityData -> .githooks/pre-commit:121",
+      "line": 865,
+      "spawn": "identityData -> .githooks/pre-commit:128",
       "binary": "(env FGOS_HOST_BIN)",
       "class": "configured-binary"
     },
