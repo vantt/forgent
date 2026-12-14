@@ -8,6 +8,7 @@
 pub mod contributor;
 pub mod decide;
 pub mod handoff;
+pub mod handoff_writer;
 pub mod last_message;
 pub mod measure;
 

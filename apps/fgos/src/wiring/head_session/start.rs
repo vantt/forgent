@@ -1,0 +1,983 @@
+//! `session start`: start the head session of a persona and name, or front the live one (was
+//! `src/session-host/head-start.mjs`, `startHeadSession` and `placeHead`).
+//!
+//! One live head per persona-name: a role a live session holds (Identity) is fronted, never started twice. Otherwise
+//! the head's task is resolved and its cage taken from the permission table (`head_cage`) before anything is
+//! launched; a planner claims its input on origin, a lead refuses a plan another machine holds at origin's tip, a
+//! shaper gets its discussion worktree; then a seat is bound at the persona's tier and the head is launched as a
+//! confined supervised attempt with its opening typed visibly, and its placement recorded in the lineage folder. A
+//! head that went to sleep is woken by resuming its kept transcript when every condition holds, else fresh with its
+//! handoff (`decide_wake`). Identity owns who holds the role: the run supervisor registers it, never this module.
+
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use serde_json::{json, Map, Value};
+
+use fgos_execution_engine::transport_round::session_attempt::SessionLaunchError;
+use fgos_session_host::{permissions, placement, rotation::handoff};
+
+use super::{check_head_args, head_key, head_role, lineage_of, HeadRefusal};
+use crate::wiring::head_relay::Task;
+
+/// How long a head session may live before its supervisor ends it, whatever it is doing (7 days).
+pub const HEAD_HARD_CEILING_MS: u64 = 7 * 24 * 60 * 60 * 1000;
+/// The status line every Claude Code head runs.
+pub const STATUS_LINE_COMMAND: &str = "fgos hook session-rotation --event status-line";
+
+/// What `session start` was asked.
+#[derive(Debug, Clone, Default)]
+pub struct StartArgs {
+    pub persona: String,
+    pub name: String,
+    pub for_question: Option<String>,
+    /// The live key of the session whose tab the new one opens next to.
+    pub beside: Option<String>,
+}
+
+/// What the start needs from the machine; [`HostStart`] is the real one.
+pub trait StartPorts {
+    /// Whether a rotation of the lineage holds its lock.
+    fn rotation_holds(&self, persona: &str, name: &str) -> bool;
+    fn holder(&self, role: &str) -> Result<Option<Value>, HeadRefusal>;
+    fn front(&self, key: &str) -> Result<(), String>;
+    fn task(&self, persona: &str, name: &str) -> Result<Option<Task>, HeadRefusal>;
+    /// Lands the planner's claim of its discussion or backlog row on origin.
+    fn claim_planner(&self, task: &Task, planner: &str) -> Result<(), HeadRefusal>;
+    /// `plans/<dir>/plan.md` at origin's tip, `None` when the tip has none.
+    fn origin_plan(&self, dir: &str) -> Result<Option<String>, String>;
+    /// This machine's id and handle.
+    fn this_machine(&self) -> Result<(String, String), String>;
+    /// Ensures the shaper's discussion worktree at `path` on `branch`.
+    fn ensure_worktree(&self, path: &Path, branch: &str) -> Result<(), HeadRefusal>;
+    /// Refuses a persona no agent definition names.
+    fn pin(&self, persona: &str) -> Result<(), HeadRefusal>;
+    /// The path of the lineage's latest handoff.
+    fn handoff(&self, persona: &str, name: &str) -> Option<String>;
+    fn runner_config(&self) -> Result<Value, HeadRefusal>;
+    fn bind(&self, persona: &str, key: &str, runner: &Value) -> Result<Value, HeadRefusal>;
+    /// The soft rotation threshold of the persona.
+    fn soft(&self, persona: &str) -> Result<f64, HeadRefusal>;
+    /// The session folder the attempt in `run_dir` kept, when it holds a transcript.
+    fn kept_transcript(&self, run_dir: &str) -> Option<String>;
+    fn opening(&self, request: &Value) -> Result<String, HeadRefusal>;
+    /// Launches the attempt: `{ placement, runDir }`.
+    fn launch(&self, request: &Value) -> Result<Value, SessionLaunchError>;
+    /// Whether a resumed head still holds its role after the resume window.
+    fn resume_held(&self, role: &str) -> bool;
+    /// The role-binding refusal (`code`, `why`) the newest run under `key` published.
+    fn role_refusal(&self, key: &str) -> Option<(String, String)>;
+    /// The first generation whose attempt directory does not exist.
+    fn next_gen(&self, persona: &str, name: &str) -> u64;
+    fn activation_id(&self) -> Option<String>;
+    fn now_ms(&self) -> i64;
+}
+
+// ---- pure rules ---------------------------------------------------------------------------------
+
+/// The subject a head's tab shows: its task directory without the date, or the head name.
+pub fn subject_of(name: &str, task: Option<&Task>) -> String {
+    match task {
+        Some(task) => {
+            let b = task.dir.as_bytes();
+            let dated = b.len() > 12
+                && b[..6].iter().all(u8::is_ascii_digit)
+                && b[6] == b'-'
+                && b[7..11].iter().all(u8::is_ascii_digit)
+                && b[11] == b'-';
+            if dated {
+                task.dir[12..].to_owned()
+            } else {
+                task.dir.clone()
+            }
+        }
+        None => name.to_owned(),
+    }
+}
+
+/// The discussion worktree of a shaper: `<parent of root>/<root name>-worktrees/<dir>`.
+pub fn discussion_worktree_of(root: &Path, dir: &str) -> PathBuf {
+    let parent = root.parent().unwrap_or(root);
+    let base = root
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    parent.join(format!("{base}-worktrees")).join(dir)
+}
+
+/// The start request of a head (start-context contract `start-request.v1.json`).
+pub fn head_start_request(
+    persona: &str,
+    name: &str,
+    root: &Path,
+    cli: &str,
+    handoff: Option<&str>,
+    for_question: Option<&str>,
+    task: Option<&Task>,
+) -> Value {
+    let mut facts = json!({
+        "sessionType": "head",
+        "persona": persona,
+        "project": root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+        "agentCli": cli,
+        "agentLifecycle": if handoff.is_some() { "rotate" } else { "start" },
+    });
+    // The bound item's domain, decided at intake; a head with no domain gets no domain fact, never a default.
+    if let Some(domain) = task.and_then(|t| t.domain.as_deref()) {
+        facts["domain"] = json!(domain);
+    }
+    let mut payloads = vec![json!({ "kind": "session", "name": name })];
+    if let Some(task) = task {
+        payloads.push(json!({ "kind": "task", "path": task.path, "itemKind": task.kind }));
+    }
+    if let Some(path) = handoff {
+        payloads.push(json!({ "kind": "handoff", "path": path }));
+    }
+    if let Some(id) = for_question {
+        payloads.push(json!({ "kind": "for-question", "questionId": id }));
+    }
+    json!({ "facts": facts, "payloads": payloads, "delivery": "opening" })
+}
+
+/// The invocation a binding launches, under its executor in `runner`.
+fn invocation_of<'a>(binding: &Value, runner: &'a Value) -> Option<&'a Value> {
+    let invocations = runner["executors"][binding["executor"].as_str()?]["invocations"].as_array()?;
+    match binding["invocation"].as_str() {
+        Some(id) => invocations.iter().find(|i| i["id"].as_str() == Some(id)),
+        None => invocations.first(),
+    }
+}
+
+/// The provider a binding logs in with (its invocation's `credentialStore.use`); equal providers share a transcript.
+pub fn provider_of(binding: &Value, runner: &Value) -> Option<String> {
+    invocation_of(binding, runner)?["credentialStore"]["use"]
+        .as_str()
+        .map(str::to_owned)
+}
+
+/// How a slept head wakes.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Wake {
+    /// `resume` or `fresh`.
+    pub mode: &'static str,
+    pub reason: &'static str,
+    /// The session folder and CLI session id a resume seeds from.
+    pub seed: Option<(String, String)>,
+}
+
+/// Resume when every condition holds (context below `soft`, the same provider, the executor declares
+/// `resumeArgs`, the old session id is known, a transcript was kept), else fresh naming the first that failed.
+/// `old` is the slept placement record; `old.resumeRefused` marks a resume the CLI already refused.
+pub fn decide_wake(
+    old: &Value,
+    binding: &Value,
+    runner: &Value,
+    soft: f64,
+    kept: &dyn Fn(&str) -> Option<String>,
+) -> Wake {
+    let fresh = |reason| Wake { mode: "fresh", reason, seed: None };
+    if old["resumeRefused"].as_bool() == Some(true) {
+        return fresh("resume-refused");
+    }
+    let Some(fraction) = old["contextFraction"].as_f64().filter(|f| f.is_finite()) else {
+        return fresh("context-unmeasured");
+    };
+    if fraction >= soft {
+        return fresh("context-above-soft");
+    }
+    let (Some(was), Some(now)) = (
+        old["provider"].as_str().filter(|p| !p.is_empty()),
+        provider_of(binding, runner),
+    ) else {
+        return fresh("provider-unknown");
+    };
+    if was != now {
+        return fresh("provider-changed");
+    }
+    if !invocation_of(binding, runner).is_some_and(|i| i["credentialStore"]["resumeArgs"].is_array()) {
+        return fresh("resume-unsupported");
+    }
+    let Some(session) = old["cliSessionId"].as_str().filter(|s| !s.is_empty()) else {
+        return fresh("no-cli-session");
+    };
+    let Some(from) = old["runDir"].as_str().filter(|d| !d.is_empty()).and_then(kept) else {
+        return fresh("transcript-not-kept");
+    };
+    Wake {
+        mode: "resume",
+        reason: "below-soft-same-provider",
+        seed: Some((from, session.to_owned())),
+    }
+}
+
+/// The opening a resumed head is typed: the plan and the worktrees are read again before it continues.
+pub fn wake_line(old: &Value) -> String {
+    let dir = old["plan"]
+        .as_str()
+        .filter(|p| !p.is_empty())
+        .map(|p| p.trim_end_matches('/').to_owned());
+    let phase = match &old["phase"] {
+        Value::String(s) if !s.is_empty() => Some(format!("{s:0>2}")),
+        Value::Number(n) => Some(format!("{:0>2}", n.to_string())),
+        _ => None,
+    };
+    let reuse = match (&dir, &phase) {
+        (Some(dir), Some(phase)) => {
+            let base = Path::new(dir)
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            format!(" Reuse the worktree {base}-p{phase} if it is listed.")
+        }
+        _ => String::new(),
+    };
+    let plan = dir.map_or("your plan".to_owned(), |d| format!("{d}/plan.md"));
+    format!("You were asleep and are woken now; your transcript was resumed. Before anything else re-read {plan} and run `git worktree list`.{reuse} Then continue.")
+}
+
+/// Whether a binding launches Claude Code (its CLI, family, provider or command), which takes the head settings.
+pub fn is_claude_binding(binding: &Value, runner: &Value) -> bool {
+    const OTHERS: &[&str] = &["codex", "pi", "agy", "omp", "gemini", "openai"];
+    let lower = |v: &Value| v.as_str().unwrap_or_default().to_lowercase();
+    for word in [lower(&binding["cli"]), lower(&binding["family"])] {
+        if word == "claude" {
+            return true;
+        }
+        if OTHERS.contains(&word.as_str()) {
+            return false;
+        }
+    }
+    let executor = binding["executor"].as_str().unwrap_or("claude");
+    let exec = &runner["executors"][executor];
+    if exec.is_object() {
+        let provider = exec["providerModel"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .or(exec["provider"].as_str())
+            .unwrap_or_default()
+            .to_lowercase();
+        if provider == "claude" {
+            return true;
+        }
+        if OTHERS.contains(&provider.as_str()) {
+            return false;
+        }
+        let base = |cmd: &Value| {
+            cmd.as_str().map(|c| {
+                Path::new(c)
+                    .file_name()
+                    .map(|n| n.to_string_lossy().to_lowercase())
+                    .unwrap_or_default()
+            })
+        };
+        for command in [base(&exec["command"]), invocation_of(binding, runner).and_then(|i| base(&i["command"]))]
+            .into_iter()
+            .flatten()
+        {
+            if command == "claude" {
+                return true;
+            }
+            if ["codex", "pi", "agy"].contains(&command.as_str()) {
+                return false;
+            }
+        }
+    }
+    executor == "claude"
+}
+
+/// `args` with the head's status line set and prompt suggestions off in its `--settings` JSON (added when absent).
+pub fn merge_claude_settings(args: &[Value]) -> Vec<Value> {
+    let set = |mut settings: Map<String, Value>| {
+        settings.insert("statusLine".into(), json!({ "type": "command", "command": STATUS_LINE_COMMAND }));
+        settings.insert("promptSuggestionEnabled".into(), json!(false));
+        Value::Object(settings).to_string()
+    };
+    let mut out = args.to_vec();
+    let at = out
+        .iter()
+        .position(|a| a.as_str().is_some_and(|s| s == "--settings" || s.starts_with("--settings=")));
+    match at {
+        Some(i) if out[i].as_str().is_some_and(|s| s.starts_with("--settings=")) => {
+            let raw = &out[i].as_str().unwrap_or_default()["--settings=".len()..];
+            if let Ok(Value::Object(map)) = serde_json::from_str::<Value>(raw) {
+                out[i] = json!(format!("--settings={}", set(map)));
+            }
+        }
+        Some(i) if i + 1 < out.len() => {
+            let parsed = match &out[i + 1] {
+                Value::Object(map) => Some(map.clone()),
+                Value::String(raw) => match serde_json::from_str::<Value>(raw) {
+                    Ok(Value::Object(map)) => Some(map),
+                    _ => None,
+                },
+                _ => None,
+            };
+            if let Some(map) = parsed {
+                out[i + 1] = json!(set(map));
+            }
+        }
+        Some(_) => {}
+        None => {
+            out.push(json!("--settings"));
+            out.push(json!(set(Map::new())));
+        }
+    }
+    out
+}
+
+/// The runner config a Claude Code head is launched with: its invocation's args carry the head settings.
+pub fn with_head_settings(runner: &Value, binding: &Value) -> Value {
+    if !is_claude_binding(binding, runner) {
+        return runner.clone();
+    }
+    let executor = binding["executor"].as_str().unwrap_or("claude");
+    let wanted = binding["invocation"].as_str();
+    let Some(invocations) = runner["executors"][executor]["invocations"].as_array() else {
+        return runner.clone();
+    };
+    if invocations.is_empty()
+        || wanted.is_some_and(|id| !invocations.iter().any(|i| i["id"].as_str() == Some(id)))
+    {
+        return runner.clone();
+    }
+    let mut out = runner.clone();
+    if let Some(list) = out["executors"][executor]["invocations"].as_array_mut() {
+        for inv in list.iter_mut() {
+            if wanted.is_none() || inv["id"].as_str() == wanted {
+                let args = inv["args"].as_array().cloned().unwrap_or_default();
+                inv["args"] = Value::Array(merge_claude_settings(&args));
+            }
+        }
+    }
+    out
+}
+
+// ---- the use case -------------------------------------------------------------------------------
+
+/// A placed head.
+#[derive(Debug, Clone)]
+pub struct Placed {
+    pub gen: u64,
+    pub placement: Value,
+    pub run_dir: Value,
+    pub cli: Option<String>,
+    pub provider: Option<String>,
+    pub warnings: Vec<String>,
+    pub wake: Option<Wake>,
+}
+
+/// A lead never starts for a plan another machine holds at origin's tip: `held-lead:<role>@<host>` while it runs
+/// there, `held-other-machine:<host>` otherwise. An origin that cannot be read is only a warning.
+fn origin_hold(dir: &str, ports: &dyn StartPorts) -> Result<Option<String>, HeadRefusal> {
+    let warn = |why: String| {
+        Ok(Some(format!(
+            "origin-unreadable: the origin tip of plans/{dir}/plan.md was not checked ({why})"
+        )))
+    };
+    let text = match ports.origin_plan(dir) {
+        Ok(Some(text)) => text,
+        Ok(None) => return Ok(None),
+        Err(why) => return warn(why),
+    };
+    let host = crate::wiring::head_relay::plan_field(&text, "host");
+    if host.is_empty() {
+        return Ok(None);
+    }
+    let (id, handle) = match ports.this_machine() {
+        Ok(me) => me,
+        Err(why) => return warn(why),
+    };
+    if host == id || host == handle {
+        return Ok(None);
+    }
+    let lead = crate::wiring::head_relay::plan_field(&text, "lead");
+    let status = crate::wiring::head_relay::plan_field(&text, "status");
+    let code = if status == "running" && !lead.is_empty() {
+        format!("held-lead:{lead}@{host}")
+    } else {
+        format!("held-other-machine:{host}")
+    };
+    Err(HeadRefusal::new(
+        code.clone(),
+        format!("head:lead was not started: plan {dir} is held ({code})"),
+    ))
+}
+
+/// Binds a seat and launches the head as a confined supervised attempt: the one launch path of a head, with no
+/// check of who holds the role and no record of where it went. `gen` is the lineage's generation (absent: the
+/// first unused one); `wake_from` the slept placement record a wake reads.
+pub fn place_head(
+    root: &Path,
+    args: &StartArgs,
+    gen: Option<u64>,
+    wake_from: Option<&Value>,
+    ports: &dyn StartPorts,
+) -> Result<Placed, HeadRefusal> {
+    let (persona, name) = (args.persona.as_str(), args.name.as_str());
+    check_head_args(persona, name, args.for_question.as_deref())?;
+    let role = head_role(persona, name);
+    let generation = gen.unwrap_or_else(|| ports.next_gen(persona, name));
+    let key = head_key(persona, name, generation);
+    // The task and the cage are resolved before anything is launched or recorded; a lead writes only its plan.
+    let task = ports.task(persona, name).map_err(|r| {
+        if persona == "lead" {
+            HeadRefusal::new("grant-invalid", r.message)
+        } else {
+            r
+        }
+    })?;
+    let lead_dir = (persona == "lead").then(|| task.as_ref().map(|t| t.dir.as_str())).flatten();
+    let cage = permissions::head_cage(persona, lead_dir)
+        .map_err(|r| HeadRefusal::new("grant-invalid", r.to_string()))?;
+    if persona == "planner" {
+        if let Some(task) = task.as_ref().filter(|t| t.kind == "discussion" || t.kind == "backlog") {
+            ports.claim_planner(task, &role)?;
+        }
+    }
+    let mut warnings = Vec::new();
+    if persona == "lead" && wake_from.is_none() && gen.is_none() {
+        if let Some(task) = &task {
+            warnings.extend(origin_hold(&task.dir, ports)?);
+        }
+    }
+    let mut workdir = None;
+    if persona == "shaper" {
+        if let Some(task) = &task {
+            let path = discussion_worktree_of(root, &task.dir);
+            ports.ensure_worktree(&path, &format!("discussion/{}", task.dir))?;
+            workdir = Some(path);
+        }
+    }
+    ports.pin(persona)?;
+    let handoff = ports.handoff(persona, name);
+    let runner = ports.runner_config()?;
+    let binding = ports.bind(persona, &key, &runner)?;
+    let cli = binding["cli"].as_str().map(str::to_owned);
+    let start_request = head_start_request(
+        persona,
+        name,
+        root,
+        cli.as_deref().unwrap_or("claude"),
+        handoff.as_deref(),
+        args.for_question.as_deref(),
+        task.as_ref(),
+    );
+    let wake = match wake_from {
+        Some(old) => Some(decide_wake(old, &binding, &runner, ports.soft(persona)?, &|d| ports.kept_transcript(d))),
+        None => None,
+    };
+    let resuming = wake.as_ref().is_some_and(|w| w.mode == "resume");
+    let opening = match (resuming, wake_from) {
+        (true, Some(old)) => wake_line(old),
+        _ => ports.opening(&start_request)?,
+    };
+    let env = json!({
+        // The sandbox binds every launch's own directory at /tmp, so /tmp is the head's own scratch.
+        "TMPDIR": "/tmp",
+        "FGOS_HEAD_ROLE": role,
+        "FGOS_HEAD_PROJECT_ROOT": root.display().to_string(),
+        "FGOS_HEAD_PERSONA": persona,
+        "FGOS_HEAD_NAME": name,
+        "FGOS_HEAD_GEN": generation.to_string(),
+    });
+    let mut request = json!({
+        "binding": binding,
+        "runnerConfig": with_head_settings(&runner, &binding),
+        "key": key,
+        "role": role,
+        "grant": { "writes": cage.writes, "mailbox": cage.mailbox, "peers": cage.peers },
+        "opening": opening,
+        "ceilingMs": HEAD_HARD_CEILING_MS,
+        "env": env,
+        "projectRoot": root.display().to_string(),
+        "beside": args.beside,
+        "display": { "role": persona, "title": subject_of(name, task.as_ref()) },
+    });
+    if let Some(dir) = &workdir {
+        request["workdir"] = json!(dir.display().to_string());
+    }
+    if let Some((from, session)) = wake.as_ref().and_then(|w| w.seed.clone()).filter(|_| resuming) {
+        request["seedSession"] = json!({ "from": from, "sessionId": session });
+    }
+    // A resume is tried once; when it cannot start, the same call starts fresh with the handoff (next generation).
+    let fall_back = || {
+        let mut refused = wake_from.cloned().unwrap_or_else(|| json!({}));
+        refused["resumeRefused"] = json!(true);
+        place_head(root, args, None, Some(&refused), ports)
+    };
+    let launched = match ports.launch(&request) {
+        Ok(launched) => launched,
+        Err(e) => {
+            let exited = e.code == "launch-unknown"
+                && e.extra.get("launchState").and_then(Value::as_str) == Some("exited");
+            if resuming && (e.code == "seed-failed" || e.code == "resume-unsupported" || exited) {
+                return fall_back();
+            }
+            if let Some((code, why)) = ports.role_refusal(&key) {
+                return Err(HeadRefusal::new(code, format!("{role} was not started: {why}")));
+            }
+            return Err(HeadRefusal::new(
+                "start-refused",
+                format!("{role} was not started: {}", e.message),
+            ));
+        }
+    };
+    if resuming && !ports.resume_held(&role) {
+        return fall_back();
+    }
+    Ok(Placed {
+        gen: generation,
+        placement: launched["placement"].clone(),
+        run_dir: launched["runDir"].clone(),
+        provider: provider_of(&binding, &runner),
+        cli,
+        warnings,
+        wake,
+    })
+}
+
+/// Starts the head `args` names, or fronts the live one. Answers `{ already: true, role, key, fronted: true }` for a
+/// role a live session holds, else `{ already: false, role, key, placement, runDir, cli }` (with `warnings` and
+/// `wake` when there are any).
+pub fn start(root: &Path, args: &StartArgs, ports: &dyn StartPorts) -> Result<Value, HeadRefusal> {
+    let (persona, name) = (args.persona.as_str(), args.name.as_str());
+    check_head_args(persona, name, args.for_question.as_deref())?;
+    let role = head_role(persona, name);
+    if ports.rotation_holds(persona, name) {
+        return Err(HeadRefusal::new(
+            "rotation-in-progress",
+            format!("a rotation of {persona}-{name} holds its lock; start nothing until it ends"),
+        ));
+    }
+    let lineage = lineage_of(root, persona, name)?;
+    if let Some(holder) = ports.holder(&role)? {
+        // One live head per persona-name: its slot key is in its Identity record (the `terminal` group its
+        // supervisor wrote), so the head that holds the role is the one fronted.
+        let Some(key) = holder["ids"]["terminal"]["key"].as_str().filter(|k| !k.is_empty()) else {
+            return Err(HeadRefusal::new(
+                "placement-unknown",
+                format!("{role} is live but its Identity record names no terminal slot (a head started before its supervisor recorded one); front it by hand"),
+            ));
+        };
+        ports.front(key).map_err(|why| {
+            HeadRefusal::new("front-refused", format!("{role} is live but could not be fronted: {why}"))
+        })?;
+        return Ok(json!({ "already": true, "role": role, "key": key, "fronted": true }));
+    }
+    // A head that went to sleep is woken: its record is read before the new one replaces it.
+    let old = placement::read(&lineage).map_err(|e| HeadRefusal::new("start-refused", e.to_string()))?;
+    let wake_from = old.filter(|o| o["retiredReason"].as_str() == Some("sleep"));
+    let placed = place_head(root, args, None, wake_from.as_ref(), ports)?;
+    let mut record = json!({
+        "role": role, "gen": placed.gen, "placement": placed.placement, "runDir": placed.run_dir,
+        "persona": persona, "startedAt": super::iso(ports.now_ms()),
+    });
+    if let Some(id) = ports.activation_id() {
+        record["activationId"] = json!(id);
+    }
+    if let Some(provider) = &placed.provider {
+        record["provider"] = json!(provider);
+    }
+    let wake = placed.wake.as_ref().map(|w| json!({ "mode": w.mode, "reason": w.reason }));
+    if let Some(wake) = &wake {
+        record["wake"] = wake.clone();
+    }
+    placement::write(&lineage, &record).map_err(|e| HeadRefusal::new("start-refused", e.to_string()))?;
+    let mut answer = json!({
+        "already": false, "role": role, "key": placed.placement["key"], "placement": placed.placement,
+        "runDir": placed.run_dir, "cli": placed.cli,
+    });
+    if !placed.warnings.is_empty() {
+        answer["warnings"] = json!(placed.warnings);
+    }
+    if let Some(wake) = wake {
+        answer["wake"] = wake;
+    }
+    Ok(answer)
+}
+
+// ---- the machine's ports ------------------------------------------------------------------------
+
+/// The machine's own ports.
+pub struct HostStart<'a> {
+    pub root: &'a Path,
+}
+
+/// The planner claim waits for the merge slot up to the land door's busy ceiling (15 min) per git step.
+const CLAIM_PLANNER_TIMEOUT: Duration = Duration::from_secs(16 * 60);
+/// How long a resumed launch is watched for the CLI exiting on a session it refused.
+const RESUME_WINDOW: Duration = Duration::from_secs(6);
+const RESUME_POLL: Duration = Duration::from_millis(500);
+
+impl HostStart<'_> {
+    fn fgos_dir(&self) -> PathBuf {
+        self.root.join(".fgos")
+    }
+
+    /// Runs this host binary with `args` in the project, bounded by `timeout`: `(exit code, stdout, stderr)`.
+    fn host(&self, args: &[&str], timeout: Duration) -> Result<(i32, String, String), String> {
+        let exe = std::env::current_exe().map_err(|e| format!("the host binary cannot be named: {e}"))?;
+        let mut command = std::process::Command::new(exe);
+        command.args(args).current_dir(self.root).stdin(std::process::Stdio::null());
+        match fgos_process::spawn::run_bounded_command(command, None, timeout, |_| ()) {
+            Ok(fgos_process::spawn::Outcome::Exited(output)) => Ok((
+                output.status.code().unwrap_or(-1),
+                String::from_utf8_lossy(&output.stdout).into_owned(),
+                String::from_utf8_lossy(&output.stderr).into_owned(),
+            )),
+            Ok(fgos_process::spawn::Outcome::TimedOut { .. }) => {
+                Err(format!("did not finish within {} s", timeout.as_secs()))
+            }
+            Err(e) => Err(e.to_string()),
+        }
+    }
+
+    /// Makes `<worktree>/.fgos/installation` a link to the project's, so the project hooks answer from inside the
+    /// worktree. A link to the same target is kept; anything else there is refused.
+    fn link_installation(&self, worktree: &Path) -> Result<(), HeadRefusal> {
+        use fgos_host_runtime::activation::installation_root;
+        let target = installation_root(self.root);
+        if !target.exists() {
+            return Ok(());
+        }
+        let link = installation_root(worktree);
+        let canonical = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+        match std::fs::symlink_metadata(&link) {
+            Ok(meta) if meta.file_type().is_symlink() && canonical(&link) == canonical(&target) => Ok(()),
+            Ok(_) => Err(HeadRefusal::new(
+                "shaper-worktree-installation-conflict",
+                format!("{} exists and is not a link to {}; it was not replaced", link.display(), target.display()),
+            )),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                let made = link
+                    .parent()
+                    .map_or(Ok(()), std::fs::create_dir_all)
+                    .and_then(|()| std::os::unix::fs::symlink(&target, &link));
+                made.map_err(|e| HeadRefusal::new("shaper-worktree-failed", format!("{}: {e}", link.display())))
+            }
+            Err(e) => Err(HeadRefusal::new("shaper-worktree-failed", format!("{}: {e}", link.display()))),
+        }
+    }
+}
+
+impl StartPorts for HostStart<'_> {
+    fn rotation_holds(&self, persona: &str, name: &str) -> bool {
+        let lock = self
+            .fgos_dir()
+            .join("locks")
+            .join(format!("session-rotation--{persona}-{name}.lock"));
+        // A probe that cannot be made proves no rotation; the executor takes the lock itself before it acts.
+        matches!(
+            fgos_holder_lock::probe(&fgos_holder_lock::Resource::new("session-rotation", lock)),
+            Ok(fgos_holder_lock::Probe::Held)
+        )
+    }
+    fn holder(&self, role: &str) -> Result<Option<Value>, HeadRefusal> {
+        super::identity_holder(role)
+    }
+    fn front(&self, key: &str) -> Result<(), String> {
+        let placement: fgos_session_host::Placement =
+            serde_json::from_value(json!({ "host": "terminal", "key": key })).map_err(|e| e.to_string())?;
+        let backend = fgos_run_supervisor::terminal_slot::Backend::from_env(Path::new(""));
+        let core = backend.core();
+        match (fgos_session_host::SessionHost { panes: &core }).front(&placement) {
+            fgos_session_host::FrontAnswer::Fronted => Ok(()),
+            fgos_session_host::FrontAnswer::Refused(r) => Err(super::host_refusal(&r)),
+        }
+    }
+    fn task(&self, persona: &str, name: &str) -> Result<Option<Task>, HeadRefusal> {
+        crate::wiring::head_relay::task_of_head(self.root, persona, name)
+            .map_err(|r| HeadRefusal::new(r.code, r.message))
+    }
+    fn claim_planner(&self, task: &Task, planner: &str) -> Result<(), HeadRefusal> {
+        let flag = if task.kind == "backlog" { "--row" } else { "--discussion" };
+        let unavailable = |why: String| {
+            HeadRefusal::new("planner-claim-unavailable", format!("the planner claim did not run: {why}"))
+        };
+        let (status, stdout, _) = self
+            .host(&["internal", "claim-planner", flag, &task.dir, "--planner", planner, "--json"], CLAIM_PLANNER_TIMEOUT)
+            .map_err(unavailable)?;
+        let answer: Value = stdout
+            .trim()
+            .lines()
+            .last()
+            .and_then(|l| serde_json::from_str(l).ok())
+            .unwrap_or(Value::Null);
+        if status == 0 && matches!(answer["claim"].as_str(), Some("claimed" | "ours")) {
+            return Ok(());
+        }
+        let code = answer["code"].as_str().filter(|c| !c.is_empty()).unwrap_or("planner-claim-failed");
+        let what = if task.kind == "backlog" { "row" } else { "discussion" };
+        Err(HeadRefusal::new(
+            code,
+            format!("{planner} was not started: the {what} {} was not claimed ({code})", task.dir),
+        ))
+    }
+    fn origin_plan(&self, dir: &str) -> Result<Option<String>, String> {
+        crate::wiring::head_relay::origin_plan_text(self.root, dir)
+    }
+    fn this_machine(&self) -> Result<(String, String), String> {
+        let (state, _) = fgos_holder_lock::state_root();
+        fgos_identity::current::machine_info(&state)
+            .map(|m| (m.id, m.handle))
+            .map_err(|r| format!("{}: {}", r.reason, r.detail))
+    }
+    fn ensure_worktree(&self, path: &Path, branch: &str) -> Result<(), HeadRefusal> {
+        use std::os::unix::ffi::OsStringExt;
+        let failed = |why: String| HeadRefusal::new("shaper-worktree-failed", why);
+        let (driver, repo) = fgos_git::GitDriver::open_at(self.root)
+            .ok()
+            .flatten()
+            .ok_or_else(|| failed("the project is not a readable repository".into()))?;
+        let canonical = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+        let want = canonical(path);
+        let mut cursor = None;
+        loop {
+            let page = driver
+                .list_worktrees(&repo, cursor, 4096)
+                .map_err(|e| failed(format!("the worktrees cannot be listed: {e:?}")))?;
+            for row in page.entries.into_iter().filter(|r| !r.bare) {
+                if canonical(&PathBuf::from(std::ffi::OsString::from_vec(row.path))) == want {
+                    let have = row.branch.as_ref().and_then(|b| b.as_str().strip_prefix("refs/heads/").map(str::to_owned));
+                    if have.as_deref() != Some(branch) {
+                        return Err(HeadRefusal::new(
+                            "shaper-worktree-mismatch",
+                            format!("{} is a worktree on {}, not on {branch}", path.display(), have.unwrap_or_else(|| "a detached head".into())),
+                        ));
+                    }
+                    return self.link_installation(path);
+                }
+            }
+            if page.complete {
+                break;
+            }
+            cursor = page.next_cursor;
+        }
+        let trunk = match driver.resolve_trunk(&repo, None) {
+            Ok(fgos_git::TrunkFact::Known { trunk, .. }) => trunk.as_str().to_owned(),
+            _ => return Err(failed("the trunk of this project is not known, so the discussion worktree has no base".into())),
+        };
+        // The worktree door canonicalizes the destination's parent, so it must exist; only that directory is made.
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| failed(format!("{}: {e}", parent.display())))?;
+        }
+        let shown = path.display().to_string();
+        let (status, stdout, stderr) = self
+            .host(&["worktree", "create", &shown, "--branch", branch, "--base", &trunk, "--json"], Duration::from_secs(120))
+            .map_err(|why| failed(format!("the worktree {shown} was not created: {why}")))?;
+        if status != 0 {
+            let said: String = format!("{stdout}{stderr}").trim().chars().take(300).collect();
+            return Err(failed(format!("the worktree {shown} was not created: {said}")));
+        }
+        self.link_installation(path)
+    }
+    fn pin(&self, persona: &str) -> Result<(), HeadRefusal> {
+        let install = crate::active_payload_root().map_err(|why| HeadRefusal::new("persona-not-found", why))?;
+        crate::wiring::unit_run_host::persona::check_agent_definition(persona, self.root, &install)
+            .map_err(|why| HeadRefusal::new("persona-not-found", why))
+    }
+    fn handoff(&self, persona: &str, name: &str) -> Option<String> {
+        let lineage = handoff::lineage_dir(&self.fgos_dir(), persona, name).ok()?;
+        handoff::read_latest(&lineage)
+            .ok()
+            .flatten()
+            .map(|latest| latest.path.display().to_string())
+    }
+    fn runner_config(&self) -> Result<Value, HeadRefusal> {
+        crate::wiring::unit_run_host::machine::load_runner_config(self.root)
+            .map_err(|e| HeadRefusal::new(e.code.clone().unwrap_or_else(|| "runner-config-invalid".into()), e.message))
+    }
+    fn bind(&self, persona: &str, key: &str, runner: &Value) -> Result<Value, HeadRefusal> {
+        let ask = json!({
+            "unit": { "id": key, "capability": "execute", "rigor": "standard", "writes": [] },
+            "seat": "producer", "role": "producer", "persona": persona, "readOnly": true, "raiseAuthorized": false,
+        });
+        // A head lives in a pane: the seat is asked for with herdr present, its pane invocation, never its headless one.
+        let session = json!({ "headless": false, "herdrPresent": true, "postureAtLaunch": true });
+        let binding = crate::wiring::unit_run_host::accounts::bind_head(&ask, runner, &session, None)
+            .map_err(|e| HeadRefusal::new(e.code.unwrap_or_else(|| "head-refused".into()), e.message))?;
+        if let Some(refused) = binding.get("refused").filter(|r| !r.is_null()) {
+            let text = |k: &str| refused[k].as_str().unwrap_or_default().to_owned();
+            let fix = refused["fix"].as_str().map(|f| format!("; {f}")).unwrap_or_default();
+            return Err(HeadRefusal::new(
+                "bind-refused",
+                format!("no seat can serve persona \"{persona}\": {}: {}{fix}", text("reason"), text("detail")),
+            ));
+        }
+        Ok(binding)
+    }
+    fn soft(&self, persona: &str) -> Result<f64, HeadRefusal> {
+        let invalid = |why: String| HeadRefusal::new("start-refused", why);
+        let section = super::rotation_section(self.root).map_err(invalid)?;
+        fgos_session_host::rotation::decide::RotationConfig::from_section(&section)
+            .and_then(|c| c.thresholds_for(persona))
+            .map(|t| t.soft)
+            .map_err(|e| invalid(e.to_string()))
+    }
+    fn kept_transcript(&self, run_dir: &str) -> Option<String> {
+        let dir = fgos_execution::seat_session::seat_session_dir(Path::new(run_dir), None)?;
+        let kept = std::fs::read_dir(&dir).ok()?.next().is_some();
+        kept.then(|| dir.display().to_string())
+    }
+    fn opening(&self, request: &Value) -> Result<String, HeadRefusal> {
+        let root = self.root.display().to_string();
+        let args: Vec<String> = ["compose", "--protocol", "1", "--root", &root].iter().map(|s| (*s).to_owned()).collect();
+        let (_, line) = crate::wiring::start_context::run(&args, &format!("{request}\n"));
+        if let Some(refusal) = line.get("refusal").filter(|r| !r.is_null()) {
+            return Err(HeadRefusal::new(
+                "START_CONTEXT_REFUSED",
+                format!("The start is refused: {}: {}", refusal["code"].as_str().unwrap_or_default(), refusal["message"].as_str().unwrap_or_default()),
+            ));
+        }
+        let Some(blocks) = line["result"]["blocks"].as_array() else {
+            return Err(HeadRefusal::new(
+                "START_CONTEXT_FAILED",
+                format!("The start-context composer failed: {}", line.get("error").unwrap_or(&line)),
+            ));
+        };
+        Ok(blocks
+            .iter()
+            .map(|b| b["text"].as_str().unwrap_or_default())
+            .collect::<Vec<_>>()
+            .join("\n\n"))
+    }
+    fn launch(&self, request: &Value) -> Result<Value, SessionLaunchError> {
+        use crate::wiring::unit_run_host::session_attempt::{launch_session, SessionRequest};
+        let request = SessionRequest::from_json(request).map_err(|why| SessionLaunchError::new("error", why))?;
+        let host = crate::wiring::execution_routes::attempt_host().map_err(|why| SessionLaunchError::new("error", why))?;
+        launch_session(&request, host, None).map(|placed| {
+            json!({ "placement": { "host": placed.host, "key": placed.key }, "runDir": placed.run_dir })
+        })
+    }
+    fn resume_held(&self, role: &str) -> bool {
+        let until = std::time::Instant::now() + RESUME_WINDOW;
+        loop {
+            if !matches!(super::identity_holder(role), Ok(Some(_))) {
+                return false;
+            }
+            if std::time::Instant::now() >= until {
+                return true;
+            }
+            std::thread::sleep(RESUME_POLL);
+        }
+    }
+    fn role_refusal(&self, key: &str) -> Option<(String, String)> {
+        let runs = self.fgos_dir().join("assignments").join(key).join("runs");
+        let mut attempts: Vec<String> = std::fs::read_dir(&runs)
+            .ok()?
+            .filter_map(Result::ok)
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        attempts.sort();
+        // Only the newest run is read: it is the launch that just failed.
+        let note: Value = serde_json::from_str(&std::fs::read_to_string(runs.join(attempts.last()?).join("start-refused.json")).ok()?).ok()?;
+        let code = note["code"].as_str()?;
+        matches!(code, "head-role-not-bound" | "head-role-held")
+            .then(|| (code.to_owned(), note["why"].as_str().unwrap_or_default().to_owned()))
+    }
+    fn next_gen(&self, persona: &str, name: &str) -> u64 {
+        let assignments = self.fgos_dir().join("assignments");
+        (1..).find(|gen| !assignments.join(head_key(persona, name, *gen)).exists()).unwrap_or(1)
+    }
+    fn activation_id(&self) -> Option<String> {
+        fgos_host_runtime::activation::ready_activation(self.root)?["activationId"]
+            .as_str()
+            .filter(|id| !id.is_empty())
+            .map(str::to_owned)
+    }
+    fn now_ms(&self) -> i64 {
+        super::now_ms()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn runner(resume: bool) -> Value {
+        let mut store = json!({ "use": "anthropic" });
+        if resume {
+            store["resumeArgs"] = json!(["--resume", "{sessionId}"]);
+        }
+        json!({ "executors": { "claude": { "invocations": [
+            { "id": "pane", "command": "claude", "args": ["--x"], "credentialStore": store }
+        ] } } })
+    }
+
+    #[test]
+    fn a_slept_head_resumes_only_when_every_condition_holds_and_names_the_first_that_failed() {
+        let binding = json!({ "executor": "claude", "invocation": "pane" });
+        let old = json!({ "contextFraction": 0.2, "provider": "anthropic", "cliSessionId": "s1", "runDir": "/r/01" });
+        let kept = |_: &str| Some("/r/01/session".to_owned());
+        let none = |_: &str| None;
+        let wake = |old: &Value, resume: bool, kept: &dyn Fn(&str) -> Option<String>| decide_wake(old, &binding, &runner(resume), 0.5, kept);
+        assert_eq!(wake(&old, true, &kept), Wake { mode: "resume", reason: "below-soft-same-provider", seed: Some(("/r/01/session".into(), "s1".into())) });
+        let with = |key: &str, value: Value| {
+            let mut o = old.clone();
+            o[key] = value;
+            o
+        };
+        for (old, resume, kept, reason) in [
+            (with("resumeRefused", json!(true)), true, &kept as &dyn Fn(&str) -> Option<String>, "resume-refused"),
+            (with("contextFraction", Value::Null), true, &kept, "context-unmeasured"),
+            (with("contextFraction", json!(0.5)), true, &kept, "context-above-soft"),
+            (with("provider", Value::Null), true, &kept, "provider-unknown"),
+            (with("provider", json!("openai")), true, &kept, "provider-changed"),
+            (old.clone(), false, &kept, "resume-unsupported"),
+            (with("cliSessionId", json!("")), true, &kept, "no-cli-session"),
+            (old.clone(), true, &none, "transcript-not-kept"),
+        ] {
+            assert_eq!(wake(&old, resume, kept), Wake { mode: "fresh", reason, seed: None });
+        }
+    }
+
+    #[test]
+    fn a_resumed_head_is_told_to_reread_its_plan_and_reuse_its_phase_worktree() {
+        assert_eq!(
+            wake_line(&json!({ "plan": "plans/261124-x/", "phase": "3" })),
+            "You were asleep and are woken now; your transcript was resumed. Before anything else re-read plans/261124-x/plan.md and run `git worktree list`. Reuse the worktree 261124-x-p03 if it is listed. Then continue."
+        );
+        assert!(wake_line(&json!({})).contains("re-read your plan and"));
+    }
+
+    #[test]
+    fn a_claude_head_gets_the_status_line_and_no_prompt_suggestions_and_another_cli_is_left_alone() {
+        let merged = merge_claude_settings(&[json!("--settings"), json!("{\"a\":1}")]);
+        let settings: Value = serde_json::from_str(merged[1].as_str().unwrap()).unwrap();
+        assert_eq!(settings, json!({ "a": 1, "statusLine": { "type": "command", "command": STATUS_LINE_COMMAND }, "promptSuggestionEnabled": false }));
+        let appended = merge_claude_settings(&[json!("--x")]);
+        assert_eq!(appended.len(), 3);
+        let inline = merge_claude_settings(&[json!("--settings={\"b\":2}")]);
+        assert!(inline[0].as_str().unwrap().starts_with("--settings={\"b\":2,\"statusLine\""));
+        let binding = json!({ "executor": "claude", "invocation": "pane" });
+        let out = with_head_settings(&runner(true), &binding);
+        assert_eq!(out["executors"]["claude"]["invocations"][0]["args"].as_array().unwrap().len(), 3);
+        let codex = json!({ "executor": "claude", "invocation": "pane", "cli": "codex" });
+        assert_eq!(with_head_settings(&runner(true), &codex), runner(true));
+    }
+
+    #[test]
+    fn the_tab_subject_drops_the_date_of_a_dated_directory_and_a_head_without_a_task_shows_its_name() {
+        let task = |dir: &str| Task { kind: "plan", dir: dir.into(), path: String::new(), domain: None };
+        assert_eq!(subject_of("n", Some(&task("261124-1026-harden"))), "harden");
+        assert_eq!(subject_of("n", Some(&task("ds-aaaaaaaaaa-x"))), "ds-aaaaaaaaaa-x");
+        assert_eq!(subject_of("miu", None), "miu");
+        assert_eq!(discussion_worktree_of(Path::new("/w/proj"), "d"), PathBuf::from("/w/proj-worktrees/d"));
+    }
+
+    #[test]
+    fn the_start_request_names_the_task_handoff_question_and_domain() {
+        let task = Task { kind: "discussion", dir: "d".into(), path: "plans/discussions/d/DISCUSSION.md".into(), domain: Some("coding".into()) };
+        let request = head_start_request("shaper", "a", Path::new("/w/proj"), "claude", Some("/h.md"), Some("q1"), Some(&task));
+        assert_eq!(request, json!({
+            "facts": { "sessionType": "head", "persona": "shaper", "project": "proj", "agentCli": "claude", "agentLifecycle": "rotate", "domain": "coding" },
+            "payloads": [
+                { "kind": "session", "name": "a" },
+                { "kind": "task", "path": "plans/discussions/d/DISCUSSION.md", "itemKind": "discussion" },
+                { "kind": "handoff", "path": "/h.md" },
+                { "kind": "for-question", "questionId": "q1" },
+            ],
+            "delivery": "opening",
+        }));
+    }
+}

@@ -416,7 +416,7 @@ fn main() {
     // bytes, exit 0 on every path, and no snapshot or async runtime on its
     // hot path.
     // A confined caller reaches the verbs of the head request contract only through its supervisor's request
-    // socket, whatever route their selector has (PS-20). `session start|rotate|write` and `questions` keep the
+    // socket, whatever route their selector has (PS-20). `session rotate` and `questions` keep the
     // doors they have.
     #[cfg(unix)]
     if wiring::supervision::is_confined() {

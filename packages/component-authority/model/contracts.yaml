@@ -1521,6 +1521,15 @@
   path: packages/session-host/contracts/head-permissions.v1.json
   evidence: []
   status: live
+- id: session-host/head-session-refusals.v1
+  canonical: session-host/head-session-refusals.v1
+  aliases: []
+  meaning: Machine-readable contract file head-session-refusals.v1.json owned under packages/session-host/contracts/. The refusal vectors of session start and session stop, recorded from the Node use cases before the host answered them natively. Provider session-host via package.
+  provider: session-host
+  consumers: []
+  path: packages/session-host/contracts/head-session-refusals.v1.json
+  evidence: []
+  status: live
 - id: session-host/host-port.v1
   canonical: session-host/host-port.v1
   aliases: []

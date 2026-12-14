@@ -1029,6 +1029,7 @@ dependencies = [
  "fgos-terminal-control",
  "fgos-yaml-doc",
  "libc",
+ "regex",
  "serde",
  "serde_json",
  "thiserror",

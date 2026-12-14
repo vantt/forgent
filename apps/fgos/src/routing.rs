@@ -517,6 +517,10 @@ pub struct ConfinedCall {
 }
 
 #[cfg(any(unix, test))]
+/// The most stdin bytes a confined `session write` sends: the request frame's limit.
+const MAX_WRITE_INPUT_BYTES: u64 = 4 * 1024 * 1024 - 64 * 1024;
+
+#[cfg(any(unix, test))]
 /// The most stdin bytes a confined `friction record --detail-stdin` reads.
 const MAX_DETAIL_INPUT_BYTES: u64 = 4096;
 
@@ -717,7 +721,10 @@ const BUILT_FRAMES: &[&str] = &[
     "run",
     "worktree create",
     "request result",
+    "session start",
     "session stop",
+    "session write",
+    "session save",
     "release run",
     "release check",
     "supervisor done",
@@ -753,7 +760,10 @@ fn frame_flags(verb: &str) -> &'static [&'static str] {
         ],
         "worktree create" => &["branch", "base"],
         "request result" => &["wait"],
+        "session start" => &["name", "for-question"],
         "session stop" => &["name", "reason", "wake-at", "plan", "phase"],
+        "session write" => &["base"],
+        "session save" => &["message"],
         "release run" => &["rollback", "keep-checkout"],
         "release check" => &["worktree", "keep-checkout", "no-reuse"],
         "supervisor widen" => &["phase", "path", "criterion"],
@@ -825,6 +835,11 @@ pub fn confined_head_call(
     use std::io::IsTerminal;
     // A terminal on stdin is never read: `--detail-stdin` then sees empty input instead of waiting on the keyboard.
     if std::io::stdin().is_terminal() {
+        // `session write` replaces a file with stdin: an empty read from a terminal would empty the file.
+        let words: Vec<String> = cli_args.iter().take(2).map(|w| w.to_string_lossy().into_owned()).collect();
+        if head_socket && words == ["session", "write"] {
+            return Some(Err("bad-args: session write reads the new content from stdin: fgos session write <path> < new-content".to_owned()));
+        }
         confined_head_call_with_reader(cli_args, head_socket, &mut std::io::empty())
     } else {
         confined_head_call_with_reader(cli_args, head_socket, &mut std::io::stdin())
@@ -1024,6 +1039,44 @@ pub(crate) fn confined_head_call_with_reader<R: std::io::Read>(
                         .map_err(|_| format!("bad-args: --wait needs a number, got {wait}"))?;
                     args.insert("wait".to_owned(), json!(seconds));
                 }
+            }
+            "session start" => {
+                let [persona] = words.as_slice() else {
+                    return Err("bad-args: session start takes one persona".to_owned());
+                };
+                args.insert("persona".to_owned(), json!(persona));
+                text(&mut args, "name", "name")?;
+                text(&mut args, "forQuestion", "for-question")?;
+            }
+            // The new content is the caller's stdin, read in its own cage and sent whole (at most 4 MiB).
+            "session write" => {
+                let [path] = words.as_slice() else {
+                    return Err("bad-args: session write takes one path: fgos session write <path> < new-content".to_owned());
+                };
+                args.insert("path".to_owned(), json!(path));
+                use std::io::Read;
+                let mut bytes = Vec::new();
+                stdin
+                    .take(MAX_WRITE_INPUT_BYTES + 1)
+                    .read_to_end(&mut bytes)
+                    .map_err(|e| format!("bad-args: the new content cannot be read from stdin: {e}"))?;
+                if bytes.len() as u64 > MAX_WRITE_INPUT_BYTES {
+                    return Err(format!("request-too-large: the new content is over {MAX_WRITE_INPUT_BYTES} bytes"));
+                }
+                let content = String::from_utf8(bytes)
+                    .map_err(|e| format!("bad-args: the new content is not UTF-8: {e}"))?;
+                args.insert("content".to_owned(), json!(content));
+                text(&mut args, "base", "base")?;
+            }
+            "session save" => {
+                if words.is_empty() {
+                    return Err("bad-args: session save requires at least one path: fgos session save <path>... --message <text>".to_owned());
+                }
+                args.insert("paths".to_owned(), json!(words));
+                let message = call
+                    .value("message")?
+                    .ok_or("bad-args: session save requires --message <text>")?;
+                args.insert("message".to_owned(), json!(message));
             }
             "session stop" => {
                 let [persona] = words.as_slice() else {
@@ -1590,16 +1643,13 @@ mod confined_tests {
         }
     }
 
-    /// Prefixes whose socket frame another client serves (the Node payload for `session start|write|save|rotate|
-    /// answered|restore role`, the session hooks, the questions route): they keep their local route here.
+    /// Prefixes whose socket frame another client serves (the Node payload for `session rotate|answered|restore
+    /// role`, the session hooks, the questions route): they keep their local route here.
     const OTHER_CLIENT_DOORS: &[&str] = &[
-        "session start",
         "session rotate",
         "session answered",
         "session restore role",
         "session bind session",
-        "session write",
-        "session save",
         "questions ask",
         "questions ack",
         "questions cancel",
@@ -1620,6 +1670,9 @@ mod confined_tests {
             "run" => &["p"],
             "worktree create" => &["../w"],
             "session stop" => &["lead"],
+            "session start" => &["lead"],
+            "session write" => &["plans/x.md"],
+            "session save" => &["plans/x.md", "--message", "m"],
             "backlog add" => &["--input", "-"],
             "release check" => &["--worktree", "../w"],
             "supervisor widen" => &["plan", "--phase", "1", "--path", "a.md", "--criterion", "1"],
@@ -2117,9 +2170,37 @@ mod confined_tests {
     }
 
     #[test]
+    fn a_heads_session_start_write_and_save_go_to_its_socket_as_frames_with_the_content_read_in_its_cage() {
+        let start = built(&["session", "start", "shaper", "--name", "d", "--for-question", "q1"]);
+        assert_eq!((start.verb, start.args), ("session start", json!({"persona": "shaper", "name": "d", "forQuestion": "q1"})));
+        let os = |words: &[&str]| -> Vec<OsString> { words.iter().map(OsString::from).collect() };
+        let write = confined_head_call_with_reader(
+            &os(&["session", "write", "plans/backlog/p.md", "--base", "abc"]),
+            true,
+            &mut std::io::Cursor::new(b"new\n".to_vec()),
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!((write.verb, write.args), ("session write", json!({"path": "plans/backlog/p.md", "content": "new\n", "base": "abc"})));
+        let plain = built(&["session", "write", "plans/backlog/p.md"]);
+        assert!(plain.args.get("base").is_none(), "no base is sent unless --base names one");
+        let save = built(&["session", "save", "a.md", "b.md", "--message", "m"]);
+        assert_eq!((save.verb, save.args), ("session save", json!({"paths": ["a.md", "b.md"], "message": "m"})));
+        for (argv, why) in [
+            (&["session", "save", "a.md"][..], "--message"),
+            (&["session", "save", "--message", "m"][..], "at least one path"),
+            (&["session", "write"][..], "one path"),
+            (&["session", "start", "shaper", "--name", "d", "--reason", "x"][..], "flag-not-forwarded:--reason"),
+        ] {
+            let refused = confined(argv).unwrap().unwrap_err();
+            assert!(refused.contains(why), "{argv:?}: {refused}");
+        }
+    }
+
+    #[test]
     fn a_verb_the_contract_does_not_name_takes_its_own_route() {
         assert!(confined(&["worktree", "remove", "../w"]).is_none());
-        assert!(confined(&["session", "start", "lead"]).is_none());
+        assert!(confined(&["session", "rotate", "lead"]).is_none());
         assert!(confined(&["questions", "ask"]).is_none());
         assert!(confined(&["supervisor", "tick"]).is_none());
         assert!(confined(&["config", "show"]).is_none());

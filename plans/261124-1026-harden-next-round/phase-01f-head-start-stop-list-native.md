@@ -46,7 +46,7 @@ The phase's footprint in `plan.md` (and the files `land.regenerate` rebuilds):
 3. Route `session write|save|start` frames through `head_client.rs`; remove them from `OTHER_CLIENT_DOORS`.
 4. Make `session` native except `rotate` (1g) (`node scripts/export-command-selectors.mjs`); drop the bin arm. Delete no Node file: `head-request.mjs` still imports all seven until 1g (`:18-24`). Move their tests to `apps/fgos/tests/head_session.rs`, `packages/supervision/rust/tests/portfolio.rs`, `packages/session-host/rust/tests/permissions.rs`.
 5. Retarget the agent texts that name `GRANTS` in `src/session-host/head-grants.mjs` to `packages/session-host/contracts/head-permissions.v1.json` (`.claude/agents/`, `core/agents/`, the secretary and supervisor skills); regenerate goldens.
-6. Remove the three head entries from `execution-s-node-seam.yaml`.
+6. Remove the three head entries from `execution-s-node-seam.yaml`. Done in 1g instead: the entries count real imports of `head-start.mjs` and `head-stop.mjs`, which step 4 keeps (the Node relay of a confined `session start|stop` still calls them), so they go with those files.
 
 ## Verify
 

@@ -1,5 +1,5 @@
 //! The lineage folder of a head session as the hook reads it: `.fgos/runtime/session-rotation/<persona>-<name>/`.
-//! The Node handoff store writes `latest.json` and the handoff files, the rotation executor writes `rotation.json`
+//! `handoff_writer.rs` writes `latest.json` and the handoff files, the rotation executor writes `rotation.json`
 //! and `answered.json`; this module only reads them, per `packages/session-host/contracts/rotation-files.v1.json`.
 
 use serde_json::Value;
@@ -47,7 +47,7 @@ pub fn lineage_dir(fgos_dir: &Path, persona: &str, name: &str) -> Result<PathBuf
 }
 
 /// `<yymmdd>-<hhmm>-<sid8>.md`
-fn handoff_file_name(file: &str) -> bool {
+pub(crate) fn handoff_file_name(file: &str) -> bool {
     let Some(stem) = file.strip_suffix(".md") else {
         return false;
     };

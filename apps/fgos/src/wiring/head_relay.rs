@@ -432,16 +432,22 @@ fn blob_at(
     }
 }
 
-/// The `status` a plan's frontmatter names (quotes dropped), empty when it names none.
-fn frontmatter_status(text: &str) -> String {
+/// The scalar a frontmatter names under `key` (quotes dropped), empty when it names none.
+fn frontmatter_field(text: &str, key: &str) -> String {
+    let prefix = format!("{key}:");
     portfolio::split_frontmatter(text)
         .and_then(|(front, _)| {
             front.lines().find_map(|line| {
-                line.strip_prefix("status:")
+                line.strip_prefix(prefix.as_str())
                     .map(|v| v.trim().trim_matches(|c| c == '"' || c == '\'').to_string())
             })
         })
         .unwrap_or_default()
+}
+
+/// The `status` a plan's frontmatter names (quotes dropped), empty when it names none.
+fn frontmatter_status(text: &str) -> String {
+    frontmatter_field(text, "status")
 }
 
 /// The plan a lead or planner name resolves to among `plans` (`(dir, status)` at the trunk tip): the one live plan
@@ -536,8 +542,13 @@ pub fn resolve_plan(
 }
 
 fn plan_of_head(root: &Path, persona: &str, name: &str) -> Result<String, Refusal> {
+    plan_text_of_head(root, persona, name).map(|(dir, _)| dir)
+}
+
+/// The plan a lead or planner name resolves to at the trunk tip, with its `plan.md` text.
+fn plan_text_of_head(root: &Path, persona: &str, name: &str) -> Result<(String, String), Refusal> {
     if persona != "lead" && persona != "planner" {
-        return resolve_plan("", "", persona, name, &[]);
+        return resolve_plan("", "", persona, name, &[]).map(|dir| (dir, String::new()));
     }
     let (handle, prefix) = handle_prefix(root).ok_or_else(|| {
         refusal("plan-not-found", "this project has no minted handle (.fgos/project.json), so no head name can be resolved to a plan")
@@ -545,16 +556,148 @@ fn plan_of_head(root: &Path, persona: &str, name: &str) -> Result<String, Refusa
     let (driver, repo) = open_repo(root)?;
     let tip = trunk_tip(&driver, &repo)?;
     let mut plans: Vec<(String, String)> = Vec::new();
+    let mut texts = std::collections::BTreeMap::new();
     for path in tree_paths(&driver, &repo, &tip, "plans/") {
         let parts: Vec<&str> = path.split('/').collect();
         if parts.len() == 3 && parts[2] == "plan.md" {
             if let Some(text) = blob_at(&driver, &repo, &tip, &path) {
                 plans.push((parts[1].to_string(), frontmatter_status(&text)));
+                texts.insert(parts[1].to_string(), text);
             }
         }
     }
     plans.sort();
-    resolve_plan(&handle, &prefix, persona, name, &plans)
+    let dir = resolve_plan(&handle, &prefix, persona, name, &plans)?;
+    let text = texts.remove(&dir).unwrap_or_default();
+    Ok((dir, text))
+}
+
+/// What a head works on: a lead's plan, a shaper's or planner's discussion, a planner's backlog row or draft plan.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Task {
+    /// `plan`, `discussion` or `backlog`.
+    pub kind: &'static str,
+    /// The plan or discussion directory, or the row id.
+    pub dir: String,
+    /// The project-relative file the head reads.
+    pub path: String,
+    /// The item's domain, decided at intake; none when it names none.
+    pub domain: Option<String>,
+}
+
+fn domain_of(text: &str) -> Option<String> {
+    Some(frontmatter_field(text, "domain")).filter(|d| !d.is_empty())
+}
+
+/// The task of a head (`None` for a persona that owns none). A lead's plan is read at the trunk tip; a planner's
+/// input is its discussion, else its backlog row (`<handle>-p-<id>`), else a draft plan it is shaping; a shaper's is
+/// its discussion. A refusal carries the code the Node `taskOfHead` used.
+pub fn task_of_head(root: &Path, persona: &str, name: &str) -> Result<Option<Task>, Refusal> {
+    let plan_task = |(dir, text): (String, String)| Task {
+        kind: "plan",
+        path: format!("plans/{dir}/plan.md"),
+        domain: domain_of(&text),
+        dir,
+    };
+    match persona {
+        "lead" => plan_text_of_head(root, persona, name).map(plan_task).map(Some),
+        "planner" | "shaper" => {
+            let prefix = handle_prefix(root).map(|(_, p)| p);
+            let key = prefix
+                .as_deref()
+                .and_then(|p| name.strip_prefix(&format!("{p}-")))
+                .filter(|k| !k.is_empty())
+                .unwrap_or(name);
+            if persona == "planner" && is_row_key(key) {
+                return backlog_row_task(root, key).map(Some);
+            }
+            match discussion_of_head(root, persona, name, "") {
+                Ok(dir) => {
+                    let path = format!("{DISCUSSION_ROOT}/{dir}/DISCUSSION.md");
+                    let domain = std::fs::read_to_string(root.join(&path)).ok().as_deref().and_then(domain_of);
+                    Ok(Some(Task { kind: "discussion", dir, path, domain }))
+                }
+                Err(e) if persona == "planner" && e.code == "discussion-not-found" => {
+                    match plan_text_of_head(root, persona, name) {
+                        Ok(found) if frontmatter_status(&found.1) == "draft" => Ok(Some(plan_task(found))),
+                        Ok(_) => Err(e),
+                        Err(p) if p.code == "plan-ambiguous" => Err(p),
+                        Err(_) => Err(e),
+                    }
+                }
+                Err(e) => Err(e),
+            }
+        }
+        _ => Ok(None),
+    }
+}
+
+fn is_row_key(key: &str) -> bool {
+    key.len() == 12
+        && key.starts_with("p-")
+        && key[2..]
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || ('2'..='7').contains(&c))
+}
+
+/// The backlog row file `plans/backlog/<id>-*.md` of the project checkout.
+fn backlog_row_task(root: &Path, id: &str) -> Result<Task, Refusal> {
+    let dir = root.join("plans/backlog");
+    let mut files: Vec<String> = std::fs::read_dir(&dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|f| f.starts_with(&format!("{id}-")) && f.ends_with(".md"))
+        .collect();
+    files.sort();
+    match files.as_slice() {
+        [] => Err(refusal("row-not-found", format!("no backlog row plans/backlog/{id}-*.md"))),
+        [one] => {
+            let path = format!("plans/backlog/{one}");
+            let domain = std::fs::read_to_string(root.join(&path)).ok().as_deref().and_then(domain_of);
+            Ok(Task { kind: "backlog", dir: id.to_owned(), path, domain })
+        }
+        many => Err(refusal(
+            "task-ambiguous",
+            format!(
+                "{} backlog rows start with {id}: {}",
+                many.len(),
+                many.iter().map(|f| format!("plans/backlog/{f}")).collect::<Vec<_>>().join(", ")
+            ),
+        )),
+    }
+}
+
+/// The `plans/<dir>/plan.md` text at origin's tip of the trunk (the tip the last fetch saw; no Git is spawned), or
+/// `None` when that tip has no such plan. A tip that cannot be read is the error.
+pub fn origin_plan_text(root: &Path, dir: &str) -> Result<Option<String>, String> {
+    let (driver, repo) = GitDriver::open_at(root)
+        .ok()
+        .flatten()
+        .ok_or("the project is not a readable repository")?;
+    let trunk = match driver.resolve_trunk(&repo, None) {
+        Ok(TrunkFact::Known { trunk, .. }) => trunk,
+        _ => return Err("the trunk of this project is not known".into()),
+    };
+    let branch = trunk.as_str().trim_start_matches("refs/heads/").to_owned();
+    let tip = tip_of(&driver, &repo, &format!("refs/remotes/origin/{branch}"))
+        .ok_or_else(|| format!("origin/{branch} cannot be resolved"))?;
+    let path = format!("plans/{dir}/plan.md");
+    let read = driver
+        .read_paths_at(&repo, &tip, &[path.as_bytes().to_vec()], MAX_PLAN_BYTES)
+        .map_err(|e| format!("{path} at the origin tip could not be read: {e:?}"))?;
+    match read.into_iter().next().map(|r| r.value) {
+        Some(PathValue::Blob(bytes)) => Ok(Some(String::from_utf8_lossy(&bytes).into_owned())),
+        Some(PathValue::Absent) | None => Ok(None),
+        Some(other) => Err(format!("{path} at the origin tip could not be read: {other:?}")),
+    }
+}
+
+/// A frontmatter scalar of a plan text (quotes dropped), empty when it names none.
+pub fn plan_field(text: &str, key: &str) -> String {
+    frontmatter_field(text, key)
 }
 
 const DISCUSSION_ROOT: &str = "plans/discussions";

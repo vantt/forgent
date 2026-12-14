@@ -96,7 +96,7 @@ import { DEFAULT_DOMAIN, getDomain, stepForPhase, domainSteps, effectiveStep, re
 import { COMMAND_REGISTRY, declared, isNativeInvocation } from '../src/cli/command-registry.mjs';
 import { recordInvocationFault } from '../src/observe/invocation-fault-log.mjs';
 import { computeAwaitingContext } from '../src/state/awaiting-context.mjs';
-import { CONFINED_MARKER_ENV, readConfig } from '../src/config/facade.mjs';
+import { readConfig } from '../src/config/facade.mjs';
 import { assessCleanupReadiness, blockedItemsNowResolvable } from '../src/state/cleanup-harness.mjs';
 
 // D5: `verify` is a required non-empty field on every work item, but a
@@ -250,7 +250,7 @@ function requireField(value, message) {
 }
 
 // Codes of a malformed head or rotation argument: refused as validation, never as a failed start.
-const HEAD_ARGUMENT_CODES = new Set(['bad-persona', 'bad-name', 'bad-project-root', 'bad-generation', 'bad-args', 'bad-role', 'bad-reason', 'bad-stop-facts', 'wake-at-invalid', 'path-invalid', 'request-too-large']);
+const HEAD_ARGUMENT_CODES = new Set(['bad-persona', 'bad-name', 'bad-project-root', 'bad-generation', 'bad-args', 'bad-reason', 'bad-stop-facts']);
 
 // The sub-verb of `verb`, checked against the registry's `subcommands`: the one list of what the verb accepts.
 function requireSubVerb(verb, positional) {
@@ -3166,82 +3166,29 @@ async function runVerb(verb, flags, positional, dir, rawArgv = process.argv.slic
       return paginateVerbResult(rankImpact(listWork(dir), { includeDone: Boolean(flags.all) }), flags, 'triage-v1', 'triage');
     }
 
-    // Head sessions: a thin arm over the use cases that own the behaviour. Exit codes: a malformed argument is
-    // validation (4), a refusal or a request that did not start anything is precondition (2), a rotation already
-    // running is conflict (3).
+    // `session rotate`: the one head verb still served here (phase 1g of plan 261124-1026 moves it); every other
+    // session sub-verb is answered natively by the Rust host. Exit codes: a malformed argument is validation (4), a
+    // refusal or a request that did not start anything is precondition (2), a rotation already running is conflict (3).
     case 'session': {
       const sub = requireSubVerb('session', positional);
-      if (sub === 'write') {
-        // A confined head's one way to change a granted file: its supervisor writes it outside the sandbox.
-        const target = requireField(positional[1], 'session write requires a path: fgos session write <path> < new-content');
-        if (process.stdin.isTTY) throw new StoreError('validation', 'session write reads the new content from stdin: fgos session write <path> < new-content');
-        const { requestHeadWrite } = await import('../src/session-host/head-request-client.mjs');
-        // The blob id of the copy the edit was built from. Without it no base is sent and the supervisor compares
-        // against what the file held when the request arrived, so only a move during its catch-up is caught.
-        const base = optionalField(flags.base, 'session write --base requires a git blob id (git hash-object --no-filters <copy you edited>)');
-        const chunks = [];
-        for await (const chunk of process.stdin) chunks.push(chunk);
-        try {
-          return await requestHeadWrite({ path: target, content: Buffer.concat(chunks).toString('utf8'), base });
-        } catch (err) {
-          throw new StoreError(HEAD_ARGUMENT_CODES.has(err.code) ? 'validation' : 'precondition', `${err.code ?? 'head-refused'}: ${err.message}`);
-        }
-      }
-      if (sub === 'save') {
-        // A confined shaper's way to commit its own granted paths on its worktree branch: the supervisor makes the commit.
-        const paths = positional.slice(1);
-        if (paths.length === 0) throw new StoreError('validation', 'session save requires at least one path: fgos session save <path>... --message <text>');
-        const message = requireField(flags.message, 'session save requires --message <text>');
-        const { requestHead } = await import('../src/session-host/head-request-client.mjs');
-        try {
-          return await requestHead('session save', { paths, message });
-        } catch (err) {
-          throw new StoreError(HEAD_ARGUMENT_CODES.has(err.code) ? 'validation' : 'precondition', `${err.code ?? 'head-refused'}: ${err.message}`);
-        }
-      }
-      const byRole = sub === 'stop' && flags.role !== undefined;
-      if (byRole && (positional[1] !== undefined || flags.name !== undefined)) throw new StoreError('validation', 'session stop --role <lead:LANE> takes no persona and no --name');
-      const persona = byRole ? undefined : requireField(positional[1], `session ${sub} requires a persona: fgos session ${sub} <persona> --name <name>`);
-      const name = byRole ? undefined : requireField(flags.name, `session ${sub} requires --name <name>`);
-      const { startHead, rotateHead } = await import('../src/session-host/head-request.mjs');
+      if (sub !== 'rotate') throw new StoreError('validation', `session ${sub} is served by the fgos host, not this payload`);
+      const persona = requireField(positional[1], 'session rotate requires a persona: fgos session rotate <persona> --name <name>');
+      const name = requireField(flags.name, 'session rotate requires --name <name>');
+      const { rotateHead } = await import('../src/session-host/head-request.mjs');
       const { ROTATION_REASONS } = await import('../src/session-rotation/rotate.mjs');
       const { resolveGitRoots } = await import('../src/git/inspect.mjs');
-      if (sub === 'stop') {
-        // Unconfined callers stop a head directly; a confined head's call is answered by the host through its socket,
-        // where the request route decides who may stop which head. A confined call that got here has no socket.
-        if (process.env[CONFINED_MARKER_ENV] === '1') throw new StoreError('precondition', 'no-request-socket: a confined session stops a head only through its request socket, and this one has none');
-        const { stopHeadSession } = await import('../src/session-host/head-stop.mjs');
-        const { assertHeadArgs } = await import('../src/session-host/head-start.mjs');
-        const reason = optionalField(flags.reason, 'session stop --reason requires a non-empty value (omit --reason entirely to skip it)');
-        const stopRoot = resolveGitRoots(process.cwd()).worktreeRoot;
-        const sleep = { wakeAt: flags['wake-at'] ?? null, plan: flags.plan ?? null, phase: flags.phase ?? null };
-        try {
-          if (byRole) return await stopHeadSession({ role: flags.role, projectRoot: stopRoot, reason, ...sleep });
-          assertHeadArgs({ persona, name, projectRoot: stopRoot });
-          return await stopHeadSession({ persona, name, projectRoot: stopRoot, reason, ...sleep });
-        } catch (err) {
-          throw new StoreError(HEAD_ARGUMENT_CODES.has(err.code) ? 'validation' : 'precondition', `${err.code ?? 'head-refused'}: ${err.message}`);
-        }
-      }
-      const forQuestion = optionalField(flags['for-question'], 'session start --for-question requires a question id');
-      // A resolver, not a path: startHead and rotateHead call it only when the caller is not confined.
       const projectRoot = () => resolveGitRoots(process.cwd()).worktreeRoot;
       const refused = (err) => {
         const category = HEAD_ARGUMENT_CODES.has(err.code) ? 'validation' : err.code === 'rotation-in-progress' ? 'conflict' : 'precondition';
         return new StoreError(category, `${err.code ?? 'head-refused'}: ${err.message}`);
       };
+      const reason = optionalField(flags.reason, 'session rotate --reason requires a rotation reason') ?? 'manual';
+      if (!ROTATION_REASONS.includes(reason)) {
+        throw new StoreError('validation', `bad-reason: session rotate --reason must be one of ${ROTATION_REASONS.join(', ')}, got ${JSON.stringify(reason)}`);
+      }
       let result;
       try {
-        if (sub === 'start') {
-          result = await startHead({ persona, name, forQuestion, projectRoot });
-        }
-        if (sub === 'rotate') {
-          const reason = optionalField(flags.reason, 'session rotate --reason requires a rotation reason') ?? 'manual';
-          if (!ROTATION_REASONS.includes(reason)) {
-            throw new StoreError('validation', `bad-reason: session rotate --reason must be one of ${ROTATION_REASONS.join(', ')}, got ${JSON.stringify(reason)}`);
-          }
-          result = await rotateHead({ persona, name, reason, projectRoot });
-        }
+        result = await rotateHead({ persona, name, reason, projectRoot });
       } catch (err) {
         throw refused(err);
       }
@@ -3455,9 +3402,6 @@ async function main() {
       } else if (verb === 'workflow' && positional[0] === 'propose' && !flags.json) {
         const { renderProposalText } = await import('../src/workflow/propose.mjs');
         process.stdout.write(renderProposalText(data));
-      } else if (verb === 'session' && (positional[0] === 'write' || positional[0] === 'save') && !flags.json) {
-        // A published write or a save is its commit; one that was not made threw before here.
-        process.stdout.write(`committed ${data.commit}\n`);
       } else {
         process.stdout.write(`${JSON.stringify(wrapEnvelope(data), null, 2)}\n`);
       }

@@ -1742,7 +1742,11 @@
     "native_subcommands": [
       "list",
       "read",
-      "type"
+      "save",
+      "start",
+      "stop",
+      "type",
+      "write"
     ],
     "subcommand_flags": {
       "list": [
@@ -1757,6 +1761,33 @@
         "target",
         "lines"
       ],
+      "save": [
+        "dir",
+        "json",
+        "help",
+        "paths",
+        "message"
+      ],
+      "start": [
+        "dir",
+        "json",
+        "help",
+        "persona",
+        "name",
+        "for-question"
+      ],
+      "stop": [
+        "dir",
+        "json",
+        "help",
+        "persona",
+        "name",
+        "role",
+        "reason",
+        "wake-at",
+        "plan",
+        "phase"
+      ],
       "type": [
         "dir",
         "json",
@@ -1764,6 +1795,13 @@
         "target",
         "text",
         "no-enter"
+      ],
+      "write": [
+        "dir",
+        "json",
+        "help",
+        "path",
+        "base"
       ]
     },
     "store": "none"

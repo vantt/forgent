@@ -130,8 +130,8 @@ compiled into `packages/session-host/rust/src/permissions.rs` and read by the ru
 envelope. Your verbs are the rows of the `secretary` persona, which inherits `head` and `supervisor`; read it when this
 skill and the table disagree. An `allow` row runs, an `ask` row files one owner question carrying the exact argv, and a
 `deny` row is refused `argv-not-allowed` (or `verb-not-granted` for a read verb your persona does not hold). The cage
-this table also gives you (which paths your sandbox writes, the mailbox, peers) is `grantOf` in
-`src/session-host/head-grants.mjs`.
+this table also gives you (which paths your sandbox writes, the mailbox, peers) is `head_cage` in
+`packages/session-host/rust/src/permissions.rs`.
 The table below lists only the rows with a live result from a run inside the secretary sandbox (head generation 16),
 2026-11-19; the verbs added since (`session stop`, `supervisor plans|queue`, `slots`, `supervisor raise|wake`, `run`,
 `metrics record`, `backlog set|link|import|claim|show|query`) have none yet.

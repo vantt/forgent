@@ -39,11 +39,11 @@ The phase's footprint in `plan.md` (and the files `land.regenerate` rebuilds):
 
 ## Steps
 
-1. Add the rotation request checks and the executor to `packages/session-host/rust/src/rotation/` and the handoff writer beside its reader; wire `session rotate|answered|restore` in `apps/fgos/src/wiring/head_session/rotate.rs`.
+1. Add the rotation request checks and the executor to `packages/session-host/rust/src/rotation/` (the handoff writer is already there: 1f added `rotation/handoff_writer.rs` for the sleep path of `session stop`; reuse it); wire `session rotate|answered|restore` in `apps/fgos/src/wiring/head_session/rotate.rs`.
 2. Answer natively in `head_request.rs` the relay frames `session rotate|answered|restore` and `session start|stop` (the secretary and supervisor `policy: node` rows, `head-permissions.v1.json:93-94`), with `stopVerb`'s rules as vectors: a coordinator stops only head personas (`stop-target-not-head`); anyone else only its own role, a plan head, or the asker of an answered question (`head-request.mjs:893-917`); `startTicket`/`claimsItem` (`:299-323`).
 3. A test walks `head-permissions.v1.json` and fails on any `policy: node` row without a native arm; only then delete `ENTRY` and the `exec_payload` call (and in `attempt_step.rs` if it has no other user; `attempt_step.rs:151` reads `components.legacyNode.root` and stays until 5q).
 4. Keep every lineage file byte-compatible (`placement.json`, `latest.json`, handoff `.md`, `rotation.json`, `request-*.json`, `answered.json`, `stop-trace.jsonl`, `rotation.log`); name the writer in `rotation-files.v1.json` and the lock owner in `lock-registry.v1.json`.
-5. Delete `head-request.mjs`, the seven files 1f made unused (`head-start`, `head-stop`, `head-list`, `head-plan`, `head-grants`, `client`, `head-request-client`) and all of `src/session-rotation/`, keeping only `start-context.mjs` (4e); update `ARM_STATIC_IMPORTS`; move tests to `packages/session-host/rust/tests/rotation.rs`.
+5. Delete `head-request.mjs`, the seven files 1f made unused (`head-start`, `head-stop`, `head-list`, `head-plan`, `head-grants`, `client`, `head-request-client`) and all of `src/session-rotation/`, keeping only `start-context.mjs` (4e); remove the `head-start.mjs` and `head-stop.mjs` entries from `packages/component-authority/model/doors/execution-s-node-seam.yaml` (1f step 6, deferred until the files go); update `ARM_STATIC_IMPORTS`; move tests to `packages/session-host/rust/tests/rotation.rs`.
 6. Add one `changelog.d/261214-2000-harden-<phase>.md` fragment (session verbs run natively).
 
 ## Verify

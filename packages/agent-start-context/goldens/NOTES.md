@@ -47,3 +47,7 @@ Any other difference is a regression. A golden regenerated for one of these thre
   `core/agents/{secretary,supervisor,shaper}.yaml`'s `must_escalate` line now points at
   `owner-communication.md#when-to-ask` (the communication standard, plan 261122-1950-owner-communication-standard).
   Only that line differs.
+- 2026-12-15: the secretary and supervisor agent files and their openings (10 goldens), because
+  `core/agents/{secretary,supervisor}.yaml` now name their verbs as a persona of
+  `packages/session-host/contracts/head-permissions.v1.json` instead of a `GRANTS` row of the Node module the native
+  head start replaced (plan 261124-1026-harden-next-round, phase 1f). Only that sentence differs.
