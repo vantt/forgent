@@ -21,7 +21,7 @@ use fgos_host_runtime::{
 };
 use fgos_observe::record::store::RecordDoor;
 use fgos_observe::record::types::{AttrValue, Basis, Origin, Record, SubjectRef, RECORD_VERSION};
-use fgos_supervision::land::{land, LandCommand, LandPorts, ShellRunner};
+use fgos_supervision::land::{land_with, LandCommand, LandHooks, LandPorts, ShellRunner, TailStep};
 use fgos_supervision::notify::MailboxNotifier;
 use fgos_supervision::pending::{PendingStore, PendingWiden};
 use fgos_supervision::portfolio::{self, Plan};
@@ -4442,18 +4442,51 @@ pub(super) fn worktree_removal_refusal_code(refusal: &CategorisedRefusal) -> Str
 
 /// `slot_wait_ms` bounds the wait for the target's merge slot; it is the caller's, because a caller that holds an
 /// uncommitted edit in the main checkout must not sit on a held slot while that edit waits.
+/// Writes the land's current step into the running head ticket's progress sidecar; a no-op outside a ticket.
+fn land_progress(phase: &str, gate: Option<&str>, attempt: u32) {
+    let mut fields = serde_json::Map::new();
+    fields.insert("phase".to_owned(), json!(phase));
+    fields.insert("gate".to_owned(), gate.map_or(Value::Null, |g| json!(g)));
+    fields.insert("attempt".to_owned(), json!(attempt));
+    fgos_run_supervisor::ticket_progress::record(&fields);
+}
+
+/// The steps a land timed outside its merge slot as the answer carries them.
+fn outside_steps_json(steps: &[TailStep]) -> Value {
+    Value::Array(
+        steps
+            .iter()
+            .map(|step| json!({ "name": step.name, "ms": step.ms }))
+            .collect(),
+    )
+}
+
+/// `name ms` for each step, in run order, on one line.
+fn step_line(steps: &[TailStep]) -> String {
+    steps
+        .iter()
+        .map(|s| format!("{} {} ms", s.name, s.ms))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// Runs the land. `outside` receives the steps the land timed before its merge slot, whether it was delivered or
+/// refused, so the caller's record carries them even when the answer is a refusal.
 fn run_land(
     root: &Path,
     command: &LandCommand,
     slot_wait_ms: u64,
+    outside: &mut Vec<TailStep>,
 ) -> Result<Value, CategorisedRefusal> {
     // A land builds a candidate checkout and runs its gates: below the machine's free-disk floor it is refused
-    // before anything is made.
-    if let Some(hold) = fgos_run_supervisor::controller::launch::worker_start_hold(root) {
-        return Err(refused(
-            "capacity-held",
-            format!("{hold}; a watcher tick frees disk, `fgos git recover` frees candidates now"),
-        ));
+    // before anything is made, and the land asks the same again before each attempt's candidate.
+    let capacity = || {
+        fgos_run_supervisor::controller::launch::worker_start_hold(root).map(|hold| {
+            format!("{hold}; a watcher tick frees disk, `fgos git recover` frees candidates now")
+        })
+    };
+    if let Some(hold) = capacity() {
+        return Err(refused("capacity-held", hold));
     }
     let main = fgos_git::main_checkout_root(root)
         .map_err(|e| refused("land-root-unreadable", e.cause))?
@@ -4521,10 +4554,28 @@ fn run_land(
             backlog_index: Some(port),
             worktree_removal: Some(&remove_worktree),
             load_1m: Some(&fgos_process::facts::load_average_1m),
+            capacity: Some(&capacity),
         };
-        land(&command, &config, &ports)
+        let run = land_with(
+            &command,
+            &config,
+            &ports,
+            LandHooks {
+                progress: Some(&land_progress),
+                now: None,
+            },
+        );
+        *outside = run.outside_steps;
+        run.result
     })
-    .map_err(|why| refused(&why.code, why.detail_with_note()))?;
+    .map_err(|why| {
+        let mut detail = why.detail_with_note();
+        // A refused land's answer names the steps it reached, so the time it spent is readable without the log.
+        if !outside.is_empty() {
+            detail.push_str(&format!("\nsteps reached: {}", step_line(outside)));
+        }
+        refused(&why.code, detail)
+    })?;
     // What follows the land call still belongs to its tail: `tail_ms` is the land's own tail plus this.
     let returned = std::time::Instant::now();
     let clear_started = std::time::Instant::now();
@@ -4539,6 +4590,8 @@ fn run_land(
         "landedPaths": landed.landed_paths,
         "retries": landed.retries,
         "gatesRun": landed.gates_run,
+        "gatesReused": landed.gates_reused,
+        "outsideSteps": outside_steps_json(&landed.outside_steps),
         "slotHeldMs": landed.slot_held_ms,
         "slotWaitMs": landed.slot_wait_ms,
         "gateMs": landed.gate_ms,
@@ -4653,6 +4706,7 @@ fn record_land_attempt(
     command: &LandCommand,
     result: &Result<Value, CategorisedRefusal>,
     elapsed: std::time::Duration,
+    outside: &[TailStep],
 ) {
     let outcome = match result {
         Ok(_) => "landed".to_owned(),
@@ -4722,6 +4776,23 @@ fn record_land_attempt(
             record.refs.clone_from(&refs);
             let _ = door.write(record);
         }
+    }
+    // One record per step the land timed before its merge slot, in run order, delivered or refused. A gate step of a
+    // delivered land already has its record above. The record kind is the declared per-gate one: the step name is
+    // its attribute, `outside:<name>`.
+    let delivered = result.is_ok();
+    for step in outside {
+        if delivered && step.name.starts_with("gate:") {
+            continue;
+        }
+        let mut record = span_record(
+            "fgos.land.gate",
+            subject.clone(),
+            vec![("fgos.land.gate.step", format!("outside:{}", step.name))],
+            vec![("fgos.duration", step.ms)],
+        );
+        record.refs.clone_from(&refs);
+        let _ = door.write(record);
     }
     // A land the machine's capacity floor refused: the reason (`held-low-disk`, `held-low-memory`) is the
     // measure, so holds can be counted per reason across the doors that share this kind.
@@ -5363,16 +5434,32 @@ fn format_wait_elapsed(elapsed: std::time::Duration) -> String {
     }
 }
 
+/// The line printed between frames, equal to the Node client's: `fgos: ` and the server's status string unchanged.
+/// A reply with no status falls back to the ticket's elapsed time counted from its own `startedAt` (`unknown` when
+/// the reply carries none), never from this call.
 #[cfg(unix)]
-fn running_status_line(id: &str, reply: &Value, elapsed: std::time::Duration) -> String {
+fn running_status_line(id: &str, reply: &Value, wall_now_ms: i64) -> String {
     match reply
         .get("status")
         .and_then(Value::as_str)
         .filter(|s| !s.is_empty())
     {
-        Some(status) if status.starts_with("fgos: ") => status.to_owned(),
         Some(status) => format!("fgos: {status}"),
-        None => format!("fgos: ticket {id} running {}", format_wait_elapsed(elapsed)),
+        None => {
+            let elapsed = reply
+                .get("startedAt")
+                .and_then(Value::as_str)
+                .and_then(fgos_host_runtime::civil_time::parse_rfc3339_millis)
+                .map_or_else(
+                    || "unknown".to_owned(),
+                    |started| {
+                        format_wait_elapsed(std::time::Duration::from_millis(
+                            u64::try_from(wall_now_ms - started).unwrap_or(0),
+                        ))
+                    },
+                );
+            format!("fgos: ticket {id} running {elapsed}")
+        }
     }
 }
 
@@ -5385,6 +5472,7 @@ fn send_confined_with(
         &str,
     ) -> Result<Value, fgos_run_supervisor::head_client::ClientError>,
     mut now: impl FnMut() -> std::time::Instant,
+    mut wall_now_ms: impl FnMut() -> i64,
     mut on_status: impl FnMut(&str),
     mut on_reply: impl FnMut(&Value),
 ) -> Result<(), fgos_run_supervisor::head_client::ClientError> {
@@ -5418,7 +5506,7 @@ fn send_confined_with(
             on_reply(&reply);
             return Ok(());
         }
-        on_status(&running_status_line(id, &reply, elapsed));
+        on_status(&running_status_line(id, &reply, wall_now_ms()));
     }
 }
 
@@ -5456,6 +5544,7 @@ pub fn send_confined(call: Result<crate::routing::ConfinedCall, String>) -> i32 
         call,
         confined_request,
         std::time::Instant::now,
+        now_ms,
         |line| eprintln!("{line}"),
         |data| println!("{data}"),
     ) {
@@ -5759,9 +5848,22 @@ pub fn answer(
         Verb::Land(command) => {
             let started = std::time::Instant::now();
             let record_root = land_record_root(root);
-            let result = run_land(root, command, fgos_holder_lock::BUSY_CEILING_MS);
+            let mut outside = Vec::new();
+            let result = run_land(
+                root,
+                command,
+                fgos_holder_lock::BUSY_CEILING_MS,
+                &mut outside,
+            );
             let elapsed = started.elapsed();
-            record_land_attempt(&record_root, payload_root, command, &result, elapsed);
+            record_land_attempt(
+                &record_root,
+                payload_root,
+                command,
+                &result,
+                elapsed,
+                &outside,
+            );
             land_refusal::record(&record_root, payload_root, command, &result, elapsed);
             let data = result?;
             let mut text = format!("landed {}", data["mainSha"].as_str().unwrap_or(""));
@@ -6031,13 +6133,39 @@ mod tests {
         );
     }
 
+    #[test]
+    fn the_lands_progress_callback_writes_its_phase_gate_and_attempt_under_a_ticket() {
+        let dir = scratch_root("land-progress");
+        let file = dir.join("t1.progress");
+        let name = fgos_run_supervisor::head_request_names::HEAD_TICKET_PROGRESS_ENV;
+        std::env::set_var(name, &file);
+        land_progress("gate", Some("cargo test"), 2);
+        land_progress("pushing", None, 2);
+        std::env::remove_var(name);
+        let written: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        assert_eq!(written["phase"], "pushing");
+        assert_eq!(written["attempt"], 2);
+        assert!(
+            written.get("gate").is_none(),
+            "a phase with no gate clears it"
+        );
+    }
+
     #[cfg(unix)]
     #[test]
     fn a_confined_request_result_waits_in_short_frames_and_prints_a_status_line_per_frame() {
         use std::time::{Duration, Instant};
 
         // Case 1: running without status, then running with status, then done on the 3rd frame.
-        let clock = std::cell::Cell::new(Instant::now());
+        let t0 = Instant::now();
+        let clock = std::cell::Cell::new(t0);
+        // The wall clock the client reads, derived from the injected one so the fallback elapsed time is exact.
+        let base_ms: i64 = 1_800_000_000_000;
+        let wall = || base_ms + clock.get().saturating_duration_since(t0).as_millis() as i64;
+        // The ticket started 5 s before the client's call: its elapsed time counts from here, not from the call.
+        let started_at =
+            fgos_host_runtime::civil_time::format_unix_millis_rfc3339(base_ms - 5_000, 0)
+                .expect("startedAt formats");
         let mut sent = Vec::new();
         let mut stderr_lines = Vec::new();
         let mut replies = Vec::new();
@@ -6054,7 +6182,7 @@ mod tests {
                 match frame {
                     1 => {
                         clock.set(clock.get() + Duration::from_secs(10));
-                        Ok(json!({"id": "t1", "state": "running"}))
+                        Ok(json!({"id": "t1", "state": "running", "startedAt": started_at}))
                     }
                     2 => {
                         clock.set(clock.get() + Duration::from_secs(10));
@@ -6071,6 +6199,7 @@ mod tests {
                 }
             },
             || clock.get(),
+            wall,
             |line| stderr_lines.push(line.to_owned()),
             |reply| replies.push(reply.clone()),
         );
@@ -6085,9 +6214,18 @@ mod tests {
         assert_eq!(
             stderr_lines,
             vec![
-                "fgos: ticket t1 running 10s".to_owned(),
+                "fgos: ticket t1 running 15s".to_owned(),
                 "fgos: ticket t1 running 20s: land gate \"cargo test\" (attempt 1)".to_owned(),
             ]
+        );
+        // A status the server sends is printed after `fgos: ` unchanged, as the Node client does.
+        assert_eq!(
+            running_status_line("t1", &json!({"status": "fgos: odd"}), base_ms),
+            "fgos: fgos: odd"
+        );
+        assert_eq!(
+            running_status_line("t1", &json!({"state": "running"}), base_ms),
+            "fgos: ticket t1 running unknown"
         );
         assert_eq!(replies, vec![json!({"id": "t1", "state": "done"})]);
 
@@ -6109,6 +6247,7 @@ mod tests {
                 Ok(json!({"id": "t2", "state": "running"}))
             },
             || clock.get(),
+            || 0,
             |line| stderr_lines.push(line.to_owned()),
             |reply| replies.push(reply.clone()),
         );
@@ -6133,6 +6272,7 @@ mod tests {
                     Ok(json!({"state": "running"}))
                 },
                 || clock.get(),
+                || 0,
                 |line| stderr_lines.push(line.to_owned()),
                 |reply| replies.push(reply.clone()),
             );
@@ -6372,6 +6512,10 @@ mod tests {
             &command,
             &refused_land,
             std::time::Duration::from_millis(1500),
+            &[TailStep {
+                name: "sync".to_owned(),
+                ms: 40,
+            }],
         );
         let landed = Ok(json!({
             "slotHeldMs": 700, "retries": 1, "slotWaitMs": 250, "tailMs": 90,
@@ -6383,6 +6527,16 @@ mod tests {
             &command,
             &landed,
             std::time::Duration::from_millis(4000),
+            &[
+                TailStep {
+                    name: "candidate".to_owned(),
+                    ms: 300,
+                },
+                TailStep {
+                    name: "slot-wait".to_owned(),
+                    ms: 5,
+                },
+            ],
         );
         let records = fgos_observe::record::store::RecordStoreSource
             .records(&root, &fgos_observe::Window::default())
@@ -6423,7 +6577,11 @@ mod tests {
             gates,
             [
                 ("cargo test".to_owned(), 1200),
-                ("npm test".to_owned(), 3400)
+                ("npm test".to_owned(), 3400),
+                // One record per step timed before the merge slot, the refused land's included.
+                ("outside:candidate".to_owned(), 300),
+                ("outside:slot-wait".to_owned(), 5),
+                ("outside:sync".to_owned(), 40),
             ]
         );
         record_land_attempt(
@@ -6435,6 +6593,7 @@ mod tests {
                 "held-low-disk: 5 GiB free, floor 20 GiB [capacity-held]",
             )),
             std::time::Duration::from_millis(3),
+            &[],
         );
         let after = fgos_observe::record::store::RecordStoreSource
             .records(&root, &fgos_observe::Window::default())
