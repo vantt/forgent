@@ -10,6 +10,8 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
+mod config_memo;
+
 pub(crate) const PATH_LIMIT: usize = 64 * 1024 * 1024;
 const DIFF_LIMIT: usize = 50 * 1024 * 1024;
 /// How often a contained call rechecks its output limit while it waits.
@@ -519,7 +521,12 @@ impl GitDriver {
             Some(formats) => formats,
             None => {
                 let formats = self.repository_formats(repo)?;
-                self.config_entry(repo, |entry| entry.formats = Some(formats))?;
+                if let Some(proven) = self.config_entry(repo, |entry| {
+                    entry.formats = Some(formats);
+                    entry.clone()
+                })? {
+                    self.memo_store_repo_config(&repo.git_dir, &proven);
+                }
                 formats
             }
         };
@@ -829,6 +836,9 @@ impl GitDriver {
             .map_err(|_| failure("config-cache-poisoned"))?;
         let globals = if let Some(paths) = sources.get(&environment) {
             paths.clone()
+        } else if let Some(paths) = self.memo_config_sources() {
+            sources.insert(environment, paths.clone());
+            paths
         } else {
             let mut paths = Vec::new();
             // Ask the selected Git, including absent config inputs. Origin
@@ -860,6 +870,7 @@ impl GitDriver {
                     paths.push(path);
                 }
             }
+            self.memo_store_config_sources(&paths);
             sources.insert(environment, paths.clone());
             paths
         };
@@ -981,7 +992,16 @@ impl GitDriver {
         let mut cache = REPOSITORY_CONFIG
             .lock()
             .map_err(|_| failure("config-cache-poisoned"))?;
-        let fresh = self.validated_config(repo, cache.get(&repo.git_dir), Policy::Inspect, None)?;
+        // Another process may already have proven this config: its answer
+        // stands exactly while the stamp it carries still matches.
+        let prior = match cache.get(&repo.git_dir) {
+            Some(known) => Some(known.clone()),
+            None => self.memo_repo_config(&repo.git_dir),
+        };
+        let fresh = self.validated_config(repo, prior.as_ref(), Policy::Inspect, None)?;
+        if prior.as_ref().is_none_or(|p| p.stamp != fresh.stamp) {
+            self.memo_store_repo_config(&repo.git_dir, &fresh);
+        }
         let records = fresh.records.clone();
         cache.insert(repo.git_dir.clone(), fresh);
         Ok(records)
@@ -1091,7 +1111,8 @@ impl GitDriver {
             .lock()
             .map_err(|_| failure("config-cache-poisoned"))?
             .get(&current.git_dir)
-            .cloned();
+            .cloned()
+            .or_else(|| self.memo_repo_config(&current.git_dir));
         let config = self.validated_config(&current, seed.as_ref(), Policy::Inspect, None)?;
         current.checkout_config = Some(Mutex::new(Some(config)));
         self.read_repository_facts(&mut current)?;
@@ -1675,6 +1696,9 @@ impl GitDriver {
     fn floor_key(&self) -> Option<serde_json::Value> {
         let home = std::env::var_os("HOME").map(PathBuf::from);
         let xdg = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from);
+        if let Some(key) = self.memo_floor_key() {
+            return Some(key);
+        }
         let mut configs = self
             .config_paths(None, &self.state_root, Policy::Inspect, None)
             .ok()?;
@@ -1710,7 +1734,7 @@ impl GitDriver {
         }
         let binary = ConfigStamp::read(vec![self.git.clone()?]).ok()?;
         let configs = ConfigStamp::read(configs).ok()?;
-        Some(serde_json::json!({
+        let key = serde_json::json!({
             "v": 2,
             "path": std::env::var_os("PATH").map(|p| p.to_string_lossy().into_owned()),
             "git": self.git.as_ref()?,
@@ -1719,7 +1743,9 @@ impl GitDriver {
             "home": home,
             "xdgConfigHome": xdg,
             "configs": configs.paths.iter().zip(&configs.files).collect::<Vec<_>>(),
-        }))
+        });
+        self.memo_store_floor_key(&key);
+        Some(key)
     }
     fn probe_floor(&self) -> Result<(GitFloorVerdict, bool)> {
         let out = self.invoke(
@@ -3295,6 +3321,54 @@ mod tests {
             )
             .unwrap();
         assert!(ok.success);
+    }
+    #[test]
+    fn config_facts_proven_by_one_process_serve_the_next_until_a_file_moves() {
+        let state = temp();
+        let repo = temp();
+        git(&repo.0, &["init", "-q", "--initial-branch=trunk"]);
+        let first = GitDriver::new(&state.0).unwrap();
+        let handle = match first.resolve_repo(&repo.0, &repo.0).unwrap() {
+            ResolveRepo::Repository(handle) => handle,
+            _ => panic!("repository expected"),
+        };
+        // The process-wide caches may already be warm from other tests, so the memo is
+        // filled through its own doors rather than by a probe this test may not run.
+        let sources = first
+            .config_paths(None, &repo.0, Policy::Inspect, None)
+            .unwrap();
+        first.memo_store_config_sources(&sources);
+        first.floor_key().expect("floor key");
+        // A later process starts with no in-process cache: its driver reads the memo.
+        let second = GitDriver::new(&state.0).unwrap();
+        assert_eq!(second.memo_config_sources(), Some(sources));
+        let remembered = second
+            .memo_repo_config(&handle.git_dir)
+            .expect("memo entry");
+        assert!(remembered.formats.is_some(), "formats ride with the stamp");
+        assert!(second.memo_floor_key().is_some());
+        let proven = second
+            .validated_config(&handle, Some(&remembered), Policy::Inspect, None)
+            .unwrap();
+        assert!(
+            proven.stamp == remembered.stamp,
+            "stamp matches: no re-read"
+        );
+        // A moved config file voids what was remembered.
+        git(&repo.0, &["config", "memo.probe", "moved"]);
+        let moved = second
+            .validated_config(&handle, Some(&remembered), Policy::Inspect, None)
+            .unwrap();
+        assert!(moved.stamp != remembered.stamp);
+        assert!(moved.records.iter().any(|(_, key, _)| key == "memo.probe"));
+        // A memo made under another environment is ignored whole.
+        let memo = state.0.join("git-config-memo.json");
+        let mut stored: serde_json::Value =
+            serde_json::from_slice(&fs::read(&memo).unwrap()).unwrap();
+        stored["header"]["binary"] = serde_json::json!(["elsewhere"]);
+        fs::write(&memo, stored.to_string()).unwrap();
+        assert!(second.memo_config_sources().is_none());
+        assert!(second.memo_repo_config(&handle.git_dir).is_none());
     }
     #[cfg(unix)]
     fn driver_with_real_git(state: &Path) -> GitDriver {
