@@ -15,11 +15,15 @@ const FGOS_DIR_PREFIX: &str = ".fgos";
 /// The directory of the model of the project at `root`. The value of `authority.modelDir` is project-relative; a
 /// value under `.fgos/` is joined through the invocation-root door's `.fgos` directory (so a linked worktree of the
 /// project finds the model of its main checkout), any other value is joined to the project tree. The value is read
-/// from `root`'s own project config, or from the main checkout's when `root` carries no `.fgos` at all (a linked
-/// worktree the worktree door stripped).
+/// from `root`'s own project config, or from the main checkout's when `root` carries no project config file (a
+/// linked worktree the worktree door stripped; its `.fgos` may still hold runtime directories a command created).
 pub fn model_dir(root: &Path) -> Result<PathBuf, String> {
     let main = main_checkout_of(root)?;
-    let config_root = if root.join(FGOS_DIR_PREFIX).exists() {
+    let fgos = root.join(FGOS_DIR_PREFIX);
+    let has_project_config = [fgos_config::files::YAML_NAME, fgos_config::files::JSON_NAME]
+        .iter()
+        .any(|name| fgos.join(name).is_file());
+    let config_root = if has_project_config {
         root
     } else {
         main.root.as_path()

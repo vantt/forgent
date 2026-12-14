@@ -250,9 +250,8 @@ fn seeded_repo(dir: &Path) {
     }
 }
 
-#[test]
-fn authority_render_in_linked_worktree_with_dir_main_renders_the_worktree_and_leaves_main_unchanged(
-) {
+/// A seeded project committed in a main checkout `<base>/main`, with a linked worktree `<base>/wt` on its own branch.
+fn seeded_main_and_linked_worktree() -> (PathBuf, PathBuf) {
     let base = std::env::temp_dir().join(format!(
         "fgos-authority-wt-test-{}-{}",
         std::process::id(),
@@ -301,6 +300,44 @@ fn authority_render_in_linked_worktree_with_dir_main_renders_the_worktree_and_le
         ],
         &main,
     );
+    (main, wt)
+}
+
+#[test]
+fn a_linked_worktree_without_its_own_project_config_reads_the_model_its_main_checkout_configures() {
+    // The worktree door strips `.fgos` from a linked worktree, and a later command recreates `.fgos/runtime/` there.
+    // No other test proves the model is then still read from the main checkout's configuration instead of the
+    // standard `.fgos/authority/model` (row p-yncm5wec4t: `rule-owner-unknown`, `model file missing`).
+    let (_main, wt) = seeded_main_and_linked_worktree();
+    fs::remove_file(wt.join(".fgos/config.yaml")).unwrap();
+    fs::create_dir_all(wt.join(".fgos/runtime")).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_fgos"))
+        .args(["authority", "render", "--check", "--json", "--dir"])
+        .arg(&wt)
+        .env_remove("FGOS_CONFINED")
+        .env_remove("FGOS_HEAD_REQUEST_SOCKET")
+        .current_dir(&wt)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "authority render --check in a stripped worktree: {}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let _ = fs::remove_dir_all(wt.parent().unwrap());
+    let envelope: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(
+        envelope["data"]["drift"],
+        serde_json::json!([]),
+        "{envelope}"
+    );
+}
+
+#[test]
+fn authority_render_in_linked_worktree_with_dir_main_renders_the_worktree_and_leaves_main_unchanged(
+) {
+    let (main, wt) = seeded_main_and_linked_worktree();
 
     // Initial render in main so main is completely in sync with the model
     let output = Command::new(env!("CARGO_BIN_EXE_fgos"))
@@ -381,7 +418,7 @@ fn authority_render_in_linked_worktree_with_dir_main_renders_the_worktree_and_le
         "main file was modified"
     );
 
-    let _ = fs::remove_dir_all(&base);
+    let _ = fs::remove_dir_all(main.parent().unwrap());
 }
 
 #[test]

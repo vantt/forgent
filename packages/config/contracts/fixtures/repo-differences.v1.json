@@ -557,6 +557,16 @@
   ],
   [
    "runner",
+   "confinement",
+   "regenerateChain"
+  ],
+  [
+   "runner",
+   "confinement",
+   "planFootprintWrites"
+  ],
+  [
+   "runner",
    "supervisorScope"
   ],
   [

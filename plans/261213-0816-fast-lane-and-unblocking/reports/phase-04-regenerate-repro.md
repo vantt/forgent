@@ -77,3 +77,18 @@ Note why this cannot be fixed in `packages/agent-context-engine/rust`:
 - **Per-segment `--allowedTools` entries (`packages/execution/engine/src/confinement/policy/regenerate.rs`, `tests/confinement_policy.rs`):** `allow_regenerate_chain_in_args` splits `land.regenerate.run` on `&&` (outside quotes) and emits one `Bash(<segment>)` allow entry per segment, so Claude Code accepts each segment of a compound `a && b && ...` chain.
 - **Write-seat-only gating (`apps/fgos/src/wiring/unit_run_host/execution.rs`, `host.rs`, `packages/execution/engine/src/confinement/policy/regenerate.rs`):** `apply_regenerate_chain_to_resolved_command` now takes `write_seat: bool` and leaves read-only seats (`HostExecution::new` default; `for_write_seat(!seat.read_only)` in `host.rs`) unchanged.
 - **Pending widen request (`needsWrites`):** `apps/fgos/src/wiring/authority_model_dir.rs` (check `.fgos/config.yaml` / `.fgos/config.json` before choosing `root` over `main.root`, fixing both `rule-owner-unknown` for `npm run build:skills` / `.githooks/pre-commit` and `model file missing` for `fgos authority render` in linked worktrees) and `apps/fgos/src/wiring/authority.rs` (owning test for a linked worktree holding `.fgos/runtime` without `.fgos/config.yaml`).
+
+## After (widened: B1, B2)
+
+- **B2, `rule-owner-unknown` and `model file missing` in a linked worktree:** `apps/fgos/src/wiring/authority_model_dir.rs`
+  now reads `authority.modelDir` from `root` only when `root/.fgos/config.yaml` or `config.json` is a file; a stripped
+  worktree whose `.fgos/` holds only runtime directories reads the main checkout's config. Owning proof:
+  `apps/fgos/tests/authority.rs`
+  `a_linked_worktree_without_its_own_project_config_reads_the_model_its_main_checkout_configures` (fails before the
+  fix with `model file missing: <main>/.fgos/authority/model/layers.yaml`, passes after). The context-engine owner
+  registry (`context_engine/owners.rs`) reads the same door, so `npm run build:skills` and the pre-commit
+  `contextEngineRefusal` get the tracked model once the host carrying this fix is activated.
+- **B1:** `packages/config/contracts/fixtures/repo-differences.v1.json` records the two new standard-only keys
+  `runner.confinement.regenerateChain` and `runner.confinement.planFootprintWrites`; `cargo test -p fgos-config` green.
+- Not reproduced live here: `npm run build:skills` in a fresh linked worktree through the activated host (needs a
+  release carrying this change; criterion 13 live follow-up).
