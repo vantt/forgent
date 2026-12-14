@@ -216,9 +216,12 @@ Distribution rules and recorded decisions are retained below; the area specifica
   never runs this command simply does not get the local hook — this is a
   one-time manual step for contributors, not a requirement for installing
   or running `fgos` itself.
-- In fgOS source checkouts, the hook refuses newly staged root files outside
-  its own allowlist, including linked worktrees and `fgw/*` branches. Existing
-  root modifications/deletions remain permitted. Allowlist changes must land
+- In fgOS source checkouts, the hook refuses newly staged root files that the
+  Convention `root-file` rules (`packages/convention/contracts/convention.rules.v1.json`)
+  do not admit, asking the activated host in one `convention classify` call,
+  including linked worktrees and `fgw/*` branches; with no host, or a host that
+  predates the root rules, a new root file is refused. Existing root
+  modifications/deletions remain permitted. Root rule changes must land
   separately on main before root additions use them; the index cannot authorize
   itself. Merge commits skip this root guard; the `.fgos` deletion and worker
   guards accept only a staged entry equal to the merge parent's where that

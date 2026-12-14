@@ -9,7 +9,7 @@ Canonical: Yes
 Owner: Convention component
 Source: packages/convention/rust
 Contracts: packages/convention/contracts/
-Last reviewed: 2026-10-10
+Last reviewed: 2026-12-14
 Related:
 - docs/platform/component-boundary.md
 - docs/platform/host-invocation-routing/contracts/operation-catalog.md
@@ -110,6 +110,8 @@ The packaged rows implement the constitution’s minimum placements. Its one-or-
 
 `forbidden: true` emits `forbidden-placement` with the rule’s `posture`. Retired specs, architect and decision roots block every new path regardless of extension; the more specific generated `docs/decisions/index.md` row stays admitted as the generated decision-index exception. A forbidden catch-all rejects unplaced platform files; specific constitution rows admit valid paths. `system/` and `areas/` containers remain forbidden. No body or metadata inspection occurs here.
 
+The repository root has its own placement rows. Kind `root-file` holds one `singleton` row per file admitted at the root (`.gitattributes`, `.gitignore`, `AGENTS.md`, `CHANGELOG.md`, `CLAUDE.md`, `Cargo.lock`, `Cargo.toml`, `LICENSE`, `README.md`, `clippy.toml`, `install.sh`, `package-lock.json`, `package.json`, `rust-toolchain.toml`, `rustfmt.toml`), and kind `unplaced-root` is a forbidden `block` catch-all with glob `<file>`, a single segment, so it never reaches a nested path and every literal root row outranks it. Root rows carry an empty `scope`: `check --all` walks the filesystem, where a linked worktree's `.git` file and ignored local files sit at the root, so the root is judged only for explicit paths, the newly staged root files of a commit (section 4.3). This list is the only one; the pre-commit hook keeps none.
+
 ### 3.3 Project overlay reservation — Q13 open
 
 A future project overlay may add rules or replace packaged rules by matching `id`; an overlay rule will use the same versioned rule schema, and project entries will win over packaged entries with the same `id`. Global/project precedence must follow Packaging-Distribution, and introducing an overlay file or config key must register setup merge and doctor checks.
@@ -161,6 +163,7 @@ Enforcement scope for the initial `report`, `plan`, and `journal` rules is delib
 
 - in pre-commit, Convention check runs inside the documentation gate of [doc-checks](../documentation/subcomponents/doc-checks/spec.md#65-the-commit-gate): it receives every added, copied, modified or renamed path under `docs/` and every such Markdown file directly under `plans/reports/` and `plans/journals/`, in one host call;
 - nested evidence, per-plan `reports/` directories, fixed names such as `acceptance.md`, and non-Markdown files remain outside the plan/report naming scope; retired-root path refusal has no extension exemption;
+- the root-file guard of the same hook asks `classify`, not `check`, about the newly staged root paths (added, copied, renamed) in one host call, and admits only kind `root-file`. `check` answers no violation both for an admitted file and for a host whose embedded rules predate the root rows; `classify` tells them apart (`unknown-kind`). Any other answer, a host error or no host refuses the commit; a merge skips this guard, and a commit that adds a root file may not also change the root rows;
 - report, plan and journal naming retain `posture: warn`; documentation placement refusals carry `posture: block` and refuse the commit of the staged documentation paths;
 - old files remain visible as counts/examples, while the per-rule cutoff distinguishes newly introduced violations.
 
@@ -301,7 +304,7 @@ Review deterministic id formatting only after evidence of drift between owners o
 | Q9 timezone | Process-local civil time; explicit `--at` keeps its own offset; unsupported local-offset platforms use UTC. | Current external naming tools use local civil time; shared host-runtime helper prevents another algorithm copy. |
 | Q10 package layout | `packages/convention/{contracts,rust/{src,tests}}`, Node client in `src/convention/`. | Existing `packages/observe/` layout. |
 | Q11 old host | Thin client maps the exact `unknown verb \"convention\"` validation diagnostic to `host-version-mismatch`; broad stderr matching is forbidden. | Current host rejects unknown selectors; current `invokeHost` mismatch handling is too broad and subcommand-specific. |
-| Q12 missing host | Hook/doctor warn or pass-skip; never block. | Hook availability must not make repository commits impossible. |
+| Q12 missing host | Hook/doctor warn or pass-skip; never block. Amended 2026-11-22 (documentation gate: a host error in an activated workspace refuses) and 2026-12-14 (root-file guard: a new root file with no host to judge it is refused, section 13). | Hook availability must not make repository commits impossible. |
 | Q13 project overlay location | **Open and reserved only.** Plan B does not build overlay discovery/loading. | Owner instruction 2026-10-10; setup/doctor registration cannot be designed until location/config form is chosen. |
 
 ## 13. Decision history
@@ -342,6 +345,10 @@ The merge-by-rule-id semantic is reserved, but overlay location, setup merge, do
 ### 2026-11-22 — The pre-commit call moves into the documentation gate
 
 Following the owner's commit-gate answer of 2026-11-06 ([doc-checks 6.5](../documentation/subcomponents/doc-checks/spec.md#65-the-commit-gate)), the hook no longer calls Convention on its own: doc-health runs Convention check once over the staged documentation paths, now including modified ones, together with the body rules. Block posture still refuses and warn posture still warns; a host error in an activated workspace now refuses instead of pass-skipping.
+
+### 2026-12-14 — The repository-root list moves into the rules
+
+The list of files admitted at the repository root left `.githooks/pre-commit` (`ROOT_FILE_ALLOWLIST`) and became the `root-file` and `unplaced-root` placement rows (section 3.2); the hook's name check and its parse of its own JavaScript source went with it (L10). The root guard asks `classify` for the newly staged root paths and admits only `root-file`, because the rules are embedded in the activated host: after this lands and before a release carrying the rows is activated, `check` would answer no violation and open the guard, while `classify` answers `unknown-kind` and the guard stays shut. The guard fails closed with no host, unlike the documentation gate's skip, so it is never weaker than the hook's own list was; only commits that add a root file call the host. Root rows have an empty `scope`, so `check --all` never scans a root. The separate-landing rule stays, now comparing the root rows of the staged rules file with HEAD's. Widening the hook to send every staged path to Convention was considered and left as an idea. Plan: `plans/261021-1656-convention-second-wave/`.
 
 ## 14. Caller migration
 
