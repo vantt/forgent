@@ -224,14 +224,7 @@ fn slice(src: &[char], from: usize, to: usize) -> String {
 }
 
 fn starts_with_at(src: &[char], i: usize, pat: &str) -> bool {
-    let mut k = i;
-    for p in pat.chars() {
-        if src.get(k) != Some(&p) {
-            return false;
-        }
-        k += 1;
-    }
-    true
+    (i..).zip(pat.chars()).all(|(k, p)| src.get(k) == Some(&p))
 }
 
 fn is_name_start(c: char) -> bool {

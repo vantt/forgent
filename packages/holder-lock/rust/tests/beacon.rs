@@ -54,18 +54,22 @@ fn every_beacon_vector_of_the_contract_parses_or_is_refused_as_written() {
     }
 }
 
+/// One judge row: name, what the file holds, the committing writer, and the expected decision, reason, age and
+/// remaining window.
+type Case = (
+    &'static str,
+    BeaconRead,
+    Value,
+    Decision,
+    &'static str,
+    Option<i64>,
+    Option<i64>,
+);
+
 #[test]
 fn a_commit_is_refused_only_inside_another_writers_window() {
     let me = json!("s1");
-    let cases: Vec<(
-        &str,
-        BeaconRead,
-        Value,
-        Decision,
-        &str,
-        Option<i64>,
-        Option<i64>,
-    )> = vec![
+    let cases: Vec<Case> = vec![
         (
             "no beacon",
             BeaconRead::None,
