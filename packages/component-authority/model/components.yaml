@@ -726,7 +726,6 @@
   stack: T8-delivery
   orchestration-ring: orchestrator
   paths:
-    - src/portfolio/
     - packages/supervision/
     - core/watcher/
     - core/skills/fgos-supervisor/

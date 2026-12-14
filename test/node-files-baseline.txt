@@ -146,7 +146,6 @@ src/native/stop-processes-inside.mjs
 src/observe/approve-fault-log.mjs
 src/observe/friction-client.mjs
 src/observe/invocation-fault-log.mjs
-src/portfolio/plan-sections.mjs
 src/report/authoritative-match.mjs
 src/report/capability-plan-lint.mjs
 src/report/context-render.mjs

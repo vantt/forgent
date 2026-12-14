@@ -32,6 +32,12 @@ Pass when every command below succeeds. `run-one <test files>` = `node -e "impor
 - `node scripts/plan-contract-check.mjs --plan plans/261124-1026-harden-next-round` prints ok
 - `cargo test -p fgos-supervision --test portfolio_verdict` passes
 
+## Deviation (2026-12-14)
+
+The `src/portfolio/` model path is dropped here, not in 1a: `fgos authority check --all` refuses a tracked file no
+component owns, so the path goes in the commit that deletes the file. Footprint gains `components.yaml` and the
+regenerated mutation census. Close report: `reports/phase-02-close.md`.
+
 ## Rollback
 
 Revert the phase commits on the branch. No state outside the tree changes format.
