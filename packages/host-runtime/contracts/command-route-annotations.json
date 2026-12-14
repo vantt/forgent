@@ -85,6 +85,11 @@
     "operation_id": "land.run",
     "owner_path": "apps/fgos"
   },
+  "request": {
+    "operation_id": "run-supervisor.request-result",
+    "owner_path": "packages/run-supervisor/rust",
+    "subcommands": true
+  },
   "lock-status": {
     "operation_id": "holder-lock.status",
     "owner_path": "packages/holder-lock/rust"

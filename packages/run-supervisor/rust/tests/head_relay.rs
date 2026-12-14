@@ -1,0 +1,342 @@
+//! The argument rules of a head's relay verbs, walked over `contracts/head-request-refusals.v1.json`: every vector
+//! is run through `head_relay::relay` with ports that answer from the vector's fixture (tickets are real files under
+//! a scratch project), and every refusal code the file names has a vector that produces it.
+
+use std::cell::RefCell;
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+
+use fgos_run_supervisor::head_relay::{relay, Caller, CallerPlan, Ceilings, Refusal, RelayPorts};
+use fgos_run_supervisor::head_ticket;
+use serde_json::{json, Value};
+
+fn contract() -> Value {
+    let file =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../contracts/head-request-refusals.v1.json");
+    serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap()
+}
+
+struct Fake {
+    fixture: Value,
+    tickets: PathBuf,
+    role: String,
+    id: String,
+    host: RefCell<Vec<(Vec<String>, Option<String>)>>,
+}
+
+impl RelayPorts for Fake {
+    fn plan_of_caller(&self) -> Result<CallerPlan, Refusal> {
+        match &self.fixture["plan"] {
+            Value::Null => Err(Refusal::new("plan-not-found", "no plan")),
+            plan => Ok(CallerPlan {
+                dir: plan["dir"].as_str().unwrap().into(),
+                footprint: serde_json::from_value(plan["footprint"].clone()).unwrap(),
+            }),
+        }
+    }
+
+    fn discussion_of_caller(&self, _branch: &str) -> Result<String, Refusal> {
+        Ok(self.fixture["discussion"].as_str().unwrap().into())
+    }
+
+    fn secretary_ceilings(&self) -> Result<Ceilings, Refusal> {
+        let c = &self.fixture["ceilings"];
+        Ok(Ceilings {
+            max_minutes: c["maxMinutes"].as_u64().unwrap(),
+            tier: c["tier"].as_str().unwrap().into(),
+        })
+    }
+
+    fn linked_worktree(&self, dir: &str) -> bool {
+        self.fixture["linkedWorktrees"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|w| w == dir)
+    }
+
+    fn host_call(&self, argv: &[String], input: Option<&str>) -> Result<Value, Refusal> {
+        self.host
+            .borrow_mut()
+            .push((argv.to_vec(), input.map(str::to_string)));
+        match self.fixture["hostRefuses"].as_str() {
+            Some(code) => Err(Refusal::new(code, "refused by the host")),
+            None => Ok(json!({ "done": false })),
+        }
+    }
+
+    fn start_ticket(&self, verb: &str, argv: Vec<String>) -> Result<Value, Refusal> {
+        head_ticket::create(
+            &self.tickets,
+            &self.role,
+            &self.id,
+            verb,
+            &argv,
+            "/the/fgos",
+            "2026-12-14T10:00:00.000Z",
+        )?;
+        Ok(json!({ "ticket": self.id, "state": "running", "argv": argv }))
+    }
+
+    fn read_tickets(&self, id: Option<&str>, wait_s: f64) -> Result<Value, Refusal> {
+        let dir = head_ticket::ticket_dir(&self.tickets, &self.role)?;
+        head_ticket::read(
+            &dir,
+            id,
+            wait_s,
+            head_ticket::ROUTE_RESULT_WAIT_MAX_S,
+            &|_| Value::Null,
+            &|_| {},
+        )
+    }
+
+    fn stop_self(&self) -> bool {
+        true
+    }
+}
+
+fn merged(base: &Value, over: Option<&Value>) -> Value {
+    let mut fixture = base.clone();
+    for (key, value) in over.and_then(Value::as_object).into_iter().flatten() {
+        fixture[key] = value.clone();
+    }
+    fixture
+}
+
+#[test]
+fn every_vector_of_the_relay_refusals_is_refused_by_its_code_or_runs_the_argv_it_names() {
+    let contract = contract();
+    let scratch =
+        std::env::temp_dir().join(format!("fgos-head-relay-vectors-{}", std::process::id()));
+    let mut failures = Vec::new();
+    for (k, vector) in contract["vectors"].as_array().unwrap().iter().enumerate() {
+        let fixture = merged(&contract["fixture"], vector.get("fixture"));
+        let tickets = scratch.join(k.to_string());
+        let _ = std::fs::remove_dir_all(&tickets);
+        let role = fixture["role"].as_str().unwrap().to_string();
+        let id = vector["id"].as_str().unwrap_or("t1").to_string();
+        for used in fixture["tickets"].as_array().unwrap() {
+            head_ticket::create(
+                &tickets,
+                &role,
+                used.as_str().unwrap(),
+                "land",
+                &[],
+                "/the/fgos",
+                "now",
+            )
+            .unwrap();
+        }
+        let writes: Vec<String> = serde_json::from_value(fixture["writes"].clone()).unwrap();
+        let root = PathBuf::from(fixture["projectRoot"].as_str().unwrap());
+        let fake = Fake {
+            fixture: fixture.clone(),
+            tickets: tickets.clone(),
+            role: role.clone(),
+            id: id.clone(),
+            host: RefCell::new(Vec::new()),
+        };
+        let caller = Caller {
+            persona: vector["persona"].as_str().unwrap(),
+            role: &role,
+            writes: &writes,
+            project_root: &root,
+            id: &id,
+        };
+        let answer = relay(
+            vector["verb"].as_str().unwrap(),
+            &vector["args"],
+            &caller,
+            &fake,
+        );
+        let name = vector["name"].as_str().unwrap();
+        let host = fake.host.borrow();
+        match (vector["code"].as_str(), answer) {
+            (Some(code), Err(refused)) if refused.code == code => {}
+            (Some(code), other) => failures.push(format!("{name}: expected {code}, got {other:?}")),
+            (None, Ok(data)) => {
+                if let Some(argv) = vector.get("argv") {
+                    if &data["argv"] != argv {
+                        failures.push(format!(
+                            "{name}: ticket argv {} is not {argv}",
+                            data["argv"]
+                        ));
+                    }
+                    let ticket = head_ticket::read_file(
+                        &head_ticket::ticket_dir(&tickets, &role)
+                            .unwrap()
+                            .join(format!("{id}.json")),
+                    )
+                    .unwrap();
+                    if (&ticket["argv"], &ticket["state"]) != (argv, &json!("running")) {
+                        failures.push(format!("{name}: stored ticket {ticket}"));
+                    }
+                }
+                if let Some(argv) = vector.get("hostArgv") {
+                    let (seen, input) = host.first().cloned().unwrap_or_default();
+                    if json!(seen) != *argv || input.as_deref() != vector["hostInput"].as_str() {
+                        failures.push(format!("{name}: host ran {seen:?} with {input:?}"));
+                    }
+                }
+            }
+            (None, Err(refused)) => failures.push(format!("{name}: refused {refused:?}")),
+        }
+        if vector.get("code").is_some()
+            && vector.get("hostArgv").is_none()
+            && !host.is_empty()
+            && fixture.get("hostRefuses").is_none()
+        {
+            failures.push(format!("{name}: a refused request ran the host {host:?}"));
+        }
+    }
+    let _ = std::fs::remove_dir_all(&scratch);
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn every_refusal_code_the_vectors_name_is_produced_by_at_least_one_vector_and_none_is_left_unnamed()
+{
+    let contract = contract();
+    let codes: BTreeSet<&str> = contract["vectors"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|v| v["code"].as_str())
+        .collect();
+    for code in [
+        "bad-args",
+        "unknown-verb",
+        "path-outside-grant",
+        "land-branch-lead-only",
+        "land-branch-not-own",
+        "write-outside-footprint",
+        "plan-not-found",
+        "plan-not-own",
+        "role-mismatch",
+        "run-one-unit",
+        "run-ceiling-exceeded",
+        "writes-need-linked-worktree",
+        "worktree-create-failed",
+        "kind-not-allowed",
+        "ticket-unknown",
+        "ticket-used",
+        "bad-role",
+    ] {
+        assert!(codes.contains(code), "no vector produces {code}");
+    }
+}
+
+#[test]
+fn a_waiting_request_result_returns_when_its_ticket_settles() {
+    let root = std::env::temp_dir().join(format!("fgos-head-relay-wait-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let (file, ticket) = head_ticket::create(
+        &root,
+        "head:lead-x",
+        "w1",
+        "land",
+        &["land".into()],
+        "/the/fgos",
+        "2026-12-14T10:00:00.000Z",
+    )
+    .unwrap();
+    let settler = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(400));
+        let done = head_ticket::settle(
+            &ticket,
+            &json!({}),
+            Some(0),
+            "{\"landed\":true}",
+            "",
+            None,
+            None,
+            "2026-12-14T10:00:01.000Z",
+        );
+        head_ticket::write(&file, &done, false).unwrap();
+    });
+    let dir = head_ticket::ticket_dir(&root, "head:lead-x").unwrap();
+    let started = std::time::Instant::now();
+    let shown = head_ticket::read(
+        &dir,
+        Some("w1"),
+        5.0,
+        head_ticket::ROUTE_RESULT_WAIT_MAX_S,
+        &|_| Value::Null,
+        &|_| {},
+    )
+    .unwrap();
+    settler.join().unwrap();
+    assert_eq!(
+        (shown["state"].as_str(), shown["result"]["landed"].as_bool()),
+        (Some("done"), Some(true))
+    );
+    assert!(started.elapsed() < std::time::Duration::from_secs(4));
+    let listed = head_ticket::read(&dir, None, 0.0, 0.0, &|_| Value::Null, &|_| {}).unwrap();
+    assert_eq!(listed["tickets"][0]["status"], "ticket w1 done 1s");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_runner_admits_only_a_running_ticket_of_a_head_folder_whose_argv_the_head_may_ask_for() {
+    let root = std::env::temp_dir().join(format!("fgos-head-ticket-admit-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    let root = std::fs::canonicalize(&root).unwrap();
+    let allows = |role: &str, argv: &[String]| role == "head:lead-x" && argv[0] == "land";
+    let land = vec!["land".to_string(), "--json".to_string()];
+    let (file, _) = head_ticket::create(
+        &root,
+        "head:lead-x",
+        "t1",
+        "land",
+        &land,
+        "/the/fgos",
+        "now",
+    )
+    .unwrap();
+    assert!(head_ticket::admit(&file, &allows).is_ok());
+    let (other, _) = head_ticket::create(
+        &root,
+        "head:lead-x",
+        "t2",
+        "run",
+        &["run".to_string()],
+        "/the/fgos",
+        "now",
+    )
+    .unwrap();
+    assert_eq!(
+        head_ticket::admit(&other, &allows).unwrap_err().code,
+        "ticket-argv-not-granted"
+    );
+    // A copy outside the head-tickets directory, or one that names another project, is never run.
+    let stray = root.join("t1.json");
+    std::fs::copy(&file, &stray).unwrap();
+    assert_eq!(
+        head_ticket::admit(&stray, &allows).unwrap_err().code,
+        "ticket-outside-head-tickets"
+    );
+    let mut elsewhere = head_ticket::read_file(&file).unwrap();
+    elsewhere["cwd"] = json!("/");
+    head_ticket::write(&file, &elsewhere, false).unwrap();
+    assert_eq!(
+        head_ticket::admit(&file, &allows).unwrap_err().code,
+        "ticket-outside-head-tickets"
+    );
+    let settled = head_ticket::settle(
+        &head_ticket::read_file(&other).unwrap(),
+        &json!({}),
+        Some(0),
+        "",
+        "",
+        None,
+        None,
+        "now",
+    );
+    head_ticket::write(&other, &settled, false).unwrap();
+    assert_eq!(
+        head_ticket::admit(&other, &|_, _| true).unwrap_err().code,
+        "ticket-settled"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}

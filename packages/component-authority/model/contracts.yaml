@@ -828,6 +828,15 @@
     - packages/execution/contracts/transport/**
     - packages/execution/contracts/unit-run/**
   status: live
+- id: git/delete-guard-vectors.v1
+  canonical: git/delete-guard-vectors.v1
+  aliases: []
+  meaning: Machine-readable contract file delete-guard-vectors.v1.json owned under packages/git/contracts/. Provider git via package (component path prefix did not cover this file).
+  provider: git
+  consumers: []
+  path: packages/git/contracts/delete-guard-vectors.v1.json
+  evidence: []
+  status: live
 - id: git/git-floor.v1
   canonical: git/git-floor.v1
   aliases: []
@@ -1362,6 +1371,17 @@
   provider: run-supervisor
   consumers: []
   path: packages/run-supervisor/contracts/head-request.v1.json
+  evidence:
+    - packages/run-supervisor/contracts/controller/**
+    - packages/run-supervisor/contracts/vectors/**
+  status: live
+- id: run-supervisor/head-request-refusals.v1
+  canonical: run-supervisor/head-request-refusals.v1
+  aliases: []
+  meaning: Machine-readable contract file head-request-refusals.v1.json owned under packages/run-supervisor/contracts/. Provider run-supervisor via package.
+  provider: run-supervisor
+  consumers: []
+  path: packages/run-supervisor/contracts/head-request-refusals.v1.json
   evidence:
     - packages/run-supervisor/contracts/controller/**
     - packages/run-supervisor/contracts/vectors/**

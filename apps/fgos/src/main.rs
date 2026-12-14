@@ -179,6 +179,7 @@ static COMPOSITION_PROVIDERS: &[ProviderDescriptor] = &[
     wiring::git_incidents::RECOVER_DESCRIPTOR,
     wiring::git_incidents::COMPACT_DESCRIPTOR,
     wiring::lock_status::DESCRIPTOR,
+    wiring::head_relay::DESCRIPTOR,
     wiring::resource_check::DESCRIPTOR,
     wiring::lock_fence::DESCRIPTOR,
     wiring::main_checkout_reset::DESCRIPTOR,
@@ -279,6 +280,22 @@ fn main() {
                 .map(|a| a.to_string_lossy().into_owned())
                 .collect();
             std::process::exit(wiring::head_questions::main(&rest));
+        }
+        // `head-relay --protocol 1 --run-dir <dir>`: a confined head's relay verbs (`land`, `run`, ...), and
+        // `head-ticket --ticket <file>`: the detached runner of their tickets (see `wiring::head_relay`).
+        if args
+            .get(2)
+            .is_some_and(|a| a == "head-relay" || a == "head-ticket")
+        {
+            let rest: Vec<String> = args[3..]
+                .iter()
+                .map(|a| a.to_string_lossy().into_owned())
+                .collect();
+            std::process::exit(if args[2] == "head-relay" {
+                wiring::head_relay::main(&rest)
+            } else {
+                wiring::head_relay::ticket_main(&rest)
+            });
         }
         // `source-payload <root>`: the one source-payload rule, for the release builder (see
         // `fgos_distribution::source_payload`).
@@ -537,6 +554,7 @@ fn main() {
         ));
     }
     service.register_provider(Arc::new(wiring::lock_status::LockStatusProvider::new()));
+    service.register_provider(Arc::new(wiring::head_relay::RequestResultProvider::new()));
     service.register_provider(Arc::new(
         wiring::resource_check::ResourceCheckProvider::new(),
     ));

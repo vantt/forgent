@@ -97,6 +97,20 @@
       "stdout": "one JSON line: {\"result\":\"done\",\"data\":{...}} or {\"result\":\"error\",\"code\",\"message\"}",
       "exitCodes": { "0": "done", "65": "envelope-invalid", "66": "payload-missing", "70": "error" },
       "caller": "only the run supervisor of the attempt, for a request that passed the checks of head-request.v1.json"
+    },
+    "head-relay": {
+      "argv": "fgos internal head-relay --protocol 1 --run-dir <attemptDir>",
+      "stdin": "the request object of head-request.v1.json ({id, verb, args}) of a relay verb (land, supervisor widen, run, request result, worktree create, metrics record, supervisor done)",
+      "execution": "read the verified envelope (refused unless it carries session.requestSocketPath), check the verb arguments against the caller the envelope names (packages/run-supervisor/rust/src/head_relay.rs; the refusals are the vectors of head-request-refusals.v1.json), then run the host verb or write its ticket and start `head-ticket`",
+      "stdout": "one JSON line: {\"result\":\"done\",\"data\":{...}} or {\"result\":\"error\",\"code\",\"message\"}",
+      "exitCodes": { "0": "done", "2": "usage", "70": "error" },
+      "caller": "only the run supervisor of the attempt, for a request that passed the checks of head-request.v1.json"
+    },
+    "head-ticket": {
+      "argv": "fgos internal head-ticket --ticket <file> | --stop-self --wait-pid <pid> --persona <p> --name <n> --project-root <dir>",
+      "execution": "--ticket: admit only a running ticket named <id>.json in a head folder of <cwd>/.fgos/runtime/head-tickets whose argv the head's persona may ask for as a policy verb, run this host with that argv in the ticket's cwd (FGOS_HEAD_TICKET and FGOS_HEAD_TICKET_PROGRESS set, the dispatch depth marker removed, at most 2 h), settle the ticket and wake the head through mailbox send; --stop-self: wait up to 15 s for the route process to end, then `session stop` the caller's own head",
+      "exitCodes": { "0": "done", "2": "usage", "70": "error" },
+      "caller": "the head-relay route (and the Node payload's session start ticket), detached"
     }
   }
 }

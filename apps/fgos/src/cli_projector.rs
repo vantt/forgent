@@ -161,6 +161,10 @@ pub fn project_cli_invocation(
                 args,
             )?),
         ),
+        crate::wiring::head_relay::OPERATION_ID => (
+            ContractRef::from_static("run-supervisor.request-result.request", "1.0.0"),
+            Box::new(crate::wiring::head_relay::project_request_result(args)?),
+        ),
         crate::wiring::lock_status::OPERATION_ID => (
             ContractRef::from_static("holder-lock.status.request", "1.0.0"),
             Box::new(crate::wiring::lock_status::project_lock_status_request(

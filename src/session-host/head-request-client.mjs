@@ -19,19 +19,7 @@ export const HEAD_ROTATE_VERB = 'session rotate';
 export const HEAD_ANSWERED_VERB = 'session answered';
 export const HEAD_RESTORE_VERB = 'session restore role';
 export const HEAD_WRITE_VERB = 'session write';
-export const HEAD_QUESTIONS_ASK_VERB = 'questions ask';
-export const HEAD_QUESTIONS_ACK_VERB = 'questions ack';
-export const HEAD_QUESTIONS_CANCEL_VERB = 'questions cancel';
-export const HEAD_QUESTIONS_ANSWER_VERB = 'questions answer';
-/** The long verbs answer at once with a ticket (`{ticket, state: 'running'}`); `request result` reads it. */
-export const HEAD_LAND_VERB = 'land';
-export const HEAD_RUN_VERB = 'run';
-export const HEAD_REQUEST_RESULT_VERB = 'request result';
-export const HEAD_WORKTREE_CREATE_VERB = 'worktree create';
 export const HEAD_STOP_VERB = 'session stop';
-export const HEAD_SUPERVISOR_DONE_VERB = 'supervisor done';
-/** Coordination evidence: the one policy verb that keeps the `fgos.coordination.*` kind rule in Node. */
-export const HEAD_METRICS_RECORD_VERB = 'metrics record';
 /**
  * The argv window: every verb that only forwards an `fgos` argv (reads of the event store, Identity or the lock root,
  * `session read|type`, `watcher tune`, `supervisor raise|handled|wake`, `friction record`, `config patch`, ...) is one `fgos`

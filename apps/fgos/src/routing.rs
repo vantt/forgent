@@ -103,6 +103,7 @@ pub static NATIVE_SUBCOMMANDS: &[(&str, &[&str])] = &[
     ("migrate", wiring::migrate::AVAILABLE_SUBCOMMANDS),
     ("doc", wiring::doc_locate::SUBCOMMANDS),
     ("backlog", wiring::portfolio::BACKLOG_SUBCOMMANDS),
+    ("request", wiring::head_relay::REQUEST_SUBCOMMANDS),
 ];
 
 /// The sub-command a verb runs when the call names none, by selector.

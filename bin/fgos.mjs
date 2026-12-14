@@ -3258,30 +3258,6 @@ async function runVerb(verb, flags, positional, dir, rawArgv = process.argv.slic
       return result;
     }
 
-    // The reader of the tickets a head's long verbs (`land`, `run`) left. A confined head asks through its socket (the
-    // host sends it there before this payload runs); anyone else reads the tickets of the role named by FGOS_HEAD_ROLE.
-    case 'request': {
-      requireSubVerb('request', positional);
-      const role = process.env.FGOS_HEAD_ROLE;
-      if (!role) throw new StoreError('precondition', 'no-head-role: request result reads the tickets of a head role; FGOS_HEAD_ROLE names none here');
-      const wait = flags.wait === undefined ? undefined : Number(flags.wait);
-      if (wait !== undefined && !(Number.isFinite(wait) && wait >= 0)) throw new StoreError('validation', 'request result --wait takes a number of seconds');
-      const { requestResult } = await import('../src/session-host/head-request.mjs');
-      const { resolveGitRoots } = await import('../src/git/inspect.mjs');
-      try {
-        return await requestResult({
-          projectRoot: resolveGitRoots(process.cwd()).worktreeRoot,
-          role,
-          id: positional[1],
-          wait,
-        }, {
-          onStatus: (line) => process.stderr.write(`fgos: ${line}\n`),
-        });
-      } catch (err) {
-        throw new StoreError(HEAD_ARGUMENT_CODES.has(err?.code) ? 'validation' : 'precondition', `${err?.code ?? 'internal'}: ${String(err?.message ?? err).slice(0, 500)}`);
-      }
-    }
-
     case 'unclaim': {
       const id = requireField(positional[0] ?? flags.id, 'unclaim requires an id: fgos unclaim <id>');
       const repoRoot = mainCheckoutRootOf(flags);

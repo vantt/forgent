@@ -586,52 +586,9 @@ fn a_heads_plain_answer_session_list_and_questions_show_reach_the_request_socket
     assert_eq!(tree(), before, "a head's plain verbs wrote under .fgos");
 }
 
-#[test]
-fn the_payload_entry_runs_a_head_ask_through_the_real_host_route_and_records_the_envelope_role_as_the_asker(
-) {
-    let scene = Scene::new("payload");
-    let shaper = scene.head("head:shaper-bob", "shaper");
-    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let body = json!({
-        "v": 1,
-        "verb": "questions ask",
-        "args": { "input": serde_json::from_str::<Value>(QUESTION).unwrap(), "ref": "plan:p" },
-    })
-    .to_string();
-    let mut child = Command::new("node")
-        .arg(repo.join("src/session-host/head-request.mjs"))
-        .args(["--run-dir", shaper.to_str().unwrap()])
-        .current_dir(scene.project())
-        .env_clear()
-        .env("HOME", scene.root.join("home"))
-        .env("PATH", std::env::var_os("PATH").unwrap_or_default())
-        .env("FGOS_STATE_ROOT", scene.root.join("state"))
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    child
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(body.as_bytes())
-        .unwrap();
-    let out = child.wait_with_output().unwrap();
-    let text = String::from_utf8_lossy(&out.stdout).into_owned();
-    let line: Value = serde_json::from_str(text.lines().last().unwrap_or_default())
-        .unwrap_or_else(|e| panic!("{e}: {out:?}"));
-    assert_eq!(line["result"], json!("done"), "{line}");
-    let id = line["data"]["id"].as_str().unwrap().to_owned();
-    assert_eq!(
-        scene.show(&id)["asked"]["asker"]["roles"],
-        json!(["head:shaper-bob"])
-    );
-}
-
 /// The supervisor's side of a head's socket for real: its request server over the attempt's envelope (Identity
-/// asked unstubbed), a route child that is the real Node payload entry, and the real host for the host verbs. The
-/// host binary the envelope names is a one-line forwarder because the route child is started as
+/// asked unstubbed) and the real host for the host verbs and the host routes (`head-questions`, `head-relay`). The
+/// host binary the envelope names is a one-line forwarder because the session lineage verbs are still started as
 /// `<hostBin> internal head-request`, which the Node payload entry, not the host, serves in a checkout.
 struct ServedSupervisor {
     stop: std::sync::Arc<std::sync::atomic::AtomicBool>,

@@ -4179,7 +4179,7 @@ fn a_forwarded_raise_uses_the_project_store_and_leaves_the_worktree_snapshot_unt
                 );
             }
             assert!(!served.dir.join(draft).exists(), "the ref is branch-only");
-            // `questions ask` is a policy verb: its own request verb, run by the host's head-request route.
+            // `questions ask` is a policy verb: its own request verb, run by the host's head-questions route.
             let argv_frame = |argv: Value| json!({"type": "REQUEST", "id": "r1", "verb": "fgos", "args": {"argv": argv}});
             let frames = [
                 (argv_frame(json!(["questions", "list"])), "list"),
@@ -4187,7 +4187,7 @@ fn a_forwarded_raise_uses_the_project_store_and_leaves_the_worktree_snapshot_unt
                 (
                     json!({"type": "REQUEST", "id": "r1", "verb": "questions ask",
                         "args": {"input": {"ref": "plan:branch-only-draft"}}}),
-                    "head-request",
+                    "head-questions",
                 ),
             ];
             for (frame, host_word) in frames {
@@ -4285,7 +4285,7 @@ fn a_planner_mailing_a_head_outside_its_row_is_refused_recipient_not_allowed() {
 }
 
 /// A host that records every call (its argv, then its stdin) in `$OUT/calls.log` and answers done, except that its
-/// `head-request` route refuses a `questions ask` when `$OUT/refuse-ask` exists.
+/// `head-questions` route refuses a `questions ask` when `$OUT/refuse-ask` exists.
 const RECORDING_HOST: &str = r#"cat > "$OUT/in.$$"
 { echo "ARGV $*"; cat "$OUT/in.$$"; echo; } >> "$OUT/calls.log"
 if [ -e "$OUT/fail-raise" ] && [ "${1-}" = "supervisor" ] && [ "${2-}" = "raise" ]; then

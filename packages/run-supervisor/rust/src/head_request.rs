@@ -5110,7 +5110,9 @@ fn run_verb(
     // so the request names it; a forwarded argv names it after any leading global flags.
     let verb = words.iter().find(|w| !w.to_string_lossy().starts_with('-'));
     let routed_policy = words.first().is_some_and(|w| w == "internal")
-        && words.get(1).is_some_and(|w| w == "head-request");
+        && words
+            .get(1)
+            .is_some_and(|w| w == "head-request" || w == "head-relay" || w == "head-questions");
     let questions = if routed_policy {
         request.verb.split(' ').next() == Some("questions")
     } else {
@@ -5146,22 +5148,36 @@ fn run_verb(
     run_bounded_command(cmd, body, cfg.verb_timeout, |_| ())
 }
 
-/// Sends the internal head-request frame (`<host> internal head-request --protocol 1 --run-dir <dir>`, the request on
+/// The host route that answers a policy verb: `head-relay` for the relay verbs ([`crate::head_relay::RELAY_VERBS`]),
+/// `head-questions` for `questions *`, and `head-request` (the Node payload) for the session lineage verbs.
+fn policy_route(verb: &str) -> &'static str {
+    if crate::head_relay::RELAY_VERBS.contains(&verb) {
+        "head-relay"
+    } else if verb.split(' ').next() == Some("questions") {
+        "head-questions"
+    } else {
+        "head-request"
+    }
+}
+
+/// Sends the request to its host route (`<host> internal <route> [--protocol 1] --run-dir <dir>`, the request on
 /// stdin) and reads the route's answer.
 fn route_request(cfg: &Config, request: &Request) -> Outcome {
     let failed = |detail: String| Outcome::Refused {
         code: "verb-failed",
         detail: Some(detail),
     };
-    let words: Vec<OsString> = vec![
-        "internal".into(),
-        "head-request".into(),
-        "--protocol".into(),
-        "1".into(),
-        "--run-dir".into(),
-        cfg.run_dir.clone().into_os_string(),
-    ];
-    let body = json!({"id": request.id, "verb": request.verb, "args": request.args}).to_string();
+    let route = policy_route(&request.verb);
+    let mut words: Vec<OsString> = vec!["internal".into(), route.into()];
+    if route != "head-questions" {
+        words.extend(["--protocol".into(), "1".into()]);
+    }
+    words.extend(["--run-dir".into(), cfg.run_dir.clone().into_os_string()]);
+    let body = if route == "head-questions" {
+        json!({"v": 1, "verb": request.verb, "args": request.args}).to_string()
+    } else {
+        json!({"id": request.id, "verb": request.verb, "args": request.args}).to_string()
+    };
     let output = match run_verb(cfg, request, &words, Some(body.as_bytes()), None, None) {
         Ok(BoundedOutcome::Exited(output)) => output,
         Ok(BoundedOutcome::TimedOut { .. }) => return refused("verb-timeout"),

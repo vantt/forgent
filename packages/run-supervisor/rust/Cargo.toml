@@ -82,6 +82,10 @@ name = "head_request"
 required-features = ["supervise"]
 
 [[test]]
+name = "head_relay"
+required-features = ["supervise"]
+
+[[test]]
 name = "release_slot_step"
 required-features = ["supervise"]
 

@@ -128,9 +128,6 @@ allowed:
   - path: src/session-host/head-start.mjs
     count: 2
     reason: "S7: the session head start binds its seat (bindHeadSeatInHost), launches its session through launchSessionInHost, reads the lease state paths and quarantines an account (providerCapacityStatePathsInHost, quarantineAccountInHost), and reads the assignment runs and the runner config"
-  - path: src/session-host/head-request.mjs
-    count: 1
-    reason: "S7: the head request reads the assignment directory, the stored unit summary and the unit-run facts"
   - path: src/session-host/head-stop.mjs
     count: 2
     reason: "S7: stopping a head whose run supervisor is dead ends its attempt through the end-dead-attempt op (the scope and gate signal, then the adopt door)"

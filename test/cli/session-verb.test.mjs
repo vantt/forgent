@@ -50,33 +50,6 @@ test('session stop of a head that is not live answers stopped false', () => {
   assert.match(stopped.stdout, /not-live/);
 });
 
-test('request result reads the tickets of FGOS_HEAD_ROLE and refuses a missing role or an unknown ticket', () => {
-  const cwd = project();
-  const noRole = run(cwd, ['request', 'result'], { ...unconfined, FGOS_HEAD_ROLE: '' });
-  assert.equal(noRole.status, EXIT_PRECONDITION, noRole.stderr);
-  assert.match(noRole.stderr, /no-head-role/);
-
-  const listed = run(cwd, ['request', 'result', '--json'], { ...unconfined, FGOS_HEAD_ROLE: 'head:lead-demo' });
-  assert.equal(listed.status, 0, listed.stderr);
-  assert.match(listed.stdout, /"tickets":\s*\[\]/);
-
-  const unknown = run(cwd, ['request', 'result', 'nope1', '--json'], { ...unconfined, FGOS_HEAD_ROLE: 'head:lead-demo' });
-  assert.equal(unknown.status, EXIT_PRECONDITION, unknown.stderr);
-  assert.match(unknown.stderr, /ticket-unknown/);
-});
-
-test('request result takes its wait as the separate-token form `--wait 50`, as the contract documents it', () => {
-  const cwd = project();
-  const env = { ...unconfined, FGOS_HEAD_ROLE: 'head:lead-demo' };
-  // An unknown ticket is refused as ticket-unknown only when the wait was read as a number of seconds.
-  const spaced = run(cwd, ['request', 'result', 'nope1', '--wait', '50', '--json'], env);
-  assert.equal(spaced.status, EXIT_PRECONDITION, spaced.stderr);
-  assert.match(spaced.stderr, /ticket-unknown/);
-  const bad = run(cwd, ['request', 'result', 'nope1', '--wait', 'soon', '--json'], env);
-  assert.equal(bad.status, EXIT_VALIDATION, bad.stderr);
-  assert.match(bad.stderr, /seconds/);
-});
-
 test('a confined caller without a request socket is refused as precondition by every subcommand, starting or writing nothing', () => {
   const cwd = project();
   for (const args of [['start', 'secretary', '--name', 'miu'], ['rotate', 'secretary', '--name', 'miu'], ['stop', 'secretary', '--name', 'miu'], ['write', 'docs/backlog.md'], ['save', 'docs/backlog.md', '--message', 'm']]) {

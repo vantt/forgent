@@ -68,6 +68,14 @@ pub mod head_request;
 #[path = "head_request_unsupported.rs"]
 pub mod head_request;
 
+/// The argument rules of a head's relay verbs (`land`, `run`, `supervisor widen`, ...), behind the ports the host fills.
+#[cfg(feature = "supervise")]
+pub mod head_relay;
+
+/// The ticket file of a long verb a head asks for: written, admitted to its runner, settled and read.
+#[cfg(feature = "supervise")]
+pub mod head_ticket;
+
 /// The names the head request socket and its tickets share, spelled once for every platform.
 #[cfg(feature = "supervise")]
 pub mod head_request_names;
