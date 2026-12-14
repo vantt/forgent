@@ -197,7 +197,7 @@
     - effective-config
   meaning: "Configuration authority: project and global config, schema and facade."
   summary: "Resolves project and global configuration files against schemas into effective configuration snapshots."
-  hexagon: kernel
+  hexagon: infra
   stack: T1-identity
   orchestration-ring: none
   paths:
@@ -208,9 +208,6 @@
     - path: packages/config/rust/src/lib.rs
       reason: the config crate still lists the git crate as an optional path dependency (feature host-provider, used by src/provider.rs), and the stack rule reads that Cargo edge, and the module edge to provider.rs, on the crate root file; the root holds no fgos_git use, so this goes when the provider module leaves the crate
       stack: T2-workspace
-    - path: src/config/yaml.mjs
-      hexagon: infra
-      reason: "parses and writes YAML through the native yaml door (native work); it does this work itself, so it is an adapter (placement: p-3kjg52xfaa)"
   owns:
     - "configuration files, schemas, and effective config snapshot"
     - config facade src/config/facade.mjs
@@ -237,12 +234,12 @@
     - packages/convention/rust/
     - packages/convention/
   exceptions:
+    - path: src/convention/domain-dirs.mjs
+      hexagon: infra
+      reason: walks domains/ and reads compiled domain files through node:fs, so it is an adapter inside the domain-ranked convention component; old Node owned by p-rdl2guk75f
     - path: src/convention/convention-client.mjs
       reason: client of the host binary's convention door; it starts the host binary through host-bin, so it is an infra adapter
       hexagon: infra
-    - path: src/convention/domain-dirs.mjs
-      hexagon: kernel
-      reason: "the one walk over a domains/ directory, node:fs and node:path only, a leaf every tier reads; it stays kernel inside the domain-layer convention component (placement: p-3kjg52xfaa)"
     - path: src/convention/fgos-file-registry.mjs
       hexagon: kernel
       reason: "pure path.join/path.basename over the well-known .fgos file names, no fs or git; a leaf every tier reads, so it stays kernel inside the domain-layer convention component (placement: p-3kjg52xfaa)"
@@ -263,7 +260,7 @@
     - git-event-streams
   meaning: "Authority for how an fgOS event becomes durable, is sealed into git objects on refs/fgos/*, and is read back."
   summary: "Seals fgOS events into durable git object streams under refs/fgos/* and reads them back in causal order."
-  hexagon: kernel
+  hexagon: infra
   stack: T3-event
   orchestration-ring: none
   paths:
@@ -272,30 +269,9 @@
     - packages/event-store/
     - docs/platform/event-store/
   exceptions:
-    - path: packages/event-store/rust/src/fsio.rs
-      hexagon: infra
-      reason: file I/O adapter for durable event store reads and writes
-    - path: packages/event-store/rust/src/refs.rs
-      hexagon: infra
-      reason: git refs adapter for sealing and reading refs/fgos/*
-    - path: packages/event-store/rust/src/publish.rs
-      hexagon: infra
-      reason: git publication adapter pushing event refs to remotes
-    - path: packages/event-store/rust/src/sync.rs
-      hexagon: infra
-      reason: git fetch and mirror sync adapter for event streams
-    - path: packages/event-store/rust/src/locks.rs
-      hexagon: infra
-      reason: filesystem lock adapter protecting event stream appends
-    - path: src/event-store/native.mjs
-      hexagon: infra
-      reason: native git addon and holder-lock adapter for JS event-store callers
-    - path: src/event-store/maintenance.mjs
-      hexagon: infra
-      reason: spawns detached fgos CLI maintenance child through host-bin
-    - path: src/event-store/index.mjs
-      hexagon: infra
-      reason: re-exports native.mjs event-store adapter for JS callers
+    - path: src/event-store/seal-coalescing.mjs
+      hexagon: kernel
+      reason: pure rule over seal requests with no import and no I/O, inside the infra-ranked event-store component; old Node owned by p-rdl2guk75f
   owns:
     - "event sealing, refs/fgos/* publication"
     - event streams and causal ordering
@@ -370,7 +346,7 @@
     - machine-identity-mint
   meaning: "Foundation authority for writer, machine, and project identities."
   summary: "Mints and resolves writer, machine, session, and project identities across fgOS."
-  hexagon: kernel
+  hexagon: infra
   stack: T1-identity
   orchestration-ring: none
   paths:
@@ -378,24 +354,9 @@
     - packages/identity/rust/
     - packages/identity/
   exceptions:
-    - path: packages/identity/rust/src/proc_tree.rs
-      reason: reads OS process tree via /proc and ps to resolve caller ancestry
-      hexagon: infra
-    - path: packages/identity/rust/src/machine.rs
-      reason: reads and persists host machine identity files and signing keys
-      hexagon: infra
-    - path: packages/identity/rust/src/cli_dirs.rs
-      reason: resolves OS and CLI data and state directories for identity storage
-      hexagon: infra
     - path: packages/identity/rust/src/lib.rs
       reason: the identity crate still lists the git crate as an optional path dependency (feature directory, used by src/project.rs and src/mint.rs), and the stack rule reads that Cargo edge, and the module edges to those modules, on the crate root file; the root holds no fgos_git use, so this goes when the git-calling modules leave the crate
       stack: T2-workspace
-    - path: src/identity/identity-mint.mjs
-      hexagon: infra
-      reason: "mints identities through the session-identity door and reads files (native and file work); it does this work itself, so it is an adapter (placement: p-3kjg52xfaa)"
-    - path: src/identity/session-identity.mjs
-      hexagon: infra
-      reason: "resolves the writer identity through the native door (native work); it does this work itself, so it is an adapter (placement: p-3kjg52xfaa)"
   owns:
     - writer identity minting and verification
     - machine and project id minting
@@ -596,14 +557,20 @@
     - src/workflow/
     - docs/platform/workflow/
   exceptions:
+    - path: src/workflow/seats.mjs
+      hexagon: domain
+      reason: pure validation of the seat list of a unit, inside the infra-ranked workflow component; old Node owned by p-rdl2guk75f
+    - path: src/workflow/case-admission.mjs
+      hexagon: domain
+      reason: pure admission answer over recorded state (it reads no file, lock or clock; the write-scope matcher it calls through the native door is pure), inside the infra-ranked workflow component; old Node owned by p-rdl2guk75f
     - path: src/workflow/definition.mjs
       hexagon: kernel
       orchestration-ring: none
-      reason: "Workflow definition contract and schema validator, pure validation that imports no state or runner code and is read by the domain registry; it plays no orchestration role, so it sits at none and every ring may read it"
+      reason: Workflow definition contract and schema validator, pure validation that imports no state or runner code and is read by the domain registry; it plays no orchestration role, so it sits at none and every ring may read it
     - path: src/workflow/guide-schema.mjs
       hexagon: kernel
       orchestration-ring: none
-      reason: "the one guide model of a Workflow definition, pure functions of plain data that import nothing and are read by the workflow definition; it plays no orchestration role, so it sits at none and every ring may read it"
+      reason: the one guide model of a Workflow definition, pure functions of plain data that import nothing and are read by the workflow definition; it plays no orchestration role, so it sits at none and every ring may read it
     - path: src/workflow/propose.mjs
       hexagon: use-case
       reason: "the workflow propose verb: turns a plan's slices into one proposal for the owner to approve, an application sequence over the workflow doors"
@@ -612,17 +579,17 @@
       reason: "how a Workflow case begins: the start sources, the opening events and the detached spawn, an application sequence"
     - path: src/workflow/case-verbs.mjs
       hexagon: use-case
-      reason: "the case verbs start, status, answer, resume and close, sequenced over the case doors"
+      reason: the case verbs start, status, answer, resume and close, sequenced over the case doors
     - path: src/workflow/runner.mjs
       hexagon: use-case
       reason: "the Playbook proposer: proposes the routes a guide lists at each decision point, an application sequence"
     - path: src/workflow/index.mjs
       hexagon: use-case
-      reason: "the verbs the CLI door calls into the workflow component; each verb sequences the file that owns the work"
+      reason: the verbs the CLI door calls into the workflow component; each verb sequences the file that owns the work
     - path: src/workflow/steps.mjs
       hexagon: kernel
       orchestration-ring: none
-      reason: "workflow step table; it plays no orchestration role, so it sits at none and every ring may read it"
+      reason: workflow step table; it plays no orchestration role, so it sits at none and every ring may read it
   owns:
     - workflow guide and case ledger
     - admission port implementation
@@ -658,6 +625,9 @@
     - docs/platform/work-state/
     - scripts/check-decision-citation-drift.mjs
   exceptions:
+    - path: src/intake/plan.mjs
+      hexagon: use-case
+      reason: sequences the work store, the domain registry and the plan readers to turn a plan into work items, so it is a use case; old Node owned by p-rdl2guk75f
     - path: scripts/check-decision-citation-drift.mjs
       reason: repository check script that reads backlog, specs and skills from disk and exits non-zero on a citation defect; its helpers moved to src/state/retrospective-doors.mjs
       hexagon: infra
@@ -685,9 +655,6 @@
     - path: src/intake/discovery.mjs
       reason: "context-discovery engine for the clarify stage: a use case that resolves a work item's context through the doors it needs"
       hexagon: use-case
-    - path: src/intake/plan.mjs
-      reason: planning-stage engine that splits an item into work over the store; it only reads the file system (existsSync, statSync from node:fs), so it reaches the file system as an adapter
-      hexagon: infra
     - path: src/intake/plan-verdict-from-plan-md.mjs
       reason: derives a plan verdict from the raw text of plan.md; pure application logic with no store access
       hexagon: use-case
@@ -721,9 +688,6 @@
     - path: src/state/runtime-coordination.mjs
       reason: runtime claim overlay state for active claims; it reads and writes claim files and resolves the writer identity directly, so it reaches infra adapters
       hexagon: infra
-    - path: src/state/decision-question.mjs
-      reason: decision-question records for human gates; it keeps the domain layering position because other domain files import it, but it only reads files through node:fs, so the domain tag is a known gap, not a claim of purity
-      hexagon: domain
     - path: src/state/retrospective-doors.mjs
       reason: retrospective doors over run history; it only reads files through node:fs, so it reaches the file system as an adapter
       hexagon: infra
@@ -1058,24 +1022,24 @@
     - path: src/runner/operation-capability.mjs
       hexagon: domain
       stack: T0-native
-      reason: "derives the dispatch capability of a canonical operation; a leaf module shared by coordination binding and assignment policy, so it sits at the native tier"
+      reason: derives the dispatch capability of a canonical operation; a leaf module shared by coordination binding and assignment policy, so it sits at the native tier
     - path: src/runner/rigor.mjs
       hexagon: kernel
       stack: T0-native
       orchestration-ring: none
-      reason: "canonical demand-side rigor scale constants imported by kernel modules (work.mjs, capability-config.mjs); rigor scale constants; they play no orchestration role, so they sit at none and every ring may read them"
+      reason: canonical demand-side rigor scale constants imported by kernel modules (work.mjs, capability-config.mjs); rigor scale constants; they play no orchestration role, so they sit at none and every ring may read them
     - path: src/runner/capability-config.mjs
       hexagon: kernel
       stack: T0-native
       orchestration-ring: none
-      reason: "reads capability configuration; it plays no orchestration role, so it sits at none and every ring may call it"
+      reason: reads capability configuration; it plays no orchestration role, so it sits at none and every ring may call it
     - path: src/runner/stray-writes.mjs
       stack: T2-workspace
-      reason: "collects evidence of work done outside the workspace a dispatch handed its worker; it inspects the filesystem and git directly, so it stands at the workspace tier"
+      reason: collects evidence of work done outside the workspace a dispatch handed its worker; it inspects the filesystem and git directly, so it stands at the workspace tier
     - path: src/runner/agent-definitions.mjs
       stack: T5-execution
       orchestration-ring: none
-      reason: "reads agent definitions for dispatch; it stands at the execution tier (stack T5-execution) and plays no orchestration role, so ring none"
+      reason: reads agent definitions for dispatch; it stands at the execution tier (stack T5-execution) and plays no orchestration role, so ring none
     - path: src/runner/github-adapter.mjs
       hexagon: infra
       reason: external adapter invoking GitHub CLI and API operations for PR merges
@@ -1089,10 +1053,10 @@
       reason: "the goal-check primitive: runs the item's own verify command through a shell in a given directory; it stands at the identity tier"
     - path: src/runner/frozen-judge.mjs
       hexagon: domain
-      reason: "the post-execution frozen-judge rule of fgOS, a judgement over a finished run"
+      reason: the post-execution frozen-judge rule of fgOS, a judgement over a finished run
     - path: src/runner/repo-locks.mjs
       stack: T2-workspace
-      reason: "the one door to the runner's repo locks, the main checkout mutex; it takes real locks on the repository, so it stands at the workspace tier"
+      reason: the one door to the runner's repo locks, the main checkout mutex; it takes real locks on the repository, so it stands at the workspace tier
     - path: src/runner/recovery.mjs
       hexagon: domain
       reason: recovery matrix mapping declared error classes to retry, park, or halt actions and resolving stale-doing states
@@ -1101,25 +1065,22 @@
       reason: anti-loop guard counting execute-phase visits and tracking consecutive goal-check misses per item
     - path: src/runner/write-queue.mjs
       hexagon: domain
-      reason: "a sequential async write-queue primitive; it orders writes in memory and does no I/O of its own"
+      reason: a sequential async write-queue primitive; it orders writes in memory and does no I/O of its own
     - path: src/runner/root-affinity.mjs
       hexagon: domain
       reason: "the root-affinity claim rule: keeps every leaf of one lineage tree under a single owning identity, a domain rule of the runner"
     - path: src/runner/operation-choice.mjs
       orchestration-ring: router
       reason: selects the declared Stage Operation and routes work to its domain workflow
-    - path: src/runner/work-dispatch.mjs
-      orchestration-ring: launcher
-      reason: launches one chosen work item through the execution and workflow doors
     - path: src/runner/main-checkout-activity.mjs
       hexagon: infra
-      reason: "the someone-just-committed beacon the pre-commit hook leaves on the main checkout; it reads and writes a file there (file work); it does this work itself, so it is an adapter"
+      reason: the someone-just-committed beacon the pre-commit hook leaves on the main checkout; it reads and writes a file there (file work); it does this work itself, so it is an adapter
     - path: src/runner/promote-preflight.mjs
       hexagon: infra
-      reason: "read-only judgement whether it is safe to retarget a work item's branch onto another branch; it reads git state directly (process work through git); it does this work itself, so it is an adapter"
+      reason: read-only judgement whether it is safe to retarget a work item's branch onto another branch; it reads git state directly (process work through git); it does this work itself, so it is an adapter
     - path: src/runner/worker-log.mjs
       hexagon: infra
-      reason: "the sole writer of .fgos/logs; it appends worker dispatch logs to disk (file work); it does this work itself, so it is an adapter"
+      reason: the sole writer of .fgos/logs; it appends worker dispatch logs to disk (file work); it does this work itself, so it is an adapter
   owns:
     - runner paths and repo locks
     - agent definitions and rigor rules
@@ -1638,20 +1599,14 @@
     - bộ đăng ký và nạp định nghĩa miền
   meaning: "General runtime definition registry and config loader for domains, workflows, and declarations."
   summary: "Loads and validates domain declarations, workflow definitions, stage operations, and role mappings at runtime."
-  hexagon: kernel
+  hexagon: infra
   stack: T7-domain
   orchestration-ring: none
   paths:
     - src/state/domain-registry.mjs
     - scripts/build-domain-registry.mjs
     - src/state/domain-compile.mjs
-  exceptions:
-    - path: scripts/build-domain-registry.mjs
-      reason: build script that writes domains/<domain>/compiled.json from each domain's YAML, so it reaches the file system as an adapter
-      hexagon: infra
-    - path: src/state/domain-compile.mjs
-      hexagon: infra
-      reason: "compiles each domain's YAML into compiled.json and judges whether the committed files are in step; it reads and writes files directly, so it reaches the filesystem adapter (placement: p-3kjg52xfaa)"
+  exceptions: []
   owns:
     - "runtime definition registry, domain and workflow loader, workflow definition validation"
     - "workflow/stage/operation declarations, task-spec/skill references, roles"
