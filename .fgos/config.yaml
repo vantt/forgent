@@ -271,14 +271,6 @@ runner:
     # @fgos:doc Memory cap for the run supervisor's systemd scope in systemd size syntax (e.g. 8G); empty means no cap. Default: 8G.
     # @fgos:why [711df800-ada7-415e-b3e3-8bc371bf80db] the full release gate inside a head scope peaked at 12G and the kernel OOM-killed the scope at 01:41, 03:45 and 04:03 on 2026-12-02 (OOMPolicy=stop took the head and its request socket down); one gate per machine since plan 1157, 30G RAM
     memoryMax: 16G
-  # @fgos:doc Runner-wide confinement setting.
-  confinement:
-    # @fgos:doc When true a confined write seat may run the exact land.regenerate.run command string of the effective config (owner question q-t4msjydzwk, option A). Default: false.
-    # @fgos:why [83900a78-87d9-4c00-96af-d1f43681c385] q-t4msjydzwk A (owner, 2026-12-13): a confined write seat runs the land regenerate chain, plan 261213-0816-fast-lane-and-unblocking
-    regenerateChain: true
-    # @fgos:doc When true a run carrying --plan <dir> binds the plan's effective footprint writable instead of only --writes and records changed paths outside --writes as selfWidened (owner question q-t4msjydzwk, option A). Default: false.
-    # @fgos:why [83900a78-87d9-4c00-96af-d1f43681c385] q-t4msjydzwk A (owner, 2026-12-13): a run carrying --plan writes inside the plan footprint, plan 261213-0816-fast-lane-and-unblocking
-    planFootprintWrites: true
 # @fgos:doc How far agent work may skip human approval gates.
 gateBypass:
   # @fgos:doc Gate bypass level for agent work; off approves nothing automatically and each higher level approves work up to that size. Values: off | light | standard | heavy. Default: off.
