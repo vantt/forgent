@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "The work item record: an item's structured facts in the Event Store behind the one `fgos backlog` door, a fast view, three-layer status, goals; frontmatter and backlog.md rendered from it"
-status: running
+status: done
 priority: P1
 blockedBy:
   - 261205-1709-stabilize-install-and-other-projects
@@ -341,7 +341,7 @@ Numbers follow the discussion's exit block (3, 4, 5 moved to sets B and C).
 | 14 | [Closed items move to the archive](phase-14-closed-items-archive.md) | 13 | plans/backlog/**, plans/backlog-archive/**, plans/**/*.md, docs/**, `scripts/check-decision-citation-drift.baseline.json` | 10 | done |
 | 15 | [Spec, decision record, changelog](phase-15-docs-and-decision.md) | 9, 10 | docs/platform/work-state/**, docs/platform/system-overview/spec.md, docs/decisions/index.md, docs/reading-map.md, docs/platform/supervision/spec.md, docs/platform/event-store/spec.md, changelog.d/261205-work-item-record.md | 9 | done |
 | 18 | [Fewer spawned children on the query read path](phase-18-query-read-path.md) | 8 | apps/fgos/src/wiring/backlog_host.rs, apps/fgos/src/wiring/backlog_door.rs, apps/fgos/src/wiring/identity_log.rs, apps/fgos/tests/backlog_door.rs, `packages/event-store/rust/src/**`, `packages/event-store/rust/tests/**` | 11 | parked |
-| 16 | [Integration](phase-16-integration.md) | 11, 12, 14, 15, 17, 18 | plans/261125-2137-domain-agnostic-item-component/reports/** | 12 | ready |
+| 16 | [Integration](phase-16-integration.md) | 11, 12, 14, 15, 17, 18 | plans/261125-2137-domain-agnostic-item-component/reports/** | 12 | done |
 | 17 | [Admission, planner claim and plan readers on the record](phase-17-admission-and-claims-on-the-record.md) | 8b, 9, 13 | packages/supervision/rust/src/portfolio.rs, packages/supervision/rust/src/wake.rs, packages/supervision/rust/tests/portfolio.rs, packages/supervision/rust/tests/wake.rs, apps/fgos/src/wiring/supervision.rs, apps/fgos/tests/supervision_verbs.rs, `packages/supervision/rust/tests/discussion_source.rs` | 10 | done |
 
 Phase 11's grants were answered by the owner on q-2ce655f3sc (2026-12-05: A, grant at head level); no phase waits

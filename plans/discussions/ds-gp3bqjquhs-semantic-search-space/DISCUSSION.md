@@ -20,7 +20,7 @@ outcome: component T0-native `semantic-search` là crate DUY NHẤT link pkm và
 constraints: nguyên tắc 2 (tầng thấp không biết tầng trên); pkm + ONNX sau cargo feature, consumer không bật thì không link (mẫu feature `store` của ACE); pin pkm không đổi trừ task space authority; gom code, không gom dữ liệu (mỗi space một db); recall gate doc locate không hồi quy; RUL104; L10 (chuyển mọi người gọi, xoá đường cũ cùng đợt: `fgos doc index`, hàng doctor `doc-locate-index`, khoá `docLocate.modelSource`); luật cài đặt (khoá config mới chỉ khi là núm người dùng chỉnh, có changelog.d cho đổi verb).
 non-goals: hàm truy vấn nhiều space hay xếp chung điểm; daemon/watcher thường trực hay làm ấm sau land; sinh note Markdown từ YAML; tự làm phần đọc YAML/JSON của pkm (việc của repo pkm); mở rộng hàng p-peokivdmox.
 acceptance: §7 "Tiêu chí nghiệm thu", mỗi tiêu chí đánh [core]/[debt-ok] (đề xuất của shaper theo câu trả lời của owner; owner sửa được khi duyệt plan draft).
-open (chặn một phần): sổ câu hỏi chưa có câu trả lời của owner cho q-lt67lzxqcw, q-yi4a7tdsmv, q-ptc7phxteh, q-3pvpogzsq3, q-mblyimhf4s, q-gz42sjjjhf (owner đã trả lời trong chat, §5); `fgos authority declare` cho `semantic-search` cần q-ptc7phxteh được trả lời trong sổ trước khi plan ready. Space authority chờ bản pkm đọc YAML/JSON.
+open: không còn. Cả sáu câu đã `answered` trong sổ (cập nhật 2026-12-11; Q1 ghi là option C kèm text nói rõ đó là file khai báo cạnh crate, SS-D1, không phải const Rust); q-ptc7phxteh đã có nên `fgos authority declare` cho `semantic-search` không còn bị chặn. Space authority chờ bản pkm đọc YAML/JSON.
 authority: chưa có hàng nào sở hữu (locate vòng 1); declare component `semantic-search` (T0-native) do planner/lead chạy với --approved-by q-ptc7phxteh.
 ```
 
@@ -28,18 +28,18 @@ authority: chưa có hàng nào sở hữu (locate vòng 1); declare component `
 
 ## 1. Trạng thái hiện tại
 
-Settled 2026-12-10 sau 10 vòng. Owner chốt Q1-Q8 trong chat (§5); quyết định ở §4 (SS-D1 đến SS-D8), thiết kế ở §6, task và tiêu chí ở §7. Owner dặn plan đi ở trạng thái draft. Còn treo: các câu trả lời chưa được owner ghi vào sổ câu hỏi (danh sách ở hand-off); Q4 phải có trong sổ trước khi plan ready vì `authority declare` cần nó.
+Settled 2026-12-10 sau 10 vòng. Owner chốt Q1-Q8 trong chat (§5); quyết định ở §4 (SS-D1 đến SS-D8), thiết kế ở §6, task và tiêu chí ở §7. Owner dặn plan đi ở trạng thái draft. Sổ câu hỏi đã đủ: cả sáu câu `answered` (cập nhật 2026-12-11). Q4 đã có trong sổ nên `authority declare` không còn bị chặn.
 
 | Câu | q- id | Chốt | Sổ |
 |---|---|---|---|
-| Q1 Nơi khai báo space | q-lt67lzxqcw | SS-D1 | open (owner trả lời bằng lời, chưa ghi) |
+| Q1 Nơi khai báo space | q-lt67lzxqcw | SS-D1 | answered C + text (file khai báo cạnh crate) |
 | Q2 Trình tự tìm qua nhiều space | q-vng5yaupnx | SS-D4, SS-D5 | acked |
-| Q3 Đo trước | q-yi4a7tdsmv | SS-D2 | open |
-| Q4 T0-native `semantic-search` | q-ptc7phxteh | SS-D3 | open (chặn declare) |
-| Q5 Ngưỡng riêng mỗi space | q-3pvpogzsq3 | SS-D9 | open |
+| Q3 Đo trước | q-yi4a7tdsmv | SS-D2 | answered A |
+| Q4 T0-native `semantic-search` | q-ptc7phxteh | SS-D3 | answered A |
+| Q5 Ngưỡng riêng mỗi space | q-3pvpogzsq3 | SS-D9 | answered A |
 | Q6 Authority và YAML | q-ol56udorsr | SS-D6 | acked |
-| Q7 Vòng đời index | q-mblyimhf4s | SS-D7 | open |
-| Q8 Index dựng khi nào | q-gz42sjjjhf | SS-D8 | open |
+| Q7 Vòng đời index | q-mblyimhf4s | SS-D7 | answered A |
+| Q8 Index dựng khi nào | q-gz42sjjjhf | SS-D8 | answered A |
 
 ## 2. Mục tiêu & đề bài
 

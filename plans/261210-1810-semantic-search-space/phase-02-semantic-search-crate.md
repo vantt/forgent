@@ -1,6 +1,6 @@
 # Phase 2: semantic-search component, crate, space file and architecture test
 
-Decisions honored: SS-D1, SS-D3, SS-D4, SS-D5, SS-D8, SS-D9. Waits on q-ptc7phxteh being recorded as answered.
+Decisions honored: SS-D1, SS-D3, SS-D4, SS-D5, SS-D8, SS-D9. q-ptc7phxteh is recorded as answered, so the declare may run.
 
 ## Inputs
 

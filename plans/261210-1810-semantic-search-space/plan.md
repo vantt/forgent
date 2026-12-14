@@ -61,7 +61,7 @@ Answers the settled discussion `ds-gp3bqjquhs` (owner direction C, 2026-12-10). 
 consumer judged on this base; it stays its own row and is the last, parked phase (SS-D2, SS-D6).
 
 **Owner order 2026-12-10: this plan stays `draft`.** The planner does not set `ready`; the owner does, after reviewing
-the draft and recording the chat answers in the question store (see Owner questions).
+the draft; every owner question is now answered in the store (see Owner questions).
 
 Prior art (discussion F13): `5aa1ac01b2` added row search, `bd54bb0168` kept closed rows out of it; no "space" or
 registry concept ever existed and was removed. Reused: the shared model dir and the doctor model fetch, the "one pin,
@@ -154,8 +154,7 @@ which in the phase report.
 | 6 | [Integration: full gate, recall gate, spec numbers](phase-06-integration.md) | 1, 3, 4, 5 | plans/261210-1810-semantic-search-space/reports/integration.md, docs/platform/semantic-search/spec.md | 5 | draft |
 | 7 | [Space authority: authority locate by meaning](phase-07-authority-space.md) | 1, 6 | packages/semantic-search/**, packages/component-authority/rust/**, apps/fgos/src/wiring/authority.rs, apps/fgos/Cargo.toml, Cargo.lock, docs/platform/component-authority/spec.md, docs/platform/semantic-search/spec.md, changelog.d/261210-authority-locate-by-meaning.md, plans/261210-1810-semantic-search-space/reports/authority-space.md | 6 | parked |
 
-Phase 1 is `ready`: it needs no owner answer and writes only its report. Phase 2 waits on `q-ptc7phxteh` being
-recorded (the declare needs it); 3 to 6 follow it. Phases 3 and 4 are serial, not parallel: both rewrite
+Phase 1 is `ready`: it needs no owner answer and writes only its report. Phase 2 no longer waits on an owner answer (`q-ptc7phxteh` is recorded); 3 to 6 follow it. Phases 3 and 4 are serial, not parallel: both rewrite
 `Cargo.lock` and `apps/fgos/Cargo.toml` (removing a consumer's `pkm-*` lines), which `land.regenerate` does not
 rebuild, so one writer per wave. Phase 5 is `debt-ok` (criterion 11) and phase 7 is `debt-ok` (criterion 12).
 `node scripts/plan-contract-check.mjs --plan plans/261210-1810-semantic-search-space` and
@@ -179,9 +178,9 @@ Standing rule. The old index directories (`.fgos/runtime/doc-locate/`, `.fgos/ru
 ### Beyond the rule
 | item | question |
 |---|---|
-| New component `semantic-search` (`fgos authority declare`) | q-ptc7phxteh (answered in chat 2026-12-10 "Q4 ok"; open in the store until the owner records it) |
-| Space declaration lives with semantic-search, not in component-authority or config-standard | q-lt67lzxqcw (answered in chat, round 2; open in the store) |
-| semantic-search owns the lifecycle of every index; `fgos doc index` removed | q-mblyimhf4s (answered A in chat, round 10; open in the store) |
+| New component `semantic-search` (`fgos authority declare`) | q-ptc7phxteh (answered A in the store 2026-12-10) |
+| Space declaration lives with semantic-search, not in component-authority or config-standard | q-lt67lzxqcw (answered 2026-12-11 in the store: option C plus text, see Owner questions) |
+| semantic-search owns the lifecycle of every index; `fgos doc index` removed | q-mblyimhf4s (answered A in the store 2026-12-10) |
 
 ### Split
 Wave split by layer and hot file: the measure runs beside the crate, then the two consumers move one after the other
@@ -190,17 +189,11 @@ and the revert of a phase is its own commit.
 
 ## Owner questions
 
-No new question. The owner answered every design question in chat (discussion §5); these are still `open` in the
-store and must be recorded before the owner sets `ready`:
-
-- q-ptc7phxteh: Component mới cho crate tìm kiếm ngữ nghĩa: tên và tầng nào? Chat answer A (T0-native,
-  `semantic-search`). Blocks phase 2's declare.
-- q-lt67lzxqcw: Khai báo search space ở đâu? Chat answer: semantic-search's own declaration (SS-D1).
-- q-yi4a7tdsmv: Đo recall hàng authority trước? Chat answer A (SS-D2).
-- q-3pvpogzsq3: Ngưỡng cosine mỗi space đo riêng? Chat answer A (SS-D9).
-- q-mblyimhf4s: Ai sở hữu vòng đời index? Chat answer A (SS-D7).
-- q-gz42sjjjhf: Index dựng khi nào? Chat answer A (SS-D8; the discussion says it was recorded, the store still shows it
-  open).
+No new question. The store (checked 2026-12-11) holds `answered` for all six: q-ptc7phxteh, q-yi4a7tdsmv,
+q-3pvpogzsq3, q-mblyimhf4s and q-gz42sjjjhf (option A), and q-lt67lzxqcw (option C with text: the declaration is a
+file beside the crate, a code contract, not config-standard or component-authority, SS-D1). Read the text, not the
+letter: option C's label says "const table in Rust", but the answer's text and SS-D1 fix a data file
+`spaces.v1.json`. `authority declare` is no longer blocked.
 
 ## Risks and rollback
 
