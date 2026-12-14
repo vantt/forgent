@@ -5025,14 +5025,17 @@ fn a_regeneration_that_changes_one_file_of_many_glob_matched_files_lands_with_on
     // Why no other test proves it: every other regeneration test compares a handful of files, far under the
     // write-ahead record bound that carrying all the matched files would exceed.
     let f = Fixture::new();
-    // The trunk already tracks the many matched files; the branch changes one unrelated file.
+    // The trunk already tracks the matched files; the branch changes one unrelated file. Their bytes together
+    // (16 x 8 KiB) are twice the 64 KiB write-ahead record bound before any encoding, so an intent that carried
+    // every matched file could not be recorded. Few large files keep the land fast: the regeneration reads each
+    // matched file's committed blob once.
     git(&f.other, &["pull", "-q", "--ff-only", "origin", "trunk"]);
     let dir = f.other.join("generated/census");
     fs::create_dir_all(&dir).unwrap();
-    for i in 0..2_000 {
+    for i in 0..16 {
         fs::write(
             dir.join(format!("entry-with-a-long-descriptive-name-{i:05}.txt")),
-            format!("entry {i}\n"),
+            &format!("entry {i}\n").repeat(1024).as_bytes()[..8 * 1024],
         )
         .unwrap();
     }
@@ -5043,7 +5046,7 @@ fn a_regeneration_that_changes_one_file_of_many_glob_matched_files_lands_with_on
     let cfg = LandConfig {
         gates: vec![gate("true")],
         regenerate: Some(Regenerate {
-            run: "echo rewritten > generated/census/entry-with-a-long-descriptive-name-01000.txt"
+            run: "echo rewritten > generated/census/entry-with-a-long-descriptive-name-00008.txt"
                 .into(),
             files: vec!["generated/census/**".into()],
             when: Vec::new(),
@@ -5058,7 +5061,7 @@ fn a_regeneration_that_changes_one_file_of_many_glob_matched_files_lands_with_on
     );
     assert_eq!(
         changed,
-        "generated/census/entry-with-a-long-descriptive-name-01000.txt"
+        "generated/census/entry-with-a-long-descriptive-name-00008.txt"
     );
 }
 
