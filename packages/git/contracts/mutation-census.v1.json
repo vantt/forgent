@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "57f882818ae8be45c6a5ac3d23a2ab745cce93bf92ad5ba3c01176f813508c2f",
+  "payloadDigest": "02c010b680725f4f9dc1f19747e9367e9923fb3fbea9024a2cc4fd9cb08c0d36",
   "files": {
     ".githooks/pre-commit": "cf75c533d00cbf6e443e4cb56376d7c98fc57683d2cdcdb671fd88bb8e0e5283",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -1551,7 +1551,7 @@
     "scripts/render-doctor-howto-tables.mjs": "242fc6e77cf5824e4d52cb003b19f67f35fb1cdc4f0f6d63cfb58090cf9a0456",
     "scripts/run-rust-dev-host.mjs": "ccbf6920c8b8d491147ada3c2afa50ed0aa4fc2ab7ec3b176396ee8e7c7e6cc2",
     "scripts/run-test-canary.mjs": "ef25e2f8237ffefddbf707c68289c0fe00ee95bd10da6a51a80fd965b30c42ba",
-    "scripts/run-tests.mjs": "22d6a43866b3899e2da33f6c5230682f3364a2522888785a6cc860f6f93700fc",
+    "scripts/run-tests.mjs": "b5ce0f9dd8e2c4976a34c6baf0e32db301fd981d4f6464b6b231f82ece7f55bd",
     "scripts/stress-test-files.mjs": "1c9298587bae21b5971c2e1eba5effd3c2a0c85ba94372936fa5e0c1d70d4f4e",
     "scripts/test-affected.mjs": "68c95259e29610edbca4d1d34de9bcbab6597654cb235fdda8f736e34c443df4",
     "scripts/test-proof-inventory.mjs": "44a86070b999abb32fb68690a47ecf06b6575e99ab8580376e6a9ed67c29d13f",

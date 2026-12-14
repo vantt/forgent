@@ -245,7 +245,7 @@ export function userScopeRunner(env = process.env) {
   for (const dir of (env.PATH || '').split(path.delimiter)) {
     const candidate = path.join(dir || '.', 'systemd-run');
     if (!path.isAbsolute(candidate) || !fs.existsSync(candidate)) continue;
-    const probe = spawnSync(candidate, ['--user', '--scope', '--collect', '--quiet', `--unit=fgos-test-probe-${process.pid}`, '--', 'true'], { env, stdio: 'ignore', timeout: 10_000 });
+    const probe = spawnSync(candidate, ['--user', '--scope', '--collect', '--quiet', `--unit=fgos-test-probe-${process.pid}`, '--expand-environment=no', '--', 'true'], { env, stdio: 'ignore', timeout: 10_000 });
     if (probe.status === 0) userScopeProbe = candidate;
     break;
   }
