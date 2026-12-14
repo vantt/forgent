@@ -202,3 +202,48 @@ fn git_addon_is_required_per_target_by_its_wal_claim() {
     assert!(require_git_addon(&target(&with_addon, "windows", true)).is_ok());
     assert!(require_git_addon(&target(&bare, "macos", true)).is_ok());
 }
+
+/// An activated release's stamp is what the host accepts on its next calls, so the addon it covers must be refused
+/// the moment its bytes change: the stat the stamp recorded no longer describes the file, and the full verifier the
+/// host then falls back to hashes the bytes and refuses them. The change alters the file's size as well as its bytes,
+/// so a stamp taken in the same coarse timestamp tick cannot still match it.
+#[cfg(unix)]
+#[test]
+fn a_changed_addon_is_refused_through_the_stamp_path() {
+    use fgos_distribution::verify::{
+        verify_release_files_by_stamp, write_release_stamp, STAMP_FILE_NAME,
+    };
+
+    let (root, manifest) = fixture();
+    // A staged release carries its own manifest, which is what makes it a release the stamp may describe.
+    std::fs::write(root.join("manifest.json"), b"{}").unwrap();
+
+    let files = verify_release_files(&root, &manifest).unwrap();
+    // The stamp names the manifest digest the verifier recomputed beside the files, so the digest is the proof's and
+    // never a caller's.
+    let manifest_digest = files
+        .manifest_digest()
+        .expect("a staged release's proof carries its manifest digest")
+        .to_string();
+    write_release_stamp(&root, &files).unwrap();
+    assert!(root.join(STAMP_FILE_NAME).is_file());
+    verify_release_files_by_stamp(&root, &manifest, &manifest_digest)
+        .expect("an untouched release is proved by the stamp alone");
+    // A stamp taken for one manifest proves nothing about another.
+    assert!(matches!(
+        verify_release_files_by_stamp(&root, &manifest, "sha256:another-manifest"),
+        Err(VerificationError::StampMismatch)
+    ));
+
+    std::fs::write(root.join("native/fgos.node"), b"addon bytes, changed").unwrap();
+    assert!(matches!(
+        verify_release_files_by_stamp(&root, &manifest, &manifest_digest),
+        Err(VerificationError::StampMismatch)
+    ));
+    assert!(matches!(
+        verify_release_files(&root, &manifest),
+        Err(VerificationError::FileDigestMismatch { .. })
+    ));
+
+    std::fs::remove_dir_all(root).unwrap();
+}

@@ -12,7 +12,10 @@ use crate::store::{
     list_releases, now_millis, quarantine_dir_path, release_dir_path,
     resolve_machine_release_store_root, stage_release, ReleaseStatusEntry, StageOutcome,
 };
-use crate::verify::{recompute_artifact_digest, verify_legacy_node, verify_release_files};
+use crate::verify::{
+    recompute_artifact_digest, verify_legacy_node, verify_release_files, write_release_stamp,
+    VerificationError,
+};
 use crate::workspace::{
     compute_repository_id, compute_work_state_id, compute_workspace_id, workspace_root_of,
 };
@@ -445,6 +448,11 @@ const SHIM_FGOS_ENTRY: &str = "bin/fgos";
 /// The only child process preflight spawns is the trusted host dependency
 /// `node --version` (`check_node_requirement`), never anything under
 /// `candidate_dir`.
+///
+/// The only thing preflight writes is the activation stamp, into the candidate release directory and nowhere else
+/// (no workspace-visible write happens before publish): it records what this verification saw, so the host process
+/// after activation checks the declared files' stats instead of re-reading the whole release, and no host ever writes
+/// into a release directory itself.
 pub fn preflight_candidate(
     candidate_dir: &Path,
     manifest: &ReleaseManifest,
@@ -459,7 +467,7 @@ pub fn preflight_candidate(
         .map_err(|e| InitError::Preflight(format!("canonicalize manifest failed: {}", e)))?;
     let files = verify_release_files(candidate_dir, manifest)
         .map_err(|e| InitError::Preflight(format!("verify release files failed: {}", e)))?;
-    verify_legacy_node(candidate_dir, manifest, files)
+    let verified = verify_legacy_node(candidate_dir, manifest, files)
         .map_err(|e| InitError::Preflight(format!("verify legacy node failed: {}", e)))?;
 
     // 3. Confirm requires.node
@@ -472,6 +480,19 @@ pub fn preflight_candidate(
     //    `files[]` row (so its bytes are part of `artifactDigest`, checked
     //    in step 2), and must be a regular executable file on disk.
     verify_candidate_host_entry(candidate_dir, manifest)?;
+
+    // 5. The stamp every later host call reads, written last so only a candidate that passed every check is stamped.
+    //    A platform that keeps no change time a user cannot set back keeps no stamp, and a release directory that
+    //    cannot be written is still a release: both leave the host hashing the whole release on every call, exactly
+    //    as before, so neither is a reason to refuse an activation that has already verified this tree.
+    match write_release_stamp(candidate_dir, &verified.files) {
+        Ok(()) | Err(VerificationError::StampUnavailable) => {}
+        Err(error) => eprintln!(
+            "fgos: note: {} was verified but its activation stamp could not be written, so every call hashes it again: {}",
+            candidate_dir.display(),
+            error
+        ),
+    }
 
     Ok(())
 }
@@ -2723,12 +2744,45 @@ mod tests {
             "preflight executed candidate bin/fgos: sentinel {} was written",
             sentinel.display()
         );
+        // Preflight writes into the candidate directory exactly one thing, the activation stamp it verified, so that no
+        // host process ever writes into a release directory; every other path under the root is untouched.
+        let mut wrote = after.clone();
+        wrote.retain(|path| path != &candidate.join(crate::verify::STAMP_FILE_NAME));
         assert_eq!(
             before,
-            after,
-            "preflight must not write anywhere under {}",
+            wrote,
+            "preflight must write nothing but the activation stamp under {}",
             root.display()
         );
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Activation is the one writer of the stamp, and what it writes is what its own full verification saw: the
+    /// digest of the manifest it recomputed from the release directory, and a stat row per declared file. The
+    /// verifier that reads stamps then proves this release without reading a byte of it, and the payload entry still
+    /// has to be the row the manifest's own `components.legacyNode.digest` names.
+    #[cfg(unix)]
+    #[test]
+    fn preflight_stamps_the_release_it_verified_so_a_later_verify_reads_stats_not_bytes() {
+        let root = fresh_temp_root("stamped");
+        let candidate = root.join("candidate");
+        let manifest = write_candidate(&candidate, "#!/bin/sh\nexit 0\n", |_| {});
+
+        preflight_candidate(&candidate, &manifest).unwrap();
+
+        let digest =
+            crate::verify::recompute_artifact_digest(&candidate.join("manifest.json")).unwrap();
+        let stamp: crate::verify::ReleaseStamp = serde_json::from_slice(
+            &std::fs::read(candidate.join(crate::verify::STAMP_FILE_NAME)).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(stamp.manifest_digest, digest);
+        assert_eq!(stamp.files.len(), manifest.files.len());
+
+        let files = crate::verify::verify_release_files_by_stamp(&candidate, &manifest, &digest)
+            .expect("the stamp activation wrote proves the release it verified");
+        assert!(crate::verify::verify_legacy_node_by_stamp(&candidate, &manifest, files).is_ok());
 
         let _ = std::fs::remove_dir_all(&root);
     }
