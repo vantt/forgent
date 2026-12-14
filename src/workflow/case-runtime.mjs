@@ -156,12 +156,16 @@ function roundsOf(mainRoot, caseId, stepId, skipped = []) {
   }).sort((a, b) => a.occurrence - b.occurrence || a.round - b.round);
 }
 
+const namesNoGrant = (round) => round.approved === true && !/^q-[A-Za-z0-9_-]+$/.test(String(round.grant ?? ''));
+const NO_GRANT_PROBLEM = 'it says approved without the human gate door\'s grant (a q- id); only "fgos workflow answer --approve" records an approval';
+
 /**
  * Why a round cannot be folded into the ledger now, or null. The one predicate the answer verb and the drain
  * share: the round is a file of its own gate (directory and name agree with what it says), the step is a gate
  * of the guide, the round answers the gate's open occurrence (asked and not settled since), it has the gate's
- * mode. The subject it approves is not judged here: an approval of a subject that has since changed is
- * folded and then found stale by the admission guard, which asks the gate again.
+ * mode, and an approval names the human gate door's grant it was recorded under (a round written by hand
+ * settles nothing). The subject it approves is not judged here: an approval of a subject that has since changed
+ * is folded and then found stale by the admission guard, which asks the gate again.
  */
 function roundProblem({ events, round }) {
   const { stepId, occurrence } = round;
@@ -176,7 +180,7 @@ function roundProblem({ events, round }) {
   if (events.some((e) => e.type === 'gate.answer' && e.payload?.stepId === stepId && e.seq > lastParkSeq && (gate.mode === 'input' || e.payload.approved === true))) {
     return 'the gate is already answered and has not been asked again';
   }
-  return null;
+  return namesNoGrant(round) ? NO_GRANT_PROBLEM : null;
 }
 
 /**
@@ -189,7 +193,7 @@ function renderAnswerFile(caseId, stepId, rounds, file) {
   const entries = rounds.map((r) => [
     `### Round at ${r.answeredAt} (${r.approved ? 'Approved' : 'Clarification'})`,
     '',
-    `- Approved: ${r.approved ? 'yes' : 'no'}`,
+    `- Approved: ${r.approved ? `yes (grant ${r.grant})` : 'no'}`,
     '',
     '#### Answer',
     '',
@@ -242,10 +246,11 @@ const roundConsumed = (events, r) => events.some((e) => e.type === 'gate.answer'
  * @param {object} params
  * @param {Array<object>} params.events the ledger as read now
  * @param {'consent' | 'input'} [params.mode]
+ * @param {string | null} [params.grant] the human gate door's grant (q- id) an approval was recorded under
  * @param {string | null} [params.subjectDigest] digest of what is being approved, as it is at answer time
  * @returns {{ stepId: string, occurrence: number, round: number, settles: boolean }}
  */
-export function recordGateAnswerRound({ mainRoot, caseId, events, stepId, answer, approved, question, subjectDigest = null, mode = 'consent', answeredAt = new Date().toISOString() }) {
+export function recordGateAnswerRound({ mainRoot, caseId, events, stepId, answer, approved, grant = null, question, subjectDigest = null, mode = 'consent', answeredAt = new Date().toISOString() }) {
   const { dir } = roundsDir(mainRoot, caseId, stepId);
   const parks = events.filter((e) => e.type === 'gate.park' && e.payload?.stepId === stepId);
   if (parks.length === 0) {
@@ -267,7 +272,8 @@ export function recordGateAnswerRound({ mainRoot, caseId, events, stepId, answer
     throw new RunnerConfigError(`an earlier answer to gate "${stepId}" is not yet recorded on the ledger; wait for it before answering again`, { code: 'gate-already-answered' });
   }
   const round = (last?.round ?? 0) + 1;
-  const record = { stepId, occurrence, round, answer: String(answer), approved: approved === true, settles: settlesNow, mode, question, subjectDigest, answeredAt };
+  const record = { stepId, occurrence, round, answer: String(answer), approved: approved === true, ...(approved === true ? { grant } : {}), settles: settlesNow, mode, question, subjectDigest, answeredAt };
+  if (namesNoGrant(record)) throw new RunnerConfigError(`gate answer refused: ${NO_GRANT_PROBLEM}`, { code: 'consent-missing' });
   fs.mkdirSync(dir, { recursive: true });
   const target = path.join(dir, `${occurrence}-${round}.json`);
   if (installOnce(dir, path.basename(target), JSON.stringify(record), 0o644) === 'already-exists') {
@@ -338,6 +344,7 @@ export function drainCaseInbox({ mainRoot, caseId, hold }) {
           stepId: round.stepId,
           answer: round.answer,
           approved: round.approved,
+          ...(round.approved === true ? { grant: round.grant } : {}),
           answeredAt: round.answeredAt,
           occurrence: round.occurrence,
           round: round.round,

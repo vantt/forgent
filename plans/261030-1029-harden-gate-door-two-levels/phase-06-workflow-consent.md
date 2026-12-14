@@ -84,3 +84,37 @@ Pass: tests green; the `rg` shows `gateGrant` in `case-verbs.mjs` and `gateRequi
 
 `git revert` of the phase commit. New rounds still carry `approved`, so the previous release reads them as it does
 today and ignores the extra `grant` field; no case re-asks after a rollback.
+
+## Deviations (implementation, 2026-12-14)
+
+- **Grant reuse.** `answerWorkflow --approve` first asks the door's `require` for the step's subject at the current
+  digest; a grant that already covers it is cited (its q- id goes on the round), and only when none exists does the
+  caller grant (`gateGrant`). The owner may grant once (terminal, dashboard, Claude hook) and any caller then records
+  the answer under that grant; a fresh grant still needs a caller with no agent CLI ancestor. Tests grant once as the
+  owner (`grantWorkflowGateAsOwner` and `answerWorkflowAsOwner` in `test/helpers/owner-and-agent-callers.mjs`, a real
+  orphaned process) and keep calling `answerWorkflow` in-process.
+- **Order against `advance`.** The door is asked after `advance` is tried, not before: `advance` is the case's kernel
+  mutex, not the Work state's hot lock (the hot guard does not cover it), and taking it first repairs a torn ledger
+  tail before the case is read. A refusal still writes no round. The worker, `gate-unknown` and `gate-not-parked`
+  refusals come before the door is asked, so each keeps its own name.
+- **`gateRequire` lives in `case-admission.mjs` only**, behind `doorConsent(mainRoot)`, the `requireConsent` port that
+  `admitProposal` and `recheckReservation` take; `case-verbs.mjs` reuses it for the grant lookup. `admitProposal` stays
+  a predicate over its inputs; without a port no consent is held (fail closed). `case-admission-port.mjs` (outside the
+  footprint, two lines) passes the port.
+- **Receipt.** The `gate-answer` receipt carries `stepId` as well as `grant`: admission names the door subject
+  `case:<run>#<step>` from the gate answer that reached the milestone, at the milestone's digest.
+- **Door refusal names in admission.** `consent-stale` and `consent-subject-unknown` pass through; every other door
+  answer (`consent-missing`, `grant-outside-frame`, no host) reads `consent-missing` with the door's text.
+- **Tests.** The milestone-level consent rules in `case-admission.test.mjs` stay (stale and unknown digests are decided
+  from the projection before the door is asked; the door's own logic is not repeated there); those cases answer
+  through a granted port, and one wiring case runs the real door (missing, stale for another digest, granted). Both
+  `stale-approval-reapproval.test.mjs` cases stay, end to end through `answerWorkflow`. The footprint also covers
+  `test/git/e2e-consumer-noncoding.test.mjs` and `test/helpers/playbook-observable-order.mjs` (approve sites).
+- **Not covered (finding).** A gate whose guide has no `human-consent` MUST row settles on its `gate.answer` alone: a
+  round planted with any well-formed q- id in `grant` is folded, because only admission asks the door. Closing it
+  means the drain asks `require` for each approved round; left for a follow-up item.
+- **Open conflict (red test, needs a decision).** `test/git/e2e-consumer-noncoding.test.mjs` "business-discussion
+  completes in a directory that is not a repository" fails: owner decision 2026-10-18 (Git plan Q1, spec §18 item 8)
+  lets a read-only Workflow run outside a repository, but the door's stream and the questions store need one, so
+  `answer --approve` there is refused `event-store-no-repository` and the gate cannot be approved. Not worked around
+  (an unguarded fallback outside a repository would be a second consent source); the choice goes to the lead/owner.

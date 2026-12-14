@@ -31,6 +31,8 @@ import { advanceWorkflowRun } from './runner.mjs';
 import { normalizeSeats } from './seats.mjs';
 import { seatProviders } from './seat-providers.mjs';
 import { stepSubjectDigest } from './ref-digests.mjs';
+import { doorConsent, workflowStepSubject } from './case-admission.mjs';
+import { gateGrant } from '../native/human-gate-door.mjs';
 import { resolveGitRoots } from '../git/inspect.mjs';
 
 const isConductor = (projection) => projection.kind === 'guide';
@@ -197,8 +199,14 @@ export function workflowRecords(options = {}) {
   return { records, closedItems };
 }
 
-/** Keep the answer as a round (a file made once), with the digest of what the gate shows. */
-function recordAnswer(workflowRunId, params, mainRoot) {
+const isApproval = (params) => params.approved === true || params.approved === 'true';
+
+/**
+ * The gate an answer is given to, the case as read now and the digest of what the gate's question shows.
+ * Refuses a dispatched worker, a step that is no gate and a gate that has not parked, before the door is asked
+ * anything.
+ */
+function answerTarget(workflowRunId, params, mainRoot) {
   if (!params.stepId) throw new RunnerConfigError('answerWorkflow requires stepId');
   if (params.answer === undefined) throw new RunnerConfigError('answerWorkflow requires answer');
   // An answer is the owner's consent: no dispatched worker gives one, whatever its views of the ledger allow.
@@ -208,23 +216,54 @@ function recordAnswer(workflowRunId, params, mainRoot) {
   const { events, state } = readCase(mainRoot, workflowRunId);
   const gate = gateOfStep(events, params.stepId);
   if (!gate) throw new RunnerConfigError(`step "${params.stepId}" of "${workflowRunId}" is not a gate; a gate answer needs a gate`, { code: 'gate-unknown' });
+  if (!events.some((e) => e.type === 'gate.park' && e.payload?.stepId === params.stepId)) {
+    throw new RunnerConfigError(`gate "${params.stepId}" of "${workflowRunId}" has not been asked yet; it can be answered only after it parks`, { code: 'gate-not-parked' });
+  }
+  return { events, state, gate, subjectDigest: stepSubjectDigest({ state, workflow: state.workflow, stepId: params.stepId, mainRoot }) };
+}
+
+/**
+ * The human gate door's grant an approval is recorded under (its q- id): the grant that already covers the step's
+ * subject at this digest, else one the caller grants now. The door refuses a caller with an agent CLI among its
+ * ancestors (`answer-not-owner`) and the MCP channel; the refusal stops the answer and no round is written.
+ */
+function grantOfApproval(workflowRunId, stepId, subjectDigest, mainRoot) {
+  const subject = workflowStepSubject(workflowRunId, stepId, subjectDigest);
+  const held = doorConsent(mainRoot)(subject);
+  if (held.grant?.askId) return held.grant.askId;
+  try {
+    return gateGrant({ subject }, { dir: mainRoot }).askId;
+  } catch (err) {
+    throw new RunnerConfigError(`gate answer refused by the human gate door: ${err.message}`, { code: err.code ?? 'gate-refused' });
+  }
+}
+
+/**
+ * Keep the answer as a round (a file made once), with the digest of what the gate shows and, for an approval, the
+ * door's grant. The door is asked before the round is written, so a refusal leaves nothing behind.
+ */
+function recordAnswer(workflowRunId, params, mainRoot) {
+  const { events, state, gate, subjectDigest } = answerTarget(workflowRunId, params, mainRoot);
+  const grant = isApproval(params) ? grantOfApproval(workflowRunId, params.stepId, subjectDigest, mainRoot) : null;
   recordGateAnswerRound({
     mainRoot,
     caseId: workflowRunId,
     events,
     stepId: params.stepId,
     answer: String(params.answer),
-    approved: params.approved === true || params.approved === 'true',
+    approved: isApproval(params),
+    grant,
     question: state.questions.find((q) => q.stepId === params.stepId)?.question ?? gate.question ?? '',
     mode: gate.mode,
-    subjectDigest: stepSubjectDigest({ state, workflow: state.workflow, stepId: params.stepId, mainRoot }),
+    subjectDigest,
   });
   return state;
 }
 
 /**
  * Try `advance` once, then keep the answer as a round. Taking it first means an unfinished ledger tail is
- * repaired before the ledger is read; when it is taken, the round is folded into the ledger at once. Returns
+ * repaired before the ledger is read; when it is taken, the round is folded into the ledger at once. `advance`
+ * is a kernel mutex of the case, not the Work state's hot lock, so the door may be asked under it. Returns
  * the hold (null when a live proposer will record the answer).
  */
 function takeAndRecord(workflowRunId, params, mainRoot) {
@@ -256,6 +295,8 @@ const recordedByLiveProposer = (mainRoot, workflowRunId) => ({
  * @param {object} params
  * @param {string} params.stepId
  * @param {string} params.answer
+ * @param {boolean} [params.approved] Approve the gate: the human gate door grants it (or holds a grant already), and
+ *   the round records `approved` with the grant's q- id; a caller under an agent CLI is refused `answer-not-owner`
  * @param {boolean} [params.detached] Hand advancing to a detached process; `params.cliPath` overrides its CLI entry
  * @param {string} [params.repoRoot]
  * @param {string} [params.cwd]

@@ -17,6 +17,7 @@ import {
   setupTestRepo, BIN_FGOS, GATE_WORKFLOW, STANCE_CLI_CALL_TIMEOUT_MS, memberSeats, parseCliData, useDistinctFamilies, waitForLedgerEvent,
 } from '../helpers/workflow-runner-fixture.mjs';
 import { fgosProcess } from '../helpers/cli-entry.mjs';
+import { runAsOwner, runUnderAgent } from '../helpers/owner-and-agent-callers.mjs';
 
 seedFileLocalBwrapRegistry();
 
@@ -92,24 +93,39 @@ test('CLI: fgos workflow start returns the run id at once and a detached process
   assert.equal(statusWorkflow(wfRunId, { repoRoot: tmp, cwd: tmp }).status, 'completed');
 });
 
-test('CLI: fgos workflow answer records the answer, returns at once and a detached process finishes the run', async () => {
+test('CLI: fgos workflow answer --approve from the owner records the door grant, returns at once and a detached process finishes the run', async () => {
   const tmp = setupTestRepo();
   const parked = await startWorkflow({ workflow: validateWorkflow(GATE_WORKFLOW), repoRoot: tmp, cwd: tmp });
   assert.equal(parked.status, 'parked');
 
-  const out = parseCliData(
-    execFileSync(
-      process.execPath,
-      [BIN_FGOS, 'workflow', 'answer', parked.workflowRunId, '--step', 'step-gate', '--answer', 'yes', '--approve', '--dir', tmp],
-      { cwd: tmp, encoding: 'utf8' },
-    ),
+  const answered = runAsOwner(
+    [process.execPath, BIN_FGOS, 'workflow', 'answer', parked.workflowRunId, '--step', 'step-gate', '--answer', 'yes', '--approve', '--dir', tmp],
+    { cwd: tmp },
   );
+  assert.equal(answered.status, 0, answered.stderr);
+  const out = parseCliData(answered.stdout);
   assert.equal(out.workflowRunId, parked.workflowRunId);
   assert.equal(out.detached.statusCommand, `fgos workflow status ${parked.workflowRunId}`);
-  const types = readWorkflowEvents({ repoRoot: tmp, workflowRunId: parked.workflowRunId }).map((e) => e.type);
-  assert.ok(types.includes('gate.answer'), 'the answer is recorded before the command returns');
+  const answer = readWorkflowEvents({ repoRoot: tmp, workflowRunId: parked.workflowRunId }).find((e) => e.type === 'gate.answer');
+  assert.ok(answer, 'the answer is recorded before the command returns');
+  assert.match(answer.payload.grant, /^q-/, 'the approval names the door grant it was recorded under');
   await waitForLedgerEvent(tmp, parked.workflowRunId, isCompletion, { label: 'the detached process finishing the run' });
   assert.equal(statusWorkflow(parked.workflowRunId, { repoRoot: tmp, cwd: tmp }).status, 'completed');
+});
+
+test('CLI: fgos workflow answer --approve under an agent CLI is refused by the door and keeps no round', async () => {
+  const tmp = setupTestRepo();
+  const parked = await startWorkflow({ workflow: validateWorkflow(GATE_WORKFLOW), repoRoot: tmp, cwd: tmp });
+  const refused = runUnderAgent(
+    [process.execPath, BIN_FGOS, 'workflow', 'answer', parked.workflowRunId, '--step', 'step-gate', '--answer', 'yes', '--approve', '--dir', tmp],
+    { cwd: tmp },
+  );
+  assert.notEqual(refused.status, 0, refused.stdout);
+  assert.match(refused.stderr, /answer-not-owner/);
+  const runDir = path.join(tmp, '.fgos', 'workflow-runs', parked.workflowRunId);
+  assert.equal(fs.existsSync(path.join(runDir, 'gate-answers', 'step-gate.rounds')), false, 'no round was kept');
+  assert.equal(readWorkflowEvents({ repoRoot: tmp, workflowRunId: parked.workflowRunId }).some((e) => e.type === 'gate.answer'), false);
+  assert.equal(statusWorkflow(parked.workflowRunId, { repoRoot: tmp, cwd: tmp }).status, 'parked');
 });
 
 test('CLI: fgos workflow resume returns at once and a detached process advances the run once', async () => {

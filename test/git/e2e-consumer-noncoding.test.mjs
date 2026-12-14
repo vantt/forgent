@@ -18,6 +18,7 @@ import { startWorkflow, answerWorkflow } from '../../src/workflow/index.mjs';
 import { validateWorkflow } from '../../src/workflow/definition.mjs';
 import { seedFileLocalBwrapRegistry } from '../runner/confinement-registry-fixture.helper.mjs';
 import { setupWorkflowFixtureRepo } from '../helpers/workflow-fixture-repo.mjs';
+import { answerWorkflowAsOwner } from '../helpers/owner-and-agent-callers.mjs';
 
 seedFileLocalBwrapRegistry();
 
@@ -39,7 +40,7 @@ async function runToCompletion(dir) {
   let state = await startWorkflow({ workflowId: 'business-discussion', repoRoot: dir, cwd: dir });
   assert.equal(state.status, 'parked', JSON.stringify(state.steps));
   assert.equal(state.questions[0].stepId, 'approval');
-  state = await answerWorkflow(state.workflowRunId, { stepId: 'approval', answer: 'Approved', approved: true, repoRoot: dir, cwd: dir });
+  state = await answerWorkflowAsOwner(state.workflowRunId, { stepId: 'approval', answer: 'Approved', approved: true, repoRoot: dir, cwd: dir });
   assert.equal(state.status, 'completed');
   assert.equal(state.outcome, 'pass');
 }

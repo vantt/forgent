@@ -42,8 +42,10 @@ function gatedRun() {
   return run;
 }
 
+// The q- id the human gate door recorded the approval under; the round names it, admission asks the door about it.
+const GRANT = 'q-owner-grant';
 const answer = (run, extra = {}) => recordGateAnswerRound({
-  mainRoot: run.repoRoot, caseId: run.caseId, events: eventsOf(run), stepId: 'ok', answer: 'looks right', approved: true, question: 'Approve the copy?', subjectDigest: 'sha256:copy', ...extra,
+  mainRoot: run.repoRoot, caseId: run.caseId, events: eventsOf(run), stepId: 'ok', answer: 'looks right', approved: true, ...(extra.approved === false ? {} : { grant: GRANT }), question: 'Approve the copy?', subjectDigest: 'sha256:copy', ...extra,
 });
 const answerFile = (run) => path.join(run.repoRoot, '.fgos', 'workflow-runs', run.caseId, 'gate-answers', 'ok.md');
 
@@ -59,6 +61,7 @@ test('a gate answer is one round file made once; a second answer to an answered 
   assert.match(text, /^---\napproved: yes\noccurrence: 1\nround: 1\nsubjectDigest: sha256:copy\n---/);
   assert.ok(text.includes('Approve the copy?') && text.includes('looks right'));
   assert.match(text, /### Round at 20\d\d-\d\d-\d\dT[^ ]+ \(Approved\)/, 'the round is dated');
+  assert.ok(text.includes(`- Approved: yes (grant ${GRANT})`), 'the round names the grant it was recorded under');
 
   assert.throws(() => answer(run, { answer: 'actually no', approved: false }), (err) => err.code === 'gate-already-answered');
   assert.equal(fs.readFileSync(answerFile(run), 'utf8'), text, 'the answered file did not change');
@@ -69,14 +72,14 @@ test('a gate answer is one round file made once; a second answer to an answered 
   assert.equal(drained.answers, 0);
   assert.equal(eventsOf(run).filter((e) => e.type === 'gate.answer').length, 1);
   const event = eventsOf(run).find((e) => e.type === 'gate.answer');
-  assert.deepEqual([event.payload.stepId, event.payload.approved, event.payload.subjectDigest, event.payload.occurrence, event.payload.round], ['ok', true, 'sha256:copy', 1, 1]);
+  assert.deepEqual([event.payload.stepId, event.payload.approved, event.payload.grant, event.payload.subjectDigest, event.payload.occurrence, event.payload.round], ['ok', true, GRANT, 'sha256:copy', 1, 1]);
   assert.throws(() => answer(run), (err) => err.code === 'gate-already-answered', 'still refused once consumed');
 });
 
 test('two processes answering one gate at once: exactly one round file is made, the other is refused by name', async () => {
   const run = gatedRun();
   const module = new URL('../../src/workflow/case-runtime.mjs', import.meta.url).href;
-  const args = JSON.stringify({ mainRoot: run.repoRoot, caseId: run.caseId, events: eventsOf(run), stepId: 'ok', answer: 'looks right', approved: true, question: 'Approve the copy?', subjectDigest: 'sha256:copy' });
+  const args = JSON.stringify({ mainRoot: run.repoRoot, caseId: run.caseId, events: eventsOf(run), stepId: 'ok', answer: 'looks right', approved: true, grant: GRANT, question: 'Approve the copy?', subjectDigest: 'sha256:copy' });
   const code = `import { recordGateAnswerRound } from ${JSON.stringify(module)};
     try { recordGateAnswerRound(${args}); console.log('answered'); } catch (err) { console.log(err.code); }`;
   const outcomes = await Promise.all([1, 2, 3].map(() => new Promise((resolve) => {
@@ -330,7 +333,7 @@ test('a gate that has not parked yet is refused by name and keeps no round', () 
 function plant(run, dirStep, name, record) {
   const dir = path.join(run.repoRoot, '.fgos', 'workflow-runs', run.caseId, 'gate-answers', `${dirStep}.rounds`);
   fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, name), JSON.stringify({ stepId: dirStep, occurrence: 1, round: 1, answer: 'planted', approved: true, settles: true, mode: 'consent', question: 'Approve the copy?', subjectDigest: null, answeredAt: '2026-11-08T00:00:00.000Z', ...record }));
+  fs.writeFileSync(path.join(dir, name), JSON.stringify({ stepId: dirStep, occurrence: 1, round: 1, answer: 'planted', approved: true, grant: GRANT, settles: true, mode: 'consent', question: 'Approve the copy?', subjectDigest: null, answeredAt: '2026-11-08T00:00:00.000Z', ...record }));
 }
 // Taking advance already drains, so a file is planted while advance is held and drained from that same hold.
 const drain = (run, planted = () => {}) => withHold(run, (hold) => {
@@ -370,6 +373,16 @@ test('the drain leaves a planted round unfolded and names why: not a gate, not t
   assert.deepEqual(answer(run, { subjectDigest: null }), { stepId: 'ok', occurrence: 1, round: 2, settles: true });
   drain(run);
   assert.equal(answersOf(run).length, 1);
+});
+
+test('an approval that names no door grant is never kept or folded: the verb refuses it and the drain leaves a planted one', () => {
+  const run = gatedRun();
+  assert.throws(() => answer(run, { grant: null }), (err) => err.code === 'consent-missing' && /grant/.test(err.message));
+  assert.equal(unconsumedGateRounds(run.repoRoot, run.caseId, eventsOf(run)).length, 0, 'no round was kept');
+  const drained = drain(run, () => plant(run, 'ok', '1-1.json', { grant: undefined }));
+  assert.equal(drained.answers, 0);
+  assert.match(drained.refused[0].problem, /without the human gate door's grant/);
+  assert.equal(answersOf(run).length, 0, 'a hand-written approval does not settle the gate');
 });
 
 test('a second settling round for a gate that is already answered is not folded until the gate parks again', () => {
