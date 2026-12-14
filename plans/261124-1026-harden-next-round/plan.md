@@ -60,9 +60,12 @@ Per layer phase (the HARDEN close conditions, D7, D11), recorded in that phase's
 
 For the program (phase 6):
 
-6. Every door row whose `retiredBy` names S6b or S7 is closed (D21):
-   `grep -lE '^retiredBy:.*\b(S7|S6b)\b' packages/component-authority/model/doors/*.yaml` returns nothing, and none
-   of those jobs remains in `NAMED_DOOR_DEBT` (`test/architecture.test.mjs`).
+6. Every door row whose `retiredBy` names S6b or S7 is closed (D21): its Node entries are gone and, for a lasting
+   door that phase 0 step 5 marks "keep", the row stays with a `retiredBy` that names no step (program `261114-2051`
+   close: four of the 22 rows are lasting doors, not twins). Proof:
+   `grep -lE '^retiredBy:.*\b(S7|S6b)\b' packages/component-authority/model/doors/*.yaml` returns nothing, none of
+   those jobs remains in `NAMED_DOOR_DEBT` (`test/architecture.test.mjs`), and
+   `grep -cE 'bridge:S(6b|7)' packages/distribution/contracts/doctor-registry.v1.json` returns 0 (14 at 2026-12-14).
 7. `grep -c '"legacy-cli"' packages/host-runtime/contracts/command-routes.json` returns 0 (56 at `base`).
 8. `git ls-files 'src/*.mjs' 'bin/*.mjs'` prints nothing (322 files at `base`).
 9. Every HARDEN carry-over in the discussion's §3 (H1–H7, C5) is closed or declined by the owner, each with its

@@ -51,7 +51,9 @@ All must hold:
 S6b/S7 rows phase 0 assigns here; proof: `grep -l '^retiredBy: "261124-1026-harden-next-round#T7' packages/component-authority/model/doors/*.yaml`
 prints nothing),
 `grep -c '"legacy-cli"' packages/host-runtime/contracts/command-routes.json` is 0, and
-`git ls-files 'src/*.mjs' 'bin/*.mjs'` prints nothing.
+`git ls-files 'src/*.mjs' 'bin/*.mjs'` prints nothing. As the last layer, the sub-plan also retires the step-name
+glossary the program left (`261114-2051` "Named debt and hand-offs"): no `bridge:S6b|S7` doctor label remains, and
+the S6b/S7 patterns in `test/architecture.test.mjs` are gone with the rows they checked.
 
 ## Rollback
 

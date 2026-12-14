@@ -22,6 +22,10 @@ hold (O7, D6, D22, D27):
   `doors/`), and `fgos authority locate`.
 - `test/architecture.test.mjs` (`NAMED_DOOR_DEBT`), `packages/host-runtime/contracts/command-routes.json`.
 - The HARDEN root closing report: `plans/reports/closing-261118-1344-harden-root-closing.md` (§1–§7).
+- Program `plans/261114-2051-rust-verb-migration-program/plan.md` (done 2026-12-13), section "Program close",
+  "Named debt and hand-offs": the 22 S6b/S7 rows and which of them are lasting doors, the step-name glossary
+  (`bridge:S6b|S7` doctor labels, the S6b/S7 regexes of `test/architecture.test.mjs`), and the tier-5 Node S6a left
+  live (`src/runner/dispatch/**`).
 
 ## Files it may write
 
@@ -56,7 +60,9 @@ nothing else in them.
    backlog rows `p-6ectcp6jyg` and `p-tvwy24txpj` already remove theirs in their own done-when.
 1. **Recount (D9).** Rerun the ds-wham5txfkv §5 method on current `main`. Produce the §6 table again: area,
    component (tier), kind, files and lines, tests, what Rust owns, live callers, owning phase of this plan. Record the
-   main SHA, the `legacy-cli` route count and `git ls-files 'src/*.mjs' 'bin/*.mjs' | wc -l`.
+   main SHA, the `legacy-cli` route count and `git ls-files 'src/*.mjs' 'bin/*.mjs' | wc -l` (55 and 249 on
+   2026-12-14). The tier-5 Node that S6a left live (`src/runner/dispatch/**`, owner decision B of `261118-1341`) gets
+   an owning phase like every other row.
 2. **H5 (N6).** Run alone: `node --test test/cli/fgos-workflow.test.mjs` and the instruction-projection test the
    HARDEN closing report §5 names. Record pass or fail for each.
 3. **Triage (D13).** For every component in the recount, write the council weight (full, light or skip) and the reason,
@@ -68,8 +74,14 @@ nothing else in them.
    list every door that does it, over `src`, `bin`, `scripts`, `apps`, `packages` and the hooks, Node and Rust. Mark
    the door kept (the lowest layer that needs it) and the phase that deletes each extra door. A job the model lacks is
    listed for the model's owner, not added here.
-5. **Assign the named debt (D21, D22).** Each door row whose `retiredBy` names S6b or S7 gets one phase: T6, T7 or T9.
-   Include the severity each row carries (D24).
+5. **Assign the named debt (D21, D22).** Each door row whose `retiredBy` names S6b or S7 (22 on 2026-12-14: 1 S6b,
+   21 S7) gets one phase: T6, T7 or T9, with the severity it carries (D24), and one verdict: **retire** (a twin; the
+   layer phase deletes the Node side and the row's debt) or **keep** (a lasting door; the layer phase removes the Node
+   entries and rewrites `retiredBy` with no step name, never deleting the row). The program close names four that
+   read as keep: `decide-the-lane-of-an-invocation`, `render-cli-help-from-the-manifest`,
+   `classify-a-failed-event-store-child`, `capability-rows-hold-jobs-and-tool-abilities`; confirm or correct each.
+   Give each `bridge:S6b|S7` row of `packages/distribution/contracts/doctor-registry.v1.json` its phase the same way.
+   This step writes the report only (D27); the owning layer's sub-plan edits the rows.
 6. **Confirm N4:** T8 is the `supervision` component. Name C5's stale tier name for phase 2.
 7. Write the report and update this plan's phase 1–5 files only if the recount moves a row between phases (note it in
    the report; this phase writes no other file).
@@ -77,7 +89,8 @@ nothing else in them.
 ## Verify
 
 Step 0: acceptance criterion 10 of `plan.md`. Steps 1–7: The report contains, on one recorded SHA: the recounted table, the two H5 results, the triage column for every
-component, the job → doors map, the phase for each of the S6b/S7 door rows, and the N4 answer.
+component, the job → doors map, the phase and keep/retire verdict for each of the S6b/S7 door rows, the phase for each `bridge:S6b|S7` doctor
+row, and the N4 answer.
 
 ## Rollback
 
