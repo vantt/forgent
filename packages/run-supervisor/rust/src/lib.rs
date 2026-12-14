@@ -72,6 +72,10 @@ pub mod head_request;
 #[cfg(feature = "supervise")]
 pub mod head_request_names;
 
+/// The one writer door for a running head-request ticket's sidecar progress file.
+#[cfg(feature = "supervise")]
+pub mod ticket_progress;
+
 /// The supervisor's door to terminal-control, and the `release-slot` step built on it.
 #[cfg(feature = "supervise")]
 pub mod terminal_slot;

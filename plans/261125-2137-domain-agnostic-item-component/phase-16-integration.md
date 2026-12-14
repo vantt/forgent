@@ -1,8 +1,8 @@
 # Phase 16: Integration
 
-Parked: the query bench measured 158 to 163 ms against 100 ms (reports/query-bench.md); lifts: q-owwkoecwk2
+Status: closing 2026-12-14, waiting on the closing gate (ticket c-21672-1797216947383). Criterion 6 closed as named debt by the owner's chat decision of 2026-12-14 09:58 (reports/query-bench.md, reports/lead-261214-0958-closing-report.md); criteria walk in reports/integration.md.
 
-Status: ready. Capability: code:test. Criteria: 6, 13, 17 (named debt), and the check of every other criterion.
+Planned as: Capability: code:test. Criteria: 6, 13, 17 (named debt), and the check of every other criterion.
 
 ## Inputs
 - Every phase branch; plan.md acceptance criteria.

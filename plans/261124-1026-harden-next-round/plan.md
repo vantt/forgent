@@ -60,9 +60,12 @@ Per layer phase (the HARDEN close conditions, D7, D11), recorded in that phase's
 
 For the program (phase 6):
 
-6. Every door row whose `retiredBy` names S6b or S7 is closed (D21):
-   `grep -lE '^retiredBy:.*\b(S7|S6b)\b' packages/component-authority/model/doors/*.yaml` returns nothing, and none
-   of those jobs remains in `NAMED_DOOR_DEBT` (`test/architecture.test.mjs`).
+6. Every door row whose `retiredBy` names S6b or S7 is closed (D21): its Node entries are gone and, for a lasting
+   door that phase 0 step 5 marks "keep", the row stays with a `retiredBy` that names no step (program `261114-2051`
+   close: four of the 22 rows are lasting doors, not twins). Proof:
+   `grep -lE '^retiredBy:.*\b(S7|S6b)\b' packages/component-authority/model/doors/*.yaml` returns nothing, none of
+   those jobs remains in `NAMED_DOOR_DEBT` (`test/architecture.test.mjs`), and
+   `grep -cE 'bridge:S(6b|7)' packages/distribution/contracts/doctor-registry.v1.json` returns 0 (14 at 2026-12-14).
 7. `grep -c '"legacy-cli"' packages/host-runtime/contracts/command-routes.json` returns 0 (56 at `base`).
 8. `git ls-files 'src/*.mjs' 'bin/*.mjs'` prints nothing (322 files at `base`).
 9. Every HARDEN carry-over in the discussion's §3 (H1–H7, C5) is closed or declined by the owner, each with its
@@ -112,10 +115,10 @@ with `fgos authority locate`, 2026-11-24). Each sub-plan writes its own Authorit
 | Council-weight triage per component (phase 0 report) | `component-authority/model.v1` | Read-only judgement over the model rows (D13) |
 | Session layer target shape and delete-guard verdict | `session-host`, `session-rotation`, `git` | Settled by the T2–T3 council (D12) |
 | Supervision target shape | `supervision` | T8 council or light sub-plan (N4) |
-| Workflow target shape (S6b) | `workflow`, `work-driver` | T6 council |
-| Host, surface, packaging and report target shapes | `host-surface`, `packaging-distribution`, `learning-docs-registry`, `host-invocation-routing` | T9 council; door `node-rows-bridge` and `no-node-from-native-packaging` close here (D22) |
-| Work target shape (S7), keep/shrink/delete | `work-state`, `runner` | Decision 78 council (D18) |
-| Removal of `legacy-cli` routes and the `legacy-node` payload | `host-invocation-routing`, `docs.host-invocation-routing/legacy-payload` | survivor: `host-invocation-routing` (Rust host); retired: `bin/fgos.mjs`, `src/**/*.mjs`, every `legacy-cli` row of `packages/host-runtime/contracts/command-routes.json` |
+| Workflow target shape (S6b) | `workflow`, `runner` (its work-driver arm) | T6 council |
+| Host, surface, packaging and report target shapes | `host-surface`, `packaging-distribution`, `learning-docs-registry`, `host-runtime` | T9 council; door `node-rows-bridge` and `no-node-from-native-packaging` close here (D22) |
+| Work target shape (S7), keep/shrink/delete | `work-item`, `runner` | Decision 78 council (D18) |
+| Removal of `legacy-cli` routes and the `legacy-node` payload | `host-runtime` | survivor: `host-runtime` (Rust host; contract `docs/platform/host-invocation-routing/contracts/legacy-payload.md` retires with the payload); retired: `bin/fgos.mjs`, `src/**/*.mjs`, every `legacy-cli` row of `packages/host-runtime/contracts/command-routes.json` |
 
 ## Phases
 
@@ -141,7 +144,8 @@ Deviation from the one-to-two-day phase size: a layer phase is a HARDEN layer lo
 arbitration, owner ask, re-measure, close) fits a short leader; the implementation runs in its sub-plan's phases,
 which are sized there. This is the HARDEN precedent (`261021-1118` phases 01–07).
 
-Gates that hold only some phases:
+Gates that hold only some phases (state at 2026-12-14: both `blockedBy` plans are done and step 0 has landed, so
+acceptance 10 holds and phase 0's recount may open; the recount must start from today's main, not `base`):
 
 - Phase 0 step 0 (one owner on twelve door rows) has no gate and runs first, the two high rows leading. This planner
   cannot write the model, and the plan is not admitted until the owner approves it, so step 0 runs as one supervisor
@@ -153,9 +157,9 @@ Gates that hold only some phases:
   D6, D22, D27). That is the plan's `blockedBy`.
 - Phase 1 takes its baseline after the D20 control-group bug rows have landed; a row still open becomes an input.
   Its steps 1–3 need no other wait (D12).
-- Phase 5 opens only after `ds-ubqlutna6r` is settled and its plan has landed (D19). That plan does not exist yet, so
-  it cannot be listed in `blockedBy`; phase 5's file holds the gate, and the lead adds the plan dir to `blockedBy` of
-  the T7 sub-plan once it exists.
+- Phase 5 opens only after `ds-ubqlutna6r` is settled and its plan has landed (D19). That plan is
+  `261125-2137-domain-agnostic-item-component` (running at 2026-12-14); phase 5's file holds the gate, and the lead adds
+  it to `blockedBy` of the T7 sub-plan.
 
 Debt inside a phase follows D24–D26: the sub-plan orders its debts by severity; a debt whose surviving door is
 already settled may be repaid alone ahead of its layer on the fast track (steps 1 and 4–9); a debt that meets a

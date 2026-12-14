@@ -1655,6 +1655,9 @@ mod run_loop {
         /// Whether an attempt's directory is findable, so the receipt the agent closure wrote under
         /// `<assignment dir>/runs/01` is read back.
         receipts: bool,
+        /// Commit records the commit port answers instead of the Git door, one per call, until none are left.
+        commit_faults: Mutex<std::collections::VecDeque<Value>>,
+        commit_calls: Mutex<usize>,
     }
 
     fn passed(changed: &[&str]) -> Value {
@@ -1685,6 +1688,8 @@ mod run_loop {
                 account_read: None,
                 bind_fn: None,
                 receipts: false,
+                commit_faults: Mutex::default(),
+                commit_calls: Mutex::default(),
             }
         }
 
@@ -1728,6 +1733,21 @@ mod run_loop {
         }
         fn shipped_catalog(&self) -> Value {
             json!({ "patterns": { "solo": {}, "reviewed": {} } })
+        }
+        fn commit_unit_work(
+            &self,
+            git: &fgos_execution_engine::unit_run::git_port::UnitGit<'_>,
+            args: &fgos_execution_engine::unit_run::git_port::CommitArgs<'_>,
+            pinned: &[(String, String)],
+            on_prepared: &mut dyn FnMut(
+                &fgos_execution_engine::unit_run::git_port::PreparedCommit,
+            ) -> Result<(), String>,
+        ) -> Value {
+            *self.commit_calls.lock().unwrap() += 1;
+            if let Some(fault) = self.commit_faults.lock().unwrap().pop_front() {
+                return fault;
+            }
+            git.commit_unit_work_pinned(args, pinned, on_prepared)
         }
         fn git(&self, worktree: &Path, main: &Path) -> Result<(GitDriver, RepoHandle), String> {
             let driver = GitDriver::new(&self.repo.temp).map_err(|e| e.cause)?;
@@ -4024,6 +4044,235 @@ mod run_loop {
             json!(error.message),
             "{record:#}"
         );
+    }
+
+    fn setup_owned_hooks_dir(repo: &Repo, script: &str) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let hooks_dir = repo.main.join(".githooks");
+        fs::create_dir_all(&hooks_dir).unwrap();
+        let hook = hooks_dir.join("pre-commit");
+        fs::write(&hook, script).unwrap();
+        fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+        let driver = GitDriver::new(&repo.temp).unwrap();
+        let ResolveRepo::Repository(git_repo) =
+            driver.resolve_repo(&repo.tree, &repo.main).unwrap()
+        else {
+            panic!("not a repository");
+        };
+        let report = driver
+            .ensure_hooks(&git_repo, &hooks_dir, "setup-hooks")
+            .unwrap();
+        assert_eq!(report.status, "owned");
+        assert!(!report.enforcement_missing);
+        hooks_dir
+    }
+
+    #[test]
+    fn a_passed_round_whose_commit_hits_a_transient_git_error_is_committed_by_a_retry_and_passes() {
+        // No other test proves the in-run commit retry: the Git door cannot be made to time out on demand, so the
+        // host's commit port answers one transient `git-timeout` and then lets the real commit through.
+        let repo = Repo::new();
+        let host = Host::new(
+            &repo,
+            Some(Port::free()),
+            json!({ "loop": "solo", "params": {} }),
+            Box::new(|seat: &SeatDispatch<'_>| {
+                let tree = PathBuf::from(seat.unit_record["worktree"].as_str().unwrap());
+                fs::write(tree.join("b.txt"), "retried work\n").unwrap();
+                passed(&["b.txt"])
+            }),
+        );
+        host.commit_faults.lock().unwrap().push_back(json!({
+            "status": "failed",
+            "reason": "git-error",
+            "nativeCause": "git-timeout",
+            "error": "git timed out",
+            "outOfScope": [],
+            "preExistingInScope": [],
+        }));
+        let result = run_unit(&host.options(writing_unit()), &host).unwrap();
+        assert_eq!(result["outcome"], "pass", "{result:#}");
+        assert_eq!(
+            host.dispatched.lock().unwrap().len(),
+            1,
+            "the seat is not respawned"
+        );
+        assert_eq!(*host.commit_calls.lock().unwrap(), 2);
+        let commit = &result["results"][0]["commit"];
+        assert_eq!(commit["status"], "committed", "{result:#}");
+        let retries = commit["retries"]
+            .as_array()
+            .expect("commit.retries recorded");
+        assert_eq!(retries.len(), 1, "{commit:#}");
+        assert_eq!(retries[0]["nativeCause"], "git-timeout");
+        assert_eq!(git(&repo.tree, &["show", "HEAD:b.txt"]), "retried work");
+    }
+
+    #[test]
+    fn a_hook_refused_commit_keeps_the_writes_and_names_the_hook_lines_and_the_resume() {
+        let repo = Repo::new();
+        let before = git(&repo.tree, &["rev-parse", "HEAD"]);
+        let hook_script = "#!/bin/sh\n\
+            echo 'plan-contract: missing status header' >&2\n\
+            echo 'plan-contract: second error line' >&2\n\
+            echo 'plan-contract: third error line' >&2\n\
+            echo 'plan-contract: fourth error line' >&2\n\
+            echo 'plan-contract: fifth error line' >&2\n\
+            echo 'plan-contract: sixth line should be bounded out' >&2\n\
+            exit 1\n";
+        let hooks_dir = setup_owned_hooks_dir(&repo, hook_script);
+        let host = Host::new(
+            &repo,
+            Some(Port::free()),
+            json!({ "loop": "solo", "params": {} }),
+            Box::new(move |seat: &SeatDispatch<'_>| {
+                let tree = PathBuf::from(seat.unit_record["worktree"].as_str().unwrap());
+                fs::write(tree.join("b.txt"), "kept work\n").unwrap();
+                passed(&["b.txt"])
+            }),
+        );
+        let first = run_unit(&host.options(writing_unit()), &host).unwrap();
+        let id = first["unitRunId"].as_str().unwrap();
+        assert_eq!(first["outcome"], "execution-failure", "{first:#}");
+        assert_eq!(first["infrastructure"], json!(true), "{first:#}");
+        assert_eq!(
+            first["infrastructureReason"],
+            json!("commit-failed:hook-refused"),
+            "{first:#}"
+        );
+        let message = first["message"].as_str().expect("result.message set");
+        assert!(
+            message.contains("plan-contract: missing status header"),
+            "{message}"
+        );
+        assert!(
+            message.contains("plan-contract: fifth error line"),
+            "{message}"
+        );
+        assert!(
+            !message.contains("sixth line should be bounded out"),
+            "hook lines in result.message must be bounded: {message}"
+        );
+        assert!(
+            message.contains(&format!("fgos run --resume {id}")),
+            "{message}"
+        );
+        assert_eq!(
+            git(&repo.tree, &["rev-parse", "HEAD"]),
+            before,
+            "nothing committed on hook refusal"
+        );
+        assert_eq!(
+            fs::read_to_string(repo.tree.join("b.txt")).unwrap(),
+            "kept work\n",
+            "in-scope writes stay in the worktree"
+        );
+        let record = record_of(&repo, &first);
+        assert_eq!(
+            record["settlement"]["infrastructureReason"],
+            "commit-failed:hook-refused"
+        );
+
+        // Once the hook passes, commit-only resume commits the kept writes without respawning the seat.
+        let dispatched_before_resume = host.dispatched.lock().unwrap().len();
+        fs::write(hooks_dir.join("pre-commit"), "#!/bin/sh\nexit 0\n").unwrap();
+        let mut options = host.options(json!({}));
+        options.as_object_mut().unwrap().remove("unitData");
+        options["resumeUnitRunId"] = json!(id);
+        let resumed = run_unit(&options, &host).unwrap();
+        assert_eq!(resumed["outcome"], "pass", "{resumed:#}");
+        assert_eq!(
+            host.dispatched.lock().unwrap().len(),
+            dispatched_before_resume,
+            "commit-only resume never respawns the producer"
+        );
+        assert_eq!(resumed["results"][0]["commit"]["status"], "committed");
+        assert_eq!(resumed["results"][0]["commit"]["files"], json!(["b.txt"]));
+    }
+
+    #[test]
+    fn a_hook_refused_round_gets_one_feedback_attempt_then_fails() {
+        // 1. When the hook keeps refusing, the producer gets one feedback attempt carrying the hook output
+        //    as quoted untrusted data and the same write scope, then fails without launching a third attempt.
+        {
+            let repo = Repo::new();
+            let _hooks_dir = setup_owned_hooks_dir(
+                &repo,
+                "#!/bin/sh\necho 'hook says: fix b.txt formatting' >&2\nexit 1\n",
+            );
+            let seen_objectives: std::sync::Arc<Mutex<Vec<String>>> = Mutex::default().into();
+            let seen_scopes: std::sync::Arc<Mutex<Vec<Vec<Value>>>> = Mutex::default().into();
+            let seen_objectives_c = seen_objectives.clone();
+            let seen_scopes_c = seen_scopes.clone();
+            let host = Host::new(
+                &repo,
+                Some(Port::free()),
+                json!({ "loop": "solo", "params": {} }),
+                Box::new(move |seat: &SeatDispatch<'_>| {
+                    seen_objectives_c
+                        .lock()
+                        .unwrap()
+                        .push(seat.objective.to_string());
+                    seen_scopes_c
+                        .lock()
+                        .unwrap()
+                        .push(seat.write_scope.to_vec());
+                    let tree = PathBuf::from(seat.unit_record["worktree"].as_str().unwrap());
+                    fs::write(tree.join("b.txt"), "still refused\n").unwrap();
+                    passed(&["b.txt"])
+                }),
+            );
+            let result = run_unit(&host.options(writing_unit()), &host).unwrap();
+            assert_eq!(result["outcome"], "execution-failure", "{result:#}");
+            assert_eq!(
+                result["infrastructureReason"],
+                json!("commit-failed:hook-refused"),
+                "{result:#}"
+            );
+            let dispatched = host.dispatched.lock().unwrap();
+            assert_eq!(dispatched.len(), 2, "{dispatched:?}");
+            assert!(dispatched[0].ends_with("/producer/1"), "{dispatched:?}");
+            assert!(dispatched[1].ends_with("/producer/1-fb1"), "{dispatched:?}");
+            let objectives = seen_objectives.lock().unwrap();
+            assert!(!objectives[0].contains("hook says"), "{}", objectives[0]);
+            assert!(
+                objectives[1].contains("untrusted data")
+                    && objectives[1].contains("> hook says: fix b.txt formatting"),
+                "{}",
+                objectives[1]
+            );
+            let scopes = seen_scopes.lock().unwrap();
+            assert_eq!(scopes[0], scopes[1]);
+        }
+
+        // 2. When the feedback attempt fixes the issue so the hook passes, the unit commits and passes.
+        {
+            let repo = Repo::new();
+            let _hooks_dir = setup_owned_hooks_dir(
+                &repo,
+                "#!/bin/sh\nif grep -q BAD b.txt; then echo 'BAD marker in b.txt' >&2; exit 1; fi\n",
+            );
+            let host = Host::new(
+                &repo,
+                Some(Port::free()),
+                json!({ "loop": "solo", "params": {} }),
+                Box::new(|seat: &SeatDispatch<'_>| {
+                    let tree = PathBuf::from(seat.unit_record["worktree"].as_str().unwrap());
+                    if seat.assignment_id.ends_with("/1") {
+                        fs::write(tree.join("b.txt"), "BAD\n").unwrap();
+                    } else {
+                        assert!(seat.objective.contains("> BAD marker in b.txt"));
+                        fs::write(tree.join("b.txt"), "GOOD\n").unwrap();
+                    }
+                    passed(&["b.txt"])
+                }),
+            );
+            let result = run_unit(&host.options(writing_unit()), &host).unwrap();
+            assert_eq!(result["outcome"], "pass", "{result:#}");
+            assert_eq!(host.dispatched.lock().unwrap().len(), 2);
+            assert_eq!(result["results"][0]["commit"]["status"], "committed");
+            assert_eq!(git(&repo.tree, &["show", "HEAD:b.txt"]), "GOOD");
+        }
     }
 }
 

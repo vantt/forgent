@@ -12,12 +12,18 @@ Phase 2 is closed (`reports/phase-02-close.md`).
 
 ## Inputs
 
-- Phase 0 report: the `workflow` and `work-driver` rows, triage weights, job → doors map, and the S6b/S7 door rows
+- Phase 0 report: the `workflow` and `runner` (work-driver arm) rows, triage weights, job → doors map, and the S6b/S7 door rows
   phase 0 assigned to T6 (D21).
 - Discussion §6 inventory rows 15 and 16; §3 H1 (Workflow hardened inside Node, no crate, doctor rows on the bridge).
 - `src/workflow/`, the seat-binding client and the dispatch/execution live rest reached from
   `src/workflow/definition.mjs`; `docs/platform/workflow/`.
 - Program row S6b: `plans/261114-2051-rust-verb-migration-program/plan.md`.
+- Hand-off from `plans/261106-1216-doctor-readiness-only/phase-09-work-handoff.md` (owner option A, 2026-12-12): when
+  this layer ports `workflow-case-bindings` (`bridge:S6b`, Node body `src/setup/workflow-case-checks.mjs`) into Rust,
+  the row becomes `pointer: true` in `packages/distribution/contracts/doctor-registry.v1.json`: it warns "N binding
+  problem(s); run `fgos workflow status <case>`" instead of failing, costs ≤ 250 ms, and keeps only the sentinel fix
+  under its id. Its owning test asserts the warning, and the pointer table of
+  `docs/platform/packaging-distribution/contracts/setup-doctor-registry.md` section 3 gains the row.
 - Note the draft `261122-0056-orchestration-skeleton`, which touches workflow files; check its status before the
   sub-plan's footprint is fixed.
 

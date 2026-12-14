@@ -23,3 +23,18 @@ The trace of one query showed about 1,870 path resolutions over the release payl
 | `stale-blocked` | 125 | 135 | 124, 130, 129, 118, 120, 135, 131, 127, 121, 123 |
 
 Verdict: still FAIL (medians 118 to 143 ms against 100 ms). A run now starts 9 git processes, each inside its own bwrap, plus one bwrap probe: four config reads, a rev-parse, a for-each-ref, two cat-file and an ls-tree. The next cut is fewer contained git spawns on the read path.
+
+## On activated release 293fa5dac01b (Git config memo), the closing measure
+
+The supervisor's bench of 2026-12-14 08:48 on the activated release 293fa5dac01b, reused as the closing measure by the owner's decision of 2026-12-14 09:58: 10 warm runs each of `fgos backlog query <q> --json`, machine load average 6 to 7. Full note: `reports/supervisor-261214-0850-git-config-memo-bench.md`.
+
+| query | median ms | max ms | timings ms |
+|---|---|---|---|
+| `ready` | 106 | 401 | 99, 99, 100, 103, 106, 111, 114, 115, 116, 401 |
+| `order` | 112 | 159 | 103, 104, 105, 107, 112, 116, 125, 126, 152, 159 |
+| `what-if p-09351985` | 114 | 135 | 105, 111, 112, 114, 114, 117, 118, 120, 133, 135 |
+| `stale-blocked` | 114 | 193 | 108, 110, 111, 113, 114, 116, 119, 122, 124, 193 |
+
+A query now starts 4 contained Git children (`for-each-ref`, two `cat-file`, `ls-tree`) instead of 9. What is left: a bwrap probe per process (about 9 ms), the bwrap wrapper around each of the 4 children, and the in-process read and fold of the store's events (an 11 MB `events.jsonl` plus 4 MB shards, about 10k `mprotect` calls).
+
+Verdict: debt, owner decision. Criterion 6 (median at most 100 ms) is not met (106 to 114 ms) and is recorded as named debt by the owner's chat decision of 2026-12-14 09:58; the criterion's 100 ms text is unchanged. The speed work goes to a follow-up that the owner may take to a council discussion (closing report `reports/lead-261214-0958-closing-report.md`).

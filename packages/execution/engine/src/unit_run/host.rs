@@ -12,6 +12,7 @@ use fgos_git::{GitDriver, RepoHandle};
 use fgos_holder_lock::Handle;
 use serde_json::Value;
 
+use super::git_port::{CommitArgs, PreparedCommit, UnitGit};
 use super::run_unit_contract::RunUnitError;
 use super::verify::Verified;
 use crate::accounts::rotation::Rotation;
@@ -127,6 +128,17 @@ pub trait UnitRunHost {
     fn shipped_catalog(&self) -> Value;
     /// The Git door over a worktree of `main_root`.
     fn git(&self, worktree: &Path, main_root: &Path) -> Result<(GitDriver, RepoHandle), String>;
+    /// The one scoped commit of a round's writes through `git`: the record `commit_unit_work_pinned` answers.
+    /// A host overrides it only to wrap the Git door (a test injects a transient git error here).
+    fn commit_unit_work(
+        &self,
+        git: &UnitGit<'_>,
+        args: &CommitArgs<'_>,
+        pinned: &[(String, String)],
+        on_prepared: &mut dyn FnMut(&PreparedCommit) -> Result<(), String>,
+    ) -> Value {
+        git.commit_unit_work_pinned(args, pinned, on_prepared)
+    }
 
     // ---- a new unit run -----------------------------------------------------------------------------
     /// A unit given as data, or read from a file or stdin (JSON first, else YAML).

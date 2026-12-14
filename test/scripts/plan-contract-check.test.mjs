@@ -397,6 +397,21 @@ test('--plan asks the referee about that plan alone: blocking findings are error
     assert.equal(main(['--plan', path.join(r, 'one')], (l) => out.push(l)), 1);
     assert.deepEqual(out, ['ERROR one: plans: dangling-edge (one): blockedBy names no plan']);
   });
+  // Another plan's blocking finding is a warning for this plan, so one broken plan does not refuse every plan's land;
+  // a finding naming no plan still fails every plan.
+  withPortfolio(reject(finding('dangling-edge', ['two'], 'blockedBy names no plan')), () => {
+    const out = [];
+    assert.equal(main(['--plan', path.join(r, 'one')], (l) => out.push(l)), 0);
+    assert.deepEqual(out, ["WARN one: another plan's finding, not this plan's: plans: dangling-edge (two): blockedBy names no plan", 'ok one']);
+    const two = [];
+    assert.equal(main(['--plan', path.join(r, 'two')], (l) => two.push(l)), 1);
+    assert.deepEqual(two, ['ERROR two: plans: dangling-edge (two): blockedBy names no plan']);
+  });
+  withPortfolio(reject(finding('cycle', [], 'no plan named')), () => {
+    const out = [];
+    assert.equal(main(['--plan', path.join(r, 'one')], (l) => out.push(l)), 1);
+    assert.deepEqual(out, ['ERROR one: plans: cycle: no plan named']);
+  });
   assert.deepEqual(overlapWarningsOf({ collisions: [] }, 'one'), []);
   assert.deepEqual(blockingErrorsOf(ACCEPT, 'plans'), []);
 });
