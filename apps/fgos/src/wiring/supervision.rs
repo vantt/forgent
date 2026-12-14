@@ -2344,6 +2344,40 @@ fn tend_disk(root: &Path, raise: &dyn keeper::Raise) {
     run_sweep_steps(raise, steps);
 }
 
+/// The question step of a full tick: applies the stated default of every due owner question asked on this machine
+/// through the questions door (`apply_due_defaults`, with `watcher.questionDefaultAfterMinutes`; 0 turns it off). The
+/// door owns the record and every skip rule (a `boundary` question, an answered or cancelled one); the tick records
+/// nothing else. A failure raises one keeper event with its code and never stops the tick.
+fn tend_question_defaults(root: &Path, raise: &dyn keeper::Raise) {
+    let minutes = config_int(root, "watcher.questionDefaultAfterMinutes", 0);
+    let Ok(minutes) = u64::try_from(minutes) else {
+        return;
+    };
+    if minutes == 0 {
+        return;
+    }
+    let apply = || -> Result<(), String> {
+        use fgos_questions::store::LogOpener;
+        // No machine id: the wake already reports it, and no question can be matched to this machine.
+        let Ok(machine) = machine_id() else {
+            return Ok(());
+        };
+        let Some(log) = super::questions::HostLogOpener::new(writer())
+            .open(root)
+            .map_err(|e| e.code)?
+        else {
+            return Ok(());
+        };
+        let now = fgos_identity::text::iso_utc(u64::try_from(now_secs()).unwrap_or(0), 0);
+        fgos_questions::usecase::apply_due_defaults(log.as_ref(), &machine, &now, minutes)
+            .map(|_| ())
+            .map_err(|e| e.code)
+    };
+    if let Err(code) = apply() {
+        raise_tending_failure_with_detail(raise, "question-defaults", "questions", &code, None);
+    }
+}
+
 fn run_sweep_steps(raise: &dyn keeper::Raise, steps: Vec<SweepStep<'_>>) {
     for (name, step) in steps {
         if let Err(text) = step() {
@@ -3208,6 +3242,7 @@ fn run_wake(
             &queue,
         );
         tend_disk(root, &queue);
+        tend_question_defaults(root, &queue);
         outcome
     })
 }
@@ -3634,7 +3669,7 @@ impl sources::Resolver for KeeperPlayers<'_> {
         };
         fold(&events)
             .get(question)
-            .is_some_and(|q| matches!(q.state, State::Answered | State::Acked))
+            .is_some_and(|q| matches!(q.state, State::Answered | State::Acked | State::Defaulted))
     }
     fn start_hold(&self, record: &keeper::Record) -> Result<Option<String>, String> {
         if let Some(reason) = self.resource_hold()? {
@@ -4548,6 +4583,7 @@ fn tend_on_tick(root: &Path, payload_root: PayloadRoot, queue: &Queue) {
         Vec::new()
     };
     tend_disk(root, queue);
+    tend_question_defaults(root, queue);
     act_on_lead_turn_ended(root, payload_root, &raised);
 }
 

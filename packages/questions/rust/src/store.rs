@@ -1,8 +1,7 @@
 //! The port to the stream the events travel in, and the fold of a read into one state per question.
 
 use crate::record::{
-    Acked, Answered, Asked, Cancelled, Defaulted, DeliveryPending, Event, DEFAULTED,
-    DELIVERY_PENDING,
+    Acked, Answered, Asked, Cancelled, Defaulted, DeliveryPending, Event, DELIVERY_PENDING,
 };
 use crate::refusal::Refusal;
 use serde::Serialize;
@@ -99,20 +98,6 @@ pub fn fold(events: &[LoggedEvent]) -> Fold {
             }
             continue;
         }
-        // Parse `questions.defaulted` directly here so `record::Event` stays compatible until
-        // `apps/fgos/src/wiring/metrics_sources.rs` is wired to project `fgos.question.defaulted`.
-        if event.event_type == DEFAULTED {
-            if let Ok(defaulted) = serde_json::from_value::<Defaulted>(event.payload.clone()) {
-                if let Some(question) = out.by_id.get_mut(&defaulted.id) {
-                    if question.state == State::Open && question.answer.is_none() {
-                        question.state = State::Defaulted;
-                        question.delivery_pending = None;
-                        question.defaulted = Some(defaulted);
-                    }
-                }
-            }
-            continue;
-        }
         let Some(event) = Event::parse(&event.event_type, &event.payload) else {
             continue;
         };
@@ -153,6 +138,15 @@ pub fn fold(events: &[LoggedEvent]) -> Fold {
                     }
                     State::Answered | State::Acked => question.conflicts.push(answered),
                     State::Cancelled => {}
+                }
+            }
+            Event::Defaulted(defaulted) => {
+                if let Some(question) = out.by_id.get_mut(&defaulted.id) {
+                    if question.state == State::Open && question.answer.is_none() {
+                        question.state = State::Defaulted;
+                        question.delivery_pending = None;
+                        question.defaulted = Some(defaulted);
+                    }
                 }
             }
             Event::Acked(acked) => {

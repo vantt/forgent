@@ -223,6 +223,7 @@ pub enum Event {
     Answered(Answered),
     Acked(Acked),
     Cancelled(Cancelled),
+    Defaulted(Defaulted),
 }
 
 impl Event {
@@ -236,6 +237,7 @@ impl Event {
             ANSWERED => serde_json::from_value(value).ok().map(Self::Answered),
             ACKED => serde_json::from_value(value).ok().map(Self::Acked),
             CANCELLED => serde_json::from_value(value).ok().map(Self::Cancelled),
+            DEFAULTED => serde_json::from_value(value).ok().map(Self::Defaulted),
             _ => None,
         }
     }
@@ -246,6 +248,7 @@ impl Event {
             Self::Answered(e) => &e.id,
             Self::Acked(e) => &e.id,
             Self::Cancelled(e) => &e.id,
+            Self::Defaulted(e) => &e.id,
         }
     }
 }

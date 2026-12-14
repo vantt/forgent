@@ -27,7 +27,7 @@ const RAISED: [&str; 14] = [
     "session-idle",
     "session-no-result",
 ];
-const QUESTIONS: [&str; 1] = ["question-answered"];
+const QUESTIONS: [&str; 2] = ["question-answered", "question-defaulted"];
 const PACE: [&str; 3] = ["watcher-active", "watcher-overdue", "supervisor-idle-burn"];
 const SUPERVISION_KINDS: &str = include_str!("../observe-kinds.json");
 

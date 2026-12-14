@@ -306,6 +306,117 @@ fn a_tick_raises_a_detected_row_once_and_a_second_full_tick_finds_it_a_duplicate
     assert_eq!(spans["rows"][0]["count"], 2, "{spans}");
 }
 
+/// Asks one decision question in `scene` with its own `deadline`; returns its id.
+fn ask_with_deadline(scene: &Scene, deadline: &str) -> String {
+    let question = serde_json::json!({
+        "stage": "planning",
+        "headline": "Which store do we use?",
+        "blocks": "plan demo phase 1",
+        "deadline": deadline,
+        "parts": {
+            "what": "choose a store", "cause": "two stores exist",
+            "options": [
+                {"label": "keep both", "does": "d", "gain": "g", "harm": "h", "cost": "c"},
+                {"label": "fold into one", "does": "d", "gain": "g", "harm": "h", "cost": "c", "recommended": true}
+            ],
+            "recommendation": "fold into one", "default": "fold into one",
+            "scope": {"allows": "one store", "forbids": "other plans"}
+        }
+    });
+    let mut child = scene
+        .command(&[
+            "questions",
+            "ask",
+            "--ref",
+            &format!("plan:{PLAN}"),
+            "--input",
+            "-",
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(question.to_string().as_bytes())
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success(), "ask: {}", text(&out));
+    String::from_utf8(out.stdout).unwrap().trim().to_owned()
+}
+
+fn question_state(scene: &Scene, id: &str) -> Value {
+    scene.data(&["questions", "show", id, "--json"])["question"]["state"].clone()
+}
+
+/// How many `event_type` events the project's event store files hold, read as bytes under `.git/fgos/events`.
+fn git_events(scene: &Scene, event_type: &str) -> usize {
+    fn count(dir: &Path, needle: &str) -> usize {
+        let Ok(entries) = fs::read_dir(dir) else {
+            return 0;
+        };
+        entries
+            .map(|e| e.unwrap().path())
+            .map(|path| {
+                if path.is_dir() {
+                    count(&path, needle)
+                } else {
+                    fs::read(&path)
+                        .map(|bytes| String::from_utf8_lossy(&bytes).matches(needle).count())
+                        .unwrap_or(0)
+                }
+            })
+            .sum()
+    }
+    count(
+        &scene.project().join(".git/fgos/events"),
+        &format!("\"{event_type}\""),
+    )
+}
+
+// No other test proves the tick applies due defaults: the step is new (plan 261213-0816-fast-lane-and-unblocking,
+// criterion 8). Which questions default (boundary, answered, cancelled, discovery) is owned by the questions crate's
+// `apply_due_defaults` tests; this proves the tick calls it once per full tick and that a key of 0 turns it off.
+#[test]
+fn a_full_tick_defaults_a_due_question_once_and_a_key_of_zero_defaults_none() {
+    let off = Scene::new(
+        "defaults-off",
+        &WATCHER_CONFIG.replace(
+            "  defaultAction: none\nland:",
+            "  defaultAction: none\n  questionDefaultAfterMinutes: 0\nland:",
+        ),
+    );
+    let on = Scene::new("defaults-on", WATCHER_CONFIG);
+    let now = || {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs()
+    };
+    // A deadline a few seconds ahead: the ask takes it, and the tick runs once it has passed.
+    let due_at = now() + 5;
+    let deadline = fgos_identity::text::iso_utc(due_at, 0);
+    let quiet = ask_with_deadline(&off, &deadline);
+    let due = ask_with_deadline(&on, &deadline);
+    while now() <= due_at {
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    }
+
+    first_tick(&on);
+    assert_eq!(question_state(&on, &due), "defaulted");
+    std::thread::sleep(std::time::Duration::from_millis(1200));
+    on.data(&["watcher", "tick", "--json"]);
+    assert_eq!(question_state(&on, &due), "defaulted");
+    let defaulted = git_events(&on, "questions.defaulted");
+    assert_eq!(defaulted, 1, "one defaulted record across two ticks");
+
+    first_tick(&off);
+    assert_eq!(question_state(&off, &quiet), "open");
+}
+
 #[test]
 fn an_active_project_runs_a_full_tick_inside_the_idle_interval() {
     // Long idle interval: only the pace definition's answer can make the second tick a full one. The pace
