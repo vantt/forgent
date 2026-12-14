@@ -78,6 +78,7 @@ help queue has nothing past the threshold; then the supervisor owns the queue ag
    |---|---|
    | status question | answer inline from `fgos backlog show <id>` for a row, or the artifact's address for a plan or discussion |
    | needs more than 1-2 rounds or detail reading | `fgos session start shaper --name <slug>` (the domain's shaper when it has one, else the core shaper using `fgos-shaping`) |
+   | one row naming one behaviour, with no new verb, contract, config key, grant, law or pending owner decision | `fgos supervisor fast-lane <row>`: it renders a one-phase plan and admits it when a lead slot is free. The door and the lead judge smallness mechanically, so a refusal (`row-not-open`, `row-already-planned`, `row-area-not-a-component`) or a later `fast-lane-escalated` is routine: the row goes the planner route below |
    | a clear row with a `Done when` | a planner input: it needs no shaper; report the status |
    | `discussion: settled` | nothing to raise or wake: the keeper starts the planner from the settled discussion itself, each tick; report the status |
    | plan `ready` | raise it on the queue and wake the supervisor the same way; the supervisor starts the lead; report the status |

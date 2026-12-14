@@ -1281,3 +1281,140 @@ fn an_idle_head_with_old_unread_mail_is_nudged_once_then_once_more_then_raised_a
         (IdleNudgeStep::Leave, spent)
     );
 }
+
+fn plan_with_phases(status: &str, phase_statuses: &[&str]) -> fgos_supervision::portfolio::Plan {
+    use fgos_supervision::portfolio::{Phase, Plan};
+    Plan {
+        dir: "261213-0000-demo".into(),
+        title: "demo".into(),
+        status: status.into(),
+        priority: "P1".into(),
+        created: "2026-12-13".into(),
+        blocked_by: vec![],
+        footprint: vec![],
+        source: vec![],
+        lead: Some("head:lead-demo".into()),
+        host: None,
+        lane: None,
+        phases: phase_statuses
+            .iter()
+            .enumerate()
+            .map(|(i, s)| Phase {
+                id: (i + 1).to_string(),
+                title: format!("phase {}", i + 1),
+                depends_on: vec![],
+                footprint: vec![],
+                wave: 1,
+                status: (*s).into(),
+                file: None,
+                parked: None,
+            })
+            .collect(),
+    }
+}
+
+#[test]
+fn lead_turn_ended_raises_for_idle_pane_no_ticket_and_running_plan_with_unfinished_phase() {
+    use fgos_supervision::wake::Activity;
+    use fgos_supervision::watcher::{lead_turn_ended, LEAD_TURN_ENDED_KIND};
+    for unfinished in ["ready", "running", "draft"] {
+        let plan = plan_with_phases("running", &["done", unfinished]);
+        let decision = lead_turn_ended(Activity::Idle, None, &plan)
+            .unwrap_or_else(|| panic!("expected raise for {unfinished} phase"));
+        let event = decision.into_event("head:lead-demo", "2026-12-13T10:00:00.000Z");
+        assert_eq!(event.kind, LEAD_TURN_ENDED_KIND);
+        assert_eq!(event.subject, "head:lead-demo");
+        assert_eq!(event.next_command, "fgos session read head:lead-demo");
+        assert_eq!(event.ts, "2026-12-13T10:00:00.000Z");
+        event.validate().unwrap();
+    }
+}
+
+#[test]
+fn lead_turn_ended_raises_nothing_for_busy_logged_out_or_unknown_pane() {
+    use fgos_supervision::wake::Activity;
+    use fgos_supervision::watcher::lead_turn_ended;
+    let plan = plan_with_phases("running", &["ready"]);
+    for activity in [Activity::Busy, Activity::Unknown, Activity::LoggedOut] {
+        assert_eq!(lead_turn_ended(activity, None, &plan), None, "{activity:?}");
+    }
+}
+
+#[test]
+fn lead_turn_ended_raises_nothing_when_a_request_ticket_is_running_or_unreadable() {
+    use fgos_supervision::wake::Activity;
+    use fgos_supervision::watcher::lead_turn_ended;
+    let plan = plan_with_phases("running", &["ready"]);
+    for ticket in [Some(Activity::Busy), Some(Activity::Unknown)] {
+        assert_eq!(
+            lead_turn_ended(Activity::Idle, ticket, &plan),
+            None,
+            "{ticket:?}"
+        );
+    }
+}
+
+#[test]
+fn lead_turn_ended_raises_nothing_for_an_all_parked_or_all_ended_plan() {
+    use fgos_supervision::wake::Activity;
+    use fgos_supervision::watcher::lead_turn_ended;
+    for phases in [
+        vec!["parked"],
+        vec!["done", "parked"],
+        vec!["withdrawn", "parked"],
+        vec!["done", "withdrawn"],
+        vec![],
+    ] {
+        let plan = plan_with_phases("running", &phases);
+        assert_eq!(
+            lead_turn_ended(Activity::Idle, None, &plan),
+            None,
+            "{phases:?}"
+        );
+    }
+}
+
+#[test]
+fn lead_turn_ended_raises_nothing_when_the_plan_is_not_running() {
+    use fgos_supervision::wake::Activity;
+    use fgos_supervision::watcher::lead_turn_ended;
+    for status in ["draft", "ready", "done", "withdrawn"] {
+        let plan = plan_with_phases(status, &["ready"]);
+        assert_eq!(
+            lead_turn_ended(Activity::Idle, None, &plan),
+            None,
+            "{status}"
+        );
+    }
+}
+
+#[test]
+fn lead_turn_ended_id_is_stable_for_one_idle_period_and_routes_through_configured_action() {
+    use fgos_supervision::wake::Activity;
+    use fgos_supervision::watcher::{action, lead_turn_ended, LEAD_TURN_ENDED_KIND};
+    let plan = plan_with_phases("running", &["ready"]);
+    let first = lead_turn_ended(Activity::Idle, None, &plan)
+        .unwrap()
+        .into_event("head:lead-demo", "2026-12-13T10:00:00.000Z");
+    let repeat = lead_turn_ended(Activity::Idle, None, &plan)
+        .unwrap()
+        .into_event("head:lead-demo", "2026-12-13T10:00:00.000Z");
+    let next_idle = lead_turn_ended(Activity::Idle, None, &plan)
+        .unwrap()
+        .into_event("head:lead-demo", "2026-12-13T10:05:00.000Z");
+    assert_eq!(first.id, repeat.id);
+    assert_eq!(
+        first.id,
+        event_id(
+            LEAD_TURN_ENDED_KIND,
+            "head:lead-demo",
+            "2026-12-13T10:00:00.000Z"
+        )
+    );
+    assert_ne!(first.id, next_idle.id);
+
+    let mut s = settings(Action::WakeSupervisor);
+    assert_eq!(action(&s, LEAD_TURN_ENDED_KIND), Action::WakeSupervisor);
+    s.actions.insert(LEAD_TURN_ENDED_KIND.into(), Action::None);
+    assert_eq!(action(&s, LEAD_TURN_ENDED_KIND), Action::None);
+}

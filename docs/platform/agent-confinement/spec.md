@@ -839,13 +839,45 @@ Resolver thêm resource `head-cargo-target` **không cần grant** (cùng loại
   `.cargo/config.toml`). Xếp sau `toolchain-cache`; `CARGO_HOME`, `RUSTUP_HOME`, `ORT_LIB_PATH` giữ nguyên chỉ đọc.
 - **Ổn định qua các lần xoay head**: khoá theo role, không theo attempt hay thế hệ, nên head kế tiếp của role đó
   gặp lại cây build đã ấm. Hai head đồng thời cùng role dùng chung và tuần tự hoá qua khoá build của cargo.
-- **Dọn**: dùng cửa sẵn có `fgos worktree targets [--reap]` (packages/distribution/rust/src/targets.rs): thư mục
+- **Dọn**: dùng cửa sẵn có `fgos worktree targets [--reap]` (`packages/distribution/rust/src/targets.rs`): thư mục
   nằm đúng chỗ nó liệt kê (`<worktrees>/targets/head-<role>`). Thư mục này là một loại target được giữ
   (`TargetKind::Head`, `head_dirs`), có ngân sách riêng `cleanup.headTargetBudgetGb` (mặc định 15,
   `core/config-standard/cleanup.yaml`): khi không tiến trình nào dùng và vượt ngân sách, nó được cắt cùng các target
   được giữ khác (land, release-check, seat), kết quả nêu trong `headTargets`; thư mục đang có tiến trình dùng được
   giữ nguyên (`in-use`). `--reap` không còn xoá cả thư mục head: nó được giữ với lý do `head-target`, nên head kế
   tiếp của role đó gặp lại cây build ấm.
+
+### 9.7 Chuỗi regenerate trong lồng — `runner.confinement.regenerateChain`
+
+Khi `runner.confinement.regenerateChain` là `true` (mặc định `false`, owner question `q-t4msjydzwk` chọn A), write
+seat của worker unit-run được cấu hình để chạy được **đúng** chuỗi `land.regenerate.run` của effective config và
+không nới thêm lệnh nào khác (read-only seat và head session không bao giờ nhận cấu hình này):
+
+- Command của `land.regenerate.run` đọc từ snapshot cấu hình hiệu lực (`project_snapshot`), không bao giờ chép
+  cứng chuỗi lệnh trong mã nguồn.
+- Cổng kiểm soát seat nằm ở `apply_regenerate_chain_to_resolved_command`
+  (`packages/execution/engine/src/confinement/policy/regenerate.rs`, nhận `write_seat: bool`): chỉ áp dụng cho
+  unit-run worker write seat (`HostExecution::for_write_seat(!seat.read_only)` trong
+  `apps/fgos/src/wiring/unit_run_host/host.rs`), không áp dụng cho read-only seat và không bao giờ áp dụng cho
+  head session (`session_attempt` giữ mặc định `write_seat: false`). Khi được bật cho write seat,
+  `allow_regenerate_chain_in_args` (hàm xử lý args thuần, không có tham số seat) tách từng đoạn `&&` ngoài
+  ngoặc đơn/kép của `land.regenerate.run` và thêm một mục `Bash(<đoạn>)` cho mỗi đoạn vào `--allowedTools` của
+  CLI invocation (không thêm `Bash(npm:*)` hay wildcard rộng hơn).
+- Nếu `seatTarget` tắt, resolver vẫn bind `seat-host-binary` (`FGOS_HOST_BIN`) chỉ đọc cho seat ghi để `fgos`
+  trong chuỗi chạy được. Khi `regenerateChain` là `false`, hành vi giữ nguyên như trước.
+
+### 9.8 Ghi theo footprint của plan — `runner.confinement.planFootprintWrites`
+
+Khi `runner.confinement.planFootprintWrites` là `true` (mặc định `false`, owner question `q-t4msjydzwk` chọn A)
+và unit run mang `--plan <dir>` với `--writes` không rỗng, run door (`packages/execution/engine/src/unit_run/`)
+dùng `effective_footprint` của plan (`fgos_supervision::portfolio::effective_footprint`) làm `writeScope` thay vì
+chỉ `--writes` (không bao giờ cho phép ghi ngoài footprint của plan):
+
+- Lúc settle, các đường dẫn đã sửa nằm ngoài `--writes` ban đầu (và không thuộc `outOfScope`) được ghi vào kết
+  quả unit run dưới trường `selfWidened` (mảng chuỗi đã sắp xếp, repo-relative) và gắn vào `settlement` /
+  `unit-summary.json`.
+- Run không có `--plan`, run chỉ đọc, hoặc khi `planFootprintWrites` là `false` giữ nguyên hành vi cũ (không có
+  `selfWidened`, mọi đường dẫn ngoài `--writes` bị từ chối).
 
 ## 11. Proof và Definition of Done
 

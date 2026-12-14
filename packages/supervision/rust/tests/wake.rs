@@ -182,6 +182,7 @@ impl Admission for Fake {
         };
         Ok(capacity.unwrap_or(Capacity {
             max_leads: 4,
+            fast_lane_leads: 0,
             free_lanes: 4,
         }))
     }
@@ -830,6 +831,7 @@ fn admission_fixture(max_leads: usize, free_lanes: usize) -> Fake {
     let mut f = Fake::new().with_event("plan-became-ready");
     f.capacity = Some(Capacity {
         max_leads,
+        fast_lane_leads: 0,
         free_lanes,
     });
     // Reverse input order: the door, not the adapter, must order admissions.
@@ -915,6 +917,80 @@ fn two_running_plans_one_without_a_live_lead_hold_a_third_ready_plan_and_edit_no
         decisions(&f),
         vec![("plan:third".into(), "held-max-leads".into())]
     );
+}
+
+fn fast(mut p: Plan) -> Plan {
+    p.lane = Some("fast".into());
+    p
+}
+
+fn fast_lane_fixture(max_leads: usize, fast_lane_leads: usize, running: Vec<Plan>) -> Fake {
+    let mut f = admission_fixture(max_leads, 4);
+    f.capacity = Some(Capacity {
+        max_leads,
+        fast_lane_leads,
+        free_lanes: 4,
+    });
+    for p in &running {
+        if let Some(lead) = &p.lead {
+            f.live_roles.borrow_mut().push(lead.clone());
+        }
+    }
+    f.plans = running;
+    // Input order puts the normal plan first: admission order, not input order, puts the fast plan ahead.
+    f.plans.push(plan("normal", "ready"));
+    f.plans.push(fast(plan("quick", "ready")));
+    f
+}
+
+// No existing proof covers the fast-lane reserve: `supervisor.fastLaneLeads` and the fast-first order are new
+// (plan 261213-0816-fast-lane-and-unblocking, criterion 3).
+#[test]
+fn at_max_leads_a_free_fast_lane_slot_admits_a_ready_fast_plan_and_holds_a_normal_one() {
+    let f = fast_lane_fixture(1, 1, vec![running("working", Some("head:lead-working"))]);
+    assert_eq!(f.wake(), WakeOutcome::NothingAdmissible);
+    assert_eq!(
+        decisions(&f),
+        vec![
+            ("plan:quick".into(), "admitted".into()),
+            ("plan:normal".into(), "held-max-leads".into()),
+        ]
+    );
+    assert_eq!(
+        *f.started.borrow(),
+        vec![("lead".to_owned(), head_name(HANDLE, "quick"))]
+    );
+}
+
+#[test]
+fn with_max_leads_and_the_fast_lane_reserve_both_full_a_ready_fast_plan_is_held() {
+    let busy = fast(running("hurry", Some("head:lead-hurry")));
+    let f = fast_lane_fixture(
+        1,
+        1,
+        vec![running("working", Some("head:lead-working")), busy],
+    );
+    assert_eq!(f.wake(), WakeOutcome::NothingAdmissible);
+    assert!(f.admitted.borrow().is_empty() && f.started.borrow().is_empty());
+    assert_eq!(
+        decisions(&f),
+        vec![
+            ("plan:quick".into(), "held-max-leads".into()),
+            ("plan:normal".into(), "held-max-leads".into()),
+        ]
+    );
+}
+
+#[test]
+fn a_ready_fast_plan_is_ordered_before_a_normal_plan_of_the_same_priority_only() {
+    let mut plans = vec![
+        plan("alpha", "ready"),
+        fast(plan("zeta", "ready")),
+        with_priority("urgent", "P0"),
+    ];
+    fgos_supervision::portfolio::order(&mut plans, None);
+    let dirs: Vec<&str> = plans.iter().map(|p| p.dir.as_str()).collect();
+    assert_eq!(dirs, ["urgent", "zeta", "alpha"]);
 }
 
 #[test]
@@ -1141,6 +1217,7 @@ fn admission_rechecks_caps_and_lane_availability_after_each_publication() {
         let mut f = admission_fixture(2, 2);
         f.later_capacity = Some(Capacity {
             max_leads,
+            fast_lane_leads: 0,
             free_lanes,
         });
         assert_eq!(f.wake(), WakeOutcome::NothingAdmissible);

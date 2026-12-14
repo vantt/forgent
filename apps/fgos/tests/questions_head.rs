@@ -1065,3 +1065,64 @@ fn an_answer_sent_while_the_event_store_lock_is_held_waits_on_a_ticket_and_is_re
     assert_eq!(answer["by"], json!("owner"));
     assert_eq!(answer["via"], json!("secretary"));
 }
+
+#[test]
+fn a_head_can_ack_a_defaulted_question_through_its_socket() {
+    use fgos_event_store::{
+        append::{append, AppendRequest, EventInput},
+        layout::{Layout, StreamId},
+        registry::Registry,
+    };
+    use fgos_git::{GitDriver, ResolveRepo};
+
+    let scene = Scene::new("ack-defaulted");
+    let shaper = scene.head("head:shaper-bob", "shaper");
+    let (_, asked) = scene.ask(&shaper, json!({}));
+    let id = asked["data"]["id"].as_str().unwrap().to_owned();
+
+    let driver = GitDriver::new(&scene.root.join("state")).unwrap();
+    let repo = match driver
+        .resolve_repo(&scene.project(), &scene.project())
+        .unwrap()
+    {
+        ResolveRepo::Repository(repo) => repo,
+        _ => panic!("fixture repository"),
+    };
+    let layout = Layout::from_common_dir(Some(repo.common_dir())).unwrap();
+    let stream = StreamId::parse("project:questions").unwrap();
+    append(
+        &layout,
+        &Registry::shipped().unwrap(),
+        AppendRequest {
+            stream: &stream,
+            events: &[EventInput {
+                event_type: "questions.defaulted".into(),
+                schema_version: 1,
+                payload: json!({
+                    "id": id,
+                    "at": "2026-11-18T12:00:00.000Z",
+                    "default": "Without an answer the asker keeps store A for this plan",
+                    "deadline": "2026-11-18T12:00:00.000Z"
+                }),
+                ts: "2026-11-18T12:00:00.000Z".into(),
+            }],
+            cursor: &Default::default(),
+            writer: "fixture",
+            machine: "m-test",
+            held_ranks: &[],
+        },
+    )
+    .unwrap();
+    assert_eq!(scene.show(&id)["state"], json!("defaulted"));
+
+    let (exit, acked) = scene.request(&shaper, "questions ack", json!({ "id": id }));
+    assert_eq!(
+        (exit, acked["result"].as_str()),
+        (0, Some("done")),
+        "{acked}"
+    );
+    let shown = scene.show(&id);
+    assert_eq!(shown["state"], json!("defaulted"));
+    assert_eq!(shown["acked"]["id"], json!(id));
+    assert_eq!(shown["answerStillAccepted"], json!(true));
+}

@@ -1004,3 +1004,226 @@ fn a_leased_login_far_from_expiry_is_left_fresh_by_the_hosts_renewal_and_the_lea
         json!(runtime.to_string_lossy())
     );
 }
+
+fn payload_root() -> String {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .and_then(Path::parent)
+        .expect("apps/fgos sits two levels below repo root")
+        .to_string_lossy()
+        .into_owned()
+}
+
+/// No existing test proves this: `HostExecution::resolve_command` applies `runner.confinement.regenerateChain`
+/// only when marked as a write seat (`for_write_seat(true)`), leaving read-only seats (both the default and
+/// `for_write_seat(false)`) without any regenerate allow entry.
+#[test]
+fn resolve_command_applies_regenerate_chain_only_for_write_seats() {
+    use fgos_execution_engine::assignment_runner::seat::{CommandAsk, SeatPorts};
+    use fgos_run_supervisor::controller::launch::AttemptHost;
+
+    let scratch = Scratch::new("regen-seat");
+    let (main, tree) = repo(&scratch);
+    std::fs::create_dir_all(main.join(".fgos")).unwrap();
+    std::fs::write(
+        main.join(".fgos/config.yaml"),
+        "# @fgos:v1\nrunner:\n  confinement:\n    regenerateChain: true\nland:\n  regenerate:\n    run: \"cargo fmt --all && npm run build:skills\"\n    files: [\"AGENTS.md\"]\n",
+    )
+    .unwrap();
+    let cfg = json!({
+        "executors": {
+            "claude": {
+                "kind": "agent",
+                "providerModel": "claude",
+                "invocations": [{
+                    "id": "claude-cli-bwrap",
+                    "via": "cli",
+                    "adapter": "cli-spawn",
+                    "command": "claude",
+                    "args": ["-p", "{prompt}", "--model", "{model}", "--allowedTools", "Bash(cargo:*)"],
+                }]
+            }
+        }
+    });
+    let host = AttemptHost {
+        host_bin: "/nonexistent/fgos".into(),
+        payload_root: payload_root(),
+    };
+    let ask = CommandAsk {
+        cfg: &cfg,
+        prompt: "hi",
+        model: "claude-sonnet",
+        requested_model: None,
+        reasoning_effort: None,
+        tier: None,
+        executor_id: "claude",
+        attest_root: &tree,
+        invocation_id: None,
+    };
+
+    for ro_ports in [
+        execution::HostExecution::new(host.clone(), &json!({})).unwrap(),
+        execution::HostExecution::new(host.clone(), &json!({}))
+            .unwrap()
+            .for_write_seat(false),
+    ] {
+        let ro = ro_ports.resolve_command(&ask).unwrap();
+        assert_eq!(
+            ro["args"],
+            json!([
+                "-p",
+                "hi",
+                "--model",
+                "claude-sonnet",
+                "--allowedTools",
+                "Bash(cargo:*)"
+            ])
+        );
+        assert_eq!(
+            ro["argsTemplate"],
+            json!([
+                "-p",
+                "{prompt}",
+                "--model",
+                "{model}",
+                "--allowedTools",
+                "Bash(cargo:*)"
+            ])
+        );
+    }
+
+    let rw = execution::HostExecution::new(host, &json!({}))
+        .unwrap()
+        .for_write_seat(true)
+        .resolve_command(&ask)
+        .unwrap();
+    assert_eq!(
+        rw["args"],
+        json!([
+            "-p",
+            "hi",
+            "--model",
+            "claude-sonnet",
+            "--allowedTools",
+            "Bash(cargo:*),Bash(cargo fmt --all),Bash(npm run build:skills)"
+        ])
+    );
+    assert_eq!(
+        rw["argsTemplate"],
+        json!([
+            "-p",
+            "{prompt}",
+            "--model",
+            "{model}",
+            "--allowedTools",
+            "Bash(cargo:*),Bash(cargo fmt --all),Bash(npm run build:skills)"
+        ])
+    );
+}
+
+/// No existing test proves this: the real unit-run host path (`HostUnitRun::run_unit` -> `dispatch_seat` ->
+/// `HostExecution::for_write_seat(!seat.read_only)`) emits `regenerateChain` entries into the launched envelope's
+/// `--allowedTools` only for a write seat, never for a read-only seat.
+#[cfg(target_os = "linux")]
+#[test]
+fn dispatch_seat_applies_regenerate_chain_only_for_write_seats() {
+    run_unit::hermetic(
+        module_path!(),
+        "dispatch_seat_applies_regenerate_chain_only_for_write_seats",
+        true,
+        dispatch_seat_regen_body,
+    );
+}
+
+#[cfg(target_os = "linux")]
+fn dispatch_seat_regen_body() {
+    let scratch = Scratch::new("e2e-regen");
+    let (main, tree) = repo(&scratch);
+    let fence = main.join(".fgos/locks/activation.lock");
+    std::fs::create_dir_all(&fence).unwrap();
+    std::fs::write(
+        fence.join("TOMBSTONE"),
+        r#"{"lock":"activation","by":"fgos git","at":"fixture"}"#,
+    )
+    .unwrap();
+    std::fs::write(main.join(".gitignore"), ".fgos/\n").unwrap();
+    git(&main, &["add", ".gitignore"]);
+    git(&main, &["commit", "-qm", "ignore"]);
+    git(&tree, &["merge", "-q", "trunk"]);
+    std::fs::write(
+        main.join(".fgos/config.yaml"),
+        "# @fgos:v1\nrunner:\n  confinement:\n    regenerateChain: true\nland:\n  regenerate:\n    run: \"cargo fmt --all && npm run build:skills\"\n    files: [\"AGENTS.md\"]\n",
+    )
+    .unwrap();
+
+    let (bin, host_bin) = run_unit::stub_bin(&scratch);
+    let mut cfg = run_unit::runner(&bin);
+    cfg["executors"]["stub"]["invocations"][0]["args"] = json!([
+        "-p",
+        "{prompt}",
+        "--model",
+        "{model}",
+        "--allowedTools",
+        "Bash(cargo:*)"
+    ]);
+    let session =
+        json!({ "pathEnv": bin, "herdrPresent": false, "postureAtLaunch": true, "headless": true });
+
+    let ro_host = run_unit::host_of(None, &bin, &host_bin);
+    let ro_settle = run_unit::settle_when_ran(main.join(".fgos/assignments"), Vec::new());
+    let ro_result = ro_host
+        .run_unit(&json!({
+            "unitData": { "id": "u-ro", "objective": "look", "capability": "execute", "writes": [] },
+            "cwd": tree,
+            "runnerConfig": cfg,
+            "session": session,
+        }))
+        .unwrap_or_else(|e| panic!("ro run_unit failed: {e:?}"));
+    let ro_settled = ro_settle.join().unwrap();
+    assert_eq!(ro_result["outcome"], "pass", "{ro_result}");
+    assert_eq!(ro_settled.len(), 1);
+    let ro_envelope = read_json(&ro_settled[0].parent().unwrap().join("seen-envelope.json"));
+    let ro_args: Vec<&str> = ro_envelope["launch"]["args"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap())
+        .collect();
+    assert_eq!(ro_args[0], "-p");
+    assert_eq!(
+        &ro_args[2..],
+        ["--model", "stub-model", "--allowedTools", "Bash(cargo:*)"]
+    );
+
+    let rw_host = run_unit::host_of(Some(run_unit::FreePort::default()), &bin, &host_bin);
+    std::fs::write(scratch.0.join("write-me"), "b").unwrap();
+    let rw_settle = run_unit::settle_when_ran(main.join(".fgos/assignments"), vec!["b".into()]);
+    let rw_result = rw_host
+        .run_unit(&json!({
+            "unitData": { "id": "u-rw", "objective": "add b", "capability": "execute", "writes": ["b"] },
+            "cwd": tree,
+            "runnerConfig": cfg,
+            "session": session,
+        }))
+        .unwrap_or_else(|e| panic!("rw run_unit failed: {e:?}"));
+    let rw_settled = rw_settle.join().unwrap();
+    assert_eq!(rw_result["outcome"], "pass", "{rw_result}");
+    assert_eq!(rw_settled.len(), 1);
+    let rw_envelope = read_json(&rw_settled[0].parent().unwrap().join("seen-envelope.json"));
+    let rw_args: Vec<&str> = rw_envelope["launch"]["args"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap())
+        .collect();
+    assert_eq!(rw_args[0], "-p");
+    assert_eq!(
+        &rw_args[2..],
+        [
+            "--model",
+            "stub-model",
+            "--allowedTools",
+            "Bash(cargo:*),Bash(cargo fmt --all),Bash(npm run build:skills)",
+        ]
+    );
+}

@@ -36,7 +36,8 @@ function mjsFilesUnder(dir) {
 }
 
 // The one-door rows come from the host (`fgos authority model --json`), the one reader of the YAML model files.
-const doors = invokeHost(['authority', 'model', '--json'], { dir: root }).doors ?? [];
+// The bound is a hang guard, not a latency check: a loaded machine (a land gate beside other suites) takes over 5 s.
+const doors = invokeHost(['authority', 'model', '--json'], { dir: root, timeoutMs: 60_000 }).doors ?? [];
 
 const onDisk = [...mjsFilesUnder('src'), ...mjsFilesUnder('bin')].sort();
 

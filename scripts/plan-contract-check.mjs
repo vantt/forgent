@@ -16,10 +16,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { cutFrontmatter, readFrontmatter } from '../src/config/yaml.mjs';
+import { readConfig } from '../src/config/facade.mjs';
 import { isMainModule } from './lib/is-main-module.mjs';
 import { ensureAddonForScript } from './lib/git-addon-stage.mjs';
 import { PLAN_SECTIONS, acceptanceCriteriaLines, hasSection, readUnattendedRun } from '../src/portfolio/plan-sections.mjs';
 import { execFileSync, spawnSync } from 'node:child_process';
+import { nativeDoor } from '../src/native/door.mjs';
 import { invokeHost, resolveHostBin } from '../src/native/host-bin.mjs';
 
 // The YAML door and the write-scope package both answer through the native addon; a checkout stages its own.
@@ -57,6 +59,8 @@ export function resolveLegacyStatus(status) {
 }
 const PRIORITIES = VOCABULARY.priorities;
 const TABLE_COLUMNS = VOCABULARY.tableColumns;
+export const LANES = VOCABULARY.lanes;
+export const FAST_LANE = VOCABULARY.fastLane;
 
 // An Identity role: `<kind>:<name>`, e.g. `lead:S6A` or `head:lead-forgent-261119-1142-supervisor-l`.
 const LEAD_ROLE = /^[a-z]+:[A-Za-z0-9][A-Za-z0-9._-]*$/;
@@ -607,6 +611,100 @@ function checkPlacements(rows, errors) {
   for (const p of report.problems ?? []) errors.push(`${name(rowFor(p.detail ?? ''))}: [${p.code}] ${p.detail}`);
 }
 
+/**
+ * Where the check reads `land.regenerate.files`, once per process through the one config door (`src/config/facade.mjs`).
+ * A test replaces `read` and calls `reset` around its case.
+ */
+export const LAND_CONFIG = {
+  cache: undefined,
+  read(projectRoot = process.cwd()) {
+    if (this.cache === undefined) {
+      try {
+        const files = readConfig({ projectRoot, sections: ['land'] }).value.land?.regenerate?.files ?? [];
+        this.cache = { files: Array.isArray(files) ? files : [] };
+      } catch (err) {
+        this.cache = { error: err };
+      }
+    }
+    if (this.cache.error) throw this.cache.error;
+    return this.cache.files;
+  },
+  reset() {
+    this.cache = undefined;
+  },
+};
+
+const matchesWriteScope = (candidate, scope) => scope.length > 0 && nativeDoor().writeScope('matchesIncludingStore', { path: candidate, scope });
+
+/**
+ * Checks the fast-lane rules for a `lane: fast` plan at any status: at most `maxPhases` phases, at most `maxFiles`
+ * concrete code paths (excluding `plans/<own dir>/` and generated `land.regenerate.files`), no glob code path, no
+ * guarded path or `plans/` path outside its own directory, no `declare:` row in the Authority map, and no
+ * Beyond-the-rule table. Every error starts with `fast-lane:` and names the rule.
+ */
+function checkFastLane(dir, meta, body, errors) {
+  const table = findPhaseTable(body);
+  if (table && !table.ambiguous && table.rows.length > FAST_LANE.maxPhases) {
+    errors.push(`fast-lane: phase table has ${table.rows.length} rows (maxPhases is ${FAST_LANE.maxPhases})`);
+  }
+  if (strings(meta.footprint)) {
+    const ownDir = `plans/${path.basename(path.resolve(dir))}`;
+    const ownPrefix = `${ownDir}/`;
+    let regenFiles = [];
+    try {
+      regenFiles = LAND_CONFIG.read();
+    } catch (e) {
+      errors.push(`fast-lane: cannot read land.regenerate.files: ${e.message}`);
+      return;
+    }
+    // Formatter globs (`**/*.rs`) keep Rust sources as real code paths rather than exempting them from maxFiles or guarded.
+    const generatedRegen = regenFiles.filter((g) => !/\/\*\*\/\*\.rs$/.test(g));
+    const codePaths = [];
+    for (const raw of meta.footprint) {
+      const entry = raw.trim().replace(/^\.\//, '').replace(/\/+$/, '');
+      if (entry === ownDir || entry.startsWith(ownPrefix)) continue;
+      if (entry === 'plans' || entry.startsWith('plans/')) {
+        errors.push(`fast-lane: footprint entry "${raw}" is a plans/ path outside ${ownPrefix}`);
+        continue;
+      }
+      if (generatedRegen.includes(entry) || (!entry.includes('*') && matchesWriteScope(entry, generatedRegen))) continue;
+      codePaths.push({ raw, entry });
+    }
+    for (const { raw, entry } of codePaths) {
+      if (entry.includes('*')) {
+        errors.push(`fast-lane: code path "${raw}" is a glob (code paths must name concrete files)`);
+        continue;
+      }
+      if (matchesWriteScope(entry, FAST_LANE.guarded)) {
+        errors.push(`fast-lane: code path "${raw}" matches a guarded path`);
+      }
+    }
+    if (codePaths.length > FAST_LANE.maxFiles) {
+      errors.push(`fast-lane: ${codePaths.length} code paths exceed maxFiles (${FAST_LANE.maxFiles})`);
+    }
+  }
+  const mapLines = authorityMapLines(body);
+  if (mapLines) {
+    const tableRows = mapLines.filter((l) => l.trimStart().startsWith('|')).map(cells).slice(2);
+    for (const row of tableRows) {
+      const cell = row[1] ?? '';
+      const tokens = /`/.test(cell) ? [...cell.matchAll(/`([^`]*)`/g)].map((m) => m[1].trim()) : plain(cell).split(/[,;]/).map((s) => s.trim());
+      for (const token of tokens.filter(Boolean)) {
+        if (/^declare:/i.test(token)) {
+          errors.push(`fast-lane: Authority map may not declare new components, doors or contracts (${token})`);
+        }
+      }
+    }
+  }
+  const unattended = readUnattendedRun(body);
+  if (unattended?.beyondTheRule) {
+    const { rows } = tableAndProse(unattended.beyondTheRule);
+    if (rows.length > 0) {
+      errors.push(`fast-lane: Beyond the rule must be None., not a table (${rows.length} row(s))`);
+    }
+  }
+}
+
 function legacyStatusErrors(status) {
   if (!status) return ['status is missing; write "draft"'];
   if (!STATUSES.includes(status)) {
@@ -687,6 +785,13 @@ export function checkPlanDir(dir, { plansRoot = path.dirname(path.resolve(dir)) 
   const mapRequired = typeof meta.created === 'string' && meta.created >= AUTHORITY_MAP_REQUIRED_FROM;
   if ((meta.status === 'draft' || meta.status === 'ready') && mapRequired) checkAuthorityMap(body, errors);
   if (meta.status === 'ready' && typeof meta.created === 'string' && meta.created >= UNATTENDED_RUN_REQUIRED_FROM) checkUnattendedRun(body, errors);
+  if (meta.lane !== undefined) {
+    if (typeof meta.lane !== 'string' || !LANES.includes(meta.lane)) {
+      errors.push(`lane "${meta.lane}" is not one of ${LANES.join(', ')}`);
+    } else if (meta.lane === 'fast') {
+      checkFastLane(dir, meta, body, errors);
+    }
+  }
   const warnings = phaseSizeWarnings(body, meta.status, dir);
   if (hostWellFormed && (meta.status === 'ready' || meta.status === 'running')) {
     const warning = hostWarning(meta.host);

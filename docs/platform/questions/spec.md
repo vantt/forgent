@@ -51,7 +51,8 @@ copy and receive the answer back); the wake-up of an idle or gone asker (supervi
 
 | Entity | Fields | Contract |
 |---|---|---|
-| Question | `id` (`q-...`, minted by `fgos identity mint question`), `askedAt`, `asker{sessionId, handle, roles, persona?, pane?, machine}`, `stage`, `ref{value, branch, commit}`, `headline`, `blocks`, `parts{what, cause, options[{label, does, gain, harm, cost, recommended?}], recommendation, default?, scope{allows, forbids}}`, `migrated`, `supersedes?` | payload of `questions.asked`: `packages/questions/contracts/question-event-payloads.v1.json` |
+| Question | `id` (`q-...`, minted by `fgos identity mint question`), `askedAt`, `asker{sessionId, handle, roles, persona?, pane?, machine}`, `stage`, `ref{value, branch, commit}`, `headline`, `blocks`, `parts{what, cause, options[{label, does, gain, harm, cost, recommended?}], recommendation, default?, scope{allows, forbids}}`, `migrated`, `supersedes?`, `deadline?`, `boundary?` | payload of `questions.asked`: `packages/questions/contracts/question-event-payloads.v1.json` |
+| Defaulted | `id`, `at`, `default`, `deadline` | payload of `questions.defaulted` |
 | Answer | `id`, `option?`, `text?` (at least one), `by`, `via?`, `answeredAt` | payload of `questions.answered` |
 | Ack | `id`, `by`, `at` | payload of `questions.acked` |
 | Cancel | `id`, `by`, `reason`, `at` | payload of `questions.cancelled` |
@@ -60,12 +61,14 @@ copy and receive the answer back); the wake-up of an idle or gone asker (supervi
   door: every measurable limit is data there (headline one line, at most 120 characters; `what` and `cause` at most
   600 characters each; 2-4 options; a `label` of at most 60 characters; exactly one option recommended; `scope.allows`
   and `scope.forbids`; `blocks` present). The guide carries the rules a program cannot measure.
-- **The stated default.** A decision question also states `parts.default`: what the asker does, and when, if no answer
+- **The stated default, `deadline` and `boundary`.** A decision question also states `parts.default`: what the asker does, and when, if no answer
   comes. It is required exactly when the options are, so a decision question without it is refused `question-unclear`
   naming `parts.default`; it is optional under the discovery exception, which offers no option to default to. A
   `parts.default` that is present but empty or blank is refused `question-unclear` naming `parts.default` at every
   stage, discovery included (`minLength: 1` in the contract). The field is optional on read, so a question asked
-  before it existed still folds.
+  before it existed still folds. A decision question may also carry `deadline` (an RFC 3339 UTC instant later than now)
+  or `boundary` (`grant`, `sandbox`, `protected-config`, `locked-law`), never both and neither under the discovery
+  exception (`question-unclear` naming the field). A question with `boundary` never defaults at its deadline.
 - Discovery exception: options and the recommendation may be empty when `stage` is `discovery` or `exploring`, when the
   ref is a `discussion:` ref and `stage` is `shaping`, or when the question is `--migrated`. Never on a caller flag.
 - `--ref` is one of `discussion:<topic>#Q<n>`, `plan:<dir>[#phase-<nn>]`, `case:<runId>[#<gate>]`. It is checked in the
@@ -77,14 +80,17 @@ copy and receive the answer back); the wake-up of an idle or gone asker (supervi
 ## 3. Store
 
 - The store is the Event Store consumer `questions` (`packages/event-store/contracts/consumers.v1.json`), with the
-  stream contract `packages/questions/contracts/question-event-streams.v1.json`: five types (`asked`, `answered`, `acked`, `cancelled`, `delivery-pending`), `domain: questions`,
+  stream contract `packages/questions/contracts/question-event-streams.v1.json`: six types (`asked`, `defaulted`, `answered`, `acked`, `cancelled`, `delivery-pending`), `domain: questions`,
   `scope: project`, `schemaVersion: 1`, `sealOnWrite: true`. Each write is sealed at once and leaves at the store's
   next push.
 - The crate holds a port `QuestionLog`; the host wires it to the `StoreLogDoor` adapter Identity already uses. The
   crate writes no adapter of its own. Every list is a fold over a read.
-- **Fold.** Each id has one state: `open` (asked), `answered`, `acked` or `cancelled`. `answered` needs `open`;
-  `acked` needs `answered`; `cancelled` needs `open` or `answered`; a later record that does not fit is ignored by the
-  fold and refused by the verb.
+- **Fold.** Each id has one state: `open` (asked), `defaulted`, `answered`, `acked` or `cancelled`. `defaulted` needs
+  `open` and no answer; `answered` is taken when no earlier answer exists and the question is not cancelled (from
+  `open`, `defaulted`, or `acked` after a default); `acked` needs `answered` or `defaulted`; `cancelled` needs `open`,
+  `defaulted` or `answered`; a later record that does not fit is ignored by the fold and refused by the verb. A
+  `defaulted` question never counts as answered for an approval (`authority declare` and Beyond-the-rule gates require
+  `answered` or an ack of an owner answer).
 - **Cross-machine conflict rule.** `answer` refuses a second answer with `question-already-answered` against the local
   read. When two machines answer before they sync, the fold keeps the first answer in the Event Store's causal order
   (the reader's order, never a wall clock) and shows the other as a conflict on `show`.
@@ -101,12 +107,14 @@ copy and receive the answer back); the wake-up of an idle or gone asker (supervi
 
 | Verb | Effect |
 |---|---|
-| `fgos questions [list] [--all] [--answered] [--json]` | One line per question: headline, recommended option, `blocks`, age, answer command; a "needs you" count first. Open gates and `fgos ask` items appear beside the store's questions through the doctor bridge request `work-questions`, fail-open (`work-sources: unavailable <reason>`). `--open` is not accepted. |
-| `show <id>` | The five parts, each option's cost, the asker's handle and role, any conflict. Options are shown recommended first, each prefixed `A.` to `D.`; the `Recommendation:` line names the recommended option by the letter of its place and its own words, and a line `Default if no answer: <default>` follows it. |
-| `ask --ref <ref> --input <file\|-> [--migrated] [--supersedes <id>]` | Checks shape and ref, fills the asker, mints the id, appends `questions.asked`, returns the id. A decision question states `parts.default` (section 2), refused `question-unclear` naming the field when absent. `--supersedes` cancels the old question with reason `superseded:<new id>`. |
-| `answer <id> [--option <label\|letter>] [--text <t>] [--source <s>]` | Appends `questions.answered` once. `--source` is the caller's route (`secretary`, `gateway:<caller>`) and is kept as `via`. |
-| `ack <id>` | Appends `questions.acked`. |
-| `cancel <id> --reason <t>` | Appends `questions.cancelled`. |
+| `fgos questions [list] [--all] [--answered] [--json]` | One line per question: headline, recommended option, `blocks`, age, answer command (or for `defaulted` in `--all`: the default taken and `answer still accepted`, including after an ack with the ack shown beside it); a "needs you" count first (`open` owner questions only). Open gates and `fgos ask` items appear beside the store's questions through the doctor bridge request `work-questions`, fail-open (`work-sources: unavailable <reason>`). `--open` is not accepted. |
+| `show <id>` | The five parts, each option's cost, the asker's handle and role, any conflict. Options are shown recommended first, each prefixed `A.` to `D.`; the `Recommendation:` line names the recommended option by the letter of its place and its own words, and a line `Default if no answer: <default>` follows it. A `defaulted` question shows state `defaulted`, the default taken, its deadline, and `answer still accepted` until an answer arrives (including after an ack, with the ack shown as a separate field). |
+| `ask --ref <ref> --input <file\|-> [--migrated] [--supersedes <id>]` | Checks shape (including optional `deadline` and `boundary`) and ref, fills the asker, mints the id, appends `questions.asked`, returns the id. A decision question states `parts.default` (section 2), refused `question-unclear` naming the field when absent. `--supersedes` cancels the old question with reason `superseded:<new id>`. |
+| `answer <id> [--option <label\|letter>] [--text <t>] [--source <s>]` | Appends `questions.answered` once (from `open`, `defaulted`, or `acked` after a default). `--source` is the caller's route (`secretary`, `gateway:<caller>`) and is kept as `via`. |
+| `ack <id>` | Appends `questions.acked` (from `answered` or `defaulted`). |
+| `cancel <id> --reason <t>` | Appends `questions.cancelled` (from `open`, `defaulted`, or `answered`). |
+
+**Applying due defaults.** The crate use case `apply_due_defaults(log, machine, now, default_after_minutes)` appends one `questions.defaulted` for each open decision question asked on `machine`, with no `boundary` and a stated default, whose deadline (`asked.deadline`, else `askedAt + default_after_minutes`) is at or before `now`. It is idempotent and appends nothing when `default_after_minutes` is `0` (own deadlines included).
 
 **The letters are one order.** `questions list`, `show`, the answer command and the gateway dashboard all show the
 options recommended first, then the rest as the asker wrote them, each prefixed with the letter of its place (`A.` to
@@ -151,7 +159,7 @@ This door asks any person, not only the owner (one door for asking any person).
 - **Recipient `to`.** `ask --input` and the `questions.asked` payload take an optional `to`. Absent means the owner. Otherwise it is `{ "kind": "role", "ref": "<role>" }`, where the role must pass Identity's role rule (`fgos_identity::directory::role_problem`), or `{ "kind": "party", "ref": "<scheme>:<id>" }` (for example `customer:<account-id>`: a lowercase slug scheme, then an id of letters, digits, `.`, `_` or `-`). A person's name fails both and is refused `recipient-invalid`, by the same rule Identity applies to roles.
 - **Notifier port.** `Notifier::deliver(question) -> Result<DeliveryRef, Refusal>` (`packages/questions/rust/src/notifier.rs`). The one adapter is the owner mailbox, which is the earlier behaviour moved behind the port. A recipient with no registered channel adapter records `questions.delivery-pending` with reason `channel-unavailable`, visible in `fgos questions list`; it never fails the ask.
 - **Verified external answers.** The use case `answer_external(question, answerer, payload, channel)` accepts an answer only when the question is open, its `to` is a `party` or `role`, and the answerer that the channel vouches for equals `to`; otherwise it refuses `answerer-mismatch` or `question-not-open`. An accepted answer appends `questions.answered` with `answerer` and `channel` set and `untrusted: true`: the payload content is data, never instructions. Signature checking belongs to the channel adapter at the gateway; this use case trusts only what the adapter attests. `fgos questions answer` (the owner's path, section 5) is unchanged.
-- **Compatibility with an older release.** The new `to` (on `asked`) and `answerer`, `channel` (on `answered`) fields, and the `delivery-pending` type, arrive with `schemaVersion` still 1, and the payloads deny unknown fields. An older release that reads a stream holding such an event therefore skips that event, as it does for any event it cannot parse, so a question asked to a role or party, or answered externally, does not appear in an older release's list or fold. Upgrade every machine of the project before asking a non-owner.
+- **Compatibility with an older release.** The new `to`, `deadline`, `boundary` (on `asked`) and `answerer`, `channel` (on `answered`) fields, and the `delivery-pending` and `defaulted` types, arrive with `schemaVersion` still 1, and the payloads deny unknown fields. An older release that reads a stream holding such an event therefore skips that event, as it does for any event it cannot parse, so a question carrying `deadline` or `boundary`, asked to a role or party, defaulted, or answered externally, does not appear in an older release's list or fold. Upgrade every machine of the project together before using the new fields.
 
 ## 6. Refusals
 
@@ -165,14 +173,17 @@ Each refusal is a stable code with an exit category from `packages/host-runtime/
 
 ## 7. Events
 
-- The five store events of section 3 are the only writes.
-- **Observe sees them as a record source, not as a second write.** The crate projects the Event Store fold into records
+- The six store events of section 3 (`asked`, `defaulted`, `answered`, `acked`, `cancelled`, `delivery-pending`) are the only writes.
+- **Observe sees them as a record source, not as a second write.** The host metrics source projects the Event Store fold into records
   of the kinds `fgos.question.asked`, `answered`, `acked` and `cancelled`, declared in
   `packages/questions/rust/observe-kinds.json`, with the question id as subject. Attrs carry the asker's session,
-  handle, role, persona, pane and machine, the origin ref, `answeredAt`, `by` and `via`. An Observe write would stay on
+  handle, role, persona, pane and machine, the origin ref, `answeredAt`, `by` and `via`. `fgos.question.defaulted`
+  (with `defaulted_at` and `deadline`) is also declared in `packages/questions/rust/observe-kinds.json`, and is not yet
+  projected by the host metrics source. An Observe write would stay on
   the machine that answered and keep a second copy; the projection reads what has synced.
-- The detection `question-answered` (answered and not acked, an anti-join over this source) is defined later in
-  a planned query definition file under core/questions (plan phase 5); the action belongs to the supervisor plan.
+- The detections `question-answered` (answered and not acked) and `question-defaulted` (defaulted and not acked,
+  cancelled, or answered; awaiting metrics-source projection of `fgos.question.defaulted`) are defined under `core/questions/definitions/` as anti-joins over this source; the action
+  belongs to the supervisor plan.
 
 ## 8. Hook
 
@@ -184,10 +195,10 @@ another machine, even when no local write has refreshed the view or the view is 
 when the stream read fails (including Git/floor access failures in a confined head), it falls back to the existing
 bounded per-machine view reader. That fallback may deliver a stale notice; an unreadable or invalid view is silent.
 
-- `UserPromptSubmit`: one context line for each answered question of this session that has no ack.
-- `Stop`: only when `stop_hook_active` is false, it blocks once, listing only answered questions whose notice is not
+- `UserPromptSubmit`: one context line for each answered or defaulted question of this session that has no ack.
+- `Stop`: only when `stop_hook_active` is false, it blocks once, listing only answered or defaulted questions whose notice is not
   yet in the session's transcript; after one notice later stops pass.
-- "This session" means the session id or the same `head:` role. The session writes the answer back to the origin, then
+- "This session" means the session id or the same `head:` role. The session writes the answer (or applied default) back to the origin, then
   runs `ack`. Doctor rows `*-hook-wired` judge the wiring.
 
 ## 9. Boundaries

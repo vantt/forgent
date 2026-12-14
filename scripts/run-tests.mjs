@@ -30,6 +30,7 @@ import { spec as specReporter, tap as tapReporter } from 'node:test/reporters';
 import { refusalAdvice } from './lib/test-file-watchdog.mjs';
 import { parseShard, partitionFiles, repoRelative, shardLoads } from './lib/test-shards.mjs';
 import { readMachineConfig } from '../src/config/facade.mjs';
+import { uniqueTmpTag } from '../src/util/unique-tmp-tag.mjs';
 import { loadNativeAddon, nativeDoor } from '../src/native/door.mjs';
 import { judge, scan, selfRecord } from '../src/native/process-identity.mjs';
 import { processesInside, stopProcessesInside } from '../src/native/stop-processes-inside.mjs';
@@ -103,13 +104,14 @@ export const GIT_SPAWN_SPY_LOG_ENV = 'FGOS_GIT_SPAWN_SPY_LOG';
 // Every file the runner itself writes into a run's temp root; one list, so the leftover check and the writers cannot drift.
 const WATCHDOG_LIMITS_FILE = 'file-limits.json';
 const WATCHDOG_TIMEOUTS_FILE = 'file-timeouts.jsonl';
+const WATCHDOG_MEMORY_FILE = 'memory-peak';
 const GIT_SPAWN_SPY_FILE = 'git-spawn-spy.jsonl';
 const TEST_FILE_CPU_FILE = 'test-file-cpu.jsonl';
 const WRITE_WITNESS_FILE = 'write-witness.jsonl';
 const CASE_COUNT_FILE = 'case-counts.json';
 export const RUN_OWNER_MARKER = '.fgos-run-owner.json';
 export const RUNNER_OWN_FILES = Object.freeze([
-  RUN_OWNER_MARKER, WATCHDOG_LIMITS_FILE, WATCHDOG_TIMEOUTS_FILE, GIT_SPAWN_SPY_FILE, TEST_FILE_CPU_FILE, WRITE_WITNESS_FILE, CASE_COUNT_FILE,
+  RUN_OWNER_MARKER, WATCHDOG_LIMITS_FILE, WATCHDOG_TIMEOUTS_FILE, WATCHDOG_MEMORY_FILE, GIT_SPAWN_SPY_FILE, TEST_FILE_CPU_FILE, WRITE_WITNESS_FILE, CASE_COUNT_FILE,
 ]);
 
 export const FGOS_WRITE_WITNESS_PATH = path.join(REPO_ROOT, 'scripts', 'lib', 'fgos-write-witness.mjs');
@@ -258,6 +260,81 @@ export function userScopeRunner(env = process.env) {
 export function cappedRunCommand(execPath, argv, { systemdRun = null, percent = null, unit = `fgos-test-${process.pid}-${testScopeCounter++}` } = {}) {
   if (!systemdRun || percent === null) return [execPath, argv];
   return [systemdRun, ['--user', '--scope', '--collect', '--quiet', `--unit=${unit}`, '-p', 'OOMPolicy=continue', '-p', `MemoryMax=${percent}%`, '--expand-environment=no', '--', execPath, ...argv]];
+}
+
+// The run's measured memory, kept in the MAIN checkout's runtime (a release check's checkout is made and removed per
+// run, so a record kept there would never be read again): `{ peakBytes, concurrency, files, at }` of the last run whose
+// every slot was busy, the peak sampled from its memory-capped scope by the file watchdog.
+export const RUN_MEMORY_FILE = 'test-run-memory.json';
+
+/** Where this checkout's runs keep their memory record: the main checkout's `.fgos/runtime/`. */
+export function runMemoryPath(cwd = REPO_ROOT) {
+  const dirs = repositoryDirs(cwd);
+  const main = dirs && path.basename(dirs.commonDir) === '.git' ? path.dirname(dirs.commonDir) : cwd;
+  return path.join(main, '.fgos', 'runtime', RUN_MEMORY_FILE);
+}
+
+/** The memory record at `file`, or null when absent or not a record. */
+export function readRunMemory(file) {
+  try {
+    const record = JSON.parse(fs.readFileSync(file, 'utf8'));
+    return record?.peakBytes > 0 && Number.isInteger(record.concurrency) && record.concurrency >= 1 ? record : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Total and available memory in bytes from /proc/meminfo, or null where it cannot be read. */
+export function readMeminfo(read = () => fs.readFileSync('/proc/meminfo', 'utf8')) {
+  try {
+    const text = read();
+    const kb = (key) => Number(new RegExp(`^${key}:\\s+(\\d+) kB`, 'm').exec(text)?.[1]);
+    const totalBytes = kb('MemTotal') * 1024;
+    const availableBytes = kb('MemAvailable') * 1024;
+    return totalBytes > 0 && availableBytes > 0 ? { totalBytes, availableBytes } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The `--test-concurrency` value the caller forwarded (`=N` or a separate `N`), or null when none was. */
+export function forwardedConcurrency(forwardedArgs) {
+  for (let i = 0; i < forwardedArgs.length; i++) {
+    const arg = forwardedArgs[i];
+    if (arg.startsWith('--test-concurrency=')) return Number(arg.slice('--test-concurrency='.length));
+    if (arg === '--test-concurrency') return Number(forwardedArgs[i + 1]);
+  }
+  return null;
+}
+
+const mib = (bytes) => Math.round(bytes / (1024 * 1024));
+
+/**
+ * How many test files run at once when the caller named no `--test-concurrency`: as many slots as the memory budget
+ * holds at the per-slot peak the last recorded run measured (its peak over the concurrency it ran at), at least 1 and
+ * at most one fewer than the cores. The budget is the smaller of `percent` of total memory (the run's scope cap) and
+ * the memory available now. No record or no memory reading: null, and Node's own default applies. Returns
+ * `{ concurrency, line }`, the line saying the value and the numbers it came from.
+ */
+export function sizeConcurrency({ record, percent, memory, cores }) {
+  if (!record) return { concurrency: null, line: 'run-tests: test concurrency: Node default (no memory peak recorded yet)' };
+  if (!memory) return { concurrency: null, line: 'run-tests: test concurrency: Node default (memory unreadable)' };
+  const perSlot = record.peakBytes / record.concurrency;
+  const cap = percent === null ? Infinity : (memory.totalBytes * percent) / 100;
+  const budget = Math.min(cap, memory.availableBytes);
+  const concurrency = Math.max(1, Math.min(Math.max(1, cores - 1), Math.floor(budget / perSlot)));
+  const capText = percent === null ? 'no cap' : `cap ${percent}% of ${mib(memory.totalBytes)} MiB`;
+  return { concurrency, line: `run-tests: test concurrency ${concurrency} from memory: per-slot peak ${mib(perSlot)} MiB (${mib(record.peakBytes)} MiB at concurrency ${record.concurrency}), budget ${mib(budget)} MiB (${capText}, available ${mib(memory.availableBytes)} MiB), ${cores} cores` };
+}
+
+/** Records a run's measured peak when every slot was busy at some point (more files than slots); else nothing. */
+export function recordRunMemory(file, { peakBytes, concurrency, files }, now = new Date()) {
+  if (!(peakBytes > 0) || !(concurrency >= 1) || files <= concurrency) return false;
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const temp = `${file}.${uniqueTmpTag()}.tmp`;
+  fs.writeFileSync(temp, `${JSON.stringify({ peakBytes, concurrency, files, at: now.toISOString() })}\n`);
+  fs.renameSync(temp, file);
+  return true;
 }
 
 export function buildTestArgv(files, forwardedArgs = [], { recordDeps = false } = {}) {
@@ -411,7 +488,7 @@ const WATCHDOG_READY_MS = 20_000;
  * `failure()` says why no time limit is running (the caller must not start a test then); `stop()` ends
  * the supervisor and reports every file that outran its limit, with the kills the door refused.
  */
-function startFileWatchdog({ files, env, fileTimeoutMs, pollMs, tempDir, cleanDirs, repo, log }) {
+function startFileWatchdog({ files, env, fileTimeoutMs, pollMs, tempDir, cleanDirs, repo, log, memoryUnit = null }) {
   if (process.platform === 'win32') {
     log('run-tests: warning: per-file time limit needs `ps`; not available on win32, running without it');
     return { stop: () => [], failure: () => null };
@@ -431,11 +508,12 @@ function startFileWatchdog({ files, env, fileTimeoutMs, pollMs, tempDir, cleanDi
   }
   const limitsFile = path.join(tempDir, WATCHDOG_LIMITS_FILE);
   const outFile = path.join(tempDir, WATCHDOG_TIMEOUTS_FILE);
+  const memoryFile = path.join(tempDir, WATCHDOG_MEMORY_FILE);
   fs.writeFileSync(limitsFile, JSON.stringify(limits));
   fs.writeFileSync(outFile, '');
   const child = spawnAsync(
     process.execPath,
-    [WATCHDOG_PATH, `--parent=${process.pid}`, `--parent-record=${JSON.stringify(parentRecord)}`, `--poll-ms=${pollMs}`, `--limits=${limitsFile}`, `--out=${outFile}`, `--clean=${JSON.stringify(cleanDirs)}`, `--repo=${repo}`],
+    [WATCHDOG_PATH, `--parent=${process.pid}`, `--parent-record=${JSON.stringify(parentRecord)}`, `--poll-ms=${pollMs}`, `--limits=${limitsFile}`, `--out=${outFile}`, `--clean=${JSON.stringify(cleanDirs)}`, `--repo=${repo}`, ...(memoryUnit ? [`--memory-unit=${memoryUnit}`, `--memory-out=${memoryFile}`] : [])],
     // Without the run's temp roots: the `ps` it spawns on every poll inherits its environment, and a child that carried
     // them would be a stray of the run for as long as it lives.
     { env: Object.fromEntries(Object.entries(env).filter(([key]) => !STRAY_ENV_KEYS.includes(key))), stdio: ['ignore', 'ignore', 'inherit'] },
@@ -457,6 +535,10 @@ function startFileWatchdog({ files, env, fileTimeoutMs, pollMs, tempDir, cleanDi
   return {
     pid: child.pid,
     failure: () => failed,
+    // The highest memory.peak the watchdog read from the run's scope, in bytes; null when it read none.
+    memoryPeak() {
+      try { const bytes = Number(fs.readFileSync(memoryFile, 'utf8')); return bytes > 0 ? bytes : null; } catch { return null; }
+    },
     stop() {
       child.kill('SIGTERM');
       const hits = [];
@@ -771,6 +853,11 @@ export function runSelectedTests(files, {
   systemdRun = undefined,
   // Percent of RAM the run may hold: release.gate.memoryPercent. A seam; null runs uncapped.
   memoryPercent = undefined,
+  // Where the run's measured memory is read from and recorded to; only a real spawnSync sizes from it. Null: neither.
+  memoryRecordPath = spawn === spawnSync ? runMemoryPath(cwd) : null,
+  // Total and available memory; a seam.
+  readMemory = readMeminfo,
+  cores = os.availableParallelism(),
 } = {}) {
   const relFiles = files.map((file) => path.relative(cwd, file));
   const stray = strayFgosAbove(env.TMPDIR || os.tmpdir());
@@ -783,7 +870,17 @@ export function runSelectedTests(files, {
   }
   const childEnv = buildTestEnv(env);
   const runner = systemdRun !== undefined ? systemdRun : spawn === spawnSync ? userScopeRunner(childEnv) : null;
+  // The config door reads through the native addon: load the staged one first, or the cap reads as unset.
+  if (runner && memoryPercent === undefined) { try { loadRunnerDoor(childEnv); } catch { /* the cap then reads as unset */ } }
   const percent = memoryPercent !== undefined ? memoryPercent : runner ? configuredMemoryPercent() : null;
+  // An explicit --test-concurrency wins; otherwise the concurrency is sized from the last measured peak.
+  const explicitConcurrency = forwardedConcurrency(forwardedArgs);
+  const sizing = explicitConcurrency !== null
+    ? { concurrency: explicitConcurrency, line: `run-tests: test concurrency ${explicitConcurrency} (--test-concurrency given)` }
+    : memoryRecordPath ? sizeConcurrency({ record: readRunMemory(memoryRecordPath), percent, memory: readMemory(), cores }) : { concurrency: null, line: null };
+  if (sizing.line) log(sizing.line);
+  const runArgs = explicitConcurrency === null && sizing.concurrency !== null ? [`--test-concurrency=${sizing.concurrency}`, ...forwardedArgs] : forwardedArgs;
+  const scopeUnit = `fgos-test-${process.pid}-${testScopeCounter++}`;
   let runTemp = null;
   try {
     const tempRoot = childEnv.TMPDIR || os.tmpdir();
@@ -827,7 +924,7 @@ export function runSelectedTests(files, {
   let strayProcesses = [];
   let strayRefusals = [];
   const supervisor = watchdog && runTemp
-    ? startWatchdog({ files: relFiles, env: childEnv, fileTimeoutMs, pollMs: watchdogPollMs, tempDir: runTemp, cleanDirs: env[KEEP_TMP_ENV] === '1' ? [] : [runTemp, fixtureRoot].filter(Boolean), repo: cwd, log })
+    ? startWatchdog({ files: relFiles, env: childEnv, fileTimeoutMs, pollMs: watchdogPollMs, tempDir: runTemp, cleanDirs: env[KEEP_TMP_ENV] === '1' ? [] : [runTemp, fixtureRoot].filter(Boolean), repo: cwd, log, memoryUnit: runner && percent !== null ? scopeUnit : null })
     : null;
   const spawnLog = path.join(runTemp ?? fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-test-spy-')), GIT_SPAWN_SPY_FILE);
   childEnv[GIT_SPAWN_SPY_LOG_ENV] = spawnLog;
@@ -855,7 +952,7 @@ export function runSelectedTests(files, {
         childEnv.FGOS_TEST_DEP_LOG = path.resolve(env[DEP_RECORD_ENV]);
         childEnv.FGOS_TEST_DEP_ROOT = cwd;
       }
-      const [command, commandArgs] = cappedRunCommand(execPath, buildTestArgv(relFiles, forwardedArgs, { recordDeps }), { systemdRun: runner, percent });
+      const [command, commandArgs] = cappedRunCommand(execPath, buildTestArgv(relFiles, runArgs, { recordDeps }), { systemdRun: runner, percent, unit: scopeUnit });
       const spawnResult = spawn(command, commandArgs, { cwd, env: childEnv, stdio });
       const cpuAfter = waitedCpuSeconds();
       spawned = true;
@@ -868,7 +965,16 @@ export function runSelectedTests(files, {
       gitSpawns = readGitSpawnLog(spawnLog);
     }
   } finally {
-    if (supervisor) timedOut = supervisor.stop();
+    if (supervisor) {
+      timedOut = supervisor.stop();
+      const peakBytes = supervisor.memoryPeak?.() ?? null;
+      if (peakBytes !== null && memoryRecordPath) {
+        // Node's default runs one fewer file at once than there are cores.
+        const concurrency = sizing.concurrency ?? Math.max(1, cores - 1);
+        log(`run-tests: memory peak ${mib(peakBytes)} MiB at test concurrency ${concurrency} over ${relFiles.length} files`);
+        try { recordRunMemory(memoryRecordPath, { peakBytes, concurrency, files: relFiles.length }); } catch (err) { log(`run-tests: warning: memory peak not recorded: ${err.message}`); }
+      }
+    }
     for (const root of [runTemp, fixtureRoot]) {
       if (!root) continue;
       for (const [prefix, count] of Object.entries(leftoverTempPrefixes(root))) tempLeftovers[prefix] = (tempLeftovers[prefix] || 0) + count;

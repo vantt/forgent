@@ -250,9 +250,8 @@ fn seeded_repo(dir: &Path) {
     }
 }
 
-#[test]
-fn authority_render_in_linked_worktree_with_dir_main_renders_the_worktree_and_leaves_main_unchanged(
-) {
+/// A seeded project committed in a main checkout `<base>/main`, with a linked worktree `<base>/wt` on its own branch.
+fn seeded_main_and_linked_worktree() -> (PathBuf, PathBuf) {
     let base = std::env::temp_dir().join(format!(
         "fgos-authority-wt-test-{}-{}",
         std::process::id(),
@@ -301,6 +300,44 @@ fn authority_render_in_linked_worktree_with_dir_main_renders_the_worktree_and_le
         ],
         &main,
     );
+    (main, wt)
+}
+
+#[test]
+fn a_linked_worktree_without_its_own_project_config_reads_the_model_its_main_checkout_configures() {
+    // The worktree door strips `.fgos` from a linked worktree, and a later command recreates `.fgos/runtime/` there.
+    // No other test proves the model is then still read from the main checkout's configuration instead of the
+    // standard `.fgos/authority/model` (row p-yncm5wec4t: `rule-owner-unknown`, `model file missing`).
+    let (_main, wt) = seeded_main_and_linked_worktree();
+    fs::remove_file(wt.join(".fgos/config.yaml")).unwrap();
+    fs::create_dir_all(wt.join(".fgos/runtime")).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_fgos"))
+        .args(["authority", "render", "--check", "--json", "--dir"])
+        .arg(&wt)
+        .env_remove("FGOS_CONFINED")
+        .env_remove("FGOS_HEAD_REQUEST_SOCKET")
+        .current_dir(&wt)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "authority render --check in a stripped worktree: {}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let _ = fs::remove_dir_all(wt.parent().unwrap());
+    let envelope: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(
+        envelope["data"]["drift"],
+        serde_json::json!([]),
+        "{envelope}"
+    );
+}
+
+#[test]
+fn authority_render_in_linked_worktree_with_dir_main_renders_the_worktree_and_leaves_main_unchanged(
+) {
+    let (main, wt) = seeded_main_and_linked_worktree();
 
     // Initial render in main so main is completely in sync with the model
     let output = Command::new(env!("CARGO_BIN_EXE_fgos"))
@@ -381,7 +418,7 @@ fn authority_render_in_linked_worktree_with_dir_main_renders_the_worktree_and_le
         "main file was modified"
     );
 
-    let _ = fs::remove_dir_all(&base);
+    let _ = fs::remove_dir_all(main.parent().unwrap());
 }
 
 #[test]
@@ -657,5 +694,82 @@ mod project_without_a_model {
         let found = scene.data(&["locate", "invoicing"]);
         assert_eq!(found["matches"][0]["id"], "billing", "{found}");
         assert_ne!(found["authority"], "inactive", "{found}");
+    }
+
+    #[test]
+    fn a_defaulted_question_is_not_an_approval_even_after_ack() {
+        use fgos_event_store::{
+            append::{append, AppendRequest, EventInput},
+            layout::{Layout, StreamId},
+            registry::Registry,
+        };
+        use fgos_git::{GitDriver, ResolveRepo};
+
+        let scene = Scene::new();
+        let asked = scene.run(
+            &["questions", "ask", "--ref", "plan:p", "--input", "-"],
+            QUESTION.as_bytes(),
+        );
+        assert!(asked.status.success(), "ask: {asked:?}");
+        let question = String::from_utf8(asked.stdout).unwrap().trim().to_owned();
+
+        let driver = GitDriver::new(&scene.root.join("state")).unwrap();
+        let repo = match driver
+            .resolve_repo(&scene.project(), &scene.project())
+            .unwrap()
+        {
+            ResolveRepo::Repository(repo) => repo,
+            _ => panic!("fixture repository"),
+        };
+        let layout = Layout::from_common_dir(Some(repo.common_dir())).unwrap();
+        let stream = StreamId::parse("project:questions").unwrap();
+        append(
+            &layout,
+            &Registry::shipped().unwrap(),
+            AppendRequest {
+                stream: &stream,
+                events: &[EventInput {
+                    event_type: "questions.defaulted".into(),
+                    schema_version: 1,
+                    payload: serde_json::json!({
+                        "id": question,
+                        "at": "2026-11-18T12:00:00.000Z",
+                        "default": "Without an answer the asker declares no component and the project keeps no model",
+                        "deadline": "2026-11-18T12:00:00.000Z"
+                    }),
+                    ts: "2026-11-18T12:00:00.000Z".into(),
+                }],
+                cursor: &Default::default(),
+                writer: "fixture",
+                machine: "m-test",
+                held_ranks: &[],
+            },
+        )
+        .unwrap();
+
+        let defaulted = scene.declare(ROW, Some(&question));
+        assert!(
+            !defaulted.status.success(),
+            "a defaulted question approves nothing: {defaulted:?}"
+        );
+        assert!(
+            String::from_utf8_lossy(&defaulted.stderr).contains("approval-not-answered"),
+            "{}",
+            String::from_utf8_lossy(&defaulted.stderr)
+        );
+        assert!(!scene.project().join(".fgos/authority").exists());
+
+        let acked = scene.run(&["questions", "ack", &question], b"");
+        assert!(acked.status.success(), "ack: {acked:?}");
+        let acked_default = scene.declare(ROW, Some(&question));
+        assert!(
+            !acked_default.status.success(),
+            "an acked default still approves nothing: {acked_default:?}"
+        );
+        assert!(
+            String::from_utf8_lossy(&acked_default.stderr).contains("approval-not-answered"),
+            "{}",
+            String::from_utf8_lossy(&acked_default.stderr)
+        );
     }
 }

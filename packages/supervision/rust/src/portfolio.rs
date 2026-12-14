@@ -22,6 +22,19 @@ pub struct Vocabulary {
     pub head_name_max: usize,
     pub head_name_project_prefix: usize,
     pub head_name_hash_chars: usize,
+    /// The `lane` values a plan may carry (`fast`).
+    pub lanes: Vec<String>,
+    /// The smallness rules of a `lane: fast` plan.
+    pub fast_lane: FastLane,
+}
+
+/// The smallness rules of a `lane: fast` plan (`fastLane` in the vocabulary): the plan check and the widen door read
+/// the same data.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FastLane {
+    pub max_phases: usize,
+    pub max_files: usize,
+    pub guarded: Vec<String>,
 }
 
 /// The vocabulary embedded in this crate.
@@ -55,6 +68,21 @@ pub fn vocabulary() -> &'static Vocabulary {
             head_name_max: number("max"),
             head_name_project_prefix: number("projectPrefix"),
             head_name_hash_chars: number("hashChars"),
+            lanes: list("lanes"),
+            fast_lane: FastLane {
+                max_phases: json["fastLane"]["maxPhases"]
+                    .as_u64()
+                    .expect("fastLane.maxPhases is a number") as usize,
+                max_files: json["fastLane"]["maxFiles"]
+                    .as_u64()
+                    .expect("fastLane.maxFiles is a number") as usize,
+                guarded: json["fastLane"]["guarded"]
+                    .as_array()
+                    .expect("fastLane.guarded is an array")
+                    .iter()
+                    .map(|v| v.as_str().expect("guarded globs are strings").to_owned())
+                    .collect(),
+            },
         }
     })
 }
@@ -120,6 +148,8 @@ pub enum WidenRefusal {
     FootprintEntryInvalid(String),
     #[error("plan-reread-failed: {0}")]
     RereadFailed(String),
+    #[error("fast-lane-not-small: {0}")]
+    FastLaneNotSmall(String),
     #[error("{0}")]
     DocRefusal(Refusal),
 }
@@ -134,6 +164,7 @@ impl WidenRefusal {
             WidenRefusal::PhaseNotFound(_) => "phase-not-found",
             WidenRefusal::FootprintEntryInvalid(_) => "footprint-entry-invalid",
             WidenRefusal::RereadFailed(_) => "plan-reread-failed",
+            WidenRefusal::FastLaneNotSmall(_) => "fast-lane-not-small",
             WidenRefusal::DocRefusal(r) => r.rule,
         }
     }
@@ -233,7 +264,16 @@ pub struct Plan {
     /// The Identity machine id that runs the plan (`host` frontmatter key); `None` when the plan
     /// names no machine.
     pub host: Option<String>,
+    /// The plan's `lane` (`fast` for a fast-lane plan); `None` for a normal plan.
+    pub lane: Option<String>,
     pub phases: Vec<Phase>,
+}
+
+impl Plan {
+    /// Whether the plan is a fast-lane plan (`lane: fast`).
+    pub fn is_fast(&self) -> bool {
+        self.lane.as_deref() == Some("fast")
+    }
 }
 
 fn is_ended(status: &str) -> bool {
@@ -293,6 +333,15 @@ pub fn read_plan(dir: &str, text: &str) -> Result<Plan, PlanRefusal> {
     if !vocab.priorities.contains(&priority) {
         return Err(PlanRefusal::PriorityUnknown(format!("{dir}: {priority:?}")));
     }
+    let lane = Some(scalar("lane")).filter(|l| !l.is_empty());
+    if let Some(l) = &lane {
+        if !vocab.lanes.contains(l) {
+            return Err(PlanRefusal::FrontmatterEntryInvalid(format!(
+                "{dir}: lane {l:?} is not one of {}",
+                vocab.lanes.join(", ")
+            )));
+        }
+    }
     let blocked_by = list("blockedBy")?;
     let footprint = list("footprint")?;
     let source = list("source")?;
@@ -317,6 +366,7 @@ pub fn read_plan(dir: &str, text: &str) -> Result<Plan, PlanRefusal> {
         source,
         lead: Some(scalar("lead")).filter(|l| !l.is_empty()),
         host,
+        lane,
         phases,
     })
 }
@@ -369,7 +419,8 @@ fn origin_month(plan: &Plan) -> Option<String> {
 }
 
 /// Orders plans whose origin month is at or after `origin_floor` (`yymm`) before older ones; within each group by
-/// priority, then `created`, then directory name. `None` applies no floor.
+/// priority, a fast-lane plan before every other plan of the same priority, then `created`, then directory name.
+/// `None` applies no floor.
 pub fn order(plans: &mut [Plan], origin_floor: Option<&str>) {
     let vocab = vocabulary();
     let rank = |p: &Plan| {
@@ -386,6 +437,7 @@ pub fn order(plans: &mut [Plan], origin_floor: Option<&str>) {
         before_floor(a)
             .cmp(&before_floor(b))
             .then_with(|| rank(a).cmp(&rank(b)))
+            .then_with(|| b.is_fast().cmp(&a.is_fast()))
             .then_with(|| a.created.cmp(&b.created))
             .then_with(|| a.dir.cmp(&b.dir))
     });
@@ -944,6 +996,56 @@ fn widen_text<S: AsRef<str>>(
         unchanged,
         criterion_text,
     })
+}
+
+/// The first smallness rule of `fastLane` (vocabulary) a `lane: fast` plan breaks, worded for
+/// `fast-lane-not-small: <rule>`; `None` for a plan without `lane: fast` or one that is small. Code paths are the
+/// footprint entries outside the plan's own `plans/<dir>/` and outside `generated` (`land.regenerate.files`); a
+/// formatter glob there (`<dir>/**/*.rs`) rewrites hand-written sources, so it exempts none. The plan check
+/// (`scripts/plan-contract-check.mjs`) applies the same rules to the plan file.
+pub fn fast_lane_not_small(plan: &Plan, generated: &[String]) -> Option<String> {
+    if !plan.is_fast() {
+        return None;
+    }
+    let rules = &vocabulary().fast_lane;
+    if plan.phases.len() > rules.max_phases {
+        return Some(format!(
+            "{} phases (maxPhases is {})",
+            plan.phases.len(),
+            rules.max_phases
+        ));
+    }
+    let own = format!("plans/{}", plan.dir);
+    let generated: Vec<String> = generated
+        .iter()
+        .filter(|g| !g.ends_with("/**/*.rs"))
+        .cloned()
+        .collect();
+    let matches = |path: &str, scope: &[String]| {
+        fgos_write_scope::matches(path.as_bytes(), scope).unwrap_or(false)
+    };
+    let mut code = 0;
+    for raw in &plan.footprint {
+        let entry = raw.trim().trim_start_matches("./").trim_end_matches('/');
+        if entry == own || entry.starts_with(&format!("{own}/")) {
+            continue;
+        }
+        if entry == "plans" || entry.starts_with("plans/") {
+            return Some(format!("{raw} is a plans/ path outside {own}/"));
+        }
+        let glob = entry.contains('*');
+        if generated.iter().any(|g| g == entry) || (!glob && matches(entry, &generated)) {
+            continue;
+        }
+        if glob {
+            return Some(format!("{raw} is a glob code path"));
+        }
+        if matches(entry, &rules.guarded) {
+            return Some(format!("{raw} matches a guarded path"));
+        }
+        code += 1;
+    }
+    (code > rules.max_files).then(|| format!("{code} code paths (maxFiles is {})", rules.max_files))
 }
 
 /// A plan's effective footprint: the `plan.md` footprint plus the paths of its pending widens that the footprint

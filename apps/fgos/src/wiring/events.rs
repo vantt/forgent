@@ -251,7 +251,7 @@ struct Open {
 enum Opened {
     Gone,
     Busy,
-    Ready(Open),
+    Ready(Box<Open>),
 }
 
 /// The store of the project at `root`, in the order the Node CLI reads it: the state root a detached child
@@ -298,7 +298,7 @@ fn open(
         Err(ResolveError::StateRootGone) => return Ok(Opened::Gone),
         Err(other) => return Err(resolve_failure(other)),
     };
-    Ok(Opened::Ready(Open {
+    Ok(Opened::Ready(Box::new(Open {
         driver: resolved.driver,
         repo: resolved.repo,
         machine: resolved.machine,
@@ -307,7 +307,7 @@ fn open(
         config,
         remote,
         seal,
-    }))
+    })))
 }
 
 /// The diagnostic facts of the verb's remote: a whole-ledger read, so only `events status` and an explicit sync
@@ -577,7 +577,7 @@ fn run(request: &EventsRequest, env: &Environment) -> Result<Value, Refused> {
                 .ok_or_else(|| validation("events seal requires --stream <name>"))?;
             ensure_platform()?;
             let open = match open(&request.root, request.detached, None, env, false)? {
-                Opened::Ready(open) => open,
+                Opened::Ready(open) => *open,
                 _ => return Ok(state_root_gone()),
             };
             let stream = StreamId::parse(stream).map_err(store_failure)?;
@@ -590,7 +590,7 @@ fn run(request: &EventsRequest, env: &Environment) -> Result<Value, Refused> {
                 .ok_or_else(|| failed("events export requires --out <dir>"))?;
             ensure_platform()?;
             let open = match open(&request.root, request.detached, None, env, false)? {
-                Opened::Ready(open) => open,
+                Opened::Ready(open) => *open,
                 _ => return Ok(state_root_gone()),
             };
             export_verb(
@@ -614,7 +614,7 @@ fn run(request: &EventsRequest, env: &Environment) -> Result<Value, Refused> {
                 env,
                 *opportunistic,
             )? {
-                Opened::Ready(open) => sync_verb(open, *no_push, *opportunistic, env),
+                Opened::Ready(open) => sync_verb(*open, *no_push, *opportunistic, env),
                 // The publisher already running holds the lock: this child read nothing and leaves.
                 Opened::Busy => Ok(synced_json(Synced::busy())),
                 Opened::Gone => Ok(state_root_gone()),
@@ -629,7 +629,7 @@ fn run(request: &EventsRequest, env: &Environment) -> Result<Value, Refused> {
                 env,
                 false,
             )? {
-                Opened::Ready(open) => open,
+                Opened::Ready(open) => *open,
                 _ => return Ok(state_root_gone()),
             };
             status_verb(&open, env)

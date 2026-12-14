@@ -767,6 +767,7 @@ impl Portfolio for Fake {
                 source: vec![],
                 lead: None,
                 host: None,
+                lane: None,
                 phases: vec![],
             }],
             vec![],
@@ -780,6 +781,7 @@ impl Admission for Fake {
     fn capacity(&self) -> Result<Capacity, String> {
         Ok(Capacity {
             max_leads: 2,
+            fast_lane_leads: 0,
             free_lanes: 2,
         })
     }

@@ -24,7 +24,7 @@ import { acquireFullSuiteQueue, isHeavyRun, QUEUE_HELD_ENV } from './lib/full-su
 import { isMainModule } from './lib/is-main-module.mjs';
 import { readSuiteBaseline } from './test-proof-inventory.mjs';
 import { inspectRepo, mainCheckoutRoot } from './lib/git-ports.mjs';
-import { AUDIT_PATH, DEP_MAP_PATH, DEFER_OVER_SECONDS, RUN_METRICS_PATH, appendJsonLine, auditSelection, buildDepMap, changedCrateDirs, collectChangedPaths, collectRangeChanges, deferHeavy, importerGraph, isRustSource, mergeDepMap, readDepMap, readJsonLines, readRecords, repoRelativeTests, selectAffected, summarizeRuns, withDepMapLock, withImporters, writeDepMapAtomic } from './lib/test-deps.mjs';
+import { AUDIT_PATH, DEP_MAP_PATH, DEFER_OVER_SECONDS, RUN_METRICS_PATH, appendJsonLine, auditSelection, buildDepMap, changedCrateDirs, collectChangedPaths, collectRangeChanges, deferHeavy, importerGraph, importEdgeNewSince, isRustSource, mergeDepMap, readDepMap, readJsonLines, readRecords, repoRelativeTests, selectAffected, summarizeRuns, withDepMapLock, withImporters, writeDepMapAtomic } from './lib/test-deps.mjs';
 
 /**
  * Workspace crates as `{ name, dir, deps, devDeps }`: `dir` relative to the root, `deps` the workspace crates it links
@@ -45,14 +45,15 @@ export function workspaceCrates(root = REPO_ROOT, run = (cmd, args, opts) => exe
 
 /**
  * What a change reaches in the Rust workspace, or null for "the whole workspace".
- * `artifacts`: the touched crates and every crate whose built artifact links one of them (a built binary or addon a
- * Node test starts changes with them). `tests`: those plus every crate whose own tests link one of them as a
- * dev-dependency, the set `cargo test -p` has to run.
+ * `artifacts`: the crates whose source changed and every crate whose built artifact links one of them (a built binary
+ * or addon a Node test starts changes with them). `tests`: those plus every crate whose own tests link one of them as a
+ * dev-dependency, plus every crate touched only under its `tests/`, `benches/` or `examples/` (a test-only change runs
+ * that crate's own tests and rebuilds nothing), the set `cargo test -p` has to run.
  */
 export function affectedCrates(paths, crates, isOtherWorkspace) {
   const dirs = changedCrateDirs(paths, crates.map((c) => c.dir), isOtherWorkspace);
   if (dirs === null) return null;
-  const artifacts = new Set(crates.filter((c) => dirs.includes(c.dir)).map((c) => c.name));
+  const artifacts = new Set(crates.filter((c) => dirs.source.includes(c.dir)).map((c) => c.name));
   for (let grew = true; grew;) {
     grew = false;
     for (const crate of crates) {
@@ -60,7 +61,7 @@ export function affectedCrates(paths, crates, isOtherWorkspace) {
     }
   }
   const tests = new Set(artifacts);
-  for (const crate of crates) if (crate.devDeps.some((d) => artifacts.has(d))) tests.add(crate.name);
+  for (const crate of crates) if (crate.devDeps.some((d) => artifacts.has(d)) || dirs.testOnly.includes(crate.dir)) tests.add(crate.name);
   return { artifacts: [...artifacts].sort(), tests: [...tests].sort() };
 }
 
@@ -76,12 +77,17 @@ function rustReach(paths, cwd, crateGraph) {
   }
 }
 
-/** What `changes` select against `map`: the crates reached, the importers of changed JavaScript added, then the selection. */
-function selectFor({ map, changes, allTests, cwd, crateGraph = workspaceCrates }) {
+/**
+ * What `changes` select against `map`: the crates reached, the importers of changed JavaScript added, then the
+ * selection. `edgeIsNew` says whether an import edge is new since the map's commit (seam; default reads the importer at
+ * `map.sha` through the git port).
+ */
+function selectFor({ map, changes, allTests, cwd, crateGraph = workspaceCrates, edgeIsNew = importEdgeNewSince({ root: cwd, sha: map.sha }) }) {
   const paths = [...new Set(changes.map((c) => c.path))];
   const { crates, rustWhy } = rustReach(paths, cwd, crateGraph);
-  // A changed JavaScript file also changes what every file importing it does: add those importers to the change.
-  const reached = withImporters(paths.filter((p) => /\.(mjs|js|cjs)$/.test(p)), importerGraph(cwd));
+  // A changed JavaScript file also changes what every file importing it does. The map's records already hold every
+  // import edge that existed at its commit, so only the importer of an edge new since then joins the change.
+  const reached = withImporters(paths.filter((p) => /\.(mjs|js|cjs)$/.test(p)), importerGraph(cwd), edgeIsNew);
   const withReached = [...changes, ...reached.filter((p) => !paths.includes(p)).map((p) => ({ path: p, status: 'M', source: 'importer' }))];
   return { paths, crates, rustWhy, changes: withReached, rustCrates: crates === null ? null : crates.artifacts, ...selectAffected({ map, changes: withReached, allTests, rustCrates: crates === null ? null : crates.artifacts }) };
 }

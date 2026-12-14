@@ -92,6 +92,13 @@ fn answer_text(question: &Value) -> Option<&str> {
         .find_map(|key| text(answer, &[key]).filter(|t| !t.is_empty()))
 }
 
+/// The default text applied when a question timed out without an owner answer.
+fn defaulted_text(question: &Value) -> Option<&str> {
+    text(question, &["defaulted", "default"])
+        .filter(|t| !t.is_empty())
+        .or_else(|| text(question, &["asked", "parts", "default"]).filter(|t| !t.is_empty()))
+}
+
 /// Whether the asker is this session or holds one of its `head:` roles.
 fn is_ours(question: &Value, session_id: &str, head_roles: &[String]) -> bool {
     let Some(asker) = question.get("asked").and_then(|a| a.get("asker")) else {
@@ -109,32 +116,44 @@ fn is_ours(question: &Value, session_id: &str, head_roles: &[String]) -> bool {
         .any(|role| role.starts_with("head:") && head_roles.iter().any(|mine| mine == role))
 }
 
-/// Whether the view holds any answered question: with none, no caller has to be resolved.
+/// Whether the view holds any answered or defaulted question: with none, no caller has to be resolved.
 fn has_answered(view: &Value) -> bool {
     view.get("questions")
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
-        .any(|q| text(q, &["state"]) == Some("answered"))
+        .any(|q| matches!(text(q, &["state"]), Some("answered" | "defaulted")))
 }
 
-/// The answered, unacked questions of this session in the view, in the order the view lists them.
+/// The answered or defaulted, unacked questions of this session in the view, in the order the view lists them.
 fn notices(view: &Value, session_id: &str, head_roles: &[String]) -> Vec<Notice> {
     view.get("questions")
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
-        .filter(|q| text(q, &["state"]) == Some("answered") && is_ours(q, session_id, head_roles))
+        .filter(|q| {
+            matches!(text(q, &["state"]), Some("answered" | "defaulted"))
+                && is_ours(q, session_id, head_roles)
+        })
         .filter_map(|q| {
+            let state = text(q, &["state"])?;
             let id = text(q, &["asked", "id"])?;
             let reference = text(q, &["asked", "ref", "value"])?;
             let handle = text(q, &["asked", "asker", "handle"])?;
-            let answer = answer_text(q)?;
+            let line = if state == "defaulted" {
+                let default = defaulted_text(q)?;
+                format!(
+                    "default applied for {id} ({reference}, asked by {handle}): {default}; apply it at {reference}, then: fgos questions ack {id}"
+                )
+            } else {
+                let answer = answer_text(q)?;
+                format!(
+                    "owner answered {id} ({reference}, asked by {handle}): {answer}; write it back to {reference}, then: fgos questions ack {id}"
+                )
+            };
             Some(Notice {
                 id: id.to_string(),
-                line: format!(
-                    "owner answered {id} ({reference}, asked by {handle}): {answer}; write it back to {reference}, then: fgos questions ack {id}"
-                ),
+                line,
             })
         })
         .collect()

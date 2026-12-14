@@ -7,8 +7,8 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spawn, spawnSync, execFileSync } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
-import { parseEtime, parsePs, treeOf, findOverdue, reapRunDirs } from '../../scripts/lib/test-file-watchdog.mjs';
-import { ensureReleaseArtifacts, withRunRoot, discoverTestFiles, buildTestArgv, TEST_DEP_RECORDER_PATH, GIT_CONFIG_GUARD_PATH, GIT_SPAWN_SPY_PATH, FGOS_WRITE_WITNESS_PATH, snapshotGitIdentity, diffGitIdentity, buildTestEnv, runTests as runTestsRaw, runChosenTests as runChosenTestsRaw, runSelectedTests as runSelectedTestsRaw, KEEP_TMP_ENV, REPO_ROOT, DEFAULT_TEST_ROOT, diffFgosWrites, SENSITIVE_FGOS_FILES, leftoverTempPrefixes, describeLeftoverTemps, strayFgosAbove, RUN_OWNER_MARKER, sweepDeadRunTemps, runOwnerRecord, RUNNER_OWN_FILES, declaredTestCases, vanishedCases, cappedRunCommand, configuredMemoryPercent } from '../../scripts/run-tests.mjs';
+import { parseEtime, parsePs, treeOf, findOverdue, reapRunDirs, scopeMemoryFile } from '../../scripts/lib/test-file-watchdog.mjs';
+import { ensureReleaseArtifacts, withRunRoot, discoverTestFiles, buildTestArgv, TEST_DEP_RECORDER_PATH, GIT_CONFIG_GUARD_PATH, GIT_SPAWN_SPY_PATH, FGOS_WRITE_WITNESS_PATH, snapshotGitIdentity, diffGitIdentity, buildTestEnv, runTests as runTestsRaw, runChosenTests as runChosenTestsRaw, runSelectedTests as runSelectedTestsRaw, KEEP_TMP_ENV, REPO_ROOT, DEFAULT_TEST_ROOT, diffFgosWrites, SENSITIVE_FGOS_FILES, leftoverTempPrefixes, describeLeftoverTemps, strayFgosAbove, RUN_OWNER_MARKER, sweepDeadRunTemps, runOwnerRecord, RUNNER_OWN_FILES, declaredTestCases, vanishedCases, cappedRunCommand, configuredMemoryPercent, sizeConcurrency, readRunMemory, recordRunMemory, readMeminfo } from '../../scripts/run-tests.mjs';
 import { observe, selfRecord } from '../../src/native/process-identity.mjs';
 import { asWitnessedSpawn } from '../../scripts/lib/fgos-write-witness.mjs';
 import { HEAVY_CRATES, HEAVY_NODE_FILES, QUEUE_HELD_ENV } from '../../scripts/lib/full-suite-queue.mjs';
@@ -217,6 +217,44 @@ test('the test run starts inside a memory-capped systemd scope when one can be m
   assert.equal(captured.execPath, '/usr/bin/systemd-run');
   assert.ok(captured.spawnArgs.includes('MemoryMax=35%'));
   assert.equal(captured.spawnArgs[captured.spawnArgs.indexOf('--') + 1], '/fake/node');
+});
+
+test('with no --test-concurrency the run sizes its concurrency from the recorded memory peak per slot, the cap and the available memory; an explicit value wins and no record keeps Node\'s default', () => {
+  const GiB = 1024 ** 3;
+  const memory = { totalBytes: 30 * GiB, availableBytes: 28 * GiB };
+  const record = { peakBytes: 9 * GiB, concurrency: 6 };
+  const sized = sizeConcurrency({ record, percent: 60, memory, cores: 24 });
+  assert.equal(sized.concurrency, 12, '18 GiB cap over a 1.5 GiB slot');
+  assert.match(sized.line, /test concurrency 12 from memory: per-slot peak 1536 MiB .*cap 60% of 30720 MiB, available 28672 MiB/);
+  assert.equal(sizeConcurrency({ record, percent: 60, memory: { ...memory, availableBytes: 6 * GiB }, cores: 24 }).concurrency, 4, 'less available than the cap: the available memory is the budget');
+  assert.equal(sizeConcurrency({ record, percent: null, memory, cores: 8 }).concurrency, 7, 'never more than one fewer than the cores');
+  assert.equal(sizeConcurrency({ record: { peakBytes: 40 * GiB, concurrency: 1 }, percent: 60, memory, cores: 24 }).concurrency, 1, 'at least one');
+  assert.equal(sizeConcurrency({ record: null, percent: 60, memory, cores: 24 }).concurrency, null);
+  assert.equal(sizeConcurrency({ record, percent: 60, memory: null, cores: 24 }).concurrency, null);
+  assert.deepEqual(readMeminfo(() => 'MemTotal:       1024 kB\nMemFree: 1 kB\nMemAvailable:    512 kB\n'), { totalBytes: 1024 * 1024, availableBytes: 512 * 1024 });
+
+  const root = tmpFixtureRoot();
+  write(root, 'a.test.mjs');
+  const recordPath = path.join(root, 'memory.json');
+  assert.equal(recordRunMemory(recordPath, { peakBytes: GiB, concurrency: 4, files: 4 }), false, 'a run that never filled every slot is no measure');
+  assert.equal(readRunMemory(recordPath), null);
+  assert.equal(recordRunMemory(recordPath, { ...record, files: 40 }), true);
+  const argvOf = (forwardedArgs, recordFile = recordPath) => {
+    let argv = null;
+    const logs = [];
+    runSelectedTests([path.join(root, 'a.test.mjs')], { cwd: root, env: { PATH: '/usr/bin' }, forwardedArgs, memoryRecordPath: recordFile, memoryPercent: 60, readMemory: () => memory, cores: 24, log: (m) => logs.push(m), spawn: (_, args) => { argv = args; return { status: 0 }; } });
+    return { concurrency: argv.filter((a) => a.startsWith('--test-concurrency')), logs };
+  };
+  const derived = argvOf([]);
+  assert.deepEqual(derived.concurrency, ['--test-concurrency=12']);
+  assert.ok(derived.logs.some((line) => /test concurrency 12 from memory/.test(line)), 'the chosen value and its inputs are printed');
+  assert.deepEqual(argvOf(['--test-concurrency=3']).concurrency, ['--test-concurrency=3'], 'an explicit value wins');
+  assert.deepEqual(argvOf([], path.join(root, 'absent.json')).concurrency, [], 'no record: Node\'s default');
+
+  const procs = [{ pid: 10, ppid: 1, args: 'runner' }, { pid: 11, ppid: 10, args: 'node --test' }, { pid: 12, ppid: 10, args: 'watchdog' }];
+  const cgroups = { 10: '0::/user.slice/session-3.scope\n', 11: '0::/user.slice/user@1000.service/app.slice/fgos-test-7-0.scope\n', 12: '0::/user.slice/session-3.scope\n' };
+  assert.equal(scopeMemoryFile(procs, 10, 'fgos-test-7-0', (pid) => cgroups[pid]), '/sys/fs/cgroup/user.slice/user@1000.service/app.slice/fgos-test-7-0.scope/memory.peak', 'the watchdog samples the run\'s own scope');
+  assert.equal(scopeMemoryFile(procs, 10, 'fgos-test-9-0', (pid) => cgroups[pid]), null);
 });
 
 test('a shard runs only the files its partition gives, split by the weights given, and an unusable --shard refuses before anything is staged or spawned', () => {
