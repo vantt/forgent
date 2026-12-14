@@ -15,7 +15,7 @@ use fgos_human_gate::log::{GateLog, LoggedEvent, STREAM};
 use fgos_human_gate::ops::{AskAnswer, Asker, Clock, Door, GrantTarget, LevelPolicy};
 use fgos_human_gate::project::AskState;
 use fgos_human_gate::risk::{classes_from_config, risk_of, PathClass};
-use fgos_human_gate::subject::{ChildSpec, Subject, SubjectKind, WorkFacts};
+use fgos_human_gate::subject::{child_footprints, Subject, SubjectKind, WorkFacts};
 use fgos_human_gate::Refusal;
 use fgos_identity::shared::EntryLog;
 use fgos_questions::caller::CallerSource;
@@ -468,6 +468,7 @@ fn check(request: &GateRequest, root: &Path, door: &Door<'_>) -> Result<Value, C
         })
     };
     let mut subject = Subject::new(kind, format!("work:{id}#{gate}"));
+    let mut child_writes = Vec::new();
     match kind {
         SubjectKind::Plan => {
             let path = request
@@ -478,7 +479,7 @@ fn check(request: &GateRequest, root: &Path, door: &Door<'_>) -> Result<Value, C
             if let Some(children) = &request.children {
                 let parsed: Value = serde_json::from_str(children)
                     .map_err(|e| refuse(&format!("--children is not valid JSON: {e}")))?;
-                subject.hint.child_specs = ChildSpec::list_from(&parsed);
+                child_writes = child_footprints(&parsed);
             }
             subject.hint.cost = Some(request.cost.clone().ok_or_else(|| {
                 refuse("--gate validateApprove requires --cost <REVERSIBLE|EXPENSIVE>")
@@ -494,7 +495,12 @@ fn check(request: &GateRequest, root: &Path, door: &Door<'_>) -> Result<Value, C
     }
     let item = work_item(root, id).ok_or_else(|| unknown_item("check", id))?;
     let work = WorkFacts::from_item(&item);
-    subject.facts.writes = work.footprint.clone();
+    // What the step will write: the item's footprint and, at the plan gate, each child's.
+    for path in work.footprint.iter().chain(&child_writes) {
+        if !subject.facts.writes.contains(path) {
+            subject.facts.writes.push(path.clone());
+        }
+    }
     subject.hint.work = Some(work);
     // The decision is the answer; its record is a policy grant a later `require` reads. A store that refuses the
     // record (no Event Store in this clone) leaves the answer standing and says so.

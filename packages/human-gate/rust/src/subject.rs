@@ -2,8 +2,8 @@
 //!
 //! A subject is its kind, its ref (`work:<id>[#<gate>]` or `case:<run>#<step>`), the facts of the action (paths it
 //! writes and deletes, capabilities, reach outside the worktree, size), a digest when it is digest-bound, and the
-//! reasons a caller raises. The policy's text `hint` (the item's own words, the gated artifact) feeds the decision
-//! only and is never recorded.
+//! reasons a caller raises. The policy's `hint` (the item's size, the gated artifact, the session's cost verdict)
+//! feeds the decision only and is never recorded; no code matches words in it.
 
 use crate::Refusal;
 use serde::{Deserialize, Serialize};
@@ -67,8 +67,6 @@ pub struct Facts {
 /// The facts of the Work item a gate is about, as the Work view holds them.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct WorkFacts {
-    pub title: String,
-    pub description: String,
     pub size: Option<String>,
     pub footprint: Vec<String>,
 }
@@ -77,43 +75,25 @@ impl WorkFacts {
     /// Reads the facts from one item of the Work view. A field of the wrong type reads as absent.
     pub fn from_item(item: &Value) -> Self {
         Self {
-            title: text(&item["title"]),
-            description: text(&item["description"]),
             size: item["size"].as_str().map(str::to_owned),
             footprint: strings(&item["footprint"]),
         }
     }
 }
 
-/// One child the plan will materialize: only its string fields count.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct ChildSpec {
-    pub title: Option<String>,
-    pub verify: Option<String>,
-    pub action: Option<String>,
-    pub footprint: Vec<String>,
+/// The footprints of the children a plan will materialize, in order. Anything but an array of objects, or a
+/// footprint that is not an array of strings, contributes nothing.
+pub fn child_footprints(children: &Value) -> Vec<String> {
+    children
+        .as_array()
+        .into_iter()
+        .flatten()
+        .flat_map(|child| strings(&child["footprint"]))
+        .collect()
 }
 
-impl ChildSpec {
-    /// Reads the child specs of a plan. Anything but an array of objects contributes nothing.
-    pub fn list_from(value: &Value) -> Vec<Self> {
-        value
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter(|child| child.is_object())
-            .map(|child| Self {
-                title: child["title"].as_str().map(str::to_owned),
-                verify: child["verify"].as_str().map(str::to_owned),
-                action: child["action"].as_str().map(str::to_owned),
-                footprint: strings(&child["footprint"]),
-            })
-            .collect()
-    }
-}
-
-/// The text the v0 policy reads: the Work item's own words, the gated artifact, the plan's children and the
-/// session's cost verdict. Never recorded.
+/// What the policy reads besides the facts: the Work item's size, the gated artifact and the session's cost
+/// verdict. Never recorded.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Hint {
     pub work: Option<WorkFacts>,
@@ -121,7 +101,6 @@ pub struct Hint {
     pub artifact_text: Option<String>,
     /// The plan's text (`Plan`).
     pub plan_text: Option<String>,
-    pub child_specs: Vec<ChildSpec>,
     /// The session's own cost verdict (`Plan`): only exactly `REVERSIBLE` lets the gate pass.
     pub cost: Option<String>,
 }
@@ -207,10 +186,6 @@ pub fn ref_form(reference: &str) -> bool {
             "case" => anchor.is_some_and(segment),
             _ => false,
         }
-}
-
-fn text(value: &Value) -> String {
-    value.as_str().unwrap_or_default().to_owned()
 }
 
 fn strings(value: &Value) -> Vec<String> {

@@ -3,11 +3,11 @@
 //! `packages/human-gate/contracts/refusals.v1.json`. The crate writes no adapter: the host wires them.
 
 use crate::channel::is_agent_channel;
-use crate::decide::{decide_v0, Decision, Verdict};
+use crate::decide::{decide, risk_class, Decision, Verdict};
 use crate::frame::{coverage, Coverage, Frame, RiskClass};
 use crate::log::{Asked, Auto, Event, GateLog, LoggedEvent, ASKED, AUTO};
 use crate::project::{ask_ids, project, AskState, Grant, SubjectState};
-use crate::risk::{risk_of, PathClass};
+use crate::risk::PathClass;
 use crate::subject::Subject;
 use crate::Refusal;
 use serde_json::{json, Value};
@@ -46,8 +46,8 @@ pub trait Policy {
     fn risk(&self, subject: &Subject) -> RiskClass;
 }
 
-/// The policy until risk is read from facts: `decide_v0` at the project's gate-bypass level; risk from the
-/// `riskPaths` classes over the paths the subject writes or deletes (`low` with no classes).
+/// The project's policy: [`decide`] at its gate-bypass level under its `riskPaths` classes, and the risk class of a
+/// subject from its facts ([`risk_class`]).
 pub struct LevelPolicy {
     pub level: String,
     pub classes: Vec<PathClass>,
@@ -55,18 +55,11 @@ pub struct LevelPolicy {
 
 impl Policy for LevelPolicy {
     fn decide(&self, subject: &Subject) -> Decision {
-        decide_v0(subject, &self.level)
+        decide(subject, &self.level, &self.classes)
     }
 
     fn risk(&self, subject: &Subject) -> RiskClass {
-        let paths: Vec<String> = subject
-            .facts
-            .writes
-            .iter()
-            .chain(&subject.facts.deletes)
-            .cloned()
-            .collect();
-        risk_of(&paths, &self.classes).risk_class
+        risk_class(subject, &self.classes)
     }
 }
 

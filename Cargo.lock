@@ -832,6 +832,7 @@ dependencies = [
 name = "fgos-human-gate"
 version = "0.2.0"
 dependencies = [
+ "fgos-config",
  "fgos-event-store",
  "fgos-git",
  "fgos-host-runtime",

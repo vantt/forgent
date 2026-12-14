@@ -106,7 +106,6 @@ src/event-store/index.mjs
 src/event-store/maintenance.mjs
 src/event-store/native.mjs
 src/event-store/seal-coalescing.mjs
-src/evolve/iron-law.mjs
 src/git/config.mjs
 src/git/index.mjs
 src/git/inspect.mjs
@@ -134,7 +133,6 @@ src/intake/classify.mjs
 src/intake/discovery.mjs
 src/intake/plan.mjs
 src/intake/plan-verdict-from-plan-md.mjs
-src/intake/risk-keywords.mjs
 src/intake/verify-pattern-check.mjs
 src/native/dispatch-depth.mjs
 src/native/dispatch-error.mjs

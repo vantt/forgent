@@ -1,9 +1,9 @@
-//! `decide_v0`, the port of the Node deciders `canAutoApprove` (context gate) and `canAutoApproveMergedGate` (plan
-//! gate). The cases are the rows of the retired `test/state/gate-bypass.test.mjs`.
+//! `decide` on the axes that are not risk: the size the gate-bypass level covers, the gated artifact's open items,
+//! the plan gate's cost verdict, and the kinds that always ask. The size, open-item and cost rows are those of the
+//! retired `test/state/gate-bypass.test.mjs`. Risk from facts, raised reasons and missing facts: `tests/facts.rs`.
 
-use fgos_human_gate::decide::{decide_v0, Decision, Verdict, COST_REVERSIBLE};
-use fgos_human_gate::subject::{ChildSpec, Hint, Subject, SubjectKind, WorkFacts};
-use serde_json::json;
+use fgos_human_gate::decide::{decide, Decision, Verdict, COST_REVERSIBLE};
+use fgos_human_gate::subject::{Hint, Subject, SubjectKind, WorkFacts};
 
 const CLEAR_ARTIFACT: &str = "# feature — plan\n\n## Some section\n\nBody text.\n\n## Outstanding questions\n\nNone — all decisions locked.\n";
 const OPEN_ARTIFACT_TODO: &str = "# feature — plan\n\nStill need to check this. TODO: confirm with someone.\n\n## Outstanding questions\n\nNone\n";
@@ -16,10 +16,8 @@ const OPEN_ARTIFACT_NO_SECTION: &str =
 const CLEAN_PLAN: &str = "# plan\n\n## Outstanding questions\n\nNone\n";
 const OPEN_PLAN: &str = "# plan\n\n## Outstanding questions\n\n- still deciding the split\n";
 
-fn work(title: &str, description: &str, size: &str) -> WorkFacts {
+fn toggle(size: &str) -> WorkFacts {
     WorkFacts {
-        title: title.to_owned(),
-        description: description.to_owned(),
         size: Some(size.to_owned()),
         footprint: Vec::new(),
     }
@@ -32,12 +30,8 @@ fn with_hint(kind: SubjectKind, hint: Hint) -> Subject {
     }
 }
 
-fn toggle(size: &str) -> WorkFacts {
-    work("Add a config toggle", "small ui tweak", size)
-}
-
 fn context(work: WorkFacts, artifact: Option<&str>, level: &str) -> Decision {
-    decide_v0(
+    decide(
         &with_hint(
             SubjectKind::Context,
             Hint {
@@ -47,28 +41,23 @@ fn context(work: WorkFacts, artifact: Option<&str>, level: &str) -> Decision {
             },
         ),
         level,
+        &[],
     )
 }
 
-fn plan(
-    work: WorkFacts,
-    plan: &str,
-    children: serde_json::Value,
-    cost: Option<&str>,
-    level: &str,
-) -> Decision {
-    decide_v0(
+fn plan(work: WorkFacts, plan: &str, cost: Option<&str>, level: &str) -> Decision {
+    decide(
         &with_hint(
             SubjectKind::Plan,
             Hint {
                 work: Some(work),
                 plan_text: Some(plan.to_owned()),
-                child_specs: ChildSpec::list_from(&children),
                 cost: cost.map(str::to_owned),
                 ..Hint::default()
             },
         ),
         level,
+        &[],
     )
 }
 
@@ -157,129 +146,6 @@ fn an_artifact_with_a_real_marker_a_real_question_or_no_section_has_open_items()
 }
 
 #[test]
-fn a_risk_keyword_in_the_items_own_words_always_asks_even_at_level_heavy() {
-    let rows = [
-        (
-            "Add auth bypass for internal service",
-            "small change",
-            Some("auth"),
-        ),
-        (
-            "Small cleanup",
-            "this also touches payment processing",
-            Some("payment"),
-        ),
-        (
-            "Rename a helper function",
-            "pure refactor, no behavior change",
-            None,
-        ),
-        (
-            "Verify authoring during fgos-exploring",
-            "docs-only change",
-            None,
-        ),
-        (
-            "Already done",
-            "already audited every other remaining caller",
-            None,
-        ),
-        (
-            "Fix false positive",
-            "Citing `AUDIT.md` in description",
-            None,
-        ),
-        ("Fix false positive", "Citing AUDIT.md in description", None),
-        (
-            "Security review",
-            "run a security audit of the login flow",
-            Some("security"),
-        ),
-        ("Sửa lỗi bảo mật", "nhỏ", Some("bảo mật")),
-        ("Thêm bảng", "không mất dữ liệu", Some("mất dữ liệu")),
-        ("Đổi tên", "bảomật viết liền không phải từ", None),
-        ("Tidy", "AUTH token", Some("auth")),
-        ("Tidy", "auth_token is a field", None),
-    ];
-    for (title, description, keyword) in rows {
-        let item = work(title, description, "light");
-        let want: Vec<String> = keyword
-            .map(|k| format!("risk-keyword:{k}"))
-            .into_iter()
-            .collect();
-        let got = context(item.clone(), Some(CLEAR_ARTIFACT), "heavy");
-        assert_eq!(got.reasons, want, "context: {title} / {description}");
-        let got = plan(item, CLEAN_PLAN, json!([]), Some(COST_REVERSIBLE), "heavy");
-        assert_eq!(got.reasons, want, "plan: {title} / {description}");
-    }
-}
-
-#[test]
-fn the_plan_gate_reads_footprints_and_child_fields_but_never_the_plan_prose() {
-    let tidy = |footprint: &[&str]| WorkFacts {
-        footprint: footprint.iter().map(|s| (*s).to_owned()).collect(),
-        ..work("Tidy a helper", "pure refactor", "light")
-    };
-    let prose_plan = "# plan\n\nThis plan touches no risky area, but its prose mentions audit, auth,\nsecurity, and migration while explaining what it deliberately avoids.\n\n## Outstanding questions\n\nNone\n";
-    let rows = [
-        (
-            "item footprint",
-            tidy(&["src/state/migration.mjs"]),
-            CLEAN_PLAN,
-            json!([]),
-            false,
-        ),
-        (
-            "child footprint",
-            tidy(&[]),
-            CLEAN_PLAN,
-            json!([{ "title": "Split the reader", "verify": "npm test", "footprint": ["src/db/migration.mjs"] }]),
-            false,
-        ),
-        (
-            "child action",
-            tidy(&[]),
-            CLEAN_PLAN,
-            json!([{ "title": "Step one", "verify": "npm test", "action": "D3: delete the stale rows" }]),
-            false,
-        ),
-        ("plan prose", toggle("light"), prose_plan, json!([]), true),
-        (
-            "word boundaries on paths",
-            tidy(&["src/authoring/index.mjs", "test/authoring.test.mjs"]),
-            CLEAN_PLAN,
-            json!([]),
-            true,
-        ),
-    ];
-    for (case, item, plan_text, children, want) in rows {
-        let got = plan(item, plan_text, children, Some(COST_REVERSIBLE), "heavy");
-        assert_eq!(auto(&got), want, "{case}: {got:?}");
-    }
-}
-
-#[test]
-fn malformed_child_specs_never_widen_the_plan_gate() {
-    let item = work("Rename a helper function", "pure refactor", "heavy");
-    for bad in [
-        json!(null),
-        json!("not an array"),
-        json!([null]),
-        json!([42]),
-        json!([{ "footprint": "not an array" }]),
-    ] {
-        let got = plan(
-            item.clone(),
-            CLEAN_PLAN,
-            bad.clone(),
-            Some(COST_REVERSIBLE),
-            "heavy",
-        );
-        assert!(auto(&got), "{bad}: {got:?}");
-    }
-}
-
-#[test]
 fn the_plan_gate_asks_unless_the_cost_is_exactly_reversible_and_every_other_axis_passes() {
     let rows = [
         (
@@ -340,36 +206,25 @@ fn the_plan_gate_asks_unless_the_cost_is_exactly_reversible_and_every_other_axis
         ),
     ];
     for (case, item, plan_text, cost, level, want) in rows {
-        let got = plan(item, plan_text, json!([]), cost, level);
+        let got = plan(item, plan_text, cost, level);
         assert_eq!(got.reasons, want, "{case}");
         assert_eq!(auto(&got), want.is_empty(), "{case}");
     }
 }
 
 #[test]
-fn the_context_gate_reads_no_cost_and_asks_without_work_facts() {
+fn the_context_gate_reads_no_cost() {
     assert!(auto(&context(
         toggle("light"),
         Some(CLEAR_ARTIFACT),
         "standard"
     )));
-    let got = decide_v0(
-        &with_hint(
-            SubjectKind::Context,
-            Hint {
-                artifact_text: Some(CLEAR_ARTIFACT.to_owned()),
-                ..Hint::default()
-            },
-        ),
-        "heavy",
-    );
-    assert_eq!(got.reasons, ["work-facts-missing", "size-not-covered"]);
 }
 
 #[test]
-fn a_merge_or_a_workflow_step_always_asks_under_v0() {
+fn a_merge_or_a_workflow_step_always_asks() {
     for kind in [SubjectKind::Merge, SubjectKind::WorkflowStep] {
-        let got = decide_v0(&Subject::new(kind, "work:w-1"), "heavy");
+        let got = decide(&Subject::new(kind, "work:w-1"), "heavy", &[]);
         assert_eq!(
             (got.decision, got.reasons),
             (Verdict::Ask, vec!["kind-always-asks".to_owned()])

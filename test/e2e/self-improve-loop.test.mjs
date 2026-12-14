@@ -16,7 +16,7 @@ import { makeFixtureDir } from '../helpers/fixture-dir.mjs';
 // file-local backend registry through its environment.
 seedFileLocalBwrapRegistry();
 import { resolveHostBin } from '../../src/native/host-bin.mjs';
-import { writeProjectConfig } from '../helpers/config-fixture.mjs';
+import { readProjectConfig, writeProjectConfig } from '../helpers/config-fixture.mjs';
 import { spawnFgos } from '../helpers/cli-entry.mjs';
 
 // e2e — the whole self-improve loop (self-improve-loop P13 D1-D17), exercised
@@ -143,7 +143,7 @@ fs.writeFileSync(${JSON.stringify(produce)}, 'produced by worker\\n');
 
 test(
   'e2e self-improve loop full contract (D1-D17): friction w/ heavy keyword -> friction rank/show (read-only) '
-    + '-> fgos submit -> runner dispatch -> review -> approve refuses without --acknowledge-iron-law '
+    + '-> fgos submit -> runner dispatch of a change under an Iron Law path -> review -> approve refuses without --acknowledge-iron-law '
     + '-> approve --acknowledge-iron-law succeeds -> done',
   () => {
     const repoRoot = initTempRepo();
@@ -151,10 +151,9 @@ test(
 
     assert.equal(fgos(repoRoot, ['init']).status, 0);
 
-    // (1) seed a real unsettled friction record whose detail carries a
-    // HEAVY_KEYWORDS entry ("schema migration") — the deterministic route to
-    // a real Iron-Law-tripping candidate (per this cell's action), never a
-    // fabricated module-path-touching commit.
+    // (1) seed a real unsettled friction record whose detail carries a heavy
+    // size keyword ("schema migration"). Words only size the item at submit
+    // (classify); the Iron Law reads the paths the worker changes, below.
     // (2) `fgos friction rank` — the candidate's signature group appears.
     // Record friction via Observe CLI
     const rec = fgos(repoRoot, [
@@ -201,18 +200,15 @@ test(
     assert.match(submitted.description, /Self-improve candidate self-fix-source/);
     assert.match(submitted.description, /schema migration/);
     commitPending(repoRoot, `state: submit ${submitted.id}`);
-    // The composed description's HEAVY_KEYWORDS match ALSO sets classify()'s
-    // risk:'heavy' at submit time (same shared keyword list, D13/D14) —
+    // The composed description's heavy keyword sets classify()'s
+    // risk:'heavy' at submit time —
     // decompose.mjs's risk-heavy gate parks ANY heavy-risk root at
     // awaiting-human unconditionally, on every verdict including
     // pass-through (test/intake/decompose.test.mjs asserts both), and
     // work.risk never resets on its own — so a heavy-risk item would park
     // forever, never reaching dispatch. Lowering risk via the ordinary `edit`
-    // verb is a real operator action that leaves `description` untouched, so
-    // Iron Law's keyword test at approve-time (which reads item.description,
-    // not item.risk) still trips exactly as intended — the two mechanisms
-    // are deliberately independent (D5 Iron Law vs classify()'s intake
-    // tiering).
+    // verb is a real operator action. The Iron Law at approve-time reads
+    // neither item.risk nor item.description, only the changed paths.
     const edited = fgos(repoRoot, ['edit', submitted.id, '--risk', 'standard']);
     assert.equal(edited.status, 0, `edit --risk failed: ${edited.stderr}`);
     commitPending(repoRoot, `state: edit ${submitted.id} risk`);
@@ -234,6 +230,13 @@ test(
     // whatever real agent CLI it detects on PATH as the executor, which would then get invoked for real at
     // dispatch time instead of this test's own fake worker script.
     writeRunnerConfig(repoRoot, writeCommittingExecutor(scriptDir, 'fixed.txt'));
+    // The project declares the worker's output path self-modifying: a class of
+    // its riskPaths with ironLaw true, as this repository's own config does
+    // for its runner and state modules.
+    writeProjectConfig(repoRoot, {
+      ...readProjectConfig(repoRoot),
+      riskPaths: { classes: { 'iron-law': { risk: 'high', ironLaw: true, patterns: ['fixed.txt'] } } },
+    });
 
     // tsk-30v D2/D6: `clarify` is retired entirely -- a fresh item now
     // starts at `discovery` (`stages[0]`) directly, and a clear verdict
@@ -267,14 +270,14 @@ test(
     commitPending(repoRoot, `state: propose ${submitted.id}`);
 
     // (7) `approve <id>` WITHOUT --acknowledge-iron-law: a REAL refusal
-    // against a REAL proposed item carrying the real Iron-Law-tripping
-    // description — exercised in this file, never established only by
+    // against a REAL proposed item whose real diff changes an Iron Law
+    // path — exercised in this file, never established only by
     // cross-referencing self-improve-loop-5's cli tests (must_haves).
     const headBeforeRefusal = currentHead(repoRoot);
     const refused = fgos(repoRoot, ['approve', submitted.id]);
     assert.equal(refused.status, 4, `expected a validation refusal: ${refused.stdout}${refused.stderr}`);
     assert.match(refused.stderr, /Iron Law/);
-    assert.match(refused.stderr, /migration/, 'the refusal names the matched keyword');
+    assert.match(refused.stderr, /fixed\.txt/, 'the refusal names the matched path');
     assert.match(refused.stderr, /--acknowledge-iron-law/);
 
     const afterRefusal = stateView(repoRoot);

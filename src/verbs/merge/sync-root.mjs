@@ -27,7 +27,7 @@ import {
   isMainWorktree,
   resolveRefSha,
 } from '../../runner/worktree.mjs';
-import { ironLawForItem, ironLawRefusal } from '../../runner/iron-law-gate.mjs';
+import { ironLawForItem, ironLawMatches, ironLawRefusal } from '../../runner/iron-law-gate.mjs';
 import { readIronLawLevel, recordIronLawSkip, recordIronLawAcknowledge } from './iron-law-level.mjs';
 
 /**
@@ -86,7 +86,7 @@ export async function syncRootUseCase({ dir, repoRoot }, { id, resolveTimeoutMs,
       recordIronLawSkip(dir, { verb: 'sync-root', id, ironLaw });
       process.stderr.write(
         `fgos: sync-root: "${id}" trips the Iron Law, proceeding at ironLaw.level = "warn". `
-          + `Matched flags: [${ironLaw.matchedFlags.join(', ') || 'none'}]; matched modules: [${ironLaw.matchedModules.join(', ') || 'none'}].\n`,
+          + `${ironLawMatches(ironLaw)}\n`,
       );
     } else {
       throw new StoreError('validation', ironLawRefusal('sync-root', id, ironLaw));

@@ -95,6 +95,38 @@ test('classify detects a heavy-size keyword', () => {
   assert.equal(result.size, 'heavy');
 });
 
+// The heavy list (moved here from the retired src/intake/risk-keywords.mjs with
+// test/evolve/iron-law.test.mjs): every entry sizes heavy, and a keyword counts
+// only as a whole word or phrase (tsk-2as D1), Vietnamese diacritics included.
+const HEAVY_LIST = [
+  'security', 'bảo mật', 'auth', 'authentication', 'payment', 'thanh toán',
+  'migration', 'schema', 'data loss', 'mất dữ liệu', 'breaking change',
+  'production incident', 'sự cố', 'irreversible', 'không thể hoàn tác',
+  'credentials', 'secret', 'encryption', 'mã hóa', 'delete', 'xóa dữ liệu',
+  'external system', 'external api', 'third-party', 'webhook', 'hệ thống ngoài',
+  'bên thứ ba', 'remove validation', 'skip validation', 'bypass validation',
+  'bỏ kiểm tra', 'bỏ qua kiểm tra', 'audit', 'kiểm toán',
+];
+
+test('classify sizes every heavy-list keyword as heavy', () => {
+  for (const keyword of HEAVY_LIST) {
+    const result = classify(`a request mentioning ${keyword} directly`);
+    assert.equal(result.size, 'heavy', `"${keyword}" should size heavy`);
+    assert.equal(result.risk, 'heavy', `"${keyword}" should risk heavy`);
+  }
+});
+
+test('classify matches a heavy keyword only as a whole word, Vietnamese diacritics included', () => {
+  for (const [text, size] of [
+    ['does NOT duplicate fgos-exploring authoring logic', 'standard'],
+    ['fix the auth flow', 'heavy'],
+    ['phát hiện sự cố bảo mật nghiêm trọng', 'heavy'],
+    ['xbảo mậty là một chuỗi test không liên quan', 'standard'],
+  ]) {
+    assert.equal(classify(text).size, size, text);
+  }
+});
+
 test('classify detects a light-size keyword', () => {
   const result = classify('fix a typo in the readme');
   assert.equal(result.size, 'light');

@@ -1,14 +1,12 @@
 // iron-law-gate.mjs — the one place that turns a work item into an Iron Law
 // verdict, and the one place that words the refusal.
 //
-// `classifyIronLaw` (evolve/iron-law.mjs) is a pure function of a file list
-// plus a description; it knows nothing about git. Every caller therefore had
-// to build the same three things first: which branch to diff against, the
-// item's own changed-file list, and the refusal text. That preamble was
-// copy-pasted verbatim at three call sites in bin/fgos.mjs (`merge next`'s
-// pre-check, `approve`'s real gate, `sync-root`'s gate), so a change to how
-// the diff base is resolved had to be made three times to stay consistent —
-// which is exactly the shape of drift a gate must not have (tsk-49i D1).
+// The verdict is read from facts only: the item's own changed files, matched
+// by the human gate door (`fgos gate risk`) against the project's
+// `riskPaths.classes`; the Iron Law is required when a changed path is in a
+// class with `ironLaw: true`. Never from the item's words. Every caller
+// needs the same preamble first: which branch to diff against, the item's own
+// changed-file list, and the refusal text, so it lives here once (tsk-49i D1).
 //
 // Deliberately NOT part of the gate: whether the caller acknowledged the law
 // (`--acknowledge-iron-law`), and whether the item is even runner-sourced.
@@ -17,7 +15,7 @@
 import { changedFiles } from './merge.mjs';
 import { branchNameFor, branchExists } from './worktree.mjs';
 import { resolveRoot } from '../state/frontier.mjs';
-import { classifyIronLaw } from '../evolve/iron-law.mjs';
+import { gateRisk } from '../native/human-gate-door.mjs';
 
 /**
  * Resolve the `changedFiles` options that scope an item's diff to ITS OWN
@@ -45,27 +43,36 @@ function ironLawDiffOpts(repoRoot, item, { view, trunk }) {
  * Classify one item's own diff against the Iron Law.
  *
  * @param {string} repoRoot
- * @param {{id: string, description?: string}} item
+ * @param {{id: string}} item
  * @param {{view?: object|null, trunk?: string|null}} [opts] - exactly one of
  *   `view` (walk to the resolved root branch) or `trunk` (an already-resolved
  *   target branch) is normally supplied; see `ironLawDiffOpts`.
- * @returns {{filesChanged: string[], required: boolean, matchedFlags: string[], matchedModules: string[]}}
- *   `filesChanged` is returned alongside the verdict so a caller that also
- *   needs the item's own diff (approve's clean-tree `ownFileSet`) reuses this
- *   one git read instead of recomputing it.
+ * @returns {{filesChanged: string[], required: boolean, matchedClasses: string[], matchedPaths: string[]}}
+ *   `matchedClasses` and `matchedPaths` name the `ironLaw: true` classes and
+ *   the changed paths they matched. `filesChanged` is returned alongside the
+ *   verdict so a caller that also needs the item's own diff (approve's
+ *   clean-tree `ownFileSet`) reuses this one git read instead of recomputing it.
  */
 export function ironLawForItem(repoRoot, item, { view = null, trunk = null } = {}) {
   const filesChanged = changedFiles(repoRoot, item, ironLawDiffOpts(repoRoot, item, { view, trunk }));
-  return { filesChanged, ...classifyIronLaw({ filesChanged, description: item.description }) };
+  const matched = filesChanged.length === 0 ? [] : gateRisk(filesChanged, { dir: repoRoot }).matched.filter((m) => m.ironLaw);
+  const matchedClasses = [...new Set(matched.map((m) => m.class))];
+  const matchedPaths = [...new Set(matched.map((m) => m.path))];
+  return { filesChanged, required: matchedPaths.length > 0, matchedClasses, matchedPaths };
+}
+
+/** What tripped the law, as every refusal, warning and record words it. */
+export function ironLawMatches({ matchedClasses, matchedPaths }) {
+  return `Matched classes: [${matchedClasses.join(', ') || 'none'}]; matched paths: [${matchedPaths.join(', ') || 'none'}].`;
 }
 
 /** The refusal a verb reports when `ironLawForItem` says required and the
  * caller did not acknowledge. `verb` is the reporting verb's own name so the
  * message names the command the user actually ran. */
-export function ironLawRefusal(verb, id, { matchedFlags, matchedModules }) {
+export function ironLawRefusal(verb, id, ironLaw) {
   return (
     `${verb}: "${id}" trips the Iron Law — a failing test must precede this self-modifying diff before it can land. `
-    + `Matched flags: [${matchedFlags.join(', ') || 'none'}]; matched modules: [${matchedModules.join(', ') || 'none'}]. `
+    + `${ironLawMatches(ironLaw)} `
     + `Re-run with --acknowledge-iron-law to confirm failing-test-first proof and proceed.`
   );
 }

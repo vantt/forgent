@@ -63,7 +63,7 @@ impl Scene {
         fs::create_dir_all(project.join(".fgos/cache")).unwrap();
         fs::write(
             project.join(".fgos/config.yaml"),
-            "riskPaths:\n  classes:\n    - name: migrations\n      risk: high\n      ironLaw: true\n      paths: [\"**/migrations/**\"]\n    - name: ci\n      risk: medium\n      paths: [\".github/workflows/**\"]\n",
+            "riskPaths:\n  classes:\n    migrations:\n      risk: high\n      ironLaw: true\n      patterns: [\"**/migrations/**\"]\n    ci:\n      risk: medium\n      patterns: [\".github/workflows/**\"]\n",
         )
         .unwrap();
         let state = serde_json::json!({

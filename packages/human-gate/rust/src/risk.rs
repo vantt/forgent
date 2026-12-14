@@ -4,22 +4,27 @@
 use crate::frame::{path_in, RiskClass};
 use serde::{Deserialize, Serialize};
 
-/// One class of `riskPaths.classes`: a name, its risk, whether the Iron Law applies to it, and its path globs.
+/// One class of `riskPaths.classes`: its name (the map key), its risk, whether the Iron Law applies to it, and its
+/// path globs.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PathClass {
+    #[serde(default)]
     pub name: String,
     pub risk: RiskClass,
     #[serde(default)]
     pub iron_law: bool,
-    pub paths: Vec<String>,
+    pub patterns: Vec<String>,
 }
 
 /// One path a class matched.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Match {
     pub class: String,
     pub path: String,
+    /// The class has `ironLaw: true`.
+    pub iron_law: bool,
 }
 
 /// The risk of a set of paths.
@@ -41,19 +46,33 @@ pub fn risk_of(paths: &[String], classes: &[PathClass]) -> Risk {
         iron_law: false,
     };
     for path in paths {
-        for class in classes.iter().filter(|c| path_in(path, &c.paths)) {
+        for class in classes.iter().filter(|c| path_in(path, &c.patterns)) {
             risk.risk_class = risk.risk_class.max(class.risk);
             risk.iron_law |= class.iron_law;
             risk.matched.push(Match {
                 class: class.name.clone(),
                 path: path.clone(),
+                iron_law: class.iron_law,
             });
         }
     }
     risk
 }
 
-/// Reads `riskPaths.classes` from an effective config value; absent or malformed reads as no class.
+/// Reads `riskPaths.classes` (a map of class name to class) from an effective config value, in key order. A class
+/// switched off with `null`, or one that is malformed, is no class; an absent or malformed table is none.
 pub fn classes_from_config(config: &serde_json::Value) -> Vec<PathClass> {
-    serde_json::from_value(config["riskPaths"]["classes"].clone()).unwrap_or_default()
+    let Some(table) = config["riskPaths"]["classes"].as_object() else {
+        return Vec::new();
+    };
+    table
+        .iter()
+        .filter_map(|(name, value)| {
+            let class: PathClass = serde_json::from_value(value.clone()).ok()?;
+            Some(PathClass {
+                name: name.clone(),
+                ..class
+            })
+        })
+        .collect()
 }

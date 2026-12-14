@@ -1,10 +1,14 @@
-//! `decide_v0`: whether a guarded step may run without asking a human.
+//! `decide`: whether a guarded step may run without asking a human, from the facts of the action.
 //!
-//! A port of the Node deciders `canAutoApprove` and `canAutoApproveMergedGate` (both gates, one function). Every
-//! check can only push toward asking: a risk keyword in the item's own words, a size the level does not cover, an
-//! open item in the gated artifact, and (plan gate) any cost verdict other than `REVERSIBLE`.
+//! Risk comes from what the action does, never from words: the paths it writes or deletes against the path classes
+//! of `riskPaths`, whether it deletes tracked files, and whether it reaches outside its worktree. A step runs alone
+//! only when its risk is `low`, the gate-bypass level covers its size, the gated artifact has no open item, and (plan
+//! gate) the session's own cost verdict is `REVERSIBLE`. A caller's raised reason can only turn `auto` into `ask`;
+//! facts that cannot be read deny, by name.
 
-use crate::subject::{Subject, SubjectKind, WorkFacts};
+use crate::frame::RiskClass;
+use crate::risk::{risk_of, PathClass};
+use crate::subject::{Subject, SubjectKind};
 use serde::Serialize;
 
 /// The gate-bypass levels, lowest first. The host reads a project's level from its config (`gateBypass.level`,
@@ -19,82 +23,63 @@ pub const SIZES: &[&str] = &["light", "standard", "heavy"];
 /// The only cost verdict that lets the plan gate pass.
 pub const COST_REVERSIBLE: &str = "REVERSIBLE";
 
-/// The heavy-risk words (English and Vietnamese) whose presence in an item's own words always asks.
-pub const HEAVY_KEYWORDS: &[&str] = &[
-    "security",
-    "bảo mật",
-    "auth",
-    "authentication",
-    "payment",
-    "thanh toán",
-    "migration",
-    "schema",
-    "data loss",
-    "mất dữ liệu",
-    "breaking change",
-    "production incident",
-    "sự cố",
-    "irreversible",
-    "không thể hoàn tác",
-    "credentials",
-    "secret",
-    "encryption",
-    "mã hóa",
-    "delete",
-    "xóa dữ liệu",
-    "external system",
-    "external api",
-    "third-party",
-    "webhook",
-    "hệ thống ngoài",
-    "bên thứ ba",
-    "remove validation",
-    "skip validation",
-    "bypass validation",
-    "bỏ kiểm tra",
-    "bỏ qua kiểm tra",
-    "audit",
-    "kiểm toán",
-];
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Verdict {
     Auto,
     Ask,
+    /// The facts the decision needs cannot be read; the step neither runs alone nor is asked about.
+    Deny,
 }
 
-/// The verdict and every reason that asks (empty when the step may run alone).
+/// The verdict and every reason that asks or denies (empty when the step may run alone).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Decision {
     pub decision: Verdict,
     pub reasons: Vec<String>,
 }
 
-/// Decides one gate at `level`. A merge or Workflow step always asks (`kind-always-asks`). Reasons, in check order:
-/// `work-facts-missing`, `risk-keyword:<word>`,
-/// `size-not-covered`, `open-items`, `cost-not-reversible`.
-pub fn decide_v0(subject: &Subject, level: &str) -> Decision {
-    let mut reasons = Vec::new();
-    let empty = WorkFacts::default();
+/// The risk class of `subject` from its facts: `high` when it deletes tracked files, reaches outside its worktree, or
+/// writes or deletes a path of a `high` class; `medium` for a path of a `medium` class; else `low`.
+pub fn risk_class(subject: &Subject, classes: &[PathClass]) -> RiskClass {
+    let facts = &subject.facts;
+    if !facts.deletes.is_empty() || !facts.outside_reach.is_empty() {
+        return RiskClass::High;
+    }
+    risk_of(&paths_of(subject), classes).risk_class
+}
+
+/// Every path the subject writes or deletes.
+fn paths_of(subject: &Subject) -> Vec<String> {
+    let facts = &subject.facts;
+    facts.writes.iter().chain(&facts.deletes).cloned().collect()
+}
+
+/// Decides one gate at `level` under the path classes `classes`. A merge or Workflow step always asks
+/// (`kind-always-asks`). A context or plan gate without the Work item's facts denies (`work-facts-missing`).
+/// Otherwise the reasons, in check order: `risk:<class>` (with `deletes-tracked-files`, `outside-reach` and
+/// `risk-path:<name>` naming why), `size-not-covered`, `open-items`, `cost-not-reversible`, then `raised:<reason>`
+/// for each reason the caller raised.
+pub fn decide(subject: &Subject, level: &str, classes: &[PathClass]) -> Decision {
+    let ask = |reasons: Vec<String>| Decision {
+        decision: if reasons.is_empty() {
+            Verdict::Auto
+        } else {
+            Verdict::Ask
+        },
+        reasons,
+    };
     if !matches!(subject.kind, SubjectKind::Context | SubjectKind::Plan) {
-        return Decision {
-            decision: Verdict::Ask,
-            reasons: vec!["kind-always-asks".to_owned()],
-        };
+        return ask(vec!["kind-always-asks".to_owned()]);
     }
     let hint = &subject.hint;
-    let work = hint.work.as_ref().unwrap_or_else(|| {
-        reasons.push("work-facts-missing".to_owned());
-        &empty
-    });
-    let haystack = haystack(subject, work);
-    if let Some(keyword) = HEAVY_KEYWORDS
-        .iter()
-        .find(|keyword| matches_keyword(&haystack, keyword))
-    {
-        reasons.push(format!("risk-keyword:{keyword}"));
-    }
+    let Some(work) = hint.work.as_ref() else {
+        return Decision {
+            decision: Verdict::Deny,
+            reasons: vec!["work-facts-missing".to_owned()],
+        };
+    };
+    let mut reasons = risk_reasons(subject, classes);
     if !size_covered(work.size.as_deref(), level) {
         reasons.push("size-not-covered".to_owned());
     }
@@ -108,40 +93,34 @@ pub fn decide_v0(subject: &Subject, level: &str) -> Decision {
     if subject.kind == SubjectKind::Plan && hint.cost.as_deref() != Some(COST_REVERSIBLE) {
         reasons.push("cost-not-reversible".to_owned());
     }
-    Decision {
-        decision: if reasons.is_empty() {
-            Verdict::Auto
-        } else {
-            Verdict::Ask
-        },
-        reasons,
-    }
+    reasons.extend(subject.raise.iter().map(|r| format!("raised:{r}")));
+    ask(reasons)
 }
 
-/// The words the keyword floor reads. Context: the item's title and description. Plan: those, plus the item's
-/// footprint and each child's title, verify, action and footprint; never the plan's narrative prose. Citations
-/// are stripped from the title and description only.
-fn haystack(subject: &Subject, work: &WorkFacts) -> String {
-    match subject.kind {
-        SubjectKind::Plan => {
-            let mut parts = vec![
-                strip_citations(&work.title),
-                strip_citations(&work.description),
-            ];
-            parts.extend(work.footprint.iter().cloned());
-            for child in &subject.hint.child_specs {
-                parts.extend(
-                    [&child.title, &child.verify, &child.action]
-                        .into_iter()
-                        .flatten()
-                        .cloned(),
-                );
-                parts.extend(child.footprint.iter().cloned());
-            }
-            parts.join("\n")
-        }
-        _ => strip_citations(&format!("{}\n{}", work.title, work.description)),
+/// Why a subject is above `low`: its class first, then each fact that put it there.
+fn risk_reasons(subject: &Subject, classes: &[PathClass]) -> Vec<String> {
+    let class = risk_class(subject, classes);
+    if class == RiskClass::Low {
+        return Vec::new();
     }
+    let label = match class {
+        RiskClass::High => "high",
+        _ => "medium",
+    };
+    let mut reasons = vec![format!("risk:{label}")];
+    if !subject.facts.deletes.is_empty() {
+        reasons.push("deletes-tracked-files".to_owned());
+    }
+    if !subject.facts.outside_reach.is_empty() {
+        reasons.push("outside-reach".to_owned());
+    }
+    for matched in risk_of(&paths_of(subject), classes).matched {
+        let reason = format!("risk-path:{}", matched.class);
+        if !reasons.contains(&reason) {
+            reasons.push(reason);
+        }
+    }
+    reasons
 }
 
 /// Whether `level` covers `size`: `off` covers nothing, any other level covers its own size and every lighter
@@ -193,78 +172,6 @@ fn starts_with_ascii_ci(chars: &[char], at: usize, literal: &str) -> bool {
         }
     }
     true
-}
-
-/// Removes citations so a cited file name is no risk word: backtick spans, then bare file names with a known
-/// extension (`AUDIT.md`), each replaced by a space.
-fn strip_citations(text: &str) -> String {
-    let mut spans = String::with_capacity(text.len());
-    let mut rest = text;
-    while let Some(open) = rest.find('`') {
-        let Some(close) = rest[open + 1..].find('`') else {
-            break;
-        };
-        spans.push_str(&rest[..open]);
-        spans.push(' ');
-        rest = &rest[open + 1 + close + 1..];
-    }
-    spans.push_str(rest);
-    strip_file_names(&spans)
-}
-
-const CITED_EXTENSIONS: &[&str] = &["md", "mjs", "js", "cjs", "ts", "json", "yml", "yaml", "txt"];
-
-/// `\b[\w-]+\.(md|mjs|js|cjs|ts|json|yml|yaml|txt)\b`, case-insensitive, every match replaced by a space.
-fn strip_file_names(text: &str) -> String {
-    let chars: Vec<char> = text.chars().collect();
-    let word_at = |i: usize| chars.get(i).is_some_and(|c| is_ascii_word(*c));
-    let mut out = String::with_capacity(text.len());
-    let mut i = 0;
-    while i < chars.len() {
-        let boundary = (i > 0 && word_at(i - 1)) != word_at(i);
-        let mut end = i;
-        while chars
-            .get(end)
-            .is_some_and(|c| is_ascii_word(*c) || *c == '-')
-        {
-            end += 1;
-        }
-        let matched = (boundary && end > i && chars.get(end) == Some(&'.'))
-            .then(|| {
-                CITED_EXTENSIONS.iter().find_map(|ext| {
-                    let after = end + 1 + ext.len();
-                    (starts_with_ascii_ci(&chars, end + 1, ext) && !word_at(after)).then_some(after)
-                })
-            })
-            .flatten();
-        match matched {
-            Some(after) => {
-                out.push(' ');
-                i = after;
-            }
-            None => {
-                out.push(chars[i]);
-                i += 1;
-            }
-        }
-    }
-    out
-}
-
-/// Whether `keyword` stands as a whole word or phrase in `text`, case-insensitively: the characters around it are
-/// not letters, digits or `_` (Unicode-aware, so Vietnamese diacritics bound words correctly).
-fn matches_keyword(text: &str, keyword: &str) -> bool {
-    let lower = |s: &str| -> Vec<char> { s.chars().flat_map(char::to_lowercase).collect() };
-    let (text, keyword) = (lower(text), lower(keyword));
-    if keyword.is_empty() || keyword.len() > text.len() {
-        return false;
-    }
-    let inside_word = |c: Option<&char>| c.is_some_and(|c| c.is_alphanumeric() || *c == '_');
-    (0..=text.len() - keyword.len()).any(|at| {
-        text[at..at + keyword.len()] == keyword[..]
-            && !(at > 0 && inside_word(text.get(at - 1)))
-            && !inside_word(text.get(at + keyword.len()))
-    })
 }
 
 /// The mechanical completeness check of a gated artifact: true (asks) on a real `TODO:`/`FIXME(...)` marker, on a

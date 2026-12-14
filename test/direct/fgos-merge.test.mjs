@@ -34,6 +34,7 @@ import {
   makeLegacyProposedItem,
   makeRunnerProposedItem,
   makeRunnerProposedItemTouching,
+  declareIronLawPaths,
   makeRunnerProposedLeafItem,
   moveOk,
   registerFlatMember,
@@ -430,6 +431,7 @@ test('sync-root refuses a linked worktree as its repo root (it must land on the 
 
 test('sync-root of a root whose diff touches a self-modifying-capable module REFUSES without acknowledging the Iron Law: root status untouched, no merge', async () => {
   const cwd = initGitCwdMainFast();
+  declareIronLawPaths(cwd);
   addWork(fgosDir(cwd), { id: 'sync-root-iron-refuse', title: 'Title sync-root-iron-refuse', kind: 'task', status: 'todo', deps: [], risk: 'light', refs: [], verify: 'test -f src/runner/probe.mjs' });
   commitPending(cwd, 'state: add sync-root-iron-refuse');
   // `take` writes no durable move, but claimWork still durably appends a
@@ -859,8 +861,8 @@ test('merge next merges the single ready item through approve, and the item reac
 });
 
 // The picker SKIPS a provably Iron-Law-required candidate instead of
-// returning it as "picked" and merging nothing -- classifyIronLaw is pure,
-// so this is decided before any merge is attempted. A SOLE ready item that
+// returning it as "picked" and merging nothing -- the Iron Law reads only the
+// item's own diff against the project's riskPaths classes, so this is decided before any merge is attempted. A SOLE ready item that
 // trips the Iron Law is never attempted ("every ready item is blocked"), and
 // when a second, non-blocked ready item also exists, THAT one gets picked.
 

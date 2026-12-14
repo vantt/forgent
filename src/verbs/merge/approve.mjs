@@ -50,7 +50,7 @@ import {
   currentHead,
   resolveRefSha,
 } from '../../runner/worktree.mjs';
-import { ironLawForItem, ironLawRefusal } from '../../runner/iron-law-gate.mjs';
+import { ironLawForItem, ironLawMatches, ironLawRefusal } from '../../runner/iron-law-gate.mjs';
 import { readIronLawLevel, recordIronLawSkip, recordIronLawAcknowledge } from './iron-law-level.mjs';
 import { runGoalCheck } from '../../runner/goal-check.mjs';
 import { mergeGitHubPR } from '../../runner/github-adapter.mjs';
@@ -343,7 +343,7 @@ export async function approveUseCase(
           recordIronLawSkip(dir, { verb: 'approve', id, ironLaw });
           process.stderr.write(
             `fgos: approve: "${id}" trips the Iron Law, proceeding at ironLaw.level = "warn". `
-              + `Matched flags: [${ironLaw.matchedFlags.join(', ') || 'none'}]; matched modules: [${ironLaw.matchedModules.join(', ') || 'none'}].\n`,
+              + `${ironLawMatches(ironLaw)}\n`,
           );
         } else {
           throw new StoreError('validation', ironLawRefusal('approve', id, ironLaw));

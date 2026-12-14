@@ -619,7 +619,6 @@
   paths:
     - src/state/
     - src/intake/
-    - src/evolve/
     - packages/work-state/
     - packages/work-item/
     - docs/platform/work-state/
@@ -675,9 +674,6 @@
       hexagon: kernel
     - path: src/state/envelope.mjs
       reason: fgos.v1 output envelope; pure, with no filesystem, no network and no knowledge of .fgos
-      hexagon: kernel
-    - path: src/intake/risk-keywords.mjs
-      reason: the single shared heavy-risk keyword list, read by classify.mjs and every shallower layer; pure data
       hexagon: kernel
     - path: src/intake/classify.mjs
       reason: "intake logic for fgos submit: classification with no store, filesystem or model call, a use case that applies the domain rules"

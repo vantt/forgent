@@ -116,6 +116,7 @@ impl Policy for FixedPolicy {
             reasons: match self.verdict {
                 Verdict::Auto => Vec::new(),
                 Verdict::Ask => vec!["size-not-covered".into()],
+                Verdict::Deny => vec!["work-facts-missing".into()],
             },
         }
     }

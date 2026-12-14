@@ -36,6 +36,7 @@ import {
   initGitCwdMain,
   initGitCwdMainFast,
   makeRunnerProposedItemTouching,
+  declareIronLawPaths,
 } from './helpers/fgos-cli-harness.mjs';
 
 const GATED_MODULE = 'src/runner/iron-law-gate-probe.mjs';
@@ -56,6 +57,7 @@ async function makeGatedRoot(cwd, id) {
 // A leaf whose OWN commit touches the same gated module, parked at
 // awaiting-approval. Its merge target is `fgw/<rootId>`, never trunk.
 function makeGatedLeaf(cwd, rootId, leafId) {
+  declareIronLawPaths(cwd);
   const dir = path.join(cwd, '.fgos');
   addWork(dir, { id: rootId, title: `Title ${rootId}`, kind: 'task', status: 'todo', deps: [], risk: 'light', refs: [], verify: 'true' });
   commitPending(cwd, `state: add ${rootId}`);
@@ -154,6 +156,7 @@ test('approve of a LEAF item (target is fgw/<root>, never trunk) whose OWN commi
 
 test('sync-root of a root with NO parent (target is trunk) whose branch touches a gated module REFUSES', () => {
   const cwd = initGitCwdMainFast();
+  declareIronLawPaths(cwd);
   makeGatedSyncRoot(cwd, 'gate-sync-trunk');
 
   const headBefore = gitHead(cwd);
@@ -165,6 +168,7 @@ test('sync-root of a root with NO parent (target is trunk) whose branch touches 
 
 test('sync-root of a NESTED root (target is fgw/<parent>) whose branch touches the same gated module PROCEEDS (D1)', () => {
   const cwd = initGitCwdMainFast();
+  declareIronLawPaths(cwd);
   const dir = path.join(cwd, '.fgos');
   addWork(dir, { id: 'gate-sync-parent', title: 'parent', kind: 'task', status: 'todo', deps: [], risk: 'light', refs: [], verify: 'true' });
   commitPending(cwd, 'state: add gate-sync-parent');
@@ -177,6 +181,7 @@ test('sync-root of a NESTED root (target is fgw/<parent>) whose branch touches t
 
 test("sync-root discriminates on !item.parent, NOT resolveRoot: a root whose parent id is absent from the view still targets fgw/<parent>, so the gate stays quiet (plan.md A1b)", () => {
   const cwd = initGitCwdMainFast();
+  declareIronLawPaths(cwd);
   // `fgw/ghost-parent` exists as a branch (the helper cuts it), but no work
   // item `ghost-parent` does — resolveRoot bails at root-affinity.mjs:75 and
   // returns the item itself, which would read as "target is trunk" and trip
@@ -282,6 +287,7 @@ test('approve with --acknowledge-iron-law on a gated ROOT proceeds AND writes ex
 
 test('sync-root with --acknowledge-iron-law on a gated root (no parent) proceeds AND writes exactly one "acknowledged" decision record with kind engine, never "skipped" (tsk-sdr)', () => {
   const cwd = initGitCwdMainFast();
+  declareIronLawPaths(cwd);
   makeGatedSyncRoot(cwd, 'gate-ack-sync');
 
   const result = run(cwd, ['sync-root', 'gate-ack-sync', '--acknowledge-iron-law']);

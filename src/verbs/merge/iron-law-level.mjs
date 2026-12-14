@@ -10,6 +10,7 @@
 import { readConfig } from '../../config/facade.mjs';
 import { IRON_LAW_LEVELS, DEFAULT_IRON_LAW_LEVEL } from '../../setup/registrations.mjs';
 import { addDecision } from '../../state/store.mjs';
+import { ironLawMatches } from '../../runner/iron-law-gate.mjs';
 
 // Anything that is not exactly the opt-in literal reads as `ask` — a missing
 // key or a value outside the levels. A config file the door refuses is not
@@ -34,7 +35,7 @@ export function readIronLawLevel(repoRoot) {
 // this record standing correctly.
 export function recordIronLawSkip(dir, { verb, id, ironLaw }) {
   return addDecision(dir, {
-    text: `${verb}: Iron Law skipped for "${id}" at level warn — matched flags: [${ironLaw.matchedFlags.join(', ') || 'none'}]; matched modules: [${ironLaw.matchedModules.join(', ') || 'none'}]`,
+    text: `${verb}: Iron Law skipped for "${id}" at level warn — ${ironLawMatches(ironLaw)}`,
     rationale: `ironLaw.level = "warn" in .fgos/config.json — the gate warns and records instead of refusing (D3/D8)`,
     id,
     kind: 'engine',
@@ -50,7 +51,7 @@ export function recordIronLawSkip(dir, { verb, id, ironLaw }) {
 // would otherwise conflate this record with a warn-level skip.
 export function recordIronLawAcknowledge(dir, { verb, id, ironLaw }) {
   return addDecision(dir, {
-    text: `${verb}: Iron Law acknowledged for "${id}" via --acknowledge-iron-law — matched flags: [${ironLaw.matchedFlags.join(', ') || 'none'}]; matched modules: [${ironLaw.matchedModules.join(', ') || 'none'}]`,
+    text: `${verb}: Iron Law acknowledged for "${id}" via --acknowledge-iron-law — ${ironLawMatches(ironLaw)}`,
     rationale: '--acknowledge-iron-law was passed and the gate required proof — the caller explicitly confirmed failing-test-first proof instead of the gate refusing or the warn-level auto-skip firing',
     id,
     kind: 'engine',
