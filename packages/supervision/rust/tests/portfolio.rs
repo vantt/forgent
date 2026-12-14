@@ -1091,3 +1091,71 @@ fn only_a_phase_row_may_be_parked_and_the_vocabulary_lists_it_once() {
         "plan-status-unknown"
     );
 }
+
+fn fast_plan(lane: &str, footprint: &[&str]) -> Plan {
+    let entries: String = footprint.iter().map(|p| format!("  - {p}\n")).collect();
+    let text = format!(
+        "---\ntitle: t\n{lane}status: running\npriority: P2\ncreated: 2026-12-13\nfootprint:\n  - plans/261213-1200-fast-p-abcdef2345/**\n{entries}---\n\n| id | title | depends-on | footprint | wave | status |\n|---|---|---|---|---|---|\n| 1 | t | - | `plans/261213-1200-fast-p-abcdef2345/**` | 1 | ready |\n"
+    );
+    read_plan("261213-1200-fast-p-abcdef2345", &text).unwrap()
+}
+
+// No existing proof covers the fast-lane widen limit: it is new (plan 261213-0816-fast-lane-and-unblocking,
+// criterion 4). The wiring refuses `fast-lane-not-small: <rule>` with this answer before it records the widen.
+#[test]
+fn a_fast_plan_widened_past_six_code_paths_or_onto_a_guarded_glob_is_not_small_and_a_normal_plan_is_never_judged(
+) {
+    use fgos_supervision::portfolio::fast_lane_not_small;
+    let generated = vec![
+        "AGENTS.md".to_owned(),
+        ".agents/skills/**".to_owned(),
+        "packages/**/*.rs".to_owned(),
+    ];
+    let six = [
+        "src/a.mjs",
+        "src/b.mjs",
+        "src/c.mjs",
+        "src/d.mjs",
+        "src/e.mjs",
+        "packages/x/src/f.rs",
+    ];
+    let mut with_generated: Vec<&str> = six.to_vec();
+    with_generated.extend(["AGENTS.md", ".agents/skills/fgos-lead/SKILL.md"]);
+    assert_eq!(
+        fast_lane_not_small(&fast_plan("lane: fast\n", &with_generated), &generated),
+        None
+    );
+
+    let mut seven = six.to_vec();
+    seven.push("packages/x/src/g.rs");
+    let broken =
+        |footprint: &[&str]| fast_lane_not_small(&fast_plan("lane: fast\n", footprint), &generated);
+    assert!(
+        broken(&seven).is_some_and(|r| r.starts_with("7 code paths")),
+        "{:?}",
+        broken(&seven)
+    );
+    assert!(broken(&["src/**"]).is_some_and(|r| r.contains("glob")));
+    assert!(broken(&["packages/questions/contracts/x.json"]).is_some_and(|r| r.contains("guarded")));
+    assert!(broken(&["plans/other/plan.md"]).is_some_and(|r| r.contains("plans/")));
+
+    for footprint in [
+        &seven[..],
+        &["src/**"],
+        &["packages/questions/contracts/x.json"],
+    ] {
+        assert_eq!(
+            fast_lane_not_small(&fast_plan("", footprint), &generated),
+            None
+        );
+    }
+}
+
+#[test]
+fn a_lane_the_vocabulary_does_not_name_is_refused_when_the_plan_is_read() {
+    let text =
+        "---\ntitle: t\nlane: turbo\nstatus: draft\npriority: P2\ncreated: 2026-12-13\n---\n";
+    let refused = read_plan("x", text).unwrap_err();
+    assert_eq!(refused.code(), "plan-frontmatter-entry-invalid");
+    assert!(refused.to_string().contains("turbo"), "{refused}");
+}

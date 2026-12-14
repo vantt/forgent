@@ -840,6 +840,108 @@ fn add_backlog_row(scene: &Scene, title: &str) -> String {
     id
 }
 
+/// The repository's own authority model, copied untracked into `scene` at `model/` (which `authority.modelDir` names).
+fn seed_authority_model(scene: &Scene) {
+    fn copy(from: &Path, to: &Path) {
+        fs::create_dir_all(to).unwrap();
+        for entry in fs::read_dir(from).unwrap() {
+            let entry = entry.unwrap();
+            let target = to.join(entry.file_name());
+            if entry.file_type().unwrap().is_dir() {
+                copy(&entry.path(), &target);
+            } else {
+                fs::copy(entry.path(), target).unwrap();
+            }
+        }
+    }
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    copy(
+        &repo.join("packages/component-authority/model"),
+        &scene.project().join("model"),
+    );
+    let exclude = scene.project().join(".git/info/exclude");
+    let mut text = fs::read_to_string(&exclude).unwrap();
+    text.push_str("model/\n");
+    fs::write(exclude, text).unwrap();
+}
+
+// No other test proves the fast-lane verb's wiring: it is new (plan 261213-0816-fast-lane-and-unblocking,
+// criterion 2). The renderer, the refusals and the slot rule are owned by the supervision crate's tests.
+#[test]
+fn fast_lane_lands_one_plan_commit_and_starts_one_lead_and_at_the_cap_writes_the_plan_ready() {
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: fast_lane_lands_one_plan_commit_and_starts_one_lead_and_at_the_cap_writes_the_plan_ready: running under the fgOS gate");
+        return;
+    }
+    let config = format!(
+        "{WATCHER_CONFIG}supervisor:\n  maxLeads: 1\n  fastLaneLeads: 1\nauthority:\n  modelDir: model\n"
+    );
+    let scene = Scene::new("fast-lane", &config);
+    seed_authority_model(&scene);
+    // A normal plan holds the one maxLeads slot: only the fast-lane reserve is free.
+    scene.data(&[
+        "backlog",
+        "set",
+        &format!("plan:{PLAN}"),
+        "--status",
+        "running",
+    ]);
+    let first = add_backlog_row(&scene, "Fix one hunk");
+    let second = add_backlog_row(&scene, "Fix another hunk");
+    git(&scene.project(), &["push", "-q", "origin", "main"]);
+    let remote = scene.root.join("remote.git");
+    let before = git(&remote, &["rev-parse", "main"]);
+
+    let admitted = scene.data(&["supervisor", "fast-lane", &first, "--json"]);
+    assert_eq!(admitted["admitted"], true, "{admitted}");
+    let dir = admitted["plan"].as_str().unwrap().to_owned();
+    assert!(dir.ends_with(&format!("-fast-{first}")), "{dir}");
+    let tip = git(&remote, &["rev-parse", "main"]);
+    assert_eq!(git(&remote, &["rev-parse", "main~1"]), before, "one commit");
+    // The land's checkpoint renders the record into the same commit; the plan record is in it.
+    let files = git(&remote, &["show", "--name-only", "--format=", &tip]);
+    for file in [
+        format!("plans/{dir}/phase-01-fast-lane.md"),
+        format!("plans/{dir}/plan.md"),
+    ] {
+        assert!(files.lines().any(|l| l == file), "{file}: {files}");
+    }
+    let plan = git(&remote, &["show", &format!("{tip}:plans/{dir}/plan.md")]);
+    assert!(plan.contains("lane: fast\nstatus: running\n"), "{plan}");
+    assert!(plan.contains(&format!("source:\n  - {first}\n")), "{plan}");
+    let lead = admitted["lead"].as_str().unwrap();
+    assert!(plan.contains(&format!("lead: {lead}\n")), "{plan}");
+    let name = lead.strip_prefix("head:lead-").unwrap();
+    assert_eq!(
+        scene.payload_calls(),
+        vec![serde_json::json!([
+            "session", "start", "lead", "--name", name, "--json"
+        ])]
+    );
+    let record = scene.data(&["backlog", "show", &format!("plan:{dir}"), "--json"]);
+    assert_eq!(record["status"], "running", "{record}");
+
+    // Both the maxLeads slot and the reserve are taken: the next row is written ready and nothing starts.
+    let held = scene.data(&["supervisor", "fast-lane", &second, "--json"]);
+    assert_eq!(held["admitted"], false, "{held}");
+    assert_eq!(held["hold"], "held-max-leads", "{held}");
+    let dir = held["plan"].as_str().unwrap();
+    let plan = git(&remote, &["show", &format!("main:plans/{dir}/plan.md")]);
+    assert!(plan.contains("lane: fast\nstatus: ready\n"), "{plan}");
+    assert_eq!(scene.payload_calls().len(), 1, "no second lead");
+    let record = scene.data(&["backlog", "show", &format!("plan:{dir}"), "--json"]);
+    assert_eq!(record["status"], "ready", "{record}");
+
+    // A row already in a live plan's source is refused by name.
+    let again = scene.run(&["supervisor", "fast-lane", &first, "--json"]);
+    assert!(!again.status.success());
+    assert!(
+        text(&again).contains("row-already-planned"),
+        "{}",
+        text(&again)
+    );
+}
+
 /// What `fgos internal claim-planner --row <id>` answered: its exit success and its one JSON line.
 fn claim_row(scene: &Scene, id: &str) -> (bool, Value) {
     let out = scene.run(&[

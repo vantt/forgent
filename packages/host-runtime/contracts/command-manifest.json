@@ -3251,8 +3251,8 @@
     },
     {
       "name": "supervisor",
-      "invoke": "fgos supervisor <wake|plans|queue|handled|raise|done|widen|footprint>",
-      "description": "The plan supervisor's verbs, served natively by the Rust host. `wake` starts the supervisor head when an event is unhandled and none is live (answers nothing-unhandled, starting or started); `plans` lists the ready plans of the trunk tip; `queue` lists the unhandled supervision events; `handled` marks events handled; `raise` puts a coordination event on the queue; `done` ends the supervisor's run and refuses while an event is unhandled; `widen` records a pending widen of a running or ready plan's footprint inside its approved acceptance criteria, which the phase land writes into plan.md (it makes no commit of its own); `footprint` prints a plan's effective footprint (plan.md plus the pending widens). From inside a confined head `queue`, `plans`, `handled`, `raise` and `done` (and `fgos slots`) go through its request socket.",
+      "invoke": "fgos supervisor <wake|plans|queue|handled|raise|done|widen|footprint|fast-lane>",
+      "description": "The plan supervisor's verbs, served natively by the Rust host. `wake` starts the supervisor head when an event is unhandled and none is live (answers nothing-unhandled, starting or started); `plans` lists the ready plans of the trunk tip; `queue` lists the unhandled supervision events; `handled` marks events handled; `raise` puts a coordination event on the queue; `done` ends the supervisor's run and refuses while an event is unhandled; `widen` records a pending widen of a running or ready plan's footprint inside its approved acceptance criteria, which the phase land writes into plan.md (it makes no commit of its own); `footprint` prints a plan's effective footprint (plan.md plus the pending widens); `fast-lane` renders a small open backlog row as a one-phase `lane: fast` plan in one paths land and admits it in the same call when a lead slot (the `supervisor.fastLaneLeads` reserve, else `supervisor.maxLeads`) is free. From inside a confined head `queue`, `plans`, `handled`, `raise` and `done` (and `fgos slots`) go through its request socket.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -3267,7 +3267,8 @@
               "raise",
               "done",
               "footprint",
-              "widen"
+              "widen",
+              "fast-lane"
             ]
           }
         },
@@ -3445,6 +3446,27 @@
           },
           "examples": [
             "fgos supervisor widen 261127-0143-widen-running-plan-footprint --phase 1 --path src/foo.rs --criterion 2"
+          ]
+        },
+        "fast-lane": {
+          "description": "Render an open backlog row whose area is a component as a one-phase `lane: fast` plan (plans/<yymmdd-hhmm>-fast-<row>/) in one paths land, then admit it like the wake door does: with a free lead slot the plan is written running with its lead and host, claimed and its lead started; otherwise it is written ready and the hold code answered. Refused: row-not-open, row-already-planned, row-area-not-a-component.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "row": {
+                "type": "string",
+                "description": "Positional: the backlog row id (p-...)."
+              }
+            },
+            "positional": [
+              "row"
+            ],
+            "required": [
+              "row"
+            ]
+          },
+          "examples": [
+            "fgos supervisor fast-lane p-abcdef2345 --json"
           ]
         }
       },

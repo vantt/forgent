@@ -1295,6 +1295,7 @@ fn plan_with_phases(status: &str, phase_statuses: &[&str]) -> fgos_supervision::
         source: vec![],
         lead: Some("head:lead-demo".into()),
         host: None,
+        lane: None,
         phases: phase_statuses
             .iter()
             .enumerate()

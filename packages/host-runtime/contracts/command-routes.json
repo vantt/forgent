@@ -1760,6 +1760,12 @@
         "json",
         "help"
       ],
+      "fast-lane": [
+        "dir",
+        "json",
+        "help",
+        "row"
+      ],
       "footprint": [
         "dir",
         "json",
@@ -1812,7 +1818,8 @@
       "handled",
       "raise",
       "widen",
-      "done"
+      "done",
+      "fast-lane"
     ]
   },
   "sync-root": {
