@@ -312,10 +312,17 @@ test('resolveDiscovery advances discovery -> planning on a caller-supplied clear
   assert.equal(view.work['item-x'].workflowStep, 'planning');
 });
 
-test('resolveDiscovery advances exploring -> decompose on a caller-supplied clear verdict (tsk-4b2 D6)', () => {
+test('resolveDiscovery refuses a caller-supplied clear verdict out of exploring without a context gate grant and writes nothing; with the owner\'s grant it advances to planning (tsk-4b2 D6)', () => {
   const storeDir = tmpStoreDir();
   addWork(storeDir, sampleWork({ workflowStep: 'exploring' }));
 
+  const refused = resolveDiscovery(storeDir, 'item-x', {}, 'session', { clear: true, verify: 'npm test -- exploring' });
+  assert.deepEqual(refused, { outcome: 'gate-refused', id: 'item-x', code: 'consent-missing' });
+  assert.equal(listWork(storeDir).work['item-x'].workflowStep, 'exploring');
+  assert.equal(listWork(storeDir).discovery?.['item-x'], undefined);
+  assert.equal(listWork(storeDir).decisionsById?.['item-x'], undefined);
+
+  grantContext(storeDir);
   const result = resolveDiscovery(storeDir, 'item-x', {}, 'session', { clear: true, verify: 'npm test -- exploring' });
   assert.equal(result.outcome, 'clear');
 
@@ -337,6 +344,7 @@ test('resolveDiscovery refuses a clear verdict for a coding-domain item already 
 test('resolveDiscovery keeps the direct clarify->decompose edge unchanged for a domain that never registered discovery/exploring (tsk-4b2, domain-aware nextDiscoveryEdge)', () => {
   const storeDir = tmpStoreDir();
   addWork(storeDir, sampleWork({ domain: 'triage', workflowStep: 'triage' }));
+  grantContext(storeDir); // `triage` plays the exploring phase: leaving it is the context gate
 
   const result = resolveDiscovery(storeDir, 'item-x', {}, 'session', { clear: true, verify: 'npm test -- triage' });
   assert.equal(result.outcome, 'clear');

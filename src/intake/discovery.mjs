@@ -328,6 +328,17 @@ export function resolveDiscovery(dir, id, cfg, role, callerVerdict) {
           : DEFAULT_UNCLEAR_QUESTION,
       );
     }
+    // The context gate stands on a clear verdict out of the exploring-phase step as on the locked-context path
+    // below: the advance needs a grant of the human gate door, asked before anything is written. A parked item never
+    // advances on a clear verdict (refused below, "answer it first"), so it is not asked.
+    const exploringStep = stepForPhase(getDomain(work.domain), 'exploring', work.kind);
+    if (verdict.clear && exploringStep !== undefined && work.workflowStep === exploringStep && work.status !== 'awaiting-human') {
+      try {
+        gateRequire(contextGateSubject(work), { dir });
+      } catch (err) {
+        return { outcome: 'gate-refused', id, code: err.code ?? 'gate-refused', ...(err.pending ? { askId: err.pending } : {}) };
+      }
+    }
     addDecision(dir, {
       id,
       text: `discovery caller-supplied: clear=${verdict.clear}`,

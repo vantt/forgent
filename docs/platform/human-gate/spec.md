@@ -198,7 +198,7 @@ hook.
 
 | Guarded step | Subject | Door call |
 |---|---|---|
-| Discovery advance out of the context gate (`src/intake/discovery.mjs`) | `context`, `work:<id>#contextApprove`, writes = the item's footprint | `require` |
+| Discovery advance out of the context gate (`src/intake/discovery.mjs`): the locked-context path and a clear verdict out of the exploring-phase step | `context`, `work:<id>#contextApprove`, writes = the item's footprint | `require` |
 | Materialize of a plan's children (`resolvePlan` in `src/intake/plan.mjs`), before any child is written | `plan`, `work:<id>#validateApprove`, writes = footprint plus each child's | `require`, then one `ask` and an `awaiting-human` park carrying `askId`; a `need-human` verdict always asks |
 | Workflow admission of a step guarded by `human-consent` (`src/workflow/case-admission.mjs`) and the drain that folds an approved round | `workflow-step`, `case:<run>#<step>`, the step digest | `require` through the `requireConsent` port |
 | `fgos approve` (when `resolveRoot(view, id) === id`) and `sync-root` (when the item has no parent): the trunk boundary of runner RUL37 (Iron Law and merge consent ask at the one trunk boundary) | `merge`, `work:<id>`, facts and digest of the item's own real diff | `merge_consent` |
@@ -208,9 +208,12 @@ step; the skill prose no longer asks the agent to obey anything. `merge next` re
 `{picked, blocked: 'merge-consent'}` and goes on to the next candidate. A pass-through verdict and the tiny/small skip
 write no child and are not gated at materialize; the merge check on the real diff covers them.
 
-**Known gap (for the plan's integration phase to decide).** Only the locked-context path of `fgos discover` asks
-`require`; `fgos discover <id> --verdict clear` from step `exploring` still advances without asking the door, so an
-agent that ignores its skill can skip the context gate. The merge consent on the real diff still applies later.
+**Both context advances ask.** The locked-context path of `fgos discover` and a clear verdict out of the
+exploring-phase step (`fgos discover <id> --verdict clear` at `exploring`, or any domain's step playing that phase)
+both call `require` on `work:<id>#contextApprove` before anything is written; without a grant they answer
+`gate-refused` with the door's code and the pending `q-` id. A clear verdict at `discovery` (skipping exploring) and a
+parked item are not asked: the former is the researcher's verdict before any context exists, the latter is refused
+until its question is answered.
 
 **Work and Workflow callers.** `fgos answer <id> --approve` grants each pending ask of the item through the door
 (`gateGrantPendingOf`) and answers `granted: [q-...]`, or warns `no-pending-gate`; it no longer writes an `approved`

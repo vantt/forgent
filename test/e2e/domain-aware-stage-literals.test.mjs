@@ -15,6 +15,7 @@ import { writeProjectConfig } from '../helpers/config-fixture.mjs';
 import { spawnFgos } from '../helpers/cli-entry.mjs';
 import { grantAsOwner } from '../helpers/owner-and-agent-callers.mjs';
 import { planGateSubject } from '../../src/intake/plan.mjs';
+import { contextGateSubject } from '../../src/intake/discovery.mjs';
 
 // Workers run confined (bwrap) as Unit runs; the runner child inherits this
 // file-local backend registry through its environment.
@@ -74,6 +75,11 @@ function submit(cwd, text, extra = {}) {
   const result = fgos(cwd, ['submit', text, ...flags]);
   assert.equal(result.status, 0, `fgos submit failed: ${result.stderr}`);
   return JSON.parse(result.stdout).data;
+}
+
+// `triage` plays the exploring phase: a clear verdict out of it is the context gate, which the owner grants first.
+function grantContext(repoRoot, id) {
+  grantAsOwner(repoRoot, contextGateSubject(stateView(repoRoot).work[id]));
 }
 
 // tsk-1x3 D1/D9/D16 (docs/history/fanout-and-delegation-rubric/CONTEXT.md):
@@ -208,6 +214,7 @@ test('sync CLI: fgos discover / fgos plan cross a "triage" fixture-domain item t
   const submitted = submit(repoRoot, 'Cross-domain regression fixture item', { domain: 'triage' });
   assert.equal(submitted.domain, 'triage');
   assert.equal(submitted.workflowStep, 'triage', 'submit lands the item on its OWN domain\'s Clarify-mapped stage, not the coding literal "clarify"');
+  grantContext(repoRoot, submitted.id);
 
   const discoverResult = fgos(repoRoot, [
     'discover', submitted.id,
@@ -254,6 +261,7 @@ test('domain-aware decompose child addWork inherits parent domain+stage', () => 
 
   const submitted = submit(repoRoot, 'Cross-domain regression fixture item for decompose split', { domain: 'triage' });
   assert.equal(submitted.domain, 'triage');
+  grantContext(repoRoot, submitted.id);
 
   const discoverResult = fgos(repoRoot, [
     'discover', submitted.id,
@@ -359,6 +367,7 @@ test('domain-aware discovered-from addWork inherits parent domain+stage', () => 
   mkLockedContextFixture(repoRoot, docsRef);
   const triageItem = submit(repoRoot, 'Cross-domain regression fixture item for discovered-from', { domain: 'triage', docsRef });
   assert.equal(triageItem.domain, 'triage');
+  grantContext(repoRoot, triageItem.id);
 
   const discovered1 = fgos(repoRoot, ['discover', triageItem.id, '--verdict', 'clear', '--verify', 'test -f triage-output.txt && echo TRIAGE_OK']);
   assert.equal(discovered1.status, 0, `discover failed: ${discovered1.stderr}`);
@@ -403,6 +412,7 @@ test('runner sweep: a "triage" fixture-domain item at its own Clarify-mapped sta
   mkLockedContextFixture(repoRoot, triageDocsRef);
   const triageItem = submit(repoRoot, 'Cross-domain regression fixture item', { domain: 'triage', docsRef: triageDocsRef });
   assert.equal(triageItem.workflowStep, 'triage');
+  grantContext(repoRoot, triageItem.id);
   assert.equal(fgos(repoRoot, ['discover', triageItem.id, '--verdict', 'clear', '--verify', 'test -f triage-output.txt && echo TRIAGE_OK']).status, 0);
   assert.equal(fgos(repoRoot, ['plan', triageItem.id, '--verdict', 'pass-through', '--reason', 'single fixture item, no split needed']).status, 0);
 
