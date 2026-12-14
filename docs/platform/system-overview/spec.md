@@ -166,6 +166,7 @@ Ownership rows across every area: each thing a component declares it owns, with 
 | git repository operations | `git` | `docs/platform/git/spec.md` |
 | worktree allocation and removal | `git` | `docs/platform/git/spec.md` |
 | refs management and publication | `git` | `docs/platform/git/spec.md` |
+| main-checkout mass-delete verdict | `git` | `docs/platform/git/spec.md` |
 | directed graph analysis, cycle detection, topological sorting | `graph` | `docs/platform/graph/spec.md` |
 | group-thinking protocol definitions, public request and replay adapters | `group-thinking` | `docs/platform/component-boundary.md` |
 | versioned data-first protocol pack definitions | `group-thinking` | `docs/platform/component-boundary.md` |
@@ -250,6 +251,7 @@ Ownership rows across every area: each thing a component declares it owns, with 
 | secrets storage and credential retrieval | `secrets` | `docs/platform/secrets/spec.md` |
 | agent session placement port | `session-host` | `docs/platform/session-host/spec.md` |
 | direct and terminal adapters | `session-host` | `docs/platform/session-host/spec.md` |
+| lineage folder of a head | `session-host` | `docs/platform/session-host/spec.md` |
 | session rotation mechanics | `session-rotation` | `docs/platform/session-host/spec.md` |
 | session handoff contract | `session-rotation` | `docs/platform/session-host/spec.md` |
 | project supervisor orchestration | `supervision` | `docs/platform/supervision/spec.md` |
