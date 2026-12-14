@@ -1699,10 +1699,10 @@ mod tests {
     }
 
     #[cfg(unix)]
+    /// Installed through its own process, so no child another test thread forks holds it open for writing
+    /// when it is executed ("text file busy").
     fn write_script(path: &Path, body: &str) {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::write(path, format!("#!/bin/sh\n{body}\n")).unwrap();
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        fgos_process::test_support::install_script(path, format!("#!/bin/sh\n{body}\n").as_bytes());
     }
 
     #[cfg(unix)]
