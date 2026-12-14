@@ -17,7 +17,7 @@ test('the skill leaves admission and caps to the wake door and keeps judgement o
   const section = flat.slice(flat.indexOf('## Admission judgement only'), flat.indexOf('## Running plans'));
   assert.ok(section.length > 0, 'the admission judgement section is missing');
   assert.match(section, /The wake door admits ready plans in portfolio order, enforces `supervisor\.maxLeads` and the lane ceiling/);
-  assert.match(section, /publishes `status: running`, `lead` and `base` through the paths land, then starts the lead/);
+  assert.match(section, /writes\s+`status: running` and the claim \(`lead`, `host`, `base`\) through the work-item door, then starts the lead/);
   assert.match(section, /Never repeat admission or bypass a hold here/);
 });
 
@@ -40,11 +40,11 @@ test('each wake checks running plans even without an event and raises a head-sco
   const rule = flat.slice(flat.indexOf('On every wake, read'), flat.indexOf('For `session-idle` naming a live lead'));
   assert.ok(rule.length > 0, 'the no-event idle check is missing');
   assert.match(rule, /fgos supervisor plans --json/);
-  assert.match(rule, /phase tables of all running plans, not only plans named by an event/);
+  assert.match(rule, /phase statuses of all running plans \(`fgos backlog show plan:<dir>`\), not only plans named by an event/);
   assert.match(rule, /An empty queue and `leadLive: true` prove neither progress nor a real wait/);
   assert.match(rule, /fgos session read head:lead-<headName>/);
   assert.match(rule, /fgos request result <ticket id>/);
-  assert.match(rule, /Leave a busy lead or a genuinely running ticket alone; park an external wait with its reason in the phase table/);
+  assert.match(rule, /Leave a busy lead or a genuinely running ticket alone; park an external wait with its reason with `fgos backlog set plan:<dir>#phase-<id> --status parked --reason "<why>"/);
   assert.match(rule, /idle without a verified ongoing wait and no open event names it/);
   assert.match(rule, /fgos supervisor raise --kind coordination-help --ref head:lead-<headName> --reason "idle lead with unfinished phases; no fresh watcher event"` before typing/);
   assert.match(rule, /an event naming only the plan does not authorize typing into its lead/);
