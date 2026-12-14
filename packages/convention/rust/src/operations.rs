@@ -662,6 +662,41 @@ fn match_nested_template(template: &str, rel: &str) -> TemplateMatch {
     TemplateMatch::NoMatch
 }
 
+/// Legacy backlog row names kept in `plans/backlog-archive/`:
+/// `STR<digits>[<letter>]-<slug>.md` and `p-<8 hex>-<slug>.md`.
+fn match_legacy_backlog_name(file_name: &str) -> TemplateMatch {
+    let Some(stem) = file_name.strip_suffix(".md") else {
+        return TemplateMatch::NoMatch;
+    };
+    let Some((head, rest)) = stem.split_once('-') else {
+        return TemplateMatch::NoMatch;
+    };
+    let slug = if head == "p" {
+        match rest.split_once('-') {
+            Some((hex, slug))
+                if hex.len() == 8
+                    && hex.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) =>
+            {
+                slug
+            }
+            _ => return TemplateMatch::NoMatch,
+        }
+    } else if let Some(number) = head.strip_prefix("STR") {
+        let digits = number.strip_suffix(|c: char| c.is_ascii_lowercase()).unwrap_or(number);
+        if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+            return TemplateMatch::NoMatch;
+        }
+        rest
+    } else {
+        return TemplateMatch::NoMatch;
+    };
+    if normalize_slug(slug).as_deref() == Some(slug) {
+        TemplateMatch::Valid
+    } else {
+        TemplateMatch::NoMatch
+    }
+}
+
 fn match_compatibility(rule: &Rule, compatibility: &str, file_name: &str) -> TemplateMatch {
     match compatibility {
         "suffix-report" => file_name
@@ -680,6 +715,7 @@ fn match_compatibility(rule: &Rule, compatibility: &str, file_name: &str) -> Tem
             true,
         ),
         "YYYY-MM-DD-slug" => match_legacy_date_name(file_name),
+        "legacy-backlog-name" => match_legacy_backlog_name(file_name),
         _ => TemplateMatch::NoMatch,
     }
 }
