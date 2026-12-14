@@ -252,7 +252,7 @@ fn layers_declare_the_four_layerings_and_coverage_the_model_uses() {
     let hexagon = layers.layering("hexagon").unwrap();
     assert_eq!(
         hexagon.value_names(),
-        ["entry", "use-case", "domain", "kernel", "infra"]
+        ["entry", "infra", "use-case", "domain", "kernel"]
     );
     assert_eq!(hexagon.rules, ["order-downward", "port-wiring"]);
     assert_eq!(hexagon.source, "declared");

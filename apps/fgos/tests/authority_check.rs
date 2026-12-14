@@ -22,8 +22,8 @@ layerings:
     distinctFrom: nothing else
     values:
       - { name: entry, meaning: boundary }
-      - { name: domain, meaning: rules }
       - { name: infra, meaning: adapters }
+      - { name: use-case, meaning: ports and sequences }
     rules: [order-downward, port-wiring]
     source: declared
 domains: []
@@ -51,7 +51,7 @@ fn components(adapter_exceptions: &str) -> String {
     };
     [
         row("app", "src/app/", "entry", "[]"),
-        row("core", "src/core/", "domain", "[]"),
+        row("core", "src/core/", "use-case", "[]"),
         row("adapter", "src/adapter/", "infra", adapter_exceptions),
     ]
     .concat()
@@ -81,7 +81,7 @@ fn write(project: &Path, file: &str, text: &str) {
 }
 
 /// A project that is not fgOS: authority `active` through `authority.modelDir`, one commit holding an old
-/// violation (`src/adapter/fs.mjs` reaches the domain), a second one adding a new violating edge on that file.
+/// violation (`src/adapter/fs.mjs` reaches use-case through no port), a second one adding a new violating edge on that file.
 fn project() -> PathBuf {
     let project = std::env::temp_dir().join(format!(
         "fgos-authority-check-{}-{}",
@@ -121,7 +121,7 @@ fn project() -> PathBuf {
     );
     git(
         &project,
-        &["commit", "-qam", "adapter reaches another domain file"],
+        &["commit", "-qam", "adapter reaches another use-case file"],
     );
     project
 }
@@ -205,24 +205,18 @@ fn a_diff_adding_a_hexagon_violating_edge_fails_naming_rule_and_edge_while_the_o
     assert_eq!(report["ok"], false);
     assert_eq!(
         statuses(&report, "new"),
-        [
-            "hexagon/order-downward src/adapter/fs.mjs -> src/core/other.mjs",
-            "hexagon/port-wiring src/adapter/fs.mjs -> src/core/other.mjs",
-        ]
+        ["hexagon/port-wiring src/adapter/fs.mjs -> src/core/other.mjs",]
     );
     assert_eq!(
         statuses(&report, "old"),
-        [
-            "hexagon/order-downward src/adapter/fs.mjs -> src/core/rule.mjs",
-            "hexagon/port-wiring src/adapter/fs.mjs -> src/core/rule.mjs",
-        ]
+        ["hexagon/port-wiring src/adapter/fs.mjs -> src/core/rule.mjs",]
     );
 
     let text = run(&project, &["--diff", "HEAD~1"], None);
     assert_eq!(text.status.code(), Some(1));
     let text = String::from_utf8_lossy(&text.stdout).into_owned();
     assert!(
-        text.contains("[hexagon/order-downward] src/adapter/fs.mjs (infra) -> src/core/other.mjs (domain) (new)"),
+        text.contains("[hexagon/port-wiring] src/adapter/fs.mjs (infra) -> src/core/other.mjs (use-case) (new)"),
         "{text}"
     );
 
@@ -241,7 +235,7 @@ fn a_diff_adding_a_hexagon_violating_edge_fails_naming_rule_and_edge_while_the_o
     );
     let report = data(&output);
     assert!(statuses(&report, "new").is_empty());
-    assert_eq!(statuses(&report, "old").len(), 4, "{report}");
+    assert_eq!(statuses(&report, "old").len(), 2, "{report}");
     let _ = fs::remove_dir_all(&project);
 }
 
@@ -251,7 +245,7 @@ fn a_new_exception_line_without_a_backlog_row_fails_and_with_one_passes_and_prin
     let project = project();
     let with_reason = |reason: &str| {
         components(&format!(
-            "[{{ path: src/adapter/fs.mjs, hexagon: domain, reason: \"{reason}\" }}]"
+            "[{{ path: src/adapter/fs.mjs, hexagon: use-case, reason: \"{reason}\" }}]"
         ))
     };
     let model = "docs/architecture-model/components.yaml";
@@ -286,7 +280,7 @@ fn a_new_exception_line_without_a_backlog_row_fails_and_with_one_passes_and_prin
     let text = String::from_utf8_lossy(&output.stdout).into_owned();
     assert!(
         text.lines().any(|line| line
-            == "land-report: exception src/adapter/fs.mjs hexagon=domain (p-aaaaaaaaaa)"),
+            == "land-report: exception src/adapter/fs.mjs hexagon=use-case (p-aaaaaaaaaa)"),
         "{text}"
     );
 
@@ -317,7 +311,7 @@ fn a_plan_read_from_stdin_is_judged_and_a_project_without_a_model_has_nothing_to
     assert_eq!(report["problems"][0]["code"], "unknown-value");
     assert_eq!(
         statuses(&report, "new")[0],
-        "hexagon/order-downward src/adapter/new.mjs -> src/core/rule.mjs"
+        "hexagon/port-wiring src/adapter/new.mjs -> src/core/rule.mjs"
     );
 
     let none = std::env::temp_dir().join(format!(
@@ -474,7 +468,7 @@ fn recording_a_whole_tree_run_appends_one_score_event_to_the_projects_store_and_
         "the event landed in the project's own store"
     );
 
-    // A new edge from the adapter to the domain adds violations; the second run reports what rose and stays green.
+    // A new edge from the adapter to use-case adds violations; the second run reports what rose and stays green.
     write(
         &project,
         "src/adapter/more.mjs",

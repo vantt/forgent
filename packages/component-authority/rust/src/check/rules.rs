@@ -234,13 +234,15 @@ pub fn isolation(layering: &Layering, edges: &[Edge], basis: &Basis) -> Vec<Viol
         .collect()
 }
 
-/// `port-wiring`: code at the outer end of the layering (its first value) may reach anywhere; other code may
-/// not reach the innermost value (its last) except from that value itself; and code at the last value may reach
-/// outside it only through a port contract whose `implementers` names its component.
+/// `port-wiring`: the second value of the layering is the adapter ring (in `hexagon`, `infra`, right inside
+/// `entry`, the one value above it that wires an adapter to a port). An adapter may depend on any value below the
+/// one that follows it, but reaches that next value (in `hexagon`, `use-case`, where ports are declared) only
+/// through a port contract whose `implementers` names its component and whose `path` covers the file (the port
+/// and its argument and return types). Every other edge is `order-downward`'s alone, so no edge counts twice.
 pub fn port_wiring(layering: &Layering, edges: &[Edge], basis: &Basis) -> Vec<Violation> {
-    let (Some(outer), Some(inner)) = (
-        layering.values.first().map(|v| v.name.as_str()),
-        layering.values.last().map(|v| v.name.as_str()),
+    let (Some(adapter), Some(ports)) = (
+        layering.values.get(1).map(|v| v.name.as_str()),
+        layering.values.get(2).map(|v| v.name.as_str()),
     ) else {
         return Vec::new();
     };
@@ -249,10 +251,9 @@ pub fn port_wiring(layering: &Layering, edges: &[Edge], basis: &Basis) -> Vec<Vi
         .filter_map(|edge| {
             let from_value = (basis.value_of)(&edge.from)?;
             let to_value = (basis.value_of)(&edge.to)?;
-            let breaks = (from_value != outer && from_value != inner && to_value == inner)
-                || (from_value == inner
-                    && to_value != inner
-                    && !basis.is_implemented_port(&edge.from, &edge.to));
+            let breaks = from_value == adapter
+                && to_value == ports
+                && !basis.is_implemented_port(&edge.from, &edge.to);
             breaks.then(|| {
                 violation(
                     layering,

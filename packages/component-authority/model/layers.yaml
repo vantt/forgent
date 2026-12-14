@@ -8,14 +8,16 @@ layerings:
     questions:
       - Where does a piece of code stand against the world outside fgOS?
       - Who declares a port, who implements it, and who wires it?
-    meaning: Classifies code inside each component by its role in ports-and-adapters (from outside entry down to domain core, kernel, and external adapters).
+    meaning: Classifies code inside each component by its ring in ports-and-adapters, outermost first (entry, then the infra adapters, then use-case, domain and kernel at the core); dependencies point inward only.
     granularity: "A path inside a component: default by component plus path exceptions."
     distinctFrom: "stack ranks capability dependencies between components; hexagon ranks adapter vs core boundaries inside and across components."
     values:
       - name: entry
-        meaning: Thin boundary adapters and CLI/HTTP entry points that accept external input and wire ports to adapters.
+        meaning: Thin boundary adapters and CLI/HTTP entry points that accept external input; the composition root and the only value that wires an adapter to a port.
+      - name: infra
+        meaning: Outer-ring adapters to external technology (OS, filesystem, git, process, network); they implement ports declared by use-case and may import kernel, domain, and from use-case only the port they implement with its argument and return types.
       - name: use-case
-        meaning: Application sequences that coordinate domain rules and drive capabilities through declared ports.
+        meaning: Application sequences that coordinate domain rules and reach external technology only through the ports they declare, never an infra adapter directly.
       - name: domain
         meaning: Business rules, invariants, and domain logic inside a component.
         distinctFrom:
@@ -23,8 +25,6 @@ layerings:
           - domain-scope.domain
       - name: kernel
         meaning: Pure shared primitives and core state/schema foundations of fgOS itself with no external I/O adapters.
-      - name: infra
-        meaning: External infrastructure adapters (OS, filesystem, git, process, network) implementing ports declared by inner layers.
     rules:
       - order-downward
       - port-wiring
@@ -141,6 +141,10 @@ coverage:
     - apps/fgos-gateway/web/dist/ # build output: Vite bundle output
     - apps/fgos-gateway/web/node_modules/ # build output: npm dependencies for gateway web UI
     - apps/fgos-gateway/web/stitch-exports/ # static design export snapshots, not product code
+    - apps/fgos-gateway/web/src/ # browser UI in TypeScript that no reader reads; it imports only its own files and npm packages and talks to the gateway over HTTP
+    - apps/fgos-gateway/web/vite.config.ts # build config of the browser UI, imports only npm packages
+    - apps/fgos-gateway/web/vitest.config.ts # test config of the browser UI, imports only npm packages
+    - packages/distribution/rust/src/launcher.sh # shell text embedded by launcher.rs (include_str!), sources no other file
     - packages/documentation/third-party/ # vendored third-party pkm crate
     - packages/yaml-doc/third-party/ # vendored third-party arraydeque and saphyr-parser crates
     - apps/fgctl/tests/fixtures/ # test fixture data
