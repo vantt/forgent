@@ -164,7 +164,7 @@ Defined in `components.yaml`:
 
 A **component** is the unit of ownership; a **module** is the unit of packaging (a crate, a package, a directory). Every module belongs to exactly one component, checked through `paths`, so the model has no module row. Reopen this only for a question that `paths` cannot answer.
 
-**Agent-harness vocabulary.** The model has no harness tier, layering or field (HT-D1, section 7). fgOS is the outer harness around the agent CLIs (Claude Code, Codex, omp, pi, agy); each CLI is the inner harness of one agent and keeps the model call, the tool loop and the context window of one session. The nine harness components map onto existing rows below. The first row of each line carries the harness alias and a harness sentence in its `meaning`, so `fgos authority locate` answers a question asked in harness words; a phrase that points at several rows lives in that first row's `meaning`, never as a shared alias, because an alias is also a decision-scope name and belongs to one row (HT-D2). The layering values of each row are the model's, shown in the generated views, and are not repeated here.
+**Agent-harness vocabulary.** The model has no harness tier, layering or field (decision in section 7). fgOS is the outer harness around the agent CLIs (Claude Code, Codex, omp, pi, agy); each CLI is the inner harness of one agent and keeps the model call, the tool loop and the context window of one session. The nine harness components map onto existing rows below. The first row of each line carries the harness alias and a harness sentence in its `meaning`, so `fgos authority locate` answers a question asked in harness words; a phrase that points at several rows lives in that first row's `meaning`, never as a shared alias, because an alias is also a decision-scope name and belongs to one row. The layering values of each row are the model's, shown in the generated views, and are not repeated here.
 
 | Harness component | Inner part held by the agent CLI | Rows that hold the fgOS part (first row: alias) |
 | --- | --- | --- |
@@ -329,7 +329,7 @@ With the establishment of Component Authority, previous disparate ownership ledg
 
 ## 7. Lịch sử quyết định
 
-### Agent harness không có tier riêng; từ vựng harness sống trong alias và meaning (HT-D1, HT-D2)
+### Agent harness không có tier riêng; từ vựng harness sống trong alias và meaning
 
 - **Ngày**: 2026-12-09 (thực hiện 2026-12-14)
 - **Nguồn**: [discussion ds-wupmnvyeko](../../../plans/discussions/ds-wupmnvyeko-harness-tier-component-authority/DISCUSSION.md) §4, §6; backlog p-54zqhvv3rd; chủ dự án trả lời q-ooquuufdzj (A)
