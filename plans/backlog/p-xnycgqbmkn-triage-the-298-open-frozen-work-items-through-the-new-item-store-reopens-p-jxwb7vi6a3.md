@@ -1,7 +1,8 @@
 ---
 id: p-xnycgqbmkn
 title: Triage the 298 open frozen Work items through the new item store (reopens p-jxwb7vi6a3)
-status: proposed
+status: delivered
+statusC: delivered
 priority: P2
 area: work-state
 created: 2026-12-01

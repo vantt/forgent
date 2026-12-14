@@ -5,6 +5,7 @@ status: proposed
 priority: P1
 area: work-item
 workType: task
+parent: p-3ulx4375vx
 created: 2026-12-14
 createdBy: supervisor:fgos-pqyk@fg-server2
 ---

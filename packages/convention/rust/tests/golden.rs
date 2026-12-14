@@ -357,9 +357,13 @@ fn documentation_placement_admits_constitution_shapes_and_refuses_unplaced_paths
     .unwrap()
     .violations
     .is_empty());
-    // all walks nested rule scopes, not only initial report/journal globs.
+    // all walks nested rule scopes, not only initial report/journal globs, and never the
+    // repository root: root rules have no scope, so a linked worktree's `.git` file and a
+    // local untracked root file are judged only as explicit (staged) paths.
     let root = std::env::temp_dir().join(format!("fgos-doc-placement-{}", std::process::id()));
     std::fs::create_dir_all(root.join("docs/platform/sample/contracts")).unwrap();
+    std::fs::write(root.join(".git"), "gitdir: elsewhere").unwrap();
+    std::fs::write(root.join("notes.txt"), "local").unwrap();
     std::fs::write(
         root.join("docs/platform/sample/contracts/good.md"),
         "# Good",

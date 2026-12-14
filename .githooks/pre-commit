@@ -27,6 +27,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { resolveActiveHostBin, routeEnv } from '../src/native/host-bin-path.mjs';
+import { invokeHost } from '../src/native/host-bin.mjs';
 import { checkBorrowedDescription, resolveLock, LOCK_FD_ENV, LOCK_JOB_ENV } from '../src/holder-lock/index.mjs';
 import { runLockRouteSync, lockTransport, ROUTE_CALL_TIMEOUT_MS } from '../src/holder-lock/driver.mjs';
 import { readBeacon, judgeBeacon, writeBeacon, DEFAULT_BEACON_WINDOW_MS } from '../src/runner/main-checkout-activity.mjs';
@@ -35,65 +36,71 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const HOW_TO_DOC = 'docs/how-to-parallel-lanes.md (workshop root, one level up from repo/)';
 
-// One source of truth; land allowlist changes separately before using them.
-const ROOT_FILE_ALLOWLIST = new Set([
-  '.gitattributes', '.gitignore', 'AGENTS.md', 'CHANGELOG.md', 'CLAUDE.md',
-  'Cargo.lock', 'Cargo.toml', 'LICENSE', 'README.md', 'clippy.toml',
-  'install.sh', 'package-lock.json', 'package.json', 'rust-toolchain.toml', 'rustfmt.toml',
-]);
+// The root-file guard. Which files may sit at the repository root is the Convention rules' answer
+// (packages/convention/contracts/convention.rules.v1.json: kind `root-file` admits a name, the `unplaced-root`
+// catch-all forbids every other root file); this hook holds no list. A newly staged root path (added, copied,
+// renamed) is admitted only when the host classifies it as `root-file`: any other answer, a host that predates the
+// root rules (it answers `unknown-kind`), a host error or no host at all refuses the commit. The host judges with
+// the rules of its own release, so a commit cannot admit a root file by also editing the rules; a commit that adds
+// a root file and changes the root rules is refused, and the rule change lands on main first.
+const CONVENTION_RULES_PATH = 'packages/convention/contracts/convention.rules.v1.json';
+const ROOT_FILE_KIND = 'root-file';
+const ROOT_FILE_ADVICE = 'Move scratch files to .fgos/runtime/tmp/ (or ${TMPDIR:-/tmp}/fgos-work/); place durable files under their owning directory. A legitimate root file needs a `root-file` rule in ' + CONVENTION_RULES_PATH + ', landed on main in its own commit and carried by the activated release.';
+
+/** The root rules of a rules file's text (placement rules whose glob is one path segment), as comparable JSON. */
+function rootRulesOf(text) {
+  if (text === null) return '[]';
+  const { rules } = JSON.parse(text);
+  if (!Array.isArray(rules)) throw new Error(`${CONVENTION_RULES_PATH} has no rules array`);
+  return JSON.stringify(rules.filter((rule) => rule?.shape === 'placement-glob' && typeof rule.glob === 'string' && !rule.glob.includes('/')));
+}
 
 function rootFileRefusal(committingToplevel) {
   if (!fs.existsSync(path.join(committingToplevel, 'apps/fgos/Cargo.toml'))) return null;
   const git = (args) => execFileSync('git', args, {
     cwd: committingToplevel, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
   });
+  let roots;
   try {
     const mergeHead = git(['rev-parse', '--git-path', 'MERGE_HEAD']).trim();
     if (fs.existsSync(path.resolve(committingToplevel, mergeHead))) return null;
-    const roots = git(['diff', '--cached', '--name-only', '--diff-filter=ACR', '-z'])
+    roots = git(['diff', '--cached', '--name-only', '--diff-filter=ACR', '-z'])
       .split('\0').filter((name) => name && !name.includes('/'));
     if (roots.length === 0) return null;
 
-    const hookPath = '.githooks/pre-commit';
-    if (git(['diff', '--cached', '--name-only', '--', hookPath]).trim()) {
-      // Locate authority only in HEAD, then inspect original diff ranges.
-      // Staged comments or decoy declarations cannot hide a changed block.
-      let headHook = '';
-      try {
-        headHook = git(['show', `HEAD:${hookPath}`]);
-      } catch (error) {
-        if (!(error.status === 128 && /does not exist|exists on disk, but not in/.test(error.stderr?.toString() ?? ''))) throw error;
-      }
-      const blocks = [...headHook.matchAll(/^const ROOT_FILE_ALLOWLIST = new Set\(\[\n[\s\S]*?^\]\);/gm)];
-      const diff = git(['diff', '--cached', '--text', '--no-color', '--no-ext-diff', '--no-textconv', '--unified=0', '--', hookPath]);
-      let changed = blocks.length !== 1;
-      if (!changed) {
-        const block = blocks[0];
-        const first = headHook.slice(0, block.index).split('\n').length;
-        const last = first + block[0].split('\n').length - 1;
-        for (const hunk of diff.matchAll(/^@@ -(\d+)(?:,(\d+))? \+\d+(?:,\d+)? @@/gm)) {
-          const start = Number(hunk[1]);
-          const count = hunk[2] === undefined ? 1 : Number(hunk[2]);
-          if (count === 0 ? start >= first && start < last : start <= last && start + count - 1 >= first) {
-            changed = true;
-            break;
-          }
+    if (git(['diff', '--cached', '--name-only', '--', CONVENTION_RULES_PATH]).trim()) {
+      const blob = (spec) => {
+        try {
+          return git(['show', spec]);
+        } catch (error) {
+          if (error.status === 128 && /does not exist|exists on disk, but not in/.test(error.stderr?.toString() ?? '')) return null;
+          throw error;
         }
-      }
-      // An added mutation/reference can change authority outside the block.
-      changed ||= diff.split('\n').some((line) =>
-        line.startsWith('+') && !line.startsWith('+++') && line.includes('ROOT_FILE_ALLOWLIST'));
-      if (changed) {
-        return `commit refused: root allowlist changes cannot accompany new root files (${roots.join(', ')}). Land the allowlist change in a separate commit on main first, then retry the root addition.`;
+      };
+      if (rootRulesOf(blob(`HEAD:${CONVENTION_RULES_PATH}`)) !== rootRulesOf(blob(`:${CONVENTION_RULES_PATH}`))) {
+        return `commit refused: root rule changes in ${CONVENTION_RULES_PATH} cannot accompany new root files (${roots.join(', ')}). Land the rule change in a separate commit on main first, then retry the root addition.`;
       }
     }
-    const forbidden = roots.filter((name) => !ROOT_FILE_ALLOWLIST.has(name));
-    return forbidden.length > 0
-      ? `commit refused: new root files outside .githooks/pre-commit's allowlist (${forbidden.join(', ')}). Move scratch files to .fgos/runtime/tmp/ (or /tmp/fgos-work/); place durable files under their owning directory. Legitimate root additions require an allowlist change landed separately on main first.`
-      : null;
   } catch (error) {
     return `commit refused: could not safely inspect staged root files (${error.message}). Repair the index or hook inputs and retry.`;
   }
+
+  let classifications;
+  try {
+    ({ classifications } = invokeHost(['convention', 'classify', '--json', '--', ...roots], { dir: committingToplevel }));
+    if (!Array.isArray(classifications)) throw new Error('convention classify gave no classifications');
+  } catch (error) {
+    const why = error?.code === 'host-unavailable' ? 'no fgos host binary found' : `${error?.code ?? 'host-error'}: ${String(error?.message ?? error).split('\n')[0].slice(0, 300)}`;
+    return `commit refused: new root files (${roots.join(', ')}) could not be judged by the Convention rules (${why}). A new root file is never committed unjudged: run "fgos doctor", or set FGOS_HOST_BIN to a built fgos host, and retry.`;
+  }
+  const refused = roots.map((name) => {
+    const entry = classifications.find((candidate) => candidate?.path === name);
+    if (entry?.kind === ROOT_FILE_KIND) return null;
+    return `${name} (${entry?.kind ?? entry?.error ?? 'no answer'})`;
+  }).filter(Boolean);
+  return refused.length > 0
+    ? `commit refused: new root files the Convention rules do not admit: ${refused.join(', ')}. ${ROOT_FILE_ADVICE} A host that answers unknown-kind predates the root rules: activate a current release.`
+    : null;
 }
 
 // DEFAULT_BEACON_WINDOW_MS is the activity window this hook writes into its
