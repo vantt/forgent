@@ -414,7 +414,8 @@
     - observability-telemetry
     - friction-repository
     - scorecard-metrics
-  meaning: "Measurement and scorecard calculation across substrate entities, metrics, friction repository, and shards."
+    - agent feedback loop
+  meaning: "Measurement and scorecard calculation across substrate entities, metrics, friction repository, and shards. In agent-harness terms it is the feedback and observation loop: it observes agent runs, scores results and feeds signals back."
   summary: "Collects telemetry, friction entries, and case lifecycle journals to compute entity scorecards."
   hexagon: infra
   stack: T3-event
@@ -480,7 +481,8 @@
     - chỗ ngồi
     - agent-seat-ranking
     - seat-tier-ladder
-  meaning: "Authority for which executor, invocation, model, effort, tier and account runs an agent seat."
+    - agent model interface
+  meaning: "Authority for which executor, invocation, model, effort, tier and account runs an agent seat. In agent-harness terms it is the model interface fgOS holds: which language model provider, model and account an agent calls; the model call itself stays inside the agent CLI."
   summary: "Selects and ranks the executor, model, tier, and account assigned to each agent seat."
   hexagon: infra
   stack: T5-execution
@@ -764,7 +766,8 @@
     - giám sát dự án
     - project-supervision
     - plan-lane-pool
-  meaning: Coordinates the plans of a project with no person sitting by.
+    - agent orchestration layer
+  meaning: "Coordinates the plans of a project with no person sitting by. In agent-harness terms it is the top of the orchestration layer: it lets fgOS coordinate many agents, choose the next work and hand off between agents, with runner, work-state, workflow and the agent mailbox beneath it."
   summary: "Schedules project plans across lane pools, watches running heads, and handles supervision events without human attendance."
   hexagon: use-case
   stack: T8-delivery
@@ -845,9 +848,10 @@
     - đánh chỉ mục tài liệu người dùng cuối
     - chỉ mục tài liệu người dùng cuối
     - enduser-docs-tag-index
-    - "Knowledge, Learning, And Documentation Registry"
-    - "Learning, Knowledge, And Documentation Registry"
-  meaning: "Retrospective knowledge capture, doc registry, Diataxis index, and evolve signals."
+    - Knowledge, Learning, And Documentation Registry
+    - Learning, Knowledge, And Documentation Registry
+    - agent memory system
+  meaning: "Retrospective knowledge capture, doc registry, Diataxis index, and evolve signals. In agent-harness terms it is the memory system for learned knowledge: agents store it and recall it across sessions, while the event store keeps the log beneath it."
   summary: "Indexes end-user documentation, tracks retrospective knowledge captures, and generates decision and doc projections."
   hexagon: domain
   stack: T9-surface
@@ -951,7 +955,8 @@
     - unit-run-posture
     - fgos-run-door
     - Dispatch And Execution Engine
-  meaning: "Single authority for how a Unit runs (mechanism, posture, gates) through run door."
+    - agent execution engine
+  meaning: "Single authority for how a Unit runs (mechanism, posture, gates) through run door. In agent-harness terms it is the execution engine around the agent CLI: the one door to run an agent unit, drive its attempt and settle its result."
   summary: "Drives single-unit execution runs, seat rounds, admission settlement, and posture enforcement through the run door."
   hexagon: infra
   stack: T5-execution
@@ -1139,7 +1144,8 @@
     - confinement-authority
     - agent-isolation-sandboxing
     - bwrap-confinement-driver
-  meaning: "Single authority for agent isolation, container boundaries, and sandboxing."
+    - agent guardrails
+  meaning: "Single authority for agent isolation, container boundaries, and sandboxing. In agent-harness terms it is the safety and guardrails layer: the guardrails that confine agent processes in a sandbox and refuse unsafe writes outside their grant; the agent CLI's own permission prompts stay inside it."
   summary: "Compiles confinement policies and enforces OS sandbox boundaries before agent processes start."
   hexagon: infra
   stack: T5-execution
@@ -1191,7 +1197,8 @@
     - mô hình executor
     - executor-registry-model
     - executor-derived-facts
-  meaning: Authority for what an executor entry means and facts derived from it.
+    - agent tool registry
+  meaning: "Authority for what an executor entry means and facts derived from it. In agent-harness terms it holds the tool registry fgOS controls: the invocation arguments that set the catalog of tools an agent may call and which tools are allowed; the tool loop itself stays inside the agent CLI."
   summary: "Defines executor configuration entries, invocation capabilities, and derived doctor checks."
   hexagon: infra
   stack: T5-execution
@@ -1663,7 +1670,8 @@
   aliases:
     - Coding Domain Component
     - thành phần miền lập trình
-  meaning: "Coding Domain Core, policies, repo scope, footprint, worktree isolation, merge catchup, and code verification doctrine."
+    - agent planning module
+  meaning: "Coding Domain Core, policies, repo scope, footprint, worktree isolation, merge catchup, and code verification doctrine. Its planning skills and plan contract are the planning module of the agent harness: they break a goal into a plan with phases before execution."
   summary: "Defines coding-domain workflows, worktree isolation doctrine, merge catchup policies, and verification rules."
   hexagon: use-case
   stack: T7-domain
@@ -1750,7 +1758,8 @@
     - ngữ cảnh khởi động agent
     - start-context
     - start-text composer
-  meaning: "The one composer of the text every fgOS-started agent receives: it fills start facts from live data, selects the agent context engine's rules by when:, places payloads and contributor blocks, applies the delivery budget and writes one record per start."
+    - agent context manager
+  meaning: "The one composer of the text every fgOS-started agent receives: it fills start facts from live data, selects the agent context engine's rules by when:, places payloads and contributor blocks, applies the delivery budget and writes one record per start. In agent-harness terms it is the context manager at start: it decides what goes into the prompt context of an agent; the context window inside one session stays with the agent CLI."
   summary: "Composes bounded start-context text for launched agents from live facts, selected rules, and contributor blocks."
   hexagon: infra
   stack: T3-event
