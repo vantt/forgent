@@ -1,6 +1,9 @@
-# Gate Step 2: auto-approve mechanics — full bash
+# Gate Step 2: the door decides, asks and records — full bash
 
-The full detail behind SKILL.md's Gate Step 2.
+The full detail behind SKILL.md's Gate Step 2. The human gate door
+(`fgos gate`, `docs/platform/human-gate/spec.md`) decides, asks and
+records; the guarded verb (`fgos plan`) refuses to write the plan without
+its grant. This skill never records an approval itself.
 
 Run the `root=$(...)` line and the `gate check` call below as two
 SEPARATE tool calls, never pasted together as one script — a
@@ -11,74 +14,48 @@ its printed value, then substitute that literal path into the second,
 separate call.
 
 ```bash
-fgos gate check "<item-id>" --gate validateApprove --plan "docs/history/<feature>/plan.md" --children '<the child-spec JSON array from plan.md, or []>' --cost "<REVERSIBLE|EXPENSIVE>"
+fgos gate check "<item-id>" --gate validateApprove --plan "docs/history/<feature>/plan.md" --children '<the child-spec JSON array from plan.md, or []>' --cost "<REVERSIBLE|EXPENSIVE>" --json
 ```
 
-Four axes, and every one of them can only push toward **asking**, never
-toward silence. That monotone direction is what makes the self-reported
-cost verdict safe alongside the mechanical gate-bypass floor: this
-skill's own judgment can raise the bar, and can never talk the mechanical
-floor below it down.
+The door reads facts, never words, and every axis can only push toward
+**asking**, never toward silence. That monotone direction is what makes
+the self-reported cost verdict safe beside the mechanical floor: this
+skill's own judgment can raise the bar, never talk it down.
 
-- the hard-gate keyword floor, over the item's text **plus the plan's
-  structured fields** — footprint paths and child `title`/`verify`/
-  `action`. Narrative prose is deliberately excluded: it would trip on
-  the large majority of this repo's own real plan.md files, on words
-  like "audit"/"auth"/"security" that are everyday vocabulary here
-  rather than a danger signal.
-- the tier ceiling — which measures **how much the person has
-  delegated**, not how risky the work is. Size and reversibility are
-  different things; do not read a covered tier as "this is safe".
-- the mechanical open-items scan of plan.md.
-- the cost verdict from Gate Step 1.
-
-`gate check` is answered natively by the human gate door
-(`docs/platform/human-gate/spec.md`), so it resolves from any install
-shape and any cwd with zero special-casing; `data.reasons` names every
-axis that asked.
+- the risk class of every path the plan writes (the item's footprint and
+  each child's) under the project's `riskPaths` classes (`risk:<class>`,
+  `risk-path:<class>`).
+- the size ceiling of the gate-bypass level — which measures **how much
+  the person has delegated**, not how risky the work is
+  (`size-not-covered`).
+- the mechanical open-items scan of plan.md (`open-items`).
+- the cost verdict from Gate Step 1: anything but `REVERSIBLE` asks
+  (`cost-not-reversible`).
 
 The cost verdict is this skill's own, computed in Gate Step 1 and passed
-directly — never re-derived or re-read from a file. Read the verb's
-`data.canAutoApprove` field (`true`/`false`) from its JSON output; treat
-anything else — `false`, a non-zero exit, a malformed response — as
-`false`: fail closed, never skip the question on a check that couldn't
-run cleanly.
+directly — never re-derived or re-read from a file. Read `data.decision`
+(`auto`, `ask` or `deny`); `data.reasons` names every fact that asked. A
+non-zero exit or a malformed answer counts as `ask`: fail closed.
 
-Either branch below records a structured approve record — separate from,
-and in addition to, any `fgos decision` line this session already
-logged: `fgos gate-approve <item-id> --gate validateApprove --actor
-<human|bypass> --verify "<verify>"`. The gate keeps the record name
-`validateApprove` even though it now covers both retired predecessor
-gates, so items already carrying gate history need no migration.
-`verify` is the item's own current `verify` field (`fgos list --id
-<item-id> --json`'s `data.work[id].verify`, read fresh) — this skill
-proves the plan's existing verify still holds against reality, it does
-not design a new one.
+The plan keeps the item's own `verify`: this skill proves the plan's
+existing verify still holds against reality, it does not design a new
+one. `fgos-coding-planning` set it with `fgos edit <id> --verify` before
+handing over (`../../fgos-coding-planning/references/verify-sync-and-gap.md`).
 
-## `true` branch
+## `auto` branch
 
-Skip the question. Post the non-question line `auto-approved:
-validateApprove (gate-bypass level <level>)`, log it:
-
-```bash
-fgos decision --id "<item-id>" --text "auto-approved validateApprove gate for <item-id> at level <level>" --rationale "gate-bypass level <level> permits auto-approval per the gate-bypass feature's own locked decisions (see docs/history/gate-bypass/CONTEXT.md)" --relation "touches:<the gate-bypass feature's own decision item, from docs/history/gate-bypass/CONTEXT.md>" --kind engine
-```
-
-— the text only cites the gate-bypass feature's own decision rather than
-superseding it, so the relation flag says `touches`; every `fgos
-decision` write still declares its relation explicitly, no default. **`--kind
-engine` is required on this line, never omitted:** this is the machine
-recording its own auto-approve of its own gate, not a person's design
-decision, and an omitted `kind` defaults to `'design'` — which the
-retrospective/cleanup gate reads as a human reflecting on the work,
-satisfying that gate on an item where retrospective never ran. Omitting
-`--kind` here silently reopens that hole.
-
-Record the approve (`fgos gate-approve <item-id> --gate validateApprove
---actor bypass --verify "..."`, per above), then continue straight to the
+The door has already recorded the policy grant (`human-gate.auto`); no
+`fgos decision` line is needed. Post the non-question line
+`auto-approved: validateApprove (gate-bypass level <level>)` (`<level>` is
+what `fgos gate-bypass` prints), then continue straight to the
 `planning`→`executing` engine call below.
 
-## `false` branch
+## `deny` branch
+
+`work-facts-missing`: the item's facts cannot be read. Stop and report the
+reason; never ask around it.
+
+## `ask` branch
 
 Ask. **Ask to adjust the plan together, never for permission.** The
 shape of that question is the point of this whole gate, so it is
@@ -97,15 +74,42 @@ prescribed, not left to taste:
   the constraints plainly in the same message — they are context for the
   question, not a question of their own.
 
-Once the person answers, fold their answer into plan.md, record it
-(`fgos gate-approve <item-id> --gate validateApprove --actor human
---verify "..."`, per above), then continue to the `planning`→`executing`
-engine call below.
+Put that message to the door as the decision question of the
+communication standard (`../../_shared/owner-communication.md#decision-question`),
+first option approving:
+
+```bash
+fgos gate ask --subject - --input - --json <<'EOF'
+{"subject": {"kind": "plan", "ref": "work:<item-id>#validateApprove", "facts": {"writes": <the item's footprint, then each child's footprint, without repeats>}},
+ "input": {"stage": "planning", "ref": "work:<item-id>#validateApprove", "headline": "<the stuck point, as a question>", "blocks": "executing <item-id>", "parts": {...the five parts, first option approves...}}}
+EOF
+```
+
+The subject's `writes` must be exactly the paths the plan writes: that is
+the frame `fgos plan` requires. An `ask-pending` refusal names the
+question already waiting for this subject; use that `q-` id.
+
+Then hand the question to a person through a human channel, quoting what
+`gate ask` printed, never restating it:
+
+- **Claude Code** — `AskUserQuestion` with the question text and the
+  option labels exactly as `gate ask` printed them, the `[q-<id>]` marker
+  included. The hook turns the person's choice into the grant.
+- **Codex, agy, any other CLI** — tell the person where to answer: the
+  dashboard's questions screen, or `fgos gate grant --ask <q-id>` in a
+  terminal of their own. The `fgos plan` call below then parks the item
+  on that question (`need-human`, naming the `q-` id) until it is
+  answered.
+
+An answer typed into the chat is not a grant: re-ask through one of the
+channels above. When the person's answer changes the plan, fold it into
+plan.md and start again at the `gate check` call: a changed plan is a new
+frame.
 
 ## The `planning`→`executing` engine call
 
-Immediately after the gate-approve record, fire the `planning`→
-`executing` engine call itself, reading the split decision straight from
+Once the door has decided `auto` or the person has answered, fire the
+`planning`→`executing` engine call itself, reading the split decision straight from
 plan.md's own Step 4 (never re-derived here — `fgos-coding-planning`'s
 job, already done and already cited). **This is where split children
 first become real** — nothing created them earlier:
@@ -118,6 +122,12 @@ fgos plan "<item-id>" --verdict pass-through --reason "<why plan.md called this 
 # deps?}), never a re-derived or re-worded version of it:
 fgos plan "<item-id>" --verdict decompose --reason "<why plan.md called for a split>" --children '<the JSON array plan.md already carries>'
 ```
+
+With `decompose`, `fgos plan` asks the door (`fgos gate require`) before
+it writes any child: without a grant it writes nothing, asks once (or
+reuses the waiting question) and parks the item on that `q-` id. A
+`pass-through` writes no child, so it is not asked here; what it changes
+is judged on its real diff by merge consent (`fgos approve`).
 
 `--verdict decompose --children` is now the **only** way a split child
 is created, and it is the right one: the child normalizer re-validates

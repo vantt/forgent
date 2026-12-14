@@ -119,32 +119,29 @@ step is already obvious.
 
 ## Gate
 
-Before asking, check whether this gate can auto-approve instead of
-stopping to ask a person — never the `awaiting-human` park, only this
-skill-embedded question:
+The human gate door decides whether accepting CONTEXT.md needs a person;
+`fgos discover` refuses the advance without its grant, so there is no
+approval for this skill to record:
 
 ```bash
-fgos gate check "<item-id>" --gate contextApprove --artifact "docs/history/<feature>/CONTEXT.md"
+fgos gate check "<item-id>" --gate contextApprove --artifact "docs/history/<feature>/CONTEXT.md" --json
 ```
 
-Treat anything other than exactly `data.canAutoApprove === true` — `false`,
-a non-zero exit, a malformed response — as `false`: fail closed, never
-skip the question on a check that couldn't run cleanly.
+- **`auto`** — the door recorded a policy grant. Post the non-question
+  line `auto-approved: CONTEXT.md (gate-bypass level <level>)` and
+  advance.
+- **`ask`** (or a check that could not run) — surface the locked
+  decisions in plain language — what was decided, why it can be trusted,
+  what it costs if wrong — with CONTEXT.md linked, then ask "Decisions
+  locked. Approve CONTEXT.md before planning?" through `fgos gate ask`
+  and a human channel (Claude Code: `AskUserQuestion` with the text and
+  labels `gate ask` printed; elsewhere: the dashboard or the person's own
+  terminal). A chat answer is not a grant.
+- **`deny`** — stop and report the reason.
 
-- **`true`** — skip the question. Post the non-question line
-  `auto-approved: CONTEXT.md (gate-bypass level <level>)`, and continue
-  straight to `fgos-coding-planning`.
-- **`false`** — surface the locked decisions in plain language — what was
-  decided, why it can be trusted, what it costs if wrong — with
-  CONTEXT.md linked, then ask exactly: "Decisions locked. Approve
-  CONTEXT.md before planning?" Once approved, continue to
-  `fgos-coding-planning`.
-
-Either branch records a structured approve record and fires the
-`exploring`→`planning` engine transition itself in the same step (this
-session already did the real Socratic reasoning, so it passes that
-verdict directly rather than leaving the transition to a later blind
-call). Exact bash for both branches: `references/gate-mechanics.md`.
+The advance is `fgos discover <item-id>` with no verdict, from the
+committed CONTEXT.md; it answers `gate-refused` while no grant exists.
+Exact bash for every branch: `references/gate-mechanics.md`.
 
 ## Red flags
 

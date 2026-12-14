@@ -156,8 +156,9 @@ otherwise:
 None
 ```
 
-This is the section the gate-bypass check reads to decide whether this
-skill's own Gate can auto-approve instead of asking a person — a missing
+This is the section the open-items check of `fgos gate check` reads to
+decide whether this skill's own Gate can auto-approve instead of asking a
+person — a missing
 or misworded heading, or a body that doesn't start `None`, fails that
 check closed and forces the question every time, even when nothing is
 actually outstanding.

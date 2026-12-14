@@ -762,7 +762,6 @@ fn gate_check_answers_natively_with_no_node_child() {
         String::from_utf8_lossy(&context.stderr)
     );
     let parsed: serde_json::Value = serde_json::from_slice(&context.stdout).unwrap();
-    assert_eq!(parsed["data"]["canAutoApprove"], true);
     assert_eq!(parsed["data"]["decision"], "auto");
     assert_eq!(parsed["data"]["reasons"], serde_json::json!([]));
 
@@ -778,7 +777,6 @@ fn gate_check_answers_natively_with_no_node_child() {
     ]);
     assert_eq!(plan.status.code(), Some(0));
     let parsed: serde_json::Value = serde_json::from_slice(&plan.stdout).unwrap();
-    assert_eq!(parsed["data"]["canAutoApprove"], false);
     assert_eq!(parsed["data"]["decision"], "ask");
     assert_eq!(
         parsed["data"]["reasons"],

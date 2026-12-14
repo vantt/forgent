@@ -13,9 +13,10 @@ domain: coding | role: advisor | reason: advise | authority: product-decisions |
   decision when it locks something durable.
 
 ## Gates
-- None owned here — this task IS how several other tasks' own gates
-  (`contextApprove`, `validateApprove`) resolve to a real answer instead
-  of parking indefinitely.
+- None owned here. The skill gates (`contextApprove`,
+  `validateApprove`) are not answered through this task: their question
+  belongs to the human gate door (`fgos gate ask`) and only a human
+  channel answers it.
 
 ## Verify-template
 - N/A.

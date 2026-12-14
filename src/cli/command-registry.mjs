@@ -1192,29 +1192,6 @@ export const COMMAND_REGISTRY = [
     deprecated: null,
   },
   {
-    name: 'gate-approve',
-    invoke: 'fgos gate-approve',
-    description: 'Record a structured approve for one of the 2 live skill-embedded Gates (contextApprove/validateApprove, tsk-19j D1/D11, gate count reduced by coding-planning-validating-gate-redesign) — separate from the awaiting-human ask/answer mechanism. "planApprove" is still an accepted value for replaying pre-redesign historical records; no live skill writes a new one.',
-    parameters: {
-      type: 'object',
-      properties: {
-        id: { type: 'string', description: 'Work item id the Gate belongs to.' },
-        gate: { type: 'string', description: 'Which Gate was approved: "contextApprove" (fgos-coding-exploring) or "validateApprove" (fgos-coding-validating, the single merged plan/proof gate — fgos-coding-planning has no gate of its own). "planApprove" is accepted only for replaying pre-redesign historical records.' },
-        actor: { type: 'string', description: 'Who approved it: "human" (a person answered the Gate question) or "bypass" (gate-bypass level auto-approved it).' },
-        verify: { type: 'string', description: 'The real verify command this Gate\'s artifact carries (never a placeholder).' },
-      },
-      positional: ['id'],
-      required: ['id', 'gate', 'actor', 'verify'],
-    },
-    examples: ['fgos gate-approve tsk-19j --gate contextApprove --actor bypass --verify "node --test test/intake/discovery.test.mjs"'],
-    touchesState: true,
-    store: 'require',
-    mutatesStore: true,
-    externalEffect: false,
-    paginated: false,
-    deprecated: null,
-  },
-  {
     name: 'list',
     invoke: 'fgos list',
     description: 'List the work/decisions view. Defaults to open-only (status not "done"/"wontfix"); pass --all to include resolved items too. --cursor/--limit paginate the "work" map (opaque cursor, per D5/D35): omit both to get the flat id->item map unchanged; pass either to get {items, nextCursor} instead.',
@@ -1498,7 +1475,7 @@ export const COMMAND_REGISTRY = [
     description: 'The human gate door (docs/platform/human-gate/spec.md): the one authority that decides whether a guarded step needs a human, asks the owner through the owner-question store, turns a human answer into a grant and refuses a guarded step without one. Its events (human-gate.asked, human-gate.auto) ride the Event Store. Native Rust host command.',
     subcommands: {
       check: {
-        description: 'Whether one of the 2 skill-embedded Gates (contextApprove/validateApprove) may auto-approve at the project\'s gate-bypass level. Asks on a written path of a riskPaths class above low, a size the level does not cover, an open item in the gated artifact, and (validateApprove) any cost verdict but REVERSIBLE; denies when the item\'s facts cannot be read. Never reads the item\'s words. An auto answer is recorded as a policy grant (human-gate.auto). Answers {canAutoApprove, decision: auto|ask|deny, reasons}; an unknown item is refused work-item-unknown. With --subject instead of <id> --gate: the consent of a merge about to run, on the facts of its real diff and its digest (git patch-id --stable). It runs when the policy lets it (only high facts ask), when a grant for the same digest exists, or when the caller is the owner on a terminal (the call is the consent, recorded as a grant); otherwise the door asks once and refuses merge-consent-missing naming the q- id. Answers {consent: {by: policy|grant|caller, ...}}.',
+        description: 'Whether one of the 2 skill-embedded Gates (contextApprove/validateApprove) may auto-approve at the project\'s gate-bypass level. Asks on a written path of a riskPaths class above low, a size the level does not cover, an open item in the gated artifact, and (validateApprove) any cost verdict but REVERSIBLE; denies when the item\'s facts cannot be read. Never reads the item\'s words. An auto answer is recorded as a policy grant (human-gate.auto). Answers {decision: auto|ask|deny, reasons}; an unknown item is refused work-item-unknown. With --subject instead of <id> --gate: the consent of a merge about to run, on the facts of its real diff and its digest (git patch-id --stable). It runs when the policy lets it (only high facts ask), when a grant for the same digest exists, or when the caller is the owner on a terminal (the call is the consent, recorded as a grant); otherwise the door asks once and refuses merge-consent-missing naming the q- id. Answers {consent: {by: policy|grant|caller, ...}}.',
         parameters: {
           type: 'object',
           properties: {

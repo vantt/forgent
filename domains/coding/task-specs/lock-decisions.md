@@ -17,10 +17,13 @@ domain: coding | stage: exploring | role: implementer | requires-skill: fgos-cod
   the decision call only makes its existence visible to machine readers.
 
 ## Gates
-- `contextApprove` — auto-approves per `gate-bypass` level when the hard
-  keyword floor is clear, the item's tier is covered, and
-  `## Outstanding questions` reads `None`; otherwise asks the person once,
-  batched, showing the locked decisions and the specific open question.
+- `contextApprove` — decided by the human gate door (`fgos gate check`)
+  from facts: no written path in a `riskPaths` class above low, a size the
+  gate-bypass level covers, and `## Outstanding questions` reading `None`
+  record a policy grant; otherwise the door asks the person once
+  (`fgos gate ask`), batched, showing the locked decisions and the
+  specific open question. `fgos discover` refuses the advance without the
+  grant.
 
 ## Verify-template
 - N/A — this stage produces a decision doc, not a code artifact.

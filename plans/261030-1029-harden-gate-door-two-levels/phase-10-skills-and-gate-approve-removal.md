@@ -82,3 +82,45 @@ type entry and the observe reader (phase 11 removes the latter).
 ## Rollback
 
 `git revert` of the phase commit; the previous skills and verb return together.
+
+## Deviations (implementation, 2026-12-15)
+
+- **Skill flow reads `data.decision`, and `canAutoApprove` left `gate check`'s answer.** The field repeated
+  `decision == auto`, the skills were its only reader, and acceptance 1 and this phase's `rg` require it gone:
+  `apps/fgos/src/wiring/human_gate.rs` (`check`) drops it, `apps/fgos/tests/cli_tests.rs` loses its two asserts
+  (`decision` was already asserted beside them), the registry text and the adapter comment follow (both files outside
+  the listed footprint, inside the plan's). Skills handle three verdicts: `auto` (one visible line, no
+  `fgos decision`), `ask` (`fgos gate ask` + channel), `deny` (stop and report).
+- **The skill builds the ask's subject itself.** The door matches a grant by kind, exact ref and frame, so the skill's
+  `gate ask` subject is `{kind: context|plan, ref: work:<id>#<gate>, facts: {writes}}` with `writes` exactly what
+  `fgos discover` / `fgos plan` build (the item's footprint; at the plan gate plus each child's). The prose says so.
+- **Context advance is `fgos discover <id>` with no verdict.** Only the locked-context path asks the door's `require`
+  (phase 8), so the exploring skill sets a verify with `fgos edit --verify` when it has one and calls `discover`
+  without `--verdict`. Finding for the lead: `fgos discover <id> --verdict clear` from step `exploring` still advances
+  without asking the door (phase 8 gated only the locked-context path), so an agent ignoring the skill can skip the
+  context gate. Not changed here (engine behaviour, `src/intake/discovery.mjs` is phase 8's); phase 13 should decide.
+- **Pass-through plans are not asked by `fgos plan`** (phase 8: materialize only); the validating mechanics say so
+  and point at merge consent.
+- **`SIDE_LOG_ONLY_EVENT_TYPES` loses `work.gate-approve`** as the phase names; an old event of that type written by a
+  mixed install during a claim now counts as drift (fails closed). The type stays in
+  `packages/work-state/contracts/event-streams.v1.json`; `staging-returns.test.mjs` lists it beside `goal.focus` as
+  retired-but-readable.
+- **Outside the listed footprint, same sweep:** `domains/coding/compiled.json` (regenerated, `npm run build:domains`,
+  from the workflow milestone text), `test/rust-host/vectors/envelope/version.json` (regenerated,
+  `node test/rust-host/generate-vectors.mjs`, verb list), `test/state/show-list-move-consistency.test.mjs` (the
+  gate-approve step removed; the other read-path checks stay), `test/cli/knowledge-deprecation.test.mjs` (unused
+  import), `test/suite-baseline.json` (retired file's row), `plugins/fgOS/skills/deliver/SKILL.md` (a hand-kept
+  plugin skill that cited `canAutoApprove`).
+- **Drift table:** `test/cli/subcommand-flag-drift.test.mjs` gains the native `gate` entry (one shared parser,
+  `project_request` in `human_gate.rs`); both former red cases pass.
+- **Tests retired:** `test/cli/fgos-gate-approve.test.mjs` (owned by `packages/human-gate/rust/tests/require.rs` and
+  `apps/fgos/tests/human_gate_verb.rs`; its deletion landed inside phase 11's commit `7cdc914769`, a shared index);
+  `recordGateApprove` cases in `store.test.mjs` replaced by one case (an old event replays, changes nothing); the
+  gate-approve row of `runtime-coordination.test.mjs`'s side-log case removed (the decision row stays);
+  `fgos-decision-kind.test.mjs` keeps its cases with neutral engine texts.
+- Left for others: `packages/work-state/rust/src/work_source.rs`, `packages/observe/rust/src/scorecard.rs` (phase 11),
+  `apps/fgos-gateway/web/src/api/types.ts` `GateApproveRecord` (phase 11's dashboard), and the design export
+  `apps/fgos-gateway/web/stitch-exports/review.html` (a frozen mock, not code).
+- **One red seen, not this phase:** `test/setup/registrations.test.mjs` "the how-to lists every doctor row ..." says
+  the doctor how-to is stale (`node scripts/render-doctor-howto-tables.mjs`); phase 5 changed the doctor registry and
+  the how-to is under `docs/` (phase 12). This phase touches neither.

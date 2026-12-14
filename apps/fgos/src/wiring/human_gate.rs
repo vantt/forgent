@@ -547,7 +547,6 @@ fn check(request: &GateRequest, root: &Path, door: &Door<'_>) -> Result<Value, C
         }
     };
     let mut answer = json!({
-        "canAutoApprove": decision.decision == Verdict::Auto,
         "decision": decision.decision,
         "reasons": decision.reasons,
     });

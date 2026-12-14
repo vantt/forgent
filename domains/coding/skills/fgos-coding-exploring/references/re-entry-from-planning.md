@@ -21,7 +21,8 @@ When re-entering this way:
 - **Append, never rewrite.** Lock the answer as a new D-ID appended to
   CONTEXT.md's existing decisions table, and leave `## Outstanding
   questions` reading `None`.
-- **Do not run the Gate, and do not record a new `contextApprove`.** It
+- **Do not run the Gate, and do not ask the door about `contextApprove`
+  again.** It
   already ran once for this CONTEXT.md; the re-entry adds one decision,
   and asking "Approve CONTEXT.md before planning?" immediately after a
   person has just answered the Socratic question is the empty gate this

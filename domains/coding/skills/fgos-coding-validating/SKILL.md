@@ -27,7 +27,7 @@ fabricates a pass to keep the item moving.
   (`../_shared/owner-communication.md#decision-question`); the engine
   refuses an `ask` missing its parts.
 - When one of this skill's `fgos <verb>` calls (`plan`, `decision`,
-  `gate-approve`) fails with a known error category, relay that category
+  `gate`) fails with a known error category, relay that category
   verbatim in the hand-back — never fold it into a generic "blocked". The
   one category that qualifies today is `lock-timeout` (the shared event
   log's lock is stuck), reported as its own line:
@@ -87,7 +87,7 @@ fabricates a pass to keep the item moving.
   plan.md's own Step 4 already locked as an explicit `--verdict` — never
   leave the transition to a later blind call that would re-derive a
   split decision this session already made with real evidence. When running as a reviewer Assignment, do NOT call `fgos plan`; write the structured verdict (`result-1.json`/`report-1.md`) at the claim path the prompt names and let the driver invoke the engine verb.
-- **Multi-role team harness**: When running as the direct compatibility path, validating may run as a same-session `implementer` function. When running as `planning.validate-plan` Assignment, it runs as a `reviewer` role operation. When running as a reviewer Assignment, it writes structured verdict artifacts (`result-1.json`/`report-1.md`) only and must not call `fgos plan` directly; the lifecycle driver owns the engine verb. Tier A's `fgos-researching` dispatch (Gate Step 1 below) is a real `consult` interaction: log the handoff right after it, same as every other coding-domain skill. The Gate's own "ask a person" branch is **not** an `advise` handoff, even though `advise` is the only human-facing reason the role graph declares — this Gate has no `fgos ask`/`fgos answer` anywhere in it; every question it asks is live, in-session, resolved the same turn via `gate-approve --actor human`, never a real async park.
+- **Multi-role team harness**: When running as the direct compatibility path, validating may run as a same-session `implementer` function. When running as `planning.validate-plan` Assignment, it runs as a `reviewer` role operation. When running as a reviewer Assignment, it writes structured verdict artifacts (`result-1.json`/`report-1.md`) only and must not call `fgos plan` directly; the lifecycle driver owns the engine verb. Tier A's `fgos-researching` dispatch (Gate Step 1 below) is a real `consult` interaction: log the handoff right after it, same as every other coding-domain skill. The Gate's own "ask a person" branch is **not** an `advise` handoff, even though `advise` is the only human-facing reason the role graph declares — this Gate has no `fgos ask`/`fgos answer` anywhere in it; its question is the human gate door's (`fgos gate ask`), answered through a human channel, and the door, not this skill, records the grant.
 
 ## Flow
 
@@ -189,13 +189,18 @@ ever earn a real question. Full mechanics (the tier A/B reasoning, the
 reversible-preference exception, the three named triggers):
 `references/gate-tier-a-b-triggers.md`.
 
-### Gate Step 2: check whether the gate can auto-approve
-`fgos gate check` reads four axes — the hard-gate keyword floor, the tier
-ceiling, plan.md's own open-items scan, and Gate Step 1's cost verdict —
-each of which can only push toward asking, never toward silence. On
-`true`, skip the question and record a bypass approval; on `false`, ask
-with the stuck point and your own attempt shown first, never a
-restate-the-whole-plan closed question. Either way, in direct compatibility mode, immediately fire the `planning`→`executing` engine call — this is where split children first become real, via `--verdict decompose --children` with plan.md's own JSON block passed through verbatim, or `--verdict pass-through` when plan.md called for one honest piece. (When running as `planning.validate-plan` reviewer Assignment, do NOT fire `fgos plan`; record the verdict in `result-1.json` / `report-1.md` at the claim path the prompt names for the driver to consume). Full mechanics (exact bash for both branches and both plan verdicts): `references/gate-auto-approve-mechanics.md`.
+### Gate Step 2: the door decides, asks and records
+`fgos gate check` reads four axes from facts, never words — the risk class
+of the paths the plan writes, the size the gate-bypass level covers,
+plan.md's own open-items scan, and Gate Step 1's cost verdict — each of
+which can only push toward asking, never toward silence. On `auto` the
+door has recorded a policy grant: skip the question. On `ask`, ask
+through `fgos gate ask` and a human channel (Claude Code:
+`AskUserQuestion` with the text and labels `gate ask` printed; elsewhere:
+the dashboard or the person's own terminal), with the stuck point and
+your own attempt shown first, never a restate-the-whole-plan closed
+question; a chat answer is not a grant. `fgos plan` refuses to write
+children without the grant. Either way, in direct compatibility mode, immediately fire the `planning`→`executing` engine call — this is where split children first become real, via `--verdict decompose --children` with plan.md's own JSON block passed through verbatim, or `--verdict pass-through` when plan.md called for one honest piece. (When running as `planning.validate-plan` reviewer Assignment, do NOT fire `fgos plan`; record the verdict in `result-1.json` / `report-1.md` at the claim path the prompt names for the driver to consume). Full mechanics (exact bash for every branch and both plan verdicts): `references/gate-auto-approve-mechanics.md`.
 
 ## Handoff
 
@@ -233,9 +238,9 @@ holds a live `doing` claim so `fgos return` does not refuse later.
   evidence written through a fail-open door, never a gate
 - reopening a decision CONTEXT.md or plan.md already locked, instead of
   citing it
-- **logging the auto-approve `fgos decision` line without `--kind
-  engine`** — an omitted kind defaults to `'design'`, which the
-  retrospective/cleanup gate reads as a human reflecting on the work
+- **taking a chat answer as the gate's answer** — only a human channel
+  (the Claude `AskUserQuestion` hook, the dashboard, the person's own
+  terminal) grants; re-ask through one
 - **asking a person before exhausting tier A**
 - **weighing repair cost before tier A is exhausted**, which turns "I did
   not check" into "it is probably cheap"
@@ -255,10 +260,9 @@ holds a live `doing` claim so `fgos return` does not refuse later.
   decompose verdict through** — the rejection is the T3 trigger speaking
 - creating a split child anywhere other than this Gate's own
   `--verdict decompose --children` call
-- **firing an `advise` handoff on the Gate's live "ask a person"
-  branch** — that question is answered the same turn via `gate-approve
-  --actor human`, never a real async park; only a genuine `fgos ask`
-  would qualify, and this skill has none
+- **firing an `advise` handoff on the Gate's "ask a person" branch** —
+  that question is the human gate door's (`fgos gate ask`); only a
+  genuine `fgos ask` would qualify, and this skill has none
 - invoking `fgos-researching` in tier A without logging the `consult`
   handoff right after (when the domain has a role graph), or skipping
   the reclaim at Bootstrap when holder is not already `implementer`
@@ -276,8 +280,8 @@ Violating the letter of the rules is violating the spirit of the rules.
 - `references/gate-tier-a-b-triggers.md` — the Gate's tier A/B reasoning,
   the reversible-preference exception, and the three named ask triggers
 - `references/gate-auto-approve-mechanics.md` — the full `gate check`
-  bash, both auto-approve branches, and the `fgos plan` pass-through/
-  decompose calls
+  and `gate ask` bash, the `auto`/`ask`/`deny` branches, and the
+  `fgos plan` pass-through/decompose calls
 
 ## Workflow Position
 

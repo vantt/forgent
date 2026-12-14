@@ -359,7 +359,7 @@
         {
           "id": "plan-validated",
           "subject": "plan.md",
-          "evidence": "validate-plan verdict plus the validateApprove consent",
+          "evidence": "validate-plan verdict plus the human gate door's validateApprove grant",
           "acceptedBy": "reviewer and owner"
         },
         {
@@ -823,7 +823,7 @@
         {
           "id": "plan-validated",
           "subject": "plan.md",
-          "evidence": "validate-plan verdict plus the validateApprove consent",
+          "evidence": "validate-plan verdict plus the human gate door's validateApprove grant",
           "acceptedBy": "reviewer and owner"
         },
         {

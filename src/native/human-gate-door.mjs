@@ -31,7 +31,7 @@ function gate(sub, args, { input, dir } = {}) {
 
 const json = (value) => JSON.stringify(value);
 
-/** `gate check`: the skill gates' decision ({canAutoApprove, decision, reasons}). */
+/** `gate check`: the skill gates' decision ({decision, reasons}). */
 export const gateDecide = (id, gateName, flags = [], options) => gate('check', [id, '--gate', gateName, ...flags], options);
 /** `gate ask`: asks the owner about `subject` with the five-part question `question`; returns {askId}. */
 export const gateAsk = (subject, question, options) =>
