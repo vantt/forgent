@@ -9,7 +9,7 @@ Canonical: Yes
 Owner: Component authority
 Source: packages/component-authority/
 Contracts: packages/component-authority/contracts/
-Last reviewed: 2026-12-01
+Last reviewed: 2026-12-14
 Related:
 - docs/platform/component-boundary.md
 - docs/platform/architecture-map.md
@@ -164,6 +164,20 @@ Defined in `components.yaml`:
 
 A **component** is the unit of ownership; a **module** is the unit of packaging (a crate, a package, a directory). Every module belongs to exactly one component, checked through `paths`, so the model has no module row. Reopen this only for a question that `paths` cannot answer.
 
+**Agent-harness vocabulary.** The model has no harness tier, layering or field (HT-D1, section 7). fgOS is the outer harness around the agent CLIs (Claude Code, Codex, omp, pi, agy); each CLI is the inner harness of one agent and keeps the model call, the tool loop and the context window of one session. The nine harness components map onto existing rows below. The first row of each line carries the harness alias and a harness sentence in its `meaning`, so `fgos authority locate` answers a question asked in harness words; a phrase that points at several rows lives in that first row's `meaning`, never as a shared alias, because an alias is also a decision-scope name and belongs to one row (HT-D2). The layering values of each row are the model's, shown in the generated views, and are not repeated here.
+
+| Harness component | Inner part held by the agent CLI | Rows that hold the fgOS part (first row: alias) |
+| --- | --- | --- |
+| Model interface | the model call | `seat-binding` (`agent model interface`), `executor-model`, `agent-protocol` |
+| Tool registry | the tool loop and its catalog | `executor-model` (`agent tool registry`), door `agent-hook-table` of `packaging-distribution`, `fgos-gateway` (MCP) |
+| Context manager | the context window of one session | `agent-start-context` (`agent context manager`), `agent-context-engine`, `session-rotation` |
+| Planning module | the steps inside one turn | `coding-domain` (`agent planning module`), `workflow`, `supervision` (plan admission) |
+| Execution engine | the model-tool loop | `execution-core` (`agent execution engine`), `dispatch-transport`, `run-supervisor`, `launch-gate` |
+| Memory system | the CLI's file memory | `learning-docs-registry` (`agent memory system`), `event-store`, `document-identity`, `observe` (friction) |
+| Feedback and observation loop | none | `observe` (`agent feedback loop`), `run-result`, the watcher of `supervision` |
+| Safety and guardrails | the CLI's own permissions | `agent-confinement` (`agent guardrails`), `launch-gate`, `containment-port`, `write-scope`, `holder-lock`, `component-authority` (architecture gate) |
+| Orchestration | none | `supervision` (`agent orchestration layer`), `runner`, `work-item`, `workflow`, `session-host`, `agent-mailbox` |
+
 ### 2.3 Coverage
 
 The model declares `coverage.roots` and `coverage.ignore` next to `paths`: they are structural facts of the project, not runtime configuration. For fgOS the roots are `src/`, `bin/`, `packages/`, `apps/` and `domains/`. Every file under a root, minus the ignored ones, of any file type, belongs to exactly one component, resolved by longest `paths` prefix.
@@ -314,6 +328,12 @@ With the establishment of Component Authority, previous disparate ownership ledg
 15. The model is checked against the code, not trusted: status and contract consumers are problems of `fgos authority check` like a coverage gap. They were measured over the tree in report mode first and the wrong rows fixed (two `designed` crates that run were made `live`, 26 consumers with no edge were removed), then the problems were turned on. There is no exception field for a consumer reached another way.
 
 ## 7. Lịch sử quyết định
+
+### Agent harness không có tier riêng; từ vựng harness sống trong alias và meaning (HT-D1, HT-D2)
+
+- **Ngày**: 2026-12-09 (thực hiện 2026-12-14)
+- **Nguồn**: [discussion ds-wupmnvyeko](../../../plans/discussions/ds-wupmnvyeko-harness-tier-component-authority/DISCUSSION.md) §4, §6; backlog p-54zqhvv3rd; chủ dự án trả lời q-ooquuufdzj (A)
+- **Nội dung**: Không thêm tier, layering hay field "harness". Chín thành phần harness trải từ T0 tới T9 nên không là một bậc của `stack`; một layering "vai harness" không có luật nào (order-downward, isolation, port-wiring) dùng được, và vai orchestration đã có `orchestration-ring`. Vai harness là từ vựng để tìm chủ: mỗi thành phần có một alias là cụm có nghĩa trên đúng một row chủ (không dùng từ trơn như "memory" hay "planning", vì alias còn là tên decision scope), cùng một câu harness trong `meaning` của row đó; bảng ánh xạ nằm một chỗ ở mục 2.2. Không đổi tier của `session-rotation` dù nghĩa của nó gần T3/T4 hơn (chỉ ghi nhận).
 
 ### Cổng kiến trúc chủ động: `authority check` chặn cạnh mới ở land, bỏ baseline
 

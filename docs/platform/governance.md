@@ -549,13 +549,13 @@ strings do not get renamed in historical decisions. The generated
 
 | Scope (id and ASCII aliases) | Read first | Narrative home |
 | --- | --- | --- |
-| agent-confinement<br>decision-kind:agent-confinement<br>confinement-authority<br>agent-isolation-sandboxing<br>bwrap-confinement-driver | `docs/platform/agent-confinement/spec.md` | `docs/platform/agent-confinement/decisions/` |
+| agent-confinement<br>decision-kind:agent-confinement<br>confinement-authority<br>agent-isolation-sandboxing<br>bwrap-confinement-driver<br>agent guardrails | `docs/platform/agent-confinement/spec.md` | `docs/platform/agent-confinement/decisions/` |
 | agent-context-engine<br>agent-rule-store<br>rule-store | `docs/platform/agent-context-engine/spec.md` | `docs/platform/agent-context-engine/spec.md` |
 | agent-mailbox<br>peer-agent-mailbox<br>inter-agent-messaging | `docs/platform/agent-mailbox/spec.md` | `docs/platform/agent-mailbox/spec.md` |
 | agent-protocol<br>per-cli-protocol-adapter<br>agent-cli-protocol | `docs/platform/agent-protocol/spec.md` | `docs/platform/agent-protocol/spec.md` |
-| agent-start-context<br>start-context<br>start-text composer | `docs/platform/agent-start-context/spec.md` | `docs/platform/agent-start-context/spec.md` |
+| agent-start-context<br>start-context<br>start-text composer<br>agent context manager | `docs/platform/agent-start-context/spec.md` | `docs/platform/agent-start-context/spec.md` |
 | canonical-json<br>rfc-8785-bytes<br>canonical-json-encoding | `docs/platform/component-boundary.md` | `docs/platform/component-boundary.md` |
-| coding-domain<br>Coding Domain Component | `docs/platform/component-boundary.md` | `docs/platform/component-boundary.md` |
+| coding-domain<br>Coding Domain Component<br>agent planning module | `docs/platform/component-boundary.md` | `docs/platform/component-boundary.md` |
 | component-authority<br>ownership-registry<br>authority-ledger<br>decision-kind:component-authority<br>architecture-map<br>architecture gate<br>layering check | `docs/platform/component-authority/spec.md` | `docs/platform/component-authority/spec.md` |
 | config<br>configuration-system<br>effective-config | `docs/platform/config/spec.md` | `docs/platform/config/spec.md` |
 | containment-port<br>process-domain-port<br>attempt-containment-port | `docs/platform/process/spec.md` | `docs/platform/process/spec.md` |
@@ -567,8 +567,8 @@ strings do not get renamed in historical decisions. The generated
 | domain-registry-loader<br>Domain Registry And Definition Loader | `docs/platform/component-boundary.md` | `docs/platform/component-boundary.md` |
 | durable-file<br>atomic file write<br>durable-atomic-file<br>atomic-write-door | `docs/platform/component-boundary.md` | `docs/platform/component-boundary.md` |
 | event-store<br>event-store-core<br>git-event-streams | `docs/platform/event-store/spec.md` | `docs/platform/event-store/spec.md` |
-| execution-core<br>execution-engine-unit<br>unit-run-posture<br>fgos-run-door<br>Dispatch And Execution Engine | `docs/platform/runner/spec.md` | `docs/platform/runner/spec.md` |
-| executor-model<br>executor-registry-model<br>executor-derived-facts | `docs/platform/runner/contracts/executor-model.md` | `docs/platform/runner/contracts/executor-model.md` |
+| execution-core<br>execution-engine-unit<br>unit-run-posture<br>fgos-run-door<br>Dispatch And Execution Engine<br>agent execution engine | `docs/platform/runner/spec.md` | `docs/platform/runner/spec.md` |
+| executor-model<br>executor-registry-model<br>executor-derived-facts<br>agent tool registry | `docs/platform/runner/contracts/executor-model.md` | `docs/platform/runner/contracts/executor-model.md` |
 | fgos-gateway<br>fgos Gateway<br>herdr-web-dashboard<br>ui-spec | `docs/platform/herdr-web-dashboard/spec.md` | `docs/platform/herdr-web-dashboard/spec.md` |
 | git<br>git-foundation<br>typed-git-operations | `docs/platform/git/spec.md` | `docs/platform/git/spec.md` |
 | graph<br>directed-graph-facts<br>dependency-graph-cycles | `docs/platform/graph/spec.md` | `docs/platform/graph/spec.md` |
@@ -579,8 +579,8 @@ strings do not get renamed in historical decisions. The generated
 | host-surface<br>Host And Surface Layer | `docs/platform/README.md` | `docs/platform/README.md` |
 | identity<br>writer-identity<br>machine-identity-mint | `docs/platform/identity/spec.md` | `docs/platform/identity/spec.md` |
 | launch-gate<br>agent-launch-gate<br>gate-process-root | `docs/platform/run-supervisor/spec.md` | `docs/platform/run-supervisor/spec.md` |
-| learning-docs-registry<br>enduser-docs-authoring<br>decision-kind:enduser-docs-authoring<br>enduser-docs-author<br>enduser-docs-index<br>decision-kind:enduser-docs-index<br>enduser-docs-tag-index<br>Knowledge, Learning, And Documentation Registry<br>Learning, Knowledge, And Documentation Registry | `docs/platform/work-state/contracts/knowledge-registry.md` | `docs/platform/work-state/contracts/knowledge-registry.md` |
-| observe<br>decision-kind:observe<br>observability-telemetry<br>friction-repository<br>scorecard-metrics | `docs/platform/observe/spec.md` | `docs/platform/observe/decisions/` |
+| learning-docs-registry<br>enduser-docs-authoring<br>decision-kind:enduser-docs-authoring<br>enduser-docs-author<br>enduser-docs-index<br>decision-kind:enduser-docs-index<br>enduser-docs-tag-index<br>Knowledge, Learning, And Documentation Registry<br>Learning, Knowledge, And Documentation Registry<br>agent memory system | `docs/platform/work-state/contracts/knowledge-registry.md` | `docs/platform/work-state/contracts/knowledge-registry.md` |
+| observe<br>decision-kind:observe<br>observability-telemetry<br>friction-repository<br>scorecard-metrics<br>agent feedback loop | `docs/platform/observe/spec.md` | `docs/platform/observe/decisions/` |
 | packaging-distribution<br>decision-kind:packaging-distribution<br>distribution<br>setup-doctor-distribution<br>release-distribution<br>Setup, Doctor, And Distribution Health | `docs/platform/packaging-distribution/spec.md` | `docs/platform/packaging-distribution/decisions/` |
 | platform-foundations<br>platform-foundations-laws<br>core-platform-laws | `docs/platform/platform-foundations.md` | `docs/platform/platform-foundations.md` |
 | process<br>Process Facts & Control | `docs/platform/process/spec.md` | `docs/platform/process/spec.md` |
@@ -589,11 +589,11 @@ strings do not get renamed in historical decisions. The generated
 | run-result<br>Run Result Evaluator | `docs/platform/runner/spec.md` | `docs/platform/runner/spec.md` |
 | run-supervisor<br>attempt-supervisor<br>supervisor-process | `docs/platform/run-supervisor/spec.md` | `docs/platform/run-supervisor/spec.md` |
 | runner<br>decision-kind:runner<br>runner-orchestration-paths<br>execution-runner-top<br>work-driver | `docs/platform/runner/spec.md` | `docs/platform/runner/decisions/` |
-| seat-binding<br>agent-seat-ranking<br>seat-tier-ladder | `docs/platform/seat-binding/spec.md` | `docs/platform/seat-binding/spec.md` |
+| seat-binding<br>agent-seat-ranking<br>seat-tier-ladder<br>agent model interface | `docs/platform/seat-binding/spec.md` | `docs/platform/seat-binding/spec.md` |
 | secrets<br>credentials-secrets-vault<br>secret-token-store | `docs/platform/secrets/spec.md` | `docs/platform/secrets/spec.md` |
 | session-host<br>session-placement-host<br>session-front-start | `docs/platform/session-host/spec.md` | `docs/platform/session-host/spec.md` |
 | session-rotation<br>session-rotation-mechanics<br>session-rotate-handoff | `docs/platform/session-host/spec.md` | `docs/platform/session-host/spec.md` |
-| supervision<br>project-supervision<br>plan-lane-pool | `docs/platform/supervision/spec.md` | `docs/platform/supervision/spec.md` |
+| supervision<br>project-supervision<br>plan-lane-pool<br>agent orchestration layer | `docs/platform/supervision/spec.md` | `docs/platform/supervision/spec.md` |
 | terminal-control<br>pane-allocation-control<br>multiplexer-driver | `docs/platform/terminal-control/spec.md` | `docs/platform/terminal-control/spec.md` |
 | work-item<br>work-state<br>work item record<br>decision-kind:work-state | `docs/platform/work-state/spec.md` | `docs/platform/work-state/decisions/` |
 | workflow<br>workflow-guide-ledger<br>admission-ledger-case<br>agent-coordination | `docs/platform/workflow/spec.md` | `docs/platform/workflow/spec.md` |
