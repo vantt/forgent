@@ -4479,12 +4479,14 @@ fn run_land(
     outside: &mut Vec<TailStep>,
 ) -> Result<Value, CategorisedRefusal> {
     // A land builds a candidate checkout and runs its gates: below the machine's free-disk floor it is refused
-    // before anything is made.
-    if let Some(hold) = fgos_run_supervisor::controller::launch::worker_start_hold(root) {
-        return Err(refused(
-            "capacity-held",
-            format!("{hold}; a watcher tick frees disk, `fgos git recover` frees candidates now"),
-        ));
+    // before anything is made, and the land asks the same again before each attempt's candidate.
+    let capacity = || {
+        fgos_run_supervisor::controller::launch::worker_start_hold(root).map(|hold| {
+            format!("{hold}; a watcher tick frees disk, `fgos git recover` frees candidates now")
+        })
+    };
+    if let Some(hold) = capacity() {
+        return Err(refused("capacity-held", hold));
     }
     let main = fgos_git::main_checkout_root(root)
         .map_err(|e| refused("land-root-unreadable", e.cause))?
@@ -4552,6 +4554,7 @@ fn run_land(
             backlog_index: Some(port),
             worktree_removal: Some(&remove_worktree),
             load_1m: Some(&fgos_process::facts::load_average_1m),
+            capacity: Some(&capacity),
         };
         let run = land_with(
             &command,
