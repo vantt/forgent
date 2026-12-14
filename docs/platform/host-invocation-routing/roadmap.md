@@ -186,7 +186,7 @@ full Work/State migration.
 
 Ownership result:
 
-- [src/state/gate-bypass.mjs](../../../src/state/gate-bypass.mjs) owns the pure read computation: `readGateBypassLevel`, tier coverage, open-item checks, and gate auto-approval decisions.
+- src/state/gate-bypass.mjs owned the pure read computation (`readGateBypassLevel`, tier coverage, open-item checks, gate auto-approval decisions) until 2026-12-15; the file is deleted and the `human-gate` component owns all of it (`docs/platform/human-gate/spec.md`).
 - [src/setup/registrations.mjs](../../../src/setup/registrations.mjs) owns config default, doctor check, and doctor fix readiness for `gateBypass.level`; this remains Packaging-Distribution support work, not the native route owner.
 - [src/cli/command-registry.mjs](../../../src/cli/command-registry.mjs) owns CLI grammar/help only.
 - No component-boundary change. The native operation should be treated as a work/state read proof, not as a new `gate-policy` component.

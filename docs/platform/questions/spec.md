@@ -14,8 +14,8 @@ Provenance: plans/discussions/ds-hme6khnird-owner-questions/DISCUSSION.md and pl
 Writer type: Agent draft writer
 Canonical for: The question entity, its states, its Event Store consumer, its verbs, who may answer, ack and cancel, its refusals, its events and its receipt hook
 Use this when: Asking, answering or listing owner questions, or changing how a session learns an answer
-Do not use this for: Workflow gates or `fgos ask` items (Work layer), waking an idle asker (supervisor plan), measuring owner wait (Observe)
-Last reviewed: 2026-11-27
+Do not use this for: deciding or enforcing a gate (human gate door, docs/platform/human-gate/spec.md), `fgos ask` items (Work layer), waking an idle asker (supervisor plan), measuring owner wait (Observe)
+Last reviewed: 2026-12-15
 Related:
 - plans/discussions/ds-hme6khnird-owner-questions/DISCUSSION.md
 - plans/261118-1159-owner-question-store/plan.md
@@ -44,8 +44,10 @@ This component owns:
 | The receipt of an answer by the asker | the hook (section 8) |
 
 It does not own: the origin text (a discussion's `QUESTIONS.md`, a plan's question section, a gate keep the lasting
-copy and receive the answer back); the wake-up of an idle or gone asker (supervisor plan); Workflow gates and
-`fgos ask` (Work layer; read beside the list, not folded); measurement (Observe); session identity or roles (Identity).
+copy and receive the answer back); the wake-up of an idle or gone asker (supervisor plan); whether a gate needs a human,
+what counts as a grant and enforcing it (the human gate door, which asks its gate questions through this door and reads
+their answers, `docs/platform/human-gate/spec.md`); `fgos ask` (Work layer; read beside the list, not folded);
+measurement (Observe); session identity or roles (Identity).
 
 ## 2. Shared entities
 
@@ -71,7 +73,9 @@ copy and receive the answer back); the wake-up of an idle or gone asker (supervi
   exception (`question-unclear` naming the field). A question with `boundary` never defaults at its deadline.
 - Discovery exception: options and the recommendation may be empty when `stage` is `discovery` or `exploring`, when the
   ref is a `discussion:` ref and `stage` is `shaping`, or when the question is `--migrated`. Never on a caller flag.
-- `--ref` is one of `discussion:<topic>#Q<n>`, `plan:<dir>[#phase-<nn>]`, `case:<runId>[#<gate>]`. It is checked in the
+- `--ref` is one of `discussion:<topic>#Q<n>`, `plan:<dir>[#phase-<nn>]`, `case:<runId>[#<gate>]`, `work:<id>[#<gate>]`.
+  A `work:` ref is checked on form only here; the human gate door, which asks with it, checks the item in the Work view
+  first (`work-item-unknown`). It is checked in the
   caller's own checkout (the cwd worktree, or a head's worktree from its envelope) and recorded with its branch and commit.
 - The asker's `machine` is recorded so a watcher on machine A acts only on its own machine's askers.
 - A question has two homes: the origin keeps the lasting text and receives the answer back; the store is the one source
@@ -110,7 +114,7 @@ copy and receive the answer back); the wake-up of an idle or gone asker (supervi
 | `fgos questions [list] [--all] [--answered] [--json]` | One line per question: headline, recommended option, `blocks`, age, answer command (or for `defaulted` in `--all`: the default taken and `answer still accepted`, including after an ack with the ack shown beside it); a "needs you" count first (`open` owner questions only). Open gates and `fgos ask` items appear beside the store's questions through the doctor bridge request `work-questions`, fail-open (`work-sources: unavailable <reason>`). `--open` is not accepted. |
 | `show <id>` | The five parts, each option's cost, the asker's handle and role, any conflict. Options are shown recommended first, each prefixed `A.` to `D.`; the `Recommendation:` line names the recommended option by the letter of its place and its own words, and a line `Default if no answer: <default>` follows it. A `defaulted` question shows state `defaulted`, the default taken, its deadline, and `answer still accepted` until an answer arrives (including after an ack, with the ack shown as a separate field). |
 | `ask --ref <ref> --input <file\|-> [--migrated] [--supersedes <id>]` | Checks shape (including optional `deadline` and `boundary`) and ref, fills the asker, mints the id, appends `questions.asked`, returns the id. A decision question states `parts.default` (section 2), refused `question-unclear` naming the field when absent. `--supersedes` cancels the old question with reason `superseded:<new id>`. |
-| `answer <id> [--option <label\|letter>] [--text <t>] [--source <s>]` | Appends `questions.answered` once (from `open`, `defaulted`, or `acked` after a default). `--source` is the caller's route (`secretary`, `gateway:<caller>`) and is kept as `via`. |
+| `answer <id> [--option <label\|letter>] [--text <t>] [--source <s>]` | Appends `questions.answered` once (from `open`, `defaulted`, or `acked` after a default). `--source` is the caller's route (`secretary`, `gateway:<caller>`) and is kept as `via`. The Claude hook's tool-result route records `via` `hook:claude` (section 8). Which `via` values count as a gate grant is the human gate door's rule (its spec, section 7). |
 | `ack <id>` | Appends `questions.acked` (from `answered` or `defaulted`). |
 | `cancel <id> --reason <t>` | Appends `questions.cancelled` (from `open`, `defaulted`, or `answered`). |
 
@@ -148,6 +152,13 @@ either case) names the place on screen. A letter past the last option names no o
 never carries a place it no longer holds. The record keeps the option's own label, not the letter.
 
 **A shaper's answer is the owner's word written down.** The `shaper` row of `head-permissions.v1.json` holds `questions answer` (`node`), so the socket carries it, and `via` on the record reads `shaper`. The skill tells the shaper to record only what the owner actually said; no code can check that, which is why the rule is bound to the shaper's own discussion and to nothing else.
+
+**The tool-result answer route.** The Claude Code hook (`post-tool-use`, section 8) records the owner's pick in a real
+`AskUserQuestion` prompt as the answer of the asking session's own question, `via` `hook:claude`; it is not a caller of
+`answer` and the ancestry check does not run, because the asking session runs inside the agent CLI. It answers only the
+asker's own open question and only with one of its options. The human gate door treats `hook:claude`, `gateway:` routes
+and an answer with no route as human channels, and `secretary`, `shaper` and attested answers as not
+(`docs/platform/human-gate/spec.md` section 7).
 
 **The owner rule guards against mistakes, not attack.** It stops an agent answering in the owner's place by accident. It
 is not a security boundary: a determined local process can still reach the store.
@@ -187,7 +198,8 @@ Each refusal is a stable code with an exit category from `packages/host-runtime/
 
 ## 8. Hook
 
-`fgos hook questions` writes no project state (it may initialize machine Git state) and exits 0 always. In a
+`fgos hook questions` exits 0 always. On its receipt events (`user-prompt-submit`, `stop`) it writes no project state
+(it may initialize machine Git state); the one event that writes is `post-tool-use` (below). In a
 repository it folds the questions stream through the Event Store's checkpointed reader, not a write door or the
 potentially stale per-machine view. Its rebuildable history checkpoint lives in machine state, keyed by the clone's
 common Git directory; unchanged sealed history is reused across hook processes. This includes answers received from
@@ -198,6 +210,14 @@ bounded per-machine view reader. That fallback may deliver a stale notice; an un
 - `UserPromptSubmit`: one context line for each answered or defaulted question of this session that has no ack.
 - `Stop`: only when `stop_hook_active` is false, it blocks once, listing only answered or defaulted questions whose notice is not
   yet in the session's transcript; after one notice later stops pass.
+- `PostToolUse` (Claude Code, matcher `AskUserQuestion`; event `post-tool-use`): **the tool-result answer route.** Each
+  answer in the real tool result (`toolUseResult.answers`, question text to the selected label) whose question text
+  carries a `[q-<id>]` marker becomes the answer of that question through the use case `answer_from_tool_result`, with
+  `via` `hook:claude`. It takes only an open question the payload's own session asked (`not-asker` otherwise) and only
+  one of its options (`question-unclear` otherwise); the payload's `session_id` must equal the hook process's writer id.
+  A subagent's event, another session's payload, another tool, free text or an unknown shape write nothing. A head
+  confined from the stream gets a quiet no-op; the owner answers on the dashboard or a terminal. One context line per
+  recorded answer. `fgos gate ask` prints the marker and the labels to copy.
 - "This session" means the session id or the same `head:` role. The session writes the answer (or applied default) back to the origin, then
   runs `ack`. Doctor rows `*-hook-wired` judge the wiring.
 
@@ -210,12 +230,13 @@ bounded per-machine view reader. That fallback may deliver a stale notice; an un
 | Event Store | Event Store owns durability, seal, sync, locks and the platform limit. Questions registers one consumer and imports nothing from other consumers |
 | Session Host | Session Host owns placement; the pane is read when available and shown only, never used to wake. The head request socket carries the head-verbs |
 | Supervision | The supervisor plan owns the watcher, the action table and the successor session; it acts on `question-answered` minus `acked`, own machine only. Its keeper reads the store through the question door as the `questions` scheduling source: an unseen open owner question makes the secretary's record actionable, so a new question wakes her with no event |
-| Workflow | Gates and `fgos ask` stay as they are, listed beside the store through the bridge. Folding them waits for the Work layer |
+| Human gate | Gate questions are store questions: the door asks them (ref `work:<id>#<gate>` or `case:<run>#<step>`) and reads their answers to decide grants; this door records the answer and its `via`, writer and machine, and still decides no gate. The `fgos.question.answered` record carries `fgos.question.human_channel`, judged by the door's channel rule, for the scorecard |
+| Workflow and Work | `fgos ask` items stay as they are, listed beside the store through the bridge. Folding them waits for the Work layer |
 
 ## 10. Non-goals
 
-Folding `fgos ask`, gates, `src/state/decision-question.mjs` and the `AskUserQuestion` hook into this door; answering
-gates from the dashboard; the watcher and supervisor; mailbox, nudge and pane typing; owner-wait measures; instant
+Folding `fgos ask` and `src/state/decision-question.mjs` into this door; deciding whether a gate needs a human or
+what counts as a grant (the human gate door); the watcher and supervisor; mailbox, nudge and pane typing; owner-wait measures; instant
 sync between machines.
 
 ## 11. Lịch sử quyết định
@@ -285,3 +306,4 @@ Settled facts recorded while writing the contracts:
   `question-not-open` are `conflict`, input faults are `validation`, identity and ownership faults are `precondition`.
 - Orchestration skeleton plan (`261122-0056-orchestration-skeleton`, integrated 2026-11-27), one door for asking any person (the owner confirmed one scheduling record per open step and handoff closing one record and opening the next, on `q-e2bpqz65c2`): questions gain the optional recipient `to`, the notifier port and verified external answers (section 5.1). Questions were not a scheduling-record source then; since 2026-11-30 the `questions` source exists only to wake the secretary on an unseen open owner question (below). A step that waits on a person answers `waitingOn: person` with the question id, and the keeper reads that question's state from this crate; answered means actionable. A new event type under `schemaVersion` 1 means an older release skips events carrying the new fields (section 5.1).
 - Stop and wake of heads (discussion `ds-aozqmqwk5h-stop-wake-never-fire`, plan `261129-0719-stop-wake-never-fire`, 2026-11-30): a new open owner question wakes the secretary through the keeper's `questions` scheduling source, with no event. The source counts open owner questions only, not unread mail, because `fgos mailbox send --wake` already wakes her. The other decisions of that discussion are in [supervision/spec.md](../supervision/spec.md) section 8; the urgent yield is not delivered.
+- Human gate door (plan `261030-1029-harden-gate-door-two-levels`, owner decision 55, 2026-12-15): gates now ask through this door instead of beside it; the questions component changed in two places only: the `work:<id>[#<gate>]` ref form (checked on form here, the item by the gate door) and the `AskUserQuestion` tool-result route of the receipt hook (`via` `hook:claude`). The door, not this component, decides which answers grant (`docs/platform/human-gate/spec.md`).

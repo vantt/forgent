@@ -7,6 +7,8 @@ mode: explanation
 
 # Why gate-bypass is shaped the way it is
 
+> **Current state (2026-12-15).** Two parts of this design still hold: the skip criterion is mechanical (an open-items check on the gated artifact) and the level only lowers how often a human is asked, never raises authority. The rest moved: the decision and the record of an approval are the human gate door's (`docs/platform/human-gate/spec.md`); the keyword floor is retired (D-ADR0091 (keywords leave every gate; risk from facts)): risk comes from written paths against `riskPaths`, deletions and reach outside the worktree; an approval counts only through a human channel (Claude `AskUserQuestion` hook, dashboard, a terminal with no agent ancestor), and the guarded verb refuses without a grant.
+
 `docs/reference/gate-bypass-config.md` covers the mechanism's exact
 shape. This is the discussion of why it landed on that shape instead of
 several other plausible ones — grounded in the locked decisions in
@@ -347,3 +349,7 @@ genuine code marker actually reads (`TODO:`, `FIXME(name):`) — instead of
 matching the bare word anywhere in ordinary prose. A plan that merely
 *discusses* the `todo` status by name, with no real open-item marker,
 now reads correctly.
+
+## Evidence
+
+- 2026-12-15 plan:261030-1029-harden-gate-door-two-levels: owner decision 55 moved the gate decision and grant to the human gate door and retired the keyword floor.

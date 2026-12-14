@@ -116,7 +116,7 @@ Releasing a claim is not a status change: the item stays `todo` and stops showin
 - `fgos move` → chuyển trạng thái một item, kèm `--expect` (kỳ vọng, chống ghi đè mù); cạnh từ-chối-đề-xuất bắt buộc `--reason`
 - `fgos decision --text "..."` → ghi một quyết định vào nhật ký
 - `fgos ask <id> --text "..."` → đưa một item vào chờ người (`awaiting-human`), kèm **câu hỏi** người phải quyết; item rời tập việc-sẵn-sàng cho tới khi được trả lời; nếu item có `parent`, `ask` còn chụp thêm một ảnh `{id, title, status}` của gốc lúc này làm mốc so sánh sau (per str61-chat-context-continuity — xem RUL45 (awaitingContext — neo gốc cho cổng chờ-người, dẫn xuất đọc-thời-điểm))
-- `fgos answer <id> --text "..."` → **trả lời** câu hỏi của một item đang chờ; ghi câu trả lời vào nhật ký rồi đưa item rời `awaiting-human` về `todo`, thành việc actionable trở lại
+- `fgos answer <id> --text "..." [--approve]` → **trả lời** câu hỏi của một item đang chờ; ghi câu trả lời vào nhật ký rồi đưa item rời `awaiting-human` về `todo`, thành việc actionable trở lại. `--approve` không còn ghi cờ `approved` nào: nó grant từng câu hỏi gate đang chờ của item qua human gate door (`docs/platform/human-gate/spec.md`), nên chỉ owner trên kênh người làm được (agent bị từ chối `answer-not-owner`)
 - `fgos list` → đọc danh sách item từ bản chiếu hiện hành; item đang `awaiting-human` hiện kèm câu hỏi của nó (không cần lệnh đọc riêng); item `awaiting-human` có `parent` còn kèm thêm `awaitingContext` — gốc hiện tại để neo ngữ cảnh, cộng phần đổi-từ-lúc-hỏi nếu có (per str61-chat-context-continuity — xem RUL45 (awaitingContext — neo gốc cho cổng chờ-người, dẫn xuất đọc-thời-điểm)), khóa này vắng mặt hoàn toàn khi không có item nào thuộc diện đó
 - `fgos ready` → đọc frontier: mọi item `todo` có toàn bộ deps đã ngã-ngũ, đang ở stage `executing`, VÀ không còn hậu duệ nào (qua `parent`) dang dở, thứ tự đúng thứ tự khai — thao tác ĐỌC thuần; item `awaiting-human`, còn ở stage `discovery`/`exploring`/`planning`, hoặc còn con dang dở KHÔNG BAO GIỜ xuất hiện trong tập này. "Ngã-ngũ" ở đây tính từ `delivered` trở đi (`delivered`/`retrospective`/`cleanup`/`done`), cộng item bị hủy — nghĩa là code đã vào cây chính là đủ mở dep, không phải chờ hết cả phần đuôi tổng-hợp/thu-hồi (xem RUL12 (frontier dẫn xuất))
 - `fgos discover <id> [--verdict clear|unclear]` → chạy context-discovery cho một item đang ở stage `discovery` hoặc `exploring`, mang theo verdict của chính người gọi — đọc gì trước "Giai đoạn Soi-rõ (stage discovery) và Đào-sâu (stage exploring)" dưới; item ở stage lập-kế-hoạch dùng `plan`, không dùng verb này
@@ -300,6 +300,15 @@ byte-for-byte với hành vi trước §5.1). Một lần `ask` mới trên item
 lại G3/G4 mới, GHI ĐÈ ảnh cũ (không gộp hai ảnh). Nhật ký không có sự kiện cổng nào replay lại
 không sinh bản ghi cổng nào (tương thích ngược, cùng khuôn RUL11 (tiến hóa schema)/RUL13 (bản ghi outcome, cộng thêm không đè)).
 
+**Bản ghi cổng chỉ là câu hỏi và câu trả lời của chỗ đậu, không phải consent (2026-12-15).** G1-G4 giữ nguyên nghĩa. Work
+không còn ghi hay đọc một cờ duyệt nào: cờ `approved` trên `work.move`, verb `fgos gate-approve` (xoá ở `6fc5f3bff2`; sự kiện
+`work.gate-approve`) và `fgos move --approve` đã bỏ; sự kiện cũ mang `approved: true` replay như một câu trả lời thường,
+sự kiện `work.gate-approve` cũ bị bỏ qua khi replay (loại vẫn đăng ký để Event Store đọc được lịch sử). Grant và
+quyết định "bước này có cần người không" thuộc human gate door (`docs/platform/human-gate/spec.md`); Work chỉ hiển thị:
+`fgos show` luôn mang trường `gate: {pending[{ref, askId}], granted[{ref, source, via?, askId?, at}]}`, `fgos list` chỉ
+thêm nó cho item có trạng thái gate; door không trả lời được (không host, không repo) thì trường vắng mặt. Không code nào
+quyết từ trường này.
+
 ### Discovery Gate Record
 
 Mỗi lần context-discovery soi (dù đủ rõ hay chưa) sinh thêm một **bản ghi
@@ -464,11 +473,17 @@ luận rồi truyền verdict vào qua verb `plan`.
   verdict chia. Sinh đủ con xong, gốc chuyển `planning → executing` ngay —
   gốc KHÔNG tự động `done`; nó chỉ dispatch-được khi mọi con đã `done` (xem bộ
   lọc frontier lineage dưới).
-- **Cần người quyết (need-human)** — rơi vào cổng có điều kiện khi (a) phán
-  tự báo mơ hồ không tách được rành mạch, hoặc (b) item gốc mang risk `heavy`
-  (ngưỡng risk cao ánh xạ thẳng vào giá trị risk sẵn có từ classify). Item đậu
-  `awaiting-human` (như mọi cổng chờ-người khác) mang một **đề xuất chia**
-  (danh sách con + deps dự kiến) làm câu hỏi — CHƯA ghi con nào vào queue.
+- **Cần người quyết (need-human)** — rơi vào cổng khi (a) phán tự báo mơ hồ
+  không tách được rành mạch, hoặc (b) trước khi ghi con đầu tiên, human gate
+  door không có grant cho subject `plan` `work:<id>#validateApprove` (ghi =
+  footprint của item cộng footprint từng con). Risk `heavy` theo từ khóa không
+  còn là điều kiện (D-ADR0091 (keywords leave every gate; risk from facts)).
+  Door hỏi MỘT lần qua cửa questions (lần gọi sau dùng lại câu đang chờ, kết
+  quả mang `askId`); item đậu `awaiting-human` (như mọi cổng chờ-người khác)
+  mang câu hỏi nêu id `q-` — CHƯA ghi con nào vào queue. Verdict
+  `pass-through` và nhánh bỏ-qua tiny/small không ghi con nên không bị gác ở
+  đây; diff thật của chúng do merge consent gác (`docs/platform/human-gate/spec.md`
+  mục 8).
   Người trả lời xong, item về `todo` (vẫn ở stage `planning`), phán chia-việc
   chạy lại từ đầu ở lượt quét sau (không giữ lại đề xuất cũ, cùng khuôn lặp
   của context-discovery).
@@ -987,6 +1002,7 @@ ghi thứ hai cho cùng một trường.
 
 - **Runs when:** người gọi `fgos answer <id> --text "..."` để trả lời câu hỏi của một việc đang chờ.
 - **Blocked when:** item không ở `awaiting-human` (không có cạnh rời chờ từ trạng thái khác) — `precondition`; câu trả lời thiếu/rỗng — `validation`; trạng thái thực khác `--expect` — `conflict`. Không ghi sự kiện nào.
+- **`--approve`:** đọc các câu hỏi gate đang chờ của item (`fgos gate show --work <id> --pending`) và grant từng câu qua human gate door (`gateGrantPendingOf`); trả `granted: [q-...]`, hoặc cảnh báo `no-pending-gate` khi không có câu nào chờ. Gọi từ một phiên agent bị từ chối `answer-not-owner`, không ghi gì. `--source` đi thẳng vào grant, nên chỉ `gateway:<caller>` được nhận khi có gate chờ.
 - **What changes:** một sự kiện chuyển-trạng-thái mang câu trả lời vào nhật ký; item về durable status trước lúc `ask` đậu nó (`durableStatusAtAsk`, do cửa ghi tính từ status bền); log cũ thiếu trường này dùng `statusAtAsk`, thiếu cả hai mặc định `todo`, và mọi giá trị `doing` đều được clamp về `todo`. `putInAwaiting` đã settle và nhả claim lúc đậu, nên trả lời không phục hồi claim cũ. Bản chiếu gộp câu trả lời vào bản ghi cổng (cạnh câu hỏi đã có vẫn còn — cộng thêm, không đè).
 - **Side effects:** không.
 - **Afterwards:** item không resume về `doing`; trường hợp resume về `todo` xuất hiện trong `ready` khi deps, workflow step và lineage đủ điều kiện; một lần `take` sau đó lấy claim mới. Bản ghi cổng giữ cả câu hỏi lẫn câu trả lời để tra sau.
@@ -1214,7 +1230,7 @@ Dựng lại mọi bản chiếu: `fgos rebuild` (mục "Dựng lại" trên). M
 - Phán chia-việc trả verdict pass-through (item đơn giản, hoặc không có gì để chia): gốc chuyển thẳng `planning → executing`, giữ nguyên verify đã có từ lúc rời chuỗi soi-rõ — không gắn lại verify lần hai.
 - Phán chia-việc trả verdict chia (n≥1 con): mỗi con sinh qua đúng một cửa ghi, mang `parent` trỏ về gốc, `deps` nội bộ theo đề xuất, và verify THẬT của riêng nó; gốc chuyển `planning → executing` ngay sau khi sinh đủ con nhưng KHÔNG lọt frontier cho tới khi mọi con ngã-ngũ (chặn qua lineage, không qua deps).
 - Sinh con giữa chừng bị crash (một vài con đã ghi, gốc chưa kịp chuyển stage): lượt quét sau phát hiện gốc đã có con mang `parent` trỏ về nó qua view hiện hành, không sinh thêm con trùng — chỉ hoàn tất việc chuyển stage gốc còn dang dở (re-entrancy an toàn, không đẻ đôi con).
-- Phán chia-việc trả verdict cần người quyết (tự báo mơ hồ) hoặc gốc mang risk `heavy`: gốc đậu `awaiting-human` mang đề xuất chia (danh sách con + deps đề xuất) làm câu hỏi — chưa ghi con nào vào queue; người trả lời xong, gốc về `todo` ở stage `planning`, lượt sau phán lại từ đầu.
+- Phán chia-việc trả verdict cần người quyết (tự báo mơ hồ) hoặc chưa có grant của human gate door cho materialize: gốc đậu `awaiting-human` mang đề xuất chia (danh sách con + deps đề xuất) làm câu hỏi — chưa ghi con nào vào queue; người trả lời xong, gốc về `todo` ở stage `planning`, lượt sau phán lại từ đầu.
 - Verdict chia có bất kỳ con nào thiếu verify thật, hoặc không có verdict nào đọc hiểu được: verdict bị coi là không hợp lệ toàn bộ — gốc ở nguyên trạng thái/stage hiện tại, không con nào được ghi, không pass-through ngầm; lượt sau thử lại (fail-safe, không bao giờ throw).
 - Lượt quét cơ học của vòng tự hành gặp một item ở stage soi-rõ/lập-kế-hoạch mà không có verdict nào được cung cấp: để item nguyên tại chỗ, KHÔNG tự phán hộ và không throw — chờ một phiên sống tới quyết (RUL48 (thử-lại-một-lần: đã rút cùng với phán-quan lồng bên trong)).
 - Gốc có ≥1 hậu duệ dang dở (chưa `done`): gốc không bao giờ được runner dispatch dù chính gốc đang `todo` ở stage `executing` — bộ lọc frontier chặn qua chuỗi `parent`, không qua `deps`; khi hậu duệ cuối cùng đóng, gốc tự nhiên lọt frontier ở lượt quét kế tiếp mà không cần thao tác tay nào, rồi tự chứng minh bằng verify của chính nó.
@@ -1265,7 +1281,7 @@ Dựng lại mọi bản chiếu: `fgos rebuild` (mục "Dựng lại" trên). M
 - Trong một project mà bee đang nghỉ (phase terminal), guard hiện tại của bee chặn ghi trực tiếp vào `.fgos/` (cổng idle-intake theo-phase, allowlist tĩnh không biết territory manifest) VÀ vào worktree tmpdir (containment phi-phase, không quan tâm phase) — hai cơ chế độc lập, không nhắm riêng fgos; luồng qua verb CLI `fgos <verb>` (Bash) không bị chặn bởi cả hai. Gap thuộc cây bee, không sửa trong feature này; friction đã file (`.bee/backlog.jsonl`, severity P2) làm địa chỉ flip khi bee sửa (per install-coexistence / 8788e9bb; canary pin sự thật này — `docs/platform/coexistence/spec.md#coexistence` Known Gaps, bản ghi canary cài đặt/coexistence (không có content commit trong repository)).
 - Ngữ cảnh soi của context-discovery (xem "Giai đoạn Soi-rõ" trên) chỉ mang cặp hỏi-đáp MỚI NHẤT của một item — bản ghi cổng gộp-mới-nhất, không giữ một lịch sử đầy đủ mọi vòng hỏi-đáp trước đó; nếu một vòng làm-rõ nhiều bước cần nhìn lại toàn bộ chuỗi hỏi-đáp, đó là mở rộng sau (per discovery-context STR30 / cfae0120, chấp nhận cho CoS hiện tại — accepted trade-off, không phải bug).
 - Domain thứ hai thật SẢN XUẤT (vd marketing, chạy trên vòng thi công thật `runner/dispatch.mjs`, không chỉ minh họa) — sổ đăng ký đã dựng, `coding` đã retrofit, và nay có tới BA domain fixture (`synthetic`/`triage`/`fixture-marketing`) chạy hết cửa CLI (`add`/`submit --domain`) thật; nhưng cả ba đều là fixture dùng-một-lần. Một domain mang giá trị sản xuất thật vẫn là backlog STR18 tiếp tục (per base-workflow-model / 2ae492d8).
-- **Phạm vi tài liệu này chưa phủ hết bề mặt verb.** Spec mô tả đầy đủ chiều vòng đời (`stage` + `status`) và các verb đi trên nó, nhưng CHƯA có mục riêng cho một số verb đang sống: `merge`, `show`, `schedule`, `gate-approve`, `gate-bypass`. Đây là nợ tài liệu của các tính năng đó, không phải khoảng hở của mô hình vòng đời — ghi nhận ở đây thay vì để `coverage` khai khống (xem frontmatter: `coverage: partial`).
+- **Phạm vi tài liệu này chưa phủ hết bề mặt verb.** Spec mô tả đầy đủ chiều vòng đời (`stage` + `status`) và các verb đi trên nó, nhưng CHƯA có mục riêng cho một số verb đang sống: `merge`, `show`, `schedule`. (`gate-approve` đã bỏ; `gate-bypass` và `fgos gate` thuộc `docs/platform/human-gate/spec.md`.) Đây là nợ tài liệu của các tính năng đó, không phải khoảng hở của mô hình vòng đời — ghi nhận ở đây thay vì để `coverage` khai khống (xem frontmatter: `coverage: partial`).
 - Lối tổng hợp (nay ở status `retrospective`) đã đóng vòng đầu-cuối: `compound --doc-type` ghi `docType` thật (RUL51 (verb compound — nay là cửa gắn nhãn, không còn là cửa chuyển stage)/52), `--doc-path` ghi linkage nguồn↔tài-liệu (RUL53 (con trỏ tài liệu docPath — trường linkage cộng-thêm trên outcome)), kỹ năng `fgos-coding-compounding` phân loại quadrant và soạn tài liệu người-dùng-cuối, một tài liệu how-to thật đầu tiên đã được sinh có trích dẫn bằng chứng từ capture thật, và một chỉ mục đọc-theo-tag máy-đọc-được (`fgos docs-index` → manifest; area `enduser-docs-index`) đã liệt kê tài liệu đó kèm linkage ngược (per bước-3 compound-learn-enduser-docs). Còn mở, có chủ ý HOÃN sang slice sau: (a) **gộp-sống** — hợp nhất capture thành tài liệu prose sống (dựng lại từ nguồn qua linkage RUL53 (con trỏ tài liệu docPath — trường linkage cộng-thêm trên outcome)/manifest, không mất chi tiết/cấu trúc) — chưa làm; (b) **backfill** nội dung di sản (critical-patterns.md, docs/decisions/) vào bốn quadrant — chưa làm; (c) bề rộng sản xuất tài liệu — mới một tài liệu/một quadrant (how-to) được chứng minh, chưa phủ cả bốn; (d) nghi vấn Diataxis-đủ-hay-không (CONTEXT) để lại cho slice gộp-sống; (e) kỹ năng `fgos-scribing` (đồng bộ BA-spec ở chặng tổng hợp) HOÃN có chủ ý — chỉ dựng khi một bước spec-sync thật được nối (Agent's Discretion, CONTEXT).
 
 **Đã đóng:** dư lượng CAS verb-tương-tác-vs-verb-tương-tác (per fgos-multi-session-checkout Epic 3 / STR35) — từng liệt ở đây, nay đã sửa (xem RUL10 (tiền đề có ngưỡng) bổ chú 2 ở trên và hồ sơ xưởng store-atomic-rmw (nguồn ngoài repo)).
