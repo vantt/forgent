@@ -12,6 +12,7 @@ import path from 'node:path';
 import { RunnerConfigError, custodyHeld, gateAnswerFile, runDirOf, unitRunFacts, releasedUnitRunSettle, executionVocabulary } from '../native/execution-door.mjs';
 import { appendWorkflowEvent, readWorkflowEvents } from './store.mjs';
 import { gateOfStep, projectCase } from './case-projection.mjs';
+import { doorConsent, workflowStepSubject } from './case-admission.mjs';
 import { repairCaseBindings, unbindWorktree } from './case-bindings.mjs';
 import { installOnce, replaceDurably } from '../native/door.mjs';
 import { writeFrontmatter } from '../config/yaml.mjs';
@@ -163,11 +164,13 @@ const NO_GRANT_PROBLEM = 'it says approved without the human gate door\'s grant 
  * Why a round cannot be folded into the ledger now, or null. The one predicate the answer verb and the drain
  * share: the round is a file of its own gate (directory and name agree with what it says), the step is a gate
  * of the guide, the round answers the gate's open occurrence (asked and not settled since), it has the gate's
- * mode, and an approval names the human gate door's grant it was recorded under (a round written by hand
- * settles nothing). The subject it approves is not judged here: an approval of a subject that has since changed
- * is folded and then found stale by the admission guard, which asks the gate again.
+ * mode, and an approval names the human gate door's grant it was recorded under and the door holds a grant for
+ * the step at the digest the round approved (a round written by hand settles nothing, whatever q- id it names).
+ * The door is asked last, through the `requireConsent` port (`doorConsent`), so only a round that is otherwise
+ * foldable costs a call. The subject it approves is not judged here: an approval of a subject that has since
+ * changed is folded and then found stale by the admission guard, which asks the gate again.
  */
-function roundProblem({ events, round }) {
+function roundProblem({ events, round, caseId, requireConsent }) {
   const { stepId, occurrence } = round;
   if (round.source.stepId !== stepId) return `its file is kept under gate "${round.source.stepId}", not "${stepId}"`;
   if (round.source.file !== `${occurrence}-${round.round}.json`) return `its file name ${round.source.file} disagrees with occurrence ${occurrence} round ${round.round}`;
@@ -180,7 +183,10 @@ function roundProblem({ events, round }) {
   if (events.some((e) => e.type === 'gate.answer' && e.payload?.stepId === stepId && e.seq > lastParkSeq && (gate.mode === 'input' || e.payload.approved === true))) {
     return 'the gate is already answered and has not been asked again';
   }
-  return namesNoGrant(round) ? NO_GRANT_PROBLEM : null;
+  if (namesNoGrant(round)) return NO_GRANT_PROBLEM;
+  if (round.approved !== true) return null;
+  const { refused } = requireConsent(workflowStepSubject(caseId, stepId, round.subjectDigest));
+  return refused ? `the human gate door holds no grant for its approval (${refused.code}): ${refused.detail}` : null;
 }
 
 /**
@@ -248,9 +254,11 @@ const roundConsumed = (events, r) => events.some((e) => e.type === 'gate.answer'
  * @param {'consent' | 'input'} [params.mode]
  * @param {string | null} [params.grant] the human gate door's grant (q- id) an approval was recorded under
  * @param {string | null} [params.subjectDigest] digest of what is being approved, as it is at answer time
+ * @param {(subject: object) => { grant?: object, refused?: { code: string, detail: string } }} [params.requireConsent]
+ *   the human gate door's `require` (default `doorConsent(mainRoot)`), asked of a kept approval not yet on the ledger
  * @returns {{ stepId: string, occurrence: number, round: number, settles: boolean }}
  */
-export function recordGateAnswerRound({ mainRoot, caseId, events, stepId, answer, approved, grant = null, question, subjectDigest = null, mode = 'consent', answeredAt = new Date().toISOString() }) {
+export function recordGateAnswerRound({ mainRoot, caseId, events, stepId, answer, approved, grant = null, question, subjectDigest = null, mode = 'consent', answeredAt = new Date().toISOString(), requireConsent = doorConsent(mainRoot) }) {
   const { dir } = roundsDir(mainRoot, caseId, stepId);
   const parks = events.filter((e) => e.type === 'gate.park' && e.payload?.stepId === stepId);
   if (parks.length === 0) {
@@ -261,7 +269,7 @@ export function recordGateAnswerRound({ mainRoot, caseId, events, stepId, answer
   const settlesNow = mode === 'input' || approved === true;
   const kept = roundsOf(mainRoot, caseId, stepId).filter((r) => r.occurrence === occurrence);
   // A round the drain would refuse never reaches the ledger, so it neither settles the gate nor blocks the next answer.
-  const live = kept.filter((r) => roundConsumed(events, r) || roundProblem({ events, round: r }) === null);
+  const live = kept.filter((r) => roundConsumed(events, r) || roundProblem({ events, round: r, caseId, requireConsent }) === null);
   const settledInLedger = events.some((e) => e.type === 'gate.answer' && e.payload?.stepId === stepId && e.seq > lastParkSeq
     && ((e.payload.mode ?? mode) === 'input' || e.payload.approved === true));
   if (settledInLedger || live.some((r) => r.settles)) {
@@ -302,11 +310,13 @@ export function unconsumedGateRounds(mainRoot, caseId, events, skipped = []) {
  * nobody recorded yet. Idempotent: a settle or round already on the ledger is skipped.
  *
  * A round that fails `roundProblem`, a settle that names no reservation of the case and an inbox file that
- * cannot be read stay where they are and are listed: rounds in `refused`, the rest in `skipped`.
+ * cannot be read stay where they are and are listed: rounds in `refused`, the rest in `skipped`. This is the one
+ * place a round becomes a `gate.answer`, so an approval is folded only when the human gate door holds its grant
+ * (`requireConsent`, default `doorConsent(mainRoot)`), whether or not the guide guards a step with `human-consent`.
  *
  * @returns {{ settles: number, answers: number, refused: Array<{ stepId: string, occurrence: number, round: number, problem: string }>, skipped: Array<{ file: string, problem: string }> }}
  */
-export function drainCaseInbox({ mainRoot, caseId, hold }) {
+export function drainCaseInbox({ mainRoot, caseId, hold, requireConsent = doorConsent(mainRoot) }) {
   const read = () => readWorkflowEvents({ repoRoot: mainRoot, workflowRunId: caseId });
   let events = read();
   repairCaseBindings({ mainRoot, caseId, events });
@@ -329,7 +339,7 @@ export function drainCaseInbox({ mainRoot, caseId, hold }) {
 
   const steps = new Set();
   for (const round of unconsumedGateRounds(mainRoot, caseId, events, result.skipped)) {
-    const problem = roundProblem({ events, round });
+    const problem = roundProblem({ events, round, caseId, requireConsent });
     if (problem) {
       result.refused.push({ stepId: round.stepId, occurrence: round.occurrence, round: round.round, problem });
       continue;

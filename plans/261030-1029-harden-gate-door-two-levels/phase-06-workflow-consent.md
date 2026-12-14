@@ -110,11 +110,28 @@ today and ignores the extra `grant` field; no case re-asks after a rollback.
   through a granted port, and one wiring case runs the real door (missing, stale for another digest, granted). Both
   `stale-approval-reapproval.test.mjs` cases stay, end to end through `answerWorkflow`. The footprint also covers
   `test/git/e2e-consumer-noncoding.test.mjs` and `test/helpers/playbook-observable-order.mjs` (approve sites).
-- **Not covered (finding).** A gate whose guide has no `human-consent` MUST row settles on its `gate.answer` alone: a
-  round planted with any well-formed q- id in `grant` is folded, because only admission asks the door. Closing it
-  means the drain asks `require` for each approved round; left for a follow-up item.
+- **Closed (follow-up, 2026-12-15): the drain asks the door.** `roundProblem`, the one predicate the answer verb and
+  the drain share, asks the door's `require` (the `requireConsent` port, default `doorConsent(mainRoot)`) for an
+  approved round once its other checks pass, at the step subject and the digest the round approved. The drain is the
+  one place a round becomes `gate.answer`, so a gate with no `human-consent` rule no longer settles on a planted round
+  naming a well-formed q- id the door never granted; the round stays, is listed in `refused` with the door's code
+  (`consent-missing`, `consent-stale`, ...), and, because the answer verb's live filter uses the same predicate, does
+  not block the owner's real answer. The door is called under `advance` (the case's kernel mutex, as the answer verb
+  and admission already do), only for an approved round not yet on the ledger. The door does not compare the round's
+  q- id with its grant: the door's grant for the subject is the authority. Proof: `test/workflow/case-runtime.test.mjs`
+  "an approval is folded only under a grant the human gate door holds ..." (real door in a repository: a forged q- id
+  is refused `consent-missing`, then the owner grants through a real orphaned process and the same round folds). The
+  round-rule cases of that file pass a granted port, as `case-admission.test.mjs` does; its first case now drains
+  explicitly (the fixture has no repository, so the drain taking `advance` makes is refused by the real door).
 - **Open conflict (red test, needs a decision).** `test/git/e2e-consumer-noncoding.test.mjs` "business-discussion
   completes in a directory that is not a repository" fails: owner decision 2026-10-18 (Git plan Q1, spec §18 item 8)
   lets a read-only Workflow run outside a repository, but the door's stream and the questions store need one, so
   `answer --approve` there is refused `event-store-no-repository` and the gate cannot be approved. Not worked around
   (an unguarded fallback outside a repository would be a second consent source); the choice goes to the lead/owner.
+  Prior art checked 2026-12-15: no store outside a repository exists. Event Store spec (topologies section) refuses a
+  non-repository directory with `event-store-no-repository` and states it adds no second, non-git storage form; the
+  questions spec passes the same refusal through (its hook only falls back to a per-machine read view, never a write);
+  the state root (`~/.local/state/fgos`) holds machine id, locks and caches, no event stream; `git log -S` finds no
+  user-level or global event store. Git spec §18 item 8 adds "nothing creates one" (no repository is made for the
+  run). Every fix therefore narrows that owner decision or builds a new mechanism, so it is a decision question in the
+  follow-up report, not built here.
