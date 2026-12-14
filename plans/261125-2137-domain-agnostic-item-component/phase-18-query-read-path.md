@@ -1,5 +1,7 @@
 # Phase 18: Fewer spawned children on the `fgos backlog query` read path
 
+Parked: owner decision 2026-12-14 09:58 made criterion 6 named debt and moved the speed work to a follow-up row (possibly a council); branch domain-agnostic-item-component/p18 (7b3867e8ba) stays unlanded, see reports/lead-261214-0958-closing-report.md; lifts: secretary
+
 Status: ready. Capability: code:implement. Criterion 6 (`[core]`, 100 ms median). Owner answer to q-owwkoecwk2 (2026-12-14): A, tune the query path, then re-bench; scope: the read path of `fgos backlog query` and its bench only, no criterion or limit changes.
 
 ## Inputs
