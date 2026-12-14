@@ -59,6 +59,7 @@ Area rows from the model: one row per area listing its top-level components. Spe
 | `herdr-web-dashboard` | `fgos-gateway`, `herdr-transport` | Detached gateway daemon serving REST API, MCP search/execute, and embedded web dashboard.; The work-dashboard reader shared by the herdr dashboard plugin and the gateway: it reads work-item rows by running fgos JSON verbs and reads the dashboard's own toggles from effective config. | `docs/platform/herdr-web-dashboard/spec.md` |
 | `holder-lock` | `holder-lock` | Authority for who holds which resource as kernel sees it, lock registry, and state root resolution. | `docs/platform/holder-lock/spec.md` |
 | `host-invocation-routing` | `host-runtime` | The shared host runtime crate: exit codes, contract loading, civil time, and the routing of a host command to its operation provider. | `docs/platform/host-invocation-routing/spec.md` |
+| `human-gate` | `human-gate` | The one authority that decides whether a guarded step needs a human, records the question, turns a human answer into a grant and refuses a guarded step without one. | `docs/platform/human-gate/spec.md` |
 | `identity` | `identity` | Foundation authority for writer, machine, and project identities. | `docs/platform/identity/spec.md` |
 | `observe` | `observe` | Measurement and scorecard calculation across substrate entities, metrics, friction repository, and shards. In agent-harness terms it is the feedback and observation loop: it observes agent runs, scores results and feeds signals back. | `docs/platform/observe/spec.md` |
 | `packaging-distribution` | `packaging-distribution` | Packaging, distribution, installation, upgrade, and doctor readiness. | `docs/platform/packaging-distribution/spec.md` |
@@ -183,6 +184,8 @@ Ownership rows across every area: each thing a component declares it owns, with 
 | cli command dispatch | `host-surface` | `docs/platform/README.md` |
 | top-level verb routing | `host-surface` | `docs/platform/README.md` |
 | cli IO and exit codes | `host-surface` | `docs/platform/README.md` |
+| gate decision and gate grant | `human-gate` | `docs/platform/human-gate/spec.md` |
+| enforcement at guarded steps | `human-gate` | `docs/platform/human-gate/spec.md` |
 | writer identity minting and verification | `identity` | `docs/platform/identity/spec.md` |
 | machine and project id minting | `identity` | `docs/platform/identity/spec.md` |
 | launcher env scrub | `identity` | `docs/platform/identity/spec.md` |

@@ -301,7 +301,7 @@ each); each was split by file boundary from the 2026-10-30 draft (phase 02 becam
 
 | step | argv | executor |
 |---|---|---|
-| declare the new component before its first code lands (phase 1 step 1) | fgos authority declare --kind component --row plans/261030-1029-harden-gate-door-two-levels/reports/human-gate-component-row.json --approved-by q-3fdusgenyz | implementing agent of phase 13 (first action), once the store shows q-3fdusgenyz answered |
+| declare the new component before its first code lands (phase 1 step 1) | fgos authority declare --kind component --row plans/261030-1029-harden-gate-door-two-levels/reports/human-gate-component-row.json --approved-by q-3fdusgenyz | done 2026-12-14 after phase 3 (`npm run fgos:dev -- authority declare ...`), once the store showed q-3fdusgenyz answered; phase 13 re-runs `fgos authority check` only |
 | mint the RUL35 supersede id (phase 12 step 1, needs the network) | fgos identity mint d-adr --json | implementing agent of phase 12 |
 | closing gate on the plan's change against the branch point | fgos release check --worktree /home/vantt/projects/forgent-worktrees/261030-1029-harden-gate-door-two-levels | fg-server2 land machine (lead), before land |
 | land the branch | fgos land --branch plan/gate-door-two-levels | fg-server2 land machine (lead) |
@@ -315,7 +315,7 @@ Standing rule. The implementing agents work only in this worktree; the land door
 
 | item | question |
 |---|---|
-| New component `human-gate` (`fgos authority declare`) | q-3fdusgenyz, answer (a) "G-a" (owner, 2026-12-14 21:46): approve declaring the component. Phase 13 runs the declare citing it once the store shows the answer recorded |
+| New component `human-gate` (`fgos authority declare`) | q-3fdusgenyz, answer (a) "G-a" (owner, 2026-12-14 21:46): approve declaring the component. Declared 2026-12-14 after phase 3, citing it |
 
 ### Split
 
@@ -338,7 +338,14 @@ the 2026-10-30 draft (`git show 74d843425c:plans/261030-1029-harden-gate-door-tw
 ## Owner questions
 
 Answered: q-3fdusgenyz (approve declaring the `human-gate` component), answer (a) "G-a", owner, 2026-12-14 21:46.
-Phase 13 runs `fgos authority declare ... --approved-by q-3fdusgenyz` once the store shows the answer. Everything
+The declare ran on 2026-12-14 after phase 3, citing q-3fdusgenyz. `fgos authority check --diff 74d843425c` then
+refuses on three port-wiring edges and one problem that the component row and the phase 1 layout bring, not phase 3
+or 4: the domain crate declares and uses the infra module `level.rs` (`lib.rs -> level.rs`, `decide.rs -> level.rs`
+for `LEVELS`), the crate depends on `fgos-git` for the level reader's project root (`lib.rs -> packages/git`), and
+the `level.rs` exception names no backlog row (`exception-no-row`). Moving `LEVELS` into `decide.rs` only turns the
+second edge around (`level.rs -> decide.rs` breaks order-downward), so it was not kept. The fix is a layout choice
+for the lead: move the level reader (and its `fgos-git` dependency) out of the domain crate into
+`apps/fgos/src/wiring/`, or open the backlog row that removes the exception and accept the edges. Everything
 else was settled from code evidence and is recorded in `reports/validate-redteam-261214.md`.
 
 ## Landing
