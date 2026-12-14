@@ -607,8 +607,15 @@ fn run(request: &GateRequest) -> Result<Box<dyn std::any::Any + Send>, Categoris
             check_work_ref(&root, &subject, "ask")?;
             let question = question_of(request)?;
             let id = door.ask(&subject, &question).map_err(pass)?;
+            let labels: Vec<&str> = question["parts"]["options"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|option| option["label"].as_str())
+                .collect();
             let text = format!(
-                "{id}\nanswer it at a terminal (fgos gate grant --ask {id}), on the dashboard, or in the Claude AskUserQuestion prompt"
+                "{id}\nanswer it at a terminal (fgos gate grant --ask {id}), on the dashboard, or in the Claude AskUserQuestion prompt: put [{id}] in the question text and offer these option labels exactly: {}",
+                labels.join(" | ")
             );
             Ok(Box::new(present(request, json!({ "askId": id }), text)))
         }

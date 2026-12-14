@@ -29,6 +29,8 @@ const SUPERVISOR_ROLE: &str = "head:supervisor";
 const SECRETARY_ROLE: &str = "head:secretary";
 /// The persona whose `answer` records the owner's word on a question of its own discussion.
 const SHAPER_PERSONA: &str = "shaper";
+/// The route (`via`) of an answer the Claude Code hook read from the asking session's `AskUserQuestion` result.
+pub const HOOK_CLAUDE_ROUTE: &str = "hook:claude";
 
 /// What a verb returns. Once an event is in the store the verb is not failed: a later step that fails
 /// (re-reading the stream, rewriting the view, the cancel of a superseded question) becomes `warning`,
@@ -457,6 +459,56 @@ impl Questions<'_> {
                 text: text.map(str::to_owned),
                 by: OWNER.to_owned(),
                 via: source.map(str::to_owned),
+                answered_at: self.facts.now(),
+                answerer: None,
+                channel: None,
+                untrusted: false,
+            },
+        )?;
+        self.finish(())
+    }
+
+    /// Records the option the owner picked in the asking session's own `AskUserQuestion` prompt, as the Claude
+    /// Code hook read it from the tool's result: `questions.answered` with `by` the owner and `via`
+    /// [`HOOK_CLAUDE_ROUTE`]. The question must be open, asked by `session_id`, and `selected` must name one of its
+    /// options ([`resolve_option`]); otherwise nothing is written and the refusal names why (`question-unknown`,
+    /// `question-not-open`, `not-asker`, `question-unclear`). The caller-ancestry rule of [`Self::answer`] does not
+    /// apply: the answer is the tool result the agent CLI recorded, not a verb an agent typed (the same-user limit
+    /// the spec states).
+    pub fn answer_from_tool_result(
+        &self,
+        id: &str,
+        selected: &str,
+        session_id: &str,
+    ) -> Result<Done<()>, Refusal> {
+        platform()?;
+        let fold = self.read()?;
+        let question = fold.get(id).ok_or_else(|| unknown(id))?;
+        if question.state != State::Open {
+            return Err(not_open(id, "answer_from_tool_result", question.state));
+        }
+        if question.asked.asker.session_id != session_id {
+            return Err(Refusal::new(
+                "not-asker",
+                format!(
+                    "{id} was asked by another session; only its asker's own prompt answers it"
+                ),
+            ));
+        }
+        let option = resolve_option(&question.asked.parts.options, selected).ok_or_else(|| {
+            Refusal::unclear(
+                "option",
+                "the selected text is none of the question's options",
+            )
+        })?;
+        self.append(
+            ANSWERED,
+            &Answered {
+                id: id.to_owned(),
+                option: Some(option.label.clone()),
+                text: None,
+                by: OWNER.to_owned(),
+                via: Some(HOOK_CLAUDE_ROUTE.to_owned()),
                 answered_at: self.facts.now(),
                 answerer: None,
                 channel: None,

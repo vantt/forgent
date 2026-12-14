@@ -593,6 +593,52 @@ fn an_agent_ancestor_blocks_an_answer_except_the_secretary_head_through_its_rout
     assert_eq!(via, "gateway:alice");
 }
 
+/// The Claude Code hook's route: an agent caller is fine (the answer is the recorded tool result), but only the
+/// asking session's own open question takes it, and only an option of it.
+#[test]
+fn the_tool_result_route_records_via_hook_claude_and_refuses_a_non_asker() {
+    let (log, checkout) = (MemLog::default(), checkout());
+    let asker = head("m-1/a", "head:coder-x");
+    let id = ask_as(&log, asker.clone(), &checkout, &input("plan:p"));
+    let who = Fixed(Ok(asker));
+    let q = wired(&log, &who, &checkout);
+    let written = || {
+        log.events
+            .borrow()
+            .iter()
+            .filter(|e| e.event_type == "questions.answered")
+            .count()
+    };
+    assert_eq!(
+        refused(q.answer_from_tool_result(&id, "A", "m-1/other")).code,
+        "not-asker"
+    );
+    assert_eq!(
+        refused(q.answer_from_tool_result(&id, "something typed", "m-1/a")).code,
+        "question-unclear"
+    );
+    assert_eq!(
+        refused(q.answer_from_tool_result("q-nope", "A", "m-1/a")).code,
+        "question-unknown"
+    );
+    assert_eq!(written(), 0, "a refused tool result writes nothing");
+    q.answer_from_tool_result(&id, "B", "m-1/a").unwrap();
+    let answered = log.events.borrow().last().unwrap().payload.clone();
+    assert_eq!(
+        (
+            answered["option"].as_str(),
+            answered["by"].as_str(),
+            answered["via"].as_str()
+        ),
+        (Some("B"), Some("owner"), Some("hook:claude"))
+    );
+    assert_eq!(
+        refused(q.answer_from_tool_result(&id, "A", "m-1/a")).code,
+        "question-not-open"
+    );
+    assert_eq!(written(), 1);
+}
+
 #[test]
 fn a_shaper_records_the_answer_to_a_question_of_its_own_discussion_and_no_other() {
     let (log, checkout) = (MemLog::default(), checkout());

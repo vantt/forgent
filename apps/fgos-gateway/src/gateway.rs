@@ -358,16 +358,22 @@ fn wait_with_timeout(
 /// call it directly from an async handler body. tsk-4lf: bounded by
 /// `VERB_SPAWN_TIMEOUT` via `wait_with_timeout` instead of a bare
 /// `.output()` — a wedged verb can no longer pin this thread forever.
-pub fn spawn_fgos_verb(root: &Path, args: &[String]) -> Result<Value, GatewayError> {
+///
+/// `channel` names the agent channel the verb runs for (`Some("mcp")` for the
+/// MCP transport): the child then carries `FGOS_CALLER_CHANNEL=<channel>`,
+/// which the human gate door reads to refuse a grant. A dashboard route
+/// passes `None`.
+pub fn spawn_fgos_verb(root: &Path, args: &[String], channel: Option<&str>) -> Result<Value, GatewayError> {
     // `fgos_command` runs the child in `root` (verbs such as `session` and
     // `move --to delivered` resolve their repo from the working directory,
     // not `--dir`); the timeout wrapper below is orthogonal to that.
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
-    let child = herdr_fgos_common::fgos::fgos_command(root, &args)
-        .map_err(|err| match err.kind() {
-            std::io::ErrorKind::NotFound => GatewayError::unavailable(err.to_string()),
-            _ => GatewayError::unexpected(format!("building the fgos command failed: {err}")),
-        })?
+    let mut child = herdr_fgos_common::fgos::fgos_command(root, &args).map_err(|err| match err.kind() {
+        std::io::ErrorKind::NotFound => GatewayError::unavailable(err.to_string()),
+        _ => GatewayError::unexpected(format!("building the fgos command failed: {err}")),
+    })?;
+    with_channel(&mut child, channel);
+    let child = child
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
@@ -416,7 +422,20 @@ pub struct FgosCliGateway {
 
 impl VerbGateway for FgosCliGateway {
     fn run_verb(&self, args: &[String]) -> Result<Value, GatewayError> {
-        spawn_fgos_verb(&self.root, args)
+        spawn_fgos_verb(&self.root, args, None)
+    }
+
+    fn run_verb_for_channel(&self, args: &[String], channel: &'static str) -> Result<Value, GatewayError> {
+        spawn_fgos_verb(&self.root, args, Some(channel))
+    }
+}
+
+/// Marks `cmd` as run for the agent channel `channel`; `None` leaves the
+/// child's environment as the gateway's own (the marker only lowers privilege,
+/// so it is never removed).
+fn with_channel(cmd: &mut std::process::Command, channel: Option<&str>) {
+    if let Some(channel) = channel {
+        cmd.env(fgos_human_gate::channel::CHANNEL_ENV, channel);
     }
 }
 
@@ -1449,6 +1468,19 @@ pub fn run(root: PathBuf) -> std::io::Result<()> {
 mod tests {
     use super::*;
     use std::net::Ipv4Addr;
+
+    #[test]
+    fn an_mcp_verbs_child_carries_the_channel_marker_and_a_dashboard_verbs_child_does_not() {
+        let marker = |channel: Option<&str>| {
+            let mut cmd = std::process::Command::new("true");
+            with_channel(&mut cmd, channel);
+            cmd.get_envs()
+                .find(|(key, _)| *key == fgos_human_gate::channel::CHANNEL_ENV)
+                .and_then(|(_, value)| value.map(|v| v.to_string_lossy().into_owned()))
+        };
+        assert_eq!(marker(Some(fgos_human_gate::channel::MCP)).as_deref(), Some("mcp"));
+        assert_eq!(marker(None), None);
+    }
 
     /// The working directory and `--dir` of a spawned verb are owned by
     /// `fgos_command`'s own proof; here only the refusal reaching the client is

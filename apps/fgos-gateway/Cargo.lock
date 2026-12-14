@@ -558,6 +558,7 @@ dependencies = [
  "fgos-distribution",
  "fgos-git",
  "fgos-host-runtime",
+ "fgos-human-gate",
  "fgos-yaml-doc",
  "herdr-fgos-common",
  "jsonwebtoken",
@@ -610,6 +611,16 @@ dependencies = [
  "sha2 0.10.9",
  "thiserror",
  "tokio",
+]
+
+[[package]]
+name = "fgos-human-gate"
+version = "0.2.0"
+dependencies = [
+ "fgos-host-runtime",
+ "fgos-write-scope",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

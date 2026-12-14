@@ -115,3 +115,23 @@ Pass: green. Live check (acceptance 9) is fg-server2's after activation.
 
 `git revert` of the phase commit; the next `fgos setup` of the previous release removes the row it does not know
 only if its table owns it, else the owner guide names the one `.claude/settings.json` line.
+
+## Deviations (implementation, 2026-12-14)
+
+- **MCP marker through the port, not a wrapping adapter.** `build_mcp_service` receives `Arc<dyn VerbGateway>`, and
+  an adapter around a trait object cannot add an environment to the child the inner gateway spawns. The port gains
+  one method with a default, `VerbGateway::run_verb_for_channel(args, channel)` (test doubles keep the default; the
+  one real adapter `FgosCliGateway` passes the channel to `spawn_fgos_verb(root, args, channel)`, which sets
+  `FGOS_CALLER_CHANNEL`). MCP's single chokepoint `call_verb` calls it with `fgos_human_gate::channel::MCP`, so every
+  bound function is marked. The constants come from the door crate (`apps/fgos-gateway/Cargo.toml` gains
+  `fgos-human-gate`; `apps/fgos-gateway/Cargo.lock` regenerated: both outside the listed footprint).
+- **Session check.** The payload's `session_id` must equal this hook process's writer id
+  (`fgos_identity::resolve::resolve_current()`), the rule the mailbox drain applies; the use case then compares the
+  question's asker with the Identity session of the hook process (`IdentityCaller`).
+- **Confined heads.** The hook writes the question stream directly. A head confined from the stream (its request
+  socket set, stream not writable) gets a quiet no-op, like the receipt hook's read; the owner answers on the
+  dashboard or a terminal. No head-socket route was added (RUL104).
+- **Fixture** `apps/fgos/tests/fixtures/ask-user-question-post-tool-use.json` (shape measured from a real transcript:
+  `toolUseResult = {questions, answers: {<question text>: <label>}, annotations}`).
+- `fgos gate ask` now prints the `[q-<id>]` marker and the option labels to copy (requirement 5).
+- `test/setup/agent-hooks.test.mjs` needed no change (it asserts no questions row).

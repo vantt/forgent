@@ -1,9 +1,9 @@
-//! `fgos hook questions [--cli <claude|codex>] --event <user-prompt-submit|stop>`: the receipt hook, served natively before the composition
-//! root (the route table's `native_subcommands` of `hook`).
+//! `fgos hook questions [--cli <claude|codex>] --event <user-prompt-submit|stop|post-tool-use>`: the receipt hook,
+//! served natively before the composition root (the route table's `native_subcommands` of `hook`).
 //!
-//! It tells a session that the owner answered its question. It writes no project state (it may initialize machine
-//! Git state and cache a stream checkpoint): it reads the questions crate's stream fold and, on a stop, the session's
-//! transcript. Outside a repository or when the stream cannot be read it can read the bounded per-machine view
+//! It tells a session that the owner answered its question. On its receipt events it writes no project state (it
+//! may initialize machine Git state and cache a stream checkpoint): it reads the questions crate's stream fold and,
+//! on a stop, the session's transcript. Outside a repository or when the stream cannot be read it can read the bounded per-machine view
 //! `.fgos/cache/questions.json`. A question belongs to
 //! this session when the asker is this session or holds one of the `head:` roles of this session, which covers a
 //! rotated successor. The hook prints nothing when the caller, the view or the event does not resolve, and ends with
@@ -15,10 +15,17 @@
 //!   followed by a forced turn after the notice has been given once. The payload and the output shape come from the
 //!   mailbox's adapter of the CLI. A Codex hook process carries no session variable, so the caller is the thread
 //!   the payload names (`CODEX_THREAD_ID`), the key a Codex tool process holds.
+//! - `post-tool-use` (Claude Code, matcher `AskUserQuestion`): the one event that writes. Each answer of the tool's
+//!   result whose question text carries a `[q-<id>]` marker becomes the answer of that question through the
+//!   questions door's tool-result route (`answer_from_tool_result`, `via` `hook:claude`), which takes only an open
+//!   question the payload's own session asked and only one of its options. A subagent's event, a payload that names
+//!   another session than this process's writer, another tool, free text or an unknown shape write nothing. One
+//!   context line per recorded answer.
 use super::portfolio::question_ports::{IdentityCaller, PayloadKeyCaller};
 use fgos_mailbox::hook::{Adapter, HookEvent};
 use fgos_questions::caller::{Caller, CallerSource};
-use fgos_questions::usecase::VIEW_FILE;
+use fgos_questions::store::LogOpener;
+use fgos_questions::usecase::{Questions, VIEW_FILE};
 use serde_json::Value;
 use std::ffi::OsString;
 use std::io::{Read, Seek, SeekFrom};
@@ -39,10 +46,11 @@ pub fn main(args: &[OsString]) -> ! {
 enum Event {
     UserPromptSubmit,
     Stop,
+    PostToolUse,
 }
 
-/// `[--cli <claude|codex>] --event <user-prompt-submit|stop>`, each once, nothing else. Claude Code is the default
-/// CLI; Codex has no prompt event.
+/// `[--cli <claude|codex>] --event <user-prompt-submit|stop|post-tool-use>`, each once, nothing else. Claude Code
+/// is the default CLI; Codex has only the stop event.
 fn parse(args: &[OsString]) -> Option<(Adapter, Event)> {
     let mut cli = None;
     let mut event = None;
@@ -61,6 +69,7 @@ fn parse(args: &[OsString]) -> Option<(Adapter, Event)> {
                 event = Some(match value? {
                     "user-prompt-submit" => Event::UserPromptSubmit,
                     "stop" => Event::Stop,
+                    "post-tool-use" => Event::PostToolUse,
                     _ => return None,
                 })
             }
@@ -202,14 +211,21 @@ fn read_tail(path: &Path, limit: u64) -> Option<Vec<u8>> {
     Some(out)
 }
 
-/// `<project>/.fgos/cache/<view>`: Claude Code's project directory when it names a directory, else the cwd.
-fn view_path(claude_project_dir: Option<&std::ffi::OsStr>, cwd: &Path) -> PathBuf {
-    let start = claude_project_dir
+/// Claude Code's project directory when it names a directory, else the cwd.
+fn project_root<'a>(claude_project_dir: Option<&'a std::ffi::OsStr>, cwd: &'a Path) -> &'a Path {
+    claude_project_dir
         .filter(|d| !d.is_empty())
         .map(Path::new)
         .filter(|d| d.is_dir())
-        .unwrap_or(cwd);
-    start.join(".fgos").join("cache").join(VIEW_FILE)
+        .unwrap_or(cwd)
+}
+
+/// `<project>/.fgos/cache/<view>` of [`project_root`].
+fn view_path(claude_project_dir: Option<&std::ffi::OsStr>, cwd: &Path) -> PathBuf {
+    project_root(claude_project_dir, cwd)
+        .join(".fgos")
+        .join("cache")
+        .join(VIEW_FILE)
 }
 
 /// Read the authoritative fold whenever a repository is available. No cache watermark describes the
@@ -249,6 +265,97 @@ fn caller_of(adapter: Adapter, session: Option<String>) -> Option<Caller> {
     .ok()
 }
 
+/// The tool whose result answers a question.
+const ASK_TOOL: &str = "AskUserQuestion";
+
+/// The question id a `[q-<id>]` marker in `text` names: `q-` and lower-case letters, digits or `-`.
+fn marker(text: &str) -> Option<&str> {
+    let start = text.find("[q-")? + 1;
+    let rest = &text[start..];
+    let end = rest.find(']')?;
+    let id = &rest[..end];
+    (id.len() > 2
+        && id[2..]
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-'))
+    .then_some(id)
+}
+
+/// The `(question id, selected text)` pairs of an `AskUserQuestion` result: `tool_response.answers` maps each
+/// question's text to the label the owner picked (or the text typed). Other tools and other shapes give none.
+fn marked_answers(doc: &Value) -> Vec<(String, String)> {
+    if text(doc, &["tool_name"]) != Some(ASK_TOOL) {
+        return Vec::new();
+    }
+    doc.get("tool_response")
+        .and_then(|r| r.get("answers"))
+        .and_then(Value::as_object)
+        .into_iter()
+        .flatten()
+        .filter_map(|(question, selected)| {
+            Some((marker(question)?.to_owned(), selected.as_str()?.to_owned()))
+        })
+        .collect()
+}
+
+/// `post-tool-use`: records the marked answers of this session's own `AskUserQuestion` result and returns one
+/// line per answer recorded.
+fn answer_tool_result(adapter: Adapter, input: &[u8], project: &Path) -> Vec<String> {
+    let Ok(payload) = adapter.parse(HookEvent::PostToolUse, input) else {
+        return Vec::new();
+    };
+    if payload.subordinate {
+        return Vec::new();
+    }
+    let Ok(doc) = serde_json::from_slice::<Value>(input) else {
+        return Vec::new();
+    };
+    let answers = marked_answers(&doc);
+    if answers.is_empty() {
+        return Vec::new();
+    }
+    // The payload must name the session this process writes as, the rule the mailbox's drain applies.
+    let writer = fgos_identity::resolve::resolve_current().id.to_string();
+    if payload.session.as_deref() != Some(writer.as_str()) {
+        return Vec::new();
+    }
+    let Some(caller) = caller_of(adapter, None) else {
+        return Vec::new();
+    };
+    let Ok(Some(log)) =
+        super::questions::HostLogOpener::new(caller.session_id.clone()).open(project)
+    else {
+        return Vec::new();
+    };
+    let cache_dir = project.join(".fgos").join("cache");
+    let fixed = FixedCaller(caller.clone());
+    let questions = Questions {
+        log: log.as_ref(),
+        caller: &fixed,
+        facts: &super::questions::HostFacts,
+        checkout: project,
+        cache_dir: &cache_dir,
+    };
+    answers
+        .into_iter()
+        .filter_map(|(id, selected)| {
+            questions
+                .answer_from_tool_result(&id, &selected, &caller.session_id)
+                .ok()
+                .map(|_| format!("{id} answered: {selected}"))
+        })
+        .collect()
+}
+
+/// The caller already resolved for this hook call.
+struct FixedCaller(Caller);
+
+impl CallerSource for FixedCaller {
+    fn caller(&self) -> Result<Caller, fgos_questions::Refusal> {
+        Ok(self.0.clone())
+    }
+}
+
 fn run(args: &[OsString]) {
     let Some((adapter, event)) = parse(args) else {
         return;
@@ -256,11 +363,19 @@ fn run(args: &[OsString]) {
     let Ok(cwd) = std::env::current_dir() else {
         return;
     };
-    let Some(view) = receipt_view(&view_path(
-        std::env::var_os("CLAUDE_PROJECT_DIR").as_deref(),
-        &cwd,
-    ))
-    .filter(has_answered) else {
+    let project_dir = std::env::var_os("CLAUDE_PROJECT_DIR");
+    if event == Event::PostToolUse {
+        let mut input = Vec::new();
+        let _ = std::io::stdin().take(MAX_STDIN).read_to_end(&mut input);
+        let project = project_root(project_dir.as_deref(), &cwd);
+        let lines = answer_tool_result(adapter, &input, project);
+        if let (false, Some(shape)) = (lines.is_empty(), adapter.shape(HookEvent::PostToolUse)) {
+            println!("{}", shape.render(&lines.join("\n")));
+        }
+        return;
+    }
+    let Some(view) = receipt_view(&view_path(project_dir.as_deref(), &cwd)).filter(has_answered)
+    else {
         return;
     };
     // A stop's payload: the CLI adapter's facts (first stop, the session it names) and the transcript's path.
@@ -399,6 +514,33 @@ mod tests {
     }
 
     #[test]
+    fn only_marked_answers_of_ask_user_question_are_read() {
+        let doc = |tool: &str| {
+            json!({ "tool_name": tool, "tool_response": { "answers": {
+                "Approve the plan? [q-ab12cd]": "Approve",
+                "No marker here": "Yes",
+                "Broken [q-AB]": "Yes",
+                "[q-x9] typed": "free text"
+            }}})
+        };
+        let mut got = marked_answers(&doc("AskUserQuestion"));
+        got.sort();
+        assert_eq!(
+            got,
+            [
+                ("q-ab12cd".to_owned(), "Approve".to_owned()),
+                ("q-x9".to_owned(), "free text".to_owned())
+            ]
+        );
+        assert!(marked_answers(&doc("Bash")).is_empty());
+        assert!(
+            marked_answers(&json!({ "tool_name": "AskUserQuestion", "tool_response": "x" }))
+                .is_empty()
+        );
+        assert_eq!(marker("[q-]"), None);
+    }
+
+    #[test]
     fn the_flags_accept_claude_by_default_codex_only_on_a_stop_and_nothing_else() {
         let a = |parts: &[&str]| parts.iter().map(OsString::from).collect::<Vec<_>>();
         assert_eq!(
@@ -415,6 +557,14 @@ mod tests {
         );
         assert_eq!(
             parse(&a(&["--cli", "codex", "--event", "user-prompt-submit"])),
+            None
+        );
+        assert_eq!(
+            parse(&a(&["--event", "post-tool-use"])),
+            Some((Adapter::Claude, Event::PostToolUse))
+        );
+        assert_eq!(
+            parse(&a(&["--cli", "codex", "--event", "post-tool-use"])),
             None
         );
         assert_eq!(parse(&a(&["--cli", "pi", "--event", "stop"])), None);

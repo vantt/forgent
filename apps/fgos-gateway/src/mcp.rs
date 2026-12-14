@@ -154,17 +154,21 @@ pub struct ExecuteParams {
     /// `fgos.v1` envelope (or throws a string error on failure) — call
     /// `print(x)` to surface intermediate values; the script's own final
     /// expression value is returned too. String args use `""` for "omit
-    /// this optional flag". Example: `let r = list_work("", "", false);
-    /// print(r);`
+    /// this optional flag". `answer_work(id, text)` answers as a
+    /// clarification only: no MCP call approves a gate (approvals go through
+    /// the dashboard or a human terminal). Example:
+    /// `let r = list_work("", "", false); print(r);`
     pub script: String,
 }
 
 /// Every bound function funnels through this one call — the same
-/// `VerbGateway::run_verb` chokepoint (D7) every REST handler in
-/// `gateway.rs` already uses, just reached from a Rhai closure instead of an
-/// axum handler.
+/// `VerbGateway` chokepoint (D7) every REST handler in `gateway.rs` already
+/// uses, just reached from a Rhai closure instead of an axum handler. The verb
+/// runs marked as the MCP channel (`FGOS_CALLER_CHANNEL=mcp`), so a script can
+/// never grant a human gate: approvals go through the dashboard or a human
+/// terminal.
 fn call_verb(gateway: &Arc<dyn VerbGateway>, args: Vec<String>) -> Result<Dynamic, Box<rhai::EvalAltResult>> {
-    match gateway.run_verb(&args) {
+    match gateway.run_verb_for_channel(&args, fgos_human_gate::channel::MCP) {
         Ok(value) => rhai::serde::to_dynamic(value),
         Err(err) => Err(format!("{err}").into()),
     }
@@ -315,20 +319,6 @@ fn build_engine(gateway: Arc<dyn VerbGateway>, output: Arc<Mutex<Vec<String>>>, 
 
     let gw = gateway.clone();
     engine.register_fn(
-        "answer_work",
-        move |id: &str, text: &str, approve: bool| -> Result<Dynamic, Box<rhai::EvalAltResult>> {
-            reject_leading_dash(id, "id")?;
-            let mut args = vec!["answer".to_string(), id.to_string(), "--text".to_string(), text.to_string()];
-            if approve {
-                args.push("--approve".to_string());
-            }
-            args.push("--json".to_string());
-            call_verb(&gw, args)
-        },
-    );
-
-    let gw = gateway.clone();
-    engine.register_fn(
         "take_work",
         move |id: &str, role: &str| -> Result<Dynamic, Box<rhai::EvalAltResult>> {
             reject_leading_dash(id, "id")?;
@@ -466,7 +456,7 @@ impl FgosMcpServer {
     }
 
     #[tool(
-        description = "Run Rhai script against the gateway's bound work-item functions (list_work, submit_work, get_work, move_work, ask_work, answer_work, take_work, return_work, approve_work, reject_work, ready_work, rollup, graph) — every call funnels through the same chokepoint the gateway's REST routes use. No filesystem, process, or network access is exposed beyond these bound functions."
+        description = "Run Rhai script against the gateway's bound work-item functions (list_work, submit_work, get_work, move_work, ask_work, answer_work, take_work, return_work, approve_work, reject_work, ready_work, rollup, graph) — every call funnels through the same chokepoint the gateway's REST routes use, marked as the MCP channel, so no call grants a human gate: answer_work(id, text) is a clarification only and approvals go through the dashboard or a human terminal. No filesystem, process, or network access is exposed beyond these bound functions."
     )]
     async fn execute(&self, Parameters(ExecuteParams { script }): Parameters<ExecuteParams>) -> Result<CallToolResult, McpError> {
         let gateway = self.gateway.clone();
@@ -540,6 +530,16 @@ mod tests {
                 Ok(v) => Ok(v.clone()),
                 Err(msg) => Err(crate::gateway::GatewayError::validation(msg.clone())),
             }
+        }
+
+        /// Records the channel as the first captured word, so a test sees which channel a call ran for.
+        fn run_verb_for_channel(
+            &self,
+            args: &[String],
+            channel: &'static str,
+        ) -> Result<serde_json::Value, crate::gateway::GatewayError> {
+            let marked: Vec<String> = std::iter::once(channel.to_owned()).chain(args.iter().cloned()).collect();
+            self.run_verb(&marked)
         }
     }
 
@@ -712,24 +712,23 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn execute_answer_work_forwards_approve_when_passed_as_third_argument() {
+    async fn answer_work_never_forwards_an_approval_and_marks_its_child_as_the_mcp_channel() {
         let capturing = Arc::new(CapturingGateway {
             captured: std::sync::Mutex::new(Vec::new()),
             response: Ok(json!({"contract": "fgos.v1", "data": {}})),
         });
         let gateway: Arc<dyn VerbGateway> = capturing.clone();
-        let script = r#"
-            answer_work("tsk-1", "plain answer");
-            answer_work("tsk-2", "approved answer", true);
-            answer_work("tsk-3", "disapproved answer", false);
-        "#;
+        let script = r#"answer_work("tsk-1", "plain answer");"#;
         let result = tokio::task::spawn_blocking(move || run_script(gateway, script)).await.unwrap();
         assert!(result.is_ok(), "script error: {:?}", result.err());
+        // There is no approving form: a third argument names no bound function.
+        let gateway: Arc<dyn VerbGateway> = capturing.clone();
+        let approving = r#"answer_work("tsk-2", "approved answer", true);"#;
+        let refused = tokio::task::spawn_blocking(move || run_script(gateway, approving)).await.unwrap();
+        assert!(refused.is_err(), "an approving answer_work must not exist");
         let captured = capturing.captured.lock().unwrap();
-        assert_eq!(captured.len(), 3);
-        assert_eq!(captured[0], vec!["answer", "tsk-1", "--text", "plain answer", "--json"]);
-        assert_eq!(captured[1], vec!["answer", "tsk-2", "--text", "approved answer", "--approve", "--json"]);
-        assert_eq!(captured[2], vec!["answer", "tsk-3", "--text", "disapproved answer", "--json"]);
+        assert_eq!(captured.len(), 1);
+        assert_eq!(captured[0], vec!["mcp", "answer", "tsk-1", "--text", "plain answer", "--json"]);
     }
 
     #[tokio::test]
