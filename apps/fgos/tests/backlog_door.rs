@@ -1142,6 +1142,93 @@ fn a_released_claim_frees_the_ref_for_another_holder() {
     }
 }
 
+/// A `git` ahead of the real one on PATH that appends each argv to `log`; the driver reads PATH when it is built, so
+/// this is installed before the first call.
+fn logging_git(dir: &Path, log: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    let real = String::from_utf8(
+        Command::new("sh")
+            .args(["-c", "command -v git"])
+            .output()
+            .unwrap()
+            .stdout,
+    )
+    .unwrap()
+    .trim()
+    .to_owned();
+    fs::create_dir_all(dir).unwrap();
+    let script = dir.join("git");
+    fs::write(
+        &script,
+        format!(
+            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\nexec '{real}' \"$@\"\n",
+            log.display()
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+    let mut paths = vec![dir.to_path_buf()];
+    paths.extend(std::env::split_paths(
+        &std::env::var_os("PATH").unwrap_or_default(),
+    ));
+    std::env::set_var("PATH", std::env::join_paths(paths).unwrap());
+}
+
+#[test]
+fn a_read_verb_folds_the_stream_once_so_show_starts_no_more_git_children_than_query() {
+    const CHILD: &str = "FGOS_TEST_BACKLOG_READ_CHILDREN";
+    if in_child_process(
+        "a_read_verb_folds_the_stream_once_so_show_starts_no_more_git_children_than_query",
+        CHILD,
+    ) {
+        return;
+    }
+    let scene = Scene::with_store("read-children");
+    let caller = portfolio::AddCaller {
+        persona: "lead".into(),
+        handle: "sam".into(),
+        writer: "m1/sam".into(),
+        machine: "m1".into(),
+        is_agent: false,
+    };
+    let shipped = || Ok(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."));
+    let new_row = portfolio::NewBacklogRow {
+        id: "p-aaaaaaaaaa".into(),
+        title: "A row".into(),
+        priority: "P2".into(),
+        area: "supervision".into(),
+        path: "plans/backlog/p-aaaaaaaaaa-a-row.md".into(),
+        prose: "# Why\n\nbecause\n\n# Done when\n\ndone\n\n# Notes\n\nnone\n".into(),
+    };
+    backlog_host::record_row(&scene.project, shipped, &new_row, &caller).unwrap();
+
+    let (bin, log) = (scene.base.join("logbin"), scene.base.join("argv.log"));
+    logging_git(&bin, &log);
+    let call = |sub: &str, positional: Vec<String>| portfolio::DoorCall {
+        sub: sub.into(),
+        positional,
+        ..Default::default()
+    };
+    let children = |call: &portfolio::DoorCall| {
+        let count = || {
+            fs::read_to_string(&log)
+                .map(|t| t.lines().count())
+                .unwrap_or(0)
+        };
+        let before = count();
+        backlog_host::run_call(&scene.project, shipped, call, &caller).unwrap();
+        count() - before
+    };
+    let query = call("query", vec!["ready".into()]);
+    let show = call("show", vec!["p-aaaaaaaaaa".into()]);
+    // The first call fills the cross-process Git fact memo; the count of a warm call is the contract.
+    children(&query);
+    let (queried, shown) = (children(&query), children(&show));
+    let all = fs::read_to_string(&log).unwrap_or_default();
+    assert!(queried > 0, "the read starts the Event Store's git children:\n{all}");
+    assert_eq!(shown, queried, "show reads the stream once, as query does:\n{all}");
+}
+
 #[test]
 fn the_clock_gives_a_utc_timestamp() {
     assert!(SystemClock.now().ends_with('Z'));

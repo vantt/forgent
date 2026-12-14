@@ -586,9 +586,10 @@ fn serve_call(
                     }
                 }
                 "show" => {
-                    let mut out = door.show(first)?;
-                    let view = door.view().ok();
-                    note_unrendered(root, first, view.as_ref(), &mut out);
+                    // One fold of the stream serves both the facts and the unrendered-file check.
+                    let view = door.view()?;
+                    let mut out = door.show_over(&view, first)?;
+                    note_unrendered(root, first, Some(&view), &mut out);
                     Ok(out)
                 }
                 "query" => door.query(first, call.positional.get(1).map(String::as_str)),
