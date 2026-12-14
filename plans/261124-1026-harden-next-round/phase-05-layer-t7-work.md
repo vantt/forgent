@@ -31,6 +31,17 @@ All must hold:
   - The two readers of `src/observe/capped-jsonl-log.mjs`, `src/runner/dispatch/provider-capacity.mjs` and
     `src/observe/approve-fault-log.mjs` (the program assigned them to S6a and S7; S6a closed without them), and the
     module itself with its last reader.
+- Hand-off from `plans/261106-1216-doctor-readiness-only/phase-09-work-handoff.md` (owner option A, 2026-12-12): the
+  five `bridge:S7` Work doctor rows `work-classification-vocabulary`, `work-step-vocabulary`,
+  `work-recorded-conflicts`, `root-drift` and `delivered-not-on-trunk` (judgments listed in that file). When this layer
+  ports or removes them, each judgment is answered by a Work read verb (an existing one first, RUL104), and doctor
+  keeps one `work-incidents` pointer row (`pointer: true`, warns, ≤ 250 ms, names the verb). If the decision 78
+  council deletes Work, the rows and the pointer go with it.
+- The draft `plans/261030-1029-harden-gate-door-two-levels` (owner decision 55: one Rust gate door decides, Work only
+  shows; back to draft 2026-12-05). The gate is one of the human touch points the decision 78 council settles, so the
+  council reads that design as its gate input and its answer says whether the draft is built, reshaped or withdrawn.
+  Some of its facts are stale at 2026-12-14 (`gate-bypass` is already a native route; `src/setup/agent-hooks.mjs` and
+  `docs/specs/workflow.md` are gone).
 
 ## Files it may write
 
