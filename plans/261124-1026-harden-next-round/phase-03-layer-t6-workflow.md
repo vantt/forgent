@@ -12,7 +12,7 @@ Phase 2 is closed (`reports/phase-02-close.md`).
 
 ## Inputs
 
-- Phase 0 report: the `workflow` and `work-driver` rows, triage weights, job → doors map, and the S6b/S7 door rows
+- Phase 0 report: the `workflow` and `runner` (work-driver arm) rows, triage weights, job → doors map, and the S6b/S7 door rows
   phase 0 assigned to T6 (D21).
 - Discussion §6 inventory rows 15 and 16; §3 H1 (Workflow hardened inside Node, no crate, doctor rows on the bridge).
 - `src/workflow/`, the seat-binding client and the dispatch/execution live rest reached from

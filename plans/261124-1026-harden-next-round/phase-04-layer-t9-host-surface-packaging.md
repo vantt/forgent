@@ -10,7 +10,7 @@ Phase 3 is closed (`reports/phase-03-close.md`).
 ## Inputs
 
 - Phase 0 report: rows for `host-surface` (non-Work arms), `packaging-distribution`, `learning-docs-registry`,
-  `host-invocation-routing` and `fgos-gateway`; triage weights; job → doors map; door rows assigned to T9 (D21),
+  `host-runtime` and `fgos-gateway`; triage weights; job → doors map; door rows assigned to T9 (D21),
   including `no-node-from-native-packaging` and `node-rows-bridge` (D22).
 - Discussion §6 inventory rows 1, 19 (non-Work arms), 20 and 22; §3 H2 (T9 carry-over: 211-module entry, doctor time,
   PATH walkers, did-you-mean and doctor-row copies, H9b, H9c, H11), H3 (packaging carry-over, 14 MUST fails),

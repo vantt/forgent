@@ -13,7 +13,9 @@ still open then becomes an input to this phase's tables (D14, D20). Steps 1–3 
 - Discussion `plans/discussions/ds-wqsrwmiier-harden-next-round/DISCUSSION.md`: §6 inventory rows 10, 13 and 14; §3
   H6, H7, N3; D12, D13, D14, D20, D23–D26.
 - Components: `session-rotation`, `session-host`, and the dispatch live rest reached only from heads.
-- `src/git/main-checkout-delete-guard.mjs` (belongs here, D12; its verdict authority is settled by this council).
+- The main-checkout delete guard, both files (belongs here, D12; its verdict authority is settled by this council):
+  the verdict `src/git/main-checkout-delete-guard.mjs` and its hook script `scripts/main-checkout-delete-guard-hook.mjs`
+  (program `261114-2051` row S1, handed over by backlog `p-kmjpeyui2e`).
 - Debt `p-rypvkc3kai` (herdr shim, D23) and every door row phase 0 assigned here.
 - The HARDEN loop: `plans/261021-1118-harden-low-layers-bottom-up/plan.md` "The per-layer loop".
 
@@ -31,7 +33,11 @@ model change only through the sub-plan, which has its own footprint.
    High findings, twins, dead code). Output: migration, delete, doctor and tests tables. Light components go straight
    to the sub-plan.
 3. **Arbitration and one batched owner ask** (`fgos questions ask`, five-part form): target shapes, Critical items,
-   triage overrides, proposed additions (RUL104), landing slot.
+   triage overrides, proposed additions (RUL104), landing slot. The batch carries program question **Q1**
+   (`plans/261114-2051-rust-verb-migration-program/plan.md` "Q1 (asked at S1 entry)", never asked because S1 never
+   started): supersede HARDEN decision 76(b) and run the delete guard and decision-question hooks natively (about
+   110 ms gained per guarded call), or keep 76(b). The answer binds this phase's delete guard and phase 5's
+   decision-question hook.
 4. **Sub-plan** at `fgos convention path --kind plan`, under the plan contract: Create / Modify / Delete / Tests to
    retire, a net-size line per phase, an Authority map; debts ordered by severity (D24, D25). Link it here.
 5. **5–6:** the sub-plan's leads implement; verify independently.
