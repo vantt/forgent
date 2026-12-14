@@ -188,8 +188,8 @@ const MULTI = COMMAND_REGISTRY.filter((entry) => entry.subcommands && entry.nati
 const NATIVE = COMMAND_REGISTRY.filter((entry) => entry.subcommands && entry.native === true);
 
 test('the drift scan covers the verbs that branch on a positional sub-verb', () => {
-  assert.deepEqual(MULTI.map((e) => e.name).sort(), ['doc', 'merge', 'request', 'session', 'workflow']);
-  assert.deepEqual(NATIVE.map((e) => e.name).sort(), ['agents', 'authority', 'backlog', 'config', 'convention', 'dispatch', 'events', 'friction', 'gate', 'gateway', 'git', 'identity', 'lock', 'mailbox', 'metrics', 'migrate', 'questions', 'supervisor', 'watcher', 'worktree']);
+  assert.deepEqual(MULTI.map((e) => e.name).sort(), ['doc', 'merge', 'session', 'workflow']);
+  assert.deepEqual(NATIVE.map((e) => e.name).sort(), ['agents', 'authority', 'backlog', 'config', 'convention', 'dispatch', 'events', 'friction', 'gate', 'gateway', 'git', 'identity', 'lock', 'mailbox', 'metrics', 'migrate', 'questions', 'request', 'supervisor', 'watcher', 'worktree']);
 });
 
 // A verb that lists sub-verbs in `native` serves those in the Rust host: the Node handler holds no branch for them
@@ -460,6 +460,16 @@ const NATIVE_SOURCES = {
       const src = RUST('apps/fgos/src/wiring/migrate.rs');
       const start = src.indexOf('pub fn project_migrate_request');
       return src.slice(start, src.indexOf('/// What a run did', start));
+    },
+  },
+  request: {
+    subs: RUST('apps/fgos/src/wiring/head_relay.rs'),
+    constant: 'REQUEST_SUBCOMMANDS',
+    shared: () => {
+      const src = RUST('apps/fgos/src/wiring/head_relay.rs');
+      const start = src.indexOf('pub fn project_request_result');
+      assert.ok(start >= 0, 'head_relay.rs has no fn project_request_result');
+      return src.slice(start, src.indexOf('fn answer_request_result', start));
     },
   },
   backlog: {
