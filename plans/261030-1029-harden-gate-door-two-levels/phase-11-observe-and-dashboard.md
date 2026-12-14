@@ -65,3 +65,38 @@ Pass: green; `rg -n "gate-approve" packages apps -g '!**/contracts/**'` prints n
 ## Rollback
 
 `git revert` of the phase commit.
+
+## Deviations (implementation, 2026-12-15)
+
+- **Who judges a gate answer.** `fgos-observe` may not depend on a domain crate (`packages/observe/rust/tests/
+  boundary_test.rs`), so the scorecard does not parse refs or routes. The host's question record source
+  (`apps/fgos/src/wiring/metrics_sources.rs`, outside the listed footprint) does it with the door's own rules: a
+  `work:<id>[#<gate>]` ref (`fgos_human_gate::subject::ref_form`) is projected as a `work` ref of the record, as a
+  `plan:` ref already was, and every answered record carries a new bool attr `fgos.question.human_channel`
+  (`fgos_human_gate::channel::is_human_route` over `via` and the attested answerer), declared in
+  `packages/questions/rust/observe-kinds.json` (outside the footprint). The scorecard counts an answered record with a
+  `work` ref and `human_channel: true` for that item; the harness reads the answered records from every record source
+  that serves `fgos.question.answered`. Owning proofs: `scorecard.rs` `test_compute_work` (counts one human gate
+  answer; a relayed answer, another item's and one with no Work ref do not) and the host's
+  `a_question_joins_to_its_plan_or_work_item_by_ref_..._and_its_channel` (work ref and channel attr), extended in place.
+- **`case:<run>#<step>` gate answers count for no item.** The work section is per Work item, and a Workflow step's
+  gate names none; they stay visible through `fgos metrics query` on the question records.
+- **The source change is said once** as `work.interventions_source` in the scorecard JSON (one string, not a warning
+  per run).
+- **Grant route on `fgos show`.** `gate.granted[]` now carries `via` (the answer's route) beside `source`, so the
+  screen shows the channel: `src/verbs/state/read.mjs` `gateStateOfWork` (outside the footprint, one field); proof:
+  `test/cli/fgos-read-3.test.mjs` gate case extended (owner grant with `--source gateway:owner` shows `source:
+  answer, via: gateway:owner`).
+- **Link to the S04 question.** The dashboard has no per-question route, and the phase adds none: `TaskDetail` takes
+  an `onOpenNeedsAnswer` callback (`App.tsx`, outside the footprint, passes it) and each pending gate shows its q- id
+  as a button that opens S04, where that question's row is answered. `GatesInfo` lost the
+  `contextApprove/planApprove/validateApprove` records (`api/types.ts`, outside the footprint); `WorkDetail` gained
+  `gate: {pending, granted}`.
+- **Pass condition `rg gate-approve`.** Three lines remain on purpose: the rewritten `work_source.rs` test feeds an
+  old `work.gate-approve` event to prove it yields no observation, the scorecard's `interventions_source` names what
+  stopped being counted (requirement 2), and `apps/fgos-gateway/web/stitch-exports/review.html` is a design export
+  snapshot, not product code.
+- **Pre-existing red, not this phase:** `TaskDetail.test.tsx` "D17: CONTEXT renders the real WorkItem fields" expects a
+  `tier-2` meta part that the screen stopped rendering when `tier` was retired (`733b0ecde4`); unchanged here.
+- **For phase 12:** `docs/how-to/measure-a-real-case.md` (work section row) still says `gate-approved`; it should
+  read "asked + answered + gate answers on a human channel".

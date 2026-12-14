@@ -113,6 +113,7 @@ export default function App() {
         baseUrl={baseUrl}
         itemId={view.itemId}
         onBack={() => setView({ name: 'board' })}
+        onOpenNeedsAnswer={() => setView({ name: 'needs-answer' })}
       />
     )
   }

@@ -2,7 +2,7 @@
 //!
 //! Implements `ObservationSource` with `source_id: "work"`.
 //! Reads the Event Store project stream for timing events
-//! (`added`, `moved`, `asked`, `answered`, `gate-approved`).
+//! (`added`, `moved`, `asked`, `answered`). Gate consent is the human gate door's, read from its own stream.
 //! Reads state.json (`.fgos/cache/state.json`) for folded state properties:
 //! outcomes, settlements, learnings, and entropy signals (missing-actual, stale-doing, stage-entry, awaiting-human).
 
@@ -559,22 +559,6 @@ impl ObservationSource for WorkSource {
                         });
                     }
                 }
-                "work.gate-approve" | "work.gate-approved" => {
-                    let mut attrs = Map::new();
-                    if let Some(gate) = payload.get("gate") {
-                        attrs.insert("gate".to_string(), gate.clone());
-                    }
-                    if let Some(actor) = payload.get("actor") {
-                        attrs.insert("actor".to_string(), actor.clone());
-                    }
-                    observations.push(Observation {
-                        ts: ts.to_string(),
-                        subject,
-                        kind: "work.gate-approved".to_string(),
-                        attrs,
-                        source: "work",
-                    });
-                }
                 _ => {}
             }
         }
@@ -666,7 +650,8 @@ mod tests {
         let event1 = r#"{"type":"work.add","seq":1,"ts":"2026-09-01T10:00:00Z","payload":{"id":"tsk-1","kind":"feature","size":"standard"}}"#;
         let event2 = r#"{"type":"work.move","seq":2,"ts":"2026-09-01T10:05:00Z","payload":{"id":"tsk-1","from":"todo","to":"awaiting-human","ask":"what is this?"}}"#;
         let event3 = r#"{"type":"work.move","seq":3,"ts":"2026-09-01T10:10:00Z","payload":{"id":"tsk-1","from":"awaiting-human","to":"doing","answer":"it is X"}}"#;
-        let event4 = r#"{"type":"work.gate-approved","seq":4,"ts":"2026-09-01T10:15:00Z","payload":{"id":"tsk-1","gate":"plan","actor":"human"}}"#;
+        // A self-declared approval of an older release decided nothing; it is no longer observed.
+        let event4 = r#"{"type":"work.gate-approve","seq":4,"ts":"2026-09-01T10:15:00Z","payload":{"id":"tsk-1","gate":"plan","actor":"human"}}"#;
 
         let content = format!("{}\n{}\n{}\n{}\n", event1, event2, event3, event4);
         crate::event_reader::import_fixture(&dir, &content);
@@ -678,13 +663,12 @@ mod tests {
         };
         let obs = source.observations(&dir, &w).unwrap();
 
-        assert_eq!(obs.len(), 6); // added, moved, asked, moved, answered, gate-approved
+        assert_eq!(obs.len(), 5); // added, moved, asked, moved, answered
         assert_eq!(obs[0].kind, "work.added");
         assert_eq!(obs[1].kind, "work.moved");
         assert_eq!(obs[2].kind, "work.asked");
         assert_eq!(obs[3].kind, "work.moved");
         assert_eq!(obs[4].kind, "work.answered");
-        assert_eq!(obs[5].kind, "work.gate-approved");
 
         let _ = fs::remove_dir_all(&dir);
     }

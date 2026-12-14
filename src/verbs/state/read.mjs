@@ -44,8 +44,8 @@ export function parseListFlag(value) {
 
 /**
  * The human gate door's state of Work items, read once: item id to `{pending[], granted[]}` (each entry names the
- * gate's ref; a pending one its q- id, a granted one its source and q- id). `work` reads one item. Display only:
- * nothing decides from it, and a door that cannot answer (no host, no repository) gives null.
+ * gate's ref; a pending one its q- id, a granted one its source, q- id and answer route). `work` reads one item.
+ * Display only: nothing decides from it, and a door that cannot answer (no host, no repository) gives null.
  */
 export function gateStateOfWork(dir, work) {
   let subjects;
@@ -60,7 +60,7 @@ export function gateStateOfWork(dir, work) {
     if (!id) continue;
     const state = byWork.get(id) ?? { pending: [], granted: [] };
     state.pending.push(...subject.pending.map((p) => ({ ref: subject.ref, askId: p.askId })));
-    state.granted.push(...subject.grants.map((g) => ({ ref: subject.ref, source: g.source, ...(g.askId ? { askId: g.askId } : {}), at: g.at })));
+    state.granted.push(...subject.grants.map((g) => ({ ref: subject.ref, source: g.source, ...(g.askId ? { askId: g.askId } : {}), ...(g.via ? { via: g.via } : {}), at: g.at })));
     byWork.set(id, state);
   }
   return byWork;

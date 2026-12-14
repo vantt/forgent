@@ -9,7 +9,7 @@ use crate::metrics_cli::runs::{runs_section, settled_runs, HeldRuns};
 use crate::metrics_cli::RecordEnvironment;
 use crate::scorecard::{
     compute_case, compute_faults, compute_tokens, compute_work, CommitsSection, RunsSection,
-    Scorecard,
+    Scorecard, QUESTION_ANSWERED_KIND,
 };
 use crate::sources::invocation_faults::InvocationFaultsSource;
 use crate::sources::repo::count_commits_in_range;
@@ -134,11 +134,30 @@ pub fn dispatch_harness(
     // Faults section
     let faults_sec = compute_faults(&observations);
 
-    // Work section (#1, #2)
+    // Work section (#1, #2); the answered owner questions come from the sources that serve them.
+    let mut question_answers = Vec::new();
+    for src in record_sources
+        .iter()
+        .filter(|src| src.kinds().contains(&QUESTION_ANSWERED_KIND))
+    {
+        match src.records(&req.root, &window) {
+            Ok(records) => question_answers.extend(
+                records
+                    .into_iter()
+                    .filter(|record| record.kind == QUESTION_ANSWERED_KIND),
+            ),
+            Err(e) => warnings.push(format!("source '{}' error: {}", src.source_id(), e)),
+        }
+    }
     let case_items = case_window.as_ref().map(|cw| cw.items.as_slice());
     let work_sec = Some(
-        serde_json::to_value(compute_work(&observations, case_items, &window))
-            .map_err(|e| e.to_string())?,
+        serde_json::to_value(compute_work(
+            &observations,
+            &question_answers,
+            case_items,
+            &window,
+        ))
+        .map_err(|e| e.to_string())?,
     );
 
     let scorecard = Scorecard {

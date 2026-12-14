@@ -76,7 +76,7 @@ import {
   writeShortRunnerConfig,
   writeViewFake,
 } from './helpers/fgos-cli-harness.mjs';
-import { askGate } from '../helpers/owner-and-agent-callers.mjs';
+import { askGate, gateVerb, runAsOwner } from '../helpers/owner-and-agent-callers.mjs';
 
 
 // tsk-56t D2: `list`/`ready`/etc. stay `store is not require` (a
@@ -360,7 +360,7 @@ test('show on a fresh item with no logs yet returns every key present but empty/
 });
 
 
-test('show and list carry the human gate door\'s state of an item, read from the door: its pending gate question', () => {
+test('show and list carry the human gate door\'s state of an item, read from the door: its pending gate question, then its grant and route', () => {
   const cwd = initGitCwd();
   addOk(cwd, 'gated-show-item');
   addOk(cwd, 'plain-show-item');
@@ -371,6 +371,13 @@ test('show and list carry the human gate door\'s state of an item, read from the
   const listed = envelopeData(run(cwd, ['list', '--json']).stdout).work;
   assert.deepEqual(listed['gated-show-item'].gate, expected);
   assert.equal(listed['plain-show-item'].gate, undefined);
+  const granted = gateVerb(runAsOwner, cwd, ['grant', '--ask', askId, '--source', 'gateway:owner']);
+  assert.equal(granted.status, 0, granted.stderr);
+  const { gate } = envelopeData(run(cwd, ['show', 'gated-show-item']).stdout);
+  assert.deepEqual(gate.pending, []);
+  assert.deepEqual(gate.granted.map(({ at, ...rest }) => rest), [
+    { ref: 'work:gated-show-item#validateApprove', source: 'answer', askId, via: 'gateway:owner' },
+  ]);
 });
 
 
