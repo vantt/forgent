@@ -36,6 +36,17 @@ pub const CATALOG: &[OperationDescriptor] = &[
         streaming_mode: StreamingMode::None,
     },
     OperationDescriptor {
+        operation_id: OperationId::from_static("gate.check"),
+        owning_component_id: Cow::Borrowed("human-gate"),
+        request_contract: ContractRef::from_static("gate.check.request", "1.0.0"),
+        outcome_contract: ContractRef::from_static("gate.check.outcome", "1.0.0"),
+        effect: OperationEffect::Read,
+        idempotency: OperationIdempotency::Safe,
+        authority_policy_id: Cow::Borrowed("gate.read"),
+        allowed_host_kinds: &["cli"],
+        streaming_mode: StreamingMode::None,
+    },
+    OperationDescriptor {
         operation_id: OperationId::from_static("convention.query"),
         owning_component_id: Cow::Borrowed("convention"),
         request_contract: ContractRef::from_static("convention.query.request", "1.0.0"),
@@ -674,12 +685,13 @@ mod tests {
 
     #[test]
     fn catalog_contains_required_operations() {
-        // Eleven operations, plus the mailbox's send, inbox, inbox claim, list
+        // Eleven operations, plus the gate check, the mailbox's send, inbox, inbox claim, list
         // and status, the gateway start, stop and status, the git status, recover and compact, the lock status, the lock fence, the doctor run, the wire-agents run, the uninstall run, the init run, the migrate portfolio run, the dispatch decide and explain, the dispatch Run show, watch and recover, the dispatch runtime inspect and reconcile, the dispatch account and session probes, the unit run, the agents list, the supervision tick, supervisor read and write, land and slots, the resource-check run, the authority locate, the doc locate and index, and the backlog read and write.
-        assert_eq!(CATALOG.len(), 59);
+        assert_eq!(CATALOG.len(), 60);
         let ids: Vec<&str> = CATALOG.iter().map(|op| op.operation_id.as_str()).collect();
         assert!(ids.contains(&"distribution.build.show"));
         assert!(ids.contains(&"gate.level.show"));
+        assert!(ids.contains(&"gate.check"));
         assert!(!ids.iter().any(|id| id.starts_with("test.")));
         assert!(ids.contains(&"observe.metrics"));
         assert!(ids.contains(&"observe.friction"));

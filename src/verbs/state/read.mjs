@@ -1,6 +1,5 @@
 import path from 'node:path';
 import { listWork, graphMetrics, graphWhatIf, staleDoingAdvisory, stalePostDeliveryAdvisory, StoreError } from '../../state/store.mjs';
-import { readGateBypassLevel, canAutoApprove, canAutoApproveMergedGate } from '../../state/gate-bypass.mjs';
 import { DEFAULT_DOMAIN, resolveDomainName, operationsForStep, getDomain, effectiveStep } from '../../state/domain-registry.mjs';
 import { executionOp } from '../../native/execution-door.mjs';
 import { isResolvedStatus } from '../../state/frontier.mjs';
@@ -23,21 +22,6 @@ export function workflowUseCase(_ctx, { step, domain = DEFAULT_DOMAIN, workflow 
     step,
     operations: ops,
   };
-}
-
-export function gateCheckUseCase({ dir }, { id, gate, artifactText, planText, childSpecs = [], cost }) {
-  const item = listWork(dir).work[id];
-  if (!item) {
-    throw new StoreError('validation', `gate-check: no work item "${id}"`);
-  }
-  const level = readGateBypassLevel(dir);
-  if (gate === 'contextApprove') {
-    return { canAutoApprove: canAutoApprove(item, artifactText, level) };
-  }
-  if (gate === 'validateApprove') {
-    return { canAutoApprove: canAutoApproveMergedGate(item, planText, childSpecs, cost, level) };
-  }
-  throw new StoreError('validation', `gate-check: --gate must be "contextApprove" or "validateApprove", got "${gate}"`);
 }
 
 export async function staleUseCase({ dir, repoRoot, cleanupTtlDays }, { reconcile = false } = {}) {

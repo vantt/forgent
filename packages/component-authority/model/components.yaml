@@ -637,9 +637,6 @@
     - path: src/state/store.mjs
       reason: "Work's single mutation door: it catches up its consumer gate, locks, folds the stream tail and acknowledges staged writes through the event-store and lock adapters"
       hexagon: infra
-    - path: src/state/gate-bypass.mjs
-      reason: decides whether a skill-embedded confirmation gate is skipped; it reads project files and the config facade directly, so it reaches an infra adapter
-      hexagon: infra
     - path: src/state/cursor.mjs
       reason: opaque pagination cursor for the CLI verb surface, an application helper on top of the store error type; pure, with no filesystem or git import
       hexagon: use-case

@@ -792,6 +792,30 @@
     },
     "store": "none"
   },
+  "gate": {
+    "selector": "gate",
+    "route_kind": "native",
+    "operation_id": "gate.check",
+    "owner_path": "apps/fgos",
+    "compatibility_tests": [
+      "test/rust-host/command-routes.test.mjs"
+    ],
+    "subcommands": true,
+    "subcommand_flags": {
+      "check": [
+        "dir",
+        "json",
+        "help",
+        "id",
+        "gate",
+        "artifact",
+        "plan",
+        "children",
+        "cost"
+      ]
+    },
+    "store": "none"
+  },
   "gate-approve": {
     "selector": "gate-approve",
     "route_kind": "legacy-cli",
@@ -815,16 +839,6 @@
       "dir",
       "json",
       "help"
-    ],
-    "store": "none"
-  },
-  "gate-check": {
-    "selector": "gate-check",
-    "route_kind": "legacy-cli",
-    "legacy_payload": "legacy-node",
-    "owner_path": "src/cli/command-registry.mjs",
-    "compatibility_tests": [
-      "test/rust-host/command-routes.test.mjs"
     ],
     "store": "none"
   },

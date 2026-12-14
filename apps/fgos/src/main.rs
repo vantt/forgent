@@ -194,6 +194,7 @@ static COMPOSITION_PROVIDERS: &[ProviderDescriptor] = &[
     wiring::dispatch_subs::PROBE_SESSION_DESCRIPTOR,
     wiring::agents::DESCRIPTOR,
     wiring::can_i::DESCRIPTOR,
+    wiring::human_gate::CHECK_DESCRIPTOR,
     wiring::run::DESCRIPTOR,
     wiring::worktree::CREATE_DESCRIPTOR,
     wiring::worktree::REMOVE_DESCRIPTOR,
@@ -559,6 +560,7 @@ fn main() {
         active_payload_root,
     )));
     service.register_provider(Arc::new(wiring::can_i::CanIProvider::new()));
+    service.register_provider(Arc::new(wiring::human_gate::CheckProvider::default()));
     service.register_provider(Arc::new(wiring::run::RunProvider::new()));
     for descriptor in [
         wiring::doc_locate::LOCATE_DESCRIPTOR,

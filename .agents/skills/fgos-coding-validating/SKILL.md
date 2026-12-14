@@ -191,7 +191,7 @@ reversible-preference exception, the three named triggers):
 `references/gate-tier-a-b-triggers.md`.
 
 ### Gate Step 2: check whether the gate can auto-approve
-`fgos gate-check` reads four axes — the hard-gate keyword floor, the tier
+`fgos gate check` reads four axes — the hard-gate keyword floor, the tier
 ceiling, plan.md's own open-items scan, and Gate Step 1's cost verdict —
 each of which can only push toward asking, never toward silence. On
 `true`, skip the question and record a bypass approval; on `false`, ask
@@ -276,7 +276,7 @@ Violating the letter of the rules is violating the spirit of the rules.
   the Decide vocabulary
 - `references/gate-tier-a-b-triggers.md` — the Gate's tier A/B reasoning,
   the reversible-preference exception, and the three named ask triggers
-- `references/gate-auto-approve-mechanics.md` — the full `gate-check`
+- `references/gate-auto-approve-mechanics.md` — the full `gate check`
   bash, both auto-approve branches, and the `fgos plan` pass-through/
   decompose calls
 

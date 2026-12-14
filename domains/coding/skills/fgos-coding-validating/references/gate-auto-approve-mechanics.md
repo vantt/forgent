@@ -2,7 +2,7 @@
 
 The full detail behind SKILL.md's Gate Step 2.
 
-Run the `root=$(...)` line and the `gate-check` call below as two
+Run the `root=$(...)` line and the `gate check` call below as two
 SEPARATE tool calls, never pasted together as one script — a
 worktree-isolated session's own isolation guard refuses a single call
 combining a `git`-rooted command with a following `node` invocation,
@@ -11,7 +11,7 @@ its printed value, then substitute that literal path into the second,
 separate call.
 
 ```bash
-fgos gate-check "<item-id>" --gate validateApprove --plan "docs/history/<feature>/plan.md" --children '<the child-spec JSON array from plan.md, or []>' --cost "<REVERSIBLE|EXPENSIVE>"
+fgos gate check "<item-id>" --gate validateApprove --plan "docs/history/<feature>/plan.md" --children '<the child-spec JSON array from plan.md, or []>' --cost "<REVERSIBLE|EXPENSIVE>"
 ```
 
 Four axes, and every one of them can only push toward **asking**, never
@@ -32,11 +32,10 @@ floor below it down.
 - the mechanical open-items scan of plan.md.
 - the cost verdict from Gate Step 1.
 
-`gate-check` wraps the engine's own auto-approve check behind the CLI's
-own static imports — the CLI resolves its own import path against its
-own file location, never the caller's cwd or repo root, which is what
-lets it resolve correctly from any install shape (dev checkout, global
-npm install, npx) with zero special-casing.
+`gate check` is answered natively by the human gate door
+(`docs/platform/human-gate/spec.md`), so it resolves from any install
+shape and any cwd with zero special-casing; `data.reasons` names every
+axis that asked.
 
 The cost verdict is this skill's own, computed in Gate Step 1 and passed
 directly — never re-derived or re-read from a file. Read the verb's

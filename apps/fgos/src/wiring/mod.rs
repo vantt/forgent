@@ -23,6 +23,7 @@ pub mod gateway_control;
 pub mod git_housekeeping;
 pub mod git_incidents;
 pub mod head_questions;
+pub mod human_gate;
 pub mod identity_log;
 pub mod init;
 pub mod lock_fence;

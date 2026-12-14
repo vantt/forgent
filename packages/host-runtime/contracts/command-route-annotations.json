@@ -54,6 +54,11 @@
     "owner_path": "packages/observe/rust",
     "subcommands": true
   },
+  "gate": {
+    "operation_id": "gate.check",
+    "owner_path": "apps/fgos",
+    "subcommands": true
+  },
   "gate-bypass": {
     "operation_id": "gate.level.show",
     "owner_path": "packages/human-gate/rust"

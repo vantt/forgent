@@ -1278,7 +1278,7 @@ export const COMMAND_REGISTRY = [
   {
     name: 'gate-bypass',
     invoke: 'fgos gate-bypass',
-    description: 'Read-only status: the configured gate-bypass level (off/light/standard/heavy) from .fgos/gate-bypass.json, defaulting to "off" when the file is missing or malformed. Determines whether skill-embedded confirmation gates may auto-approve instead of asking (docs/history/gate-bypass/CONTEXT.md D1-D5) — never the awaiting-human park. No CLI setter: edit the file by hand, mirroring .fgos/config.json\'s own no-CLI-setter pattern.',
+    description: 'Read-only status: the project\'s gate-bypass level (off/light/standard/heavy), the effective config\'s gateBypass.level, "off" when the config is refused. Determines whether skill-embedded confirmation gates may auto-approve instead of asking (docs/platform/human-gate/spec.md) — never the awaiting-human park. Set it with fgos config set gateBypass.level <value>.',
     parameters: { type: 'object', properties: {}, required: [] },
     examples: ['fgos gate-bypass'],
     touchesState: false,
@@ -1493,33 +1493,40 @@ export const COMMAND_REGISTRY = [
       next: 'fgos config check after a change, then fgos doctor.',
     },
   }),
-  {
-    name: 'gate-check',
-    invoke: 'fgos gate-check',
-    description: 'Read-only: computes whether one of the 2 live skill-embedded Gates (contextApprove/validateApprove) can auto-approve, via canAutoApprove/canAutoApproveMergedGate (src/state/gate-bypass.mjs). Exists so fgos-coding-exploring/fgos-coding-validating resolve this through the CLI\'s own static imports — which already resolve correctly under any install shape (global, dev-checkout, npx), unlike the ad hoc cwd-relative resolver those skills used to embed inline (tsk-65q, docs/history/tsk-65q-gate-bypass-global-install-resolution/).',
-    parameters: {
-      type: 'object',
-      properties: {
-        id: { type: 'string', description: 'Work item id the Gate belongs to.' },
-        gate: { type: 'string', description: 'Which Gate to check: "contextApprove" (fgos-coding-exploring) or "validateApprove" (fgos-coding-validating).' },
-        artifact: { type: 'string', description: '--gate contextApprove only: path to the CONTEXT.md artifact to check.' },
-        plan: { type: 'string', description: '--gate validateApprove only: path to the plan.md artifact to check.' },
-        children: { type: 'string', description: '--gate validateApprove only: JSON array of child specs from plan.md step 4 (default "[]").' },
-        cost: { type: 'string', description: '--gate validateApprove only: the cost verdict from this skill\'s own Step 1 ("REVERSIBLE" or anything else meaning a trigger fired).' },
+  withSubcommands({
+    name: 'gate',
+    invoke: 'fgos gate check',
+    description: 'The human gate door (docs/platform/human-gate/spec.md): whether a guarded step may run without asking a human. Native Rust host command.',
+    subcommands: {
+      check: {
+        description: 'Read-only: whether one of the 2 skill-embedded Gates (contextApprove/validateApprove) may auto-approve at the project\'s gate-bypass level. Asks on a risk keyword in the item\'s own words, a size the level does not cover, an open item in the gated artifact, and (validateApprove) any cost verdict but REVERSIBLE. Answers {canAutoApprove, decision: auto|ask, reasons}; an unknown item is refused work-item-unknown.',
+        parameters: {
+          type: 'object',
+          properties: {
+            id: { type: 'string', description: 'Work item id the Gate belongs to (positional).' },
+            gate: { type: 'string', description: 'Which Gate to check: "contextApprove" (fgos-coding-exploring) or "validateApprove" (fgos-coding-validating).' },
+            artifact: { type: 'string', description: '--gate contextApprove only: path to the CONTEXT.md artifact to check.' },
+            plan: { type: 'string', description: '--gate validateApprove only: path to the plan.md artifact to check.' },
+            children: { type: 'string', description: '--gate validateApprove only: JSON array of child specs from plan.md step 4 (default "[]").' },
+            cost: { type: 'string', description: '--gate validateApprove only: the cost verdict from this skill\'s own Step 1 ("REVERSIBLE" or anything else meaning a trigger fired).' },
+          },
+          positional: ['id'],
+          required: ['id', 'gate'],
+        },
+        examples: [
+          'fgos gate check tsk-19j --gate contextApprove --artifact docs/history/tsk-19j/CONTEXT.md',
+          'fgos gate check tsk-19j --gate validateApprove --plan docs/history/tsk-19j/plan.md --children "[]" --cost REVERSIBLE',
+        ],
       },
-      positional: ['id'],
-      required: ['id', 'gate'],
     },
-    examples: [
-      'fgos gate-check tsk-19j --gate contextApprove --artifact docs/history/tsk-19j/CONTEXT.md',
-      'fgos gate-check tsk-19j --gate validateApprove --plan docs/history/tsk-19j/plan.md --children "[]" --cost REVERSIBLE',
-    ],
+    examples: ['fgos gate check tsk-19j --gate contextApprove --artifact docs/history/tsk-19j/CONTEXT.md'],
     touchesState: false,
     store: 'none',
+    native: true,
     externalEffect: false,
     paginated: false,
     deprecated: null,
-  },
+  }),
   {
     name: 'stale',
     invoke: 'fgos stale',

@@ -9,15 +9,14 @@ Resolve `root` first, read its printed value, then substitute that
 literal path into the second call.
 
 ```bash
-fgos gate-check "<item-id>" --gate contextApprove --artifact "docs/history/<feature>/CONTEXT.md"
+fgos gate check "<item-id>" --gate contextApprove --artifact "docs/history/<feature>/CONTEXT.md"
 ```
 
-`gate-check` wraps the engine's own auto-approve check behind the CLI's
-own static imports — the CLI resolves its own import path against its own
-file location, never the caller's cwd or repo root, which is what lets it
-resolve correctly from any install shape (dev checkout, global npm
-install, npx) with zero special-casing. Read the verb's
-`data.canAutoApprove` field (`true`/`false`) from its JSON output.
+`gate check` is answered natively by the human gate door
+(`docs/platform/human-gate/spec.md`), so it resolves from any install
+shape and any cwd with zero special-casing. Read the verb's
+`data.canAutoApprove` field (`true`/`false`) from its JSON output;
+`data.reasons` names every axis that asked.
 
 Treat anything other than exactly `data.canAutoApprove === true` — `false`,
 a non-zero exit, a malformed response — as `false`: fail closed, never

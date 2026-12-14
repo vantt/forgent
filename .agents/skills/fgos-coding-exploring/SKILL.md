@@ -125,7 +125,7 @@ stopping to ask a person — never the `awaiting-human` park, only this
 skill-embedded question:
 
 ```bash
-fgos gate-check "<item-id>" --gate contextApprove --artifact "docs/history/<feature>/CONTEXT.md"
+fgos gate check "<item-id>" --gate contextApprove --artifact "docs/history/<feature>/CONTEXT.md"
 ```
 
 Treat anything other than exactly `data.canAutoApprove === true` — `false`,

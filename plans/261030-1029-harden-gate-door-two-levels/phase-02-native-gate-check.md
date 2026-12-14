@@ -93,3 +93,32 @@ the phase commit message. Phase 13 runs the declare first and then requires a cl
 ## Rollback
 
 `git revert` of the phase commit. No on-disk format change.
+
+## Deviations (implementation, 2026-12-14)
+
+- `--children` stays an inline JSON array (as `gate-check` took it and the skills pass it), not a file path; malformed
+  JSON is now a validation refusal (`--children is not valid JSON`, exit 4) instead of an unexpected exit 1. An unknown
+  `--gate` is refused before the item is read. An unreadable `--artifact`/`--plan` exits 1 as before.
+- The item is read from the Work cache of the project's main checkout (`WorkSource::read_state_json` on
+  `fgos_git::main_checkout_root`), which every Work write persists. An item synced from another machine and not yet
+  folded by a local Work write is not seen (`work-item-unknown`); Node's `listWork` folded the stream itself.
+- `decide_v0` returns every reason that asks, in check order (`work-facts-missing`, `risk-keyword:<word>`,
+  `size-not-covered`, `open-items`, `cost-not-reversible`); the Node code stopped at the first. The keyword boundary uses
+  Rust's `is_alphanumeric` (Alphabetic and Numeric), not exactly `\p{L}\p{N}`: they differ only on a few combining
+  marks in `Other_Alphabetic`. Phase 7 removes the keyword floor.
+- No `regex` dependency: the four JavaScript patterns are ported as character scans; the Vietnamese and heading edge
+  cases were checked against the Node functions before they were deleted.
+- Also edited, outside the listed footprint: `packages/host-runtime/rust/src/catalog.rs` (a `gate.check` catalog entry:
+  admission refuses an operation the catalog lacks), `apps/fgos/src/cli_projector.rs` and `apps/fgos/src/routing.rs`
+  (the projector arm and the `gate` sub-command table), `test/cli/fgos-gate-approve.test.mjs` (its seven `gate-check`
+  CLI tests are retired: decisions are owned by `packages/human-gate/rust/tests/decide.rs`, the wiring and refusals by
+  `apps/fgos/tests/cli_tests.rs` `gate_check_answers_natively_with_no_node_child` and
+  `gate_check_refuses_an_unknown_item_or_gate_and_missing_inputs`), `test/cli/command-registry.test.mjs` (the
+  `canAutoApprove*` registry-prose guard is retired: no such function exists any more),
+  `test/setup/helpers/setup-checks-harness.mjs` (an unused re-export of `DEFAULT_LEVEL`),
+  `domains/coding/task-specs/lock-decisions.md` and `fgos-coding-planning/references/approach-and-shape.md` (prose
+  naming the deleted file), and `packages/git/contracts/mutation-census.v1.json` (regenerated).
+- The two `test/state/gate-bypass.test.mjs` CLI cases (malformed `--children`, bad `--plan`) are owned by the
+  refusals test above; its level cases are owned by `tests/level.rs` (phase 1).
+- `fgos authority check --diff 74d843425c` reports only `unowned-file` for `packages/human-gate/**` (the pending
+  declare); no new layering violation.

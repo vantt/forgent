@@ -10,8 +10,8 @@ domain: coding | stage: exploring | role: implementer | requires-skill: fgos-cod
 - `docs/history/<feature>/CONTEXT.md`: feature boundary, a D-ID decisions
   table, pinned terms, scout evidence and citations, canonical references.
 - The doc MUST end with a literal `## Outstanding questions` heading —
-  `hasOpenItems` (`src/state/gate-bypass.mjs`) regexes this exact heading
-  to decide whether the `contextApprove` gate below can auto-approve.
+  the human gate door's open-items check (`fgos gate check`) reads this
+  exact heading to decide whether the `contextApprove` gate below can auto-approve.
 - Each locked decision also lands as a real `fgos decision --id <item>`
   call the moment it stabilizes — CONTEXT.md stays the source of truth,
   the decision call only makes its existence visible to machine readers.

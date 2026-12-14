@@ -708,6 +708,158 @@ fn test_native_gate_bypass_zero_node_child_process_spy() {
     let _ = fs::remove_dir_all(&temp_dir);
 }
 
+/// A project whose Work cache holds one light item `tsk-gate` and whose level is `standard`, with a clean context
+/// artifact beside it; `HOME` is a directory of the project so the machine's own config never decides the level.
+#[cfg(unix)]
+fn gate_check_project(base: &Path) -> PathBuf {
+    let project = base.join("project");
+    fs::create_dir_all(project.join(".fgos").join("cache")).unwrap();
+    fs::create_dir_all(base.join("home")).unwrap();
+    fs::write(
+        project.join(".fgos").join("config.yaml"),
+        "gateBypass:\n  level: standard\n",
+    )
+    .unwrap();
+    let state = serde_json::json!({
+        "viewSchemaVersion": 7,
+        "work": { "tsk-gate": { "id": "tsk-gate", "title": "Add a config toggle", "description": "small ui tweak", "size": "light" } },
+    });
+    fs::write(
+        project.join(".fgos").join("cache").join("state.json"),
+        state.to_string(),
+    )
+    .unwrap();
+    fs::write(
+        project.join("CONTEXT.md"),
+        "## Outstanding questions\nNone\n",
+    )
+    .unwrap();
+    project
+}
+
+// `fgos gate check` is answered by the host: the item from the Work cache, the level from the project config, the
+// decision from the human gate door; a `node` wrapper on PATH is never started.
+#[cfg(unix)]
+#[test]
+fn gate_check_answers_natively_with_no_node_child() {
+    let (spy_dir, spy_log, path) = node_spy_dir("fgos_test_gate_check_spy");
+    let project = gate_check_project(&spy_dir);
+    let check = |extra: &[&str]| {
+        host_command()
+            .args(["gate", "check", "tsk-gate", "--json"])
+            .args(extra)
+            .current_dir(&project)
+            .env("HOME", spy_dir.join("home"))
+            .env("PATH", &path)
+            .output()
+            .expect("failed to execute fgos")
+    };
+    let context = check(&["--gate", "contextApprove", "--artifact", "CONTEXT.md"]);
+    assert_eq!(
+        context.status.code(),
+        Some(0),
+        "stderr={}",
+        String::from_utf8_lossy(&context.stderr)
+    );
+    let parsed: serde_json::Value = serde_json::from_slice(&context.stdout).unwrap();
+    assert_eq!(parsed["data"]["canAutoApprove"], true);
+    assert_eq!(parsed["data"]["decision"], "auto");
+    assert_eq!(parsed["data"]["reasons"], serde_json::json!([]));
+
+    let plan = check(&[
+        "--gate",
+        "validateApprove",
+        "--plan",
+        "CONTEXT.md",
+        "--children",
+        "[]",
+        "--cost",
+        "EXPENSIVE",
+    ]);
+    assert_eq!(plan.status.code(), Some(0));
+    let parsed: serde_json::Value = serde_json::from_slice(&plan.stdout).unwrap();
+    assert_eq!(parsed["data"]["canAutoApprove"], false);
+    assert_eq!(parsed["data"]["decision"], "ask");
+    assert_eq!(
+        parsed["data"]["reasons"],
+        serde_json::json!(["cost-not-reversible"])
+    );
+
+    let starts = fs::read_to_string(&spy_log).unwrap_or_default();
+    assert_eq!(
+        starts.lines().filter(|l| l.starts_with("SPY_PID:")).count(),
+        0
+    );
+    let _ = fs::remove_dir_all(&spy_dir);
+}
+
+// A malformed `gate check` is refused as validation (exit 4) by name: an unknown item, an unknown gate, a missing id
+// or a gate's missing input.
+#[cfg(unix)]
+#[test]
+fn gate_check_refuses_an_unknown_item_or_gate_and_missing_inputs() {
+    let base = outside_any_project("fgos_test_gate_check_refusals");
+    let project = gate_check_project(&base);
+    let rows: &[(&[&str], &str)] = &[
+        (
+            &[
+                "tsk-none",
+                "--gate",
+                "contextApprove",
+                "--artifact",
+                "CONTEXT.md",
+            ],
+            "no work item \"tsk-none\" (work-item-unknown)",
+        ),
+        (
+            &["tsk-gate", "--gate", "planApprove"],
+            "--gate must be \"contextApprove\" or \"validateApprove\"",
+        ),
+        (&["--gate", "contextApprove"], "an item id is required"),
+        (
+            &["tsk-gate", "--gate", "contextApprove"],
+            "requires --artifact",
+        ),
+        (
+            &[
+                "tsk-gate",
+                "--gate",
+                "validateApprove",
+                "--plan",
+                "CONTEXT.md",
+            ],
+            "requires --cost",
+        ),
+        (
+            &[
+                "tsk-gate",
+                "--gate",
+                "validateApprove",
+                "--plan",
+                "CONTEXT.md",
+                "--children",
+                "[{",
+                "--cost",
+                "REVERSIBLE",
+            ],
+            "--children is not valid JSON",
+        ),
+    ];
+    for (args, message) in rows {
+        let output = host_command()
+            .args(["gate", "check"])
+            .args(*args)
+            .current_dir(&project)
+            .env("HOME", base.join("home"))
+            .output()
+            .expect("failed to execute fgos");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(4), "{args:?}: {stderr}");
+        assert!(stderr.contains(message), "{args:?}: {stderr}");
+    }
+    let _ = fs::remove_dir_all(&base);
+}
+
 // The gateway verbs run in the host with no Node: a `node` wrapper on PATH is never started, and a project with
 // no registry answers "not running" with the Node CLI's envelope.
 #[cfg(unix)]

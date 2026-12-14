@@ -117,10 +117,13 @@ change.
 - `invocation_doors.rs` needed no change (it keys on the verb `gate-bypass`, not the operation id).
 - The pass `rg` still finds `.fgos/gate-bypass.json` in `src/state/gate-bypass.mjs` and the `gate-bypass` registry
   text (phase 2 deletes and corrects them) and in the new "legacy file ignored" test (by design).
-- `fgos authority check --diff 74d843425c` reports no new violation and no problem with the new paths undeclared; the
-  declare still waits for the owner question (Host steps). The `work-item` exception for
+- `fgos authority check --diff 74d843425c` reports the committed `packages/human-gate/**` files as `unowned-file`
+  (no new layering violation); that is the expected finding while the declare waits for the owner question (Host
+  steps; phase 13 runs it). The `work-item` exception for
   `packages/work-state/rust/src/lib.rs` is left for the declare in phase 13 (the file is now re-exports only).
 - Step 7 is not done on the branch: `.githooks/pre-commit` refuses any commit that stages a deletion under `.fgos/`
   (tsk-56u guard), and bypassing the hook is not allowed. The file is now dead (never read). Its removal is left to
   the land machine on main (phase 13 or after land: `git rm .fgos/gate-bypass.json` in the main checkout).
+- The mutation census (`packages/git/contracts/mutation-census.v1.json`) is regenerated in the phase 2 commit, which
+  covers this phase's files too.
 - Cargo ran with `CARGO_TARGET_DIR` on tmpfs because the machine disk was full (167 MB free).

@@ -246,7 +246,6 @@ src/state/drift-status.mjs
 src/state/envelope.mjs
 src/state/event-log.mjs
 src/state/frontier.mjs
-src/state/gate-bypass.mjs
 src/state/graph-adapter.mjs
 src/state/graph-harness.mjs
 src/state/graph-metrics.mjs

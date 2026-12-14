@@ -82,7 +82,7 @@ import { editUseCase, parseEditFlags } from '../src/verbs/state/edit.mjs';
 import { unknownFlagMessage } from '../src/cli/flag-check.mjs';
 import { parseArgs, parseListFlag } from '../src/cli/parse-args.mjs';
 import { moveUseCase } from '../src/verbs/state/move.mjs';
-import { listUseCase, graphUseCase, workflowUseCase, gateCheckUseCase, staleUseCase } from '../src/verbs/state/read.mjs';
+import { listUseCase, graphUseCase, workflowUseCase, staleUseCase } from '../src/verbs/state/read.mjs';
 import { branchNameFor, branchExists, detectTrunk, isMainWorktree, admitStoreAccess, currentHead, inspectGit, resolveRefSha, createVerifyCheckout, removeWorktree } from '../src/runner/worktree.mjs';
 import { claimWork, ClaimError } from '../src/runner/claim-port.mjs';
 import { isReclaimEligible } from '../src/runner/claim-liveness.mjs';
@@ -197,11 +197,11 @@ function excludeIronLawEvidence(files, id) {
 //
 // tsk-5iv D2 (round-3 review, MEDIUM): the original exemption was a blanket
 // `.fgos/**` match, which also swallowed hand-edited policy files
-// (`.fgos/config.json`, `.fgos/gate-bypass.json`, `.fgos/coexistence.json`)
+// (`.fgos/config.json`, `.fgos/coexistence.json`)
 // that real items DO deliberately edit as their own work product (`git log
 // -- .fgos/config.json` carries real feature commits) -- an item whose
 // declared footprint excludes `.fgos/` but that quietly edits
-// `gate-bypass.json` produced zero `footprintDiffHits`, the opposite of
+// `config.json` produced zero `footprintDiffHits`, the opposite of
 // this advisory's purpose. Narrowed to only the append-only lifecycle
 // streams the concurrent-session noise above actually comes from --
 // `events.jsonl` (plus its own timestamped backups) and
@@ -2165,24 +2165,6 @@ async function runVerb(verb, flags, positional, dir, rawArgv = process.argv.slic
       const step = flags.step || (positional[0] === 'operations' ? positional[1] : positional[0]);
       if (!step) throw new StoreError('validation', 'workflow operations requires --step <step>');
       return workflowUseCase({ dir }, { step, domain: flags.domain || DEFAULT_DOMAIN, workflow: flags.workflow || undefined });
-    }
-
-    case 'gate-check': {
-      const id = requireField(positional[0] ?? flags.id, 'gate-check requires an id: fgos gate-check <id> --gate <contextApprove|validateApprove> ...');
-      const gate = requireField(flags.gate, 'gate-check requires --gate <contextApprove|validateApprove>');
-      if (gate === 'contextApprove') {
-        const artifactPath = requireField(flags.artifact, 'gate-check --gate contextApprove requires --artifact <path>');
-        const artifactText = fs.readFileSync(artifactPath, 'utf8');
-        return gateCheckUseCase({ dir }, { id, gate, artifactText });
-      }
-      if (gate === 'validateApprove') {
-        const planPath = requireField(flags.plan, 'gate-check --gate validateApprove requires --plan <path>');
-        const planText = fs.readFileSync(planPath, 'utf8');
-        const childSpecs = flags.children !== undefined ? JSON.parse(flags.children) : [];
-        const cost = requireField(flags.cost, 'gate-check --gate validateApprove requires --cost <REVERSIBLE|EXPENSIVE>');
-        return gateCheckUseCase({ dir }, { id, gate, planText, childSpecs, cost });
-      }
-      return gateCheckUseCase({ dir }, { id, gate });
     }
 
     case 'stale': {
