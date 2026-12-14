@@ -2,7 +2,7 @@
 //! byte fidelity, comment blocks, redundancy, refusals and their order, and that a refusal leaves
 //! every file byte-identical. Cases write real files under a temp directory.
 #![cfg(unix)]
-use crate::common as common;
+use crate::common;
 
 use std::collections::BTreeMap;
 use std::fs;

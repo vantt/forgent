@@ -1,4 +1,5 @@
 #![cfg(target_os = "linux")]
+use crate::reader_support::*;
 use fgos_event_store::{
     cursor::Cursor,
     envelope::Scope,
@@ -7,7 +8,6 @@ use fgos_event_store::{
     walk,
 };
 use fgos_git::*;
-use crate::reader_support::*;
 use std::{collections::BTreeSet, fs};
 fn try_read(
     f: &Fixture,

@@ -32,7 +32,7 @@ fn file_adapter_never_reads_stdin() {
         fs::write(&path, "API_KEY=fake-value-for-test\n").unwrap();
         fs::set_permissions(&path, fs::Permissions::from_mode(mode)).unwrap();
         let mut child = Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", "probe_child", "--test-threads=1"])
+            .args(["--exact", "no_stdin::probe_child", "--test-threads=1"])
             .env(PROBE_ENV, &path)
             .stdin(Stdio::piped())
             .stdout(Stdio::null())

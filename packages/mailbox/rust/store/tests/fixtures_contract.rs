@@ -11,7 +11,7 @@
 //! tetcu72, tetcu, mucdong.
 mod common;
 
-use common::{contracts_dir, files, hook_fixtures_dir, ADAPTERS_CONTRACT};
+use crate::common::{contracts_dir, files, hook_fixtures_dir, ADAPTERS_CONTRACT};
 use serde_json::Value;
 use std::fs;
 use std::path::{Path, PathBuf};

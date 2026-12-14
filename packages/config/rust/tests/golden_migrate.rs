@@ -4,7 +4,7 @@
 //! (pinned in `authoring-source.config.json`) on the bundled schemas and standard. The file-system
 //! behaviour (backup, tombstone, crash, concurrency) is owned by `migrate_files.rs`.
 #![cfg(unix)]
-use crate::common as common;
+use crate::common;
 
 use std::collections::BTreeMap;
 use std::fs;

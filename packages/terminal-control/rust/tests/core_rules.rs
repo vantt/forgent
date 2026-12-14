@@ -1,5 +1,4 @@
-mod common;
-use common::*;
+use crate::common::*;
 use fgos_terminal_control::core::Core;
 use fgos_terminal_control::driver::{Direction, CAPABILITIES};
 use fgos_terminal_control::policy::measured_split::MeasuredSplit;

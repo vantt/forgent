@@ -5,8 +5,8 @@ use fgos_process::containment::{ContainmentDriver, LinuxPgroup};
 use fgos_process::facts::{self, Observed};
 use fgos_process::{domain_kill_all, DomainState, KillOutcome, ProcId};
 
-mod common;
-use common::{scratch, spec, wait_for};
+use crate::common;
+use crate::common::{scratch, spec, wait_for};
 
 #[test]
 fn containment_pgroup_grace_snapshot_keeps_a_setsid_child_of_a_leader_that_ends_on_sigterm() {
@@ -79,7 +79,7 @@ fn spawn_in_never_makes_the_caller_a_subreaper() {
     let output = std::process::Command::new(std::env::current_exe().unwrap())
         .args([
             "--exact",
-            "spawn_in_never_makes_the_caller_a_subreaper",
+            "containment_pgroup::spawn_in_never_makes_the_caller_a_subreaper",
             "--test-threads=1",
             "--nocapture",
         ])

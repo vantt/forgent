@@ -2,11 +2,10 @@
 //! section 4, every bound at its limit and one past it, key identity, alias expansion, error
 //! positions, the byte revision and the spans derived from the parser's own numbers. The pre-scan
 //! cases are `golden_prescan`'s.
-mod common;
 
 use std::time::{Duration, Instant};
 
-use common::*;
+use crate::common::*;
 use fgos_yaml_doc::path::parse_path;
 use fgos_yaml_doc::{parse, Document, Profile, Segment, Value};
 use serde_json::Value as Json;

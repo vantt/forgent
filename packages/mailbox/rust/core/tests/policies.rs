@@ -1,6 +1,4 @@
-mod common;
-
-use common::{key, plain, t, Pair, A_NAME, B_NAME};
+use crate::common::{key, plain, t, Pair, A_NAME, B_NAME};
 use fgos_mailbox_core::{AliasRefusal, CounterReason, MessageId, Refusal, RemoteSend};
 
 fn code(result: &Result<fgos_mailbox_core::SendOutcome, Refusal>) -> &'static str {

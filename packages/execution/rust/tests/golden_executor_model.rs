@@ -2,9 +2,7 @@
 //! executor entry means (contract: `docs/platform/runner/contracts/executor-model.md`). The vectors are read, never
 //! copied.
 
-mod common;
-
-use common::{VectorMachine, VectorProbe};
+use crate::common::{VectorMachine, VectorProbe};
 use fgos_execution::accounts::{legacy_state_key, provider_account_inventory, read_llm_accounts};
 use fgos_execution::bind::{preflight, AccountPin, BindSession};
 use fgos_execution::executor_model::{

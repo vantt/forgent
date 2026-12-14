@@ -5,9 +5,9 @@
 //! store judges dead (Q2 option B). Every head here is a real process's
 //! record.
 #![cfg(unix)]
-mod common;
+use crate::common;
 
-use common::record::{self as rec, TempFgos, T0};
+use crate::common::record::{self as rec, TempFgos, T0};
 use fgos_mailbox::record::{Record, Reported, Wait};
 use fgos_mailbox_core::{Checkpoint, Generation, Limits, Refusal, Registered, Timestamp};
 

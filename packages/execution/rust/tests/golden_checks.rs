@@ -2,9 +2,7 @@
 //! over the runner config and the machine it names says. The vectors are read, never copied; `$ROOT` in a vector
 //! stands for the directory its machine is built under.
 
-mod common;
-
-use common::VectorProbe;
+use crate::common::VectorProbe;
 use fgos_execution::checks::{
     agy_sub_homes_configured, capability_serves_valid, executor_confinement,
     invocation_git_write_grants, omp_executors_of, omp_natives_present, runner_generated_paths,

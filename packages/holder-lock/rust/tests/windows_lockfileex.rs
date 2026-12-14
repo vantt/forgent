@@ -17,7 +17,7 @@ use fgos_holder_lock::{
     acquire, guarantee, probe, release, Acquire, HeldReason, Level, Mode, Probe, Wait,
 };
 
-use common::{kill_and_reap, resource, serial, spawn_role, temp_dir, wait_ready};
+use crate::common::{kill_and_reap, resource, serial, spawn_role, temp_dir, wait_ready};
 
 #[test]
 fn child_entry() {

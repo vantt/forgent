@@ -26,8 +26,8 @@ fn vectors(name: &str) -> Value {
     .unwrap()
 }
 
-mod common;
-use common::Scratch;
+use crate::common;
+use crate::common::Scratch;
 
 fn scratch(tag: &str) -> Scratch {
     common::scratch("transport", tag)

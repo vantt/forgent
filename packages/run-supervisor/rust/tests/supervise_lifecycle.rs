@@ -2,13 +2,12 @@
 //! the receipt, the steps, the deadlines, the cancel request and the lease.
 #![cfg(target_os = "linux")]
 
-
 use std::fs;
 use std::time::Duration;
 
-use serde_json::json;
 use crate::support::supervisor::*;
 use crate::support::*;
+use serde_json::json;
 
 const LIMIT: Duration = Duration::from_secs(60);
 

@@ -85,10 +85,7 @@ pub mod remote_projector {
     }
 }
 
-#[path = "support/echo_operation.rs"]
-mod echo_operation;
-
-use echo_operation::{echo_catalog, EchoProvider, ECHO_PROVIDER_DESCRIPTOR};
+use crate::echo_operation::{echo_catalog, EchoProvider, ECHO_PROVIDER_DESCRIPTOR};
 use fgos_host_runtime::{InvocationService, RegistrySnapshot};
 use std::sync::Arc;
 

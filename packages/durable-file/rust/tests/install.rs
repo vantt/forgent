@@ -133,8 +133,11 @@ fn file_size_limit_never_installs_truncated_record() {
     use std::os::unix::process::CommandExt;
     let dir = Dir::new();
     let mut cmd = std::process::Command::new(std::env::current_exe().unwrap());
-    cmd.args(["--exact", "file_size_limit_never_installs_truncated_record"])
-        .env(CHILD_DIR, &dir.0);
+    cmd.args([
+        "--exact",
+        "install::file_size_limit_never_installs_truncated_record",
+    ])
+    .env(CHILD_DIR, &dir.0);
     unsafe {
         cmd.pre_exec(|| {
             libc::signal(libc::SIGXFSZ, libc::SIG_IGN);

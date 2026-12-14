@@ -3,13 +3,12 @@
 //! supervisor left.
 #![cfg(target_os = "linux")]
 
-
 use std::fs;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
-use fgos_process::control::{signal_by_identity, Signal};
 use crate::support::*;
+use fgos_process::control::{signal_by_identity, Signal};
 
 fn stubborn(name: &str) -> (Options, std::path::PathBuf) {
     let marker = std::env::temp_dir().join(format!(

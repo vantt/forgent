@@ -1,4 +1,4 @@
-use crate::common as common;
+use crate::common;
 use crate::common::Repo;
 use fgos_event_store::{
     append::{append, AppendRequest, EventInput, Positions},

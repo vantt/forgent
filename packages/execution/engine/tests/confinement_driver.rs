@@ -29,7 +29,7 @@ fn vector(name: &str) -> Value {
     .unwrap()
 }
 
-mod common;
+use crate::common;
 
 fn scratch(label: &str) -> common::Scratch {
     common::scratch("cd", label)

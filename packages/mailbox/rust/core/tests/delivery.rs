@@ -1,6 +1,6 @@
-mod common;
+use crate::common;
 
-use common::{key, plain, t, Pair, A_NAME, B_NAME};
+use crate::common::{key, plain, t, Pair, A_NAME, B_NAME};
 use fgos_mailbox_core::{
     AttemptToken, Checkpoint, Generation, MessageId, MessageState, Refusal, Timestamp,
 };

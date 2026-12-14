@@ -20,7 +20,7 @@ use serde_json::{json, Value};
 use super::{agent_exe, boot_id, driver_name, example};
 
 #[allow(unused_imports)] // each test binary uses a subset of the shared helpers
-pub use super::wait::wait_until;
+pub use super::wait_until;
 
 /// The handle of a started supervisor: a mapped child where descriptors are mapped, a plain child elsewhere.
 #[cfg(unix)]

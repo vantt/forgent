@@ -1,7 +1,6 @@
 #![cfg(unix)]
 // FileSource is a Unix adapter (lib.rs gates it), so this file is too.
-mod common;
-use common::FAKE;
+use crate::common::FAKE;
 use fgos_secrets::{CheckFailure, FileSource, Lookup, SecretSource};
 use std::fs;
 use std::os::unix::fs::{symlink, MetadataExt, PermissionsExt};

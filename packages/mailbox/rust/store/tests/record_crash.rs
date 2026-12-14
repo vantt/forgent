@@ -8,7 +8,7 @@
 #![cfg(unix)]
 mod common;
 
-use common::record::{self as rec, TempFgos, T0};
+use crate::common::record::{self as rec, TempFgos, T0};
 use fgos_holder_lock::LockScope;
 use fgos_mailbox::record::{Paths, Record, RecordError, Reported, Step, Wait};
 use fgos_mailbox_core::{Limits, MailboxState};

@@ -8,6 +8,14 @@
 #[path = "../../../packages/execution/checkout/tests/common/mod.rs"]
 mod common;
 
+// Wiring sources two joined test files load; declared once here so the aggregate compiles them once.
+#[allow(dead_code)]
+#[path = "../src/wiring/authority_model_dir.rs"]
+mod authority_model_dir;
+#[allow(dead_code)]
+#[path = "../src/wiring/portfolio.rs"]
+mod portfolio;
+
 #[path = "attention_definitions.rs"]
 mod attention_definitions;
 #[path = "authority_check.rs"]

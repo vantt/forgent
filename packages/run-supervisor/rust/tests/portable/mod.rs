@@ -17,11 +17,9 @@ use fgos_run_supervisor::go_channel::{read_frame, write_frame};
 use serde_json::{json, Value};
 
 pub mod supervisor;
-#[path = "../support/wait.rs"]
-pub mod wait;
 
 #[allow(unused_imports)] // each test binary uses a subset of the shared helpers
-pub use wait::wait_for;
+pub use crate::support::wait::{wait_for, wait_until};
 
 pub trait Channel: Read + Write + Send {}
 impl<T: Read + Write + Send> Channel for T {}

@@ -449,7 +449,7 @@ fn a_claude_head_without_the_accept_gets_no_write_and_a_socket_outside_its_runti
     let _ = std::fs::remove_dir_all(outside.dir);
 }
 
-mod common;
+use crate::common;
 
 /// A record holding one registered Codex head named by `writer`; returns its name.
 fn with_codex_head(fgos: &common::record::TempFgos, writer: &str) -> String {

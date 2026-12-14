@@ -4,15 +4,14 @@
 //! `release-slot` step. The gate is the real one, running under a pty as in a pane.
 #![cfg(target_os = "linux")]
 
-
 use std::fs;
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
-use serde_json::{json, Value};
 use crate::support::herdr::{FakeHerdr, Verdict};
 use crate::support::supervisor::*;
 use crate::support::*;
+use serde_json::{json, Value};
 
 const LIMIT: Duration = Duration::from_secs(90);
 const STEP: Duration = Duration::from_secs(40);

@@ -6,8 +6,8 @@
 #![cfg(unix)]
 mod common;
 
-use common::record::{self as rec, read_state, send_req, wait_exit, TempFgos, T0};
-use common::{files, fixture, hook_limits, limits};
+use crate::common::record::{self as rec, read_state, send_req, wait_exit, TempFgos, T0};
+use crate::common::{files, fixture, hook_limits, limits};
 use fgos_mailbox::adapters::TestedClis;
 use fgos_mailbox::head::Ancestry;
 use fgos_mailbox::hook::shell::{

@@ -1,6 +1,6 @@
 //! Conformance suite for containment drivers across platforms.
 
-mod common;
+use crate::common;
 
 use std::fs;
 use std::path::Path;
@@ -13,7 +13,7 @@ use fgos_process::facts::{self, Observed};
 use fgos_process::ProcId;
 use fgos_process::{domain_is_empty, domain_kill_all, DomainState, KillOutcome};
 
-use common::{scratch, wait_for};
+use crate::common::{scratch, wait_for};
 
 struct Props {
     name: &'static str,

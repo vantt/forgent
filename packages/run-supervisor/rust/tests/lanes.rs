@@ -2,19 +2,19 @@
 //! supervisor; a session, an envelope without `lanes` and an unarmed pool take none.
 #![cfg(target_os = "linux")]
 
-use crate::support as support;
+use crate::support;
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use crate::support::supervisor::*;
+use crate::support::*;
 use fgos_holder_lock::{acquire, Acquire, Handle, Mode, Resource, Wait};
 use fgos_process::control::{signal_by_identity, Signal};
 use fgos_process::facts;
 use fgos_process::ProcId;
 use fgos_run_supervisor::lanes::{self, Lane, TakeError};
 use serde_json::{json, Value};
-use crate::support::supervisor::*;
-use crate::support::*;
 
 /// A state root of its own; the supervisor and this test both resolve the lane directory under it.
 fn state_root(name: &str) -> PathBuf {

@@ -1,5 +1,5 @@
 #![cfg(target_os = "linux")]
-use crate::common as common;
+use crate::common;
 use crate::common::{batch, Repo};
 use fgos_event_store::{append::Positions, open_read::read_own, rotate::rotate};
 use std::os::unix::process::ExitStatusExt;

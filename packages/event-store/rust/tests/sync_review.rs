@@ -1,8 +1,8 @@
 #![cfg(target_os = "linux")]
-use crate::reader_support as reader_support;
+use crate::reader_support;
+use crate::sync_support::*;
 use fgos_event_store::{envelope::Seal, errors::ErrorCode, sync::sync_status};
 use fgos_git::*;
-use crate::sync_support::*;
 
 #[test]
 fn outside_merge_on_own_ref_is_never_authenticated_or_pushed() {

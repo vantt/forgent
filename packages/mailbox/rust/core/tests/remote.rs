@@ -1,6 +1,6 @@
-mod common;
+use crate::common;
 
-use common::{key, plain, t, Pair, B_NAME};
+use crate::common::{key, plain, t, Pair, B_NAME};
 use fgos_mailbox_core::{
     CounterReason, Ingested, MailboxState, MessageId, MessageState, NoticeReason, Refusal,
     RemoteAck, RemoteAckFacts, RemoteMail, RemoteOffer, RemoteRefusedAck, RemoteSend, Settlement,

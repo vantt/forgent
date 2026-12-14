@@ -11,11 +11,12 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 
 // The crates whose test targets are declared by hand: `autotests = false` turns cargo's discovery off, so a new
 // file under `tests/` is built only when something names it.
+function declaresTargets(manifest) {
+  return /^autotests\s*=\s*false$/m.test(manifest);
+}
+
 function declarers(metadata) {
-  return metadata.packages.filter((pkg) => {
-    const manifest = fs.readFileSync(pkg.manifest_path, 'utf8');
-    return /^autotests\s*=\s*false$/m.test(manifest);
-  });
+  return metadata.packages.filter((pkg) => declaresTargets(fs.readFileSync(pkg.manifest_path, 'utf8')));
 }
 
 // The files an aggregate test target loads, in the order it declares them.
@@ -46,7 +47,7 @@ function undeclared(pkg) {
   const built = builtFiles(pkg);
   return fs
     .readdirSync(testsDir, { withFileTypes: true })
-    .filter((entry) => entry.isFile() && entry.name.endsWith('.rs') && entry.name !== 'all.rs')
+    .filter((entry) => entry.isFile() && entry.name.endsWith('.rs'))
     .map((entry) => entry.name)
     .sort()
     .filter((name) => !built.has(path.join(testsDir, name)));
@@ -77,7 +78,24 @@ test('every top-level crate test file is built by some test target', (t) => {
     targets: [{ kind: ['test'], src_path: path.join(fixture, 'tests', 'all.rs') }],
   };
   assert.deepEqual(undeclared(fixturePackage), ['orphan.rs']);
-  assert.match(fixFor('orphan.rs'), /test\/scripts\/rust-test-targets|\[\[test\]\]|"orphan\.rs"/);
+  assert.equal(
+    fixFor('orphan.rs'),
+    'either add to tests/all.rs:\n    #[path = "orphan.rs"]\n    mod orphan;\n' +
+      '  or declare it in Cargo.toml when it changes process-global state or re-executes itself:\n' +
+      '    [[test]]\n    name = "orphan"',
+  );
+
+  // The check reads `autotests = false` off the manifest itself, and an `all.rs` is skipped only when it is a
+  // declared target: here `all` is declared, so it is skipped, while an `all.rs` no target declares is a file
+  // like any other.
+  const fixtureManifest = fs.readFileSync(path.join(fixture, 'Cargo.toml'), 'utf8');
+  assert.equal(declaresTargets(fixtureManifest), true);
+  assert.equal(declaresTargets(fixtureManifest.replace('autotests = false\n', '')), false);
+  const strayAggregate = {
+    ...fixturePackage,
+    targets: [{ kind: ['test'], src_path: path.join(fixture, 'tests', 'joined.rs') }],
+  };
+  assert.deepEqual(undeclared(strayAggregate), ['all.rs', 'orphan.rs']);
 
   // The workspace itself: every file under a hand-declared crate's `tests/` is reachable from `cargo metadata`.
   const metadata = spawnSync('cargo', ['metadata', '--no-deps', '--offline', '--format-version', '1'], {

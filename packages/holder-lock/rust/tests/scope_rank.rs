@@ -1,4 +1,4 @@
-mod common;
+use crate::common;
 use fgos_holder_lock::{
     acquire, probe, release, Acquire, BorrowedHandle, LockScope, Mode, Probe, Resource, ScopeError,
     Wait,

@@ -1,4 +1,5 @@
 #![cfg(target_os = "linux")]
+use crate::reader_support::*;
 use fgos_event_store::{
     cursor::Cursor,
     envelope::Seal,
@@ -6,7 +7,6 @@ use fgos_event_store::{
     read::{read, ReadRequest},
 };
 use fgos_git::*;
-use crate::reader_support::*;
 fn request<'a>(f: &'a Fixture, streams: &'a [StreamId], c: &'a Cursor) -> ReadRequest<'a> {
     ReadRequest {
         layout: &f.layout,

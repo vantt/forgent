@@ -2,7 +2,7 @@
 //! which keys have missing or drifted doc lines, what the refresh writes, that `@fgos:why` lines and
 //! free notes keep their text and order, and that a second refresh changes nothing.
 #![cfg(unix)]
-use crate::common as common;
+use crate::common;
 
 use std::fs;
 

@@ -3,9 +3,8 @@
 //! or ending it. The lock lasts as long as the last copy. Once the child is recorded on the handle, the handle is a
 //! borrow source again and a borrow's drain spares that child alone.
 #![cfg(unix)]
-mod common;
 
-use common::*;
+use crate::common::*;
 use fgos_holder_lock::*;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};

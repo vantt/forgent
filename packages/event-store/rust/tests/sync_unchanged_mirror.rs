@@ -1,6 +1,7 @@
 #![cfg(target_os = "linux")]
 //! Own binary: the Git driver resolves its `git` once per process, so the counting
 //! wrapper must be on PATH before the first driver exists and no sibling test may race it.
+mod common;
 mod sync_support;
 use fgos_event_store::sync::sync_status;
 use std::{fs, os::unix::fs::PermissionsExt, path::Path};

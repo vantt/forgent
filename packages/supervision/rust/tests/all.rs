@@ -1,0 +1,26 @@
+//! One integration-test binary for this crate: every file under `tests/` that shares no process-global state
+//! is loaded here as a module (`autotests = false`; the files that keep their own target are declared in
+//! `Cargo.toml`). `test/scripts/rust-test-targets.test.mjs` fails when a new file is in neither place.
+//!
+//! Module names are the file names, so `cargo test -p fgos-supervision <file name>` still selects one file's tests.
+
+#[path = "definitions.rs"]
+mod definitions;
+
+#[path = "discussion_source.rs"]
+mod discussion_source;
+
+#[path = "keeper.rs"]
+mod keeper;
+
+#[path = "portfolio_verdict.rs"]
+mod portfolio_verdict;
+
+#[path = "queue.rs"]
+mod queue;
+
+#[path = "sources.rs"]
+mod sources;
+
+#[path = "standing_order_source.rs"]
+mod standing_order_source;

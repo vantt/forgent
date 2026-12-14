@@ -6,9 +6,9 @@
 //! shared id source. Only a CLI the adapters contract lists as tested is
 //! drained; the rest must stay quiet.
 #![cfg(unix)]
-mod common;
+use crate::common;
 
-use common::{
+use crate::common::{
     contracts_dir, files, fixture, hook_limits, limits, vector_input, vectors, SeqIds, ADAPTERS,
     ADAPTERS_CONTRACT,
 };

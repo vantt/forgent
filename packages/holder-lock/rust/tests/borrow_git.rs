@@ -11,7 +11,7 @@ use std::path::Path;
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use common::*;
+use crate::common::*;
 use fgos_holder_lock::borrow_vectors::{self, add_loose_objects, git_env, init_repo};
 use fgos_holder_lock::port::borrowed_argv;
 use fgos_holder_lock::{

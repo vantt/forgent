@@ -1,9 +1,8 @@
 //! Owning proof of the merge primitive, over `fixtures/merge.v1.json`.
-mod common;
 
 use std::collections::BTreeMap;
 
-use common::*;
+use crate::common::*;
 use fgos_yaml_doc::merge::{merge, MergeRule};
 use fgos_yaml_doc::path::{format_path, parse_path};
 use fgos_yaml_doc::{Segment, Value};

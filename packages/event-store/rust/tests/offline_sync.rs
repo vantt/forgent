@@ -1,6 +1,6 @@
 #![cfg(target_os = "linux")]
-use fgos_event_store::{errors::ErrorCode, sync::SyncRecord};
 use crate::sync_support::*;
+use fgos_event_store::{errors::ErrorCode, sync::SyncRecord};
 #[test]
 fn offline_errors_are_durable_append_and_read_continue_and_setup_repins_url() {
     let w = World::new();

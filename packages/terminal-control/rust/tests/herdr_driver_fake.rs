@@ -441,7 +441,7 @@ mod incarnation {
             let child = Command::new(std::env::current_exe().unwrap())
                 .args([
                     "--exact",
-                    "incarnation::listener_helper",
+                    "herdr_driver_fake::incarnation::listener_helper",
                     "--nocapture",
                     "--test-threads=1",
                 ])

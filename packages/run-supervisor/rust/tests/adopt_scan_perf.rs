@@ -2,7 +2,6 @@
 //! closed ones with a single stat and adopts only what is free and empty.
 #![cfg(target_os = "linux")]
 
-
 use std::fs;
 use std::time::Instant;
 

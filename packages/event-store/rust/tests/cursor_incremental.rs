@@ -1,4 +1,5 @@
 #![cfg(target_os = "linux")]
+use crate::reader_support::*;
 use fgos_event_store::{
     append::Positions,
     cursor::{Cursor, Fold},
@@ -6,7 +7,6 @@ use fgos_event_store::{
     order::stream_key,
     read::{read, reconcile_durable_history, ReadRequest},
 };
-use crate::reader_support::*;
 use std::fs;
 fn request<'a>(
     f: &'a Fixture,

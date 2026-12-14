@@ -2,16 +2,15 @@
 //! the end of the domain, and the description rule.
 #![cfg(target_os = "linux")]
 
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
+use crate::support::*;
 use fgos_process::control::{signal_by_identity, Signal};
 use fgos_run_supervisor::publish::{publish_once, Published};
-use crate::support::*;
 
 fn noisy(extra: &[&str]) -> Options {
     let mut args = vec![fixture("noisy-agent.mjs")];

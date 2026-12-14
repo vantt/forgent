@@ -3,17 +3,16 @@
 //! refusal ends the attempt as not started with a named code (`start-refused.json`) and no agent ever runs.
 #![cfg(target_os = "linux")]
 
-
 use std::fs;
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
+use crate::support::herdr::FakeHerdr;
+use crate::support::supervisor::*;
 use fgos_identity::directory::{register_writer, HeadIds, Ids, Listed};
 use fgos_identity::resolve::{HeadRef, WriterKey, ENV_ORDER};
 use fgos_process::{facts, ProcId};
 use serde_json::{json, Value};
-use crate::support::herdr::FakeHerdr;
-use crate::support::supervisor::*;
 
 const LIMIT: Duration = Duration::from_secs(90);
 const STEP: Duration = Duration::from_secs(40);

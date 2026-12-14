@@ -4,6 +4,7 @@
 //!
 //! Module names are the file names, so `cargo test -p <crate> <file name>` still selects one file's tests.
 
+mod portable;
 mod support;
 
 #[path = "adopt_concurrency.rs"]

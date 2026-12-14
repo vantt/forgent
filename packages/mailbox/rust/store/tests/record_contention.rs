@@ -7,7 +7,7 @@
 #![cfg(unix)]
 mod common;
 
-use common::record::{self as rec, TempFgos, T0};
+use crate::common::record::{self as rec, TempFgos, T0};
 use fgos_mailbox::head::judge_stored;
 use fgos_mailbox::record::{Record, RecordError, Reported, Step, Wait};
 use fgos_mailbox_core::{Checkpoint, Generation, MailboxState, Registered, SendRequest};

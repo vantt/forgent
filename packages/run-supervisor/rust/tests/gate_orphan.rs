@@ -1,16 +1,15 @@
 //! The orphan branch of the `terminal` gate: the supervisor is gone while the agent runs.
 #![cfg(target_os = "linux")]
 
-
 use std::fs;
 use std::os::fd::AsRawFd;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
-use fgos_run_supervisor::go_channel::{read_frame, write_frame};
-use serde_json::json;
 use crate::support::terminal::*;
 use crate::support::*;
+use fgos_run_supervisor::go_channel::{read_frame, write_frame};
+use serde_json::json;
 
 const LIMIT: Duration = Duration::from_secs(20);
 
