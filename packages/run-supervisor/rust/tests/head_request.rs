@@ -7194,3 +7194,210 @@ fn a_release_check_does_not_yield_to_a_fresh_waiting_marker_and_leaves_none_behi
     let _ = holder.wait();
     let _ = fs::remove_dir_all(&worktree);
 }
+
+/// The gate recipe with `release.gate.waitSec` unset (the standard's default), so the pool has no wait bound.
+fn unbounded_gate_recipe(ceiling: u64, marker: &str) -> Value {
+    json!({
+        "reversible": false,
+        "gate": {"ceiling": ceiling},
+        "checks": [["sh", "-c", format!("touch \"$OUT/{marker}\"")]],
+        "apply": ["touch", "applied"]
+    })
+}
+
+#[test]
+fn with_wait_sec_unset_a_waiting_check_takes_the_seat_when_the_holder_frees_it_however_long_it_waited(
+) {
+    // An unset `release.gate.waitSec` is a gate that waits in line: a seat held for 3 s is not a refusal, however
+    // many fixed limits a bounded wait would have hit.
+    let (served, worktree) = serve_lead("gate-unset-waits", &unbounded_gate_recipe(1, "ran"));
+    let root = served.dir.join("gate-state");
+    let mut holder = hold_gate_seat(&root, 0);
+    let held_pid = holder.id();
+    let freer = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(3));
+        // SAFETY: `held_pid` is this test's own holder child; killing it is how its seat is freed.
+        unsafe { libc::kill(held_pid as libc::pid_t, libc::SIGKILL) };
+    });
+    let started = Instant::now();
+    let reply = check_request(
+        &served.socket,
+        "uq1",
+        &json!({"worktree": worktree.to_string_lossy()}),
+    );
+    assert_eq!(reply["result"], "done", "{reply}");
+    let settled = settled_ticket(
+        &served
+            .dir
+            .join(".fgos/runtime/head-tickets/lead-x/uq1.json"),
+    );
+    freer.join().unwrap();
+    let _ = holder.wait();
+    assert_eq!(settled["state"], "done", "{settled}");
+    assert_ne!(
+        settled["code"], "gate-lane-busy",
+        "an unset wait never refuses a busy pool: {settled}"
+    );
+    assert!(
+        started.elapsed() >= Duration::from_secs(3),
+        "the check waited for the holder instead of running before it"
+    );
+    assert!(
+        served.dir.join("ran").exists(),
+        "the check runs once the seat frees"
+    );
+    let _ = fs::remove_dir_all(&worktree);
+}
+
+#[test]
+fn a_waiting_marker_younger_than_60s_counts_however_short_the_configured_wait_and_an_older_one_is_a_crashed_waiters(
+) {
+    // `waitSec` 1 keeps the gate's own wait short: what is measured here is marker freshness, which never depends
+    // on how long a gate waits for a seat or on how long the run is willing to wait.
+    let body = release_host(&gate_recipe(1, "ran"), "free");
+    let served = serve(
+        "gate-marker-fresh",
+        &body,
+        Ok(true),
+        &[],
+        Duration::from_secs(5),
+    );
+    commit_in(&served.dir);
+    let root = served.dir.join("gate-state");
+    let tickets = served.dir.join(".fgos/runtime/head-tickets/secretary-miu");
+
+    // A marker 30 s old is a live waiter's, so the run yields the free seat to it and is refused after its own
+    // configured second, though that second is far shorter than the marker's age and nothing refreshes it.
+    write_waiting_marker(&root, "chk-live", &iso_at(-30));
+    let started = Instant::now();
+    request(
+        &served.socket,
+        &json!({"type": "REQUEST", "id": "mf1", "verb": "release run", "args": {}}),
+    );
+    let settled = settled_ticket(&tickets.join("mf1.json"));
+    assert_eq!(settled["state"], "failed", "{settled}");
+    assert_eq!(settled["code"], "gate-lane-busy", "{settled}");
+    assert!(
+        settled["message"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("yielded to waiting check chk-live"),
+        "a marker fresher than 60 s counts however short the configured wait is: {settled}"
+    );
+    assert!(
+        started.elapsed() >= Duration::from_millis(900),
+        "the run waited its own configured second"
+    );
+    assert!(
+        !served.dir.join("ran").exists(),
+        "a yielded run runs no check"
+    );
+    let _ = fs::remove_file(root.join("locks/gate/chk-live.waiting.json"));
+
+    // No waiter behind it: a marker 61 s old is a crashed waiter's, so the run takes the seat at once.
+    write_waiting_marker(&root, "chk-crashed", &iso_at(-61));
+    request(
+        &served.socket,
+        &json!({"type": "REQUEST", "id": "mf2", "verb": "release run", "args": {}}),
+    );
+    let settled = settled_ticket(&tickets.join("mf2.json"));
+    assert_eq!(settled["state"], "done", "{settled}");
+    assert!(
+        served.dir.join("ran").exists(),
+        "a marker 61 s old is a crashed waiter's and yields nothing"
+    );
+    let _ = fs::remove_file(root.join("locks/gate/chk-crashed.waiting.json"));
+}
+
+/// A gate sidecar record's `since`, when the file is readable and carries one.
+fn gate_record_since(file: &Path) -> Option<String> {
+    fs::read_to_string(file)
+        .ok()
+        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+        .and_then(|doc| doc["since"].as_str().map(str::to_string))
+}
+
+#[test]
+fn a_queued_check_names_the_seat_holder_on_its_ticket_and_keeps_its_waiting_marker_current() {
+    // `release.gate.waitSec` unset: the check waits in line, so both the queue position on its ticket and the
+    // marker refresh that holds that position stay observable while the seat is held.
+    let (served, worktree) = serve_lead("gate-queued-live", &unbounded_gate_recipe(1, "ran"));
+    let root = served.dir.join("gate-state");
+    let mut holder = hold_gate_seat(&root, 0);
+    // The sidecar `take_gate` writes once it holds a seat: the only record a waiter can name a holder from.
+    fs::write(
+        root.join("locks/gate/0.holder.json"),
+        json!({"role": "head:other-x", "ticket": "hx1", "since": iso_at(0)}).to_string(),
+    )
+    .unwrap();
+    let ticket = served.dir.join(".fgos/runtime/head-tickets/lead-x/q1.json");
+    let marker = root.join("locks/gate/q1.waiting.json");
+    check_request(
+        &served.socket,
+        "q1",
+        &json!({"worktree": worktree.to_string_lossy()}),
+    );
+
+    // The running ticket names the holder of the seat the check is queued behind, so a lead reading
+    // `fgos request result` sees who it waits for instead of a silent wait.
+    let until = Instant::now() + Duration::from_secs(30);
+    loop {
+        let running: Value = fs::read_to_string(&ticket)
+            .ok()
+            .and_then(|text| serde_json::from_str(&text).ok())
+            .unwrap_or(Value::Null);
+        let named = running["message"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("seat 0: head:other-x, ticket hx1");
+        if running["code"] == "gate-lane-busy" && named {
+            assert_eq!(running["state"], "running", "{running}");
+            break;
+        }
+        assert!(
+            Instant::now() < until,
+            "the queued check never named the seat holder on its ticket: {running}"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+
+    // The marker it queued with is rewritten while it waits, so it is never briefly missing from the queue and
+    // never ages out of freshness: a release run keeps yielding to it however long the queue is.
+    let until = Instant::now() + Duration::from_secs(30);
+    let first = loop {
+        if let Some(since) = gate_record_since(&marker) {
+            break since;
+        }
+        assert!(
+            Instant::now() < until,
+            "the queued check wrote no waiting marker"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    let until = Instant::now() + Duration::from_secs(30);
+    loop {
+        if gate_record_since(&marker).is_some_and(|since| since != first) {
+            break;
+        }
+        assert!(
+            Instant::now() < until,
+            "the waiting marker's since never moved past {first}"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let queued: Value = serde_json::from_str(&fs::read_to_string(&marker).unwrap()).unwrap();
+    assert_eq!(queued["role"], "head:lead-x", "{queued}");
+    assert_eq!(queued["ticket"], "q1", "{queued}");
+
+    // The seat frees: the check that waited in line takes it, runs, and removes its marker on the way.
+    let _ = holder.kill();
+    let _ = holder.wait();
+    let settled = settled_ticket(&ticket);
+    assert_eq!(settled["state"], "done", "{settled}");
+    assert!(served.dir.join("ran").exists());
+    assert!(
+        !marker.exists(),
+        "a check that takes the seat removes its waiting marker"
+    );
+    let _ = fs::remove_dir_all(&worktree);
+}

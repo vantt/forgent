@@ -1,7 +1,7 @@
 //! Probe: a worker under `hostRead: blind` cannot see a peer's run state, a peer's private home or a peer's
 //! process, and still reads its own directory (read-only) and writes its outbox.
 
-use super::sandbox::{parse_lines, run, CODE_FN};
+use super::sandbox::{parse_lines, run, settle_prepared, CODE_FN};
 use super::{ProbePorts, ProbeResult};
 use fgos_execution::runner_config::fgos_dir_from_root;
 use serde_json::{json, Value};
@@ -84,11 +84,13 @@ pub fn peer_run_hidden(
         },
         "context": context,
     });
+    // The backend's private `/tmp` root is this probe's own scratch: a probe holds no settled dispatch, so nothing
+    // of its preparation may ever land under the host's home.
     let driver = (ports.driver_for)(Path::new(""));
     let prepared = match driver.prepare(
         &json!({ "resources": resources }),
         &request,
-        &json!({ "id": "bwrap", "config": { "executable": bwrap } }),
+        &json!({ "id": "bwrap", "config": { "executable": bwrap, "tempRoot": text(&temp_root) } }),
     ) {
         Ok(prepared) => prepared,
         Err(err) => return fail(format!("blind read probe failed: {err}")),
@@ -109,6 +111,7 @@ pub fn peer_run_hidden(
         })
         .unwrap_or_default();
     let ran = run(command, &args);
+    settle_prepared(&prepared);
     let seen = parse_lines(&ran.stdout);
     let outbox_host_side = fs::read_to_string(&outbox).is_ok_and(|c| c == "WRITTEN");
     let is = |key: &str, want: &str| seen.get(key).is_some_and(|v| v == want);

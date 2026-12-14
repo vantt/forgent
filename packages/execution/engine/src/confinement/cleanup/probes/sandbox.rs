@@ -1,6 +1,9 @@
-//! One door into the sandbox for every probe: a bounded run with the caller's environment, and the plain bwrap
-//! prefix every probe starts from.
+//! One door into the sandbox for every probe: a bounded run with the caller's environment, the settle of a launch
+//! the driver prepared, and the plain bwrap prefix every probe starts from.
 
+use crate::confinement::cleanup::{CleanupHomes, SystemHost};
+use crate::confinement::driver::bwrap::cleanup_prepared;
+use crate::confinement::driver::Prepared;
 #[cfg(unix)]
 use fgos_process::spawn::run_bounded_command;
 use fgos_process::spawn::{run_bounded, Outcome};
@@ -77,6 +80,12 @@ pub fn run_with_fd9(program: &str, args: &[String], fd: std::os::fd::RawFd) -> R
         });
     }
     of(run_bounded_command(command, None, PROBE_TIMEOUT, |_| ()))
+}
+
+/// Takes back what a driver's preparation allocated — its private `/tmp` and any temporary home — after the probe's
+/// own run of it, whether that run passed or failed, as a dispatch's own settle would take it.
+pub fn settle_prepared(prepared: &Prepared) {
+    let _ = cleanup_prepared(prepared, &CleanupHomes::<SystemHost>::default());
 }
 
 /// The prefix every probe starts from: the host read-only, a fresh /dev, /proc and /tmp.

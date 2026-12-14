@@ -8,7 +8,7 @@
 //! socket. The argv comes from the real driver. The worker must reach none of them, but a terminal launch reaches
 //! its own GO socket; it still writes its outbox and sees its workspace the way the policy grants it.
 
-use super::sandbox::{parse_lines, run, CODE_FN};
+use super::sandbox::{parse_lines, run, settle_prepared, CODE_FN};
 use super::{ProbePorts, ProbeResult};
 use crate::confinement::policy::{builtin_policy, BUILTIN_POLICY_IDS, SESSION_SOCKET_DIR};
 use fgos_execution::runner_config::fgos_dir_from_root;
@@ -335,11 +335,12 @@ fn probe_in(
         let context = json!({ "cwd": text(&project), "repoRoot": text(&project), "runDir": text(&run_dir), "fgosDir": fgos_dir });
         let mut resolve_context = context.clone();
         resolve_context["assignmentLaunchContext"] = json!({});
+        let temp_root = dir.join("confinement-temp");
         let resolved = ports.resolver.resolve(&json!({
             "dispatchId": dispatch_id,
             "context": resolve_context,
             "grants": grants,
-            "backendConfig": { "tempRoot": text(&dir.join("confinement-temp")) },
+            "backendConfig": { "tempRoot": text(&temp_root) },
             "providerSources": { "credentialsPath": text(&creds_dir) },
             "blind": blind_variant,
             "homeDir": text(&stand.home),
@@ -396,12 +397,13 @@ fn probe_in(
             request["gateCommand"] = Value::Array(gate);
         }
         // The driver binds back only a GO socket in the run supervisor's socket directory, which it reads from
-        // the environment it was built with: build it over the stand-in runtime directory.
+        // the environment it was built with: build it over the stand-in runtime directory. Its private `/tmp` root
+        // is this probe's own scratch, so nothing of its preparation is ever allocated under the host's home.
         let driver = (ports.driver_for)(&stand.runtime_dir);
         let prepared = match driver.prepare(
             &json!({ "resources": resources }),
             &request,
-            &json!({ "id": "bwrap", "config": { "executable": bwrap } }),
+            &json!({ "id": "bwrap", "config": { "executable": bwrap, "tempRoot": text(&temp_root) } }),
         ) {
             Ok(prepared) => prepared,
             Err(err) => {
@@ -435,6 +437,7 @@ fn probe_in(
             args.extend(script_args);
         }
         let ran = run(&command, &args);
+        settle_prepared(&prepared);
         let seen = parse_lines(&ran.stdout);
         let workspace_writable = grants.as_array().is_some_and(|list| {
             list.iter()

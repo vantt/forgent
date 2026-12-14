@@ -77,8 +77,8 @@ properties:
         minimum: 1
         x-fgos-scope: global-only
       waitSec:
-        description: Seconds a gate waits for a seat before it fails gate-lane-busy and makes no checkout.
-        type: integer
+        description: Seconds a gate waits for a seat before it fails gate-lane-busy and makes no checkout; unset (null) waits in line however long the pool stays full.
+        type: [integer, "null"]
         minimum: 0
         x-fgos-scope: global-only
       memoryPercent:

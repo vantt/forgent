@@ -2757,9 +2757,9 @@ impl HostRelease {
     }
 }
 
-/// The release gate pool: how many gates the machine runs at once and how long one waits for a seat.
+/// The release gate pool: how many gates the machine runs at once. How long one waits for a seat is
+/// `release.gate.waitSec`, which is unset in the standard: unset means it waits in line.
 const GATE_CEILING_DEFAULT: u64 = 1;
-const GATE_WAIT_SEC_DEFAULT: u64 = 1800;
 
 /// A held seat of the machine's release gate pool, with its sidecar holder record (`<k>.holder.json`)
 /// removed before the underlying lock drops so no subsequent waiter reads a stale holder.
@@ -2816,10 +2816,22 @@ impl Drop for WaitingMarker {
 /// How far a marker's `since` may lie ahead of this clock and still count as fresh.
 const WAITING_CLOCK_SKEW_MS: i64 = 5_000;
 
+/// How far behind this clock a marker's `since` may lie and still count as fresh. A queued check rewrites its
+/// marker every `WAITING_REFRESH`, so a marker older than this is a crashed waiter's.
+const WAITING_FRESH_MS: i64 = 60_000;
+
+/// How often a queued check rewrites its waiting marker while it waits, well inside the freshness window.
+const WAITING_REFRESH: Duration = Duration::from_secs(10);
+
+/// How often a waiting gate rewrites its running ticket with the holder(s) and the seconds it has waited, so
+/// `fgos request result` shows a live queue position instead of a silent wait.
+const WAITING_TICKET_REFRESH: Duration = Duration::from_secs(60);
+
 /// The fresh waiting markers as `(ticket, "role, ticket X, since T")`. A marker is fresh when `since` is at most a
-/// few seconds ahead of now and at most `wait_sec` behind it; an older marker is a crashed waiter's and a marker
-/// dated in the future never expires, so both are ignored.
-fn read_fresh_waiting(lock_root: &Path, wait_sec: u64) -> Vec<(String, String)> {
+/// few seconds ahead of now and at most `WAITING_FRESH_MS` behind it; an older marker is a crashed waiter's and a
+/// marker dated in the future never expires, so both are ignored. Freshness never depends on how long a gate waits
+/// for a seat: a waiter that keeps its marker current stays fresh however long the queue is.
+fn read_fresh_waiting(lock_root: &Path) -> Vec<(String, String)> {
     let Ok(entries) = std::fs::read_dir(lock_root.join(crate::lanes::GATE_POOL)) else {
         return Vec::new();
     };
@@ -2853,7 +2865,7 @@ fn read_fresh_waiting(lock_root: &Path, wait_sec: u64) -> Vec<(String, String)> 
             continue;
         };
         let age_ms = now_ms.saturating_sub(since_ms);
-        if age_ms >= -WAITING_CLOCK_SKEW_MS && age_ms <= (wait_sec as i64).saturating_mul(1000) {
+        if (-WAITING_CLOCK_SKEW_MS..=WAITING_FRESH_MS).contains(&age_ms) {
             waiting.push((
                 ticket.to_string(),
                 format!("{role}, ticket {ticket}, since {since}"),
@@ -2867,21 +2879,32 @@ fn write_gate_holder(lock_root: &Path, k: u64, role: &str, ticket: &str) -> Opti
     write_gate_record(gate_holder_file(lock_root, k), role, ticket)
 }
 
-/// The one writer of a gate sidecar record (`role`, `ticket`, `since`): the holder file and the waiting marker.
-fn write_gate_record(file: PathBuf, role: &str, ticket: &str) -> Option<PathBuf> {
-    let record = json!({
+/// The one shape of a gate sidecar record (`role`, `ticket`, `since`): the holder file, the waiting marker a
+/// queued check writes, and the periodic refresh of that marker.
+fn gate_record(role: &str, ticket: &str) -> Value {
+    json!({
         "role": role,
         "ticket": ticket,
         "since": utc_now_iso(),
-    });
-    // A crashed holder left its record behind; the new holder replaces it, and a failed write leaves none.
+    })
+}
+
+/// Writes a gate sidecar record where nothing may be inherited: a crashed holder left its record behind, the new
+/// holder replaces it, and a failed write leaves none.
+fn write_gate_record(file: PathBuf, role: &str, ticket: &str) -> Option<PathBuf> {
     let _ = std::fs::remove_file(&file);
-    if write_ticket(&file, &record, false).is_ok() {
+    if write_ticket(&file, &gate_record(role, ticket), false).is_ok() {
         Some(file)
     } else {
         let _ = std::fs::remove_file(&file);
         None
     }
+}
+
+/// Rewrites a record already in place — a queued check's waiting marker — through the same atomic durable write
+/// without removing it first, so the waiter is never briefly missing from the queue.
+fn refresh_gate_record(file: &Path, role: &str, ticket: &str) {
+    let _ = write_ticket(file, &gate_record(role, ticket), false);
 }
 
 fn read_gate_holders(lock_root: &Path, ceiling: u64) -> Vec<String> {
@@ -2905,18 +2928,28 @@ fn read_gate_holders(lock_root: &Path, ceiling: u64) -> Vec<String> {
     holders
 }
 
-/// The text of a gate wait or refusal. `own_ticket` is the asking head's own ticket, never named as a waiting
-/// check; a release run that is yielding to a waiting check says so instead of claiming every seat is busy.
+/// Puts a gate wait on the running ticket (code `gate-lane-busy`, the message, the ticket's other fields as they
+/// were), so `fgos request result` shows the queue position a waiting head is in.
+fn write_queue_ticket(ticket_file: &Path, running_ticket: &Value, message: &str) {
+    let mut waiting = running_ticket.clone();
+    waiting["code"] = json!("gate-lane-busy");
+    waiting["message"] = json!(loggable_detail(message));
+    let _ = write_ticket(ticket_file, &waiting, false);
+}
+
+/// The text of a gate wait or refusal. `wait_sec` is `release.gate.waitSec` (`None` when unset, which never ends
+/// in a refusal). `own_ticket` is the asking head's own ticket, never named as a waiting check; a release run that
+/// is yielding to a waiting check says so instead of claiming every seat is busy.
 fn gate_busy_message(
     lock_root: &Path,
     ceiling: u64,
-    wait_sec: u64,
+    wait_sec: Option<u64>,
     waiting: bool,
     caller: GateCaller,
     own_ticket: &str,
 ) -> String {
     let mut holders = read_gate_holders(lock_root, ceiling);
-    let checks: Vec<(String, String)> = read_fresh_waiting(lock_root, wait_sec)
+    let checks: Vec<(String, String)> = read_fresh_waiting(lock_root)
         .into_iter()
         .filter(|(ticket, _)| ticket != own_ticket)
         .collect();
@@ -2927,19 +2960,25 @@ fn gate_busy_message(
             .into_iter()
             .map(|(_, w)| format!("waiting check: {w}")),
     );
+    // An unset wait has no bound to name: the seat is yielded or refused without a number of seconds.
+    let bounded = wait_sec.map(|secs| format!(" for {secs}s"));
     let prefix = match (yielding, waiting) {
         (true, true) => {
             format!("waiting for release gate seat; yielding to waiting check {yield_target}")
         }
-        (true, false) => {
-            format!("release gate seat yielded to waiting check {yield_target} for {wait_sec}s")
-        }
+        (true, false) => format!(
+            "release gate seat yielded to waiting check {yield_target}{}",
+            bounded.as_deref().unwrap_or_default()
+        ),
         (false, true) => format!(
             "waiting for release gate seat; {ceiling} release gate seats of this machine are busy"
         ),
-        (false, false) => {
-            format!("all {ceiling} release gate seats of this machine stayed busy for {wait_sec}s")
-        }
+        (false, false) => match bounded {
+            Some(secs) => {
+                format!("all {ceiling} release gate seats of this machine stayed busy{secs}")
+            }
+            None => format!("all {ceiling} release gate seats of this machine are busy"),
+        },
     };
     if holders.is_empty() {
         prefix
@@ -2950,8 +2989,10 @@ fn gate_busy_message(
 
 impl HostRelease {
     /// `release.gate.ceiling` and `release.gate.waitSec` out of `fgos config show --path release`, the standard's
-    /// defaults when the answer carries none (a ceiling below 1 reads as 1).
-    fn gate_settings(&self) -> (u64, u64) {
+    /// defaults when the answer carries none (a ceiling below 1 reads as 1). An unset `waitSec` is `None`: the
+    /// gate waits in line however long the pool stays full, and an unreadable or invalid `waitSec` (a string, a
+    /// negative number, a config path that cannot be read) reads as unset too.
+    fn gate_settings(&self) -> (u64, Option<u64>) {
         let answer = self
             .host_json(&["config", "show", "--path", "release", "--json"])
             .unwrap_or(Value::Null);
@@ -2961,7 +3002,7 @@ impl HostRelease {
                 .as_u64()
                 .unwrap_or(GATE_CEILING_DEFAULT)
                 .max(1),
-            gate["waitSec"].as_u64().unwrap_or(GATE_WAIT_SEC_DEFAULT),
+            gate["waitSec"].as_u64(),
         )
     }
 
@@ -2976,10 +3017,12 @@ impl HostRelease {
             .filter(|percent| (1..=100).contains(percent))
     }
 
-    /// One seat of the machine's gate pool, held by the returned guard until it drops. While waiting on a full
-    /// pool, the running ticket and supervisor log name the holder(s) from the seat's own record. A full pool
-    /// after the configured wait is `gate-lane-busy` naming the holder(s); nothing has been made by then. A
-    /// machine below its free-disk or free-memory floor is refused `capacity-held` first, before any wait.
+    /// One seat of the machine's gate pool, held by the returned guard until it drops. With
+    /// `release.gate.waitSec` unset, a full pool means waiting in line however long the holder takes; a set value
+    /// bounds the wait and `0` refuses a busy pool at once. While waiting, the running ticket and supervisor log
+    /// name the holder(s) from the seat's own record, and the ticket is rewritten with the seconds waited. A wait
+    /// that runs out is `gate-lane-busy` naming the holder(s); nothing has been made by then. A machine below its
+    /// free-disk or free-memory floor is refused `capacity-held` first, before any wait.
     fn take_gate(
         &self,
         caller: GateCaller,
@@ -2995,14 +3038,18 @@ impl HostRelease {
             ));
         }
         let (ceiling, wait_sec) = self.gate_settings();
-        let deadline = Instant::now() + Duration::from_secs(wait_sec);
+        // Unset: no deadline, the gate waits in line. Set: the wait ends in `gate-lane-busy` (at once for 0).
+        let deadline = wait_sec.map(|secs| Instant::now() + Duration::from_secs(secs));
+        let started = Instant::now();
         let mut announced = false;
-        // A queued check's marker; dropped (file removed) when this function returns with a seat or an error.
-        let mut _marker: Option<WaitingMarker> = None;
+        let mut marker_written = Instant::now();
+        let mut ticket_written = Instant::now();
+        // A queued check's marker; dropping it (leaving this function with a seat or an error) removes the file.
+        let mut marker: Option<WaitingMarker> = None;
         let lane = loop {
             // A release run yields while a fresh lead check waits; a check never does (a rollback takes no seat).
-            let yields = caller == GateCaller::Run
-                && !read_fresh_waiting(&self.cfg.lock_root, wait_sec).is_empty();
+            let yields =
+                caller == GateCaller::Run && !read_fresh_waiting(&self.cfg.lock_root).is_empty();
             if !yields {
                 match crate::lanes::take(
                     &self.cfg.lock_root,
@@ -3022,7 +3069,7 @@ impl HostRelease {
                     Err(crate::lanes::TakeError::PoolFull(_)) => {}
                 }
             }
-            if wait_sec == 0 || Instant::now() >= deadline {
+            if wait_sec == Some(0) || deadline.is_some_and(|at| Instant::now() >= at) {
                 return Err((
                     "gate-lane-busy",
                     gate_busy_message(
@@ -3037,6 +3084,8 @@ impl HostRelease {
             }
             if !announced {
                 announced = true;
+                marker_written = Instant::now();
+                ticket_written = marker_written;
                 let wait_msg = gate_busy_message(
                     &self.cfg.lock_root,
                     ceiling,
@@ -3046,7 +3095,7 @@ impl HostRelease {
                     &self.request.id,
                 );
                 if caller == GateCaller::Check {
-                    _marker = write_gate_record(
+                    marker = write_gate_record(
                         gate_waiting_file(&self.cfg.lock_root, &self.request.id),
                         &self.cfg.role,
                         &self.request.id,
@@ -3054,10 +3103,32 @@ impl HostRelease {
                     .map(WaitingMarker);
                 }
                 fgos_session_host::release::ReleasePorts::log(self, &wait_msg);
-                let mut waiting = running_ticket.clone();
-                waiting["code"] = json!("gate-lane-busy");
-                waiting["message"] = json!(loggable_detail(&wait_msg));
-                let _ = write_ticket(ticket_file, &waiting, false);
+                write_queue_ticket(ticket_file, running_ticket, &wait_msg);
+            } else {
+                // Keep the queued check's marker fresh, so a release run never takes the seat ahead of it however
+                // long the queue is, and the ticket current, so a head sees a live queue position.
+                if let Some(WaitingMarker(path)) = &marker {
+                    if marker_written.elapsed() >= WAITING_REFRESH {
+                        marker_written = Instant::now();
+                        refresh_gate_record(path, &self.cfg.role, &self.request.id);
+                    }
+                }
+                if ticket_written.elapsed() >= WAITING_TICKET_REFRESH {
+                    ticket_written = Instant::now();
+                    let wait_msg = format!(
+                        "{}; waited {}s",
+                        gate_busy_message(
+                            &self.cfg.lock_root,
+                            ceiling,
+                            wait_sec,
+                            true,
+                            caller,
+                            &self.request.id,
+                        ),
+                        started.elapsed().as_secs()
+                    );
+                    write_queue_ticket(ticket_file, running_ticket, &wait_msg);
+                }
             }
             std::thread::sleep(Duration::from_millis(25));
         };

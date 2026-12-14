@@ -933,6 +933,64 @@ fn the_driver_backed_probes_hold_on_a_sound_sandbox_and_catch_their_red_falsifie
     let _ = fs::remove_dir_all(&base);
 }
 
+// A doctor probe prepares a launch itself and holds no settled dispatch, so it must hand the driver a scratch temp
+// root of its own and take the preparation back: a probe may never write into the home the doctor runs in. The peer
+// probe stands for every one of them: it needs no gate socket, only the preparation every driver-backed probe makes.
+#[test]
+fn a_doctor_probe_leaves_no_private_tmp_behind_and_allocates_none_under_home() {
+    use cleanup::probes::*;
+    use fgos_execution_engine::confinement::driver::bwrap::BwrapDriver;
+    use fgos_execution_engine::confinement::driver::{BackendDriver, EnvFn};
+    use std::sync::Arc;
+
+    let Some(bwrap) = working_bwrap() else { return };
+    let base = scratch("probe-home");
+    let home = base.join("home");
+    let cache = base.join("cache");
+    for dir in [&home, &cache] {
+        fs::create_dir_all(dir).unwrap();
+    }
+    // The driver asks its environment for the home and the cache directory a private /tmp falls back to: point both
+    // at empty scratch space, as a machine with nothing in them yet.
+    let driver_home = home.clone();
+    let driver_cache = cache.clone();
+    let env: EnvFn = Arc::new(move |name| match name {
+        "HOME" => Some(driver_home.to_string_lossy().into_owned()),
+        "XDG_CACHE_HOME" => Some(driver_cache.to_string_lossy().into_owned()),
+        _ => None,
+    });
+    let driver_for = move |_runtime: &Path| -> Arc<dyn BackendDriver> {
+        Arc::new(BwrapDriver::new(
+            Arc::new(PolicyResolver),
+            Arc::new(cleanup::CleanupHomes::<SystemHost>::default()),
+            Arc::new(NoLogin),
+            env.clone(),
+            cleanup::current_uid().unwrap_or(0),
+        ))
+    };
+    let ports = ProbePorts {
+        resolver: &PolicyResolver,
+        driver_for: &driver_for,
+    };
+    let dir = |name: &str| {
+        let dir = base.join(name);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    };
+    let blind_scratch = dir("blind");
+    let blind = peer_run_hidden(&bwrap, &blind_scratch, std::process::id(), &ports, false);
+    assert!(blind.passed, "{}", blind.detail);
+    let entries = |dir: &Path| fs::read_dir(dir).map(|it| it.count()).unwrap_or_default();
+    assert_eq!(entries(&home), 0, "no probe writes into $HOME");
+    assert_eq!(entries(&cache), 0, "no probe writes into $XDG_CACHE_HOME");
+    assert!(
+        !blind_scratch
+            .join("confinement-temp/probe-peer-run-hidden")
+            .exists(),
+        "the blind probe takes back the private /tmp its preparation allocated"
+    );
+}
+
 fn plant_seat_home(
     root: &Path,
     name: &str,
