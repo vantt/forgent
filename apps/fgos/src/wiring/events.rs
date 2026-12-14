@@ -247,6 +247,7 @@ struct Open {
 
 /// What `open` found: a detached child whose state root is gone, a seal lock another process holds (only when asked
 /// to take it), or the clone.
+#[allow(clippy::large_enum_variant)]
 enum Opened {
     Gone,
     Busy,

@@ -3,6 +3,12 @@
 //! from its source), against a real repository with a bare remote. The order of the checks and the reply shapes are
 //! owned by `packages/run-supervisor/rust/tests/head_request.rs` with stub ports; this file proves what only the real
 //! composition can: the land's fast-forward, scoped commit and non-forced push.
+// The land refusal is a large enum owned by the land door; the proofs return it as it is.
+#![allow(
+    clippy::result_large_err,
+    clippy::type_complexity,
+    clippy::duplicated_attributes
+)]
 #![cfg(target_os = "linux")]
 
 #[allow(dead_code)]

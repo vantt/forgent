@@ -47,8 +47,11 @@ struct Fixture {
     /// The check checkout cannot be removed.
     remove_fails: bool,
     /// The environment each argv ran with beyond the inherited one, by argv line.
-    envs: RefCell<Vec<(String, Vec<(String, String)>)>>,
+    envs: RefCell<Vec<ArgvEnv>>,
 }
+
+/// One argv line with the environment it ran with.
+type ArgvEnv = (String, Vec<(String, String)>);
 
 impl Fixture {
     fn with(recipe: Value) -> Fixture {

@@ -2874,7 +2874,7 @@ impl Lander<'_> {
             if reused.is_some() {
                 return Ok(Attempt::Regate);
             }
-            files.retain(|f| !stale_checkpoint.iter().any(|p| *p == &f.path));
+            files.retain(|f| !stale_checkpoint.contains(&&f.path));
             for path in &stale_checkpoint {
                 if let Some(base) = base_files.iter().find(|b| &b.path == *path) {
                     files.push(base.clone());

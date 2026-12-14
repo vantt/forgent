@@ -216,6 +216,7 @@ impl GitDriver {
         )
     }
     /// Compare-and-delete one claim ref: the lease must still match the tip the caller checked.
+    #[allow(clippy::too_many_arguments)]
     pub fn delete_claim_ref(
         &self,
         repo: &RepoHandle,
