@@ -79,8 +79,8 @@ id and no function searches several (SS-D4). `fgos doc locate`, the rules check 
 call it; their copied pkm glue is gone. One lifecycle door `fgos search-space status|stop|reset|run [--space <id>]`
 replaces `fgos doc index` and lists the space catalogue when no space is named (SS-D5, SS-D7). Indexes are still
 checked only when someone asks (SS-D8). The rows space has its own threshold. A measured report says whether
-authority locate by meaning is worth doing; if it is and pkm reads YAML, the parked last phase adds the `authority`
-space.
+authority locate by meaning is worth doing; if it is and pkm ships per-entry units with search at granularity `unit`,
+the parked last phase adds the `authority` space.
 
 ## Acceptance criteria
 
@@ -112,7 +112,8 @@ this draft.
     the documentation (document-identity) and ACE specs name `semantic-search` as their search door.
 11. [debt-ok] The rows threshold is measured on the real backlog and replaces `provisional` (phase 5).
 12. [debt-ok] The `authority` space exists and `fgos authority locate` ranks by meaning (phase 7; needs a positive
-    measure and a pkm release that reads YAML).
+    measure and a pkm release with per-entry units and search at granularity `unit`,
+    `reports/pkm-request-record-units.md`).
 13. [debt-ok] First-query time and "does each worktree build its own index" are measured and written into the
     semantic-search spec (phase 1 measures, phase 6 writes).
 
@@ -120,7 +121,8 @@ this draft.
 
 - A query over several spaces or any merged score across spaces (SS-D4).
 - A standing daemon or watcher, or warming an index after land (SS-D8).
-- Generating Markdown notes from YAML; teaching pkm to read YAML/JSON (that is the pkm repo's work, SS-D6).
+- Generating Markdown notes or one file per row from YAML; per-entry units and unit-granularity search inside pkm
+  (that is the pkm repo's work, requested in `reports/pkm-request-record-units.md`, SS-D6).
 - Widening row `p-peokivdmox`, or any change to authority locate's text ranking before phase 7.
 - Migration code that moves old index databases: indexes are views (L3); each space rebuilds once at its new path,
   and the changelog fragment tells users which old `.fgos/runtime` directories they may delete.
@@ -194,6 +196,12 @@ q-3pvpogzsq3, q-mblyimhf4s and q-gz42sjjjhf (option A), and q-lt67lzxqcw (option
 file beside the crate, a code contract, not config-standard or component-authority, SS-D1). Read the text, not the
 letter: option C's label says "const table in Rust", but the answer's text and SS-D1 fix a data file
 `spaces.v1.json`. `authority declare` is no longer blocked.
+
+2026-12-14, owner in the head session's chat, direction A: pkm v0.8.0 reads a YAML file as one note, so a root list
+of 51 rows cannot be ranked per row. The space `authority` does not split the file and fgOS does not embed rows
+itself; pkm is asked to grow its existing concepts (a span per list entry, `units` per entry declared on the type,
+search at granularity `unit`). Request: `reports/pkm-request-record-units.md`; independent advice and its evidence:
+`reports/advice-pkm-record-units.md`. SS-D6 is reworded to match; phase 7 stays parked on that pkm release.
 
 ## Risks and rollback
 

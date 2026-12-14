@@ -1,12 +1,13 @@
 # Phase 7: Space authority: authority locate by meaning
 
-Parked: needs a positive phase 1 measure and a pkm release that reads YAML/JSON; lifts: phase 1 report + pkm release (owner)
+Parked: needs a positive phase 1 measure and a pkm release with per-entry units in data files and search at granularity `unit` (request: `reports/pkm-request-record-units.md`); lifts: phase 1 report + that pkm release (owner)
 
 Decisions honored: SS-D2, SS-D6. This phase is row `p-peokivdmox`; criterion 12 is `debt-ok`.
 
 ## Inputs
 
-- `reports/measure-authority-recall.md` (must conclude keep), the pkm release notes of the version that reads YAML.
+- `reports/measure-authority-recall.md` (must conclude keep), the pkm release notes of the version that ships
+  `reports/pkm-request-record-units.md` (owner direction A, 2026-12-14; why: `reports/advice-pkm-record-units.md`).
 - `packages/component-authority/rust/src/locate.rs`, `apps/fgos/src/wiring/authority.rs`,
   `docs/platform/component-authority/spec.md` (line 222 intent).
 
@@ -18,7 +19,10 @@ As in the plan's phase table row 7.
 
 1. Raise the pkm tag in `packages/semantic-search/rust/Cargo.toml` only (the one crate that links it).
 2. Declare space `authority` (corpus `packages/component-authority/model/components.yaml`, worker `thread`,
-   `worker_idle` 0, threshold from phase 1's miss cosines or `provisional`).
+   `worker_idle` 0, threshold from phase 1's miss cosines or `provisional`). Its profile turns on `vault.formats`
+   yaml and maps the file to type `component` with the existing `vault.types`; the space's pack declares
+   `component` with units per list entry keyed by `id`. No file is split or generated; the space queries at
+   granularity `unit` and maps each hit's unit id to a row id.
 3. `fgos authority locate` merges its text rank with the `authority` space's rank inside component-authority (one
    space, the door's own merge); component-authority enables `fgos-semantic-search/index` behind a feature the host
    turns on.
