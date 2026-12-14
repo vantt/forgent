@@ -5,8 +5,8 @@
 
 use fgos_component_authority::check::{
     check_all, check_diff, check_model_coverage, check_plan, exceptions_changing_nothing,
-    layering_value_for_file, order_downward, owner_of, port_wiring, BacklogRows, Basis, Change,
-    DiffInput, MemTree, Owner, PlanRow, RuleError, Side, Status,
+    layering_value_for_file, order_downward, owner_of, BacklogRows, Basis, Change, DiffInput,
+    MemTree, Owner, PlanRow, RuleError, Side, Status,
 };
 use fgos_component_authority::{Component, Contract, Layering, Model};
 use serde_json::{json, Value};
@@ -93,7 +93,7 @@ fn messages(violations: &[fgos_component_authority::check::Violation]) -> Vec<St
 fn hexagon() -> Layering {
     layering(
         "hexagon",
-        &["entry", "use-case", "domain", "kernel", "infra"],
+        &["entry", "infra", "use-case", "domain", "kernel"],
         &["order-downward", "port-wiring"],
         "declared",
     )
@@ -162,20 +162,20 @@ fn order_downward_catches_an_upward_edge_and_accepts_same_value_and_downward_edg
 }
 
 #[test]
-fn order_downward_lets_the_implementer_of_a_port_reach_the_file_that_declares_it() {
+fn order_downward_lets_an_inner_implementer_of_a_port_call_back_up_to_the_file_that_declares_it() {
     let m = model(
         vec![hexagon()],
         vec![
             component(
                 "core",
                 &["src/core/"],
-                json!({"hexagon": "domain"}),
+                json!({"hexagon": "use-case"}),
                 json!([]),
             ),
             component(
                 "adapter",
                 &["src/adapter/"],
-                json!({"hexagon": "infra"}),
+                json!({"hexagon": "domain"}),
                 json!([]),
             ),
         ],
@@ -196,7 +196,7 @@ fn order_downward_lets_the_implementer_of_a_port_reach_the_file_that_declares_it
     assert!(order(&[("src/adapter/impl.mjs", "src/core/port.mjs")]).is_empty());
     assert_eq!(
         messages(&order(&[("src/adapter/impl.mjs", "src/core/other.mjs")])),
-        ["[hexagon/order-downward] src/adapter/impl.mjs (infra) -> src/core/other.mjs (domain)"]
+        ["[hexagon/order-downward] src/adapter/impl.mjs (domain) -> src/core/other.mjs (use-case)"]
     );
 }
 
@@ -208,7 +208,7 @@ fn a_port_path_with_a_glob_covers_the_files_it_matches_and_a_directory_path_its_
             component(
                 "core",
                 &["src/core/"],
-                json!({"hexagon": "domain"}),
+                json!({"hexagon": "use-case"}),
                 json!([]),
             ),
             component(
@@ -229,7 +229,7 @@ fn a_port_path_with_a_glob_covers_the_files_it_matches_and_a_directory_path_its_
         judged(&m, l, &[("src/adapter/x.mjs", to)])
             .unwrap()
             .iter()
-            .filter(|v| v.rule == "order-downward")
+            .filter(|v| v.rule == "port-wiring")
             .count()
     };
     assert_eq!(infra_to("src/core/ports/a.mjs"), 0);
@@ -342,7 +342,7 @@ fn isolation_catches_core_to_domain_and_cross_domain_edges_and_accepts_same_doma
 }
 
 #[test]
-fn port_wiring_catches_non_infra_reaching_infra_and_unwired_infra_reaching_inward_and_allows_wired_adapters(
+fn port_wiring_lets_infra_reach_use_case_only_through_the_port_it_implements_and_leaves_inward_reach_to_order_downward(
 ) {
     let m = model(
         vec![hexagon()],
@@ -378,38 +378,36 @@ fn port_wiring_catches_non_infra_reaching_infra_and_unwired_infra_reaching_inwar
                 json!([]),
             ),
         ],
-        vec![port("driven", "core", "src/core/port.mjs", &["adapter"])],
+        vec![port("driven", "app", "src/app/port.mjs", &["adapter"])],
     );
     let l = &m.layers.layerings[0];
-    let judge = fgos_component_authority::check::Judge::new(&m);
-    let value_of = |f: &str| judge.value(l, f);
-    let component_of = |f: &str| judge.component(f).map(|c| c.id.clone());
-    let basis = Basis {
-        value_of: &value_of,
-        component_of: &component_of,
-        ports: &m.contracts,
-    };
-    let found = port_wiring(
+    let found = judged(
+        &m,
         l,
-        &edges(&[
+        &[
             ("src/app/run.mjs", "src/adapter/fs.mjs"),
             ("src/core/rule.mjs", "src/adapter/fs.mjs"),
-            ("src/other/fs.mjs", "src/core/port.mjs"),
+            ("src/other/fs.mjs", "src/app/port.mjs"),
+            ("src/adapter/fs.mjs", "src/app/run.mjs"),
+            ("src/adapter/fs.mjs", "src/app/port.mjs"),
             ("src/adapter/fs.mjs", "src/core/rule.mjs"),
-            ("src/adapter/fs.mjs", "src/core/port.mjs"),
             ("src/cli/main.mjs", "src/adapter/fs.mjs"),
-            ("src/cli/main.mjs", "src/core/port.mjs"),
+            ("src/cli/main.mjs", "src/app/port.mjs"),
             ("src/adapter/fs.mjs", "src/other/fs.mjs"),
-        ]),
-        &basis,
-    );
+            ("src/adapter/fs.mjs", "src/cli/main.mjs"),
+        ],
+    )
+    .unwrap();
+    // Inner code reaching an adapter, and an adapter reaching entry, is order-downward's alone; port-wiring
+    // names only an adapter reaching use-case through no port it implements, so no edge counts twice.
     assert_eq!(
         messages(&found),
         [
-            "[hexagon/port-wiring] src/app/run.mjs (use-case) -> src/adapter/fs.mjs (infra)",
-            "[hexagon/port-wiring] src/core/rule.mjs (domain) -> src/adapter/fs.mjs (infra)",
-            "[hexagon/port-wiring] src/other/fs.mjs (infra) -> src/core/port.mjs (domain)",
-            "[hexagon/port-wiring] src/adapter/fs.mjs (infra) -> src/core/rule.mjs (domain)",
+            "[hexagon/order-downward] src/app/run.mjs (use-case) -> src/adapter/fs.mjs (infra)",
+            "[hexagon/order-downward] src/core/rule.mjs (domain) -> src/adapter/fs.mjs (infra)",
+            "[hexagon/order-downward] src/adapter/fs.mjs (infra) -> src/cli/main.mjs (entry)",
+            "[hexagon/port-wiring] src/other/fs.mjs (infra) -> src/app/port.mjs (use-case)",
+            "[hexagon/port-wiring] src/adapter/fs.mjs (infra) -> src/app/run.mjs (use-case)",
         ]
     );
 }

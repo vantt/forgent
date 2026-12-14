@@ -62,25 +62,29 @@ Layerings rendered from `layers.yaml`, one per layering. <!-- rendered from pack
 
 ### Where does a piece of code stand against the world outside fgOS?
 
-Layering `hexagon`. Classifies code inside each component by its role in ports-and-adapters (from outside entry down to domain core, kernel, and external adapters).
+Layering `hexagon`. Classifies code inside each component by its ring in ports-and-adapters, outermost first (entry, then the infra adapters, then use-case, domain and kernel at the core); dependencies point inward only.
 
 ```mermaid
 flowchart TD
   n0["entry"]
-  n1["use-case"]
-  n2["domain"]
-  n3["kernel"]
-  n4["infra"]
+  n1["infra"]
+  n2["use-case"]
+  n3["domain"]
+  n4["kernel"]
   n0 --> n1
   n1 --> n2
   n2 --> n3
   n3 --> n4
 ```
 
-- `entry`: Thin boundary adapters and CLI/HTTP entry points that accept external input and wire ports to adapters.
+- `entry`: Thin boundary adapters and CLI/HTTP entry points that accept external input; the composition root and the only value that wires an adapter to a port.
   - `host-surface`: Exposes fgOS CLI entrypoints, verb dispatch, argument parsing, and exit envelopes.
   - `fgos-gateway`: Runs the detached HTTP/REST and MCP gateway daemon serving the embedded web dashboard.
-- `use-case`: Application sequences that coordinate domain rules and drive capabilities through declared ports.
+- `infra`: Outer-ring adapters to external technology (OS, filesystem, git, process, network); they implement ports declared by use-case and may import kernel, domain, and from use-case only the port they implement with its argument and return types.
+  - `packaging-distribution`: Builds release artifacts, manages installation and setup, and runs doctor readiness checks.
+  - `config`: Resolves project and global configuration files against schemas into effective configuration snapshots.
+  - `event-store`: Seals fgOS events into durable git object streams under refs/fgos/* and reads them back in causal order.
+- `use-case`: Application sequences that coordinate domain rules and reach external technology only through the ports they declare, never an infra adapter directly.
   - `supervision`: Schedules project plans across lane pools, watches running heads, and handles supervision events without human attendance.
   - `runner`: Orchestrates ready-work selection, stage routing, work dispatch, worktree management, and merge landing.
   - `domain-components`: Houses isolated business-domain workflows, skills, task specifications, and doctrines under domains/.
@@ -91,12 +95,8 @@ flowchart TD
   - `learning-docs-registry`: Indexes end-user documentation, tracks retrospective knowledge captures, and generates decision and doc projections.
 - `kernel`: Pure shared primitives and core state/schema foundations of fgOS itself with no external I/O adapters.
   - `component-authority`: Maintains the single structural model of components, layerings, doors, contracts, and path ownership.
-  - `config`: Resolves project and global configuration files against schemas into effective configuration snapshots.
-  - `event-store`: Seals fgOS events into durable git object streams under refs/fgos/* and reads them back in causal order.
-- `infra`: External infrastructure adapters (OS, filesystem, git, process, network) implementing ports declared by inner layers.
-  - `packaging-distribution`: Builds release artifacts, manages installation and setup, and runs doctor readiness checks.
-  - `git`: Provides typed Git operations, worktree allocation, ref updates, and write-ahead-log recovery.
-  - `holder-lock`: Arbitrates resource lock ownership, main-checkout mutexes, and state root resolution.
+  - `platform-foundations`: Holds platform foundation laws L1-L10 and shared low-level path, formatting, and helper utilities.
+  - `canonical-json`: Encodes JSON values into deterministic RFC 8785 canonical byte sequences for hashing and signing.
 
 Distinct from: stack ranks capability dependencies between components; hexagon ranks adapter vs core boundaries inside and across components.
 
@@ -588,16 +588,16 @@ Component registry rows from the model, one per component and subcomponent, sort
 | `canonical-json` | — | kernel | T0-native | none | live | RFC 8785 canonical JSON serialization | json parsing outside canonical form | `docs/platform/component-boundary.md` |
 | `coding-domain` | `domain-components` | use-case | T7-domain | none | live | coding domain policies, worktree isolation doctrine, merge/catchup, code verification doctrine; product/design, cook, bugfix, and small-change policies; repo scope, footprint, worktree/branch/isolation; merge/catchup, technical approval; coding evidence adapters | generic Work lifecycle; generic Agent Coordination runtime; direct executor launch; final confidence outside Run Result Evaluator | `docs/platform/component-boundary.md` |
 | `component-authority` | — | kernel | T1-identity | none | live | who owns what: components, subcomponents, doors, contract index, file-to-component mappings; single structural model at packages/component-authority/model/; locate and declare doors for structural registration | contract contents (owned by providing components); runtime agent confinement (owned by Agent Confinement Authority); business rules and RULs (owned by individual area specs); L1-L10 platform laws and design principles (owned by platform foundations); decision records and historical narratives (owned by individual area specs) | `docs/platform/component-authority/spec.md` |
-| `config` | — | kernel | T1-identity | none | live | configuration files, schemas, and effective config snapshot; config facade src/config/facade.mjs | secrets storage; lock implementations; yaml parsing | `docs/platform/config/spec.md` |
+| `config` | — | infra | T1-identity | none | live | configuration files, schemas, and effective config snapshot; config facade src/config/facade.mjs | secrets storage; lock implementations; yaml parsing | `docs/platform/config/spec.md` |
 | `containment-port` | `process` | infra | T0-native | none | live | containment port contract and process domain guarantees | attempt envelope; run supervisor process | `docs/platform/process/spec.md` |
 | `convention` | — | domain | T1-identity | none | live | artifact placement rules; path conventions and slugs; convention check | filesystem operations; state store writes | `docs/platform/convention/spec.md` |
 | `dispatch-transport` | — | infra | T5-execution | dispatcher | live | dispatch planning and launch; executor adapter invocation; confinement request assembly; Assignment-to-DispatchPlan resolution; governance/egress; launch, timeout, cancellation, retry attempt metadata | work lifecycle; unit run settlement; seat ranking; Semantic operation choice; evidence confidence; coding merge/approval | `docs/platform/runner/spec.md` |
 | `document-identity` | `documentation` | domain | T8-delivery | none | live | document axis model, locate before write, and claim units; locate port and its pkm adapter (packages/documentation/rust, third-party/pkm); fgos doc locate and fgos doc index sub-verbs (wiring apps/fgos/src/wiring/doc_locate.rs, doctor rows apps/fgos/src/wiring/doctor/documentation.rs); index worker process (fgos doc index run), started only through the process door, so the parent's code execution boundary stays with that door; rebuildable locate cache .fgos/runtime/doc-locate/ and the machine embedding model folder; derived views rebuilt from the docs, never source state, so the parent's runtime state mutation boundary holds; Observe kind fgos.doc.locate (packages/documentation/rust/observe-kinds.json); docLocate config namespace (core/config-standard/docLocate.yaml, core/config-schema/docLocate.schema.yaml) | convention placement; doc checks | `docs/platform/documentation/subcomponents/document-identity/spec.md` |
 | `documentation` | — | domain | T8-delivery | none | designed | documentation architecture and maintained corpus | runtime state mutation; code execution | `docs/platform/documentation/spec.md` |
 | `domain-components` | — | use-case | T7-domain | none | live | domain-specific workflows, skills, task specs, and doctrine | generic runner primitives; state store kernel | `docs/platform/component-boundary.md` |
-| `domain-registry-loader` | — | kernel | T7-domain | none | live | runtime definition registry, domain and workflow loader, workflow definition validation; workflow/stage/operation declarations, task-spec/skill references, roles; workflow definition validation/projection | runtime session state; Work lifecycle writes; dispatch target choice; evidence confidence; setup/distribution config authority | `docs/platform/component-boundary.md` |
+| `domain-registry-loader` | — | infra | T7-domain | none | live | runtime definition registry, domain and workflow loader, workflow definition validation; workflow/stage/operation declarations, task-spec/skill references, roles; workflow definition validation/projection | runtime session state; Work lifecycle writes; dispatch target choice; evidence confidence; setup/distribution config authority | `docs/platform/component-boundary.md` |
 | `durable-file` | — | infra | T0-native | none | live | atomic and durable file write primitives, fsync | file contents; lock acquisition | `docs/platform/component-boundary.md` |
-| `event-store` | — | kernel | T3-event | none | live | event sealing, refs/fgos/* publication; event streams and causal ordering | event schema definitions; business projection logic | `docs/platform/event-store/spec.md` |
+| `event-store` | — | infra | T3-event | none | live | event sealing, refs/fgos/* publication; event streams and causal ordering | event schema definitions; business projection logic | `docs/platform/event-store/spec.md` |
 | `execution-core` | — | infra | T5-execution | dispatcher | live | unit run execution loop; run admission and settlement; posture enforcement; Run creation; in-process Run mechanism | seat ranking; work lifecycle; git merge; Semantic operation choice; evidence confidence; coding merge/approval | `docs/platform/runner/spec.md` |
 | `executor-model` | `execution-core` | infra | T5-execution | dispatcher | live | executor model and derived facts; executor doctor judgments | seat ranking; dispatch launch | `docs/platform/runner/contracts/executor-model.md` |
 | `fgos-gateway` | — | entry | T9-surface | surface | live | REST API, MCP gateway, embedded web dashboard bundle | transport internals; in-process runner | `docs/platform/herdr-web-dashboard/spec.md` |
@@ -608,7 +608,7 @@ Component registry rows from the model, one per component and subcomponent, sort
 | `holder-lock` | — | infra | T1-identity | none | live | kernel locks and lock scopes; main checkout mutex; lock registry | writer identity; state store transaction semantics | `docs/platform/holder-lock/spec.md` |
 | `host-runtime` | — | kernel | T0-native | none | live | host command routing and its route, manifest and annotation contracts; host exit codes; operation provider routing | the verbs themselves; runtime lifecycle truth | `docs/platform/host-invocation-routing/spec.md` |
 | `host-surface` | — | entry | T9-surface | surface | live | CLI/API/plugin/gateway/Herdr/webhook/chat entrypoints; auth, envelopes, visibility; process control, operator diagnostics; cli command dispatch; top-level verb routing; cli IO and exit codes | Work truth; CoordinationSession truth; dispatch governance; evidence confidence; engine lifecycle truth; state store writes; lock acquisition outside doors | `docs/platform/README.md` |
-| `identity` | — | kernel | T1-identity | none | live | writer identity minting and verification; machine and project id minting; launcher env scrub | lock authority; claim authority | `docs/platform/identity/spec.md` |
+| `identity` | — | infra | T1-identity | none | live | writer identity minting and verification; machine and project id minting; launcher env scrub | lock authority; claim authority | `docs/platform/identity/spec.md` |
 | `launch-gate` | `run-supervisor` | infra | T4-agent-runtime | none | live | agent process gate, env scrub application, and hard ceiling enforcement | supervisor adoption; seat assignment | `docs/platform/run-supervisor/spec.md` |
 | `learning-docs-registry` | — | domain | T9-surface | surface | live | knowledge registry and resolution; retrospective learning and doc indexing; retrospective knowledge capture; doc slot/topic registry, projections, traces; end-user docs index; learning outputs | work lifecycle mutation; run execution truth; Agent Coordination runtime; RunResult confidence | `docs/platform/work-state/contracts/knowledge-registry.md` |
 | `observe` | — | infra | T3-event | none | live | friction repository and metrics collection; case lifecycle journals and telemetry; Measurement and scorecard calculation across substrate entities (run, session, executor, case, work); case lifecycle and snapshot journals, written as record kinds through RecordDoor under .fgos/observe/records/; independent friction repository (.fgos/observe/friction/); writer shards; store locks (.fgos/observe/.lock); snapshots; declaring ObservationSource / LegacyFrictionSource traits | work item status mutation; work item status/stage mutation; dispatch governance; RunResult confidence truth; Agent Coordination session lifecycle; direct dispatch governance | `docs/platform/observe/spec.md` |
