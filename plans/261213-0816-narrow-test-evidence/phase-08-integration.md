@@ -1,5 +1,7 @@
 # Phase 8: Integration and measurement
 
+Parked: waits on the lead's run: phases 6 and 7 have not finished; lifts: lead
+
 Merge the phase branches, record a fresh dependency map from the integrated tree into scratch, measure every
 criterion, run the closing gate, and write the closing report. Plan: [plan.md](plan.md), all criteria.
 

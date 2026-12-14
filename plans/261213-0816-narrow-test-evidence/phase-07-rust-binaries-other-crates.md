@@ -1,5 +1,7 @@
 # Phase 7: One test binary per crate, other crates
 
+Parked: waits on the lead's run: phase 6 has not landed its result; lifts: lead
+
 The same change as [phase 6](phase-06-rust-binaries-large-crates.md), for every other workspace crate with at least
 three integration test files. Plan: [plan.md](plan.md), criterion 8.
 

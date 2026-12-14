@@ -92,15 +92,16 @@ footprint:
   - scripts/check-decision-citation-drift.baseline.json
   - packages/event-store/rust/src/**
   - packages/event-store/rust/tests/**
-base: 77f620ae5125a9abd3c40a7b9f8218560fa8ce5a
+  - test/docs/agents-doctrine-anchors.test.mjs
+  - test/skills/fgos-supervisor-idle-lead.test.mjs
+  - packages/convention/rust/src/operations.rs
+  - packages/convention/rust/tests/**
 source:
   - plans/discussions/ds-3in4yb5thk-work-item-record/DISCUSSION.md
   - plans/discussions/ds-ubqlutna6r-domain-agnostic-item-component/DISCUSSION.md
   - plans/discussions/ds-aj3jnoasai-merge-slot-hold-time/DISCUSSION.md
   - p-xz3rns7o52
 created: 2026-11-25
-lead: head:lead-forgent-261125-2137-domain-80dbe
-host: fg-server2-jdp2bv
 ---
 
 # The work item record
@@ -340,8 +341,8 @@ Numbers follow the discussion's exit block (3, 4, 5 moved to sets B and C).
 | 13 | [Initial load and the 298 frozen items](phase-13-initial-load-and-frozen-import.md) | 9, 10 | plans/backlog/**, plans/261125-2137-domain-agnostic-item-component/reports/frozen-work-triage.md | 9 | done |
 | 14 | [Closed items move to the archive](phase-14-closed-items-archive.md) | 13 | plans/backlog/**, plans/backlog-archive/**, plans/**/*.md, docs/**, `scripts/check-decision-citation-drift.baseline.json` | 10 | done |
 | 15 | [Spec, decision record, changelog](phase-15-docs-and-decision.md) | 9, 10 | docs/platform/work-state/**, docs/platform/system-overview/spec.md, docs/decisions/index.md, docs/reading-map.md, docs/platform/supervision/spec.md, docs/platform/event-store/spec.md, changelog.d/261205-work-item-record.md | 9 | done |
-| 18 | [Fewer spawned children on the query read path](phase-18-query-read-path.md) | 8 | apps/fgos/src/wiring/backlog_host.rs, apps/fgos/src/wiring/backlog_door.rs, apps/fgos/src/wiring/identity_log.rs, apps/fgos/tests/backlog_door.rs, `packages/event-store/rust/src/**`, `packages/event-store/rust/tests/**` | 11 | parked |
-| 16 | [Integration](phase-16-integration.md) | 11, 12, 14, 15, 17, 18 | plans/261125-2137-domain-agnostic-item-component/reports/** | 12 | done |
+| 18 | [Fewer spawned children on the query read path](phase-18-query-read-path.md) | 8 | apps/fgos/src/wiring/backlog_host.rs, apps/fgos/src/wiring/backlog_door.rs, apps/fgos/src/wiring/identity_log.rs, apps/fgos/tests/backlog_door.rs, `packages/event-store/rust/src/**`, `packages/event-store/rust/tests/**` | 11 | done |
+| 16 | [Integration](phase-16-integration.md) | 11, 12, 14, 15, 17, 18 | plans/261125-2137-domain-agnostic-item-component/reports/**, `test/docs/agents-doctrine-anchors.test.mjs`, `test/skills/fgos-supervisor-idle-lead.test.mjs`, `packages/convention/contracts/**`, `test/scripts/convention-conformance.test.mjs`, `packages/convention/rust/src/operations.rs`, `packages/convention/rust/tests/**`, `docs/platform/convention/spec.md` | 12 | done |
 | 17 | [Admission, planner claim and plan readers on the record](phase-17-admission-and-claims-on-the-record.md) | 8b, 9, 13 | packages/supervision/rust/src/portfolio.rs, packages/supervision/rust/src/wake.rs, packages/supervision/rust/tests/portfolio.rs, packages/supervision/rust/tests/wake.rs, apps/fgos/src/wiring/supervision.rs, apps/fgos/tests/supervision_verbs.rs, `packages/supervision/rust/tests/discussion_source.rs` | 10 | done |
 
 Phase 11's grants were answered by the owner on q-2ce655f3sc (2026-12-05: A, grant at head level); no phase waits
