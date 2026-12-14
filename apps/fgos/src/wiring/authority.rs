@@ -341,8 +341,10 @@ impl Approvals for StoreApprovals<'_> {
         Ok(match fgos_questions::store::fold(&events).get(question) {
             None => QuestionState::Unknown,
             Some(found) => match found.state {
-                State::Open => QuestionState::Open,
-                State::Answered | State::Acked => QuestionState::Answered,
+                State::Open | State::Defaulted => QuestionState::Open,
+                State::Answered => QuestionState::Answered,
+                State::Acked if found.answer.is_some() => QuestionState::Answered,
+                State::Acked => QuestionState::Open,
                 State::Cancelled => QuestionState::Cancelled,
             },
         })

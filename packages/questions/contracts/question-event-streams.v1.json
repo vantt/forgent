@@ -35,6 +35,13 @@
       "schemaVersion": 1,
       "scope": "project",
       "sealOnWrite": true
+    },
+    {
+      "type": "questions.defaulted",
+      "domain": "questions",
+      "schemaVersion": 1,
+      "scope": "project",
+      "sealOnWrite": true
     }
   ]
 }

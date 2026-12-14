@@ -93,6 +93,33 @@ the plan directory's text (the phase file's note, a decision, a corrected brief)
 Run the Node tests the phase names outside the unit's sandbox when the unit could not run them; stage explicit paths;
 never SIGKILL a test run.
 
+## Fast lane (`lane: fast`)
+
+A plan whose frontmatter says `lane: fast` was rendered from one backlog row by `fgos supervisor fast-lane <row>`: one
+phase, footprint the plan directory only. Read the row (`fgos backlog show <id>`) and the generated phase file, then:
+
+1. Widen once: `fgos supervisor widen <dir> --phase 1 --path <p> [--path <p> ...] --criterion 1`, naming every path
+   the change needs, and read its ticket.
+2. One unit in one phase worktree, one `code-reviewer` review, at most one fix unit for blocking findings.
+3. The closing gate is `fgos land <branch> --test <path>...` with the tests the change touches; a fast plan runs no
+   `fgos release check`. After the land set the plan `done` (`fgos backlog set plan:<dir> --status done`); the land closes
+   the row.
+
+Escalate instead when the widen answers `fast-lane-not-small`, the change needs an owner question, a new contract or
+component, or a blocking finding remains after the fix unit: set the plan `withdrawn`
+(`fgos backlog set plan:<dir> --status withdrawn`, landing the plan directory with `fgos land --paths` if its text
+changed), raise
+`fgos supervisor raise --kind coordination-help --ref plan:<dir> --reason "fast-lane-escalated <row>: <rule>; worktree <path>"`,
+and keep the worktree. The row then goes the full path; nothing is lost.
+
+## Defaulted questions and self-widened paths
+
+- A question you asked that reads `defaulted` (`fgos questions show <id>`) means go on with its stated default: write
+  "provisional on <q-id> default" in the phase report. A later owner answer that differs becomes a fix unit.
+- A run result's `selfWidened` lists plan-footprint paths the worker wrote beyond its `--writes`. A path that belongs
+  to another phase of the same wave is a land-conflict risk: land those phases one after the other and expect
+  `land-conflict-aborted` on the second.
+
 ## Land refusals
 
 `fgos run --writes` and `fgos land` refusals are read by code and never bypassed:
@@ -106,6 +133,7 @@ never SIGKILL a test run.
 | `land-recovery-required` | raise it for the supervisor, which holds `fgos git recover` |
 | `lock-busy` | the request is waiting on its ticket, not broken: read it with `fgos request result <id> --wait 110` (a busy `session write`, and a land waiting for the merge slot at its start, wait up to the 15-minute ceiling `BUSY_CEILING_MS`); never an owner question |
 | `lock-unavailable` | the lock cannot be taken at all, not contention: raise `fgos supervisor raise --kind coordination-help --ref plan:<dir> --reason "lock-unavailable <lock>: <reason and cause>"`; never an owner question |
+| `fast-lane-not-small` | a fast plan's widen went past the fast-lane limit (the rule is named after the code): escalate as Fast lane says, never retry a narrower widen to slip under it |
 | `footprint-change-refused` | remove the hand edit of the footprint and use `fgos supervisor widen` as above; a change beyond approved acceptance criteria goes to the owner in the five-part form |
 
 ## Runs that need an override

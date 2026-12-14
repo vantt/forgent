@@ -56,6 +56,7 @@ pub const SUPERVISOR_SUBCOMMANDS: &[&str] = &[
     "done",
     "widen",
     "footprint",
+    "fast-lane",
 ];
 /// The sub-commands of `fgos session` the host serves itself; `start`, `rotate`, `stop` and `write` stay in the payload.
 pub const SESSION_SUBCOMMANDS: &[&str] = &["read", "type"];
@@ -130,6 +131,8 @@ pub enum Verb {
     Widen(WidenCommand),
     /// `supervisor footprint <plan-dir>`: the plan's effective footprint (`plan.md` plus pending widens).
     Footprint(String),
+    /// `supervisor fast-lane <row>`: render the row as a one-phase `lane: fast` plan and admit it.
+    FastLane(String),
     Land(LandCommand),
     /// `land --catch-up`: the main checkout's fast-forward to origin alone, under the merge slot.
     LandCatchUp,
@@ -184,6 +187,7 @@ impl SupervisionRequest {
             | Verb::Raise(_)
             | Verb::Tune(_)
             | Verb::Widen(_)
+            | Verb::FastLane(_)
             | Verb::SessionType { .. } => SUPERVISOR_WRITE_OPERATION_ID,
             Verb::Plans
             | Verb::Queue
@@ -277,6 +281,15 @@ pub fn project_request(
                         .map_err(|e| refused("bad-args", e))?,
                 )?)
             }
+            Some("fast-lane") => match call.arguments().as_slice() {
+                [row] if super::portfolio::is_valid_backlog_id(row) => Verb::FastLane(row.clone()),
+                _ => {
+                    return Err(refused(
+                        "bad-args",
+                        "supervisor fast-lane takes exactly one backlog row id (p-...)",
+                    ))
+                }
+            },
             Some("wake") => Verb::Wake,
             Some("plans") => Verb::Plans,
             Some("queue") => Verb::Queue,
@@ -608,6 +621,15 @@ fn required_capacity(root: &Path, key: &str) -> Result<usize, String> {
         .and_then(|v| v.as_u64())
         .and_then(|n| usize::try_from(n).ok())
         .filter(|n| *n > 0)
+        .ok_or_else(|| format!("config-invalid:{key}"))
+}
+
+/// A count key that may be 0, read through the config door; its default lives only in the config standard.
+fn config_count(root: &Path, key: &str) -> Result<usize, String> {
+    effective_value(root, key)
+        .map_err(|_| format!("config-unreadable:{key}"))?
+        .and_then(|v| v.as_u64())
+        .and_then(|n| usize::try_from(n).ok())
         .ok_or_else(|| format!("config-invalid:{key}"))
 }
 
@@ -977,6 +999,7 @@ impl wake::Admission for HostAdmission {
     }
     fn capacity(&self) -> Result<wake::Capacity, String> {
         let max_leads = required_capacity(&self.root, "supervisor.maxLeads")?;
+        let fast_lane_leads = config_count(&self.root, "supervisor.fastLaneLeads")?;
         let ceiling = required_capacity(&self.root, "workerSlots.ceiling")?;
         let lanes = fgos_run_supervisor::lanes::snapshot(
             &fgos_holder_lock::state_root::lock_root(),
@@ -984,6 +1007,7 @@ impl wake::Admission for HostAdmission {
         );
         Ok(wake::Capacity {
             max_leads,
+            fast_lane_leads,
             free_lanes: usize::try_from(lanes.free).map_err(|_| "lane-count-invalid".to_owned())?,
         })
     }
@@ -1439,6 +1463,14 @@ fn stop_argv<'a>(persona: &'a str, name: &'a str) -> Vec<&'a str> {
     }
 }
 
+fn short_role_lineage(holder: &fgos_identity::directory::Listed) -> Option<String> {
+    holder
+        .ids
+        .as_ref()
+        .and_then(|ids| ids.head.as_ref())
+        .map(|h| format!("{}-{}", h.persona, h.name))
+}
+
 /// The activity of the lead holding the short `role`: the pane of the terminal slot its Identity record names. When the
 /// record names a head lineage, that lineage's running request tickets count as they do for a head, and its run directory
 /// is where the terminal endpoint is read from. A role nobody holds, or a holder with no slot, is `Unknown`, never `Idle`.
@@ -1450,11 +1482,7 @@ fn short_role_activity(
     let Ok(Some(holder)) = role_holder(root, role) else {
         return wake::Activity::Unknown;
     };
-    let lineage = holder
-        .ids
-        .as_ref()
-        .and_then(|ids| ids.head.as_ref())
-        .map(|h| format!("{}-{}", h.persona, h.name));
+    let lineage = short_role_lineage(&holder);
     if let Some(running) = lineage.as_deref().and_then(|l| lineage_tickets(root, l)) {
         return running;
     }
@@ -1714,6 +1742,29 @@ impl KeeperSleepers {
     }
 }
 
+/// Records when `role` entered `Idle` (or forgets it when not `Idle`) under `.fgos/runtime/keeper/idle-since.json`.
+/// Returns the epoch seconds of the current idle period while `Idle`.
+fn update_idle_since(root: &Path, role: &str, activity: wake::Activity, now: i64) -> Option<i64> {
+    let dir = state_dir(root, "keeper");
+    let mut since = read_json(&dir.join("idle-since.json"))
+        .and_then(|v| v.as_object().cloned())
+        .unwrap_or_default();
+    let (instant, changed) = if activity == wake::Activity::Idle {
+        if let Some(existing) = since.get(role).and_then(Value::as_i64) {
+            (Some(existing), false)
+        } else {
+            since.insert(role.to_owned(), json!(now));
+            (Some(now), true)
+        }
+    } else {
+        (None, since.remove(role).is_some())
+    };
+    if changed {
+        let _ = write_json(&dir, "idle-since.json", &Value::Object(since));
+    }
+    instant
+}
+
 impl keeper::Sleepers for KeeperSleepers {
     fn activity(&self, role: &str) -> wake::Activity {
         use wake::StopSession;
@@ -1724,24 +1775,7 @@ impl keeper::Sleepers for KeeperSleepers {
             root: self.root.clone(),
         }
         .activity(persona, name);
-        let mut since = read_json(&self.idle_file())
-            .and_then(|v| v.as_object().cloned())
-            .unwrap_or_default();
-        let changed = if seen == wake::Activity::Idle {
-            !since.contains_key(role) && {
-                since.insert(role.to_owned(), json!(now_secs()));
-                true
-            }
-        } else {
-            since.remove(role).is_some()
-        };
-        if changed {
-            let _ = write_json(
-                &state_dir(&self.root, "keeper"),
-                "idle-since.json",
-                &Value::Object(since),
-            );
-        }
+        update_idle_since(&self.root, role, seen, now_secs());
         seen
     }
 
@@ -1963,8 +1997,14 @@ impl keeper::Logins for KeeperLogins {
 }
 
 /// The keeper's rules over live heads, after its wake: sleep the idle ones, rotate those on an old release
-/// (never one just put to sleep), and keep each live head's account login fresh. None blocks the wake.
-fn tend_heads(root: &Path, records: &[keeper::Input], raise: &dyn keeper::Raise) {
+/// (never one just put to sleep), keep each live head's account login fresh, nudge idle heads with unread mail,
+/// and raise `lead-turn-ended` for live leads whose turn ended with unfinished phases left. None blocks the wake.
+fn tend_heads(
+    root: &Path,
+    records: &[keeper::Input],
+    plans: &[Plan],
+    queue: &Queue,
+) -> Vec<RaisedEvent> {
     let sleepers = KeeperSleepers {
         root: root.to_path_buf(),
     };
@@ -1979,7 +2019,7 @@ fn tend_heads(root: &Path, records: &[keeper::Input], raise: &dyn keeper::Raise)
         },
     ) {
         if let Err(code) = result {
-            raise_tending_failure(raise, "release-rotation", &order.role, &code);
+            raise_tending_failure(queue, "release-rotation", &order.role, &code);
         }
     }
     for (account, result) in keeper::refresh_logins(
@@ -1990,10 +2030,110 @@ fn tend_heads(root: &Path, records: &[keeper::Input], raise: &dyn keeper::Raise)
         },
     ) {
         if let Err(code) = result {
-            raise_tending_failure(raise, "login-refresh", &account, &code);
+            raise_tending_failure(queue, "login-refresh", &account, &code);
         }
     }
-    nudge_idle_heads(root, &heads, raise);
+    nudge_idle_heads(root, &heads, queue);
+    raise_ended_leads(root, plans, &slept, queue)
+}
+
+fn is_lead_role(role: &str) -> bool {
+    role.starts_with("head:lead-") || role.starts_with("lead:")
+}
+
+fn lead_tickets(root: &Path, role: &str) -> Option<wake::Activity> {
+    if let Some((persona, name)) = head_target(role) {
+        return lineage_tickets(root, &format!("{persona}-{name}"));
+    }
+    if is_short_role(role) {
+        return role_holder(root, role)
+            .ok()
+            .flatten()
+            .and_then(|holder| short_role_lineage(&holder))
+            .and_then(|lineage| lineage_tickets(root, &lineage));
+    }
+    None
+}
+
+fn lead_pane_activity(root: &Path, role: &str) -> wake::Activity {
+    use wake::StopSession;
+    let host = HostStop {
+        root: root.to_path_buf(),
+    };
+    if let Some((persona, name)) = head_target(role) {
+        host.activity(persona, name)
+    } else if is_short_role(role) {
+        host.activity("lead", role)
+    } else {
+        wake::Activity::Unknown
+    }
+}
+
+/// Raises `lead-turn-ended` once per idle period for each live lead (`head:lead-` or `lead:`) of a
+/// running plan on this machine whose pane is idle, with no running request ticket and unfinished
+/// phases left. Never reads a pane for a non-lead head.
+fn raise_ended_leads(
+    root: &Path,
+    plans: &[Plan],
+    slept: &BTreeSet<String>,
+    queue: &Queue,
+) -> Vec<RaisedEvent> {
+    let Ok(machine) = machine_id() else {
+        return Vec::new();
+    };
+    let Some(project) = wake::Project::project(&HostProject {
+        root: root.to_path_buf(),
+    }) else {
+        return Vec::new();
+    };
+    let mut seen_roles = BTreeSet::new();
+    let mut raised = Vec::new();
+    for plan in plans {
+        if plan.status != "running"
+            || matches!(
+                portfolio::placement(plan, &machine),
+                portfolio::Placement::Elsewhere(_)
+            )
+        {
+            continue;
+        }
+        let Some(role) = plan.lead.as_deref() else {
+            continue;
+        };
+        if !is_lead_role(role) || slept.contains(role) || !seen_roles.insert(role.to_owned()) {
+            continue;
+        }
+        let holder = wake::Identity::holder(
+            &HostIdentity {
+                root: root.to_path_buf(),
+            },
+            role,
+        );
+        if !matches!(holder, wake::Holder::Live { project_id } if project_id == project.id) {
+            continue;
+        }
+        let now = now_secs();
+        let running_ticket = lead_tickets(root, role);
+        if running_ticket.is_some() {
+            update_idle_since(root, role, wake::Activity::Busy, now);
+            continue;
+        }
+        let activity = lead_pane_activity(root, role);
+        let idle_since = update_idle_since(root, role, activity, now);
+        let Some(decision) = watcher::lead_turn_ended(activity, running_ticket, plan) else {
+            continue;
+        };
+        let Some(since) = idle_since else {
+            continue;
+        };
+        let event = decision.into_event(role, &iso_of(since));
+        if let Ok(answers) = queue.raise(vec![event.clone()]) {
+            if answers.first() == Some(&Raised::New) {
+                raised.push(event);
+            }
+        }
+    }
+    raised
 }
 
 /// Seconds an idle head's mail must wait, and a nudge must stay unanswered, before the next step:
@@ -2202,6 +2342,40 @@ fn tend_disk(root: &Path, raise: &dyn keeper::Raise) {
         steps.push(("worktrees", Box::new(|| sweep_worktrees(&main))));
     }
     run_sweep_steps(raise, steps);
+}
+
+/// The question step of a full tick: applies the stated default of every due owner question asked on this machine
+/// through the questions door (`apply_due_defaults`, with `watcher.questionDefaultAfterMinutes`; 0 turns it off). The
+/// door owns the record and every skip rule (a `boundary` question, an answered or cancelled one); the tick records
+/// nothing else. A failure raises one keeper event with its code and never stops the tick.
+fn tend_question_defaults(root: &Path, raise: &dyn keeper::Raise) {
+    let minutes = config_int(root, "watcher.questionDefaultAfterMinutes", 0);
+    let Ok(minutes) = u64::try_from(minutes) else {
+        return;
+    };
+    if minutes == 0 {
+        return;
+    }
+    let apply = || -> Result<(), String> {
+        use fgos_questions::store::LogOpener;
+        // No machine id: the wake already reports it, and no question can be matched to this machine.
+        let Ok(machine) = machine_id() else {
+            return Ok(());
+        };
+        let Some(log) = super::questions::HostLogOpener::new(writer())
+            .open(root)
+            .map_err(|e| e.code)?
+        else {
+            return Ok(());
+        };
+        let now = fgos_identity::text::iso_utc(u64::try_from(now_secs()).unwrap_or(0), 0);
+        fgos_questions::usecase::apply_due_defaults(log.as_ref(), &machine, &now, minutes)
+            .map(|_| ())
+            .map_err(|e| e.code)
+    };
+    if let Err(code) = apply() {
+        raise_tending_failure_with_detail(raise, "question-defaults", "questions", &code, None);
+    }
 }
 
 fn run_sweep_steps(raise: &dyn keeper::Raise, steps: Vec<SweepStep<'_>>) {
@@ -3046,6 +3220,7 @@ fn run_wake(
             history: &history,
             started,
             read: RefCell::new(Vec::new()),
+            plans: RefCell::new(Vec::new()),
         };
         let outcome = wake::wake(
             &wake::ScheduledPorts {
@@ -3060,8 +3235,14 @@ fn run_wake(
             &wake_settings(root),
             wake::Trigger { trigger, subject },
         );
-        tend_heads(root, &snapshot.read.borrow(), &queue);
+        let _ = tend_heads(
+            root,
+            &snapshot.read.borrow(),
+            &snapshot.plans.borrow(),
+            &queue,
+        );
         tend_disk(root, &queue);
+        tend_question_defaults(root, &queue);
         outcome
     })
 }
@@ -3488,7 +3669,7 @@ impl sources::Resolver for KeeperPlayers<'_> {
         };
         fold(&events)
             .get(question)
-            .is_some_and(|q| matches!(q.state, State::Answered | State::Acked))
+            .is_some_and(|q| matches!(q.state, State::Answered | State::Acked | State::Defaulted))
     }
     fn start_hold(&self, record: &keeper::Record) -> Result<Option<String>, String> {
         if let Some(reason) = self.resource_hold()? {
@@ -3766,6 +3947,8 @@ struct KeeperSnapshot<'a> {
     started: &'a RefCell<BTreeSet<String>>,
     /// The records of the last read, for the sleep rule that runs after the keeper's decisions.
     read: RefCell<Vec<keeper::Input>>,
+    /// The plans read from the trunk tip during this snapshot, reused by `tend_heads`.
+    plans: RefCell<Vec<Plan>>,
 }
 impl keeper::Snapshot for KeeperSnapshot<'_> {
     fn read(&self) -> Result<(Vec<keeper::Input>, keeper::Caps), String> {
@@ -3783,6 +3966,9 @@ impl keeper::Snapshot for KeeperSnapshot<'_> {
             root: self.root.clone(),
         }
         .read();
+        if let Ok(ref read_plans) = plans {
+            *self.plans.borrow_mut() = read_plans.clone();
+        }
         // Plans running on another machine are not this keeper's; a no-host plan whose lead is gone
         // here is raised for judgement, never restarted.
         // Without a machine id the plans source is unavailable, as an unreadable portfolio is.
@@ -4359,7 +4545,7 @@ fn run_tick(
     };
     let report = watcher::tick(&ports, &watcher_settings(root));
     if tick_needs_tending(&report) {
-        tend_on_tick(root, &queue);
+        tend_on_tick(root, payload_root, &queue);
     }
     Ok(report)
 }
@@ -4374,7 +4560,7 @@ fn tick_needs_tending(report: &watcher::TickReport) -> bool {
 }
 
 /// Reads the keeper's records, then runs the tending rules over them. An unreadable snapshot tends nothing.
-fn tend_on_tick(root: &Path, queue: &Queue) {
+fn tend_on_tick(root: &Path, payload_root: PayloadRoot, queue: &Queue) {
     let history = KeeperHistory {
         root: root.to_path_buf(),
     };
@@ -4384,11 +4570,53 @@ fn tend_on_tick(root: &Path, queue: &Queue) {
         history: &history,
         started: &started,
         read: RefCell::new(Vec::new()),
+        plans: RefCell::new(Vec::new()),
     };
-    if keeper::Snapshot::read(&snapshot).is_ok() {
-        tend_heads(root, &snapshot.read.borrow(), queue);
-    }
+    let raised = if keeper::Snapshot::read(&snapshot).is_ok() {
+        tend_heads(
+            root,
+            &snapshot.read.borrow(),
+            &snapshot.plans.borrow(),
+            queue,
+        )
+    } else {
+        Vec::new()
+    };
     tend_disk(root, queue);
+    tend_question_defaults(root, queue);
+    act_on_lead_turn_ended(root, payload_root, &raised);
+}
+
+/// Runs the configured action (`watcher.actions.lead-turn-ended`, else `watcher.defaultAction`) for newly
+/// raised `lead-turn-ended` events so a turn-ended lead wakes the supervisor on the same tick.
+fn act_on_lead_turn_ended(root: &Path, payload_root: PayloadRoot, raised: &[RaisedEvent]) {
+    if raised.is_empty() {
+        return;
+    }
+    let settings = watcher_settings(root);
+    match watcher::action(&settings, watcher::LEAD_TURN_ENDED_KIND) {
+        watcher::Action::WakeSupervisor => {
+            use watcher::Wake;
+            if let Some(first) = raised.first() {
+                let _ = WakeInProcess {
+                    root: root.to_path_buf(),
+                    payload_root,
+                }
+                .wake(&first.kind, &first.subject);
+            }
+        }
+        watcher::Action::Notify => {
+            use fgos_supervision::notify::Notifier;
+            let notifier = MailboxNotifier::new(
+                host_binary().to_string_lossy().into_owned(),
+                config_value(root, "watcher.notifyTo").and_then(|v| v.as_str().map(str::to_owned)),
+            );
+            for event in raised {
+                let _ = notifier.notify(event);
+            }
+        }
+        watcher::Action::StartReview | watcher::Action::None => {}
+    }
 }
 
 fn tick_json(r: &watcher::TickReport) -> Value {
@@ -4931,6 +5159,17 @@ fn run_widen(root: &Path, command: &WidenCommand) -> Result<Value, CategorisedRe
     let record = portfolio::ArtifactRecord::artifacts(&DoorRecord::reader(&main))
         .map_err(|e| refused("portfolio-unreadable", e))?;
     let candidate_plan = portfolio::plan_on_record(candidate_plan, &record);
+    // A fast-lane plan stays small: the widened footprint is judged by the fast-lane rules before anything is recorded.
+    if candidate_plan.is_fast() {
+        let generated = effective_land_config(&main)?
+            .regenerate
+            .map(|r| r.files)
+            .unwrap_or_default();
+        if let Some(rule) = portfolio::fast_lane_not_small(&candidate_plan, &generated) {
+            let why = portfolio::WidenRefusal::FastLaneNotSmall(rule);
+            return Err(refused(why.code(), why));
+        }
+    }
     // The widened candidate replaces its own entry, and the verdict is focused on it; its collision advice
     // against every other active plan is the overlap list.
     all_plans.retain(|p| p.dir != candidate_plan.dir);
@@ -4976,6 +5215,207 @@ fn run_widen(root: &Path, command: &WidenCommand) -> Result<Value, CategorisedRe
         "commit": Value::Null,
         "warnings": warnings,
     }))
+}
+
+/// The statuses of a backlog row the fast lane takes: open, not started.
+const FAST_LANE_OPEN: [&str; 2] = ["backlog", "todo"];
+
+/// `supervisor fast-lane <row>`: read the row through the work-item door and its Why and Done when from its file,
+/// refuse a row the fast lane does not take (`fast_lane::check`), decide admission for the one plan with the wake
+/// door's own decision (`wake::ready_plan_hold`), land the rendered plan record in one paths land, put it on the
+/// record (`ready`), and when admissible claim it, write it `running` and start its lead through the start port.
+fn run_fast_lane(root: &Path, row_id: &str) -> Result<Value, CategorisedRefusal> {
+    use fgos_supervision::fast_lane;
+    let main = fgos_git::main_checkout_root(root)
+        .map_err(|e| refused("land-root-unreadable", e.cause))?
+        .ok_or_else(|| refused("land-root-not-a-repository", root.display()))?;
+    // The portfolio and the admission decision read the trunk tip: catch it up first, as the widen door does.
+    run_land_catch_up(root)?;
+
+    let show = super::portfolio::DoorCall {
+        sub: "show".to_owned(),
+        positional: vec![row_id.to_owned()],
+        ..Default::default()
+    };
+    let item = DoorRecord::reader(&main).call(&show).map_err(|r| {
+        if r.code == "unknown-item" {
+            refused("row-not-found", format!("{row_id}: no such backlog row"))
+        } else {
+            refused(&r.code, r.detail)
+        }
+    })?;
+    let text_of = |key: &str| item[key].as_str().unwrap_or_default().to_owned();
+    let markdown = row_markdown(&main, row_id);
+    let section = |heading: &str| {
+        markdown
+            .as_deref()
+            .and_then(|m| fast_lane::row_section(m, heading))
+    };
+    let status = text_of("status");
+    let row = fast_lane::Row {
+        id: row_id.to_owned(),
+        title: text_of("title"),
+        status: if FAST_LANE_OPEN.contains(&status.as_str()) {
+            "open".to_owned()
+        } else {
+            status
+        },
+        priority: Some(text_of("priority"))
+            .filter(|p| !p.is_empty())
+            .unwrap_or_else(|| "P2".to_owned()),
+        area: item["area"].as_str().map(str::to_owned),
+        why: section("Why").unwrap_or_else(|| text_of("title")),
+        done_when: section("Done when").unwrap_or_else(|| {
+            format!("The behaviour row `{row_id}` names holds and is covered by its owning test.")
+        }),
+    };
+
+    let host = HostPortfolio { root: main.clone() };
+    let (mut plans, unreadable, _) =
+        wake::Portfolio::read_all(&host).map_err(|e| refused("portfolio-unreadable", e))?;
+    let model = fgos_component_authority::Model::load_dir_if_present(
+        &super::authority_model_dir::model_dir(&main)
+            .map_err(|e| refused("authority-model-unreadable", e))?,
+    )
+    .map_err(|e| refused("authority-model-unreadable", e.to_string()))?;
+    let components: Vec<String> = model
+        .map(|m| m.components.iter().map(|c| c.id.clone()).collect())
+        .unwrap_or_default();
+    fast_lane::check(&row, &plans, &components).map_err(|why| refused(why.code(), why))?;
+
+    let now = now_secs();
+    let name = fgos_convention::convention_name(&fgos_convention::NameInput {
+        kind: "plan",
+        artifact_type: None,
+        slug: &format!("fast-{row_id}"),
+        at: None,
+        now_millis: now * 1000,
+        local_offset_seconds: local_offset_seconds(now),
+    })
+    .map_err(|e| refused("plan-name-invalid", e))?;
+    let project = wake::Project::project(&HostProject { root: main.clone() })
+        .ok_or_else(|| refused("project-id-missing", "this project has no id"))?;
+    let identity = HostIdentity { root: main.clone() };
+    let admission = HostAdmission { root: main.clone() };
+    let machine = wake::Admission::machine(&admission).map_err(|e| refused(&e, &e))?;
+    let (driver, repo) = GitDriver::open_at(&main)
+        .map_err(|_| refused("land-git-unavailable", main.display()))?
+        .ok_or_else(|| refused("land-root-not-a-repository", main.display()))?;
+    let base = trunk_tip(&driver, &repo).map_err(|e| refused("land-git-unavailable", e))?;
+    let mut facts = fast_lane::Facts {
+        dir: name.name.clone(),
+        created: name.at.get(..10).unwrap_or_default().to_owned(),
+        base: base.as_str().to_owned(),
+        host: machine.clone(),
+        lead: None,
+    };
+
+    // The same decision, in the same order, the wake door makes for a ready plan, over the portfolio with this plan.
+    let ready = fast_lane::render(&row, &facts);
+    let candidate =
+        portfolio::read_plan(&ready.dir, &ready.plan_md).map_err(|why| refused(why.code(), why))?;
+    plans.push(candidate.clone());
+    let done: Vec<String> = plans
+        .iter()
+        .filter(|p| p.status == "done")
+        .map(|p| p.dir.clone())
+        .collect();
+    let verdict = portfolio::admission_verdict(&plans, &unreadable);
+    let capacity = wake::Admission::capacity(&admission).map_err(|e| refused(&e, &e))?;
+    let roles = wake::Identity::lead_roles(&identity, &project.id).map_err(|e| refused(&e, &e))?;
+    let hold = wake::ready_plan_hold(
+        &identity,
+        &admission,
+        &project,
+        &plans,
+        plans.len() - 1,
+        &done,
+        &verdict,
+        &wake::AdmissionFacts {
+            capacity,
+            machine: &machine,
+            roles: &roles,
+            reserved_lanes: 0,
+        },
+    )
+    .map(|(reason, _)| reason);
+    let lead_name = portfolio::head_name(&project.handle, &ready.dir);
+    let role = format!("head:lead-{lead_name}");
+    if hold.is_none() {
+        facts.lead = Some(role.clone());
+    }
+    let rendered = fast_lane::render(&row, &facts);
+
+    // One paths land carries the record; a refused land leaves no file of it behind.
+    let paths = rendered.paths();
+    let dir_path = main.join("plans").join(&rendered.dir);
+    std::fs::create_dir_all(&dir_path).map_err(|e| refused("plan-write-failed", e))?;
+    for (path, text) in paths.iter().zip([&rendered.plan_md, &rendered.phase_md]) {
+        std::fs::write(main.join(path), text).map_err(|e| refused("plan-write-failed", e))?;
+    }
+    let command = LandCommand {
+        paths: Some(paths.to_vec()),
+        message: format!("plan(fast-lane): {row_id} as {}", rendered.dir),
+        ..LandCommand::default()
+    };
+    let landed = match run_land(root, &command, fgos_holder_lock::BUSY_CEILING_MS) {
+        Ok(landed) => landed,
+        Err(refusal) => {
+            for path in &paths {
+                let _ = std::fs::remove_file(main.join(path));
+            }
+            let _ = std::fs::remove_dir(&dir_path);
+            return Err(refusal);
+        }
+    };
+
+    let record = DoorRecord::resolved(&main).map_err(|e| refused(&e, &e))?;
+    let address = format!("plan:{}", rendered.dir);
+    portfolio::ArtifactRecord::set_status(&record, &address, "ready")
+        .map_err(|e| refused("plan-record-refused", e))?;
+    let mut answer = json!({
+        "plan": rendered.dir,
+        "row": row_id,
+        "admitted": false,
+        "commit": landed["mainSha"],
+    });
+    if let Some(hold) = hold {
+        answer["hold"] = json!(hold);
+        return Ok(answer);
+    }
+    wake::Admission::admit(&admission, &candidate, &role).map_err(|refusal| {
+        refused(
+            &format!("admission-claim-refused:{}", refusal.code),
+            &refusal.code,
+        )
+    })?;
+    let started = RefCell::new(BTreeSet::new());
+    wake::StartSession::start(
+        &HostStart {
+            root: main.clone(),
+            started: &started,
+        },
+        "lead",
+        &lead_name,
+    )
+    .map_err(|code| refused(&format!("start-failed:{code}"), &code))?;
+    answer["admitted"] = json!(true);
+    answer["lead"] = json!(role);
+    Ok(answer)
+}
+
+/// The markdown of a backlog row in the main checkout (`plans/backlog/<id>-*.md`); `None` when the row has no file.
+fn row_markdown(main: &Path, row_id: &str) -> Option<String> {
+    let prefix = format!("{row_id}-");
+    std::fs::read_dir(main.join("plans").join("backlog"))
+        .ok()?
+        .filter_map(Result::ok)
+        .find(|e| {
+            let name = e.file_name();
+            let name = name.to_string_lossy();
+            name.starts_with(&prefix) && name.ends_with(".md")
+        })
+        .and_then(|e| std::fs::read_to_string(e.path()).ok())
 }
 
 /// `supervisor footprint`: a plan's effective footprint, the one a lead's land and run are held to. The plan comes
@@ -5903,6 +6343,23 @@ pub fn answer(
             };
             Ok(done(data, text))
         }
+        Verb::FastLane(row) => {
+            let data = run_fast_lane(root, row)?;
+            let text = match data["hold"].as_str() {
+                Some(hold) => format!(
+                    "fast lane {}: plan {} written ready, held {hold}",
+                    row,
+                    data["plan"].as_str().unwrap_or("")
+                ),
+                None => format!(
+                    "fast lane {}: plan {} admitted, lead {}",
+                    row,
+                    data["plan"].as_str().unwrap_or(""),
+                    data["lead"].as_str().unwrap_or("")
+                ),
+            };
+            Ok(done(data, text))
+        }
         Verb::Footprint(dir) => {
             let data = run_footprint(root, dir)?;
             let text = data["footprint"]
@@ -6797,6 +7254,7 @@ mod tests {
                 source: vec![],
                 lead: None,
                 host: None,
+                lane: None,
                 phases: vec![],
             }
         }
@@ -7092,6 +7550,7 @@ mod tests {
             },
             started: &started,
             read: RefCell::new(Vec::new()),
+            plans: RefCell::new(Vec::new()),
         };
     }
 

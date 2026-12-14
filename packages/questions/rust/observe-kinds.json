@@ -14,7 +14,9 @@
     "fgos.question.answered_at": { "type": "string" },
     "fgos.question.by": { "type": "string" },
     "fgos.question.via": { "type": "string" },
-    "fgos.question.reason": { "type": "string" }
+    "fgos.question.reason": { "type": "string" },
+    "fgos.question.defaulted_at": { "type": "string" },
+    "fgos.question.deadline": { "type": "string" }
   },
   "measures": {
     "fgos.question.wait_ms": { "unit": "ms", "aggs": ["sum", "max", "p50", "p90"] }
@@ -59,6 +61,21 @@
     "fgos.question.cancelled": {
       "subjects": ["question"],
       "attrs": ["fgos.question.by", "fgos.question.reason"],
+      "measures": []
+    },
+    "fgos.question.defaulted": {
+      "subjects": ["question"],
+      "attrs": [
+        "fgos.question.origin_ref",
+        "fgos.question.asker.session",
+        "fgos.question.asker.handle",
+        "fgos.question.asker.role",
+        "fgos.question.asker.persona",
+        "fgos.question.asker.pane",
+        "fgos.question.asker.machine",
+        "fgos.question.defaulted_at",
+        "fgos.question.deadline"
+      ],
       "measures": []
     }
   }

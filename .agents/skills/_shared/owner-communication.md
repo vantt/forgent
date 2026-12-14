@@ -93,6 +93,8 @@ of at most 120 characters, 2-4 options with a recommended one, scope allows/forb
 holds the rules a program cannot measure. `fgos questions ask` requires `parts.default` whenever options are given: one sentence saying what the asker does, and when, if no answer comes (shown as "Default if no answer:"). `fgos ask` and the AskUserQuestion hook check the parts through
 `src/state/decision-question.mjs`.
 
+A decision question defaults at its deadline (`deadline` on the input if given, otherwise `watcher.questionDefaultAfterMinutes` after `askedAt`) unless it carries `boundary`. Mark every question about a grant (`grant`), the sandbox (`sandbox`), a protected config key (`protected-config`), or a locked law (`locked-law`) with `boundary` (mutually exclusive with `deadline`); boundary questions never default, and a defaulted question never counts as an approval.
+
 ## Part C. Khi nào và ở đâu để nói (when and where to speak)
 
 - Speak when there is a decision or a material change, not to show progress.

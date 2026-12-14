@@ -15,6 +15,7 @@ mod js;
 mod legacy;
 mod paths;
 mod posture;
+mod regenerate;
 mod resolver;
 mod roots;
 mod shape;
@@ -25,6 +26,10 @@ pub use error::{ConfinementPolicyError, ConfinementResourceError};
 pub use legacy::{normalize_legacy_confinement, resolve_confinement_policy};
 pub use paths::is_inside_root;
 pub use posture::{resolve_posture, ResolvedPosture};
+pub use regenerate::{
+    allow_regenerate_chain_in_args, apply_regenerate_chain_to_resolved_command,
+    regenerate_chain_command,
+};
 pub use resolver::{
     resolve_confinement_resources, resolve_workspace_git_metadata, Grant, ResolveContext,
     ResolveInput, ResolvedResource,

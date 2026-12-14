@@ -48,6 +48,8 @@ pub struct PlansView {
     pub rows: Vec<PlanRow>,
     /// What counts against `max_leads`: see [`lead_load`].
     pub leads_live: usize,
+    /// The running fast-lane plans of `leads_live`: see [`fast_lead_load`].
+    pub fast_leads_live: usize,
     pub max_leads: usize,
 }
 
@@ -88,6 +90,30 @@ pub fn lead_load(
         .count()
 }
 
+/// The running `lane: fast` plans on this machine: the part of [`lead_load`] the `supervisor.fastLaneLeads` reserve
+/// may hold outside `supervisor.maxLeads`.
+pub fn fast_lead_load(plans: &[Plan], machine: &str) -> usize {
+    plans
+        .iter()
+        .filter(|p| p.status == "running" && p.is_fast())
+        .filter(|p| !matches!(placement(p, machine), Placement::Elsewhere(_)))
+        .count()
+}
+
+/// Whether a lead slot is free for a ready plan: a fast plan takes a reserved slot while the running fast plans are
+/// below `fast_lane_leads`; otherwise the load, less the fast plans the reserve holds, must be below `max_leads`.
+/// A fast plan beyond the reserve therefore counts against `max_leads` as any plan does.
+pub fn lead_slot_free(
+    fast: bool,
+    load: usize,
+    fast_load: usize,
+    max_leads: usize,
+    fast_lane_leads: usize,
+) -> bool {
+    (fast && fast_load < fast_lane_leads)
+        || load.saturating_sub(fast_load.min(fast_lane_leads)) < max_leads
+}
+
 /// The portfolio rows in the order given (the caller orders them); `unreadable` names the plan directories
 /// that could not be read, kept as read-only verdict nodes. With `holder` answering who
 /// holds a role now and `project_id` this project's id. `roles` are the project's lead roles, so
@@ -109,6 +135,7 @@ pub fn plans(
     let verdict = admission_verdict(plans, unreadable);
     let open = admissible(plans, done_dirs, machine, &verdict);
     let leads_live = lead_load(plans, roles, project_handle, project_id, holder, machine);
+    let fast_leads_live = fast_lead_load(plans, machine);
     let rows = plans
         .iter()
         .map(|p| {
@@ -171,6 +198,7 @@ pub fn plans(
     PlansView {
         rows,
         leads_live,
+        fast_leads_live,
         max_leads,
     }
 }
@@ -311,7 +339,12 @@ impl PlansView {
                 v
             })
             .collect();
-        serde_json::json!({"plans": rows, "leadsLive": self.leads_live, "maxLeads": self.max_leads})
+        serde_json::json!({
+            "plans": rows,
+            "leadsLive": self.leads_live,
+            "fastLeadsLive": self.fast_leads_live,
+            "maxLeads": self.max_leads,
+        })
     }
 }
 

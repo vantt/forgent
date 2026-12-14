@@ -6,9 +6,10 @@ use crate::{
     land::RefusedItem,
     portfolio::{
         admission_hold, admission_verdict, collisions, head_name, order, supervisor_name, Plan,
+        Verdict,
     },
     queue::{Queue, QueueError, RaisedEvent},
-    supervisor::lead_load,
+    supervisor::{fast_lead_load, lead_load, lead_slot_free},
 };
 
 /// The event kinds that only mean "capacity changed": they matter only when a plan can start.
@@ -118,6 +119,8 @@ pub type PortfolioSnapshot = (Vec<Plan>, Vec<String>, Vec<String>);
 #[derive(Debug, Clone, Copy)]
 pub struct Capacity {
     pub max_leads: usize,
+    /// `supervisor.fastLaneLeads`: lead slots reserved for `lane: fast` plans, outside `max_leads`.
+    pub fast_lane_leads: usize,
     pub free_lanes: usize,
 }
 
@@ -618,32 +621,24 @@ fn admit_ready(
         };
         let mut outcome = "nothing-admissible";
         let mut publication_failed = false;
-        let reason = if let Some(reason) = admission_hold(&plans[i], done, &machine, &verdict) {
-            if reason != "held-blocked" && !reason.starts_with("held-other-machine:") {
-                judgement = true;
-            }
-            reason
-        } else if lead_load(
+        let hold = ready_plan_hold(
+            ports.identity,
+            ports.admission,
+            &project,
             &plans,
-            &roles,
-            &project.handle,
-            &project.id,
-            &|role| ports.identity.holder(role),
-            &machine,
-        ) >= capacity.max_leads
-        {
-            "held-max-leads".to_owned()
-        } else if capacity.free_lanes <= reserved_lanes {
-            "held-no-lane".to_owned()
-        } else if let Some(hold) = ports.admission.capacity_hold() {
-            hold
-        } else if collisions(&plans, &project.handle)
-            .iter()
-            .any(|(a, b)| a == &plans[i].dir || b == &plans[i].dir)
-            || ports.identity.holder(&role) != Holder::NotLive
-        {
-            judgement = true;
-            "lead-role-unavailable".to_owned()
+            i,
+            done,
+            &verdict,
+            &AdmissionFacts {
+                capacity,
+                machine: &machine,
+                roles: &roles,
+                reserved_lanes,
+            },
+        );
+        let reason = if let Some((reason, needs_judgement)) = hold {
+            judgement |= needs_judgement;
+            reason
         } else {
             match ports.admission.admit(&plans[i], &role) {
                 Err(refused) => {
@@ -697,6 +692,69 @@ fn admit_ready(
         }
     }
     judgement
+}
+
+/// The machine facts one admission decision reads, fresh before each plan, and the lanes this wake already reserved.
+pub struct AdmissionFacts<'a> {
+    pub capacity: Capacity,
+    pub machine: &'a str,
+    pub roles: &'a [String],
+    pub reserved_lanes: usize,
+}
+
+/// Why the ready plan `plans[i]` is held now, and whether that hold needs the supervisor's judgement; `None` when it
+/// may be published. The one decision admission and the fast-lane door (`fgos supervisor fast-lane`) share: the
+/// portfolio hold, the lead slot (`supervisor.fastLaneLeads` reserve before `supervisor.maxLeads`), a free lane,
+/// the machine's capacity floors, then a collision or an unavailable lead role.
+#[allow(clippy::too_many_arguments)]
+pub fn ready_plan_hold(
+    identity: &dyn Identity,
+    admission: &dyn Admission,
+    project: &ProjectInfo,
+    plans: &[Plan],
+    i: usize,
+    done: &[String],
+    verdict: &Verdict,
+    facts: &AdmissionFacts,
+) -> Option<(String, bool)> {
+    let plan = &plans[i];
+    let role = format!("head:lead-{}", head_name(&project.handle, &plan.dir));
+    if let Some(reason) = admission_hold(plan, done, facts.machine, verdict) {
+        let judgement = reason != "held-blocked" && !reason.starts_with("held-other-machine:");
+        return Some((reason, judgement));
+    }
+    let load = lead_load(
+        plans,
+        facts.roles,
+        &project.handle,
+        &project.id,
+        &|role| identity.holder(role),
+        facts.machine,
+    );
+    let fast_load = fast_lead_load(plans, facts.machine);
+    if !lead_slot_free(
+        plan.is_fast(),
+        load,
+        fast_load,
+        facts.capacity.max_leads,
+        facts.capacity.fast_lane_leads,
+    ) {
+        return Some(("held-max-leads".to_owned(), false));
+    }
+    if facts.capacity.free_lanes <= facts.reserved_lanes {
+        return Some(("held-no-lane".to_owned(), false));
+    }
+    if let Some(hold) = admission.capacity_hold() {
+        return Some((hold, false));
+    }
+    if collisions(plans, &project.handle)
+        .iter()
+        .any(|(a, b)| a == &plan.dir || b == &plan.dir)
+        || identity.holder(&role) != Holder::NotLive
+    {
+        return Some(("lead-role-unavailable".to_owned(), true));
+    }
+    None
 }
 
 fn decide(ports: &Ports, s: &Settings, needs_judgement: bool) -> WakeOutcome {

@@ -306,6 +306,117 @@ fn a_tick_raises_a_detected_row_once_and_a_second_full_tick_finds_it_a_duplicate
     assert_eq!(spans["rows"][0]["count"], 2, "{spans}");
 }
 
+/// Asks one decision question in `scene` with its own `deadline`; returns its id.
+fn ask_with_deadline(scene: &Scene, deadline: &str) -> String {
+    let question = serde_json::json!({
+        "stage": "planning",
+        "headline": "Which store do we use?",
+        "blocks": "plan demo phase 1",
+        "deadline": deadline,
+        "parts": {
+            "what": "choose a store", "cause": "two stores exist",
+            "options": [
+                {"label": "keep both", "does": "d", "gain": "g", "harm": "h", "cost": "c"},
+                {"label": "fold into one", "does": "d", "gain": "g", "harm": "h", "cost": "c", "recommended": true}
+            ],
+            "recommendation": "fold into one", "default": "fold into one",
+            "scope": {"allows": "one store", "forbids": "other plans"}
+        }
+    });
+    let mut child = scene
+        .command(&[
+            "questions",
+            "ask",
+            "--ref",
+            &format!("plan:{PLAN}"),
+            "--input",
+            "-",
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(question.to_string().as_bytes())
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success(), "ask: {}", text(&out));
+    String::from_utf8(out.stdout).unwrap().trim().to_owned()
+}
+
+fn question_state(scene: &Scene, id: &str) -> Value {
+    scene.data(&["questions", "show", id, "--json"])["question"]["state"].clone()
+}
+
+/// How many `event_type` events the project's event store files hold, read as bytes under `.git/fgos/events`.
+fn git_events(scene: &Scene, event_type: &str) -> usize {
+    fn count(dir: &Path, needle: &str) -> usize {
+        let Ok(entries) = fs::read_dir(dir) else {
+            return 0;
+        };
+        entries
+            .map(|e| e.unwrap().path())
+            .map(|path| {
+                if path.is_dir() {
+                    count(&path, needle)
+                } else {
+                    fs::read(&path)
+                        .map(|bytes| String::from_utf8_lossy(&bytes).matches(needle).count())
+                        .unwrap_or(0)
+                }
+            })
+            .sum()
+    }
+    count(
+        &scene.project().join(".git/fgos/events"),
+        &format!("\"{event_type}\""),
+    )
+}
+
+// No other test proves the tick applies due defaults: the step is new (plan 261213-0816-fast-lane-and-unblocking,
+// criterion 8). Which questions default (boundary, answered, cancelled, discovery) is owned by the questions crate's
+// `apply_due_defaults` tests; this proves the tick calls it once per full tick and that a key of 0 turns it off.
+#[test]
+fn a_full_tick_defaults_a_due_question_once_and_a_key_of_zero_defaults_none() {
+    let off = Scene::new(
+        "defaults-off",
+        &WATCHER_CONFIG.replace(
+            "  defaultAction: none\nland:",
+            "  defaultAction: none\n  questionDefaultAfterMinutes: 0\nland:",
+        ),
+    );
+    let on = Scene::new("defaults-on", WATCHER_CONFIG);
+    let now = || {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs()
+    };
+    // A deadline a few seconds ahead: the ask takes it, and the tick runs once it has passed.
+    let due_at = now() + 5;
+    let deadline = fgos_identity::text::iso_utc(due_at, 0);
+    let quiet = ask_with_deadline(&off, &deadline);
+    let due = ask_with_deadline(&on, &deadline);
+    while now() <= due_at {
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    }
+
+    first_tick(&on);
+    assert_eq!(question_state(&on, &due), "defaulted");
+    std::thread::sleep(std::time::Duration::from_millis(1200));
+    on.data(&["watcher", "tick", "--json"]);
+    assert_eq!(question_state(&on, &due), "defaulted");
+    let defaulted = git_events(&on, "questions.defaulted");
+    assert_eq!(defaulted, 1, "one defaulted record across two ticks");
+
+    first_tick(&off);
+    assert_eq!(question_state(&off, &quiet), "open");
+}
+
 #[test]
 fn an_active_project_runs_a_full_tick_inside_the_idle_interval() {
     // Long idle interval: only the pace definition's answer can make the second tick a full one. The pace
@@ -838,6 +949,108 @@ fn add_backlog_row(scene: &Scene, title: &str) -> String {
         &["commit", "-q", "-m", &format!("row: {id}")],
     );
     id
+}
+
+/// The repository's own authority model, copied untracked into `scene` at `model/` (which `authority.modelDir` names).
+fn seed_authority_model(scene: &Scene) {
+    fn copy(from: &Path, to: &Path) {
+        fs::create_dir_all(to).unwrap();
+        for entry in fs::read_dir(from).unwrap() {
+            let entry = entry.unwrap();
+            let target = to.join(entry.file_name());
+            if entry.file_type().unwrap().is_dir() {
+                copy(&entry.path(), &target);
+            } else {
+                fs::copy(entry.path(), target).unwrap();
+            }
+        }
+    }
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    copy(
+        &repo.join("packages/component-authority/model"),
+        &scene.project().join("model"),
+    );
+    let exclude = scene.project().join(".git/info/exclude");
+    let mut text = fs::read_to_string(&exclude).unwrap();
+    text.push_str("model/\n");
+    fs::write(exclude, text).unwrap();
+}
+
+// No other test proves the fast-lane verb's wiring: it is new (plan 261213-0816-fast-lane-and-unblocking,
+// criterion 2). The renderer, the refusals and the slot rule are owned by the supervision crate's tests.
+#[test]
+fn fast_lane_lands_one_plan_commit_and_starts_one_lead_and_at_the_cap_writes_the_plan_ready() {
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: fast_lane_lands_one_plan_commit_and_starts_one_lead_and_at_the_cap_writes_the_plan_ready: running under the fgOS gate");
+        return;
+    }
+    let config = format!(
+        "{WATCHER_CONFIG}supervisor:\n  maxLeads: 1\n  fastLaneLeads: 1\nauthority:\n  modelDir: model\n"
+    );
+    let scene = Scene::new("fast-lane", &config);
+    seed_authority_model(&scene);
+    // A normal plan holds the one maxLeads slot: only the fast-lane reserve is free.
+    scene.data(&[
+        "backlog",
+        "set",
+        &format!("plan:{PLAN}"),
+        "--status",
+        "running",
+    ]);
+    let first = add_backlog_row(&scene, "Fix one hunk");
+    let second = add_backlog_row(&scene, "Fix another hunk");
+    git(&scene.project(), &["push", "-q", "origin", "main"]);
+    let remote = scene.root.join("remote.git");
+    let before = git(&remote, &["rev-parse", "main"]);
+
+    let admitted = scene.data(&["supervisor", "fast-lane", &first, "--json"]);
+    assert_eq!(admitted["admitted"], true, "{admitted}");
+    let dir = admitted["plan"].as_str().unwrap().to_owned();
+    assert!(dir.ends_with(&format!("-fast-{first}")), "{dir}");
+    let tip = git(&remote, &["rev-parse", "main"]);
+    assert_eq!(git(&remote, &["rev-parse", "main~1"]), before, "one commit");
+    // The land's checkpoint renders the record into the same commit; the plan record is in it.
+    let files = git(&remote, &["show", "--name-only", "--format=", &tip]);
+    for file in [
+        format!("plans/{dir}/phase-01-fast-lane.md"),
+        format!("plans/{dir}/plan.md"),
+    ] {
+        assert!(files.lines().any(|l| l == file), "{file}: {files}");
+    }
+    let plan = git(&remote, &["show", &format!("{tip}:plans/{dir}/plan.md")]);
+    assert!(plan.contains("lane: fast\nstatus: running\n"), "{plan}");
+    assert!(plan.contains(&format!("source:\n  - {first}\n")), "{plan}");
+    let lead = admitted["lead"].as_str().unwrap();
+    assert!(plan.contains(&format!("lead: {lead}\n")), "{plan}");
+    let name = lead.strip_prefix("head:lead-").unwrap();
+    assert_eq!(
+        scene.payload_calls(),
+        vec![serde_json::json!([
+            "session", "start", "lead", "--name", name, "--json"
+        ])]
+    );
+    let record = scene.data(&["backlog", "show", &format!("plan:{dir}"), "--json"]);
+    assert_eq!(record["status"], "running", "{record}");
+
+    // Both the maxLeads slot and the reserve are taken: the next row is written ready and nothing starts.
+    let held = scene.data(&["supervisor", "fast-lane", &second, "--json"]);
+    assert_eq!(held["admitted"], false, "{held}");
+    assert_eq!(held["hold"], "held-max-leads", "{held}");
+    let dir = held["plan"].as_str().unwrap();
+    let plan = git(&remote, &["show", &format!("main:plans/{dir}/plan.md")]);
+    assert!(plan.contains("lane: fast\nstatus: ready\n"), "{plan}");
+    assert_eq!(scene.payload_calls().len(), 1, "no second lead");
+    let record = scene.data(&["backlog", "show", &format!("plan:{dir}"), "--json"]);
+    assert_eq!(record["status"], "ready", "{record}");
+
+    // A row already in a live plan's source is refused by name.
+    let again = scene.run(&["supervisor", "fast-lane", &first, "--json"]);
+    assert!(!again.status.success());
+    assert!(
+        text(&again).contains("row-already-planned"),
+        "{}",
+        text(&again)
+    );
 }
 
 /// What `fgos internal claim-planner --row <id>` answered: its exit success and its one JSON line.
@@ -2626,4 +2839,64 @@ fn a_wake_with_a_freed_lane_and_a_settled_input_named_by_the_standing_order_star
     );
     scene.data(&["supervisor", "wake", "--json"]);
     assert_eq!(planner_starts(&scene).len(), 1);
+}
+
+#[test]
+fn an_idle_live_lead_with_a_ready_phase_and_no_ticket_raises_one_lead_turn_ended_event_across_two_ticks(
+) {
+    let config = "# @fgos:v1\nwatcher:\n  idleIntervalSec: 1\n  definitions: []\n  defaultAction: none\nland:\n  gates:\n    - run: \"true\"\n";
+    let scene = Scene::new("lead-turn-ended", config);
+    let project = scene.project();
+    let machine = fgos_identity::machine::read(&scene.root.join("state")).unwrap();
+    let plan = project.join(format!("plans/{PLAN}/plan.md"));
+    let body = fs::read_to_string(&plan).unwrap();
+    fs::write(
+        &plan,
+        body.replace(
+            "status: ready\n",
+            &format!("status: running\nlead: lead:S1\nhost: {machine}\n"),
+        ),
+    )
+    .unwrap();
+    git(&project, &["add", "-f", "."]);
+    git(&project, &["commit", "-q", "-m", "start plan"]);
+    git(&project, &["push", "-q", "origin", "main"]);
+    let herdr = idle_herdr(&scene, "slot-s1");
+    register_lead_session(&scene, "lead:S1", "turn-ended-lead", "slot-s1");
+
+    let run_with_herdr = |args: &[&str]| {
+        let mut cmd = scene.command(args);
+        for (k, v) in &herdr.env {
+            cmd.env(k, v);
+        }
+        let out = cmd.output().unwrap();
+        assert!(out.status.success(), "{args:?}: {}", text(&out));
+        let parsed: Value = serde_json::from_slice(&out.stdout).unwrap();
+        parsed["data"].clone()
+    };
+
+    run_with_herdr(&["watcher", "tick", "--json"]);
+    let first_queue = scene.data(&["supervisor", "queue", "--json"]);
+    let events: Vec<&Value> = first_queue["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["kind"] == "lead-turn-ended")
+        .collect();
+    assert_eq!(events.len(), 1, "{first_queue}");
+    assert_eq!(events[0]["ref"], "lead:S1");
+    assert_eq!(events[0]["nextCommand"], "fgos session read lead:S1");
+    let first_id = events[0]["id"].as_str().unwrap().to_owned();
+
+    std::thread::sleep(std::time::Duration::from_millis(1200));
+    run_with_herdr(&["watcher", "tick", "--json"]);
+    let second_queue = scene.data(&["supervisor", "queue", "--json"]);
+    let second_events: Vec<&Value> = second_queue["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["kind"] == "lead-turn-ended")
+        .collect();
+    assert_eq!(second_events.len(), 1, "{second_queue}");
+    assert_eq!(second_events[0]["id"], first_id);
 }

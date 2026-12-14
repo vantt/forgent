@@ -10,10 +10,13 @@ import {
   AUTHORITY,
   AUTHORITY_MAP_REQUIRED_FROM,
   BACKLOG_SOURCE_REQUIRED_FROM,
+  FAST_LANE,
   FOOTPRINT_REQUIRED_FROM,
   IDENTITY,
   KEEP_OPEN_REQUIRED_FROM,
   HOST_REFEREE,
+  LAND_CONFIG,
+  LANES,
   QUESTIONS,
   REFEREE,
   answeredStatesOf,
@@ -801,8 +804,15 @@ test('numbered lines in a fenced block under Steps are not counted, and a done p
   assert.equal(of(nine).length, 1);
 });
 
-test('an acked question counts as answered and an open one does not, from one listing', () => {
-  const raw = { questions: [{ id: 'q-abc123', state: 'acked' }, { id: 'q-def456', state: 'answered' }, { id: 'q-ghi789', state: 'open' }] };
+test('an acked question counts as answered and an open or defaulted one does not, from one listing', () => {
+  const raw = {
+    questions: [
+      { id: 'q-abc123', state: 'acked' },
+      { id: 'q-def456', state: 'answered' },
+      { id: 'q-ghi789', state: 'open' },
+      { id: 'q-jkl012', state: 'defaulted' },
+    ],
+  };
   const states = answeredStatesOf(raw);
   assert.deepEqual([...states], [['q-abc123', 'acked'], ['q-def456', 'answered']]);
   const text = readyPlan({ section: unattended({ beyond: BEYOND_ROW }) });
@@ -879,4 +889,106 @@ test('a ready plan whose source cites a backlog row with unreadable frontmatter 
   fs.mkdirSync(backlog);
   fs.writeFileSync(path.join(backlog, `${broken}-row.md`), '---\nstatus: done\n  bad: [unclosed\n---\n');
   assert.ok(!checkPlanDir(path.join(r, 'cites')).errors.some((e) => e.includes('already done')));
+});
+
+const FAST_LANE_FIXTURE = fileURLToPath(new URL('./fixtures/fast-lane-plan', import.meta.url));
+const withLandRegen = (files, fn) => {
+  const before = LAND_CONFIG.read;
+  LAND_CONFIG.reset();
+  LAND_CONFIG.read = typeof files === 'function' ? files : () => files;
+  try { return fn(); } finally { LAND_CONFIG.read = before; LAND_CONFIG.reset(); }
+};
+const withIdentityHosts = (hosts, fn) => {
+  const before = IDENTITY.read;
+  IDENTITY.reset();
+  IDENTITY.read = () => new Set(hosts);
+  try { return fn(); } finally { IDENTITY.read = before; IDENTITY.reset(); }
+};
+
+test('the fast-lane vocabulary exposes lanes and fastLane limits, and the golden fixture passes', () => {
+  const vocabulary = JSON.parse(fs.readFileSync(new URL('../../packages/supervision/contracts/plan-vocabulary.v1.json', import.meta.url), 'utf8'));
+  assert.deepEqual(LANES, vocabulary.lanes);
+  assert.deepEqual(FAST_LANE, vocabulary.fastLane);
+  assert.equal(FAST_LANE.maxPhases, 1);
+  assert.equal(FAST_LANE.maxFiles, 6);
+
+  const res = withIdentityHosts(['fg-server-sqs7es'], () => checkPlanDir(FAST_LANE_FIXTURE));
+  assert.deepEqual(res.errors, []);
+  assert.deepEqual(res.warnings, []);
+  assert.equal(res.legacy, false);
+});
+
+test('an unknown lane value is refused at any status', () => {
+  for (const status of ['draft', 'ready', 'running']) {
+    const fm = status === 'running' ? { status, lead: 'lead:S6A', lane: 'turbo' } : { status, lane: 'turbo' };
+    const errors = errorsOf(planText({ fm, rows: ['| 1 | a | - | `src/a/` | 1 | ready |'] }));
+    assert.ok(errors.some((e) => e.startsWith('lane "turbo" is not one of')), `${status}: ${errors.join('\n')}`);
+  }
+});
+
+test('a lane: fast plan enforces every small rule with a fast-lane: error while a plan without lane is unchanged', () => {
+  const fixtureMd = fs.readFileSync(path.join(FAST_LANE_FIXTURE, 'plan.md'), 'utf8');
+  const checkFastText = (text, regen = ['AGENTS.md', '.agents/skills/**', 'packages/**/*.rs']) => {
+    const r = root({ 'fast-lane-plan': text });
+    return withLandRegen(regen, () => checkPlanDir(path.join(r, 'fast-lane-plan')).errors);
+  };
+
+  // Up to 6 concrete code paths plus own plan dir and generated land.regenerate.files pass; formatter globs (**/*.rs) do not exempt .rs files.
+  const sixPlusRegen = fixtureMd.replace(
+    '  - plans/fast-lane-plan/**',
+    '  - plans/fast-lane-plan/**\n  - AGENTS.md\n  - .agents/skills/fgos-lead/SKILL.md\n  - src/a.mjs\n  - src/b.mjs\n  - src/c.mjs\n  - src/d.mjs\n  - src/e.mjs\n  - src/f.mjs',
+  );
+  assert.deepEqual(checkFastText(sixPlusRegen), []);
+
+  // 1. Two phase rows (> maxPhases).
+  const twoPhases = fixtureMd.replace(
+    '| 1 | [Execute fast-lane row p-abcdef2345](phase-01-fast-lane.md) | - | `plans/fast-lane-plan/**` | 1 | ready |',
+    '| 1 | [Execute fast-lane row p-abcdef2345](phase-01-fast-lane.md) | - | `plans/fast-lane-plan/**` | 1 | ready |\n| 2 | second | 1 | `src/b.mjs` | 2 | ready |',
+  );
+  assert.ok(checkFastText(twoPhases).some((e) => e.startsWith('fast-lane:') && e.includes('2 rows')));
+
+  // 2. More than 6 code paths (including Rust files even when packages/**/*.rs is in land.regenerate.files).
+  const sevenFiles = fixtureMd.replace(
+    '  - plans/fast-lane-plan/**',
+    '  - plans/fast-lane-plan/**\n  - packages/a/1.rs\n  - packages/a/2.rs\n  - packages/a/3.rs\n  - packages/a/4.rs\n  - packages/a/5.rs\n  - packages/a/6.rs\n  - packages/a/7.rs',
+  );
+  assert.ok(checkFastText(sevenFiles).some((e) => e.startsWith('fast-lane:') && e.includes('7 code paths')));
+
+  // 3. A glob code path.
+  const globCode = fixtureMd.replace('  - plans/fast-lane-plan/**', '  - plans/fast-lane-plan/**\n  - src/**');
+  assert.ok(checkFastText(globCode).some((e) => e.startsWith('fast-lane:') && e.includes('glob')));
+
+  // 4. Each guarded glob class (contracts, confinement, .fgos/config.yaml).
+  for (const guardedPath of [
+    'packages/supervision/contracts/plan-vocabulary.v1.json',
+    'packages/execution/engine/src/confinement/policy.rs',
+    '.fgos/config.yaml',
+  ]) {
+    const guardedPlan = fixtureMd.replace('  - plans/fast-lane-plan/**', `  - plans/fast-lane-plan/**\n  - ${guardedPath}`);
+    assert.ok(checkFastText(guardedPlan).some((e) => e.startsWith('fast-lane:') && e.includes('guarded')), guardedPath);
+  }
+
+  // 5. A plans/ path outside its own directory.
+  const outsidePlan = fixtureMd.replace('  - plans/fast-lane-plan/**', '  - plans/fast-lane-plan/**\n  - plans/other-plan/plan.md');
+  assert.ok(checkFastText(outsidePlan).some((e) => e.startsWith('fast-lane:') && e.includes('plans/')));
+
+  // 6. A declare: row in the Authority map.
+  const declareRow = fixtureMd.replace(
+    '| fix for p-abcdef2345 | `supervision` | fast lane: modifies existing code in area `supervision` |',
+    '| new component | `declare: component billing` | new |',
+  );
+  assert.ok(checkFastText(declareRow).some((e) => e.startsWith('fast-lane:') && e.includes('declare:')));
+
+  // 7. A Beyond-the-rule table.
+  const beyondTable = fixtureMd.replace(
+    '### Beyond the rule\nNone.',
+    '### Beyond the rule\n| item | question |\n|---|---|\n| a grant | q-abc123 |',
+  );
+  assert.ok(checkFastText(beyondTable).some((e) => e.startsWith('fast-lane:') && e.includes('Beyond the rule')));
+
+  // 8. Without `lane`, none of these trigger fast-lane: errors.
+  for (const variant of [twoPhases, sevenFiles, globCode, outsidePlan, declareRow, beyondTable]) {
+    const normal = variant.replace('lane: fast\n', '');
+    assert.deepEqual(checkFastText(normal).filter((e) => e.startsWith('fast-lane:')), []);
+  }
 });

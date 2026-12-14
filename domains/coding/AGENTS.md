@@ -10,6 +10,7 @@ or `fgos-coding-validating` based on where that item's `stage` puts it.
 
 Run this in the phase or integration worktree before a branch is pushed and before `fgos release check --worktree`.
 Every command is read from `.fgos/config.yaml` at the time you run it, never copied from here.
+When `runner.confinement.regenerateChain` is enabled, the confined worker runs `land.regenerate.run` itself as part of closing the worktree.
 
 1. Merge the target branch. On a conflict in a file listed in `land.regenerate.files`, take the target's copy and
    regenerate; never hand-merge that file.
