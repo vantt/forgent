@@ -815,7 +815,11 @@ impl Door<'_> {
     /// `show <id>`: the item's facts, its pending file when a land has not carried it yet, and a plan or
     /// discussion's facts and claim.
     pub fn show(&self, id: &str) -> Result<Value, Refusal> {
-        let view = self.view()?;
+        self.show_over(&self.view()?, id)
+    }
+
+    /// [`Door::show`] over a view the caller already folded, so a verb that also needs the view reads the stream once.
+    pub fn show_over(&self, view: &View, id: &str) -> Result<Value, Refusal> {
         if let Some(item) = view.items.get(id) {
             let mut out = serde_json::to_value(item).unwrap_or(Value::Null);
             out["version"] = json!(view.version(id));
