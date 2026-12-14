@@ -187,7 +187,6 @@ src/runner/hook.mjs
 src/runner/iron-law-gate.mjs
 src/runner/loop.mjs
 src/runner/main-checkout-activity.mjs
-src/runner/main-checkout-reset-guard.mjs
 src/runner/merge.mjs
 src/runner/operation-capability.mjs
 src/runner/operation-choice.mjs

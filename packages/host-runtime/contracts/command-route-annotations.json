@@ -98,6 +98,10 @@
     "owner_path": "packages/holder-lock/rust",
     "subcommands": true
   },
+  "main-checkout-reset": {
+    "operation_id": "git.main-checkout-reset",
+    "owner_path": "packages/git/rust"
+  },
   "mailbox": {
     "operation_id": "mailbox.inbox",
     "owner_path": "packages/mailbox/rust",

@@ -44,6 +44,39 @@ Pass when every command below succeeds. `run-one <test files>` = `node -e "impor
 - `cargo test -p fgos-git --test safe_restore`
 - run-one `test/rust-host/command-routes.test.mjs test/cli/fgos-lock-fence.test.mjs test/architecture.test.mjs`
 
+## Outcome (2026-12-14)
+
+- `apps/fgos/src/wiring/main_checkout_reset.rs` answers `fgos main-checkout-reset` natively (`git.main-checkout-reset`,
+  route `native`, owner `packages/git/rust`): root door `main-checkout-only`, linked-worktree refusal without `--dir`,
+  the main-checkout mutex taken once (`Wait::Try`, another holder is `lock-timeout` naming its pids), one whole-repo
+  status read (`.fgos` paths are not dirt), the unconfirmed refusal with the status and the discarded commits listed,
+  then SafeRestore `apply_restore` with the held handle lent. Flags, refusal texts, categories and answer fields are
+  the Node verb's.
+- Reused: SafeRestore, `invocation_root`, `LockScope`, the inspect port. One door: the operation-id minting moved from
+  `fgos-checkout` (`git.rs`, private) to `fgos_git::wal::operation_id`, beside the `valid_id` rule it must meet; the
+  checkout crate re-exports it, so no copy exists.
+- Owning proof: unit tests in `main_checkout_reset.rs` (10: the six cases of the pure rule from
+  `test/runner/main-checkout-reset-guard.test.mjs`, its three use-case cases, plus dirty-status listing with `.fgos`
+  excluded and a held mutex). Wiring proofs: the existing `main-checkout-reset` cases of `test/cli/fgos-claim.test.mjs`,
+  `test/cli/fgos-lock-fence.test.mjs` and `test/cli/fgos-disconnected-worktree-guard.test.mjs`, which now reach the
+  host through `test/helpers/cli-entry.mjs`. SafeRestore: `packages/git/rust/tests/safe_restore.rs`.
+- Retired: `src/runner/main-checkout-reset-guard.mjs`, `test/runner/main-checkout-reset-guard.test.mjs` (owned now by
+  the unit tests above), the `bin/fgos.mjs` case and import, `lockErrorToStoreError` and the `HolderLockError` import
+  (no caller left), the `main-checkout-only` argument of `mainCheckoutRootOf` (no Node caller left).
+
+Deviations:
+- No `apps/fgos/tests/main_checkout_reset.rs`: the three Node CLI files above already are the one wiring proof of the
+  route (principle 8); a Rust CLI test would be a second.
+- Files outside the footprint: `apps/fgos/src/cli_projector.rs` (projection arm),
+  `packages/host-runtime/rust/src/catalog.rs` and `contracts/command-route-annotations.json` (the operation and route
+  annotation every native verb needs), `packages/git/rust/src/wal.rs` and `packages/execution/checkout/src/git.rs`
+  (id minting, above), `test/cli/fgos-lock-fence.test.mjs` (its own spawn now goes through `fgosProcess`),
+  `docs/platform/git/spec.md` (caller table row), `packages/git/contracts/mutation-census.v1.json` (regenerated).
+- Not updated (outside the plan footprint): `docs/explanation/main-checkout-reset-ancestor-commit-loss-guard.md` and
+  `docs/knowledge/how-to-safely-git-reset-hard-the-main-checkout/safely-reset-the-main-checkout.md` still name the
+  deleted Node module; follow-up for the docs owner.
+- Live proof (`fgos main-checkout-reset` on the activated release) is fg-server2's.
+
 ## Rollback
 
 Revert the phase commits on the branch. No state outside the tree changes format.

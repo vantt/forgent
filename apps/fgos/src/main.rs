@@ -181,6 +181,7 @@ static COMPOSITION_PROVIDERS: &[ProviderDescriptor] = &[
     wiring::lock_status::DESCRIPTOR,
     wiring::resource_check::DESCRIPTOR,
     wiring::lock_fence::DESCRIPTOR,
+    wiring::main_checkout_reset::DESCRIPTOR,
     wiring::doctor::DESCRIPTOR,
     wiring::wire_agents::DESCRIPTOR,
     wiring::uninstall::DESCRIPTOR,
@@ -540,6 +541,9 @@ fn main() {
         wiring::resource_check::ResourceCheckProvider::new(),
     ));
     service.register_provider(Arc::new(wiring::lock_fence::LockFenceProvider::new()));
+    service.register_provider(Arc::new(
+        wiring::main_checkout_reset::MainCheckoutResetProvider::new(),
+    ));
     service.register_provider(Arc::new(wiring::doctor::DoctorProvider::new()));
     service.register_provider(Arc::new(wiring::wire_agents::WireAgentsProvider::new()));
     service.register_provider(Arc::new(wiring::uninstall::UninstallProvider::new(

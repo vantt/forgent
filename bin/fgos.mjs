@@ -78,7 +78,6 @@ import { normalizePath } from '../src/util/normalize-path.mjs';
 import { collectOutcomeEntry } from '../src/report/item-trace.mjs';
 import { cleanupMergedBranch, isWorkingTreeClean as isMainTreeClean, buildOwnFileSet, readInvariantCheckCommands } from '../src/runner/merge.mjs';
 import { inspectEntries, inspectPath } from '../src/git/git-paths.mjs';
-import { mainCheckoutResetUseCase } from '../src/runner/main-checkout-reset-guard.mjs';
 import { editUseCase, parseEditFlags } from '../src/verbs/state/edit.mjs';
 import { unknownFlagMessage } from '../src/cli/flag-check.mjs';
 import { parseArgs, parseListFlag } from '../src/cli/parse-args.mjs';
@@ -88,7 +87,6 @@ import { branchNameFor, branchExists, detectTrunk, isMainWorktree, admitStoreAcc
 import { claimWork, ClaimError } from '../src/runner/claim-port.mjs';
 import { isReclaimEligible } from '../src/runner/claim-liveness.mjs';
 import { commitAt, pathExistsAt, readRepoFacts } from '../src/git/inspect.mjs';
-import { HolderLockError } from '../src/holder-lock/index.mjs';
 import { formatLockDurationMs } from '../src/holder-lock/format-lock-duration.mjs';
 import { clearBeaconIfOwn } from '../src/runner/main-checkout-activity.mjs';
 import { resolveWriterIdentity } from '../src/identity/session-identity.mjs';
@@ -107,12 +105,10 @@ import { assessCleanupReadiness, blockedItemsNowResolvable } from '../src/state/
 // overridable by a later edit.
 const SUBMIT_VERIFY_SENTINEL = 'chưa xác định — P15 bổ sung';
 
-// The root a verb that acts on the main checkout (uninstall, git, unclaim, wire-agents,
-// resync-worktree, main-checkout-reset) takes, from `cwd` or from the checkout `--dir` names.
-// `--dir` is taken as the project root the caller names; `main-checkout-only` (a destructive verb) requires it to be
-// the main root of the repository the command runs in.
-function mainCheckoutRootOf(flags, cwd = process.cwd(), policy = 'main-checkout') {
-  return resolveInvocationRoot({ cwd, dir: flags.dir, policy }).root;
+// The root a verb that acts on the main checkout takes, from `cwd` or from the checkout `--dir` names.
+// `--dir` is taken as the project root the caller names.
+function mainCheckoutRootOf(flags, cwd = process.cwd()) {
+  return resolveInvocationRoot({ cwd, dir: flags.dir, policy: 'main-checkout' }).root;
 }
 
 // The main checkout of the repository `cwd` sits in (`cwd` itself outside a repository).
@@ -285,14 +281,6 @@ function optionalField(value, message) {
 // MAX_WAIT_MS bounds that ceiling: a mistyped value must not hang a CLI
 // call near-indefinitely against a holder that never actually releases.
 const MAX_WAIT_MS = 15 * 60 * 1000; // 900000ms, tsk-2rf D3
-
-// A named lock-held answer from a repo-lock door becomes the CLI's
-// `lock-timeout` refusal (exit 7); other lock errors keep their own message.
-function lockErrorToStoreError(err, verbName) {
-  if (!(err instanceof HolderLockError)) return err;
-  const category = err.code === 'lock-held' ? 'lock-timeout' : 'precondition';
-  return new StoreError(category, `${verbName}: ${err.message}`);
-}
 
 function parseWaitFlags(flags, verbName) {
   const noWait = Boolean(flags['no-wait']);
@@ -3339,21 +3327,6 @@ async function runVerb(verb, flags, positional, dir, rawArgv = process.argv.slic
       return { released: true, reason: 'stale-liveness', ...(rel.admin ? { admin: rel.admin } : {}) };
     }
 
-
-    // tsk-3au: the safe path for a destructive `git reset --hard` on the main checkout -- refuses when the
-    // whole-repo tree is dirty (the whole-repo check `approve` uses) unless `--confirm` follows the full
-    // status this case prints into the error. The repository acted on is the main checkout
-    // (`mainCheckoutRootOf`); without `--dir`, a linked worktree's cwd is refused so the reset is never aimed
-    // at a tree the caller did not name, and a `--dir` that is not the main checkout is refused by the door.
-    case 'main-checkout-reset': {
-      const sha = requireField(flags.sha, 'main-checkout-reset requires --sha <sha>: fgos main-checkout-reset --sha <sha> [--confirm]');
-      const repoRoot = mainCheckoutRootOf(flags, process.cwd(), 'main-checkout-only');
-      try {
-        return await mainCheckoutResetUseCase({ repoRoot, cwd: process.cwd(), explicitDir: flags.dir !== undefined }, { sha, confirmed: Boolean(flags.confirm) });
-      } catch (err) {
-        throw lockErrorToStoreError(err, 'main-checkout-reset');
-      }
-    }
 
     default:
       throw new StoreError('validation', `unknown verb "${verb ?? ''}". Usage: fgos <${COMMAND_REGISTRY.map((e) => e.name).join('|')}> ...`);
