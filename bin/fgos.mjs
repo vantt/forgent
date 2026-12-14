@@ -3199,15 +3199,6 @@ async function runVerb(verb, flags, positional, dir, rawArgv = process.argv.slic
           throw new StoreError(HEAD_ARGUMENT_CODES.has(err.code) ? 'validation' : 'precondition', `${err.code ?? 'head-refused'}: ${err.message}`);
         }
       }
-      if (sub === 'list') {
-        const { listHeadSessions } = await import('../src/session-host/head-request.mjs');
-        try {
-          // Invocation root is already resolved read-only; Git Inspect initializes its state journal even for reads.
-          return await listHeadSessions({ projectRoot: () => path.dirname(dir) });
-        } catch (err) {
-          throw new StoreError('precondition', `${err.code ?? 'head-refused'}: ${err.message}`);
-        }
-      }
       const byRole = sub === 'stop' && flags.role !== undefined;
       if (byRole && (positional[1] !== undefined || flags.name !== undefined)) throw new StoreError('validation', 'session stop --role <lead:LANE> takes no persona and no --name');
       const persona = byRole ? undefined : requireField(positional[1], `session ${sub} requires a persona: fgos session ${sub} <persona> --name <name>`);

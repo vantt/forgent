@@ -101,7 +101,7 @@ test('a verb whose registry native list names first positionals routes to the le
   const routes = JSON.parse(fs.readFileSync(DEFAULT_ROUTES_PATH, 'utf8'));
   const listed = COMMAND_REGISTRY.filter((e) => Array.isArray(e.native));
   assert.deepEqual(listed.map((e) => e.name).sort(), ['doc', 'hook', 'session']);
-  assert.deepEqual(routes.session.native_subcommands, ['read', 'type']);
+  assert.deepEqual(routes.session.native_subcommands, ['list', 'read', 'type']);
   assert.deepEqual(routes.doc.native_subcommands, ['index', 'locate']);
   assert.equal(routes.doc.route_kind, 'legacy-cli', 'the doc lifecycle sub-verbs still reach the legacy payload');
   assert.equal(routes.session.route_kind, 'legacy-cli', 'session start, rotate, stop and write still reach the legacy payload');

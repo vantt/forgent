@@ -26,6 +26,7 @@ pub mod git_housekeeping;
 pub mod git_incidents;
 pub mod head_questions;
 pub mod head_relay;
+pub mod head_session;
 pub mod human_gate;
 pub mod identity_log;
 pub mod init;

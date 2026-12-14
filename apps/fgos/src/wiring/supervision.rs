@@ -59,7 +59,7 @@ pub const SUPERVISOR_SUBCOMMANDS: &[&str] = &[
     "fast-lane",
 ];
 /// The sub-commands of `fgos session` the host serves itself; `start`, `rotate`, `stop` and `write` stay in the payload.
-pub const SESSION_SUBCOMMANDS: &[&str] = &["read", "type"];
+pub const SESSION_SUBCOMMANDS: &[&str] = &["list", "read", "type"];
 
 /// The pace definition: any row means the project has live work (`core/watcher/pace`).
 pub const PACE_DEFINITION: &str = "core/watcher/pace/watcher-active.query.json";
@@ -138,6 +138,8 @@ pub enum Verb {
     LandCatchUp,
     Slots,
     Tune(TuneCommand),
+    /// `session list`: live, sleeping and retired heads (`head_session::list`).
+    SessionList,
     SessionRead {
         target: String,
         lines: u32,
@@ -193,6 +195,7 @@ impl SupervisionRequest {
             | Verb::Queue
             | Verb::Done
             | Verb::Footprint(_)
+            | Verb::SessionList
             | Verb::SessionRead { .. } => SUPERVISOR_READ_OPERATION_ID,
             Verb::Land(_) | Verb::LandCatchUp => LAND_OPERATION_ID,
             Verb::Slots => SLOTS_OPERATION_ID,
@@ -419,6 +422,12 @@ const MAX_TYPED_BYTES: usize = 4096;
 fn session_verb(call: &Call) -> Result<Verb, CategorisedRefusal> {
     let sub = call.sub_word();
     let words = call.arguments();
+    if sub == Some("list") {
+        if !words.is_empty() {
+            return Err(validation("session list takes no arguments"));
+        }
+        return Ok(Verb::SessionList);
+    }
     let [target] = words.as_slice() else {
         return Err(validation(format!(
             "session {} takes one target (a role, handle or slot key)",
@@ -6258,6 +6267,12 @@ pub fn answer(
                 json!({"applied": applied}),
                 format!("watcher tune: {}", applied.join(", ")),
             ))
+        }
+        Verb::SessionList => {
+            let rows = super::head_session::list::list(root)
+                .map_err(|why| CategorisedRefusal::new("precondition", why))?;
+            let text = super::head_session::list::text(&rows);
+            Ok(done(Value::Array(rows), text))
         }
         Verb::SessionRead { target, lines } => {
             let data = read_session(root, target, *lines)?;

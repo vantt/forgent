@@ -6249,7 +6249,7 @@
     {
       "name": "session",
       "invoke": "fgos session <start|rotate|stop|list|write|save|read|type>",
-      "description": "Agent head sessions: \"read\" shows the last lines of a session's screen and \"type\" types into a stuck session's pane (both served natively by the Rust host); \"start\" opens the long-lived interactive head of a persona, or fronts the one that already holds the role; \"rotate\" asks for its replacement by a successor that reads a redacted handoff; \"stop\" ends a head on purpose; \"write\" replaces a file of a confined head's grant (the secretary's backlog items) through its supervisor. \"list\" reads live, sleeping and retired heads without writing. From inside a confined head these verbs go through its request socket.",
+      "description": "Agent head sessions: \"read\" shows the last lines of a session's screen and \"type\" types into a stuck session's pane; \"list\" reads live, sleeping and retired heads without writing (these three served natively by the Rust host); \"start\" opens the long-lived interactive head of a persona, or fronts the one that already holds the role; \"rotate\" asks for its replacement by a successor that reads a redacted handoff; \"stop\" ends a head on purpose; \"write\" replaces a file of a confined head's grant (the secretary's backlog items) through its supervisor. From inside a confined head these verbs go through its request socket.",
       "parameters": {
         "type": "object",
         "properties": {

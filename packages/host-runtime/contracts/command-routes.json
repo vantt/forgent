@@ -1740,10 +1740,16 @@
     ],
     "subcommands": true,
     "native_subcommands": [
+      "list",
       "read",
       "type"
     ],
     "subcommand_flags": {
+      "list": [
+        "dir",
+        "json",
+        "help"
+      ],
       "read": [
         "dir",
         "json",
