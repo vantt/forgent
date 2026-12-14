@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.2.0-rc.25] - 2026-12-14
+
+- Changed: `fgos backlog query` starts 4 git children instead of 9. The Git driver keeps the proven Git config facts in `git-config-memo.json` in the state root and reuses them across processes until a config file, the Git binary or its environment changes (median 106-114 ms, from 118-143 ms under load).
+- Fixed: the Rust lints the Linux release job reports (`clippy -D warnings`) are cleared across the workspace, so the release workflow's `cargo (workspace)` job can pass.
+
 ## [v0.2.0-rc.24] - 2026-12-14
 
 - Added: instruction text that other tools write into `AGENTS.md`, `CLAUDE.md` and `.claude/rules` (GitNexus, AgentKit, MDView, or any marker block) is now held unchanged under `.fgos/instructions/outside/`, labelled once per digest by an agent, and selected at start like an fgOS rule: placed inline, as one skill line, or not at all, per persona and tool; `fgos init` and `npm run build:skills` capture it and relabel a changed digest, `fgos internal start-context table` shows the bytes per persona and CLI before and after, `fgos doctor` has a read-only `outside-instruction-text` row that points at `fgos init`, and a Claude Code SessionStart line (and a warning at `fgos land`) names an outside unit that changed since the last capture.
