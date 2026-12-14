@@ -133,12 +133,12 @@ fn dispatch_dirs(root: &Path) -> std::collections::BTreeSet<PathBuf> {
 
 /// The admission port of a standalone run: the worktree is free, the effect still holds, every settle kept.
 #[derive(Default)]
-struct FreePort {
+pub(super) struct FreePort {
     settles: Mutex<Vec<Value>>,
 }
 
 #[derive(Debug)]
-struct Never;
+pub(super) struct Never;
 impl std::fmt::Display for Never {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("never")
@@ -212,7 +212,7 @@ pub(super) fn runner(bin: &Path) -> Value {
 }
 
 /// Commits the settled answer of every attempt whose agent ran, under the token its side file carries.
-fn settle_when_ran(
+pub(super) fn settle_when_ran(
     assignments: PathBuf,
     changed: Vec<String>,
 ) -> std::thread::JoinHandle<Vec<PathBuf>> {
@@ -284,13 +284,13 @@ fn walk(dir: &Path) -> Vec<PathBuf> {
     out
 }
 
-fn host_of(port: Option<FreePort>, bin: &Path, host: &Path) -> HostUnitRun<FreePort> {
+pub(super) fn host_of(port: Option<FreePort>, bin: &Path, host: &Path) -> HostUnitRun<FreePort> {
     HostUnitRun::new(
         port,
         json!({ "pathEnv": bin, "herdrPresent": false, "postureAtLaunch": true, "headless": true }),
         AttemptHost {
             host_bin: host.to_string_lossy().into(),
-            payload_root: env!("CARGO_MANIFEST_DIR").replace("/apps/fgos", ""),
+            payload_root: super::payload_root(),
         },
     )
 }

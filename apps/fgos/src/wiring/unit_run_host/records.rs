@@ -380,7 +380,7 @@ fn write_unit_summary(unit_dir: &Path, shipped: &Value) -> Result<Option<Value>,
         .map(seat_json)
         .collect();
     let active = || unit_has_active_run(&record, || attempt_left_open(unit_dir));
-    let summary = build_unit_summary(&SummaryInput {
+    let mut summary = build_unit_summary(&SummaryInput {
         record: &record,
         unit_run_id: &unit_run_id,
         raw_seats: &raw_seats,
@@ -391,6 +391,14 @@ fn write_unit_summary(unit_dir: &Path, shipped: &Value) -> Result<Option<Value>,
     .map_err(|e| e.0)?;
     if unit_summary_skip_reason(&summary, active).is_some() {
         return Ok(None);
+    }
+    if let (Some(widened), Some(obj)) = (
+        record
+            .pointer("/settlement/selfWidened")
+            .filter(|v| v.is_array()),
+        summary.as_object_mut(),
+    ) {
+        obj.insert("selfWidened".into(), widened.clone());
     }
     let content = serialize_unit_summary(&summary);
     let value: Value = serde_json::from_str(&content).map_err(|e| e.to_string())?;
