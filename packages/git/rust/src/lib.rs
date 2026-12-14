@@ -11,6 +11,7 @@ pub use land::{
     write_cachedir_tag, GateCandidate, LandCandidate, LandEvidence, LandFile, LandRequest,
     LandSession, CACHEDIR_TAG_SIGNATURE, LAND_CARGO_TARGET, SEAT_CARGO_TARGET,
 };
+pub mod delete_guard;
 pub mod incidents;
 mod inspect;
 pub mod invocation_root;

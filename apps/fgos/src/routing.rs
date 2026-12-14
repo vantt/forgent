@@ -132,16 +132,21 @@ pub enum HookKind {
     SessionRotation,
     DispatchDecide,
     Questions,
+    MainCheckoutDeleteGuard,
 }
 
 impl HookKind {
     /// Every kind with a handler in the host: the entries of `native_subcommands` of `hook` must all be here.
-    pub const ALL: [(&'static str, HookKind); 5] = [
+    pub const ALL: [(&'static str, HookKind); 6] = [
         ("mailbox", HookKind::Mailbox),
         ("mailbox-sync", HookKind::MailboxSync),
         ("session-rotation", HookKind::SessionRotation),
         ("dispatch-decide", HookKind::DispatchDecide),
         ("questions", HookKind::Questions),
+        (
+            "main-checkout-delete-guard",
+            HookKind::MainCheckoutDeleteGuard,
+        ),
     ];
 
     fn named(name: &str) -> Option<Self> {

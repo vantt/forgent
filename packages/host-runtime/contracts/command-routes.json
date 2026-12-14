@@ -979,6 +979,7 @@
       "dispatch-decide",
       "mailbox",
       "mailbox-sync",
+      "main-checkout-delete-guard",
       "questions",
       "session-rotation"
     ],

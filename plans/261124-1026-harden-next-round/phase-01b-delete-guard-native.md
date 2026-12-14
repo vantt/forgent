@@ -56,6 +56,34 @@ Pass when every command below succeeds. `run-one <test files>` = `node -e "impor
 - `cargo test -p fgos-distribution agent_hooks`
 - run-one `test/rust-host/command-routes.test.mjs test/architecture.test.mjs`
 
+## Outcome (2026-12-14)
+
+- `packages/git/rust/src/delete_guard.rs` holds the lexer and verdict; `packages/git/contracts/delete-guard-vectors.v1.json`
+  holds the 131 cases of the deleted Node test, cross-checked against the Node guard before deletion (131/131 equal).
+  Owning proof: `packages/git/rust/tests/delete_guard.rs` (every case's verdict, its reason texts, and that every
+  refusal passes the prefilter; the refusal text). Wiring proof: `apps/fgos/tests/delete_guard_hook.rs` (Claude exit 2
+  and stderr, agy JSON, fail-open on a bad payload, Codex argv unwrap, `--cli=codex` traps, `shell`/`shell_path`/argv[0]);
+  panic per format: unit test in `apps/fgos/src/wiring/delete_guard_hook.rs`.
+- Retired: `test/git/main-checkout-delete-guard.test.mjs` (owned now by `packages/git/rust/tests/delete_guard.rs`),
+  `test/scripts/main-checkout-delete-guard-hook.test.mjs` and the hook-script half of the Node guard test (owned now by
+  `apps/fgos/tests/delete_guard_hook.rs`).
+- Verify: `cargo test -p fgos-git delete_guard` and `--test delete_guard` pass; `cargo test -p fgos --test
+  delete_guard_hook` 3/3; `cargo test -p fgos-distribution agent_hooks` 23/23; run-one `test/rust-host/command-routes.test.mjs
+  test/architecture.test.mjs test/setup/agent-hooks.test.mjs` pass (one earlier run timed out the host under load 21).
+
+Deviations:
+- `driver::main_checkout_root` is reused only for a linked worktree's main checkout: it canonicalizes its start and
+  trusts a worktree only through its admin back-link, while the guard must judge directories that do not exist yet
+  (a `cd` into a worktree that failed to be created). The guard keeps its own disk walk to the nearest `.git` and the
+  "root has `.fgos`" rule. A worktree whose back-link Git does not trust now gives no known main root (the Node guard
+  parsed the gitdir text); the vector layout registers its worktree as Git does.
+- An unknown kind needs the `HookKind` table in `apps/fgos/src/routing.rs` (not in the footprint); the route test
+  `test/rust-host/command-routes.test.mjs` names the native kinds; `parse-cli-arguments.yaml` gains an allowed entry
+  (the guard reads `rm --recursive` of a judged script, no call of its own); the packaging spec and the prefilter
+  contract's note name the Rust guard instead of the Node file.
+- `$HOME` of an unset environment: the Node guard expanded it to the text `undefined`; the Rust guard treats it as
+  unknown.
+
 ## Rollback
 
 Revert the phase commits on the branch. No state outside the tree changes format. Agents get the native kind only after fg-server2 activates the release; hook rows call the shim, unchanged.

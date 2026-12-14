@@ -3419,17 +3419,12 @@ function renderPlanLintReport(data) {
 // `uninstall` and `git` (they resolve the main checkout themselves), `tool` (writes only the local status overlay),
 // and the verbs with a worktree guard of their own (`init`, `approve`, `sync-root`, `promote-to-component`,
 // `catchup`, `unclaim`, `return`, whose own registered-session check is deliberately more permissive).
-// The main-checkout delete guard keeps its own script (it answers in each agent's protocol itself); the other
-// in-process kinds are judged by src/runner/hook.mjs.
-const DELETE_GUARD_HOOK_KIND = 'main-checkout-delete-guard';
-
 async function handleHook(rest) {
   const [kind, ...flags] = rest;
   const { IN_PROCESS_HOOK_KINDS, serveHook } = await import('../src/runner/hook.mjs');
-  const allowedKinds = [...IN_PROCESS_HOOK_KINDS, DELETE_GUARD_HOOK_KIND];
   if (!kind) {
     process.stdout.write(
-      `Usage: fgos hook <${allowedKinds.join('|')}> [--format=standard|agy]\n\n` +
+      `Usage: fgos hook <${IN_PROCESS_HOOK_KINDS.join('|')}> [--format=standard|agy]\n\n` +
         'Execute managed hook guards for supported coding agents (Claude, Codex, AGY, OMP, Pi).\n',
     );
     process.exit(0);
@@ -3439,26 +3434,12 @@ async function handleHook(rest) {
     process.stderr.write(`Error: hook kind "${kind}" is served by the native fgos host; this direct-node channel does not run it. Run it through the project shim (.fgos/installation/bin/fgos hook ${kind}).\n`);
     process.exit(1);
   }
-  if (!allowedKinds.includes(kind)) {
-    process.stderr.write(`Error: Unknown hook kind "${kind}". Allowed kinds: ${allowedKinds.join(', ')}\n`);
+  if (!IN_PROCESS_HOOK_KINDS.includes(kind)) {
+    process.stderr.write(`Error: Unknown hook kind "${kind}". Allowed kinds: ${IN_PROCESS_HOOK_KINDS.join(', ')}\n`);
     process.exit(1);
   }
 
-  if (kind !== DELETE_GUARD_HOOK_KIND) await serveHook(kind, flags);
-
-  let rawStdin = '';
-  try {
-    rawStdin = fs.readFileSync(0, 'utf8');
-  } catch {
-    rawStdin = '';
-  }
-  const scriptPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'scripts', `${kind}-hook.mjs`);
-  const child = spawnSync(process.execPath, [scriptPath, ...flags], { input: rawStdin, stdio: ['pipe', 'inherit', 'inherit'], env: process.env });
-  if (child.error) {
-    process.stderr.write(`Error invoking hook script: ${child.error.message}\n`);
-    process.exit(1);
-  }
-  process.exit(child.status ?? (child.signal ? 1 : 0));
+  await serveHook(kind, flags);
 }
 
 async function main() {

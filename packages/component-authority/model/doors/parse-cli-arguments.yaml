@@ -26,5 +26,8 @@ allowed:
   - path: packages/holder-lock/rust/src/route.rs
     count: 2
     reason: "`workspace_argument` judges a worker's argv (`-C` and the `--name=value` spelling, which the host grammar lacks); the route's own flags are read by `fgos_host_runtime::cli_args`"
+  - path: packages/git/rust/src/delete_guard.rs
+    count: 1
+    reason: the delete guard reads the long options of an `rm` inside a shell command it judges (`--recursive`, `--`); it parses no call of this program
 retiredBy: "S7: the Node twin retires with the last Node verb"
 reason: "one parser per language while both CLIs run, proven equal by test/rust-host/fixtures/parse-args-vectors.json. Other readers of `--flag` tokens are debt: each predates the parser and reads its own grammar"

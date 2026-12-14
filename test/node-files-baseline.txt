@@ -66,7 +66,6 @@ scripts/lib/test-file-watchdog.mjs
 scripts/lib/test-git-config-guard.mjs
 scripts/lib/test-shards.mjs
 scripts/list-doc-anchors.mjs
-scripts/main-checkout-delete-guard-hook.mjs
 scripts/measure-p08-performance.mjs
 scripts/measure-verify-cost.mjs
 scripts/merge-test-shards.mjs
@@ -110,7 +109,6 @@ src/git/config.mjs
 src/git/index.mjs
 src/git/inspect.mjs
 src/git/land.mjs
-src/git/main-checkout-delete-guard.mjs
 src/git/native.mjs
 src/git/recovery.mjs
 src/git/refs.mjs
