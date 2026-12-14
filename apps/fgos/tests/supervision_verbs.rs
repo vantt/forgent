@@ -2627,3 +2627,63 @@ fn a_wake_with_a_freed_lane_and_a_settled_input_named_by_the_standing_order_star
     scene.data(&["supervisor", "wake", "--json"]);
     assert_eq!(planner_starts(&scene).len(), 1);
 }
+
+#[test]
+fn an_idle_live_lead_with_a_ready_phase_and_no_ticket_raises_one_lead_turn_ended_event_across_two_ticks(
+) {
+    let config = "# @fgos:v1\nwatcher:\n  idleIntervalSec: 1\n  definitions: []\n  defaultAction: none\nland:\n  gates:\n    - run: \"true\"\n";
+    let scene = Scene::new("lead-turn-ended", config);
+    let project = scene.project();
+    let machine = fgos_identity::machine::read(&scene.root.join("state")).unwrap();
+    let plan = project.join(format!("plans/{PLAN}/plan.md"));
+    let body = fs::read_to_string(&plan).unwrap();
+    fs::write(
+        &plan,
+        body.replace(
+            "status: ready\n",
+            &format!("status: running\nlead: lead:S1\nhost: {machine}\n"),
+        ),
+    )
+    .unwrap();
+    git(&project, &["add", "-f", "."]);
+    git(&project, &["commit", "-q", "-m", "start plan"]);
+    git(&project, &["push", "-q", "origin", "main"]);
+    let herdr = idle_herdr(&scene, "slot-s1");
+    register_lead_session(&scene, "lead:S1", "turn-ended-lead", "slot-s1");
+
+    let run_with_herdr = |args: &[&str]| {
+        let mut cmd = scene.command(args);
+        for (k, v) in &herdr.env {
+            cmd.env(k, v);
+        }
+        let out = cmd.output().unwrap();
+        assert!(out.status.success(), "{args:?}: {}", text(&out));
+        let parsed: Value = serde_json::from_slice(&out.stdout).unwrap();
+        parsed["data"].clone()
+    };
+
+    run_with_herdr(&["watcher", "tick", "--json"]);
+    let first_queue = scene.data(&["supervisor", "queue", "--json"]);
+    let events: Vec<&Value> = first_queue["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["kind"] == "lead-turn-ended")
+        .collect();
+    assert_eq!(events.len(), 1, "{first_queue}");
+    assert_eq!(events[0]["ref"], "lead:S1");
+    assert_eq!(events[0]["nextCommand"], "fgos session read lead:S1");
+    let first_id = events[0]["id"].as_str().unwrap().to_owned();
+
+    std::thread::sleep(std::time::Duration::from_millis(1200));
+    run_with_herdr(&["watcher", "tick", "--json"]);
+    let second_queue = scene.data(&["supervisor", "queue", "--json"]);
+    let second_events: Vec<&Value> = second_queue["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["kind"] == "lead-turn-ended")
+        .collect();
+    assert_eq!(second_events.len(), 1, "{second_queue}");
+    assert_eq!(second_events[0]["id"], first_id);
+}

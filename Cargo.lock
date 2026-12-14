@@ -931,6 +931,7 @@ dependencies = [
  "fgos-event-store",
  "fgos-git",
  "fgos-holder-lock",
+ "fgos-host-runtime",
  "serde",
  "serde_json",
 ]

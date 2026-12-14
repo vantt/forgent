@@ -2,8 +2,9 @@
 //! authority to ack and cancel, supersede, the view after a write, and the events with their attrs.
 
 mod store_support;
+use fgos_questions::record::Boundary;
 use fgos_questions::store::{LoggedEvent, State};
-use fgos_questions::usecase::{shown_label, shown_options, Which};
+use fgos_questions::usecase::{apply_due_defaults, shown_label, shown_options, Which};
 use serde_json::{json, Value};
 use store_support::*;
 
@@ -1132,5 +1133,214 @@ fn a_step_failing_after_the_write_is_a_warning_so_a_retry_never_asks_twice() {
             .value
             .state,
         State::Open
+    );
+}
+
+#[test]
+fn ask_validates_deadline_and_boundary_against_now_mutual_exclusion_and_decision_questions() {
+    let (log, checkout) = (MemLog::default(), checkout());
+    let who = Fixed(Ok(head("m-1/a", "head:coder-x")));
+    let q = wired(&log, &who, &checkout);
+
+    // Valid future deadline (TestFacts::now is 2026-11-18T10:00:00.000Z).
+    let mut with_deadline = input("plan:p");
+    with_deadline["deadline"] = json!("2026-11-18T11:30:00Z");
+    let id = q.ask(&with_deadline).unwrap().value;
+    let asked = q.show(&id).unwrap().value.asked;
+    assert_eq!(asked.deadline.as_deref(), Some("2026-11-18T11:30:00Z"));
+    assert_eq!(asked.boundary, None);
+
+    // Valid boundaries.
+    for (name, expected) in [
+        ("grant", Boundary::Grant),
+        ("sandbox", Boundary::Sandbox),
+        ("protected-config", Boundary::ProtectedConfig),
+        ("locked-law", Boundary::LockedLaw),
+    ] {
+        let mut with_boundary = input("plan:p");
+        with_boundary["boundary"] = json!(name);
+        let id = q.ask(&with_boundary).unwrap().value;
+        let asked = q.show(&id).unwrap().value.asked;
+        assert_eq!(asked.boundary, Some(expected));
+        assert_eq!(asked.deadline, None);
+    }
+
+    // Past or equal deadline is refused `question-unclear` naming `deadline`.
+    for bad_deadline in [
+        "2026-11-18T10:00:00.000Z",
+        "2026-11-18T09:59:59Z",
+        "2026-11-18T11:00:00+02:00",
+        "not-a-timestamp",
+        "2026-02-30T12:00:00Z",
+    ] {
+        let r = ask_refusal(|v| v["deadline"] = json!(bad_deadline));
+        assert_eq!(
+            (r.code.as_str(), r.field.as_deref()),
+            ("question-unclear", Some("deadline")),
+            "{bad_deadline}"
+        );
+    }
+
+    // Unknown boundary is refused `question-unclear` naming `boundary`.
+    let bad_boundary = ask_refusal(|v| v["boundary"] = json!("unknown-kind"));
+    assert_eq!(
+        (bad_boundary.code.as_str(), bad_boundary.field.as_deref()),
+        ("question-unclear", Some("boundary"))
+    );
+
+    // `deadline` and `boundary` exclude each other.
+    let both = ask_refusal(|v| {
+        v["deadline"] = json!("2026-11-18T11:00:00Z");
+        v["boundary"] = json!("grant");
+    });
+    assert_eq!(
+        (both.code.as_str(), both.field.as_deref()),
+        ("question-unclear", Some("deadline"))
+    );
+
+    // Neither is allowed on a discovery question (no options / discovery exception).
+    for field in ["deadline", "boundary"] {
+        let mut discovery = input("plan:p");
+        for part in ["options", "recommendation", "default"] {
+            discovery["parts"].as_object_mut().unwrap().remove(part);
+        }
+        discovery["stage"] = json!("discovery");
+        discovery[field] = if field == "deadline" {
+            json!("2026-11-18T11:00:00Z")
+        } else {
+            json!("grant")
+        };
+        let r = refused(q.ask(&discovery));
+        assert_eq!(
+            (r.code.as_str(), r.field.as_deref()),
+            ("question-unclear", Some(field)),
+            "{field}"
+        );
+    }
+}
+
+#[test]
+fn apply_due_defaults_defaults_eligible_open_questions_once_and_respects_boundary_machine_and_off_switch(
+) {
+    let (log, checkout) = (MemLog::default(), checkout());
+    let who = Fixed(Ok(head("m-1/a", "head:coder-x")));
+    let q = wired(&log, &who, &checkout);
+
+    // 1) Eligible with default_after (askedAt 10:00 -> due at 12:00).
+    let q_due_default = q.ask(&input("plan:p")).unwrap().value;
+
+    // 2) Eligible with own deadline (10:30, due earlier than default_after).
+    let mut custom = input("plan:p");
+    custom["deadline"] = json!("2026-11-18T10:30:00.000Z");
+    let q_due_own = q.ask(&custom).unwrap().value;
+
+    // 3) Future own deadline (13:00, not due at 12:00).
+    let mut future = input("plan:p");
+    future["deadline"] = json!("2026-11-18T13:00:00.000Z");
+    let q_future = q.ask(&future).unwrap().value;
+
+    // 4) Boundary question (never defaults).
+    let mut boundary = input("plan:p");
+    boundary["boundary"] = json!("protected-config");
+    let q_boundary = q.ask(&boundary).unwrap().value;
+
+    // 5) Discovery question (never defaults — neither without options nor when options and default are given).
+    let mut discovery = input("plan:p");
+    for part in ["options", "recommendation", "default"] {
+        discovery["parts"].as_object_mut().unwrap().remove(part);
+    }
+    discovery["stage"] = json!("discovery");
+    let q_discovery = q.ask(&discovery).unwrap().value;
+
+    let mut discovery_with_default = input("plan:p");
+    discovery_with_default["stage"] = json!("discovery");
+    let q_discovery_with_default = q.ask(&discovery_with_default).unwrap().value;
+
+    let mut exploring_with_default = input("plan:p");
+    exploring_with_default["stage"] = json!("exploring");
+    let q_exploring_with_default = q.ask(&exploring_with_default).unwrap().value;
+
+    // 6) Already answered and 7) already cancelled (never default).
+    let q_answered = q.ask(&input("plan:p")).unwrap().value;
+    let owner_caller = Fixed(Ok(owner()));
+    wired(&log, &owner_caller, &checkout)
+        .answer(&q_answered, Some("A"), None, None)
+        .unwrap();
+    let q_cancelled = q.ask(&input("plan:p")).unwrap().value;
+    q.cancel(&q_cancelled, "moot").unwrap();
+
+    // 8) Asked on another machine m-2 (skipped when running for m-1).
+    let other_machine = Fixed(Ok(fgos_questions::caller::Caller {
+        machine: "m-2".into(),
+        ..head("m-2/a", "head:coder-x")
+    }));
+    let q_other_machine = wired(&log, &other_machine, &checkout)
+        .ask(&input("plan:p"))
+        .unwrap()
+        .value;
+
+    let now = "2026-11-18T12:00:00.000Z";
+
+    // Off switch (default_after_minutes = 0) appends nothing, own deadlines included.
+    let off = apply_due_defaults(&log, "m-1", now, 0).unwrap();
+    assert!(off.is_empty());
+    assert_eq!(q.show(&q_due_own).unwrap().value.state, State::Open);
+
+    // At 12:00 with default_after = 120, only the two due m-1 decision questions default.
+    let applied = apply_due_defaults(&log, "m-1", now, 120).unwrap();
+    assert_eq!(applied, vec![q_due_default.clone(), q_due_own.clone()]);
+
+    // Second call is idempotent: appends nothing.
+    let again = apply_due_defaults(&log, "m-1", now, 120).unwrap();
+    assert!(again.is_empty());
+
+    // Check states and event payloads.
+    let shown_default = q.show(&q_due_default).unwrap().value;
+    assert_eq!(shown_default.state, State::Defaulted);
+    let d1 = shown_default.defaulted.as_ref().unwrap();
+    assert_eq!(d1.at, now);
+    assert_eq!(d1.deadline, "2026-11-18T12:00:00.000Z");
+    assert_eq!(
+        d1.default,
+        "Without an answer the asker keeps store A for this plan."
+    );
+    let shown_own = q.show(&q_due_own).unwrap().value;
+    assert_eq!(shown_own.state, State::Defaulted);
+    assert_eq!(
+        shown_own.defaulted.as_ref().unwrap().deadline,
+        "2026-11-18T10:30:00.000Z"
+    );
+
+    assert_eq!(q.show(&q_future).unwrap().value.state, State::Open);
+    assert_eq!(q.show(&q_boundary).unwrap().value.state, State::Open);
+    assert_eq!(q.show(&q_discovery).unwrap().value.state, State::Open);
+    assert_eq!(
+        q.show(&q_discovery_with_default).unwrap().value.state,
+        State::Open
+    );
+    assert_eq!(
+        q.show(&q_exploring_with_default).unwrap().value.state,
+        State::Open
+    );
+    assert_eq!(q.show(&q_answered).unwrap().value.state, State::Answered);
+    assert_eq!(q.show(&q_cancelled).unwrap().value.state, State::Cancelled);
+    assert_eq!(q.show(&q_other_machine).unwrap().value.state, State::Open);
+
+    // A defaulted question may be acked, cancelled, or answered later by the owner (even after ack!).
+    q.ack(&q_due_own).unwrap();
+    assert_eq!(q.show(&q_due_own).unwrap().value.state, State::Acked);
+    wired(&log, &owner_caller, &checkout)
+        .answer(&q_due_own, Some("B"), None, None)
+        .unwrap();
+    assert_eq!(q.show(&q_due_own).unwrap().value.state, State::Answered);
+    assert_eq!(
+        refused(wired(&log, &owner_caller, &checkout).answer(&q_due_own, Some("A"), None, None))
+            .code,
+        "question-already-answered"
+    );
+    q.cancel(&q_due_default, "superseded").unwrap();
+    assert_eq!(
+        q.show(&q_due_default).unwrap().value.state,
+        State::Cancelled
     );
 }

@@ -1439,6 +1439,14 @@ fn stop_argv<'a>(persona: &'a str, name: &'a str) -> Vec<&'a str> {
     }
 }
 
+fn short_role_lineage(holder: &fgos_identity::directory::Listed) -> Option<String> {
+    holder
+        .ids
+        .as_ref()
+        .and_then(|ids| ids.head.as_ref())
+        .map(|h| format!("{}-{}", h.persona, h.name))
+}
+
 /// The activity of the lead holding the short `role`: the pane of the terminal slot its Identity record names. When the
 /// record names a head lineage, that lineage's running request tickets count as they do for a head, and its run directory
 /// is where the terminal endpoint is read from. A role nobody holds, or a holder with no slot, is `Unknown`, never `Idle`.
@@ -1450,11 +1458,7 @@ fn short_role_activity(
     let Ok(Some(holder)) = role_holder(root, role) else {
         return wake::Activity::Unknown;
     };
-    let lineage = holder
-        .ids
-        .as_ref()
-        .and_then(|ids| ids.head.as_ref())
-        .map(|h| format!("{}-{}", h.persona, h.name));
+    let lineage = short_role_lineage(&holder);
     if let Some(running) = lineage.as_deref().and_then(|l| lineage_tickets(root, l)) {
         return running;
     }
@@ -1714,6 +1718,29 @@ impl KeeperSleepers {
     }
 }
 
+/// Records when `role` entered `Idle` (or forgets it when not `Idle`) under `.fgos/runtime/keeper/idle-since.json`.
+/// Returns the epoch seconds of the current idle period while `Idle`.
+fn update_idle_since(root: &Path, role: &str, activity: wake::Activity, now: i64) -> Option<i64> {
+    let dir = state_dir(root, "keeper");
+    let mut since = read_json(&dir.join("idle-since.json"))
+        .and_then(|v| v.as_object().cloned())
+        .unwrap_or_default();
+    let (instant, changed) = if activity == wake::Activity::Idle {
+        if let Some(existing) = since.get(role).and_then(Value::as_i64) {
+            (Some(existing), false)
+        } else {
+            since.insert(role.to_owned(), json!(now));
+            (Some(now), true)
+        }
+    } else {
+        (None, since.remove(role).is_some())
+    };
+    if changed {
+        let _ = write_json(&dir, "idle-since.json", &Value::Object(since));
+    }
+    instant
+}
+
 impl keeper::Sleepers for KeeperSleepers {
     fn activity(&self, role: &str) -> wake::Activity {
         use wake::StopSession;
@@ -1724,24 +1751,7 @@ impl keeper::Sleepers for KeeperSleepers {
             root: self.root.clone(),
         }
         .activity(persona, name);
-        let mut since = read_json(&self.idle_file())
-            .and_then(|v| v.as_object().cloned())
-            .unwrap_or_default();
-        let changed = if seen == wake::Activity::Idle {
-            !since.contains_key(role) && {
-                since.insert(role.to_owned(), json!(now_secs()));
-                true
-            }
-        } else {
-            since.remove(role).is_some()
-        };
-        if changed {
-            let _ = write_json(
-                &state_dir(&self.root, "keeper"),
-                "idle-since.json",
-                &Value::Object(since),
-            );
-        }
+        update_idle_since(&self.root, role, seen, now_secs());
         seen
     }
 
@@ -1963,8 +1973,14 @@ impl keeper::Logins for KeeperLogins {
 }
 
 /// The keeper's rules over live heads, after its wake: sleep the idle ones, rotate those on an old release
-/// (never one just put to sleep), and keep each live head's account login fresh. None blocks the wake.
-fn tend_heads(root: &Path, records: &[keeper::Input], raise: &dyn keeper::Raise) {
+/// (never one just put to sleep), keep each live head's account login fresh, nudge idle heads with unread mail,
+/// and raise `lead-turn-ended` for live leads whose turn ended with unfinished phases left. None blocks the wake.
+fn tend_heads(
+    root: &Path,
+    records: &[keeper::Input],
+    plans: &[Plan],
+    queue: &Queue,
+) -> Vec<RaisedEvent> {
     let sleepers = KeeperSleepers {
         root: root.to_path_buf(),
     };
@@ -1979,7 +1995,7 @@ fn tend_heads(root: &Path, records: &[keeper::Input], raise: &dyn keeper::Raise)
         },
     ) {
         if let Err(code) = result {
-            raise_tending_failure(raise, "release-rotation", &order.role, &code);
+            raise_tending_failure(queue, "release-rotation", &order.role, &code);
         }
     }
     for (account, result) in keeper::refresh_logins(
@@ -1990,10 +2006,110 @@ fn tend_heads(root: &Path, records: &[keeper::Input], raise: &dyn keeper::Raise)
         },
     ) {
         if let Err(code) = result {
-            raise_tending_failure(raise, "login-refresh", &account, &code);
+            raise_tending_failure(queue, "login-refresh", &account, &code);
         }
     }
-    nudge_idle_heads(root, &heads, raise);
+    nudge_idle_heads(root, &heads, queue);
+    raise_ended_leads(root, plans, &slept, queue)
+}
+
+fn is_lead_role(role: &str) -> bool {
+    role.starts_with("head:lead-") || role.starts_with("lead:")
+}
+
+fn lead_tickets(root: &Path, role: &str) -> Option<wake::Activity> {
+    if let Some((persona, name)) = head_target(role) {
+        return lineage_tickets(root, &format!("{persona}-{name}"));
+    }
+    if is_short_role(role) {
+        return role_holder(root, role)
+            .ok()
+            .flatten()
+            .and_then(|holder| short_role_lineage(&holder))
+            .and_then(|lineage| lineage_tickets(root, &lineage));
+    }
+    None
+}
+
+fn lead_pane_activity(root: &Path, role: &str) -> wake::Activity {
+    use wake::StopSession;
+    let host = HostStop {
+        root: root.to_path_buf(),
+    };
+    if let Some((persona, name)) = head_target(role) {
+        host.activity(persona, name)
+    } else if is_short_role(role) {
+        host.activity("lead", role)
+    } else {
+        wake::Activity::Unknown
+    }
+}
+
+/// Raises `lead-turn-ended` once per idle period for each live lead (`head:lead-` or `lead:`) of a
+/// running plan on this machine whose pane is idle, with no running request ticket and unfinished
+/// phases left. Never reads a pane for a non-lead head.
+fn raise_ended_leads(
+    root: &Path,
+    plans: &[Plan],
+    slept: &BTreeSet<String>,
+    queue: &Queue,
+) -> Vec<RaisedEvent> {
+    let Ok(machine) = machine_id() else {
+        return Vec::new();
+    };
+    let Some(project) = wake::Project::project(&HostProject {
+        root: root.to_path_buf(),
+    }) else {
+        return Vec::new();
+    };
+    let mut seen_roles = BTreeSet::new();
+    let mut raised = Vec::new();
+    for plan in plans {
+        if plan.status != "running"
+            || matches!(
+                portfolio::placement(plan, &machine),
+                portfolio::Placement::Elsewhere(_)
+            )
+        {
+            continue;
+        }
+        let Some(role) = plan.lead.as_deref() else {
+            continue;
+        };
+        if !is_lead_role(role) || slept.contains(role) || !seen_roles.insert(role.to_owned()) {
+            continue;
+        }
+        let holder = wake::Identity::holder(
+            &HostIdentity {
+                root: root.to_path_buf(),
+            },
+            role,
+        );
+        if !matches!(holder, wake::Holder::Live { project_id } if project_id == project.id) {
+            continue;
+        }
+        let now = now_secs();
+        let running_ticket = lead_tickets(root, role);
+        if running_ticket.is_some() {
+            update_idle_since(root, role, wake::Activity::Busy, now);
+            continue;
+        }
+        let activity = lead_pane_activity(root, role);
+        let idle_since = update_idle_since(root, role, activity, now);
+        let Some(decision) = watcher::lead_turn_ended(activity, running_ticket, plan) else {
+            continue;
+        };
+        let Some(since) = idle_since else {
+            continue;
+        };
+        let event = decision.into_event(role, &iso_of(since));
+        if let Ok(answers) = queue.raise(vec![event.clone()]) {
+            if answers.first() == Some(&Raised::New) {
+                raised.push(event);
+            }
+        }
+    }
+    raised
 }
 
 /// Seconds an idle head's mail must wait, and a nudge must stay unanswered, before the next step:
@@ -3046,6 +3162,7 @@ fn run_wake(
             history: &history,
             started,
             read: RefCell::new(Vec::new()),
+            plans: RefCell::new(Vec::new()),
         };
         let outcome = wake::wake(
             &wake::ScheduledPorts {
@@ -3060,7 +3177,12 @@ fn run_wake(
             &wake_settings(root),
             wake::Trigger { trigger, subject },
         );
-        tend_heads(root, &snapshot.read.borrow(), &queue);
+        let _ = tend_heads(
+            root,
+            &snapshot.read.borrow(),
+            &snapshot.plans.borrow(),
+            &queue,
+        );
         tend_disk(root, &queue);
         outcome
     })
@@ -3766,6 +3888,8 @@ struct KeeperSnapshot<'a> {
     started: &'a RefCell<BTreeSet<String>>,
     /// The records of the last read, for the sleep rule that runs after the keeper's decisions.
     read: RefCell<Vec<keeper::Input>>,
+    /// The plans read from the trunk tip during this snapshot, reused by `tend_heads`.
+    plans: RefCell<Vec<Plan>>,
 }
 impl keeper::Snapshot for KeeperSnapshot<'_> {
     fn read(&self) -> Result<(Vec<keeper::Input>, keeper::Caps), String> {
@@ -3783,6 +3907,9 @@ impl keeper::Snapshot for KeeperSnapshot<'_> {
             root: self.root.clone(),
         }
         .read();
+        if let Ok(ref read_plans) = plans {
+            *self.plans.borrow_mut() = read_plans.clone();
+        }
         // Plans running on another machine are not this keeper's; a no-host plan whose lead is gone
         // here is raised for judgement, never restarted.
         // Without a machine id the plans source is unavailable, as an unreadable portfolio is.
@@ -4359,7 +4486,7 @@ fn run_tick(
     };
     let report = watcher::tick(&ports, &watcher_settings(root));
     if tick_needs_tending(&report) {
-        tend_on_tick(root, &queue);
+        tend_on_tick(root, payload_root, &queue);
     }
     Ok(report)
 }
@@ -4374,7 +4501,7 @@ fn tick_needs_tending(report: &watcher::TickReport) -> bool {
 }
 
 /// Reads the keeper's records, then runs the tending rules over them. An unreadable snapshot tends nothing.
-fn tend_on_tick(root: &Path, queue: &Queue) {
+fn tend_on_tick(root: &Path, payload_root: PayloadRoot, queue: &Queue) {
     let history = KeeperHistory {
         root: root.to_path_buf(),
     };
@@ -4384,11 +4511,52 @@ fn tend_on_tick(root: &Path, queue: &Queue) {
         history: &history,
         started: &started,
         read: RefCell::new(Vec::new()),
+        plans: RefCell::new(Vec::new()),
     };
-    if keeper::Snapshot::read(&snapshot).is_ok() {
-        tend_heads(root, &snapshot.read.borrow(), queue);
-    }
+    let raised = if keeper::Snapshot::read(&snapshot).is_ok() {
+        tend_heads(
+            root,
+            &snapshot.read.borrow(),
+            &snapshot.plans.borrow(),
+            queue,
+        )
+    } else {
+        Vec::new()
+    };
     tend_disk(root, queue);
+    act_on_lead_turn_ended(root, payload_root, &raised);
+}
+
+/// Runs the configured action (`watcher.actions.lead-turn-ended`, else `watcher.defaultAction`) for newly
+/// raised `lead-turn-ended` events so a turn-ended lead wakes the supervisor on the same tick.
+fn act_on_lead_turn_ended(root: &Path, payload_root: PayloadRoot, raised: &[RaisedEvent]) {
+    if raised.is_empty() {
+        return;
+    }
+    let settings = watcher_settings(root);
+    match watcher::action(&settings, watcher::LEAD_TURN_ENDED_KIND) {
+        watcher::Action::WakeSupervisor => {
+            use watcher::Wake;
+            if let Some(first) = raised.first() {
+                let _ = WakeInProcess {
+                    root: root.to_path_buf(),
+                    payload_root,
+                }
+                .wake(&first.kind, &first.subject);
+            }
+        }
+        watcher::Action::Notify => {
+            use fgos_supervision::notify::Notifier;
+            let notifier = MailboxNotifier::new(
+                host_binary().to_string_lossy().into_owned(),
+                config_value(root, "watcher.notifyTo").and_then(|v| v.as_str().map(str::to_owned)),
+            );
+            for event in raised {
+                let _ = notifier.notify(event);
+            }
+        }
+        watcher::Action::StartReview | watcher::Action::None => {}
+    }
 }
 
 fn tick_json(r: &watcher::TickReport) -> Value {
@@ -6931,6 +7099,7 @@ mod tests {
             },
             started: &started,
             read: RefCell::new(Vec::new()),
+            plans: RefCell::new(Vec::new()),
         };
     }
 
