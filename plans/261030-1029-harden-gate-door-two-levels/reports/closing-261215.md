@@ -150,6 +150,7 @@ The `src bin` row is net negative, so AC14 is met.
      - **(B)** The owner picks a Node port-injection mechanism wired at `bin/fgos.mjs`. That is a new mechanism under RUL104, so it needs an owner choice.
 
      Recommended: A.
+   - **Resolved (A), commit 781a4936f8:** the six edges are owned exceptions under p-wqd7c2tfii: `hexagon: infra` lines on `discovery.mjs`, `plan.mjs`, `verbs/state/read.mjs` and `iron-law-gate.mjs` (reason ends "removed by p-wqd7c2tfii"), the two workflow files at their component's infra default, and the Iron Law wording moved to `iron-law-level.mjs`; `authority check --diff` reports 0 new violations. It still answers `exception-row-unknown` until the row file `plans/backlog/p-wqd7c2tfii-*.md` is landed on main and merged into this branch.
 2. **`invokeHost` callers outside a Node verb now skip host triggers.** The callers are a script calling the decision-index authority model, `friction`, `convention` or `gate` through `invokeHost`. Any events they write stay durable in the open batch until the next trigger seals them (spec §16: nothing is lost). Accepted; recorded here, so it does not have to be found again.
 3. **`src/native/host-bin.mjs` lies outside the plan footprint.** It is the one Node-to-host door, so the seal fix had to go there.
 4. **The Defaulted-to-pending mapping has no owning proof of its own.** Only the exhaustive match enforces it at compile time, in `apps/fgos/src/wiring/human_gate.rs` and `cross_store.rs`.
