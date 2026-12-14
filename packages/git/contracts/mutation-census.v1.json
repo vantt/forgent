@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "4a0aac92f2d734b18bd8e5905e07a20c76a6a8510db633fbe25d2bf6da06ad7b",
+  "payloadDigest": "637d4f1e73f9e92e8ba7a91f20f971f7a2257760880f00582f4c4739d337b305",
   "files": {
     ".githooks/pre-commit": "cf75c533d00cbf6e443e4cb56376d7c98fc57683d2cdcdb671fd88bb8e0e5283",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -24,7 +24,7 @@
     "apps/fgos/src/cli_presenter.rs": "8db3f09169e11a7c6ee67b13a0be43cfd579728d8a146b0fe8cde2a84dac597d",
     "apps/fgos/src/cli_projector.rs": "024e9fb9c4d6d99e8f8cca5782a2d1df616e0827614a804030ef9e307ea0ddde",
     "apps/fgos/src/help.rs": "a7f18814361555860a4f0a44e3bb3c12246f5cb00d124f725e9a506857c2dd8d",
-    "apps/fgos/src/invocation_doors.rs": "54b67f84092e81b8e95f29e90aba3df40914da437c83f8eecbfa2dd5f801984f",
+    "apps/fgos/src/invocation_doors.rs": "f4932dff89ba905e2682ab254c07ec52346dbf5fe8734444e7efa792bd132fa8",
     "apps/fgos/src/legacy_exec.rs": "862a009de3e1173be8bc55d29df5f9f1c98ebf1886c7a8f9913d98d524296a05",
     "apps/fgos/src/main.rs": "ba0804b03e8d808ce100d8570d861e39cc112f07ea7918d1c410e3bc43b1bcd6",
     "apps/fgos/src/routing.rs": "6b8abd7d960704e942d71a0c90bfd48ecd771d0a436291ced67d0324c677c443",
@@ -936,7 +936,7 @@
     "packages/human-gate/rust/src/project.rs": "7535948a3c0b0a31339f786348af482786b738b22b3290687004b0254da236ee",
     "packages/human-gate/rust/src/risk.rs": "a2ac38516423ec789fb9f12528c5257474c4e7f213edf169b02dd46783857e57",
     "packages/human-gate/rust/src/subject.rs": "ca673026ed9783d8503101aafba6fb94e24dc702348b5b0fb84dfd7b26fc37ff",
-    "packages/human-gate/rust/tests/cross_store.rs": "2d56811a22a846738b9afea90bb2e53db33a1d276205663e269cec5fbd6bcd28",
+    "packages/human-gate/rust/tests/cross_store.rs": "71d92ced3b52edb52ed1916931b2f2a7c1b0a2633eb7fea2774b84cfb13c6d5f",
     "packages/human-gate/rust/tests/decide.rs": "21724a0793a0d8c69beddb44ec1c8231976512c985d13bb4b7f7ba43da35027e",
     "packages/human-gate/rust/tests/facts.rs": "e87fd330a85d3175f7ddc129a38ace8a8ea1fdd24baaf62fb7dbb0e6457c8f72",
     "packages/human-gate/rust/tests/frame.rs": "9dbb13d6abe39b0d14603e7e8f1c840f5e8a703827cd7a244169402a2e37d45c",
@@ -1632,7 +1632,7 @@
     "src/native/door.mjs": "a6ac3b7d347b6b38ab7b0d5c82d696dc1bf0e7c498b0e1ff82bbbf0f6bb3869b",
     "src/native/execution-door.mjs": "0a1e1266a5ef473331c5eda8436dd0a74d7baa44aaa766c16fd5cfb0f124ca8d",
     "src/native/host-bin-path.mjs": "d40479354aca0538559914cacc59a14dfbd01a211a3eb62827428f88748dc9e6",
-    "src/native/host-bin.mjs": "adf38ab5259e63c1d97bccc2848014d1b53ea15fd8a236c01377b7bddce01cc2",
+    "src/native/host-bin.mjs": "c23fd6c746a03ebfa0ed9e349de150b7591673cc4b35b20dc091ebc2a28202b2",
     "src/native/human-gate-door.mjs": "3883c5586711f784a681915e94ddb139c05a0788ceb4f7810b3b4f083a30831f",
     "src/native/legacy-view.mjs": "63b373dcfe4406ece71a8e6345b3a2e362280e2597fa597387e0fc8bfb324c8d",
     "src/native/payload-root.mjs": "1231aa5b558578ff592c5b071ee6dc151d738227534a76fcf355d7200183eb43",
@@ -5143,7 +5143,7 @@
     },
     {
       "path": "src/native/host-bin.mjs",
-      "line": 69,
+      "line": 71,
       "spawn": "execFileSync",
       "binary": "(env FGOS_HOST_BIN)",
       "class": "configured-binary"

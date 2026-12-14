@@ -212,6 +212,9 @@ pub struct Doors<'a> {
     cwd: PathBuf,
     home: Option<PathBuf>,
     dispatched: bool,
+    /// A host call a Node verb makes for one of its doors (it inherits the payload's recursion guard): the verb's
+    /// own start and end triggers already run the lifecycle of the command, so this call runs none.
+    nested: bool,
     lifecycle: &'a dyn Lifecycle,
 }
 
@@ -231,6 +234,12 @@ impl<'a> Doors<'a> {
             dispatch_depth(std::env::var("FGOS_DISPATCH_DEPTH").ok().as_deref()) > 0,
             lifecycle,
         )
+        .nested(std::env::var_os(RECURSION_GUARD_VAR).is_some())
+    }
+
+    /// Marks a host call made from inside a Node verb (see the `nested` field).
+    pub fn nested(self, nested: bool) -> Self {
+        Self { nested, ..self }
     }
 
     pub fn at(
@@ -249,6 +258,7 @@ impl<'a> Doors<'a> {
             cwd,
             home,
             dispatched,
+            nested: false,
             lifecycle,
         }
     }
@@ -412,7 +422,7 @@ impl<'a> Doors<'a> {
     /// One Event Store trigger. It runs only where the store runs, never fails the invocation, and records the
     /// error it met under `class`.
     fn trigger(&self, entered: &Entered, class: &str, policy: Policy) {
-        if !self.lifecycle.platform_supported() {
+        if self.nested || !self.lifecycle.platform_supported() {
             return;
         }
         let policy = Policy {
@@ -844,16 +854,22 @@ mod tests {
     }
 
     #[test]
-    fn a_dispatched_invocation_that_opens_the_store_runs_both_triggers_where_the_store_runs() {
+    fn a_dispatched_invocation_that_opens_the_store_runs_both_triggers_where_the_store_runs_and_a_nested_one_runs_none(
+    ) {
         let base = scratch();
         repository(&base, false);
         let route = route(serde_json::json!({"store": "open"}));
         let argv = args(&[]);
         let call = Call::new(&argv);
-        for (supported, dispatched, expected) in [
-            (true, true, vec![false, true]),
-            (true, false, vec![true]),
-            (false, true, vec![]),
+        // A host call a Node verb makes for one of its doors (`nested`) runs no trigger: the verb's own start and
+        // end triggers run the command's lifecycle, and a second end trigger would start a publish child holding
+        // `event-seal` while the verb goes on to seal before a land.
+        for (supported, dispatched, nested, expected) in [
+            (true, true, false, vec![false, true]),
+            (true, false, false, vec![true]),
+            (false, true, false, vec![]),
+            (true, true, true, vec![]),
+            (true, false, true, vec![]),
         ] {
             let lifecycle = Recorder::new(supported);
             let doors = doors(
@@ -863,7 +879,8 @@ mod tests {
                 &base.join("main"),
                 dispatched,
                 &lifecycle,
-            );
+            )
+            .nested(nested);
             let entered = doors.enter().unwrap();
             doors.leave(&entered, &finished());
             let ends: Vec<bool> = lifecycle
@@ -874,7 +891,7 @@ mod tests {
                 .collect();
             assert_eq!(
                 ends, expected,
-                "supported {supported}, dispatched {dispatched}"
+                "supported {supported}, dispatched {dispatched}, nested {nested}"
             );
             assert!(lifecycle
                 .calls
