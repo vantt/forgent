@@ -2,7 +2,7 @@
 //! the successor `read` flag, and that the table reproduces what the persona grants held before it.
 
 use fgos_session_host::permissions::{
-    allowed_verbs, cage_of, decide, persona_of_role, Decision, Policy,
+    allowed_verbs, cage_of, decide, head_cage, persona_of_role, Decision, Policy,
 };
 
 fn argv(line: &str) -> Vec<String> {
@@ -620,4 +620,34 @@ fn the_supervisor_and_the_secretary_send_a_row_to_the_fast_lane_and_no_other_hea
             "{persona}"
         );
     }
+}
+
+#[test]
+fn a_lead_writes_exactly_its_plan_directory_and_without_one_it_is_refused_plan_not_found() {
+    // The launch's cage: the table gives a lead no writes because the table reads no files; the plan directory the
+    // start resolved is its whole write cage. Every other persona keeps its table cage, and a stranger holds nothing.
+    let lead = head_cage("lead", Some("261122-0118-test")).unwrap();
+    let table = cage_of("lead").unwrap();
+    assert_eq!(lead.writes, vec!["plans/261122-0118-test".to_owned()]);
+    assert_eq!((lead.mailbox, lead.peers), (table.mailbox, table.peers));
+    for missing in [
+        None,
+        Some(""),
+        Some("."),
+        Some(".."),
+        Some("a/b"),
+        Some("a\\b"),
+    ] {
+        let refused = head_cage("lead", missing).unwrap_err();
+        assert_eq!(refused.code(), "plan-not-found", "{missing:?}");
+    }
+    for persona in ["secretary", "supervisor", "planner", "shaper"] {
+        assert_eq!(
+            head_cage(persona, Some("ignored")).unwrap(),
+            cage_of(persona).unwrap(),
+            "{persona}"
+        );
+    }
+    let stranger = head_cage("stranger", None).unwrap();
+    assert!(stranger.writes.is_empty() && !stranger.mailbox && !stranger.peers);
 }
