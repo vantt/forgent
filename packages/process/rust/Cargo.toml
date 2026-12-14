@@ -28,6 +28,16 @@ windows-sys = { workspace = true, features = ["Win32_Security_Cryptography", "Wi
 name = "all"
 path = "tests/all.rs"
 
+# re-executes itself with the unqualified `--exact helper_role` (tests/common/mod.rs `helper_argv`), a name
+# that matches only at the top level of a binary of its own, never as `containment_conformance::helper_role`
+[[test]]
+name = "containment_conformance"
+
+# Windows-only suite; re-executes itself with the unqualified `--exact helper_role` (same reason as
+# `containment_conformance` above)
+[[test]]
+name = "containment_windows"
+
 # sets process-global env (`std::env::set_var`)
 [[test]]
 name = "spawn_mapped"

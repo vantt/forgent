@@ -3,7 +3,9 @@
 //! `FGOS_TEST_ROLE` names a role.
 #![cfg(windows)]
 
-use crate::common;
+// This file is a test binary of its own (`[[test]]` in Cargo.toml, so `helper_role` re-executes by its bare
+// name); the shared helpers sit next to it.
+mod common;
 
 use std::ffi::c_void;
 use std::path::Path;

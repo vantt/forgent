@@ -9,17 +9,11 @@ mod common;
 #[path = "containment_bwrap.rs"]
 mod containment_bwrap;
 
-#[path = "containment_conformance.rs"]
-mod containment_conformance;
-
 #[path = "containment_pgroup.rs"]
 mod containment_pgroup;
 
 #[path = "containment_spawn_timeout.rs"]
 mod containment_spawn_timeout;
-
-#[path = "containment_windows.rs"]
-mod containment_windows;
 
 #[path = "file_users.rs"]
 mod file_users;

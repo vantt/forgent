@@ -113,6 +113,12 @@ name = "questions_verb"
 [[test]]
 name = "session_write_publish"
 
+# `[[test]]` because the checkout fixture it loads (packages/execution/checkout/tests/common/mod.rs) sets `HOME`
+# and the `npm_config_*` variables process-wide: joined into `tests/all.rs` those writes reach every other test in
+# that binary, so this file keeps a binary of its own.
+[[test]]
+name = "sleeping_lead_worktree"
+
 [[test]]
 name = "supervision_verbs"
 

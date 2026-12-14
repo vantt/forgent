@@ -4,10 +4,6 @@
 //!
 //! Module names are the file names, so `cargo test -p <crate> <file name>` still selects one file's tests.
 
-// The checkout fixture this crate's tests share with the execution crate's own tests.
-#[path = "../../../packages/execution/checkout/tests/common/mod.rs"]
-mod common;
-
 // Wiring sources two joined test files load; declared once here so the aggregate compiles them once.
 #[allow(dead_code)]
 #[path = "../src/wiring/authority_model_dir.rs"]
@@ -40,8 +36,6 @@ mod migrate_portfolio;
 mod outside_text;
 #[path = "portfolio_check.rs"]
 mod portfolio_check;
-#[path = "sleeping_lead_worktree.rs"]
-mod sleeping_lead_worktree;
 #[path = "start_context.rs"]
 mod start_context;
 #[path = "windows_doctor_lock_rows.rs"]

@@ -1,6 +1,8 @@
 //! Conformance suite for containment drivers across platforms.
 
-use crate::common;
+// This file is a test binary of its own (`[[test]]` in Cargo.toml, so `helper_role` re-executes by its bare
+// name); the shared helpers sit next to it.
+mod common;
 
 use std::fs;
 use std::path::Path;

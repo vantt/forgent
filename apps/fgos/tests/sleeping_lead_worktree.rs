@@ -5,6 +5,11 @@
 // committed-but-unlanded change and an uncommitted one in place, and that the lead skill's lookup in
 // `git worktree list` finds the same directory when the lead wakes.
 
+// The checkout fixture shared with the execution crate's own tests, loaded from this file so the process-wide
+// `HOME`/npm writes it makes stay inside this binary (see `Cargo.toml`).
+#[path = "../../../packages/execution/checkout/tests/common/mod.rs"]
+mod common;
+
 use crate::common::{git, Fixture};
 use fgos_checkout::{remove_worktree, Context, WorkRemove};
 use std::fs;
