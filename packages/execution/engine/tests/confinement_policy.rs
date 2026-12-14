@@ -1291,6 +1291,54 @@ fn regenerate_chain_allows_only_the_configured_command_when_on_and_leaves_args_u
             "Bash(cargo:*),Bash(node:*),Bash(npm test:*),Bash(echo \"a && b\"),Bash(fgos authority render)",
         ]
     );
+    // Splitter edge cases: '||', ';', '|' stay inside one segment; empty segments and trailing `&&` are dropped;
+    // a segment containing a comma is appended as its own `--allowedTools` argument so Claude Code does not split it.
+    assert_eq!(
+        allow_regenerate_chain_in_args(
+            &base_args,
+            Some("echo a || echo b; echo c | cat && fgos authority render")
+        ),
+        vec![
+            "-p",
+            "{prompt}",
+            "--permission-mode",
+            "acceptEdits",
+            "--allowedTools",
+            "Bash(cargo:*),Bash(node:*),Bash(npm test:*),Bash(echo a || echo b; echo c | cat),Bash(fgos authority render)",
+        ]
+    );
+    assert_eq!(
+        allow_regenerate_chain_in_args(
+            &base_args,
+            Some(" && cargo fmt --all &&   && npm run build:skills && ")
+        ),
+        vec![
+            "-p",
+            "{prompt}",
+            "--permission-mode",
+            "acceptEdits",
+            "--allowedTools",
+            "Bash(cargo:*),Bash(node:*),Bash(npm test:*),Bash(cargo fmt --all),Bash(npm run build:skills)",
+        ]
+    );
+    let with_comma =
+        allow_regenerate_chain_in_args(&base_args, Some("echo a,b && fgos authority render"));
+    assert_eq!(
+        with_comma,
+        vec![
+            "-p",
+            "{prompt}",
+            "--permission-mode",
+            "acceptEdits",
+            "--allowedTools",
+            "Bash(cargo:*),Bash(node:*),Bash(npm test:*),Bash(fgos authority render)",
+            "Bash(echo a,b)",
+        ]
+    );
+    assert_eq!(
+        allow_regenerate_chain_in_args(&with_comma, Some("echo a,b && fgos authority render")),
+        with_comma
+    );
     assert_eq!(host_binds(&resolve_write_seat()).len(), 1);
 
     // `apply_regenerate_chain_to_resolved_command` only applies to write seats, never read-only seats.

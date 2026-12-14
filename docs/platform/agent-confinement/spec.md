@@ -839,17 +839,20 @@ Resolver thêm resource `head-cargo-target` **không cần grant** (cùng loại
 
 ### 9.7 Chuỗi regenerate trong lồng — `runner.confinement.regenerateChain`
 
-Khi `runner.confinement.regenerateChain` là `true` (mặc định `false`, owner question `q-t4msjydzwk` chọn A), seat
-được cấu hình để worker bị confine chạy được **đúng** chuỗi `land.regenerate.run` của effective config và không
-nới thêm lệnh nào khác:
+Khi `runner.confinement.regenerateChain` là `true` (mặc định `false`, owner question `q-t4msjydzwk` chọn A), write
+seat của worker unit-run được cấu hình để chạy được **đúng** chuỗi `land.regenerate.run` của effective config và
+không nới thêm lệnh nào khác (read-only seat và head session không bao giờ nhận cấu hình này):
 
 - Command của `land.regenerate.run` đọc từ snapshot cấu hình hiệu lực (`project_snapshot`), không bao giờ chép
   cứng chuỗi lệnh trong mã nguồn.
-- `apply_regenerate_chain_to_resolved_command` và `allow_regenerate_chain_in_args`
-  (`packages/execution/engine/src/confinement/policy/regenerate.rs`) chỉ áp dụng cho write seat (`!seat.read_only`,
-  không áp dụng cho read-only seat), tách từng đoạn `&&` của `land.regenerate.run` và thêm một mục
-  `Bash(<đoạn>)` cho mỗi đoạn vào `--allowedTools` của CLI invocation (không thêm `Bash(npm:*)` hay wildcard rộng
-  hơn).
+- Cổng kiểm soát seat nằm ở `apply_regenerate_chain_to_resolved_command`
+  (`packages/execution/engine/src/confinement/policy/regenerate.rs`, nhận `write_seat: bool`): chỉ áp dụng cho
+  unit-run worker write seat (`HostExecution::for_write_seat(!seat.read_only)` trong
+  `apps/fgos/src/wiring/unit_run_host/host.rs`), không áp dụng cho read-only seat và không bao giờ áp dụng cho
+  head session (`session_attempt` giữ mặc định `write_seat: false`). Khi được bật cho write seat,
+  `allow_regenerate_chain_in_args` (hàm xử lý args thuần, không có tham số seat) tách từng đoạn `&&` ngoài
+  ngoặc đơn/kép của `land.regenerate.run` và thêm một mục `Bash(<đoạn>)` cho mỗi đoạn vào `--allowedTools` của
+  CLI invocation (không thêm `Bash(npm:*)` hay wildcard rộng hơn).
 - Nếu `seatTarget` tắt, resolver vẫn bind `seat-host-binary` (`FGOS_HOST_BIN`) chỉ đọc cho seat ghi để `fgos`
   trong chuỗi chạy được. Khi `regenerateChain` là `false`, hành vi giữ nguyên như trước.
 
