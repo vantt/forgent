@@ -1015,7 +1015,7 @@ test('resolvePlan parks as verify-disputed (no stage move) when the item\'s own 
   assert.match(view.gates['item-x'].ask, /node --test/);
 });
 
-test('resolvePlan --force never overrides a MECHANICAL item verify disagreement either (tsk-12t D6) -- still parks', () => {
+test('resolvePlan --force never overrides a MECHANICAL item verify disagreement either -- still parks', () => {
   const storeDir = tmpStoreDir();
   addWork(storeDir, sampleWork({ verify: KNOWN_BAD_VERIFY }));
 

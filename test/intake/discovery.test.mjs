@@ -312,7 +312,7 @@ test('resolveDiscovery advances discovery -> planning on a caller-supplied clear
   assert.equal(view.work['item-x'].workflowStep, 'planning');
 });
 
-test('resolveDiscovery refuses a caller-supplied clear verdict out of exploring without a context gate grant and writes nothing; with the owner\'s grant it advances to planning (tsk-4b2 D6)', () => {
+test('resolveDiscovery refuses a caller-supplied clear verdict out of exploring without a context gate grant and writes nothing; with the owner\'s grant it advances to planning', () => {
   const storeDir = tmpStoreDir();
   addWork(storeDir, sampleWork({ workflowStep: 'exploring' }));
 
