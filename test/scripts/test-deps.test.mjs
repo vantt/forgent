@@ -5,8 +5,9 @@ import os from 'node:os';
 import path from 'node:path';
 import test, { after } from 'node:test';
 import { pathToFileURL } from 'node:url';
+import { reuseGitAddon } from '../../scripts/lib/git-addon-stage.mjs';
 import { RERUN_LIMIT, affectedCrates, audit, parseArgs, plan, rerunFailed } from '../../scripts/test-affected.mjs';
-import { appendJsonLine, auditSelection, buildDepMap, changedCrateDirs, collectChangedPaths, deferHeavy, importerGraph, mergeDepMap, normalizeDep, readDepMap, readJsonLines, readRecords, selectAffected, summarizeRuns, withDepMapLock, withImporters, writeDepMapAtomic } from '../../scripts/lib/test-deps.mjs';
+import { appendJsonLine, auditSelection, buildDepMap, changedCrateDirs, collectChangedPaths, deferHeavy, importerGraph, importEdgeNewSince, mergeDepMap, normalizeDep, readDepMap, readJsonLines, readRecords, selectAffected, summarizeRuns, withDepMapLock, withImporters, writeDepMapAtomic } from '../../scripts/lib/test-deps.mjs';
 
 const RECORDER = path.resolve('scripts/lib/test-dep-recorder.mjs');
 
@@ -96,11 +97,47 @@ test('a crate change reaches the crates that link it into their artifact, and th
   assert.equal(affectedCrates(['Cargo.lock'], crates), null);
   assert.equal(changedCrateDirs(['packages/unknown/src/x.rs'], ['packages/base']), null, 'a Rust path owned by no known crate widens to the workspace');
   const gateway = (dir) => dir === 'apps/gateway';
-  assert.deepEqual(changedCrateDirs(['apps/gateway/Cargo.toml', 'apps/gateway/Cargo.lock', 'apps/gateway/src/main.rs'], ['packages/base'], gateway), [], 'a Cargo workspace of its own reaches no crate of this one');
+  assert.deepEqual(changedCrateDirs(['apps/gateway/Cargo.toml', 'apps/gateway/Cargo.lock', 'apps/gateway/src/main.rs'], ['packages/base'], gateway), { source: [], testOnly: [] }, 'a Cargo workspace of its own reaches no crate of this one');
   assert.deepEqual(affectedCrates(['apps/gateway/src/main.rs', 'packages/other/src/lib.rs'], crates, gateway), { artifacts: ['other'], tests: ['other'] }, 'the other workspace does not widen a change beside it');
   assert.equal(changedCrateDirs(['packages/unknown/src/x.rs'], ['packages/base'], gateway), null, 'an unknown path outside the other workspace still widens');
-  assert.deepEqual(changedCrateDirs(['packages/base/contracts/c.json'], ['packages/base/rust', 'packages/other/rust']), ['packages/base/rust'], 'a contract beside a crate belongs to that package');
+  assert.deepEqual(changedCrateDirs(['packages/base/contracts/c.json'], ['packages/base/rust', 'packages/other/rust']), { source: ['packages/base/rust'], testOnly: [] }, 'a contract beside a crate belongs to that package');
   assert.deepEqual(affectedCrates(['src/a.mjs'], crates), { artifacts: [], tests: [] });
+});
+
+test('a change only under a crate\'s tests/, benches/ or examples/ runs that crate\'s own tests and rebuilds no artifact', () => {
+  const crates = [
+    { name: 'base', dir: 'packages/base', deps: [], devDeps: [] },
+    { name: 'app', dir: 'apps/app', deps: ['base'], devDeps: [] },
+    { name: 'harness', dir: 'packages/harness', deps: [], devDeps: ['base'] },
+  ];
+  const dirs = ['packages/base', 'apps/app', 'packages/harness'];
+  assert.deepEqual(changedCrateDirs(['packages/base/tests/land.rs', 'packages/base/benches/b.rs', 'packages/base/examples/e.rs'], dirs), { source: [], testOnly: ['packages/base'] });
+  assert.deepEqual(affectedCrates(['packages/base/tests/land.rs'], crates), { artifacts: [], tests: ['base'] }, 'no dependent crate and no artifact');
+  assert.deepEqual(changedCrateDirs(['packages/base/tests/a.rs', 'packages/base/src/lib.rs'], dirs), { source: ['packages/base'], testOnly: [] }, 'a source change beside it keeps the crate a source change');
+  assert.deepEqual(affectedCrates(['packages/base/build.rs'], crates).artifacts, ['app', 'base'], 'build.rs is source');
+  const map = mapOf({ 'test/host.test.mjs': ['rust:app', 'test/host.test.mjs'], 'test/cargo.test.mjs': ['rust:workspace', 'test/cargo.test.mjs'] });
+  const out = selectAffected({ map, changes: [change('packages/base/tests/land.rs')], allTests: Object.keys(map.tests), rustCrates: [] });
+  assert.deepEqual(out.selected, [], 'no Node test is selected through a rust: dependency');
+});
+
+test('an importer joins a change only through an import edge new since the map\'s commit; an edge that existed then is walked through, not added', () => {
+  const now = {
+    'src/leaf.mjs': 'export const x = 2;\n',
+    'src/old.mjs': "import { x } from './leaf.mjs';\nimport './extra.mjs';\n",
+    'src/grew.mjs': "import './old.mjs';\nimport './leaf';\n",
+    'src/extra.mjs': '',
+    'src/fresh.mjs': "import './leaf.mjs';\n",
+    'src/top.mjs': "import './grew.mjs';\n",
+  };
+  // old.mjs gained an unrelated import; grew.mjs gained its edge to leaf; fresh.mjs did not exist.
+  const then = { 'src/leaf.mjs': 'export const x = 1;\n', 'src/old.mjs': "import { x } from './leaf.mjs';\n", 'src/grew.mjs': "import './old.mjs';\n", 'src/extra.mjs': '', 'src/top.mjs': now['src/top.mjs'] };
+  const graph = importerGraph('/nowhere', Object.keys(now), (rel) => now[rel]);
+  const edgeIsNew = importEdgeNewSince({ root: '/nowhere', sha: 'S', readAt: (rel) => then[rel] ?? null });
+  assert.deepEqual(withImporters(['src/leaf.mjs'], graph, edgeIsNew).sort(), ['src/fresh.mjs', 'src/grew.mjs', 'src/leaf.mjs'],
+    'old.mjs and top.mjs held their edges then, so the tests that loaded them recorded leaf.mjs');
+  assert.equal(importEdgeNewSince({ root: '/nowhere', sha: null })('src/old.mjs', 'src/leaf.mjs'), true, 'a map naming no commit follows every edge');
+  const unreadable = importEdgeNewSince({ root: '/nowhere', sha: 'S', readAt: () => { throw new Error('bad revision'); } });
+  assert.equal(unreadable('src/old.mjs', 'src/leaf.mjs'), true, 'a commit the port cannot read follows every edge');
 });
 
 test('a changed module also reaches the files that import it, directly or through others, by the current import graph', () => {
@@ -230,6 +267,22 @@ test('the recorder writes the repository files a test process loads, reads, list
 
 const spelled = (tests, extra = {}) => ({ version: 1, sha: 'S', generatedAt: 'T0', tests, ...extra });
 const allOf = (tests) => Object.keys(tests);
+
+test('a test process whose env names the run\'s staged manifest for this checkout reuses it without fingerprinting the workspace, so its record never lists every crate', () => {
+  // No Cargo.toml here: fingerprinting the sources would throw, so a returned stage proves no walk ran.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'test-deps-inherited-'));
+  try {
+    fs.mkdirSync(path.join(dir, 'staged'));
+    fs.writeFileSync(path.join(dir, 'staged', 'fgos'), '');
+    const manifest = path.join(dir, 'staged', 'manifest.json');
+    fs.writeFileSync(manifest, JSON.stringify({ entries: { fgos: 'staged/fgos' }, components: { legacyNode: { root: '.' }, nativeAddon: { path: 'staged/fgos.node' } } }));
+    const env = { FGOS_ACTIVE_MANIFEST_PATH: manifest, FGOS_ACTIVE_RELEASE_PATH: dir };
+    assert.deepEqual(reuseGitAddon(env, dir), { manifest, hostBin: path.join(dir, 'staged', 'fgos'), addon: path.join(dir, 'staged', 'fgos.node') });
+    assert.throws(() => reuseGitAddon({}, dir), /ENOENT/, 'without the inherited manifest the sources are fingerprinted');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 test('the audit counts a failing file the old map would not have selected as a miss, and a file whose new dependencies reach a changed path as drift', () => {
   const oldMap = spelled({ 'test/a.test.mjs': ['src/a.mjs', 'test/a.test.mjs'], 'test/b.test.mjs': ['src/b.mjs', 'test/b.test.mjs'], 'test/c.test.mjs': ['src/c.mjs', 'test/c.test.mjs'] });

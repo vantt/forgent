@@ -29,13 +29,16 @@ size of the suite.
 
 ```sh
 node scripts/test-affected.mjs plan
-node scripts/test-affected.mjs run -- --test-concurrency=6
+node scripts/test-affected.mjs run
 ```
 
 The selection comes from a measured map, not a hand-written table: a full run
 records, per test file, the repository paths its processes load, read, list and
 start, and a change selects a test when it touches a path the test used or a
-file that imports one. The map lives at `.fgos/runtime/test-deps.json` of the
+file that imports one through an import added since the map was recorded (an
+import that existed then is already in the test's record). A change only under
+a crate's `tests/`, `benches/` or `examples/` runs that crate's own
+`cargo test -p` and selects no Node test through the crate. The map lives at `.fgos/runtime/test-deps.json` of the
 main checkout. Build or rebuild it with `node scripts/test-affected.mjs refresh`,
 which runs the whole suite once. Without a map, with a base that does not
 resolve, or with no change against the base (a clean checkout of the trunk

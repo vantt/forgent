@@ -195,27 +195,36 @@ export function selectAffected({ map, changes, allTests, rustCrates = isRustChan
   return { selected, reasons, unmapped, untouched: allTests.length - selected.length };
 }
 
+// A crate's own test, bench and example sources: built only into that crate's test targets, never into an artifact.
+const CRATE_TEST_DIRS = ['tests/', 'benches/', 'examples/'];
+
 /**
- * The workspace crate directories a change touches, or null for "the whole workspace". A file inside a package
- * directory but outside any crate (a contract JSON beside `rust/`) belongs to every crate of that package; a path
- * under a package root that `isOtherWorkspace` names (a Cargo workspace of its own, such as the excluded gateway)
- * reaches nothing here; any other Rust path owned by no known package, and a workspace manifest, widen to the whole
- * workspace.
+ * The workspace crate directories a change touches, or null for "the whole workspace": `source` the crates whose own
+ * artifact changes, `testOnly` the crates touched only under their `tests/`, `benches/` or `examples/` directory (their
+ * own `cargo test -p` runs; nothing that links them is rebuilt). A file inside a package directory but outside any
+ * crate (a contract JSON beside `rust/`) belongs to every crate of that package; a path under a package root that
+ * `isOtherWorkspace` names (a Cargo workspace of its own, such as the excluded gateway) reaches nothing here; any
+ * other Rust path owned by no known package, and a workspace manifest, widen to the whole workspace.
  */
 export function changedCrateDirs(paths, crateDirs, isOtherWorkspace = () => false) {
-  const dirs = new Set();
+  const source = new Set();
+  const tests = new Set();
   for (const p of paths) {
     if (RUST_SOURCE_FILES.has(p)) return null;
     if (!RUST_SOURCE_PREFIXES.some((prefix) => p.startsWith(prefix))) continue;
     const owner = crateDirs.filter((dir) => p === dir || p.startsWith(`${dir}/`)).sort((a, b) => b.length - a.length)[0];
-    if (owner !== undefined) { dirs.add(owner); continue; }
+    if (owner !== undefined) {
+      const inside = p.slice(owner.length + 1);
+      (CRATE_TEST_DIRS.some((dir) => inside.startsWith(dir)) ? tests : source).add(owner);
+      continue;
+    }
     const packageRoot = p.split('/').slice(0, 2).join('/');
     const members = crateDirs.filter((dir) => dir.startsWith(`${packageRoot}/`));
     if (members.length === 0 && isOtherWorkspace(packageRoot)) continue;
     if (members.length === 0) return null;
-    for (const dir of members) dirs.add(dir);
+    for (const dir of members) source.add(dir);
   }
-  return [...dirs];
+  return { source: [...source], testOnly: [...tests].filter((dir) => !source.has(dir)) };
 }
 
 /**
@@ -265,16 +274,68 @@ export function importerGraph(root, files = walkJs(root), read = (rel) => fs.rea
   return importers;
 }
 
-/** `paths` plus every file that imports one of them, directly or through other files. */
-export function withImporters(paths, importers) {
+/**
+ * `paths` plus the files whose import of them, direct or through other files, the recorded map may not hold.
+ * The walk goes up the whole importer graph; an importer is added when `isNew(importer, imported)` says that import
+ * edge is new since the map was recorded. An edge that existed then was followed by every test that loaded the
+ * importer, so that test's record already holds the imported file and all it imports; a test that reaches the change
+ * through a new edge further up is selected through that edge's importer. Without `isNew` every importer is added.
+ */
+export function withImporters(paths, importers, isNew = () => true) {
   const out = new Set(paths);
+  const seen = new Set(paths);
   const queue = [...paths];
   while (queue.length > 0) {
-    for (const importer of importers.get(queue.pop()) ?? []) {
-      if (!out.has(importer)) { out.add(importer); queue.push(importer); }
+    const imported = queue.pop();
+    for (const importer of importers.get(imported) ?? []) {
+      if (!out.has(importer) && isNew(importer, imported)) out.add(importer);
+      if (!seen.has(importer)) { seen.add(importer); queue.push(importer); }
     }
   }
   return [...out];
+}
+
+/** Whether `source`, the text of `file`, imports `target` by a relative specifier. */
+function importsTarget(file, source, target) {
+  for (const match of source.matchAll(SPECIFIER)) {
+    const base = path.posix.normalize(path.posix.join(path.posix.dirname(file), match[1]));
+    if (EXTENSIONS.some((ext) => `${base}${ext}` === target)) return true;
+  }
+  return false;
+}
+
+/**
+ * Whether the edge "`importer` imports `imported`" is new since commit `sha`: true when the importer is absent there,
+ * did not import that file there, or cannot be read there. No `sha`: every edge counts as new.
+ * `readAt(file)` is the file's text at `sha` (null when absent there).
+ */
+export function importEdgeNewSince({ root, sha, readAt = sha ? textAtRevision(root, sha) : null }) {
+  if (!sha) return () => true;
+  const before = new Map();
+  const textAt = (file) => {
+    if (!before.has(file)) {
+      let text;
+      try { text = readAt(file); } catch { text = undefined; /* unreadable: every edge of it is followed */ }
+      before.set(file, text);
+    }
+    return before.get(file);
+  };
+  return (importer, imported) => {
+    const text = textAt(importer);
+    return typeof text !== 'string' || !importsTarget(importer, text, imported);
+  };
+}
+
+/** A file's text at `revision` through the git port, null when absent there; throws when it cannot be read. */
+function textAtRevision(root, revision) {
+  let inspect = null;
+  return (file) => {
+    inspect ??= inspectRepo(root);
+    const [entry] = inspect.pathsAtRevision({ revision, paths: [[...Buffer.from(file)]], maxBlobBytes: 32 * 1024 * 1024 });
+    if (entry?.value.kind === 'present') return Buffer.from(entry.value.bytes).toString('utf8');
+    if (entry?.value.kind === 'absent') return null;
+    throw new Error(`${file} at ${revision}: ${entry?.value.kind ?? 'no answer'}`);
+  };
 }
 
 // -- what changed ---------------------------------------------------------
