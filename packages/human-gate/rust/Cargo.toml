@@ -5,8 +5,6 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-fgos-config = { path = "../../config/rust" }
-fgos-git = { path = "../../git/rust" }
 fgos-host-runtime = { path = "../../host-runtime/rust" }
 fgos-write-scope = { path = "../../write-scope" }
 serde = { workspace = true }
@@ -16,5 +14,6 @@ serde_json = { workspace = true }
 # Only the real-store test uses the Event Store and the questions door, through test-only adapters; the crate
 # reaches them through its GateLog and Asker ports.
 fgos-event-store = { path = "../../event-store/rust" }
+fgos-git = { path = "../../git/rust" }
 fgos-questions = { path = "../../questions/rust" }
 tokio = { workspace = true }

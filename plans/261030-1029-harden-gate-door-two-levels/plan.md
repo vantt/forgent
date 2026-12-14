@@ -46,6 +46,8 @@ footprint:
   - apps/fgos/src/routing.rs
   - apps/fgos/src/wiring/mod.rs
   - apps/fgos/src/wiring/human_gate.rs
+  - apps/fgos/src/wiring/gate_level.rs
+  - apps/fgos/src/cli_presenter.rs
   - apps/fgos/src/wiring/questions.rs
   - apps/fgos/src/wiring/questions_hook.rs
   - apps/fgos/tests/cli_tests.rs
@@ -202,7 +204,7 @@ The 2026-10-30 draft deferred the build to a later Work batch. It is now built a
 
 | New thing | Model row | Note |
 |---|---|---|
-| Component `human-gate`: decide, ask, grant, require, show, risk; level reader | declare: component human-gate | New Rust component approved by owner decision 55. Layering `stack=T3-event, hexagon=domain, orchestration-ring=none, domain-scope=core`; `uses: packages/config/rust, packages/write-scope, packages/git/rust` (the level reader resolves the project root as it does today); infra exception for `src/level.rs` (reads config files, as `packages/work-state/rust/src/lib.rs` does). Owns: gate decision, gate grant, enforcement at guarded steps. mustNotOwn: the question record (questions), Work item status (work-item). Phase 1 runs the declare (Host steps) |
+| Component `human-gate`: decide, ask, grant, require, show, risk; level reader | declare: component human-gate | New Rust component approved by owner decision 55. Layering `stack=T3-event, hexagon=domain, orchestration-ring=none, domain-scope=core`; `uses: packages/write-scope`; no infra exception: the level reader (config on disk, project root through `fgos-git`) is the host adapter `apps/fgos/src/wiring/gate_level.rs`, and the crate takes the level as an input (Option A, 2026-12-14). Owns: gate decision, gate grant, enforcement at guarded steps. mustNotOwn: the question record (questions), Work item status (work-item). Phase 1 runs the declare (Host steps) |
 | Level reader and `gate-bypass` provider moved | `work-item` | survivor: human-gate; retired: `packages/work-state/rust/src/lib.rs` level reader and provider, `src/state/gate-bypass.mjs` |
 | `fgos gate check` (native) | `work-item` | survivor: human-gate; retired: `gateCheckUseCase` in `src/verbs/state/read.mjs`, `case 'gate-check'` in `bin/fgos.mjs`, route `gate-check` |
 | Event Store consumer `human-gate` and its contract | `event-store` | Registered in `packages/event-store/contracts/consumers.v1.json` like `questions`; no Node cache |
@@ -339,14 +341,13 @@ the 2026-10-30 draft (`git show 74d843425c:plans/261030-1029-harden-gate-door-tw
 
 Answered: q-3fdusgenyz (approve declaring the `human-gate` component), answer (a) "G-a", owner, 2026-12-14 21:46.
 The declare ran on 2026-12-14 after phase 3, citing q-3fdusgenyz. `fgos authority check --diff 74d843425c` then
-refuses on three port-wiring edges and one problem that the component row and the phase 1 layout bring, not phase 3
-or 4: the domain crate declares and uses the infra module `level.rs` (`lib.rs -> level.rs`, `decide.rs -> level.rs`
-for `LEVELS`), the crate depends on `fgos-git` for the level reader's project root (`lib.rs -> packages/git`), and
-the `level.rs` exception names no backlog row (`exception-no-row`). Moving `LEVELS` into `decide.rs` only turns the
-second edge around (`level.rs -> decide.rs` breaks order-downward), so it was not kept. The fix is a layout choice
-for the lead: move the level reader (and its `fgos-git` dependency) out of the domain crate into
-`apps/fgos/src/wiring/`, or open the backlog row that removes the exception and accept the edges. Everything
-else was settled from code evidence and is recorded in `reports/validate-redteam-261214.md`.
+refused the phase 1 layout (the domain crate declared and used the infra module `level.rs`, depended on `fgos-git`,
+and its exception named no backlog row). Resolved 2026-12-14 with option A: the level reader and the
+`gate.level.show` provider moved to the host adapter `apps/fgos/src/wiring/gate_level.rs` with their tests, `LEVELS`
+and `DEFAULT_LEVEL` moved into `decide.rs`, the crate dropped `fgos-config` and `fgos-git` (the latter stays a
+dev-dependency of the cross-store test), and the `level.rs` exception left the component row. The check is clean
+(0 new violations, 0 problems). Everything else was settled from code evidence and is recorded in
+`reports/validate-redteam-261214.md`.
 
 ## Landing
 

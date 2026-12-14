@@ -4,9 +4,14 @@
 //! check can only push toward asking: a risk keyword in the item's own words, a size the level does not cover, an
 //! open item in the gated artifact, and (plan gate) any cost verdict other than `REVERSIBLE`.
 
-use crate::level::LEVELS;
 use crate::subject::{Subject, SubjectKind, WorkFacts};
 use serde::Serialize;
+
+/// The gate-bypass levels, lowest first. The host reads a project's level from its config (`gateBypass.level`,
+/// whose schema admits only these names) and passes it in; the door never reads config itself.
+pub const LEVELS: &[&str] = &["off", "light", "standard", "heavy"];
+/// The level when none can be read: the door fails closed toward asking.
+pub const DEFAULT_LEVEL: &str = "off";
 
 /// Item sizes, lightest first; a level covers its own size and every lighter one.
 pub const SIZES: &[&str] = &["light", "standard", "heavy"];

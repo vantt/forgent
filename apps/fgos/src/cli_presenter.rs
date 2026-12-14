@@ -276,7 +276,7 @@ pub fn present_outcome(outcome: &ProviderOutcome, json: bool) -> i32 {
                         wrap_envelope(show, None)
                     }
                 } else if let Some(show) =
-                    output.downcast_ref::<fgos_human_gate::level::LevelShowOutcome>()
+                    output.downcast_ref::<crate::wiring::gate_level::LevelShowOutcome>()
                 {
                     wrap_envelope(show, None)
                 } else if let Some(json) = output.downcast_ref::<fgos_host_runtime::JsonOutcome>() {

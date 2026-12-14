@@ -56,7 +56,7 @@ pub fn project_cli_invocation(
         }
         "gate.level.show" => (
             ContractRef::from_static("gate.level.show.request", "1.0.0"),
-            Box::new(fgos_human_gate::level::LevelShowRequest::default()),
+            Box::new(crate::wiring::gate_level::LevelShowRequest::default()),
         ),
         "observe.metrics" | "observe.friction" => {
             let call = crate::routing::Call::new(args);
@@ -1111,7 +1111,7 @@ mod tests {
         assert_eq!(request.contract.version(), "1.0.0");
         assert!(request
             .input
-            .downcast_ref::<fgos_human_gate::level::LevelShowRequest>()
+            .downcast_ref::<crate::wiring::gate_level::LevelShowRequest>()
             .is_some());
     }
 

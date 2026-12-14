@@ -3,18 +3,11 @@
   "canonical": "human-gate",
   "aliases": ["human gate door", "cổng người duyệt", "gate-bypass level"],
   "meaning": "The one authority that decides whether a guarded step needs a human, records the question, turns a human answer into a grant and refuses a guarded step without one.",
-  "summary": "Decides, asks, grants and requires human consent at guarded steps; reads the gate-bypass level.",
+  "summary": "Decides, asks, grants and requires human consent at guarded steps; the host reads the gate-bypass level it decides with.",
   "hexagon": "domain",
   "stack": "T3-event",
   "orchestration-ring": "none",
   "paths": ["packages/human-gate/", "docs/platform/human-gate/"],
-  "exceptions": [
-    {
-      "path": "packages/human-gate/rust/src/level.rs",
-      "reason": "reads the effective config and resolves the project root on disk",
-      "hexagon": "infra"
-    }
-  ],
   "owns": ["gate decision and gate grant", "enforcement at guarded steps"],
   "mustNotOwn": ["the question record", "work item status"],
   "spec": "docs/platform/human-gate/spec.md",

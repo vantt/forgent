@@ -329,7 +329,7 @@ impl Clock for HostClock {
 /// The policy of the project: its gate-bypass level and its `riskPaths` classes.
 fn project_policy(root: &Path) -> LevelPolicy {
     LevelPolicy {
-        level: fgos_human_gate::level::read_level(root),
+        level: super::gate_level::read_level(root),
         classes: risk_classes(root),
     }
 }

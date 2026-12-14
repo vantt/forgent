@@ -5,7 +5,7 @@ Document type: BA-grade area specification
 Audience: Owner, maintainer, implementation agent
 Purpose: One authority that decides whether a guarded step needs a human, asks, turns a human answer into a grant and refuses a guarded step without one
 Design status: Owner decisions 55 and 56 (plans/261021-1118-harden-low-layers-bottom-up/plan.md); planned in plans/261030-1029-harden-gate-door-two-levels
-Implementation: Partial: `packages/human-gate/rust` (crate fgos-human-gate) holds the level reader (`level.rs`, operation `gate.level.show`, verb `fgos gate-bypass`); decide, ask, grant, require, show and risk land with the plan's later phases
+Implementation: Partial: `packages/human-gate/rust` (crate fgos-human-gate, pure domain) holds the level names, decide, ask, grant, require, show and risk; the host adapter `apps/fgos/src/wiring/gate_level.rs` reads the level (operation `gate.level.show`, verb `fgos gate-bypass`); the guarded callers move onto the door in the plan's later phases
 Canonical: Yes for the scope below
 Owner: Human gate component
 Source: packages/human-gate/rust (crate fgos-human-gate)
@@ -32,7 +32,7 @@ This component owns:
 
 | Decision | Owner here |
 |---|---|
-| The gate-bypass level of a project (`off`, `light`, `standard`, `heavy`) | the level reader (section 3) |
+| The gate-bypass level names (`off`, `light`, `standard`, `heavy`) and what each lets pass | the decision; the host reads a project's level (section 3) |
 | Whether a guarded step runs without a human (`auto`) or asks (`ask`) | the decision |
 | What counts as a grant | the grant: a policy grant, or an approving answer through a human channel |
 | Refusing a guarded step that holds no grant | `require`, called by the guarded verb |
@@ -59,5 +59,7 @@ It does not own: the question record, its answer and who may answer (questions);
   level with `fgos config set gateBypass.level <value>`.
 - Read operation `gate.level.show` (provider `gate.level.show.builtin`, contracts `gate.level.show.request` and
   `gate.level.show.outcome` 1.0.0), served natively by `fgos gate-bypass`; envelope `data.level`.
-- Ports: the effective config (`fgos-config`) and the project root resolver (`fgos-git` `invocation_root`) are the
-  only infrastructure the level reader reaches; it is the component's one infrastructure exception.
+- The crate reads no file: the level is an input of the decision. The host's adapter
+  (`apps/fgos/src/wiring/gate_level.rs`) reads it through the effective config (`fgos-config`) and the project root
+  resolver (`fgos-git` `invocation_root`), and serves `gate.level.show`. The component has no infrastructure
+  exception.
