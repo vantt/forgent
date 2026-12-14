@@ -138,7 +138,7 @@ jobs:
         run: node scripts/package-release-assets.mjs --version "${{ steps.version.outputs.version }}" --out dist
 
       - name: Record staged addon digest and verify manifest binding
-        run: node --input-type=module -e "import fs from 'node:fs'; import {hashFile} from './scripts/build-rust-distribution.mjs'; const m=JSON.parse(fs.readFileSync('dist/tree/manifest.json')); const a=m.components.nativeAddon; const digest=hashFile('dist/tree/'+a.path); if(digest!=='sha256:'+a.digest || !m.files.some(f=>f.path===a.path && f.digest===digest)) throw Error('staged addon manifest mismatch'); fs.writeFileSync('addon-digest.txt',digest+'\n');"
+        run: node --input-type=module -e "import fs from 'node:fs'; import {hashFile} from './scripts/lib/release-artifact.mjs'; const m=JSON.parse(fs.readFileSync('dist/tree/manifest.json')); const a=m.components.nativeAddon; const digest=hashFile('dist/tree/'+a.path); if(digest!=='sha256:'+a.digest || !m.files.some(f=>f.path===a.path && f.digest===digest)) throw Error('staged addon manifest mismatch'); fs.writeFileSync('addon-digest.txt',digest+'\n');"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -230,7 +230,7 @@ jobs:
           pkm-read-token: ${{ secrets.PKM_READ_TOKEN }}
       - run: cargo build --locked --release --workspace
       - name: Record independent digest
-        run: node --input-type=module -e "import fs from 'node:fs'; import {hashFile,nativeAddonLibraryName} from './scripts/build-rust-distribution.mjs'; fs.writeFileSync('addon-digest.txt',hashFile('target/release/'+nativeAddonLibraryName())+'\n');"
+        run: node --input-type=module -e "import fs from 'node:fs'; import {hashFile,nativeAddonLibraryName} from './scripts/lib/release-artifact.mjs'; fs.writeFileSync('addon-digest.txt',hashFile('target/release/'+nativeAddonLibraryName())+'\n');"
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ inputs.artifact-prefix }}-independent-addon-${{ matrix.target }}

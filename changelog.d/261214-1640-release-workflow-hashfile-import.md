@@ -1,0 +1,1 @@
+- Fixed: the release workflow's addon digest and asset steps import `hashFile` and `nativeAddonLibraryName` from `scripts/lib/release-artifact.mjs`, where they now live, instead of from `scripts/build-rust-distribution.mjs`, so the `assets` and `independent addon` jobs run.
