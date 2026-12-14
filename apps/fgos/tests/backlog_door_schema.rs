@@ -219,7 +219,7 @@ fn every_refusal_code_the_schema_names_is_registered() {
                     "check_claim_fact_path",
                 ),
             ]),
-            "show" => (),
+            "show" => paths.push((DOOR, "show_over")),
             _ => panic!("no refusal path recorded for {name}"),
         }
         let used = paths
