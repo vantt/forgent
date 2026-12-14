@@ -158,8 +158,8 @@ acceptance 10 holds and phase 0's recount may open; the recount must start from 
 - Phase 1 takes its baseline after the D20 control-group bug rows have landed; a row still open becomes an input.
   Its steps 1–3 need no other wait (D12).
 - Phase 5 opens only after `ds-ubqlutna6r` is settled and its plan has landed (D19). That plan is
-  `261125-2137-domain-agnostic-item-component` (running at 2026-12-14); phase 5's file holds the gate, and the lead adds
-  it to `blockedBy` of the T7 sub-plan.
+  `261125-2137-domain-agnostic-item-component`, done at 2026-12-14 (integration phase 16 landed in `6be5c6f9e6`), so
+  this gate holds; phase 5 still waits for phase 4. The lead adds it to `blockedBy` of the T7 sub-plan.
 
 Debt inside a phase follows D24–D26: the sub-plan orders its debts by severity; a debt whose surviving door is
 already settled may be repaid alone ahead of its layer on the fast track (steps 1 and 4–9); a debt that meets a
@@ -177,7 +177,6 @@ at its own step 3 (D7). There is no question the planner must ask before phase 0
 | Doors or `261122-2108` stall | Phase 0 never opens | Both are on the supervision queue (D22); the secretary orders them. Nothing here moves them |
 | Phase 0 recount differs widely from §6 | Phase scopes shift | Phase 0 is read-only and its report re-assigns rows; layer phases read the report, not §6 |
 | A council finds a boundary that crosses into a later layer | Rework | D14 and D25: boundary first; cross-layer debt waits for its own layer |
-| `ds-ubqlutna6r` never settles | Phase 5 cannot open, program acceptance 7–8 unmet | Phases 0–4 still close and deliver; the T7 gate is visible in its phase file |
 | Net Δ > 0 in a layer (as HARDEN T6, T9) | Close condition fails | Close requires each increase to name the deletion that pays for it; otherwise the layer does not close |
 | Tests or doctor red after a land | Release on this machine broken | Step 7 lands on this machine first (D11); `fgctl repair` reactivates the previous release |
 

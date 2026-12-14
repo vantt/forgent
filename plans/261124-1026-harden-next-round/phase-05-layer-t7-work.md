@@ -14,8 +14,8 @@ All must hold:
 
 - Phase 4 is closed (`reports/phase-04-close.md`), after the packaging release (option B of 2026-11-18).
 - Discussion `plans/discussions/ds-ubqlutna6r-domain-agnostic-item-component/DISCUSSION.md` is settled and its plan
-  has landed (D19). That plan is `plans/261125-2137-domain-agnostic-item-component` (running at 2026-12-14): add it
-  to this phase's sub-plan `blockedBy`.
+  has landed (D19). That plan is `plans/261125-2137-domain-agnostic-item-component`, done at 2026-12-14
+  (phase 16 landed in `6be5c6f9e6`), so this condition holds: add it to this phase's sub-plan `blockedBy`.
 
 ## Inputs
 
