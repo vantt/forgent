@@ -1,6 +1,6 @@
 ---
 id: p-xpd3c42wr7
-title: "Finish the architecture gate after the next release is active: re-add the authority land gate, prove a real land refusal, record the first score, and clear the remainder"
+title: "Clear the remainder of the architecture gate: the run-supervisor to write-scope edge, two exceptions that change nothing, a real land refusal and the first score read"
 status: proposed
 priority: P1
 area: component-authority
@@ -12,7 +12,16 @@ createdBy: secretary:fgos-tmsv@fg-server2
 
 Plan 261205-2102-component-authority-active-gate landed on main at fec1020de7 and is closed, but the land gate entry was held out of .fgos/config.yaml at 9598a87517: the land door runs from the old active release, which does not substitute {base}, so a land probe got the literal word and refused with '{base}' does not name a commit. Closing the plan must not hide what is not finished.
 
+# Status 2026-12-14
+
+Already done, not part of this row any more: the land gate entry `fgos authority check --diff {base}` is back in .fgos/config.yaml (plan 261209-1124-land-gate-runs-layering-check, landed at 22ca87bb24), the activated host refuses a violating diff in a scratch worktree (that plan's reports/phase-01-report.md), and the release check records the authority score with the activated host since 2026-12-11 (.fgos/config.yaml, release check `authority`).
+
 # Done when
+
+(1) The edge packages/run-supervisor/rust/src/lib.rs -> packages/write-scope/src/lib.rs no longer breaks hexagon order-downward and port-wiring (still reported by `fgos authority check --all` on 2026-12-14), or it is a named exception with its reason; (2) the two exception lines that change nothing (src/state/decision-question.mjs, src/runner/work-dispatch.mjs, both `changesNothing: true`) are removed; (3) one real land of a violating diff is refused land-gate-failed naming the rule (only a scratch-worktree check exists so far), and the probe branch and worktree are removed; (4) the first authority.score-measured event is read and its value written here. The other remainder items below are either fixed or filed as their own rows.
+
+# Original done-when (2026-12-07, kept for history)
+
 
 After a release that carries the plan is activated: (1) the authority land gate entry is back in .fgos/config.yaml (its saved text is in the supervisor job tmp, authority-gate-config-block.txt; ask the supervisor); (2) a probe branch that adds import './seal-coalescing.mjs'; at the top of src/event-store/native.mjs is landed and refused land-gate-failed naming hexagon/order-downward, then the probe branch and worktree are removed; (3) fgos release check --worktree on the landed tip runs and the first authority.score-measured event is read. The remainder of reports/closing-report.md is either fixed or filed as its own rows.
 

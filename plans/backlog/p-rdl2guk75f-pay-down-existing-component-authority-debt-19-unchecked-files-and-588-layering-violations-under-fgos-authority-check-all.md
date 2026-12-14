@@ -17,5 +17,6 @@ fgos authority check --all reports 19 unchecked files (18 in apps/fgos-gateway/w
 Every file under the model is checked, and the violation count has a recorded owner per class with a falling trend, or each remaining violation is a named exception.
 
 # Notes
+Re-measured 2026-12-14 on main 01b11ee0af: unchanged, 588 violations (424 hexagon/port-wiring, 156 hexagon/order-downward, 8 orchestration-ring/order-downward), 19 unchecked files, 159 exceptions. The count does not rise, and nothing has lowered it yet.
 
 Supervision queue event d75bc714bfb0d382 (2026-12-10).
