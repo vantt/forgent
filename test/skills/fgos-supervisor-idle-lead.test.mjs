@@ -10,14 +10,14 @@ const skill = fs.readFileSync(path.resolve(here, '../../core/skills/fgos-supervi
 const flat = skill.replace(/\s+/g, ' ');
 
 // These rules are skill text; the existing replacement proof does not cover admission or the first idle check.
-// Publishing status, lead role and base before the lead starts is owned in code by
+// Publishing status and the claim (lead, host, base) before the lead starts is owned in code by
 // `ready_plans_are_published_then_started_in_order_under_the_cap_without_a_supervisor`
 // (packages/supervision/rust/tests/wake.rs); the skill keeps judgement only.
 test('the skill leaves admission and caps to the wake door and keeps judgement only', () => {
   const section = flat.slice(flat.indexOf('## Admission judgement only'), flat.indexOf('## Running plans'));
   assert.ok(section.length > 0, 'the admission judgement section is missing');
   assert.match(section, /The wake door admits ready plans in portfolio order, enforces `supervisor\.maxLeads` and the lane ceiling/);
-  assert.match(section, /writes\s+`status: running` and the claim \(`lead`, `host`, `base`\) through the work-item door, then starts the lead/);
+  assert.match(section, /writes `status: running` and the claim \(`lead`, `host`, `base`\) through the work-item door, then starts the lead/);
   assert.match(section, /Never repeat admission or bypass a hold here/);
 });
 

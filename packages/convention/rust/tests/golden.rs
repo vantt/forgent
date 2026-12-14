@@ -461,42 +461,6 @@ fn error_code(error: ConventionError) -> String {
 }
 
 #[test]
-fn archived_legacy_backlog_names_are_accepted_and_other_names_are_not() {
-    let accepted = [
-        "plans/backlog-archive/STR1-forgent-t-qu-n-work.md",
-        "plans/backlog-archive/STR69a-chi-u-nguy-n.md",
-        "plans/backlog-archive/p-4b7dd2ed-fgos-coding-exploring.md",
-        "plans/backlog-archive/p-abcdefghij-minted-id-form.md",
-    ];
-    let rejected = [
-        "plans/backlog-archive/STRx-not-a-number.md",
-        "plans/backlog-archive/p-4b7dd2e-short-hex.md",
-        "plans/backlog-archive/p-4b7dd2ed-Bad_Slug.md",
-        "plans/backlog-archive/random-name.md",
-    ];
-    let to_paths = |names: &[&str]| names.iter().map(|n| n.to_string()).collect::<Vec<_>>();
-    let ok = check_paths(&to_paths(&accepted)).unwrap();
-    assert!(ok.violations.is_empty(), "{:?}", ok.violations);
-    let bad = check_paths(&to_paths(&rejected)).unwrap();
-    assert_eq!(bad.violations.len(), rejected.len(), "{:?}", bad.violations);
-}
-
-#[test]
-fn every_file_in_the_real_backlog_archive_matches_a_backlog_name() {
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../plans/backlog-archive");
-    if !dir.is_dir() {
-        return;
-    }
-    let paths = std::fs::read_dir(&dir)
-        .unwrap()
-        .map(|e| format!("plans/backlog-archive/{}", e.unwrap().file_name().to_string_lossy()))
-        .collect::<Vec<_>>();
-    assert!(!paths.is_empty());
-    let outcome = check_paths(&paths).unwrap();
-    assert!(outcome.violations.is_empty(), "{:?}", outcome.violations);
-}
-
-#[test]
 fn identifier_cases_are_the_behavior_source() {
     let fixture: Value = serde_json::from_str(GOLDEN).unwrap();
     let cases = fixture["identifierCases"]

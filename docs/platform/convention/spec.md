@@ -85,6 +85,7 @@ A name template recognizes and generates one repository artifact name. The initi
 | `report` | `{type}-{YYMMDD-HHMM}-{slug}.md` | `plans/reports/` | Canonical form with optional `-report` suffix before `.md`; an external `GH-<n>` type prefix is accepted by `check` |
 | `plan` | `{YYMMDD-HHMM}-{slug}` | direct child directory of `plans/`, containing `plan.md` and `phase-NN-<name>.md` | Directory names emitted by `ak plan create` that satisfy the timestamp and slug rules |
 | `discussion` | `{id}-{slug}/DISCUSSION.md` | `plans/discussions/` (a directory per discussion: `DISCUSSION.md`, optional `QUESTIONS.md`) | none. The placement of `plans/discussions/ds-<id>-<topic>/` is owned by kind `discussion` itself |
+| `backlog-item` | `{id}-{slug}.md` | `plans/backlog/` and `plans/backlog-archive/` | `legacy-backlog-name`: `STR<digits>[one lowercase letter]-<slug>.md` and `p-<8 hex>-<slug>.md`. It applies under both roots because legacy names in `plans/backlog/` predate the cutoff and the work-item door mints only `p-<10 base32>` ids |
 | `journal` | `journal-{YYMMDD-HHMM}-{slug}.md` | `plans/journals/` | Existing external-tool form `{YYYY-MM-DD}-{slug}.md`; `docs/journals/` is reported as informational `wrong-location`, not migrated by this plan |
 
 Canonical generation never emits a compatibility form.
