@@ -12,9 +12,9 @@ Source: packages/semantic-search
 Contracts: packages/semantic-search/spaces.v1.json (the space declaration file)
 Provenance: First written 2026-12-15 from discussion ds-gp3bqjquhs and plan 261210-1810-semantic-search-space (phase 9)
 Writer type: Agent draft writer
-Canonical for: What a search space is and its fields, the two corpus kinds, the two worker kinds, index freshness, the one-space query rule, the search-space lifecycle door, the pkm pin rule and licence copies, the model source key
+Canonical for: What a search space is and its fields, the two corpus kinds, the two worker kinds, the two granularities of a hit, index freshness, the one-space query rule, the search-space lifecycle door, the pkm pin rule and licence copies, the model source key
 Use this when: Adding or changing a search space, a threshold, the index lifecycle door, the pinned engine tag, or the model source
-Do not use this for: What `fgos doc locate` does around its search (document identity), the rule checks and the backlog near-duplicate check (agent context engine), authority locate's text ranking (component authority)
+Do not use this for: What `fgos doc locate` does around its search (document identity), the rule checks and the backlog near-duplicate check (agent context engine), authority locate's text ranking and how it merges the two ranks (component authority)
 Last reviewed: 2026-12-15
 Related:
 - docs/platform/documentation/subcomponents/document-identity/spec.md
@@ -58,7 +58,8 @@ in one index and two spaces are never ranked together.
 | The index lifecycle of every space through one door (section 8) | The order in which a caller asks several spaces (the asking skill or workflow) |
 | Readiness, the bounded wait and the named states of an index (section 7) | Starting a process: an external worker is started by the host through a port this component declares (section 5) |
 | The check and fetch of the shared embedding model, and the model source key (section 9) | Which doctor group shows the rows (packaging-distribution) |
-| pkm's licence copies shipped in a release (section 10) | The text ranking of `fgos authority locate` (component authority) |
+| pkm's licence copies shipped in a release (section 10) | The text ranking of `fgos authority locate` and the rule that merges it with the hits of space `authority` (component authority) |
+| The pack and profile text of space `authority`, kept here so that component authority names nothing of the engine (section 3) | Which rows of the authority model are searched and what a hit means there (component authority) |
 
 Layer: T0-native, a foundation leaf (hexagon `kernel`, no orchestration ring, platform scope). It knows no component
 above it. Components above it adapt to it: they name a space, hand in what the space needs, and read the answer.
@@ -86,20 +87,37 @@ Every space declares all of these fields:
 | `threshold` | The similarity score at which the owner's check acts, together with where the number was measured, or the label `provisional` when it has not been measured on this body of text yet. The declaration is the one source of the number: the component writes it into what it hands the engine, and no caller keeps a second copy. |
 | `worker` | Which kind of index worker serves the space, `external` or `thread` (section 5). |
 | `worker_idle` | How long a worker stays alive after its last use, in seconds. `0` means it does not outlive the call. |
+| `granularity` | What one hit of a query is: `note` (a whole file of the corpus) or `unit` (one coded part of a file, section 7). Optional; a space that does not name it answers whole notes. |
 
 The list of files already indexed lives inside the index of the space itself. There is no second ledger.
 
-The spaces declared when the component lands:
+The declared spaces:
 
-| `id` | `owner` | Question it answers | `door` | `corpus` | `worker`, `worker_idle` | `threshold` |
-|---|---|---|---|---|---|---|
-| `doc-locate` | documentation | Which maintained document already carries this claim? | `fgos doc locate` | `tree` | `external`, 600 s | as the file states |
-| `rules` | agent-context-engine | Which rule in force is nearest in meaning to this rule unit? | `internal` (the rules check at write time) | `tree` | `thread`, 0 | 0.93, measured on the rule corpus |
-| `rows` | agent-context-engine | Which open backlog row is nearest in meaning to this row? | `internal` (the near-duplicate check when a row is opened) | `mirror` | `thread`, 0 | 0.93, `provisional` |
+| `id` | `owner` | Question it answers | `door` | `corpus` | `worker`, `worker_idle` | `threshold` | `granularity` |
+|---|---|---|---|---|---|---|---|
+| `doc-locate` | document-identity | Which maintained document already holds this draft, and where would new content go? | `fgos doc locate` | `tree`: the project's `docs/` directory; the profile is rendered from the corpus on each call; every note of the tree is searched | `external`, 600 s | none: the space ranks and refuses nothing by score | `note` |
+| `rules` | agent-context-engine | Which rule in force says nearly the same as this rule unit? | `internal` (the rules check at write time) | `tree`: the project root; a fixed profile includes the three rule roots only | `thread`, 0 | 0.93, measured (`plans/261130-0940-any-agent-row-and-planner-claim/plan.md`) | `note` |
+| `rows` | agent-context-engine | Which open backlog row is nearly the same work as this new row? | `internal` (the near-duplicate check when a row is opened) | `mirror`: the open backlog rows the caller hands in; fixed profile | `thread`, 0 | 0.93, `provisional` | `note` |
+| `authority` | component-authority | Which component of the authority model owns the work this sentence describes? | `fgos authority locate` | `mirror`: the one file `components.yaml` of the project's authority model directory, handed in by the host; fixed profile; contracts and doors are not indexed | `thread`, 0 | 0.93, `provisional` | `unit` |
 
-The file is the truth; this table is orientation and is checked against the file when the plan integrates. A fourth
-space, `authority` (component rows of the authority model, found by meaning), is added only when its recall measure is
-positive (SS-D2, SS-D6).
+The file is the truth; this table is orientation. A test of the component reads the file and asserts these values.
+
+**Space `authority`.** It was added on a positive recall measure (section 13). Three things set it apart:
+
+- It answers **units**: each entry of the model's component list is one unit named by its `id`, so a query answers one
+  hit per component (section 7).
+- Its corpus is a **mirror**, not a tree. A project keeps its model directory where its configuration says, by default
+  under `.fgos/`, which a project may leave out of git; a `tree` corpus inside an ignored path is refused (section 4).
+  The host reads the one file and hands it in, so the space works wherever the model lies and never reads a whole
+  directory.
+- Its **threshold is applied to a text query**, by its owner, as a cut on the list: rows that score below it do not
+  count as found by meaning. The score of a text query is relative to the best row of the same query, so this number
+  bounds how many rows are taken (a median of three on the measured set) and says nothing about whether a row is
+  right. What keeps a wrong component from hiding a contract or door is the owner's merge rule, not this number.
+
+The pack and the profile of this space are text of this component (`packages/semantic-search/packs/`), compiled in.
+Every other owner keeps its own profile and packs; component authority must name nothing of the engine, so the host
+hands these two texts back when it opens the space.
 
 ## 4. Corpus kinds and who may delete where
 
@@ -109,6 +127,11 @@ A space's corpus is one of two kinds.
 |---|---|---|---|
 | `tree` | A directory it names, with include and exclude rules | Reads it. Never writes, moves or deletes inside it. | Only the project's own writers. This component deletes nothing in the tree. |
 | `mirror` | A list of files, on each call | Copies them into a tree it owns under the space directory, and removes from that tree what the list no longer names | Only this component, and only inside the mirror tree of that space. No other code deletes there. |
+
+A `tree` corpus that lies wholly inside a path its git repository ignores is refused by name
+(`[corpus-git-ignored]`): the engine leaves out every file the repository ignores, so such a corpus would index nothing
+and answer with no hits, silently. A corpus that must be read wherever it lies is a `mirror`; the mirror tree is its
+own ignore boundary.
 
 Everything this component writes for a space is under that space's directory: the profile and packs it was handed, the
 mirror tree, the index databases and the worker log. A caller hands in texts and lists, never a path to write to.
@@ -130,7 +153,7 @@ Indexing is done by a worker. A space declares which of two kinds it uses.
 | Kind | Where it runs | Lifetime | Fits |
 |---|---|---|---|
 | `external` | A separate, detached process, one per corpus | Lives `worker_idle` seconds after its last use, then exits by itself | A large corpus whose first index takes longer than one command lives. `doc-locate` on the fgOS corpus takes about 20 minutes to build. |
-| `thread` | Inside the calling process | Dies with the call (`worker_idle` 0) | A small corpus whose index is ready within a bounded wait. `rules` takes about 5 seconds. |
+| `thread` | Inside the calling process | Dies with the call (`worker_idle` 0) | A small corpus whose index is ready within a bounded wait. `rules` takes about 5 seconds; `authority` took 5 to 16 seconds on a loaded machine. |
 
 Rules that follow from the kinds:
 
@@ -138,14 +161,15 @@ Rules that follow from the kinds:
   component declares and the host implements once. The worker's entry is the lifecycle verb `run` (section 8).
 - **A short-lived call cannot finish a first index on a `thread` worker unless it waits.** The worker dies with the
   call, so a caller of a `thread` space that returns at once never reaches a ready index. Such a caller waits for
-  ready with a bound, and gets a named refusal when the bound passes.
+  ready with a bound, and gets a named refusal when the bound passes. What was indexed before the bound passed is
+  kept, so the next call goes on from there.
 - **A caller of an `external` space does not wait for the first build.** It gets an answer marked as partial, with the
   index state and the command that shows progress. The worker goes on after the call ends.
 - One component serves both kinds; the kind is data of the space, not a choice of the caller.
 
 ## 6. Freshness
 
-An index is checked and updated **only when someone asks** (SS-D8). Nobody keeps a worker alive. There is no daemon,
+An index is checked and updated **only when someone asks** (decision 8 of section 13). Nobody keeps a worker alive. There is no daemon,
 no standing watcher, and no warming of an index after a land.
 
 - On each question the engine compares the corpus with what the index holds, by file time and size. That pass costs
@@ -159,17 +183,24 @@ no standing watcher, and no warming of an index after a land.
 
 ## 7. Queries and readiness
 
-**One query names exactly one space** (SS-D4). A caller that needs several spaces asks them one after another. No
+**One query names exactly one space** (decision 4 of section 13). A caller that needs several spaces asks them one after another. No
 function takes several spaces, and scores of two spaces are never merged or ranked together.
 
 - A query asks **by text** or **by an entry of the corpus** (a note the space already holds), with a limit. Asking by
   entry keeps the score in the measure the threshold was taken in; a text query is rescored for language and does not.
-- **The asking side keeps the order** (SS-D5). A skill or workflow that looks in several places decides which space
+- **The asking side keeps the order** (decision 5 of section 13). A skill or workflow that looks in several places decides which space
   comes first, for example authority before documents at the write door. This component holds no such order.
 - **Agents do not call this component directly.** They ask through the door of the owning component, which adds its
   own work around the answer. To learn what can be asked, a person or an agent reads the catalogue (section 8).
+- **A hit is a whole note or a unit.** A space of granularity `note` answers files of its corpus. A space of
+  granularity `unit` answers the coded parts its pack declares (for `authority`: each entry of a YAML list, named by
+  its `id`), so one file gives several hits and each hit carries its unit id. A match in text outside every unit (a
+  comment above the list) comes back as a hit on the whole note, with no unit id; an owner that wants units drops it.
+  An entry shorter than 50 characters is not indexed by itself and so is never returned.
 - An index reports one of the states `starting`, `indexing`, `ready` or `broken`, or a not-ready refusal when no index
-  exists yet. A caller may wait for `ready` with a bound.
+  exists yet. A caller may wait for `ready` with a bound. An index that is being created can answer `broken` for a
+  moment (its database is locked by the worker writing it); the wait takes `broken` as final only after it has held
+  for five seconds.
 - When the embedding model is missing, search by meaning cannot run. The owning door says so and names the fix
   (section 9); it never skips the search silently.
 
@@ -180,7 +211,7 @@ consumer links the engine. Their meaning stays with the owning component's spec.
 
 ## 8. The lifecycle door
 
-One door serves the index lifecycle of every space (SS-D7):
+One door serves the index lifecycle of every space (decision 7 of section 13):
 
 ```txt
 fgos search-space status|stop|reset|run [--space <id>]
@@ -235,6 +266,10 @@ All spaces share one embedding model. It is the only thing they share.
   `doc-locate` on the fgOS corpus). A worker started by the previous release exits by itself after its idle time.
 - A `provisional` threshold is a carried-over number, not a measured one. The `rows` threshold stays `provisional`
   until it is measured on the real backlog.
+- No score of space `authority` separates a right component from a wrong one: on the measured set the best row of a
+  wrong answer scored as high as the best row of a right one. Its threshold is therefore a cut on the length of the
+  list (section 3), and it stays `provisional`.
+- Each checkout builds its own index of a space; only the model folder is shared across a machine.
 - Search by meaning is a recall aid. The owning component's spec says what its check promises; this component
   promises a ranked answer inside one space, nothing across spaces.
 - The model source key is project-scoped but steers a machine-wide download. That is unchanged from the earlier key
@@ -256,32 +291,34 @@ never zero.
 
 ## 13. Lịch sử quyết định
 
-Decisions SS-D1 to SS-D9 were settled in discussion
+Nine decisions were settled in discussion
 [ds-gp3bqjquhs](../../../plans/discussions/ds-gp3bqjquhs-semantic-search-space/DISCUSSION.md), section 4 (decision
-table) and section 6 (design), on 2026-12-10. The owner's answers are in the question store under the ids named below.
+table) and section 6 (design), on 2026-12-10. The discussion and the plan name them by the prefix `SS-D` and the
+number of the row below; this document cites a decision by that number and this section. The owner's answers are in
+the question store under the ids named below.
 
-| ID | Decision | Date | Source |
+| Decision | What was decided | Date | Source |
 |---|---|---|---|
-| SS-D1 | The space declaration does not live in component authority, which has another job, nor in the config standard. Semantic search keeps one declaration file beside its code; an owning component adds its row through review. It is a code contract; only a knob a user really turns becomes a config key. | 2026-12-10 | ds-gp3bqjquhs section 4; owner round 2; `q-lt67lzxqcw` (option C with text: a file beside the code) |
-| SS-D2 | Recall of authority rows, text against hybrid, is measured first and outside the repository tree. The `authority` space is built only on a positive measure. | 2026-12-10 | ds-gp3bqjquhs section 4; `q-yi4a7tdsmv` = A |
-| SS-D3 | A new component at layer T0-native, id `semantic-search`, is the only one that links pkm and opens index databases. A structure test keeps it so. | 2026-12-10 | ds-gp3bqjquhs section 4; `q-ptc7phxteh` = A |
-| SS-D4 | A query takes exactly one space. Searching several spaces is asking them in turn. Scores of two spaces are never ranked together. | 2026-12-10 | ds-gp3bqjquhs section 4; owner round 3 |
-| SS-D5 | The asking side (skill or workflow) keeps the order of spaces. Each space declares `question` and `door` (`internal` when only a write gate uses it). The lifecycle door without `--space` lists the catalogue from the same file. Agents ask through the owning component's door, not this component. | 2026-12-10 | ds-gp3bqjquhs section 4; owner round 5; `q-vng5yaupnx` |
-| SS-D6 | No Markdown notes are generated and no file is split from YAML. The `authority` space indexes the model file as it is, once pkm (in its own repository) reads list entries as units and searches at unit granularity. Wording corrected on 2026-12-14 (owner direction A). Its clause "raising the pin belongs to the authority task alone" is replaced by the 2026-12-15 entry below. | 2026-12-10, amended 2026-12-14 | ds-gp3bqjquhs section 4 and round 11; `q-ol56udorsr` |
-| SS-D7 | Semantic search owns the index lifecycle of every space through one door, `status`, `stop`, `reset`, `run` with `--space`. It replaces the documentation door's index verbs, which are removed with a changelog entry. Doctor has one pointer row for every space. | 2026-12-10 | ds-gp3bqjquhs section 4; owner round 10; `q-mblyimhf4s` = A |
-| SS-D8 | An index is checked and updated only when someone asks. No daemon, no standing watcher, no warming after a land. Each space declares its worker kind and `worker_idle`. | 2026-12-10 | ds-gp3bqjquhs section 4; owner round 9; `q-gz42sjjjhf` = A |
-| SS-D9 | Each space declares its own threshold with its measure evidence, or the label `provisional`. The rows check stops borrowing the rules threshold (`provisional` 0.93 until measured). | 2026-12-10 | ds-gp3bqjquhs section 4; `q-3pvpogzsq3` = A |
+| 1 | The space declaration does not live in component authority, which has another job, nor in the config standard. Semantic search keeps one declaration file beside its code; an owning component adds its row through review. It is a code contract; only a knob a user really turns becomes a config key. | 2026-12-10 | ds-gp3bqjquhs section 4; owner round 2; `q-lt67lzxqcw` (option C with text: a file beside the code) |
+| 2 | Recall of authority rows, text against hybrid, is measured first and outside the repository tree. The `authority` space is built only on a positive measure. | 2026-12-10 | ds-gp3bqjquhs section 4; `q-yi4a7tdsmv` = A |
+| 3 | A new component at layer T0-native, id `semantic-search`, is the only one that links pkm and opens index databases. A structure test keeps it so. | 2026-12-10 | ds-gp3bqjquhs section 4; `q-ptc7phxteh` = A |
+| 4 | A query takes exactly one space. Searching several spaces is asking them in turn. Scores of two spaces are never ranked together. | 2026-12-10 | ds-gp3bqjquhs section 4; owner round 3 |
+| 5 | The asking side (skill or workflow) keeps the order of spaces. Each space declares `question` and `door` (`internal` when only a write gate uses it). The lifecycle door without `--space` lists the catalogue from the same file. Agents ask through the owning component's door, not this component. | 2026-12-10 | ds-gp3bqjquhs section 4; owner round 5; `q-vng5yaupnx` |
+| 6 | No Markdown notes are generated and no file is split from YAML. The `authority` space indexes the model file as it is, once pkm (in its own repository) reads list entries as units and searches at unit granularity. Wording corrected on 2026-12-14 (owner direction A). Its clause "raising the pin belongs to the authority task alone" is replaced by the 2026-12-15 entry below. | 2026-12-10, amended 2026-12-14 | ds-gp3bqjquhs section 4 and round 11; `q-ol56udorsr` |
+| 7 | Semantic search owns the index lifecycle of every space through one door, `status`, `stop`, `reset`, `run` with `--space`. It replaces the documentation door's index verbs, which are removed with a changelog entry. Doctor has one pointer row for every space. | 2026-12-10 | ds-gp3bqjquhs section 4; owner round 10; `q-mblyimhf4s` = A |
+| 8 | An index is checked and updated only when someone asks. No daemon, no standing watcher, no warming after a land. Each space declares its worker kind and `worker_idle`. | 2026-12-10 | ds-gp3bqjquhs section 4; owner round 9; `q-gz42sjjjhf` = A |
+| 9 | Each space declares its own threshold with its measure evidence, or the label `provisional`. The rows check stops borrowing the rules threshold (`provisional` 0.93 until measured). | 2026-12-10 | ds-gp3bqjquhs section 4; `q-3pvpogzsq3` = A |
 
 Later directions:
 
 - **2026-12-14: the authority space waits for per-entry units, not for split files.** pkm `v0.8.0` read a YAML file as
   one note, so a list of rows could not be ranked row by row. The owner refused one file per row and allowed a request
-  to pkm to grow its existing concepts. This is the SS-D6 amendment above. Source: ds-gp3bqjquhs, round 11.
+  to pkm to grow its existing concepts. This is the amendment of decision 6 above. Source: ds-gp3bqjquhs, round 11.
 - **2026-12-15: the pin moves to `v0.9.0` for every crate at once.** Owner direction in the planning session: pin the
   newest pkm tag that carries per-entry units and unit-granularity search (`v0.9.0`, commit
   `8a4cefd18a6cdcdf75db0d297ed5aff53d2786ac`, released 2026-12-14), raise it once for every crate that linked pkm, and
   leave it held by semantic search alone when the plan closes. This replaces the earlier wording "the pin does not
-  change outside the authority task" (the discussion's constraint line and SS-D6). The raise crosses two pkm releases,
+  change outside the authority task" (the discussion's constraint line and decision 6). The raise crosses two pkm releases,
   so the recall gate of `fgos doc locate` runs on the pin alone before any glue moves. The direction was given in chat
   and has no question id; it is confirmed when the owner sets the plan ready. Source:
   [plan](../../../plans/261210-1810-semantic-search-space/plan.md), "Owner questions".
@@ -289,6 +326,16 @@ Later directions:
   integration branch, so main never holds a half-moved state. The model source key moves to
   `semanticSearch.modelSource` and the old key is refused by name (section 9). No index is migrated: each space
   rebuilds once at its new path. Source: the same plan, "Owner questions" and "Non-goals".
+- **2026-12-15: the `authority` space is built; its corpus is a mirror.** The recall measure decision 2 asks for came
+  out positive: on 70 sentences that describe a component, the search found the right row in the first three for
+  62.9%, the text rank for 37.1%
+  ([measure](../../../plans/261210-1810-semantic-search-space/reports/measure-authority-recall.md)). The space reads the
+  model's component list entry by entry (granularity `unit`, decision 6). The plan named a `tree` corpus with an
+  include rule; it became a `mirror` of the one file, because a model directory may lie inside a path the project's
+  git ignores, where a tree is refused and would index nothing (section 4). Decided inside the plan's frame by the
+  phase that built the space and reported, not asked. How the hits change the answer of `fgos authority locate` is
+  component authority's rule ([component authority spec](../component-authority/spec.md), section 3.1). Source:
+  [authority space report](../../../plans/261210-1810-semantic-search-space/reports/authority-space.md).
 
 ## 14. Related files
 
@@ -298,7 +345,7 @@ Later directions:
 | builds it | [plan 261210-1810-semantic-search-space](../../../plans/261210-1810-semantic-search-space/plan.md) |
 | consumer: `doc-locate` | [document identity spec](../documentation/subcomponents/document-identity/spec.md) |
 | consumer: `rules`, `rows` | [agent context engine spec](../agent-context-engine/spec.md) |
-| consumer, conditional: `authority` | [component authority spec](../component-authority/spec.md) |
+| consumer: `authority` | [component authority spec](../component-authority/spec.md) |
 | doctor rows and the install story | [packaging-distribution spec](../packaging-distribution/spec.md) |
 | layer and boundary | [component boundary](../component-boundary.md) |
 | law: an index is a view | [platform foundations](../platform-foundations.md) |
