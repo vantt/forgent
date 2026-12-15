@@ -975,16 +975,11 @@ pub fn discussion_id(dir: &str) -> Option<String> {
     (ds == "ds" && !id.is_empty()).then(|| format!("ds-{id}"))
 }
 
-/// The frontmatter of a plan file as YAML entries; `None` when it has none or is not a mapping.
-fn yaml_front(path: &Path) -> Option<Vec<(String, fgos_yaml_doc::Value)>> {
-    let text = fs::read_to_string(path).ok()?;
-    let front = fgos_work_item::render::split(&text)?.front;
-    let doc = fgos_yaml_doc::parse(
-        front.as_bytes(),
-        fgos_yaml_doc::Profile::Tool,
-        &path.to_string_lossy(),
-    )
-    .ok()?;
+/// The frontmatter of a plan file's text as YAML entries; `None` when it has none or is not a mapping.
+fn yaml_front(text: &str) -> Option<Vec<(String, fgos_yaml_doc::Value)>> {
+    let front = fgos_work_item::render::split(text)?.front;
+    let doc =
+        fgos_yaml_doc::parse(front.as_bytes(), fgos_yaml_doc::Profile::Tool, "plan.md").ok()?;
     match doc.value() {
         fgos_yaml_doc::Value::Map(entries) => Some(entries.clone()),
         _ => None,
@@ -1006,6 +1001,42 @@ fn yaml_list(entries: &[(String, fgos_yaml_doc::Value)], key: &str) -> Result<Ve
     }
 }
 
+/// One plan as its `plan.md` text says: status, `source` and `keepOpen`; `None` when the text has no frontmatter. The
+/// one reader of a plan's citing fields, for a working file and for the text a commit holds alike.
+pub fn citing_plan_of_text(dir: &str, text: &str) -> Option<fgos_work_item::render::CitingPlan> {
+    use fgos_work_item::render::{entries, split, CitingPlan, Entry, Field};
+    let front = entries(split(text)?.front);
+    let list_of = |entries: &[Entry], key: &str| match entries
+        .iter()
+        .find(|e| e.key == key)
+        .map(|e| &e.field)
+    {
+        Some(Field::List(items)) => items.clone(),
+        _ => Vec::new(),
+    };
+    let yaml = yaml_front(text);
+    let source = match yaml.as_ref().map(|y| yaml_list(y, "source")) {
+        Some(Ok(ids)) => ids,
+        _ => list_of(&front, "source"),
+    };
+    let keep_open = match yaml.as_ref().map(|y| yaml_list(y, "keepOpen")) {
+        Some(Ok(ids)) => ids,
+        // A keepOpen that is present but cannot be read keeps every source row open.
+        _ if front.iter().any(|e| e.key == "keepOpen") => source.clone(),
+        _ => Vec::new(),
+    };
+    Some(CitingPlan {
+        dir: dir.to_owned(),
+        status: front
+            .iter()
+            .find(|e| e.key == "status")
+            .and_then(|e| e.field.text().map(str::to_owned))
+            .unwrap_or_default(),
+        source,
+        keep_open,
+    })
+}
+
 /// The discussions and plans of the checkout that may cite items, as their files say: the one reader of those
 /// files for the index render (`session_write_publish`) and `fgos backlog set`.
 pub fn citing_of(
@@ -1014,7 +1045,7 @@ pub fn citing_of(
     Vec<fgos_work_item::render::CitingDiscussion>,
     Vec<fgos_work_item::render::CitingPlan>,
 ) {
-    use fgos_work_item::render::{entries, split, CitingDiscussion, CitingPlan, Entry, Field};
+    use fgos_work_item::render::{entries, split, CitingDiscussion, Entry, Field};
     let front_of = |path: &Path| -> Option<Vec<Entry>> {
         let text = fs::read_to_string(path).ok()?;
         let parts = split(&text)?;
@@ -1056,24 +1087,11 @@ pub fn citing_of(
                         }
                     }
                 }
-            } else if let Some(front) = front_of(&entry.path().join("plan.md")) {
-                let yaml = yaml_front(&entry.path().join("plan.md"));
-                let source = match yaml.as_ref().map(|y| yaml_list(y, "source")) {
-                    Some(Ok(ids)) => ids,
-                    _ => list_of(&front, "source"),
-                };
-                let keep_open = match yaml.as_ref().map(|y| yaml_list(y, "keepOpen")) {
-                    Some(Ok(ids)) => ids,
-                    // A keepOpen that is present but cannot be read keeps every source row open.
-                    _ if front.iter().any(|e| e.key == "keepOpen") => source.clone(),
-                    _ => Vec::new(),
-                };
-                plans.push(CitingPlan {
-                    dir,
-                    status: text_of(&front, "status"),
-                    source,
-                    keep_open,
-                });
+            } else if let Some(plan) = fs::read_to_string(entry.path().join("plan.md"))
+                .ok()
+                .and_then(|text| citing_plan_of_text(&dir, &text))
+            {
+                plans.push(plan);
             }
         }
     }

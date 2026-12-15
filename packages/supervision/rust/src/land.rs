@@ -761,6 +761,18 @@ pub struct Checkpoint {
     /// What the checkpoint kept as the store has it instead of refusing, one sentence each naming the plan and the
     /// row; the land joins them into its `checkpoint_warning`.
     pub notes: Vec<String>,
+    /// A row a plan this land judged could not close, and why. The checkpoint stops there and answers no files: the
+    /// land refuses when the plan is its own, and otherwise judges again without that plan.
+    pub unclosed: Option<UnclosedRow>,
+}
+
+/// The row of a plan the checkpoint could not close, with the refusal it met.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnclosedRow {
+    pub plan: String,
+    pub row: String,
+    pub code: String,
+    pub detail: String,
 }
 
 /// What a published land hands its checkpoint to settle: the resolved caller, the pending files it carried,
@@ -787,8 +799,6 @@ pub type CheckpointFn<'a> =
 pub struct ClosingRow {
     pub id: String,
     pub plan: String,
-    /// The land itself commits this plan's files: a row its plan cannot close stops the land.
-    pub own: bool,
 }
 
 /// The backlog rows one plan turning done cites.
@@ -1261,10 +1271,20 @@ struct ModifiedPlan {
 }
 
 /// A plan whose `done` this land does not render, because one of its rows could not be closed, and why.
+#[derive(Clone)]
 struct HeldPlan {
     plan: String,
     row: Option<String>,
     reason: String,
+}
+
+/// The files a checkpoint adds to a land and the paths among them it emitted.
+type CheckpointFiles = (Vec<LandFile>, Vec<String>);
+
+/// What the checkpoint of an attempt answered: its files, or the row of a plan it could not close.
+enum Step<T> {
+    Done(T),
+    Unclosed(UnclosedRow),
 }
 
 /// What one attempt judged of the plans turning `done`: the rows the store closes after the publish (each with its
@@ -1532,8 +1552,18 @@ impl<'r> DoorWrites<'r> {
     /// Put every written file back; the bytes are the door's own. A file that could not be put back is
     /// named in the returned note.
     fn restore(&mut self) -> Option<String> {
+        self.rollback(0)
+    }
+
+    /// How many files the door has written so far, to give back what follows with [`Self::rollback`].
+    fn mark(&self) -> usize {
+        self.before.len()
+    }
+
+    /// Puts back every file written after `mark`; the earlier writes stay.
+    fn rollback(&mut self, mark: usize) -> Option<String> {
         let mut failed = Vec::new();
-        for (path, was) in self.before.drain(..).rev() {
+        for (path, was) in self.before.drain(mark..).rev() {
             let full = self.root.join(&path);
             let done = match was {
                 Some(bytes) => {
@@ -4240,16 +4270,28 @@ impl Lander<'_> {
         let ask_store = self.checkpoint.is_some()
             && p.backlog_index.is_some()
             && Self::any_feeds_index(&committing)?;
-        let extra = match self.close_cited_items(paths, (&committing, ask_store), &tip, &mut door) {
-            Ok(closed) => closed.into_iter().chain(widened).collect::<Vec<_>>(),
-            Err(refusal) => return Err(door.restore_into(refusal)),
-        };
-        // The checkpoint goes before the index: the pending rows and rendered files it writes are part of what this
-        // land commits, so the generator counts them.
-        let (mut extra, checkpoint_index) = {
-            let committing: Vec<String> = committed.iter().chain(extra.iter()).cloned().collect();
-            match self.write_checkpoint(&tip, &committing, &mut door, &mut ledger) {
-                Ok(rendered) => {
+        // A plan the checkpoint cannot close a row of is held back and the land judges again without it, so the rows
+        // and files come out as if that plan had never turned `done`.
+        let mut held_plans: Vec<HeldPlan> = Vec::new();
+        let (mut extra, checkpoint_index) = loop {
+            let mark = door.mark();
+            let extra = match self.close_cited_items(
+                paths,
+                (&committing, ask_store),
+                (&tip, &held_plans),
+                &mut door,
+            ) {
+                Ok(closed) => closed
+                    .into_iter()
+                    .chain(widened.iter().cloned())
+                    .collect::<Vec<_>>(),
+                Err(refusal) => return Err(door.restore_into(refusal)),
+            };
+            // The checkpoint goes before the index: the pending rows and rendered files it writes are part of what
+            // this land commits, so the generator counts them.
+            let carried: Vec<String> = committed.iter().chain(extra.iter()).cloned().collect();
+            match self.write_checkpoint(&tip, &carried, &mut door, &mut ledger) {
+                Ok(Step::Done(rendered)) => {
                     let mut all = extra;
                     let index = rendered.iter().any(|p| p == BACKLOG_INDEX);
                     for path in rendered {
@@ -4257,7 +4299,16 @@ impl Lander<'_> {
                             all.push(path);
                         }
                     }
-                    (all, index)
+                    break (all, index);
+                }
+                Ok(Step::Unclosed(unclosed)) => {
+                    if let Err(refusal) = self.hold_unclosed(unclosed, &committing, &mut held_plans)
+                    {
+                        return Err(door.restore_into(refusal));
+                    }
+                    if let Some(note) = door.rollback(mark) {
+                        return Err(refuse("land-backlog-restore-failed", note));
+                    }
                 }
                 Err(refusal) => return Err(door.restore_into(refusal)),
             }
@@ -4356,21 +4407,19 @@ impl Lander<'_> {
         Ok(written)
     }
 
-    /// A branch land: the `plan.md` of every plan with pending widens whose directory the merged change touches,
-    /// with those widens written in, as files to force into the merge result.
+    /// A branch land: the `plan.md` of every plan with pending widens whose directory the branch itself changed
+    /// (`changed`: merge base to source), with those widens written in, as files to force into the merge result.
     fn candidate_widen_files(
         &self,
         command: &LandCommand,
         candidate: &LandCandidate,
-        target: &Oid,
+        changed: &[String],
         ledger: &mut WidenLedger,
     ) -> Result<Vec<LandFile>, LandRefusal> {
         let mut out = Vec::new();
         if command.pending_widens.is_empty() {
             return Ok(out);
         }
-        let changed =
-            self.changed_paths(target, &oid_of(self.ports.repo, &candidate.candidate)?)?;
         for plan in &command.pending_widens {
             let prefix = format!("plans/{}/", plan.dir);
             if !changed.iter().any(|path| path.starts_with(&prefix)) {
@@ -4463,12 +4512,12 @@ impl Lander<'_> {
         base: &str,
         committing: &[String],
         ledger: &mut WidenLedger,
-    ) -> Result<(Vec<LandFile>, Vec<String>), LandRefusal> {
+    ) -> Result<Step<CheckpointFiles>, LandRefusal> {
         let (Some(port), Some(_)) = (self.checkpoint, self.ports.backlog_index) else {
-            return Ok((Vec::new(), Vec::new()));
+            return Ok(Step::Done((Vec::new(), Vec::new())));
         };
         if !Self::any_feeds_index(committing)? {
-            return Ok((Vec::new(), Vec::new()));
+            return Ok(Step::Done((Vec::new(), Vec::new())));
         }
         // Read now, under the merge slot (a branch land's outside attempt re-reads under it): a file another land
         // carried and cleared in between is not carried again from a stale snapshot.
@@ -4593,6 +4642,9 @@ impl Lander<'_> {
             base: &base_text,
         };
         let answer = (port.load)(&request).map_err(|why| refuse(&why.code, why.detail))?;
+        if let Some(unclosed) = answer.unclosed {
+            return Ok(Step::Unclosed(unclosed));
+        }
         self.judged.borrow_mut().notes = answer.notes;
         // A pending file the checkpoint did not answer is one the store does not know yet (before the initial load):
         // its own bytes are the only truth. One the store knows always comes back rendered from the store.
@@ -4615,7 +4667,43 @@ impl Lander<'_> {
         ledger.files = pending;
         ledger.rendered = answer.rendered;
         ledger.deferred = answer.after_publish;
-        Ok((out, emitted))
+        Ok(Step::Done((out, emitted)))
+    }
+
+    /// The checkpoint answered a row of a plan it could not close. The land's own plan (it commits a file under
+    /// `plans/<dir>/`) refuses with the plan and the row named; any other plan joins `held`, and the caller judges
+    /// and loads again without it. Every repeat adds one plan, so the loop ends.
+    fn hold_unclosed(
+        &self,
+        unclosed: UnclosedRow,
+        committing: &[String],
+        held: &mut Vec<HeldPlan>,
+    ) -> Result<(), LandRefusal> {
+        let prefix = format!("plans/{}/", unclosed.plan);
+        if committing.iter().any(|file| file.starts_with(&prefix)) {
+            return Err(refuse(
+                &unclosed.code,
+                format!(
+                    "plan {}, row {}: {}",
+                    unclosed.plan, unclosed.row, unclosed.detail
+                ),
+            ));
+        }
+        if held.iter().any(|h| h.plan == unclosed.plan) {
+            return Err(refuse(
+                "land-checkpoint-answer-invalid",
+                format!(
+                    "the checkpoint named plan {} again after it was held back",
+                    unclosed.plan
+                ),
+            ));
+        }
+        held.push(HeldPlan {
+            plan: unclosed.plan,
+            reason: format!("{}: {}", unclosed.code, unclosed.detail),
+            row: Some(unclosed.row),
+        });
+        Ok(())
     }
 
     /// A paths land: the checkpoint over the main checkout, its files written through `door`; the paths written.
@@ -4625,13 +4713,14 @@ impl Lander<'_> {
         committing: &[String],
         door: &mut DoorWrites<'_>,
         ledger: &mut WidenLedger,
-    ) -> Result<Vec<String>, LandRefusal> {
+    ) -> Result<Step<Vec<String>>, LandRefusal> {
         let root = self.ports.repo.trusted_main_root();
         let mut written = Vec::new();
-        for file in self
-            .checkpoint_files(root, tip.as_str(), committing, ledger)?
-            .0
-        {
+        let files = match self.checkpoint_files(root, tip.as_str(), committing, ledger)? {
+            Step::Done((files, _)) => files,
+            Step::Unclosed(unclosed) => return Ok(Step::Unclosed(unclosed)),
+        };
+        for file in files {
             match &file.bytes {
                 Some(bytes) => door.put(&file.path, bytes),
                 None => door.remove(&file.path),
@@ -4639,7 +4728,7 @@ impl Lander<'_> {
             .map_err(|why| refuse("land-checkpoint-unwritable", why))?;
             written.push(file.path);
         }
-        Ok(written)
+        Ok(Step::Done(written))
     }
 
     /// Whether this land can feed the index: a backlog port is wired and the caller's scope can reach a
@@ -4732,7 +4821,9 @@ impl Lander<'_> {
         if self.ports.backlog_index.is_some() {
             self.judge_unwritten_index(command, (source, target), files)?;
         }
-        self.candidate_widen_files(command, candidate, target, ledger)
+        // The widens follow what the branch itself changed (merge base to source), the same list both passes see.
+        let own = self.changed_paths(&self.merge_base(target, source)?, source)?;
+        self.candidate_widen_files(command, candidate, &own, ledger)
     }
 
     fn door_files_in(
@@ -4748,32 +4839,47 @@ impl Lander<'_> {
         *self.judged.borrow_mut() = Judgement::default();
         // The pending widens go into the candidate first, so the judge of the plans turning done, the render and
         // the commit all read the one plan file that carries them.
-        for widened in self.candidate_widen_files(command, candidate, target, ledger)? {
+        for widened in self.candidate_widen_files(command, candidate, own, ledger)? {
             if let Some(bytes) = &widened.bytes {
                 door.put(&widened.path, bytes)
                     .map_err(|why| refuse("land-plan-widen-failed", why))?;
             }
             out.push(widened);
         }
-        let closed = self.close_cited_items_in(
-            &candidate.worktree,
-            (changed, own),
-            self.checkpoint.is_some(),
-            target,
-            door,
-        )?;
-        for item in closed {
-            let bytes = std::fs::read(candidate.worktree.join(&item))
-                .map_err(|e| refuse("land-backlog-item-unreadable", format!("{item}: {e}")))?;
-            out.push(LandFile {
-                path: item,
-                bytes: Some(bytes),
-            });
-        }
-        // The checkpoint over the candidate: the pending rows and rendered files are laid into the worktree (restored
-        // with the door's other writes) so the generator below counts them, and ride in the merge result.
-        let (carried, checkpoint_paths) =
-            self.checkpoint_files(&candidate.worktree, target.as_str(), changed, ledger)?;
+        // A plan the checkpoint cannot close a row of is held back and the land judges again without it.
+        let widened_len = out.len();
+        let mut held: Vec<HeldPlan> = Vec::new();
+        let (carried, checkpoint_paths) = loop {
+            let mark = door.mark();
+            let closed = self.close_cited_items_in(
+                &candidate.worktree,
+                (changed, own),
+                self.checkpoint.is_some(),
+                (target, &held),
+                door,
+            )?;
+            for item in closed {
+                let bytes = std::fs::read(candidate.worktree.join(&item))
+                    .map_err(|e| refuse("land-backlog-item-unreadable", format!("{item}: {e}")))?;
+                out.push(LandFile {
+                    path: item,
+                    bytes: Some(bytes),
+                });
+            }
+            // The checkpoint over the candidate: the pending rows and rendered files are laid into the worktree
+            // (restored with the door's other writes) so the generator below counts them, and ride in the merge
+            // result.
+            match self.checkpoint_files(&candidate.worktree, target.as_str(), changed, ledger)? {
+                Step::Done(answer) => break answer,
+                Step::Unclosed(unclosed) => {
+                    self.hold_unclosed(unclosed, own, &mut held)?;
+                    if let Some(note) = door.rollback(mark) {
+                        return Err(refuse("land-backlog-restore-failed", note));
+                    }
+                    out.truncate(widened_len);
+                }
+            }
+        };
         for file in &carried {
             match &file.bytes {
                 Some(bytes) => door.put(&file.path, bytes),
@@ -4972,14 +5078,14 @@ impl Lander<'_> {
         &self,
         paths: &[String],
         (committing, ask_store): (&[String], bool),
-        tip: &Oid,
+        judging: (&Oid, &[HeldPlan]),
         door: &mut DoorWrites,
     ) -> Result<Vec<String>, LandRefusal> {
         self.close_cited_items_in(
             self.ports.repo.trusted_main_root(),
             (paths, committing),
             ask_store,
-            tip,
+            judging,
             door,
         )
     }
@@ -4991,7 +5097,7 @@ impl Lander<'_> {
         root: &Path,
         (paths, committing): (&[String], &[String]),
         ask_store: bool,
-        tip: &Oid,
+        (tip, held_before): (&Oid, &[HeldPlan]),
         door: &mut DoorWrites,
     ) -> Result<Vec<String>, LandRefusal> {
         let Some(port) = self.ports.backlog_index else {
@@ -5006,16 +5112,20 @@ impl Lander<'_> {
         if !reaches_plans && store.is_none() {
             return Ok(Vec::new());
         }
-        let turning = self.plans_turning_done(root, &scope, reaches_plans, store, tip)?;
+        // A plan held back by an earlier judging of this attempt stays out: its rows are not asked about or closed.
+        let mut turning = self.plans_turning_done(root, &scope, reaches_plans, store, tip)?;
+        turning.retain(|plan| !held_before.iter().any(|h| h.plan == plan.dir));
         if !root.join(BACKLOG_ROOT).is_dir() {
-            self.judged.borrow_mut().accepted = turning.into_iter().map(|p| p.dir).collect();
+            let mut judged = self.judged.borrow_mut();
+            judged.accepted = turning.into_iter().map(|p| p.dir).collect();
+            judged.held = held_before.to_vec();
             return Ok(Vec::new());
         }
         let own = |dir: &str| {
             let prefix = format!("plans/{dir}/");
             committing.iter().any(|file| file.starts_with(&prefix))
         };
-        let mut held: Vec<HeldPlan> = Vec::new();
+        let mut held: Vec<HeldPlan> = held_before.to_vec();
         let mut resolved: Vec<(String, Vec<ResolvedRow>)> = Vec::new();
         for plan in &turning {
             match self.resolve_plan_rows(root, port, &scope, tip, plan) {
@@ -5090,7 +5200,6 @@ impl Lander<'_> {
                     judged.closing.push(ClosingRow {
                         id: row.id,
                         plan: dir.clone(),
-                        own: own(&dir),
                     });
                 }
             }

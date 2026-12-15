@@ -30,7 +30,7 @@ use fgos_supervision::land::{
     catch_up, land, BacklogIndexFn, BacklogPort, Checkpoint, CheckpointCaller, CheckpointFile,
     CheckpointPort, CheckpointRefusal, CheckpointRequest, Gate, LandCommand, LandConfig, LandPorts,
     LandRefusal, PlanClose, PlanRows, RefusedItem, Regenerate, RenderedBlob, RowRefusal,
-    Settlement, ShellRunner,
+    Settlement, ShellRunner, UnclosedRow,
 };
 use fgos_supervision::pending::PendingFileStore;
 use fgos_work_item::model::event::Event;
@@ -1154,18 +1154,6 @@ impl<'a> OverlayLog<'a> {
     }
 }
 
-impl OverlayLog<'_> {
-    /// How many dry-run events the overlay holds, to give them back with [`Self::truncate`].
-    fn len(&self) -> usize {
-        self.extra.lock().expect("overlay lock").len()
-    }
-
-    /// Drops every dry-run event past `len`: the writes of a plan the land holds back leave no trace.
-    fn truncate(&self, len: usize) {
-        self.extra.lock().expect("overlay lock").truncate(len);
-    }
-}
-
 /// The stream as one attempt already read it: what a dry run folds over, so the real stream is read once.
 struct SnapshotLog<'a> {
     events: &'a [(u64, Event)],
@@ -1254,22 +1242,6 @@ fn checkpoint_load_with_edit(
         ..TransitionCtx::default()
     };
     let mut deferred: Vec<Deferred> = Vec::new();
-    // The plan files are read at most once, and only when a row's file says `done` while the store does not.
-    let citing_plans: std::cell::OnceCell<Vec<fgos_work_item::render::CitingPlan>> =
-        std::cell::OnceCell::new();
-    let closing_plan_of = |target: &str| -> Option<String> {
-        let plans = citing_plans.get_or_init(|| {
-            let mut plans = portfolio::citing_of(request.root).1;
-            // A plan this land judged and accepted turns `done` in this land, whatever its file still says.
-            for plan in &mut plans {
-                if request.judged.contains(&plan.dir) {
-                    plan.status = "done".to_owned();
-                }
-            }
-            plans
-        });
-        fgos_work_item::render::index::closing_plan(plans, target).map(str::to_owned)
-    };
     let base_cache: std::cell::RefCell<std::collections::BTreeMap<String, Option<String>>> =
         Default::default();
     let base_cached = |path: &str| -> Result<Option<String>, CheckpointRefusal> {
@@ -1281,6 +1253,39 @@ fn checkpoint_load_with_edit(
             .borrow_mut()
             .insert(path.to_owned(), value.clone());
         Ok(value)
+    };
+    // The plan files are read at most once, and only when a row's file says `done` while the store does not.
+    let working_plans: std::cell::OnceCell<Vec<fgos_work_item::render::CitingPlan>> =
+        std::cell::OnceCell::new();
+    // The plan that closes `target` and whether this land judged it. Only a plan this land judged and accepted (its
+    // committed text) or one the target tip already says `done` closes a row: a `done` in a working file nobody
+    // commits is no evidence. Each plan's `source` and `keepOpen` come from the text that gives its status.
+    let closing_plan_of = |target: &str| -> Result<Option<(String, bool)>, CheckpointRefusal> {
+        let plans = working_plans.get_or_init(|| portfolio::citing_of(request.root).1);
+        let mut evidence = Vec::new();
+        for plan in plans
+            .iter()
+            .filter(|plan| plan.source.iter().any(|s| s == target))
+        {
+            if request.judged.contains(&plan.dir) {
+                evidence.push(fgos_work_item::render::CitingPlan {
+                    status: "done".to_owned(),
+                    ..plan.clone()
+                });
+                continue;
+            }
+            let path = format!("plans/{}/plan.md", plan.dir);
+            if let Some(tip) = base_cached(&path)?
+                .and_then(|text| portfolio::citing_plan_of_text(&plan.dir, &text))
+                .filter(|tip| tip.status == "done")
+            {
+                evidence.push(tip);
+            }
+        }
+        Ok(
+            fgos_work_item::render::index::closing_plan(&evidence, target)
+                .map(|dir| (dir.to_owned(), request.judged.iter().any(|j| j == dir))),
+        )
     };
 
     // 1. Reverse load: every portfolio file this land commits (plus any store-known portfolio file on the target
@@ -1461,7 +1466,7 @@ fn checkpoint_load_with_edit(
             && changes.iter().any(|c| {
                 c.field == "status" && c.now.as_ref().and_then(Field::text) == Some("done")
             }) {
-            closing_plan_of(&target)
+            closing_plan_of(&target)?
         } else {
             None
         };
@@ -1521,13 +1526,30 @@ fn checkpoint_load_with_edit(
                 }
             }
         }
-        // The table has no way from the store's status to `done`, yet a `done` plan closed the row: the store keeps
-        // its value and the land says so, instead of refusing every land while the row stays where it is.
-        let kept_by_plan: Option<&String> = closing_plan.as_ref().filter(|_| {
-            classified
-                .iter()
-                .any(|c| file_says_done(c) && matches!(c.verdict, Verdict::Refuse(_)))
+        // The table has no way from the store's status to `done`, yet a plan closes the row. A plan the target tip
+        // already says `done` decided it before this land: the store keeps its value and the land says so, instead of
+        // refusing every land while the row stays where it is. A plan this land judged cannot close it: the land
+        // answers which plan and row, and judges again without that plan (or refuses when the plan is its own).
+        let refused_close = closing_plan.as_ref().and_then(|(plan, judged)| {
+            classified.iter().find_map(|c| match &c.verdict {
+                Verdict::Refuse(why) if file_says_done(c) => {
+                    Some((plan, *judged, why.code.clone(), why))
+                }
+                _ => None,
+            })
         });
+        if let Some((plan, true, code, why)) = &refused_close {
+            return Ok(Checkpoint {
+                unclosed: Some(UnclosedRow {
+                    plan: plan.to_string(),
+                    row: target.clone(),
+                    code: code.clone(),
+                    detail: super::backlog_door::refusal_text(why),
+                }),
+                ..Checkpoint::default()
+            });
+        }
+        let kept_by_plan: Option<&String> = refused_close.as_ref().map(|(plan, ..)| *plan);
         // The store's status and statusC stay together: neither is refused, asked about or imported, whatever
         // verdict each has; the one note names the plan and the row.
         if let Some(plan) = kept_by_plan {
@@ -1697,7 +1719,7 @@ fn checkpoint_load_with_edit(
             }
             if status_import.is_some() {
                 let plan = if status_import.as_deref() == Some("done") {
-                    closing_plan_of(target)
+                    closing_plan_of(target)?.map(|(plan, _)| plan)
                 } else {
                     None
                 };
@@ -1738,22 +1760,10 @@ fn checkpoint_load_with_edit(
             });
         }
     }
-    // The items a plan turning done cites close in the same dry run: the table's own refusal stops the land, and the
-    // render below writes `done` into the file.
-    // A row the table no longer closes (it changed after the land asked) holds its plan back when the plan is not the
-    // land's own: the plan's writes so far are given back and its `done` is not rendered. The land's own plan refuses.
-    let mut held_here: Vec<String> = Vec::new();
-    let mut plan_mark: Option<(String, usize, usize)> = None;
+    // The items a plan turning done cites close in the same dry run, and the render below writes `done` into the
+    // file. A row the table no longer closes (it changed after the land asked) is answered as the row of its plan the
+    // checkpoint could not close: the land refuses when the plan is its own, and otherwise judges again without it.
     for row in request.closing {
-        if held_here.contains(&row.plan) {
-            continue;
-        }
-        if plan_mark
-            .as_ref()
-            .is_none_or(|(plan, _, _)| *plan != row.plan)
-        {
-            plan_mark = Some((row.plan.clone(), overlay.len(), deferred.len()));
-        }
         let item_view = door.view().map_err(|e| from_record(&e))?;
         if item_view
             .items
@@ -1771,22 +1781,15 @@ fn checkpoint_load_with_edit(
             );
             if let Err(e) = closed {
                 let refusal = from_record(&e);
-                if row.own {
-                    return Err(checkpoint_refusal(
-                        &refusal.code,
-                        format!("plan {}, row {}: {}", row.plan, row.id, refusal.detail),
-                    ));
-                }
-                if let Some((_, overlay_len, deferred_len)) = plan_mark.take() {
-                    overlay.truncate(overlay_len);
-                    deferred.truncate(deferred_len);
-                }
-                notes.push(format!(
-                    "plan {} was held back, its done is not rendered: row {} could not be closed ({}: {})",
-                    row.plan, row.id, refusal.code, refusal.detail
-                ));
-                held_here.push(row.plan.clone());
-                continue;
+                return Ok(Checkpoint {
+                    unclosed: Some(UnclosedRow {
+                        plan: row.plan.clone(),
+                        row: row.id.clone(),
+                        code: refusal.code,
+                        detail: refusal.detail,
+                    }),
+                    ..Checkpoint::default()
+                });
             }
             deferred.push(Deferred::Close {
                 id: row.id.clone(),
@@ -1971,9 +1974,9 @@ fn checkpoint_load_with_edit(
         };
         let out = render_artifact_keeping(&view, &address, &text, never_claimed(&events, &address))
             .map_err(|e| from_record(&e))?;
-        let judged_here = address.strip_prefix("plan:").is_some_and(|dir| {
-            request.judged.iter().any(|judged| judged == dir) && !held_here.iter().any(|h| h == dir)
-        });
+        let judged_here = address
+            .strip_prefix("plan:")
+            .is_some_and(|dir| request.judged.iter().any(|judged| judged == dir));
         // A plan reads `done` on the target only over rows somebody judged: only the target tip's own `done` counts
         // as already judged, whatever the working file says. One this land did not judge and accept (another plan's
         // row held it back, the store moved after the land asked, or a left-over `done` nobody committed) keeps its
@@ -2053,6 +2056,7 @@ fn checkpoint_load_with_edit(
         rendered,
         after_publish,
         notes,
+        unclosed: None,
     })
 }
 

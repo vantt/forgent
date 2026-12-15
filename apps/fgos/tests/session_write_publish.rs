@@ -1240,9 +1240,14 @@ mod checkpoint {
                 .map(|id| ClosingRow {
                     id: id.clone(),
                     plan: "demo".to_owned(),
-                    own: committing.iter().any(|f| f.starts_with("plans/demo/")),
                 })
                 .collect();
+            // A land that closes rows judged the plan that cites them.
+            let judged: Vec<String> = if closing.is_empty() {
+                Vec::new()
+            } else {
+                vec!["demo".to_owned()]
+            };
             let mut all: Vec<String> = committing.iter().map(|s| s.to_string()).collect();
             all.extend(pending.iter().map(|f| f.path.clone()));
             let committed = self.committed.borrow().clone();
@@ -1256,13 +1261,21 @@ mod checkpoint {
                         committing: &all,
                         pending: &pending,
                         closing: &closing,
-                        judged: &[],
+                        judged: &judged,
                         caller: &caller,
                         base: &base,
                     },
                 )
             });
             let answer = answer.map_err(|why| format!("{}: {}", why.code, why.detail))?;
+            // The land commits the plan it judged and accepted, whether or not its settle later fails.
+            if answer.unclosed.is_none() && !judged.is_empty() {
+                if let Ok(plan) = fs::read_to_string(self.main.join("plans/demo/plan.md")) {
+                    self.committed
+                        .borrow_mut()
+                        .insert("plans/demo/plan.md".to_owned(), plan);
+                }
+            }
             for file in &answer.files {
                 let full = self.main.join(&file.path);
                 match &file.bytes {
@@ -1778,9 +1791,9 @@ mod checkpoint {
         assert_eq!(scene.item().status, "blocked");
         assert!(scene.asked.borrow().is_empty());
         assert!(
-            scene.read(PATH).contains("status: blocked"),
+            scene.read(ARCHIVED).contains("status: blocked"),
             "the row's file is rendered back from the store: {}",
-            scene.read(PATH)
+            scene.read(ARCHIVED)
         );
         scene
             .land(&[])
@@ -1831,41 +1844,30 @@ mod checkpoint {
     }
 
     #[test]
-    fn a_row_that_stops_closing_after_the_land_asked_holds_another_plans_land_and_refuses_its_own()
-    {
+    fn a_row_that_stops_closing_after_the_land_asked_is_answered_with_its_plan_and_row_and_writes_nothing(
+    ) {
         let scene = rendered_row("row-changed-after-ask");
         scene.write("plans/demo/plan.md", DONE_DEMO);
         set_status(&scene, "todo");
         set_status(&scene, "blocked");
         let answer = scene
             .land_closing(&[], &[ID.to_owned()])
-            .expect("another plan's row never stops the land");
+            .expect("the load answers instead of refusing: the land decides");
+        let unclosed = answer
+            .unclosed
+            .as_ref()
+            .expect("the row the table will not close");
+        assert_eq!(unclosed.plan, "demo");
+        assert_eq!(unclosed.row, ID);
+        assert_eq!(unclosed.code, "transition-not-allowed");
         assert!(
-            answer
-                .notes
-                .iter()
-                .any(|note| note.contains("demo") && note.contains(ID)),
-            "{:?}",
-            answer.notes
-        );
-        assert!(
-            answer
-                .after_publish
-                .iter()
-                .all(|write| !write.contains("Close")),
-            "a held plan defers no close: {:?}",
-            answer.after_publish
+            answer.files.is_empty()
+                && answer.rendered.is_empty()
+                && answer.after_publish.is_empty()
+                && answer.notes.is_empty(),
+            "an answer that names an unclosed row carries no writes: {answer:?}"
         );
         assert_eq!(scene.item().status, "blocked");
-        let refused = scene
-            .land_closing(&["plans/demo/plan.md"], &[ID.to_owned()])
-            .unwrap_err();
-        assert!(
-            refused.contains("transition-not-allowed")
-                && refused.contains("demo")
-                && refused.contains(ID),
-            "{refused}"
-        );
     }
 
     #[test]
@@ -1913,6 +1915,56 @@ mod checkpoint {
             "{:?}",
             answer.after_publish
         );
+    }
+
+    #[test]
+    fn a_hand_set_done_on_a_blocked_row_is_answered_unclosed_with_its_judged_plan_and_writes_nothing(
+    ) {
+        let scene = rendered_row("judged-plan-hand-set-done-blocked");
+        set_status(&scene, "todo");
+        set_status(&scene, "blocked");
+        scene.write(
+            "plans/demo/plan.md",
+            "---\nstatus: running\nsource:\n  - p-aaaaaaaaaa\n---\n\n# Demo\n",
+        );
+        scene.write(
+            PATH,
+            &scene.read(PATH).replace("status: backlog", "status: done"),
+        );
+        let pending = scene.pending.list().unwrap();
+        let committing = vec![PATH.to_owned(), "plans/demo/plan.md".to_owned()];
+        let caller = fixture_caller();
+        let tip = scene.committed.borrow().clone();
+        let base = |path: &str| Ok(tip.get(path).cloned());
+        let judged = vec!["demo".to_owned()];
+        let answer = scene
+            .with_door(|_, env| {
+                checkpoint_load(
+                    env,
+                    &CheckpointRequest {
+                        root: &scene.main,
+                        committing: &committing,
+                        pending: &pending,
+                        closing: &[],
+                        judged: &judged,
+                        caller: &caller,
+                        base: &base,
+                    },
+                )
+            })
+            .expect("the load answers; the land decides");
+        let unclosed = answer
+            .unclosed
+            .as_ref()
+            .expect("the table has no way from blocked to done");
+        assert_eq!(unclosed.plan, "demo");
+        assert_eq!(unclosed.row, ID);
+        assert_eq!(unclosed.code, "transition-not-allowed");
+        assert!(
+            answer.files.is_empty() && answer.after_publish.is_empty(),
+            "{answer:?}"
+        );
+        assert_eq!(scene.item().status, "blocked");
     }
 
     #[test]
@@ -2034,8 +2086,19 @@ mod checkpoint {
             "no plan closed the row: {refusal}"
         );
         assert_eq!(scene.item().status, "backlog");
-        // The plan that finished it is on this checkout: the same file is now an import, with the plan as the reason.
+        // A `done` in a plan file nobody committed is no evidence either.
         scene.write("plans/demo/plan.md", DONE_DEMO);
+        let dirty = scene.land(&[PATH]).unwrap_err();
+        assert!(
+            dirty.starts_with("land-reverse-load-refused"),
+            "a done plan.md that is not at the target tip closed nothing: {dirty}"
+        );
+        assert_eq!(scene.item().status, "backlog");
+        // The plan that finished it is on the target tip: the same file is now an import, with the plan as the reason.
+        scene
+            .committed
+            .borrow_mut()
+            .insert("plans/demo/plan.md".to_owned(), DONE_DEMO.to_owned());
         scene.land(&[PATH]).unwrap();
         assert_eq!(scene.item().status, "done");
         let reason = scene
