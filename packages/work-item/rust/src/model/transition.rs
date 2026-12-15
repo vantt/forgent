@@ -1,4 +1,4 @@
-//! Layer-a status transitions: the table is the vocabulary's, with its four conditions. `doing` is derived
+//! Layer-a status transitions: the table is the vocabulary's, with its five conditions. `doing` is derived
 //! from a claim and is never a stored status, so it is never a transition target.
 
 use serde_json::Value;
@@ -17,6 +17,9 @@ pub struct TransitionCtx<'a> {
     pub caller_is_person: bool,
     /// The item's stage is the last the workflow declares (after-last-stage).
     pub after_last_stage: bool,
+    /// A plan whose status is done closes the item: it cites it under `source` and not under `keepOpen`
+    /// (plan-closed).
+    pub plan_closed: bool,
 }
 
 fn refuse(from: &str, to: &str, condition: Option<&str>) -> Refusal {
@@ -42,6 +45,7 @@ pub fn check_status_transition(
         Some(Condition::ReasonRequired) => ctx.reason.is_some_and(|r| !r.trim().is_empty()),
         Some(Condition::PersonOnly) => ctx.caller_is_person,
         Some(Condition::AfterLastStage) => ctx.after_last_stage,
+        Some(Condition::PlanClosed) => ctx.plan_closed,
     };
     if satisfied {
         Ok(())

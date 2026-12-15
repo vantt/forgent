@@ -960,10 +960,124 @@ pub fn generate_backlog_index(
             dir: p.dir.clone(),
             status: p.status.clone(),
             source: p.source.clone(),
+            // The index render never reads it; `citing_of` is the reader that fills it from the plan file.
+            keep_open: Vec::new(),
         })
         .collect();
     Ok(render_index(&view, &paths, &discussions, &plans)
         .expect("every item of the view has a path in the map"))
+}
+
+/// `ds-<id>` of a discussion directory name `ds-<id>-<slug>`.
+pub fn discussion_id(dir: &str) -> Option<String> {
+    let mut parts = dir.splitn(3, '-');
+    let (ds, id) = (parts.next()?, parts.next()?);
+    (ds == "ds" && !id.is_empty()).then(|| format!("ds-{id}"))
+}
+
+/// The frontmatter of a plan file as YAML entries; `None` when it has none or is not a mapping.
+fn yaml_front(path: &Path) -> Option<Vec<(String, fgos_yaml_doc::Value)>> {
+    let text = fs::read_to_string(path).ok()?;
+    let front = fgos_work_item::render::split(&text)?.front;
+    let doc = fgos_yaml_doc::parse(
+        front.as_bytes(),
+        fgos_yaml_doc::Profile::Tool,
+        &path.to_string_lossy(),
+    )
+    .ok()?;
+    match doc.value() {
+        fgos_yaml_doc::Value::Map(entries) => Some(entries.clone()),
+        _ => None,
+    }
+}
+
+/// A YAML list of strings (block or flow form); an absent or null key is empty, anything else unreadable is an error.
+fn yaml_list(entries: &[(String, fgos_yaml_doc::Value)], key: &str) -> Result<Vec<String>, ()> {
+    match entries.iter().find(|(k, _)| k == key).map(|(_, v)| v) {
+        Some(fgos_yaml_doc::Value::Seq(items)) => items
+            .iter()
+            .map(|v| match v {
+                fgos_yaml_doc::Value::Str(s) => Ok(s.clone()),
+                _ => Err(()),
+            })
+            .collect(),
+        None | Some(fgos_yaml_doc::Value::Null) => Ok(Vec::new()),
+        Some(_) => Err(()),
+    }
+}
+
+/// The discussions and plans of the checkout that may cite items, as their files say: the one reader of those
+/// files for the index render (`session_write_publish`) and `fgos backlog set`.
+pub fn citing_of(
+    root: &Path,
+) -> (
+    Vec<fgos_work_item::render::CitingDiscussion>,
+    Vec<fgos_work_item::render::CitingPlan>,
+) {
+    use fgos_work_item::render::{entries, split, CitingDiscussion, CitingPlan, Entry, Field};
+    let front_of = |path: &Path| -> Option<Vec<Entry>> {
+        let text = fs::read_to_string(path).ok()?;
+        let parts = split(&text)?;
+        Some(entries(parts.front))
+    };
+    let text_of = |entries: &[Entry], key: &str| {
+        entries
+            .iter()
+            .find(|e| e.key == key)
+            .and_then(|e| e.field.text().map(str::to_owned))
+            .unwrap_or_default()
+    };
+    let list_of = |entries: &[Entry], key: &str| match entries
+        .iter()
+        .find(|e| e.key == key)
+        .map(|e| &e.field)
+    {
+        Some(Field::List(items)) => items.clone(),
+        _ => Vec::new(),
+    };
+    let (mut discussions, mut plans) = (Vec::new(), Vec::new());
+    if let Ok(listing) = fs::read_dir(root.join("plans")) {
+        for entry in listing.filter_map(|e| e.ok()) {
+            let dir = entry.file_name().to_string_lossy().into_owned();
+            if dir == "discussions" {
+                if let Ok(inner) = fs::read_dir(entry.path()) {
+                    for d in inner.filter_map(|e| e.ok()) {
+                        let name = d.file_name().to_string_lossy().into_owned();
+                        let Some(id) = discussion_id(&name) else {
+                            continue;
+                        };
+                        if let Some(front) = front_of(&d.path().join("DISCUSSION.md")) {
+                            discussions.push(CitingDiscussion {
+                                id,
+                                dir: name,
+                                status: text_of(&front, "status"),
+                                source: list_of(&front, "source"),
+                            });
+                        }
+                    }
+                }
+            } else if let Some(front) = front_of(&entry.path().join("plan.md")) {
+                let yaml = yaml_front(&entry.path().join("plan.md"));
+                let source = match yaml.as_ref().map(|y| yaml_list(y, "source")) {
+                    Some(Ok(ids)) => ids,
+                    _ => list_of(&front, "source"),
+                };
+                let keep_open = match yaml.as_ref().map(|y| yaml_list(y, "keepOpen")) {
+                    Some(Ok(ids)) => ids,
+                    // A keepOpen that is present but cannot be read keeps every source row open.
+                    _ if front.iter().any(|e| e.key == "keepOpen") => source.clone(),
+                    _ => Vec::new(),
+                };
+                plans.push(CitingPlan {
+                    dir,
+                    status: text_of(&front, "status"),
+                    source,
+                    keep_open,
+                });
+            }
+        }
+    }
+    (discussions, plans)
 }
 
 /// Runs the portfolio contract check against a repo root directory.

@@ -12,12 +12,13 @@ fn satisfied() -> TransitionCtx<'static> {
         reason: Some("rework needed"),
         caller_is_person: true,
         after_last_stage: true,
+        plan_closed: true,
     }
 }
 
 #[test]
-fn table_has_the_twenty_two_decided_rows() {
-    assert_eq!(vocabulary().transitions.len(), 22);
+fn table_has_the_twenty_four_decided_rows() {
+    assert_eq!(vocabulary().transitions.len(), 24);
 }
 
 #[test]
@@ -50,8 +51,8 @@ fn every_conditional_row_refuses_naming_its_condition_when_unmet() {
         );
     }
     assert_eq!(
-        conditional, 6,
-        "holder-only, 2x reason-required, 2x person-only, after-last-stage"
+        conditional, 8,
+        "holder-only, 2x reason-required, 2x person-only, after-last-stage, 2x plan-closed"
     );
 }
 
@@ -86,7 +87,7 @@ fn every_pair_missing_from_the_table_is_refused_with_no_condition() {
             refused += 1;
         }
     }
-    assert_eq!(refused, 11 * 11 - 22);
+    assert_eq!(refused, 11 * 11 - 24);
 }
 
 #[test]
@@ -100,16 +101,29 @@ fn doing_is_derived_so_it_is_never_a_transition_target() {
 }
 
 #[test]
-fn done_is_reached_only_from_delivered() {
-    for from in vocabulary()
-        .layer_a_statuses
-        .keys()
-        .filter(|s| *s != "delivered")
-    {
-        assert!(
-            check_status_transition(from, "done", &satisfied()).is_err(),
-            "{from} -> done"
-        );
+fn done_is_reached_from_delivered_and_from_an_open_row_only_when_a_plan_closed_it() {
+    let not_closed = TransitionCtx {
+        plan_closed: false,
+        ..satisfied()
+    };
+    for from in vocabulary().layer_a_statuses.keys() {
+        let open_row = from == "backlog" || from == "todo";
+        if from == "delivered" {
+            assert!(check_status_transition(from, "done", &satisfied()).is_ok());
+        } else if open_row {
+            assert!(
+                check_status_transition(from, "done", &satisfied()).is_ok(),
+                "{from} -> done with a closing plan"
+            );
+            let refusal = check_status_transition(from, "done", &not_closed)
+                .expect_err(&format!("{from} -> done without a closing plan"));
+            assert_eq!(refusal.carries["condition"], Value::from("plan-closed"));
+        } else {
+            assert!(
+                check_status_transition(from, "done", &satisfied()).is_err(),
+                "{from} -> done"
+            );
+        }
     }
 }
 
