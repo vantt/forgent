@@ -377,9 +377,13 @@ test('dead vocabulary guard: the fgos gateway and the herdr-dashboard plugin nev
   // lines say it is the reference implementation or name a path inside it.
   const referenceMarker = /reference implementation|repo tham chiếu|tham chiếu ngoài|projects\/herdr-gateway|herdr-gateway-token|herdr-gateway\/src\/|crate herdr-go|ngoài `forgentX`/;
 
+  // A recorded vectors file under a contracts directory replays old inputs byte for byte; its text is data, not a
+  // name this repository uses.
+  const recordedVectors = /(^|\/)contracts\/.*vectors[^/]*\.json$/;
   const violations = [];
   for (const file of files) {
     const rel = path.relative(REPO_ROOT, file);
+    if (recordedVectors.test(rel)) continue;
     const lines = fs.readFileSync(file, 'utf8').split('\n');
     lines.forEach((line, i) => {
       // Directory slugs under docs/history are archived records, not live names.
