@@ -142,6 +142,46 @@
     "value": 10
    },
    "reason": "the knowledge lints read this limit; setup never seeded it and the lint module carried the default until the standard declared it"
+  },
+  {
+   "path": "herdrOrchestrator.autoDiscover",
+   "registry": {
+    "value": false
+   },
+   "standard": {
+    "absent": true
+   },
+   "reason": "retired section: nothing reads the herdr auto-launch toggles since d59cfa87d6, so the standard and schema no longer carry it"
+  },
+  {
+   "path": "herdrOrchestrator.autoMerge",
+   "registry": {
+    "value": false
+   },
+   "standard": {
+    "absent": true
+   },
+   "reason": "retired section: nothing reads the herdr auto-launch toggles since d59cfa87d6, so the standard and schema no longer carry it"
+  },
+  {
+   "path": "herdrOrchestrator.autoRetro",
+   "registry": {
+    "value": false
+   },
+   "standard": {
+    "absent": true
+   },
+   "reason": "retired section: nothing reads the herdr auto-launch toggles since d59cfa87d6, so the standard and schema no longer carry it"
+  },
+  {
+   "path": "herdrOrchestrator.autoCleanup",
+   "registry": {
+    "value": false
+   },
+   "standard": {
+    "absent": true
+   },
+   "reason": "retired section: nothing reads the herdr auto-launch toggles since d59cfa87d6, so the standard and schema no longer carry it"
   }
  ],
  "schema-only": [

@@ -7,6 +7,11 @@
       "path": "lock.predecessorKillWaitMs",
       "reason": "Holder-lock stopped reading it when its Node facade moved onto the in-process door.",
       "commit": "a620881e7"
+    },
+    {
+      "path": "herdrOrchestrator",
+      "reason": "The herdr dashboard stopped reading the auto-launch toggles when its Work panels were retired.",
+      "commit": "d59cfa87d6"
     }
   ]
 }
