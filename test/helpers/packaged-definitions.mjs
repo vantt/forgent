@@ -198,7 +198,6 @@ export function checkTaskSpecsResolve(root = INSTALL_ROOT) {
     'fgos-clarifying',
     'fgos-researching',
     'fgos-lock-fence',
-    'fgos-fanout',
     'fgos-indexing',
     'distill',
   ];

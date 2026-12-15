@@ -57,7 +57,6 @@
     {"verb":"lock","argv":["status"],"mutates":false,"landsWork":false,"eventStoreChild":false},
     {"verb":"topic","argv":["register","some-topic","--purpose-slug","x"],"mutates":true,"landsWork":false,"eventStoreChild":false},
     {"verb":"doc","argv":["reserve","some-topic","explanation","docs/x.md"],"mutates":true,"landsWork":false,"eventStoreChild":false},
-    {"verb":"return","argv":["tsk-1"],"mutates":false,"landsWork":false,"eventStoreChild":false},
     {"verb":"questions","argv":["list"],"mutates":false,"landsWork":false,"eventStoreChild":false},
     {"verb":"questions","argv":[],"mutates":false,"landsWork":false,"eventStoreChild":false},
     {"verb":"questions","argv":["ask","--input","-"],"mutates":true,"landsWork":false,"eventStoreChild":false},

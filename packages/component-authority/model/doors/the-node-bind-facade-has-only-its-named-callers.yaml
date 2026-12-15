@@ -6,10 +6,7 @@ patterns:
   - import\('[^']*execution/bind\.mjs'
   - from '\./bind\.mjs'
   - import\('\./bind\.mjs'
-allowed:
-  - path: src/runner/loop.mjs
-    count: 1
-    reason: "S7: the Work runner loop binds the seat of each Work item"
+allowed: []
 debt: []
 retiredBy: "261124-1026-harden-next-round#T7: the phase that closes last; T6 retires the two doctor rows, T7 for the Work loop and the session head start: each caller moves with its step and asks the Rust bind directly; the facade goes with the last one"
 reason: src/runner/execution/bind.mjs is the Node client of the Rust bind (host route protocol 2). Its callers are exactly these files, each named with the step that retires it; a new importer fails here, so a new Node caller of Seat Binding is a decision, not an accident

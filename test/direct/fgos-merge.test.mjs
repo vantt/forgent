@@ -17,36 +17,7 @@ import { promoteToComponentUseCase } from '../../src/verbs/merge/promote-to-comp
 import { approveUseCase } from '../../src/verbs/merge/approve.mjs';
 import { rejectUseCase } from '../../src/verbs/merge/reject.mjs';
 import { mergeList, mergeNext } from '../../src/verbs/merge/merge.mjs';
-import {
-  addBareOrigin,
-  addOk,
-  commitFile,
-  commitPending,
-  commitPendingBeforeApprove,
-  cutMemberBranch,
-  eventLines,
-  gitAtCwd,
-  gitHead,
-  initGitCwdFast,
-  initGitCwdMainFast,
-  makeDriftedRoot,
-  makeFlatMember,
-  makeLegacyProposedItem,
-  makeRunnerProposedItem,
-  makeRunnerProposedItemTouching,
-  declareIronLawPaths,
-  makeRunnerProposedLeafItem,
-  moveOk,
-  registerFlatMember,
-  run,
-  stateView,
-  tmpCwdFast,
-  toProposed,
-  writeAuthFailFake,
-  writeCreateFake,
-  writeMarkerFake,
-  writeViewFake,
-} from '../cli/helpers/fgos-cli-harness.mjs';
+import { addBareOrigin, addOk, commitFile, commitPending, commitPendingBeforeApprove, cutMemberBranch, eventLines, gitAtCwd, gitHead, initGitCwdFast, initGitCwdMainFast, makeDriftedRoot, makeFlatMember, makeLegacyProposedItem, makeRunnerProposedItem, makeRunnerProposedItemTouching, makeRunnerProposedLeafItem, moveOk, registerFlatMember, stateView, tmpCwdFast, toProposed, writeAuthFailFake, writeCreateFake, writeMarkerFake, writeViewFake } from '../cli/helpers/fgos-cli-harness.mjs';
 
 const fgosDir = (cwd) => path.join(cwd, '.fgos');
 
@@ -131,19 +102,6 @@ test('review of a runner-source proposed item returns the branch diff and no war
   assert.equal(data.mode, 'local');
   assert.equal(data.source, 'runner');
   assert.match(data.diff, /review-runner-item-produced\.txt/);
-  assert.deepEqual(data.warnings, []);
-});
-
-test('review of a pull-door proposed item returns the headAtTake..headAtReturn diff', async () => {
-  const cwd = initGitCwdFast();
-  addOk(cwd, 'review-pull-item', { verify: 'test -f proof.txt' });
-  run(cwd, ['take', '--id', 'review-pull-item']);
-  commitFile(cwd, 'proof.txt');
-  run(cwd, ['return', 'review-pull-item']);
-
-  const data = await review(cwd, 'review-pull-item');
-  assert.equal(data.source, 'pull');
-  assert.match(data.diff, /proof\.txt/);
   assert.deepEqual(data.warnings, []);
 });
 
@@ -429,39 +387,6 @@ test('sync-root refuses a linked worktree as its repo root (it must land on the 
 // outcome, adapted to sync-root's own makeDriftedRoot helper and outcome
 // shape -- unlike approve, sync-root never changes the root item's own status.
 
-test('sync-root of a root whose diff touches a self-modifying-capable module REFUSES without acknowledging the Iron Law: root status untouched, no merge', async () => {
-  const cwd = initGitCwdMainFast();
-  declareIronLawPaths(cwd);
-  addWork(fgosDir(cwd), { id: 'sync-root-iron-refuse', title: 'Title sync-root-iron-refuse', kind: 'task', status: 'todo', deps: [], risk: 'light', refs: [], verify: 'test -f src/runner/probe.mjs' });
-  commitPending(cwd, 'state: add sync-root-iron-refuse');
-  // `take` writes no durable move, but claimWork still durably appends a
-  // predicted work.outcome -- flush it before branching.
-  run(cwd, ['take', '--id', 'sync-root-iron-refuse']);
-  commitPending(cwd, 'state: claim sync-root-iron-refuse');
-
-  gitAtCwd(cwd, ['checkout', '-b', 'fgw/sync-root-iron-refuse']);
-  fs.mkdirSync(path.join(cwd, 'src/runner'), { recursive: true });
-  fs.writeFileSync(path.join(cwd, 'src/runner/probe.mjs'), 'export const produced = true;\n');
-  gitAtCwd(cwd, ['add', '-A']);
-  gitAtCwd(cwd, ['commit', '-q', '-m', 'worker output for sync-root-iron-refuse']);
-  gitAtCwd(cwd, ['checkout', 'main']);
-  commitPendingBeforeApprove(cwd, 'sync-root-iron-refuse');
-
-  const headBefore = gitHead(cwd);
-  await assert.rejects(syncRoot(cwd, 'sync-root-iron-refuse'), (err) => {
-    assert.ok(refusal(4)(err), `expected a validation refusal: ${err}`);
-    assert.match(err.message, /Iron Law/);
-    assert.match(err.message, /src\/runner\/probe\.mjs/, 'the refusal must name the exact module that tripped required:true');
-    assert.match(err.message, /--acknowledge-iron-law/);
-    return true;
-  });
-
-  assert.equal(gitHead(cwd), headBefore, 'a refused sync-root attempts no merge -- HEAD is unchanged');
-  assert.equal(stateView(cwd).work['sync-root-iron-refuse'].status, 'doing', 'sync-root must never change the root item\'s own status, including on Iron Law refusal');
-  const survivingBranches = gitAtCwd(cwd, ['for-each-ref', '--format=%(refname:short)', 'refs/heads/']);
-  assert.match(survivingBranches, /fgw\/sync-root-iron-refuse/, 'the branch survives an Iron Law refusal -- nothing was merged or cleaned up');
-});
-
 test('sync-root of a root whose staged merge fails its own verify: outcome blocked reason verify-fail, root status untouched', async () => {
   const cwd = initGitCwdMainFast();
   await makeDriftedRoot(cwd, 'sync-root-verify-fail', { verify: 'test -f file-never-produced.txt' });
@@ -667,47 +592,6 @@ test('promote-to-component reports merged-parent-rejected (never crashes) when t
   const decisionEvents = decisionsFor(cwd, data.rootId);
   assert.equal(decisionEvents.length, 1, 'a per-member rejection still gets exactly one real decision record');
   assert.match(decisionEvents[0].payload.text, /ptc-cycle-other/);
-});
-
-test('promote-to-component bails a conflicting member without setting its parent, still processes and merges the rest', async () => {
-  const cwd = initGitCwdMainFast();
-  const dir = fgosDir(cwd);
-  addWork(dir, { id: 'ptc-conflict-b', title: 'Title conflict b', kind: 'task', status: 'todo', deps: [], risk: 'light', refs: [], verify: 'true' });
-  addWork(dir, { id: 'ptc-conflict-a', title: 'Title conflict a', kind: 'task', status: 'todo', deps: ['ptc-conflict-b'], risk: 'light', refs: [], verify: 'true' });
-  commitPending(cwd, 'state: add ptc-conflict members');
-  // `take` writes no durable move, but claimWork still durably appends a
-  // predicted work.outcome -- flush both before branching.
-  run(cwd, ['take', '--id', 'ptc-conflict-a']);
-  run(cwd, ['take', '--id', 'ptc-conflict-b']);
-  commitPending(cwd, 'state: claim ptc-conflict members');
-
-  // The root is created from main's current tip, so ptc-conflict-a edits
-  // seed.txt on a branch cut before main edits the same file.
-  gitAtCwd(cwd, ['checkout', '-b', 'fgw/ptc-conflict-a']);
-  fs.writeFileSync(path.join(cwd, 'seed.txt'), 'edited by ptc-conflict-a\n');
-  gitAtCwd(cwd, ['add', 'seed.txt']);
-  gitAtCwd(cwd, ['commit', '-q', '-m', 'ptc-conflict-a edits seed.txt']);
-  gitAtCwd(cwd, ['checkout', 'main']);
-  fs.writeFileSync(path.join(cwd, 'seed.txt'), 'edited by main after branch cut\n');
-  gitAtCwd(cwd, ['add', 'seed.txt']);
-  gitAtCwd(cwd, ['commit', '-q', '-m', 'main also edits seed.txt']);
-
-  gitAtCwd(cwd, ['checkout', '-b', 'fgw/ptc-conflict-b']);
-  fs.writeFileSync(path.join(cwd, 'ptc-conflict-b-produced.txt'), 'ok\n');
-  gitAtCwd(cwd, ['add', 'ptc-conflict-b-produced.txt']);
-  gitAtCwd(cwd, ['commit', '-q', '-m', 'work for ptc-conflict-b']);
-  gitAtCwd(cwd, ['checkout', 'main']);
-
-  const data = await promote(cwd, ['ptc-conflict-a', 'ptc-conflict-b'], { rootTitle: 'Component conflict' });
-  const aResult = data.results.find((r) => r.id === 'ptc-conflict-a');
-  const bResult = data.results.find((r) => r.id === 'ptc-conflict-b');
-  assert.equal(aResult.outcome, 'bailed');
-  assert.equal(aResult.reason, 'merge-conflict');
-  assert.equal(bResult.outcome, 'merged');
-
-  const view = stateView(cwd);
-  assert.equal(view.work['ptc-conflict-a'].parent, undefined, 'a bailed member never gets parent set');
-  assert.equal(view.work['ptc-conflict-b'].parent, data.rootId);
 });
 
 test('promote-to-component refuses a linked worktree as its repo root (it must land on the real main checkout)', async () => {

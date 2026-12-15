@@ -150,7 +150,7 @@ test('R6 & R9: Corrupting one byte before staging triggers quarantine and puts n
     cpSyncRecursive(fixtureReleaseDir, corruptCandidateDir);
 
     // Corrupt one byte in a file listed in manifest
-    const targetFile = path.join(corruptCandidateDir, 'bin', 'fgos-runner');
+    const targetFile = path.join(corruptCandidateDir, 'bin', 'fgos');
     assert.ok(fs.existsSync(targetFile), 'Target file to corrupt must exist');
     const originalContent = fs.readFileSync(targetFile);
     const corruptedContent = Buffer.from(originalContent);

@@ -14,44 +14,8 @@ import path from 'node:path';
 import { addWork, editWork } from '../../../src/state/store.mjs';
 import { isStatusWriteFault } from '../../../src/verbs/merge/approve.mjs';
 import { holdStateInChild } from '../../helpers/hold-state-in-child.mjs';
-import {
-  addOk,
-  commitPending,
-  commitPendingBeforeApprove,
-  eventLines,
-  gitAtCwd,
-  gitHead,
-  initGitCwdFast,
-  initGitCwdMainFast,
-  makeDriftedRoot,
-  makeLegacyProposedItem,
-  makeMilestone,
-  makeRunnerProposedItem,
-  makeRunnerProposedItemTouching,
-  makeRunnerProposedLeafItem,
-  stateView,
-  tmpCwdFast,
-  writeMarkerFake,
-} from '../../cli/helpers/fgos-cli-harness.mjs';
-import {
-  approve,
-  approveAs,
-  approveFaultRecord,
-  branchesUnder,
-  fgosDir,
-  grantMergeAsOwner,
-  mergeGateOf,
-  mergeSubjectNow,
-  moveFixture,
-  moveRootToResolved,
-  proposeConflictingRunnerItem,
-  proposeLeafForkedFromRoot,
-  proposeLegacy,
-  proposePull,
-  proposeWithConcurrentMove,
-  refusal,
-  stageOtherItemsMerge,
-} from './approve-fixtures.mjs';
+import { addOk, commitPending, commitPendingBeforeApprove, eventLines, gitAtCwd, gitHead, initGitCwdMainFast, makeDriftedRoot, makeLegacyProposedItem, makeMilestone, makeRunnerProposedItem, makeRunnerProposedItemTouching, makeRunnerProposedLeafItem, stateView, tmpCwdFast, writeMarkerFake } from '../../cli/helpers/fgos-cli-harness.mjs';
+import { approve, approveAs, approveFaultRecord, branchesUnder, fgosDir, grantMergeAsOwner, mergeGateOf, mergeSubjectNow, moveFixture, moveRootToResolved, proposeConflictingRunnerItem, proposeLeafForkedFromRoot, proposeLegacy, proposeWithConcurrentMove, refusal, stageOtherItemsMerge } from './approve-fixtures.mjs';
 import { runAsOwner, runUnderAgent } from '../../helpers/owner-and-agent-callers.mjs';
 import { EXIT_CODES } from '../../../src/cli/exit-codes.mjs';
 
@@ -440,18 +404,6 @@ test('approve of a milestone with no drift on any target delivers normally', asy
 // ---------------------------------------------------------------------------
 // pull-door and legacy items: verify on the main checkout, no merge
 // ---------------------------------------------------------------------------
-
-test('approve of a pull-door item (code already on main): re-verifies and closes awaiting-approval -> delivered', async () => {
-  const cwd = initGitCwdFast();
-  proposePull(cwd, 'approve-pull-item');
-  commitPendingBeforeApprove(cwd, 'approve-pull-item');
-
-  assert.equal((await approve(cwd, 'approve-pull-item')).to, 'delivered');
-  const view = stateView(cwd);
-  assert.equal(view.work['approve-pull-item'].status, 'delivered');
-  // No 'close' settlement yet: that fires at cleanup -> done.
-  assert.equal(view.settlements?.['approve-pull-item'], undefined);
-});
 
 test('approve of a legacy item with a passing verify delivers it and reports the event seq', async () => {
   const cwd = tmpCwdFast();

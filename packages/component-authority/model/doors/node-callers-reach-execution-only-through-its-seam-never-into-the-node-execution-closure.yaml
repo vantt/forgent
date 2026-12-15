@@ -4,9 +4,6 @@ severity: low
 patterns:
   - (?:from\s+|import\(\s*)['"](?:[^'"]*(?:runner/(?:dispatch|execution)|run-supervisor)/|\./(?:dispatch|execution)/)[^'"]*['"]
 allowed:
-  - path: src/runner/loop.mjs
-    count: 1
-    reason: "S7: the Work runner loop binds each Work item's seat through the bind facade"
   - path: src/workflow/definition.mjs
     count: 2
     reason: "S6b: the Workflow twins of run-timeout and outcome"

@@ -18,7 +18,6 @@ import { spawnWorker } from '../../src/runner/work-dispatch.mjs';
 import { buildPrompt } from '../../src/runner/work-compat.mjs';
 import { DispatchError, RunnerConfigError } from '../../src/native/execution-door.mjs';
 const MAX_DISPATCH_DEPTH = 3;
-import { resolveAction } from '../../src/runner/recovery.mjs';
 import { confinedRunnerConfig, persistRunnerConfig, unitRuns, countWorkerRuns } from './loop-worker-fixture.helper.mjs';
 import { seedFileLocalBwrapRegistry } from './confinement-registry-fixture.helper.mjs';
 import { makeFixtureDir } from '../helpers/fixture-dir.mjs';
@@ -202,7 +201,6 @@ test('spawnWorker: a round that fails after writing files is worker-failed and c
     return true;
   });
   assert.equal(git(fx.worktree, 'rev-parse', 'HEAD'), before, 'a failed round is never committed');
-  assert.deepEqual(resolveAction('worker-failed', 1), { action: 'retry', errorClass: 'worker-failed', attempt: 1 });
 
   const clean = writeScript(dir, 'failing-clean', 'process.exit(7);\n');
   const fx2 = fixture(baseConfig([clean, '{prompt}']));
@@ -335,7 +333,6 @@ test('spawnWorker threads a dispatch depth of 1 into a fresh worker, and refuses
       });
     });
     assert.equal(printed.length, 1, 'no worker started at the cap');
-    assert.deepEqual(resolveAction(caught.errorClass, 1), { action: 'park', errorClass: 'dispatch-depth-exceeded' });
   } finally {
     if (prior === undefined) delete process.env[DISPATCH_DEPTH_ENV];
     else process.env[DISPATCH_DEPTH_ENV] = prior;
@@ -447,5 +444,4 @@ test('spawnWorker refuses with no-executor when no executor may run the Unit, no
     return true;
   });
   assert.equal(countWorkerRuns(fx.repoRoot), 0);
-  assert.deepEqual(resolveAction('no-executor', 1), { action: 'park', errorClass: 'no-executor' }, 'one capability without a runnable executor parks its item, never halts the runner');
 });

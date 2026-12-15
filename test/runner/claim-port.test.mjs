@@ -9,26 +9,11 @@ import path from 'node:path';
 import { execFileSync, fork } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { claimWork, ClaimError } from '../../src/runner/claim-port.mjs';
-import { initStore, addWork, moveWork, settleClaim, listWork, FsmError, readRawEvents } from '../../src/state/store.mjs';
+import { initStore, addWork, moveWork, settleClaim, listWork, readRawEvents } from '../../src/state/store.mjs';
 import { acquireClaim, readClaim } from '../../src/state/runtime-coordination.mjs';
 import { holdStateLockInChild } from '../helpers/hold-state-lock-in-child.mjs';
 
 const CLAIM_PORT_MJS = path.resolve(fileURLToPath(import.meta.url), '../../../src/runner/claim-port.mjs');
-const FGOS_BIN = path.resolve(fileURLToPath(import.meta.url), '../../../bin/fgos.mjs');
-
-// `sessionId` pins the CLI child's writer id (FGOS_SESSION_ID) so a test
-// states whether `unclaim` runs as the claim's own writer or as another one.
-function runUnclaim(repoRoot, id, { sessionId } = {}) {
-  const env = sessionId === undefined ? process.env : { ...process.env, FGOS_SESSION_ID: sessionId };
-  try {
-    const stdout = execFileSync(process.execPath, [FGOS_BIN, 'unclaim', id, '--dir', repoRoot], { cwd: repoRoot, encoding: 'utf8', env });
-    return { status: 0, json: JSON.parse(stdout) };
-  } catch (err) {
-    let json = null;
-    try { json = JSON.parse(err.stdout); } catch {}
-    return { status: err.status, stderr: err.stderr || '', stdout: err.stdout || '', json };
-  }
-}
 
 // Every test here builds its own disposable git repo + .fgos store; nothing touches
 // THIS repo's own checkout.
@@ -404,118 +389,6 @@ test('claimWork pre-check never fires for take (isolate:false), even against a c
 
   const after = listWork(dir).work['item-a'];
   assert.equal(after.claimRole, 'session', 'take must never reclaim, even a quiet claim -- pick is the only door (D5 scope narrowing)');
-});
-
-test('fgos unclaim on an id with no claim at all returns {released:false, reason:"no-claim"}, no error (tsk-uio)', async () => {
-  const { repoRoot } = setup();
-  const res = runUnclaim(repoRoot, 'item-a');
-  assert.equal(res.status, 0);
-  assert.deepEqual(res.json.data, { released: false, reason: 'no-claim' });
-});
-
-// Acquire a claim in this test process under a pinned writer id.
-function acquireClaimAs(sessionId, dir, opts) {
-  const original = process.env.FGOS_SESSION_ID;
-  process.env.FGOS_SESSION_ID = sessionId;
-  try {
-    return acquireClaim(dir, opts);
-  } finally {
-    if (original === undefined) delete process.env.FGOS_SESSION_ID;
-    else process.env.FGOS_SESSION_ID = original;
-  }
-}
-
-test('fgos unclaim clears unconditionally with durable-status-mismatch when claim exists but durable status is todo or non-existent (tsk-uio)', async () => {
-  const { repoRoot, dir } = setup();
-  acquireClaimAs('session-A', dir, { id: 'item-a', actor: 'session', force: true });
-  assert.ok(readClaim(dir, 'item-a'));
-
-  const res = runUnclaim(repoRoot, 'item-a', { sessionId: 'session-A' });
-  assert.equal(res.status, 0);
-  assert.deepEqual(res.json.data, {
-    released: true,
-    reason: 'durable-status-mismatch',
-    durableStatus: 'todo',
-  });
-  assert.equal(readClaim(dir, 'item-a'), null);
-
-  acquireClaimAs('session-A', dir, { id: 'nonexistent-item', actor: 'session', force: true });
-  assert.ok(readClaim(dir, 'nonexistent-item'));
-
-  const resNonexistent = runUnclaim(repoRoot, 'nonexistent-item', { sessionId: 'session-A' });
-  assert.equal(resNonexistent.status, 0);
-  assert.deepEqual(resNonexistent.json.data, {
-    released: true,
-    reason: 'durable-status-mismatch',
-    durableStatus: 'not-found',
-  });
-  assert.equal(readClaim(dir, 'nonexistent-item'), null);
-});
-
-test('fgos unclaim refuses with a clear error naming holder when durable status is doing and activity is fresh (tsk-uio)', async () => {
-  const { repoRoot, dir } = setup();
-  addWork(dir, { id: 'doing-item', title: 'Doing Item', kind: 'task', status: 'doing', deps: [], risk: 'light', refs: [], verify: 'true' });
-  const claim = acquireClaim(dir, { id: 'doing-item', actor: 'session', claimRole: 'session', force: true });
-
-  const headBranch = execFileSync('git', ['rev-parse', '--abbrev-ref', 'HEAD'], { cwd: repoRoot, encoding: 'utf8' }).trim();
-  execFileSync('git', ['checkout', '-b', 'fgw/doing-item'], { cwd: repoRoot });
-  commitAt(repoRoot, 'fresh.txt', 'fresh content', Math.floor(Date.now() / 1000));
-  execFileSync('git', ['checkout', headBranch], { cwd: repoRoot });
-
-  const res = runUnclaim(repoRoot, 'doing-item');
-  assert.notEqual(res.status, 0);
-  assert.match(res.stderr, /unclaim: claim for "doing-item" is held by/);
-  assert.match(res.stderr, new RegExp(claim.writerId));
-  assert.ok(readClaim(dir, 'doing-item'), 'claim must remain un-cleared');
-});
-
-test('fgos unclaim clears stale claim with {released:true, reason:"stale-liveness"} when durable status is doing and activity is stale (tsk-uio)', async () => {
-  const { repoRoot, dir } = setup();
-  addWork(dir, { id: 'doing-item', title: 'Doing Item', kind: 'task', status: 'doing', deps: [], risk: 'light', refs: [], verify: 'true' });
-  acquireClaimAs('session-A', dir, { id: 'doing-item', actor: 'session', claimRole: 'runner', force: true });
-
-  const headBranch = execFileSync('git', ['rev-parse', '--abbrev-ref', 'HEAD'], { cwd: repoRoot, encoding: 'utf8' }).trim();
-  execFileSync('git', ['checkout', '-b', 'fgw/doing-item'], { cwd: repoRoot });
-  const staleSeconds = Math.floor((Date.now() - HUMAN_MS - 1000) / 1000);
-  commitAt(repoRoot, 'stale.txt', 'stale content', staleSeconds);
-  execFileSync('git', ['checkout', headBranch], { cwd: repoRoot });
-
-  // The operator is a different writer from the dead claim's owner: the
-  // release goes through the named admin path and the result says so.
-  const res = runUnclaim(repoRoot, 'doing-item', { sessionId: 'session-B' });
-  assert.equal(res.status, 0);
-  assert.deepEqual(res.json.data, {
-    released: true,
-    reason: 'stale-liveness',
-    admin: { reason: 'unclaim:stale-liveness', ownerWriterId: 'session-A', releasedByWriterId: 'session-B' },
-  });
-  assert.equal(readClaim(dir, 'doing-item'), null, 'claim must be cleared');
-  const audit = readRawEvents(dir).filter((e) => e.type === 'decision' && e.payload?.source === 'unclaim');
-  assert.equal(audit.length, 1, 'releasing another writer\'s claim leaves one durable decision');
-  assert.equal(audit[0].payload.id, 'doing-item');
-  assert.equal(audit[0].payload.kind, 'engine');
-  assert.deepEqual(
-    { ...audit[0].payload.admin, claimId: undefined },
-    { reason: 'unclaim:stale-liveness', ownerWriterId: 'session-A', releasedByWriterId: 'session-B', claimId: undefined },
-  );
-  assert.equal(typeof audit[0].payload.admin.claimId, 'string');
-});
-
-test('fgos unclaim of another writer\'s claim on an unknown item records an id-less admin decision; the owner releasing its own claim records none', async () => {
-  const { repoRoot, dir } = setup();
-  acquireClaimAs('session-A', dir, { id: 'ghost-item', actor: 'session', force: true });
-  const res = runUnclaim(repoRoot, 'ghost-item', { sessionId: 'session-B' });
-  assert.equal(res.status, 0);
-  const audit = readRawEvents(dir).filter((e) => e.type === 'decision' && e.payload?.source === 'unclaim');
-  assert.equal(audit.length, 1);
-  assert.equal(audit[0].payload.id, undefined);
-  assert.equal(audit[0].payload.admin.itemId, 'ghost-item');
-  assert.equal(audit[0].payload.admin.reason, 'unclaim:durable-status-mismatch');
-  assert.equal(audit[0].payload.admin.ownerWriterId, 'session-A');
-
-  acquireClaimAs('session-A', dir, { id: 'item-a', actor: 'session', force: true });
-  assert.equal(runUnclaim(repoRoot, 'item-a', { sessionId: 'session-A' }).status, 0);
-  assert.equal(readRawEvents(dir).filter((e) => e.type === 'decision' && e.payload?.source === 'unclaim').length, 1);
 });
 
 // tsk-40m code-review finding (blocker, TOCTOU race): claimWork used to

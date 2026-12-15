@@ -116,8 +116,8 @@ native host, so `fgos init` there refuses and points to `fgctl init`.
 
 Working from a checkout of this repo (main checkout or a linked git
 worktree) without a global install? Source `scripts/fgos-shell-integration.sh`
-from your own shell rc file to get `fgos` and `fgos-runner` functions that
-resolve the right `bin/*.mjs` automatically from any cwd inside the repo:
+from your own shell rc file to get an `fgos` function that
+resolves the right `bin/fgos.mjs` automatically from any cwd inside the repo:
 
 ```bash
 source /path/to/forgent/scripts/fgos-shell-integration.sh

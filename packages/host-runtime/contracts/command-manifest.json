@@ -3176,7 +3176,7 @@
     {
       "name": "slots",
       "invoke": "fgos slots",
-      "description": "Read-only lane view, served natively by the Rust host: how many plan lanes hold a seat right now, the configured ceiling and how many are free. Answers {lanes: {ceiling, live, free, seats: [{k, held}]}} (one seat per live lead, `held` is the role that holds it). `ceiling` and `free` are null while workerSlots.ceiling is unset, which is what a project has until a person arms it. launchers (herdr-dashboard, fgos-fanout) reach the engine only through the CLI, per decision 0014, and pre-check this before standing a worker up. Not paginated: the seat rows grow with the live leads, never a row set to page through.",
+      "description": "Read-only lane view, served natively by the Rust host: how many plan lanes hold a seat right now, the configured ceiling and how many are free. Answers {lanes: {ceiling, live, free, seats: [{k, held}]}} (one seat per live lead, `held` is the role that holds it). `ceiling` and `free` are null while workerSlots.ceiling is unset, which is what a project has until a person arms it. launchers (herdr-dashboard) reach the engine only through the CLI, per decision 0014, and pre-check this before standing a worker up. Not paginated: the seat rows grow with the live leads, never a row set to page through.",
       "parameters": {
         "type": "object",
         "properties": {},
@@ -5198,144 +5198,6 @@
       "deprecated": null
     },
     {
-      "name": "take",
-      "invoke": "fgos take",
-      "description": "Claim one item through the pull door (defaults to the frontier head): records a runtime claim (effective status becomes doing) and the predicted outcome.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "description": "Optional work item id (positional or --id); omit to take the frontier head."
-          },
-          "role": {
-            "type": "string",
-            "description": "Claiming role (default \"human\").",
-            "enum": [
-              "human",
-              "session"
-            ]
-          },
-          "wait": {
-            "type": "number",
-            "description": "Retry-with-backoff on lock contention is on by default (bounded by the lock's own remaining TTL); pass a millisecond value to tighten that wait budget."
-          },
-          "no-wait": {
-            "type": "boolean",
-            "description": "Disable the default retry-with-backoff and fail immediately on lock contention instead of waiting."
-          }
-        },
-        "positional": [
-          "id"
-        ],
-        "required": []
-      },
-      "examples": [
-        "fgos take",
-        "fgos take build-cli --role session",
-        "fgos take build-cli --no-wait"
-      ],
-      "touchesState": true,
-      "externalEffect": false,
-      "paginated": false,
-      "deprecated": null
-    },
-    {
-      "name": "pick",
-      "invoke": "fgos pick",
-      "description": "Claim one item through the pull door as the session role (same rules as take, role fixed to \"session\") and create/reuse its isolated fgw/<id> worktree in one step.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "via": {
-            "type": "string",
-            "description": "Trigger stamped as the claim trigger."
-          },
-          "id": {
-            "type": "string",
-            "description": "Optional work item id (positional or --id); omit to pick the frontier head."
-          },
-          "wait": {
-            "type": "number",
-            "description": "Retry-with-backoff on lock contention is on by default (bounded by the lock's own remaining TTL); pass a millisecond value to tighten that wait budget."
-          },
-          "no-wait": {
-            "type": "boolean",
-            "description": "Disable the default retry-with-backoff and fail immediately on lock contention instead of waiting."
-          }
-        },
-        "positional": [
-          "id"
-        ],
-        "required": []
-      },
-      "examples": [
-        "fgos pick",
-        "fgos pick build-cli",
-        "fgos pick build-cli --no-wait"
-      ],
-      "touchesState": true,
-      "externalEffect": false,
-      "paginated": false,
-      "deprecated": null
-    },
-    {
-      "name": "return",
-      "invoke": "fgos return",
-      "description": "Complete a take: runs the item's own verify and moves it to awaiting-approval (verify green) or blocked (verify red), recording the actual outcome.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "no-new-commits-ok": {
-            "type": "boolean",
-            "description": "Accept a branch with no new commits."
-          },
-          "worker-verified-sha": {
-            "type": "string",
-            "description": "Commit the worker verified."
-          },
-          "no-timeout": {
-            "type": "boolean",
-            "description": "Run the verify command without a time limit."
-          },
-          "id": {
-            "type": "string",
-            "description": "Work item id (positional or --id)."
-          },
-          "timeout": {
-            "type": "number",
-            "description": "Optional verify timeout in milliseconds."
-          },
-          "to": {
-            "type": "string",
-            "description": "Target status (e.g. \"blocked\"). When set to \"blocked\", settles the claim into blocked without requiring branch progress or running verify."
-          },
-          "blocked": {
-            "type": "boolean",
-            "description": "Mark work item as blocked on handback without requiring branch progress or running verify (alias for --to blocked)."
-          },
-          "reason": {
-            "type": "string",
-            "description": "Optional reason when returning as blocked."
-          }
-        },
-        "positional": [
-          "id"
-        ],
-        "required": [
-          "id"
-        ]
-      },
-      "examples": [
-        "fgos return build-cli",
-        "fgos return build-cli --to blocked --reason \"executor crashed\""
-      ],
-      "touchesState": true,
-      "externalEffect": false,
-      "paginated": false,
-      "deprecated": null
-    },
-    {
       "name": "review",
       "invoke": "fgos review",
       "description": "Show an awaiting-approval item's diff and trace (local, read-only) or, with --github, open/inspect a real GitHub PR for a runner-sourced item.",
@@ -6545,30 +6407,6 @@
         ],
         "next": "Run each `next` command the report lists; `fgos doctor --json` is the machine form."
       },
-      "touchesState": true,
-      "externalEffect": false,
-      "paginated": false,
-      "deprecated": null
-    },
-    {
-      "name": "unclaim",
-      "invoke": "fgos unclaim <id>",
-      "description": "Safely clears orphaned or stale runtime claim file for work item <id>. Clears unconditionally if durable status is not doing; checks liveness and refuses if genuinely live.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "description": "Work item ID"
-          }
-        },
-        "required": [
-          "id"
-        ]
-      },
-      "examples": [
-        "fgos unclaim tsk-uio"
-      ],
       "touchesState": true,
       "externalEffect": false,
       "paginated": false,

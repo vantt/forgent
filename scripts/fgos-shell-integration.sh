@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# fgos-shell-integration.sh -- bash functions for running fgos/fgos-runner
+# fgos-shell-integration.sh -- bash function for running fgos
 # from any cwd inside a forgent checkout (main checkout or a linked git
 # worktree), without hardcoding a path (STR87 first slice, D1/D4).
 #
@@ -173,51 +173,4 @@ fgos() {
   else
     "$real_bin" "$@"
   fi
-}
-
-fgos-runner() {
-  local root real_bin common_dir dir git_dir tier2
-  # The repository's common dir, read from the layout Git keeps on disk (no git
-  # child; same reading as scripts/lib/git-dir-layout.mjs repositoryDirs): walk
-  # up from the physical cwd to the first .git -- a directory is the common dir;
-  # a file names "gitdir: <path>" (relative to its directory unless absolute),
-  # whose commondir file, when present, names the common dir relative to it.
-  # Inlined in each function on purpose: a sourced-shell snapshot drops
-  # _-prefixed helpers (tsk-3k2).
-  common_dir="" dir=$(pwd -P)
-  while :; do
-    if [ -d "$dir/.git" ]; then common_dir="$dir/.git"; break; fi
-    if [ -f "$dir/.git" ]; then
-      git_dir=$(sed -n 's/^gitdir:[[:space:]]*\(.*[^[:space:]]\)[[:space:]]*$/\1/p' "$dir/.git" 2>/dev/null | head -n 1)
-      [ -n "$git_dir" ] || break
-      case "$git_dir" in /*) ;; *) git_dir="$dir/$git_dir" ;; esac
-      common_dir="$git_dir"
-      if [ -f "$git_dir/commondir" ]; then
-        common_dir=$(head -n 1 "$git_dir/commondir")
-        case "$common_dir" in /*) ;; *) common_dir="$git_dir/$common_dir" ;; esac
-      fi
-      break
-    fi
-    [ "$dir" = "/" ] && break
-    dir=$(dirname "$dir")
-  done
-  if [ -z "$common_dir" ] || [ ! -d "$common_dir" ] || ! common_dir=$(readlink -f "$common_dir" 2>/dev/null); then
-    echo "fgos-runner: not a git repository" >&2
-    return 1
-  fi
-  root=$(dirname "$common_dir")
-  if [ -f "$root/bin/fgos-runner.mjs" ]; then
-    node "$root/bin/fgos-runner.mjs" "$@"
-    return $?
-  fi
-  if tier2=$(_fgos_tier2_bin fgos-runner); then
-    "$tier2" "$@"
-    return $?
-  fi
-  real_bin=$(unset -f fgos-runner 2>/dev/null; command -v fgos-runner)
-  if [ -z "$real_bin" ]; then
-    echo "fgos-runner: no bin/fgos-runner.mjs at $root (not a forgent checkout), no project-local node_modules/.bin/fgos-runner, and no global fgos-runner install on PATH" >&2
-    return 1
-  fi
-  "$real_bin" "$@"
 }

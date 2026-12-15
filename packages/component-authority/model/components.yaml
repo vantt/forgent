@@ -305,10 +305,6 @@
     - src/holder-lock/
     - packages/holder-lock/rust/
     - packages/holder-lock/
-  exceptions:
-    - path: src/holder-lock/format-lock-duration.mjs
-      hexagon: kernel
-      reason: "pure millisecond-to-text formatter with no imports; kernel inside the infra holder-lock component (placement: p-3kjg52xfaa)"
   owns:
     - kernel locks and lock scopes
     - main checkout mutex
@@ -932,9 +928,6 @@
     - src/runner/
     - docs/platform/runner/
   exceptions:
-    - path: src/runner/loop.mjs
-      orchestration-ring: orchestrator
-      reason: selects ready work and parks or halts the runner automation loop
     - path: src/runner/paths.mjs
       hexagon: infra
       stack: T2-workspace
@@ -975,24 +968,12 @@
     - path: src/runner/goal-check.mjs
       stack: T1-identity
       reason: "the goal-check primitive: runs the item's own verify command through a shell in a given directory; it stands at the identity tier"
-    - path: src/runner/frozen-judge.mjs
-      hexagon: domain
-      reason: the post-execution frozen-judge rule of fgOS, a judgement over a finished run
     - path: src/runner/repo-locks.mjs
       stack: T2-workspace
       reason: the one door to the runner's repo locks, the main checkout mutex; it takes real locks on the repository, so it stands at the workspace tier
-    - path: src/runner/recovery.mjs
-      hexagon: domain
-      reason: recovery matrix mapping declared error classes to retry, park, or halt actions and resolving stale-doing states
     - path: src/runner/anti-loop.mjs
       hexagon: domain
       reason: anti-loop guard counting execute-phase visits and tracking consecutive goal-check misses per item
-    - path: src/runner/write-queue.mjs
-      hexagon: domain
-      reason: a sequential async write-queue primitive; it orders writes in memory and does no I/O of its own
-    - path: src/runner/root-affinity.mjs
-      hexagon: domain
-      reason: "the root-affinity claim rule: keeps every leaf of one lineage tree under a single owning identity, a domain rule of the runner"
     - path: src/runner/operation-choice.mjs
       orchestration-ring: router
       reason: selects the declared Stage Operation and routes work to its domain workflow

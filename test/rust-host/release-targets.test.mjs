@@ -11,7 +11,7 @@ import {
   releaseTargetByTriple,
   manifestTargetForHost,
 } from '../../scripts/lib/release-targets.mjs';
-import { REPO_ROOT, buildRustDistribution, runnerShimContent } from '../../scripts/build-rust-distribution.mjs';
+import { REPO_ROOT, buildRustDistribution } from '../../scripts/build-rust-distribution.mjs';
 
 test('the release target table names exactly the Linux and Windows triples', () => {
   assert.deepEqual(
@@ -36,34 +36,19 @@ test('a release tree declares the manifest target of the host that built it', ()
   assert.equal(manifestTargetForHost('linux', 'x64').os, 'linux');
 });
 
-test('the release tree runner launcher exists in sh and cmd forms, each relative to its own location', () => {
-  const sh = runnerShimContent('sh');
-  assert.ok(sh.startsWith('#!/bin/sh\n'));
-  assert.ok(sh.includes('libexec/legacy-node/bin/fgos-runner.mjs'));
-  assert.ok(!sh.includes('\r'));
-
-  const cmd = runnerShimContent('cmd');
-  assert.ok(cmd.startsWith('@echo off\r\n'));
-  assert.ok(cmd.includes('%~dp0..\\libexec\\legacy-node\\bin\\fgos-runner.mjs'));
-  assert.ok(cmd.endsWith('\r\n'));
-  assert.ok(!cmd.replace(/\r\n/g, '').includes('\n'), 'every line break is CRLF');
-  assert.ok(!cmd.includes('#!/bin/sh'));
-});
-
-test('only a Windows-built release tree carries the cmd launcher and the .exe host entry', (t) => {
+test('only a Windows-built release tree carries the .exe host entry, and no tree carries the retired runner launcher', (t) => {
   const out = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-rel-targets-'));
   try {
     buildRustDistribution({ outDir: path.join(out, 'tree'), repoRoot: REPO_ROOT });
     const bin = path.join(out, 'tree', 'bin');
-    const hasCmd = fs.existsSync(path.join(bin, 'fgos-runner.cmd'));
     const hasExe = fs.existsSync(path.join(bin, 'fgos.exe'));
-    assert.equal(hasCmd, process.platform === 'win32');
     assert.equal(hasExe, process.platform === 'win32');
     assert.ok(fs.existsSync(path.join(bin, 'fgos')), 'bin/fgos stays the manifest entry on every host');
-    assert.ok(fs.existsSync(path.join(bin, 'fgos-runner')));
+    assert.equal(fs.existsSync(path.join(bin, 'fgos-runner')), false);
+    assert.equal(fs.existsSync(path.join(bin, 'fgos-runner.cmd')), false);
     const manifest = JSON.parse(fs.readFileSync(path.join(out, 'tree', 'manifest.json'), 'utf8'));
+    assert.equal(manifest.entries.fgosRunner, undefined, 'the manifest names no runner entry');
     const files = manifest.files.map((f) => f.path);
-    assert.equal(files.includes('bin/fgos-runner.cmd'), hasCmd, 'the cmd launcher is digest-covered when staged');
     assert.equal(files.includes('bin/fgos.exe'), hasExe);
   } finally {
     fs.rmSync(out, { recursive: true, force: true });

@@ -7,8 +7,7 @@
     "node": ">=18"
   },
   "bin": {
-    "fgos": "bin/fgos.mjs",
-    "fgos-runner": "bin/fgos-runner.mjs"
+    "fgos": "bin/fgos.mjs"
   },
   "files": [
     "bin",

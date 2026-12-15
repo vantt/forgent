@@ -3,10 +3,9 @@
   aliases:
     - host-runtime/exit-codes.v1
     - fgos.v1
-  meaning: "người/agent ↔ CLI: `fgos.v1` envelope `{contract, generated_at, data_hash, data}` trên MỌI verb + exit-code taxonomy đóng (nguồn duy nhất: `packages/host-runtime/contracts/exit-codes.v1.json` (Node `EXIT_CODES`, Rust host `packages/host-runtime/rust/src/exit_codes.rs`) + `src/runner/loop.mjs`'s `EXIT_BUSY`) + stdout=data/stderr=chẩn-đoán + sổ verb máy-đọc `--help --json` (`{schema_version, commands[]}`, `schema_version` hiện `'2.0'`; mỗi verb mang `touchesState`+`externalEffect` — hai trục thay `access` cũ — cộng `paginated` khai verb nào phân trang qua con trỏ đục `--cursor`/`--limit`, cộng `multiValueFormat` trên tham số nhiều-giá-trị, và `deprecated` khi một verb là legacy compatibility, per str46-io-contract verb-catalog axes + P8 (packaging-distribution workspace/runtime skeleton); xem `docs/platform/work-state/contracts/cli-io-contract.md` cho hợp đồng đầy đủ)"
+  meaning: "người/agent ↔ CLI: `fgos.v1` envelope `{contract, generated_at, data_hash, data}` trên MỌI verb + exit-code taxonomy đóng (nguồn duy nhất: `packages/host-runtime/contracts/exit-codes.v1.json` (Node `EXIT_CODES`, Rust host `packages/host-runtime/rust/src/exit_codes.rs`)) + stdout=data/stderr=chẩn-đoán + sổ verb máy-đọc `--help --json` (`{schema_version, commands[]}`, `schema_version` hiện `'2.0'`; mỗi verb mang `touchesState`+`externalEffect` — hai trục thay `access` cũ — cộng `paginated` khai verb nào phân trang qua con trỏ đục `--cursor`/`--limit`, cộng `multiValueFormat` trên tham số nhiều-giá-trị, và `deprecated` khi một verb là legacy compatibility, per str46-io-contract verb-catalog axes + P8 (packaging-distribution workspace/runtime skeleton); xem `docs/platform/work-state/contracts/cli-io-contract.md` cho hợp đồng đầy đủ)"
   provider: host-surface
   consumers:
-    - runner
     - packaging-distribution
   path: packages/host-runtime/contracts/exit-codes.v1.json
   evidence:
@@ -33,16 +32,16 @@
 - id: CTR003
   canonical: CTR003
   aliases: []
-  meaning: "orchestrator ↔ worker: dispatch: việc + verify đòi hỏi + proof khi về; trust boundary của worker: sandbox = nhánh `fgw/` cô lập (worktree) + vay 3 field RUN_CONTRACT khi fan-out (`forbidden_paths`, `required_outputs`, `result_json_schema`); kênh báo-cáo-không-ghi (record ADR0013 (worker report-not-write discovered channel)): worker CÓ THỂ phát khối `fgos-discovered` (dữ liệu thuần) để nêu việc mới phát hiện — vẫn không gọi `fgos`/ghi `.fgos/`; RUNNER đọc và tự tạo item `discoveredFrom` (runner vẫn một-cửa-ghi); stdout surface of `bin/fgos-runner.mjs` reuses CTR001's `fgos.v1` envelope mechanism (contract field `'fgos.v1'`) as its version token rather than minting a separate CTR003-specific tag, per str46-io-contract envelope reuse"
+  meaning: "orchestrator ↔ worker: dispatch: việc + verify đòi hỏi + proof khi về; trust boundary của worker: sandbox = nhánh `fgw/` cô lập (worktree) + vay 3 field RUN_CONTRACT khi fan-out (`forbidden_paths`, `required_outputs`, `result_json_schema`); kênh báo-cáo-không-ghi (record ADR0013 (worker report-not-write discovered channel)): worker CÓ THỂ phát khối `fgos-discovered` (dữ liệu thuần) để nêu việc mới phát hiện — vẫn không gọi `fgos`/ghi `.fgos/`; RUNNER đọc và tự tạo item `discoveredFrom` (runner vẫn một-cửa-ghi)"
   provider: runner
   consumers:
     - host-surface
   evidence:
-    - src/runner/loop.mjs
+    - src/runner/work-dispatch.mjs
     - src/runner/dispatch/
     - src/runner/worktree.mjs
   status: live
-  path: src/runner/loop.mjs
+  path: src/runner/work-dispatch.mjs
   reason: architecture-map maturity was partial; schema allows live|designed|planned only so status is live.
 - id: CTR004
   canonical: CTR004
@@ -649,6 +648,24 @@
   path: packages/documentation/contracts/knowledge-vectors.v1.json
   evidence: []
   status: live
+- id: documentation/knowledge-resolver-vectors.v1
+  canonical: documentation/knowledge-resolver-vectors.v1
+  aliases: []
+  meaning: Recorded cases of the knowledge path resolver (packages/documentation/rust/src/knowledge/resolve.rs), taken from the Node resolver before the knowledge verbs moved to the host; the crate's knowledge tests replay them.
+  provider: document-identity
+  consumers: []
+  path: packages/documentation/contracts/knowledge-resolver-vectors.v1.json
+  evidence: []
+  status: live
+- id: documentation/knowledge-verbs-vectors.v1
+  canonical: documentation/knowledge-verbs-vectors.v1
+  aliases: []
+  meaning: Recorded answers of the knowledge registry's write verbs, taken from the Node verbs before they moved to the host; the host's knowledge verb tests replay them.
+  provider: document-identity
+  consumers: []
+  path: packages/documentation/contracts/knowledge-verbs-vectors.v1.json
+  evidence: []
+  status: live
 - id: event-store/batch-commit.v1.schema
   canonical: event-store/batch-commit.v1.schema
   aliases: []
@@ -1217,6 +1234,15 @@
   provider: containment-port
   consumers: []
   path: packages/process/contracts/process-facts.judge.v1.json
+  evidence: []
+  status: live
+- id: questions/decision-question-vectors.v1
+  canonical: questions/decision-question-vectors.v1
+  aliases: []
+  meaning: Recorded answers of the decision-question template check and hook, taken from the Node check before the hook moved to the questions crate; the crate's free-text tests and the host's hook test replay them.
+  provider: questions
+  consumers: []
+  path: packages/questions/contracts/decision-question-vectors.v1.json
   evidence: []
   status: live
 - id: questions/question-event-payloads.v1

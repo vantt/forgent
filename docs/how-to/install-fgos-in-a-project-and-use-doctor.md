@@ -20,7 +20,7 @@ fgOS is installed in two layers. Do not mix them up.
 | Layer | What it is | Where it lives | Who changes it |
 |---|---|---|---|
 | Machine | `fgctl` (the bootstrap binary) and a release store of staged fgOS releases | `~/.local/bin/fgctl`, `${FGOS_STATE_HOME:-${XDG_STATE_HOME:-$HOME/.local/state}/fgos}/` | `install.sh`, `fgctl stage` |
-| Project | The release this project is pinned to, as a workspace activation plus a stable `fgos` shim | `<project>/.fgos/installation/` (`bin/fgos`, `bin/fgos-runner`, `activation.json`) | `fgctl init`, `fgctl upgrade`, `fgctl repair` |
+| Project | The release this project is pinned to, as a workspace activation plus a stable `fgos` shim | `<project>/.fgos/installation/` (`bin/fgos`, `activation.json`) | `fgctl init`, `fgctl upgrade`, `fgctl repair` |
 
 Rule of thumb from the architecture doc: `fgctl` selects and repairs the
 runtime; the project-local `fgos` runs project workflow semantics under the

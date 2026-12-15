@@ -5,7 +5,6 @@
  * Stages a self-contained release tree into a disposable directory:
  * - bin/fgos (copied from target/release/fgos)
  * - bin/fgctl (bin/fgctl.exe on Windows), copied from target/release; `fgctl upgrade` installs it
- * - bin/fgos-runner (POSIX sh shim) and, on a Windows host, bin/fgos-runner.cmd
  * - libexec/legacy-node/ (package.json files array payload)
  * - manifest.json (canonical release manifest with artifactDigest)
  */
@@ -145,18 +144,6 @@ function stageProductionDependencies(repoRoot, pkg, legacyNodeRoot) {
 }
 
 /**
- * The release tree's `bin/fgos-runner` launcher: it runs the legacy Node runner
- * entry beside it. `sh` is the POSIX form, `cmd` the batch form PowerShell and
- * cmd.exe resolve; the cmd form is CRLF like every batch file.
- */
-export function runnerShimContent(form) {
-  if (form === 'cmd') {
-    return ['@echo off', 'node "%~dp0..\\libexec\\legacy-node\\bin\\fgos-runner.mjs" %*', ''].join('\r\n');
-  }
-  return ['#!/bin/sh', 'exec node "$(dirname "$0")/../libexec/legacy-node/bin/fgos-runner.mjs" "$@"', ''].join('\n');
-}
-
-/**
  * Stages the release tree into outDir. A failed run removes what it staged: outDir was absent or empty when
  * the call began (a non-empty one is refused untouched), so everything in it at failure is this call's, and
  * the next attempt starts from the same virgin directory the first one did.
@@ -283,13 +270,6 @@ function stageReleaseTree({
   fs.copyFileSync(fgctlBin, stagedFgctl);
   fs.chmodSync(stagedFgctl, 0o755);
 
-  // 2. Stage bin/fgos-runner shim (and its .cmd form for a Windows host)
-  const stagedRunner = path.join(stagedBinDir, 'fgos-runner');
-  fs.writeFileSync(stagedRunner, runnerShimContent('sh'), { mode: 0o755 });
-  if (process.platform === 'win32') {
-    fs.writeFileSync(path.join(stagedBinDir, 'fgos-runner.cmd'), runnerShimContent('cmd'));
-  }
-
   // 3. Stage libexec/legacy-node/ from package.json files
   const pkgPath = path.join(resolvedRepo, 'package.json');
   if (!fs.existsSync(pkgPath)) {
@@ -397,7 +377,6 @@ function stageReleaseTree({
     schemaVersion: 1,
     entries: {
       fgos: 'bin/fgos',
-      fgosRunner: 'bin/fgos-runner',
       fgctl: fgctlEntry,
     },
     capabilities: gitCapabilitiesForHost(),

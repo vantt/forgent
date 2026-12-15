@@ -45,7 +45,7 @@ The spec is written for current behavior and near-term accepted target behavior.
 | `fgos uninstall` | Implemented | The project half of `fgctl uninstall`, in the host: reverses the project wiring from one plan; without `--yes` it prints the plan and exits 0 (6.1). |
 | `fgos wire-agents` | Implemented | Opt-in, in the host: installs the fgOS plugin into the agents present on the machine and backs up each file it changes (RUL111 (fgOS changes a person's own agent config only through the opt-in `fgos wire-agents`, and never widens a permission)). |
 | `.fgos/installation/bin/fgos` | Implemented preview | Stable workspace command surface after activation; current preview proof reports `host: "rust"` and the activated `artifactDigest`. |
-| `.fgos/installation/bin/fgos.cmd`, `fgos-runner.cmd` | Implemented preview | The same stable surface for PowerShell and `cmd.exe`, written by `fgctl init`/`repair` next to the `sh` pair and needing no POSIX shell; `fgctl verify` reports a missing or edited launcher and `fgctl repair` regenerates it. |
+| `.fgos/installation/bin/fgos.cmd` | Implemented preview | The same stable surface for PowerShell and `cmd.exe`, written by `fgctl init`/`repair` next to the `sh` pair and needing no POSIX shell; `fgctl verify` reports a missing or edited launcher and `fgctl repair` regenerates it. |
 | `npm install -g github:vantt/forgent` | Retired (3.2) | Not an install channel: it ships no native addon; `fgos init` there refuses and points to `fgctl init`. |
 | `scripts/fgos-shell-integration.sh` | Implemented | Contributor/dev helper that resolves fgOS command tiers from shell functions; it runs the activated release and refuses a committed shim (section 6). |
 | `fgos init` | Implemented | Runs in the host (no Node process except the Work-store step, which goes through the rows bridge on Linux until the Work layer moves): adopts/materializes workspace state after `fgctl` publishes a ready activation. It writes `.fgos/installation/root.json`, the record that binds the workspace to its store, through the durable-file door like `activation.json`, so it survives a crash. |
@@ -82,13 +82,13 @@ irm https://github.com/vantt/forgent/releases/latest/download/install.ps1 | iex
 fgctl init
 ```
 
-`install.ps1` installs `fgctl.exe` into `%LOCALAPPDATA%\fgos\bin` (or `FGCTL_INSTALL_DIR`) and prints, without running, the commands that put that directory on `PATH`. Like `install.sh` it takes the latest NON-prerelease unless `FGCTL_VERSION` names a tag, so a pre-release such as `v0.2.0-rc.2` needs `FGCTL_VERSION`. `fgctl init` then downloads the `x86_64-pc-windows-msvc` asset through the `curl.exe` that ships with Windows, verifies it against `SHA256SUMS`, and writes the workspace launchers: `.fgos/installation/bin/fgos.cmd` and `fgos-runner.cmd` for PowerShell and `cmd.exe`, beside the `sh` pair for Git Bash. A release publishes the same asset set for `x86_64-unknown-linux-gnu` (built on `ubuntu-22.04`, with a CI gate that its binaries need no glibc newer than 2.35) and `x86_64-pc-windows-msvc`; macOS is not published. The full rule is RUL16 (Windows is a native release target: same assets, an installer and launchers that need no POSIX shell) in `docs/platform/packaging-distribution/spec.md#311-windows-native-channel`.
+`install.ps1` installs `fgctl.exe` into `%LOCALAPPDATA%\fgos\bin` (or `FGCTL_INSTALL_DIR`) and prints, without running, the commands that put that directory on `PATH`. Like `install.sh` it takes the latest NON-prerelease unless `FGCTL_VERSION` names a tag, so a pre-release such as `v0.2.0-rc.2` needs `FGCTL_VERSION`. `fgctl init` then downloads the `x86_64-pc-windows-msvc` asset through the `curl.exe` that ships with Windows, verifies it against `SHA256SUMS`, and writes the workspace launchers: `.fgos/installation/bin/fgos.cmd` for PowerShell and `cmd.exe`, beside the `sh` `fgos` for Git Bash. A release publishes the same asset set for `x86_64-unknown-linux-gnu` (built on `ubuntu-22.04`, with a CI gate that its binaries need no glibc newer than 2.35) and `x86_64-pc-windows-msvc`; macOS is not published. The full rule is RUL16 (Windows is a native release target: same assets, an installer and launchers that need no POSIX shell) in `docs/platform/packaging-distribution/spec.md#311-windows-native-channel`.
 
 Implementation evidence includes `packages/distribution/rust/src/fetch.rs`, `packages/distribution/rust/tests/fetch_download.rs`, the download tests in `test/rust-host/fgctl-init-download.test.mjs` and `test/rust-host/fgctl-init-download-sources.test.mjs`, `install.sh`, `.github/workflows/release.yml`, `.github/workflows/release-assets.yml`, `.github/workflows/ci.yml`, `test/install/install-sh.test.mjs`, `test/install/install-ps1.test.mjs`, `scripts/install.ps1`, `packages/distribution/rust/src/shim.rs`, `scripts/package-release-assets.mjs`, `scripts/check-glibc-ceiling.sh`, `scripts/ci-external-consumer.sh`, and `scripts/ci-external-consumer.ps1`.
 
 ## 3.2 Legacy Node Channel (retired)
 
-`npm install -g github:vantt/forgent` is no longer an install channel and the README no longer offers it. It ships no native addon, so on it `fgos init` refuses and points to `fgctl init`, and `fgos doctor` reports `git-addon-unavailable`. A verb that exists only in the Rust host answers with the same pointer. The `fgos` and `fgos-runner` entry points in `package.json` stay only for the dev checkout (3.3) and the legacy-node payload a release stages (`libexec/legacy-node/`).
+`npm install -g github:vantt/forgent` is no longer an install channel and the README no longer offers it. It ships no native addon, so on it `fgos init` refuses and points to `fgctl init`, and `fgos doctor` reports `git-addon-unavailable`. A verb that exists only in the Rust host answers with the same pointer. The `fgos` entry point in `package.json` stays only for the dev checkout (3.3) and the legacy-node payload a release stages (`libexec/legacy-node/`).
 
 ## 3.3 Dev Checkout Channel
 
@@ -125,7 +125,6 @@ The native release tree contains:
 
 ```txt
 bin/fgos
-bin/fgos-runner
 libexec/legacy-node/
 manifest.json
 activation-stamp.json   # written by activation after a full verification
@@ -642,7 +641,7 @@ Last reviewed: 2026-09-13
 
 ### Spec: Distribution
 
-How a developer gets the `fgos` and `fgos-runner` commands running — either
+How a developer gets the `fgos` command running — either
 onto their own machine and into their own project from outside the forgent
 source repository, or directly from inside a checkout of the source
 repository itself, without a separate install. Used by: a developer who
@@ -662,7 +661,7 @@ of it).
   init/doctrine/marker-detection behavior itself (owned by the coexistence
   area, see `docs/platform/coexistence/spec.md`) runs from that activated release.
 - Sourcing the dev checkout's shell helper file from a contributor's own
-  shell profile → makes `fgos` and `fgos-runner` available directly from any
+  shell profile → makes `fgos` available directly from any
   location inside a checkout of the forgent source repository itself
   (including a linked git worktree of it), with no separate install step.
 - `fgos setup` (12f8a187a) (run anywhere) → retired (2026-11-16); answers "unknown verb".
@@ -680,8 +679,8 @@ of it).
 | 1 | Package name | The npm package identity used for the git-based install command | `forgent` | yes | — |
 | 2 | Package version | A semantic version string tooling (e.g. packaging commands) needs to treat the package as valid | semver string | yes | `0.1.0` |
 | 3 | Distribution file allowlist | The exact set of paths shipped to anyone installing the package — everything else in the source repo is excluded | `bin`, `src`, `scripts`, `core`, `domains`, `.agents`, `README.md`, `LICENSE`, the end-user documentation subset (`docs/how-to`, `docs/explanation`, and `docs/enduser-docs-index.json`), plus `packages/convention/contracts/convention.rules.v1.json`, which installed doctor needs to interpret per-rule cutoffs without duplicating native rule data, and `packages/seat-binding/contracts/seat-binding.tier-ladder.v1.json`, the tier names the runner config loader accepts, read from the same file the Seat Binding crate embeds | yes | — |
-| 4 | CLI entry points | The commands exposed once installed | `fgos` → runs `bin/fgos.mjs`; `fgos-runner` → runs `bin/fgos-runner.mjs` (the autonomous-loop runner, see spec Runner) | yes | — |
-| 4b | Claude Code plugin skill set | `plugins/fgOS/skills/` — the Claude Code plugin's own skill bundle, distributed via the Claude Code plugin marketplace mechanism (a separate distribution channel from the npm-installed `fgos`/`fgos-runner` CLI above). Ships two layers: hand-authored CLI-wrapper skills (`cook`, `discover`, `pick`, `submit`, ...) and mirrored `fgos-*` dev-skills plus `_shared/` for plugin-only consumers. Dev-skills are authored in `core/skills/` or `domains/*/skills/`; run `npm run build:skills` in the fgOS source repo to assemble `.agents/skills/`, generate `.claude/skills/` thin wrappers and references, and mirror dev-skills/shared fragments into the plugin. Plugin mirrors stay byte-identical to `.agents/skills/`, while Claude `SKILL.md` files are thin redirects with byte-identical frontmatter (`test/skills/fgos-mirror.test.mjs`). Assembled Markdown carries a generated-from source header. Do not hand-edit `.agents`, generated `.claude` files, or plugin mirrors; hand-authored CLI-wrapper skills remain sources. `test/skills/fgos-mirror.test.mjs` fails on a missing or stale plugin mirror | mirrored dev-skills + shared fragments + hand-authored CLI-wrapper skills | yes (the mirrors let plugin-only consumers dispatch dev-skills without a source checkout) | — |
+| 4 | CLI entry points | The commands exposed once installed | `fgos` → runs `bin/fgos.mjs` (the `fgos-runner` entry was retired on 2026-12-15 with the Work runner loop) | yes | — |
+| 4b | Claude Code plugin skill set | `plugins/fgOS/skills/` — the Claude Code plugin's own skill bundle, distributed via the Claude Code plugin marketplace mechanism (a separate distribution channel from the npm-installed `fgos` CLI above). Ships two layers: hand-authored CLI-wrapper skills (`cook`, `discover`, `pick`, `submit`, ...) and mirrored `fgos-*` dev-skills plus `_shared/` for plugin-only consumers. Dev-skills are authored in `core/skills/` or `domains/*/skills/`; run `npm run build:skills` in the fgOS source repo to assemble `.agents/skills/`, generate `.claude/skills/` thin wrappers and references, and mirror dev-skills/shared fragments into the plugin. Plugin mirrors stay byte-identical to `.agents/skills/`, while Claude `SKILL.md` files are thin redirects with byte-identical frontmatter (`test/skills/fgos-mirror.test.mjs`). Assembled Markdown carries a generated-from source header. Do not hand-edit `.agents`, generated `.claude` files, or plugin mirrors; hand-authored CLI-wrapper skills remain sources. `test/skills/fgos-mirror.test.mjs` fails on a missing or stale plugin mirror | mirrored dev-skills + shared fragments + hand-authored CLI-wrapper skills | yes (the mirrors let plugin-only consumers dispatch dev-skills without a source checkout) | — |
 | 5 | Dev checkout shell helper | An opt-in file, sourced from a contributor's own shell profile, exposing the same two CLI entry points from inside a checkout of the source repository — no install, no package fetch | one file, both commands | no (contributor's own choice) | not sourced automatically anywhere |
 | 5b | Global config file | `~/.fgos/config.yaml` (legacy `~/.fgos/config.json` until `fgos config migrate --global --convert --machine-checked`) — holds only what this machine changes from the release standard; project over global over standard, resolved by the Config component (`docs/platform/config/spec.md` section 3), read through `src/config/facade.mjs`; `fgos init` (the config door's create-only step, `apps/fgos/src/wiring/init.rs`) creates a header-only file when none exists and never writes defaults into it. Account pools and the gateway token live in `~/.fgos/private/` (rows of that spec), not here | one file, home-dir-relative | no (optional; a missing file is not an error, the standard applies) | not created by anything except `fgos init` |
 | 5c | Machine backend registry file | `~/.fgos/confinement-backends.json` (overridable via `FGOS_CONFINEMENT_BACKEND_REGISTRY_PATH`) — machine-local backend registry declaring confinement backends (e.g. `bwrap`, container) available on the host (`confinement-backend-registry.v1`); managed by `fgos doctor --fix` (not project-over-global merge), trust store for security isolation drivers | one file, machine-local path | no (optional; bootstrap creates default bwrap backend on demand) | `~/.fgos/confinement-backends.json` |
@@ -707,9 +706,9 @@ of it).
   network, or does not have Node.js 18+ available.
 - **What changes:** the installer's package manager (npm, pnpm, or yarn)
   resolves the forgent GitHub repository, packages it according to the
-  distribution file allowlist, and installs both CLI entry points — `fgos`
-  and `fgos-runner` — into the caller's chosen install location (global or
-  project-local, per the installer's own install flags), both immediately
+  distribution file allowlist, and installs the CLI entry point `fgos`
+  into the caller's chosen install location (global or
+  project-local, per the installer's own install flags), immediately
   executable. The install resolves against whatever ref the installer's own
   command names: a tagged release commit when the command names a tag
   (`README.md`'s recommended path,
@@ -743,12 +742,12 @@ of it).
 
 - **Blocked when:** the current location is not inside any git repository —
   sourcing the helper file still succeeds (it only defines functions), but
-  calling `fgos` or `fgos-runner` then fails immediately with a clear error
+  calling `fgos` then fails immediately with a clear error
   and a non-zero exit, before anything is invoked.
-- **What changes:** once sourced, `fgos` and `fgos-runner` become available
-  as ordinary shell commands. Each resolves the checkout's own root the
+- **What changes:** once sourced, `fgos` becomes available
+  as an ordinary shell command. It resolves the checkout's own root the
   moment it is called — using the current location, not where the file was
-  sourced from — then runs that checkout's `fgos`/`fgos-runner` entry point
+  sourced from — then runs that checkout's `fgos` entry point
   with whatever arguments were passed.
 - **Side effects:** none — nothing is installed, no file outside the current
   shell session is touched, and no other install mechanism (npm or
@@ -861,9 +860,9 @@ of it).
   - The project must be inside a git repository, checked before any request is made (unchanged). `fgctl upgrade` resolves its candidate by `--from <path | URL>` > `FGCTL_FROM` > `FGCTL_VERSION` > the latest GitHub release (it ignores the current pin so a plain `fgctl upgrade` moves to the latest release). `fgctl stage` still takes only `--from <path>`; it does not download.
   - `curl` is an assumed tool (on Windows, the `curl.exe` that ships with Windows 10 and later): the `curl-available` doctor check reports it.
 - **RUL16 (Windows is a native release target: same assets, an installer and launchers that need no POSIX shell; 2026-10-13).** fgOS runs from a plain PowerShell or `cmd.exe` session on Windows 10 and later, with no Git Bash and no WSL.
-  - **Assets.** A release publishes, per target, `fgos-<tag>-<target>.tar.gz` and `fgctl-<tag>-<target>.tar.gz` for `x86_64-unknown-linux-gnu` and `x86_64-pc-windows-msvc`, one `SHA256SUMS` covering every asset including the two installers (one entry per file; a name listed twice stops the release), and both installers (`install.sh`, and `install.ps1`, which lives at `scripts/install.ps1` in the repository because the root-file allowlist is closed and is published under the name `install.ps1`). `tar.gz` is the one archive format on every target: Windows 10 and later ship `tar.exe` and `curl.exe`, and the Rust extractor already reads it. The Windows `fgos` tree carries the host as `<release>/bin/fgos.exe` (and `<release>/bin/fgos`, the manifest's entry name), a `<release>/bin/fgos-runner.cmd` beside the `sh` form of `<release>/bin/fgos-runner`, and declares `target: {os: windows, arch: x64}`. The Linux asset is built on `ubuntu-22.04`, and the build fails when a shipped binary needs a glibc symbol newer than `GLIBC_2.35` (`scripts/check-glibc-ceiling.sh`), so a binary never prints a loader error on the oldest supported distribution. A new platform is one row in `scripts/lib/release-targets.mjs`, one in the Rust `host_target` table, one in each installer and one release-workflow matrix entry; macOS is not published.
+  - **Assets.** A release publishes, per target, `fgos-<tag>-<target>.tar.gz` and `fgctl-<tag>-<target>.tar.gz` for `x86_64-unknown-linux-gnu` and `x86_64-pc-windows-msvc`, one `SHA256SUMS` covering every asset including the two installers (one entry per file; a name listed twice stops the release), and both installers (`install.sh`, and `install.ps1`, which lives at `scripts/install.ps1` in the repository because the root-file allowlist is closed and is published under the name `install.ps1`). `tar.gz` is the one archive format on every target: Windows 10 and later ship `tar.exe` and `curl.exe`, and the Rust extractor already reads it. The Windows `fgos` tree carries the host as `<release>/bin/fgos.exe` (and `<release>/bin/fgos`, the manifest's entry name) and declares `target: {os: windows, arch: x64}`. The Linux asset is built on `ubuntu-22.04`, and the build fails when a shipped binary needs a glibc symbol newer than `GLIBC_2.35` (`scripts/check-glibc-ceiling.sh`), so a binary never prints a loader error on the oldest supported distribution. A new platform is one row in `scripts/lib/release-targets.mjs`, one in the Rust `host_target` table, one in each installer and one release-workflow matrix entry; macOS is not published.
   - **`install.ps1`.** Same contract as `install.sh`: `FGCTL_VERSION`, `FGCTL_INSTALL_DIR` (default `%LOCALAPPDATA%\fgos\bin`), `FGCTL_ASSET_BASE_URL` (https or `file://`; http only to a loopback host), `FGCTL_TARGET`; the tarball's own `SHA256SUMS` entry must match or nothing is installed; a symlinked `fgctl.exe` is refused; every request is bounded by a timeout. It needs no administrator rights (an elevated session is refused unless `FGCTL_ALLOW_ROOT=1`, as `install.sh` refuses root), never changes `PATH`, and prints the commands that do. Like `install.sh`, with no `FGCTL_VERSION` it installs the latest NON-prerelease, so a pre-release needs `FGCTL_VERSION`.
-  - **Workspace launchers.** `fgctl init` and `fgctl repair` write four launchers into `.fgos/installation/bin/`: the `sh` pair `fgos`, `fgos-runner` (Linux, macOS, Git Bash) and the batch pair `fgos.cmd`, `fgos-runner.cmd` (PowerShell, `cmd.exe`; no `sh` involved). Each reads `activation.json`, refuses with exit 3 unless `status` is `ready`, and runs the active release's entry. A directory on `PATH` holding them makes `fgos` resolve in PowerShell through `PATHEXT`. The post-activation tail (`init`, `doctor --fix`, `doctor`) runs the `.cmd` form on a Windows host. `fgctl verify` checks that the launchers its host needs (the `sh` pair everywhere, the batch pair too on Windows) exist and equal what this `fgctl` writes; a missing or edited one is reported with `run fgctl repair` and never quarantines the (intact) release. The `sh` launcher reads `activation.json` with shell builtins only: the first `"status"` and the first `"releasePath"` line win, reading stops once both are found, CRLF is accepted, an unreadable file refuses with exit 3, and every name it sets starts with `_fgos_`; `fgctl` replaces each launcher by rename, so a running `fgos` never sees a partial file.
+  - **Workspace launchers.** `fgctl init` and `fgctl repair` write two launchers into `.fgos/installation/bin/`: `fgos` (`sh`; Linux, macOS, Git Bash) and `fgos.cmd` (PowerShell, `cmd.exe`; no `sh` involved), and remove the `fgos-runner` pair an older release wrote. Each reads `activation.json`, refuses with exit 3 unless `status` is `ready`, and runs the active release's entry. A directory on `PATH` holding them makes `fgos` resolve in PowerShell through `PATHEXT`. The post-activation tail (`init`, `doctor --fix`, `doctor`) runs the `.cmd` form on a Windows host. `fgctl verify` checks that the launchers its host needs (the `sh` one everywhere, the batch one too on Windows) exist and equal what this `fgctl` writes; a missing or edited one is reported with `run fgctl repair` and never quarantines the (intact) release. The `sh` launcher reads `activation.json` with shell builtins only: the first `"status"` and the first `"releasePath"` line win, reading stops once both are found, CRLF is accepted, an unreadable file refuses with exit 3, and every name it sets starts with `_fgos_`; `fgctl` replaces each launcher by rename, so a running `fgos` never sees a partial file.
   - **Proof.** Pushing a release tag builds both targets and runs a consumer proof on each, and only when both pass does the publish job run; publishing exists only in `release.yml`. The Windows proof (`scripts/ci-external-consumer.ps1`, under Windows PowerShell 5.1 and PowerShell 7) installs `fgctl` with `install.ps1`, runs `fgctl init` against a local release server, runs the activated `fgos` from PowerShell and from `cmd.exe`, and checks that a tampered download is refused by both the installer and `fgctl init`.
   - **Not covered.** Windows ARM64 and macOS have no asset. The machine release store stays at `%USERPROFILE%\.local\state\fgos` (`FGOS_STATE_HOME` moves it); relocating it to `%LOCALAPPDATA%` is a separate decision.
   - **CI legs are advisory (2026-12-08).** `.github/workflows/ci.yml` runs `cross-os-macos` and `cross-os-windows`, which run the Rust workspace tests and the Node suite on those systems. Each leg has job-level `continue-on-error: true`, no other job needs it, and no branch protection requires it, so a failing leg never fails the run or blocks a land. A leg needs `test` and `rust-workspace` and starts after they finish even when one failed (`if: ${{ !cancelled() }}`), so its result is always recorded; this differs from the backlog row's "after the Linux stage passes" and is the recorded decision. `test/repo/ci-workflow-advisory-legs.test.mjs` owns the proof. Open leg failures: macOS p-j3hk6ybfvs; Windows p-255ethjzzt and p-uaodratg6d (a duplicate of p-255ethjzzt). Promoting a leg to required is the owner's pick once it is green on main.
@@ -963,11 +962,8 @@ of it).
 - A package marked as not intended for public registry publication can still
   be installed directly from its GitHub repository — that restriction only
   blocks publishing to a public registry, not this installation path.
-- Both CLI entry points (`fgos` and `fgos-runner`) are installed identically,
-  executable immediately after install — a fresh install does not require
-  the installer to separately locate or make executable the autonomous-loop
-  runner command.
-- Calling `fgos`/`fgos-runner` (via the dev checkout shell helper) from
+- The CLI entry point `fgos` is executable immediately after install.
+- Calling `fgos` (via the dev checkout shell helper) from
   inside a linked git worktree of this repository always runs the MAIN
   checkout's entry point, never that worktree's own local copy — accepted
   as-is for this mechanism, not treated as a defect.
@@ -1020,7 +1016,7 @@ Not applicable — no screen; this is a command-line install flow.
 
 #### Pointers (implementation)
 
-- `repo/package.json` — `version`, `files`, `bin.fgos`, `bin.fgos-runner`
+- `repo/package.json` — `version`, `files`, `bin.fgos`
   fields define the installable surface.
 - `repo/README.md` — `## Install` section states the exact command for users.
 - `repo/test/install-packaging.test.mjs` — real end-to-end proof: packs the
@@ -1030,7 +1026,7 @@ Not applicable — no screen; this is a command-line install flow.
   repo.
 - `docs/platform/coexistence/spec.md` — what happens after install, at `fgos init` time.
 - `repo/scripts/fgos-shell-integration.sh` — the dev checkout shell helper;
-  defines the `fgos`/`fgos-runner` shell functions, resolving the checkout
+  defines the `fgos` shell function, resolving the checkout
   root from the `.git`/gitdir/commondir layout on disk without a Git child
   (worktree-aware, so linked worktrees resolve the main checkout).
 - `repo/test/scripts/fgos-shell-integration.test.mjs` — real-git-checkout

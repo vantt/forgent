@@ -1195,12 +1195,12 @@ const ENTRY_LEAF_IMPORTS = [
 const ARM_STATIC_IMPORTS = [
   '../src/cli/flag-check.mjs',
   '../src/config/facade.mjs',
+  '../src/convention/fgos-file-registry.mjs',
   '../src/event-store/maintenance.mjs',
-  '../src/git/inspect.mjs',
+  '../src/identity/identity-mint.mjs',
+  '../src/identity/session-identity.mjs',
   '../src/intake/classify.mjs',
-  '../src/intake/discovery.mjs',
   '../src/intake/plan.mjs',
-  '../src/intake/verify-pattern-check.mjs',
   '../src/native/execution-door.mjs',
   '../src/native/human-gate-door.mjs',
   '../src/observe/invocation-fault-log.mjs',
@@ -1209,36 +1209,19 @@ const ARM_STATIC_IMPORTS = [
   '../src/report/enduser-index-generate.mjs',
   '../src/report/item-trace.mjs',
   '../src/report/knowledge-lints.mjs',
-  '../src/runner/anti-loop.mjs',
-  '../src/runner/attestation-guard.mjs',
-  '../src/runner/claim-liveness.mjs',
-  '../src/runner/claim-port.mjs',
-  '../src/runner/frozen-judge.mjs',
   '../src/runner/goal-check.mjs',
   '../src/runner/main-checkout-activity.mjs',
   '../src/runner/merge.mjs',
   '../src/runner/paths.mjs',
-  '../src/runner/worker-log.mjs',
   '../src/runner/worktree.mjs',
   '../src/state/awaiting-context.mjs',
   '../src/state/cleanup-harness.mjs',
   '../src/state/cursor.mjs',
   '../src/state/domain-registry.mjs',
-  '../src/state/event-log.mjs',
-  '../src/state/frontier.mjs',
   '../src/state/impact.mjs',
   '../src/state/replay.mjs',
   '../src/state/retrospective-doors.mjs',
-  '../src/state/runtime-coordination.mjs',
   '../src/state/store.mjs',
-  '../src/state/work.mjs',
-  '../src/state/work.mjs',
-  '../src/convention/fgos-file-registry.mjs',
-  '../src/holder-lock/format-lock-duration.mjs',
-  '../src/git/git-paths.mjs',
-  '../src/identity/identity-mint.mjs',
-  '../src/util/normalize-path.mjs',
-  '../src/identity/session-identity.mjs',
   '../src/verbs/state/edit.mjs',
   '../src/verbs/state/move.mjs',
   '../src/verbs/state/read.mjs',
@@ -1663,15 +1646,13 @@ test('door check: a seat composition or a second call of the ranking function ou
   assert.deepEqual(doorHits(row, 'src/runner/seeded.mjs', '// function resolvePersona() {}\n'), []);
 });
 
-test('door check: a new importer of the Node bind facade fails, each named caller passes, and a dynamic import counts', () => {
+test('door check: a new importer of the Node bind facade fails, and a dynamic import counts', () => {
   const row = execRow('the Node bind facade has only its named callers');
   const callers = row.allowed.map((e) => e.path);
-  assert.ok(callers.includes('src/runner/loop.mjs'));
   assert.ok(!callers.includes('src/runner/dispatch/plan.mjs'));
   for (const e of row.allowed) assert.match(e.reason, /^(S6b|S7|doctor row)/, `${e.path} names its owner step`);
   for (const text of ["import { bind } from '../runner/execution/bind.mjs';\n", "const m = await import('../runner/execution/bind.mjs');\n", "import { bind } from './bind.mjs';\n"]) {
     assert.equal(doorHits(row, 'src/verbs/seeded.mjs', text).length, 1, text);
-    assert.deepEqual(doorHits(row, 'src/runner/loop.mjs', text), [], text);
   }
   assert.deepEqual(doorHits(row, 'src/verbs/seeded.mjs', "import { x } from '../other/bind-helper.mjs';\n"), []);
 });
@@ -1769,7 +1750,7 @@ test('door check: a Node import past the Execution seam into the old Execution d
     assert.equal(doorHits(row, 'src/verbs/seeded.mjs', text).length, 1, text);
   }
   assert.equal(doorHits(row, 'src/runner/seeded.mjs', "import { x } from './dispatch/run-timeout.mjs';\n").length, 1, 'a sibling of the closure under src/runner');
-  assert.deepEqual(doorHits(row, 'src/runner/loop.mjs', "import { bind } from './execution/bind.mjs';\n"), []);
+  assert.deepEqual(doorHits(row, 'src/workflow/definition.mjs', "import { isVerdict } from '../runner/execution/outcome.mjs';\n"), [], 'a named caller passes');
   assert.equal(doorHits(row, 'src/runner/dispatch/seeded.mjs', "import { x } from '../../run-supervisor/cancel-registry.mjs';\n").length, 1, 'no allowance is left for the closure itself');
   assert.deepEqual(doorHits(row, 'src/verbs/seeded.mjs', "import { x } from '../native/execution-door.mjs';\n"), [], 'the seam itself');
 });

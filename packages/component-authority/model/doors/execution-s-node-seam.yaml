@@ -8,15 +8,6 @@ allowed:
   - path: src/native/execution-door.mjs
     count: 2
     reason: "the seam itself: spawns `fgos internal execution <op> --protocol 1` (asynchronously, and once synchronously for `prepare-confinement`) and carries the addon `execution` namespace under its Node names"
-  - path: bin/fgos-runner.mjs
-    count: 1
-    reason: "S7: the Work runner entry loads the runner config"
-  - path: src/runner/fanout-batch.mjs
-    count: 1
-    reason: "S7: Work fanout runs each worker through runUnitInHost"
-  - path: src/runner/loop.mjs
-    count: 1
-    reason: "S7: the Work runner loop asks executionOp and runOutcome"
   - path: src/runner/operation-choice.mjs
     count: 1
     reason: "S7: a Work operation runs through runUnitInHost"

@@ -40,15 +40,12 @@
 import '../helpers/process-tmp-root.mjs';
 import { test } from 'node:test';
 import { initFixtureRepo } from '../helpers/git-fixture.mjs';
-import { resolveFgosFile, FGOS_FILE } from '../../src/convention/fgos-file-registry.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { getDomain, DOMAINS, skillForStep, domainSteps } from '../../src/state/domain-registry.mjs';
-import { readRawEvents } from '../../src/state/store.mjs';
-import { writeProjectConfig } from '../helpers/config-fixture.mjs';
 import { spawnFgos } from '../helpers/cli-entry.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -106,17 +103,6 @@ function envelopeData(stdout) {
 
 function stateView(cwd) {
   return envelopeData(fgos(cwd, ['list', '--all', '--json']).stdout);
-}
-
-// Raw event history — used ONLY where the folded view cannot answer the
-// question (status-category.test.mjs's own "stale category survives
-// uncleared" finding means `view.work[id].statusCategory` keeps whatever a
-// PRIOR front-segment move stamped, even across tail-segment moves that
-// stamp nothing new — so proving a tail move itself carried no
-// statusCategory needs the raw per-event payload, not the folded item).
-// Read through the Event Store, the only place the history lives.
-function rawWorkMoveEvents(cwd, id) {
-  return readRawEvents(path.join(cwd, '.fgos')).filter((e) => e.type === 'work.move' && e.payload?.id === id);
 }
 
 // --- Direct registry proof (no CLI needed): the DOMAINS entry itself ---
@@ -268,76 +254,3 @@ test('e2e: work.add/work.edit --domain-fields round-trips for a fixture-marketin
 });
 
 // --- e2e: full lifecycle through take/return/retrospective/cleanup ---
-
-test('e2e: a fixture-marketing item runs the real take -> return -> delivered -> retrospective -> cleanup chain, reaching done identically to coding — delivered and done stamp "completed", the retired retrospective and cleanup statuses stamp none', () => {
-  const repoRoot = initTempRepo();
-  assert.equal(fgos(repoRoot, ['init']).status, 0);
-  writeProjectConfig(repoRoot, { cleanup: { ttlDays: 0 } });
-
-  add(repoRoot, 'fx-life', { domain: DOMAIN, verify: 'true' });
-
-  // take: real claim-port.mjs code path (isolate:false, main checkout).
-  ok(fgos(repoRoot, ['take', 'fx-life']), 'take fx-life');
-  assert.equal(stateView(repoRoot).work['fx-life'].status, 'doing');
-  assert.equal(stateView(repoRoot).work['fx-life'].statusCategory, 'in-progress');
-
-  // return: real goal-check (verify: 'true') + doing -> awaiting-approval.
-  // No new commits were made since take, so this exercises the same
-  // documented escape hatch synthetic-domain.test.mjs's own second test
-  // does not need but tsk-4on's own D1-D3 exist for.
-  const returned = ok(fgos(repoRoot, ['return', 'fx-life', '--no-new-commits-ok']), 'return fx-life');
-  assert.equal(returned.to, 'awaiting-approval');
-  assert.equal(stateView(repoRoot).work['fx-life'].status, 'awaiting-approval');
-  assert.equal(stateView(repoRoot).work['fx-life'].statusCategory, 'review');
-
-  move(repoRoot, 'fx-life', 'delivered');
-
-  // retrospective verb: the mechanical batch sweep (delivered -> retrospective).
-  const swept = ok(fgos(repoRoot, ['retrospective']), 'retrospective sweep');
-  assert.ok(swept.swept.some((s) => s.id === 'fx-life'));
-  assert.equal(stateView(repoRoot).work['fx-life'].status, 'retrospective');
-
-  // The `compound` verb that tagged the item with a Diataxis doc type was
-  // deleted (94c51ba511, behaviour removed). checkRetrospectiveContent
-  // (cleanup-harness.mjs) needs an outcome.actual/predicted OR a decision
-  // record, so a real decision record supplies genuine retrospective
-  // content, mirroring synthetic-domain.test.mjs's own cleanup test exactly.
-  assert.equal(
-    fgos(repoRoot, ['decision', '--text', 'fixture-marketing retrospective note', '--rationale', 'proves real retrospective content exists', '--id', 'fx-life', '--relation', 'none']).status,
-    0,
-  );
-
-  move(repoRoot, 'fx-life', 'cleanup');
-
-  // cleanup verb: the dedicated harness (worktreeBacked:false, so the
-  // merge-still-resolves check is skipped, same as synthetic).
-  const cleaned = ok(fgos(repoRoot, ['cleanup', 'fx-life']), 'cleanup fx-life');
-  assert.equal(cleaned.to, 'done');
-  assert.equal(stateView(repoRoot).work['fx-life'].status, 'done');
-
-  // The tail-segment proof (D1): none of the four delivered/retrospective/
-  // cleanup/done moves carries a statusCategory on its RAW event payload —
-  // identical to coding's own behavior (status-category.test.mjs's "moving
-  // into the four tail-segment statuses never writes statusCategory" test),
-  // now proven for a non-coding domain too, through the real CLI/store.
-  const events = rawWorkMoveEvents(repoRoot, 'fx-life');
-  const tailMoves = events.filter((e) => ['delivered', 'retrospective', 'cleanup', 'done'].includes(e.payload.to));
-  assert.equal(tailMoves.length, 4, 'expected exactly the four tail-segment moves in the raw log');
-  for (const event of tailMoves) {
-    // delivered and done are layer-a statuses (completed); the retired retrospective/cleanup statuses are not.
-    const expected = ['delivered', 'done'].includes(event.payload.to) ? 'completed' : undefined;
-    assert.equal(event.payload.statusCategory, expected, `tail move to "${event.payload.to}" statusCategory, got: ${JSON.stringify(event.payload)}`);
-  }
-
-  // Contrast: the one front-segment move earlier in this SAME lifecycle
-  // (awaiting-approval) DID carry one — the split is real, not an artifact
-  // of a domain that never stamps anything. tsk-40m: `take`'s own claim
-  // writes no durable work.move at all (doing is purely derived from the
-  // active-claim overlay now), so there is no raw 'doing' move to check
-  // here — this is the ONE front-segment move left in the raw log.
-  const frontMoves = events.filter((e) => ['doing', 'awaiting-approval'].includes(e.payload.to));
-  assert.equal(frontMoves.length, 1);
-  for (const event of frontMoves) {
-    assert.equal('statusCategory' in event.payload, true, `front-segment move to "${event.payload.to}" must carry statusCategory`);
-  }
-});

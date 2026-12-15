@@ -1432,17 +1432,6 @@
     "store": "require",
     "mutates_store": true
   },
-  "pick": {
-    "selector": "pick",
-    "route_kind": "legacy-cli",
-    "legacy_payload": "legacy-node",
-    "owner_path": "src/cli/command-registry.mjs",
-    "compatibility_tests": [
-      "test/rust-host/command-routes.test.mjs"
-    ],
-    "store": "require",
-    "mutates_store": true
-  },
   "plan": {
     "selector": "plan",
     "route_kind": "legacy-cli",
@@ -1693,16 +1682,6 @@
     ],
     "store": "require",
     "mutates_store": true
-  },
-  "return": {
-    "selector": "return",
-    "route_kind": "legacy-cli",
-    "legacy_payload": "legacy-node",
-    "owner_path": "src/cli/command-registry.mjs",
-    "compatibility_tests": [
-      "test/rust-host/command-routes.test.mjs"
-    ],
-    "store": "require"
   },
   "review": {
     "selector": "review",
@@ -1987,17 +1966,6 @@
     "store": "require",
     "lands_work": true
   },
-  "take": {
-    "selector": "take",
-    "route_kind": "legacy-cli",
-    "legacy_payload": "legacy-node",
-    "owner_path": "src/cli/command-registry.mjs",
-    "compatibility_tests": [
-      "test/rust-host/command-routes.test.mjs"
-    ],
-    "store": "require",
-    "mutates_store": true
-  },
   "topic": {
     "selector": "topic",
     "route_kind": "legacy-cli",
@@ -2033,16 +2001,6 @@
       "test/rust-host/command-routes.test.mjs"
     ],
     "store": "read"
-  },
-  "unclaim": {
-    "selector": "unclaim",
-    "route_kind": "legacy-cli",
-    "legacy_payload": "legacy-node",
-    "owner_path": "src/cli/command-registry.mjs",
-    "compatibility_tests": [
-      "test/rust-host/command-routes.test.mjs"
-    ],
-    "store": "require"
   },
   "uninstall": {
     "selector": "uninstall",

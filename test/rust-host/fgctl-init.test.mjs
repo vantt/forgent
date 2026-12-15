@@ -28,16 +28,13 @@ test('R11 & R1-R8, R10: fgctl init in a fresh git project publishes shims, root.
 
   // 3. Shims exist and are executable
   const shimFgos = path.join(tempProj, '.fgos', 'installation', 'bin', 'fgos');
-  const shimRunner = path.join(tempProj, '.fgos', 'installation', 'bin', 'fgos-runner');
 
   assert.ok(fs.existsSync(shimFgos), 'bin/fgos shim must exist');
-  assert.ok(fs.existsSync(shimRunner), 'bin/fgos-runner shim must exist');
+  assert.equal(fs.existsSync(path.join(tempProj, '.fgos', 'installation', 'bin', 'fgos-runner')), false, 'the retired fgos-runner shim is not written');
 
   if (process.platform !== 'win32') {
     const fgosStat = fs.statSync(shimFgos);
-    const runnerStat = fs.statSync(shimRunner);
     assert.ok((fgosStat.mode & 0o111) !== 0, 'bin/fgos must have executable bit set');
-    assert.ok((runnerStat.mode & 0o111) !== 0, 'bin/fgos-runner must have executable bit set');
   }
 
   // 4. root.json exists and contains required fields

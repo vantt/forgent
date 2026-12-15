@@ -19,11 +19,14 @@ pub fn project_shim_path(root: &Path) -> PathBuf {
     fgos_host_runtime::activation::workspace_shim_path(root)
 }
 
-/// Names of the launchers the release tree exposes under `bin/`.
+/// The launcher the release tree exposes under `bin/`.
 const ENTRY_FGOS: &str = "fgos";
-const ENTRY_FGOS_RUNNER: &str = "fgos-runner";
 
-/// The `sh` launcher for `entry` (`fgos` or `fgos-runner`). It runs on every
+/// Launchers older releases wrote, removed on every rewrite so none is left
+/// pointing at an entry the release no longer ships.
+const RETIRED_SHIMS: [&str; 2] = ["fgos-runner", "fgos-runner.cmd"];
+
+/// The `sh` launcher for `entry`. It runs on every
 /// fgOS call, agent hooks included, so it starts no helper program: the
 /// activation file is read with shell builtins only (no `dirname`, `sed`,
 /// `head` or `tr`), and the shell `exec`s the entry. Reading rules: the first
@@ -123,8 +126,7 @@ exec "$_fgos_entry" "$@"
 }
 
 /// The `.cmd` launcher. `target` is the release-relative Windows file it runs
-/// (`bin\fgos.exe`, or `bin\fgos-runner.cmd`); `via_call` is true for a batch
-/// target, which must be `call`ed so control returns here.
+/// (`bin\fgos.exe`).
 ///
 /// Parsing notes, since `cmd.exe` has no JSON reader: `activation.json` is
 /// written by `serde_json`'s pretty printer, so each value sits on its own line
@@ -136,12 +138,8 @@ exec "$_fgos_entry" "$@"
 /// the project. The resolved entry is handed back through `endlocal` before
 /// the launch so the caller's own arguments are never subject to delayed
 /// expansion (a `!` in an argument stays a `!`).
-fn cmd_body(target: &str, via_call: bool) -> String {
-    let launch = if via_call {
-        r#"call "%FGOS_SHIM_ENTRY%" %*"#
-    } else {
-        r#""%FGOS_SHIM_ENTRY%" %*"#
-    };
+fn cmd_body(target: &str) -> String {
+    let launch = r#""%FGOS_SHIM_ENTRY%" %*"#;
     let lines = [
         "@echo off",
         "rem fgOS workspace stable shim -- written by fgctl. Do not hand-edit; run",
@@ -253,18 +251,8 @@ pub fn workspace_shims() -> Vec<WorkspaceShim> {
             windows_shell: false,
         },
         WorkspaceShim {
-            name: "fgos-runner",
-            body: sh_body(ENTRY_FGOS_RUNNER),
-            windows_shell: false,
-        },
-        WorkspaceShim {
             name: "fgos.cmd",
-            body: cmd_body(r"bin\fgos.exe", false),
-            windows_shell: true,
-        },
-        WorkspaceShim {
-            name: "fgos-runner.cmd",
-            body: cmd_body(r"bin\fgos-runner.cmd", true),
+            body: cmd_body(r"bin\fgos.exe"),
             windows_shell: true,
         },
     ]
@@ -276,6 +264,12 @@ pub fn workspace_shims() -> Vec<WorkspaceShim> {
 /// (every agent hook call runs it) never reads a half-written one.
 pub fn write_workspace_shims(bin_dir: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(bin_dir)?;
+    for retired in RETIRED_SHIMS {
+        match std::fs::remove_file(bin_dir.join(retired)) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
+            _ => {}
+        }
+    }
     for shim in workspace_shims() {
         let mode = if shim.windows_shell { 0o644 } else { 0o755 };
         fgos_durable_file::replace_durably_with_mode(
@@ -369,10 +363,6 @@ mod tests {
             .body
             .contains(r#"_fgos_entry="$_fgos_release/bin/fgos""#));
         assert!(fgos.body.contains(r#"exec "$_fgos_entry" "$@""#));
-        let runner = shims.iter().find(|s| s.name == "fgos-runner").unwrap();
-        assert!(runner
-            .body
-            .contains(r#"_fgos_entry="$_fgos_release/bin/fgos-runner""#));
     }
 
     #[test]
@@ -400,14 +390,6 @@ mod tests {
         assert!(fgos.body.contains(r#"set "ENTRY=!RELEASE!\bin\fgos.exe""#));
         assert!(fgos.body.contains("\r\n\"%FGOS_SHIM_ENTRY%\" %*\r\n"));
         assert!(!fgos.body.contains("call \"%FGOS_SHIM_ENTRY%\""));
-        let runner = shims.iter().find(|s| s.name == "fgos-runner.cmd").unwrap();
-        assert!(runner
-            .body
-            .contains(r#"set "ENTRY=!RELEASE!\bin\fgos-runner.cmd""#));
-        // A batch target must be `call`ed or control never comes back.
-        assert!(runner
-            .body
-            .contains("\r\ncall \"%FGOS_SHIM_ENTRY%\" %*\r\n"));
     }
 
     #[test]
@@ -427,11 +409,8 @@ mod tests {
 
     #[test]
     fn required_shims_depend_on_the_host() {
-        assert_eq!(required_shim_names(false), vec!["fgos", "fgos-runner"]);
-        assert_eq!(
-            required_shim_names(true),
-            vec!["fgos", "fgos-runner", "fgos.cmd", "fgos-runner.cmd"]
-        );
+        assert_eq!(required_shim_names(false), vec!["fgos"]);
+        assert_eq!(required_shim_names(true), vec!["fgos", "fgos.cmd"]);
     }
 
     #[test]
@@ -465,17 +444,16 @@ mod tests {
             "{err}"
         );
 
-        std::fs::remove_file(dir.join("fgos-runner")).unwrap();
+        std::fs::remove_file(dir.join("fgos")).unwrap();
         let err = check_workspace_shims(&dir, false).unwrap_err();
-        assert!(
-            err.contains("fgos-runner") && err.contains("missing"),
-            "{err}"
-        );
+        assert!(err.contains("fgos") && err.contains("missing"), "{err}");
 
         // A rewrite replaces each file by rename, never in place: a shell
         // already reading the old shim keeps reading the old bytes, and no
-        // temporary file is left beside the launchers.
+        // temporary file is left beside the launchers, nor a launcher an older
+        // release wrote.
         let mut old = std::fs::File::open(dir.join("fgos.cmd")).unwrap();
+        std::fs::write(dir.join("fgos-runner"), "#!/bin/sh\n").unwrap();
         write_workspace_shims(&dir).unwrap();
         check_workspace_shims(&dir, true).unwrap();
         let mut seen = String::new();
@@ -971,13 +949,11 @@ mod tests {
             crate::store::now_millis()
         ));
         write_workspace_shims(&dir).unwrap();
-        for name in ["fgos", "fgos-runner"] {
-            let mode = std::fs::metadata(dir.join(name))
-                .unwrap()
-                .permissions()
-                .mode();
-            assert_eq!(mode & 0o111, 0o111, "{name}");
-        }
+        let mode = std::fs::metadata(dir.join("fgos"))
+            .unwrap()
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o111, 0o111);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

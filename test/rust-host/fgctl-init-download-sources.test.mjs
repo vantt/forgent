@@ -75,27 +75,22 @@ test('fgctl init writes the sh and cmd launchers; verify names a missing one and
 
     const binDir = path.join(tempProj, '.fgos', 'installation', 'bin');
     const names = fs.readdirSync(binDir).sort();
-    assert.deepEqual(names, ['fgos', 'fgos-runner', 'fgos-runner.cmd', 'fgos.cmd']);
+    assert.deepEqual(names, ['fgos', 'fgos.cmd']);
 
-    for (const name of ['fgos', 'fgos-runner']) {
-      assert.ok(fs.readFileSync(path.join(binDir, name), 'utf8').startsWith('#!/bin/sh\n'), name);
-    }
+    assert.ok(fs.readFileSync(path.join(binDir, 'fgos'), 'utf8').startsWith('#!/bin/sh\n'));
     const cmdShim = fs.readFileSync(path.join(binDir, 'fgos.cmd'), 'utf8');
     assert.ok(cmdShim.startsWith('@echo off\r\n'));
     assert.ok(cmdShim.includes('bin\\fgos.exe'));
     assert.ok(!cmdShim.includes('#!/bin/sh'), 'the cmd launcher must not need sh');
-    const runnerCmd = fs.readFileSync(path.join(binDir, 'fgos-runner.cmd'), 'utf8');
-    assert.ok(runnerCmd.includes('bin\\fgos-runner.cmd'));
-    assert.ok(runnerCmd.includes('call "%FGOS_SHIM_ENTRY%"'));
 
     const intact = runFgctl(['verify'], opts);
     assert.equal(intact.status, 0, `fgctl verify: ${intact.stdout}${intact.stderr}`);
 
     // A launcher this host needs goes missing: reported, and the intact release is not quarantined.
-    fs.rmSync(path.join(binDir, 'fgos-runner'));
+    fs.rmSync(path.join(binDir, 'fgos'));
     const missing = runFgctl(['verify'], opts);
     assert.notEqual(missing.status, 0);
-    assert.match(`${missing.stdout}${missing.stderr}`, /fgos-runner is missing; run fgctl repair/);
+    assert.match(`${missing.stdout}${missing.stderr}`, /bin\/fgos is missing; run fgctl repair/);
     assert.equal(fs.readdirSync(path.join(tempState, 'releases')).length, 1, 'the release must stay staged');
     assert.ok(
       !fs.existsSync(path.join(tempState, 'quarantine')) || fs.readdirSync(path.join(tempState, 'quarantine')).length === 0,
@@ -104,7 +99,7 @@ test('fgctl init writes the sh and cmd launchers; verify names a missing one and
 
     const repair = runFgctl(['repair'], opts);
     assert.equal(repair.status, 0, `fgctl repair: ${repair.stdout}${repair.stderr}`);
-    assert.deepEqual(fs.readdirSync(binDir).sort(), ['fgos', 'fgos-runner', 'fgos-runner.cmd', 'fgos.cmd']);
+    assert.deepEqual(fs.readdirSync(binDir).sort(), ['fgos', 'fgos.cmd']);
     assert.equal(runFgctl(['verify'], opts).status, 0);
 
     // A hand-edited launcher is reported too.

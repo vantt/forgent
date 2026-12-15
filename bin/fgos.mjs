@@ -27,9 +27,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFileSync, execSync, spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
-import { addWork, moveWork, settleClaim, editWork, resolveParkReason, addDecision, addOutcome, recordFriction, listWork, readyWork, isDepsAndLineageReady, footprintConflicts, computedSchedule, readRawEvents, putInAwaiting, answerAwaiting, assertAcceptanceEvidence, assertPlanEvidence, recordCall, recordCallReturn, parseDecisionRelation, parseDecisionValidFrom, decisionTextLooksLikeSupersession } from '../src/state/store.mjs';
+import { addWork, moveWork, editWork, resolveParkReason, addDecision, recordFriction, listWork, readyWork, footprintConflicts, computedSchedule, readRawEvents, putInAwaiting, answerAwaiting, recordCall, recordCallReturn, parseDecisionRelation, parseDecisionValidFrom, decisionTextLooksLikeSupersession } from '../src/state/store.mjs';
 import { StoreError, categoryOf, withFaultClass } from '../src/util/store-error.mjs';
 import { EXIT_CODES } from '../src/cli/exit-codes.mjs';
 import { exitCodeOf } from '../src/cli/verb-exit.mjs';
@@ -37,54 +35,33 @@ import { knowledgeFindings } from '../src/report/knowledge-lints.mjs';
 import { computeDecisionIndex, generateDecisionIndex, staleRoleFieldHolders } from '../src/report/decision-index.mjs';
 import { renderLockedDecisionsTable } from '../src/report/context-render.mjs';
 import { runFourDoorChecks, collectWideSourceFiles, findWideCitationFindings, isDLocalId } from '../src/state/retrospective-doors.mjs';
-import { checkVerifyForC4 } from '../src/intake/verify-pattern-check.mjs';
-import { EventLogError } from '../src/state/event-log.mjs';
-import { foldEvents, conflictsFor } from '../src/state/replay.mjs';
+import { conflictsFor } from '../src/state/replay.mjs';
 import { deriveTitle, classify } from '../src/intake/classify.mjs';
 import { mintWorkId } from '../src/identity/identity-mint.mjs';
 import { wrapEnvelope } from '../src/state/envelope.mjs';
-import { loadRunnerConfigForDir, parseRunTimeout } from '../src/native/execution-door.mjs';
+import { loadRunnerConfigForDir } from '../src/native/execution-door.mjs';
 import { currentDispatchDepth } from '../src/native/dispatch-depth.mjs';
 import { gateGrantPendingOf } from '../src/native/human-gate-door.mjs';
-import { checkDispatchAttestation } from '../src/runner/attestation-guard.mjs';
-import { appendWorkerLog } from '../src/runner/worker-log.mjs';
 
-// This running copy's own package root (bin/fgos.mjs -> two levels up): the source `uninstall` reads the owned skill
-// names from, derived from the executing copy's own on-disk location like `integrationScriptPath()` in
-// src/setup/registrations.mjs.
-const PACKAGE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 import { resolveInvocationRoot } from '../src/runner/paths.mjs';
-import { resolveFgosFile, FGOS_FILE, fgosDirFromRoot } from '../src/convention/fgos-file-registry.mjs';
-import { hasRealVerify } from '../src/intake/discovery.mjs';
+import { fgosDirFromRoot } from '../src/convention/fgos-file-registry.mjs';
 import { replaceLockedDecisionsSection, resolveContentRoot } from '../src/intake/plan.mjs';
 import { generateEnduserDocsIndex } from '../src/report/enduser-index-generate.mjs';
 import { rankImpact } from '../src/state/impact.mjs';
-import { FINAL_STATUSES } from '../src/state/work.mjs';
-import { isResolvedStatus } from '../src/state/frontier.mjs';
-import { readClaim, releaseClaim } from '../src/state/runtime-coordination.mjs';
 import { runWithEventStoreLifecycle } from '../src/event-store/maintenance.mjs';
 import { paginate } from '../src/state/cursor.mjs';
-import { runGoalCheck, detachedWorktreeFgosHint, runInvariantChecks, invariantFailureAsCheck } from '../src/runner/goal-check.mjs';
-import { frozenJudgeHits, footprintDiffHits } from '../src/runner/frozen-judge.mjs';
-import { normalizePath } from '../src/util/normalize-path.mjs';
+import { runGoalCheck } from '../src/runner/goal-check.mjs';
 import { collectOutcomeEntry } from '../src/report/item-trace.mjs';
-import { cleanupMergedBranch, isWorkingTreeClean as isMainTreeClean, buildOwnFileSet, readInvariantCheckCommands } from '../src/runner/merge.mjs';
-import { inspectEntries, inspectPath } from '../src/git/git-paths.mjs';
+import { cleanupMergedBranch, isWorkingTreeClean as isMainTreeClean } from '../src/runner/merge.mjs';
 import { editUseCase, parseEditFlags } from '../src/verbs/state/edit.mjs';
 import { unknownFlagMessage } from '../src/cli/flag-check.mjs';
 import { parseArgs, parseListFlag } from '../src/cli/parse-args.mjs';
 import { moveUseCase } from '../src/verbs/state/move.mjs';
 import { listUseCase, graphUseCase, staleUseCase, gateStateOfWork } from '../src/verbs/state/read.mjs';
-import { branchNameFor, branchExists, detectTrunk, isMainWorktree, admitStoreAccess, currentHead, inspectGit, resolveRefSha, createVerifyCheckout, removeWorktree } from '../src/runner/worktree.mjs';
-import { claimWork, ClaimError } from '../src/runner/claim-port.mjs';
-import { isReclaimEligible } from '../src/runner/claim-liveness.mjs';
-import { readRepoFacts } from '../src/git/inspect.mjs';
-import { formatLockDurationMs } from '../src/holder-lock/format-lock-duration.mjs';
+import { branchNameFor, branchExists, isMainWorktree, admitStoreAccess, currentHead, resolveRefSha } from '../src/runner/worktree.mjs';
 import { clearBeaconIfOwn } from '../src/runner/main-checkout-activity.mjs';
 import { resolveWriterIdentity } from '../src/identity/session-identity.mjs';
-import { visitCount } from '../src/runner/anti-loop.mjs';
-import { DEFAULTS } from '../src/state/work.mjs';
-import { DEFAULT_DOMAIN, getDomain, stepForPhase, domainSteps, effectiveStep, resolveDomainName } from '../src/state/domain-registry.mjs';
+import { DEFAULT_DOMAIN, getDomain, stepForPhase, domainSteps, effectiveStep } from '../src/state/domain-registry.mjs';
 import { COMMAND_REGISTRY, declared, isNativeInvocation } from '../src/cli/command-registry.mjs';
 import { recordInvocationFault } from '../src/observe/invocation-fault-log.mjs';
 import { computeAwaitingContext } from '../src/state/awaiting-context.mjs';
@@ -131,92 +108,6 @@ function isWorkingTreeClean(cwd, ownFileSet = null) {
   return isMainTreeClean(cwd, ownFileSet, { scope: 'subtree' });
 }
 
-function commitsSince(cwd, from, to) {
-  return Number(inspectGit(cwd).countCommits({ include: resolveRefSha(cwd, to), exclude: resolveRefSha(cwd, from) })) || 0;
-}
-
-// STR63: the file paths `return` actually changed between `from` and `to` —
-// the input frozenJudgeHits checks against the item's declared `footprint`.
-// A literal tree diff (not a merge-base range): `commitsSince` above walks
-// `from..to` because it's counting commits, but a two-ref `git diff` already
-// compares the two trees directly, so no `..`/`...` range syntax is needed.
-// Byte for byte and a rename as both halves, like the clean-tree gate's own
-// status read: a path moved out of the footprint still counts as touched.
-function changedFilesSince(cwd, from, to) {
-  const inspect = inspectGit(cwd);
-  const sides = { before: resolveRefSha(cwd, from), after: resolveRefSha(cwd, to) };
-  return inspectEntries((page) => inspect.diff({ ...page, ...sides })).map((entry) => inspectPath(entry.path));
-}
-
-// tsk-4hl: an item's own docs/history/<id>/iron-law-evidence.md is a
-// mandatory workflow artifact this repo's own convention writes for every
-// Iron-Law-required item (docs/history/tsk-5t3-iron-law-evidence-contract/
-// CONTEXT.md) -- an item's declared footprint almost never lists it
-// (footprint names the CODE the item touches, not its own evidence doc),
-// so footprintDiffHits would otherwise flag it on every single Iron-Law-
-// gated item that declares a footprint at all: 100% guaranteed noise,
-// found by independent review after tsk-2ig merged. Narrow and mechanical
-// on purpose -- only this exact path, never a whole docs/history/<id>/
-// exemption (CONTEXT.md/plan.md land on earlier decompose-stage commits,
-// already baked into headAtTake/branchHeadAtTake by the time `return`'s
-// own diff is computed, so they never actually appear here).
-function excludeIronLawEvidence(files, id) {
-  const evidencePath = `docs/history/${id}/iron-law-evidence.md`;
-  return files.filter((f) => normalizePath(f) !== evidencePath);
-}
-
-// tsk-x5r: `.fgos/` is fgOS's own live event-sourced store, mutated by the
-// very take/return/approve lifecycle operations this advisory guards --
-// `isWorkingTreeClean` already exempts it for exactly this reason
-// (`isIgnorableStatusPath`, src/runner/merge.mjs: "never signals an
-// actually-dirty code tree"). `footprintDiffHits` missed the same
-// exemption: on the main-source `return` path, a `.fgos/` change from ANY
-// concurrent session's own take/return/approve landing on the shared main
-// checkout during this item's own doing window shows up in `ownDiff` --
-// this repo git-tracks `.fgos/` -- and got flagged on every footprint-
-// declaring item that (correctly) never lists its own store's paths in
-// its footprint (87 of 371 real items declare a footprint; only 7 list
-// any `.fgos/` path). Found by independent review after tsk-4hl merged.
-//
-// tsk-5iv D2 (round-3 review, MEDIUM): the original exemption was a blanket
-// `.fgos/**` match, which also swallowed hand-edited policy files
-// (`.fgos/config.json`, `.fgos/coexistence.json`)
-// that real items DO deliberately edit as their own work product (`git log
-// -- .fgos/config.json` carries real feature commits) -- an item whose
-// declared footprint excludes `.fgos/` but that quietly edits
-// `config.json` produced zero `footprintDiffHits`, the opposite of
-// this advisory's purpose. Narrowed to only the append-only lifecycle
-// streams the concurrent-session noise above actually comes from --
-// `events.jsonl` (plus its own timestamped backups) and
-// `entropy-history.jsonl` -- never a policy or generated file.
-//
-// Legacy tracked event files (the single `events.jsonl` and its per-writer and
-// archive siblings) stay exempt for as long as a checkout still carries them:
-// they are the same append-only lifecycle output,
-// never an item's own declared footprint. New events live in the Event Store's
-// refs and never appear in a diff.
-// `.fgos/logs/` (phase-01, plans/260825-0842-fgos-logs-dir-bucketing):
-// entropy, changelog-nag, approve-fault and invocation-fault logs live under
-// this gitignored bucket -- kept here too since this regex is evaluated against
-// whatever path list a caller hands it, not only `git diff --name-only` (which
-// would never surface an ignored path).
-const FGOS_NOISE_ONLY_PATHS = /^\.fgos\/(events\.jsonl(\.backup-.*)?|events\/.*\.jsonl|events\/archive\/.*|logs\/.*|locks\/.*|observe\/.*)$/;
-function excludeFgosPaths(files) {
-  return files.filter((f) => !FGOS_NOISE_ONLY_PATHS.test(normalizePath(f)));
-}
-
-// tsk-67o: research findings doc written by fgos-researching during
-// discovery/planning/validating to docs/history/<feature>/RESEARCH.md -- an
-// item's footprint-sync convention (verify-sync-and-gap.md) requires syncing
-// plan.md into footprint, but never lists RESEARCH.md. footprintDiffHits would
-// otherwise flag it on nearly every item that runs fgos-researching. Narrowed to
-// this item's own item.docsRef directory when docsRef is set.
-function excludeDocsRefResearch(files, item) {
-  if (typeof item?.docsRef !== 'string' || !item.docsRef.trim()) return files;
-  const researchPath = normalizePath(path.posix.join(item.docsRef.replace(/\/+$/, ''), 'RESEARCH.md'));
-  return files.filter((f) => normalizePath(f) !== researchPath);
-}
-
 // The gh binary the GitHub transport shells out to (github-adapter D2). Tests
 // substitute a fake executable through FGOS_GH_COMMAND; production leaves it
 // unset and the real `gh` on PATH is used.
@@ -236,15 +127,6 @@ function requireField(value, message) {
 }
 
 // Codes of a malformed head or rotation argument: refused as validation, never as a failed start.
-
-// The sub-verb of `verb`, checked against the registry's `subcommands`: the one list of what the verb accepts.
-function requireSubVerb(verb, positional) {
-  const subs = Object.keys(COMMAND_REGISTRY.find((e) => e.name === verb).subcommands);
-  const usage = `fgos ${verb} <${subs.join('|')}>`;
-  const sub = requireField(positional[0], `${verb} requires a sub-verb: ${usage}`);
-  if (!subs.includes(sub)) throw new StoreError('validation', `unknown ${verb} sub-verb "${sub}". Usage: ${usage}`);
-  return sub;
-}
 
 // Same rule as requireField but for a flag that is legitimately optional
 // when omitted entirely — only a bare or empty value (given but malformed)
@@ -596,48 +478,6 @@ function collectLearningData(view, id) {
     .slice(-LEARNING_DISPLAY_CAP)
     .reverse();
   return { count: records.length, recent };
-}
-
-// Outcome-lifecycle nag data (per porting lesson porting-outcome-lifecycle:
-// the check surface reminds records that reached an end state without their
-// outcome). An item sitting in a final status should carry its actual half;
-// listing the ones that don't keeps the predicted→actual loop honest.
-// tsk-4on D2: gates `return --no-new-commits-ok` (bin/fgos.mjs's `return`
-// case) — refuses the flag whenever this item's outcome history has EVER
-// recorded a `blocked` actual outcome, item-wide, not scoped to the
-// current claim. `view.outcomes[id].actual` survives an intervening
-// retake untouched (replay.mjs's fold only spreads whichever of
-// `predicted`/`actual` a given `work.outcome` event's payload carries; a
-// retake's claim-time event only ever carries `predicted`), so this keeps
-// seeing a real past verify-fail even after a blocked-retake resets
-// `branchHeadAtTake`/`headAtTake` to the retake-time tip — closing the
-// exact loop the flag would otherwise open: retake a blocked item, invoke
-// the flag with zero new commits, hope verify passes for unrelated
-// reasons. The flag can only close out work that was never returned at
-// all, never rescue a failed retry.
-function assertNoPriorBlockedOutcome(view, id) {
-  if (view.outcomes?.[id]?.actual?.outcome === 'blocked') {
-    throw new StoreError(
-      'validation',
-      `return: "${id}" cannot use --no-new-commits-ok — this item was previously blocked by a failed verify; the flag only closes out work that was never returned, never rescues a failed retry. Commit new work and retry return normally.`,
-    );
-  }
-}
-
-function collectMissingOutcomeNag(view, id) {
-  const outcomes = view.outcomes ?? {};
-  // FINAL_STATUSES: shared with entropy.mjs (decision record 0027's audit
-  // §2 flagged this file's copy and entropy.mjs's copy as drifted-apart
-  // duplicates — see entropy.mjs's own doc comment on the export for the
-  // reconciled reasoning). Imported, not redeclared, so the two files can
-  // never drift apart again.
-  const missing = Object.values(view.work ?? {})
-    .filter((w) => (!id || w.id === id) && FINAL_STATUSES.has(w.status) && !outcomes[w.id]?.actual)
-    .map((w) => w.id);
-  if (missing.length === 0) {
-    return null;
-  }
-  return { count: missing.length, ids: missing };
 }
 
 
@@ -1836,517 +1676,6 @@ async function runVerb(verb, flags, positional, dir, rawArgv = process.argv.slic
       return { path: manifestRelPath, count, entries };
     }
 
-    // Cửa pull — take (stage-decompose S2-pull D1): a tác nhân ngoài runner
-    // (human by default, session for a live agent) claims exactly one item.
-    // No `--id` → the frontier head (readyWork — the EXACT set the runner
-    // would dispatch, D1: "cửa pull không mở tập riêng"). An explicit `--id`
-    // still must be in the frontier while it is genuinely `todo` (same-set
-    // rule); an id that is already claimed/blocked/etc. falls straight
-    // through to moveWork's own CAS below, which reports the real conflict
-    // (exit 3) rather than a duplicated custom message. `headAtTake` (the
-    // host repo's own current HEAD) rides the claim additively so `return`
-    // can later measure real progress against it.
-    case 'take': {
-      const explicitId = optionalField(positional[0] ?? flags.id, 'take --id requires a non-empty id value (omit --id entirely to take the frontier head)');
-      const role = optionalField(flags.role, 'take --role requires "human" or "session" (omit --role entirely to default to human)') ?? 'human';
-      if (role !== 'human' && role !== 'session') {
-        throw new StoreError('validation', `take --role must be "human" or "session" (got "${role}").`);
-      }
-
-      let id = explicitId;
-      if (!id) {
-        const [head] = readyWork(dir);
-        if (!head) {
-          throw new StoreError('validation', 'take: the frontier is empty — no item ready to take.');
-        }
-        id = head.id;
-      } else {
-        // Explicit `--id` (choke-point-take-vs-pick-claim-eligibility): only
-        // deps-done + no-open-descendant gate this branch, not stage — a
-        // clarify/decompose item is claimable here exactly like `pick`
-        // already allows (status and stage are independent axes, fsm.mjs).
-        // The no-`--id` branch above still only ever opens `readyWork`'s own
-        // frontier head, so D1 (take mirrors the runner's own auto-dispatch
-        // set) stays true for that path, unchanged.
-        const item = listWork(dir).work[id];
-        if (!item) {
-          throw new StoreError('validation', `take: work "${id}" not found.`);
-        }
-        if (item.status === 'todo' && !isDepsAndLineageReady(dir, id)) {
-          throw new StoreError(
-            'validation',
-            `take: "${id}" is todo but has an unmet dependency or an open decomposed child — take only opens work the runner could actually dispatch (D1).`,
-          );
-        }
-      }
-
-      // A `todo` item whose own `fgw/<id>` branch already stands is never an
-      // honest main-checkout take (tsk-65n). `claimWork` with isolate:false
-      // records `source: main` + `headAtTake` — so `return` would later
-      // measure progress against the main checkout's HEAD, which the work
-      // never advances, because the work is on the branch. The claim
-      // succeeds and the lie only surfaces much later, as a `return` that
-      // refuses for no visible reason. Refuse here instead, naming the door
-      // that claims the branch.
-      //
-      // Deliberately at this verb layer and NOT inside `claimWork`: the
-      // runner claims through that same function with isolate:false
-      // (`loop.mjs`) and must keep being able to. `blocked` + branch-exists
-      // is likewise untouched — that is the branch-take path (`isBranchTake`),
-      // a main-checkout claim that already records branch source correctly.
-      // repoRoot from --dir, never raw process.cwd() (tsk-k8u D2): a
-      // caller running this from inside a linked worktree (e.g. a session
-      // mid-clarify/decompose, per claim-lock §3b) always passes --dir at
-      // the stable main checkout — deriving repoRoot from it keeps every
-      // git op in this handler targeting that stable root instead of the
-      // caller's own possibly-transient cwd. Byte-identical to before when
-      // --dir is omitted (the invocation-root door resolves dir from process.cwd() too in
-      // that case).
-      const repoRoot = path.dirname(dir);
-
-      const claiming = listWork(dir).work[id];
-      const claimingBranch = branchNameFor(id);
-      if (claiming?.status === 'todo' && branchExists(repoRoot, claimingBranch)) {
-        throw new StoreError(
-          'validation',
-          `take: "${id}" already has its own branch ${claimingBranch}, so its work lives there, not on the main checkout — a take here would claim source:main and record a headAtTake that never advances, making a later "return" refuse. Use "fgos pick ${id}" to claim the branch and its worktree instead.`,
-        );
-      }
-
-      // Delegate to claim-port.mjs — single choke-point for all claim flows
-      // (tsk-53f D1). take uses isolate:false (no worktree creation).
-      // Validated only: the claim door takes no wait budget.
-      parseWaitFlags(flags, 'take');
-      const doTake = () => claimWork(dir, {
-        id,
-        actor: role,
-        isolate: false,
-        repoRoot,
-      });
-      try {
-        return await doTake();
-      } catch (err) {
-        if (err instanceof ClaimError) {
-          throw new StoreError(err.category, `take: ${err.message}`);
-        }
-        throw err;
-      }
-    }
-
-    // Cửa pull — pick (str83-fgos-slash-commands, D1/D3; guard loosened +
-    // branch-reuse generalized + claimTrigger per claim-lock §3a/§3c/§7):
-    // combines take's claim logic with worktree.mjs's createWorktree in one
-    // call, so `/fgOS:pick` can claim AND stand up the item's isolated
-    // `fgw/<id>` worktree/branch in a single verb. No-id still opens exactly
-    // take's frontier head (D1 same-set rule, unchanged). An EXPLICIT `--id`,
-    // though, needs only `status: 'todo'` — no frontier/stage membership
-    // check — because clarify/decompose work now claims through this same
-    // door too (status and stage are independent axes, fsm.mjs; the
-    // frontier-membership guard removed below was a hard check at THIS verb
-    // layer, never an FSM law). `role` is never a flag here (unlike take's
-    // `--role`): per D3 the picking session IS the role, always
-    // `'session'`, because it is the one that will drive and later complete
-    // the item end to end.
-    case 'pick': {
-      const explicitId = optionalField(positional[0] ?? flags.id, 'pick --id requires a non-empty id value (omit --id entirely to pick the frontier head)');
-      const claimTrigger = optionalField(flags.via, 'pick --via requires a non-empty value (omit --via entirely to skip stamping claimTrigger)');
-
-      let id = explicitId;
-      if (!id) {
-        const [head] = readyWork(dir);
-        if (!head) {
-          throw new StoreError('validation', 'pick: the frontier is empty — no item ready to pick.');
-        }
-        id = head.id;
-      } else if (!listWork(dir).work[id]) {
-        throw new StoreError('validation', `pick: work "${id}" not found.`);
-      }
-
-      // Delegate to claim-port.mjs — single choke-point for all claim flows
-      // (tsk-53f D1). Handles: main-checkout-lock, moveWork, addOutcome,
-      // worktree creation with correct baseRef for leaf items. Branch-reuse
-      // generalized to "does fgw/<id> already exist" alone (claim-lock §3c)
-      // — claimWork computes branchAlreadyExists unconditionally (not gated
-      // on status === 'blocked'), so a `todo` item whose branch already
-      // stands (released back to `todo` at the clarify/decompose ->
-      // executing boundary, claim-lock §3b) reattaches to that same branch
-      // tip via createWorktree's reuse path instead of forking a new one.
-      // Validated only: the claim door takes no wait budget.
-      parseWaitFlags(flags, 'pick');
-      // repoRoot from --dir, never raw process.cwd() (tsk-k8u D1/D2): a
-      // claim-release + re-pick run from inside the very worktree being
-      // torn down (e.g. the claim-lock §3b reattach above) must never
-      // target git operations at that doomed cwd — deriving repoRoot from
-      // --dir keeps them at the stable main checkout instead. Same
-      // no-op-when---dir-is-omitted behavior as take's own fix above.
-      const repoRoot = path.dirname(dir);
-      // worktreeDir under repoRoot's .claude/worktrees/ (tsk-424 D1/D2,
-      // tsk-k8u D2: derived from the same fixed repoRoot, not
-      // process.cwd(), for the same reason): the harness's own
-      // EnterWorktree tool only allows a second-or-later in-session switch
-      // when the target sits there, e.g. a root item decomposing into a
-      // child mid-session. os.tmpdir()/fgos-worktrees (createWorktree's own
-      // default) fails that check past the first switch — pick is the only
-      // caller that needs the harness-chainable location; runner/
-      // merge-ephemeral callers are untouched.
-      const doPick = () => claimWork(dir, {
-        id,
-        actor: 'session',
-        isolate: true,
-        claimTrigger,
-        repoRoot,
-        worktreeDir: path.join(repoRoot, '.claude', 'worktrees'),
-      });
-      try {
-        return await doPick();
-      } catch (err) {
-        if (err instanceof ClaimError) {
-          throw new StoreError(err.category, `pick: ${err.message}`);
-        }
-        throw err;
-      }
-    }
-
-    // Cửa pull — return (stage-decompose S2-pull D1/R13): KHÔNG tin lời
-    // người trả — this verb runs the item's OWN verify itself (the same
-    // goal-check helper the runner uses, per cell action (3)) and only its
-    // exit status decides. Mirrors the runner's own proposed contract
-    // exactly: working tree clean (work committed) + HEAD advanced past
-    // headAtTake (real progress, not a no-op) are both required BEFORE verify
-    // even runs; verify green -> doing->awaiting-approval (actual, no settlement —
-    // settlement belongs to the ->done edge, D4); verify red ->
-    // doing->blocked + friction (mirrors the runner's own park path).
-    case 'return': {
-      const id = requireField(positional[0] ?? flags.id, 'return requires an id: fgos return <id> [--timeout <ms>|--no-timeout] [--no-new-commits-ok]');
-      const timeoutMs = resolveVerifyTimeoutMs('return', flags, path.dirname(dir));
-      // tsk-4on D1-D3: explicit escape hatch for work already fully done
-      // BEFORE this claim (e.g. a parent whose children's merged content
-      // already sits on its own branch from a prior session) — return's
-      // default contract (prove new work since take) stays byte-identical
-      // when this flag is absent.
-      const noNewCommitsOk = flags['no-new-commits-ok'] === true;
-      // tsk-516 (CONTEXT.md D3/D6): read once, used by BOTH return paths
-      // below (branch-source and main-source). Resolved from the project
-      // root the store itself sits under — the same `path.dirname(dir)`
-      // the verify timeout right above already resolves its config from,
-      // never `process.cwd()`: a session returning from inside a worktree
-      // would otherwise read that branch's own possibly-stale copy of
-      // config.json instead of the project's real one.
-      const invariantCheckCommands = readInvariantCheckCommands(mainCheckoutRootAt(path.dirname(dir)));
-
-      const view = listWork(dir);
-      const item = view.work[id];
-      if (!item) {
-        throw new StoreError('validation', `return: work "${id}" not found.`);
-      }
-      if (item.status !== 'doing') {
-        throw new StoreError('validation', `return: work "${id}" is "${item.status}", not "doing" — nothing to return.`);
-      }
-      if (item.claimRole !== 'human' && item.claimRole !== 'session') {
-        throw new StoreError(
-          'validation',
-          `return: work "${id}" was not taken through the pull door (claimed by "${item.claimRole ?? 'runner'}") — return only completes a take.`,
-        );
-      }
-      // tsk-40m code-review finding (blocker): settleClaim requires claimId
-      // when an active claim exists — read it once here, reused by every
-      // settleClaim call below (branch-source/main-source, success/failure).
-      // A legacy pre-migration item (durable 'doing', no active runtime
-      // claim) reads null here — settleClaim's own legacy fallback handles
-      // that case without a claimId.
-      const activeClaim = readClaim(dir, id);
-      if (flags.to === 'blocked' || flags.blocked === true) {
-        const reason = flags.reason || 'executor-failed';
-        const { event } = settleClaim(dir, {
-          id,
-          claimId: activeClaim?.claimId,
-          finalStatus: 'blocked',
-          reason,
-          role: item.claimRole ?? 'session',
-        });
-        addOutcome(dir, { id, actual: { outcome: 'blocked', passed: false, attempts: 1, errorClass: reason } });
-        recordFriction(dir, {
-          producer: 'bin.fgos.return',
-          id,
-          disposition: 'blocked',
-          errorClass: reason,
-          layer: 'executor',
-          attempts: 1,
-          detail: reason,
-        });
-        return { id, from: 'doing', to: 'blocked', source: 'return', reason, seq: event?.seq };
-      }
-      // tsk-1zo: a verify never upgraded from its discovery/submit-stage
-      // placeholder sentinel shells out as literal text (runGoalCheck ->
-      // runCommand) and fails with a cryptic raw shell error ("<first
-      // word>: not found", exit 127) instead of a clean refusal. Checked
-      // once here, before the branch/main-source split below, so both
-      // paths — which both call runGoalCheck further down — are covered by
-      // the same guard `resolveDiscovery` already uses at discovery-stage
-      // transitions (src/intake/discovery.mjs's hasRealVerify).
-      if (!hasRealVerify(item.verify)) {
-        throw new StoreError(
-          'validation',
-          `return: work "${id}" still carries a placeholder verify ("${item.verify}") — set a real command first: fgos edit "${id}" --verify "<command>".`,
-        );
-      }
-      const c4Warning = checkVerifyForC4(item.verify);
-      if (c4Warning) {
-        console.warn(c4Warning);
-      }
-
-      // Branch-source discriminator (human-rounds D2/BINDING repair): checked
-      // BEFORE every main-based guard below (headAtTake presence, clean-tree)
-      // — a branch take never carries headAtTake, so testing that first
-      // would wrongly reject a branch-source return as "no recorded
-      // headAtTake". `branchHeadAtTake` is the ONLY signal that discriminates
-      // a branch-source item; classifySource is never used here (per D2, it
-      // is branch-existence-first and would misread a stale/sibling branch).
-      const repoRoot = process.cwd();
-      if (typeof item.branchHeadAtTake === 'string' && item.branchHeadAtTake) {
-        const branch = branchNameFor(id);
-        let branchHead;
-        try {
-          branchHead = resolveRefSha(repoRoot, branch);
-        } catch (err) {
-          throw new StoreError('validation', `return: branch "${branch}" for "${id}" not found or unreadable: ${err.message}`);
-        }
-        const attestation = checkDispatchAttestation(dir, repoRoot, id, branch);
-        if (!attestation.ok) {
-          settleClaim(dir, { id, claimId: activeClaim?.claimId, finalStatus: 'blocked', reason: attestation.reason, role: item.claimRole ?? 'session' });
-          recordFriction(dir, {
-            producer: 'bin.fgos.return',
-            id,
-            disposition: 'blocked',
-            errorClass: attestation.reason,
-            layer: 'attestation',
-            attempts: 1,
-            detail: attestation.detail,
-          });
-          throw new StoreError('validation', `return: work "${id}" halted due to attestation mismatch: ${attestation.detail}`);
-        }
-        const branchAheadCount = commitsSince(repoRoot, item.branchHeadAtTake, branchHead);
-        if (branchAheadCount <= 0) {
-          if (!noNewCommitsOk) {
-            throw new StoreError(
-              'validation',
-              `return: branch "${branch}" has not advanced past branchHeadAtTake for "${id}" (${item.branchHeadAtTake} -> ${branchHead}) — commit the work on the branch before returning, or pass --no-new-commits-ok if the work was already done before this claim.`,
-            );
-          }
-          assertNoPriorBlockedOutcome(view, id);
-        }
-
-        const workerVerifiedSha = flags['worker-verified-sha'];
-        const isWorkerVerified = typeof workerVerifiedSha === 'string' && workerVerifiedSha && workerVerifiedSha === branchHead;
-
-        let check;
-        if (isWorkerVerified) {
-          check = {
-            passed: true,
-            status: 0,
-            timedOut: false,
-            skipped: true,
-            output: `verify skipped: branch tip ${branchHead} was already verified green by worker`,
-          };
-        } else {
-          // No cwd-clean requirement here (D2: "tree người là việc của
-          // người") — the human's own working tree is never inspected or
-          // touched. Verify runs in a DISPOSABLE, DETACHED worktree checked out
-          // at the branch's own commit SHA — never `git worktree add <path>
-          // <branch>` (that fails outright, and would collide, if the human
-          // happens to be standing on `fgw/<id>` in their own tree right now)
-          // and never `reclaimOrphanedCheckout` (that would force-remove a
-          // checkout the human is actively using — the exact BLOCKER the
-          // validating gate caught).
-          // The verify-checkout door (Worktree port, worktree-admin 40 held) detaches it at the
-          // tip and strips the worker `.fgos`, like every other worker checkout.
-          const tmpWorktree = createVerifyCheckout(repoRoot, branchHead);
-          try {
-            // tsk-5l2-1 finding (real, kept as evidence): tmpWorktree lives
-            // under os.tmpdir(), outside the repo tree — Node's ESM loader
-            // never consults NODE_PATH, so a bare-specifier import (e.g.
-            // "yaml") can only resolve via a real node_modules directory
-            // reachable by walking up from tmpWorktree itself. A symlink
-            // pointed at the nearest real install was rejected (tsk-2vd D2):
-            // it only reflects whatever the symlink source has installed,
-            // never the checked-out branch's own declared dependencies.
-            // createVerifyCheckout provisions THIS checkout's own
-            // package.json and records what it placed, so removeWorktree
-            // below takes it back.
-            check = await runGoalCheck(item, tmpWorktree, timeoutMs);
-            // tsk-516 (CONTEXT.md D3/D4): the repo-invariant checks run in the
-            // SAME disposable worktree, while it still exists — the `finally`
-            // below removes it. Only after the item's own verify is green:
-            // a red verify already blocks, and reporting the invariant result
-            // on top of it would just be noise about a tree already refused.
-            if (check.passed) {
-              const invariant = await runInvariantChecks(invariantCheckCommands, tmpWorktree, timeoutMs);
-              if (!invariant.passed) check = invariantFailureAsCheck(invariant);
-            }
-          } finally {
-            // Guarded removal: a checkout still holding bytes is preserved and named, never forced;
-            // a cleanup failure must never mask the verify result already computed above.
-            try { removeWorktree(repoRoot, tmpWorktree, { force: true }); }
-            catch (err) { process.stderr.write(`fgos: return verify checkout retained at "${tmpWorktree}": ${err.message}\n`); }
-          }
-        }
-
-        if (check.passed) {
-          // STR63: advisory only (per cos) — a hit never blocks this return.
-          const changed = changedFilesSince(repoRoot, item.branchHeadAtTake, branchHead);
-          const frozenJudge = frozenJudgeHits(changed, item.footprint);
-          // tsk-4hl: same advisory stance, broadened diff (D5's
-          // absent-footprint exemption still applies inside footprintDiffHits
-          // itself) — excludeIronLawEvidence strips this item's own mandatory
-          // evidence doc before checking, see that helper's own comment.
-          const footprintDiff = footprintDiffHits(excludeDocsRefResearch(excludeFgosPaths(excludeIronLawEvidence(changed, id)), item), item.footprint);
-          const { event } = settleClaim(dir, { id, claimId: activeClaim?.claimId, finalStatus: 'awaiting-approval', branchHeadAtReturn: branchHead });
-          addOutcome(dir, { id, actual: { outcome: 'awaiting-approval', passed: true, attempts: 1, errorClass: null, aheadCount: branchAheadCount } });
-          return { id, from: 'doing', to: 'awaiting-approval', source: 'branch', branch, aheadCount: branchAheadCount, passed: true, seq: event.seq, output: check.output, frozenJudgeHits: frozenJudge, footprintDiffHits: footprintDiff };
-        }
-
-        // tsk-53o: a timeout is not proof the item's verify failed (the
-        // machine may simply have been under load) — never let it park as
-        // an indistinguishable 'verify-fail'/'verify-miss', and never state
-        // "(exit null)" as if that were a real exit code.
-        settleClaim(dir, { id, claimId: activeClaim?.claimId, finalStatus: 'blocked', reason: check.timedOut ? 'verify-timeout' : 'verify-fail', role: 'system' });
-        addOutcome(dir, { id, actual: { outcome: 'blocked', passed: false, attempts: 1, errorClass: check.timedOut ? 'verify-timeout' : 'verify-miss', aheadCount: branchAheadCount } });
-        {
-          const detail = check.timedOut
-            ? `goal-check on branch "${branch}" timed out after ${timeoutMs}ms — not a verify failure, rerun return`
-            : `goal-check failed on branch "${branch}" (exit ${check.status})`;
-          // tsk-4o9: advisory only, never a gate -- a timeout is not proof
-          // of a real verify failure (per the tsk-53o comment above), so it
-          // gets no hint either.
-          const hint = check.timedOut ? null : detachedWorktreeFgosHint(check.output);
-          recordFriction(dir, {
-            producer: 'bin.fgos.return',
-            id,
-            disposition: 'blocked',
-            errorClass: check.timedOut ? 'verify-timeout' : 'verify-miss',
-            layer: 'verification',
-            attempts: 1,
-            detail: hint ? `${detail}\n${hint}` : detail,
-          });
-        }
-        return { id, from: 'doing', to: 'blocked', source: 'branch', branch, aheadCount: branchAheadCount, passed: false, timedOut: check.timedOut, exitStatus: check.status, output: check.output };
-      }
-
-      // tsk-ikd (P44): the branch-source path above already returned before
-      // reaching here, so every path below is main-source -- it reads
-      // `currentHead(repoRoot)`, runs the clean-tree check, verify, and
-      // records `headAtReturn` all against whatever `repoRoot` happens to
-      // be. `approve` (:3355), `sync-root` (:4043), and
-      // `promote-to-component` (:4258) all refuse from a linked worktree for
-      // exactly this hazard class -- verifying/recording a stale or
-      // divergent tree while claiming it verified on main -- but this path
-      // had no such guard. Without it: an item claimed via `take`
-      // (main-source) returned from inside a leftover, UNREGISTERED `fgw/*`
-      // claim worktree instead of main (e.g. left over from a DIFFERENT
-      // item entirely) would pass the progress gate and verify against THAT
-      // worktree's own tree, then record `headAtReturn` as a sha that was
-      // never on main -- `approve`'s later verify-only mode re-verifies on
-      // main and finds it green (main's own HEAD, untouched), and the item
-      // goes `delivered` with its real content never actually on main.
-      // Surfaces only much later, misdiagnosed as a force-push/history-
-      // rewrite loss when cleanup's ancestry check fails.
-      //
-      // Every linked worktree is refused, whatever made it: `approve`
-      // applies the same rule (docs/platform/runner/contracts/conserved-dispatch-doctrine.md#session-participation-and-merge-isolation).
-      // The branch-source path above needs no such guard at all (its own
-      // comment, D2: "tree người là việc của người" -- it never touches
-      // `repoRoot`'s working tree, verify runs in a disposable detached
-      // worktree).
-      if (!isMainWorktree(repoRoot)) {
-        throw new StoreError(
-          'validation',
-          `return: refusing to run from "${repoRoot}" — this is a git worktree, not the main checkout. Run return from the main checkout.`,
-        );
-      }
-
-      if (typeof item.headAtTake !== 'string' || !item.headAtTake) {
-        throw new StoreError('validation', `return: work "${id}" has no recorded headAtTake — cannot verify progress since take.`);
-      }
-
-      const cwd = repoRoot;
-      // head is computed BEFORE the clean-tree check (tsk-598 D1/D2): the
-      // check itself now needs the item's own committed-diff paths
-      // (headAtTake..head) to build ownFileSet — a pure read, reordering it
-      // earlier changes nothing else about this branch.
-      const head = currentHead(cwd);
-      const ownDiff = changedFilesSince(cwd, item.headAtTake, head);
-      const ownFileSet = buildOwnFileSet(ownDiff, item.footprint);
-      if (!isWorkingTreeClean(cwd, ownFileSet)) {
-        throw new StoreError('validation', `return: working tree at "${cwd}" is not clean — commit the work for "${id}" before returning.`);
-      }
-      const aheadCount = commitsSince(cwd, item.headAtTake, head);
-      if (aheadCount <= 0) {
-        if (!noNewCommitsOk) {
-          throw new StoreError(
-            'validation',
-            `return: HEAD has not advanced past headAtTake for "${id}" (${item.headAtTake} -> ${head}) — commit the work before returning, or pass --no-new-commits-ok if the work was already done before this claim.`,
-          );
-        }
-        assertNoPriorBlockedOutcome(view, id);
-      }
-
-      let check = await runGoalCheck(item, cwd, timeoutMs);
-      // tsk-516 (CONTEXT.md D3/D4): same gate as the branch path above, on
-      // the main checkout's own tree. Only after the item's own verify is
-      // green — a red verify already blocks on its own.
-      if (check.passed) {
-        const invariant = await runInvariantChecks(invariantCheckCommands, cwd, timeoutMs);
-        if (!invariant.passed) check = invariantFailureAsCheck(invariant);
-      }
-      if (check.passed) {
-        // STR63: advisory only (per cos) — a hit never blocks this return.
-        const frozenJudge = frozenJudgeHits(ownDiff, item.footprint);
-        // tsk-4hl: see excludeIronLawEvidence's own comment above.
-        const footprintDiff = footprintDiffHits(excludeDocsRefResearch(excludeFgosPaths(excludeIronLawEvidence(ownDiff, id)), item), item.footprint);
-        const { event } = settleClaim(dir, { id, claimId: activeClaim?.claimId, finalStatus: 'awaiting-approval', headAtReturn: head });
-        addOutcome(dir, { id, actual: { outcome: 'awaiting-approval', passed: true, attempts: 1, errorClass: null, aheadCount } });
-        // tsk-45z D1/D2: this session's own commits (landed straight on the
-        // main checkout, not a branch/worktree) leave the activity beacon
-        // .githooks/pre-commit writes on each one. This point — verify
-        // green, item settling to `proposed` — is the state-machine's own
-        // signal that this session is done with the checkout, so clear the
-        // beacon early instead of leaving another session's commit to wait
-        // out its window. Writer-checked (never a blind unlink, D2): only
-        // removes a beacon this session's own identity wrote.
-        clearBeaconIfOwn(dir, resolveWriterIdentity().id);
-        return { id, from: 'doing', to: 'awaiting-approval', source: 'main', aheadCount, passed: true, seq: event.seq, output: check.output, frozenJudgeHits: frozenJudge, footprintDiffHits: footprintDiff };
-      }
-
-      // tsk-53o: same timeout/fail distinction as the branch-source path
-      // above — a timeout is not proof the item's verify failed.
-      settleClaim(dir, { id, claimId: activeClaim?.claimId, finalStatus: 'blocked', reason: check.timedOut ? 'verify-timeout' : 'verify-fail', role: 'system' });
-      addOutcome(dir, { id, actual: { outcome: 'blocked', passed: false, attempts: 1, errorClass: check.timedOut ? 'verify-timeout' : 'verify-miss', aheadCount } });
-      {
-        const detail = check.timedOut
-          ? `goal-check timed out after ${timeoutMs}ms — not a verify failure, rerun return`
-          : `goal-check failed (exit ${check.status})`;
-        // tsk-4o9: advisory only, never a gate -- same timeout exclusion as
-        // the branch-source path above (tsk-53o: a timeout is not proof of
-        // a real verify failure).
-        const hint = check.timedOut ? null : detachedWorktreeFgosHint(check.output);
-        recordFriction(dir, {
-          producer: 'bin.fgos.return',
-          id,
-          disposition: 'blocked',
-          errorClass: check.timedOut ? 'verify-timeout' : 'verify-miss',
-          layer: 'verification',
-          attempts: 1,
-          detail: hint ? `${detail}\n${hint}` : detail,
-        });
-      }
-      // Same early beacon clear as the passing branch above (tsk-45z D1/D2) — a
-      // failed verify still means this session is done touching the main
-      // checkout; the item settling to `blocked` is just as much "done with
-      // the checkout" as settling to `proposed`.
-      clearBeaconIfOwn(dir, resolveWriterIdentity().id);
-      return { id, from: 'doing', to: 'blocked', source: 'main', aheadCount, passed: false, timedOut: check.timedOut, exitStatus: check.status, output: check.output };
-    }
-
     // Cổng duyệt PR nội bộ (pr-lifecycle D1/D4): a proposed item's diff,
     // shown from whichever source classifySource resolves (runner branch,
     // pull-door head range, or legacy degrade — merge.mjs). A pure read —
@@ -2498,51 +1827,6 @@ async function runVerb(verb, flags, positional, dir, rawArgv = process.argv.slic
       return paginateVerbResult(rankImpact(listWork(dir), { includeDone: Boolean(flags.all) }), flags, 'triage-v1', 'triage');
     }
 
-    case 'unclaim': {
-      const id = requireField(positional[0] ?? flags.id, 'unclaim requires an id: fgos unclaim <id>');
-      const repoRoot = mainCheckoutRootOf(flags);
-      const claim = readClaim(dir, id);
-      if (!claim) return { released: false, reason: 'no-claim' };
-      const durableView = foldEvents(readRawEvents(dir));
-      const durableStatus = durableView.work[id]?.status;
-      // Operator recovery: the claim may belong to another (often dead)
-      // session, so both release paths name their reason through the admin
-      // option; the owner-only default would refuse them.
-      // Releasing another writer's claim leaves a durable engine decision naming
-      // both writers, so the release can be audited after the claim file is gone.
-      const recordAdminRelease = (rel) => {
-        if (!rel.admin) return;
-        const known = durableView.work[id] !== undefined;
-        addDecision(dir, {
-          ...(known ? { id } : {}),
-          text: `admin claim release (${rel.admin.reason}): released claim ${claim.claimId} on "${id}" owned by writer ${rel.admin.ownerWriterId}, as writer ${rel.admin.releasedByWriterId}`,
-          source: 'unclaim',
-          kind: 'engine',
-          rationale: 'operator recovery of an orphaned or stale runtime claim through fgos unclaim',
-          admin: { ...rel.admin, claimId: claim.claimId, ...(known ? {} : { itemId: id }) },
-        });
-      };
-      if (durableStatus !== 'doing') {
-        const rel = releaseClaim(dir, { id, claimId: claim.claimId, adminReason: 'unclaim:durable-status-mismatch' });
-        if (!rel.released) return rel;
-        recordAdminRelease(rel);
-        return { released: true, reason: 'durable-status-mismatch', durableStatus: durableStatus ?? 'not-found', ...(rel.admin ? { admin: rel.admin } : {}) };
-      }
-      if (!isReclaimEligible(repoRoot, id, claim.claimRole)) {
-        const holderDesc = `writer ${claim.writerId ?? 'unknown'}` + (claim.actor ? ` (${claim.actor})` : '');
-        const ageMs = claim.acquiredAt ? Date.now() - new Date(claim.acquiredAt).getTime() : NaN;
-        const ageDesc = Number.isFinite(ageMs) ? formatLockDurationMs(ageMs) : 'unknown age';
-        throw new ClaimError(
-          'conflict',
-          `unclaim: claim for "${id}" is held by ${holderDesc}, acquired ${ageDesc} ago -- refusing to clear live claim.`,
-        );
-      }
-      const rel = releaseClaim(dir, { id, claimId: claim.claimId, adminReason: 'unclaim:stale-liveness' });
-      if (!rel.released) return rel;
-      recordAdminRelease(rel);
-      return { released: true, reason: 'stale-liveness', ...(rel.admin ? { admin: rel.admin } : {}) };
-    }
-
 
     default:
       throw new StoreError('validation', `unknown verb "${verb ?? ''}". Usage: fgos <${COMMAND_REGISTRY.map((e) => e.name).join('|')}> ...`);
@@ -2575,13 +1859,13 @@ async function forwardHelp() {
 // (src/cli/command-registry.mjs). Nothing here keeps a verb list of its own.
 //
 // A worktree made outside fgOS's own lifecycle (a plain `git worktree add`, an external harness's worktree tool;
-// never `fgos pick`/`take`, which strip `.fgos/` per ADR0020) inherits
+// never one fgOS made, which strips `.fgos/` per ADR0020) inherits
 // a real but frozen-at-branch-point `.fgos/`. Because it exists, the `store: 'require'` refusal never fires and
 // `dataDir()`'s cwd-strict resolution accepts the snapshot as the live store. Every invocation that writes the
 // shared store says so with `mutatesStore` and is refused from there. Left unmarked on purpose: `doctor`,
 // `uninstall` and `git` (they resolve the main checkout themselves), `tool` (writes only the local status overlay),
 // and the verbs with a worktree guard of their own (`init`, `approve`, `sync-root`, `promote-to-component`,
-// `catchup`, `unclaim`, `return`, whose own registered-session check is deliberately more permissive).
+// `catchup`, whose own registered-session check is deliberately more permissive).
 // Every hook kind is served by the native host; this channel only names them.
 async function handleHook(rest) {
   const [kind] = rest;

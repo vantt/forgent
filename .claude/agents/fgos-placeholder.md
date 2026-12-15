@@ -14,7 +14,6 @@ skills:
   - fgos-routing
   - fgos-clarifying
   - fgos-lock-fence
-  - fgos-fanout
   - fgos-indexing
   - distill
 ---

@@ -669,11 +669,6 @@ test('resolveDiscovery still updates priority on a legacy-invalid item shape —
 // --- D12 classification door: the interactive `discover` verb and the
 // headless runner sweep must share ONE guard, not two copies that can drift.
 
-test('the headless sweep and the interactive verb read the SAME classification guard, not a copy of it', async () => {
-  const { classificationPatchFromVerdict: fromLoop } = await import('../../src/runner/loop.mjs');
-  assert.equal(fromLoop, classificationPatchFromVerdict, 'src/runner/loop.mjs must re-export discovery.mjs\'s function, never define its own');
-});
-
 test('assertCallerClassification refuses an out-of-vocabulary value and passes a valid one, without writing anything', () => {
   const work = { ...sampleWork(), domain: 'coding' };
 

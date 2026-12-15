@@ -72,7 +72,7 @@ or `fgos run`, and what it brings back is written where the work lives.
   into the item's artifact (CONTEXT.md / plan.md) or the hand-back note.
 - **assist (sync)** — an independent scoped subtask exists whose
   footprint does not touch the file(s) you are currently editing. Hand it
-  to a subagent (`fgos-fanout`/Agent tool, or `fgos run` with its own
+  to a subagent (the Agent tool, or `fgos run` with its own
   `--writes`) and name its work product in the hand-back note.
 - **advise (async)** — a product decision outside the locked decisions
   is needed, and the question passes the material/grounded/answerable

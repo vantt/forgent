@@ -147,12 +147,9 @@ src/runner/dispatch/run-timeout.mjs
 src/runner/execution/bind.mjs
 src/runner/execution/legacy-seat-read.mjs
 src/runner/execution/outcome.mjs
-src/runner/fanout-batch.mjs
-src/runner/frozen-judge.mjs
 src/runner/github-adapter.mjs
 src/runner/goal-check.mjs
 src/runner/iron-law-gate.mjs
-src/runner/loop.mjs
 src/runner/main-checkout-activity.mjs
 src/runner/merge.mjs
 src/runner/operation-capability.mjs
@@ -161,16 +158,13 @@ src/runner/paths.mjs
 src/runner/promote-engine.mjs
 src/runner/promote-preflight.mjs
 src/runner/prompt-templates.mjs
-src/runner/recovery.mjs
 src/runner/repo-locks.mjs
 src/runner/rigor.mjs
-src/runner/root-affinity.mjs
 src/runner/stray-writes.mjs
 src/runner/work-compat.mjs
 src/runner/work-dispatch.mjs
 src/runner/worker-log.mjs
 src/runner/worktree.mjs
-src/runner/write-queue.mjs
 src/seat-binding/client.mjs
 src/setup/bin-discovery.mjs
 src/setup/doctor-bridge.mjs
@@ -210,7 +204,6 @@ src/observe/capped-jsonl-log.mjs
 src/state/domain-compile.mjs
 src/convention/domain-dirs.mjs
 src/convention/fgos-file-registry.mjs
-src/holder-lock/format-lock-duration.mjs
 src/git/git-paths.mjs
 src/native/host-bin.mjs
 src/native/host-bin-path.mjs

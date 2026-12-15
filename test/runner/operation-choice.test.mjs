@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { execFileSync, execSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import {
   chooseStageOperation,
   executeDriverOperationChoice as driverExecute,
@@ -19,15 +19,12 @@ import {
   isResolvableVerifyRef,
 } from '../../src/runner/operation-choice.mjs';
 import { operationsForStep, getDomain } from '../../src/state/domain-registry.mjs';
-import { listAssignmentRuns, stampDeclaredAssignment } from '../../src/native/execution-door.mjs';
-import { runOnce as loopRunOnce } from '../../src/runner/loop.mjs';
+import { stampDeclaredAssignment } from '../../src/native/execution-door.mjs';
 import { initStore, addWork, listWork } from '../../src/state/store.mjs';
 import { seedFileLocalBwrapRegistry } from './confinement-registry-fixture.helper.mjs';
 import { makeFixtureDir } from '../helpers/fixture-dir.mjs';
 import { confinedUnitConfig, ensureGitRepo } from './driver-unit-fixture.helper.mjs';
 import { workUnitFor } from '../../src/runner/work-dispatch.mjs';
-import { grantAsOwner } from '../helpers/owner-and-agent-callers.mjs';
-import { planGateSubject } from '../../src/intake/plan.mjs';
 
 // A driver operation runs as a Unit (runUnit): its worker runs confined (bwrap), and it binds
 // from the runner config the caller hands over, so that config needs confined executors.
@@ -41,12 +38,6 @@ function unitReady(opts = {}) {
 }
 
 const executeDriverOperationChoice = (work, choice, opts) => driverExecute(work, choice, unitReady(opts));
-// The loop hands its config to its driver steps, so it gets the confined one too.
-const runOnce = (options) => {
-  if (!options.config) return loopRunOnce(options);
-  ensureGitRepo(options.repoRoot);
-  return loopRunOnce({ ...options, config: confinedUnitConfig(options.config) });
-};
 
 // Outside /tmp: a confined worker sees a private tmpfs there, not these files.
 // The store directory of a fixture repository: the Event Store opens from `<repo>/.fgos`.
@@ -67,8 +58,6 @@ function initRepo(dir) {
   execFileSync('git', ['commit', '-m', 'initial commit'], { cwd: dir });
   activateGitFixture(dir);
 }
-
-const PROJECT_ROOT = process.cwd();
 
 function writeFakeExecutor(dir, payloadOverrides = {}) {
   const scriptPath = path.join(dir, 'fake-reviewer-executor.mjs');
@@ -1002,178 +991,6 @@ test('chooseStageOperation accepts domain passed as object without throwing or w
   assert.equal(choice.dispatch, 'direct-stage-skill');
 });
 
-test('driver loop runOnce: validate-plan with READY ignores reviewer verdictPayload "decompose" and does not create children (Finding 1 fix)', async () => {
-  const tempDir = mkTempDir();
-  initRepo(tempDir);
-  initStore(storeOf(tempDir));
-  seedTaskSpecs(tempDir, ['validate-plan', 'shape-plan']);
-
-  const docsDir = path.join(tempDir, 'docs', 'history', 'feat-decomp');
-  fs.mkdirSync(docsDir, { recursive: true });
-  fs.writeFileSync(path.join(docsDir, 'plan.md'), '# Mode: standard\nProposed plan with split.\n');
-
-  addWork(storeOf(tempDir), {
-    id: 'tsk-driver-decomp',
-    title: 'Test decompose driver loop',
-    workflowStep: 'planning',
-    status: 'todo',
-    domain: 'coding',
-    workflow: 'feature',
-    kind: 'feature',
-    risk: 'standard',
-    deps: [],
-    refs: [],
-    verify: 'node -e "process.exit(0)"',
-    docsRef: 'docs/history/feat-decomp',
-  });
-
-  const children = [
-    { title: 'Subtask A', verify: 'node -e "process.exit(0)"', action: 'Implement part A', footprint: ['src/a.js'] },
-    { title: 'Subtask B', verify: 'node -e "process.exit(0)"', action: 'Implement part B', footprint: ['src/b.js'] },
-  ];
-  const executorScript = writeFakeExecutor(tempDir, {
-    status: 'done',
-    verdict: 'READY',
-    verdictPayload: { verdict: 'decompose', reason: 'Split plan into 2 subtasks', children },
-    children,
-  });
-  const cfg = runnerConfigFor(executorScript);
-
-  await runOnce({ dir: storeOf(tempDir), repoRoot: tempDir, config: cfg });
-
-  const view = listWork(storeOf(tempDir));
-  const rootItem = view.work['tsk-driver-decomp'];
-  assert.equal(rootItem.workflowStep, 'planning');
-
-  const childItems = Object.values(view.work).filter((w) => w.id.startsWith('tsk-driver-decomp-'));
-  assert.equal(childItems.length, 0);
-});
-
-test('driver loop runOnce: validate-plan with READY ignores reviewer verdictPayload "need-human" and does not park item (Finding 1 fix)', async () => {
-  const tempDir = mkTempDir();
-  initRepo(tempDir);
-  initStore(storeOf(tempDir));
-  seedTaskSpecs(tempDir, ['validate-plan', 'shape-plan']);
-
-  const docsDir = path.join(tempDir, 'docs', 'history', 'feat-human');
-  fs.mkdirSync(docsDir, { recursive: true });
-  fs.writeFileSync(path.join(docsDir, 'plan.md'), '# Mode: standard\nProposed plan needing human.\n');
-
-  addWork(storeOf(tempDir), {
-    id: 'tsk-driver-human',
-    title: 'Test human driver loop',
-    workflowStep: 'planning',
-    status: 'todo',
-    domain: 'coding',
-    workflow: 'feature',
-    kind: 'feature',
-    risk: 'standard',
-    deps: [],
-    refs: [],
-    verify: 'node -e "process.exit(0)"',
-    docsRef: 'docs/history/feat-human',
-  });
-
-  const executorScript = writeFakeExecutor(tempDir, {
-    status: 'done',
-    verdict: 'READY',
-    verdictPayload: { verdict: 'need-human', reason: 'High risk architecture decision needed' },
-  });
-  const cfg = runnerConfigFor(executorScript);
-
-  await runOnce({ dir: storeOf(tempDir), repoRoot: tempDir, config: cfg });
-
-  const item = listWork(storeOf(tempDir)).work['tsk-driver-human'];
-  assert.equal(item.status, 'todo');
-  assert.equal(item.workflowStep, 'planning');
-});
-
-test('driver loop runOnce: validate-plan with READY WITH CONSTRAINTS and worker self-claim alone STOPS in planning (Finding P2 fix)', async () => {
-  const tempDir = mkTempDir();
-  initRepo(tempDir);
-  initStore(storeOf(tempDir));
-  seedTaskSpecs(tempDir, ['validate-plan', 'shape-plan']);
-
-  const docsDir = path.join(tempDir, 'docs', 'history', 'feat-unrecorded');
-  fs.mkdirSync(docsDir, { recursive: true });
-  fs.writeFileSync(path.join(docsDir, 'plan.md'), '# Mode: tiny\nPlan without constraints section.\n');
-
-  addWork(storeOf(tempDir), {
-    id: 'tsk-driver-unrecorded',
-    title: 'Test unrecorded constraints driver loop',
-    workflowStep: 'planning',
-    status: 'todo',
-    domain: 'coding',
-    workflow: 'feature',
-    kind: 'feature',
-    risk: 'standard',
-    deps: [],
-    refs: [],
-    verify: 'node -e "process.exit(0)"',
-    docsRef: 'docs/history/feat-unrecorded',
-  });
-
-  const executorScript = writeFakeExecutor(tempDir, {
-    status: 'done',
-    verdict: 'READY WITH CONSTRAINTS',
-    constraintsWritten: true,
-    summary: 'Plan feasible with limits but unrecorded in plan.md',
-  });
-  const cfg = runnerConfigFor(executorScript);
-
-  await runOnce({ dir: storeOf(tempDir), repoRoot: tempDir, config: cfg });
-
-  const item = listWork(storeOf(tempDir)).work['tsk-driver-unrecorded'];
-  assert.equal(item.workflowStep, 'planning');
-});
-
-test('driver loop runOnce: a confined validate-plan worker cannot modify the dirty-before plan.md and Work does not advance', async () => {
-  const tempDir = mkTempDir();
-  initRepo(tempDir);
-  initStore(storeOf(tempDir));
-  seedTaskSpecs(tempDir, ['validate-plan', 'shape-plan']);
-
-  const docsDir = path.join(tempDir, 'docs', 'history', 'feat-recorded');
-  fs.mkdirSync(docsDir, { recursive: true });
-  fs.writeFileSync(path.join(docsDir, 'plan.md'), '# Mode: tiny\nPlan with constraints.\n');
-
-  addWork(storeOf(tempDir), {
-    id: 'tsk-driver-recorded',
-    title: 'Test recorded constraints driver loop',
-    workflowStep: 'planning',
-    status: 'todo',
-    domain: 'coding',
-    workflow: 'feature',
-    kind: 'feature',
-    risk: 'standard',
-    deps: [],
-    refs: [],
-    verify: 'node -e "process.exit(0)"',
-    docsRef: 'docs/history/feat-recorded',
-  });
-
-  const executorScript = writeFakeExecutor(tempDir, {
-    status: 'done',
-    verdict: 'READY WITH CONSTRAINTS',
-    appendConstraintsToPlan: true,
-    summary: 'Plan feasible with limits recorded in plan.md',
-  });
-  const cfg = runnerConfigFor(executorScript);
-
-  await runOnce({ dir: storeOf(tempDir), repoRoot: tempDir, config: cfg });
-
-  const item = listWork(storeOf(tempDir)).work['tsk-driver-recorded'];
-  assert.equal(item.workflowStep, 'planning');
-
-  // The round runs as a Unit: its worker is confined read-only, so the edit it tried never
-  // reaches plan.md, and the round still settled a result of its own.
-  assert.equal(fs.readFileSync(path.join(docsDir, 'plan.md'), 'utf8'), '# Mode: tiny\nPlan with constraints.\n');
-  const storedResults = [...listAssignmentRuns(path.join(tempDir, '.fgos'))]
-    .map((run) => path.join(run.runDir, 'result.json'))
-    .filter((f) => fs.existsSync(f));
-  assert.ok(storedResults.length > 0, 'the validate-plan round must have settled a result.json');
-});
-
 test('interpretAssignmentRunResult maps REJECTED verdict to NOT READY - RETURN TO PLANNING (Finding 3)', () => {
   const tempDir = mkTempDir();
   const runDir = path.join(tempDir, '.fgos', 'assignments', 'asgn_val_reject', 'runs', '01');
@@ -2043,7 +1860,7 @@ test('Fix Round 1: scout-blast-radius posture with technique-word only (no state
     '# Scout Report\n' +
     'Symbol: chooseStageOperation in src/runner/operation-choice.mjs\n' +
     'Used the dependency graph to trace callers via rg.\n' +
-    'Affected callers: src/runner/loop.mjs\n' +
+    'Affected callers: src/runner/operation-choice.mjs\n' +
     'Affected processes: none\n' +
     'Risk read: low risk\n'
   );
@@ -2074,7 +1891,7 @@ test('Fix Round 1: scout-blast-radius posture naming active/full without rg cros
     '# Scout Report\n' +
     'Symbol: chooseStageOperation in src/runner/operation-choice.mjs\n' +
     'Search posture: active.\n' +
-    'Affected callers: src/runner/loop.mjs\n' +
+    'Affected callers: src/runner/operation-choice.mjs\n' +
     'Affected processes: none\n' +
     'Risk read: low risk\n'
   );
@@ -2103,7 +1920,7 @@ test('Fix Round 1: scout-blast-radius posture naming degraded/inactive WITHOUT r
     '# Scout Report\n' +
     'Symbol: chooseStageOperation in src/runner/operation-choice.mjs\n' +
     'Search posture: degraded.\n' +
-    'Affected callers: src/runner/loop.mjs\n' +
+    'Affected callers: src/runner/operation-choice.mjs\n' +
     'Affected processes: none\n' +
     'Risk read: low risk\n'
   );
@@ -2134,7 +1951,7 @@ test('Fix Round 1: scout-blast-radius posture naming degraded/inactive WITH rg c
     '# Scout Report\n' +
     'Symbol: chooseStageOperation in src/runner/operation-choice.mjs\n' +
     'Search posture: degraded, backed by an rg cross-check of direct callers.\n' +
-    'Affected callers: src/runner/loop.mjs\n' +
+    'Affected callers: src/runner/operation-choice.mjs\n' +
     'Affected processes: none\n' +
     'Risk read: low risk\n'
   );
@@ -2268,7 +2085,7 @@ test('Positive tests: real valid reports for validate-plan, review-item, scout-b
   fs.writeFileSync(path.join(revDir, 'agent-report.md'),
     '# Review Report\n' +
     'Verdict: APPROVED\n' +
-    '- Candidate diff: evidence:candidate-diff changes in src/runner/loop.mjs verified.\n' +
+    '- Candidate diff: evidence:candidate-diff changes in src/runner/operation-choice.mjs verified.\n' +
     '- Verify result: evidence:verify-pass 157 tests pass.\n' +
     'Rationale: Clean code implementation.\n'
   );
@@ -2301,7 +2118,7 @@ test('Positive tests: real valid reports for validate-plan, review-item, scout-b
     '# Scout Report\n' +
     'Symbol: chooseStageOperation in src/runner/operation-choice.mjs\n' +
     'Search posture: active rg cross-check performed.\n' +
-    'Affected callers: src/runner/loop.mjs\n' +
+    'Affected callers: src/runner/operation-choice.mjs\n' +
     'Affected processes: none\n' +
     'Risk read: low risk\n'
   );
@@ -2503,13 +2320,13 @@ test('Positive test: valid structured validate-plan claim with real gate rows an
   fs.writeFileSync(path.join(runDir, 'agent-report.md'),
     '# Reality Gate & Feasibility Validation Report\n' +
     '## Reality Gate Score\n' +
-    '- Mode fit: PASS (citation: src/runner/loop.mjs)\n' +
-    '- Repo fit: PASS (citation: src/runner/loop.mjs)\n' +
-    '- Assumptions: PASS (citation: src/runner/loop.mjs)\n' +
-    '- Smaller path: PASS (citation: src/runner/loop.mjs)\n' +
-    '- Proof surface: PASS (citation: src/runner/loop.mjs)\n' +
-    '- Impact-analysis posture: PASS (citation: src/runner/loop.mjs)\n' +
-    '## Feasibility Matrix\n- Risk 1: Low (verified: src/runner/loop.mjs)\n'
+    '- Mode fit: PASS (citation: src/runner/operation-choice.mjs)\n' +
+    '- Repo fit: PASS (citation: src/runner/operation-choice.mjs)\n' +
+    '- Assumptions: PASS (citation: src/runner/operation-choice.mjs)\n' +
+    '- Smaller path: PASS (citation: src/runner/operation-choice.mjs)\n' +
+    '- Proof surface: PASS (citation: src/runner/operation-choice.mjs)\n' +
+    '- Impact-analysis posture: PASS (citation: src/runner/operation-choice.mjs)\n' +
+    '## Feasibility Matrix\n- Risk 1: Low (verified: src/runner/operation-choice.mjs)\n'
   );
 
   const interpreted = interpretAssignmentRunResult({
@@ -2523,14 +2340,14 @@ test('Positive test: valid structured validate-plan claim with real gate rows an
         verdict: 'READY',
         summary: 'Plan validated',
         realityGate: {
-          modeFit: 'PASS (citation: src/runner/loop.mjs:L100)',
-          repoFit: 'PASS (citation: src/runner/loop.mjs:L100)',
-          assumptions: 'PASS (citation: src/runner/loop.mjs:L100)',
-          smallerPath: 'PASS (citation: src/runner/loop.mjs:L100)',
-          proofSurface: 'PASS (citation: src/runner/loop.mjs:L100)',
-          impactAnalysisPosture: 'PASS (citation: src/runner/loop.mjs:L100)',
+          modeFit: 'PASS (citation: src/runner/operation-choice.mjs:L100)',
+          repoFit: 'PASS (citation: src/runner/operation-choice.mjs:L100)',
+          assumptions: 'PASS (citation: src/runner/operation-choice.mjs:L100)',
+          smallerPath: 'PASS (citation: src/runner/operation-choice.mjs:L100)',
+          proofSurface: 'PASS (citation: src/runner/operation-choice.mjs:L100)',
+          impactAnalysisPosture: 'PASS (citation: src/runner/operation-choice.mjs:L100)',
         },
-        feasibilityMatrix: [{ risk: 'high', citation: 'src/runner/loop.mjs:L100' }],
+        feasibilityMatrix: [{ risk: 'high', citation: 'src/runner/operation-choice.mjs:L100' }],
       },
       evidence: { artifacts: [path.join(runDir, 'agent-report.md')] },
     },
@@ -2682,58 +2499,6 @@ test('Finding 3 negative test: resolve-question reported with whitespace answer 
   assert.equal(interpretedBlankCitations.canProceed, false);
   assert.equal(interpretedBlankCitations.stop, true);
   assert.equal(interpretedBlankCitations.reason, 'resolve-question-insufficient-evidence');
-});
-
-test('Finding 1 regression test: valid validate-plan NOT READY RunResult causes next driver action to be shape-plan', async () => {
-  const tempDir = mkTempDir();
-  initRepo(tempDir);
-  initStore(storeOf(tempDir));
-  seedTaskSpecs(tempDir, ['validate-plan', 'shape-plan']);
-
-  const docsDir = path.join(tempDir, 'docs', 'history', 'feat-notready');
-  fs.mkdirSync(docsDir, { recursive: true });
-  fs.writeFileSync(path.join(docsDir, 'plan.md'), '# Mode: tiny\nProposed plan.\n');
-
-  addWork(storeOf(tempDir), {
-    id: 'tsk-driver-notready',
-    title: 'Test NOT READY driver loop',
-    workflowStep: 'planning',
-    status: 'todo',
-    domain: 'coding',
-    workflow: 'feature',
-    kind: 'feature',
-    risk: 'standard',
-    deps: [],
-    refs: [],
-    verify: 'node -e "process.exit(0)"',
-    docsRef: 'docs/history/feat-notready',
-  });
-
-  const executorScript = writeFakeExecutor(tempDir, {
-    status: 'done',
-    verdict: 'NOT READY - RETURN TO PLANNING',
-    summary: 'Plan has gaps',
-  });
-  const cfg = runnerConfigFor(executorScript);
-
-  // First pass: runs validate-plan and stores assignment & run result
-  await runOnce({ dir: storeOf(tempDir), repoRoot: tempDir, config: cfg });
-
-  const itemAfterFirst = listWork(storeOf(tempDir)).work['tsk-driver-notready'];
-  assert.equal(itemAfterFirst.workflowStep, 'planning', 'Work must remain in planning stage');
-
-  // Second pass: chooseStageOperation must choose shape-plan, not validate-plan
-  const choiceOnNextPass = chooseStageOperation({
-    work: itemAfterFirst,
-    stage: 'planning',
-    domain: 'coding',
-    workflow: 'feature',
-    repoRoot: tempDir,
-  });
-
-  assert.equal(choiceOnNextPass.operation, 'shape-plan');
-  assert.equal(choiceOnNextPass.dispatch, 'direct-stage-skill');
-  assert.equal(choiceOnNextPass.canAdvanceEdge, false);
 });
 
 test('Finding 2 negative test: missing dimensions in realityGate stops with validate-plan-insufficient-evidence', () => {
@@ -3369,13 +3134,13 @@ test('Finding 1 regression test: Assignment-backed validate-plan with returned c
     path.join(runDir, 'agent-report.md'),
     '# Reality Gate & Feasibility Report\n' +
       '## Reality Gate Score\n' +
-      '- Mode fit: PASS (citation: src/runner/loop.mjs)\n' +
-      '- Repo fit: PASS (citation: src/runner/loop.mjs)\n' +
-      '- Assumptions: PASS (citation: src/runner/loop.mjs)\n' +
-      '- Smaller path: PASS (citation: src/runner/loop.mjs)\n' +
-      '- Proof surface: PASS (citation: src/runner/loop.mjs)\n' +
-      '- Impact-analysis posture: PASS (citation: src/runner/loop.mjs)\n' +
-      '## Feasibility Matrix\n- Risk 1: Low (verified: src/runner/loop.mjs)\n'
+      '- Mode fit: PASS (citation: src/runner/operation-choice.mjs)\n' +
+      '- Repo fit: PASS (citation: src/runner/operation-choice.mjs)\n' +
+      '- Assumptions: PASS (citation: src/runner/operation-choice.mjs)\n' +
+      '- Smaller path: PASS (citation: src/runner/operation-choice.mjs)\n' +
+      '- Proof surface: PASS (citation: src/runner/operation-choice.mjs)\n' +
+      '- Impact-analysis posture: PASS (citation: src/runner/operation-choice.mjs)\n' +
+      '## Feasibility Matrix\n- Risk 1: Low (verified: src/runner/operation-choice.mjs)\n'
   );
 
   const executorScript = writeFakeExecutor(tempDir, {
@@ -3393,14 +3158,14 @@ test('Finding 1 regression test: Assignment-backed validate-plan with returned c
       ],
     },
     realityGate: {
-      'mode-fit': 'PASS (citation: src/runner/loop.mjs)',
-      'repo-fit': 'PASS (citation: src/runner/loop.mjs)',
-      'assumptions-fit': 'PASS (citation: src/runner/loop.mjs)',
-      'smaller-path-fit': 'PASS (citation: src/runner/loop.mjs)',
-      'proof-surface-fit': 'PASS (citation: src/runner/loop.mjs)',
-      'impact-analysis-posture': 'PASS (citation: src/runner/loop.mjs)',
+      'mode-fit': 'PASS (citation: src/runner/operation-choice.mjs)',
+      'repo-fit': 'PASS (citation: src/runner/operation-choice.mjs)',
+      'assumptions-fit': 'PASS (citation: src/runner/operation-choice.mjs)',
+      'smaller-path-fit': 'PASS (citation: src/runner/operation-choice.mjs)',
+      'proof-surface-fit': 'PASS (citation: src/runner/operation-choice.mjs)',
+      'impact-analysis-posture': 'PASS (citation: src/runner/operation-choice.mjs)',
     },
-    feasibilityMatrix: [{ risk: 'Risk 1', rating: 'Low', citation: 'src/runner/loop.mjs' }],
+    feasibilityMatrix: [{ risk: 'Risk 1', rating: 'Low', citation: 'src/runner/operation-choice.mjs' }],
   });
 
   const cfg = runnerConfigFor(executorScript);
@@ -3434,13 +3199,13 @@ test('Finding 2 regression test: report-only READY validate-plan without reality
     path.join(runDir, 'agent-report.md'),
     '# Reality Gate & Feasibility Report\n' +
       '## Reality Gate Score\n' +
-      '- Mode fit: PASS (citation: src/runner/loop.mjs)\n' +
-      '- Repo fit: PASS (citation: src/runner/loop.mjs)\n' +
-      '- Assumptions: PASS (citation: src/runner/loop.mjs)\n' +
-      '- Smaller path: PASS (citation: src/runner/loop.mjs)\n' +
-      '- Proof surface: PASS (citation: src/runner/loop.mjs)\n' +
-      '- Impact-analysis posture: PASS (citation: src/runner/loop.mjs)\n' +
-      '## Feasibility Matrix\n- Risk 1: Low (verified: src/runner/loop.mjs)\n'
+      '- Mode fit: PASS (citation: src/runner/operation-choice.mjs)\n' +
+      '- Repo fit: PASS (citation: src/runner/operation-choice.mjs)\n' +
+      '- Assumptions: PASS (citation: src/runner/operation-choice.mjs)\n' +
+      '- Smaller path: PASS (citation: src/runner/operation-choice.mjs)\n' +
+      '- Proof surface: PASS (citation: src/runner/operation-choice.mjs)\n' +
+      '- Impact-analysis posture: PASS (citation: src/runner/operation-choice.mjs)\n' +
+      '## Feasibility Matrix\n- Risk 1: Low (verified: src/runner/operation-choice.mjs)\n'
   );
 
   const interpreted = interpretAssignmentRunResult({
@@ -3551,27 +3316,27 @@ test('Finding 4 regression test: missing agent-report.md plus inline report text
         verdict: 'READY',
         summary: 'Plan ready',
         realityGate: {
-          'mode-fit': 'PASS (citation: src/runner/loop.mjs)',
-          'repo-fit': 'PASS (citation: src/runner/loop.mjs)',
-          'assumptions-fit': 'PASS (citation: src/runner/loop.mjs)',
-          'smaller-path-fit': 'PASS (citation: src/runner/loop.mjs)',
-          'proof-surface-fit': 'PASS (citation: src/runner/loop.mjs)',
-          'impact-analysis-posture': 'PASS (citation: src/runner/loop.mjs)',
+          'mode-fit': 'PASS (citation: src/runner/operation-choice.mjs)',
+          'repo-fit': 'PASS (citation: src/runner/operation-choice.mjs)',
+          'assumptions-fit': 'PASS (citation: src/runner/operation-choice.mjs)',
+          'smaller-path-fit': 'PASS (citation: src/runner/operation-choice.mjs)',
+          'proof-surface-fit': 'PASS (citation: src/runner/operation-choice.mjs)',
+          'impact-analysis-posture': 'PASS (citation: src/runner/operation-choice.mjs)',
         },
-        feasibilityMatrix: [{ risk: 'Risk 1', rating: 'Low', citation: 'src/runner/loop.mjs' }],
+        feasibilityMatrix: [{ risk: 'Risk 1', rating: 'Low', citation: 'src/runner/operation-choice.mjs' }],
       },
       evidence: {
         artifacts: [path.join(tempDir, 'missing-agent-report.md')],
         reportText:
           '# Reality Gate & Feasibility Report\n' +
           '## Reality Gate Score\n' +
-          '- Mode fit: PASS (citation: src/runner/loop.mjs)\n' +
-          '- Repo fit: PASS (citation: src/runner/loop.mjs)\n' +
-          '- Assumptions: PASS (citation: src/runner/loop.mjs)\n' +
-          '- Smaller path: PASS (citation: src/runner/loop.mjs)\n' +
-          '- Proof surface: PASS (citation: src/runner/loop.mjs)\n' +
-          '- Impact-analysis posture: PASS (citation: src/runner/loop.mjs)\n' +
-          '## Feasibility Matrix\n- Risk 1: Low (verified: src/runner/loop.mjs)\n',
+          '- Mode fit: PASS (citation: src/runner/operation-choice.mjs)\n' +
+          '- Repo fit: PASS (citation: src/runner/operation-choice.mjs)\n' +
+          '- Assumptions: PASS (citation: src/runner/operation-choice.mjs)\n' +
+          '- Smaller path: PASS (citation: src/runner/operation-choice.mjs)\n' +
+          '- Proof surface: PASS (citation: src/runner/operation-choice.mjs)\n' +
+          '- Impact-analysis posture: PASS (citation: src/runner/operation-choice.mjs)\n' +
+          '## Feasibility Matrix\n- Risk 1: Low (verified: src/runner/operation-choice.mjs)\n',
       },
     },
     repoRoot: tempDir,
@@ -3927,143 +3692,6 @@ test('Fix validate-plan NOT READY verdict with em dash: interpretAssignmentRunRe
   assert.equal(interpreted.stop, false);
   assert.equal(interpreted.nextOperation, 'shape-plan');
   assert.equal(interpreted.reason, 'validate-plan-return-to-planning');
-});
-
-test('Finding 1 fix: non-tiny/non-small plan where validate-plan returns READY and verdict is decompose creates children and advances Work', async () => {
-  const tempDir = mkTempDir();
-  initRepo(tempDir);
-  initStore(storeOf(tempDir));
-  seedTaskSpecs(tempDir, ['validate-plan', 'shape-plan']);
-
-  const docsDir = path.join(tempDir, 'docs', 'history', 'feat-med-decomp');
-  fs.mkdirSync(docsDir, { recursive: true });
-  fs.writeFileSync(path.join(docsDir, 'plan.md'), '# Mode: medium\nMedium split plan.\n## Locked decisions\n| ID | Decision |\n| D1 | Perform step 1 |\n');
-
-  const children = [
-    {
-      title: 'Child item 1',
-      verify: 'node -e "process.exit(0)"',
-      action: 'Perform step 1 D1',
-    },
-  ];
-
-  addWork(storeOf(tempDir), {
-    id: 'tsk-med-decomp',
-    title: 'Test medium decompose driver loop',
-    workflowStep: 'planning',
-    status: 'todo',
-    domain: 'coding',
-    workflow: 'feature',
-    kind: 'feature',
-    risk: 'standard',
-    deps: [],
-    refs: [],
-    verify: 'node -e "process.exit(0)"',
-    docsRef: 'docs/history/feat-med-decomp',
-  });
-
-  const reportPath = path.join(tempDir, 'agent-report.md');
-  fs.writeFileSync(
-    reportPath,
-    '# Validation Report\n## Reality gate\n- Mode fit: PASS (docs/history/feat-med-decomp/plan.md)\n- Repo fit: PASS (docs/history/feat-med-decomp/plan.md)\n- Assumptions: PASS (docs/history/feat-med-decomp/plan.md)\n- Smaller path: PASS (docs/history/feat-med-decomp/plan.md)\n- Proof surface: PASS (docs/history/feat-med-decomp/plan.md)\n- Impact-analysis posture: PASS (docs/history/feat-med-decomp/plan.md)\n## Feasibility matrix\n- medium risk: docs/history/feat-med-decomp/plan.md\nValidation notes feasibility matrix.\n',
-  );
-
-  const executorScript = writeFakeExecutor(tempDir, {
-    status: 'done',
-    verdict: 'READY',
-    summary: 'Plan validated',
-    workerArtifacts: [{ path: 'agent-report.md', kind: 'agent-report', valid: true }],
-    agentClaim: {
-      status: 'done',
-      verdict: 'READY',
-      summary: 'Plan validated',
-      realityGate: {
-        modeFit: { status: 'PASS', citation: 'docs/history/feat-med-decomp/plan.md' },
-        repoFit: { status: 'PASS', citation: 'docs/history/feat-med-decomp/plan.md' },
-        assumptions: { status: 'PASS', citation: 'docs/history/feat-med-decomp/plan.md' },
-        smallerPath: { status: 'PASS', citation: 'docs/history/feat-med-decomp/plan.md' },
-        proofSurface: { status: 'PASS', citation: 'docs/history/feat-med-decomp/plan.md' },
-        impactAnalysisPosture: { status: 'PASS', citation: 'docs/history/feat-med-decomp/plan.md' },
-      },
-      feasibilityMatrix: [{ risk: 'medium risk', backing: 'docs/history/feat-med-decomp/plan.md' }],
-    },
-  });
-
-  const cfg = runnerConfigFor(executorScript);
-
-  const callerVerdict = { verdict: 'decompose', reason: 'Split into subtasks', children };
-  // The owner granted the split: writing children needs the plan gate's grant.
-  grantAsOwner(tempDir, planGateSubject(listWork(storeOf(tempDir)).work['tsk-med-decomp'], children));
-  await runOnce({ dir: storeOf(tempDir), repoRoot: tempDir, config: cfg, callerVerdict });
-
-  const view = listWork(storeOf(tempDir));
-  const parentItem = view.work['tsk-med-decomp'];
-  assert.equal(parentItem.workflowStep, 'executing');
-
-  const createdChildren = Object.values(view.work).filter((w) => w.parent === 'tsk-med-decomp');
-  assert.equal(createdChildren.length, 1);
-  assert.equal(createdChildren[0].title, 'Child item 1');
-});
-
-test('Finding 1 fix: non-tiny/non-small plan where validate-plan returns READY and verdict is pass-through advances Work', async () => {
-  const tempDir = mkTempDir();
-  initRepo(tempDir);
-  initStore(storeOf(tempDir));
-  seedTaskSpecs(tempDir, ['validate-plan', 'shape-plan']);
-
-  const docsDir = path.join(tempDir, 'docs', 'history', 'feat-med-pass');
-  fs.mkdirSync(docsDir, { recursive: true });
-  fs.writeFileSync(path.join(docsDir, 'plan.md'), '# Mode: medium\nMedium pass-through plan.\n');
-
-  addWork(storeOf(tempDir), {
-    id: 'tsk-med-pass',
-    title: 'Test medium pass-through driver loop',
-    workflowStep: 'planning',
-    status: 'todo',
-    domain: 'coding',
-    workflow: 'feature',
-    kind: 'feature',
-    risk: 'standard',
-    deps: [],
-    refs: [],
-    verify: 'node -e "process.exit(0)"',
-    docsRef: 'docs/history/feat-med-pass',
-  });
-
-  const reportPath = path.join(tempDir, 'agent-report.md');
-  fs.writeFileSync(
-    reportPath,
-    '# Validation Report\n## Reality gate\n- Mode fit: PASS (docs/history/feat-med-pass/plan.md)\n- Repo fit: PASS (docs/history/feat-med-pass/plan.md)\n- Assumptions: PASS (docs/history/feat-med-pass/plan.md)\n- Smaller path: PASS (docs/history/feat-med-pass/plan.md)\n- Proof surface: PASS (docs/history/feat-med-pass/plan.md)\n- Impact-analysis posture: PASS (docs/history/feat-med-pass/plan.md)\n## Feasibility matrix\n- medium risk: docs/history/feat-med-pass/plan.md\nValidation notes feasibility matrix.\n',
-  );
-
-  const executorScript = writeFakeExecutor(tempDir, {
-    status: 'done',
-    verdict: 'READY',
-    summary: 'Plan validated',
-    workerArtifacts: [{ path: 'agent-report.md', kind: 'agent-report', valid: true }],
-    agentClaim: {
-      status: 'done',
-      verdict: 'READY',
-      summary: 'Plan validated',
-      realityGate: {
-        modeFit: { status: 'PASS', citation: 'docs/history/feat-med-pass/plan.md' },
-        repoFit: { status: 'PASS', citation: 'docs/history/feat-med-pass/plan.md' },
-        assumptions: { status: 'PASS', citation: 'docs/history/feat-med-pass/plan.md' },
-        smallerPath: { status: 'PASS', citation: 'docs/history/feat-med-pass/plan.md' },
-        proofSurface: { status: 'PASS', citation: 'docs/history/feat-med-pass/plan.md' },
-        impactAnalysisPosture: { status: 'PASS', citation: 'docs/history/feat-med-pass/plan.md' },
-      },
-      feasibilityMatrix: [{ risk: 'medium risk', backing: 'docs/history/feat-med-pass/plan.md' }],
-    },
-  });
-
-  const cfg = runnerConfigFor(executorScript);
-
-  const callerVerdict = { verdict: 'pass-through', reason: 'Single piece implementation' };
-  await runOnce({ dir: storeOf(tempDir), repoRoot: tempDir, config: cfg, callerVerdict });
-
-  const parentItem = listWork(storeOf(tempDir)).work['tsk-med-pass'];
-  assert.equal(parentItem.workflowStep, 'executing');
 });
 
 test('Finding 2 fix: echoed sentinel refs without resolvable diff content or verify output stop review-item', () => {
