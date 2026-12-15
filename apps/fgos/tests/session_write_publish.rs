@@ -3023,100 +3023,125 @@ mod integration {
         );
     }
 
+    /// A door call `sub` on `target` (a plan address or a row id), as a lead on this host makes it.
+    fn door_call(
+        scene: &RepoScene,
+        sub: &str,
+        target: &str,
+        holder: Option<&str>,
+        status: Option<&str>,
+    ) {
+        let caller = AddCaller {
+            machine: fgos_identity::machine::read(&scene.state).unwrap(),
+            ..scene.caller()
+        };
+        let call = DoorCall {
+            sub: sub.into(),
+            positional: vec![target.into()],
+            holder: holder.map(str::to_owned),
+            status: status.map(str::to_owned),
+            ..Default::default()
+        };
+        backlog_host::run_call(&scene.project, RepoScene::shipped, &call, &caller).unwrap();
+    }
+
+    /// A status call for `target` through the door verb, as a lead sets it.
+    fn set_status_call(scene: &RepoScene, target: &str, status: &str) {
+        door_call(scene, "set", target, None, Some(status));
+    }
+
+    /// A plan in `plans/<dir>` that cites `sources`: landed `ready`, claimed and set `running` through the store,
+    /// then landed again so the render of `status: running` is on record; `front` is appended to its frontmatter.
+    fn running_plan(scene: &RepoScene, dir: &str, sources: &[&str], front: &str) -> String {
+        fs::create_dir_all(scene.project.join(format!("plans/{dir}"))).unwrap();
+        let plan_path = format!("plans/{dir}/plan.md");
+        let address = format!("plan:{dir}");
+        let cited: String = sources.iter().map(|id| format!("  - {id}\n")).collect();
+        let text =
+            |body: &str| format!("---\nstatus: ready\nsource:\n{cited}{front}---\n\n# {body}\n");
+        fs::write(scene.project.join(&plan_path), text("Demo")).unwrap();
+        publish_within(&scene.project, &plan_path, ROLE, "att-own", 30_000).unwrap();
+        set_status_call(scene, &address, "ready");
+        door_call(
+            scene,
+            "claim",
+            &address,
+            Some(&format!("head:lead-{dir}")),
+            None,
+        );
+        set_status_call(scene, &address, "running");
+        // This publish renders the store's `running` and the claim into the file and records the render.
+        fs::write(scene.project.join(&plan_path), text("Demo again")).unwrap();
+        publish_within(&scene.project, &plan_path, ROLE, "att-own", 30_000).unwrap();
+        plan_path
+    }
+
     #[test]
-    fn plan_turned_done_closes_cited_items_through_real_checkpoint_close_items_and_settle() {
+    fn a_plan_the_store_calls_done_closes_its_backlog_and_todo_rows_when_its_own_land_commits() {
         run_in_child(
-            "integration::plan_turned_done_closes_cited_items_through_real_checkpoint_close_items_and_settle",
+            "integration::a_plan_the_store_calls_done_closes_its_backlog_and_todo_rows_when_its_own_land_commits",
             || {
                 let scene = RepoScene::new("close-cited");
-                let id = "p-fghijklmno";
-                let row_path = scene.add_row(id, "To close", "to-close");
-                let log = StoreItemLog::open(&scene.project, "sam").unwrap();
-                let base_ver = scene.view().version(id).to_owned();
-                log.append(&Event::StatusSet(StatusSet {
-                    id: id.into(),
-                    status: "delivered".into(),
-                    status_b: None,
-                    status_c: None,
-                    status_category: "active".into(),
-                    reason: None,
-                    park_reason: None,
-                    not_before: None,
-                    waiting_on: None,
-                    envelope: Envelope {
-                        writer: Writer {
-                            kind: Some("person".into()),
-                            session_id: None,
-                            handle: "sam".into(),
-                            roles: vec![],
-                            persona: None,
-                            pane: None,
-                            machine: "m-test".into(),
-                            author: None,
-                            commit: None,
-                        },
-                        base_version: base_ver,
-                        idempotency_key: "deliver-item".into(),
-                        at: "2026-12-10T00:00:00Z".into(),
-                    },
-                }))
-                .unwrap();
-                log.append(&Event::StageSet(StageSet {
-                    id: id.into(),
-                    stage: "execute".into(),
-                    step: None,
-                    workflow: None,
-                    workflow_digest: None,
-                    envelope: Envelope {
-                        writer: Writer {
-                            kind: Some("person".into()),
-                            session_id: None,
-                            handle: "sam".into(),
-                            roles: vec![],
-                            persona: None,
-                            pane: None,
-                            machine: "m-test".into(),
-                            author: None,
-                            commit: None,
-                        },
-                        base_version: "deliver-item".into(),
-                        idempotency_key: "stage-item".into(),
-                        at: "2026-12-10T00:00:00Z".into(),
-                    },
-                }))
-                .unwrap();
+                let (open, queued) = ("p-fghijklmno", "p-fghijklmnp");
+                let open_path = scene.add_row(open, "To close", "to-close");
+                let queued_path = scene.add_row(queued, "Queued", "queued");
+                set_status_call(&scene, queued, "todo");
+                assert_eq!(scene.view().items[open].status, "backlog");
+                assert_eq!(scene.view().items[queued].status, "todo");
+                let plan_path = running_plan(&scene, "demo", &[open, queued], "");
+                assert!(scene.project.join(&open_path).exists());
+                assert!(scene.project.join(&queued_path).exists());
 
-                fs::create_dir_all(scene.project.join("plans/demo")).unwrap();
-                let plan_path = "plans/demo/plan.md";
-                fs::write(
-                    scene.project.join(plan_path),
-                    format!("---\nstatus: running\nsource:\n  - {id}\n---\n\n# Demo\n"),
-                )
-                .unwrap();
-                publish_within(&scene.project, plan_path, ROLE, "att-own", 30_000).unwrap();
-                assert!(scene.project.join(&row_path).exists());
-
-                // Turn the plan `done` on `land`: `checkpoint_close_items` + `checkpoint_load` + `checkpoint_settle`.
-                fs::write(
-                    scene.project.join(plan_path),
-                    format!("---\nstatus: done\nsource:\n  - {id}\n---\n\n# Demo\n"),
-                )
-                .unwrap();
+                // The lead sets the plan done in the store alone: its file still says running.
+                set_status_call(&scene, "plan:demo", "done");
+                assert!(fs::read_to_string(scene.project.join(&plan_path))
+                    .unwrap()
+                    .contains("status: running"));
                 let out = scene
                     .land_in(
                         &scene.project,
                         &LandCommand {
-                            paths: Some(vec![plan_path.into()]),
+                            paths: Some(vec![plan_path.clone()]),
                             message: "plan: close cited".into(),
                             ..LandCommand::default()
                         },
                         "att-own",
                     )
                     .unwrap();
-                assert_eq!(scene.view().items[id].status, "done");
-                let archived = "plans/backlog-archive/p-fghijklmno-to-close.md";
-                assert!(git(&scene.project, &["show", &format!("{}:{archived}", out.main_sha)]).contains("status: done"));
-                assert!(!scene.project.join(&row_path).exists());
+                assert!(out.checkpoint_warning.is_none(), "{out:?}");
+                for id in [open, queued] {
+                    assert_eq!(scene.view().items[id].status, "done", "{id}");
+                }
+                let reasons: Vec<Option<String>> = scene
+                    .events()
+                    .iter()
+                    .filter_map(|e| match e {
+                        Event::StatusSet(s)
+                            if s.status == "done" && s.id.starts_with("p-fghijklmn") =>
+                        {
+                            Some(s.reason.clone())
+                        }
+                        _ => None,
+                    })
+                    .collect();
+                assert_eq!(reasons.len(), 2, "{reasons:?}");
+                assert!(
+                    reasons
+                        .iter()
+                        .all(|r| r.as_deref().is_some_and(|r| r.contains("plan:demo"))),
+                    "{reasons:?}"
+                );
+                for archived in [
+                    "plans/backlog-archive/p-fghijklmno-to-close.md",
+                    "plans/backlog-archive/p-fghijklmnp-queued.md",
+                ] {
+                    let landed = git(&scene.project, &["show", &format!("{}:{archived}", out.main_sha)]);
+                    assert!(landed.contains("status: done"), "{archived}: {landed}");
+                }
+                assert!(!scene.project.join(&open_path).exists());
+                assert!(!scene.project.join(&queued_path).exists());
+                let plan = git(&scene.project, &["show", &format!("{}:{plan_path}", out.main_sha)]);
+                assert!(plan.contains("status: done"), "{plan}");
                 let index = git(&scene.project, &["show", &format!("{}:plans/backlog.md", out.main_sha)]);
                 assert!(index.contains("(backlog-archive/p-fghijklmno-to-close.md)"), "{index}");
             },
