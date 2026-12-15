@@ -1,11 +1,12 @@
 ---
-id: wf-nested-frame-refund
+id: p-dnmw63gtn6
 title: "Trả phần frame chưa dùng của case con về case cha khi case con đóng. Hiện nay: lúc mở case con (nest"
-status: dropped
-statusC: dropped
+status: proposed
 priority: P2
 area: workflow
-created: 2026-11-21
+workType: task
+created: 2026-12-15
+createdBy: agent:claude-fhao@fg-server
 ---
 
 # Why
@@ -19,3 +20,5 @@ Case cha không còn dừng hỏi người vì hết frame oan; phần hoàn có
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed (hoãn, owner 2026-10-20 09:44: làm khi có case thật hết frame vì phần dư bị giữ; chưa có case lồng nào chạy thật).
+
+Re-minted 2026-12-15 from the hand-written id `wf-nested-frame-refund` (never minted, broke the backlog-item naming rule); same text, history stays on `wf-nested-frame-refund`, now dropped.

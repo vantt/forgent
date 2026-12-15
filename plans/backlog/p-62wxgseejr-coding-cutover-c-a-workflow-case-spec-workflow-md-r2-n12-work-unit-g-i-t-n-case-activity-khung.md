@@ -1,11 +1,12 @@
 ---
-id: wf-coding-cutover
+id: p-62wxgseejr
 title: "Coding cutover của Workflow case (spec workflow.md R2/N12): Work Unit gọi tên case + activity, khung"
-status: dropped
-statusC: dropped
+status: proposed
 priority: P2
 area: workflow
-created: 2026-11-21
+workType: task
+created: 2026-12-15
+createdBy: agent:claude-fhao@fg-server
 ---
 
 # Why
@@ -19,3 +20,5 @@ Coding chạy trên ledger của case; không còn hai nguồn sự thật cho t
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+Re-minted 2026-12-15 from the hand-written id `wf-coding-cutover` (never minted, broke the backlog-item naming rule); same text, history stays on `wf-coding-cutover`, now dropped.

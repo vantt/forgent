@@ -1,11 +1,12 @@
 ---
-id: wf-reopen-watch-measurements
+id: p-ajh6wqjubq
 title: "Đo các tín hiệu mở lại ở workflow.md mục 14 chưa có số: số lần từ chối `playbook-case-admits-via-pro"
-status: dropped
-statusC: dropped
+status: proposed
 priority: P2
 area: workflow
-created: 2026-11-21
+workType: task
+created: 2026-12-15
+createdBy: agent:claude-fhao@fg-server
 ---
 
 # Why
@@ -19,3 +20,5 @@ Có số theo tên từ run thật đủ để owner quyết giữ hay mở lạ
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+Re-minted 2026-12-15 from the hand-written id `wf-reopen-watch-measurements` (never minted, broke the backlog-item naming rule); same text, history stays on `wf-reopen-watch-measurements`, now dropped.

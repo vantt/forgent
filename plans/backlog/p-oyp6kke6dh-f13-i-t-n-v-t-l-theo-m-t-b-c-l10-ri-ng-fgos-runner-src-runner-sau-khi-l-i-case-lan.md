@@ -1,11 +1,12 @@
 ---
-id: wf-physical-rename
+id: p-oyp6kke6dh
 title: "F13: đổi tên vật lý theo một bước L10 riêng (`fgos-runner`, `src/runner/**`) sau khi lõi case đã lan"
-status: dropped
-statusC: dropped
+status: proposed
 priority: P2
 area: runner
-created: 2026-10-24
+workType: task
+created: 2026-12-15
+createdBy: agent:claude-fhao@fg-server
 ---
 
 # Why
@@ -19,3 +20,5 @@ Tên "runner" đứng một mình không còn chỉ ba thứ khác nhau; mọi c
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+Re-minted 2026-12-15 from the hand-written id `wf-physical-rename` (never minted, broke the backlog-item naming rule); same text, history stays on `wf-physical-rename`, now dropped.
