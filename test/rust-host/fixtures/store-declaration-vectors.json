@@ -7,7 +7,6 @@
     {"verb":"doc","argv":["retire","t","guide"],"mutates":true,"landsWork":false,"eventStoreChild":false},
     {"verb":"doc","argv":["locate","--draft","x"],"mutates":false,"landsWork":false,"eventStoreChild":false},
     {"verb":"doc","argv":["index","run"],"mutates":false,"landsWork":false,"eventStoreChild":true},
-    {"verb":"decision","argv":["--text","x"],"mutates":true,"landsWork":false,"eventStoreChild":false},
     {"verb":"approve","argv":["tsk-1"],"mutates":false,"landsWork":true,"eventStoreChild":false},
     {"verb":"list","argv":[],"mutates":false,"landsWork":false,"eventStoreChild":false},
     {"verb":"merge","argv":["next"],"mutates":true,"landsWork":true,"eventStoreChild":false},

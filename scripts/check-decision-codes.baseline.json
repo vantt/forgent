@@ -276,10 +276,6 @@
     "test(\"composeLearning (RUL21) still fires on done's one remaining door in (cleanup->done)\", () => {",
     "test('a synthetic-domain item (no compound-learn stage, no worktree) walks the SAME status chain, domain-agnostic per D5', () => {"
   ],
-  "test/state/decision-relation.test.mjs": [
-    "test('CLI: supersedes without --id (a platform/--scope decision) still surfaces dangling citations -- F3 tsk-1lv regression: supersedingLabel used to fall back to relation.id itself, making the suppression guard match every citation unconditionally', () => {",
-    "test('CLI: supersedes with D-local id scopes sweep to host item CONTEXT.md only (tsk-679 regression)', () => {"
-  ],
   "test/state/decision-scope-field.test.mjs": [
     "test('addDecision never validates scope -- an arbitrary non-empty string round-trips unchanged (store stays lenient, per tsk-1lv-1\\'s relation precedent)', () => {"
   ],

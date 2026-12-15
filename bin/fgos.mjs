@@ -27,21 +27,20 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { addWork, moveWork, editWork, resolveParkReason, addDecision, recordFriction, listWork, readyWork, footprintConflicts, computedSchedule, readRawEvents, putInAwaiting, answerAwaiting, recordCall, recordCallReturn, parseDecisionRelation, parseDecisionValidFrom, decisionTextLooksLikeSupersession } from '../src/state/store.mjs';
+import { addWork, moveWork, editWork, recordFriction, listWork, readyWork, footprintConflicts, computedSchedule, readRawEvents } from '../src/state/store.mjs';
 import { StoreError, categoryOf, withFaultClass } from '../src/util/store-error.mjs';
 import { EXIT_CODES } from '../src/cli/exit-codes.mjs';
 import { exitCodeOf } from '../src/cli/verb-exit.mjs';
 import { knowledgeFindings } from '../src/report/knowledge-lints.mjs';
 import { computeDecisionIndex, generateDecisionIndex, staleRoleFieldHolders } from '../src/report/decision-index.mjs';
 import { renderLockedDecisionsTable } from '../src/report/context-render.mjs';
-import { runFourDoorChecks, collectWideSourceFiles, findWideCitationFindings, isDLocalId } from '../src/state/retrospective-doors.mjs';
+import { runFourDoorChecks } from '../src/state/retrospective-doors.mjs';
 import { conflictsFor } from '../src/state/replay.mjs';
 import { deriveTitle, classify } from '../src/intake/classify.mjs';
 import { mintWorkId } from '../src/identity/identity-mint.mjs';
 import { wrapEnvelope } from '../src/state/envelope.mjs';
 import { loadRunnerConfigForDir } from '../src/native/execution-door.mjs';
 import { currentDispatchDepth } from '../src/native/dispatch-depth.mjs';
-import { gateGrantPendingOf } from '../src/native/human-gate-door.mjs';
 
 import { resolveInvocationRoot } from '../src/runner/paths.mjs';
 import { fgosDirFromRoot } from '../src/convention/fgos-file-registry.mjs';
@@ -64,7 +63,6 @@ import { resolveWriterIdentity } from '../src/identity/session-identity.mjs';
 import { DEFAULT_DOMAIN, getDomain, stepForPhase, domainSteps, effectiveStep } from '../src/state/domain-registry.mjs';
 import { COMMAND_REGISTRY, declared, isNativeInvocation } from '../src/cli/command-registry.mjs';
 import { recordInvocationFault } from '../src/observe/invocation-fault-log.mjs';
-import { computeAwaitingContext } from '../src/state/awaiting-context.mjs';
 import { readConfig } from '../src/config/facade.mjs';
 import { assessCleanupReadiness, blockedItemsNowResolvable } from '../src/state/cleanup-harness.mjs';
 
@@ -1038,208 +1036,6 @@ async function runVerb(verb, flags, positional, dir, rawArgv = process.argv.slic
       return editUseCase({ dir }, { id, patch, role });
     }
 
-    case 'resolve-park-reason': {
-      const id = requireField(positional[0] ?? flags.id, 'resolve-park-reason requires an id: fgos resolve-park-reason <id> --note "..."');
-      const note = requireField(flags.note, 'resolve-park-reason requires --note "..."');
-      const role = optionalField(flags.role, 'resolve-park-reason --role requires "human" or "session" (omit --role entirely to default to human)') ?? 'human';
-      const { event } = resolveParkReason(dir, { id, note, role });
-      return { id, type: event.type, seq: event.seq };
-    }
-
-    // Parks the item into `awaiting-human`, carrying the question it is
-    // waiting on (per D2/D5). Same CAS/precondition contract as `move` — the
-    // FSM enforces both the `todo|doing -> awaiting-human` edge and that
-    // `--text` is non-empty (per D2's `ask` requirement on the entry edge).
-    case 'ask': {
-      const id = requireField(positional[0] ?? flags.id, 'ask requires an id: fgos ask <id> --text "..." [--expect <status>]');
-      const text = requireField(flags.text, 'ask requires --text "..."');
-      const expectedStatus = optionalField(flags.expect, 'ask --expect requires a status value (omit --expect entirely to skip the CAS check)');
-      // Parent-anchor snapshot (str61 D2/D3): looked up from the CURRENT
-      // view before the park below, so a later `list` read can diff the
-      // parent's state against what it was at ask-time. Only stamped when
-      // the item actually has a `parent` that resolves right now — a
-      // missing item, or a `parent` that doesn't resolve, leaves
-      // parentSnapshotAtAsk undefined, the same "no baseline" case
-      // computeAwaitingContext already tolerates.
-      const askView = listWork(dir);
-      const parentId = askView.work[id]?.parent;
-      const parent = parentId ? askView.work[parentId] : undefined;
-      const parentSnapshotAtAsk = parent ? { id: parent.id, title: parent.title, status: parent.status } : undefined;
-      // statusAtAsk (claim-lock §5.1, tsk-40m P1 fix): informational/audit
-      // ONLY — `askView` above is the EFFECTIVE view (claim overlay), so a
-      // claimed item legitimately reads 'doing' here, a true fact worth
-      // recording. NEVER trusted as a resume target: putInAwaiting/moveWork
-      // compute the resume-safe `durableStatusAtAsk` themselves, from a
-      // fresh durable read, ignoring this value entirely.
-      const statusAtAsk = askView.work[id]?.status;
-      // Options and reasoning belong in --text (decision-question template);
-      // only the question's source is stored apart.
-      const source = optionalField(flags.source, 'ask --source requires a non-empty value (omit --source entirely to skip it)');
-      const { event } = putInAwaiting(dir, { id, ask: text, expectedStatus, parentSnapshotAtAsk, statusAtAsk, source });
-      return { id, from: event.payload.from, to: event.payload.to, seq: event.seq };
-    }
-
-    // Records the answer and resumes the item (per D2/D5) — to `todo`, or to
-    // `doing` when a pick claim was held at ask-time (claim-lock §5.1,
-    // answerAwaiting's own `statusAtAsk` lookup decides which). Same
-    // CAS/precondition contract as `move` — the FSM enforces both the
-    // `awaiting-human -> *` exit edge and that `--text` is non-empty (per
-    // D2's `answer` requirement on the exit edge).
-    case 'answer': {
-      const id = requireField(positional[0] ?? flags.id, 'answer requires an id: fgos answer <id> --text "..." [--expect <status>]');
-      const text = requireField(flags.text, 'answer requires --text "..."');
-      const expectedStatus = optionalField(flags.expect, 'answer --expect requires a status value (omit --expect entirely to skip the CAS check)');
-      // rationale/alternatives/source (tsk-63c D1/D3): same optional
-      // guarded-passthrough shape as `ask` above.
-      const rationale = optionalField(flags.rationale, 'answer --rationale requires a non-empty value (omit --rationale entirely to skip it)');
-      const alternatives = optionalField(flags.alternatives, 'answer --alternatives requires a non-empty value (omit --alternatives entirely to skip it)');
-      const source = optionalField(flags.source, 'answer --source requires a non-empty value (omit --source entirely to skip it)');
-      // --approve grants the item's pending gate questions through the human
-      // gate door first (its owner check applies: from an agent session it
-      // refuses and nothing moves), then answers as a plain answer. With no
-      // pending gate question it is a clarification, and says so.
-      const approve = flags.approve === true || flags.approve === 'true';
-      const granted = approve ? gateGrantPendingOf(id, source, { dir }) : [];
-      const { event } = answerAwaiting(dir, { id, answer: text, expectedStatus, role: 'human', rationale, alternatives, source });
-      return {
-        id, from: event.payload.from, to: event.payload.to, seq: event.seq,
-        ...(granted.length ? { granted } : {}),
-        ...(approve && !granted.length ? { warnings: ['no-pending-gate'] } : {}),
-      };
-    }
-
-    // Multi-role team harness (tsk-2t9c D1/D4/D5/D8/D9): a role/holder call
-    // — guarded by the item's own domain roleGraph. Which event kind
-    // actually gets written (a full `work.handoff`, holder changes; or a
-    // compact `work.call-summary`, holder untouched) is decided by the
-    // matched edge's own `mode`, never a caller flag — see recordCall's
-    // own doc comment (store.mjs). A refused call throws StoreError with
-    // both the refusal reason and the legal edges named in the message
-    // (chặn và dạy tại chỗ).
-    case 'handoff': {
-      const id = requireField(positional[0] ?? flags.id, 'handoff requires an id: fgos handoff <id> --to <role> --reason <advise|assist|review|consult> [--note ...] [--outcome ...] [--open-sync-depth <n>]');
-      const toRole = requireField(flags.to, 'handoff requires --to <role>');
-      const reason = requireField(flags.reason, 'handoff requires --reason <advise|assist|review|consult>');
-      const note = optionalField(flags.note, 'handoff --note requires a non-empty value (omit --note entirely to skip it)');
-      const outcome = optionalField(flags.outcome, 'handoff --outcome requires a non-empty value (omit --outcome entirely to skip it)');
-      // D28: only a caller already inside its own nested sync-consult work
-      // knows this depth -- recordCall's own doc comment explains why it can
-      // never be derived from replay. Omitted (every existing caller) means
-      // 0, byte-identical to before this flag existed.
-      const openSyncDepthRaw = optionalField(flags['open-sync-depth'], 'handoff --open-sync-depth requires a non-negative integer');
-      if (openSyncDepthRaw !== undefined && (!/^\d+$/.test(openSyncDepthRaw))) {
-        throw new StoreError('validation', `handoff --open-sync-depth must be a non-negative integer, got "${openSyncDepthRaw}".`);
-      }
-      const openSyncDepth = openSyncDepthRaw === undefined ? undefined : Number(openSyncDepthRaw);
-      const { event } = recordCall(dir, { id, toRole, reason, note, outcome, ...(openSyncDepth === undefined ? {} : { openSyncDepth }) });
-      return { id, type: event.type, seq: event.seq };
-    }
-
-    // Closes the most recently opened async call on the item's own
-    // call-thread, sending the ball back to whoever opened it (D4: "call =
-    // round-trip"). Deliberately not gated by roleGraph edge-legality —
-    // see recordCallReturn's own doc comment for why a return needs no
-    // fresh legality check.
-    case 'handoff-return': {
-      const id = requireField(positional[0] ?? flags.id, 'handoff-return requires an id: fgos handoff-return <id> [--note ...]');
-      const note = optionalField(flags.note, 'handoff-return --note requires a non-empty value (omit --note entirely to skip it)');
-      const { event } = recordCallReturn(dir, { id, note });
-      return { id, from: event.payload.from, to: event.payload.to, seq: event.seq };
-    }
-
-    case 'decision': {
-      const text = requireField(flags.text, 'decision requires --text "..."');
-      const rationale = requireField(flags.rationale, 'decision requires --rationale "..."');
-      const alternatives = optionalField(flags.alternatives, 'decision --alternatives requires a non-empty value (omit --alternatives entirely to skip it)');
-      const source = optionalField(flags.source, 'decision --source requires a non-empty value (omit --source entirely to skip it)');
-      const id = optionalField(flags.id, 'decision --id requires a non-empty value (omit --id entirely to skip per-item scoping)');
-      // tsk-1lv-2 D4: a platform/repo-wide decision (no --id) carries
-      // --scope <area-slug> (e.g. "repo" for the whole codebase, or an
-      // area name routed by docs/platform/governance.md#decision-scope-to-holder-table) so `fgos decision-index`
-      // can project it into docs/decisions/index.md. Purely optional and
-      // additive -- an item-scoped decision (--id set) has no use for it,
-      // and omitting it entirely is unaffected (same posture as
-      // --alternatives/--source above).
-      const scope = optionalField(flags.scope, 'decision --scope requires a non-empty value (omit --scope entirely for an item-scoped or unscoped decision)');
-      // tsk-5dn: this CLI verb never exposed `kind` before, so every write
-      // through it defaulted to addDecision's own `'design'` default --
-      // including a session's own audit line for an auto-approved gate
-      // (fgos-coding-validating's Step 2), which the retrospective gate
-      // (checkRetrospectiveContent, src/state/cleanup-harness.mjs) then read
-      // as a human reflecting on the work. Same posture as --source/--scope
-      // above (optional free text, no enum -- store.mjs's own doc comment
-      // on addDecision already established this for the field itself; only
-      // the CLI-surface plumbing was missing). Internal engine bookkeeping
-      // (`resolveDiscovery`/`resolvePlan`, `move`'s two override branches,
-      // the Iron Law warn-skip record, `sync-root`)
-      // still calls `addDecision` directly with a hardcoded `kind: 'engine'`
-      // and is unaffected by this flag.
-      const kind = optionalField(flags.kind, 'decision --kind requires a non-empty value (omit --kind entirely to default to "design")');
-      // tsk-1lv-1 D2/D8: every CLI-surface decision write declares its
-      // relation to prior decisions explicitly -- no default, no
-      // inference (STR72's own root cause: a supersession narrated only
-      // in prose that the machine never sees). Engine bookkeeping
-      // (`kind:'engine'`, resolveDiscovery/resolvePlan) writes through
-      // `addDecision` directly, not this CLI case, so it is unaffected
-      // (CONTEXT.md D4: "không đổi").
-      const relationRaw = requireField(flags.relation, 'decision requires --relation none|supersedes:<id>|amends:<id>|touches:<id>');
-      const relation = parseDecisionRelation(relationRaw);
-      if (relation.kind !== 'supersedes' && relation.kind !== 'amends' && decisionTextLooksLikeSupersession(text)) {
-        throw new StoreError(
-          'validation',
-          'decision text reads like a supersession ("supersedes/replaces/overrides/no longer applies/instead of the previous") but neither --relation supersedes:<id> nor amends:<id> was declared -- declare the relation explicitly (or rephrase the text if it is not actually a supersession).',
-        );
-      }
-      // An act that predates its record (a decision migrated from an older corpus) states when it took effect;
-      // the role-field projection writes it as the unit's valid_from instead of the event timestamp.
-      const validFrom = flags['valid-from'] === undefined ? undefined : parseDecisionValidFrom(flags['valid-from']);
-      const { event } = addDecision(dir, { text, rationale, alternatives, source, id, scope, kind, relation: relation.kind === 'none' ? 'none' : `${relation.kind}:${relation.id}`, ...(validFrom ? { validFrom } : {}) });
-      const result = { seq: event.seq, relation: relation.kind === 'none' ? 'none' : `${relation.kind}:${relation.id}`, ...(validFrom ? { validFrom } : {}) };
-      // Write-time citation sweep (D2 "sweep tươi tại write-time, không
-      // cache"): only `supersedes` has a real dangling-citation shape (a
-      // line citing the OLD id without acknowledging the new one) -- a
-      // `touches:<id>` or `amends:<id>` write leaves `id` in force (amends
-      // changes only part of it), so there is nothing for this sweep to flag as stale (round 3's
-      // "chạy CÙNG sweep này ở thời điểm log thường" is about the same
-      // machinery being exercised at every write, not a claim that
-      // `touches` produces findings). Non-blocking either way -- a
-      // dangling hit is surfaced, not refused; task 5's 4-door
-      // (retrospective-time) is the close-time gate, this is only the
-      // write-time signal (D7: "fgos approve KHÔNG bị gate ở đây").
-      if (relation.kind === 'supersedes') {
-        const repoRoot = path.dirname(dir);
-        const sourceFiles = collectWideSourceFiles(repoRoot);
-        // tsk-1lv (review-fix round, F3): a platform/--scope decision (no
-        // --id) has no item id to use as the "acknowledges the new
-        // decision" label -- falling back to `relation.id` here (the OLD
-        // id being superseded) made supersedingLabel === targetId, which
-        // made findWideCitationFindings's own
-        // `line.includes(supersedingLabel)` suppression guard match every
-        // single citation of the old id (the line already had to contain
-        // targetId to be a candidate at all), silently zeroing every
-        // finding for every one of tsk-1lv-4's 34 --scope writes with zero
-        // test coverage of this path. `null` here means "no acknowledgment
-        // label available" -- every citation of the old id is surfaced,
-        // never auto-suppressed, which is the correct behavior when there
-        // is nothing a citing line could plausibly reference to prove it
-        // already accounts for the supersession.
-        const supersedingLabel = id ?? null;
-        let homeFile;
-        if (isDLocalId(relation.id)) {
-          const item = id ? listWork(dir).work[id] : null;
-          const docsRefRaw = typeof item?.docsRef === 'string' && item.docsRef.trim() ? item.docsRef.trim() : (id ? `docs/history/${id}` : null);
-          if (docsRefRaw) {
-            homeFile = path.posix.join(docsRefRaw.replace(/\/+$/, ''), 'CONTEXT.md');
-          }
-        }
-        const findings = findWideCitationFindings(sourceFiles, relation.id, supersedingLabel, homeFile);
-        if (findings.length) {
-          result.danglingCitations = findings.map((f) => f.message);
-        }
-      }
-      return result;
-    }
-
     case 'list': {
       const id = flags.id !== undefined
         ? requireField(flags.id, 'list --id requires a non-empty work id')
@@ -1338,25 +1134,6 @@ async function runVerb(verb, flags, positional, dir, rawArgv = process.argv.slic
     // pairs of ready items whose declared file footprints overlap, so a
     // parallel dispatch would risk a file conflict. Suggests sequence/hoist/
     // re-slice; never mutates anything.
-    // D10: give a driver's closing report a landing place on the item, so a
-    // result is read with `fgos show <id>` instead of by watching a terminal
-    // pane nobody can afford to guard. Deliberately no new event type and no
-    // new field -- this writes through addDecision, which `show` already
-    // surfaces per item, and `source: 'driver-report'` is what tells a
-    // consumer these apart from real design decisions.
-    case 'report': {
-      const id = requireField(positional[0] ?? flags.id, 'report requires an id: fgos report <id> --text "..."');
-      const text = requireField(flags.text, 'report requires --text "..."');
-      const stopReason = optionalField(flags['stop-reason'], 'report --stop-reason requires a non-empty value (omit --stop-reason entirely to skip it)');
-      // addDecision requires a non-empty rationale, so a report that carries
-      // no stop reason still has to say why it exists rather than pass "".
-      const rationale = stopReason
-        ? `driver stop reason: ${stopReason}`
-        : 'closing report recorded on the item so results are read via `fgos show`, not a guarded terminal pane';
-      const { event } = addDecision(dir, { id, text, rationale, source: 'driver-report', kind: 'engine' });
-      return { id, stopReason: stopReason ?? null, seq: event.seq };
-    }
-
     case 'conflicts': {
       // tsk-4zj D7: footprintConflicts' candidate set now spans multiple
       // stages (tsk-4so's frontierAcrossSteps), so stageEffective is real

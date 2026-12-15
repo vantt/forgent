@@ -248,39 +248,6 @@ export function editWork(dir, { id, patch, role } = {}) {
 }
 
 /**
- * Clear/annotate a stale reason/parkReason on a done or wontfix work item.
- * Appends a 'work.resolve-park-reason' event carrying { id, note, role, writer }.
- */
-export function resolveParkReason(dir, { id, note, role } = {}) {
-  return withStateAndRefresh(dir, (tx) => {
-    const before = tx.view;
-    const work = before.work[id];
-    if (!work) {
-      throw new StoreError('validation', `work "${id}" not found.`);
-    }
-    if (!note || typeof note !== 'string' || note.trim() === '') {
-      throw new StoreError('validation', 'resolve-park-reason requires a non-empty --note.');
-    }
-    if (work.status !== 'done' && work.status !== 'wontfix') {
-      throw new StoreError(
-        'validation',
-        `resolve-park-reason can only clear reason/parkReason on terminal items (status "done" or "wontfix"); work "${id}" has status "${work.status}".`,
-      );
-    }
-    if (role !== undefined && role !== 'human' && role !== 'session') {
-      throw new StoreError('validation', `resolve-park-reason role must be "human" or "session" (got "${role}").`);
-    }
-
-    const payload = { id, note: note.trim() };
-    if (role !== undefined) {
-      payload.role = role;
-    }
-    payload.writer = resolveWriterIdentity();
-    return tx.append({ type: 'work.resolve-park-reason', payload });
-  });
-}
-
-/**
  * Compose a câu-6 ("learning gì để lại?") record MECHANICALLY from data
  * already folded for `id` in `view` (the PRE-transition view — see moveWork
  * below), plus the settlement this very transition is about to create (not
@@ -1529,9 +1496,7 @@ export function addDiscovery(dir, payload) {
  * or unscoped decision; `src/report/decision-index.mjs`'s
  * `buildDecisionIndexMarkdown` is the one reader that filters on its
  * presence to build `docs/decisions/index.md`. This function never
- * validates or defaults it — same "CLI validates, store persists"
- * split `relation` already established (see the CLI-layer comment above
- * `parseDecisionRelation` below).
+ * validates or defaults it: the store persists what it is handed.
  */
 export function addDecision(dir, payload) {
   if (!payload || typeof payload.text !== 'string' || !payload.text.trim()) {
@@ -1558,86 +1523,6 @@ export function addDecision(dir, payload) {
     }
     return tx.append({ type: 'decision', payload: eventPayload });
   });
-}
-
-// tsk-1lv-1 (D2/D8): `--relation` is a CLI-surface requirement, not an
-// `addDecision` one — enforcing it inside `addDecision` itself would also
-// require every internal engine bookkeeping call (`resolveDiscovery`/
-// `resolvePlan`, `kind: 'engine'`) and every existing test fixture calling
-// `addDecision` directly to start passing it, which CONTEXT.md D4 pins as
-// explicitly unchanged ("bookkeeping máy → kind:engine, đã có, không
-// đổi"). `bin/fgos.mjs`'s `decision` case is the one CLI surface D1/D2
-// actually target ("mọi write khai quan hệ tường minh" is about the
-// human/skill-facing verb, not every programmatic writer of this event
-// type) — it calls `parseDecisionRelation`/`decisionTextLooksLikeSupersession`
-// below before calling `addDecision`, and `addDecision` itself stores
-// whatever `relation` string it is handed (or none) as a plain optional
-// payload field, same posture as `source`/`alternatives` above.
-
-const SUPERSESSION_PROSE_PATTERN = /\b(supersedes?|superseded|replaces?|overrides?|no longer applies|instead of the previous)\b/i;
-
-/**
- * Pure: does `text` read like a supersession statement (STR72's own root
- * cause — bee v2.7.0 audited 70 decide events that narrated a supersession
- * in prose without declaring the relation flag, vs only 29 that declared it
- * correctly)? Used to refuse a `fgos decision` write that narrates a
- * supersession without `--relation supersedes:<id>`.
- */
-export function decisionTextLooksLikeSupersession(text) {
-  return typeof text === 'string' && SUPERSESSION_PROSE_PATTERN.test(text);
-}
-
-/**
- * Pure: parse `fgos decision`'s `--relation` value into a structured
- * relation (D2: "supersedes:<id>|amends:<id>|touches:<id>|none", every write declares
- * one explicitly — no default, no inference). Throws `StoreError('validation', …)`
- * on anything else, the same error shape every other CLI-facing parse in
- * this module uses.
- */
-export function parseDecisionRelation(raw) {
-  if (typeof raw !== 'string' || !raw.trim()) {
-    throw new StoreError(
-      'validation',
-      'decision requires --relation none|supersedes:<id>|amends:<id>|touches:<id>.',
-    );
-  }
-  const trimmed = raw.trim();
-  if (trimmed === 'none') return { kind: 'none' };
-  const supersedesMatch = /^supersedes:(.+)$/.exec(trimmed);
-  if (supersedesMatch && supersedesMatch[1].trim()) {
-    return { kind: 'supersedes', id: supersedesMatch[1].trim() };
-  }
-  // amends:<id> -- the new decision changes part of <id>, and <id> stays in force.
-  const amendsMatch = /^amends:(.+)$/.exec(trimmed);
-  if (amendsMatch && amendsMatch[1].trim()) {
-    return { kind: 'amends', id: amendsMatch[1].trim() };
-  }
-  const touchesMatch = /^touches:(.+)$/.exec(trimmed);
-  if (touchesMatch && touchesMatch[1].trim()) {
-    return { kind: 'touches', id: touchesMatch[1].trim() };
-  }
-  throw new StoreError(
-    'validation',
-    `decision --relation "${raw}" is not one of none|supersedes:<id>|amends:<id>|touches:<id>.`,
-  );
-}
-
-/**
- * Pure: parse `fgos decision`'s `--valid-from` value, the date an act took effect when it predates its record.
- * Accepts a calendar date (`2026-07-14`) or a full ISO timestamp and returns it trimmed; throws
- * `StoreError('validation', …)` on anything else, including an impossible date.
- */
-export function parseDecisionValidFrom(raw) {
-  const text = typeof raw === 'string' ? raw.trim() : '';
-  const shape = /^(\d{4})-(\d{2})-(\d{2})(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2}))?$/.exec(text);
-  const day = shape ? new Date(Date.UTC(+shape[1], +shape[2] - 1, +shape[3])) : null;
-  if (!shape || Number.isNaN(Date.parse(text)) || day.getUTCMonth() !== +shape[2] - 1 || day.getUTCDate() !== +shape[3]) {
-    throw new StoreError(
-      'validation',
-      `decision --valid-from "${raw}" is not a date (YYYY-MM-DD) or an ISO timestamp with a zone.`,
-    );
-  }
-  return text;
 }
 
 // Diataxis doc-type axis (per CONTEXT D5/D6): an OPTIONAL, additive tag on

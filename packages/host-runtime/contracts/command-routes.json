@@ -32,17 +32,6 @@
     },
     "store": "none"
   },
-  "answer": {
-    "selector": "answer",
-    "route_kind": "legacy-cli",
-    "legacy_payload": "legacy-node",
-    "owner_path": "src/cli/command-registry.mjs",
-    "compatibility_tests": [
-      "test/rust-host/command-routes.test.mjs"
-    ],
-    "store": "require",
-    "mutates_store": true
-  },
   "approve": {
     "selector": "approve",
     "route_kind": "legacy-cli",
@@ -53,17 +42,6 @@
     ],
     "store": "require",
     "lands_work": true
-  },
-  "ask": {
-    "selector": "ask",
-    "route_kind": "legacy-cli",
-    "legacy_payload": "legacy-node",
-    "owner_path": "src/cli/command-registry.mjs",
-    "compatibility_tests": [
-      "test/rust-host/command-routes.test.mjs"
-    ],
-    "store": "require",
-    "mutates_store": true
   },
   "authority": {
     "selector": "authority",
@@ -363,17 +341,6 @@
       ]
     },
     "store": "none"
-  },
-  "decision": {
-    "selector": "decision",
-    "route_kind": "legacy-cli",
-    "legacy_payload": "legacy-node",
-    "owner_path": "src/cli/command-registry.mjs",
-    "compatibility_tests": [
-      "test/rust-host/command-routes.test.mjs"
-    ],
-    "store": "require",
-    "mutates_store": true
   },
   "decision-index": {
     "selector": "decision-index",
@@ -946,28 +913,6 @@
       "test/rust-host/command-routes.test.mjs"
     ],
     "store": "read"
-  },
-  "handoff": {
-    "selector": "handoff",
-    "route_kind": "legacy-cli",
-    "legacy_payload": "legacy-node",
-    "owner_path": "src/cli/command-registry.mjs",
-    "compatibility_tests": [
-      "test/rust-host/command-routes.test.mjs"
-    ],
-    "store": "require",
-    "mutates_store": true
-  },
-  "handoff-return": {
-    "selector": "handoff-return",
-    "route_kind": "legacy-cli",
-    "legacy_payload": "legacy-node",
-    "owner_path": "src/cli/command-registry.mjs",
-    "compatibility_tests": [
-      "test/rust-host/command-routes.test.mjs"
-    ],
-    "store": "require",
-    "mutates_store": true
   },
   "hook": {
     "selector": "hook",
@@ -1565,17 +1510,6 @@
     ],
     "store": "none"
   },
-  "report": {
-    "selector": "report",
-    "route_kind": "legacy-cli",
-    "legacy_payload": "legacy-node",
-    "owner_path": "src/cli/command-registry.mjs",
-    "compatibility_tests": [
-      "test/rust-host/command-routes.test.mjs"
-    ],
-    "store": "require",
-    "mutates_store": true
-  },
   "request": {
     "selector": "request",
     "route_kind": "native",
@@ -1595,17 +1529,6 @@
       ]
     },
     "store": "none"
-  },
-  "resolve-park-reason": {
-    "selector": "resolve-park-reason",
-    "route_kind": "legacy-cli",
-    "legacy_payload": "legacy-node",
-    "owner_path": "src/cli/command-registry.mjs",
-    "compatibility_tests": [
-      "test/rust-host/command-routes.test.mjs"
-    ],
-    "store": "require",
-    "mutates_store": true
   },
   "resource-check": {
     "selector": "resource-check",

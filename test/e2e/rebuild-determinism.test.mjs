@@ -1,6 +1,6 @@
 import '../helpers/process-tmp-root.mjs';
 import { initializeWorkRepository } from '../helpers/work-store-release.mjs';
-import { readRawEvents } from '../../src/state/store.mjs';
+import { addDecision, readRawEvents } from '../../src/state/store.mjs';
 import { test } from 'node:test';
 import { resolveFgosFile, FGOS_FILE } from '../../src/convention/fgos-file-registry.mjs';
 import assert from 'node:assert/strict';
@@ -109,7 +109,7 @@ test('rebuild-determinism: init, add work with deps + unicode title, move throug
   assert.equal(move(cwd, 'c', 'blocked', 'todo').status, 0);
   assert.equal(move(cwd, 'c', 'todo', 'blocked').status, 0);
 
-  assert.equal(run(cwd, ['decision', '--text', 'locked D3: event log is truth, view is rebuilt', '--rationale', 'keeps the log the single source of truth', '--relation', 'none']).status, 0);
+  addDecision(path.join(cwd, '.fgos'), { text: 'locked D3: event log is truth, view is rebuilt', rationale: 'keeps the log the single source of truth', relation: 'none' });
 
   // `ready` (per phase-2-routing-5): a pure read, exercised mid-journey —
   // it must reflect the frontier at this exact point (only `a` is `done`;

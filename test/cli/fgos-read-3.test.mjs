@@ -71,6 +71,7 @@ import {
   writeViewFake,
 } from './helpers/fgos-cli-harness.mjs';
 import { askGate, gateVerb, runAsOwner } from '../helpers/owner-and-agent-callers.mjs';
+import { addDecision, putInAwaiting, answerAwaiting } from '../../src/state/store.mjs';
 
 
 // tsk-56t D2: `list`/`ready`/etc. stay `store is not require` (a
@@ -299,11 +300,11 @@ test('show returns the work record plus every per-item log scoped to just that i
 
   addDiscovery(dir, { id: 'show-detail-item', clear: true, verify: 'run the thing' });
   addDiscovery(dir, { id: 'other-item', clear: false, question: 'unrelated question' });
-  run(cwd, ['decision', '--id', 'show-detail-item', '--text', 'D1: scoped detail', '--rationale', 'test fixture', '--relation', 'none']);
-  run(cwd, ['decision', '--id', 'other-item', '--text', 'D1: unrelated decision', '--rationale', 'test fixture', '--relation', 'none']);
-  run(cwd, ['ask', 'show-detail-item', '--text', '## Chuyện gì đang xảy ra\n\nBackground needed to understand this question without opening another file.\n\n## Nguyên nhân\n\nThis directly affects the outcome: which shape?\n\n## Các lựa chọn\n\n(a) giữ cách hiện tại; (b) đổi sang cách đã đề xuất ở trên.\n\n## Khuyến nghị\n\n(b), vì nó giải quyết đúng vấn đề đã nêu.\n\n## Phạm vi của câu trả lời\n\nĐồng ý chỉ cho phép làm đúng thay đổi này, không gì thêm.']);
-  run(cwd, ['answer', 'show-detail-item', '--text', 'this one']);
-  run(cwd, ['ask', 'other-item', '--text', '## Chuyện gì đang xảy ra\n\nBackground needed to understand this question without opening another file.\n\n## Nguyên nhân\n\nThis directly affects the outcome: unrelated ask\n\n## Các lựa chọn\n\n(a) giữ cách hiện tại; (b) đổi sang cách đã đề xuất ở trên.\n\n## Khuyến nghị\n\n(b), vì nó giải quyết đúng vấn đề đã nêu.\n\n## Phạm vi của câu trả lời\n\nĐồng ý chỉ cho phép làm đúng thay đổi này, không gì thêm.']);
+  addDecision(dir, { id: 'show-detail-item', text: 'D1: scoped detail', rationale: 'test fixture', relation: 'none' });
+  addDecision(dir, { id: 'other-item', text: 'D1: unrelated decision', rationale: 'test fixture', relation: 'none' });
+  putInAwaiting(dir, { id: 'show-detail-item', ask: '## Chuyện gì đang xảy ra\n\nBackground needed to understand this question without opening another file.\n\n## Nguyên nhân\n\nThis directly affects the outcome: which shape?\n\n## Các lựa chọn\n\n(a) giữ cách hiện tại; (b) đổi sang cách đã đề xuất ở trên.\n\n## Khuyến nghị\n\n(b), vì nó giải quyết đúng vấn đề đã nêu.\n\n## Phạm vi của câu trả lời\n\nĐồng ý chỉ cho phép làm đúng thay đổi này, không gì thêm.' });
+  answerAwaiting(dir, { id: 'show-detail-item', answer: 'this one', role: 'human' });
+  putInAwaiting(dir, { id: 'other-item', ask: '## Chuyện gì đang xảy ra\n\nBackground needed to understand this question without opening another file.\n\n## Nguyên nhân\n\nThis directly affects the outcome: unrelated ask\n\n## Các lựa chọn\n\n(a) giữ cách hiện tại; (b) đổi sang cách đã đề xuất ở trên.\n\n## Khuyến nghị\n\n(b), vì nó giải quyết đúng vấn đề đã nêu.\n\n## Phạm vi của câu trả lời\n\nĐồng ý chỉ cho phép làm đúng thay đổi này, không gì thêm.' });
   addOutcome(dir, { id: 'show-detail-item', predicted: { tier: 'standard', deps: 0, priorVisits: 0 } });
   addOutcome(dir, { id: 'other-item', predicted: { tier: 'light', deps: 0, priorVisits: 0 } });
 

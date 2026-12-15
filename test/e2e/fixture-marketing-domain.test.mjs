@@ -47,6 +47,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { getDomain, DOMAINS, skillForStep, domainSteps } from '../../src/state/domain-registry.mjs';
 import { spawnFgos } from '../helpers/cli-entry.mjs';
+import { putInAwaiting, answerAwaiting } from '../../src/state/store.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const FGOS = path.resolve(__dirname, '../../bin/fgos.mjs');
@@ -171,17 +172,16 @@ test('e2e: moving a fixture-marketing item into "blocked" stamps the same status
   // tsk-40m: todo -> doing is retired -- awaiting-human stands in as the
   // shared "in-progress" example both domains keep grouped the same way
   // (domain-registry.mjs's own fixture-marketing comment: "doing/
-  // awaiting-human keep coding's own in-progress grouping"). Entered via
-  // the dedicated `ask` verb (the generic `move` verb has no --ask flag).
+  // awaiting-human keep coding's own in-progress grouping").
   const ASK = '## Chuyện gì đang xảy ra\n\nBackground needed to understand this question without opening another file.\n\n## Nguyên nhân\n\nThis directly affects the outcome.\n\n## Các lựa chọn\n\n(a) giữ cách hiện tại; (b) đổi sang cách đã đề xuất ở trên.\n\n## Khuyến nghị\n\n(b), vì nó giải quyết đúng vấn đề đã nêu.\n\n## Phạm vi của câu trả lời\n\nĐồng ý chỉ cho phép làm đúng thay đổi này, không gì thêm.';
-  assert.equal(fgos(repoRoot, ['ask', 'fx-cat', '--text', ASK]).status, 0);
-  assert.equal(fgos(repoRoot, ['ask', 'coding-cat', '--text', ASK]).status, 0);
+  putInAwaiting(path.join(repoRoot, '.fgos'), { id: 'fx-cat', ask: ASK });
+  putInAwaiting(path.join(repoRoot, '.fgos'), { id: 'coding-cat', ask: ASK });
   view = stateView(repoRoot);
   assert.equal(view.work['fx-cat'].statusCategory, 'in-progress');
   assert.equal(view.work['coding-cat'].statusCategory, 'in-progress');
 
-  assert.equal(fgos(repoRoot, ['answer', 'fx-cat', '--text', 'resolved']).status, 0);
-  assert.equal(fgos(repoRoot, ['answer', 'coding-cat', '--text', 'resolved']).status, 0);
+  answerAwaiting(path.join(repoRoot, '.fgos'), { id: 'fx-cat', answer: 'resolved', role: 'human' });
+  answerAwaiting(path.join(repoRoot, '.fgos'), { id: 'coding-cat', answer: 'resolved', role: 'human' });
 
   // Same literal edge, same shared FSM table, same category: one fixed
   // layer-a table serves every domain.
