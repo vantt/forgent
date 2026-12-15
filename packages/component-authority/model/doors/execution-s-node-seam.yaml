@@ -110,9 +110,6 @@ allowed:
   - path: src/verbs/state/read.mjs
     count: 1
     reason: "S7: the Work read verb asks executionOp"
-  - path: src/report/capability-plan-lint.mjs
-    count: 2
-    reason: "S7: the Work plan lint reads the unit validation and the unserved tool abilities"
   - path: src/git/inspect.mjs
     count: 1
     reason: "S7: a Node verb that names the runner config error class"

@@ -37,6 +37,7 @@ pub mod loops;
 pub mod machine_reads;
 pub mod outcome;
 pub mod patterns;
+pub mod plan_lint;
 pub mod ports;
 pub mod record_facts;
 pub mod run_facts;

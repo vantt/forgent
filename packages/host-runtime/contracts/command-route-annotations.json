@@ -131,6 +131,10 @@
     "operation_id": "worktree.resync",
     "owner_path": "packages/execution/checkout"
   },
+  "plan-lint": {
+    "operation_id": "execution.plan-lint",
+    "owner_path": "packages/execution/rust"
+  },
   "run": {
     "operation_id": "run.unit",
     "owner_path": "apps/fgos"

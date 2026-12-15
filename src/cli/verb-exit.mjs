@@ -6,7 +6,6 @@ import { exitCodeForOutcome } from '../native/execution-door.mjs';
 // `data` is the verb's result; `ctx` is `{ positional, flags }` of the call.
 const EXIT_OF = {
   run: (data) => (data?.outcome ? exitCodeForOutcome(data.outcome) : 0),
-  'plan-lint': (data) => (data.ok ? 0 : 1),
   // A foreground start/resume/answer and a gate settle exit with their outcome's code; a proposal exits 1 when it is not ok.
   workflow: (data, { positional, flags }) => {
     const sub = positional[0];

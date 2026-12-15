@@ -145,7 +145,6 @@ src/observe/approve-fault-log.mjs
 src/observe/friction-client.mjs
 src/observe/invocation-fault-log.mjs
 src/report/authoritative-match.mjs
-src/report/capability-plan-lint.mjs
 src/report/context-render.mjs
 src/report/decision-index.mjs
 src/report/enduser-index-generate.mjs

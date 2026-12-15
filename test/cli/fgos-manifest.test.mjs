@@ -43,8 +43,10 @@ function dispatchedVerbs() {
   // Bounded to runVerb's own body (up to the next top-level function) so a
   // `case '<verb>':` label elsewhere in the file can never register as a
   // phantom dispatched verb.
-  const switchEnd = source.indexOf('\nfunction renderPlanLintReport(', switchStart);
-  assert.ok(switchEnd > switchStart, 'renderPlanLintReport() not found after runVerb() — drift guard bound moved.');
+  const next = /\n(?:async )?function \w+\(/g;
+  next.lastIndex = switchStart + 1;
+  const switchEnd = next.exec(source)?.index ?? -1;
+  assert.ok(switchEnd > switchStart, 'no top-level function after runVerb() — drift guard bound moved.');
   const body = source.slice(switchStart, switchEnd);
   const verbs = [...body.matchAll(/^\s{4}case '([a-z0-9-]+)':/gm)].map((m) => m[1]);
   assert.ok(verbs.length > 0, 'no `case \'<verb>\':` lines found — drift guard regex needs updating.');

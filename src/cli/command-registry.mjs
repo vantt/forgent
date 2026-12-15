@@ -1817,7 +1817,7 @@ export const COMMAND_REGISTRY = [
   {
     name: 'plan-lint',
     invoke: 'fgos plan-lint <path>',
-    description: 'Read-only static check of a plan.md\'s own `- unit: ... / capability: <name>` and `## Product Gates` table annotations against the planning-capability-awareness doctrine (src/report/capability-plan-lint.mjs): a hedged parenthetical outside "unresolved (...)", a duplicate `capability:` line, a plan-time pin of executor/provider/model/tier/prefer/invocation/actors, an invalid capability shape, a tool ability whose tool is not present. `registered` is always the capability names declared in this repo\'s own live config. Exit 0 clean, 1 when a hard finding is present, 2 on a usage error (missing/nonexistent path). Default output is human-readable (each unit alongside its capability\'s catalog description); `--json` returns the raw findings/units. Never calls `decide`, never writes state.',
+    description: 'Read-only static check of a plan.md\'s own `- unit: ... / capability: <name>` and `## Product Gates` table annotations against the planning-capability-awareness doctrine (Native Rust host command; the lint is packages/execution/rust/src/plan_lint.rs): a hedged parenthetical outside "unresolved (...)", a duplicate `capability:` line, a plan-time pin of executor/provider/model/tier/prefer/invocation/actors, an invalid capability shape, a tool ability whose tool is not present. `registered` is always the capability names declared in this repo\'s own live config. Exit 0 clean, 1 when a hard finding is present, 2 on a usage error (missing/nonexistent path). Default output is human-readable (each unit alongside its capability\'s catalog description); `--json` returns the raw findings/units. Never calls `decide`, never writes state.',
     parameters: {
       type: 'object',
       properties: {
@@ -1830,6 +1830,7 @@ export const COMMAND_REGISTRY = [
       required: ['path'],
     },
     examples: ['fgos plan-lint plans/my-track/plan.md', 'fgos plan-lint plans/my-track --phase 2 --json', 'fgos plan-lint plans/my-track/plan.md --cell I18 --json'],
+    native: true,
     touchesState: false,
     store: 'none',
     externalEffect: false,

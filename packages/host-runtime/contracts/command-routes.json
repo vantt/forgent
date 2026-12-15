@@ -1375,11 +1375,19 @@
   },
   "plan-lint": {
     "selector": "plan-lint",
-    "route_kind": "legacy-cli",
-    "legacy_payload": "legacy-node",
-    "owner_path": "src/cli/command-registry.mjs",
+    "route_kind": "native",
+    "operation_id": "execution.plan-lint",
+    "owner_path": "packages/execution/rust",
     "compatibility_tests": [
       "test/rust-host/command-routes.test.mjs"
+    ],
+    "accepted_flags": [
+      "dir",
+      "json",
+      "help",
+      "path",
+      "phase",
+      "cell"
     ],
     "store": "none"
   },

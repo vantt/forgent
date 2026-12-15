@@ -8,8 +8,6 @@ test('a verb result maps to its exit code and every other verb exits 0', () => {
   assert.equal(exitCodeOf('run', { outcome: 'blocked' }, {}), 13);
   assert.equal(exitCodeOf('run', { outcome: 'pass' }, {}), 0);
   assert.equal(exitCodeOf('run', {}, {}), 0);
-  assert.equal(exitCodeOf('plan-lint', { ok: false }, {}), 1);
-  assert.equal(exitCodeOf('plan-lint', { ok: true }, {}), 0);
   assert.equal(exitCodeOf('list', [], { positional: [], flags: {} }), 0);
 });
 

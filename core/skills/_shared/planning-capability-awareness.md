@@ -95,9 +95,8 @@ whichever session picks up each unit runs
 
 ## Static harness (P3)
 
-A read-only lint against this exact convention exists at
-`src/report/capability-plan-lint.mjs`
-(`lintPlanCapabilityAnnotations(text, runnerConfig)`): given a
+A read-only lint against this exact convention exists as `fgos plan-lint`
+(`packages/execution/rust/src/plan_lint.rs`): given a
 plan's text, it checks that every `- unit:`/`capability:` block names one
 syntactically valid (or explicitly `unresolved`) capability, never a tool
 ability whose tool is not present, and pins no

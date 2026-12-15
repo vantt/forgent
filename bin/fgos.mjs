@@ -45,12 +45,11 @@ import { foldEvents, conflictsFor } from '../src/state/replay.mjs';
 import { deriveTitle, classify } from '../src/intake/classify.mjs';
 import { mintWorkId } from '../src/identity/identity-mint.mjs';
 import { wrapEnvelope } from '../src/state/envelope.mjs';
-import { loadRunnerConfigForDir, RunnerConfigError, parseRunTimeout } from '../src/native/execution-door.mjs';
+import { loadRunnerConfigForDir, parseRunTimeout } from '../src/native/execution-door.mjs';
 import { currentDispatchDepth } from '../src/native/dispatch-depth.mjs';
 import { gateGrantPendingOf } from '../src/native/human-gate-door.mjs';
 import { checkDispatchAttestation } from '../src/runner/attestation-guard.mjs';
 import { checkDirDiffersFromCwd, attachDirWarning } from '../src/workflow/dir-guard.mjs';
-import { lintPlanCapabilityAnnotations, lintPhaseUnits } from '../src/report/capability-plan-lint.mjs';
 import { appendWorkerLog } from '../src/runner/worker-log.mjs';
 
 // This running copy's own package root (bin/fgos.mjs -> two levels up): the source `uninstall` reads the owned skill
@@ -2074,88 +2073,6 @@ async function runVerb(verb, flags, positional, dir, rawArgv = process.argv.slic
       return computedSchedule(dir, candidateIds);
     }
 
-    // Read-only door onto lintPlanCapabilityAnnotations (src/report/
-    // capability-plan-lint.mjs): a plan author's own static check, never
-    // wired into `doctor` or any automatic gate. The runner config is THIS
-    // repo's own live config, read via `loadRunnerConfigForDir`, which never
-    // writes, so a read-only lint never mutates state as a side effect of being run.
-    case 'plan-lint': {
-      const rawPath = optionalField(positional[0], 'plan-lint requires a <path> to a plan directory, plan.md, or phase file, e.g. `fgos plan-lint plans/<track>`.');
-      if (rawPath === undefined) {
-        throw new StoreError('precondition', 'plan-lint requires a <path> to a plan directory, plan.md, or phase file, e.g. `fgos plan-lint plans/<track>`.');
-      }
-      const absPath = path.resolve(process.cwd(), rawPath);
-      if (!fs.existsSync(absPath)) {
-        throw new StoreError('precondition', `plan-lint: "${rawPath}" is not an existing file or directory.`);
-      }
-      if (flags.cell === true || flags.cell === null || flags.cell === '') {
-        throw new StoreError('precondition', 'plan-lint --cell requires a non-empty value.');
-      }
-      const cellId = flags.cell === undefined ? undefined : flags.cell;
-
-      if (flags.phase === true || flags.phase === null || flags.phase === '') {
-        throw new StoreError('precondition', 'plan-lint --phase requires a phase number.');
-      }
-
-      const repoRoot = path.dirname(dir);
-      let cfg;
-      try {
-        cfg = loadRunnerConfigForDir(repoRoot);
-      } catch (err) {
-        if (err instanceof RunnerConfigError) {
-          throw new StoreError('precondition', `plan-lint: ${err.message}`);
-        }
-        throw err;
-      }
-      const { capabilityDescriptionOf } = await import('../src/runner/capability-config.mjs');
-
-      let targetPath = absPath;
-      let result;
-
-      if (flags.phase !== undefined) {
-        const planDir = fs.statSync(absPath).isDirectory() ? absPath : path.dirname(absPath);
-        const phaseNum = typeof flags.phase === 'number' ? flags.phase : parseInt(String(flags.phase), 10);
-        if (Number.isNaN(phaseNum)) {
-          throw new StoreError('precondition', `plan-lint: invalid phase number "${flags.phase}".`);
-        }
-        const phasePattern = new RegExp(`^phase-0*${phaseNum}(?:-.*)?\\.md$`, 'i');
-        const files = fs.readdirSync(planDir).filter((f) => phasePattern.test(f)).sort();
-        if (files.length === 0) {
-          throw new StoreError('precondition', `plan-lint: no phase file matching phase ${flags.phase} found in "${planDir}".`);
-        }
-        targetPath = path.join(planDir, files[0]);
-        result = await lintPhaseUnits(targetPath, { config: cfg, phase: phaseNum, cellId });
-      } else if (fs.statSync(absPath).isDirectory()) {
-        const planMd = path.join(absPath, 'plan.md');
-        if (!fs.existsSync(planMd)) {
-          throw new StoreError('precondition', `plan-lint: "${rawPath}" is a directory but contains no plan.md.`);
-        }
-        targetPath = planMd;
-        const text = fs.readFileSync(targetPath, 'utf8');
-        result = await lintPlanCapabilityAnnotations(text, cfg, cellId !== undefined ? { cellId } : {});
-      } else {
-        targetPath = absPath;
-        if (/^phase-\d+/i.test(path.basename(targetPath))) {
-          result = await lintPhaseUnits(targetPath, { config: cfg, cellId });
-        } else {
-          const text = fs.readFileSync(targetPath, 'utf8');
-          result = await lintPlanCapabilityAnnotations(text, cfg, cellId !== undefined ? { cellId } : {});
-        }
-      }
-
-      const units = result.units.map((unit) => {
-        const cap = unit.capability;
-        let desc = null;
-        if (cap != null) {
-          desc = capabilityDescriptionOf(cfg, cap);
-        }
-        return {
-          ...unit,
-          description: desc,
-        };
-      });
-      return { path: targetPath, ok: result.ok, units, findings: result.findings };
-    }
 
 
     // Request-class per D1 (same contract as `ready`/`triage`/`conflicts`): a
@@ -2986,32 +2903,6 @@ async function forwardHelp() {
   }
 }
 
-// Default (non-`--json`) rendering for `fgos plan-lint`: prints each unit
-// alongside the catalog's own `description` text, so a reader can see a
-// registered capability's real meaning next to a unit whose own title text
-// reads nothing like it (e.g. a unit titled "extract shared driver
-// discipline" declaring `code:implement` -- the description makes clear
-// that is the canonical coding-implementation capability, not a mismatch).
-function renderPlanLintReport(data) {
-  const lines = [];
-  lines.push(`fgos plan-lint: ${data.path}`);
-  lines.push(data.ok ? 'OK -- no hard findings' : 'FAILED -- hard findings present');
-  lines.push('');
-  for (const unit of data.units) {
-    const capText = unit.capability ?? '(none)';
-    const descText = unit.description ? ` -- ${unit.description}` : '';
-    lines.push(`[${unit.source}] ${unit.unit} :: ${capText}${descText}`);
-  }
-  if (data.findings.length > 0) {
-    lines.push('');
-    lines.push('Findings:');
-    for (const f of data.findings) {
-      lines.push(`  ${f.severity.toUpperCase()} ${f.code} (line ${f.line ?? '-'}): ${f.message}`);
-    }
-  }
-  return `${lines.join('\n')}\n`;
-}
-
 // What a verb does about the `.fgos/` store (refuse when missing, warn, open the Event Store, guard against a
 // disconnected snapshot, run Land) is declared once on its registry entry: `store`, `mutatesStore`, `landsWork`
 // (src/cli/command-registry.mjs). Nothing here keeps a verb list of its own.
@@ -3115,16 +3006,14 @@ async function main() {
       },
     }, async () => {
       const data = await runVerb(verb, flags, positional, dir, rest);
-      if (verb === 'plan-lint' && !flags.json) {
-        process.stdout.write(renderPlanLintReport(data));
-      } else if (verb === 'workflow' && positional[0] === 'propose' && !flags.json) {
+      if (verb === 'workflow' && positional[0] === 'propose' && !flags.json) {
         const { renderProposalText } = await import('../src/workflow/propose.mjs');
         process.stdout.write(renderProposalText(data));
       } else {
         process.stdout.write(`${JSON.stringify(wrapEnvelope(data), null, 2)}\n`);
       }
       // The exit code is the verb's own call (`exitCodeOf` (src/cli/verb-exit.mjs)): outcome verbs map to the canonical execution
-      // codes (RUL99), `plan-lint` exits 1 on a hard finding, `doctor --strict` on a failing check. The default is 0.
+      // codes (RUL99), `doctor --strict` on a failing check. The default is 0.
       process.exitCode = exitCodeOf(verb, data, { positional, flags });
     }));
   } catch (err) {

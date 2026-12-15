@@ -97,14 +97,6 @@ export const preferOf = (runner, capability) => exactEntryOf(runner, capability)
 /** Whether the exact entry names at least one executor in `prefer`. */
 export const hasOwnPreferPool = (runner, name) => usablePrefer(exactEntryOf(runner, name)?.prefer);
 
-/** The description of the exact entry, else of its `<prefix>:*` entry; null when neither has one. */
-export function capabilityDescriptionOf(runner, capability) {
-  if (typeof capability !== 'string') return null;
-  const own = exactEntryOf(runner, capability)?.description;
-  if (own !== undefined && own !== null) return own;
-  const prefixed = capability.includes(':') ? exactEntryOf(runner, `${capability.split(':')[0]}:*`)?.description : undefined;
-  return prefixed ?? null;
-}
 
 // ---- the slice the seat-binding crate reads --------------------------------------------------------
 

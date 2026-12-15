@@ -230,6 +230,10 @@ pub fn project_cli_invocation(
                 args, root,
             )?),
         ),
+        crate::wiring::plan_lint::OPERATION_ID => (
+            ContractRef::from_static("execution.plan-lint.request", "1.0.0"),
+            Box::new(crate::wiring::plan_lint::project_request(args, root)?),
+        ),
         crate::wiring::run::OPERATION_ID => (
             ContractRef::from_static("run.unit.request", "1.0.0"),
             Box::new(crate::wiring::run::project_run_request(args)),
