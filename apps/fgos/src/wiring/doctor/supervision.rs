@@ -1,6 +1,7 @@
-//! The doctor rows of the project supervision. All three are read-only and none repairs: a stopped watcher cannot
-//! report itself, so the rows only name what they find and the verb that shows or settles it. A row that finds
-//! something passes with a `warning:` message (the level the engine gives it); none fails.
+//! The doctor rows of the project supervision. All are read-only and none repairs: a stopped watcher cannot
+//! report itself, so the rows only name what they find and the verb that shows or settles it. A pointer row that
+//! finds something passes with a `warning:` message (the level the engine gives it); only the seat ceiling fails,
+//! when the config door refuses the machine's `workerSlots.ceiling`.
 
 use super::{judged, project_root_refusal, Rows};
 use crate::wiring::supervision;
@@ -11,6 +12,7 @@ pub const ROWS: &[&str] = &[
     "supervisor-events-unhandled",
     "supervision-pace",
     "land-gates-configured",
+    "worker-slots-ceiling-usable",
 ];
 
 fn no_fixes(_: &Path, ids: &[&str]) -> Vec<FixResult> {
@@ -35,6 +37,7 @@ fn judge(root: &Path, ids: &[&str]) -> Vec<RowOutcome> {
                     "supervisor-events-unhandled" => events_unhandled(root),
                     "supervision-pace" => pace(root),
                     "land-gates-configured" => land_gates(root),
+                    "worker-slots-ceiling-usable" => worker_slots_ceiling(root),
                     other => unreachable!("supervision group asked for row {other}"),
                 },
             })
@@ -89,4 +92,138 @@ fn land_gates(root: &Path) -> RowOutcome {
         );
     }
     judged(true, "land.gates is set, or the watcher is not enabled")
+}
+
+/// `workerSlots.ceiling`, the worker seats per machine, read through the config door: the door refuses a value its
+/// schema does not admit (an integer of at least 1) and the row names that refusal; a value the door hands over
+/// that is still no positive integer fails by name.
+fn worker_slots_ceiling(root: &Path) -> RowOutcome {
+    #[cfg(unix)]
+    let verdict =
+        super::config::door::with_roots(root, ceiling_verdict).unwrap_or_else(|why| (false, why));
+    #[cfg(not(unix))]
+    let verdict = {
+        let _ = root;
+        (false, "config-platform-unsupported (write)".to_owned())
+    };
+    judged(verdict.0, verdict.1)
+}
+
+#[cfg(unix)]
+fn ceiling_verdict(
+    ctx: &fgos_config::snapshot::Context,
+    roots: &fgos_config::snapshot::SnapshotRequest,
+) -> (bool, String) {
+    let snapshot = match fgos_config::snapshot::snapshot(ctx, roots) {
+        Ok(snapshot) => snapshot,
+        Err(error) => return (false, super::config_snapshot_text(error)),
+    };
+    let value = snapshot.value.pointer("/workerSlots/ceiling");
+    match value.and_then(serde_json::Value::as_u64).filter(|n| *n > 0) {
+        Some(ceiling) => (
+            true,
+            format!("workerSlots.ceiling = {ceiling} worker seat(s) per machine"),
+        ),
+        None => (
+            false,
+            format!(
+                "workerSlots.ceiling is {}, which is not a usable seat count -- expected a positive integer (worker seats per machine)",
+                value.map_or_else(|| "undefined".to_owned(), ToString::to_string)
+            ),
+        ),
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::ceiling_verdict;
+    use fgos_config::snapshot::{SessionClass, SnapshotRequest};
+    use std::os::unix::fs::PermissionsExt;
+    use std::path::PathBuf;
+
+    /// A project and a machine (global) directory of their own; the machine file holds `ceiling` when given.
+    fn verdict(tag: &str, ceiling: Option<&str>) -> (bool, String) {
+        let base: PathBuf =
+            std::env::temp_dir().join(format!("fgos-doctor-slots-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let project = base.join("project");
+        let global = base.join("home").join(".fgos");
+        std::fs::create_dir_all(project.join(".fgos")).unwrap();
+        std::fs::create_dir_all(&global).unwrap();
+        std::fs::set_permissions(&global, std::fs::Permissions::from_mode(0o700)).unwrap();
+        if let Some(ceiling) = ceiling {
+            // The layout the Node fixture wrote (header, blank line, pretty JSON), so the refusal names line 5.
+            let file = global.join("config.yaml");
+            std::fs::write(
+                &file,
+                format!("# @fgos:v1\n\n{{\n  \"workerSlots\": {{\n    \"ceiling\": {ceiling}\n  }}\n}}\n"),
+            )
+            .unwrap();
+            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap();
+        }
+        let roots = SnapshotRequest {
+            project_root: project.clone(),
+            trusted_root: project,
+            global_dir: global,
+            class: SessionClass::Unconfined,
+        };
+        let detectors = fgos_config::detect::NoDetectors;
+        let ctx = fgos_config::machine::context(&detectors).unwrap();
+        let answer = ceiling_verdict(&ctx, &roots);
+        let _ = std::fs::remove_dir_all(&base);
+        answer
+    }
+
+    #[test]
+    fn the_seat_ceiling_row_gives_the_answers_the_node_row_gave_for_each_machine_value() {
+        // Recorded from the Node row (phase-05i-work-read-verbs-and-doctor-rows.md): every bad value is refused by
+        // the config door before the row's own positive-integer branch could run.
+        let cases: [(&str, Option<&str>, bool, &str); 7] = [
+            (
+                "unset",
+                None,
+                true,
+                "workerSlots.ceiling = 4 worker seat(s) per machine",
+            ),
+            (
+                "six",
+                Some("6"),
+                true,
+                "workerSlots.ceiling = 6 worker seat(s) per machine",
+            ),
+            (
+                "zero",
+                Some("0"),
+                false,
+                "config-schema global:config.yaml:5:5 workerSlots.ceiling (minimum)",
+            ),
+            (
+                "negative",
+                Some("-1"),
+                false,
+                "config-schema global:config.yaml:5:5 workerSlots.ceiling (minimum)",
+            ),
+            (
+                "null",
+                Some("null"),
+                false,
+                "config-schema global:config.yaml:5:5 workerSlots.ceiling (type)",
+            ),
+            (
+                "fraction",
+                Some("2.5"),
+                false,
+                "config-schema global:config.yaml:5:5 workerSlots.ceiling (type)",
+            ),
+            (
+                "string",
+                Some("\"3\""),
+                false,
+                "config-schema global:config.yaml:5:5 workerSlots.ceiling (type)",
+            ),
+        ];
+        for (tag, ceiling, passed, message) in cases {
+            assert_eq!(verdict(tag, ceiling), (passed, message.to_owned()), "{tag}");
+        }
+    }
 }

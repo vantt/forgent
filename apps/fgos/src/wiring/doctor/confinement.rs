@@ -7,13 +7,12 @@
 //! Three rows have a repair, run only on `--fix`: the machine backend registry's defaults, the orphaned
 //! confinement resources, and the held private homes and interrupted login stagings.
 
-use super::{config_refusal_text, judged, project_root_refusal, Rows};
+use super::{config_snapshot_text, judged, project_root_refusal, Rows};
 use crate::wiring::dispatch_decide::HostWorkspace;
 use crate::wiring::seat_binding::HostMachine;
 use fgos_config::detect::PathDetectors;
 use fgos_config::machine;
 use fgos_config::session::session_class;
-use fgos_config::snapshot::SnapshotError;
 use fgos_distribution::doctor::{timed, FixResult, RowOutcome, RowResult, Status};
 use fgos_execution::accounts::provider_account_inventory;
 use fgos_execution::decide::Workspace;
@@ -181,19 +180,15 @@ pub(crate) fn machine_runner() -> Result<Value, String> {
         path: std::env::var_os("PATH"),
     };
     let context = machine::context(&detectors).map_err(|error| error.to_string())?;
-    match machine::snapshot(&context, &global, session_class(lookup)) {
-        Ok(snapshot) => Ok(snapshot
-            .value
-            .get("runner")
-            .cloned()
-            .unwrap_or_else(|| json!({}))),
-        Err(SnapshotError::Refused(list)) => Err(list
-            .iter()
-            .map(config_refusal_text)
-            .collect::<Vec<_>>()
-            .join("; ")),
-        Err(SnapshotError::Io(io)) => Err(format!("config-io ({:?})", io.kind())),
-    }
+    machine::snapshot(&context, &global, session_class(lookup))
+        .map(|snapshot| {
+            snapshot
+                .value
+                .get("runner")
+                .cloned()
+                .unwrap_or_else(|| json!({}))
+        })
+        .map_err(config_snapshot_text)
 }
 
 fn env_lookup(key: &str) -> Option<String> {

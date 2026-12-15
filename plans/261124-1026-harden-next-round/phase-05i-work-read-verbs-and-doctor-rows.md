@@ -6,7 +6,7 @@ Layer: T7 Work (reads and doctor). Size: 1.5 agent session(s). Depends on: 5h. W
 
 Runs as 2 sessions on one branch: each session ends at a green checkpoint commit (a named step boundary), never mid-step.
 
-Retires: 10 routes; bridged doctor rows −4; Node ~2,860 lines.
+Retires: 10 routes; bridged doctor rows −3 (the fourth, `worker-slots-ceiling-usable`, went native on the side branch); Node ~2,860 lines.
 
 Vectors recorded on side branch `plan/harden-next-round-side` at 5b7f89e5bc, for the one port of this phase (step 2,
 `worker-slots-ceiling-usable`). The phase names no contract path, so they stay here; the Rust row and its test
@@ -26,6 +26,13 @@ reproduce them. Node row `checkWorkerSlotsCeiling` (`src/setup/registrations.mjs
 The config door refuses every bad value before the row's own positive-integer branch runs (schema `minimum: 1`,
 `type: integer`), so that branch's message (`... is not a usable seat count -- expected a positive integer ...`) is
 unreachable through the snapshot; the Rust row needs only the pass message and the config refusal.
+
+Done ahead of 5h on the side branch: `worker-slots-ceiling-usable` is judged in
+`apps/fgos/src/wiring/doctor/supervision.rs` (`rust:supervision`), its test replays the seven rows above, and the
+Node body, its registration and its three Node tests are gone (owner now
+`doctor::supervision::tests::the_seat_ceiling_row_gives_the_answers_the_node_row_gave_for_each_machine_value`).
+It reads the config door's snapshot, not `required_capacity`, because that helper drops the refusal text the rows
+carry. What remains of step 2 for 5i is the three Work rows.
 
 ## Inputs
 

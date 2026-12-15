@@ -728,17 +728,7 @@ pub(crate) mod patterns {
         }
     }
 
-    /// A refusal of the config door as one sentence.
-    fn snapshot_text(error: SnapshotError) -> String {
-        match error {
-            SnapshotError::Refused(list) => list
-                .iter()
-                .map(super::super::config_refusal_text)
-                .collect::<Vec<_>>()
-                .join("; "),
-            SnapshotError::Io(io) => format!("config-io ({:?})", io.kind()),
-        }
-    }
+    use super::super::config_snapshot_text as snapshot_text;
 
     /// A JSON number or other value as JavaScript prints it in a message.
     fn js(value: &Value) -> String {

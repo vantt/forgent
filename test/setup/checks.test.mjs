@@ -51,7 +51,6 @@ test('DOCTOR_CHECKS has exactly the registered setup/doctor checks, with no repo
       'work-step-vocabulary',
       'work-recorded-conflicts',
       'delivered-not-on-trunk',
-      'worker-slots-ceiling-usable',
       'domain-registry-compiled',
     ].sort(),
   );

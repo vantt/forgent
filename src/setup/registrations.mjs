@@ -534,25 +534,6 @@ registerCheck({
 // run in, the runtime socket directory, attempts nobody holds (and the units awaiting resume) and the
 // gate's kill grace with the cancel wait.
 // `dispatch.gateKillGraceMs` and `dispatch.cancelWaitMs` take their values from the dispatch section of the standard and are never written by setup.
-// `workerSlots.ceiling` counts worker seats per machine and is enforced where a
-// top-level seat starts. A value that is not a positive integer (null, 0, -1)
-// would leave the seat pool without a usable size, so it fails here. The schema
-// refuses a string or `8.5`; `0`, `-1` and a null written by hand land here.
-function checkWorkerSlotsCeiling(cwd) {
-  const { ceiling } = effectiveSection(cwd, 'workerSlots');
-  if (!Number.isInteger(ceiling) || ceiling <= 0) {
-    return {
-      passed: false,
-      message: `workerSlots.ceiling is ${JSON.stringify(ceiling)}, which is not a usable seat count -- expected a positive integer (worker seats per machine)`,
-    };
-  }
-  return { passed: true, message: `workerSlots.ceiling = ${ceiling} worker seat(s) per machine` };
-}
-
-registerCheck({
-  id: 'worker-slots-ceiling-usable',
-  check: (cwd) => checkWorkerSlotsCeiling(cwd),
-});
 
 // The levels of ironLaw.level and the one an unreadable value degrades to at the gate itself
 // (src/verbs/merge/iron-law-level.mjs): a project that never sets it gets the refusing behavior, not the

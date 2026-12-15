@@ -11,7 +11,6 @@ import {
   FGOS,
   NO_CLAUDE_ENV,
   assert,
-  checkById,
   execFileSync,
   fixById,
   fs,
@@ -22,53 +21,8 @@ import {
   resolveMainCheckout,
   runHostDoctor,
   spawnSync,
-  withHome,
 } from './helpers/setup-checks-harness.mjs';
-import { writeGlobalConfig, statGatewayToken, gatewayTokenPath } from '../helpers/config-fixture.mjs';
-
-// `workerSlots.ceiling` is a machine setting (global file only), so each case reads it from a throwaway HOME.
-function ceilingCheck(cwd, home) {
-  return withHome(home, () => checkById('worker-slots-ceiling-usable').check(cwd));
-}
-
-test('worker-slots-ceiling-usable passes on the standard alone and names the armed seat count', () => {
-  const cwd = mkTemp('doctor-slots-standard-');
-  const home = mkTemp('doctor-slots-standard-home-');
-  const { passed, message } = ceilingCheck(cwd, home);
-  assert.equal(passed, true, message);
-  assert.match(message, /workerSlots\.ceiling = 4 worker seat\(s\) per machine/);
-  fs.rmSync(cwd, { recursive: true, force: true });
-  fs.rmSync(home, { recursive: true, force: true });
-});
-
-test('worker-slots-ceiling-usable passes and names a ceiling the machine file sets', () => {
-  const cwd = mkTemp('doctor-slots-armed-');
-  const home = mkTemp('doctor-slots-armed-home-');
-  writeGlobalConfig(home, { workerSlots: { ceiling: 6 } });
-  const { passed, message } = ceilingCheck(cwd, home);
-  assert.equal(passed, true, message);
-  assert.match(message, /workerSlots\.ceiling = 6 worker seat\(s\) per machine/);
-  fs.rmSync(cwd, { recursive: true, force: true });
-  fs.rmSync(home, { recursive: true, force: true });
-});
-
-test('worker-slots-ceiling-usable does not pass a ceiling that is not a positive integer', () => {
-  for (const ceiling of [0, -1, null]) {
-    const cwd = mkTemp('doctor-slots-malformed-');
-    const home = mkTemp('doctor-slots-malformed-home-');
-    writeGlobalConfig(home, { workerSlots: { ceiling } });
-    // The config door refuses the value at read time (the schema holds minimum 1), or the check fails it by name.
-    let outcome;
-    try {
-      outcome = ceilingCheck(cwd, home);
-    } catch (err) {
-      outcome = { passed: false, message: err.message };
-    }
-    assert.equal(outcome.passed, false, `ceiling ${JSON.stringify(ceiling)}: ${outcome.message}`);
-    fs.rmSync(cwd, { recursive: true, force: true });
-    fs.rmSync(home, { recursive: true, force: true });
-  }
-});
+import { statGatewayToken, gatewayTokenPath } from '../helpers/config-fixture.mjs';
 
 test('fgos doctor --fix (CLI e2e) creates the gateway token file through the real fix, then finds nothing left to repair', () => {
   const cwd = mkTemp('doctor-cli-fix-token-');

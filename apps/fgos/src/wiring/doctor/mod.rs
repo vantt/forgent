@@ -183,16 +183,25 @@ pub(crate) fn config_refusal_text(refusal: &fgos_config::error::ConfigRefusal) -
     refusal.door_text()
 }
 
+/// The refusals of a config snapshot as one sentence (`; ` between them), or the kind of its I/O failure.
+pub(crate) fn config_snapshot_text(error: fgos_config::snapshot::SnapshotError) -> String {
+    use fgos_config::snapshot::SnapshotError;
+    match error {
+        SnapshotError::Refused(list) => list
+            .iter()
+            .map(config_refusal_text)
+            .collect::<Vec<_>>()
+            .join("; "),
+        SnapshotError::Io(io) => format!("config-io ({:?})", io.kind()),
+    }
+}
+
 /// The refusals of a config read as one sentence (`; ` between them), or the text of any other failure.
 pub(crate) fn config_read_text(error: fgos_config::event_store::ReadError) -> String {
     use fgos_config::event_store::ReadError;
     use fgos_config::snapshot::SnapshotError;
     match error {
-        ReadError::Snapshot(SnapshotError::Refused(list)) => list
-            .iter()
-            .map(config_refusal_text)
-            .collect::<Vec<_>>()
-            .join("; "),
+        ReadError::Snapshot(refused @ SnapshotError::Refused(_)) => config_snapshot_text(refused),
         other => crate::wiring::events::config_message(other),
     }
 }
@@ -743,9 +752,9 @@ mod tests {
         assert_eq!(registry.rows.len(), 126);
         assert_eq!(
             (count("S5"), count("S6a"), count("S6b"), count("S7")),
-            (0, 0, 0, 7)
+            (0, 0, 0, 6)
         );
-        assert_eq!(registry.row_ids(OwnerKind::Native).len(), 119);
+        assert_eq!(registry.row_ids(OwnerKind::Native).len(), 120);
         assert_eq!(registry.fixes.len(), 33);
         assert_eq!(registry.fix_ids(OwnerKind::Bridge).len(), 0);
     }
