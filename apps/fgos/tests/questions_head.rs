@@ -694,6 +694,7 @@ impl ServedSupervisor {
             path_oid: Arc::new(|_, _| unreachable!("no session write here")),
             publish: Arc::new(|_, _, _, _| unreachable!("no session write here")),
             save: Arc::new(|_, _, _, _| unreachable!("no session save here")),
+            check_records: Arc::new(fgos_run_supervisor::route::NoCheckRecords),
         };
         let (path, server) =
             HeadRequests::from_envelope(&envelope, &run_dir, &scene.root.join("state"), &publisher)

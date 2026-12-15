@@ -5,8 +5,8 @@ use std::path::{Path, PathBuf};
 
 use fgos_session_host::release::{
     envelope_data, failing_tests, merge_slot_hold, regenerate_files, release_subtree, run,
-    run_checks_in, run_rollback, CheckPorts, CheckoutPorts, Outcome, Recipe, ReleasePorts,
-    RunOptions,
+    run_checks_in, run_rollback, CheckKey, CheckPorts, CheckoutPorts, Outcome, Recipe,
+    ReleasePorts, Reused, RunOptions,
 };
 use serde_json::{json, Value};
 
@@ -767,6 +767,10 @@ struct CheckFixture {
     writes: Vec<(&'static str, &'static str)>,
     /// The shared log every check appends to.
     log: RefCell<String>,
+    /// The environment fingerprint the machine reads (`None`: unreadable).
+    env: Option<String>,
+    /// The green runs on record; a run that ends green adds its key.
+    records: RefCell<Vec<(CheckKey, Reused)>>,
 }
 
 impl CheckFixture {
@@ -783,6 +787,16 @@ impl CheckFixture {
             tip_fails: false,
             writes: vec![],
             log: RefCell::default(),
+            env: None,
+            records: RefCell::default(),
+        }
+    }
+
+    /// A machine that reads its environment, so its green runs are recorded and found.
+    fn recording(recipe: Value) -> CheckFixture {
+        CheckFixture {
+            env: Some("linux x86_64".into()),
+            ..CheckFixture::with(recipe)
         }
     }
 }
@@ -852,6 +866,114 @@ impl CheckPorts for CheckFixture {
             .borrow_mut()
             .push(format!("side by side {}", checks.len()));
         checks.iter().map(|argv| self.run(argv, dir)).collect()
+    }
+    fn environment(&self) -> Option<String> {
+        self.env.clone()
+    }
+    fn recorded_green(&self, key: &CheckKey) -> Option<Reused> {
+        self.records
+            .borrow()
+            .iter()
+            .find(|(recorded, _)| recorded == key)
+            .map(|(_, reused)| reused.clone())
+    }
+    fn record_green(&self, key: &CheckKey) {
+        self.records.borrow_mut().push((
+            key.clone(),
+            Reused {
+                machine: "machine-here".into(),
+                at: "2026-12-15T00:00:00.000Z".into(),
+            },
+        ));
+    }
+}
+
+#[test]
+fn a_green_checks_only_run_is_recorded_and_the_next_run_of_the_same_key_reuses_it_without_a_checkout(
+) {
+    let fixture = CheckFixture::recording(reversible());
+    let first = run_checks_in(&fixture, Path::new("/work/wt"), RunOptions::default()).unwrap();
+    assert!(first.green && first.reused.is_none());
+    assert_eq!(fixture.records.borrow().len(), 1);
+
+    let ran_before = fixture.ran.borrow().len();
+    let second = run_checks_in(&fixture, Path::new("/work/wt"), RunOptions::default()).unwrap();
+    assert!(second.green);
+    assert_eq!(fixture.ran.borrow().len(), ran_before, "no argv ran again");
+    assert_eq!(
+        fixture
+            .events
+            .borrow()
+            .iter()
+            .filter(|e| e.starts_with("make "))
+            .count(),
+        1,
+        "the reused answer made no checkout"
+    );
+    let value = second.to_value();
+    assert_eq!(value["reused"]["machine"], "machine-here");
+    assert_eq!(value["reused"]["at"], "2026-12-15T00:00:00.000Z");
+    assert!(value["note"].as_str().unwrap().contains("reused"));
+    assert!(second.checks.iter().all(|c| c.exit == Some(0)));
+}
+
+#[test]
+fn a_red_run_is_never_recorded_and_a_changed_environment_or_check_list_runs_again() {
+    let mut red = CheckFixture::recording(reversible());
+    red.failing = vec!["check one"];
+    let report = run_checks_in(&red, Path::new("/work/wt"), RunOptions::default()).unwrap();
+    assert!(!report.green);
+    assert!(red.records.borrow().is_empty(), "red is never recorded");
+
+    let fixture = CheckFixture::recording(reversible());
+    run_checks_in(&fixture, Path::new("/work/wt"), RunOptions::default()).unwrap();
+    let recorded = fixture.records.borrow()[0].0.clone();
+    for changed in [
+        CheckKey {
+            env: "macos aarch64".into(),
+            ..recorded.clone()
+        },
+        CheckKey {
+            checks: "[[\"other\"]]".into(),
+            ..recorded.clone()
+        },
+        CheckKey {
+            tip: "ffff".into(),
+            ..recorded.clone()
+        },
+    ] {
+        assert_eq!(fixture.recorded_green(&changed), None);
+    }
+
+    let unreadable = CheckFixture::with(reversible());
+    run_checks_in(&unreadable, Path::new("/work/wt"), RunOptions::default()).unwrap();
+    assert!(
+        unreadable.records.borrow().is_empty(),
+        "an unreadable environment records and reuses nothing"
+    );
+}
+
+#[test]
+fn no_reuse_and_a_kept_checkout_run_the_checks_even_when_a_green_run_is_recorded() {
+    for options in [
+        RunOptions {
+            no_reuse: true,
+            ..RunOptions::default()
+        },
+        RunOptions {
+            keep_checkout: true,
+            ..RunOptions::default()
+        },
+    ] {
+        let fixture = CheckFixture::recording(reversible());
+        run_checks_in(&fixture, Path::new("/work/wt"), RunOptions::default()).unwrap();
+        let ran_before = fixture.ran.borrow().len();
+        let again = run_checks_in(&fixture, Path::new("/work/wt"), options).unwrap();
+        assert!(again.reused.is_none());
+        assert!(
+            fixture.ran.borrow().len() > ran_before,
+            "the checks ran again"
+        );
     }
 }
 
@@ -1097,6 +1219,7 @@ fn a_check_that_panics_through_a_test_port_still_removes_the_checkout() {
 fn keep_checkout_keeps_the_check_checkout_and_records_its_path_in_the_report() {
     let keep = RunOptions {
         keep_checkout: true,
+        ..RunOptions::default()
     };
 
     let release_fixture = Fixture::with(reversible());

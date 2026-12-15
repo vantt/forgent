@@ -56,6 +56,25 @@ pub struct WritePublisher {
     pub path_oid: Arc<PathOidFn>,
     pub publish: Arc<PublishFn>,
     pub save: Arc<SaveFn>,
+    /// The records of green `release check` runs a head's check reuses and writes.
+    pub check_records: Arc<dyn CheckRecords>,
+}
+
+/// The records of green `release check` runs, filled by the composition root (it owns the Event Store): the
+/// original run of exactly `(tip, checks, env)` as its machine and instant, or the write of such a record.
+pub trait CheckRecords: Send + Sync {
+    fn find(&self, root: &Path, tip: &str, checks: &str, env: &str) -> Option<(String, String)>;
+    fn record(&self, root: &Path, tip: &str, checks: &str, env: &str);
+}
+
+/// The records of a composition that keeps none: nothing is found and nothing is written.
+pub struct NoCheckRecords;
+
+impl CheckRecords for NoCheckRecords {
+    fn find(&self, _: &Path, _: &str, _: &str, _: &str) -> Option<(String, String)> {
+        None
+    }
+    fn record(&self, _: &Path, _: &str, _: &str, _: &str) {}
 }
 
 /// The port the `attempt-step` route runs a step of a verified attempt through, filled by the composition root
@@ -305,6 +324,7 @@ mod tests {
                 move |_, _, _, _| Err(unused.clone())
             }),
             save: Arc::new(move |_, _, _, _| Err(unused.clone())),
+            check_records: Arc::new(NoCheckRecords),
         };
         assert_eq!(
             main("lock-fd", &argv(&["--probe"]), &publisher, &|_, _| {
