@@ -743,11 +743,11 @@ mod tests {
         assert_eq!(registry.rows.len(), 126);
         assert_eq!(
             (count("S5"), count("S6a"), count("S6b"), count("S7")),
-            (0, 0, 2, 7)
+            (0, 0, 0, 7)
         );
-        assert_eq!(registry.row_ids(OwnerKind::Native).len(), 117);
+        assert_eq!(registry.row_ids(OwnerKind::Native).len(), 119);
         assert_eq!(registry.fixes.len(), 33);
-        assert_eq!(registry.fix_ids(OwnerKind::Bridge).len(), 1);
+        assert_eq!(registry.fix_ids(OwnerKind::Bridge).len(), 0);
     }
 
     #[test]

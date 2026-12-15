@@ -149,7 +149,9 @@
       "runner-patterns-config",
       "workflow-capabilities-configured",
       "seat-binding-dry-bind",
-      "blind-steps-use-proven-pools"
+      "blind-steps-use-proven-pools",
+      "workflow-case-binding-sentinel",
+      "workflow-case-bindings"
     ],
     "fixes": [
       "lock-dirs",
@@ -183,7 +185,8 @@
       "confinement-orphaned-resources-reaped",
       "credential-copies-retained",
       "runtime-socket-dir",
-      "doc-locate-model-fetch"
+      "doc-locate-model-fetch",
+      "workflow-case-binding-sentinel"
     ]
   },
   "layers": {
@@ -192,8 +195,7 @@
     "src/state/frontier.mjs": "S7",
     "src/state/replay.mjs": "S7",
     "src/state/store.mjs": "S7",
-    "src/state/domain-compile.mjs": "S7",
-    "src/workflow/case-bindings.mjs": "S6b"
+    "src/state/domain-compile.mjs": "S7"
   },
   "rows": [
     {
@@ -876,20 +878,15 @@
     {
       "id": "workflow-case-binding-sentinel",
       "description": "the worktree binding directory carries the host sentinel that tells a reader it is not a masked view",
-      "owner": "bridge:S6b",
-      "scope": "project",
-      "judge": [
-        "src/workflow/case-bindings.mjs"
-      ]
+      "owner": "rust:workflow",
+      "scope": "project"
     },
     {
       "id": "workflow-case-bindings",
-      "description": "every worktree binding record matches the ledger of its case, and every bound open case has its record",
-      "owner": "bridge:S6b",
+      "description": "read-only pointer: binding records that disagree with their case ledgers (a record its ledger does not show, an unsettled record, a closed case still held, a bound open case with no record), named and pointed at fgos workflow status <case>; the owning case's hold settles them (a warning, never a failure)",
+      "owner": "rust:workflow",
       "scope": "project",
-      "judge": [
-        "src/workflow/case-bindings.mjs"
-      ]
+      "pointer": true
     },
     {
       "id": "doc-locate-model",
@@ -998,8 +995,8 @@
       "owner": "rust:event-store"
     },
     {
-      "id": "workflow-case-bindings",
-      "owner": "bridge:S6b"
+      "id": "workflow-case-binding-sentinel",
+      "owner": "rust:workflow"
     },
     {
       "id": "git-driver-directories",

@@ -1,4 +1,3 @@
-import { checkWorkflowCaseBindingSentinel, checkWorkflowCaseBindings, fixWorkflowCaseBindings } from './workflow-case-checks.mjs';
 // registrations.mjs — the doctor-check / fix registry (CONTEXT.md D1/D2,
 // docs/history/setup-doctor-config-registry/): the one place a module declares
 // a doctor check and/or a fix (D1). A new
@@ -560,16 +559,3 @@ registerCheck({
 // permissive one. The schema (core/config-schema/ironLaw.schema.yaml) holds the same enum.
 export const IRON_LAW_LEVELS = Object.freeze(['ask', 'warn']);
 export const DEFAULT_IRON_LAW_LEVEL = 'ask';
-
-
-// Workflow case bindings (docs/platform/workflow/spec.md#6-business-rules RUL-WF-27): the binding records are a view of each
-// case's ledger. Bodies live in workflow-case-checks.mjs.
-registerCheck({
-  id: 'workflow-case-binding-sentinel',
-  check: (cwd) => checkWorkflowCaseBindingSentinel(cwd),
-});
-registerCheck({
-  id: 'workflow-case-bindings',
-  check: (cwd) => checkWorkflowCaseBindings(cwd),
-});
-registerFix({ id: 'workflow-case-bindings', fix: (cwd) => fixWorkflowCaseBindings(cwd) });

@@ -178,7 +178,6 @@ src/seat-binding/client.mjs
 src/setup/bin-discovery.mjs
 src/setup/doctor-bridge.mjs
 src/setup/registrations.mjs
-src/setup/workflow-case-checks.mjs
 src/state/awaiting-context.mjs
 src/state/cleanup-harness.mjs
 src/state/cleanup-pool.mjs

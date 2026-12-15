@@ -467,8 +467,8 @@ to see the registry lints (`doc-alias-broken`, `doc-active-duplicate`,
 | `git-repository-config` | Repository transport settings refused by Publication/Remote, and the Event Store mirror fetch mappings | `fgos doctor --fix --only git-publication-refspecs` |
 | `git-operation-journal` | Readable Git WAL under the controller activation fence (`git-fence-missing` when the fence is gone); open operations are `git-incidents`; warns on a pending chain whose writer nothing can prove dead | `fgos doctor --fix --only git-wal-dir` |
 | `git-incidents` | read-only pointer: open Git incidents, read and recovered through fgos git status / fgos git recover | none registered |
-| `workflow-case-binding-sentinel` | the worktree binding directory carries the host sentinel that tells a reader it is not a masked view | none registered |
-| `workflow-case-bindings` | every worktree binding record matches the ledger of its case, and every bound open case has its record | `fgos doctor --fix --only workflow-case-bindings` |
+| `workflow-case-binding-sentinel` | the worktree binding directory carries the host sentinel that tells a reader it is not a masked view | `fgos doctor --fix --only workflow-case-binding-sentinel` |
+| `workflow-case-bindings` | read-only pointer: binding records that disagree with their case ledgers (a record its ledger does not show, an unsettled record, a closed case still held, a bound open case with no record), named and pointed at fgos workflow status <case>; the owning case's hold settles them (a warning, never a failure) | none registered |
 | `doc-locate-model` | documentation: the embedding model fgos doc locate uses is complete under the machine model folder, every file at its pinned size and sha256; missing or corrupt files warn (locate still answers from text alone) and fgos doctor --fix fetches them from docLocate.modelSource | `fgos doctor --fix --only doc-locate-model-fetch` |
 | `doc-locate-index` | documentation: the state of the fgos doc locate search index of this project; a pointer to fgos doc index status that warns when the index is not ready and never fails | none registered |
 <!-- doctor-catalog:end -->

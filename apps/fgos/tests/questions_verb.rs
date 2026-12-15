@@ -66,7 +66,8 @@ fn release_with_bridge(root: &Path, bridge_body: &str) {
     .unwrap();
 }
 
-/// A bridge that answers the `work-questions` request with one open gate and one `fgos ask` item.
+/// A bridge that answers the `work-questions` request with one `fgos ask` item. The Work section's open gate comes
+/// from Workflow's own read of the case ledgers ([`GATED_CASE`]), never from the bridge.
 const BRIDGE_WITH_WORK: &str = r#"
 const prefix = '\u001eFGOS-DOCTOR-BRIDGE ';
 const line = (body) => process.stdout.write(prefix + JSON.stringify(body) + '\n');
@@ -76,12 +77,19 @@ process.stdin.on('end', () => {
   const request = JSON.parse(input);
   if (request.phase !== 'work-questions') { line({ kind: 'refusal', message: 'unexpected phase ' + request.phase }); return; }
   line({ kind: 'data', data: {
-    gates: [{ ref: 'workflow:case-1#approve', question: 'Ship it?', answerDoor: 'fgos workflow answer case-1 --step approve --answer "<answer>"' }],
     asks: [{ ref: 'work:tsk-1', title: 'A task', question: 'Which module?', answerDoor: 'fgos answer tsk-1 --text "<answer>"' }],
   } });
   line({ kind: 'end', count: 1 });
 });
 "#;
+
+/// The ledger of case `case-1`, parked on its `approve` gate: the open gate the Work section lists.
+const GATED_CASE: &str = concat!(
+    r#"{"seq":1,"ts":"2026-01-01T00:00:00.000Z","type":"workflow.start","payload":{"workflowRunId":"case-1","workflowId":"gated","workflow":{"id":"gated","steps":[{"id":"approve","units":[],"gate":{"mode":"consent","question":"Ship it?"}}]}}}"#,
+    "\n",
+    r#"{"seq":2,"ts":"2026-01-01T00:00:00.000Z","type":"gate.park","payload":{"stepId":"approve","question":"Ship it?"}}"#,
+    "\n",
+);
 
 /// A bridge that dies before it answers.
 const BRIDGE_THAT_FAILS: &str = "process.stderr.write('bridge broke\\n'); process.exit(3);\n";
@@ -131,6 +139,11 @@ impl Scene {
             }
         }
         fgos_identity::machine::mint_here(&root.join("state")).unwrap();
+        if bridge == BRIDGE_WITH_WORK {
+            let case = project.join(".fgos/workflow-runs/case-1");
+            fs::create_dir_all(&case).unwrap();
+            fs::write(case.join("events.jsonl"), GATED_CASE).unwrap();
+        }
         release_with_bridge(&root, bridge);
         Self { root }
     }

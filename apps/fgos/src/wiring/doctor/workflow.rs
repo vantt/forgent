@@ -9,6 +9,12 @@
 //! - `blind-steps-use-proven-pools`: a blind unit can only bind a provider family and transport a live canary
 //!   proved blind.
 //!
+//! - `workflow-case-binding-sentinel`: the worktree bindings directory carries the sentinel that tells a reader it is
+//!   the real one, not a masked view; its fix writes the sentinel.
+//! - `workflow-case-bindings`: a read-only pointer to where the binding records and the case ledgers disagree
+//!   (`fgos_workflow::bindings::inspect_case_bindings`); it warns and names `fgos workflow status <case>`, never fails
+//!   and never repairs: the owning case's `advance` hold settles a record on the Workflow's own path.
+//!
 //! A definition that cannot be read, parsed or validated is named by the row that reads the catalog and fails it;
 //! the rest are still judged.
 
@@ -20,6 +26,7 @@ use fgos_execution::patterns::{
     loop_of, resolve_collaboration, CollaborationFailure, ResolveOptions,
 };
 use fgos_execution::tools::unserved_tool_ability;
+use fgos_workflow::bindings::{bindings_dir, inspect_case_bindings, SENTINEL_NAME};
 use fgos_workflow::definition::steps::unit_fields_of_template;
 use fgos_workflow::definition::{workflow_catalog, CatalogEntry};
 use serde_json::{json, Map, Value};
@@ -29,17 +36,30 @@ pub const ROWS: &[&str] = &[
     "workflow-capabilities-configured",
     "seat-binding-dry-bind",
     "blind-steps-use-proven-pools",
+    SENTINEL_ROW,
+    BINDINGS_ROW,
 ];
+
+const SENTINEL_ROW: &str = "workflow-case-binding-sentinel";
+const BINDINGS_ROW: &str = "workflow-case-bindings";
 
 pub const GROUP: Rows = Rows {
     rows: ROWS,
-    fixes: &[],
+    fixes: &[SENTINEL_ROW],
     judge,
     fix,
 };
 
-fn fix(_root: &Path, _ids: &[&str]) -> Vec<FixResult> {
-    Vec::new()
+fn fix(root: &Path, ids: &[&str]) -> Vec<FixResult> {
+    ids.iter()
+        .map(|id| match *id {
+            SENTINEL_ROW => {
+                let (changed, message) = write_sentinel(&main_checkout(root));
+                FixResult::done(id, changed, message)
+            }
+            other => unreachable!("workflow group asked for fix {other}"),
+        })
+        .collect()
 }
 
 fn judge(root: &Path, ids: &[&str]) -> Vec<RowOutcome> {
@@ -48,6 +68,11 @@ fn judge(root: &Path, ids: &[&str]) -> Vec<RowOutcome> {
     ids.iter()
         .map(|id| {
             timed(|| {
+                match *id {
+                    SENTINEL_ROW => return sentinel_row(&main_checkout(root)),
+                    BINDINGS_ROW => return bindings_pointer(&main_checkout(root)),
+                    _ => {}
+                }
                 let payload = match &payload {
                     Ok(payload) => payload.clone(),
                     Err(cause) => {
@@ -86,6 +111,82 @@ pub(crate) struct Inputs<'a> {
     pub path_env: Option<String>,
     /// A confinement backend registry given instead of the machine's (a test names its own).
     pub registry: Option<Option<Value>>,
+}
+
+// ---- the bindings rows -----------------------------------------------------------------------------------------
+
+/// The main checkout the case ledgers and binding records live under: `root`'s own when it is a linked worktree,
+/// `root` itself outside a repository.
+fn main_checkout(root: &Path) -> PathBuf {
+    fgos_git::GitDriver::topology_at(root)
+        .ok()
+        .flatten()
+        .map(|repo| repo.trusted_main_root().to_path_buf())
+        .unwrap_or_else(|| root.to_path_buf())
+}
+
+fn sentinel_row(main_root: &Path) -> RowOutcome {
+    let dir = bindings_dir(main_root);
+    if !dir.exists() {
+        return judged(
+            true,
+            "info: no worktree has been bound by a Workflow case here",
+        );
+    }
+    if !dir.join(SENTINEL_NAME).exists() {
+        return judged(
+            false,
+            format!(
+                "{} has no {SENTINEL_NAME} sentinel, so a reader cannot tell it from a masked view; run fgos doctor --fix",
+                dir.display()
+            ),
+        );
+    }
+    judged(true, "bindings directory is marked as the real one")
+}
+
+/// Writes the sentinel into an existing bindings directory that lacks it; a nested dispatch writes nothing.
+fn write_sentinel(main_root: &Path) -> (bool, String) {
+    let dir = bindings_dir(main_root);
+    if !dir.is_dir() || dir.join(SENTINEL_NAME).exists() {
+        return (false, "the sentinel is in place".to_owned());
+    }
+    if fgos_execution::dispatch_env::current_dispatch_depth() != 0.0 {
+        return (
+            false,
+            "a nested dispatch does not write the sentinel; run fgos doctor --fix outside it"
+                .to_owned(),
+        );
+    }
+    match fgos_durable_file::install_once_with_mode(
+        &dir,
+        SENTINEL_NAME,
+        b"fgos workflow case bindings\n",
+        0o644,
+    ) {
+        Ok(_) => (true, "wrote the sentinel".to_owned()),
+        Err(e) => (false, format!("the sentinel cannot be written: {e}")),
+    }
+}
+
+/// The read-only pointer: how many places the binding records and the ledgers disagree, named, and the verb that
+/// shows them per case. It passes with a warning, writes nothing and has no fix.
+fn bindings_pointer(main_root: &Path) -> RowOutcome {
+    let found = inspect_case_bindings(main_root);
+    if found.problems.is_empty() {
+        return judged(
+            true,
+            format!("{} binding record(s) match their ledgers", found.records),
+        );
+    }
+    judged(
+        true,
+        format!(
+            "warning: {} binding record(s) disagree with their case ledgers: {}; run `fgos workflow status <case>`",
+            found.problems.len(),
+            listed(&found.problems)
+        ),
+    )
 }
 
 // ---- the catalog -----------------------------------------------------------------------------------------------
@@ -1108,6 +1209,72 @@ pub(crate) mod tests {
         fn blind(&self, runner: Value) -> (bool, String) {
             self.inputs().blind_steps(Ok(runner))
         }
+    }
+
+    fn row(outcome: RowOutcome) -> (bool, String) {
+        let RowOutcome::Judged(row) = outcome else {
+            panic!("a bindings row is always judged")
+        };
+        (row.passed, row.message.unwrap())
+    }
+
+    #[test]
+    fn the_sentinel_row_fails_until_its_fix_marks_the_bindings_directory_and_the_bindings_pointer_only_warns(
+    ) {
+        let scratch = Scratch::new("bindings");
+        let root = scratch.0.as_path();
+        assert_eq!(
+            row(sentinel_row(root)),
+            (
+                true,
+                "info: no worktree has been bound by a Workflow case here".to_owned()
+            )
+        );
+        assert_eq!(
+            row(bindings_pointer(root)),
+            (true, "0 binding record(s) match their ledgers".to_owned())
+        );
+
+        scratch.write(".fgos/workflow-runs/.bindings/k1.json", "{broken");
+        let (passed, message) = row(sentinel_row(root));
+        assert!(
+            !passed
+                && message.contains("has no .root sentinel")
+                && message.ends_with("run fgos doctor --fix"),
+            "{message}"
+        );
+        let (passed, message) = row(bindings_pointer(root));
+        assert!(passed, "a pointer never fails");
+        assert_eq!(
+            message,
+            "warning: 1 binding record(s) disagree with their case ledgers: record k1 does not parse (binding-unsettled); run `fgos workflow status <case>`"
+        );
+        let record = root.join(".fgos/workflow-runs/.bindings/k1.json");
+        assert_eq!(
+            std::fs::read_to_string(&record).unwrap(),
+            "{broken",
+            "the pointer writes nothing"
+        );
+
+        let done = fix(root, &[SENTINEL_ROW]);
+        assert_eq!(
+            (done[0].changed, done[0].message.as_deref()),
+            (Some(true), Some("wrote the sentinel"))
+        );
+        assert_eq!(
+            row(sentinel_row(root)),
+            (
+                true,
+                "bindings directory is marked as the real one".to_owned()
+            )
+        );
+        let again = fix(root, &[SENTINEL_ROW]);
+        assert_eq!(again[0].changed, Some(false));
+        assert_eq!(
+            std::fs::read_to_string(&record).unwrap(),
+            "{broken",
+            "the fix touches no record"
+        );
     }
 
     fn has(message: &str, part: &str) -> bool {

@@ -22,9 +22,8 @@ useReleaseFixture();
 // fix of a failing one: a fail of a row a registered fix repairs names `fgos doctor --fix`.
 const CANNED = {
   ok: {},
-  pending: { 'workflow-case-bindings': { passed: true, message: 'warning: drifted', fixCommand: 'fgos doctor --fix' } },
+  pending: { 'root-drift': { passed: true, message: 'warning: drifted', fixCommand: 'fgos doctor --fix' } },
   failing: {
-    'workflow-capabilities-configured': { passed: false, message: 'install the thing' },
     'domain-registry-compiled': { passed: false, message: 'the registry is not compiled' },
   },
 };
@@ -192,7 +191,9 @@ test('a doctor that still names a fix runs doctor --fix (its fixes, then its row
     const again = runFgctlRaw(['init', '--from', release.dir], { cwd: proj, stateHome: state, env });
     assert.equal(again.status, 0, again.stderr);
     assert.match(again.stdout, /^Ready: already up to date at /);
-    assert.deepEqual(calls(log), ['doctor work-store-init', 'doctor check', 'doctor fix', 'doctor check', 'doctor check']);
+    // No fix is bridged any more, so the --fix run reaches the bridge only for its rows: three row judgments, the
+    // first doctor's, the --fix run's and the second doctor's.
+    assert.deepEqual(calls(log), ['doctor work-store-init', 'doctor check', 'doctor check', 'doctor check']);
   });
 });
 
@@ -202,7 +203,7 @@ test('init lists each failing check with its fix, exits 2 (precondition) and mar
     const env = { ...machineEnv(home), PATH, CANNED_DOCTOR: JSON.stringify(CANNED.failing) };
     const res = runFgctlRaw(['init', '--from', release.dir], { cwd: proj, stateHome: state, env });
     assert.equal(res.status, 2, 'precondition, the exit-code table\'s code for a ready-later release');
-    assert.equal(res.stdout, '2 checks need you:\n  1. domain-registry-compiled: the registry is not compiled\n  2. workflow-capabilities-configured: install the thing\n');
+    assert.equal(res.stdout, '1 check needs you:\n  1. domain-registry-compiled: the registry is not compiled\n');
     assert.match(res.stderr, /not ready/);
     assert.equal(transactionStatus(state), 'ready-degraded');
     assert.ok(fs.existsSync(path.join(proj, '.fgos', 'installation', 'activation.json')), 'the release stays activated');
