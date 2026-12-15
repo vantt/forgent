@@ -1,6 +1,6 @@
 /// (D7) Gateway verb-chokepoint seam (tsk-7l9-2): the ONE trait a gateway
 /// HTTP handler calls through to run an `fgos <verb>` invocation. This is a
-/// new, sibling seam to (a) `WorkItemSource` above — the TUI's own
+/// new, sibling seam to `QuestionSource` (herdr-fgos-common) — the TUI's own
 /// `fgos.rs` read calls stay on that port, untouched; a gateway route
 /// calls this one instead, so both ultimately funnel through the same
 /// "only ever spawn `fgos <verb>` as a subprocess, never link the core lib"

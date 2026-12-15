@@ -143,9 +143,9 @@ async fn search_contract(root: &std::path::Path, query: Option<String>) -> Resul
 
 #[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
 pub struct ExecuteParams {
-    /// Rhai source to run against the bound work-item functions: `list_work`,
-    /// `submit_work`, `get_work`, `move_work`, `approve_work`, `ready_work`,
-    /// `rollup`, `graph`. `ready_work()`, `rollup(id)` and `graph()` read the
+    /// Rhai source to run against the bound work-item functions:
+    /// `submit_work`, `move_work`, `approve_work`, `ready_work`, `rollup`,
+    /// `graph`. `ready_work()`, `rollup(id)` and `graph()` read the
     /// item record (`fgos backlog query ready|goal|order`). Each returns the
     /// parsed `fgos.v1` envelope (or throws a string error on failure) — call
     /// `print(x)` to surface intermediate values; the script's own final
@@ -153,7 +153,7 @@ pub struct ExecuteParams {
     /// this optional flag". No bound function answers a question or approves
     /// a gate (answers and approvals go through the dashboard or a human
     /// terminal). Example:
-    /// `let r = list_work("", "", false); print(r);`
+    /// `let r = ready_work(); print(r);`
     pub script: String,
 }
 
@@ -255,36 +255,8 @@ fn build_engine(gateway: Arc<dyn VerbGateway>, output: Arc<Mutex<Vec<String>>>, 
     engine.on_debug(move |s, _src, _pos| push_capped_output(&out, s.to_string()));
 
     let gw = gateway.clone();
-    engine.register_fn(
-        "list_work",
-        move |status: &str, step: &str, all: bool| -> Result<Dynamic, Box<rhai::EvalAltResult>> {
-            let mut args = vec!["list".to_string(), "--json".to_string()];
-            if !status.is_empty() {
-                reject_leading_dash(status, "status")?;
-                args.push("--status".to_string());
-                args.push(status.to_string());
-            }
-            if !step.is_empty() {
-                reject_leading_dash(step, "step")?;
-                args.push("--step".to_string());
-                args.push(step.to_string());
-            }
-            if all {
-                args.push("--all".to_string());
-            }
-            call_verb(&gw, args)
-        },
-    );
-
-    let gw = gateway.clone();
     engine.register_fn("submit_work", move |text: &str| -> Result<Dynamic, Box<rhai::EvalAltResult>> {
         call_verb(&gw, vec!["submit".to_string(), text.to_string(), "--json".to_string()])
-    });
-
-    let gw = gateway.clone();
-    engine.register_fn("get_work", move |id: &str| -> Result<Dynamic, Box<rhai::EvalAltResult>> {
-        reject_leading_dash(id, "id")?;
-        call_verb(&gw, vec!["show".to_string(), id.to_string(), "--json".to_string()])
     });
 
     let gw = gateway.clone();
@@ -403,7 +375,7 @@ impl FgosMcpServer {
     }
 
     #[tool(
-        description = "Run Rhai script against the gateway's bound work-item functions (list_work, submit_work, get_work, move_work, approve_work, ready_work, rollup, graph) — every call funnels through the same chokepoint the gateway's REST routes use, marked as the MCP channel, so no call grants a human gate: no bound function answers a question, and answers and approvals go through the dashboard or a human terminal. No filesystem, process, or network access is exposed beyond these bound functions."
+        description = "Run Rhai script against the gateway's bound work-item functions (submit_work, move_work, approve_work, ready_work, rollup, graph) — every call funnels through the same chokepoint the gateway's REST routes use, marked as the MCP channel, so no call grants a human gate: no bound function answers a question, and answers and approvals go through the dashboard or a human terminal. No filesystem, process, or network access is exposed beyond these bound functions."
     )]
     async fn execute(&self, Parameters(ExecuteParams { script }): Parameters<ExecuteParams>) -> Result<CallToolResult, McpError> {
         let gateway = self.gateway.clone();
@@ -605,7 +577,7 @@ mod tests {
             }
         }
         let gateway: Arc<dyn VerbGateway> = Arc::new(SlowGateway);
-        let script = r#"loop { get_work("tsk-1"); }"#;
+        let script = r#"loop { rollup("tsk-1"); }"#;
         let result = tokio::task::spawn_blocking(move || run_script_within(gateway, script, Duration::from_millis(100)))
             .await
             .unwrap();
@@ -639,7 +611,7 @@ mod tests {
     async fn execute_bound_function_call_matches_the_same_verb_call_the_gateway_makes_directly() {
         let gateway = fake(Ok(json!({"contract": "fgos.v1", "data": {"work": {"tsk-1": {"id": "tsk-1"}}}})));
         let script = r#"
-            let r = get_work("tsk-1");
+            let r = rollup("tsk-1");
             print(r.data.work["tsk-1"].id);
         "#;
         let result = tokio::task::spawn_blocking(move || run_script(gateway, script)).await.unwrap();
@@ -714,7 +686,7 @@ mod tests {
     #[tokio::test]
     async fn execute_a_failing_verb_call_surfaces_as_a_tool_error_not_a_panic() {
         let gateway = fake(Err("bad input".to_string()));
-        let script = r#"list_work("", "", false)"#;
+        let script = r#"ready_work()"#;
         let result = tokio::task::spawn_blocking(move || run_script(gateway, script)).await.unwrap();
         assert!(result.is_err());
     }

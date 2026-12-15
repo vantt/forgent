@@ -67,19 +67,21 @@ spec states what an actor expects to be able to do, never how it is drawn.
 - **Open the dashboard.** A person opens the dashboard's address in a browser
   on any device that can reach the machine. The first interaction is always
   sign-in; there is no anonymous view (mandatory token auth from v1, not deferred to a later version).
-- **Open the taskboard.** The default landing surface once signed in: every
-  work item on the connected project, grouped so the person can see state at a
-  glance.
-- **Open one task's detail.** From the taskboard, or directly by address.
-- **Open "questions needing answer".** The list of everything currently
+- **Retired: the taskboard and the task detail.** They rendered the Work list
+  (`fgos list`), one item's Work logs (`fgos show`) and its narrative files; the
+  Work verbs are deleted (D-ADR0093) and the item record has no list view, so
+  both screens, `GET /work`, `GET /work/{id}`, `GET /work/{id}/docs`,
+  `GET /state/digest` and the MCP `list_work`/`get_work` functions were
+  removed (owner decision 2026-12-15, option A of the 5b decision question of
+  plan `261124-1026-harden-next-round`). A board can return on the item record
+  when someone asks for it.
+- **Open "questions needing answer".** The landing surface once signed in: the list of everything currently
   waiting on a person — `fgos ask` items and the owner-question store's
   questions, which include the human gate door's gate questions (refs
   `work:<id>#<gate>` and `case:<run>#<step>`). An answer here is recorded with
   `via` `gateway:<caller>`, the writer and the machine, and it is one of the
   three human channels that grant a gate (`docs/platform/human-gate/spec.md`
-  section 7). The task detail shows the item's gate state (`gate.pending` with
-  each q- id, which opens S04; `gate.granted` with its channel and time);
-  answering stays on S04. Over MCP, no bound function answers a question
+  section 7). Over MCP, no bound function answers a question
   (an owner answer is consent; it is answered over REST with its source), and
   `approve_work` is an agent channel: every verb MCP runs is marked
   `FGOS_CALLER_CHANNEL=mcp`, the door never grants on it, and `approve_work`
@@ -103,8 +105,6 @@ spec states what an actor expects to be able to do, never how it is drawn.
 | 3 | Stage | Where the item sits within the front of its lifecycle | the item's own domain's stage list | no (frozen from `awaiting-approval` on) | — |
 | 4 | Question needing an answer | One thing waiting on a person; the union of the two channels | an `ask` question, or an owner-question store question, gate questions of the human gate door included (`work:<id>#contextApprove`, `work:<id>#validateApprove`, a merge's `work:<id>`, `case:<run>#<step>`) | — | — |
 | 5 | Answer | The person's reply that releases a waiting item | free text | yes, to answer | — |
-| 6 | Agent work history | What the agent actually did on this item | narrative from the item's own `CONTEXT.md`/`plan.md` is the primary source; the machine-side decision log is expandable detail, not shown by default | — | narrative shown, machine log collapsed |
-| 7 | Question/answer timeline | Questions paired with their answers across repeated park rounds | pairing is positional — the i-th recorded question pairs with the i-th recorded answer, ordered by sequence number | — | — |
 | 8 | Sign-in session | Proof that this browser may act | a session established by presenting the machine token once | yes | — |
 | 9 | Machine token | The single credential guarding the surface | resolved from the environment first, otherwise from a generated local secret file that is never committed | yes | generated on first run |
 | 10 | Gateway endpoint | The gateway instance this client is talking to | an address; the client is built to hold **more than one** (per fgos-interface-daemon — a future desktop client aggregates one gateway per machine) | yes | — |
@@ -122,30 +122,8 @@ not decoration: the dashboard never writes fgOS state itself (R2).
   from "nothing here" (every auth failure returns an opaque 404, never 401).
 - **What changes:** a session is established for this browser.
 - **Side effects:** none on work state.
-- **Afterwards:** the person lands on the taskboard.
-
-### View the taskboard
-
-- **Blocked when:** not signed in.
-- **What changes:** nothing — this is a read.
-- **Side effects:** none.
-- **Afterwards:** the person sees every work item on the connected project.
-  **The actor-facing expectation is a board, not a flat table** — the
-  reference experience is Monday.com/ClickUp: items grouped by status, state
-  legible at a glance, quick actions reachable in place without opening the
-  item, and controls to filter and regroup. What that looks like concretely —
-  layout, colour, spacing, typography — belongs to `tsk-3x6`, not here.
-
-### View a task's detail
-
-- **Blocked when:** not signed in, or the item does not exist.
-- **What changes:** nothing — this is a read.
-- **Side effects:** none.
-- **Afterwards:** the person sees, for that one item: what the agent did
-  (narrative first, machine decision log available but collapsed), and
-  the question/answer timeline across however many rounds the item has been
-  parked. This screen is the core deliverable of the whole surface; the
-  taskboard exists mainly to reach it.
+- **Afterwards:** the person lands on "questions needing answer". The token is
+  proven with `GET /questions`, the cheapest authenticated read.
 
 ### Answer a parked question
 
@@ -209,7 +187,7 @@ not decoration: the dashboard never writes fgOS state itself (R2).
 
 | Capability | Holder of the machine's token |
 |---|---|
-| Read: taskboard, task detail, questions needing answer | ✓ |
+| Read: questions needing answer | ✓ |
 | Write: answer a question, add, edit, retire an item | ✓ |
 | Write: approve a merge (changes trunk) | ✓ |
 
@@ -267,25 +245,11 @@ leaving a reader to discover them:
   (rationale: `docs/history/herdr-web-dashboard/CONTEXT.md`'s own consequences section for the on-by-default decision), and the
   write operations added later raise its weight rather than changing the
   decision.
-- **R9.** Questions and answers are paired positionally, by order of
-  recording, with no linking key added to the underlying records — the record
-  shape is deliberately unchanged.
-- **R10.** The narrative written for humans is the primary account of what an
-  agent did; the machine-side decision log is secondary detail.
 - **R11.** Nothing on this surface pushes to a person. Being informed is a
   pull: the person opens the dashboard and looks.
 
 ## Edge Cases Settled
 
-- **An item that has never been parked.** Its task detail shows a work history
-  and an empty question/answer timeline — the empty timeline is the normal
-  case, not an error.
-- **An item whose narrative source is missing.** Its documentation reference
-  can point at a directory that does not exist. The detail screen shows the
-  item without its narrative rather than failing; the missing narrative is
-  reported as missing.
-- **A narrative reference pointing outside the documentation tree.** Treated
-  as invalid and refused, not followed.
 - **The cockpit is closed.** The dashboard keeps serving (R6) — this is
   the whole point of the design, not a leftover process.
 - **The gateway is unreachable.** The client says so plainly and offers to
@@ -315,9 +279,10 @@ leaving a reader to discover them:
   boundary's source of truth, and any surface built against it cites it
   directly. Two facts from it constrain this spec's own surfaces and are
   recorded here rather than left to be rediscovered: there is an **edit
-  route** (`PATCH /work/{id}`, operation `editWork`), which supports M03's edit mode; and there is **no SSE or WebSocket**,
-  only a `GET /state/digest` cheap poll, which is why `15-system-events.md`
-  describes client-derived events rather than server-pushed ones.
+  route** (`PATCH /work/{id}`, operation `editWork`), which supports M03's edit mode; and there is **no SSE or WebSocket**
+  and no cheap-poll route (`GET /state/digest` was retired with the Work list),
+  which is why `15-system-events.md` describes client-derived events rather
+  than server-pushed ones.
 - **Multi-project and multi-endpoint behaviour is only half-decided.** The
   client must not assume one fixed gateway (fgos-interface-daemon's per-machine-scope decision, R1), but how a person
   chooses between projects and instances, and how the surface shows which one
@@ -334,9 +299,8 @@ leaving a reader to discover them:
 Not specified here by design. The concrete layout, userflow, empty/error
 presentation, colour and typography are `tsk-3x6`'s deliverable:
 `docs/reference/herdr-web-dashboard-layout.md` (deleted in b4c8b1a5c), which takes this spec as its
-product input. The one direction this spec pins is the actor-facing
-expectation recorded under "View the taskboard": a Monday.com/ClickUp-style
-grouped board with in-place quick actions and filtering, not a flat table.
+product input. The board it pinned (a Monday.com/ClickUp-style grouped board)
+was retired with the Work list (see Entry Points).
 
 ## Pointers (implementation)
 

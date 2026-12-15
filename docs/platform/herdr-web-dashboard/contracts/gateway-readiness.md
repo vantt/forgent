@@ -31,4 +31,4 @@ The exclusive-creator sentence is the historical setup contract, not a restricti
 
 ## Reachable On Network
 
-The old R5 client contract is independent of static-serving and lifecycle/bind defaults: “reachable on network” has no dedicated contract field. The web client derives that observation only from its configured gateway `baseUrl`, not by probing reachability or reading a server-owned reachability flag. `apps/fgos-gateway/web/src/lib/network.ts` owns that interpretation for Taskboard and TaskDetail; the current static-serving R5 does not remove it.
+The old R5 client contract is independent of static-serving and lifecycle/bind defaults: “reachable on network” has no dedicated contract field. The web client derives that observation only from its configured gateway `baseUrl`, not by probing reachability or reading a server-owned reachability flag. `apps/fgos-gateway/web/src/lib/network.ts` owns that interpretation for the questions screen (NeedsAnswer); the current static-serving R5 does not remove it.

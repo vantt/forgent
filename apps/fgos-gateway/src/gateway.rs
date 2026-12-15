@@ -22,12 +22,11 @@ use std::process::Stdio;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use axum::extract::{FromRequest, FromRequestParts, Path as AxPath, Query, Request, State};
-use axum::http::request::Parts;
+use axum::extract::{FromRequest, Path as AxPath, Request, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{delete, get, post};
+use axum::routing::{delete, get, patch, post};
 use axum::{Extension, Json, Router};
 use serde::Deserialize;
 use tower_http::cors::{Any, CorsLayer};
@@ -590,26 +589,6 @@ where
     }
 }
 
-/// Same fix as `AppJson`, for `axum::extract::Query` — a malformed query
-/// string (`axum::extract::rejection::QueryRejection`) also defaulted to a
-/// plain-text rejection body before this item.
-struct AppQuery<T>(T);
-
-impl<S, T> FromRequestParts<S> for AppQuery<T>
-where
-    T: serde::de::DeserializeOwned,
-    S: Send + Sync,
-{
-    type Rejection = GatewayError;
-
-    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
-        match Query::<T>::from_request_parts(parts, state).await {
-            Ok(Query(value)) => Ok(AppQuery(value)),
-            Err(rejection) => Err(GatewayError::validation(format!("{rejection}"))),
-        }
-    }
-}
-
 /// tsk-1ah: `bin/fgos.mjs`'s `parseArgs` reinterprets ANY argv element
 /// starting with `--` as a flag, regardless of position -- a value like
 /// `POST /v1/work {"text": "--force"}` would silently become a boolean
@@ -627,53 +606,6 @@ pub(crate) fn reject_leading_dash(value: &str, field: &str) -> Result<(), Gatewa
     Ok(())
 }
 
-#[derive(Debug, Deserialize, Default)]
-struct ListWorkQuery {
-    status: Option<String>,
-    step: Option<String>,
-    #[serde(default)]
-    all: bool,
-    cursor: Option<String>,
-    limit: Option<u32>,
-}
-
-async fn get_work(State(state): State<AppState>, AppQuery(q): AppQuery<ListWorkQuery>) -> Result<Json<Value>, GatewayError> {
-    let mut args = vec!["list".to_string(), "--json".to_string()];
-    if let Some(status) = q.status {
-        reject_leading_dash(&status, "status")?;
-        args.push("--status".to_string());
-        args.push(status);
-    }
-    if let Some(step) = q.step {
-        reject_leading_dash(&step, "step")?;
-        args.push("--step".to_string());
-        args.push(step);
-    }
-    if q.all {
-        args.push("--all".to_string());
-    }
-    if let Some(cursor) = q.cursor {
-        reject_leading_dash(&cursor, "cursor")?;
-        args.push("--cursor".to_string());
-        args.push(cursor);
-    }
-    if let Some(limit) = q.limit {
-        args.push("--limit".to_string());
-        args.push(limit.to_string());
-    }
-    let mut data = run_verb_blocking(state.gateway, args).await?;
-    if let Some(work_map) = data.get_mut("data").and_then(|d| d.get_mut("work")).and_then(|w| w.as_object_mut()) {
-        for (_id, item) in work_map.iter_mut() {
-            if let Some(item_obj) = item.as_object_mut() {
-                // The wire contract names the step `workflowStep`; an item with none
-                // reads null rather than a missing key.
-                item_obj.entry("workflowStep").or_insert(Value::Null);
-            }
-        }
-    }
-    Ok(Json(data))
-
-}
 #[derive(Debug, Deserialize)]
 struct SubmitWorkBody {
     text: String,
@@ -688,16 +620,6 @@ async fn post_work(State(state): State<AppState>, AppJson(body): AppJson<SubmitW
     Ok(Json(data))
 }
 
-
-async fn get_work_by_id(State(state): State<AppState>, AxPath(id): AxPath<String>) -> Result<Json<Value>, GatewayError> {
-    reject_leading_dash(&id, "id")?;
-    let args = vec!["show".to_string(), id, "--json".to_string()];
-    let mut data = run_verb_blocking(state.gateway, args).await?;
-    if let Some(work_obj) = data.get_mut("data").and_then(|d| d.get_mut("work")).and_then(|w| w.as_object_mut()) {
-        work_obj.entry("workflowStep").or_insert(Value::Null);
-    }
-    Ok(Json(data))
-}
 
 /// tsk-41h: `PATCH /work/{id}` — partial update, matching `fgos edit`'s own
 /// partial-update semantics (only fields present in the body change,
@@ -834,95 +756,6 @@ async fn patch_work(
     args.push("--json".to_string());
     let data = run_verb_blocking(state.gateway, args).await?;
     Ok(Json(data))
-}
-
-/// tsk-4id: `GET /work/{id}/docs` -- the item's `docsRef` narrative
-/// (`CONTEXT.md`/`plan.md` content), the SOURCE the task-detail screen's
-/// own "what the agent did" block must read from (D3 of docs/history/
-/// herdr-web-dashboard/CONTEXT.md: CONTEXT.md/plan.md is the primary
-/// account, `decisions[]` is expandable detail only). This did not exist
-/// before this item: a browser client has no filesystem access, and no
-/// other route in this file ever reads an arbitrary repo file -- the
-/// gap this handler closes is real, not decorative (confirmed: `rg
-/// 'docsRef'` across every existing route returns only the field passing
-/// through `show`'s own JSON as a bare path STRING, never its content).
-///
-/// `docsRef` is untrusted input (an item's own field, editable via
-/// `tsk-41h`'s `PATCH /work/{id}` among other paths) -- canonicalized and
-/// checked to still resolve under `<root>/docs/history/` before any read,
-/// the same directory every `docsRef` in this repo's own convention
-/// already points into (confirmed: every real `docsRef` value observed
-/// this session, e.g. `docs/history/<feature>/`, shares this prefix).
-/// `..`/absolute-path/symlink escapes are all caught by canonicalizing
-/// AFTER joining, not by string-matching the raw value.
-async fn get_work_docs(State(state): State<AppState>, AxPath(id): AxPath<String>) -> Result<Json<Value>, GatewayError> {
-    reject_leading_dash(&id, "id")?;
-    let args = vec!["show".to_string(), id, "--json".to_string()];
-    let envelope = run_verb_blocking(state.gateway, args).await?;
-    // `envelope` is the FULL `{contract, generated_at, data_hash, data}`
-    // shape `run_verb_blocking` always returns (CTR001 envelope reuse) --
-    // `docsRef` lives at `envelope.data.work.docsRef`, not `envelope.work`.
-    let docs_ref = envelope
-        .get("data")
-        .and_then(|d| d.get("work"))
-        .and_then(|w| w.get("docsRef"))
-        .and_then(Value::as_str);
-
-    // Re-stamp this route's own custom `data` shape onto the SAME
-    // contract/generated_at/data_hash the underlying `show` call already
-    // produced -- same pattern `get_state_digest` already uses for a
-    // hand-built response.
-    let stamp = |data: Value| {
-        json!({
-            "contract": envelope.get("contract").cloned().unwrap_or(json!("fgos.v1")),
-            "generated_at": envelope.get("generated_at").cloned().unwrap_or(Value::Null),
-            "data_hash": envelope.get("data_hash").cloned().unwrap_or(Value::Null),
-            "data": data,
-        })
-    };
-
-    let Some(docs_ref) = docs_ref else {
-        return Ok(Json(stamp(json!({ "docsRef": null, "contextMd": null, "planMd": null }))));
-    };
-
-    let docs_history_root = state
-        .root
-        .join("docs")
-        .join("history")
-        .canonicalize()
-        .map_err(|err| GatewayError::unexpected(format!("could not resolve docs/history/: {err}")))?;
-
-    let candidate = state.root.join(docs_ref);
-    let resolved = match candidate.canonicalize() {
-        Ok(p) => p,
-        // A docsRef naming a directory that does not exist on this
-        // machine is a real, expected case (area spec Edge Cases: "An
-        // item whose narrative source is missing... shown without its
-        // narrative rather than failing"), not a traversal attempt.
-        Err(_) => {
-            return Ok(Json(stamp(
-                json!({ "docsRef": docs_ref, "contextMd": null, "planMd": null, "narrativeMissing": true }),
-            )));
-        }
-    };
-    if !resolved.starts_with(&docs_history_root) {
-        return Err(GatewayError::validation(
-            "docsRef must resolve inside docs/history/ -- refused (tsk-4id, path-traversal guard)",
-        ));
-    }
-
-    // A file inside the directory can itself be a link: read what it resolves to only when that
-    // still lies under docs/history/.
-    let read_optional = |name: &str| -> Option<String> {
-        let file = resolved.join(name).canonicalize().ok()?;
-        file.starts_with(&docs_history_root).then(|| std::fs::read_to_string(file).ok()).flatten()
-    };
-
-    Ok(Json(stamp(json!({
-        "docsRef": docs_ref,
-        "contextMd": read_optional("CONTEXT.md"),
-        "planMd": read_optional("plan.md"),
-    }))))
 }
 
 #[derive(Debug, Deserialize)]
@@ -1086,21 +919,6 @@ async fn get_graph(State(state): State<AppState>) -> Result<Json<Value>, Gateway
     Ok(Json(data))
 }
 
-/// The cheap-poll digest (`/state/digest`, D-contract's own note: "a
-/// genuinely new route no CLI verb returns only the digest for today") —
-/// still goes through the same D7 chokepoint (`fgos list --json`), just
-/// discards `data` before responding so a polling client never pays for the
-/// full body it isn't asking for.
-async fn get_state_digest(State(state): State<AppState>) -> Result<Json<Value>, GatewayError> {
-    let args = vec!["list".to_string(), "--json".to_string()];
-    let envelope = run_verb_blocking(state.gateway, args).await?;
-    Ok(Json(json!({
-        "contract": envelope.get("contract").cloned().unwrap_or(json!("fgos.v1")),
-        "generated_at": envelope.get("generated_at").cloned().unwrap_or(Value::Null),
-        "data_hash": envelope.get("data_hash").cloned().unwrap_or(Value::Null),
-    })))
-}
-
 /// The three `/v1/sessions*` routes stay in the contract but answer a refusal: the per-session worktree verb
 /// they wrapped was retired, and they return when the gateway is rebuilt on `fgos session` (head sessions).
 /// No verb runs and no body is read; auth and the in-flight limit still apply as on every route.
@@ -1211,9 +1029,8 @@ fn build_router_with_cap(gateway: Arc<dyn VerbGateway>, config: GatewayConfig, r
     let mcp_service = crate::mcp::build_mcp_service(state.gateway.clone(), state.root.clone());
 
     let authenticated = Router::new()
-        .route("/work", get(get_work).post(post_work))
-        .route("/work/{id}", get(get_work_by_id).patch(patch_work))
-        .route("/work/{id}/docs", get(get_work_docs))
+        .route("/work", post(post_work))
+        .route("/work/{id}", patch(patch_work))
         .route("/work/{id}/move", post(post_work_move))
         .route("/work/{id}/ask", post(post_work_ask))
         .route("/work/{id}/answer", post(post_work_answer))
@@ -1224,7 +1041,6 @@ fn build_router_with_cap(gateway: Arc<dyn VerbGateway>, config: GatewayConfig, r
         .route("/ready", get(get_ready))
         .route("/rollup/{id}", get(get_rollup))
         .route("/graph", get(get_graph))
-        .route("/state/digest", get(get_state_digest))
         .route("/sessions", post(post_sessions))
         .route("/sessions/{sessionId}", delete(delete_session))
         .route("/sessions/{sessionId}/slots", get(get_session_slots))
@@ -1537,7 +1353,7 @@ mod tests {
         let response = app
             .oneshot(
                 Request::builder()
-                    .uri("/v1/work/--force")
+                    .uri("/v1/rollup/--force")
                     .header(axum::http::header::AUTHORIZATION, "Bearer test-token")
                     .body(Body::empty())
                     .unwrap(),
@@ -1740,36 +1556,6 @@ mod tests {
         let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
         let parsed: Value = serde_json::from_slice(&body).expect(
             "a malformed request body must still get the JSON ErrorEnvelope, never axum's own plain-text rejection",
-        );
-        assert!(parsed.get("category").is_some(), "expected an ErrorEnvelope-shaped body, got: {parsed}");
-    }
-
-    #[tokio::test]
-    async fn a_malformed_query_string_returns_the_same_error_envelope_every_other_error_uses() {
-        let gateway: Arc<dyn VerbGateway> = Arc::new(FakeGateway { response: Ok(json!({"ok": true})) });
-        let app = build_router(gateway, test_config(), PathBuf::from("/tmp"));
-
-        use axum::body::Body;
-        use axum::http::Request;
-        use tower::ServiceExt;
-
-        // `limit` is typed `u32` in `ListWorkQuery` -- a non-numeric value
-        // is what QueryRejection actually rejects on.
-        let response = app
-            .oneshot(
-                Request::builder()
-                    .uri("/v1/work?limit=not-a-number")
-                    .header(axum::http::header::AUTHORIZATION, "Bearer test-token")
-                    .body(Body::empty())
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
-        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
-
-        let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
-        let parsed: Value = serde_json::from_slice(&body).expect(
-            "a malformed query string must still get the JSON ErrorEnvelope, never axum's own plain-text rejection",
         );
         assert!(parsed.get("category").is_some(), "expected an ErrorEnvelope-shaped body, got: {parsed}");
     }
@@ -2441,120 +2227,6 @@ mod tests {
         );
     }
 
-    // tsk-4id: GET /work/{id}/docs -- CONTEXT.md/plan.md content, real
-    // filesystem reads under a real temp `docs/history/<feature>/` tree
-    // (matching this repo's own real docsRef convention), never mocked.
-
-    struct ShowGateway {
-        docs_ref: Option<String>,
-    }
-
-    impl VerbGateway for ShowGateway {
-        fn run_verb(&self, _args: &[String]) -> Result<Value, GatewayError> {
-            // Real envelope shape run_verb_blocking always returns
-            // (CTR001) -- docsRef lives at data.work.docsRef, not at the
-            // envelope's own top level.
-            Ok(json!({
-                "contract": "fgos.v1",
-                "generated_at": "2026-08-15T00:00:00Z",
-                "data_hash": "h1",
-                "data": { "work": { "id": "tsk-4id", "docsRef": self.docs_ref } },
-            }))
-        }
-    }
-
-    async fn get_work_docs_request(app: Router, id: &str) -> Value {
-        use axum::body::Body;
-        use axum::http::Request;
-        use tower::ServiceExt;
-
-        let response = app
-            .oneshot(
-                Request::builder()
-                    .uri(format!("/v1/work/{id}/docs"))
-                    .header(axum::http::header::AUTHORIZATION, "Bearer test-token")
-                    .body(Body::empty())
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
-        let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
-        serde_json::from_slice(&body).unwrap()
-    }
-
-    #[tokio::test]
-    async fn get_work_docs_reads_real_context_and_plan_md_from_a_real_docs_ref_directory() {
-        let root = std::env::temp_dir().join(format!("fgos-gateway-docs-test-{}", std::process::id()));
-        let feature_dir = root.join("docs/history/tsk-4id-smoke");
-        std::fs::create_dir_all(&feature_dir).unwrap();
-        std::fs::write(feature_dir.join("CONTEXT.md"), "# real context content\n").unwrap();
-        std::fs::write(feature_dir.join("plan.md"), "# real plan content\n").unwrap();
-
-        let gateway: Arc<dyn VerbGateway> =
-            Arc::new(ShowGateway { docs_ref: Some("docs/history/tsk-4id-smoke/".to_string()) });
-        let app = build_router(gateway, test_config(), root.clone());
-
-        let data = get_work_docs_request(app, "tsk-4id").await;
-        assert_eq!(data["data"]["contextMd"], "# real context content\n");
-        assert_eq!(data["data"]["planMd"], "# real plan content\n");
-        std::fs::remove_dir_all(&root).ok();
-    }
-
-    #[tokio::test]
-    async fn get_work_docs_reports_narrative_missing_without_failing_when_the_directory_does_not_exist() {
-        let root = std::env::temp_dir().join(format!("fgos-gateway-docs-missing-test-{}", std::process::id()));
-        std::fs::create_dir_all(root.join("docs/history")).unwrap();
-
-        let gateway: Arc<dyn VerbGateway> =
-            Arc::new(ShowGateway { docs_ref: Some("docs/history/does-not-exist/".to_string()) });
-        let app = build_router(gateway, test_config(), root.clone());
-
-        let data = get_work_docs_request(app, "tsk-4id").await;
-        assert_eq!(data["data"]["narrativeMissing"], true);
-        assert_eq!(data["data"]["contextMd"], Value::Null);
-        std::fs::remove_dir_all(&root).ok();
-    }
-
-    #[tokio::test]
-    async fn get_work_docs_rejects_a_docs_ref_that_escapes_docs_history_via_traversal() {
-        use axum::body::Body;
-        use axum::http::Request;
-        use tower::ServiceExt;
-
-        let root = std::env::temp_dir().join(format!("fgos-gateway-docs-traversal-test-{}", std::process::id()));
-        std::fs::create_dir_all(root.join("docs/history")).unwrap();
-        // A real target OUTSIDE docs/history/ that the traversal payload
-        // below would resolve to if the guard were only a string check.
-        std::fs::write(root.join("secret.txt"), "should never be readable through this route").unwrap();
-
-        let gateway: Arc<dyn VerbGateway> =
-            Arc::new(ShowGateway { docs_ref: Some("docs/history/../../secret.txt".to_string()) });
-        let app = build_router(gateway, test_config(), root.clone());
-
-        let response = app
-            .oneshot(
-                Request::builder()
-                    .uri("/v1/work/tsk-4id/docs")
-                    .header(axum::http::header::AUTHORIZATION, "Bearer test-token")
-                    .body(Body::empty())
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
-        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
-        std::fs::remove_dir_all(&root).ok();
-    }
-
-    #[tokio::test]
-    async fn get_work_docs_returns_nulls_when_the_item_has_no_docs_ref_at_all() {
-        let gateway: Arc<dyn VerbGateway> = Arc::new(ShowGateway { docs_ref: None });
-        let app = build_router(gateway, test_config(), PathBuf::from("/tmp"));
-
-        let data = get_work_docs_request(app, "tsk-4id").await;
-        assert_eq!(data["data"]["docsRef"], Value::Null);
-        assert_eq!(data["data"]["contextMd"], Value::Null);
-    }
-
     // -----------------------------------------------------------------------
     // R3-P3: GET /v1/runtime regression and boundary proof
     // -----------------------------------------------------------------------
@@ -2813,25 +2485,6 @@ mod tests {
         assert_eq!(gated.peak.load(std::sync::atomic::Ordering::SeqCst), cap);
     }
 
-    #[cfg(unix)]
-    #[tokio::test]
-    async fn get_work_docs_does_not_follow_a_file_link_out_of_docs_history() {
-        let root = std::env::temp_dir().join(format!("fgos-gateway-docs-link-test-{}", std::process::id()));
-        let feature_dir = root.join("docs/history/tsk-4id-link");
-        std::fs::create_dir_all(&feature_dir).unwrap();
-        std::fs::write(root.join("outside.txt"), "outside the docs tree").unwrap();
-        std::os::unix::fs::symlink(root.join("outside.txt"), feature_dir.join("CONTEXT.md")).unwrap();
-        std::fs::write(feature_dir.join("plan.md"), "# plan\n").unwrap();
-
-        let gateway: Arc<dyn VerbGateway> =
-            Arc::new(ShowGateway { docs_ref: Some("docs/history/tsk-4id-link/".to_string()) });
-        let app = build_router(gateway, test_config(), root.clone());
-
-        let data = get_work_docs_request(app, "tsk-4id").await;
-        assert_eq!(data["data"]["contextMd"], Value::Null, "a link leaving docs/history must not be read");
-        assert_eq!(data["data"]["planMd"], "# plan\n");
-        std::fs::remove_dir_all(&root).ok();
-    }
     /// The three session routes answer 501 with the gateway's error body and never reach a `fgos` verb.
     #[tokio::test]
     async fn the_session_routes_refuse_with_501_and_run_no_verb() {

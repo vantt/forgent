@@ -1,20 +1,15 @@
 import { GatewayApiError, GatewayUnreachableError } from './errors'
 import type {
   AnswerQuestionBody,
-  DigestEnvelope,
   GetQuestionData,
   ListQuestionsData,
   Envelope,
   ErrorEnvelope,
   GraphData,
   ListReadyData,
-  ListWorkData,
-  ListWorkParams,
   RollupData,
   Session,
   SessionSlotsData,
-  WorkDetail,
-  WorkDocsData,
   WorkItem,
 } from './types'
 
@@ -84,21 +79,8 @@ function jsonBody(body: unknown): RequestInit {
  */
 export function createApiClient(config: ApiClientConfig) {
   return {
-    // GET /work (fgos-gateway-api-v1.yaml:105-148)
-    listWork: (params?: ListWorkParams) => request<ListWorkData>(config, `/work${query(params)}`),
-
     // POST /work (fgos-gateway-api-v1.yaml:150-181)
     submitWork: (text: string) => request<WorkItem>(config, '/work', jsonBody({ text })),
-
-    // GET /work/{id} (fgos-gateway-api-v1.yaml:186-203)
-    // tsk-4id: corrected return type from WorkItem to WorkDetail -- the
-    // real response includes discovery/decisions/gates/outcome/friction/
-    // settlement/learning, not just the WorkItem subset (contract fixed
-    // to match, see fgos-gateway-api-v1.yaml's own WorkDetail schema).
-    getWork: (id: string) => request<WorkDetail>(config, `/work/${encodeURIComponent(id)}`),
-
-    // GET /work/{id}/docs (tsk-4id) -- CONTEXT.md/plan.md raw content.
-    getWorkDocs: (id: string) => request<WorkDocsData>(config, `/work/${encodeURIComponent(id)}/docs`),
 
     // POST /work/{id}/move (fgos-gateway-api-v1.yaml:205-224)
     moveWork: (id: string, to: string, expect?: string) =>
@@ -137,16 +119,6 @@ export function createApiClient(config: ApiClientConfig) {
 
     // GET /graph -- `fgos backlog query order`: the dependency layers of the open rows.
     workGraph: () => request<GraphData>(config, '/graph'),
-
-    // GET /state/digest (fgos-gateway-api-v1.yaml:403-429) -- no `data`
-    // field; see poll.ts for the cheap-poll helper built on this.
-    stateDigest: async (): Promise<DigestEnvelope> => {
-      const response = await rawFetch(config, '/state/digest')
-      if (!response.ok) {
-        throw new GatewayApiError(await parseErrorEnvelope(response))
-      }
-      return (await response.json()) as DigestEnvelope
-    },
 
     // POST /sessions answers 501 (the per-session worktree verb was retired; see fgos-gateway-api-v1.yaml)
     startSession: (item?: string) => request<Session>(config, '/sessions', jsonBody(item ? { item } : {})),

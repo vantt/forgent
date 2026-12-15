@@ -13,6 +13,9 @@
 
 ## Blocked: the Work cockpits have no native list view (decision question)
 
+**Decided A (owner, 2026-12-15, chat).** Retire the Work panels and screens; keep the question screens. Carried out on
+the branch the same day; see the 5b phase file's Close section.
+
 **What is happening.** D-R12 says to rebind `list`, `show` and `triage` to `backlog show|query`. Three consumers
 cannot be rebound that way:
 

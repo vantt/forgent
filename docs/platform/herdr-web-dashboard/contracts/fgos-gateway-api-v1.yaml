@@ -15,13 +15,15 @@ info:
       - The daemon is a CONSUMER of fgOS core, never a co-writer. Every
         write in this API is a thin wrapper over `spawn fgos <verb>`
         (CTR001/CTR002 one-door-write); every read is a wrapper over
-        `fgos list` / `fgos rollup` / `fgos show` plus the `data_hash`
-        cheap-poll field already on every envelope. This gateway invents
-        no new write path into `.fgos/`.
-      - The daemon becomes the one control-plane that can drive BOTH
-        interactive session workflows (what herdr/TUI panes do today via
-        `fgos worktree`) and the headless runner
-        (`fgos-runner --once`) — see `/v1/sessions` and `/v1/runner/tick`.
+        `fgos backlog query` or `fgos questions`, plus the `data_hash`
+        field already on every envelope. This gateway invents no new
+        write path into `.fgos/`. The Work list, item detail, item
+        narrative and state digest reads were retired with the Work
+        verbs (owner decision 2026-12-15); the question screens stay.
+      - The daemon is the control-plane for interactive session
+        workflows (what herdr/TUI panes do today via `fgos worktree`) —
+        see `/v1/sessions`; the runner endpoints were retired with the
+        Work verbs.
       - The attention/push channel (STR48, contract CTR008, status
         `idea`) is explicitly OUT of scope for v1 — 0014 point 6 keeps it
         a separate subsystem with its own delivery-semantics record.
@@ -105,50 +107,6 @@ paths:
                 description: This same OpenAPI document, byte-for-byte.
 
   /work:
-    get:
-      operationId: listWork
-      tags: [work]
-      summary: List work items (wraps `fgos list`)
-      description: |
-        Read-only, no write side effect. Defaults to open-only (status not
-        `done`/`wontfix`/`retrospective`/`cleanup`), same default as the
-        CLI. Supports the CLI's own opaque-cursor pagination — pass
-        neither `cursor` nor `limit` for the full set.
-      parameters:
-        - name: status
-          in: query
-          schema: { type: string }
-          description: Filter by exact status value.
-        - name: step
-          in: query
-          schema: { type: string }
-        - name: all
-          in: query
-          schema: { type: boolean, default: false }
-          description: Include done/wontfix/retrospective/cleanup items.
-        - $ref: '#/components/parameters/Cursor'
-        - $ref: '#/components/parameters/Limit'
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - $ref: '#/components/schemas/Envelope'
-                  - type: object
-                    properties:
-                      data:
-                        allOf:
-                          - $ref: '#/components/schemas/Page'
-                          - type: object
-                            properties:
-                              work:
-                                type: object
-                                additionalProperties: { $ref: '#/components/schemas/WorkItem' }
-        default:
-          $ref: '#/components/responses/Error'
-
     post:
       operationId: submitWork
       tags: [work]
@@ -185,32 +143,6 @@ paths:
   /work/{id}:
     parameters:
       - $ref: '#/components/parameters/WorkId'
-    get:
-      operationId: showWork
-      tags: [work]
-      summary: Full detail of one item (wraps `fgos show`)
-      description: The work record plus every log scoped to just this id (discovery/decisions/gates/outcome/friction/settlement/learning).
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - $ref: '#/components/schemas/Envelope'
-                  - type: object
-                    properties:
-                      # tsk-4id: corrected from `WorkItem` -- this endpoint's
-                      # own description already said "plus every log scoped
-                      # to just this id", but the schema reference never
-                      # matched it. Confirmed via a real `fgos show` run
-                      # (docs/history/tsk-4id-task-detail-screen/RESEARCH.md):
-                      # `data` is `{work, discovery, decisions, gates,
-                      # outcome, friction, settlement, learning}`, never a
-                      # bare `WorkItem`.
-                      data: { $ref: '#/components/schemas/WorkDetail' }
-        default:
-          $ref: '#/components/responses/Error'
     patch:
       operationId: editWork
       tags: [work]
@@ -237,45 +169,6 @@ paths:
             schema: { $ref: '#/components/schemas/EditableWorkFields' }
       responses:
         '200': { $ref: '#/components/responses/WorkOk' }
-        default:
-          $ref: '#/components/responses/Error'
-
-  /work/{id}/docs:
-    parameters:
-      - $ref: '#/components/parameters/WorkId'
-    get:
-      operationId: getWorkDocs
-      tags: [work]
-      summary: An item's docsRef narrative -- CONTEXT.md/plan.md raw content (tsk-4id)
-      description: |
-        The task-detail screen's own primary content source for "what the
-        agent did" (D3 of docs/history/herdr-web-dashboard/CONTEXT.md:
-        CONTEXT.md/plan.md is the human narrative, the primary account --
-        `decisions[]` on `GET /work/{id}` is expandable detail only, never
-        the default). Did not exist before this item: a browser client
-        has no filesystem access, and no other route reads an arbitrary
-        repo file. `docsRef` is canonicalized and checked to resolve
-        inside `docs/history/` before any read -- a value that escapes it
-        is refused (`category: validation`), never followed.
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - $ref: '#/components/schemas/Envelope'
-                  - type: object
-                    properties:
-                      data:
-                        type: object
-                        properties:
-                          docsRef: { type: string, nullable: true }
-                          contextMd: { type: string, nullable: true, description: "Raw CONTEXT.md content, or null if absent/unreadable." }
-                          planMd: { type: string, nullable: true, description: "Raw plan.md content, or null if absent/unreadable." }
-                          narrativeMissing:
-                            type: boolean
-                            description: "Present and true only when docsRef names a directory that does not exist on this machine (area spec Edge Cases: shown without its narrative, never a failure)."
         default:
           $ref: '#/components/responses/Error'
 
@@ -482,34 +375,6 @@ paths:
         default:
           $ref: '#/components/responses/Error'
 
-  /state/digest:
-    get:
-      operationId: stateDigest
-      tags: [frontier]
-      summary: Cheap-poll digest — `data_hash` + `generated_at` only, no `data` body
-      description: |
-        The poll-driven half of 0014's "poll `fgos list`/`rollup` +
-        `data_hash`" pattern: a client holds the last `data_hash` it saw
-        and calls this endpoint on an interval; a changed hash is the
-        only signal needed to decide whether to re-fetch a full read
-        endpoint. This is a genuinely new route (no CLI verb returns only
-        the digest today) — it exists so a client never has to pay the
-        cost of a full `fgos list` just to learn nothing changed.
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [contract, generated_at, data_hash]
-                properties:
-                  contract: { type: string, const: fgos.v1 }
-                  generated_at: { type: string, format: date-time }
-                  data_hash: { type: string }
-        default:
-          $ref: '#/components/responses/Error'
-
   /sessions:
     post:
       operationId: startSession
@@ -601,15 +466,6 @@ components:
       required: true
       schema: { type: string }
       description: Store question id.
-    Cursor:
-      name: cursor
-      in: query
-      schema: { type: string }
-      description: Opaque cursor from a prior page's `nextCursor`. Never hand-constructed by a client.
-    Limit:
-      name: limit
-      in: query
-      schema: { type: integer, minimum: 1 }
   responses:
     WorkOk:
       description: OK
@@ -693,14 +549,6 @@ components:
         data: {}
       description: CTR001's envelope, reused verbatim as the HTTP body (see this contract's top-level description).
 
-    Page:
-      type: object
-      properties:
-        nextCursor:
-          type: string
-          nullable: true
-          description: Opaque; null once the set is exhausted. Only present when `cursor`/`limit` was passed.
-
     WorkItem:
       type: object
       description: |
@@ -725,58 +573,6 @@ components:
         footprint: { type: array, items: { type: string } }
         verify: { type: string }
         docsRef: { type: string, nullable: true, description: "Path under docs/history/ -- content readable via GET /work/{id}/docs (tsk-4id)." }
-
-    WorkDetail:
-      type: object
-      description: |
-        `GET /work/{id}`'s real `data` shape (tsk-4id, corrected from a
-        stale `WorkItem`-only reference -- this endpoint's own summary
-        already said "plus every log scoped to just this id"). Every
-        sub-shape below is `type: object` with `additionalProperties: true`
-        rather than fully enumerated: these are the raw work-state logs
-        (`docs/platform/work-state/spec.md#3-work-item-data-dictionary` is their authoritative shape per
-        0011's own rule against re-deriving a schema this contract does
-        not own), and the task-detail screen (tsk-4id) reads only a named
-        few real keys from each (documented per-property below) rather
-        than this contract asserting an exhaustive shape it would then
-        have to keep in lockstep with every future log field.
-      required: [work]
-      properties:
-        work: { $ref: '#/components/schemas/WorkItem' }
-        discovery: { type: array, items: { type: object }, description: Verdict history for this item's discovery stage. }
-        decisions:
-          type: array
-          description: The machine decision log -- NOT the primary "what the agent did" account (that is GET /work/{id}/docs's CONTEXT.md/plan.md); shown collapsed behind a disclosure, per its own count.
-          items: { type: object }
-        gates:
-          type: object
-          description: |
-            Keyed by gate name (`contextApprove`/`planApprove`/
-            `validateApprove`, each `{actor, at, verify}` when present)
-            PLUS the ask/answer-parking fields on the SAME object:
-            `ask` (string, most recent question), `askHistory` (string
-            array, oldest-first, every question this item was ever
-            parked with), `answer` (string, most recent answer),
-            `statusAtAsk` (string, the status the item was in when most
-            recently parked).
-          additionalProperties: true
-        outcome: { type: object }
-        friction: { type: object }
-        settlement:
-          type: object
-          description: |
-            `count` (integer, the TRUE total) and `recent` (array, capped
-            at 5 most-recent-first entries across every settlement kind --
-            `SETTLEMENT_DISPLAY_CAP`. Each entry: `{kind, role, ts,
-            detail, id}`; `kind: "answer"` entries are what pairs
-            positionally with `gates.askHistory`, oldest-available-first
-            after reversing `recent`'s own newest-first order). A round
-            older than the 5-answer window has no entry here at all --
-            this is a real, load-bearing cap, not a client-side choice.
-          properties:
-            count: { type: integer }
-            recent: { type: array, items: { type: object } }
-        learning: { type: object, nullable: true }
 
     EditableWorkFields:
       type: object

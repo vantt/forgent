@@ -9,14 +9,6 @@ export interface Envelope<T> {
   data: T
 }
 
-// GET /state/digest -- the one response with no `data` field
-// (fgos-gateway-api-v1.yaml:403-429).
-export interface DigestEnvelope {
-  contract: 'fgos.v1'
-  generated_at: string
-  data_hash: string
-}
-
 // components.schemas.ErrorEnvelope (fgos-gateway-api-v1.yaml:663-689) --
 // the closed category taxonomy CTR001 defines. Branch on `category` only,
 // never on `message`.
@@ -56,95 +48,12 @@ export interface WorkItem {
   docsRef?: string | null
 }
 
-// components.schemas.WorkDetail (fgos-gateway-api-v1.yaml) -- GET
-// /work/{id}'s real `data` shape (tsk-4id).
-export interface GatesInfo {
-  ask?: string
-  askHistory?: string[]
-  answer?: string
-  statusAtAsk?: string
-}
-
-export interface Decision {
-  text: string
-  rationale?: string
-  source: string
-  id: string
-  ts: string
-  kind?: string
-}
-
-export interface SettlementEntry {
-  kind: string
-  role: string
-  ts: string
-  detail: string | null
-  id: string
-}
-
-export interface Settlement {
-  count: number
-  recent: SettlementEntry[]
-}
-
-// The human gate door's state of the item (`fgos show`'s `gate`), display only:
-// each pending gate names the owner question that asks it, each grant its
-// source (`policy` or `answer`), the answer's route and when.
-export interface GatePending {
-  ref: string
-  askId: string
-}
-
-export interface GateGrant {
-  ref: string
-  source: string
-  askId?: string
-  via?: string
-  at: string
-}
-
-export interface GateState {
-  pending: GatePending[]
-  granted: GateGrant[]
-}
-
-export interface WorkDetail {
-  work: WorkItem
-  discovery?: unknown[]
-  decisions?: Decision[]
-  gates?: GatesInfo
-  gate?: GateState
-  outcome?: unknown
-  friction?: unknown
-  settlement?: Settlement
-  learning?: unknown
-}
-
-// GET /work/{id}/docs's own data shape (fgos-gateway-api-v1.yaml, tsk-4id).
-export interface WorkDocsData {
-  docsRef: string | null
-  contextMd: string | null
-  planMd: string | null
-  narrativeMissing?: boolean
-}
-
 // components.schemas.Session (fgos-gateway-api-v1.yaml:654-661).
 export interface Session {
   sessionId: string
   worktree: string
   branch: string
   item?: string | null
-}
-
-// components.schemas.Page (fgos-gateway-api-v1.yaml:622-628).
-export interface Page {
-  nextCursor?: string | null
-}
-
-// GET /work's own data shape (fgos-gateway-api-v1.yaml:139-146): a map
-// keyed by id, NOT an array -- distinct from /ready below.
-export interface ListWorkData extends Page {
-  work: Record<string, WorkItem>
 }
 
 // GET /ready's data (`fgos backlog query ready`): row ids.
@@ -173,14 +82,6 @@ export interface SessionSlotsData {
     free: number | null
     seats: Array<{ k: string; held: boolean }>
   }
-}
-
-export interface ListWorkParams {
-  status?: string
-  step?: string
-  all?: boolean
-  cursor?: string
-  limit?: number
 }
 
 // GET /questions (fgos-gateway-api-v1.yaml): the owner-question store's open questions plus the

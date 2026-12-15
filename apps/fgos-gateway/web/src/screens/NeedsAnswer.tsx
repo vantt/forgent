@@ -11,8 +11,6 @@ import type { ListQuestionsData, QuestionDetail, QuestionOptionDetail } from '..
 export interface NeedsAnswerProps {
   client: ApiClient
   baseUrl: string
-  onOpenItem: (id: string) => void
-  onBack: () => void
 }
 
 /** The id of the Work item behind an `fgos ask` row's `work:<id>` ref. */
@@ -90,7 +88,7 @@ function statedDefault(parts: QuestionParts): string | null {
   return typeof value === 'string' && value.trim() !== '' ? value : null
 }
 
-export function NeedsAnswer({ client, baseUrl, onOpenItem, onBack }: NeedsAnswerProps) {
+export function NeedsAnswer({ client, baseUrl }: NeedsAnswerProps) {
   const [data, setData] = useState<ListQuestionsData | null>(null)
   const [loading, setLoading] = useState(true)
   const [stale, setStale] = useState(false)
@@ -182,9 +180,6 @@ export function NeedsAnswer({ client, baseUrl, onOpenItem, onBack }: NeedsAnswer
     <div className="min-h-svh bg-bg">
       <div data-testid="topbar" className="flex items-center justify-between border-b border-border bg-surface px-6 py-3">
         <div className="flex items-center gap-3">
-          <button data-testid="back-to-board" onClick={onBack} className="text-sm font-medium text-ink-muted hover:text-brand">
-            ← Board
-          </button>
           <span className="text-sm font-semibold text-ink">Needs answer · {needsYou}</span>
         </div>
         <div className="flex items-center gap-3 text-sm text-ink-muted">
@@ -350,9 +345,6 @@ export function NeedsAnswer({ client, baseUrl, onOpenItem, onBack }: NeedsAnswer
                 className="mt-2 w-full rounded-lg border border-border bg-surface p-2 text-sm text-ink"
               />
               <div className="mt-2 flex justify-end gap-2">
-                <button data-testid={`open-${id}`} onClick={() => onOpenItem(id)} className="rounded-lg border border-border px-3 py-1.5 text-sm font-medium text-ink">
-                  Open
-                </button>
                 <button
                   data-testid={`answer-submit-${id}`}
                   onClick={() => submitAnswer(id)}

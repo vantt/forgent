@@ -1,8 +1,6 @@
 import { useMemo, useState, type FormEvent } from 'react'
 import { createApiClient } from './api/client'
 import { GatewayApiError, GatewayUnreachableError } from './api/errors'
-import { Taskboard } from './screens/Taskboard'
-import { TaskDetail } from './screens/TaskDetail'
 import { NeedsAnswer } from './screens/NeedsAnswer'
 
 // tsk-5jr: same-origin default -- the web bundle is served by the SAME
@@ -19,13 +17,11 @@ function defaultBaseUrl(): string {
 
 const TOKEN_STORAGE_KEY = 'herdr-gateway-token'
 
-type View = { name: 'board' } | { name: 'detail'; itemId: string } | { name: 'needs-answer' }
-
 // S01 — Sign in (docs/platform/ui-spec/architecture/screens/S01-sign-in.md). "The first and
 // only door" -- one field, one credential, exchanged for a session by a
 // real request (tsk-51i, D16/D17's own design pass): a token that is
 // simply the wrong shape/value never gets stored, it is proven against
-// the gateway first (`GET /state/digest`, the cheapest authenticated
+// the gateway first (`GET /questions`, the cheapest authenticated
 // read that exists) so ERR-AUTH is a real rejection, not a client-side
 // guess. R3: the error message never varies with the cause.
 export default function App() {
@@ -33,7 +29,6 @@ export default function App() {
   const [draftToken, setDraftToken] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [authError, setAuthError] = useState(false)
-  const [view, setView] = useState<View>({ name: 'board' })
   const baseUrl = useMemo(defaultBaseUrl, [])
 
   if (!token) {
@@ -43,7 +38,7 @@ export default function App() {
       setSubmitting(true)
       setAuthError(false)
       try {
-        await createApiClient({ baseUrl, token: draftToken }).stateDigest()
+        await createApiClient({ baseUrl, token: draftToken }).listQuestions()
         window.localStorage.setItem(TOKEN_STORAGE_KEY, draftToken)
         setToken(draftToken)
       } catch (err) {
@@ -106,35 +101,5 @@ export default function App() {
 
   const client = createApiClient({ baseUrl, token })
 
-  if (view.name === 'detail') {
-    return (
-      <TaskDetail
-        client={client}
-        baseUrl={baseUrl}
-        itemId={view.itemId}
-        onBack={() => setView({ name: 'board' })}
-        onOpenNeedsAnswer={() => setView({ name: 'needs-answer' })}
-      />
-    )
-  }
-
-  if (view.name === 'needs-answer') {
-    return (
-      <NeedsAnswer
-        client={client}
-        baseUrl={baseUrl}
-        onOpenItem={(id) => setView({ name: 'detail', itemId: id })}
-        onBack={() => setView({ name: 'board' })}
-      />
-    )
-  }
-
-  return (
-    <Taskboard
-      client={client}
-      baseUrl={baseUrl}
-      onSelectItem={(id) => setView({ name: 'detail', itemId: id })}
-      onOpenNeedsAnswer={() => setView({ name: 'needs-answer' })}
-    />
-  )
+  return <NeedsAnswer client={client} baseUrl={baseUrl} />
 }

@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createApiClient } from './client'
 import { GatewayApiError, GatewayUnreachableError } from './errors'
-import { pollStateDigest } from './poll'
 
 function envelope(data: unknown) {
   return { contract: 'fgos.v1', generated_at: '2026-08-15T00:00:00Z', data_hash: 'h1', data }
@@ -38,8 +37,8 @@ describe('createApiClient auth + base URL', () => {
 
     const clientA = createApiClient({ baseUrl: 'http://host-a:4170/v1', token: 't' })
     const clientB = createApiClient({ baseUrl: 'http://host-b:4170/v1', token: 't' })
-    await clientA.listWork()
-    await clientB.listWork()
+    await clientA.listReady()
+    await clientB.listReady()
 
     const [urlA] = fetchSpy.mock.calls[0] as [string]
     const [urlB] = fetchSpy.mock.calls[1] as [string]
@@ -49,16 +48,6 @@ describe('createApiClient auth + base URL', () => {
 })
 
 describe('createApiClient response shapes (fgos-gateway-api-v1.yaml)', () => {
-  it('parses GET /work as a map keyed by id (not an array)', async () => {
-    const workItem = { id: 'tsk-1', title: 'x', kind: 'task', status: 'todo' }
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse(envelope({ work: { 'tsk-1': workItem } }))))
-
-    const client = createApiClient({ baseUrl: 'http://localhost:4170/v1', token: 't' })
-    const data = await client.listWork()
-
-    expect(data.work['tsk-1']).toEqual(workItem)
-  })
-
   it('parses GET /ready as the ready row ids of the item record', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse(envelope({ ready: ['p-aaaaaaaaaa'] }))))
 
@@ -67,21 +56,6 @@ describe('createApiClient response shapes (fgos-gateway-api-v1.yaml)', () => {
 
     expect(data.ready).toEqual(['p-aaaaaaaaaa'])
   })
-
-  it('parses GET /state/digest with no `data` field', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn().mockResolvedValue(
-        jsonResponse({ contract: 'fgos.v1', generated_at: '2026-08-15T00:00:00Z', data_hash: 'abc123' }),
-      ),
-    )
-
-    const client = createApiClient({ baseUrl: 'http://localhost:4170/v1', token: 't' })
-    const digest = await client.stateDigest()
-
-    expect(digest.data_hash).toBe('abc123')
-    expect('data' in digest).toBe(false)
-  })
 })
 
 describe('gateway-unreachable vs API error (area spec Edge Cases)', () => {
@@ -89,7 +63,7 @@ describe('gateway-unreachable vs API error (area spec Edge Cases)', () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')))
 
     const client = createApiClient({ baseUrl: 'http://localhost:4170/v1', token: 't' })
-    await expect(client.listWork()).rejects.toBeInstanceOf(GatewayUnreachableError)
+    await expect(client.listReady()).rejects.toBeInstanceOf(GatewayUnreachableError)
   })
 
   it('throws GatewayApiError (never GatewayUnreachableError) on an HTTP error response', async () => {
@@ -99,47 +73,10 @@ describe('gateway-unreachable vs API error (area spec Edge Cases)', () => {
     )
 
     const client = createApiClient({ baseUrl: 'http://localhost:4170/v1', token: 't' })
-    const err = await client.listWork().catch((e) => e)
+    const err = await client.listReady().catch((e) => e)
     expect(err).toBeInstanceOf(GatewayApiError)
     expect(err).not.toBeInstanceOf(GatewayUnreachableError)
     expect((err as GatewayApiError).category).toBe('precondition')
   })
 })
 
-describe('pollStateDigest (D9 cheap-poll pattern)', () => {
-  it('reports changed on the first call (no previous hash to compare)', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn().mockResolvedValue(
-        jsonResponse({ contract: 'fgos.v1', generated_at: '2026-08-15T00:00:00Z', data_hash: 'h1' }),
-      ),
-    )
-    const client = createApiClient({ baseUrl: 'http://localhost:4170/v1', token: 't' })
-    const result = await pollStateDigest(client)
-    expect(result).toEqual({ dataHash: 'h1', changed: true })
-  })
-
-  it('reports unchanged when the digest matches the previous hash', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn().mockResolvedValue(
-        jsonResponse({ contract: 'fgos.v1', generated_at: '2026-08-15T00:00:00Z', data_hash: 'h1' }),
-      ),
-    )
-    const client = createApiClient({ baseUrl: 'http://localhost:4170/v1', token: 't' })
-    const result = await pollStateDigest(client, 'h1')
-    expect(result).toEqual({ dataHash: 'h1', changed: false })
-  })
-
-  it('reports changed when the digest differs from the previous hash', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn().mockResolvedValue(
-        jsonResponse({ contract: 'fgos.v1', generated_at: '2026-08-15T00:00:00Z', data_hash: 'h2' }),
-      ),
-    )
-    const client = createApiClient({ baseUrl: 'http://localhost:4170/v1', token: 't' })
-    const result = await pollStateDigest(client, 'h1')
-    expect(result).toEqual({ dataHash: 'h2', changed: true })
-  })
-})

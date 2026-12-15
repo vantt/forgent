@@ -5,7 +5,7 @@ import App from './App'
 
 // S01 — Sign in (docs/platform/ui-spec/architecture/screens/S01-sign-in.md). tsk-51i: the
 // token gate now proves the token against the gateway (GET
-// /state/digest) before storing it, instead of trusting whatever was
+// /questions) before storing it, instead of trusting whatever was
 // typed -- these tests cover the real ST-READY/ST-SUBMITTING/ERR-AUTH
 // states that behavior adds.
 
@@ -31,21 +31,16 @@ describe('App / S01 sign-in', () => {
     expect((screen.getByTestId('token-submit') as HTMLButtonElement).disabled).toBe(false)
   })
 
-  it('a valid token is proven against the gateway, stored, and the board renders', async () => {
+  it('a valid token is proven against the gateway, stored, and the questions screen renders', async () => {
     vi.stubGlobal(
       'fetch',
-      vi.fn().mockImplementation((url: string) => {
-        if (url.includes('/state/digest')) {
-          return Promise.resolve(jsonResponse({ contract: 'fgos.v1', generated_at: 't', data_hash: 'h' }))
-        }
-        return Promise.resolve(jsonResponse(envelope({ work: {} })))
-      }),
+      vi.fn().mockImplementation(() => Promise.resolve(jsonResponse(envelope({ needsYou: 0, questions: [] })))),
     )
     render(<App />)
     fireEvent.change(screen.getByTestId('token-input'), { target: { value: 'real-token' } })
     fireEvent.click(screen.getByTestId('token-submit'))
 
-    await waitFor(() => expect(screen.getByTestId('board')).toBeTruthy())
+    await waitFor(() => expect(screen.getByTestId('topbar')).toBeTruthy())
     expect(window.localStorage.getItem('herdr-gateway-token')).toBe('real-token')
   })
 
@@ -80,9 +75,9 @@ describe('App / S01 sign-in', () => {
 
   it('an already-stored token skips the sign-in screen entirely', async () => {
     window.localStorage.setItem('herdr-gateway-token', 'stored-token')
-    vi.stubGlobal('fetch', vi.fn().mockImplementation(() => Promise.resolve(jsonResponse(envelope({ work: {} })))))
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(() => Promise.resolve(jsonResponse(envelope({ needsYou: 0, questions: [] })))))
     render(<App />)
-    await waitFor(() => expect(screen.getByTestId('board')).toBeTruthy())
+    await waitFor(() => expect(screen.getByTestId('topbar')).toBeTruthy())
     expect(screen.queryByTestId('token-input')).toBeNull()
   })
 })
