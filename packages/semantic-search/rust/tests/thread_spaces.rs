@@ -405,6 +405,34 @@ fn a_mirror_inside_a_git_repository_that_ignores_the_fgos_directory_still_return
     assert!(near.is_some_and(|h| h.score >= 0.93), "{hits:?}");
 }
 
+/// An index recorded for another corpus root (the project directory moved) is refused by its worker on every
+/// start without ever reporting itself broken, so a wait on it would only run out; `open` starts it over.
+#[test]
+fn an_index_recorded_for_another_corpus_root_starts_over_instead_of_being_waited_on() {
+    let project = Project::new();
+    let rows = three_rows();
+    drop(ready_rows(&project, &rows));
+    let owner = project
+        .root()
+        .join(".fgos/runtime/search-spaces/rows/search/owner.json");
+    let recorded = fs::read_to_string(&owner).unwrap();
+    let mut json: serde_json::Value = serde_json::from_str(&recorded).unwrap();
+    json["vault"] = serde_json::json!("/elsewhere/tree");
+    fs::write(&owner, json.to_string()).unwrap();
+
+    let session = ready_rows(&project, &rows);
+    let hits = session
+        .query(Ask::Note("plans/backlog/CAND.md"), 50)
+        .unwrap();
+    assert!(
+        hits.iter()
+            .any(|h| h.path == "plans/backlog/P1.md" && h.score >= 0.93),
+        "{hits:?}"
+    );
+    let rebuilt = fs::read_to_string(&owner).unwrap();
+    assert!(!rebuilt.contains("/elsewhere/tree"), "{rebuilt}");
+}
+
 #[test]
 fn a_tree_corpus_inside_an_ignored_path_is_refused_by_name_instead_of_indexing_nothing() {
     let project = Project::new();

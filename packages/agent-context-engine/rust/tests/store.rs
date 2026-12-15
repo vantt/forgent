@@ -813,3 +813,30 @@ fn without_the_embedding_model_the_row_search_is_unavailable_with_its_reason() {
     .unwrap_err();
     assert!(err.0.contains("embedding model"), "{}", err.0);
 }
+
+/// A verbatim copy of an open row is the plainest duplicate there is, and no other test hands the search the very
+/// bytes of an open row under a new path (on 2026-12-15 such a copy of a real row was recorded). Each call goes
+/// through the search's own wait: the first builds the index from nothing, the second finds it built for other
+/// files and must not answer before the new copy is indexed.
+#[test]
+fn a_verbatim_copy_of_an_open_row_is_refused_on_a_new_index_and_on_one_built_before() {
+    let (repo, open) = row_repo(&[
+        ("P1", "proposed", PIN),
+        ("P2", "proposed", UNRELATED),
+        (
+            "P3",
+            "proposed",
+            "Render the board log with local wall-clock stamps.",
+        ),
+    ]);
+    let home = row_home(&repo, EmbedderChoice::Fake);
+    for (copy_path, original) in [
+        ("plans/backlog/COPY-A.md", &open[0]),
+        ("plans/backlog/COPY-B.md", &open[2]),
+    ] {
+        let near = nearest_rows(&home, copy_path, &original.text, &open).unwrap();
+        let refused = near.duplicate().expect("a verbatim copy is a duplicate");
+        assert_eq!(refused.id, original.id, "{:?}", near.hits);
+        assert!(refused.score > 0.99, "{}", refused.score);
+    }
+}

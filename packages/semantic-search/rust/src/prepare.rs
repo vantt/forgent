@@ -63,7 +63,7 @@ pub(crate) fn prepare(space: &SpaceId, inputs: &SpaceInputs<'_>) -> Result<Prepa
     };
     let digest = declaration_digest(decl, &profile, inputs.packs);
     let stored = fs::read_to_string(dir.digest()).ok();
-    if stored.as_deref() != Some(digest.as_str()) {
+    if stored.as_deref() != Some(digest.as_str()) || recorded_for_another_root(&dir, &corpus_root) {
         start_over(space, &dir)?;
     }
     write_if_changed(&dir.profile(), profile.as_bytes())?;
@@ -73,6 +73,23 @@ pub(crate) fn prepare(space: &SpaceId, inputs: &SpaceInputs<'_>) -> Result<Prepa
     // Last, so a call that died half-way starts over again next time.
     write_if_changed(&dir.digest(), digest.as_bytes())?;
     Ok(Prepared { dir, corpus_root })
+}
+
+/// Whether the search index of `dir` was recorded for a corpus root other than `corpus_root`.
+///
+/// The index keeps the root it was built for in `owner.json` beside its database and refuses every other root on
+/// each start without ever reporting itself broken, so a wait on it would only run out (a project directory that
+/// moved, an index left by another layout). Such an index starts over instead. An unreadable record is the index's
+/// own to replace.
+fn recorded_for_another_root(dir: &SpaceDir, corpus_root: &Path) -> bool {
+    let Ok(text) = fs::read_to_string(dir.search_dir().join("owner.json")) else {
+        return false;
+    };
+    let recorded = serde_json::from_str::<serde_json::Value>(&text)
+        .ok()
+        .and_then(|owner| owner.get("vault")?.as_str().map(PathBuf::from));
+    let actual = fs::canonicalize(corpus_root).unwrap_or_else(|_| corpus_root.to_path_buf());
+    recorded.is_some_and(|recorded| recorded != actual)
 }
 
 /// A directory name no ignore rule names by itself: it is ignored only when everything under the root is.
