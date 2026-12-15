@@ -12,7 +12,7 @@ use serde_json::{Map, Value};
 use std::ffi::OsString;
 use std::sync::OnceLock;
 
-/// The verb manifest generated from the registry (`export-command-selectors.mjs`).
+/// The verb manifest, hand-edited data host-runtime owns beside the route table.
 const MANIFEST_JSON: &str =
     include_str!("../../../packages/host-runtime/contracts/command-manifest.json");
 

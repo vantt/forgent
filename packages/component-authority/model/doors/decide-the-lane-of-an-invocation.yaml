@@ -4,11 +4,11 @@ severity: low
 patterns:
   - \bnative_subcommands\b
 allowed:
-  - path: scripts/export-command-selectors.mjs
-    count: 1
-    reason: the generator writes the field from the registry `native` list
   - path: apps/fgos/src/routing.rs
     count: 2
+  - path: src/cli/command-registry.mjs
+    count: 1
+    reason: the legacy payload reads the field so it refuses a first positional the host serves; it retires with the payload
 debt: []
-retiredBy: "S7: the generator is not a twin; it stays as the only writer of the route table"
+retiredBy: "S7: the legacy payload's reader retires with the payload; the route table is hand-edited data"
 reason: which first positionals a legacy selector serves natively is read from the route table in one pure module (routing.rs), never re-listed

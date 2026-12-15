@@ -1697,7 +1697,7 @@
     - packages/host-runtime/
   exceptions: []
   owns:
-    - "host command routing and its route, manifest and annotation contracts"
+    - "host command routing and its hand-edited route and manifest contracts"
     - host exit codes
     - operation provider routing
   mustNotOwn:

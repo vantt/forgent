@@ -14,9 +14,6 @@ allowed:
   - path: src/convention/domain-dirs.mjs
     count: 2
     reason: defines the domain layout (a domain's agents/ folder) that the door reads
-  - path: src/cli/command-registry.mjs
-    count: 7
-    reason: help text naming the tiers a persona is looked up in; no directory is read
   - path: packages/execution/rust/src/agents.rs
     count: 1
     reason: the listing's judgement names the core tier folder in the masked answer; the host still reads the directories

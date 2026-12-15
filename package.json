@@ -21,6 +21,8 @@
     "packages/config/contracts/doctor-rows.v1.json",
     "packages/holder-lock/contracts/lock-registry.v1.json",
     "packages/host-runtime/contracts/exit-codes.v1.json",
+    "packages/host-runtime/contracts/command-manifest.json",
+    "packages/host-runtime/contracts/command-routes.json",
     "packages/run-supervisor/contracts/worker-env-allowlist.v1.json",
     ".agents/skills",
     "README.md",

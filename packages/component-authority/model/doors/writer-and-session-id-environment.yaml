@@ -15,8 +15,6 @@ allowed:
     count: 4
   - path: packages/identity/rust/src/session.rs
     count: 2
-  - path: src/cli/command-registry.mjs
-    count: 4
   - path: packages/distribution/rust/src/agent_hooks.rs
     count: 1
     reason: the generated pi/omp extension runs in the agent process and cannot import the identity crate; its attempt-id prefix is data in agent-hooks.v1.json, which a test pins to the crate's prefix

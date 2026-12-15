@@ -1025,15 +1025,6 @@
   path: packages/host-runtime/contracts/command-manifest.json
   evidence: []
   status: live
-- id: host-runtime/command-route-annotations
-  canonical: host-runtime/command-route-annotations
-  aliases: []
-  meaning: Machine-readable contract file command-route-annotations.json owned under packages/host-runtime/contracts/.
-  provider: host-runtime
-  consumers: []
-  path: packages/host-runtime/contracts/command-route-annotations.json
-  evidence: []
-  status: live
 - id: host-runtime/command-routes
   canonical: host-runtime/command-routes
   aliases: []

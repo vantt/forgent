@@ -19,7 +19,6 @@ scripts/event-store/settle-host-proof.mjs
 scripts/event-store/store-increment-worker.mjs
 scripts/event-store/v-spawn-bench.mjs
 scripts/explain-command-route.mjs
-scripts/export-command-selectors.mjs
 scripts/fgos-session-start-hook.mjs
 scripts/git-addon.mjs
 scripts/git/e1-power-cut.mjs

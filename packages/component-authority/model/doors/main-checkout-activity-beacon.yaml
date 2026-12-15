@@ -10,9 +10,6 @@ allowed:
   - path: packages/holder-lock/rust/src/beacon.rs
     count: 1
     reason: the Rust reader, judge and writer (`beacon_path`); the lock report reads through it, and `fgos internal lock-fd --beacon-judge-write|--beacon-clear-own` serves it to the hook from 5o
-  - path: src/cli/command-registry.mjs
-    count: 1
-    reason: description text
 debt: []
 retiredBy: "261124-1026-harden-next-round#T2-T3: the pre-commit hook's writer and the commit gate's reader (src/runner/main-checkout-activity.mjs) move to Rust with the main-checkout hook verdicts"
 reason: the beacon file has one writer and two kinds of reader, all checked by the rows of packages/holder-lock/contracts/main-checkout-activity.v1.json; a third path to the file would read a different shape

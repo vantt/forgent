@@ -7,6 +7,9 @@
     "compatibility_tests": [
       "test/rust-host/command-routes.test.mjs"
     ],
+    "retired_flags": [
+      "tier"
+    ],
     "store": "require",
     "mutates_store": true
   },
@@ -410,6 +413,9 @@
     "compatibility_tests": [
       "test/rust-host/command-routes.test.mjs"
     ],
+    "retired_flags": [
+      "tier"
+    ],
     "store": "require",
     "mutates_store": true
   },
@@ -614,6 +620,9 @@
     "owner_path": "src/cli/command-registry.mjs",
     "compatibility_tests": [
       "test/rust-host/command-routes.test.mjs"
+    ],
+    "retired_flags": [
+      "tier"
     ],
     "store": "require",
     "mutates_store": true
@@ -1811,6 +1820,9 @@
     "owner_path": "src/cli/command-registry.mjs",
     "compatibility_tests": [
       "test/rust-host/command-routes.test.mjs"
+    ],
+    "retired_flags": [
+      "tier"
     ],
     "store": "require",
     "mutates_store": true

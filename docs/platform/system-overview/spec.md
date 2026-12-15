@@ -176,7 +176,7 @@ Ownership rows across every area: each thing a component declares it owns, with 
 | kernel locks and lock scopes | `holder-lock` | `docs/platform/holder-lock/spec.md` |
 | main checkout mutex | `holder-lock` | `docs/platform/holder-lock/spec.md` |
 | lock registry | `holder-lock` | `docs/platform/holder-lock/spec.md` |
-| host command routing and its route, manifest and annotation contracts | `host-runtime` | `docs/platform/host-invocation-routing/spec.md` |
+| host command routing and its hand-edited route and manifest contracts | `host-runtime` | `docs/platform/host-invocation-routing/spec.md` |
 | host exit codes | `host-runtime` | `docs/platform/host-invocation-routing/spec.md` |
 | operation provider routing | `host-runtime` | `docs/platform/host-invocation-routing/spec.md` |
 | CLI/API/plugin/gateway/Herdr/webhook/chat entrypoints | `host-surface` | `docs/platform/README.md` |

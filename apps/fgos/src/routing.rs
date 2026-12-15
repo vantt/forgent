@@ -1,9 +1,9 @@
 //! Which lane an invocation takes, decided in one pure module from the route table and the call.
 //!
-//! The route table (`command-routes.json`) is generated from the CLI registry, so the registry's declarations
-//! reach this module as data: which first positionals a `legacy-cli` selector serves natively
-//! (`native_subcommands`), and the store declarations (`store`, `mutates_store`, `lands_work`,
-//! `event_store_child`) as shape lists. A call is read once, with the argument parser of the Node CLI
+//! The route table (`command-routes.json`) is hand-edited data host-runtime owns, beside the verb manifest
+//! (`command-manifest.json`): which first positionals a `legacy-cli` selector serves natively
+//! (`native_subcommands`), the flags a native verb accepts, and the store declarations (`store`,
+//! `mutates_store`, `lands_work`, `event_store_child`) as shape lists. The tests below prove the two files agree. A call is read once, with the argument parser of the Node CLI
 //! (`fgos_host_runtime::cli_args`), over the tokens after the verb; the rows of
 //! `test/rust-host/fixtures/store-declaration-vectors.json` are the contract both readers of a declaration
 //! answer.
@@ -17,7 +17,7 @@ use std::collections::HashMap;
 use std::ffi::OsString;
 use std::sync::OnceLock;
 
-/// Embedded command-routes descriptor, generated from the CLI registry.
+/// Embedded command-routes descriptor, hand-edited beside the verb manifest.
 const COMMAND_ROUTES_JSON: &str =
     include_str!("../../../packages/host-runtime/contracts/command-routes.json");
 
@@ -65,6 +65,9 @@ pub struct CommandRouteDescriptor {
     /// Which invocations are themselves a seal or publish child of the Event Store.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub event_store_child: Option<Declaration>,
+    /// Flags the verb no longer takes; its handler refuses each with its own migration hint.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retired_flags: Option<Vec<String>>,
 }
 
 static ROUTES: OnceLock<HashMap<String, CommandRouteDescriptor>> = OnceLock::new();
@@ -367,7 +370,7 @@ pub const ARG_PARSE: &str = "arg-parse";
 pub const UNKNOWN_FLAG: &str = "unknown-flag";
 
 /// The checks a native call passes before anything runs: the sub-command is one the verb serves, and every flag
-/// before a bare `--` is one the registry projection lists. The flag named is the first in the order JavaScript
+/// before a bare `--` is one the route lists. The flag named is the first in the order JavaScript
 /// lists the Node parser's flags, so the host and the Node CLI name the same one.
 pub fn check_call(
     route: &CommandRouteDescriptor,
@@ -456,7 +459,7 @@ fn sub_verb_refusal(verb: &str, available: &[&str], sub: Option<&str>) -> String
 /// (`GLOBAL_FLAGS` in `src/cli/flag-check.mjs`).
 const GLOBAL_FLAGS: [&str; 3] = ["dir", "json", "help"];
 
-/// The first flag before a bare `--` that the route's registry projection does not list. The name is the whole
+/// The first flag before a bare `--` that the route does not list. The name is the whole
 /// token after `--`, as the shared parser reads it (`--dir=/x` is the flag `dir=/x`).
 fn unknown_flag(route: &CommandRouteDescriptor, call: &Call) -> Option<String> {
     let sub = call
@@ -1312,6 +1315,135 @@ mod tests {
                     "{} {sub} lands work natively",
                     route.selector
                 );
+            }
+        }
+    }
+
+    fn manifest_commands() -> Vec<Value> {
+        let manifest: Value = serde_json::from_str(include_str!(
+            "../../../packages/host-runtime/contracts/command-manifest.json"
+        ))
+        .unwrap();
+        manifest["commands"].as_array().unwrap().clone()
+    }
+
+    /// The flags a schema declares, in its property order.
+    fn properties(parameters: &Value) -> Vec<String> {
+        parameters["properties"]
+            .as_object()
+            .map(|p| p.keys().cloned().collect())
+            .unwrap_or_default()
+    }
+
+    /// A verb accepts its parameters, the three global flags and its retired flags, in that order.
+    fn accepted(parameters: &Value, retired: &Option<Vec<String>>) -> Vec<String> {
+        let mut flags: Vec<String> = ["dir", "json", "help"].map(String::from).to_vec();
+        for flag in retired.iter().flatten().chain(&properties(parameters)) {
+            if !flags.contains(flag) {
+                flags.push(flag.clone());
+            }
+        }
+        flags
+    }
+
+    #[test]
+    fn every_native_flag_list_is_the_manifest_parameters_with_the_global_and_retired_flags() {
+        for command in manifest_commands() {
+            let name = command["name"].as_str().unwrap();
+            let route = route(name);
+            let subs = command["subcommands"].as_object();
+            if let Some(flags) = &route.accepted_flags {
+                assert!(subs.is_none(), "{name} has sub-verbs but one flag list");
+                let want = accepted(&command["parameters"], &route.retired_flags);
+                assert_eq!(flags, &want, "{name}");
+            }
+            for (sub, flags) in route.subcommand_flags.iter().flatten() {
+                let spec = subs
+                    .and_then(|s| s.get(sub))
+                    .unwrap_or_else(|| panic!("{name} {sub} is not a manifest sub-verb"));
+                let want = accepted(&spec["parameters"], &route.retired_flags);
+                assert_eq!(flags, &want, "{name} {sub}");
+            }
+            let native = route.route_kind == "native";
+            assert_eq!(
+                native && route.accepted_flags.is_none(),
+                route.subcommand_flags.is_some() && route.native_subcommands.is_none(),
+                "{name}: a native verb lists its flags whole or per sub-verb"
+            );
+        }
+    }
+
+    #[test]
+    fn every_route_declares_its_store_its_owner_and_tests_and_its_native_sub_verbs_are_manifest_sub_verbs(
+    ) {
+        let valid_shape = |shape: &str| {
+            let mut words = shape.splitn(2, ' ');
+            let sub = words.next().unwrap_or_default();
+            let word = |w: &str| {
+                w.starts_with(|c: char| c.is_ascii_lowercase())
+                    && w.chars()
+                        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+            };
+            word(sub)
+                && words.next().is_none_or(|flag| {
+                    flag.strip_prefix("--")
+                        .map(|f| f.strip_suffix("=true").unwrap_or(f))
+                        .is_some_and(word)
+                })
+        };
+        let commands = manifest_commands();
+        for route in command_routes().values() {
+            let name = route.selector.as_str();
+            let command = commands
+                .iter()
+                .find(|c| c["name"] == name)
+                .unwrap_or_else(|| panic!("{name} is not a manifest verb"));
+            assert!(
+                matches!(
+                    route.store.as_deref(),
+                    Some("none" | "open" | "read" | "require")
+                ),
+                "{name} store"
+            );
+            assert!(!route.owner_path.is_empty(), "{name} owner_path");
+            assert!(
+                !route.compatibility_tests.is_empty(),
+                "{name} compatibility_tests"
+            );
+            match route.route_kind.as_str() {
+                "native" => assert!(route.legacy_payload.is_none(), "{name}"),
+                "legacy-cli" => assert!(
+                    route.operation_id.is_none() && route.legacy_payload.is_some(),
+                    "{name}"
+                ),
+                other => panic!("{name} route_kind {other}"),
+            }
+            for declaration in [
+                &route.mutates_store,
+                &route.lands_work,
+                &route.event_store_child,
+            ] {
+                match declaration {
+                    None | Some(Declaration::All(true)) => {}
+                    Some(Declaration::Shapes(shapes)) => assert!(
+                        !shapes.is_empty() && shapes.iter().all(|s| valid_shape(s)),
+                        "{name} {shapes:?}"
+                    ),
+                    Some(Declaration::All(false)) => panic!("{name} declares false"),
+                }
+            }
+            if let Some(subs) = &route.native_subcommands {
+                let mut sorted = subs.clone();
+                sorted.sort_unstable();
+                assert!(
+                    !subs.is_empty() && *subs == sorted,
+                    "{name} native_subcommands"
+                );
+                if let Some(manifest_subs) = command["subcommands"].as_object() {
+                    for sub in subs {
+                        assert!(manifest_subs.contains_key(sub), "{name} {sub}");
+                    }
+                }
             }
         }
     }
