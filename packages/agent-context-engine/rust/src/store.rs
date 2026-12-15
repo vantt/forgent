@@ -751,7 +751,12 @@ fn drop_foreign_search_db(db: &Path, vault: &Path) -> Result<(), StoreError> {
         match fs::remove_file(PathBuf::from(&file)) {
             Ok(()) => {}
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(e) => return Err(StoreError(format!("{}: cannot be removed: {e}", Path::new(&file).display()))),
+            Err(e) => {
+                return Err(StoreError(format!(
+                    "{}: cannot be removed: {e}",
+                    Path::new(&file).display()
+                )))
+            }
         }
     }
     fs::remove_file(&owner)
