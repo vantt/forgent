@@ -1528,6 +1528,23 @@ fn checkpoint_load_with_edit(
                 .iter()
                 .any(|c| file_says_done(c) && matches!(c.verdict, Verdict::Refuse(_)))
         });
+        // The store's status and statusC stay together: neither is refused, asked about or imported, whatever
+        // verdict each has; the one note names the plan and the row.
+        if let Some(plan) = kept_by_plan {
+            if let Some(why) = classified.iter().find_map(|c| match &c.verdict {
+                Verdict::Refuse(why) if file_says_done(c) => Some(why),
+                _ => None,
+            }) {
+                notes.push(format!(
+                    "plan {plan} closes row {target} but the store keeps it at {}: {}",
+                    stored_value(&view, &target, scope, "status"),
+                    super::backlog_door::refusal_text(why)
+                ));
+            }
+            for c in classified.iter_mut().filter(|c| is_status(&c.change.field)) {
+                c.verdict = Verdict::BothSides;
+            }
+        }
         let mut unrendered_tip_fields: std::collections::BTreeSet<String> = Default::default();
         if let Some(tip_fields) = tip_fields {
             // Intended empty-ledger limit: when this machine has no render ledger entry for `target` (e.g. a
@@ -1551,16 +1568,7 @@ fn checkpoint_load_with_edit(
         }
         for c in &classified {
             match &c.verdict {
-                Verdict::Refuse(why) if kept_by_plan.is_some() && is_status(&c.change.field) => {
-                    if c.change.field == "status" {
-                        notes.push(format!(
-                            "plan {} closes row {target} but the store keeps it at {}: {}",
-                            kept_by_plan.map(String::as_str).unwrap_or_default(),
-                            stored_value(&view, &target, scope, "status"),
-                            super::backlog_door::refusal_text(why)
-                        ));
-                    }
-                }
+                Verdict::BothSides if kept_by_plan.is_some() && is_status(&c.change.field) => {}
                 Verdict::Refuse(why) => refusals.push(format!(
                     "{path}: {}: {}",
                     c.change.field,
@@ -1763,8 +1771,7 @@ fn checkpoint_load_with_edit(
             );
             if let Err(e) = closed {
                 let refusal = from_record(&e);
-                let prefix = format!("plans/{}/", row.plan);
-                if request.committing.iter().any(|f| f.starts_with(&prefix)) {
+                if row.own {
                     return Err(checkpoint_refusal(
                         &refusal.code,
                         format!("plan {}, row {}: {}", row.plan, row.id, refusal.detail),
@@ -2422,6 +2429,8 @@ pub fn checkpoint_done_plans(
     root: &Path,
 ) -> Result<Vec<String>, CheckpointRefusal> {
     let read = snapshot.refresh(env)?;
+    let ledger = RenderLedger::read(env.main)
+        .map_err(|detail| checkpoint_refusal("land-render-ledger-unreadable", detail))?;
     let mut dirs = Vec::new();
     for (address, artifact) in &read.view.artifacts {
         let Some(dir) = address.strip_prefix("plan:") else {
@@ -2432,7 +2441,16 @@ pub fn checkpoint_done_plans(
         }
         let path = format!("plans/{dir}/plan.md");
         // Whether the target tip already says `done` is the land's to judge; the working file's own status is not.
-        if read_file_if_present(&root.join(&path), &path)?.is_some() {
+        let Some(text) = read_file_if_present(&root.join(&path), &path)? else {
+            continue;
+        };
+        // A file that says `done` and is the very render this machine recorded was published: nothing to judge.
+        let published = plan_status(&text).as_deref() == Some("done")
+            && ledger
+                .renders
+                .get(address)
+                .is_some_and(|last| last.sha == blob_sha(&text));
+        if !published {
             dirs.push(dir.to_owned());
         }
     }

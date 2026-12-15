@@ -787,6 +787,8 @@ pub type CheckpointFn<'a> =
 pub struct ClosingRow {
     pub id: String,
     pub plan: String,
+    /// The land itself commits this plan's files: a row its plan cannot close stops the land.
+    pub own: bool,
 }
 
 /// The backlog rows one plan turning done cites.
@@ -5088,6 +5090,7 @@ impl Lander<'_> {
                     judged.closing.push(ClosingRow {
                         id: row.id,
                         plan: dir.clone(),
+                        own: own(&dir),
                     });
                 }
             }

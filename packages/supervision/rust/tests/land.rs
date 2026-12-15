@@ -5788,6 +5788,7 @@ mod checkpoint {
         ClosingRow {
             id: id.into(),
             plan: DEMO.into(),
+            own: false,
         }
     }
 

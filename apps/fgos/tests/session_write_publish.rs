@@ -1240,6 +1240,7 @@ mod checkpoint {
                 .map(|id| ClosingRow {
                     id: id.clone(),
                     plan: "demo".to_owned(),
+                    own: committing.iter().any(|f| f.starts_with("plans/demo/")),
                 })
                 .collect();
             let mut all: Vec<String> = committing.iter().map(|s| s.to_string()).collect();
@@ -1776,6 +1777,16 @@ mod checkpoint {
         );
         assert_eq!(scene.item().status, "blocked");
         assert!(scene.asked.borrow().is_empty());
+        assert!(
+            scene.read(PATH).contains("status: blocked"),
+            "the row's file is rendered back from the store: {}",
+            scene.read(PATH)
+        );
+        scene
+            .land(&[])
+            .expect("a further unrelated land also succeeds");
+        assert_eq!(scene.item().status, "blocked");
+        assert!(scene.asked.borrow().is_empty(), "nothing was asked");
     }
 
     #[test]
@@ -1915,7 +1926,23 @@ mod checkpoint {
             .committed
             .borrow_mut()
             .insert(plan.to_owned(), ready.clone());
+        // The ready plan was landed and rendered: this machine's record holds the render, and so does the tip.
+        let position = scene.with_door(|_, env| env.door.log.read_since(0).unwrap().len() as u64);
+        RenderLedger::record(
+            &scene.main,
+            &[fgos_supervision::land::RenderedBlob {
+                target: "plan:demo".to_owned(),
+                path: plan.to_owned(),
+                sha: fgos_work_item::render::blob_sha(&ready),
+                text: ready.clone(),
+                version: "v0".to_owned(),
+                position,
+            }],
+        )
+        .unwrap();
         // The checkout's file says `done`, which no land committed or judged; the store holds only a phase fact.
+        // The reverse load compares the tip's file with the last render, never the checkout's file: the hand-made
+        // `done` is not imported, not refused, and the target never reads it.
         scene.write(plan, &ready.replace("status: ready", "status: done"));
         scene.with_door(|door, _| {
             door.set_artifact(
@@ -1947,6 +1974,52 @@ mod checkpoint {
             index.contains("[demo](demo/plan.md) (ready)"),
             "the index names the plan by the target tip's status: {index}"
         );
+    }
+
+    #[test]
+    fn a_done_plan_whose_file_is_the_render_this_machine_recorded_is_not_answered_but_one_without_a_record_is(
+    ) {
+        let scene = Scene::new("done-plans-answered");
+        let plan = "plans/demo/plan.md";
+        let done = "---\nstatus: done\n---\n\n# Demo\n";
+        scene.write(plan, done);
+        scene.with_door(|door, _| {
+            door.set_artifact("plan:demo", "done", None, None, &WriteOpts::default())
+                .unwrap();
+        });
+        let answered = |scene: &Scene| {
+            scene.with_door(|_, env| {
+                super::session_write_publish::checkpoint_done_plans(
+                    env,
+                    &StoreSnapshot::default(),
+                    &scene.main,
+                )
+                .unwrap()
+            })
+        };
+        assert_eq!(
+            answered(&scene),
+            vec!["demo".to_owned()],
+            "a done file with no matching record is answered"
+        );
+        RenderLedger::record(
+            &scene.main,
+            &[fgos_supervision::land::RenderedBlob {
+                target: "plan:demo".to_owned(),
+                path: plan.to_owned(),
+                sha: fgos_work_item::render::blob_sha(done),
+                text: done.to_owned(),
+                version: "v0".to_owned(),
+                position: 0,
+            }],
+        )
+        .unwrap();
+        assert!(
+            answered(&scene).is_empty(),
+            "a done file equal to the recorded render was published"
+        );
+        scene.write(plan, &format!("{done}\nedited after the render\n"));
+        assert_eq!(answered(&scene), vec!["demo".to_owned()]);
     }
 
     #[test]
