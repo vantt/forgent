@@ -197,11 +197,9 @@ pub fn fetch_model(
         model_dir,
         &pkm_embed::model::E5_SMALL,
         source,
-        None,
         &pkm_lifecycle::install::fetch::curl,
         &mut |event| match event {
             model::Progress::Ready => progress("the model is already complete".into()),
-            model::Progress::Imported(files) => progress(format!("copied {}", files.join(", "))),
             model::Progress::Fetching { path, size } => {
                 progress(format!("fetching {path} ({size} bytes)"))
             }
