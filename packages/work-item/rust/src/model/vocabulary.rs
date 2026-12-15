@@ -15,6 +15,7 @@ pub enum Condition {
     ReasonRequired,
     PersonOnly,
     AfterLastStage,
+    PlanClosed,
 }
 
 impl Condition {
@@ -24,6 +25,7 @@ impl Condition {
             Condition::ReasonRequired => "reason-required",
             Condition::PersonOnly => "person-only",
             Condition::AfterLastStage => "after-last-stage",
+            Condition::PlanClosed => "plan-closed",
         }
     }
 }

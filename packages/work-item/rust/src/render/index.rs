@@ -21,6 +21,22 @@ pub struct CitingPlan {
     pub dir: String,
     pub status: String,
     pub source: Vec<String>,
+    /// Source rows the plan says are not done when it closes.
+    pub keep_open: Vec<String>,
+}
+
+/// The directory of the plan that closes `id`: a plan whose status is `done` cites it under `source` and does not
+/// list it under `keep_open`. The first such directory in name order, so the answer never depends on listing order.
+pub fn closing_plan<'a>(plans: &'a [CitingPlan], id: &str) -> Option<&'a str> {
+    plans
+        .iter()
+        .filter(|p| {
+            p.status == "done"
+                && p.source.iter().any(|s| s == id)
+                && !p.keep_open.iter().any(|k| k == id)
+        })
+        .map(|p| p.dir.as_str())
+        .min()
 }
 
 fn cell(text: &str) -> String {

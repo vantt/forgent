@@ -20,7 +20,8 @@ use super::backlog_door::{
     refusal_text, CompiledRegistry, Door, GitClaims, NewRow, SetItem, SystemClock, WriteOpts,
 };
 use super::identity_log::{StoreLog, StoreLogDoor};
-use super::portfolio::{AddCaller, AddRefusal, DoorCall, NewBacklogRow};
+use super::portfolio::{citing_of, AddCaller, AddRefusal, DoorCall, NewBacklogRow};
+use fgos_work_item::render::index::closing_plan;
 use fgos_work_item::render::{render_item_over, DEFAULT_DOMAIN};
 
 /// The registered Event Store stream of the work-item record.
@@ -541,6 +542,13 @@ fn serve_call(
                 "set" => door.set(
                     first,
                     &SetItem {
+                        // The plan files are read for a `done` status only, the one that needs a closing plan.
+                        closed_by_plan: (call.status.as_deref() == Some("done"))
+                            .then(|| {
+                                let (_, plans) = citing_of(root);
+                                closing_plan(&plans, first).map(str::to_owned)
+                            })
+                            .flatten(),
                         status: call.status.clone(),
                         reason: call.reason.clone(),
                         status_c: call.layer_c.clone(),

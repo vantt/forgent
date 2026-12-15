@@ -20,7 +20,7 @@
       "code": "transition-not-allowed",
       "category": "conflict",
       "verbs": ["set", "import"],
-      "when": "The requested status transition is absent from the vocabulary transition table or fails its condition (holder-only, reason-required, person-only, after-last-stage).",
+      "when": "The requested status transition is absent from the vocabulary transition table or fails its condition (holder-only, reason-required, person-only, after-last-stage, plan-closed: a plan whose status is done cites the item under source and does not list it under keepOpen).",
       "carries": ["from", "to", "condition"]
     },
     {

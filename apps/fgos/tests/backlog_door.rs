@@ -770,6 +770,52 @@ fn a_layer_c_and_a_date_set_without_a_status_write_both_facts() {
 }
 
 #[test]
+fn a_row_goes_to_done_only_with_a_closing_plan_and_the_reason_names_that_plan() {
+    let scene = Scene::new("plan-closed");
+    let (me, claims, pending) = (
+        who("m1", false),
+        scene.claims(),
+        PendingFileStore::under(&scene.project),
+    );
+    let cache = scene.base.join("c.json");
+    let door = scene.door(&me, &claims, &cache, &pending);
+    door.add(&row("p-aaaaaaaaaa"), &WriteOpts::default())
+        .unwrap();
+    let done = |closed_by_plan: Option<&str>, reason: Option<&str>| SetItem {
+        status: Some("done".into()),
+        reason: reason.map(str::to_owned),
+        closed_by_plan: closed_by_plan.map(str::to_owned),
+        ..Default::default()
+    };
+
+    let refusal = door
+        .set("p-aaaaaaaaaa", &done(None, None), &WriteOpts::default())
+        .unwrap_err();
+    assert_eq!(refusal.code, "transition-not-allowed");
+    assert_eq!(refusal.carries["condition"], "plan-closed");
+    assert_ne!(
+        door.show("p-aaaaaaaaaa").unwrap()["status"],
+        "done",
+        "a refused close leaves the row as it was"
+    );
+
+    door.set(
+        "p-aaaaaaaaaa",
+        &done(Some("261215-0000-closer"), None),
+        &WriteOpts::default(),
+    )
+    .unwrap();
+    let shown = door.show("p-aaaaaaaaaa").unwrap();
+    assert_eq!(shown["status"], "done");
+    let events = scene.log.read_since(0).unwrap();
+    let reason = events.iter().find_map(|(_, e)| match e {
+        Event::StatusSet(s) if s.status == "done" => s.reason.clone(),
+        _ => None,
+    });
+    assert_eq!(reason.as_deref(), Some("closed by plan:261215-0000-closer"));
+}
+
+#[test]
 fn goal_list_round_trip() {
     let scene = Scene::new("goals");
     let (me, claims, pending) = (
@@ -1626,6 +1672,71 @@ fn a_read_only_backlog_query_in_a_project_with_its_own_domain_registry_answers_w
         0,
         "a read verb of a project with its own registry resolves no release payload: {answer}"
     );
+}
+
+#[test]
+fn the_host_closes_a_row_through_the_plan_files_of_the_checkout_and_refuses_without_them() {
+    const CHILD: &str = "FGOS_TEST_BACKLOG_SET_DONE_THROUGH_PLAN_FILES";
+    if in_child_process(
+        "the_host_closes_a_row_through_the_plan_files_of_the_checkout_and_refuses_without_them",
+        CHILD,
+    ) {
+        return;
+    }
+
+    let scene = Scene::with_store("set-done-plan-files");
+    SHIPPED_PAYLOAD
+        .set(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
+        .unwrap();
+    let caller = portfolio::AddCaller {
+        persona: "lead".into(),
+        handle: "sam".into(),
+        writer: "m1/sam".into(),
+        machine: "m1".into(),
+        is_agent: false,
+    };
+    let new_row = portfolio::NewBacklogRow {
+        id: "p-dddddddddd".into(),
+        title: "A row".into(),
+        priority: "P2".into(),
+        area: "supervision".into(),
+        path: "plans/backlog/p-dddddddddd-a-row.md".into(),
+        prose: "# Why\n\nbecause\n\n# Done when\n\ndone\n\n# Notes\n\nnone\n".into(),
+    };
+    backlog_host::record_row(&scene.project, shipped_payload_root, &new_row, &caller).unwrap();
+    let set_done = portfolio::DoorCall {
+        sub: "set".into(),
+        positional: vec!["p-dddddddddd".into()],
+        status: Some("done".into()),
+        ..Default::default()
+    };
+    let plan = |status: &str, keep_open: &str| {
+        let dir = scene.project.join("plans/261215-0000-closer");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join("plan.md"),
+            format!(
+                "---\ncontract: plan-v1\nstatus: {status}\nsource:\n  - p-dddddddddd\n{keep_open}---\n\n# Closer\n"
+            ),
+        )
+        .unwrap();
+    };
+
+    plan("done", "keepOpen:\n  - p-dddddddddd\n");
+    let kept = backlog_host::run_call(&scene.project, shipped_payload_root, &set_done, &caller)
+        .unwrap_err();
+    assert!(
+        format!("{kept:?}").contains("plan-closed"),
+        "a row the plan keeps open is refused with the condition: {kept:?}"
+    );
+    plan("running", "");
+    backlog_host::run_call(&scene.project, shipped_payload_root, &set_done, &caller)
+        .expect_err("a plan that is not done closes nothing");
+
+    plan("done", "");
+    let answer =
+        backlog_host::run_call(&scene.project, shipped_payload_root, &set_done, &caller).unwrap();
+    assert_eq!(answer["status"], "done", "{answer}");
 }
 
 #[test]
