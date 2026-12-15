@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.2.0-rc.30] - 2026-12-15
+
+- Fixed: landing a branch, landing paths and catching up main no longer fail with `git-output-limit` when the checkout holds a lot of ignored build output. A land now checks only the paths it writes, and an output-limit refusal names the Git command, the stream and the bound.
+- Changed: `runner.confinement.regenerateChain` now defaults to `true`, so a confined write seat runs the project's own `land.regenerate.run` command itself instead of hand-editing generated files; a project turns it off with `regenerateChain: false`.
+
 ## [v0.2.0-rc.29] - 2026-12-15
 
 - Added: config section `riskPaths` lists path classes by name (`risk: high|medium`, `ironLaw`, `patterns`). The standard marks migrations (`**/migrations/**`, `**/*.sql`), CI workflows (`.github/workflows/**`) and secrets (`**/.env*`, `**/*secret*`, `**/*.pem`, `**/*.key`) as high risk; a project adds its own classes in `.fgos/config.yaml` under `riskPaths.classes.<name>`, changes one by its name, or switches one off with `null`. `fgos gate risk --paths -` answers the risk of a list of paths.

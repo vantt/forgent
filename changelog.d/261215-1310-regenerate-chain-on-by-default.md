@@ -1,1 +1,0 @@
-- Changed: `runner.confinement.regenerateChain` now defaults to `true`, so a confined write seat runs the project's own `land.regenerate.run` command itself instead of hand-editing generated files; a project turns it off with `regenerateChain: false`.
