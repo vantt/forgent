@@ -49,7 +49,6 @@
     "test/cli/fgos-review-pr-precedence.test.mjs": 7.3,
     "test/cli/fgos-setup.test.mjs": 30.8,
     "test/cli/fgos-stage-2.test.mjs": 17.7,
-    "test/cli/fgos-stage-3.test.mjs": 31.6,
     "test/cli/fgos-stage.test.mjs": 19.6,
     "test/cli/fgos-stale-orphaned-runs.test.mjs": 13.2,
     "test/cli/fgos-workflow-propose.test.mjs": 21.5,

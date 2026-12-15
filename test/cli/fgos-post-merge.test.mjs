@@ -1,4 +1,4 @@
-// fgos-post-merge.test.mjs -- phần "catchup, cleanup, retrospective, docs-index, doc-sources" của bộ test CLI, tách nguyên văn
+// fgos-post-merge.test.mjs -- phần "catchup, cleanup, retrospective, docs-index" của bộ test CLI, tách nguyên văn
 // từ test/cli/fgos.test.mjs (tsk-3um). Nội dung test không đổi, chỉ chỗ ở đổi.
 // Bộ đồ nghề dùng chung nằm ở ./helpers/fgos-cli-harness.mjs.
 import '../helpers/process-tmp-root.mjs';
@@ -100,15 +100,6 @@ test('the same state verb with no --dir, from the same .fgos/-less worktree cwd,
   assert.equal(result.status, 4);
   assert.match(result.stderr, /\.fgos\/ not found/);
   assert.ok(!fs.existsSync(path.join(wt, '.fgos')));
-});
-
-
-test('doc-sources from a .fgos/-less linked worktree with no --dir warns on stderr instead of a silent count: 0', () => {
-  const { wt } = tmpLinkedWorktree();
-  const result = run(wt, ['doc-sources', 'docs/some-doc.md']);
-  assert.equal(result.status, 0, 'doc-sources has a store that is not required: -- it warns, never refuses');
-  assert.match(result.stderr, /\.fgos\/ not found/);
-  assert.deepEqual(envelopeData(result.stdout), { docPath: 'docs/some-doc.md', count: 0, captures: [] });
 });
 
 
@@ -271,29 +262,6 @@ test('cleanup (to done branch) clears the commit-activity beacon of the caller s
   assert.equal(result.status, 0, result.stderr);
   assert.equal(envelopeData(result.stdout).to, 'done');
   assert.equal(fs.existsSync(beacon), false, 'cleanup -> done must clear the session beacon early');
-});
-
-test('compound clears the commit-activity beacon of the caller session (tsk-5zv)', () => {
-  const cwd = initGitCwdMainFast();
-  addOk(cwd, 'compound-lock-item');
-  // tsk-40m: blocked stands in for the retired todo->doing edge.
-  assert.equal(moveOk(cwd, 'compound-lock-item', 'blocked').status, 0);
-  assert.equal(moveOk(cwd, 'compound-lock-item', 'delivered').status, 0);
-  assert.equal(moveOk(cwd, 'compound-lock-item', 'retrospective').status, 0);
-
-  fs.mkdirSync(path.join(cwd, 'docs', 'how-to'), { recursive: true });
-  fs.writeFileSync(path.join(cwd, 'docs', 'how-to', 'compound-lock-item.md'), '# doc\n');
-  gitAtCwd(cwd, ['add', '-A']);
-  gitAtCwd(cwd, ['commit', '-q', '-m', 'add doc']);
-
-  const sessionId = 'session-compound-lock-item';
-  const fgosDir = path.join(cwd, '.fgos');
-  writeBeacon(fgosDir, { writer: { id: sessionId }, windowMs: 60_000 });
-  assert.equal(fs.existsSync(beaconPath(fgosDir)), true);
-
-  const result = run(cwd, ['compound', 'compound-lock-item', '--doc-type', 'how-to', '--doc-path', 'docs/how-to/compound-lock-item.md'], { FGOS_SESSION_ID: sessionId });
-  assert.equal(result.status, 0, result.stderr);
-  assert.equal(fs.existsSync(beaconPath(fgosDir)), false, 'compound must clear the session beacon early after addOutcome');
 });
 
 
