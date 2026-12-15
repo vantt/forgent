@@ -194,7 +194,7 @@ The claim, from a developer's note translated to English: "`pick` is refused wit
 
 then commits and runs `fgos knowledge attest --doc-path <that note> --capture-id tsk-xxx`. No topic, no new file. The guessed region was wrong, and `outside-region` still showed the owner of the rule itself (`holder-lock` 14); the note links to that section rather than restating it.
 
-If no note had carried the claim, the writer would `fgos submit` an item "Admission request: <claim>" and record `fgos knowledge handoff` with the claim, the drafted paragraph and the locate result; the retrospective item then reaches cleanup on that record ([write door 6.4](../subcomponents/write-door/spec.md#64-the-retrospective-writer)).
+If no note had carried the claim, the writer would open a backlog row "Admission request: <claim>" with `fgos backlog add` and record `fgos knowledge handoff` with the claim, the drafted paragraph and the locate result; the retrospective item then reaches cleanup on that record ([write door 6.4](../subcomponents/write-door/spec.md#64-the-retrospective-writer)).
 
 ## 12. Example C: New Content Whose Parts Belong To Two Homes
 

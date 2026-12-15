@@ -296,3 +296,84 @@ fn every_recorded_knowledge_call_answers_what_the_node_cli_answered() {
     }
     assert!(failures.is_empty(), "{}", failures.join("\n\n"));
 }
+
+/// The recorded scenarios name only work items the project stream added, the one kind of request item the Node
+/// arms knew. A backlog row lives on another stream, behind the work-item door, so no recording proves the verb
+/// resolves one.
+#[test]
+fn a_handoff_request_naming_a_backlog_row_is_accepted_and_an_unknown_id_is_refused_by_name() {
+    let scene = Scene::new(usize::MAX);
+    // The coding domain's compiled registry, as a project that keeps its own domains has it: `backlog add`
+    // opens its row in that domain.
+    let domain = scene.project().join("domains/coding");
+    fs::create_dir_all(&domain).unwrap();
+    fs::copy(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../domains/coding/compiled.json"),
+        domain.join("compiled.json"),
+    )
+    .unwrap();
+    let inputs = PathBuf::from(scene.inputs());
+    fs::write(
+        inputs.join("row.json"),
+        json!({
+            "title": "Admission request: reclaim keeps the branch of a merged worktree",
+            "why": "No unit carries the claim.",
+            "doneWhen": "Admission decided the request.",
+            "notes": "Handed off by a retrospective item.",
+            "area": "documentation",
+            "priority": "P3",
+        })
+        .to_string(),
+    )
+    .unwrap();
+    fs::write(inputs.join("material.md"), "Drafted text.\n").unwrap();
+    fs::write(
+        inputs.join("locate.json"),
+        r#"{"query":"reclaim keeps the branch","candidates":[]}"#,
+    )
+    .unwrap();
+    let args = |list: &[&str]| -> Vec<String> {
+        list.iter()
+            .map(|a| a.replace("{inputs}", &scene.inputs()))
+            .collect()
+    };
+    let added = scene.run(&args(&["backlog", "add", "--input", "{inputs}/row.json"]));
+    assert!(added.status.success(), "backlog add: {added:?}");
+    let added: Value = serde_json::from_slice(&added.stdout).unwrap();
+    let row = added["data"]["id"].as_str().expect("the row's id");
+    let handoff = |request: &str| {
+        scene.run(&args(&[
+            "knowledge",
+            "handoff",
+            "--capture-id",
+            "retro-1",
+            "--request",
+            request,
+            "--claim",
+            "Reclaim keeps the branch of a merged worktree.",
+            "--material-file",
+            "{inputs}/material.md",
+            "--locate-file",
+            "{inputs}/locate.json",
+        ]))
+    };
+
+    let unknown = handoff("p-no-such-row");
+    assert_eq!(unknown.status.code(), Some(4), "{unknown:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&unknown.stderr),
+        "fgos: capture.handoff: request item 'p-no-such-row' is not an existing work item\n"
+    );
+
+    let accepted = handoff(row);
+    assert!(accepted.status.success(), "handoff: {accepted:?}");
+    let accepted: Value = serde_json::from_slice(&accepted.stdout).unwrap();
+    assert_eq!(
+        accepted["data"],
+        json!({"handedOff": true, "captureId": "retro-1", "requestId": row})
+    );
+
+    // The stream folds again with the row's handoff in it: a later read still resolves the request item.
+    let status = scene.run(&args(&["knowledge", "status"]));
+    assert!(status.status.success(), "knowledge status: {status:?}");
+}

@@ -1926,10 +1926,11 @@ export function rebuildFromStore({ cwd, repoRoot, store, maxAttempts, heldRanks 
 /**
  * Append a knowledge event after validating payload and invariants inside lock.
  */
-export function appendKnowledgeEvent(dir, type, payload) {
+export function appendKnowledgeEvent(dir, type, payload, admit) {
   return withStateAndRefresh(dir, (tx) => {
     const before = tx.view;
     applyKnowledgeEvent(structuredClone(before), { type, payload, ts: new Date().toISOString() });
+    admit?.(before);
     return tx.append({ type, payload });
   });
 }
@@ -1987,7 +1988,12 @@ export function attestDocStore(dir, { docId, topicId, role, captureId, locate })
 }
 
 export function handoffCaptureStore(dir, { captureId, requestId, claim, material, locate, decision }) {
-  return appendKnowledgeEvent(dir, 'capture.handoff', { captureId, requestId, claim, material, locate, decision });
+  // This door sees only the items of its own stream; the host's `fgos knowledge handoff` also accepts a backlog row.
+  return appendKnowledgeEvent(dir, 'capture.handoff', { captureId, requestId, claim, material, locate, decision }, (view) => {
+    if (!view.work?.[requestId]) {
+      throw new KnowledgeValidationError(`capture.handoff: request item '${requestId}' is not an existing work item`);
+    }
+  });
 }
 
 export function moveDocPathStore(dir, { docId, topicId, role, newPath }) {

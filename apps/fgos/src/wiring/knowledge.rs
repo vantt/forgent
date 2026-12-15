@@ -7,8 +7,8 @@
 //!
 //! This module is the event-store side of that writer: [`ProjectLog`] reads the `project` stream (legacy history,
 //! then the store's sequence) and appends after the cover it read, so a writer that moved the stream in between
-//! makes the append stale and the whole write is judged again. A capture handoff names an admission request item;
-//! the items it may name are the work items added on the same stream.
+//! makes the append stale and the whole write is judged again. A capture handoff names an admission request item:
+//! a backlog row of the work-item record, or a work item added on the same stream before rows replaced them.
 
 use crate::routing::Call;
 use fgos_documentation::knowledge::resolve::{resolve_doc_path, Resolved};
@@ -27,8 +27,8 @@ use fgos_host_runtime::{
 };
 use serde_json::{json, Map, Value};
 use std::borrow::Cow;
-use std::cell::RefCell;
-use std::collections::{BTreeMap, HashSet};
+use std::cell::{OnceCell, RefCell};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::ffi::OsString;
 use std::future::Future;
 use std::path::{Path, PathBuf};
@@ -229,9 +229,12 @@ fn opt(arg: Option<Arg>) -> Option<Value> {
 // The project stream, as the registry's log
 
 /// The registry's log over the `project` stream of one clone. A read remembers the cover it read and the work
-/// items added so far; the append after it is refused as stale when the stream moved.
+/// items added so far; the append after it is refused as stale when the stream moved. The backlog rows are read
+/// from the work-item record once, the first time a handoff names an id the stream did not add.
 struct ProjectLog<'a> {
     clone: &'a EventStoreClone,
+    root: &'a Path,
+    rows: OnceCell<Result<BTreeSet<String>, String>>,
     stream: StreamId,
     writer: String,
     cover: RefCell<BTreeMap<String, u64>>,
@@ -301,12 +304,34 @@ impl KnowledgeLog for ProjectLog<'_> {
 impl RequestItems for ProjectLog<'_> {
     fn exists(&self, id: &str) -> bool {
         self.items.borrow().contains(id)
+            || self
+                .rows
+                .get_or_init(|| {
+                    super::backlog_host::row_ids(self.root, &self.writer)
+                        .map_err(|refusal| super::backlog_door::refusal_text(&refusal))
+                })
+                .as_ref()
+                .is_ok_and(|rows| rows.contains(id))
+    }
+}
+
+impl ProjectLog<'_> {
+    /// `refused` as the caller reports it, unless the work-item record could not be read: then no request item
+    /// was judged against the rows, and the unreadable record is the answer.
+    fn judged(&self, refused: CategorisedRefusal) -> CategorisedRefusal {
+        match self.rows.get() {
+            Some(Err(why)) => CategorisedRefusal::unexpected(format!(
+                "the work-item record could not be read to resolve a request item: {why}"
+            )),
+            _ => refused,
+        }
     }
 }
 
 /// The registry of the project at `root`: its clone's store, opened once per call.
 pub(super) struct Registry {
     clone: EventStoreClone,
+    root: PathBuf,
 }
 
 impl Registry {
@@ -319,12 +344,17 @@ impl Registry {
                     root.display()
                 ))
             })?;
-        Ok(Self { clone })
+        Ok(Self {
+            clone,
+            root: root.to_path_buf(),
+        })
     }
 
     fn log(&self) -> Result<ProjectLog<'_>, CategorisedRefusal> {
         Ok(ProjectLog {
             clone: &self.clone,
+            root: &self.root,
+            rows: OnceCell::new(),
             stream: StreamId::parse(STREAM)
                 .map_err(|e| CategorisedRefusal::unexpected(format!("{e:?}")))?,
             writer: fgos_identity::resolve::resolve_current().id.to_string(),
@@ -348,7 +378,7 @@ impl Registry {
         let log = self.log()?;
         let events = log.read().map_err(log_refusal)?;
         let view = fgos_documentation::knowledge::fold::fold(&events, &log)
-            .map_err(|e| unfoldable(&e.refusal.message, e.index))?;
+            .map_err(|e| log.judged(unfoldable(&e.refusal.message, e.index)))?;
         Ok((
             view,
             fgos_documentation::knowledge::enduser_index::captures(&events),
@@ -368,9 +398,11 @@ impl Registry {
             ) {
                 Ok(written) => return Ok(written),
                 Err(WriteError::Log(failure)) if failure.code == STALE => continue,
-                Err(WriteError::Refused(refusal)) => return Err(validation(refusal.message)),
+                Err(WriteError::Refused(refusal)) => {
+                    return Err(log.judged(validation(refusal.message)))
+                }
                 Err(WriteError::Unfoldable(e)) => {
-                    return Err(unfoldable(&e.refusal.message, e.index))
+                    return Err(log.judged(unfoldable(&e.refusal.message, e.index)))
                 }
                 Err(WriteError::Log(failure)) => return Err(log_refusal(failure)),
             }

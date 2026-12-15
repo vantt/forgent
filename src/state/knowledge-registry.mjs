@@ -874,9 +874,9 @@ export function applyKnowledgeEvent(view, event) {
       for (const [label, value] of [['captureId', captureId], ['requestId', requestId], ['claim', claim], ['material', material]]) {
         assertNonEmptyText(value, `capture.handoff requires ${label}`);
       }
-      if (!view.work?.[requestId]) {
-        throw new KnowledgeValidationError(`capture.handoff: request item '${requestId}' is not an existing work item`);
-      }
+      // Whether requestId names an existing item is judged by the door that writes the event, never here: the
+      // request may be a backlog row, which lives in the work-item record this fold cannot see, and a fold that
+      // threw on it would stop every reader of the stream.
       if (decision !== 'create' && decision !== 'no-place') {
         throw new KnowledgeValidationError(`capture.handoff: decision must be create or no-place, got '${decision}'`);
       }
