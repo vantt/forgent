@@ -9,6 +9,9 @@
 //! directory of the project the call is aimed at (one rule, `authority_model_dir::model_dir`), wires the owner question store,
 //! and fills the rules' ports: the tree at the base commit (`authority_git`) and the backlog rows (`portfolio`).
 //! `locate` and `model` answer read-only, and answer `authority: "inactive"` where the project has no model;
+//! `locate` also asks search space `authority` (`fgos_semantic_search`) which components the sentence means and
+//! hands that list to the model crate's merge, and answers with the text rank alone, saying why, whenever that
+//! search cannot answer in time;
 //! `declare` writes the model's YAML (`--update` changes an existing component row) and, in the fgOS repository,
 //! re-renders the views in the same call; `render` writes the views unless `--check` asks only for drift.
 
@@ -23,7 +26,8 @@ use fgos_component_authority::render::{
     build_holder_view_preview, check_views, write_views, ViewRef,
 };
 use fgos_component_authority::{
-    declare, locate, Approvals, DeclareRequest, Kind, Model, QuestionState,
+    declare, locate, rank_components_by_meaning, Approvals, DeclareRequest, Kind, Model,
+    QuestionState,
 };
 use fgos_git::invocation_root::{read_repo_facts, RepoFacts};
 use fgos_host_runtime::{
@@ -32,12 +36,16 @@ use fgos_host_runtime::{
     ProviderOutcome, VerbAnswer,
 };
 use fgos_questions::store::LogOpener;
+use fgos_semantic_search::{
+    packs, Ask, Corpus, EmbedderChoice, MirrorFile, Pack, SpaceId, SpaceInputs, AUTHORITY,
+};
 use serde_json::json;
 use std::borrow::Cow;
 use std::ffi::OsString;
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
+use std::time::Duration;
 
 pub const OPERATION_ID: &str = "authority.locate";
 
@@ -49,6 +57,18 @@ const OWN_CONTRACT: &str = "packages/component-authority/contracts/model.v1.json
 
 /// How many matches an answer carries when `--limit` is not given.
 const DEFAULT_LIMIT: usize = 10;
+
+/// The file of the model directory that holds the component rows: the one file search space `authority` reads.
+const COMPONENTS_FILE: &str = "components.yaml";
+
+/// How long one `locate` call waits for the index of search space `authority`. The corpus is one file of about
+/// 75 KB: a first index in a checkout took 5 to 16 s on a loaded machine, a later call finds it ready. A call that
+/// runs out of this bound answers by text, and the next call goes on from what was indexed.
+const MEANING_WAIT: Duration = Duration::from_secs(20);
+
+/// How many hits `locate` asks the space for before it cuts the list at the space's threshold. The threshold was
+/// chosen on lists asked with this number, which is above the number of components of a model.
+const MEANING_POOL: usize = 60;
 
 pub const DESCRIPTOR: ProviderDescriptor = ProviderDescriptor {
     provider_id: Cow::Borrowed(OPERATION_ID),
@@ -351,13 +371,125 @@ impl Approvals for StoreApprovals<'_> {
     }
 }
 
+/// What the search by meaning of `locate` runs with. Production is [`MeaningSearch::of_this_machine`]; a test
+/// hands in the deterministic embedder and its own bound.
+#[derive(Debug, Clone)]
+struct MeaningSearch {
+    /// The folder that holds the embedding model.
+    model_dir: PathBuf,
+    embedder: EmbedderChoice,
+    /// How long one call waits for the index.
+    wait: Duration,
+}
+
+impl MeaningSearch {
+    /// The machine's model folder, the real model and the standing bound.
+    fn of_this_machine() -> Self {
+        Self {
+            model_dir: fgos_distribution::store::machine_model_root(),
+            embedder: EmbedderChoice::Model,
+            wait: MEANING_WAIT,
+        }
+    }
+}
+
+/// The ids of the components search space `authority` finds for `sentence`, best first, cut at the space's
+/// threshold: the list the model crate's merge takes. `tree` is the checkout the call stands in (the index lives
+/// under it, so two checkouts with different models never share one), `model` the directory of its model.
+///
+/// The corpus is handed in as a mirror of the one file, so a model directory inside a git-ignored path is indexed
+/// like any other. A hit outside every entry of the list (it names no component) is dropped. `Err` carries the
+/// reason, in words, why the search did not answer: no component file, no embedding model, an index that was not
+/// ready inside the bound, or an index that holds no component.
+fn components_by_meaning(
+    tree: &Path,
+    model: &Path,
+    sentence: &str,
+    search: &MeaningSearch,
+) -> Result<Vec<String>, String> {
+    let file = model.join(COMPONENTS_FILE);
+    let bytes = std::fs::read(&file).map_err(|error| format!("{}: {error}", file.display()))?;
+    let space = SpaceId::parse(AUTHORITY).map_err(|error| error.to_string())?;
+    let session = fgos_semantic_search::open(
+        &space,
+        &SpaceInputs {
+            project_root: tree,
+            corpus: Corpus::Mirror(&[MirrorFile {
+                path: packs::AUTHORITY_CORPUS_FILE,
+                bytes: &bytes,
+            }]),
+            profile: packs::AUTHORITY_PROFILE,
+            packs: &[Pack {
+                file_name: packs::AUTHORITY_PACK_FILE,
+                text: packs::AUTHORITY_PACK,
+            }],
+            model_dir: &search.model_dir,
+            embedder: search.embedder,
+            launcher: None,
+        },
+    )
+    .map_err(|error| error.to_string())?;
+    // The wait rides out the moment a cold index answers `broken`; whatever is left after it is the reason.
+    session
+        .ensure_ready(search.wait)
+        .map_err(|error| error.to_string())?;
+    let hits = session
+        .query(Ask::Text(sentence), MEANING_POOL)
+        .map_err(|error| error.to_string())?;
+    let cut = session.threshold().map_or(0.0, |threshold| threshold.value);
+    let mut any_component = false;
+    let found: Vec<String> = hits
+        .into_iter()
+        .filter_map(|hit| {
+            let unit = hit.unit?;
+            any_component = true;
+            (hit.score >= cut).then_some(unit)
+        })
+        .collect();
+    if any_component {
+        Ok(found)
+    } else {
+        Err("the search index holds no component row".to_owned())
+    }
+}
+
+/// `locate`: the rows of `model` that match `sentence`, component rows ranked by meaning where search space
+/// `authority` answers, and by text alone (with the reason under `ranking.reason`) where it does not. It never
+/// fails because of the search.
+fn locate_answer(
+    tree: &Path,
+    dir: &Path,
+    model: &Model,
+    sentence: &str,
+    limit: usize,
+    search: &MeaningSearch,
+) -> serde_json::Value {
+    let text = locate(model, sentence);
+    let (found, ranking) = match components_by_meaning(tree, dir, sentence, search) {
+        Ok(by_meaning) => (
+            rank_components_by_meaning(model, text, &by_meaning),
+            json!({ "components": "meaning" }),
+        ),
+        Err(reason) => (text, json!({ "components": "text", "reason": reason })),
+    };
+    let total = found.len();
+    let matches: Vec<_> = found.into_iter().take(limit).collect();
+    json!({
+        "sentence": sentence,
+        "total": total,
+        "matches": matches,
+        "ranking": ranking,
+    })
+}
+
 /// The answer where the project has no model: nothing to ask, nothing wrong.
 fn inactive(mut data: serde_json::Value) -> serde_json::Value {
     data["authority"] = json!("inactive");
     data
 }
 
-/// The answer for one request. `locate`: the sentence, how many rows matched, and the best `limit` of them.
+/// The answer for one request. `locate`: the sentence, how many rows matched, the best `limit` of them, and under
+/// `ranking` whether the component rows are ranked by `meaning` or by `text` (with the `reason`).
 /// `model`: the loaded, validated model itself (layers, components, doors, contracts).
 /// `locate` and `model` answer `{"authority": "inactive"}` (plus an empty match list) where the project has no
 /// model. `declare`: the row it wrote, the files it wrote it to, the `root` it wrote into, and, in the fgOS
@@ -442,14 +574,14 @@ pub fn answer(request: &AuthorityRequest) -> Result<serde_json::Value, String> {
                     "matches": [],
                 })));
             };
-            let found = locate(&model, sentence);
-            let total = found.len();
-            let matches: Vec<_> = found.into_iter().take(*limit).collect();
-            Ok(json!({
-                "sentence": sentence,
-                "total": total,
-                "matches": matches,
-            }))
+            Ok(locate_answer(
+                &request.tree,
+                &dir,
+                &model,
+                sentence,
+                *limit,
+                &MeaningSearch::of_this_machine(),
+            ))
         }
     }
 }
@@ -1045,6 +1177,90 @@ mod tests {
                 copy_tree(&entry.path(), &target);
             } else {
                 std::fs::copy(entry.path(), target).unwrap();
+            }
+        }
+    }
+
+    /// Owns the wiring of search space `authority` into `locate`. The merge rule is owned by the model crate's
+    /// test and the unit hits by the search crate's; no test proves that the host's one synchronous call waits,
+    /// falls back and picks the index up again.
+    #[test]
+    fn a_cold_locate_that_cannot_wait_answers_by_text_and_says_why_and_the_next_call_ranks_components_by_meaning(
+    ) {
+        use fgos_component_authority::{MatchKind, MatchedOn};
+
+        let root = seeded_repository("locate-by-meaning");
+        let dir = model_dir(&root).unwrap();
+        let model = Model::load_dir(&dir).unwrap();
+        // A summary line is text of the row that the text rank does not read (it reads the name, the aliases and
+        // the meaning sentence). The first one that names no component leaves every component place to the search.
+        let named = |sentence: &str| {
+            locate(&model, sentence).iter().any(|row| {
+                row.kind == MatchKind::Component
+                    && matches!(row.matched_on, MatchedOn::Canonical | MatchedOn::Alias)
+            })
+        };
+        let target = model
+            .components
+            .iter()
+            .find(|row| !named(&row.summary))
+            .expect("a component whose summary names no component");
+        let sentence = target.summary.clone();
+        let search = |wait: Duration| MeaningSearch {
+            model_dir: root.join("no-embedding-model"),
+            embedder: EmbedderChoice::Fake,
+            wait,
+        };
+        let text = locate(&model, &sentence);
+
+        // Nothing is indexed yet and the call may not wait: the text rank, and the reason.
+        let cold = locate_answer(
+            &root,
+            &dir,
+            &model,
+            &sentence,
+            1000,
+            &search(Duration::ZERO),
+        );
+        assert_eq!(cold["ranking"]["components"], "text", "{}", cold["ranking"]);
+        assert!(
+            cold["ranking"]["reason"]
+                .as_str()
+                .is_some_and(|reason| !reason.is_empty()),
+            "{}",
+            cold["ranking"]
+        );
+        assert_eq!(cold["matches"], json!(text));
+        assert_eq!(cold["total"], text.len());
+
+        // The index worker ended with the first call. The second call waits, so the index is finished and asked.
+        let warm = locate_answer(
+            &root,
+            &dir,
+            &model,
+            &sentence,
+            1000,
+            &search(Duration::from_secs(120)),
+        );
+        let _ = std::fs::remove_dir_all(&root);
+        assert_eq!(warm["ranking"], json!({ "components": "meaning" }));
+        let rows = warm["matches"].as_array().unwrap();
+        let first_component = rows
+            .iter()
+            .find(|row| row["kind"] == json!(MatchKind::Component))
+            .unwrap_or_else(|| panic!("no component row: {warm}"));
+        assert_eq!(
+            first_component["id"],
+            json!(target.id),
+            "the component whose row says the sentence leads the components: {warm}"
+        );
+        for (place, row) in text.iter().enumerate() {
+            if row.kind != MatchKind::Component {
+                assert_eq!(
+                    rows[place],
+                    json!(row),
+                    "a contract or door row keeps the place the text rank gave it"
+                );
             }
         }
     }
