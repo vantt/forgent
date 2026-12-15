@@ -22,6 +22,9 @@ use crate::status::{wait_for, IndexState, IndexStatus};
 /// session opened before a worker holds the index reads the missing index as broken.
 const WORKER_LOCK_WAIT: Duration = Duration::from_secs(5);
 
+/// How long a question by note waits for that note to be in the index with its meaning vector.
+const NOTE_WAIT: Duration = Duration::from_secs(60);
+
 /// How long a graph question waits for the first graph index of a session.
 pub(crate) const GRAPH_WAIT: Duration = Duration::from_secs(120);
 
@@ -33,7 +36,12 @@ pub enum Ask<'a> {
     Text(&'a str),
     /// A note of the index, by its path inside the corpus (for a mirror corpus: [`MirrorFile::path`]). The scores
     /// are cosines, the measure a space's threshold is declared in, so this is the way to ask "is anything the
-    /// same as this?". The note itself may come back among the hits.
+    /// same as this?". The note itself never comes back among the hits, and neither does a note it links to.
+    ///
+    /// The index answers a note it does not hold, and a corpus with notes that failed to index, with fewer hits
+    /// or none, which a caller would read as "nothing is the same". So the question first hands the note to the
+    /// index and waits for its vector, and refuses with [`SearchError::Incomplete`] when the note is not held
+    /// under exactly this path or any note of the corpus failed.
     ///
     /// [`MirrorFile::path`]: crate::MirrorFile::path
     Note(&'a str),
@@ -233,6 +241,9 @@ impl Session {
         if status.state != IndexState::Ready {
             return Err(SearchError::not_ready(status));
         }
+        if let Ask::Note(path) = ask {
+            self.require_whole_answer(&search, path, &status)?;
+        }
         let mut args = Map::new();
         match ask {
             Ask::Text(text) => args.insert("query".into(), json!(text)),
@@ -266,6 +277,66 @@ impl Session {
                 })
             })
             .collect())
+    }
+
+    /// Makes sure a question by note is answered from an index that holds the note and every other note.
+    fn require_whole_answer(
+        &self,
+        search: &pkm::Search,
+        path: &str,
+        status: &IndexStatus,
+    ) -> Result<(), SearchError> {
+        if status.failed > 0 {
+            return Err(SearchError::Incomplete(format!(
+                "{} chunk(s) of search space {} failed to index, so a note could be missed",
+                status.failed, self.space
+            )));
+        }
+        let deadline = Instant::now() + NOTE_WAIT;
+        let held_as = loop {
+            let outcome = search
+                .sync(&[path.to_owned()], Duration::from_secs(5))
+                .map_err(|e| SearchError::Failed(format!("search failed: {e}")))?
+                .into_iter()
+                .next();
+            match outcome {
+                // No worker of this session (an `external` space): the index is as its own worker left it.
+                Some(o) if o.text == pkm::TextSync::NoWorker => break o.path,
+                Some(o)
+                    if o.text == pkm::TextSync::Applied && o.vector == pkm::VectorSync::Done =>
+                {
+                    break o.path
+                }
+                Some(o) if o.text != pkm::TextSync::Excluded && Instant::now() < deadline => {
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+                Some(o) => {
+                    return Err(SearchError::Incomplete(format!(
+                        "note {path} of search space {} is not in the index (text {}, vector {})",
+                        self.space,
+                        o.text.as_str(),
+                        o.vector.as_str()
+                    )))
+                }
+                None => {
+                    return Err(SearchError::Incomplete(format!(
+                        "note {path} of search space {} is not in the index",
+                        self.space
+                    )))
+                }
+            }
+        };
+        let vectors = search
+            .note_vectors()
+            .map_err(|e| SearchError::Failed(format!("search failed: {e}")))?;
+        if vectors.iter().any(|(held, _)| *held == held_as) {
+            Ok(())
+        } else {
+            Err(SearchError::Incomplete(format!(
+                "note {path} of search space {} has no meaning vector in the index",
+                self.space
+            )))
+        }
     }
 
     /// The error of a reply that carries an `error` key: not-ready with the state the reply reports, or the

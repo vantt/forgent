@@ -123,21 +123,24 @@ fn index_message(states: &[(&str, IndexState)]) -> String {
 
 /// The value a config file (project or global) sets at `key`. The standard's own value does not count: it is what
 /// applies when nobody chose.
-fn set_by_a_file(root: &Path, key: &str) -> Option<String> {
+///
+/// A config that cannot be read is an error, not "nobody chose": the caller would otherwise fall back to the default
+/// source on a machine whose config names another one.
+fn set_by_a_file(root: &Path, key: &str) -> Result<Option<String>, String> {
     let shown = fgos_config::provider::answer(&fgos_config::provider::ConfigRequest {
         root: root.to_owned(),
         verb: fgos_config::provider::Verb::Show {
             path: Some(key.to_owned()),
         },
     })
-    .ok()?
+    .map_err(|refused| format!("{key} could not be read from the config: {refused:?}"))?
     .data;
     let chosen = shown["provenance"]
         .as_array()
         .is_some_and(|origins| origins.iter().any(|origin| origin["layer"] != "standard"));
-    chosen
+    Ok(chosen
         .then(|| shown["value"].as_str().map(str::to_owned))
-        .flatten()
+        .flatten())
 }
 
 /// Where the fix fetches the model from, given what the config files set at the key and at the key it replaced. A
@@ -157,10 +160,11 @@ fn model_source(new: Option<&str>, old: Option<&str>) -> Result<ModelSource, Str
 
 /// Fetches whatever the model is missing from the configured source.
 fn fetch(root: &Path, id: &str) -> FixResult {
-    let source = match model_source(
-        set_by_a_file(root, MODEL_SOURCE_KEY).as_deref(),
-        set_by_a_file(root, OLD_MODEL_SOURCE_KEY).as_deref(),
-    ) {
+    // The old key is described by no standard, so a config without it may answer with an error: that is "unset".
+    let source = match set_by_a_file(root, MODEL_SOURCE_KEY).and_then(|new| {
+        let old = set_by_a_file(root, OLD_MODEL_SOURCE_KEY).unwrap_or(None);
+        model_source(new.as_deref(), old.as_deref())
+    }) {
         Ok(source) => source,
         Err(why) => return FixResult::done(id, false, why),
     };

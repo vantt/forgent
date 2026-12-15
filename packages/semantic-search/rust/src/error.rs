@@ -51,6 +51,10 @@ pub enum SearchError {
     NotExternal(SpaceId),
     /// The space has never been opened in this project, so there is no corpus to work on yet.
     NeverOpened(SpaceId),
+    /// A question by note ([`crate::Ask::Note`]) cannot be answered in full: the note asked about is not in the
+    /// index with its meaning vector, or some notes of the corpus failed to index. The index would answer with
+    /// fewer hits or none, which reads as "nothing is the same", so the call refuses instead.
+    Incomplete(String),
     /// The machinery failed: the reason, in words.
     Failed(String),
 }
@@ -87,6 +91,7 @@ impl fmt::Display for SearchError {
             SearchError::InvalidInput(why) | SearchError::Invalid(why) | SearchError::Failed(why) => {
                 f.write_str(why)
             }
+            SearchError::Incomplete(why) => write!(f, "{why} [index-incomplete]"),
             SearchError::Io { path, error } => write!(f, "{path}: {error}"),
             SearchError::NotReady { status, waited } => match status.state {
                 IndexState::ModelMissing => {

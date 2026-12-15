@@ -89,7 +89,9 @@ fn recorded_for_another_root(dir: &SpaceDir, corpus_root: &Path) -> bool {
         .ok()
         .and_then(|owner| owner.get("vault")?.as_str().map(PathBuf::from));
     let actual = fs::canonicalize(corpus_root).unwrap_or_else(|_| corpus_root.to_path_buf());
-    recorded.is_some_and(|recorded| recorded != actual)
+    // Compared as directories, not as text: the index records its root in its own spelling (normalised Unicode),
+    // which can differ from the spelling the file system gives back for the same directory.
+    recorded.is_some_and(|recorded| fs::canonicalize(&recorded).map_or(true, |dir| dir != actual))
 }
 
 /// A directory name no ignore rule names by itself: it is ignored only when everything under the root is.

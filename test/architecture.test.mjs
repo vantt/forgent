@@ -1571,7 +1571,7 @@ export function pkmDependencyFailures(manifests) {
   for (const [file, toml] of manifests) {
     if (file === SEMANTIC_SEARCH_MANIFEST) continue;
     toml.split('\n').forEach((line, index) => {
-      if (/^\s*pkm-[\w-]+\s*=/.test(line) || /^\s*\[[^\]]*dependencies\.pkm-[\w-]+\]/.test(line)) {
+      if (/^\s*pkm-[\w-]+\s*[.=]/.test(line) || /^\s*\[[^\]]*dependencies\.pkm-[\w-]+\]/.test(line) || /\bpackage\s*=\s*"pkm-/.test(line)) {
         failures.push(`${file}:${index + 1} depends on a pkm crate; only fgos-semantic-search links pkm: ${line.trim()}`);
       }
     });
@@ -1609,7 +1609,7 @@ export function storeLinkFailures(manifests) {
 }
 
 test('no manifest but fgos-semantic-search depends on a pkm crate', () => {
-  const manifests = new Map(repoFiles('/Cargo.toml').map((file) => [file, fs.readFileSync(path.join(root, file), 'utf8')]));
+  const manifests = new Map(['Cargo.toml', ...repoFiles('/Cargo.toml')].map((file) => [file, fs.readFileSync(path.join(root, file), 'utf8')]));
   assert.ok(manifests.has(SEMANTIC_SEARCH_MANIFEST) && manifests.size > 20, 'the manifests were found');
   assert.match(manifests.get(SEMANTIC_SEARCH_MANIFEST), /^pkm-core\s*=/m, 'fgos-semantic-search links pkm');
   assert.deepEqual(pkmDependencyFailures(manifests), []);
@@ -1624,9 +1624,12 @@ test('pkm dependency check: a pkm crate in any dependency table of another manif
     ['apps/fgctl/Cargo.toml', `[dev-dependencies]\n pkm-lifecycle = { git = "x" }\n`],
     ['packages/git/rust/Cargo.toml', '[target.x.dependencies.pkm-embed]\ngit = "x"\n'],
     ['packages/config/rust/Cargo.toml', '[dependencies]\nnot-pkm-core = "1"\n# pkm-core = "1"\n'],
+    ['packages/lock/rust/Cargo.toml', '[dependencies]\npkm-core.workspace = true\nengine = { package = "pkm-core", git = "x" }\n'],
   ]);
   const failures = pkmDependencyFailures(seeded);
-  assert.equal(failures.length, 4, failures.join('\n'));
+  assert.equal(failures.length, 6, failures.join('\n'));
+  assert.match(failures[4], /^packages\/lock\/rust\/Cargo\.toml:2 /);
+  assert.match(failures[5], /^packages\/lock\/rust\/Cargo\.toml:3 /);
   assert.match(failures[0], /^packages\/documentation\/rust\/Cargo\.toml:2 /);
   assert.match(failures[1], /^packages\/graph\/rust\/Cargo\.toml:3 /);
   assert.match(failures[2], /^apps\/fgctl\/Cargo\.toml:2 /);

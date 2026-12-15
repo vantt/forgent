@@ -405,6 +405,26 @@ fn a_mirror_inside_a_git_repository_that_ignores_the_fgos_directory_still_return
     assert!(near.is_some_and(|h| h.score >= 0.93), "{hits:?}");
 }
 
+/// The index answers a note it does not hold with no hits, which reads as "nothing is the same" (the way a verbatim
+/// copy of a backlog row once passed the duplicate check). A question by note refuses instead.
+#[test]
+fn a_question_about_a_note_the_index_does_not_hold_is_refused_not_answered_with_no_hits() {
+    let project = Project::new();
+    let session = ready_rows(&project, &three_rows());
+    let held = session
+        .query(Ask::Note("plans/backlog/CAND.md"), 50)
+        .unwrap();
+    assert!(!held.is_empty());
+    let refused = session
+        .query(Ask::Note("plans/backlog/NOT-HANDED-IN.md"), 50)
+        .unwrap_err();
+    assert!(matches!(refused, SearchError::Incomplete(_)), "{refused:?}");
+    assert!(
+        refused.to_string().contains("[index-incomplete]"),
+        "{refused}"
+    );
+}
+
 /// An index recorded for another corpus root (the project directory moved) is refused by its worker on every
 /// start without ever reporting itself broken, so a wait on it would only run out; `open` starts it over.
 #[test]
