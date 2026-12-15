@@ -268,10 +268,8 @@ src/workflow/propose-classify.mjs
 src/workflow/propose-frame.mjs
 src/workflow/propose.mjs
 src/workflow/propose-validate.mjs
-src/workflow/records.mjs
 src/workflow/ref-digests.mjs
 src/workflow/runner.mjs
-src/workflow/seat-providers.mjs
 src/workflow/seats.mjs
 src/workflow/steps.mjs
 src/workflow/store.mjs

@@ -9,7 +9,8 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 
 import { validateWorkflow } from '../../src/workflow/definition.mjs';
-import { startWorkflow, resumeWorkflow, answerWorkflow, statusWorkflow, closeWorkflow, gateWorkflow } from '../../src/workflow/index.mjs';
+import { startWorkflow, resumeWorkflow, answerWorkflow, closeWorkflow, gateWorkflow } from '../../src/workflow/index.mjs';
+import { statusWorkflow } from '../helpers/workflow-status.mjs';
 import { readWorkflowEvents } from '../../src/workflow/store.mjs';
 import { digestSubject } from '../../src/workflow/ref-digests.mjs';
 import { acquireAdvanceLock, tryAcquireAdvanceLock } from '../../src/workflow/case-lock.mjs';

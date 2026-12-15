@@ -4133,36 +4133,13 @@ impl keeper::Snapshot for KeeperSnapshot<'_> {
         });
         let names = config_strings(&self.root, "watcher.schedulingSources");
         let cases = if names.iter().any(|n| n == "workflow-cases") {
-            (|| {
-                // No case root means no records. Reuse Execution's path door and avoid a
-                // Node process on projects that have never opened a case; unreadable is not empty.
-                let runs = fgos_execution::case_paths::runs_root(&self.root.join(".fgos"));
-                match std::fs::symlink_metadata(runs) {
-                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                        return Ok(sources::WorkflowCases {
-                            records: vec![],
-                            closed_items: vec![],
-                        })
-                    }
-                    Err(e) => return Err(sources::SourceError(e.to_string())),
-                    Ok(_) => {}
-                }
-                let out = Command::new(host_binary())
-                    .args(["workflow", "records", "--json"])
-                    .current_dir(&self.root)
-                    .stdin(Stdio::null())
-                    .output()
-                    .map_err(|e| sources::SourceError(e.to_string()))?;
-                if !out.status.success() {
-                    return Err(sources::SourceError("workflow-records-failed".into()));
-                }
-                let answer: Value = serde_json::from_slice(&out.stdout)
-                    .map_err(|e| sources::SourceError(e.to_string()))?;
-                serde_json::from_value::<sources::WorkflowCases>(
-                    answer.get("data").cloned().unwrap_or(answer),
-                )
-                .map_err(|e| sources::SourceError(e.to_string()))
-            })()
+            // Workflow's own read of every case, in process; unreadable is not empty.
+            fgos_workflow::records::workflow_records(&self.root)
+                .map_err(|e| sources::SourceError(e.0))
+                .and_then(|answer| {
+                    serde_json::from_value::<sources::WorkflowCases>(answer)
+                        .map_err(|e| sources::SourceError(e.to_string()))
+                })
         } else {
             Err(sources::SourceError("not-configured".into()))
         };

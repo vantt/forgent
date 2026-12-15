@@ -226,3 +226,49 @@ pub fn workflow_records(main_root: &Path) -> Result<Value, RecordsError> {
     }
     Ok(json!({ "records": records, "closedItems": closed }))
 }
+
+/// The open gates of the running and parked cases, as what waits for the owner: `{ ref, question, answerDoor }`
+/// each. A case whose ledger cannot be read is listed as one gate with no step, never dropped.
+pub fn open_gate_questions(main_root: &Path) -> Vec<Value> {
+    let root = runs_root(&fgos_dir(main_root));
+    let mut ids: Vec<String> = std::fs::read_dir(&root)
+        .into_iter()
+        .flatten()
+        .filter_map(Result::ok)
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|n| is_case_id(n))
+        .collect();
+    ids.sort();
+    let mut gates = Vec::new();
+    for id in ids {
+        let read = match read_case_projection(main_root, &id, true) {
+            Ok(read) => read,
+            Err(e) => {
+                gates.push(json!({
+                    "ref": format!("workflow:{id}"),
+                    "question": format!("unreadable workflow case: {}", e.message),
+                    "answerDoor": format!("fgos workflow status {id}"),
+                }));
+                continue;
+            }
+        };
+        let status = read.state.get("status").and_then(Value::as_str);
+        if !matches!(status, Some("running" | "parked")) {
+            continue;
+        }
+        for gate in items(read.projection.get("openGates")) {
+            let step = key_of(gate.get("stepId"));
+            let question = match gate.get("question") {
+                None | Some(Value::Null) => String::new(),
+                Some(q) => key_of(Some(q)),
+            };
+            gates.push(json!({
+                "ref": format!("workflow:{id}#{step}"),
+                "question": question,
+                "answerDoor": format!("fgos workflow answer {id} --step {step} --answer \"<answer>\""),
+            }));
+        }
+    }
+    gates
+}

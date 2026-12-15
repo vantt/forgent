@@ -259,6 +259,10 @@ pub fn project_cli_invocation(
             ContractRef::new(format!("{operation_id_str}.request"), "1.0.0"),
             Box::new(crate::wiring::doc_locate::project_request(args, root?)?),
         ),
+        crate::wiring::workflow::OPERATION_ID => (
+            ContractRef::from_static("workflow.read.request", "1.0.0"),
+            Box::new(crate::wiring::workflow::project_request(args, root)?),
+        ),
         crate::wiring::human_gate::READ_OPERATION_ID
         | crate::wiring::human_gate::WRITE_OPERATION_ID => (
             ContractRef::new(format!("{operation_id_str}.request"), "1.0.0"),

@@ -286,3 +286,86 @@ fn a_binding_record_its_ledger_does_not_hold_and_a_bound_case_without_record_are
     let read: CaseRead = read_case_projection(&p.root, "wf-b", false).unwrap();
     assert_eq!(read.projection["bindings"].as_array().unwrap().len(), 1);
 }
+
+#[test]
+fn an_open_gate_of_a_parked_case_and_an_unreadable_case_wait_for_the_owner_and_reading_writes_nothing(
+) {
+    use fgos_workflow::records::open_gate_questions;
+    let p = project();
+    let events = vec![
+        json!({ "type": "workflow.start", "payload": { "workflowRunId": "wf-g", "workflowId": "gated", "workflow": { "id": "gated", "steps": [{ "id": "approve", "units": [], "gate": { "mode": "consent", "question": "Ship it?" } }] } } }),
+        json!({ "type": "gate.park", "payload": { "stepId": "approve", "question": "Ship it?" } }),
+    ];
+    write_ledger(&p.root, "wf-g", &events, "");
+    write_ledger(&p.root, "wf-u", &[], "{not json\n");
+    let files = |root: &Path| {
+        let mut all: Vec<PathBuf> = walk(root);
+        all.sort();
+        all
+    };
+    let before = files(&p.root);
+    let gates = open_gate_questions(&p.root);
+    assert_eq!(files(&p.root), before, "reading writes nothing");
+    assert_eq!(
+        gates[0],
+        json!({ "ref": "workflow:wf-g#approve", "question": "Ship it?", "answerDoor": "fgos workflow answer wf-g --step approve --answer \"<answer>\"" })
+    );
+    assert_eq!(gates[1]["ref"], "workflow:wf-u");
+    assert!(gates[1]["question"]
+        .as_str()
+        .unwrap()
+        .starts_with("unreadable workflow case: "));
+    assert!(gates[1]["question"].as_str().unwrap().contains("corrupt"));
+    assert_eq!(gates[1]["answerDoor"], "fgos workflow status wf-u");
+}
+
+fn walk(dir: &Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    for entry in std::fs::read_dir(dir).unwrap().filter_map(Result::ok) {
+        let path = entry.path();
+        if path.is_dir() {
+            out.extend(walk(&path));
+        }
+        out.push(path);
+    }
+    out
+}
+
+#[test]
+fn seat_providers_list_who_ran_each_seat_the_account_it_was_pinned_to_and_where_a_failover_moved_it_from(
+) {
+    use fgos_workflow::status::seat_providers;
+    let state = json!({ "steps": { "s1": { "units": { "u1": { "results": [
+        { "seat": "member-1", "role": "producer", "round": 1, "outcome": "pass", "binding": { "executor": "claude-herdr", "invocation": "i1", "family": "claude", "model": "sonnet", "persona": "p" } },
+        { "seat": "member-2", "role": "producer", "round": 1, "outcome": "pass", "binding": { "executor": "glm", "invocation": "i2", "family": "z-ai", "model": "glm", "persona": "q", "provenance": { "fallbackFrom": { "executor": "xai", "kind": "next-candidate", "reason": "provider-limit" } } } },
+        // A result written before Seat Binding handed the family up keeps the one its run policy named.
+        { "seat": "member-3", "role": "producer", "round": 1, "outcome": "pass", "binding": { "executor": "old", "model": "glm-5" }, "runResult": { "policy": { "providerModel": "z-ai" } } },
+        { "seat": "pinned", "binding": { "executor": "a", "account": { "pool": "openai", "id": "work" } } },
+        { "seat": "skipped", "binding": { "executor": "b", "provenance": { "account": { "value": null, "skipped": { "reason": "account-pin-other-pool" } } } } },
+        // A result written before seats existed carries only the name it was keyed by, which is its seat.
+        { "role": "panelist-1", "round": 1, "outcome": "pass" }
+    ] } } } } });
+    let rows = seat_providers(&state);
+    assert_eq!(rows.len(), 6);
+    assert_eq!(
+        rows[0],
+        json!({ "step": "s1", "unit": "u1", "seat": "member-1", "role": "producer", "round": 1, "persona": "p", "executor": "claude-herdr", "invocation": "i1", "family": "claude", "model": "sonnet", "outcome": "pass", "account": null, "movedFrom": null })
+    );
+    assert_eq!(
+        rows[1]["movedFrom"],
+        json!({ "executor": "xai", "kind": "next-candidate", "reason": "provider-limit" })
+    );
+    assert_eq!(rows[2]["family"], "z-ai");
+    let accounts: Vec<&Value> = rows[2..5].iter().map(|r| &r["account"]).collect();
+    assert_eq!(
+        accounts,
+        [
+            &Value::Null,
+            &json!("openai/work"),
+            &json!("account-pin-other-pool")
+        ]
+    );
+    assert_eq!(rows[5]["seat"], "panelist-1");
+    assert_eq!(rows[5]["family"], Value::Null);
+    assert_eq!(seat_providers(&json!({})), Vec::<Value>::new());
+}

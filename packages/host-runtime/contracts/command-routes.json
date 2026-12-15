@@ -2045,6 +2045,25 @@
     "compatibility_tests": [
       "test/rust-host/command-routes.test.mjs"
     ],
+    "subcommands": true,
+    "native_subcommands": [
+      "records",
+      "status"
+    ],
+    "subcommand_flags": {
+      "records": [
+        "dir",
+        "json",
+        "help"
+      ],
+      "status": [
+        "dir",
+        "json",
+        "help",
+        "run-id",
+        "id"
+      ]
+    },
     "store": "none"
   },
   "worktree": {

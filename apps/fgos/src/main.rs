@@ -214,6 +214,7 @@ static COMPOSITION_PROVIDERS: &[ProviderDescriptor] = &[
     wiring::authority::DESCRIPTOR,
     wiring::doc_locate::LOCATE_DESCRIPTOR,
     wiring::doc_locate::INDEX_DESCRIPTOR,
+    wiring::workflow::DESCRIPTOR,
     wiring::portfolio::READ_DESCRIPTOR,
     wiring::portfolio::WRITE_DESCRIPTOR,
 ];
@@ -615,6 +616,7 @@ fn main() {
             active_payload_root,
         )));
     }
+    service.register_provider(Arc::new(wiring::workflow::WorkflowProvider::new()));
     for descriptor in [
         wiring::portfolio::READ_DESCRIPTOR,
         wiring::portfolio::WRITE_DESCRIPTOR,

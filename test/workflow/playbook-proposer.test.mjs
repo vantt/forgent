@@ -10,7 +10,8 @@ import { execFileSync, spawn } from 'node:child_process';
 
 import { validateWorkflow } from '../../src/workflow/definition.mjs';
 import { createWorkflowRun, readWorkflowEvents } from '../../src/workflow/store.mjs';
-import { startWorkflow, resumeWorkflow, answerWorkflow, statusWorkflow, closeWorkflow } from '../../src/workflow/index.mjs';
+import { startWorkflow, resumeWorkflow, answerWorkflow, closeWorkflow } from '../../src/workflow/index.mjs';
+import { statusWorkflow } from '../helpers/workflow-status.mjs';
 import { conductorWorkflow } from '../helpers/workflow-case-fixture.mjs';
 import { acquireAdvanceLock } from '../../src/workflow/case-lock.mjs';
 import { projectCase } from '../../src/workflow/case-projection.mjs';

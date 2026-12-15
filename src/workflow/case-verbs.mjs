@@ -1,4 +1,4 @@
-// src/workflow/case-verbs.mjs — the case verbs: start, status, answer, resume, close
+// src/workflow/case-verbs.mjs — the case verbs: start, answer, resume, close (status is the host's)
 // Architecture guard: MUST NOT import src/state/** or src/runner/coordination/** (A4 boundary)
 //
 // A playbook case has a proposer that holds `advance` for its life; these verbs start one, find one alive,
@@ -7,13 +7,11 @@
 // round file, then tries `advance` once; whoever holds `advance` next appends `gate.answer`.
 
 import path from 'node:path';
-import fs from 'node:fs';
 
-import { RunnerConfigError, runDirOf, runsRoot, isCaseId, currentDispatchDepth } from '../native/execution-door.mjs';
+import { RunnerConfigError, runDirOf, currentDispatchDepth } from '../native/execution-door.mjs';
 import { appendWorkflowEvent, projectWorkflowState, readWorkflowEvents } from './store.mjs';
 import {
   acquireAdvanceLock,
-  advanceReport,
   caseNotFound,
   tryAcquireAdvanceLock,
   withAdvanceLock,
@@ -21,15 +19,12 @@ import {
 } from './case-lock.mjs';
 import { drainCaseInbox, recordGateAnswerRound } from './case-runtime.mjs';
 import { gateOfStep, readCaseProjection } from './case-projection.mjs';
-import { recordsOfCase } from './records.mjs';
 import { CONFINED_WRITE_CODE, confinedWriteRefusal, confinedWriteText } from './case-admission-port.mjs';
 import { DEFAULT_PRUNE_DAYS, closeCaseUnderHold, pruneFinishedCases } from './case-close.mjs';
 import { detachedResult, openCaseOnLedger, prepareWorkflowRun, refundIfNotOpened, spawnDetachedAdvance } from './case-start.mjs';
-import { inspectCaseBindings } from './case-bindings.mjs';
 import { runCaseGate } from './case-gate.mjs';
 import { advanceWorkflowRun } from './runner.mjs';
 import { normalizeSeats } from './seats.mjs';
-import { seatProviders } from './seat-providers.mjs';
 import { stepSubjectDigest } from './ref-digests.mjs';
 import { doorConsent, workflowStepSubject } from './case-admission.mjs';
 import { gateGrant } from '../native/human-gate-door.mjs';
@@ -144,59 +139,6 @@ export async function startWorkflow(params = {}) {
   }
   if (settled?.status === 'completed') pruneQuietly(mainRoot);
   return settled ?? handOff({ mainRoot, workflowRunId, worktreePath, options: params });
-}
-
-/** What the bindings check says about this case's worktree bindings; reads only, repairs nothing. */
-function judgeBindings(mainRoot, caseId) {
-  const problems = inspectCaseBindings(mainRoot).problems.filter((problem) => problem.includes(`case ${caseId} `));
-  return { sound: problems.length === 0, problems };
-}
-
-/**
- * Get current projected status of a Workflow run: its own fields, `advance: { running, pid, logPath,
- * lastLines?, hint? }` for the process that advances it, and `case`: milestones with their digests, the
- * routes (listed, and the way outside the list), what is left of the frame, open gates and live
- * reservations; `bindingsJudgment`: whether the bindings of the case's worktree agree with its ledger; and `seatProviders`: for every run, each finished seat's account. A playbook case is `running` while someone holds `advance`; a conductor case while an
- * attempt of its is still alive, and it never suggests a resume.
- *
- * @param {string} workflowRunId
- * @param {object} [options]
- * @param {string} [options.repoRoot]
- * @param {string} [options.cwd]
- * @returns {object} Projected state
- */
-export function statusWorkflow(workflowRunId, options = {}) {
-  const { mainRoot } = rootsOf(workflowRunId, options, 'statusWorkflow');
-  const { events, state, projection } = readCase(mainRoot, workflowRunId);
-  // Every run says who actually served each finished seat, read from the bindings already on its ledger.
-  let advance = advanceReport(mainRoot, workflowRunId, state, events);
-  if (isConductor(projection)) {
-    const { hint, ...rest } = advance;
-    advance = { ...rest, running: projection.liveReservations.length > 0, pid: null };
-  }
-  return { ...state, seatProviders: seatProviders(state), advance, case: caseBlock(projection), bindingsJudgment: judgeBindings(mainRoot, workflowRunId) };
-}
-
-/** Read-only source verb. Reuse the case read door; a broken ledger never becomes an empty case. */
-export function workflowRecords(options = {}) {
-  const mainRoot = options.repoRoot ? path.resolve(options.repoRoot) : resolveGitRoots(options.cwd ?? process.cwd(), { allowNoRepository: true }).mainCheckoutRoot;
-  let entries;
-  try { entries = fs.readdirSync(runsRoot(mainRoot), { withFileTypes: true }); }
-  catch (error) { if (error.code === 'ENOENT') return { records: [], closedItems: [] }; throw error; }
-  const records = [];
-  const closedItems = [];
-  for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
-    if (!entry.isDirectory() || !isCaseId(entry.name)) continue;
-    const read = readCaseProjection(mainRoot, entry.name, { retryTail: true });
-    if (read.events.length === 0) throw new RunnerConfigError(`case-ledger-missing: ${entry.name}`);
-    if (read.projection.caseId !== entry.name || !read.projection.guide) throw new RunnerConfigError(`case-ledger-invalid: ${entry.name}`);
-    if (!read.projection.open || read.state.status === 'completed') closedItems.push(entry.name);
-    else {
-      try { records.push(...recordsOfCase(read)); }
-      catch (error) { throw new RunnerConfigError(error.message); }
-    }
-  }
-  return { records, closedItems };
 }
 
 const isApproval = (params) => params.approved === true || params.approved === 'true';

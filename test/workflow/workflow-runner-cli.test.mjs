@@ -10,7 +10,8 @@ import { execFileSync } from 'node:child_process';
 
 import { validateWorkflow } from '../../src/workflow/definition.mjs';
 import { createWorkflowRun, readWorkflowEvents } from '../../src/workflow/store.mjs';
-import { startWorkflow, statusWorkflow } from '../../src/workflow/index.mjs';
+import { startWorkflow } from '../../src/workflow/index.mjs';
+import { statusWorkflow } from '../helpers/workflow-status.mjs';
 import { seedFileLocalBwrapRegistry } from '../runner/confinement-registry-fixture.helper.mjs';
 import { writeTrivialWorkflow } from '../helpers/trivial-workflow.mjs';
 import {
@@ -18,6 +19,7 @@ import {
 } from '../helpers/workflow-runner-fixture.mjs';
 import { fgosProcess } from '../helpers/cli-entry.mjs';
 import { runAsOwner, runUnderAgent } from '../helpers/owner-and-agent-callers.mjs';
+import { spawnFgos } from '../helpers/cli-entry.mjs';
 
 seedFileLocalBwrapRegistry();
 
@@ -40,11 +42,7 @@ test('CLI: fgos workflow start, status, answer, and legacy operations', () => {
   const wfRunId = match[1];
 
   // 2. fgos workflow status
-  const statusOut = execFileSync(
-    process.execPath,
-    [BIN_FGOS, 'workflow', 'status', wfRunId, '--dir', tmp],
-    { cwd: tmp, encoding: 'utf8' },
-  );
+  const statusOut = spawnFgos(BIN_FGOS, ['workflow', 'status', wfRunId, '--dir', tmp], { cwd: tmp, encoding: 'utf8' }).stdout;
   assert.ok(statusOut.includes(wfRunId));
 
   // 3. Legacy operations inspection remains working
@@ -63,7 +61,7 @@ test('CLI: fgos workflow start, status, answer, and legacy operations', () => {
   const parkedOut = execFileSync(process.execPath, [BIN_FGOS, 'workflow', 'start', 'gate-cli', '--dir', tmp, '--foreground'], { cwd: tmp, encoding: 'utf8' });
   const parkedId = /"workflowRunId":\s*"([^"]+)"/.exec(parkedOut)?.[1];
   assert.ok(parkedId, 'must print the workflowRunId of the parked run');
-  const parkedStatus = execFileSync(process.execPath, [BIN_FGOS, 'workflow', 'status', parkedId, '--dir', tmp], { cwd: tmp, encoding: 'utf8' });
+  const parkedStatus = spawnFgos(BIN_FGOS, ['workflow', 'status', parkedId, '--dir', tmp], { cwd: tmp, encoding: 'utf8' }).stdout;
   assert.ok(parkedStatus.includes('parked'), 'a run at its gate reads as parked');
   const answerOut = execFileSync(
     process.execPath,

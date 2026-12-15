@@ -9,7 +9,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 
-import { startWorkflow, statusWorkflow } from '../../src/workflow/index.mjs';
+import { startWorkflow } from '../../src/workflow/index.mjs';
+import { statusWorkflow } from '../helpers/workflow-status.mjs';
 import { readWorkflowEvents } from '../../src/workflow/store.mjs';
 import { digestSubject } from '../../src/workflow/ref-digests.mjs';
 import { createCaseAdmissionPort } from '../../src/workflow/case-admission-port.mjs';

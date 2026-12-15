@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import { spawnSync, execFileSync } from 'node:child_process';
 import { writeTrivialWorkflow } from '../helpers/trivial-workflow.mjs';
+import { spawnFgos } from '../helpers/cli-entry.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const FGOS = path.resolve(__dirname, '../../bin/fgos.mjs');
@@ -117,7 +118,7 @@ test('workflow status carries the case block, a finished Playbook case has close
   execFileSync('git', ['init', '-b', 'main'], { cwd: tmp, stdio: 'ignore' });
   execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '--allow-empty', '-m', 'fixture'], { cwd: tmp, stdio: 'ignore' });
   const workflowId = writeTrivialWorkflow(tmp);
-  const invoke = (...args) => spawnSync(process.execPath, [FGOS, 'workflow', ...args, '--dir', tmp], { cwd: tmp, encoding: 'utf8' });
+  const invoke = (...args) => spawnFgos(FGOS, ['workflow', ...args, '--dir', tmp], { cwd: tmp, encoding: 'utf8' });
 
   const started = invoke('start', workflowId, '--foreground');
   assert.equal(started.status, 0, started.stderr);
@@ -151,7 +152,7 @@ test('workflow prune is a dry run until --apply, refuses a malformed age, and a 
   execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '--allow-empty', '-m', 'fixture'], { cwd: tmp, stdio: 'ignore' });
   const workflowId = writeTrivialWorkflow(tmp);
   // boundary: the verb door and its flag parsing (--older-than, --apply) are only observable through the real CLI.
-  const invoke = (...args) => spawnSync(process.execPath, [FGOS, 'workflow', ...args, '--dir', tmp], { cwd: tmp, encoding: 'utf8' });
+  const invoke = (...args) => spawnFgos(FGOS, ['workflow', ...args, '--dir', tmp], { cwd: tmp, encoding: 'utf8' });
   const started = invoke('start', workflowId, '--foreground');
   assert.equal(started.status, 0, started.stderr);
   const id = JSON.parse(started.stdout).data.workflowRunId;

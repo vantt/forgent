@@ -92,6 +92,7 @@ pub mod terminal_tabs;
 pub mod uninstall;
 pub mod unit_run_host;
 pub mod wire_agents;
+pub mod workflow;
 pub mod worktree;
 
 /// The process environment as the list the packaging readers take. A variable whose name or value is not UTF-8 is

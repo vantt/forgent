@@ -4,7 +4,6 @@
 export { preflightWorkflowSeats } from './case-start.mjs';
 export {
   startWorkflow,
-  statusWorkflow,
   answerWorkflow,
   resumeWorkflow,
   closeWorkflow,

@@ -12,11 +12,13 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 
 import { readWorkflowEvents } from '../../src/workflow/store.mjs';
-import { startWorkflow, statusWorkflow, answerWorkflow, preflightWorkflowSeats } from '../../src/workflow/index.mjs';
+import { startWorkflow, answerWorkflow, preflightWorkflowSeats } from '../../src/workflow/index.mjs';
+import { statusWorkflow } from '../helpers/workflow-status.mjs';
 import { seedFileLocalBwrapRegistry } from '../runner/confinement-registry-fixture.helper.mjs';
 import { writeProjectConfig, readProjectConfig } from '../helpers/config-fixture.mjs';
 import { setupTestRepo, BIN_FGOS, STANCE_CLI_CALL_TIMEOUT_MS, memberSeats, useDistinctFamilies } from '../helpers/workflow-runner-fixture.mjs';
 import { answerWorkflowAsOwner } from '../helpers/owner-and-agent-callers.mjs';
+import { spawnFgos } from '../helpers/cli-entry.mjs';
 
 seedFileLocalBwrapRegistry();
 
@@ -41,7 +43,11 @@ test('workflow start --seats through the real CLI stores the expanded definition
   t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
   useDistinctFamilies(tmp, ['alpha', 'beta', 'gamma', 'delta']);
   writeSeatBase(tmp);
-  const runFgos = (args) => JSON.parse(execFileSync(process.execPath, [BIN_FGOS, ...args], { cwd: tmp, encoding: 'utf8', timeout: STANCE_CLI_CALL_TIMEOUT_MS })).data;
+  const runFgos = (args) => {
+    const result = spawnFgos(BIN_FGOS, args, { cwd: tmp, encoding: 'utf8', timeout: STANCE_CLI_CALL_TIMEOUT_MS });
+    assert.equal(result.status, 0, result.stderr);
+    return JSON.parse(result.stdout).data;
+  };
   const lenses = ['cash flow and payback', 'delivery capacity and lock-in', 'renewal leverage'];
   const state = runFgos(['workflow', 'start', 'seat-base', '--request', 'Which retainer?', '--seats', lenses.join('|'), '--context-ref', 'docs/note.md', '--dir', tmp, '--foreground']);
   assert.equal(state.status, 'completed', JSON.stringify(state.steps));

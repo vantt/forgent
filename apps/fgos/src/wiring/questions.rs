@@ -1,7 +1,8 @@
 //! The host provider behind `fgos questions [list] [--all] [--answered]`, `show`, `ask`, `answer`, `ack` and
 //! `cancel`. The crate `fgos-questions` owns every rule (shape, ref, who may answer or close, the fold); this module
 //! wires its ports: the stream of owner questions in the Event Store (`StoreLogDoor::open_stream`), the caller from
-//! Identity, and the Work layer's open gates and `fgos ask` items through the doctor bridge request `work-questions`.
+//! Identity, the open gates of the Workflow cases, and the Work layer's `fgos ask` items through the doctor bridge
+//! request `work-questions`.
 //!
 //! The list prints what waits for the owner first ("needs you: N"), then one line per question, then the Work
 //! section. The Work section is fail-open: when the bridge fails the list says `work-sources: unavailable <reason>`
@@ -617,9 +618,19 @@ pub fn read_work_section(root: &Path) -> WorkSection {
         Ok(None) => return Err("not inside a repository".to_owned()),
         Err(error) => return Err(one_line(&error.cause)),
     };
-    super::doctor::bridge::NodeBridge::new()
+    let mut section = super::doctor::bridge::NodeBridge::new()
         .work_questions(&main)
-        .map_err(|fault| one_line(&fault.message()))
+        .map_err(|fault| one_line(&fault.message()))?;
+    // The open gates of the Workflow cases are Workflow's own read; the bridge answers the `fgos ask` items.
+    if let Some(map) = section.as_object_mut() {
+        let asks = map.shift_remove("asks").unwrap_or(Value::Array(Vec::new()));
+        map.insert(
+            "gates".into(),
+            Value::Array(fgos_workflow::records::open_gate_questions(&main)),
+        );
+        map.insert("asks".into(), asks);
+    }
+    Ok(section)
 }
 
 /// The Work items with an open gate question of the human gate door in the store (ref `work:<id>[#<gate>]`).

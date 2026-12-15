@@ -105,6 +105,7 @@ pub static NATIVE_SUBCOMMANDS: &[(&str, &[&str])] = &[
     ("session", wiring::supervision::SESSION_SUBCOMMANDS),
     ("migrate", wiring::migrate::AVAILABLE_SUBCOMMANDS),
     ("doc", wiring::doc_locate::SUBCOMMANDS),
+    ("workflow", wiring::workflow::SUBCOMMANDS),
     ("backlog", wiring::portfolio::BACKLOG_SUBCOMMANDS),
     ("request", wiring::head_relay::REQUEST_SUBCOMMANDS),
 ];
@@ -123,8 +124,10 @@ pub fn default_subcommand(selector: &str) -> Option<&'static str> {
 
 /// The operation a `legacy-cli` selector runs for the first positionals it serves natively. The route table gives
 /// one only to a verb that is native whole, so a verb served in part names its operation here.
-const PARTIAL_VERB_OPERATIONS: &[(&str, &str)] =
-    &[("doc", wiring::doc_locate::LOCATE_OPERATION_ID)];
+const PARTIAL_VERB_OPERATIONS: &[(&str, &str)] = &[
+    ("doc", wiring::doc_locate::LOCATE_OPERATION_ID),
+    ("workflow", wiring::workflow::OPERATION_ID),
+];
 
 /// The `hook` kinds the host runs before the composition root.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

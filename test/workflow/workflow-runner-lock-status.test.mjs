@@ -11,7 +11,8 @@ import { spawn } from 'node:child_process';
 
 import { validateWorkflow } from '../../src/workflow/definition.mjs';
 import { createWorkflowRun, readWorkflowEvents } from '../../src/workflow/store.mjs';
-import { startWorkflow, statusWorkflow, answerWorkflow, resumeWorkflow } from '../../src/workflow/index.mjs';
+import { startWorkflow, answerWorkflow, resumeWorkflow } from '../../src/workflow/index.mjs';
+import { statusWorkflow } from '../helpers/workflow-status.mjs';
 import { acquireSync, createLockScope, probe } from '../../src/holder-lock/index.mjs';
 import { seedFileLocalBwrapRegistry } from '../runner/confinement-registry-fixture.helper.mjs';
 import { setupTestRepo, GATE_WORKFLOW, advanceParams, holdAdvanceHere, holdAdvanceInChild } from '../helpers/workflow-runner-fixture.mjs';
@@ -104,7 +105,7 @@ test('reading status while another process advances never makes the advance see 
   const donePath = path.join(tmp, 'status-loop-done');
   const reader = spawn(process.execPath, ['--input-type=module', '-e', `
     import fs from 'node:fs';
-    import { statusWorkflow } from ${JSON.stringify(path.resolve('src/workflow/index.mjs'))};
+    import { statusWorkflow } from ${JSON.stringify(path.resolve('test/helpers/workflow-status.mjs'))};
     const stopAt = Date.now() + 1500;
     let reads = 0;
     while (Date.now() < stopAt) { statusWorkflow(${JSON.stringify(id)}, { repoRoot: ${JSON.stringify(tmp)}, cwd: ${JSON.stringify(tmp)} }); reads += 1; }

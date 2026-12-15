@@ -2,7 +2,6 @@
 // Architecture guard: MUST NOT import src/state/** or src/runner/coordination/** (A4 boundary)
 
 import fs from 'node:fs';
-import path from 'node:path';
 
 import { RunnerConfigError, runDirOf } from '../native/execution-door.mjs';
 import { acquireSync, createLockScope, lockHolders, probe, resolveLock } from '../holder-lock/index.mjs';
@@ -74,50 +73,6 @@ export function acquireAdvanceLock(mainRoot, workflowRunId) {
   const hold = tryAcquireAdvanceLock(mainRoot, workflowRunId);
   if (hold === null) throw advanceRefusal(workflowRunId, liveAdvanceHolder(mainRoot, workflowRunId)?.pid);
   return hold;
-}
-
-const ADVANCE_TAIL_LINES = 20;
-const ADVANCE_TAIL_READ_BYTES = 64 * 1024;
-// A recorded run whose advance has not taken the lock yet is still starting; past this age with no
-// live holder it is a dead child.
-const ADVANCE_STALE_MS = 30 * 1000;
-
-function tailAdvanceLog(logPath) {
-  let fd;
-  try {
-    fd = fs.openSync(logPath, 'r');
-    const { size } = fs.fstatSync(fd);
-    const length = Math.min(size, ADVANCE_TAIL_READ_BYTES);
-    const buffer = Buffer.alloc(length);
-    fs.readSync(fd, buffer, 0, length, size - length);
-    return buffer
-      .toString('utf8')
-      .split('\n')
-      .filter((line) => line.length > 0)
-      .slice(-ADVANCE_TAIL_LINES)
-      .map((line) => line.slice(0, PROGRESS_LINE_LIMIT));
-  } catch {
-    return [];
-  } finally {
-    if (fd !== undefined) fs.closeSync(fd);
-  }
-}
-
-/** What the detached advance of a run is doing: liveness from the lock holder, plus its log tail. */
-export function advanceReport(mainRoot, workflowRunId, state, events) {
-  const runDir = runDirOf(mainRoot, workflowRunId);
-  const holder = liveAdvanceHolder(mainRoot, workflowRunId);
-  const logPath = path.join(runDir, 'advance.log');
-  const advance = { running: holder !== null, pid: holder?.pid ?? null, logPath };
-  if (state.status !== 'completed') {
-    const lastLines = tailAdvanceLog(logPath);
-    if (lastLines.length > 0) advance.lastLines = lastLines;
-  }
-  const lastTs = Date.parse(events[events.length - 1].ts);
-  if (state.status === 'running' && holder === null && Date.now() - lastTs > ADVANCE_STALE_MS) {
-    advance.hint = `The advance of this run is not running and nothing was recorded for a while; continue it with: fgos workflow resume ${workflowRunId}`;
-  }
-  return advance;
 }
 
 /** Run `advance(hold)` while this process holds the run's advance lock. */

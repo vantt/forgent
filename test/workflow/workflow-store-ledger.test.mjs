@@ -9,7 +9,8 @@ import path from 'node:path';
 
 import { validateWorkflow } from '../../src/workflow/definition.mjs';
 import { createWorkflowRun, appendWorkflowEvent, readWorkflowEvents, recoverWorkflowLedgerTail, projectWorkflowState } from '../../src/workflow/store.mjs';
-import { startWorkflow, statusWorkflow, answerWorkflow } from '../../src/workflow/index.mjs';
+import { startWorkflow, answerWorkflow } from '../../src/workflow/index.mjs';
+import { statusWorkflow } from '../helpers/workflow-status.mjs';
 import { acquireAdvanceLock } from '../../src/workflow/case-lock.mjs';
 import { makeFixtureDir } from '../helpers/fixture-dir.mjs';
 import { setupWorkflowFixtureRepo } from '../helpers/workflow-fixture-repo.mjs';

@@ -10,7 +10,8 @@ import { ensureScriptAddon } from '../../scripts/lib/git-ports.mjs';
 import { activateGitFixture } from '../helpers/git-fixture.mjs';
 import { execFileSync } from 'node:child_process';
 
-import { startWorkflow, resumeWorkflow, statusWorkflow, answerWorkflow } from '../../src/workflow/index.mjs';
+import { startWorkflow, resumeWorkflow, answerWorkflow } from '../../src/workflow/index.mjs';
+import { statusWorkflow } from '../helpers/workflow-status.mjs';
 import { validateWorkflow } from '../../src/workflow/definition.mjs';
 import { readWorkflowEvents } from '../../src/workflow/store.mjs';
 import { resolveLock } from '../../src/holder-lock/index.mjs';

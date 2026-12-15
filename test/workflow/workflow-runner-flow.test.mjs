@@ -9,7 +9,8 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 
 import { validateWorkflow } from '../../src/workflow/definition.mjs';
-import { startWorkflow, answerWorkflow, resumeWorkflow, statusWorkflow } from '../../src/workflow/index.mjs';
+import { startWorkflow, answerWorkflow, resumeWorkflow } from '../../src/workflow/index.mjs';
+import { statusWorkflow } from '../helpers/workflow-status.mjs';
 import { prepareWorkflowRun, assertUnitAcceptOutcomes } from '../../src/workflow/case-start.mjs';
 import { RunnerConfigError } from '../../src/native/execution-door.mjs';
 import { nativeDoor } from '../../src/native/door.mjs';
