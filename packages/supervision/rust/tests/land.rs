@@ -5433,7 +5433,8 @@ mod checkpoint {
     use super::*;
     use fgos_supervision::land::{
         Checkpoint, CheckpointCaller, CheckpointFile, CheckpointPort, CheckpointRefusal,
-        CheckpointRequest, LandRefusal, RenderedBlob, Settlement,
+        CheckpointRequest, ClosingRow, LandRefusal, PlanClose, PlanRows, RenderedBlob, RowRefusal,
+        Settlement,
     };
     use fgos_supervision::pending::PendingFile;
     use std::cell::RefCell;
@@ -5454,6 +5455,15 @@ mod checkpoint {
 
     type PendingFn<'a> = dyn Fn() -> Result<Vec<PendingFile>, CheckpointRefusal> + 'a;
 
+    /// The stand-in store of a land that asks nothing: it knows no done plan and answers every plan's rows closed.
+    fn no_done_plans(_: &Path) -> Result<Vec<String>, CheckpointRefusal> {
+        Ok(Vec::new())
+    }
+
+    fn close_nothing(plans: &[PlanRows]) -> Result<Vec<PlanClose>, CheckpointRefusal> {
+        Ok(plans.iter().map(|_| PlanClose::default()).collect())
+    }
+
     fn land_settling(
         f: &Fixture,
         command: &LandCommand,
@@ -5465,7 +5475,7 @@ mod checkpoint {
         let next = || format!("ckpt-{}", f.ids.fetch_add(1, Ordering::Relaxed));
         let mut with_port = ports(&f.env, &next, 30_000);
         let caller = fixture_caller();
-        let close = |_: &[String]| Ok(Vec::new());
+        let close = close_nothing;
         let settle = |s: &Settlement<'_>| {
             settled.borrow_mut().push((
                 s.caller.clone(),
@@ -5481,6 +5491,7 @@ mod checkpoint {
                 caller: &caller,
                 pending,
                 load,
+                done_plans: &no_done_plans,
                 close_items: &close,
                 settle: &settle,
             }),
@@ -5519,7 +5530,7 @@ mod checkpoint {
         let next = || format!("ckpt-{}", f.ids.fetch_add(1, Ordering::Relaxed));
         let mut with_port = ports(&f.env, &next, 30_000);
         let caller = fixture_caller();
-        let close = |_: &[String]| Ok(Vec::new());
+        let close = close_nothing;
         let settle = |s: &Settlement<'_>| {
             settled.borrow_mut().push((
                 s.caller.clone(),
@@ -5535,6 +5546,7 @@ mod checkpoint {
                 caller: &caller,
                 pending: &list,
                 load: &load,
+                done_plans: &no_done_plans,
                 close_items: &close,
                 settle: &settle,
             }),
@@ -5577,6 +5589,7 @@ mod checkpoint {
                 caller: &caller,
                 pending: &list,
                 load: &load,
+                done_plans: &no_done_plans,
                 close_items: &close,
                 settle: &settle_checking_slot,
             }),
@@ -5631,6 +5644,7 @@ mod checkpoint {
                 caller: &caller,
                 pending: &list,
                 load: &load,
+                done_plans: &no_done_plans,
                 close_items: &close,
                 settle: &branch_settle,
             }),
@@ -5652,6 +5666,308 @@ mod checkpoint {
             .acquire_merge_slot(&f.env.repo, &trunk_ref, 0)
             .expect("branch land releases merge slot once settle finishes");
         drop(after);
+    }
+
+    const DEMO: &str = "260101-0000-demo";
+    const OTHER_ROW: &str = "plans/backlog/p-hhhhhhhhhh-other.md";
+
+    /// A stand-in store for the plans-turning-done questions: the plans it calls `done`, its answer for a plan's rows,
+    /// and what the land asked and handed over.
+    struct Store<'a> {
+        done: Vec<String>,
+        answer: &'a dyn Fn(&PlanRows) -> PlanClose,
+        asked_done: std::cell::Cell<u32>,
+        asks: RefCell<Vec<Vec<PlanRows>>>,
+        /// The `closing` rows and `judged` plans of each load the land made.
+        loads: RefCell<Vec<(Vec<ClosingRow>, Vec<String>)>>,
+    }
+
+    impl<'a> Store<'a> {
+        fn new(done: &[&str], answer: &'a dyn Fn(&PlanRows) -> PlanClose) -> Self {
+            Self {
+                done: done.iter().map(|d| d.to_string()).collect(),
+                answer,
+                asked_done: std::cell::Cell::new(0),
+                asks: RefCell::default(),
+                loads: RefCell::default(),
+            }
+        }
+    }
+
+    fn knows_every_row(_: &PlanRows) -> PlanClose {
+        PlanClose::default()
+    }
+
+    fn refuses_row(row: &'static str) -> impl Fn(&PlanRows) -> PlanClose {
+        move |_| PlanClose {
+            unknown: Vec::new(),
+            refused: Some(RowRefusal {
+                row: row.to_owned(),
+                refusal: CheckpointRefusal {
+                    code: "transition-not-allowed".into(),
+                    detail: "from blocked to done".into(),
+                },
+            }),
+        }
+    }
+
+    fn land_with_store(
+        f: &Fixture,
+        command: &LandCommand,
+        store: &Store<'_>,
+    ) -> Result<LandOutcome, LandRefusal> {
+        let next = || format!("ckpt-{}", f.ids.fetch_add(1, Ordering::Relaxed));
+        let mut with_port = ports(&f.env, &next, 30_000);
+        let caller = fixture_caller();
+        let pending = || Ok(Vec::new());
+        let done_plans = |_: &Path| {
+            store.asked_done.set(store.asked_done.get() + 1);
+            Ok(store.done.clone())
+        };
+        let load = |request: &CheckpointRequest<'_>| {
+            store
+                .loads
+                .borrow_mut()
+                .push((request.closing.to_vec(), request.judged.to_vec()));
+            Ok(Checkpoint::default())
+        };
+        let close = |plans: &[PlanRows]| {
+            store.asks.borrow_mut().push(plans.to_vec());
+            Ok(plans.iter().map(|plan| (store.answer)(plan)).collect())
+        };
+        let settle = |_: &Settlement<'_>| Ok(());
+        with_port.backlog_index = Some(BacklogPort {
+            classify: &classify,
+            index: &fixture_index,
+            checkpoint: Some(CheckpointPort {
+                caller: &caller,
+                pending: &pending,
+                done_plans: &done_plans,
+                load: &load,
+                close_items: &close,
+                settle: &settle,
+            }),
+        });
+        land(command, &config(vec![gate("true")]), &with_port)
+    }
+
+    /// A trunk holding the demo plan `running` over two rows, and one new row file ready to land beside it.
+    fn demo_with_a_new_row(f: &Fixture) {
+        running_plan_with_items(f);
+        fs::write(
+            f.main.join(OTHER_ROW),
+            item_text("p-hhhhhhhhhh", "proposed"),
+        )
+        .unwrap();
+    }
+
+    fn closing(id: &str) -> ClosingRow {
+        ClosingRow {
+            id: id.into(),
+            plan: DEMO.into(),
+        }
+    }
+
+    #[test]
+    fn a_plan_the_store_calls_done_is_asked_once_for_all_its_rows_and_handed_to_the_load_with_its_plan(
+    ) {
+        let f = Fixture::new();
+        demo_with_a_new_row(&f);
+        let store = Store::new(&[DEMO], &knows_every_row);
+        land_with_store(&f, &paths(&[OTHER_ROW]), &store).unwrap();
+        assert_eq!(
+            *store.asks.borrow(),
+            vec![vec![PlanRows {
+                plan: DEMO.into(),
+                rows: vec![ID_A.into(), ID_B.into()],
+            }]]
+        );
+        assert_eq!(store.asked_done.get(), 1);
+        assert_eq!(
+            *store.loads.borrow(),
+            vec![(vec![closing(ID_A), closing(ID_B)], vec![DEMO.to_owned()])]
+        );
+        assert!(
+            committed(&f, ITEM_A).contains("status: in-flight"),
+            "a row the store closes after the publish is not closed through its file"
+        );
+    }
+
+    #[test]
+    fn a_row_the_store_does_not_know_closes_through_its_file_and_the_rest_through_the_store() {
+        let f = Fixture::new();
+        demo_with_a_new_row(&f);
+        let unknown_b = |_: &PlanRows| PlanClose {
+            unknown: vec![ID_B.into()],
+            refused: None,
+        };
+        let store = Store::new(&[DEMO], &unknown_b);
+        land_with_store(&f, &paths(&[OTHER_ROW]), &store).unwrap();
+        assert!(committed(&f, ITEM_B).contains("status: done"));
+        assert!(committed(&f, ITEM_A).contains("status: in-flight"));
+        assert_eq!(
+            *store.loads.borrow(),
+            vec![(vec![closing(ID_A)], vec![DEMO.to_owned()])]
+        );
+    }
+
+    #[test]
+    fn another_plans_row_the_table_refuses_holds_that_plan_back_and_the_warning_names_plan_and_row()
+    {
+        let f = Fixture::new();
+        demo_with_a_new_row(&f);
+        let refuse_b = refuses_row(ID_B);
+        let store = Store::new(&[DEMO], &refuse_b);
+        let out = land_with_store(&f, &paths(&[OTHER_ROW]), &store).unwrap();
+        let warning = out.checkpoint_warning.expect("the held plan is reported");
+        for part in [DEMO, ID_B, "transition-not-allowed"] {
+            assert!(warning.contains(part), "{part} missing from {warning}");
+        }
+        assert_eq!(
+            *store.loads.borrow(),
+            vec![(Vec::new(), Vec::new())],
+            "a held plan hands the load neither its rows nor its name"
+        );
+        assert!(committed(&f, ITEM_B).contains("status: proposed"));
+        assert!(committed(&f, OTHER_ROW).contains("p-hhhhhhhhhh"));
+    }
+
+    #[test]
+    fn a_row_the_table_refuses_refuses_the_land_of_its_own_plan_naming_the_plan_and_the_row() {
+        let f = Fixture::new();
+        running_plan_with_items(&f);
+        fs::write(f.main.join(PLAN_PATH), plan_with_sources("done", &CITED)).unwrap();
+        let tip = f.remote_tip();
+        let refuse_b = refuses_row(ID_B);
+        let store = Store::new(&[], &refuse_b);
+        let refusal = land_with_store(&f, &lead_paths(&[PLAN_PATH]), &store).unwrap_err();
+        assert_eq!(refusal.code, "transition-not-allowed", "{refusal}");
+        assert!(
+            refusal.detail.contains(DEMO) && refusal.detail.contains(ID_B),
+            "{refusal}"
+        );
+        assert_eq!(f.remote_tip(), tip);
+    }
+
+    #[test]
+    fn a_store_only_done_plan_is_the_lands_own_when_the_land_commits_another_file_of_its_directory()
+    {
+        let f = Fixture::new();
+        demo_with_a_new_row(&f);
+        let notes = format!("plans/{DEMO}/notes.md");
+        fs::write(f.main.join(&notes), "notes\n").unwrap();
+        let refuse_b = refuses_row(ID_B);
+        let store = Store::new(&[DEMO], &refuse_b);
+        let refusal = land_with_store(&f, &paths(&[OTHER_ROW, &notes]), &store).unwrap_err();
+        assert_eq!(refusal.code, "transition-not-allowed", "{refusal}");
+        assert!(refusal.detail.contains(ID_B), "{refusal}");
+    }
+
+    #[test]
+    fn a_plan_whose_cited_row_file_is_missing_is_held_when_another_plans_and_refuses_when_its_own()
+    {
+        let f = Fixture::new();
+        demo_with_a_new_row(&f);
+        git(&f.main, &["rm", "-q", "-f", ITEM_B]);
+        git(&f.main, &["commit", "-qm", "drop row file"]);
+        git(&f.main, &["push", "-q", "origin", "trunk"]);
+        fs::write(
+            f.main.join(OTHER_ROW),
+            item_text("p-hhhhhhhhhh", "proposed"),
+        )
+        .unwrap();
+        let store = Store::new(&[DEMO], &knows_every_row);
+        let out = land_with_store(&f, &paths(&[OTHER_ROW]), &store).unwrap();
+        let warning = out.checkpoint_warning.expect("the held plan is reported");
+        assert!(
+            warning.contains(DEMO)
+                && warning.contains(ID_B)
+                && warning.contains("land-backlog-item-missing"),
+            "{warning}"
+        );
+        assert_eq!(*store.asks.borrow(), Vec::<Vec<PlanRows>>::new());
+        fs::write(f.main.join(PLAN_PATH), plan_with_sources("done", &CITED)).unwrap();
+        let refusal = land_with_store(&f, &lead_paths(&[PLAN_PATH]), &store).unwrap_err();
+        assert_eq!(refusal.code, "land-backlog-item-missing", "{refusal}");
+        assert!(
+            refusal.detail.contains(DEMO) && refusal.detail.contains(ID_B),
+            "{refusal}"
+        );
+    }
+
+    #[test]
+    fn a_plan_done_in_its_file_and_in_the_store_is_judged_once() {
+        let f = Fixture::new();
+        running_plan_with_items(&f);
+        fs::write(f.main.join(PLAN_PATH), plan_with_sources("done", &CITED)).unwrap();
+        let store = Store::new(&[DEMO], &knows_every_row);
+        land_with_store(&f, &lead_paths(&[PLAN_PATH]), &store).unwrap();
+        let asks = store.asks.borrow();
+        assert_eq!(asks.len(), 1);
+        assert_eq!(asks[0].len(), 1, "{asks:?}");
+    }
+
+    #[test]
+    fn a_plan_the_target_tip_already_calls_done_is_not_judged_again() {
+        let f = Fixture::new();
+        demo_with_a_new_row(&f);
+        fs::write(f.main.join(PLAN_PATH), plan_with_sources("done", &CITED)).unwrap();
+        git(&f.main, &["add", PLAN_PATH]);
+        git(&f.main, &["commit", "-qm", "plan done"]);
+        git(&f.main, &["push", "-q", "origin", "trunk"]);
+        fs::write(f.main.join(PLAN_PATH), plan_with_sources("running", &CITED)).unwrap();
+        let store = Store::new(&[DEMO], &knows_every_row);
+        land_with_store(&f, &paths(&[OTHER_ROW]), &store).unwrap();
+        assert!(store.asks.borrow().is_empty());
+        assert_eq!(*store.loads.borrow(), vec![(Vec::new(), Vec::new())]);
+    }
+
+    #[test]
+    fn a_land_that_does_not_feed_the_index_never_asks_the_store_about_plans() {
+        let f = Fixture::new();
+        running_plan_with_items(&f);
+        fs::write(f.main.join("note.txt"), "hi\n").unwrap();
+        let store = Store::new(&[DEMO], &knows_every_row);
+        land_with_store(&f, &paths(&["note.txt"]), &store).unwrap();
+        assert_eq!(store.asked_done.get(), 0);
+        assert!(store.asks.borrow().is_empty());
+        assert!(store.loads.borrow().is_empty());
+    }
+
+    #[test]
+    fn a_branch_land_judges_the_plans_the_store_calls_done_and_reports_a_held_one() {
+        let f = Fixture::new();
+        running_plan_with_items(&f);
+        f.topic(
+            "topic-done-plan",
+            &[(OTHER_ROW, &item_text("p-hhhhhhhhhh", "proposed"))],
+        );
+        let store = Store::new(&[DEMO], &knows_every_row);
+        land_with_store(&f, &branch("topic-done-plan"), &store).unwrap();
+        let loads = store.loads.borrow();
+        assert_eq!(
+            loads.last().unwrap(),
+            &(vec![closing(ID_A), closing(ID_B)], vec![DEMO.to_owned()])
+        );
+
+        let f = Fixture::new();
+        running_plan_with_items(&f);
+        f.topic(
+            "topic-held-plan",
+            &[(OTHER_ROW, &item_text("p-hhhhhhhhhh", "proposed"))],
+        );
+        let refuse_a = refuses_row(ID_A);
+        let store = Store::new(&[DEMO], &refuse_a);
+        let out = land_with_store(&f, &branch("topic-held-plan"), &store).unwrap();
+        let warning = out.checkpoint_warning.expect("the held plan is reported");
+        assert!(
+            warning.contains(DEMO) && warning.contains(ID_A),
+            "{warning}"
+        );
+        assert_eq!(
+            store.loads.borrow().last().unwrap(),
+            &(Vec::new(), Vec::new())
+        );
     }
 
     #[test]

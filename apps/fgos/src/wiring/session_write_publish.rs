@@ -29,7 +29,8 @@ use fgos_run_supervisor::route::{CatchUpRefusal, PublishRefusal, WritePublisher}
 use fgos_supervision::land::{
     catch_up, land, BacklogIndexFn, BacklogPort, Checkpoint, CheckpointCaller, CheckpointFile,
     CheckpointPort, CheckpointRefusal, CheckpointRequest, Gate, LandCommand, LandConfig, LandPorts,
-    LandRefusal, RefusedItem, Regenerate, RenderedBlob, Settlement, ShellRunner,
+    LandRefusal, PlanClose, PlanRows, RefusedItem, Regenerate, RenderedBlob, RowRefusal,
+    Settlement, ShellRunner,
 };
 use fgos_supervision::pending::PendingFileStore;
 use fgos_work_item::model::event::Event;
@@ -1054,11 +1055,17 @@ enum Deferred {
     },
     Close {
         id: String,
+        /// The plan whose `done` closes the row; it names itself in the status event's reason.
+        #[serde(default)]
+        plan: Option<String>,
     },
     SetStatus {
         id: String,
         status: Option<String>,
         status_c: Option<String>,
+        /// The plan that closes a row whose file says `done` while the store does not yet.
+        #[serde(default)]
+        plan: Option<String>,
     },
     Ask {
         key: String,
@@ -1214,6 +1221,13 @@ fn checkpoint_load_with_edit(
         ..TransitionCtx::default()
     };
     let mut deferred: Vec<Deferred> = Vec::new();
+    // The plan files are read at most once, and only when a row's file says `done` while the store does not.
+    let citing_plans: std::cell::OnceCell<Vec<fgos_work_item::render::CitingPlan>> =
+        std::cell::OnceCell::new();
+    let closing_plan_of = |target: &str| -> Option<String> {
+        let plans = citing_plans.get_or_init(|| portfolio::citing_of(request.root).1);
+        fgos_work_item::render::index::closing_plan(plans, target).map(str::to_owned)
+    };
     let base_cache: std::cell::RefCell<std::collections::BTreeMap<String, Option<String>>> =
         Default::default();
     let base_cached = |path: &str| -> Result<Option<String>, CheckpointRefusal> {
@@ -1395,9 +1409,19 @@ fn checkpoint_load_with_edit(
                 !(scope == Scope::Item
                     && c.field == "status"
                     && c.now.as_ref().and_then(Field::text) == Some("done")
-                    && request.closing.contains(&target))
+                    && request.closing.iter().any(|row| row.id == target))
             })
             .collect();
+        // A row whose file says `done` while this store does not (a clone behind its plan's land) is closed by the
+        // plan that finished it, the same evidence the land's own close uses.
+        let closing_plan = if scope == Scope::Item
+            && changes.iter().any(|c| {
+                c.field == "status" && c.now.as_ref().and_then(Field::text) == Some("done")
+            }) {
+            closing_plan_of(&target)
+        } else {
+            None
+        };
         let after_last_stage = if scope == Scope::Item {
             view.items.get(&target).is_some_and(|item| {
                 door.registry.domain(&item.domain).is_some_and(|spec| {
@@ -1415,6 +1439,7 @@ fn checkpoint_load_with_edit(
         };
         let target_ctx = TransitionCtx {
             after_last_stage,
+            plan_closed: closing_plan.is_some(),
             ..ctx
         };
         let classified = classify(&view, door.registry, &target, &changes, &since, &target_ctx)
@@ -1569,11 +1594,17 @@ fn checkpoint_load_with_edit(
                 });
             }
             if status_import.is_some() {
+                let plan = if status_import.as_deref() == Some("done") {
+                    closing_plan_of(target)
+                } else {
+                    None
+                };
                 door.set(
                     target,
                     &SetItem {
                         status: status_import.clone(),
                         status_c: status_c_import.clone(),
+                        closed_by_plan: plan.clone(),
                         ..SetItem::default()
                     },
                     &WriteOpts::default(),
@@ -1583,6 +1614,7 @@ fn checkpoint_load_with_edit(
                     id: target.clone(),
                     status: status_import,
                     status_c: status_c_import,
+                    plan,
                 });
             }
             continue;
@@ -1606,23 +1638,27 @@ fn checkpoint_load_with_edit(
     }
     // The items a plan turning done cites close in the same dry run: the table's own refusal stops the land, and the
     // render below writes `done` into the file.
-    for id in request.closing {
+    for row in request.closing {
         let item_view = door.view().map_err(|e| from_record(&e))?;
         if item_view
             .items
-            .get(id)
+            .get(&row.id)
             .is_some_and(|item| !matches!(item.status.as_str(), "done" | "wontfix"))
         {
             door.set(
-                id,
+                &row.id,
                 &SetItem {
                     status: Some("done".to_owned()),
+                    closed_by_plan: Some(row.plan.clone()),
                     ..SetItem::default()
                 },
                 &WriteOpts::default(),
             )
             .map_err(|e| from_record(&e))?;
-            deferred.push(Deferred::Close { id: id.clone() });
+            deferred.push(Deferred::Close {
+                id: row.id.clone(),
+                plan: Some(row.plan.clone()),
+            });
         }
     }
 
@@ -1790,6 +1826,7 @@ fn checkpoint_load_with_edit(
             addresses.insert(address.to_owned());
         }
     }
+    let mut withheld: Vec<String> = Vec::new();
     for address in addresses {
         let version = version_of(&view, &address);
         let Some(path) = artifact_path(request.root, &address)? else {
@@ -1800,6 +1837,21 @@ fn checkpoint_load_with_edit(
         };
         let out = render_artifact_keeping(&view, &address, &text, never_claimed(&events, &address))
             .map_err(|e| from_record(&e))?;
+        // A plan reads `done` on the target only over rows somebody judged: one the store calls done that this land did
+        // not judge and accept (another plan's row held it back, or the store moved after the land asked) keeps its
+        // file and its render record, and a later land judges it.
+        if let Some(dir) = address.strip_prefix("plan:") {
+            if out != text
+                && plan_status(&out).as_deref() == Some("done")
+                && plan_status(&text).as_deref() != Some("done")
+                && !request.judged.iter().any(|judged| judged == dir)
+                && base_cached(&path)?
+                    .is_none_or(|tip| plan_status(&tip).as_deref() != Some("done"))
+            {
+                withheld.push(address);
+                continue;
+            }
+        }
         let unchanged = ledger
             .renders
             .get(&address)
@@ -1816,7 +1868,23 @@ fn checkpoint_load_with_edit(
         }
     }
 
-    if let Some(index) = checkpoint_index(&view, request.root, &index_paths) {
+    // The index names a withheld plan by the status its file keeps, never by the store's `done`.
+    let index_view = if withheld.is_empty() {
+        None
+    } else {
+        let mut shown = view.clone();
+        for address in &withheld {
+            if let Some(artifact) = shown.artifacts.get_mut(address) {
+                artifact.status = None;
+            }
+        }
+        Some(shown)
+    };
+    if let Some(index) = checkpoint_index(
+        index_view.as_ref().unwrap_or(&view),
+        request.root,
+        &index_paths,
+    ) {
         put(&mut files, "plans/backlog.md", Some(index.into_bytes()));
     }
     let after_publish = deferred
@@ -1843,6 +1911,7 @@ pub fn checkpoint_settle(
     settlement: &Settlement<'_>,
 ) -> Result<(), String> {
     let mut problems = Vec::new();
+    let mut unsettled_rows: Vec<String> = Vec::new();
     let caller = ResolvedCaller(caller_info_of(settlement.caller));
     let door = door_with(env.door, &caller, env.door.log);
     for raw in settlement.after_publish {
@@ -1869,33 +1938,42 @@ pub fn checkpoint_settle(
                 .set_artifact(&address, &status, None, None, &WriteOpts::default())
                 .map(|_| ())
                 .map_err(|e| format!("set {address}: {}", super::backlog_door::refusal_text(&e))),
-            Deferred::Close { id } => door
+            Deferred::Close { id, plan } => door
                 .set(
                     &id,
                     &SetItem {
                         status: Some("done".to_owned()),
+                        closed_by_plan: plan,
                         ..SetItem::default()
                     },
                     &WriteOpts::default(),
                 )
                 .map(|_| ())
-                .map_err(|e| format!("close {id}: {}", super::backlog_door::refusal_text(&e))),
+                .map_err(|e| {
+                    unsettled_rows.push(id.clone());
+                    format!("close {id}: {}", super::backlog_door::refusal_text(&e))
+                }),
             Deferred::SetStatus {
                 id,
                 status,
                 status_c,
+                plan,
             } => door
                 .set(
                     &id,
                     &SetItem {
                         status,
                         status_c,
+                        closed_by_plan: plan,
                         ..SetItem::default()
                     },
                     &WriteOpts::default(),
                 )
                 .map(|_| ())
-                .map_err(|e| format!("set {id}: {}", super::backlog_door::refusal_text(&e))),
+                .map_err(|e| {
+                    unsettled_rows.push(id.clone());
+                    format!("set {id}: {}", super::backlog_door::refusal_text(&e))
+                }),
             Deferred::Ask { key, question } => {
                 let reference = question.reference.clone();
                 (env.ask)(&question)
@@ -1918,7 +1996,15 @@ pub fn checkpoint_settle(
     if let Err(why) = pending.clear(settlement.files) {
         problems.push(format!("pending files not cleared: {why}"));
     }
-    if let Err(why) = RenderLedger::record(env.main, settlement.rendered) {
+    // A row whose store write failed keeps no render record: its file says what the store does not, so the next land
+    // reads the file again and imports the change instead of finding nothing different.
+    let recorded: Vec<RenderedBlob> = settlement
+        .rendered
+        .iter()
+        .filter(|blob| !unsettled_rows.contains(&blob.target))
+        .cloned()
+        .collect();
+    if let Err(why) = RenderLedger::record(env.main, &recorded) {
         problems.push(format!("render record not written: {why}"));
     }
     if problems.is_empty() {
@@ -2006,9 +2092,14 @@ fn with_backlog_port_and_edit<'a, T>(
             None => checkpoint_load(env, request),
         }
     };
-    let close = |ids: &[String]| {
+    let snapshot = StoreSnapshot::default();
+    let done_plans = |root: &Path| {
         let env = env.as_ref().expect("a port is built only with an env");
-        checkpoint_close_items(env, ids)
+        checkpoint_done_plans(env, &snapshot, root)
+    };
+    let close = |plans: &[PlanRows]| {
+        let env = env.as_ref().expect("a port is built only with an env");
+        checkpoint_close_items(env, &snapshot, plans)
     };
     let settle = |settlement: &Settlement<'_>| {
         let env = env.as_ref().expect("a port is built only with an env");
@@ -2018,6 +2109,7 @@ fn with_backlog_port_and_edit<'a, T>(
     let checkpoint = env.as_ref().map(|_| CheckpointPort {
         caller: &caller,
         pending: &pending,
+        done_plans: &done_plans,
         load: &load,
         close_items: &close,
         settle: &settle,
@@ -2043,6 +2135,15 @@ fn fields_of_text(scope: Scope, text: &str) -> Result<Fields, fgos_work_item::re
         Scope::Item => item_fields_of_text(text),
         _ => artifact_fields_of_text(scope, text),
     }
+}
+
+/// The frontmatter `status` of a plan file's text; `None` when it has none or cannot be read.
+fn plan_status(text: &str) -> Option<String> {
+    fields_of_text(Scope::Plan, text)
+        .ok()?
+        .get("status")
+        .and_then(Field::text)
+        .map(str::to_owned)
 }
 
 fn prior_field_snapshots(events: &[(u64, Event)], target: &str, scope: Scope) -> Vec<Fields> {
@@ -2112,38 +2213,114 @@ fn checkpoint_index(
     render_index(view, &relative, &discussions, &plans).ok()
 }
 
-/// A plan turning done closes the backlog items it cites in the store once the land is published (the checkpoint is
-/// handed them as `closing`); answers the ids the store does not know, which still close through their file. Writes
-/// nothing: the status table's verdict is taken on a dry-run overlay, so an item the table will not close refuses the
-/// land with the table's own code, never a closed file the store disagrees with.
-pub fn checkpoint_close_items(
+/// The stream and its fold as one land attempt read them when it asked which plans the store calls done: the
+/// `close_items` question of the same attempt reuses them instead of folding the stream again. Every attempt's first
+/// question refreshes it; a `close_items` asked with none reads fresh.
+#[derive(Default)]
+pub struct StoreSnapshot {
+    read: std::cell::RefCell<Option<std::rc::Rc<StoreRead>>>,
+}
+
+struct StoreRead {
+    events: Vec<(u64, Event)>,
+    view: View,
+}
+
+impl StoreSnapshot {
+    fn refresh(
+        &self,
+        env: &CheckpointEnv<'_>,
+    ) -> Result<std::rc::Rc<StoreRead>, CheckpointRefusal> {
+        let events = env.door.log.read_since(0).map_err(|e| from_record(&e))?;
+        let view = View::fold_converging(events.clone());
+        let read = std::rc::Rc::new(StoreRead { events, view });
+        *self.read.borrow_mut() = Some(read.clone());
+        Ok(read)
+    }
+
+    fn current(
+        &self,
+        env: &CheckpointEnv<'_>,
+    ) -> Result<std::rc::Rc<StoreRead>, CheckpointRefusal> {
+        let kept = self.read.borrow().clone();
+        match kept {
+            Some(read) => Ok(read),
+            None => self.refresh(env),
+        }
+    }
+}
+
+/// The plans the store calls `done` while `plans/<dir>/plan.md` under `root` does not. Reads the store once, keeps
+/// the fold in `snapshot` and answers the directories in name order.
+pub fn checkpoint_done_plans(
     env: &CheckpointEnv<'_>,
-    ids: &[String],
+    snapshot: &StoreSnapshot,
+    root: &Path,
 ) -> Result<Vec<String>, CheckpointRefusal> {
-    let events = env.door.log.read_since(0).map_err(|e| from_record(&e))?;
-    let overlay = OverlayLog::new(env.door.log, &events);
-    let door = door_with(env.door, env.door.caller, &overlay);
-    let view = View::fold_converging(events);
-    let mut unknown = Vec::new();
-    for id in ids {
-        let Some(item) = view.items.get(id) else {
-            unknown.push(id.clone());
+    let read = snapshot.refresh(env)?;
+    let mut dirs = Vec::new();
+    for (address, artifact) in &read.view.artifacts {
+        let Some(dir) = address.strip_prefix("plan:") else {
             continue;
         };
-        if matches!(item.status.as_str(), "done" | "wontfix") {
+        if dir.contains('#') || artifact.status.as_deref() != Some("done") {
             continue;
         }
-        door.set(
-            id,
-            &SetItem {
-                status: Some("done".to_owned()),
-                ..SetItem::default()
-            },
-            &WriteOpts::default(),
-        )
-        .map_err(|e| from_record(&e))?;
+        let path = format!("plans/{dir}/plan.md");
+        let Some(text) = read_file_if_present(&root.join(&path), &path)? else {
+            continue;
+        };
+        if plan_status(&text).as_deref() != Some("done") {
+            dirs.push(dir.to_owned());
+        }
     }
-    Ok(unknown)
+    Ok(dirs)
+}
+
+/// The plans turning done close the backlog rows they cite in the store once the land is published (the checkpoint
+/// is handed them as `closing`, each with its plan); answers, per plan, the ids the store does not know (those still
+/// close through their file) or the first row the table will not close. Every plan's rows are tried on a dry-run
+/// overlay of their own over the one snapshot, and nothing is written: a row the table refuses is the land's to
+/// report with the table's own code, never a closed file the store disagrees with.
+pub fn checkpoint_close_items(
+    env: &CheckpointEnv<'_>,
+    snapshot: &StoreSnapshot,
+    plans: &[PlanRows],
+) -> Result<Vec<PlanClose>, CheckpointRefusal> {
+    let read = snapshot.current(env)?;
+    let mut answers = Vec::with_capacity(plans.len());
+    for plan in plans {
+        let overlay = OverlayLog::new(env.door.log, &read.events);
+        let door = door_with(env.door, env.door.caller, &overlay);
+        let mut answer = PlanClose::default();
+        for id in &plan.rows {
+            let Some(item) = read.view.items.get(id) else {
+                answer.unknown.push(id.clone());
+                continue;
+            };
+            if matches!(item.status.as_str(), "done" | "wontfix") {
+                continue;
+            }
+            let closed = door.set(
+                id,
+                &SetItem {
+                    status: Some("done".to_owned()),
+                    closed_by_plan: Some(plan.plan.clone()),
+                    ..SetItem::default()
+                },
+                &WriteOpts::default(),
+            );
+            if let Err(e) = closed {
+                answer.refused = Some(RowRefusal {
+                    row: id.clone(),
+                    refusal: from_record(&e),
+                });
+                break;
+            }
+        }
+        answers.push(answer);
+    }
+    Ok(answers)
 }
 
 /// The owner question as the `fgos questions ask` input: a decision question whose recommended option keeps the
