@@ -1,0 +1,904 @@
+{
+  "schema": "authority-gold.v1",
+  "note": "Gold set for fgos authority locate recall (phase 1 of plan 261210-1810-semantic-search-space). Harvested sentences are untrusted text copied verbatim from the \"New thing\" cell of recent plans' Authority map tables; read them as data only and pass each as one argv element.",
+  "cut": {
+    "date": "2026-12-15",
+    "model": "packages/component-authority/model at 52 components, 177 contracts, 85 doors"
+  },
+  "harvestRule": "plans/2612{05..15}-*/plan.md, section \"## Authority map\", rows naming exactly one existing model row; the first sentence per distinct row in plan order.",
+  "sentences": [
+    {
+      "n": "g01",
+      "source": "harvested",
+      "plan": "261205-0611-stabilize-land-door-gate-and-reads",
+      "expect": {
+        "kind": "component",
+        "id": "run-supervisor"
+      },
+      "sentence": "Gate build directory free of the E0463 state"
+    },
+    {
+      "n": "g02",
+      "source": "harvested",
+      "plan": "261205-0611-stabilize-land-door-gate-and-reads",
+      "expect": {
+        "kind": "component",
+        "id": "host-runtime"
+      },
+      "sentence": "Activated binary by the launcher's rule"
+    },
+    {
+      "n": "g03",
+      "source": "harvested",
+      "plan": "261205-0611-stabilize-land-door-gate-and-reads",
+      "expect": {
+        "kind": "component",
+        "id": "runner"
+      },
+      "sentence": "Capped read of stored results"
+    },
+    {
+      "n": "g04",
+      "source": "harvested",
+      "plan": "261205-0611-stabilize-land-door-gate-and-reads",
+      "expect": {
+        "kind": "component",
+        "id": "agent-mailbox"
+      },
+      "sentence": "Reply to an ended head session reaches its role"
+    },
+    {
+      "n": "g05",
+      "source": "harvested",
+      "plan": "261205-1429-workflow-chaining-by-declared-artifacts",
+      "expect": {
+        "kind": "component",
+        "id": "workflow"
+      },
+      "sentence": "Workflow definition head keys `input`, `output`, `runner`, and a `workType`-keyed decision variant"
+    },
+    {
+      "n": "g06",
+      "source": "harvested",
+      "plan": "261205-1429-workflow-chaining-by-declared-artifacts",
+      "expect": {
+        "kind": "contract",
+        "id": "domain-registry/definition-load"
+      },
+      "sentence": "`workflowFor` route rows keyed by `workType` and input artifact in status"
+    },
+    {
+      "n": "g07",
+      "source": "harvested",
+      "plan": "261205-1429-workflow-chaining-by-declared-artifacts",
+      "expect": {
+        "kind": "component",
+        "id": "supervision"
+      },
+      "sentence": "Planner and lead starts driven by projection records"
+    },
+    {
+      "n": "g08",
+      "source": "harvested",
+      "plan": "261205-1653-stabilize-speed-resources-and-flaky-tests",
+      "expect": {
+        "kind": "component",
+        "id": "run-result"
+      },
+      "sentence": "Capped reads in the run scan"
+    },
+    {
+      "n": "g09",
+      "source": "harvested",
+      "plan": "261205-1653-stabilize-speed-resources-and-flaky-tests",
+      "expect": {
+        "kind": "component",
+        "id": "platform-foundations"
+      },
+      "sentence": "Stress workflow, nightly pkm setup"
+    },
+    {
+      "n": "g10",
+      "source": "harvested",
+      "plan": "261205-1653-stabilize-speed-resources-and-flaky-tests",
+      "expect": {
+        "kind": "component",
+        "id": "process"
+      },
+      "sentence": "Exec-error slot kept in a mapped spawn"
+    },
+    {
+      "n": "g11",
+      "source": "harvested",
+      "plan": "261205-1653-stabilize-speed-resources-and-flaky-tests",
+      "expect": {
+        "kind": "component",
+        "id": "holder-lock"
+      },
+      "sentence": "Process-table port of the quiesce scan"
+    },
+    {
+      "n": "g12",
+      "source": "harvested",
+      "plan": "261205-1653-stabilize-speed-resources-and-flaky-tests",
+      "expect": {
+        "kind": "component",
+        "id": "packaging-distribution"
+      },
+      "sentence": "Budgets for every shared cargo target, disk-sized"
+    },
+    {
+      "n": "g13",
+      "source": "harvested",
+      "plan": "261205-1653-stabilize-speed-resources-and-flaky-tests",
+      "expect": {
+        "kind": "component",
+        "id": "agent-confinement"
+      },
+      "sentence": "Seat cargo target bound on disk, dev-host binds"
+    },
+    {
+      "n": "g14",
+      "source": "harvested",
+      "plan": "261205-1653-stabilize-unit-runs-release-and-heads",
+      "expect": {
+        "kind": "contract",
+        "id": "run-supervisor/head-request.v1"
+      },
+      "sentence": "Repeated flags forwarded through the request socket"
+    },
+    {
+      "n": "g15",
+      "source": "harvested",
+      "plan": "261205-1653-stabilize-unit-runs-release-and-heads",
+      "expect": {
+        "kind": "component",
+        "id": "execution-core"
+      },
+      "sentence": "Retry refusal and same-candidate rebind"
+    },
+    {
+      "n": "g16",
+      "source": "harvested",
+      "plan": "261205-1653-stabilize-unit-runs-release-and-heads",
+      "expect": {
+        "kind": "component",
+        "id": "executor-model"
+      },
+      "sentence": "Bind reads the mounted runner config"
+    },
+    {
+      "n": "g17",
+      "source": "harvested",
+      "plan": "261205-1653-stabilize-unit-runs-release-and-heads",
+      "expect": {
+        "kind": "component",
+        "id": "git"
+      },
+      "sentence": "Sync keeps trunk-only store-path changes"
+    },
+    {
+      "n": "g18",
+      "source": "harvested",
+      "plan": "261205-1653-stabilize-unit-runs-release-and-heads",
+      "expect": {
+        "kind": "component",
+        "id": "config"
+      },
+      "sentence": "Default code on runner config refusals"
+    },
+    {
+      "n": "g19",
+      "source": "harvested",
+      "plan": "261205-1653-stabilize-unit-runs-release-and-heads",
+      "expect": {
+        "kind": "door",
+        "id": "execution-doctor-judgments"
+      },
+      "sentence": "Model-id served check"
+    },
+    {
+      "n": "g20",
+      "source": "harvested",
+      "plan": "261205-1653-stabilize-unit-runs-release-and-heads",
+      "expect": {
+        "kind": "component",
+        "id": "session-host"
+      },
+      "sentence": "Failing test names in a red check"
+    },
+    {
+      "n": "g21",
+      "source": "harvested",
+      "plan": "261205-1709-stabilize-install-and-other-projects",
+      "expect": {
+        "kind": "component",
+        "id": "host-surface"
+      },
+      "sentence": "Broad-root refusal for init"
+    },
+    {
+      "n": "g22",
+      "source": "harvested",
+      "plan": "261205-1709-stabilize-install-and-other-projects",
+      "expect": {
+        "kind": "door",
+        "id": "packaging-doctor-judgments"
+      },
+      "sentence": "Doctor dry run, backup, parse location"
+    },
+    {
+      "n": "g23",
+      "source": "harvested",
+      "plan": "261205-2102-component-authority-active-gate",
+      "expect": {
+        "kind": "component",
+        "id": "component-authority"
+      },
+      "sentence": "`fgos authority check` engine: rule kinds, coverage, base-vs-head edge compare, exceptions rule"
+    },
+    {
+      "n": "g24",
+      "source": "harvested",
+      "plan": "261205-2102-component-authority-active-gate",
+      "expect": {
+        "kind": "component",
+        "id": "event-store"
+      },
+      "sentence": "Architecture measure event"
+    },
+    {
+      "n": "g25",
+      "source": "harvested",
+      "plan": "261205-2203-planner-binds-to-backlog-row",
+      "expect": {
+        "kind": "component",
+        "id": "agent-start-context"
+      },
+      "sentence": "Task payload `itemKind: backlog` for a planner opening"
+    },
+    {
+      "n": "g26",
+      "source": "harvested",
+      "plan": "261205-2203-planner-binds-to-backlog-row",
+      "expect": {
+        "kind": "contract",
+        "id": "work-item/backlog-item.schema.v2"
+      },
+      "sentence": "Backlog row frontmatter keys `planner`, `host`"
+    },
+    {
+      "n": "g27",
+      "source": "harvested",
+      "plan": "261205-2218-work-pull-one-order-for-preparation-and-admission",
+      "expect": {
+        "kind": "contract",
+        "id": "resource-referee/resource-referee.v1"
+      },
+      "sentence": "the portfolio ruleset (collision advisory; cycle, dangling edge, footprint problems blocking)"
+    },
+    {
+      "n": "g28",
+      "source": "harvested",
+      "plan": "261205-2218-work-pull-one-order-for-preparation-and-admission",
+      "expect": {
+        "kind": "component",
+        "id": "resource-referee"
+      },
+      "sentence": "`fgos resource-check --portfolio [--plan <dir>]`"
+    },
+    {
+      "n": "g29",
+      "source": "harvested",
+      "plan": "261205-2218-work-pull-one-order-for-preparation-and-admission",
+      "expect": {
+        "kind": "component",
+        "id": "write-door"
+      },
+      "sentence": "cutover: one item per active plan that resolves to none, ceiling Execute"
+    },
+    {
+      "n": "g30",
+      "source": "harvested",
+      "plan": "261205-2218-work-pull-one-order-for-preparation-and-admission",
+      "expect": {
+        "kind": "component",
+        "id": "questions"
+      },
+      "sentence": "goal-list question and the D19 reminders"
+    },
+    {
+      "n": "g31",
+      "source": "harvested",
+      "plan": "261207-1719-speed-stability-umbrella",
+      "expect": {
+        "kind": "component",
+        "id": "identity"
+      },
+      "sentence": "identity shared-directory row judged against the state root"
+    },
+    {
+      "n": "g32",
+      "source": "harvested",
+      "plan": "261207-1719-speed-stability-umbrella",
+      "expect": {
+        "kind": "component",
+        "id": "agent-protocol"
+      },
+      "sentence": "claude 2.1.337 pin and a named refusal for an untested version"
+    },
+    {
+      "n": "g33",
+      "source": "harvested",
+      "plan": "261208-1153-p1-stability-and-ci-group2",
+      "expect": {
+        "kind": "component",
+        "id": "session-rotation"
+      },
+      "sentence": "head quota-stop fixture (and fix if a gap shows)"
+    },
+    {
+      "n": "g34",
+      "source": "harvested",
+      "plan": "261208-1153-p1-stability-and-ci-group2",
+      "expect": {
+        "kind": "component",
+        "id": "observe"
+      },
+      "sentence": "two council query definitions"
+    },
+    {
+      "n": "g35",
+      "source": "harvested",
+      "plan": "261208-1153-p1-stability-and-ci-group2",
+      "expect": {
+        "kind": "component",
+        "id": "seat-binding"
+      },
+      "sentence": "pi `models.json` documentation"
+    },
+    {
+      "n": "g36",
+      "source": "harvested",
+      "plan": "261208-1813-no-waiting-on-people",
+      "expect": {
+        "kind": "contract",
+        "id": "session-host/head-permissions.v1"
+      },
+      "sentence": "shaper grant to record the owner's answer of its own discussion's question, and a visible incident for a refused door"
+    },
+    {
+      "n": "g37",
+      "source": "harvested",
+      "plan": "261209-0854-heads-records-and-doctor",
+      "expect": {
+        "kind": "contract",
+        "id": "run-result/unit-summary.read.v3"
+      },
+      "sentence": "failure category and reason, re-run mark, workflow and pattern on the attempt object of the unit summary"
+    },
+    {
+      "n": "g38",
+      "source": "harvested",
+      "plan": "261209-1119-component-authority-every-stage",
+      "expect": {
+        "kind": "component",
+        "id": "coding-domain"
+      },
+      "sentence": "coding step runs `authority check --diff` before return or land (skill, rule unit, worker contract text)"
+    },
+    {
+      "n": "g39",
+      "source": "harvested",
+      "plan": "261209-1119-component-authority-every-stage",
+      "expect": {
+        "kind": "component",
+        "id": "domain-registry-loader"
+      },
+      "sentence": "`domain-compile.mjs` moves to domain-registry-loader"
+    },
+    {
+      "n": "g40",
+      "source": "harvested",
+      "plan": "261209-1119-component-authority-every-stage",
+      "expect": {
+        "kind": "component",
+        "id": "convention"
+      },
+      "sentence": "`domain-dirs.mjs` moves to convention"
+    },
+    {
+      "n": "g41",
+      "source": "harvested",
+      "plan": "261209-1119-component-authority-every-stage",
+      "expect": {
+        "kind": "component",
+        "id": "work-item"
+      },
+      "sentence": "`store-error.mjs` moves to work-item"
+    },
+    {
+      "n": "g42",
+      "source": "harvested",
+      "plan": "261210-1810-semantic-search-space",
+      "expect": {
+        "kind": "door",
+        "id": "doctor-readiness-registry"
+      },
+      "sentence": "doctor pointer row `semantic-search-index` and model rows"
+    },
+    {
+      "n": "g43",
+      "source": "harvested",
+      "plan": "261210-1810-semantic-search-space",
+      "expect": {
+        "kind": "component",
+        "id": "documentation"
+      },
+      "sentence": "`fgos doc locate` served by space `doc-locate`"
+    },
+    {
+      "n": "g44",
+      "source": "harvested",
+      "plan": "261210-1810-semantic-search-space",
+      "expect": {
+        "kind": "component",
+        "id": "agent-context-engine"
+      },
+      "sentence": "rules check and row near-duplicate served by spaces `rules`, `rows`"
+    },
+    {
+      "n": "g45",
+      "source": "harvested",
+      "plan": "261213-0816-fast-lane-and-unblocking",
+      "expect": {
+        "kind": "contract",
+        "id": "supervision/plan-vocabulary.v1"
+      },
+      "sentence": "fast-lane rules as data: `lanes`, `fastLane.maxPhases`, `fastLane.maxFiles`, `fastLane.guarded`"
+    },
+    {
+      "n": "g46",
+      "source": "harvested",
+      "plan": "261213-0816-fast-lane-and-unblocking",
+      "expect": {
+        "kind": "door",
+        "id": "verb-manifest-projection"
+      },
+      "sentence": "verb row and help of `supervisor fast-lane`"
+    },
+    {
+      "n": "g47",
+      "source": "harvested",
+      "plan": "261213-0816-stop-self-congestion",
+      "expect": {
+        "kind": "door",
+        "id": "release-source-payload-selection"
+      },
+      "sentence": "release verified at activation, stat-only per call (phase 5, waits on question 3)"
+    },
+    {
+      "n": "g48",
+      "source": "fresh",
+      "expect": {
+        "kind": "component",
+        "id": "durable-file"
+      },
+      "sentence": "write a state file so that a crash never leaves it half written"
+    },
+    {
+      "n": "g49",
+      "source": "fresh",
+      "expect": {
+        "kind": "component",
+        "id": "canonical-json"
+      },
+      "sentence": "byte-stable JSON encoding used before hashing a record"
+    },
+    {
+      "n": "g50",
+      "source": "fresh",
+      "expect": {
+        "kind": "component",
+        "id": "yaml-document"
+      },
+      "sentence": "edit one key of a YAML file without losing its comments"
+    },
+    {
+      "n": "g51",
+      "source": "fresh",
+      "expect": {
+        "kind": "component",
+        "id": "write-scope"
+      },
+      "sentence": "check whether two plans declare overlapping file paths"
+    },
+    {
+      "n": "g52",
+      "source": "fresh",
+      "expect": {
+        "kind": "component",
+        "id": "graph"
+      },
+      "sentence": "detect a dependency cycle and compute a topological order"
+    },
+    {
+      "n": "g53",
+      "source": "fresh",
+      "expect": {
+        "kind": "component",
+        "id": "secrets"
+      },
+      "sentence": "store an API token encrypted and rotate it"
+    },
+    {
+      "n": "g54",
+      "source": "fresh",
+      "expect": {
+        "kind": "component",
+        "id": "fgos-gateway"
+      },
+      "sentence": "web dashboard served by a background HTTP daemon"
+    },
+    {
+      "n": "g55",
+      "source": "fresh",
+      "expect": {
+        "kind": "component",
+        "id": "terminal-control"
+      },
+      "sentence": "open a new tmux pane and address it later"
+    },
+    {
+      "n": "g56",
+      "source": "fresh",
+      "expect": {
+        "kind": "component",
+        "id": "session-host"
+      },
+      "sentence": "start a headless agent session and track where it runs"
+    },
+    {
+      "n": "g57",
+      "source": "fresh",
+      "expect": {
+        "kind": "component",
+        "id": "session-rotation"
+      },
+      "sentence": "hand the work to a fresh session when the context window fills up"
+    },
+    {
+      "n": "g58",
+      "source": "fresh",
+      "expect": {
+        "kind": "component",
+        "id": "agent-mailbox"
+      },
+      "sentence": "send a message from one agent to another and wake it"
+    },
+    {
+      "n": "g59",
+      "source": "fresh",
+      "expect": {
+        "kind": "component",
+        "id": "agent-protocol"
+      },
+      "sentence": "recognise from a CLI's output stream that the agent is idle or waiting for input"
+    },
+    {
+      "n": "g60",
+      "source": "fresh",
+      "expect": {
+        "kind": "component",
+        "id": "launch-gate"
+      },
+      "sentence": "hold the sandboxed child until it is told to go, with a cleaned environment"
+    },
+    {
+      "n": "g61",
+      "source": "fresh",
+      "expect": {
+        "kind": "component",
+        "id": "containment-port"
+      },
+      "sentence": "guarantee every child of a worker attempt dies with the attempt"
+    },
+    {
+      "n": "g62",
+      "source": "fresh",
+      "expect": {
+        "kind": "component",
+        "id": "process"
+      },
+      "sentence": "is the process with this pid still the one we started"
+    },
+    {
+      "n": "g63",
+      "source": "fresh",
+      "expect": {
+        "kind": "component",
+        "id": "run-supervisor"
+      },
+      "sentence": "kill a worker that runs past its deadline and clean up after it"
+    },
+    {
+      "n": "g64",
+      "source": "fresh",
+      "expect": {
+        "kind": "component",
+        "id": "seat-binding"
+      },
+      "sentence": "choose which model and account a reviewer role runs on"
+    },
+    {
+      "n": "g65",
+      "source": "fresh",
+      "expect": {
+        "kind": "component",
+        "id": "executor-model"
+      },
+      "sentence": "declare a new agent CLI and what flags it accepts"
+    },
+    {
+      "n": "g66",
+      "source": "fresh",
+      "expect": {
+        "kind": "component",
+        "id": "dispatch-transport"
+      },
+      "sentence": "build the launch plan of a worker and ask for its sandbox"
+    },
+    {
+      "n": "g67",
+      "source": "fresh",
+      "expect": {
+        "kind": "component",
+        "id": "agent-confinement"
+      },
+      "sentence": "restrict which directories an agent process can write to at the OS level"
+    },
+    {
+      "n": "g68",
+      "source": "fresh",
+      "expect": {
+        "kind": "component",
+        "id": "human-gate"
+      },
+      "sentence": "ask a person for consent before a risky step proceeds"
+    },
+    {
+      "n": "g69",
+      "source": "fresh",
+      "expect": {
+        "kind": "component",
+        "id": "questions"
+      },
+      "sentence": "gửi câu hỏi cho owner rồi nhận câu trả lời sau"
+    },
+    {
+      "n": "g70",
+      "source": "fresh",
+      "expect": {
+        "kind": "component",
+        "id": "convention"
+      },
+      "sentence": "generate the file name of a new report so every agent names it the same way"
+    },
+    {
+      "n": "g71",
+      "source": "fresh",
+      "expect": {
+        "kind": "component",
+        "id": "config"
+      },
+      "sentence": "merge global and project settings and validate them against a schema"
+    },
+    {
+      "n": "g72",
+      "source": "fresh",
+      "expect": {
+        "kind": "component",
+        "id": "identity"
+      },
+      "sentence": "mint a new id for a backlog row that is unique across machines"
+    },
+    {
+      "n": "g73",
+      "source": "fresh",
+      "expect": {
+        "kind": "component",
+        "id": "event-store"
+      },
+      "sentence": "append an event durably and replay events in order from git refs"
+    },
+    {
+      "n": "g74",
+      "source": "fresh",
+      "expect": {
+        "kind": "component",
+        "id": "holder-lock"
+      },
+      "sentence": "chỉ cho một tiến trình land lên main tại một thời điểm"
+    },
+    {
+      "n": "g75",
+      "source": "fresh",
+      "expect": {
+        "kind": "component",
+        "id": "git"
+      },
+      "sentence": "create a linked worktree for a branch and recover after an interrupted merge"
+    },
+    {
+      "n": "g76",
+      "source": "fresh",
+      "expect": {
+        "kind": "component",
+        "id": "observe"
+      },
+      "sentence": "record what slowed an agent down and rank the most frequent obstacles"
+    },
+    {
+      "n": "g77",
+      "source": "fresh",
+      "expect": {
+        "kind": "component",
+        "id": "document-identity"
+      },
+      "sentence": "search index over the maintained docs, by meaning and by exact text"
+    },
+    {
+      "n": "g78",
+      "source": "fresh",
+      "expect": {
+        "kind": "component",
+        "id": "domain-registry-loader"
+      },
+      "sentence": "validate a domain's declaration files when they are loaded at runtime"
+    },
+    {
+      "n": "g79",
+      "source": "fresh",
+      "expect": {
+        "kind": "component",
+        "id": "group-thinking"
+      },
+      "sentence": "run a multi-agent deliberation with a named protocol such as delphi"
+    },
+    {
+      "n": "g80",
+      "source": "fresh",
+      "expect": {
+        "kind": "component",
+        "id": "host-surface"
+      },
+      "sentence": "add a new CLI verb with its argument parsing and exit envelope"
+    },
+    {
+      "n": "g81",
+      "source": "fresh",
+      "expect": {
+        "kind": "component",
+        "id": "resource-referee"
+      },
+      "sentence": "decide whether two concurrent units claim conflicting resources"
+    },
+    {
+      "n": "g82",
+      "source": "fresh",
+      "expect": {
+        "kind": "component",
+        "id": "component-authority"
+      },
+      "sentence": "register which component owns a new file path"
+    },
+    {
+      "n": "g83",
+      "source": "fresh",
+      "expect": {
+        "kind": "door",
+        "id": "process-identity"
+      },
+      "sentence": "read the start time of a process on each platform"
+    },
+    {
+      "n": "g84",
+      "source": "fresh",
+      "expect": {
+        "kind": "door",
+        "id": "random-bytes"
+      },
+      "sentence": "get random bytes from the system generator"
+    },
+    {
+      "n": "g85",
+      "source": "fresh",
+      "expect": {
+        "kind": "door",
+        "id": "managed-timer"
+      },
+      "sentence": "install or remove a systemd user timer or a launchd plist"
+    },
+    {
+      "n": "g86",
+      "source": "fresh",
+      "expect": {
+        "kind": "door",
+        "id": "parse-cli-arguments"
+      },
+      "sentence": "parse command line flags the same way in Node and in Rust"
+    },
+    {
+      "n": "g87",
+      "source": "fresh",
+      "expect": {
+        "kind": "door",
+        "id": "resolve-invocation-root"
+      },
+      "sentence": "work out which project and which .fgos directory a call acts on"
+    },
+    {
+      "n": "g88",
+      "source": "fresh",
+      "expect": {
+        "kind": "door",
+        "id": "kernel-lock-primitive"
+      },
+      "sentence": "take an OS-level file lock directly"
+    },
+    {
+      "n": "g89",
+      "source": "fresh",
+      "expect": {
+        "kind": "door",
+        "id": "yaml-parser-loads"
+      },
+      "sentence": "import a YAML library to parse a file"
+    },
+    {
+      "n": "g90",
+      "source": "fresh",
+      "expect": {
+        "kind": "door",
+        "id": "fsync-a-file-or-directory-from-rust"
+      },
+      "sentence": "fsync a directory after renaming a temp file into place"
+    },
+    {
+      "n": "g91",
+      "source": "fresh",
+      "expect": {
+        "kind": "door",
+        "id": "global-fgos-directory"
+      },
+      "sentence": "where the machine-wide ~/.fgos folder is"
+    },
+    {
+      "n": "g92",
+      "source": "fresh",
+      "expect": {
+        "kind": "door",
+        "id": "civil-date-arithmetic"
+      },
+      "sentence": "compute a calendar date from a day count"
+    },
+    {
+      "n": "g93",
+      "source": "fresh",
+      "expect": {
+        "kind": "contract",
+        "id": "CTR001"
+      },
+      "sentence": "the JSON envelope every verb prints and the closed list of exit codes"
+    },
+    {
+      "n": "g94",
+      "source": "fresh",
+      "expect": {
+        "kind": "contract",
+        "id": "run-supervisor/worker-env-allowlist.v1"
+      },
+      "sentence": "which environment variables a worker process is allowed to inherit"
+    }
+  ]
+}
