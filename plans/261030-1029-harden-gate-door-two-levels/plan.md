@@ -7,6 +7,8 @@ priority: P2
 created: 2026-10-30
 revised: 2026-12-14
 blockedBy: []
+lead: head:supervisor-forgent
+host: fg-server2-jdp2bv
 base: 74d843425c42e9e361b11d35f8459b65debba8d1
 source:
   - plans/261021-1118-harden-low-layers-bottom-up/plan.md (owner decisions 55 and 56)

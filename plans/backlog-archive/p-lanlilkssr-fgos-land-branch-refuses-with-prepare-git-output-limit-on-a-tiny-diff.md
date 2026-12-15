@@ -1,10 +1,12 @@
 ---
 id: p-lanlilkssr
 title: "fgos land <branch> refuses with prepare: git-output-limit on a tiny diff"
-status: proposed
+status: wontfix
+statusC: dropped
 priority: P2
 area: unplaced
 workType: task
+mergedInto: p-w5meuxhkgy
 created: 2026-12-11
 createdBy: agent:claude-v5dw@fg-server2
 ---

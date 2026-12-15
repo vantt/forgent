@@ -421,6 +421,9 @@ watcher:
     # @fgos:doc The action for this row kind. Values: wake-supervisor | start-review | notify | none.
     # @fgos:why [ec7babd2-fd99-4d4f-97c9-4625f87523b8] the 2026-11-22 tuning to none was a one-day measurement for the heads stability plan; with it left on, two idle leads sat an hour each (2026-12-07) because the watcher recorded no row and woke nobody
     session-idle: wake-supervisor
+    # @fgos:doc The action for this row kind. Values: wake-supervisor | start-review | notify | none. Default: start-review.
+    # @fgos:why [3322291] watcher tune: actions.review-due=none
+    review-due: none
 # @fgos:doc The project supervisor head and its lead pool.
 supervisor:
   # @fgos:doc Most plans that may be running at once: the wake door counts plans with status running, with or without a live lead, plus every live lead no running plan accounts for, and holds every further ready plan. It equals the default lane count and is not derived at read time. In plans. Minimum: 1. Default: 4.

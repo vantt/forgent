@@ -1,7 +1,8 @@
 ---
 id: wf-coding-cutover
 title: "Coding cutover của Workflow case (spec workflow.md R2/N12): Work Unit gọi tên case + activity, khung"
-status: proposed
+status: dropped
+statusC: dropped
 priority: P2
 area: workflow
 created: 2026-11-21
