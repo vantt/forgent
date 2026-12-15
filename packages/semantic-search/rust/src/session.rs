@@ -12,8 +12,9 @@ use serde_json::{json, Map, Value};
 
 use crate::error::SearchError;
 use crate::inputs::{SpaceInputs, WorkerRequest, WorkerStart};
+use crate::layout::SpaceDir;
 use crate::lifecycle::holds_worker;
-use crate::options::{index_options, search_options, Role};
+use crate::options::{database_only, index_options, search_options, Role};
 use crate::prepare::{prepare, Prepared};
 use crate::space::{Granularity, SpaceId, Threshold, WorkerKind};
 use crate::status::{wait_for, IndexState, IndexStatus};
@@ -24,6 +25,12 @@ const WORKER_LOCK_WAIT: Duration = Duration::from_secs(5);
 
 /// How long a question by note waits for that note to be in the index with its meaning vector.
 const NOTE_WAIT: Duration = Duration::from_secs(60);
+
+/// How long dropping a session waits for the worker thread of a `thread` space to stop.
+const CLOSE_WAIT: Duration = Duration::from_secs(60);
+
+/// One stop request of a closing session; the request is repeated until the worker has stopped.
+const CLOSE_STOP_WAIT: Duration = Duration::from_secs(10);
 
 /// How long a graph question waits for the first graph index of a session.
 pub(crate) const GRAPH_WAIT: Duration = Duration::from_secs(120);
@@ -66,10 +73,57 @@ pub struct Hit {
 /// a `thread` space, stops and joins the worker thread).
 pub struct Session {
     space: SpaceId,
-    pub(crate) index: IndexSession,
+    pub(crate) index: ClosingIndex,
     pub(crate) graph_db: std::path::PathBuf,
     worker: WorkerStart,
     with_search: bool,
+}
+
+/// The index session, closed within a bound.
+///
+/// Closing the index of a `thread` space asks its worker thread to stop once, for ten seconds, and then joins the
+/// thread without a bound. A worker that is slow to read the request (a slow disk, a loaded machine) outlives it,
+/// and the join never returns. So the close runs on a thread of its own, which repeats the stop request until the
+/// worker has stopped, and the drop waits for it at most [`CLOSE_WAIT`]. Past the bound the worker is left to that
+/// thread: the caller goes on, and the index stays held until the worker stops or the process ends.
+pub(crate) struct ClosingIndex {
+    index: Option<IndexSession>,
+    /// The space directory when this session runs the worker thread itself.
+    own_worker: Option<SpaceDir>,
+}
+
+impl std::ops::Deref for ClosingIndex {
+    type Target = IndexSession;
+
+    fn deref(&self) -> &IndexSession {
+        self.index
+            .as_ref()
+            .expect("the index is open until the session is dropped")
+    }
+}
+
+impl Drop for ClosingIndex {
+    fn drop(&mut self) {
+        let (Some(index), Some(dir)) = (self.index.take(), self.own_worker.take()) else {
+            return;
+        };
+        let (closed, wait) = std::sync::mpsc::channel();
+        let close = move || {
+            while matches!(
+                pkm::stop_worker(dir.path(), &database_only(&dir), CLOSE_STOP_WAIT),
+                Ok(pkm::StopResult::TimedOut)
+            ) {}
+            drop(index);
+            let _ = closed.send(());
+        };
+        if std::thread::Builder::new()
+            .name("search-space-close".to_owned())
+            .spawn(close)
+            .is_ok()
+        {
+            let _ = wait.recv_timeout(CLOSE_WAIT);
+        }
+    }
 }
 
 impl std::fmt::Debug for Session {
@@ -133,9 +187,13 @@ fn open_with(
     } else {
         IndexSession::start(config, installed(), None)
     };
+    let own_worker = (with_search && options.worker == WorkerKind::Thread).then(|| dir.clone());
     Ok(Session {
         space: space.clone(),
-        index,
+        index: ClosingIndex {
+            index: Some(index),
+            own_worker,
+        },
         graph_db: dir.graph_db(),
         worker,
         with_search,

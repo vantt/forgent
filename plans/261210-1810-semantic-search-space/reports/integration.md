@@ -139,6 +139,45 @@ The 82 heavy Node files are deferred by the runner.
 | Does each linked worktree build its own index? | yes: the index lives under the checkout the call stands in; only the model folder is shared | `reports/measure-authority-recall.md` |
 | `fgos` test binary size, base against branch | not measured (no base build was made, to spare the shared build cache) | - |
 
+## Late verification on a disk-backed temp directory (2026-12-15, after the first push)
+
+The user quota of `/tmp` (a tmpfs mounted with `usrquota`) was exhausted by another session's build directory, so
+the last runs used `TMPDIR` on a real disk. That showed two things tmpfs had hidden.
+
+### A session drop could hang for ever (fixed in the crate)
+
+In `cargo test --workspace` under a machine load of about 160,
+`store::a_path_that_is_not_a_unit_of_the_roots_is_refused` stood still for 28 minutes. Stacks taken from 32 parallel
+copies of the `store::` tests under a debugger show the test thread in `pkm_core::search::engine::Engine::close`,
+joining the worker thread, and the worker asleep in its idle loop. pkm v0.9.0 asks the worker to stop once for ten
+seconds (`DEFAULT_STOP_WAIT`), ignores the outcome, and joins without a bound; a worker that reads the request late
+(slow disk, loaded machine) never stops. `fgos-semantic-search` now closes the index of a `thread` space on a thread
+of its own that repeats the stop request until the worker has stopped, and the drop waits for it at most 60 seconds
+(`ClosingIndex` in `session.rs`).
+
+Proof: 32 parallel copies of the 30 `store::` tests on disk all pass, slowest 112 s; before the change copies were
+still inside the join after 400 s. No unit test owns this: it needs a worker that is slow to read its stop request,
+which the crate cannot arrange without a test-only branch. The upstream defect (unbounded join in `Engine::close`)
+is for the pkm repository.
+
+### `two_adds_of_one_idea_at_once…` is red on disk, on trunk too
+
+The test is in `apps/fgos/tests/backlog_add.rs`. With `TMPDIR` on tmpfs it passes in about 7.5 s on this branch and
+7.6 s on `origin/main` (`658440f00c`); with `TMPDIR` on disk it fails on both with
+`lock-busy … waited_ms=10000` in place of `near-duplicate`: one add, search included, takes longer than the ten
+seconds the second add waits for the record lock. This is trunk red on slow storage, not caused by this branch and
+not fixed here.
+
+### Other results
+
+- Full `cargo test -p fgos` on the tree before the third merge of `origin/main`, quiet machine, tmpfs: all green
+  (unit 704, `all` 273, and every other test binary).
+- `cargo test --workspace --no-fail-fast` with `TMPDIR` on disk, load up to 160, before the close fix: 45 binaries
+  green when this was written, 5 red: `fgos` `all` (3 tests), `backlog_add` (1, above), `questions_verb` (3),
+  `supervision_verbs` (5), all lock or event-seal timeouts, and the context-engine binary, killed while hung
+  (above). The `fgos` reds were not re-run on the branch point; the same binaries were green in the quiet run.
+- Third merge of `origin/main`: `135bb37eea`; the regenerate chain was run on the merged tree.
+
 ## Named debt
 
 1. **Criterion 11, rows threshold.** Measured on 72 labelled pairs over 110 real rows: no threshold separates

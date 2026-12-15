@@ -278,6 +278,9 @@ All spaces share one embedding model. It is the only thing they share.
 - Each checkout builds its own index of a space; only the model folder is shared across a machine.
 - A question by note never returns a note that the asked note links to: the engine leaves linked notes out. A row
   or a rule unit that links to its original is therefore not compared with it.
+- Dropping a session of a `thread` space waits at most 60 seconds for its worker thread to stop, repeating the stop
+  request meanwhile. Past that the caller goes on and the worker keeps the index until it stops or the process ends;
+  the same process then cannot index that space again until it has stopped.
 - Two processes that open the same space at the same moment, right after its pack or fixed profile changed, can both
   start the index over; the second stops the first one's worker. The next call rebuilds. No lock guards this.
 - Search by meaning is a recall aid. The owning component's spec says what its check promises; this component
