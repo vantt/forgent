@@ -6,7 +6,7 @@ priority: P1
 effort: 18h
 branch: plan/coding-pack-and-authority
 tags: [refactor, infra, domain-pack]
-blockedBy: [261124-1026-harden-next-round, 261215-1220-land-trunk-transaction-only]   # harden: the whole plan (see "Rebased on harden-next-round"); Plan 1: wave 2+ only
+blockedBy: [261124-1026-harden-next-round, 261215-1220-land-trunk-transaction-only, 261210-1810-semantic-search-space]   # search-space: the whole plan (see "After semantic-search-space"); harden: the whole plan (see "Rebased on harden-next-round"); Plan 1: wave 2+ only
 blocks: []
 created: 2026-12-15
 ---
@@ -18,6 +18,20 @@ orchestrator's settled list. This is "Plan 2". Plan 1 (`plans/261215-1220-land-t
 to the trunk transaction) and Plan 3 (test selector into the pack, `fgos coding verify`) are out of scope.
 
 Process: AgentKit plan (no fgOS plan-v1 ceremony, no backlog rows, no question store), per the owner's speed order.
+
+## After semantic-search-space
+
+Owner order, 2026-12-15: `plans/261210-1810-semantic-search-space/` lands first; this plan moves authority afterwards.
+Re-read these three points against main once that plan has landed, before this plan goes further:
+
+- **More to move.** If its phase 7 ran (its phase 1 measure concluded "keep"), `packages/component-authority/rust/`
+  holds a rank merge for component rows and `apps/fgos/src/wiring/authority.rs` opens search space `authority` and
+  hands the ranks to that merge. Both belong to the move list here.
+- **What `fgos-coding` links.** `authority locate` by meaning needs `fgos-semantic-search` with feature `index` (pkm
+  and ONNX Runtime) in the binary that answers it. Decide here: `fgos-coding` links it (a much larger binary; the
+  crate is a low-tier kernel, so the tier rule holds) or the pack's locate stays on the text rank.
+- **Shared file.** That plan rewrites the row-search part of `apps/fgos/src/wiring/portfolio.rs` (its phases 4 and
+  6); the `area` change of this plan is written against the file as that plan leaves it.
 
 ## Outcome
 
