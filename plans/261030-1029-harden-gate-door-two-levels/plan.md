@@ -7,6 +7,9 @@ effort: 12d
 branch: main
 tags: [harden, gate, work, workflow, rust, event-store, iron-law]
 created: 2026-10-30
+lead: head:supervisor-forgent
+host: fg-server2-jdp2bv
+base: 74d843425c42e9e361b11d35f8459b65debba8d1
 ---
 
 # Human gates in two levels
