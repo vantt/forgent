@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 
+use fgos_work_item::render::index::closing_plan;
 use fgos_work_item::render::{archive_moves, render_index, CitingDiscussion, CitingPlan};
 
 use crate::render::support::*;
@@ -38,6 +39,7 @@ fn the_index_keeps_todays_columns_and_orders_rows_by_priority_created_id() {
         dir: "alpha".into(),
         status: "ready".into(),
         source: vec!["p-a".into()],
+        keep_open: Vec::new(),
     }];
     let text = render_index(&view, &paths, &discussions, &plans).unwrap();
     assert_eq!(
@@ -108,4 +110,23 @@ fn only_closed_items_filed_in_the_open_directory_move_to_the_archive() {
             ("plans/backlog/p-b-y.md", "plans/backlog-archive/p-b-y.md"),
         ]
     );
+}
+
+#[test]
+fn a_done_plan_closes_the_rows_it_cites_unless_it_keeps_them_open() {
+    let plan = |dir: &str, status: &str, source: &[&str], keep: &[&str]| CitingPlan {
+        dir: dir.into(),
+        status: status.into(),
+        source: source.iter().map(|s| (*s).to_owned()).collect(),
+        keep_open: keep.iter().map(|s| (*s).to_owned()).collect(),
+    };
+    let plans = [
+        plan("b-done", "done", &["p-a", "p-kept"], &["p-kept"]),
+        plan("a-done", "done", &["p-a"], &[]),
+        plan("c-running", "running", &["p-run"], &[]),
+    ];
+    assert_eq!(closing_plan(&plans, "p-a"), Some("a-done"), "first by name");
+    assert_eq!(closing_plan(&plans, "p-kept"), None, "kept open");
+    assert_eq!(closing_plan(&plans, "p-run"), None, "plan still running");
+    assert_eq!(closing_plan(&plans, "p-none"), None, "cited by no plan");
 }

@@ -38,7 +38,7 @@ use fgos_work_item::model::view::View;
 use fgos_work_item::render::{
     archive_moves, artifact_fields, artifact_fields_of_text, blob_sha, classify, diff, item_fields,
     item_fields_of_text, patch_front, render_artifact_keeping, render_index, render_item_over,
-    Change, CitingDiscussion, CitingPlan, Classified, Field, Fields, Scope, Verdict,
+    Change, Classified, Field, Fields, Scope, Verdict,
 };
 use fgos_work_item::{Caller, CallerInfo, ClaimHolder, ClaimRef, ItemLog};
 use serde_json::Value;
@@ -863,17 +863,11 @@ fn target_of(path: &str, text: &str) -> Option<(String, Scope)> {
         .and_then(|r| r.strip_suffix("/DISCUSSION.md"))
         .filter(|d| !d.contains('/'))
     {
-        return discussion_id(dir).map(|id| (format!("discussion:{id}"), Scope::Discussion));
+        return portfolio::discussion_id(dir)
+            .map(|id| (format!("discussion:{id}"), Scope::Discussion));
     }
     let dir = rest.strip_suffix("/plan.md").filter(|d| !d.contains('/'))?;
     (dir != "discussions").then(|| (format!("plan:{dir}"), Scope::Plan))
-}
-
-/// `ds-<id>` of a discussion directory name `ds-<id>-<slug>`.
-fn discussion_id(dir: &str) -> Option<String> {
-    let mut parts = dir.splitn(3, '-');
-    let (ds, id) = (parts.next()?, parts.next()?);
-    (ds == "ds" && !id.is_empty()).then(|| format!("ds-{id}"))
 }
 
 fn read_file_if_present(path: &Path, display: &str) -> Result<Option<String>, CheckpointRefusal> {
@@ -925,7 +919,7 @@ fn artifact_path(root: &Path, address: &str) -> Result<Option<String>, Checkpoin
     Ok(entries
         .into_iter()
         .map(|e| e.file_name().to_string_lossy().into_owned())
-        .find(|name| discussion_id(name).as_deref() == Some(id))
+        .find(|name| portfolio::discussion_id(name).as_deref() == Some(id))
         .map(|name| format!("plans/discussions/{name}/DISCUSSION.md")))
 }
 
@@ -2114,63 +2108,8 @@ fn checkpoint_index(
         .iter()
         .filter_map(|(id, p)| p.strip_prefix("plans/").map(|r| (id.clone(), r.to_owned())))
         .collect();
-    let (discussions, plans) = citing_of(root);
+    let (discussions, plans) = portfolio::citing_of(root);
     render_index(view, &relative, &discussions, &plans).ok()
-}
-
-/// The discussions and plans of the checkout that may cite items, as their files say.
-fn citing_of(root: &Path) -> (Vec<CitingDiscussion>, Vec<CitingPlan>) {
-    let front_of = |path: &Path| -> Option<Vec<fgos_work_item::render::Entry>> {
-        let text = std::fs::read_to_string(path).ok()?;
-        let parts = fgos_work_item::render::split(&text)?;
-        Some(fgos_work_item::render::entries(parts.front))
-    };
-    let text_of = |entries: &[fgos_work_item::render::Entry], key: &str| {
-        entries
-            .iter()
-            .find(|e| e.key == key)
-            .and_then(|e| e.field.text().map(str::to_owned))
-            .unwrap_or_default()
-    };
-    let list_of = |entries: &[fgos_work_item::render::Entry], key: &str| match entries
-        .iter()
-        .find(|e| e.key == key)
-        .map(|e| &e.field)
-    {
-        Some(Field::List(items)) => items.clone(),
-        _ => Vec::new(),
-    };
-    let (mut discussions, mut plans) = (Vec::new(), Vec::new());
-    if let Ok(listing) = std::fs::read_dir(root.join("plans")) {
-        for entry in listing.filter_map(|e| e.ok()) {
-            let dir = entry.file_name().to_string_lossy().into_owned();
-            if dir == "discussions" {
-                if let Ok(inner) = std::fs::read_dir(entry.path()) {
-                    for d in inner.filter_map(|e| e.ok()) {
-                        let name = d.file_name().to_string_lossy().into_owned();
-                        let Some(id) = discussion_id(&name) else {
-                            continue;
-                        };
-                        if let Some(front) = front_of(&d.path().join("DISCUSSION.md")) {
-                            discussions.push(CitingDiscussion {
-                                id,
-                                dir: name,
-                                status: text_of(&front, "status"),
-                                source: list_of(&front, "source"),
-                            });
-                        }
-                    }
-                }
-            } else if let Some(front) = front_of(&entry.path().join("plan.md")) {
-                plans.push(CitingPlan {
-                    dir,
-                    status: text_of(&front, "status"),
-                    source: list_of(&front, "source"),
-                });
-            }
-        }
-    }
-    (discussions, plans)
 }
 
 /// A plan turning done closes the backlog items it cites in the store once the land is published (the checkpoint is
