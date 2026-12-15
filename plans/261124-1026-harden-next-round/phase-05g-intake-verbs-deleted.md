@@ -6,7 +6,7 @@ Close note (2026-12-16). Deleted: the arms `add`, `submit`, `discover` and `plan
 
 Left open, outside this phase's footprint:
 
-- `fgos knowledge handoff --request <id>` accepts only an item added by a `work.add` event (`packages/documentation/rust/src/knowledge/fold.rs`, `apps/fgos/src/wiring/knowledge.rs`). With `add` and `submit` gone no verb writes that event, so a new admission request cannot be made; step 8 of `core/skills/_shared/write-door.md` still names `fgos submit`. The handoff has to accept a backlog row, and the step has to name `fgos backlog add`.
+- Closed by commit `0edcd7f75c`: `fgos knowledge handoff --request <id>` accepted only an item added by a `work.add` event, which no verb writes any more. The host now resolves the request against the rows of the work-item record as well (`apps/fgos/src/wiring/knowledge.rs`, through `backlog_host::row_ids`), and step 8 of `core/skills/_shared/write-door.md` names `fgos backlog add`. Still open from it: the Work store's cleanup gate (`src/state/cleanup-harness.mjs`) sees only that store's items, so it does not accept a handoff whose request is a backlog row; it goes with the gate when the Work store's lifecycle verbs are deleted.
 - `test/report/context-render.test.mjs` keeps its CLI cases of the already deleted `context-render` verb; they seed with `fgos add` and go with the knowledge report files.
 - Documents under `docs/platform/` still name `src/intake/` and `src/runner/operation-choice.mjs`.
 
