@@ -7,6 +7,12 @@ priority: P2
 blockedBy:
   - 261202-0538-tier-0-process-and-shared-leaves-one-door
 base: 0731e0c5a1fa49e6a2be961bf60e8a5a0505dc15
+keepOpen:
+  - p-fzuhplcgan
+  - p-4vrkzdsrop
+  - p-2bs36vzzlc
+  - p-fimvrao5qk
+  - p-5tpnkvzorq
 source:
   - plans/discussions/ds-mqxkeqf44j-stabilize-fgos-bottom-up-scan/DISCUSSION.md
   - plans/discussions/ds-mqxkeqf44j-stabilize-fgos-bottom-up-scan/scan-tier-1.md

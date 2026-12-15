@@ -76,6 +76,8 @@ footprint:
   - .fgos/instructions/effective/rules.json
   - plans/discussions/ds-y7ux45gnzk-no-waiting-probe/DISCUSSION.md
 base: 3a0c45b5e7a426d76ea084ed7b97d3ecae5b30c5
+keepOpen:
+  - p-jeiiqpugwc
 source:
   - p-x27xexadzk
   - p-u45wrvmnre
