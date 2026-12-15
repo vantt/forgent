@@ -1018,6 +1018,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "fgos-semantic-search"
+version = "0.2.0"
+dependencies = [
+ "indexmap",
+ "pkm-cli",
+ "pkm-core",
+ "pkm-embed",
+ "pkm-lifecycle",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+]
+
+[[package]]
 name = "fgos-session-host"
 version = "0.2.0"
 dependencies = [

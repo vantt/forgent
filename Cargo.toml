@@ -42,6 +42,7 @@ members = [
     "packages/documentation/rust",
     "packages/agent-context-engine/rust",
     "packages/agent-start-context/rust",
+    "packages/semantic-search/rust",
 ]
 exclude = [
     "herdr-dashboard",
