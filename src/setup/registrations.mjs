@@ -1,8 +1,7 @@
 import { checkWorkflowCaseBindingSentinel, checkWorkflowCaseBindings, fixWorkflowCaseBindings } from './workflow-case-checks.mjs';
 // registrations.mjs — the doctor-check / fix registry (CONTEXT.md D1/D2,
 // docs/history/setup-doctor-config-registry/): the one place a module declares
-// a doctor check and/or a fix. `checks.mjs` never needs editing again to pick
-// up a new entry — it only re-exports `DOCTOR_CHECKS` from here (D1). A new
+// a doctor check and/or a fix (D1). A new
 // module registers by importing `registerCheck`/`registerFix` from this file
 // and calling them at its own module-load time, or — for the handful of
 // checks fgOS ships with — by being registered directly below.
@@ -22,11 +21,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { domainCatalog } from '../convention/domain-dirs.mjs';
 import { fgosDirFromRoot } from '../convention/fgos-file-registry.mjs';
 import { checkCompiledDomains } from '../state/domain-compile.mjs';
-import { readAgentDefinition, scanAgentTiers } from '../runner/agent-definitions.mjs';
-import { ownedSkillNames } from './skill-wrappers.mjs';
 import { resolveMainCheckoutRoot } from '../runner/paths.mjs';
 import { detectTrunk } from '../runner/worktree.mjs';
 import { listWork } from '../state/store.mjs';
@@ -40,8 +36,7 @@ export { mainCheckoutHookWired } from './git-hooks.mjs';
 // Live, mutated-in-place arrays (never reassigned) so a registration added
 // after this module first evaluates — e.g. from a test, or from another
 // module imported later in the same process — is visible through every
-// existing import of `DOCTOR_CHECKS`,
-// including `checks.mjs`'s own re-export (ESM re-exports are live bindings
+// existing import of `DOCTOR_CHECKS` (ESM exports are live bindings
 // to the same array object, not a snapshot).
 export const DOCTOR_CHECKS = [];
 export const FIX_REGISTRATIONS = [];
@@ -249,146 +244,6 @@ export function integrationScriptPath() {
   }
   const canonical = path.join(mainCheckout, 'scripts', 'fgos-shell-integration.sh');
   return fs.existsSync(canonical) ? canonical : executingCopy;
-}
-
-function allTaskSpecs(cwd) {
-  const specs = [];
-  for (const { name: domain, taskSpecsDir } of domainCatalog({ payloadRoot: cwd }).domains) {
-    if (!fs.existsSync(taskSpecsDir)) continue;
-    for (const file of fs.readdirSync(taskSpecsDir)) {
-      if (file.endsWith('.md')) {
-        specs.push({
-          domain,
-          specId: file.slice(0, -'.md'.length),
-          filePath: path.join(taskSpecsDir, file),
-        });
-      }
-    }
-  }
-  const coreRoot = path.join(cwd, 'core', 'task-specs');
-  if (fs.existsSync(coreRoot)) {
-    for (const file of fs.readdirSync(coreRoot)) {
-      if (file.endsWith('.md')) {
-        specs.push({
-          domain: 'core',
-          specId: file.slice(0, -'.md'.length),
-          filePath: path.join(coreRoot, file),
-        });
-      }
-    }
-  }
-  return specs;
-}
-
-function parseTaskSpecHeaderFields(headerLine) {
-  if (!headerLine) return {};
-  const parts = headerLine.split('|').map((p) => p.trim());
-  const res = {};
-  for (const part of parts) {
-    const colonIdx = part.indexOf(':');
-    if (colonIdx === -1) continue;
-    const key = part.slice(0, colonIdx).trim();
-    const valStr = part.slice(colonIdx + 1).trim();
-    if (key === 'requires-skill' || key === 'agent') {
-      if (valStr.startsWith('[') && valStr.endsWith(']')) {
-        res[key] = valStr.slice(1, -1).split(',').map((s) => s.trim()).filter(Boolean);
-      } else if (valStr.includes(',')) {
-        res[key] = valStr.split(',').map((s) => s.trim()).filter(Boolean);
-      } else if (valStr) {
-        res[key] = [valStr];
-      } else {
-        res[key] = [];
-      }
-    } else {
-      res[key] = valStr;
-    }
-  }
-  return res;
-}
-
-// The definition files the one door resolves for `cwd`, in its tier order. A name is listed once: the first tier
-// that holds it wins, as listAgents resolves it. A name defined twice inside one tier is the agent-type-names-unique row's finding.
-export function allAgentYamlFiles(cwd) {
-  const seen = new Set();
-  return scanAgentTiers({ projectRoot: cwd }).flatMap((tier) => tier.entries)
-    .filter(({ name }) => !seen.has(name) && seen.add(name));
-}
-
-// Reads every agent file once and maps agent name to the skills it declares. A file that cannot be
-// read or is not valid YAML is left out of the map and named in `problems`, never skipped silently.
-export function readAgentSkills(agentFiles) {
-  const agentSkillsMap = new Map();
-  const problems = [];
-  for (const file of agentFiles) {
-    const rel = file.rel;
-    let text;
-    try {
-      text = fs.readFileSync(file.file, 'utf8');
-    } catch (error) {
-      problems.push(`${rel}: cannot be read (${error.message})`);
-      continue;
-    }
-    const { error, name: declared, skills } = readAgentDefinition(text, { filename: rel });
-    if (error) {
-      problems.push(`${rel}: ${error}`);
-      continue;
-    }
-    agentSkillsMap.set(declared ?? file.name, new Set(skills));
-  }
-  return { agentSkillsMap, problems };
-}
-
-// Task-spec declares agent/requires-skill, agent-type declares skills. A requires-skill claim
-// resolves only when both sides hold: at least one agent-type provides it and the name is a skill
-// fgOS owns (a skill source under core/skills or domains/<domain>/skills). Every pinned agent exists.
-export function checkAgentClaimsResolve(cwd) {
-  const agentFiles = allAgentYamlFiles(cwd);
-  const { agentSkillsMap, problems: agentFileProblems } = readAgentSkills(agentFiles);
-
-  const allProvidedSkills = new Set();
-  for (const skillsSet of agentSkillsMap.values()) {
-    for (const s of skillsSet) allProvidedSkills.add(s);
-  }
-
-  const taskSpecs = allTaskSpecs(cwd);
-  const ownedSkills = ownedSkillNames(cwd);
-  const problems = [...agentFileProblems];
-
-  for (const spec of taskSpecs) {
-    let text;
-    try {
-      text = fs.readFileSync(spec.filePath, 'utf8');
-    } catch {
-      continue;
-    }
-    const lines = text.split('\n');
-    const headerLine = lines.find((l) => l.startsWith('domain:'));
-    const parsed = parseTaskSpecHeaderFields(headerLine);
-
-    if (Array.isArray(parsed.agent)) {
-      for (const agentName of parsed.agent) {
-        if (agentSkillsMap.size > 0 && !agentSkillsMap.has(agentName)) {
-          problems.push(`task-spec "${spec.specId}" names unknown agent "${agentName}"`);
-        }
-      }
-    }
-
-    if (Array.isArray(parsed['requires-skill'])) {
-      for (const reqSkill of parsed['requires-skill']) {
-        const unprovided = agentSkillsMap.size > 0 && !allProvidedSkills.has(reqSkill);
-        const unowned = !ownedSkills.has(reqSkill);
-        if (unprovided || unowned) {
-          const failed = [unprovided && 'no agent-type provides it', unowned && 'it is not an owned skill'].filter(Boolean).join(' and ');
-          problems.push(`task-spec "${spec.specId}" requires skill "${reqSkill}" but ${failed}`);
-        }
-      }
-    }
-  }
-
-  if (problems.length > 0) {
-    return { passed: false, message: problems.join('; ') };
-  }
-  return { passed: true, message: 'every task-spec\'s requires-skill/agent eligibility declaration resolves to real agent skills' };
 }
 
 // The definition tiers of a shipped release cannot change after build, so `npm test` judges them

@@ -53,9 +53,6 @@
     - scripts/fgos-shell-integration.sh
     - docs/platform/packaging-distribution/
   exceptions:
-    - path: src/setup/checks.mjs
-      reason: thin re-export shim of the doctor check registry kept for existing importers; it does no adapter work and stands with registrations.mjs as a use case
-      hexagon: use-case
     - path: src/setup/doctor-bridge.mjs
       reason: the one script the Rust host starts to run the doctor rows Node still owns; it sequences check bodies and reports their results, so it is a use case behind the host door
       hexagon: use-case
@@ -228,9 +225,6 @@
     - path: src/convention/domain-dirs.mjs
       hexagon: infra
       reason: walks domains/ and reads compiled domain files through node:fs, so it is an adapter inside the domain-ranked convention component; old Node owned by p-rdl2guk75f
-    - path: src/convention/convention-client.mjs
-      reason: client of the host binary's convention door; it starts the host binary through host-bin, so it is an infra adapter
-      hexagon: infra
     - path: src/convention/fgos-file-registry.mjs
       hexagon: kernel
       reason: "pure path.join/path.basename over the well-known .fgos file names, no fs or git; a leaf every tier reads, so it stays kernel inside the domain-layer convention component (placement: p-3kjg52xfaa)"

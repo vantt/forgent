@@ -15,9 +15,7 @@
     },
     {
       "id": "identity",
-      "contractFile": "packages/identity/contracts/identity-event-streams.v1.json",
-      "cachePath": ".fgos/cache/identity-directory.json",
-      "rebuildModule": "src/identity/directory-store.mjs"
+      "contractFile": "packages/identity/contracts/identity-event-streams.v1.json"
     },
     {
       "id": "mailbox",

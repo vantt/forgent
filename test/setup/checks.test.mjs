@@ -31,7 +31,7 @@ import {
   withHome,
 } from './helpers/setup-checks-harness.mjs';
 import { createGitInspect, gitPortOptions } from '../../src/git/inspect.mjs';
-import { createDoctorRun } from '../../src/setup/checks.mjs';
+import { createDoctorRun } from '../../src/setup/registrations.mjs';
 import { activateGitFixture } from '../helpers/git-fixture.mjs';
 import { ensureScriptAddon } from '../../scripts/lib/git-ports.mjs';
 

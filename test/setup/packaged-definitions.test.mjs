@@ -6,14 +6,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 
-import { DOCTOR_CHECKS } from '../../src/setup/checks.mjs';
-import {
-  checkAgentClaimsResolve,
-  checkDomainRegistryCompiled,
-} from '../../src/setup/registrations.mjs';
+import { DOCTOR_CHECKS, checkDomainRegistryCompiled } from '../../src/setup/registrations.mjs';
 import { INSTALL_ROOT } from '../../src/runner/agent-definitions.mjs';
 
-import { checkTaskSpecsResolve } from '../helpers/packaged-definitions.mjs';
+import { checkAgentClaimsResolve, checkTaskSpecsResolve } from '../helpers/packaged-definitions.mjs';
 
 const doctorRow = (id) => DOCTOR_CHECKS.find((check) => check.id === id);
 

@@ -1,8 +1,7 @@
 // registrations.test.mjs — proves the doctor-check / config-default registry
 // mechanism (CONTEXT.md D1/D2, docs/history/setup-doctor-config-registry/):
-// a module registers a new entry via src/setup/registrations.mjs and it is
-// picked up through checks.mjs's own re-exported DOCTOR_CHECKS without this
-// test (or any other new module) touching checks.mjs itself.
+// a module registers a new entry via src/setup/registrations.mjs and every
+// existing import of its DOCTOR_CHECKS sees it.
 import '../helpers/process-tmp-root.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -12,12 +11,10 @@ import path from 'node:path';
 
 import { execFileSync, spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
-import { DOCTOR_CHECKS, FIX_REGISTRATIONS, registerCheck, registerFix, runFixes } from '../../src/setup/checks.mjs';
+import { DOCTOR_CHECKS, FIX_REGISTRATIONS, registerCheck, registerFix, runFixes } from '../../src/setup/registrations.mjs';
 import { registryEntries } from './helpers/setup-checks-harness.mjs';
-import { findWorkflowStageOperationProblems, checkTaskSpecsResolve, checkDomainWorkflowOperationsCoverage } from '../helpers/packaged-definitions.mjs';
+import { allAgentYamlFiles, checkAgentClaimsResolve, checkDomainWorkflowOperationsCoverage, checkTaskSpecsResolve, findWorkflowStageOperationProblems, readAgentSkills } from '../helpers/packaged-definitions.mjs';
 import { writeProjectConfig } from '../helpers/config-fixture.mjs';
-
-import { allAgentYamlFiles, checkAgentClaimsResolve, readAgentSkills } from '../../src/setup/registrations.mjs';
 
 // The claude-plugin-marketplace row runs the `claude` CLI when it is on PATH.
 // FGOS_CLAUDE_COMMAND (the row's test-only seam, mirroring bin/fgos.mjs's
@@ -55,16 +52,16 @@ function mkTempDir() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-registrations-test-'));
 }
 
-test('a new module can register a check via registrations.mjs and see it in checks.mjs\'s own DOCTOR_CHECKS, without checks.mjs being edited', () => {
+test('a new module can register a check via registrations.mjs and every import of DOCTOR_CHECKS sees it', () => {
   const before = DOCTOR_CHECKS.length;
   registerCheck({
     id: 'registrations-test-throwaway-check',
-    description: 'proves a new entry needs no checks.mjs edit',
+    description: 'proves a new entry is seen through the live binding',
     check: () => ({ passed: true, message: 'throwaway check ran' }),
   });
   assert.equal(DOCTOR_CHECKS.length, before + 1);
   const entry = DOCTOR_CHECKS.find((c) => c.id === 'registrations-test-throwaway-check');
-  assert.ok(entry, 'DOCTOR_CHECKS (re-exported from checks.mjs) did not pick up the new registration');
+  assert.ok(entry, 'DOCTOR_CHECKS did not pick up the new registration');
   assert.deepEqual(entry.check(), { passed: true, message: 'throwaway check ran' });
 });
 
@@ -78,7 +75,7 @@ test('registering a check with a duplicate id throws rather than silently shadow
 // ─── fix (docs/history/doctor-fix-gate-bypass/CONTEXT.md D3, tsk-2qz-1): a
 // registration capability independent of check, proven here with a throwaway entry.
 
-test('a new module can register a fix via registrations.mjs and see it in checks.mjs\'s own FIX_REGISTRATIONS, without checks.mjs being edited', () => {
+test('a new module can register a fix via registrations.mjs and every import of FIX_REGISTRATIONS sees it', () => {
   const before = FIX_REGISTRATIONS.length;
   registerFix({
     id: 'registrations-test-throwaway-fix',
@@ -86,7 +83,7 @@ test('a new module can register a fix via registrations.mjs and see it in checks
   });
   assert.equal(FIX_REGISTRATIONS.length, before + 1);
   const entry = FIX_REGISTRATIONS.find((f) => f.id === 'registrations-test-throwaway-fix');
-  assert.ok(entry, 'FIX_REGISTRATIONS (re-exported from checks.mjs) did not pick up the new registration');
+  assert.ok(entry, 'FIX_REGISTRATIONS did not pick up the new registration');
   assert.deepEqual(entry.fix(), { changed: true, message: 'throwaway fix ran' });
 });
 

@@ -45,7 +45,6 @@ import { listAnchors } from './list-doc-anchors.mjs';
 import { inspectRepo } from './lib/git-ports.mjs';
 import { clickable, relatedLinks, localDestination, headerBlock } from './lib/doc-links.mjs';
 import { invokeHost, resolveHostBin } from '../src/native/host-bin.mjs';
-import { conventionCheck } from '../src/convention/convention-client.mjs';
 
 const GOVERNANCE = 'docs/platform/governance.md';
 // The one verb the listing hides on purpose: the host-to-payload protocol entry.
@@ -402,7 +401,7 @@ export function hostVerbs(repoRoot) {
 
 /** The placement port over the native Convention host of `repoRoot`: one call for every path. */
 export function hostPlacement(repoRoot) {
-  return (paths) => conventionCheck(paths, { dir: repoRoot });
+  return (paths) => invokeHost(['convention', 'check', '--json', '--', ...paths], { dir: repoRoot });
 }
 
 export function runCli(argv, cwd = process.cwd(), { classify, placement, verbs } = {}) {

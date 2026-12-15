@@ -95,10 +95,8 @@ src/cli/flag-check.mjs
 src/cli/parse-args.mjs
 src/cli/verb-exit.mjs
 src/config/facade.mjs
-src/convention/convention-client.mjs
 src/convention/definition-names.mjs
 src/convention/identifier-rules.mjs
-src/convention/seat-id.mjs
 src/event-store/config.mjs
 src/event-store/consumers.mjs
 src/event-store/index.mjs
@@ -126,7 +124,6 @@ src/holder-lock/native-handover.mjs
 src/holder-lock/protocol.mjs
 src/holder-lock/registry.mjs
 src/holder-lock/state-root.mjs
-src/identity/directory-store.mjs
 src/intake/classify.mjs
 src/intake/discovery.mjs
 src/intake/plan.mjs
@@ -200,11 +197,9 @@ src/runner/worktree.mjs
 src/runner/write-queue.mjs
 src/seat-binding/client.mjs
 src/setup/bin-discovery.mjs
-src/setup/checks.mjs
 src/setup/doctor-bridge.mjs
 src/setup/git-hooks.mjs
 src/setup/instruction-projections.mjs
-src/setup/mailbox-limits.mjs
 src/setup/outside-labels.mjs  # reason: relabels held outside units through the review run door; reads the held store and calls the host, no Rust caller exists yet
 src/setup/registrations.mjs
 src/setup/skill-wrappers.mjs

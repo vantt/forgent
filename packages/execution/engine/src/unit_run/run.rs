@@ -2859,8 +2859,8 @@ fn seat_resolution(error: impl std::fmt::Display) -> RunUnitError {
     RunUnitError::other("error", error.to_string()).with("name", json!("SeatResolutionError"))
 }
 
-/// `assertSeatId` (`convention/seat-id.mjs`): a seat id names a directory and a ref segment of a unit run, so only
-/// an id of Convention's `seat-id` rule passes; anything else is Node's `TypeError`.
+/// A seat id names a directory and a ref segment of a unit run, so only an id of Convention's `seat-id` rule
+/// passes; anything else is refused as a `TypeError`.
 fn assert_seat_id(value: Option<&Value>) -> Res<()> {
     let rule = fgos_convention::packaged_rules()
         .identifier("seat-id")

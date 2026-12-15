@@ -22,7 +22,7 @@ Related:
 - docs/history/glm-openrouter-executor/plan.md (decision that the key lives in an untracked file)
 - src/runner/dispatch/provider-capacity.mjs (credentialSource, per-run private home)
 - src/config/facade.mjs (global and project config merge)
-- src/setup/checks.mjs, src/setup/registrations.mjs (doctor checks, setup registrations)
+- packages/distribution/contracts/doctor-registry.v1.json (doctor rows and fixes)
 - .claude/settings.json (PreToolUse registration of the privacy hook; the hook scripts are untracked per-machine files)
 - docs/platform/component-boundary.md
 - docs/platform/platform-foundations.md (L10)
@@ -233,7 +233,7 @@ A worker must hold the key it uses. A worker that deliberately reads its own key
 | Verb | Purpose |
 |---|---|
 | `fgos secrets status` | For each declared secret, in words: which source it resolves from (env, project file, global file, or unresolved), which consumers need it, and whether its login-store target is set up. Never a value, never a length, never a prefix |
-| `fgos doctor` check | Fails on: a source file readable beyond its owner, a declared secret that resolves from no source, a login store holding a key outside a private home, an export of a declared name into the interactive shell profile, a missing commit scan. The check registers in `src/setup/checks.mjs` |
+| `fgos doctor` check | Fails on: a source file readable beyond its owner, a declared secret that resolves from no source, a login store holding a key outside a private home, an export of a declared name into the interactive shell profile, a missing commit scan. The check registers as a row of `packages/distribution/contracts/doctor-registry.v1.json` |
 
 No verb prints, copies or edits a value. Writing a secret into a source is done by the person with an editor in this version; a `set` verb needs a no-echo input path and is not part of this slice.
 
@@ -250,7 +250,7 @@ No verb prints, copies or edits a value. Writing a secret into a source is done 
 
 ## 10. Configuration
 
-Each key registers into `fgos setup` config-merge and `src/setup/registrations.mjs`, and each check into `src/setup/checks.mjs`, per the install gate in `AGENTS.md`. The project file wins over the global one. A `CHANGELOG.md` `[Unreleased]` line lands with the first user-visible verb.
+Each key registers in `core/config-standard` and `core/config-schema`, and each check as a row of `packages/distribution/contracts/doctor-registry.v1.json`, per the install gate in `AGENTS.md`. The project file wins over the global one. A `CHANGELOG.md` `[Unreleased]` line lands with the first user-visible verb.
 
 | Key | Default | Meaning |
 |---|---|---|
