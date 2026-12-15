@@ -19,15 +19,17 @@
     "delivered": { "category": "completed", "derived": false },
     "done": { "category": "completed", "derived": false }
   },
-  "transitionConditions": ["holder-only", "reason-required", "person-only", "after-last-stage"],
+  "transitionConditions": ["holder-only", "reason-required", "person-only", "after-last-stage", "plan-closed"],
   "transitions": [
     { "from": "backlog", "to": "todo" },
     { "from": "backlog", "to": "wontfix" },
+    { "from": "backlog", "to": "done", "condition": "plan-closed" },
     { "from": "todo", "to": "awaiting-human" },
     { "from": "todo", "to": "awaiting-approval" },
     { "from": "todo", "to": "blocked" },
     { "from": "todo", "to": "paused" },
     { "from": "todo", "to": "wontfix" },
+    { "from": "todo", "to": "done", "condition": "plan-closed" },
     { "from": "todo", "to": "delivered", "condition": "holder-only" },
     { "from": "awaiting-human", "to": "todo" },
     { "from": "awaiting-human", "to": "paused" },

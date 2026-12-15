@@ -19,12 +19,12 @@
     {
       "verb": "set",
       "access": "write",
-      "description": "Change facts of one item, or of a plan or discussion by its plan:<dir>, plan:<dir>#phase-<id> or discussion:<ds-id> address (there only --status, --reason and --lifts apply): one event per fact changed, in a fixed order. The stage is derived, never set. Refused with nothing-to-set when no fact is given.",
+      "description": "Change facts of one item, or of a plan or discussion by its plan:<dir>, plan:<dir>#phase-<id> or discussion:<ds-id> address (there only --status, --reason and --lifts apply): one event per fact changed, in a fixed order. The stage is derived, never set. Status done is accepted for a delivered item that has reached its last stage, and for a backlog or todo item that a plan whose status is done cites under source without listing it under keepOpen (the plan is read from the plan files of the main checkout, and is named in the reason only when the caller gives none). A backlog or todo item that no such plan closes is refused with transition-not-allowed and condition plan-closed; every other status with no way to done is refused with transition-not-allowed and no condition. Refused with nothing-to-set when no fact is given.",
       "positional": ["item id or artifact address"],
       "arguments": {
         "--base": { "type": "string", "description": "The version the caller last read: the key of the last accepted event on the item, as every write and show prints it (empty before its first event); the write is refused when the item changed since." },
         "--key": { "type": "string", "description": "An idempotency key: a repeat of the same key answers the first write." },
-        "--status": { "type": "string", "description": "The new status." },
+        "--status": { "type": "string", "description": "The new status. done needs the item delivered, or a done plan that closes it (backlog or todo item)." },
         "--reason": { "type": "string", "description": "Why the status changes." },
         "--lifts": { "type": "string", "description": "The block the status lifts." },
         "--layer-c": { "type": "string", "description": "The layer C status." },
