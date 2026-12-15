@@ -1,0 +1,403 @@
+//! Case admission: the predicate replays the answers the Node predicate gave (`packages/workflow/contracts/admission/
+//! rules.v1.json`, recorded while the Workflow tests ran), the human gate door answering each subject as it did then.
+
+use std::cell::RefCell;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use fgos_execution::admission::{Admission, CaseAdmission, Recheck};
+use fgos_workflow::admission::consent::{ConsentPort, ConsentRefusal};
+use fgos_workflow::admission::port::{reservation_id_of, AdmissionHost, CasePort};
+use fgos_workflow::admission::rules::{admit_proposal, recheck_reservation};
+use fgos_workflow::bindings::read_binding;
+use fgos_workflow::ledger::read_events;
+use fgos_workflow::lock::acquire_advance;
+use serde_json::{json, Map, Value};
+
+fn vectors() -> Vec<Value> {
+    let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("../contracts/admission/rules.v1.json");
+    let all: Value = serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
+    all["vectors"].as_array().unwrap().clone()
+}
+
+/// The door as it answered: each subject asked, in order, with the answer it got.
+struct Recorded {
+    answers: Vec<Value>,
+    asked: RefCell<usize>,
+}
+
+impl ConsentPort for Recorded {
+    fn require(&self, subject: &Value) -> Result<Value, ConsentRefusal> {
+        let mut at = self.asked.borrow_mut();
+        let entry = &self.answers[*at];
+        *at += 1;
+        assert_eq!(
+            &entry["subject"], subject,
+            "the door is asked the subject Node asked"
+        );
+        match entry["answer"].get("refused") {
+            Some(refused) => Err(ConsentRefusal {
+                code: refused["code"].as_str().unwrap().to_string(),
+                detail: refused["detail"].as_str().unwrap_or_default().to_string(),
+            }),
+            None => Ok(entry["answer"]["grant"].clone()),
+        }
+    }
+}
+
+#[test]
+fn admission_decides_every_recorded_proposal_as_the_node_predicate_did() {
+    let vectors = vectors();
+    assert!(vectors.len() > 40);
+    for (n, v) in vectors.iter().enumerate() {
+        let door = Recorded {
+            answers: v["consent"].as_array().unwrap().clone(),
+            asked: RefCell::new(0),
+        };
+        let got = match v["kind"].as_str().unwrap() {
+            "admit" => admit_proposal(
+                &v["projection"],
+                &v["proposal"],
+                &v["bindingAnswers"],
+                v["reservationId"].as_str().unwrap(),
+                v["now"].as_str().unwrap_or_default(),
+                &door,
+            )
+            .unwrap()
+            .to_json(),
+            _ => recheck_reservation(&v["projection"], &v["reservation"], &door)
+                .unwrap()
+                .map_or(Value::Null, Value::Array),
+        };
+        assert_eq!(got, v["result"], "vector {n} ({})", v["kind"]);
+        assert_eq!(
+            *door.asked.borrow(),
+            door.answers.len(),
+            "vector {n} asks the door as often"
+        );
+    }
+}
+
+// ---- the port over a real ledger ----
+
+struct NoDoor;
+impl ConsentPort for NoDoor {
+    fn require(&self, _subject: &Value) -> Result<Value, ConsentRefusal> {
+        Err(ConsentRefusal {
+            code: "consent-missing".into(),
+            detail: "none".into(),
+        })
+    }
+}
+
+/// The machine as a test sets it: the dispatch depth, the environment, and every directory writable.
+#[derive(Default)]
+struct Machine {
+    depth: f64,
+    env: Vec<(&'static str, String)>,
+    next: RefCell<u8>,
+}
+
+impl AdmissionHost for Machine {
+    fn consent(&self) -> &dyn ConsentPort {
+        &NoDoor
+    }
+    fn checkout(&self, _worktree: &Path) -> Result<(Value, Value), String> {
+        Ok((Value::Null, Value::Null))
+    }
+    fn dispatch_depth(&self) -> f64 {
+        self.depth
+    }
+    fn env(&self, key: &str) -> Option<String> {
+        self.env
+            .iter()
+            .find(|(k, _)| *k == key)
+            .map(|(_, v)| v.clone())
+    }
+    fn reservation_id(&self) -> Result<String, String> {
+        let mut n = self.next.borrow_mut();
+        *n += 1;
+        Ok(reservation_id_of(1_700_000_000_000, [0, 0, 0, *n]))
+    }
+    fn writable(&self, _dir: &Path) -> bool {
+        true
+    }
+}
+
+fn write_case(root: &Path, id: &str, kind: &str) {
+    let guide = json!({
+        "kind": kind,
+        "milestones": [{ "id": "request-received" }, { "id": "built" }],
+        "activities": [
+            { "id": "build", "entry": ["request-received"], "produces": ["built"], "effects": "writes", "unit": { "pattern": "solo", "params": { "n": 1 } } },
+            { "id": "look", "entry": ["request-received"], "produces": [], "effects": "none" }
+        ],
+        "decisions": [], "must": [{ "id": "tested", "guard": "verify-receipt", "subject": "built" }], "closure": []
+    });
+    let events = [
+        json!({ "type": "workflow.start", "payload": { "workflowRunId": id, "workflowId": "t", "workflow": { "id": "t", "steps": [], "guide": guide } } }),
+        json!({ "type": "case.opened", "payload": { "kind": kind, "requestDigest": "sha256:r", "frame": { "dispatches": 4, "mutatingDispatches": 2 } } }),
+    ];
+    let dir = root.join(".fgos/workflow-runs").join(id);
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut text = String::new();
+    for (i, e) in events.iter().enumerate() {
+        let mut line = Map::new();
+        line.insert("seq".into(), json!(i + 1));
+        line.insert("ts".into(), json!("2026-01-01T00:00:00.000Z"));
+        line.insert("type".into(), e["type"].clone());
+        line.insert("payload".into(), e["payload"].clone());
+        text.push_str(&serde_json::to_string(&Value::Object(line)).unwrap());
+        text.push('\n');
+    }
+    std::fs::write(dir.join("events.jsonl"), text).unwrap();
+}
+
+fn proposal(case: &str, activity: &str, unit: &str, writes: &[&str], worktree: &Path) -> Value {
+    json!({
+        "caseRef": { "caseId": case, "activity": activity, "unitId": unit },
+        "activity": activity, "writes": writes, "worktree": worktree.to_string_lossy(),
+        "blind": false, "handoffRefs": [], "seatLaunches": 1, "unitRunId": null,
+    })
+}
+
+fn types(root: &Path, case: &str) -> Vec<String> {
+    read_events(root, case, false)
+        .unwrap()
+        .iter()
+        .map(|e| e["type"].as_str().unwrap().to_string())
+        .collect()
+}
+
+fn refused_code(answer: Admission) -> String {
+    match answer {
+        Admission::Refused(r) => r.code,
+        other => panic!("refused expected, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_writing_unit_is_admitted_once_binds_its_worktree_and_its_settle_releases_it() {
+    let project = tempfile::tempdir().unwrap();
+    let root: PathBuf = project.path().to_path_buf();
+    let worktree = tempfile::tempdir().unwrap();
+    write_case(&root, "wf-c", "guide");
+    let port = CasePort::new(&root, Machine::default());
+
+    // The same Unit asked again (its controller died before its run existed) gets its live reservation back.
+    let look = proposal("wf-c", "look", "u0", &[], worktree.path());
+    let Admission::Admitted {
+        reservation_id: first,
+        ..
+    } = port.admit(&look).unwrap()
+    else {
+        panic!("a read-only unit is admitted");
+    };
+    let again = port.admit(&look).unwrap();
+    assert!(matches!(again, Admission::Admitted { reservation_id: ref r, .. } if *r == first));
+    assert_eq!(types(&root, "wf-c")[2..], ["route", "reservation"]);
+
+    let Admission::Admitted {
+        reservation_id,
+        case_id,
+        seat_launch_ceiling,
+    } = port
+        .admit(&proposal(
+            "wf-c",
+            "build",
+            "u1",
+            &["src/a"],
+            worktree.path(),
+        ))
+        .unwrap()
+    else {
+        panic!("the free worktree is admitted");
+    };
+    assert_eq!((case_id.as_str(), seat_launch_ceiling), ("wf-c", None));
+    assert!(reservation_id.starts_with("rsv-"));
+    assert_eq!(
+        types(&root, "wf-c")[4..],
+        ["binding", "route", "reservation"]
+    );
+    assert_eq!(
+        read_binding(&root, worktree.path(), Some("wf-c")).answer,
+        "bound"
+    );
+
+    assert_eq!(
+        port.recheck_effect(&reservation_id, "wf-c", &[]).unwrap(),
+        Recheck::Ok
+    );
+    let settle = json!({
+        "caseId": "wf-c", "outcome": "pass", "unitRunId": "ur-1", "results": [],
+        "evaluations": [{ "kind": "verify", "seat": "s", "passed": true, "testedDigest": "sha256:t" }],
+        "seatLaunchesUsed": 1,
+    });
+    port.settle(&reservation_id, &settle).unwrap();
+    let events = read_events(&root, "wf-c", false).unwrap();
+    let settled = events.iter().find(|e| e["type"] == "settle").unwrap();
+    assert_eq!(
+        settled["payload"]["achieved"],
+        json!([{ "milestone": "built", "subjectDigest": "sha256:t" }])
+    );
+    assert_eq!(
+        settled["payload"]["receipts"][0]["evaluator"],
+        "harness-verify"
+    );
+    assert_eq!(settled["payload"]["receipts"][0]["milestone"], "built");
+    assert_eq!(
+        read_binding(&root, worktree.path(), Some("wf-c")).answer,
+        "unbound"
+    );
+    assert!(matches!(
+        port.recheck_effect(&reservation_id, "wf-c", &[]).unwrap(),
+        Recheck::Refused { ref code, .. } if code == "reservation-not-live"
+    ));
+}
+
+#[test]
+fn a_settle_that_cannot_take_advance_is_left_pending_and_an_admit_is_told_to_ask_again() {
+    let project = tempfile::tempdir().unwrap();
+    let root = project.path();
+    let worktree = tempfile::tempdir().unwrap();
+    write_case(root, "wf-c", "guide");
+    let port = CasePort::new(root, Machine::default());
+    let Admission::Admitted { reservation_id, .. } = port
+        .admit(&proposal("wf-c", "look", "u1", &[], worktree.path()))
+        .unwrap()
+    else {
+        panic!("a read-only unit is admitted");
+    };
+    let other = std::thread::spawn({
+        let root = root.to_path_buf();
+        move || {
+            let hold = acquire_advance(&root, "wf-c", None).unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(600));
+            drop(hold);
+        }
+    });
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    let busy = port
+        .admit(&proposal("wf-c", "look", "u2", &[], worktree.path()))
+        .unwrap();
+    let settle = json!({ "caseId": "wf-c", "outcome": "pass", "unitRunId": null, "results": [], "evaluations": [] });
+    port.settle(&reservation_id, &settle).unwrap();
+    other.join().unwrap();
+    assert_eq!(refused_code(busy), "case-admission-busy");
+    let pending = root
+        .join(".fgos/workflow-runs/wf-c/settle-pending")
+        .join(format!("{reservation_id}.json"));
+    assert!(pending.exists(), "the settle waits beside the ledger");
+    assert!(!types(root, "wf-c").contains(&"settle".to_string()));
+    // The next admission drains it first.
+    port.admit(&proposal("wf-c", "look", "u3", &[], worktree.path()))
+        .unwrap();
+    assert!(types(root, "wf-c").contains(&"settle".to_string()));
+    assert!(!pending.exists());
+}
+
+#[test]
+fn authority_is_one_case_a_playbook_admits_only_through_its_proposer_and_a_confined_writer_is_refused(
+) {
+    let project = tempfile::tempdir().unwrap();
+    let root = project.path();
+    let worktree = tempfile::tempdir().unwrap();
+    write_case(root, "wf-c", "guide");
+    write_case(root, "wf-p", "playbook");
+
+    let port = CasePort::new(root, Machine::default());
+    assert_eq!(
+        refused_code(
+            port.admit(&proposal("wf-none", "look", "u", &[], worktree.path()))
+                .unwrap()
+        ),
+        "authority-context-invalid"
+    );
+    assert_eq!(
+        refused_code(
+            port.admit(&proposal("wf-p", "look", "u", &[], worktree.path()))
+                .unwrap()
+        ),
+        "playbook-case-admits-via-proposer-only"
+    );
+    assert_eq!(
+        port.nested_start_refusal("wf-p").unwrap().unwrap()["code"],
+        "playbook-case-admits-via-proposer-only"
+    );
+    assert_eq!(port.nested_start_refusal("wf-c").unwrap(), None);
+
+    // The proposer's own port holds advance and admits; a Unit of another case is refused.
+    let hold = Arc::new(acquire_advance(root, "wf-p", None).unwrap());
+    let proposer = CasePort::held(root, Arc::clone(&hold), Machine::default());
+    assert!(matches!(
+        proposer
+            .admit(&proposal("wf-p", "look", "u", &[], worktree.path()))
+            .unwrap(),
+        Admission::Admitted { .. }
+    ));
+    assert_eq!(
+        refused_code(
+            proposer
+                .admit(&proposal("wf-c", "look", "u", &[], worktree.path()))
+                .unwrap()
+        ),
+        "authority-context-conflict"
+    );
+    drop(proposer);
+
+    // Case variables that name half a case, or a case the call does not name, are refused.
+    let half = CasePort::new(
+        root,
+        Machine {
+            env: vec![("FGOS_CASE_ID", "wf-c".into())],
+            ..Machine::default()
+        },
+    );
+    assert_eq!(
+        refused_code(
+            half.admit(&proposal("wf-c", "look", "u", &[], worktree.path()))
+                .unwrap()
+        ),
+        "authority-context-invalid"
+    );
+    assert_eq!(
+        half.resolve_binding(&json!({ "worktree": worktree.path() }))
+            .unwrap()["answer"],
+        "authority-context-invalid"
+    );
+
+    // A worker inside a dispatch whose view hides the bindings is refused by name before anything is read.
+    let masked = tempfile::tempdir().unwrap();
+    let host = Machine {
+        depth: 1.0,
+        ..Machine::default()
+    };
+    assert_eq!(
+        fgos_workflow::admission::port::confined_write_refusal(&host, masked.path(), None)
+            .as_deref(),
+        Some("it cannot see the real bindings directory")
+    );
+}
+
+#[test]
+fn an_activity_s_unit_pattern_is_read_from_the_case_s_pinned_guide() {
+    let project = tempfile::tempdir().unwrap();
+    write_case(project.path(), "wf-c", "guide");
+    let read = |activity: &str| {
+        fgos_workflow::admission::port::activity_unit_of(project.path(), "wf-c", activity).unwrap()
+    };
+    assert_eq!(
+        read("build"),
+        Some(json!({ "pattern": "solo", "params": { "n": 1 } }))
+    );
+    assert_eq!(read("look"), None);
+    assert_eq!(
+        fgos_workflow::admission::port::activity_unit_of(project.path(), "wf-gone", "build")
+            .unwrap(),
+        None
+    );
+    assert_eq!(
+        reservation_id_of(35, [0xde, 0xad, 0xbe, 0xef]),
+        "rsv-z-deadbeef"
+    );
+}

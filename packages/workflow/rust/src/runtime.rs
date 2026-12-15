@@ -144,6 +144,21 @@ fn reservation_dead(main_root: &Path, reservation: &Value) -> bool {
     !run.exists || (run.settled && !run.controller_held)
 }
 
+/// Leave a settle beside the ledger when `advance` could not be taken: the next holder folds it in before anything
+/// else ([`drain_case_inbox`]), so a receipt is never lost.
+pub fn write_settle_pending(
+    main_root: &Path,
+    case_id: &str,
+    settle: &Value,
+) -> Result<(), LedgerError> {
+    let name = format!("{}.json", js::text(settle.get("reservationId")));
+    let file = run_dir(main_root, case_id)?
+        .join("settle-pending")
+        .join(name);
+    let text = serde_json::to_string_pretty(settle).unwrap_or_default();
+    write_text(&file, &format!("{text}\n"))
+}
+
 /// The ledger's settle record: what the Unit shape of a Unit run's end (`result`) and the achievements the Workflow
 /// accepted for it (`achieved`, `receipts`) become on the case's ledger.
 pub fn settle_record(
