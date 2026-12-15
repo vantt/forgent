@@ -20,3 +20,9 @@ The release check on main passes these tests, or each failure is shown to also f
 # Notes
 
 Log: .fgos/runtime/head-tickets/supervisor-forgent/c-38393-1797298643155.log. Possibly related to the frozen land door (p-w5meuxhkgy) and git-driver-io (p-gh6ihriifc); a shared cause is not yet proven. Related existing rows: p-5ltd7wkj7v (second fgctl init exits 2), p-asil2r35e4.
+
+Second run, 2026-12-15, ticket c-3284250-1797309378551 at 7b452a5aa4: checks-failed with 7 failing Node tests, so the list has shrunk. fgctl init, upgrade, repair and e2e stage-decompose no longer fail.
+
+- Timeouts (5s to 60s waits that ran out; two leads were running work on the machine): the iron-law sync-root test (event-store-lock-timeout, row p-rbkxhb3ke4), e2e crash-idempotency, e2e self-improve loop ("Rust host timed out after 5000ms"), the spawnWorker output-budget test, and two dev-door tests. Load as the cause is inferred, not proven by a quiet rerun.
+- Not a timeout: the convention-conformance test, 4 post-cutoff names (row p-zay2fvvqi4, down from 121).
+- The Rust checks did not run, because the recipe stops at the first failing check.

@@ -1449,8 +1449,8 @@ impl GitDriver {
         )
     }
     /// The ignored paths Git names under the declared writes. Each write's literal prefix bounds the
-    /// read, and the store is excluded, because a checkout's whole ignored tree can be larger than one
-    /// command's output.
+    /// read, the store is excluded, and the prefixes go in bounded groups so a very large write list
+    /// stays under the argument limit.
     fn written_ignored_paths(
         &self,
         repo: &RepoHandle,
@@ -1465,7 +1465,8 @@ impl GitDriver {
             return Ok(vec![]);
         }
         // No write scope entry accepts a store path, so leaving the store out loses nothing.
-        let mut pathspecs = vec![":(top,exclude,literal).fgos".to_owned()];
+        let store = ":(top,exclude,literal).fgos";
+        let mut pathspecs = Vec::new();
         if !roots.contains("") {
             for root in &roots {
                 // A prefix that lies under another is already named by it.
@@ -1477,16 +1478,26 @@ impl GitDriver {
                 }
             }
         }
-        let mut args = vec![
-            "ls-files",
-            "--others",
-            "--ignored",
-            "--exclude-standard",
-            "-z",
-            "--",
-        ];
-        args.extend(pathspecs.iter().map(String::as_str));
-        paths(&self.checkout_bytes(repo, scope, &args)?)
+        // One group that passes only the store exclusion covers a prefix that names the root.
+        let groups = match pathspecs.is_empty() {
+            true => vec![&pathspecs[..]],
+            false => pathspecs.chunks(256).collect(),
+        };
+        let mut listed = BTreeSet::new();
+        for group in groups {
+            let mut args = vec![
+                "ls-files",
+                "--others",
+                "--ignored",
+                "--exclude-standard",
+                "-z",
+                "--",
+                store,
+            ];
+            args.extend(group.iter().map(String::as_str));
+            listed.extend(paths(&self.checkout_bytes(repo, scope, &args)?)?);
+        }
+        Ok(listed.into_iter().collect())
     }
     #[allow(clippy::too_many_arguments)]
     fn commit_scoped(

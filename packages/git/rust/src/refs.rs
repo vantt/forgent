@@ -494,6 +494,28 @@ fn standing_in_the_way<'a>(root: &Path, path: &'a [u8]) -> Result<Option<&'a [u8
     }
     Ok(None)
 }
+/// A byte-bounded glob: valid text is literal, and each invalid UTF-8 byte matches one byte.
+fn byte_glob(mut path: &[u8]) -> String {
+    let mut glob = String::new();
+    while !path.is_empty() {
+        let (valid, invalid) = match std::str::from_utf8(path) {
+            Ok(_) => (path.len(), 0),
+            Err(e) => (
+                e.valid_up_to(),
+                e.error_len().unwrap_or(path.len() - e.valid_up_to()),
+            ),
+        };
+        for c in std::str::from_utf8(&path[..valid]).unwrap().chars() {
+            if matches!(c, '*' | '?' | '[' | ']' | '\\') {
+                glob.push('\\');
+            }
+            glob.push(c);
+        }
+        glob.extend(std::iter::repeat_n('?', invalid));
+        path = &path[valid + invalid..];
+    }
+    glob
+}
 pub(crate) fn install_pin(
     driver: &GitDriver,
     repo: &RepoHandle,
@@ -589,7 +611,8 @@ impl GitDriver {
     /// The ignored files the move from `old` to `next` would overwrite. A two-tree `read-tree -m -u`
     /// writes only paths that differ between the trees, so only those are looked up on disk, and Git is
     /// asked about a path only when something stands in its way: the cost follows the move, never the
-    /// amount of ignored content in the checkout.
+    /// amount of ignored content in the checkout. A submodule is such a path even when its history is
+    /// ignored, because the move still writes a directory where the gitlink stands.
     pub(crate) fn ignored_checkout_collisions(
         &self,
         repo: &RepoHandle,
@@ -603,6 +626,7 @@ impl GitDriver {
             repo,
             &[
                 "diff",
+                "--ignore-submodules=none",
                 "--name-only",
                 "--no-renames",
                 "--no-relative",
@@ -614,18 +638,27 @@ impl GitDriver {
             Policy::Inspect,
         )?;
         let mut hits = std::collections::BTreeSet::new();
+        let mut pathspecs = std::collections::BTreeSet::new();
         for path in written.split(|b| *b == 0).filter(|p| !p.is_empty()) {
-            if let Some(hit) = standing_in_the_way(root, path)? {
-                hits.insert(format!(
-                    ":(top,literal){}",
-                    fgos_write_scope::path_text(hit).map_err(failure)?
-                ));
+            let Some(hit) = standing_in_the_way(root, path)? else {
+                continue;
+            };
+            hits.insert(hit.to_vec());
+            match std::str::from_utf8(hit) {
+                Ok(literal) => {
+                    pathspecs.insert(format!(":(top,literal){literal}"));
+                }
+                Err(_) => {
+                    let glob = byte_glob(hit);
+                    pathspecs.insert(format!(":(top,glob){glob}"));
+                    pathspecs.insert(format!(":(top,glob){glob}/**"));
+                }
             }
         }
-        let hits: Vec<&str> = hits.iter().map(String::as_str).collect();
+        let groups: Vec<_> = pathspecs.iter().map(String::as_str).collect();
         let mut collisions = std::collections::BTreeSet::new();
         // Bounded groups keep the argument list under the system limit.
-        for group in hits.chunks(256) {
+        for group in groups.chunks(256) {
             let mut args = vec![
                 "ls-files",
                 "--full-name",
@@ -635,12 +668,33 @@ impl GitDriver {
                 "-z",
                 "--",
             ];
-            args.extend(group);
+            args.extend_from_slice(group);
             let listed = self.checked(repo, &args, Policy::Inspect)?;
             collisions.extend(
                 listed
                     .split(|b| *b == 0)
                     .filter(|p| !p.is_empty())
+                    .filter(|p| {
+                        // Git collapses nested repositories to dir/, even for a hit inside them.
+                        if p.ends_with(b"/")
+                            && hits
+                                .range(p.to_vec()..)
+                                .next()
+                                .is_some_and(|hit| hit.starts_with(p))
+                        {
+                            return true;
+                        }
+                        let mut ancestor = *p;
+                        loop {
+                            if hits.contains(ancestor) {
+                                return true;
+                            }
+                            match ancestor.iter().rposition(|b| *b == b'/') {
+                                Some(end) => ancestor = &ancestor[..end],
+                                None => return false,
+                            }
+                        }
+                    })
                     .map(<[u8]>::to_vec),
             );
         }
@@ -1033,9 +1087,19 @@ impl GitDriver {
             // read-tree's dry-run does not consistently reject ignored-file
             // replacement. Preserve ignored content by checking its byte paths
             // against the paths the move writes, including file/directory collisions.
-            let collision = !self
-                .ignored_checkout_collisions(target, old.as_str(), next.as_str())?
-                .is_empty();
+            let collision =
+                match self.ignored_checkout_collisions(target, old.as_str(), next.as_str()) {
+                    Ok(collisions) => !collisions.is_empty(),
+                    // A check that cannot answer is refused exactly as a collision is: the operation is
+                    // abandoned with its pin released, so the branch stays usable, and the check's own
+                    // error is what the caller sees.
+                    Err(e) => {
+                        let terminal =
+                            wal.append(&chain, Phase::Outcome(Outcome::AbandonedBeforeAttempt))?;
+                        release_pin(self, repo, admin, &wal, &terminal)?;
+                        return Err(e);
+                    }
+                };
             if collision {
                 let terminal =
                     wal.append(&chain, Phase::Outcome(Outcome::AbandonedBeforeAttempt))?;
