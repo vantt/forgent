@@ -188,7 +188,9 @@ test('concurrent acquireRunnerLock from real separate OS processes: never two ho
         if (waitMs > 0) sleep(waitMs);
         let wins = 0;
         let violations = 0;
-        for (const deadline = Date.now() + 1500; Date.now() < deadline;) {
+        const deadline = Date.now() + 1500;
+        const giveUp = Date.now() + 30000;
+        while (Date.now() < deadline || (wins === 0 && Date.now() < giveUp)) {
           const result = m.acquireRunnerLock(dir);
           if (!result.acquired) { sleep(5); continue; }
           wins += 1;
@@ -235,8 +237,8 @@ test('concurrent acquireRunnerLock from real separate OS processes: never two ho
     const survivors = results.filter((r) => !r.killed);
     assert.ok(results.length > survivors.length, `at least one holder died holding the lock: ${JSON.stringify(results)}`);
     assert.equal(survivors.reduce((sum, r) => sum + r.violations, 0), 0, `two holders overlapped: ${JSON.stringify(results)}`);
-    // the lock kept changing hands after the kills: the survivors won too
-    assert.ok(survivors.reduce((sum, r) => sum + r.wins, 0) >= survivors.length, `the lock stopped changing hands: ${JSON.stringify(results)}`);
+    // the lock kept changing hands after the kills: every survivor won it at least once
+    assert.ok(survivors.every((r) => r.wins >= 1), `the lock stopped changing hands: ${JSON.stringify(results)}`);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
     fs.rmSync(outDir, { recursive: true, force: true });
