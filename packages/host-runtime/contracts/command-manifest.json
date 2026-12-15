@@ -2138,13 +2138,13 @@
     {
       "name": "decision-index",
       "invoke": "fgos decision-index",
-      "description": "(Re)generate docs/decisions/index.md, a projection of state.decisions' platform/repo-wide (scope-carrying) records, and the role-field line ([valid_from:: ...] plus [replaces:: id] or [amends:: id]) under each scoped D-ADR heading in its holder document -- never hand-edited, mirrors \"fgos docs-index\"'s own generate+drift shape for docs/enduser-docs-index.json (tsk-1lv-2 D4). The latest event of a D-ADR id decides its relation; ids with no local event are left as committed. A relation target that is no unit id, a missing holder or a missing heading is reported in warnings, never written. --check never writes: refuses (validation) when the index or a holder document would change on a fresh regenerate.",
+      "description": "(Re)generate docs/decisions/index.md, the table of platform and repo-wide decisions, from the rows the file already holds: sorted by scope then by when each was recorded, one row per scope + decision ID (otherwise scope + timestamp), a retired docs/specs/<scope>.md path shown as the scope's holder today. Add or remove a row by editing the file, then regenerate. Written only when the content changed. --check never writes: refuses (validation) when a fresh regenerate would change the index.",
       "parameters": {
         "type": "object",
         "properties": {
           "check": {
             "type": "boolean",
-            "description": "Never write; refuse (validation) if the index or a holder document would change on a fresh regenerate."
+            "description": "Never write; refuse (validation) if the index would change on a fresh regenerate."
           }
         },
         "positional": [],
@@ -2153,33 +2153,6 @@
       "examples": [
         "fgos decision-index",
         "fgos decision-index --check"
-      ],
-      "touchesState": false,
-      "externalEffect": true,
-      "paginated": false,
-      "deprecated": null
-    },
-    {
-      "name": "context-render",
-      "invoke": "fgos context-render",
-      "description": "Replace an item's docs/history/<feature>/CONTEXT.md \"## Locked decisions\" table with a fresh render from state.decisions (tsk-1lv-3 D3) -- closes the gap tsk-1ud left, CONTEXT.md's table becomes a VIEW, never a hand-typed second copy. Refuses (validation) if CONTEXT.md does not exist yet; never creates or touches any other section.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "description": "The work item id whose CONTEXT.md Locked-Decisions table to render (positional or --id)."
-          }
-        },
-        "positional": [
-          "id"
-        ],
-        "required": [
-          "id"
-        ]
-      },
-      "examples": [
-        "fgos context-render build-cli"
       ],
       "touchesState": false,
       "externalEffect": true,
@@ -5382,37 +5355,80 @@
       "parameters": {
         "type": "object",
         "properties": {
-          "entities": {
+          "sub": {
             "type": "string",
-            "description": "Comma-separated entity names."
-          },
-          "topic-id": {
-            "type": "string",
-            "description": "Topic id."
-          },
-          "purpose-slug": {
-            "type": "string",
-            "description": "Purpose slug."
-          },
-          "purpose-title": {
-            "type": "string",
-            "description": "Purpose title."
-          },
-          "new-purpose-slug": {
-            "type": "string",
-            "description": "New purpose slug (rename)."
-          },
-          "new-purpose-title": {
-            "type": "string",
-            "description": "New purpose title (rename)."
+            "description": "Sub-verb (positional); its own flags are under subcommands.<sub>.parameters.",
+            "enum": [
+              "register",
+              "rename"
+            ]
           }
         },
-        "required": []
+        "positional": [
+          "sub"
+        ],
+        "required": [
+          "sub"
+        ]
       },
       "examples": [
         "fgos topic register worktree-reclaim --purpose-slug worktree-reclaim",
         "fgos topic rename worktree-reclaim --new-purpose-slug worktree-management"
       ],
+      "subcommands": {
+        "register": {
+          "description": "Register a topic under a purpose.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "entities": {
+                "type": "string",
+                "description": "Comma-separated entity names."
+              },
+              "topic-id": {
+                "type": "string",
+                "description": "Topic id."
+              },
+              "purpose-slug": {
+                "type": "string",
+                "description": "Purpose slug."
+              },
+              "purpose-title": {
+                "type": "string",
+                "description": "Purpose title."
+              }
+            },
+            "required": []
+          },
+          "examples": [
+            "fgos topic register worktree-reclaim --purpose-slug worktree-reclaim"
+          ]
+        },
+        "rename": {
+          "description": "Give a topic a new purpose slug or title.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "topic-id": {
+                "type": "string",
+                "description": "Topic id."
+              },
+              "new-purpose-slug": {
+                "type": "string",
+                "description": "New purpose slug (rename)."
+              },
+              "new-purpose-title": {
+                "type": "string",
+                "description": "New purpose title (rename)."
+              }
+            },
+            "required": []
+          },
+          "examples": [
+            "fgos topic rename worktree-reclaim --new-purpose-slug worktree-management"
+          ]
+        }
+      },
       "touchesState": true,
       "externalEffect": false,
       "paginated": false,
@@ -5704,40 +5720,22 @@
       "parameters": {
         "type": "object",
         "properties": {
-          "doc-path": {
+          "sub": {
             "type": "string",
-            "description": "Doc path."
-          },
-          "capture-id": {
-            "type": "string",
-            "description": "Capture id: the retrospective item (attest, handoff)."
-          },
-          "request": {
-            "type": "string",
-            "description": "Admission request work item id that receives the material (handoff)."
-          },
-          "claim": {
-            "type": "string",
-            "description": "The claim's one-sentence statement (handoff)."
-          },
-          "material-file": {
-            "type": "string",
-            "description": "File holding the drafted material, non-empty (handoff)."
-          },
-          "locate-file": {
-            "type": "string",
-            "description": "JSON file with the writer's locate decision: {query, candidates: [{path, section?, why_not}], places?, mentions?: [{path, section?, missedBySearch, handling: updated|unaffected|too-common, note?}]}. Required for handoff; optional for attest, where it records decision grow and the attested document's own candidate needs no why_not. The verbs cannot check the mention list against the locate answer."
-          },
-          "decision": {
-            "type": "string",
-            "description": "The writer's decision on a handoff: create (default) or no-place.",
+            "description": "Sub-verb (positional); its own flags are under subcommands.<sub>.parameters.",
             "enum": [
-              "create",
-              "no-place"
+              "status",
+              "attest",
+              "handoff"
             ]
           }
         },
-        "required": []
+        "positional": [
+          "sub"
+        ],
+        "required": [
+          "sub"
+        ]
       },
       "examples": [
         "fgos knowledge status",
@@ -5745,6 +5743,84 @@
         "fgos knowledge attest --doc-path docs/worktree/guide.md --capture-id tsk-123 --locate-file locate.json",
         "fgos knowledge handoff --capture-id tsk-123 --request tsk-456 --claim \"Reclaim keeps the branch\" --material-file material.md --locate-file locate.json --decision create"
       ],
+      "subcommands": {
+        "status": {
+          "description": "Summarize topics and docs and list the registry lint findings.",
+          "parameters": {
+            "type": "object",
+            "properties": {},
+            "required": []
+          },
+          "examples": [
+            "fgos knowledge status"
+          ]
+        },
+        "attest": {
+          "description": "Validate a doc path and record its capture linkage.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "doc-path": {
+                "type": "string",
+                "description": "Doc path."
+              },
+              "capture-id": {
+                "type": "string",
+                "description": "Capture id: the retrospective item (attest, handoff)."
+              },
+              "locate-file": {
+                "type": "string",
+                "description": "JSON file with the writer's locate decision: {query, candidates: [{path, section?, why_not}], places?, mentions?: [{path, section?, missedBySearch, handling: updated|unaffected|too-common, note?}]}. Required for handoff; optional for attest, where it records decision grow and the attested document's own candidate needs no why_not. The verbs cannot check the mention list against the locate answer."
+              }
+            },
+            "required": []
+          },
+          "examples": [
+            "fgos knowledge attest --doc-path docs/worktree/guide.md --capture-id tsk-123",
+            "fgos knowledge attest --doc-path docs/worktree/guide.md --capture-id tsk-123 --locate-file locate.json"
+          ]
+        },
+        "handoff": {
+          "description": "Record that a claim no unit carries was handed, with its material, to an admission request item.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "capture-id": {
+                "type": "string",
+                "description": "Capture id: the retrospective item (attest, handoff)."
+              },
+              "request": {
+                "type": "string",
+                "description": "Admission request work item id that receives the material (handoff)."
+              },
+              "claim": {
+                "type": "string",
+                "description": "The claim's one-sentence statement (handoff)."
+              },
+              "material-file": {
+                "type": "string",
+                "description": "File holding the drafted material, non-empty (handoff)."
+              },
+              "locate-file": {
+                "type": "string",
+                "description": "JSON file with the writer's locate decision: {query, candidates: [{path, section?, why_not}], places?, mentions?: [{path, section?, missedBySearch, handling: updated|unaffected|too-common, note?}]}. Required for handoff; optional for attest, where it records decision grow and the attested document's own candidate needs no why_not. The verbs cannot check the mention list against the locate answer."
+              },
+              "decision": {
+                "type": "string",
+                "description": "The writer's decision on a handoff: create (default) or no-place.",
+                "enum": [
+                  "create",
+                  "no-place"
+                ]
+              }
+            },
+            "required": []
+          },
+          "examples": [
+            "fgos knowledge handoff --capture-id tsk-123 --request tsk-456 --claim \"Reclaim keeps the branch\" --material-file material.md --locate-file locate.json --decision create"
+          ]
+        }
+      },
       "touchesState": true,
       "externalEffect": false,
       "paginated": false,

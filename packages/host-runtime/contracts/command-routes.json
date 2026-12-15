@@ -319,16 +319,6 @@
     ],
     "store": "read"
   },
-  "context-render": {
-    "selector": "context-render",
-    "route_kind": "legacy-cli",
-    "legacy_payload": "legacy-node",
-    "owner_path": "src/cli/command-registry.mjs",
-    "compatibility_tests": [
-      "test/rust-host/command-routes.test.mjs"
-    ],
-    "store": "none"
-  },
   "convention": {
     "selector": "convention",
     "route_kind": "native",
@@ -387,11 +377,17 @@
   },
   "decision-index": {
     "selector": "decision-index",
-    "route_kind": "legacy-cli",
-    "legacy_payload": "legacy-node",
-    "owner_path": "src/cli/command-registry.mjs",
+    "route_kind": "native",
+    "operation_id": "knowledge.index",
+    "owner_path": "apps/fgos",
     "compatibility_tests": [
       "test/rust-host/command-routes.test.mjs"
+    ],
+    "accepted_flags": [
+      "dir",
+      "json",
+      "help",
+      "check"
     ],
     "store": "open"
   },
@@ -530,22 +526,13 @@
   },
   "doc": {
     "selector": "doc",
-    "route_kind": "legacy-cli",
-    "legacy_payload": "legacy-node",
-    "owner_path": "src/cli/command-registry.mjs",
+    "route_kind": "native",
+    "operation_id": "doc.locate",
+    "owner_path": "apps/fgos",
     "compatibility_tests": [
       "test/rust-host/command-routes.test.mjs"
     ],
     "subcommands": true,
-    "native_subcommands": [
-      "index",
-      "locate",
-      "promote",
-      "register",
-      "reserve",
-      "retire",
-      "supersede"
-    ],
     "subcommand_flags": {
       "index": [
         "dir",
@@ -630,11 +617,16 @@
   },
   "docs-index": {
     "selector": "docs-index",
-    "route_kind": "legacy-cli",
-    "legacy_payload": "legacy-node",
-    "owner_path": "src/cli/command-registry.mjs",
+    "route_kind": "native",
+    "operation_id": "knowledge.index",
+    "owner_path": "apps/fgos",
     "compatibility_tests": [
       "test/rust-host/command-routes.test.mjs"
+    ],
+    "accepted_flags": [
+      "dir",
+      "json",
+      "help"
     ],
     "store": "open"
   },
@@ -1084,28 +1076,39 @@
   },
   "knowledge": {
     "selector": "knowledge",
-    "route_kind": "legacy-cli",
-    "legacy_payload": "legacy-node",
-    "owner_path": "src/cli/command-registry.mjs",
+    "route_kind": "native",
+    "operation_id": "knowledge.write",
+    "owner_path": "apps/fgos",
     "compatibility_tests": [
       "test/rust-host/command-routes.test.mjs"
     ],
-    "native_subcommands": [
-      "attest",
-      "handoff"
-    ],
-    "accepted_flags": [
-      "dir",
-      "json",
-      "help",
-      "doc-path",
-      "capture-id",
-      "request",
-      "claim",
-      "material-file",
-      "locate-file",
-      "decision"
-    ],
+    "subcommands": true,
+    "subcommand_flags": {
+      "status": [
+        "dir",
+        "json",
+        "help"
+      ],
+      "attest": [
+        "dir",
+        "json",
+        "help",
+        "doc-path",
+        "capture-id",
+        "locate-file"
+      ],
+      "handoff": [
+        "dir",
+        "json",
+        "help",
+        "capture-id",
+        "request",
+        "claim",
+        "material-file",
+        "locate-file",
+        "decision"
+      ]
+    },
     "store": "require",
     "mutates_store": [
       "attest",
@@ -1926,27 +1929,32 @@
   },
   "topic": {
     "selector": "topic",
-    "route_kind": "legacy-cli",
-    "legacy_payload": "legacy-node",
-    "owner_path": "src/cli/command-registry.mjs",
+    "route_kind": "native",
+    "operation_id": "knowledge.write",
+    "owner_path": "apps/fgos",
     "compatibility_tests": [
       "test/rust-host/command-routes.test.mjs"
     ],
-    "native_subcommands": [
-      "register",
-      "rename"
-    ],
-    "accepted_flags": [
-      "dir",
-      "json",
-      "help",
-      "entities",
-      "topic-id",
-      "purpose-slug",
-      "purpose-title",
-      "new-purpose-slug",
-      "new-purpose-title"
-    ],
+    "subcommands": true,
+    "subcommand_flags": {
+      "register": [
+        "dir",
+        "json",
+        "help",
+        "entities",
+        "topic-id",
+        "purpose-slug",
+        "purpose-title"
+      ],
+      "rename": [
+        "dir",
+        "json",
+        "help",
+        "topic-id",
+        "new-purpose-slug",
+        "new-purpose-title"
+      ]
+    },
     "store": "require",
     "mutates_store": true
   },

@@ -1,8 +1,9 @@
-//! The knowledge registry's write verbs as a process: every scenario of `knowledge-verbs-vectors.v1.json`, recorded
+//! The knowledge registry's verbs as a process: every scenario of `knowledge-verbs-vectors.v1.json` (the write
+//! verbs) and `knowledge-reads-vectors.v1.json` (`knowledge status`, `docs-index`, `decision-index`), recorded
 //! from the Node CLI, replayed through the binary over a real repository and Event Store. The registry's rules (the
-//! fold, the resolver) are owned by the documentation crate's tests (`packages/documentation/rust/tests/`); this
-//! file proves the verbs read their arguments, check the repository and the config, and write through the store
-//! the way the Node arms did.
+//! fold, the resolver, the lints, the two indexes) are owned by the documentation crate's tests
+//! (`packages/documentation/rust/tests/`); this file proves the verbs read their arguments, the repository, the
+//! docs tree and the config, and write through the store and into the tree the way the Node arms did.
 #![cfg(target_os = "linux")]
 
 use serde_json::{json, Value};
@@ -98,6 +99,11 @@ impl Scene {
 
     /// An admission work item on the project stream, the kind a handoff names.
     fn work_item(&self, id: &str) {
+        self.event("work.add", json!({"id": id, "title": "admission request"}));
+    }
+
+    /// One event on the project stream, stamped now, written the way another writer of the stream would.
+    fn event(&self, event_type: &str, payload: Value) {
         use fgos_event_store::{
             append::{append, AppendRequest, EventInput},
             cursor::Cursor,
@@ -116,36 +122,41 @@ impl Scene {
         };
         let layout = Layout::from_common_dir(Some(repo.common_dir())).unwrap();
         let machine = "m-test";
-        let origin = StoreIdentity::open(&layout, machine).unwrap().store_id;
         let stream = StreamId::parse("project").unwrap();
-        let cover = read(
-            &driver,
-            &repo,
-            ReadRequest {
-                machine,
-                layout: &layout,
-                origin: &origin,
-                streams: std::slice::from_ref(&stream),
-                cursor: &Cursor::default(),
-                folded: &[],
-                project: true,
+        // A store nobody wrote yet has no identity and nothing to cover: the append below creates it.
+        let cover = StoreIdentity::open(&layout, machine).map_or_else(
+            |_| Default::default(),
+            |identity| {
+                read(
+                    &driver,
+                    &repo,
+                    ReadRequest {
+                        machine,
+                        layout: &layout,
+                        origin: &identity.store_id,
+                        streams: std::slice::from_ref(&stream),
+                        cursor: &Cursor::default(),
+                        folded: &[],
+                        project: true,
+                    },
+                )
+                .unwrap()
+                .cursor
+                .cover
+                .into_iter()
+                .collect()
             },
-        )
-        .unwrap()
-        .cursor
-        .cover
-        .into_iter()
-        .collect();
+        );
         append(
             &layout,
             &Registry::shipped().unwrap(),
             AppendRequest {
                 stream: &stream,
                 events: &[EventInput {
-                    event_type: "work.add".into(),
+                    event_type: event_type.into(),
                     schema_version: 1,
-                    payload: json!({"id": id, "title": "admission request"}),
-                    ts: "2026-12-15T00:00:00.000Z".into(),
+                    payload,
+                    ts: fgos_identity::text::iso_utc_now(),
                 }],
                 cursor: &cover,
                 writer: "test",
@@ -190,12 +201,18 @@ const NOT_JSON: &str = "is not valid JSON: ";
 
 #[test]
 fn every_recorded_knowledge_call_answers_what_the_node_cli_answered() {
-    let vectors: Value = serde_json::from_str(include_str!(
-        "../../../packages/documentation/contracts/knowledge-verbs-vectors.v1.json"
-    ))
-    .unwrap();
+    let scenarios: Vec<Value> = [
+        include_str!("../../../packages/documentation/contracts/knowledge-verbs-vectors.v1.json"),
+        include_str!("../../../packages/documentation/contracts/knowledge-reads-vectors.v1.json"),
+    ]
+    .into_iter()
+    .flat_map(|vectors| {
+        let vectors: Value = serde_json::from_str(vectors).unwrap();
+        vectors["scenarios"].as_array().unwrap().clone()
+    })
+    .collect();
     let mut failures = Vec::new();
-    for (index, scenario) in vectors["scenarios"].as_array().unwrap().iter().enumerate() {
+    for (index, scenario) in scenarios.iter().enumerate() {
         let scene = Scene::new(index);
         let name = scenario["name"].as_str().unwrap();
         for step in scenario["steps"].as_array().unwrap() {
@@ -221,6 +238,10 @@ fn every_recorded_knowledge_call_answers_what_the_node_cli_answered() {
             }
             if let Some(id) = step["workItem"].as_str() {
                 scene.work_item(id);
+                continue;
+            }
+            if let Some(event) = step.get("event") {
+                scene.event(event["type"].as_str().unwrap(), event["payload"].clone());
                 continue;
             }
             let args: Vec<String> = step["run"]
@@ -263,6 +284,12 @@ fn every_recorded_knowledge_call_answers_what_the_node_cli_answered() {
                 let got = recorded_shape(answer["data"].clone());
                 if &got != want {
                     failures.push(format!("{label}\n  data {got}\n  want {want}"));
+                }
+            }
+            if let Some([path, want]) = step["file"].as_array().map(Vec::as_slice) {
+                let got = fs::read_to_string(scene.project().join(path.as_str().unwrap())).ok();
+                if got.as_deref() != want.as_str() {
+                    failures.push(format!("{label}\n  {path} holds {got:?}\n  want {want}"));
                 }
             }
         }
