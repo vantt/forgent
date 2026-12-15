@@ -2,6 +2,7 @@
 //! rule that a step never receives a lock description.
 #![cfg(unix)]
 
+mod shared;
 mod support;
 
 use std::fs;

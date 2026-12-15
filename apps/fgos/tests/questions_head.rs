@@ -42,8 +42,9 @@ struct Scene {
 impl Scene {
     fn new(tag: &str) -> Self {
         static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-        // Every module joined into the one `all` test binary has its own `NEXT`, so the module this fixture was
-        // compiled into is part of the name: two modules that pick the same tag never share a directory.
+        // `NEXT` keeps two scenes built with the same tag apart. This file is a `[[test]]` of its own in `Cargo.toml`,
+        // not a module joined into `all`, so `module_path!` here is a readable prefix in the directory name and no
+        // other module competes for it.
         let root = std::env::temp_dir().join(format!(
             "fgos-questions-head-{}-{tag}-{}-{}",
             module_path!().replace("::", "-"),

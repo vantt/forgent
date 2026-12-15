@@ -28,15 +28,14 @@ fn logging_git_log() -> &'static Path {
         let real = String::from_utf8(real).unwrap().trim().to_owned();
         let script = dir.join("git");
         let log = dir.join("argv.log");
-        fs::write(
+        fgos_process::test_support::install_script(
             &script,
             format!(
                 "#!/bin/sh\nprintf '%s %s\\n' \"$PWD\" \"$*\" >> '{}'\nexec '{real}' \"$@\"\n",
                 log.display()
-            ),
-        )
-        .unwrap();
-        fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+            )
+            .as_bytes(),
+        );
         log
     })
 }

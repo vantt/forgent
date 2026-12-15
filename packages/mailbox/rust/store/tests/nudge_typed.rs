@@ -12,7 +12,7 @@ use fgos_mailbox::{
 };
 use fgos_mailbox_core::{Cli, RegisterRequest};
 use fgos_process::facts::Record;
-use std::{cell::RefCell, os::unix::fs::PermissionsExt};
+use std::cell::RefCell;
 
 struct Attempt {
     seen: RefCell<Vec<NudgeChannel>>,
@@ -122,8 +122,10 @@ fn sends_name_the_actual_local_path_and_a_typed_wake_is_not_repeated_while_unrea
             .unwrap();
         let name = name_of(&held.value.value);
         let program = fgos.scratch().join("codex");
-        std::fs::write(&program, format!("#!/bin/sh\necho 'codex-cli {version}'\n")).unwrap();
-        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        fgos_process::test_support::install_script(
+            &program,
+            format!("#!/bin/sh\necho 'codex-cli {version}'\n").as_bytes(),
+        );
         let versions = VersionSources {
             claude_sessions: None,
             codex_program: program,

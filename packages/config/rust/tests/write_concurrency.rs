@@ -27,8 +27,10 @@ fn child_entry() {
     machine_fs::child_body();
 }
 
-/// Tests of one binary run on parallel threads and a fork copies every open description until the
-/// child execs, so each test that takes a lock runs alone.
+/// Each case that takes a real lock runs alone among this file's cases: a fork copies every open description until the
+/// child execs, so a child one case starts could otherwise outlive the lock another case holds. This serializes this
+/// file only — a fork in any other file joined into the `all` binary is not held back by it — and every case works in
+/// its own directory with its own lock path, so no case depends on another one being kept still.
 fn serial() -> std::sync::MutexGuard<'static, ()> {
     static SERIAL: Mutex<()> = Mutex::new(());
     SERIAL

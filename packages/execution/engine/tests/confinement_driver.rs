@@ -1157,22 +1157,18 @@ fn a_home_written_with_a_tilde_or_home_variable_expands_to_the_users_home() {
 
 // ---- smoke test --------------------------------------------------------------------------------------------------
 
-/// A script written by one test and executed while another test forks keeps its write descriptor open in the
-/// forked child until that child execs, so the exec fails with "text file busy". The tests that write and run a
-/// script take this lock so only one of them forks at a time.
-#[cfg(unix)]
-static SCRIPT_EXEC: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
 #[cfg(unix)]
 #[test]
 fn the_smoke_test_passes_a_binary_that_runs_and_names_one_that_fails_or_is_missing() {
-    use std::os::unix::fs::PermissionsExt;
-    let _exec = SCRIPT_EXEC.lock().unwrap_or_else(|e| e.into_inner());
     let dir = scratch("smoke");
+    // Each probe is installed from another process: a script written here and executed while some other test of this
+    // binary forks would still be open for writing in the forked child, and the exec would fail with "text file busy".
     let write = |name: &str, body: &str| {
         let path = dir.join(name);
-        std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        fgos_process::test_support::install_script(
+            &path,
+            format!("#!/bin/sh\n{body}\n").as_bytes(),
+        );
         path
     };
     let args_file = dir.join("args.txt");
@@ -1217,15 +1213,12 @@ fn the_smoke_test_passes_a_binary_that_runs_and_names_one_that_fails_or_is_missi
 #[cfg(unix)]
 #[test]
 fn the_smoke_result_of_the_default_binary_name_is_kept_for_the_life_of_the_probe() {
-    let _exec = SCRIPT_EXEC.lock().unwrap_or_else(|e| e.into_inner());
     let dir = scratch("smoke-cache");
     let probe = SmokeProbe::new();
     let first = probe.check("bwrap", &dir.to_string_lossy());
     assert!(!first.passed, "no bwrap in an empty PATH directory");
-    use std::os::unix::fs::PermissionsExt;
     let path = dir.join("bwrap");
-    std::fs::write(&path, "#!/bin/sh\nexit 0\n").unwrap();
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    fgos_process::test_support::install_script(&path, b"#!/bin/sh\nexit 0\n");
     assert_eq!(
         probe.check("bwrap", &dir.to_string_lossy()),
         first,
@@ -1439,8 +1432,6 @@ fn prepared_prefix_runs(label: &str, request: Value) -> Option<(common::Scratch,
 #[test]
 fn the_prepared_prefix_puts_the_command_at_pid_1_of_a_fresh_namespace_and_keeps_a_tmp_run_directory_readable(
 ) {
-    use std::os::unix::fs::PermissionsExt;
-    let _exec = SCRIPT_EXEC.lock().unwrap_or_else(|e| e.into_inner());
     // The run directory and the gate binary live under /tmp, which the sandbox replaces with its private directory.
     let run = std::fs::canonicalize(std::env::temp_dir())
         .unwrap()
@@ -1452,8 +1443,10 @@ fn the_prepared_prefix_puts_the_command_at_pid_1_of_a_fresh_namespace_and_keeps_
     let gate_exit = run.join("gate-exit.json");
     std::fs::write(&gate_exit, "").unwrap();
     let gate = run.join("gate-bin");
-    std::fs::write(&gate, "#!/bin/sh\ncat \"$1\" && echo done > \"$2\"\n").unwrap();
-    std::fs::set_permissions(&gate, std::fs::Permissions::from_mode(0o755)).unwrap();
+    fgos_process::test_support::install_script(
+        &gate,
+        b"#!/bin/sh\ncat \"$1\" && echo done > \"$2\"\n",
+    );
     let request = json!({
         "dispatchId": "d-tmp", "invocation": { "command": "agent-cli", "args": [], "env": {} },
         "context": { "runDir": run.to_str().unwrap() }, "launchMode": "direct", "attemptId": "a-tmp",

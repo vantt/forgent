@@ -3,8 +3,14 @@
 //! `Cargo.toml`). `test/scripts/rust-test-targets.test.mjs` fails when a new file is in neither place.
 //!
 //! Module names are the file names, so `cargo test -p <crate> <file name>` still selects one file's tests.
+//!
+//! `shared` is the OS-neutral half (`portable` and `support` both use it); `portable` loads on every OS the
+//! crate builds for, and `support` is the Unix gate half, so it is declared under the same gate as the files
+//! that use it.
 
 mod portable;
+mod shared;
+#[cfg(unix)]
 mod support;
 
 #[path = "adopt_concurrency.rs"]

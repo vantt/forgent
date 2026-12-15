@@ -23,16 +23,15 @@ fn logging_git() -> &'static Path {
         let real = String::from_utf8(real).unwrap().trim().to_owned();
         let log = dir.join("argv.log");
         let script = dir.join("git");
-        fs::write(
+        fgos_process::test_support::install_script(
             &script,
             format!(
                 "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{log}'\nfor a in \"$@\"; do case \"$a\" in --git-dir=*) gd=${{a#--git-dir=}};; esac; done\n\
                  case \"$*\" in *for-each-ref*) if [ -n \"$gd\" ] && [ -e \"$gd/inject-switch\" ]; then t=$(cat \"$gd/inject-switch\"); rm -f \"$gd/inject-switch\"; '{real}' --git-dir=\"$gd\" symbolic-ref HEAD \"$t\"; fi;; esac\nexec '{real}' \"$@\"\n",
                 log = log.display()
-            ),
-        )
-        .unwrap();
-        fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+            )
+            .as_bytes(),
+        );
         log
     })
 }

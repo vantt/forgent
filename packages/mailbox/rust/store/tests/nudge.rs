@@ -7,7 +7,6 @@ use fgos_mailbox::nudge::{Nudge, SystemNudge, NUDGE_LINE};
 use fgos_mailbox_core::{Cli, NudgeReport, RemoteWake, WriterKey};
 use fgos_process::facts::Record;
 use fgos_process::ProcId;
-use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
@@ -22,33 +21,23 @@ fn scratch(tag: &str) -> PathBuf {
     dir
 }
 
-/// A process started while another thread holds a stand-in program open for
-/// writing would carry that descriptor into its exec, and the program could
-/// not then be run (text file busy): every write of a program and every start
-/// of a process takes this lock.
-static SPAWN: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
-fn spawn_locked(command: &mut Command) -> Child {
-    let _held = SPAWN.lock().unwrap_or_else(|e| e.into_inner());
-    command.spawn().expect("process starts")
-}
-
+/// A stand-in `codex` program in `dir`, installed from another process: a program written here and executed while
+/// some other test of this binary forks would still be open for writing in the forked child, and the exec would fail
+/// with "text file busy".
 fn program(dir: &std::path::Path, body: &str) -> PathBuf {
-    let _held = SPAWN.lock().unwrap_or_else(|e| e.into_inner());
     let path = dir.join("codex");
-    std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).expect("stand-in program");
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).expect("mode");
+    fgos_process::test_support::install_script(&path, format!("#!/bin/sh\n{body}\n").as_bytes());
     path
 }
 
 /// A running process with `CODEX_HOME` set, and a record that names it.
 fn head(home: &str) -> (Child, Record) {
-    let child = spawn_locked(
-        Command::new("sleep")
-            .arg("30")
-            .env("CODEX_HOME", home)
-            .stdout(Stdio::null()),
-    );
+    let child = Command::new("sleep")
+        .arg("30")
+        .env("CODEX_HOME", home)
+        .stdout(Stdio::null())
+        .spawn()
+        .expect("process starts");
     let record = live_record(child.id());
     (child, record)
 }
@@ -278,13 +267,13 @@ fn claude_head(tag: &str, words: &[&str], socket_in_runtime: bool) -> ClaudeHead
         dir.join("outside.sock")
     };
     let listener = std::os::unix::net::UnixListener::bind(&socket).expect("socket");
-    let child = spawn_locked(
-        Command::new("sh")
-            .args(["-c", "while :; do sleep 1; done", "claude"])
-            .args(words)
-            .env("XDG_RUNTIME_DIR", &runtime)
-            .stdout(Stdio::null()),
-    );
+    let child = Command::new("sh")
+        .args(["-c", "while :; do sleep 1; done", "claude"])
+        .args(words)
+        .env("XDG_RUNTIME_DIR", &runtime)
+        .stdout(Stdio::null())
+        .spawn()
+        .expect("process starts");
     std::fs::write(
         dir.join("sessions").join(format!("{}.json", child.id())),
         format!(

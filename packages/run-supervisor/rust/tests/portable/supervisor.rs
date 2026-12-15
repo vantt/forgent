@@ -84,7 +84,7 @@ pub fn step(dir: &Path, step_id: &str, args: &[&str], timeout_ms: u64) -> Value 
 pub fn dir_of(name: &str) -> PathBuf {
     std::env::temp_dir().join(format!(
         "fgos-sup-portable-{}-{name}-{}",
-        crate::support::owner_tag(),
+        crate::shared::owner_tag(),
         std::process::id()
     ))
 }

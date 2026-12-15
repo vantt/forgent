@@ -205,10 +205,11 @@ impl Child {
 /// An executable script in `dir` that prints `line` (after `delay`
 /// seconds) for `--version`.
 fn codex_program(dir: &std::path::Path, line: &str, delay: u32) -> std::path::PathBuf {
-    use std::os::unix::fs::PermissionsExt;
     let path = dir.join(format!("codex-{delay}"));
-    std::fs::write(&path, format!("#!/bin/sh\nsleep {delay}\necho '{line}'\n")).unwrap();
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    fgos_process::test_support::install_script(
+        &path,
+        format!("#!/bin/sh\nsleep {delay}\necho '{line}'\n").as_bytes(),
+    );
     path
 }
 
@@ -919,12 +920,10 @@ fn wake_req<'a>(to: &str, body: &'a str) -> fgos_mailbox_core::SendRequest<'a> {
 #[cfg(target_os = "linux")]
 #[test]
 fn a_wake_to_a_codex_head_nudges_it_once_and_an_unread_wake_adds_no_second_nudge() {
-    use std::os::unix::fs::PermissionsExt;
     let fgos = TempFgos::new("verb-nudge");
     let name = with_codex_head(&fgos, "head-c");
     let program = fgos.fgos_dir().join("codex-version");
-    std::fs::write(&program, "#!/bin/sh\necho 'codex-cli 0.161.0'\n").unwrap();
-    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    fgos_process::test_support::install_script(&program, b"#!/bin/sh\necho 'codex-cli 0.161.0'\n");
     let versions = VersionSources {
         codex_program: program,
         ..no_versions()

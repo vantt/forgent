@@ -103,20 +103,18 @@ esac
             real_git = real_git
         );
         let ssh = dir.join("ssh");
-        fs::write(&ssh, script).unwrap();
-        fs::set_permissions(&ssh, fs::Permissions::from_mode(0o755)).unwrap();
+        fgos_process::test_support::install_script(&ssh, script.as_bytes());
         // The driver's Git finds `ssh` through its own PATH, so the Git the driver runs is a wrapper
         // that puts the fake ahead of it for that child only; no process environment changes.
         let git = dir.join("git");
-        fs::write(
+        fgos_process::test_support::install_script(
             &git,
             format!(
                 "#!/bin/sh\nPATH='{}':\"$PATH\" exec '{real_git}' \"$@\"\n",
                 dir.display()
-            ),
-        )
-        .unwrap();
-        fs::set_permissions(&git, fs::Permissions::from_mode(0o755)).unwrap();
+            )
+            .as_bytes(),
+        );
         // SAFETY: registers a plain function that only removes the directory created above.
         assert_eq!(unsafe { atexit(remove_fake) }, 0);
         log
@@ -422,15 +420,14 @@ fn a_push_the_remote_refuses_for_another_reason_keeps_that_refusal() {
 
     let marker = f.root.join("hook-ran");
     let hook = origin.join("hooks/pre-receive");
-    fs::write(
+    fgos_process::test_support::install_script(
         &hook,
         format!(
             "#!/bin/sh\necho ran > '{}'\necho 'declined by policy' >&2\nexit 1\n",
             marker.display()
-        ),
-    )
-    .unwrap();
-    fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+        )
+        .as_bytes(),
+    );
 
     let refused = f
         .driver

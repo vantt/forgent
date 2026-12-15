@@ -19,7 +19,7 @@ use serde_json::{json, Value};
 pub mod supervisor;
 
 #[allow(unused_imports)] // each test binary uses a subset of the shared helpers
-pub use crate::support::wait::{wait_for, wait_until};
+pub use crate::shared::{wait_for, wait_until};
 
 pub trait Channel: Read + Write + Send {}
 impl<T: Read + Write + Send> Channel for T {}
@@ -93,7 +93,7 @@ impl Attempt {
     pub fn new(name: &str, options: &Options) -> Self {
         let dir = std::env::temp_dir().join(format!(
             "fgos-gate-portable-{}-{name}-{}",
-            crate::support::owner_tag(),
+            crate::shared::owner_tag(),
             std::process::id()
         ));
         let _ = fs::remove_dir_all(&dir);

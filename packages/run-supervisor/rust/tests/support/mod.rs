@@ -8,10 +8,9 @@ pub mod adopt_fixture;
 pub mod herdr;
 pub mod supervisor;
 pub mod terminal;
-pub mod wait;
 
 #[allow(unused_imports)] // each test binary uses a subset of the shared helpers
-pub use wait::wait_for;
+pub use crate::shared::{owner_tag, wait_for};
 
 use std::collections::BTreeMap;
 use std::fs::{self, File};
@@ -112,20 +111,6 @@ pub struct Attempt {
     pub outbox: PathBuf,
     pub stdout: PathBuf,
     pub stderr: PathBuf,
-}
-
-/// The test file that owns a fixture directory. The aggregate `all` binary runs every file in one process with
-/// one pid, so a directory named after the pid and a caller-chosen `name` is not unique: two files that pick the
-/// same name would delete each other's fixture. `#[track_caller]` carries the calling file into the directory,
-/// so every file has its own names.
-#[track_caller]
-pub fn owner_tag() -> String {
-    let file = std::panic::Location::caller().file();
-    let stem = file.rsplit(['/', '\\']).next().unwrap_or(file);
-    stem.trim_end_matches(".rs")
-        .chars()
-        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
-        .collect()
 }
 
 /// The directory `Attempt::new(name, ..)` uses, for options built before it.

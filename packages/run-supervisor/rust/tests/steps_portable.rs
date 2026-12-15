@@ -2,7 +2,7 @@
 //! environment the envelope names and nothing else.
 
 mod portable;
-mod support;
+mod shared;
 
 use std::fs;
 use std::time::{Duration, Instant};

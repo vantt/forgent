@@ -19,7 +19,7 @@ use serde_json::{json, Value};
 use super::{boot_id, boottime_ns, fixture, node};
 
 #[allow(unused_imports)] // each test binary uses a subset of the shared helpers
-pub use super::wait::wait_until;
+pub use crate::shared::wait_until;
 
 /// The binary that plays the host: `internal <route> ...`.
 pub fn internal_harness() -> PathBuf {

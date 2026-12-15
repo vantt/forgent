@@ -37,6 +37,11 @@ thiserror = { workspace = true }
 # The omp login store is a SQLite file; SQLite is compiled in, so no system library is needed at run time.
 rusqlite = { version = "0.41.1", default-features = false, features = ["bundled"] }
 
+[dev-dependencies]
+# `install_script`: a script a test then runs is written by a process of its own, so no fork of this binary can
+# hold it open for writing (`text file busy`).
+fgos-process = { path = "../../process/rust", features = ["test-support"] }
+
 [target.'cfg(unix)'.dependencies]
 libc = { workspace = true }
 

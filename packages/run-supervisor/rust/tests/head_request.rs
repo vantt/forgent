@@ -6,6 +6,7 @@
 //! `src/head_request.rs`.
 #![cfg(unix)]
 
+mod shared;
 mod support;
 
 use std::collections::BTreeMap;
