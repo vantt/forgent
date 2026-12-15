@@ -371,12 +371,26 @@ land:
         - bin/**
         - scripts/**
         - test/**
+        # @fgos:why the architecture test scans core/, domains/ and .githooks/ and reads the Cargo manifests, so a move there must rerun this gate when only the gates whose paths changed rerun
+        - core/**
+        - domains/**
+        - .githooks/**
+        - Cargo.toml
+        - packages/**/Cargo.toml
     # @fgos:why owner decision q-4xaqvkcthy (option A): the land door runs cargo test on the Rust crates the land changes, so a broken crate fails the land and not the later release check
     - run: cargo test {crates}
       when:
         - apps/**/*.rs
         - packages/**/*.rs
         - test/**/*.rs
+        # @fgos:why crate tests read core/ definitions and schemas, docs/ and plans/ trees, the workspace manifests and Cargo.lock at run time, so a move there must rerun this gate when only the gates whose paths changed rerun
+        - core/**
+        - docs/**
+        - plans/**
+        - Cargo.toml
+        - Cargo.lock
+        - packages/**/Cargo.toml
+        - apps/**/Cargo.toml
   # @fgos:doc The command that regenerates derived files after a landing, with the files it rewrites; null runs none.
   # @fgos:why [74bda49f-655f-46ea-b76a-7a230bb878a6] restore land.regenerate for code paths only (when globs, 0414ccf9b); heads have cargo on PATH (timer re-rendered)
   regenerate:
