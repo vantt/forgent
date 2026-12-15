@@ -188,8 +188,8 @@ const MULTI = COMMAND_REGISTRY.filter((entry) => entry.subcommands && entry.nati
 const NATIVE = COMMAND_REGISTRY.filter((entry) => entry.subcommands && entry.native === true);
 
 test('the drift scan covers the verbs that branch on a positional sub-verb', () => {
-  assert.deepEqual(MULTI.map((e) => e.name).sort(), ['doc', 'merge', 'session', 'workflow']);
-  assert.deepEqual(NATIVE.map((e) => e.name).sort(), ['agents', 'authority', 'backlog', 'config', 'convention', 'dispatch', 'events', 'friction', 'gate', 'gateway', 'git', 'identity', 'lock', 'mailbox', 'metrics', 'migrate', 'questions', 'request', 'supervisor', 'watcher', 'worktree']);
+  assert.deepEqual(MULTI.map((e) => e.name).sort(), ['doc', 'merge', 'workflow']);
+  assert.deepEqual(NATIVE.map((e) => e.name).sort(), ['agents', 'authority', 'backlog', 'config', 'convention', 'dispatch', 'events', 'friction', 'gate', 'gateway', 'git', 'identity', 'lock', 'mailbox', 'metrics', 'migrate', 'questions', 'request', 'session', 'supervisor', 'watcher', 'worktree']);
 });
 
 // A verb that lists sub-verbs in `native` serves those in the Rust host: the Node handler holds no branch for them
@@ -238,12 +238,11 @@ for (const entry of MULTI) {
 }
 
 test('the scanner sees what it claims to: known reads in known regions', () => {
-  const session = subRegions('session', verbCase('session'), Object.keys(MULTI.find((e) => e.name === 'session').subcommands));
-  assert.ok(regionReads(session.regions.stop, 'probe').has('reason'));
   const merge = subRegions('merge', verbCase('merge'), ['list', 'next']);
   const nextReads = regionReads(merge.regions.next, 'probe');
   for (const name of ['acknowledge-iron-law', 'timeout', 'no-timeout', 'wait', 'no-wait']) assert.ok(nextReads.has(name), name);
-  assert.ok(regionReads(session.shared, 'probe').has('name'));
+  const session = NATIVE_SOURCES.session.shared();
+  for (const name of ['name', 'role', 'wake-at', 'base', 'no-enter']) assert.ok(rustFlags(session).has(name), name);
 });
 
 // Native verbs (the Rust host runs them; `--help` is answered from this
@@ -472,6 +471,21 @@ const NATIVE_SOURCES = {
       return src.slice(start, src.indexOf('fn answer_request_result', start));
     },
   },
+  // session -> apps/fgos/src/wiring/supervision.rs: the host's own parser (`session_verb` and `head_session_verb`)
+  // and, for a confined head, the request frame the host builds in apps/fgos/src/routing.rs (`--base` is read only there).
+  session: {
+    subs: RUST('apps/fgos/src/wiring/supervision.rs'),
+    constant: 'SESSION_SUBCOMMANDS',
+    shared: () => {
+      const src = RUST('apps/fgos/src/wiring/supervision.rs');
+      const start = src.indexOf('fn session_verb(');
+      assert.ok(start >= 0, 'supervision.rs has no fn session_verb');
+      const routing = RUST('apps/fgos/src/routing.rs');
+      const frames = routing.indexOf('"session start" => {');
+      assert.ok(frames >= 0, 'routing.rs has no "session start" request frame');
+      return src.slice(start, src.indexOf('fn list_of(', start)) + routing.slice(frames, routing.indexOf('"release run" => {', frames));
+    },
+  },
   backlog: {
     subs: RUST('apps/fgos/src/wiring/portfolio.rs'),
     constant: 'BACKLOG_SUBCOMMANDS',
@@ -493,9 +507,10 @@ function rustSubcommands(src, constant = 'AVAILABLE_SUBCOMMANDS') {
 }
 
 // A flag is named as a `"--x"` literal, or, where the shared parser's output is read, as `.flag("x")` or a read of it
-// by name (`value("x")`, `switch("x")`, `text("x")`, `has("x")`, `named("x", ...)`, `named_value(&call, "x", ...)`,
-// `truthy(&call, "x")`, `list_of(call, "x")`, `repeated_list_of(call, "x")`).
-const rustFlags = (text) => new Set([...text.matchAll(/"--([a-z][a-z-]*)"|\.flag\("([a-z][a-z-]*)"\)|\b(?:value|switch|text|named|has|number)\("([a-z][a-z-]*)"[,)]|\b(?:named_value|truthy)\(\s*&call,\s*"([a-z][a-z-]*)"[,)]|\b(?:repeated_)?list_of\(\s*call,\s*"([a-z][a-z-]*)"[,)]|\(\s*"([a-z][a-z-]*)",\s*"[a-z][A-Za-z]*"\s*\)/g)].map((m) => m[1] ?? m[2] ?? m[3] ?? m[4] ?? m[5] ?? m[6]).filter((n) => !GLOBAL.has(n)));
+// by name (`value("x")`, `switch("x")`, `text("x")`, `has("x")`, `named("x", ...)`, `named_value(&call, "x", ...)` or `(call, ...)`,
+// `truthy(&call, "x")`, `list_of(call, "x")`, `repeated_list_of(call, "x")`, `optional("x")`, and a request frame's
+// `text(&mut args, "key", "x")`).
+const rustFlags = (text) => new Set([...text.matchAll(/"--([a-z][a-z-]*)"|\.flag\("([a-z][a-z-]*)"\)|\b(?:value|switch|text|named|has|number)\("([a-z][a-z-]*)"[,)]|\b(?:named_value|truthy)\(\s*&?call,\s*"([a-z][a-z-]*)"[,)]|\b(?:repeated_)?list_of\(\s*call,\s*"([a-z][a-z-]*)"[,)]|\(\s*"([a-z][a-z-]*)",\s*"[a-z][A-Za-z]*"\s*\)|\boptional\("([a-z][a-z-]*)"\)|\btext\(&mut args,\s*"[a-zA-Z]+",\s*"([a-z][a-z-]*)"\)/g)].map((m) => m[1] ?? m[2] ?? m[3] ?? m[4] ?? m[5] ?? m[6] ?? m[7] ?? m[8]).filter((n) => !GLOBAL.has(n)));
 const schemaFlags = (spec) => Object.keys(spec.parameters.properties).filter((n) => !(spec.parameters.positional ?? []).includes(n));
 
 for (const entry of NATIVE) {
