@@ -40,12 +40,6 @@ allowed:
   - path: scripts/run-tests.mjs
     count: 2
     reason: the test runner reads /proc/meminfo to size its own concurrency from available memory, a measurement and not a process judgement (plan 261213-0816-narrow-test-evidence phase 3)
-  - path: scripts/lib/mailbox-live-cli.mjs
-    count: 5
-    reason: live probe reads /proc/meminfo and scans /proc/*/cmdline for the heavy-gate check, machine measurements and not process judgements
-  - path: scripts/record-mailbox-hook-fixtures.mjs
-    count: 20
-    reason: fixture recorder reads /proc/<pid> files and the pid namespace link of the CLI it records
   - path: scripts/git/e3-bench.mjs
     count: 2
     reason: bench counts visible processes in /proc, a measurement and not a process judgement
@@ -55,8 +49,6 @@ allowed:
   - path: packages/holder-lock/rust/src/borrow_vectors.rs
     count: 1
     reason: a shell snippet reads /proc/$!/winpid under Git for Windows' sh; only that shell can learn the Windows pid of its own background job, so no Rust door can take the read over
-debt:
-  - path: scripts/lib/mailbox-live-confined.mjs
-    reason: frozen V7n measurement module; moves onto the process door when V7n is re-measured (MAIL)
-retiredBy: "261124-1026-harden-next-round#T7: the frozen mailbox measurement module is deleted and the Node confinement driver and runtime-dir go with the Node payload"
+debt: []
+retiredBy: "261124-1026-harden-next-round#T7: the Node confinement driver and runtime-dir go with the Node payload"
 reason: only fgos-process judges a process; holder-lock reads fdinfo for lock holders, the Git WAL names an open file, and bwrap arguments are not reads of process facts

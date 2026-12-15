@@ -20,12 +20,6 @@ allowed:
   - path: packages/execution/node-addon/src/execution.rs
     count: 2
     reason: the addon's execution namespace carries fgos-execution's account inventory and state key (accounts.rs) to Node under their Node names; it derives nothing
-debt:
-  - path: src/runner/dispatch/provider-adapter.mjs
-    reason: "twin, same vectors as the contract: familyOf and renderedEffortLevels stay for the mailbox lane's frozen harness reach"
-  - path: src/runner/dispatch/provider-capacity.mjs
-    reason: "twin, same vectors as the contract: credentialStoreOf and providerAccountInventory stay for the mailbox lane and the session-head start"
-  - path: src/runner/dispatch/llm-accounts.mjs
-    reason: "twin, same vectors as the contract: readLlmAccounts and legacyStateKey stay for the mailbox lane's frozen harness reach"
-retiredBy: "261124-1026-harden-next-round#T7: the Node payload goes, and with it the twins (provider-adapter, llm-accounts, provider-capacity) and the session-head capacity overlay; the mailbox lane's frozen experiment sets stop reaching the twins before then"
+debt: []
+retiredBy: "261124-1026-harden-next-round#T7: the Node execution door and its addon bridge go with the Node payload"
 reason: the facts about an executor (its family, lookup, confinement, credential store, effort levels, posture, account inventory, config shape) are derived once, in the fgos-execution crate, over executor-model.v1.json and its vectors. launch runs in the host since S6a; each Node definition left is a declared twin proven on the same vectors

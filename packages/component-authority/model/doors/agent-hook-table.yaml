@@ -20,24 +20,9 @@ allowed:
   - path: packages/run-supervisor/rust/src/controller/trust_store.rs
     count: 1
     reason: "the Rust twin of the retired Node trust-store: reads and hashes the Codex hook file's bytes to trust its entries; it writes no hook. The hook table lives in fgos-distribution (tier 9), which the run supervisor (tier 4) cannot depend on"
-  - path: scripts/lib/mailbox-behaviour-v7f.mjs
-    count: 1
-    reason: "harness-owned frozen experiment: names the hooks.json of the Codex home it builds for a simulated session; not a project hook file"
-  - path: scripts/lib/mailbox-behaviour-run.mjs
-    count: 1
-    reason: "harness-owned: writes the hooks.json of a Codex home it builds for a simulated session, like the retired Node worker-home did for a worker; not a project hook file"
   - path: scripts/check-hook-registrations-guarded.mjs
     count: 3
     reason: reads the project's Claude Code settings to check the registered commands; it writes no hook
-  - path: scripts/record-mailbox-hook-fixtures.mjs
-    count: 2
-    reason: the fixture recorder writes its own agy hook file into the workspace it builds, to record what a real CLI sends
-  - path: scripts/lib/mailbox-live-confined.mjs
-    count: 6
-    reason: "harness-owned: the host wires a hook through `fgos doctor --fix --only <fix>`, then the harness reads the file it wrote in the run's workspace and moves it out of the project, so only --settings or the run's CODEX_HOME loads it; it renders no hook"
-  - path: scripts/lib/mailbox-live-cli.mjs
-    count: 4
-    reason: the live harness lists the agy hook file of a workspace to learn what a CLI sees; it reads only
   - path: packages/execution/engine/src/transport/worker_home.rs
     count: 1
     reason: writes a worker's own settings.json in the worker's home (bypass acceptance), not a project hook file
@@ -45,5 +30,5 @@ allowed:
     count: 2
     reason: a standalone skill script that audits instruction files, Claude Code's settings among them; it reads only
 debt: []
-retiredBy: "261124-1026-harden-next-round#T9: the Node readers of the hook table are gone; remaining exceptions are the Rust twins, harness-owned scripts (they move or go with the frozen mailbox measurement modules in that phase), and the distribution owner"
+retiredBy: "lasting: agent_hooks.rs owns the table; the other entries are named readers and twins"
 reason: the hook files of the five agent CLIs and the omp/pi extension are rendered, checked and removed from one table (fgos-distribution agent_hooks.rs); the patterns match the file names whole and built in parts. A reader that only reads or hashes a hook file, or writes a worker's own settings, is allowed with its reason

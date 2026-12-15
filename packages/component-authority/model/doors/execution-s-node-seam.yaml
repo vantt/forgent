@@ -8,9 +8,6 @@ allowed:
   - path: src/native/execution-door.mjs
     count: 2
     reason: "the seam itself: spawns `fgos internal execution <op> --protocol 1` (asynchronously, and once synchronously for `prepare-confinement`) and carries the addon `execution` namespace under its Node names"
-  - path: scripts/lib/mailbox-live-confined.mjs
-    count: 1
-    reason: "S7: frozen mailbox live measurement module: its confined launch is the host's `prepare-confinement` op (`prepareConfinementInHost`), not a Node copy of the driver"
   - path: src/workflow/admission-peer.mjs
     count: 1
     reason: "S6b: the admission peer payload module the host starts for a standalone `fgos run`; serves the case admission port over the peer protocol"

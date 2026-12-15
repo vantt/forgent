@@ -676,15 +676,8 @@ export function checkWorkShapedInputs(file, rawSource) {
 }
 
 // A dynamic import() or require() whose specifier is not one plain literal, createRequire, and
-// node:module itself load code the import guards above cannot follow. Each file allowed one is
-// named here with the reason; nothing else in the guarded set may load code by a computed name.
-// Each entry pins the exact loads allowed (line numbers dropped), so a new one in the same file fails.
-const DYNAMIC_LOAD_ALLOWLIST = {
-  'src/runner/dispatch/provider-credential-renewal.mjs': {
-    reason: 'createRequire loads the node:sqlite builtin by its literal name, nothing else',
-    loads: ['createRequire', 'createRequire', 'imports node:module'],
-  },
-};
+// node:module itself load code the import guards above cannot follow, so no guarded file may load
+// code by a computed name.
 const LITERAL_SPECIFIER = /^\s*(?:'[^'\\\n]*'|"[^"\\\n]*"|`[^`$\\]*`)\s*[,)]/;
 
 /** Code loads in `rawSource` that name their target only at run time. */
@@ -711,9 +704,8 @@ export function findDynamicLoads(file, rawSource) {
 
 /** A violation when `file` loads code dynamically beyond exactly what its allowlist entry pins, else null. */
 export function checkDynamicLoads(file, rawSource) {
-  const allowed = [...(DYNAMIC_LOAD_ALLOWLIST[file]?.loads ?? [])].sort();
   const loads = findDynamicLoads(file, rawSource).map((h) => h.replace(/^[^:]+:(\d+:)?\s*/, '')).sort();
-  return JSON.stringify(loads) === JSON.stringify(allowed) ? null : `${file}: ${JSON.stringify(loads)} (allowed: ${JSON.stringify(allowed)})`;
+  return loads.length === 0 ? null : `${file}: ${JSON.stringify(loads)}`;
 }
 
 test('Work stays a consumer: dispatch, execution, the dispatch barrel and src/workflow/** take no Work-shaped input', () => {
@@ -811,11 +803,8 @@ test('A4 dynamic-load guard catches a computed specifier, createRequire and eval
     "obj.require('./fixed.mjs'); obj.import(x);",
   ];
   for (const source of passed) assert.deepEqual(findDynamicLoads('x.mjs', source), [], source);
-  // The allowlist pins the loads of a file, not the file: one more load there is caught.
-  const renewal = 'src/runner/dispatch/provider-credential-renewal.mjs';
-  const real = fs.readFileSync(path.join(root, renewal), 'utf8');
-  assert.equal(checkDynamicLoads(renewal, real), null);
-  assert.ok(checkDynamicLoads(renewal, `${real}\nconst extra = require(name);\n`));
+  assert.equal(checkDynamicLoads('src/runner/dispatch/other.mjs', "import fs from 'node:fs';"), null);
+  assert.ok(checkDynamicLoads('src/runner/dispatch/other.mjs', 'const extra = require(name);'));
   assert.ok(checkDynamicLoads('src/runner/dispatch/other.mjs', "import { createRequire } from 'node:module';"));
 });
 
@@ -1327,13 +1316,9 @@ function doorFiles() {
  * that holds none, so the list cannot go stale.
  */
 export const NAMED_DOOR_DEBT = new Set([
-  'derive executor facts',
   'doctor readiness registry',
-  'global fgOS directory',
   'kernel lock primitive',
   'no Node from the native packaging verbs',
-  'process control: signal a process or group',
-  'process facts: read /proc',
   'resolve the invocation root',
   'run a bounded child and find a program on the search path',
 ]);
@@ -1696,14 +1681,13 @@ test('door check: a new importer of the Node bind facade fails, each named calle
 
 test('door check: a Node or Rust twin of an executor derivation fails outside its owner, passes as declared debt, and passes in the crate', () => {
   const row = execRow('derive executor facts');
-  assert.match(row.retiredBy, /mailbox lane|S7/);
-  for (const d of row.debt) assert.match(d.reason, /^twin, same vectors as the contract/, d.path);
+  assert.match(row.retiredBy, /T7/);
+  assert.deepEqual(row.debt, []);
   for (const text of ['export function familyOf() {}\n', 'export const lookupExecutor = () => 1;\n', 'function readLlmAccounts() {}\n', 'function detectHerdrPresent() {}\n']) {
     assert.equal(doorHits(row, 'src/runner/seeded.mjs', text).length, 1, text);
   }
   assert.equal(doorHits(row, 'apps/fgos/src/wiring/seeded.rs', 'fn family_of() {}\n').length, 1);
   assert.deepEqual(doorHits(row, 'packages/execution/rust/src/executor_model.rs', 'pub fn family_of() {}\n'), []);
-  assert.deepEqual(doorHits(row, 'src/runner/dispatch/provider-adapter.mjs', 'export function familyOf() {}\n'), []);
 });
 
 test('door check: the decider has one Rust owner and no Node twin', () => {

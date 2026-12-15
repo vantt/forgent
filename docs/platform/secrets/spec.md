@@ -20,7 +20,6 @@ Supersedes: nothing. It replaces the hand-made practice recorded in section 2.
 Related:
 - docs/platform/agent-confinement/spec.md (hostRead, "secret, not blind" limit)
 - docs/history/glm-openrouter-executor/plan.md (decision that the key lives in an untracked file)
-- src/runner/dispatch/provider-capacity.mjs (credentialSource, per-run private home)
 - src/config/facade.mjs (global and project config merge)
 - packages/distribution/contracts/doctor-registry.v1.json (doctor rows and fixes)
 - .claude/settings.json (PreToolUse registration of the privacy hook; the hook scripts are untracked per-machine files)

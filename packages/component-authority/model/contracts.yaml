@@ -167,7 +167,7 @@
   path: docs/platform/agent-confinement/contracts/confinement-authority-v1.md
   evidence:
     - docs/platform/agent-confinement/contracts/confinement-authority-v1.md
-    - src/runner/dispatch/confinement/
+    - packages/execution/engine/src/confinement/
     - docs/platform/agent-confinement/spec.md
   status: live
 - id: CTR012

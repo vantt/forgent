@@ -20,8 +20,6 @@ allowed:
   - path: packages/execution/engine/src/transport_round/round.rs
     count: 2
     reason: reads the attempt environment's HOME (the agent's source home for its private home and agy trust store, the Node twin's `fullEnv.HOME ?? os.homedir()`); it never joins .fgos, and machine::global_dir answers the machine's ~/.fgos, not an agent's home
-debt:
-  - path: src/runner/dispatch/llm-accounts.mjs
-    reason: machineLoginStores takes a homeDir parameter (default os.homedir()) and joins .fgos itself, so a caller can name a home the global directory door does not know
-retiredBy: "261124-1026-harden-next-round#T7: the Node facade retires with the Node payload; llm-accounts stays until the mailbox lane re-measures its frozen experiment sets"
+debt: []
+retiredBy: "261124-1026-harden-next-round#T7: the Node facade retires with the Node payload"
 reason: where the machine-wide ~/.fgos is is decided once, by fgos-config (machine::global_dir); the Node facade asks the addon. The extra patterns find the places that still join .fgos onto a home themselves

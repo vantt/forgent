@@ -1,7 +1,6 @@
 // Borrowing through the Node facade on Windows: `runBorrowed` on the hold
 // transport, with real git, a real job and the real host binary
-// (FGOS_HOST_BIN), and the ChildProcess-shaped async result as the credential
-// probe uses it. Everything needs win32; the file protocol itself is covered
+// (FGOS_HOST_BIN). Everything needs win32; the file protocol itself is covered
 // on every platform by hold-transport-borrow.test.mjs.
 import '../helpers/process-tmp-root.mjs';
 import { test } from 'node:test';
@@ -14,8 +13,6 @@ import { fileURLToPath } from 'node:url';
 import { resolveActiveHostBin } from '../../src/native/host-bin-path.mjs';
 import { acquireSync, runBorrowed, createLockScope, checkBorrowedDescription, resolveLock } from '../../src/holder-lock/index.mjs';
 import { runLockRouteSync, ROUTE_CALL_TIMEOUT_MS } from '../../src/holder-lock/driver.mjs';
-import { acquireAccountLock } from '../../src/runner/dispatch/provider-capacity.mjs';
-import { runCredentialProbe } from '../../src/runner/dispatch/provider-credential-probe.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const { bin: HOST_BIN } = resolveActiveHostBin({ fgosDir: path.join(root, '.fgos') });
@@ -118,59 +115,6 @@ console.error('provider note');
 setTimeout(() => process.exit(0), 100);
 `;
 
-test('the credential probe works through spawnHolding: streams, close, and a judged answer', { skip: SKIP }, async () => {
-  const { dir } = makeProject();
-  const script = path.join(dir, 'fake-provider.mjs');
-  fs.writeFileSync(script, FAKE_PROVIDER);
-  const account = await acquireAccountLock({ runtimeDir: dir, provider: 'prov', accountId: 'acct', waitMs: 2000 });
-  try {
-    const streamed = await new Promise((resolve, reject) => {
-      const child = account.spawnHolding(process.execPath, [script], { env: process.env, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
-      assert.ok(Number.isInteger(child.pid));
-      let text = '';
-      child.stdout.on('data', (c) => { text += c; });
-      child.stderr.on('data', (c) => { text += c; });
-      child.on('error', reject);
-      child.on('close', (code) => child.borrowed.then(() => resolve({ code, text }), reject));
-    });
-    assert.equal(streamed.code, 0);
-    assert.match(streamed.text, /login ok/);
-    assert.match(streamed.text, /provider note/);
-
-    const answer = await runCredentialProbe({ command: process.execPath, args: [script], env: {} }, { spawnFn: account.spawnHolding, timeoutMs: 10_000 });
-    assert.deepEqual(answer, { ok: true });
-  } finally {
-    account.release();
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-test('kill() cancels a blocked borrowed child within a second, and a probe timeout ends it', { skip: SKIP }, async () => {
-  const { dir } = makeProject();
-  const script = path.join(dir, 'blocked-provider.mjs');
-  fs.writeFileSync(script, "console.log('started'); setInterval(() => {}, 1000);");
-  const account = await acquireAccountLock({ runtimeDir: dir, provider: 'prov', accountId: 'blocked', waitMs: 2000 });
-  try {
-    const child = account.spawnHolding(process.execPath, [script], { env: process.env, stdio: ['ignore', 'pipe', 'pipe'] });
-    child.stdout.resume();
-    child.stderr.resume();
-    const started = Date.now();
-    child.kill();
-    await new Promise((resolve) => child.once('close', resolve));
-    await child.borrowed;
-    assert.ok(Date.now() - started < 1000, `cancelled in ${Date.now() - started} ms`);
-    waitFor(() => !alive(child.pid), 'the cancelled child to be gone', 1000);
-
-    const judged = await runCredentialProbe({ command: process.execPath, args: [script], env: {} }, { spawnFn: account.spawnHolding, timeoutMs: 600 });
-    assert.deepEqual(judged, { ok: false, detail: 'the call did not finish in time' });
-  } finally {
-    account.release();
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-// The commit hook's probe on Windows: the real host opens the lock file itself, takes one shared try and answers
-// free, then held while another process holds the lock.
 test('the shared try by path answers free on an unheld lock, then held while a holder holds it', { skip: SKIP }, () => {
   const { dir, fgosDir } = makeProject();
   try {

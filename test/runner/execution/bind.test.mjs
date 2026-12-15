@@ -51,13 +51,11 @@ const piStore = (name) => ({ credentialStore: { pi: `/srv/pi/${name}` } });
 const docsAsk = { unit: { id: 'u', capability: 'docs:write', writes: [] }, role: 'producer' };
 
 test('the lease state counts for a bind only when the caller passes it: a quarantined account is skipped, and a replay without it names the candidate the runner bound', async () => {
-  const { quarantineProviderAccount, readAccountStateOverlay } = await import('../../../src/runner/dispatch/provider-capacity.mjs');
-  const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-bind-accounts-'));
   const runnerConfig = accountConfig({ a: piStore('a'), b: piStore('b') });
-  const ctx = () => ({ runnerConfig, session: {}, accountState: readAccountStateOverlay({ runtimeDir, assignmentId: 'asgn' }) });
-  assert.equal(bind(docsAsk, ctx()).leaseAccount, 'a');
-  quarantineProviderAccount({ provider: 'alpha', accountId: 'a', reasonCode: 'quota-limit', until: new Date(Date.now() + 3_600_000).toISOString(), runtimeDir });
-  assert.equal(bind(docsAsk, ctx()).leaseAccount, 'b', 'the quarantined account is out until its end time');
+  // The lease state overlay as the account store reads it for a quarantined account (recorded vector).
+  const quarantined = { alpha: { a: { sticky: false, quarantinedUntil: Date.now() + 3_600_000, probeable: false, probeFailed: false } } };
+  assert.equal(bind(docsAsk, { runnerConfig, session: {}, accountState: {} }).leaseAccount, 'a');
+  assert.equal(bind(docsAsk, { runnerConfig, session: {}, accountState: quarantined }).leaseAccount, 'b', 'the quarantined account is out until its end time');
   const replayed = bind(docsAsk, { runnerConfig, session: {} });
   assert.equal(replayed.leaseAccount, 'a', 'a replay reads no lease state, so it arrives at the account the seat was first bound to');
 });

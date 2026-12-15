@@ -31,7 +31,6 @@ scripts/identity-ids-unique.mjs
 scripts/install-git-hooks.mjs
 scripts/knowledge-bootstrap.mjs
 scripts/knowledge-canary.mjs
-scripts/lib/codex-auth-guard.mjs
 scripts/lib/dev-host-manifest.mjs
 scripts/lib/doc-links.mjs
 scripts/lib/fgos-write-witness.mjs
@@ -43,20 +42,6 @@ scripts/lib/git-spawn-match.mjs
 scripts/lib/instruction-projections.mjs # reason: moved from src/setup, not new code; repository tooling of npm run build:skills, shipped to no project
 scripts/lib/is-main-module.mjs
 scripts/lib/js-source-lexer.mjs
-scripts/lib/mailbox-behaviour-ack.mjs
-scripts/lib/mailbox-behaviour-run.mjs
-scripts/lib/mailbox-behaviour-score.mjs
-scripts/lib/mailbox-behaviour-v7e.mjs
-scripts/lib/mailbox-behaviour-v7f.mjs
-scripts/lib/mailbox-behaviour-v7g.mjs
-scripts/lib/mailbox-behaviour-v7h.mjs
-scripts/lib/mailbox-behaviour-v7i.mjs
-scripts/lib/mailbox-behaviour-v7j.mjs
-scripts/lib/mailbox-behaviour-v7.mjs
-scripts/lib/mailbox-live-cli.mjs
-scripts/lib/mailbox-live-confined.mjs
-scripts/lib/mailbox-role-recorder.mjs
-scripts/lib/mailbox-wake-probe.mjs
 scripts/lib/outside-labels.mjs # reason: moved from src/setup, not new code; repository tooling of npm run build:skills that relabels held outside units
 scripts/lib/release-artifact.mjs # reason: moved out of scripts/build-rust-distribution.mjs, not new code; the release-artifact helpers as a leaf so their users stop importing the whole builder and its test reach
 scripts/lib/release-binary-path.mjs # reason: moved from src/setup, not new code; release build tooling
@@ -82,7 +67,6 @@ scripts/prepare-release.mjs
 scripts/previous-release-tag.mjs
 scripts/probe-storytelling-material.mjs
 scripts/project-agents.mjs
-scripts/record-mailbox-hook-fixtures.mjs
 scripts/regenerate-observe-fixtures.mjs
 scripts/render-doctor-howto-tables.mjs
 scripts/run-rust-dev-host.mjs
@@ -162,17 +146,7 @@ src/runner/attestation-guard.mjs
 src/runner/capability-config.mjs
 src/runner/claim-liveness.mjs
 src/runner/claim-port.mjs
-src/runner/dispatch/confinement/cleanup.mjs
-src/runner/dispatch/llm-accounts.mjs
-src/runner/dispatch/provider-adapter.mjs
-src/runner/dispatch/provider-capacity.mjs
-src/runner/dispatch/provider-credential-probe.mjs
-src/runner/dispatch/provider-credential-renewal.mjs
 src/runner/dispatch/run-timeout.mjs
-src/runner/dispatch/terminal-slot.mjs
-src/runner/dispatch/tier-cell.mjs
-src/runner/dispatch/worker-session-boot.mjs
-src/runner/dispatch/worker-session.mjs
 src/runner/execution/bind.mjs
 src/runner/execution/legacy-seat-read.mjs
 src/runner/execution/outcome.mjs
@@ -239,8 +213,6 @@ src/state/step-fsm.mjs
 src/state/store.mjs
 src/state/work-event-store.mjs
 src/state/work.mjs
-src/terminal-control/client.mjs
-src/terminal-control/config.mjs
 src/observe/capped-jsonl-log.mjs
 src/state/domain-compile.mjs
 src/convention/domain-dirs.mjs

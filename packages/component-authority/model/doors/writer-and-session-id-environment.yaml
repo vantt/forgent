@@ -29,15 +29,6 @@ allowed:
   - path: scripts/event-store/v-spawn-bench.mjs
     count: 6
     reason: a benchmark clears inherited session ids and sets its own writer ids for the commands it times
-  - path: scripts/lib/mailbox-behaviour-run.mjs
-    count: 1
-    reason: a test harness gives each simulated sender its own writer id
-  - path: scripts/lib/mailbox-live-cli.mjs
-    count: 3
-    reason: the live mailbox harness lists the variables it clears to run as a chosen sender
-  - path: scripts/record-mailbox-hook-fixtures.mjs
-    count: 6
-    reason: the fixture recorder captures which of these variables a real hook sees
   - path: scripts/regenerate-observe-fixtures.mjs
     count: 1
     reason: the fixture generator pins one session id for a reproducible recording

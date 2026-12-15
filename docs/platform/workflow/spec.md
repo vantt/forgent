@@ -250,7 +250,7 @@ Hôm nay `advance` giữ suốt `advanceWorkflowRun` và kiêm "lease sống" c�
 
 ### 5.6 Có nên chuyển Rust? (N14)
 
-> **Superseded 2026-12-15 by D-ADR0092** (§17): the review trigger below fired when the Execution Core door moved to
+> **Superseded 2026-12-15 by D-ADR0092 (Workflow moves to Rust in its own crate)** (§17): the review trigger below fired when the Execution Core door moved to
 > Rust (program step S6a). Workflow moves to the crate `packages/workflow/rust`; the text below is kept as the
 > record of the earlier decision.
 
