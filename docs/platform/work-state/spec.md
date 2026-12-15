@@ -1311,6 +1311,35 @@ coverage: partial
 
 ## 17. Lịch sử quyết định
 
+### D-ADR0093: decision 78 is delete Work; the overlapping deletions of other plans are absorbed (2026-12-15)
+
+Source: plan `261124-1026-harden-next-round` (`reports/phase-00-recount.md` §6 D-R2, D-R3; owner instruction
+2026-12-14 that agent decision records replace the per-layer council), owner question Q-B answered by its default (a).
+
+**Decision.** Decision 78 is answered **delete**: the old Work store (`src/state/store.mjs`, `replay.mjs`,
+`status-fsm.mjs` and the files around them), its status machine and its verbs (`add`, `submit`, `discover`, `plan`,
+`move`, `edit`, `ask`, `answer`, `handoff`, `decision`, `report`, `list`, `show`, `ready`, `graph`, `stale`, `triage`,
+`rollup`, `schedule`, `cleanup`, `conflicts`, `take`, `pick`, `return`, `approve`, `reject`, `review`, `catchup`,
+`merge`, `sync-root`, `rebuild`) are deleted, not ported. Only the jobs that live in its files and are not Work get a
+Rust owner: the knowledge registry (documentation crate), the decision-question free-text check (questions crate),
+the worker-slot ceiling doctor row (supervision) and `main-checkout-reset` (git wiring). The skills, task specs, docs
+and scripts that called a Work verb are rewritten onto the native door that does the job (`fgos backlog`,
+`fgos questions`, `fgos gate`, `fgos workflow`, `fgos land`, `fgos worktree`); `fgos-coding-driving` is retired,
+because its whole job is the Work stage loop.
+
+**Grounds.** §1a already records that the frozen store is deleted, not ported (D-ADR0087 (the work item record in the Event Store), plan `261125-2137`); every
+part of the Work frame has a native owner (item record, questions, human gate, land), and the zero-Node outcome
+leaves no Node to keep a port in.
+
+**Absorbed deletions (D-R3).** Plan set B `261205-1429` (phases 8–9), set C `261205-2218` (phase 7) and the gate door
+plan also delete parts of the frozen Work code. No ownership moves between plans: whichever plan reaches a frozen file
+first deletes it; a phase that finds a file already gone shrinks, and a plan that finds it gone after this one lands
+does the same.
+
+**Consequences.** Projects with open items in the old store re-create them with `fgos backlog add` (Q-A default (a),
+announced in `changelog.d/`); their old events stay readable through `fgos events export`. Sections 2–16 describe the
+frozen store and are retired with the code that implements them.
+
 ### D-ADR0087: the work item record, structured facts in the Event Store, three-layer status, goals (2026-12-12)
 
 Source: discussion `ds-3in4yb5thk-work-item-record` (its numbered decisions), the amendment of `ds-aj3jnoasai`, plan `261125-2137-domain-agnostic-item-component`.
