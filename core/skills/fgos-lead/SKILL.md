@@ -88,7 +88,7 @@ For each phase of the wave whose footprint is disjoint from the others in it:
    --status done` after its land, `--status parked --reason <why> --lifts <lifter>` to park it. `fgos land --paths` is for
 the plan directory's text (the phase file's note, a decision, a corrected brief), never for a status. To park a phase,
    raise the event above as well. After the last phase set the plan `done` with `fgos backlog set plan:<dir> --status
-   done` once every merge-provable core criterion has evidence and is on main (the unit above).
+   done` once every merge-provable core criterion has evidence and is on main (the unit above), and the plan's `keepOpen` is on main too: any portfolio land may render `done` and close the rows, and a closed row cannot be reopened.
 
 Run the Node tests the phase names outside the unit's sandbox when the unit could not run them; stage explicit paths;
 never SIGKILL a test run.
@@ -103,7 +103,7 @@ phase, footprint the plan directory only. Read the row (`fgos backlog show <id>`
 2. One unit in one phase worktree, one `code-reviewer` review, at most one fix unit for blocking findings.
 3. The closing gate is `fgos land <branch> --test <path>...` with the tests the change touches; a fast plan runs no
    `fgos release check`. After the land set the plan `done` (`fgos backlog set plan:<dir> --status done`); the land closes
-   the row.
+   the row, so a `keepOpen` the plan needs must be on main before that `done`.
 
 Escalate instead when the widen answers `fast-lane-not-small`, the change needs an owner question, a new contract or
 component, or a blocking finding remains after the fix unit: set the plan `withdrawn`
