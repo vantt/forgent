@@ -4,14 +4,9 @@
 //! as an external project would be.
 
 #[allow(dead_code)]
-#[path = "../src/wiring/authority_model_dir.rs"]
-mod authority_model_dir;
-#[allow(dead_code)]
 #[path = "../src/wiring/migrate.rs"]
 mod migrate;
-#[allow(dead_code)]
-#[path = "../src/wiring/portfolio.rs"]
-mod portfolio;
+use crate::portfolio;
 
 use migrate::{migrate_portfolio, parse_legacy_rows, MigrateRequest};
 use std::fs;

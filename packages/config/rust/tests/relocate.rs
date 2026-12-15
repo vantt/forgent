@@ -2,7 +2,6 @@
 //! JSON: destination first, the observer seam for the crash windows, destination wins, the JSON
 //! bytes kept, the lock. Real files in temp directories and a real child process for the lock.
 #![cfg(unix)]
-mod common;
 
 use std::fs;
 use std::io;
@@ -16,8 +15,8 @@ use fgos_yaml_doc::{parse, Profile};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
-#[path = "common/machine_fs.rs"]
-mod machine_fs;
+use crate::common;
+use crate::machine_fs;
 use machine_fs::{check_refusal, hold, lay, mode_of};
 
 /// The child process of the held-lock case runs this test of the same binary.
@@ -227,7 +226,7 @@ fn relocate_cases() {
                 lay(&dir, &json!({"files": extra["files"]}));
             }
             if step["holdLock"] == true {
-                holders.push(hold(&dir));
+                holders.push(hold(&dir, &machine_fs::child_entry(module_path!())));
             }
             let mut roots = req.clone();
             if step["confined"] == true {

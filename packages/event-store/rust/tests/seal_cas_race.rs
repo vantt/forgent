@@ -1,6 +1,6 @@
 #![cfg(target_os = "linux")]
-mod common;
-use common::Repo;
+use crate::common;
+use crate::common::Repo;
 use fgos_event_store::{
     append::{append, AppendRequest, Positions},
     errors::ErrorCode,

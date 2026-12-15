@@ -1,8 +1,7 @@
 //! Owning proof of the standard layer: what it holds, the order it merges in, and where each value
 //! came from. Every case is built twice and must give the same layer.
-mod common;
 
-use common::{cases, files, refs};
+use crate::common::{cases, files, refs};
 use fgos_config::schema::Schemas;
 use fgos_config::standard::Standard;
 use fgos_yaml_doc::path::parse_path;

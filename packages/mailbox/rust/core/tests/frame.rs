@@ -1,6 +1,6 @@
 mod common;
 
-use common::{spec_limits, t, Pair, B_NAME};
+use crate::common::{spec_limits, t, Pair, B_NAME};
 use fgos_mailbox_core::{
     frame_sections, render, ClaimedItem, ClaimedWhat, Cli, Kind, MailFrom, MessageId, NoticeReason,
 };

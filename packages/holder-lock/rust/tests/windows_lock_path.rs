@@ -1,7 +1,7 @@
 //! A registry lock path is valid and identical whichever spelling the root directory arrives in.
 #![cfg(windows)]
 
-mod common;
+use crate::common;
 
 use fgos_holder_lock::{acquire, lock_path, Acquire, Mode, Resource, Wait};
 use std::collections::BTreeMap;

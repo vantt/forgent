@@ -1,11 +1,6 @@
 //! Tests for portfolio check, item contract, and index generation (D-ADR0082, phase 2).
 
-#[allow(dead_code)]
-#[path = "../src/wiring/authority_model_dir.rs"]
-mod authority_model_dir;
-#[allow(dead_code)]
-#[path = "../src/wiring/portfolio.rs"]
-mod portfolio;
+use crate::portfolio;
 
 use std::fs;
 use std::path::{Path, PathBuf};

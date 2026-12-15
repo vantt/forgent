@@ -1,4 +1,5 @@
 #![allow(dead_code)]
+use crate::common;
 use fgos_event_store::{
     append::{append, AppendRequest, Positions},
     cursor::Cursor,
@@ -15,8 +16,6 @@ use std::{
     process::Command,
     sync::atomic::{AtomicU64, Ordering},
 };
-#[path = "../common/mod.rs"]
-mod common;
 static NEXT: AtomicU64 = AtomicU64::new(0);
 pub fn git(root: &Path, args: &[&str]) -> String {
     let out = Command::new("git")

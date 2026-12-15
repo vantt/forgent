@@ -2,6 +2,7 @@
 //! lock until the agent is done.
 #![cfg(target_os = "linux")]
 
+mod shared;
 mod support;
 
 use std::fs;

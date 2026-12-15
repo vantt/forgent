@@ -2,14 +2,12 @@
 //! sees `being-adopted` or `closed`, and a step runs exactly once.
 #![cfg(target_os = "linux")]
 
-mod support;
-
 use std::fs;
 use std::time::Duration;
 
+use crate::support::adopt_fixture::{adopt_finish, adopt_spawn, attempt, Fixture};
+use crate::support::supervisor::{shell_step, wait_until};
 use serde_json::json;
-use support::adopt_fixture::{adopt_finish, adopt_spawn, attempt, Fixture};
-use support::supervisor::{shell_step, wait_until};
 
 /// A fixture whose only step takes `ms` so a second adopter can arrive meanwhile.
 fn slow_attempt(name: &str, ms: u64) -> Fixture {

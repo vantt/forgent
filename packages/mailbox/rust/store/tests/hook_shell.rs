@@ -4,10 +4,9 @@
 //! Claude Code fixtures. The drain's own reasons and shapes are owned by
 //! `hook_payloads.rs`, the change-report write rule by `record_snapshot.rs`.
 #![cfg(unix)]
-mod common;
 
-use common::record::{self as rec, read_state, send_req, wait_exit, TempFgos, T0};
-use common::{files, fixture, hook_limits, limits};
+use crate::common::record::{self as rec, read_state, send_req, wait_exit, TempFgos, T0};
+use crate::common::{files, fixture, hook_limits, limits};
 use fgos_mailbox::adapters::TestedClis;
 use fgos_mailbox::head::Ancestry;
 use fgos_mailbox::hook::shell::{
@@ -440,7 +439,7 @@ fn child_entry() {
 fn the_budget_watchdog_waits_for_a_started_write_and_exits_otherwise() {
     let blocked = TempFgos::new("budget-blocked");
     let scratch = blocked.scratch();
-    let mut child = rec::spawn("blocked", &blocked, "");
+    let mut child = rec::spawn(module_path!(), "blocked", &blocked, "");
     let status = wait_exit(&mut child);
     drop(child);
     assert!(status.success(), "the watchdog exits 0: {status}");
@@ -449,7 +448,7 @@ fn the_budget_watchdog_waits_for_a_started_write_and_exits_otherwise() {
 
     let writing = TempFgos::new("budget-writing");
     let scratch = writing.scratch();
-    let mut child = rec::spawn("writing", &writing, "");
+    let mut child = rec::spawn(module_path!(), "writing", &writing, "");
     let status = wait_exit(&mut child);
     assert!(status.success(), "{status}");
     assert!(

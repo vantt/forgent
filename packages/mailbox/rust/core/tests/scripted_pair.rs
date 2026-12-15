@@ -4,9 +4,9 @@
 //! "thanks" with wake; one turn advances the clock 20 s; one message per
 //! turn. Measured there: the wake quota fires at message 6, chain depth at
 //! message 8, the wake lifetime cap at message 101.
-mod common;
+use crate::common;
 
-use common::{plain, t, Pair, A_NAME, B_NAME};
+use crate::common::{plain, t, Pair, A_NAME, B_NAME};
 use fgos_mailbox_core::{CounterReason, Limits, Refusal, SendOutcome, WakeDrop};
 
 /// Seconds the simulated clock advances per turn in the measurement.

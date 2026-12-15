@@ -1,9 +1,8 @@
 #![cfg(target_os = "linux")]
 //! A seal that publishes and verifies new commits moves the history checkpoint file to them, so the
 //! next process's read continues from the sealed commit instead of walking it again.
-mod common;
-mod reader_support;
-use common::Repo;
+use crate::common::Repo;
+use crate::reader_support::CountingPort;
 use fgos_event_store::{
     checkpoint::Checkpoint,
     cursor::Cursor,
@@ -12,7 +11,6 @@ use fgos_event_store::{
     seal::{seal_checkpointed, SealRequest, Sealed},
 };
 use fgos_git::{GitDriver, Inspect, RepoHandle, ResolveRepo};
-use reader_support::CountingPort;
 use std::{collections::BTreeSet, fs};
 
 struct World {

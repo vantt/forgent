@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use fgos_process::containment::{BwrapPidns, ContainmentDriver};
 
-mod common;
+use crate::common;
 
 /// Host pids of live processes whose command line contains `token`.
 fn processes_with(token: &str) -> Vec<u32> {

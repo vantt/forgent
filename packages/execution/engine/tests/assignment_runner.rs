@@ -32,7 +32,7 @@ fn vectors(name: &str) -> Value {
     .unwrap()
 }
 
-mod common;
+use crate::common;
 
 fn scratch(tag: &str) -> common::Scratch {
     common::scratch("assignment-runner", tag)
@@ -975,11 +975,6 @@ fn a_settled_attempt_releases_what_it_owns_and_the_lease_follows_the_result() {
 
 // ---- the handover ------------------------------------------------------------------------------------------
 
-/// A script written and executed while another thread forks inherits the writer's descriptor and fails to exec
-/// (`ETXTBSY`); tests that write a script then start it take this lock from the write to the exec.
-#[cfg(unix)]
-static SCRIPT_EXEC: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
 #[cfg(unix)]
 #[test]
 fn the_attempt_lock_is_lent_to_the_supervisor_and_the_controller_closes_its_copy_at_the_binding() {
@@ -988,9 +983,7 @@ fn the_attempt_lock_is_lent_to_the_supervisor_and_the_controller_closes_its_copy
     use fgos_run_supervisor::controller::launch::{
         acquire_attempt_locks, AttemptLockRequest, Binding,
     };
-    use std::os::unix::fs::PermissionsExt;
 
-    let _exec = SCRIPT_EXEC.lock().unwrap_or_else(|e| e.into_inner());
     let root = scratch("handover");
     let cwd = root.join("cwd");
     let run_dir = root.join(".fgos/assignments/u1/runs/01");
@@ -1014,12 +1007,12 @@ fn the_attempt_lock_is_lent_to_the_supervisor_and_the_controller_closes_its_copy
     // A stub supervisor: it marks the lock descriptor close-on-exec as the real route does, checks that descriptor 3 is
     // the attempt lock, binds, and waits for the controller to say it closed its copy.
     let supervisor = root.join("host.py");
-    std::fs::write(
+    // The stub is installed from another process, so a fork this thread does not control cannot hold it open for
+    // writing and make the exec fail with "text file busy".
+    fgos_process::test_support::install_script(
         &supervisor,
-        "#!/usr/bin/env python3\nimport fcntl, os, sys, time\nrun = os.path.dirname(sys.argv[4])\nfcntl.fcntl(3, fcntl.F_SETFD, fcntl.FD_CLOEXEC)\nif os.path.realpath('/proc/self/fd/3') != open(os.path.join(run, 'expected-lock')).read():\n    sys.exit(9)\nopen(os.path.join(run, 'supervisor-binding.json'), 'w').close()\nfor _ in range(400):\n    if os.path.exists(os.path.join(run, 'controller-released')):\n        break\n    time.sleep(0.05)\n",
-    )
-    .unwrap();
-    std::fs::set_permissions(&supervisor, std::fs::Permissions::from_mode(0o755)).unwrap();
+        b"#!/usr/bin/env python3\nimport fcntl, os, sys, time\nrun = os.path.dirname(sys.argv[4])\nfcntl.fcntl(3, fcntl.F_SETFD, fcntl.FD_CLOEXEC)\nif os.path.realpath('/proc/self/fd/3') != open(os.path.join(run, 'expected-lock')).read():\n    sys.exit(9)\nopen(os.path.join(run, 'supervisor-binding.json'), 'w').close()\nfor _ in range(400):\n    if os.path.exists(os.path.join(run, 'controller-released')):\n        break\n    time.sleep(0.05)\n",
+    );
     std::fs::write(
         run_dir.join("expected-lock"),
         std::fs::canonicalize(&lock_path)
@@ -1375,7 +1368,6 @@ mod end_to_end {
     };
     use fgos_execution_engine::settlement::{commit_run_settlement, SettlementGit};
     use fgos_run_supervisor::controller::launch::{AttemptHost, LaneSettings, LaunchSettings};
-    use std::os::unix::fs::PermissionsExt;
 
     struct NoProbe;
     impl Probes for NoProbe {
@@ -1584,22 +1576,19 @@ mod end_to_end {
     fn rig_for(tag: &str, depth: f64, terminal: bool) -> (Ports, common::Scratch, PathBuf) {
         let root = scratch(tag);
         let agent = root.join("agent.sh");
-        std::fs::write(
+        // Both programs are installed from another process: a fork of this binary that happens to run while they are
+        // written would otherwise keep the writer's descriptor and the exec would fail with "text file busy".
+        fgos_process::test_support::install_script(
             &agent,
-            "#!/bin/sh\nprintf '%s' \"$2\" > \"$PWD/agent-ran\"\n",
-        )
-        .unwrap();
+            b"#!/bin/sh\nprintf '%s' \"$2\" > \"$PWD/agent-ran\"\n",
+        );
         // The stub supervisor: it marks the lock descriptor close-on-exec as the real route does, binds, runs the
         // agent the envelope names, and ends when the answer is committed.
         let host_bin = root.join("host.py");
-        std::fs::write(
+        fgos_process::test_support::install_script(
             &host_bin,
-            "#!/usr/bin/env python3\nimport fcntl, json, os, subprocess, sys, time\nenvelope = json.load(open(sys.argv[4]))\nrun = envelope['runDir']\nfcntl.fcntl(3, fcntl.F_SETFD, fcntl.FD_CLOEXEC)\nopen(os.path.join(run, 'supervisor-binding.json'), 'w').close()\nlaunch = envelope['launch']\nsubprocess.call([launch['command']] + launch['args'], cwd=run)\nfor _ in range(600):\n    if os.path.exists(os.path.join(run, 'result.json')):\n        break\n    time.sleep(0.05)\nopen(os.path.join(run, 'closed.json'), 'w').write('{}')\n",
-        )
-        .unwrap();
-        for script in [&agent, &host_bin] {
-            std::fs::set_permissions(script, std::fs::Permissions::from_mode(0o755)).unwrap();
-        }
+            b"#!/usr/bin/env python3\nimport fcntl, json, os, subprocess, sys, time\nenvelope = json.load(open(sys.argv[4]))\nrun = envelope['runDir']\nfcntl.fcntl(3, fcntl.F_SETFD, fcntl.FD_CLOEXEC)\nopen(os.path.join(run, 'supervisor-binding.json'), 'w').close()\nlaunch = envelope['launch']\nsubprocess.call([launch['command']] + launch['args'], cwd=run)\nfor _ in range(600):\n    if os.path.exists(os.path.join(run, 'result.json')):\n        break\n    time.sleep(0.05)\nopen(os.path.join(run, 'closed.json'), 'w').write('{}')\n",
+        );
         let ports = Ports {
             root: (*root).clone(),
             agent,
@@ -1680,16 +1669,14 @@ mod end_to_end {
     #[test]
     fn an_assignment_that_writes_lends_the_supervisor_its_attempt_lock_and_cwd_lease_as_descriptors_3_and_4(
     ) {
-        let _exec = SCRIPT_EXEC.lock().unwrap_or_else(|e| e.into_inner());
         let (ports, root, run_dir) = rig("e2e-writes", 0.0);
         // The supervisor's own descriptor check (`supervise/unix.rs` `Locks`): descriptor 3 is the attempt lock and
         // descriptor 4 the cwd lease the envelope names, each still locked (another description cannot take it).
         // Anything else and it exits before binding, as the real supervisor refuses `fd-invalid`.
-        std::fs::write(
+        fgos_process::test_support::install_script(
             &ports.host_bin,
-            "#!/usr/bin/env python3\nimport errno, fcntl, json, os, subprocess, sys, time\nenvelope = json.load(open(sys.argv[4]))\nrun = envelope['runDir']\ndef held(fd, path):\n    fcntl.fcntl(fd, fcntl.F_SETFD, fcntl.FD_CLOEXEC)\n    mine, named = os.fstat(fd), os.stat(path)\n    if (mine.st_dev, mine.st_ino) != (named.st_dev, named.st_ino):\n        sys.exit(71)\n    other = os.open(path, os.O_RDONLY)\n    try:\n        fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)\n        sys.exit(72)\n    except OSError as e:\n        if e.errno not in (errno.EWOULDBLOCK, errno.EAGAIN):\n            sys.exit(73)\n    finally:\n        os.close(other)\nif envelope.get('mutation') != 'mutating':\n    sys.exit(74)\nheld(3, os.path.join(run, 'attempt.lock'))\nheld(4, envelope['cwdLeaseFile'])\nopen(os.path.join(run, 'supervisor-binding.json'), 'w').close()\nlaunch = envelope['launch']\nsubprocess.call([launch['command']] + launch['args'], cwd=run)\nfor _ in range(600):\n    if os.path.exists(os.path.join(run, 'result.json')):\n        break\n    time.sleep(0.05)\n",
-        )
-        .unwrap();
+            b"#!/usr/bin/env python3\nimport errno, fcntl, json, os, subprocess, sys, time\nenvelope = json.load(open(sys.argv[4]))\nrun = envelope['runDir']\ndef held(fd, path):\n    fcntl.fcntl(fd, fcntl.F_SETFD, fcntl.FD_CLOEXEC)\n    mine, named = os.fstat(fd), os.stat(path)\n    if (mine.st_dev, mine.st_ino) != (named.st_dev, named.st_ino):\n        sys.exit(71)\n    other = os.open(path, os.O_RDONLY)\n    try:\n        fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)\n        sys.exit(72)\n    except OSError as e:\n        if e.errno not in (errno.EWOULDBLOCK, errno.EAGAIN):\n            sys.exit(73)\n    finally:\n        os.close(other)\nif envelope.get('mutation') != 'mutating':\n    sys.exit(74)\nheld(3, os.path.join(run, 'attempt.lock'))\nheld(4, envelope['cwdLeaseFile'])\nopen(os.path.join(run, 'supervisor-binding.json'), 'w').close()\nlaunch = envelope['launch']\nsubprocess.call([launch['command']] + launch['args'], cwd=run)\nfor _ in range(600):\n    if os.path.exists(os.path.join(run, 'result.json')):\n        break\n    time.sleep(0.05)\n",
+        );
         let committer = commit_when_the_agent_ran(run_dir.clone());
         let mut opts = options(&root);
         opts.is_read_only_mode = Some(false);
@@ -1722,7 +1709,6 @@ mod end_to_end {
 
     #[test]
     fn a_direct_assignment_is_admitted_launched_under_a_supervisor_and_settles() {
-        let _exec = SCRIPT_EXEC.lock().unwrap_or_else(|e| e.into_inner());
         let (ports, root, run_dir) = rig("e2e", 0.0);
         let committer = commit_when_the_agent_ran(run_dir.clone());
         let assignment = declared("read-only");
@@ -1788,7 +1774,6 @@ mod end_to_end {
 
     #[test]
     fn a_resumed_run_returns_the_answer_it_already_settled_and_launches_no_second_worker() {
-        let _exec = SCRIPT_EXEC.lock().unwrap_or_else(|e| e.into_inner());
         let (ports, root, run_dir) = rig("resume-e2e", 0.0);
         let committer = commit_when_the_agent_ran(run_dir.clone());
         let assignment = declared("read-only");
@@ -1812,7 +1797,6 @@ mod end_to_end {
 
     #[test]
     fn a_dispatch_nested_too_deep_is_refused_and_gives_back_what_it_took() {
-        let _exec = SCRIPT_EXEC.lock().unwrap_or_else(|e| e.into_inner());
         let (ports, root, run_dir) = rig("depth", 3.0);
         let error = execute_assignment(
             &declared("read-only"),
@@ -1847,7 +1831,6 @@ mod end_to_end {
 
     #[test]
     fn a_terminal_assignment_prepares_its_pane_before_the_handover_and_names_it_in_the_envelope() {
-        let _exec = SCRIPT_EXEC.lock().unwrap_or_else(|e| e.into_inner());
         let (ports, root, run_dir) = rig_for("terminal-e2e", 0.0, true);
         let committer = commit_after(run_dir.clone(), "supervisor-binding.json");
         let settled = execute_assignment(

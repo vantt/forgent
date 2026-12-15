@@ -1,6 +1,4 @@
-mod common;
-
-use common::{spec_limits, t};
+use crate::common::{spec_limits, t};
 use fgos_mailbox_core::{
     delivery_report, inbox_text, nudge_sentence, record_error_text, record_unavailable_text,
     refusal_text, Generation, Kind, MessageId, MessageView, NudgeReport, Refusal, SendOutcome,

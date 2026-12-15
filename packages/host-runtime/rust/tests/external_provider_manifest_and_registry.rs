@@ -12,10 +12,8 @@ use fgos_host_runtime::providers::external_process::{
     parse_contract_ref, ExternalManifest, ExternalProcessLinker, LinkerError, ManifestError,
 };
 use fgos_host_runtime::{ContractRef, OperationId};
-#[path = "support/echo_operation.rs"]
-mod echo_operation;
 
-use echo_operation::{echo_catalog, ECHO_PROVIDER_DESCRIPTOR};
+use crate::echo_operation::{echo_catalog, ECHO_PROVIDER_DESCRIPTOR};
 use std::fs;
 use std::path::{Path, PathBuf};
 

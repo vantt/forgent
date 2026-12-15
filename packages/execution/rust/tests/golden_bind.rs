@@ -3,9 +3,7 @@
 //! never copied. Lease state arrives as Dispatch's adapter reads it (`leaseRead`), the input the bind takes; a vector
 //! marked `decided` states a rule decided after the Node bind was written and is replayed like any other.
 
-mod common;
-
-use common::VectorMachine;
+use crate::common::VectorMachine;
 use fgos_execution::bind::{
     bind, effective_rigor, preflight, seat_config, seat_config_digest, AccountPin, BindRequest,
     BindSession,

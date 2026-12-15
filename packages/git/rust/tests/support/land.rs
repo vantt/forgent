@@ -6,6 +6,13 @@ use std::{
     sync::atomic::{AtomicU64, Ordering},
 };
 static SERIAL: AtomicU64 = AtomicU64::new(0);
+/// The module this fixture was expanded into, for the directory name. `include!` expands these bytes in the
+/// including module, so `module_path!()` names that module: the aggregate `all` binary loads several files into
+/// one process, and each gets its own [`SERIAL`] — the module in the name is what keeps two files' first fixtures
+/// from landing in the same directory.
+fn module_tag() -> String {
+    module_path!().replace("::", "-")
+}
 fn git(root: &Path, args: &[&str]) -> String {
     let o = Command::new("git")
         .arg("-C")
@@ -31,7 +38,8 @@ impl Fixture {
     fn new() -> Self {
         use std::os::unix::fs::PermissionsExt;
         let temp = std::env::temp_dir().join(format!(
-            "fgos-land-{}-{}",
+            "fgos-land-{}-{}-{}",
+            module_tag(),
             std::process::id(),
             SERIAL.fetch_add(1, Ordering::Relaxed)
         ));

@@ -12,7 +12,6 @@ static LOGGING_GIT: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
 /// `with_git_program`.
 fn logging_git_log() -> &'static Path {
     LOGGING_GIT.get_or_init(|| {
-        use std::os::unix::fs::PermissionsExt;
         let dir = std::env::temp_dir().join(format!("fgos-publication-git-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir(&dir).unwrap();
@@ -24,15 +23,14 @@ fn logging_git_log() -> &'static Path {
         let real = String::from_utf8(real).unwrap().trim().to_owned();
         let script = dir.join("git");
         let log = dir.join("argv.log");
-        fs::write(
+        fgos_process::test_support::install_script(
             &script,
             format!(
                 "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\nexec '{real}' \"$@\"\n",
                 log.display()
-            ),
-        )
-        .unwrap();
-        fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+            )
+            .as_bytes(),
+        );
         log
     })
 }

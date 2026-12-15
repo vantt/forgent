@@ -1,8 +1,7 @@
 //! Each CLI's adapter against its recorded payloads and recorded injected
 //! output (packages/mailbox/contracts/fixtures/hooks/<cli>/).
-mod common;
 
-use common::{event, files, fixture, fixture_dir, vector_input, vectors, ADAPTERS};
+use crate::common::{event, files, fixture, fixture_dir, vector_input, vectors, ADAPTERS};
 use fgos_mailbox::hook::{Adapter, HookEvent, Payload, Unparsed};
 use serde_json::Value;
 

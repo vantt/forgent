@@ -1,7 +1,7 @@
 //! Owning proof of `init` (spec section 6, first row): the file it creates holds the header and nothing
 //! else, it never overwrites or shadows, and it takes the scope's lock. Real files in temp directories.
 #![cfg(unix)]
-mod common;
+use crate::common;
 
 use std::fs;
 use std::os::unix::fs::{symlink, PermissionsExt};

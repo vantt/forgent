@@ -3,6 +3,8 @@
 //! `FGOS_TEST_ROLE` names a role.
 #![cfg(windows)]
 
+// This file is a test binary of its own (`[[test]]` in Cargo.toml, so `helper_role` re-executes by its bare
+// name); the shared helpers sit next to it.
 mod common;
 
 use std::ffi::c_void;
@@ -17,7 +19,7 @@ use windows_sys::Win32::System::JobObjects::{
     JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK,
 };
 
-use common::{scratch, wait_for, win_spec};
+use crate::common::{scratch, wait_for, win_spec};
 use fgos_process::containment::{ContainmentDriver, GuaranteeLevel, WindowsJobDriver};
 use fgos_process::control::{signal_by_identity, Signal};
 use fgos_process::facts::{self, Observed};

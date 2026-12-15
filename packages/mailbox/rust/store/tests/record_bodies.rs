@@ -3,9 +3,9 @@
 //! is a regular file of exactly its header's size, and removed once no
 //! installed snapshot references it.
 #![cfg(unix)]
-mod common;
+use crate::common;
 
-use common::record::{self as rec, TempFgos, T0};
+use crate::common::record::{self as rec, TempFgos, T0};
 use fgos_mailbox::record::{bodies, Held, Paths, Record, Reported, Step, Wait};
 use fgos_mailbox_core::{
     Checkpoint, Generation, Limits, MessageId, Refusal, SendOutcome, Timestamp,

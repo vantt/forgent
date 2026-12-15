@@ -1,6 +1,4 @@
-mod common;
-
-use common::{key, plain, t, Pair, A_NAME, B_NAME};
+use crate::common::{key, plain, t, Pair, A_NAME, B_NAME};
 use fgos_mailbox_core::{Checkpoint, Kind, WakeDrop};
 
 fn stop_claim(

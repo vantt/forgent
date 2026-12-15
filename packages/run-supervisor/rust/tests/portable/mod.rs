@@ -17,11 +17,9 @@ use fgos_run_supervisor::go_channel::{read_frame, write_frame};
 use serde_json::{json, Value};
 
 pub mod supervisor;
-#[path = "../support/wait.rs"]
-pub mod wait;
 
 #[allow(unused_imports)] // each test binary uses a subset of the shared helpers
-pub use wait::wait_for;
+pub use crate::shared::{wait_for, wait_until};
 
 pub trait Channel: Read + Write + Send {}
 impl<T: Read + Write + Send> Channel for T {}
@@ -89,9 +87,15 @@ pub struct Attempt {
 }
 
 impl Attempt {
+    /// The run directory of `name`, owned by the calling test file, because the aggregate `all`
+    /// binary runs every file in one process.
+    #[track_caller]
     pub fn new(name: &str, options: &Options) -> Self {
-        let dir =
-            std::env::temp_dir().join(format!("fgos-gate-portable-{name}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!(
+            "fgos-gate-portable-{}-{name}-{}",
+            crate::shared::owner_tag(),
+            std::process::id()
+        ));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(dir.join("protected")).unwrap();
         let attempt_id = format!("att-{name}");

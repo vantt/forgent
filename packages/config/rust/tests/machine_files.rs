@@ -2,7 +2,6 @@
 //! accounts-only read and the mode findings. Real files in temp directories, a real child process
 //! for the held lock; the sentinels of a case never appear in any shown form of a refusal.
 #![cfg(unix)]
-mod common;
 
 use std::fs;
 use std::time::{Duration, Instant};
@@ -13,8 +12,8 @@ use fgos_config::snapshot::{snapshot, AccountsState, Context, SnapshotError};
 use fgos_durable_file::Installed;
 use serde_json::{json, Value};
 
-#[path = "common/machine_fs.rs"]
-mod machine_fs;
+use crate::common;
+use crate::machine_fs;
 use machine_fs::{check_refusal, hold, lay, mode_of};
 
 /// The child process of the held-lock case runs this test of the same binary.
@@ -66,7 +65,8 @@ fn machine_file_cases() {
                 Ok(())
             }),
             "token_ensure" => {
-                let _holder = (input["holdLock"] == true).then(|| hold(&dir));
+                let _holder = (input["holdLock"] == true)
+                    .then(|| hold(&dir, &machine_fs::child_entry(module_path!())));
                 let text = input["text"].as_str().unwrap_or_default().to_string();
                 let made = match input["generate"] == true {
                     true => token::ensure(&global, &locks, wait, token::generate),

@@ -1,7 +1,6 @@
 //! Owning proof of the size and depth pre-scan, over `fixtures/prescan.v1.json`.
-mod common;
 
-use common::*;
+use crate::common::*;
 use fgos_yaml_doc::prescan::check;
 
 #[test]

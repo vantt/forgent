@@ -14,8 +14,8 @@ use fgos_process::control::{signal_by_identity, Signal};
 use fgos_process::facts::{self, ProcTuple};
 use fgos_process::{Domain, KillOutcome, ProcId};
 
-mod common;
-use common::{scratch, wait_for};
+use crate::common;
+use crate::common::{scratch, wait_for};
 const HELPER_ENV: &str = "FGOS_CONTAINMENT_HELPER_MODE";
 
 fn fixture(name: &str) -> String {
@@ -122,7 +122,7 @@ fn containment_supervisor_helper() {
         launch.argv = vec![
             std::env::current_exe().unwrap().display().to_string(),
             "--exact".into(),
-            "containment_terminal_gate_helper".into(),
+            "containment_bwrap::containment_terminal_gate_helper".into(),
             "--nocapture".into(),
             "--test-threads=1".into(),
         ];
@@ -191,7 +191,7 @@ fn run_with_killed_supervisor(mode: &str) -> Option<(PathBuf, GateCleanup)> {
     let mut helper = Command::new(std::env::current_exe().unwrap())
         .args([
             "--exact",
-            "containment_supervisor_helper",
+            "containment_bwrap::containment_supervisor_helper",
             "--nocapture",
             "--test-threads=1",
         ])
@@ -254,7 +254,7 @@ fn containment_direct_gate_runs_on_when_its_caller_ends_before_bwrap_reports() {
     let mut helper = Command::new(std::env::current_exe().unwrap())
         .args([
             "--exact",
-            "containment_late_report_helper",
+            "containment_bwrap::containment_late_report_helper",
             "--nocapture",
             "--test-threads=1",
         ])

@@ -2,12 +2,10 @@
 //! closed ones with a single stat and adopts only what is free and empty.
 #![cfg(target_os = "linux")]
 
-mod support;
-
 use std::fs;
 use std::time::Instant;
 
-use support::adopt_fixture::{adopt_with, attempt_in, dead_tuple, hold_lock, live_process};
+use crate::support::adopt_fixture::{adopt_with, attempt_in, dead_tuple, hold_lock, live_process};
 
 const CLOSED: usize = 2_000;
 

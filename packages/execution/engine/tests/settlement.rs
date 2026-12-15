@@ -39,7 +39,7 @@ fn vector(name: &str) -> Value {
 }
 
 mod common;
-use common::Scratch;
+use crate::common::Scratch;
 
 impl Scratch {
     /// A directory inside this tree that keeps the whole tree alive while the child is held.

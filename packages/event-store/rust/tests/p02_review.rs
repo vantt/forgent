@@ -1,5 +1,4 @@
-mod common;
-use common::{append_with_fs, inputs, Repo};
+use crate::common::{append_with_fs, inputs, Repo};
 use fgos_event_store::{
     append::{AppendRequest, Positions},
     fsio::{FileSystem, Point},

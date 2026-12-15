@@ -2,10 +2,9 @@
 //! `Record::ingest`: verified mail from other machines is saved with its
 //! body and the ingest cursor in one write, and a replay after the record is
 //! read again from disk is still a duplicate.
-mod common;
 
-use common::limits;
-use common::record::{key, name_of, read_state, register, TempFgos, T0};
+use crate::common::limits;
+use crate::common::record::{key, name_of, read_state, register, TempFgos, T0};
 use fgos_mailbox::record::{IngestBatch, Reported, Wait};
 use fgos_mailbox_core::{Ingested, Refusal, RemoteMail};
 use std::collections::{BTreeMap, BTreeSet};

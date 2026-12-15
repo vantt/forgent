@@ -1,6 +1,7 @@
 // Unix only: its shared fixture sets Unix permissions, and its Git children run through a borrowed lock, which on Windows needs
 // a helper executable that a library test harness is not; the Windows proof of the config write is apps/fgos/tests/windows_git_custody.rs.
 #![cfg(unix)]
+include!("support/child.rs");
 include!("support/land.rs");
 use fgos_git::wal::{FileSystem, Outcome, Wal};
 use std::io::{Read, Write};
@@ -180,7 +181,12 @@ fn dead_config_writer_recovers_wal_before_and_after_effect_without_replay() {
     ] {
         let f = Fixture::new();
         let mut child = Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", "config_crash_child", "--ignored", "--nocapture"])
+            .args([
+                "--exact",
+                &child_name("config_crash_child"),
+                "--ignored",
+                "--nocapture",
+            ])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -427,7 +433,12 @@ fn inherited_global_hooks_preserved_and_owned_local_removal_reveals_global() {
     let home = f.temp.join("isolated-home");
     fs::create_dir(&home).unwrap();
     let out = Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", "global_hooks_child", "--ignored", "--nocapture"])
+        .args([
+            "--exact",
+            &child_name("global_hooks_child"),
+            "--ignored",
+            "--nocapture",
+        ])
         .env("HOME", &home)
         .env("XDG_CONFIG_HOME", home.join("xdg"))
         .output()

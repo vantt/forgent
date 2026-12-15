@@ -1,5 +1,4 @@
-mod common;
-use common::*;
+use crate::common::*;
 use fgos_secrets::{
     ExpandError, Origin, RedactionSet, Registry, RegistryError, ResolveError, Resolver,
     SecretSource,

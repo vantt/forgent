@@ -4,6 +4,7 @@
 //! the supervisor's, so the tests take turns.
 #![cfg(target_os = "linux")]
 
+mod shared;
 mod support;
 
 use std::fs;

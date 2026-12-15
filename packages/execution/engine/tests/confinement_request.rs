@@ -6,7 +6,7 @@
 //! Fixtures are built in a fresh temp directory and `$ROOT` in a vector stands for it; the launch cases run under
 //! the one fixed root the recorder used, because the worker env (and so its digest) carries the state root.
 
-mod common;
+use crate::common;
 
 use std::fs;
 use std::path::{Path, PathBuf};

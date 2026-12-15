@@ -1,11 +1,10 @@
 //! Owning proof of fixture integrity: every contract and fixture file is well-formed, names only
 //! known rules, and every case of the Node YAML test is mapped to a fixture. It proves no behaviour
 //! of the parser; each behaviour is proven by the golden runner that owns its fixture file.
-mod common;
 
 use std::collections::{BTreeSet, HashSet};
 
-use common::*;
+use crate::common::*;
 use fgos_yaml_doc::path::parse_path;
 use fgos_yaml_doc::{rule, Profile};
 use serde_json::Value as Json;

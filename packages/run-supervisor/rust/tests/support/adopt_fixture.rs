@@ -78,10 +78,23 @@ fn empty_attempt(root: &Path, name: &str, steps: &[&str]) -> (PathBuf, String, V
     (dir, format!("att-adopt-{name}"), step_values)
 }
 
+/// The root of the fixture attempts this file builds. The calling file is in the
+/// name, because the aggregate `all` binary runs every file in one process: two
+/// files that pick the same attempt name must not share a directory.
+#[track_caller]
+fn root() -> PathBuf {
+    std::env::temp_dir().join(format!(
+        "fgos-adopt-{}-{}",
+        super::owner_tag(),
+        std::process::id()
+    ))
+}
+
 /// What a controller that took the attempt lock and died before it wrote the envelope leaves: the lock
 /// file and `attempt-intent.json`, no envelope.
+#[track_caller]
 pub fn not_started(name: &str, steps: &[&str]) -> Fixture {
-    let root = std::env::temp_dir().join(format!("fgos-adopt-{}", std::process::id()));
+    let root = root();
     let (dir, attempt_id, step_values) = empty_attempt(&root, name, steps);
     let intent = json!({
         "v": 1,
@@ -106,12 +119,9 @@ pub fn not_started(name: &str, steps: &[&str]) -> Fixture {
     Fixture { dir, attempt_id }
 }
 
+#[track_caller]
 pub fn attempt(name: &str, steps: &[&str]) -> Fixture {
-    attempt_in(
-        &std::env::temp_dir().join(format!("fgos-adopt-{}", std::process::id())),
-        name,
-        steps,
-    )
+    attempt_in(&root(), name, steps)
 }
 
 impl Fixture {

@@ -2,14 +2,13 @@
 //! lock, the second revision check and an observer that aborts. Real threads, real child processes,
 //! real lock files; nothing is switched off for a test.
 #![cfg(unix)]
-mod common;
 
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Mutex;
 
-use common::{files, refs};
+use crate::common::{self, files, refs};
 use fgos_config::detect::NoDetectors;
 use fgos_config::scope::SourceKind;
 use fgos_config::snapshot::{Context, SessionClass, SnapshotError, SnapshotRequest};
@@ -19,8 +18,7 @@ use fgos_yaml_doc::path::parse_path;
 use serde_json::json;
 use sha2::{Digest, Sha256};
 
-#[path = "common/machine_fs.rs"]
-mod machine_fs;
+use crate::machine_fs;
 use machine_fs::hold_lock;
 
 /// The child process of the held-lock case runs this test of the same binary.
@@ -29,8 +27,10 @@ fn child_entry() {
     machine_fs::child_body();
 }
 
-/// Tests of one binary run on parallel threads and a fork copies every open description until the
-/// child execs, so each test that takes a lock runs alone.
+/// Each case that takes a real lock runs alone among this file's cases: a fork copies every open description until the
+/// child execs, so a child one case starts could otherwise outlive the lock another case holds. This serializes this
+/// file only — a fork in any other file joined into the `all` binary is not held back by it — and every case works in
+/// its own directory with its own lock path, so no case depends on another one being kept still.
 fn serial() -> std::sync::MutexGuard<'static, ()> {
     static SERIAL: Mutex<()> = Mutex::new(());
     SERIAL
@@ -43,6 +43,7 @@ fn hold(dir: &Path) -> machine_fs::Holder {
         dir,
         "project-config",
         &dir.join("project/.fgos/locks/project-config.lock"),
+        &machine_fs::child_entry(module_path!()),
     )
 }
 

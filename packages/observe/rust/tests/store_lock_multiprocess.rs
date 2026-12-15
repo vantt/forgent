@@ -115,7 +115,7 @@ fn spawn(role: &str, root: &Path, ready: &Path, arg: u64, session: Option<&str>)
     let mut cmd = Command::new(std::env::current_exe().unwrap());
     cmd.args([
         "--exact",
-        "child_entry",
+        "store_lock_multiprocess::child_entry",
         "--nocapture",
         "--test-threads",
         "1",

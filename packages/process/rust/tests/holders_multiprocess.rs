@@ -77,7 +77,12 @@ fn wait_for(path: &Path, child: &mut Child) {
 
 fn spawn_flock_holder(lock_path: &Path, ready_path: &Path) -> Child {
     Command::new(std::env::current_exe().expect("test binary"))
-        .args(["--exact", "child_entry", "--nocapture", "--test-threads=1"])
+        .args([
+            "--exact",
+            "holders_multiprocess::child_entry",
+            "--nocapture",
+            "--test-threads=1",
+        ])
         .env(ROLE, "flock-holder")
         .env(LOCK_FILE, lock_path)
         .env(READY_FILE, ready_path)

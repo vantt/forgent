@@ -3,14 +3,12 @@
 //! attempt's job (the driver's `spawn_in`); Linux and macOS run it as a plain
 //! process, the way a host without a usable pid namespace does.
 
-mod portable;
-
 use std::fs;
 use std::time::{Duration, Instant};
 
+use crate::portable::*;
 use fgos_run_supervisor::gate::boottime_ns;
 use fgos_run_supervisor::publish::{publish_once, Published};
-use portable::*;
 
 fn marker(name: &str) -> std::path::PathBuf {
     let path = std::env::temp_dir().join(format!(

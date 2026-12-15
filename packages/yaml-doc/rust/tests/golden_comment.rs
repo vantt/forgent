@@ -1,7 +1,6 @@
 //! Owning proof of the comment injection guard, over `fixtures/comment.v1.json`.
-mod common;
 
-use common::*;
+use crate::common::*;
 use fgos_yaml_doc::comment::sanitize;
 
 #[test]

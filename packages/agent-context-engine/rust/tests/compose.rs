@@ -1,8 +1,6 @@
 //! Composition of the rules in force: order, relationships, law protection, conflict and dependency checks.
 
-mod common;
-
-use common::*;
+use crate::common::*;
 use fgos_agent_context_engine::compose::{compose, ConflictCode};
 use fgos_agent_context_engine::refusal::RefusalCode;
 use fgos_agent_context_engine::rule::{Kind, Lifecycle, Mode, Scope};

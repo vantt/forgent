@@ -8,10 +8,9 @@ pub mod adopt_fixture;
 pub mod herdr;
 pub mod supervisor;
 pub mod terminal;
-pub mod wait;
 
 #[allow(unused_imports)] // each test binary uses a subset of the shared helpers
-pub use wait::wait_for;
+pub use crate::shared::{owner_tag, wait_for};
 
 use std::collections::BTreeMap;
 use std::fs::{self, File};
@@ -115,16 +114,23 @@ pub struct Attempt {
 }
 
 /// The directory `Attempt::new(name, ..)` uses, for options built before it.
+#[track_caller]
 pub fn attempt_dir(name: &str) -> PathBuf {
-    std::env::temp_dir().join(format!("fgos-gate-attempt-{name}-{}", std::process::id()))
+    std::env::temp_dir().join(format!(
+        "fgos-gate-attempt-{}-{name}-{}",
+        owner_tag(),
+        std::process::id()
+    ))
 }
 
 impl Attempt {
+    #[track_caller]
     pub fn new(name: &str, options: &Options) -> Self {
         Self::new_with(name, options, |_| {})
     }
 
     /// Like [`Attempt::new`], with `patch` applied to the envelope before its digest is taken.
+    #[track_caller]
     pub fn new_with(name: &str, options: &Options, patch: impl FnOnce(&mut Value)) -> Self {
         let dir = attempt_dir(name);
         let _ = fs::remove_dir_all(&dir);

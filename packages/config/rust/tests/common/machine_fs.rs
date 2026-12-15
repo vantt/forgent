@@ -15,6 +15,23 @@ const ROLE: &str = "MACHINE_TEST_LOCK";
 const NAME: &str = "MACHINE_TEST_LOCK_NAME";
 const READY: &str = "MACHINE_TEST_READY";
 
+/// The `--exact` name of the `child_entry` test of the module that calls it, from that module's
+/// `module_path!()`. libtest names a test by its path from the crate root, so a file joined into
+/// `tests/all.rs` answers to `machine_files::child_entry` while `module_path!()` there is
+/// `all::machine_files` (the binary's own name comes first); a file that keeps a target of its own
+/// answers to the bare `child_entry`.
+pub fn test_name(in_module: &str, name: &str) -> String {
+    match in_module.split_once("::") {
+        Some((_binary, path)) => format!("{path}::{name}"),
+        None => name.to_owned(),
+    }
+}
+
+/// The same for the `child_entry` test that shares this file.
+pub fn child_entry(in_module: &str) -> String {
+    test_name(in_module, "child_entry")
+}
+
 /// The body of the child test `child_entry`: take the lock named by the environment, say so, keep
 /// it until killed. Does nothing without the environment.
 pub fn child_body() {
@@ -42,21 +59,21 @@ impl Drop for Holder {
 }
 
 /// Starts a child of this test binary that holds `global-config` under `dir/locks`.
-pub fn hold(dir: &Path) -> Holder {
-    hold_lock(dir, "global-config", &dir.join("locks/global-config.lock"))
+pub fn hold(dir: &Path, entry: &str) -> Holder {
+    hold_lock(
+        dir,
+        "global-config",
+        &dir.join("locks/global-config.lock"),
+        entry,
+    )
 }
 
 /// Starts a child of this test binary that holds the lock `name` at `lock`, and returns once it does.
-pub fn hold_lock(dir: &Path, name: &str, lock: &Path) -> Holder {
+/// `entry` is the `--exact` name of the calling module's `child_entry` test ([`child_entry`]).
+pub fn hold_lock(dir: &Path, name: &str, lock: &Path, entry: &str) -> Holder {
     let ready = dir.join("ready");
     fs::create_dir_all(lock.parent().unwrap()).unwrap();
-    let args = [
-        "--exact",
-        "child_entry",
-        "--nocapture",
-        "--test-threads",
-        "1",
-    ];
+    let args = ["--exact", entry, "--nocapture", "--test-threads", "1"];
     let child = Command::new(std::env::current_exe().unwrap())
         .args(args)
         .env(ROLE, lock)

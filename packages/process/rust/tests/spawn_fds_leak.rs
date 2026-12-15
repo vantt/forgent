@@ -85,7 +85,7 @@ fn self_exec(out: &Path) -> MappedSpawn<'static> {
                 .expect("test binary")
                 .into_os_string(),
             "--exact".into(),
-            "child_entry".into(),
+            "spawn_fds_leak::child_entry".into(),
             "--nocapture".into(),
             "--test-threads=1".into(),
         ],

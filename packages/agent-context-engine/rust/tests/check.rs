@@ -1,10 +1,8 @@
 //! The write-time check over a corpus, the `when:` key check, and the compile that follows a clean check.
 
-mod common;
-
 use std::collections::BTreeSet;
 
-use common::*;
+use crate::common::*;
 use fgos_agent_context_engine::check::{check, compile, OwnerList};
 use fgos_agent_context_engine::refusal::RefusalCode;
 use fgos_agent_context_engine::rule::{Kind, Lifecycle};

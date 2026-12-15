@@ -1,6 +1,4 @@
-mod common;
-
-use common::{key, other_head, register_new, request, spec_limits, t, SeqIds};
+use crate::common::{key, other_head, register_new, request, spec_limits, t, SeqIds};
 use fgos_mailbox_core::{Generation, Liveness, MailboxState, Registered};
 
 fn registered() -> (MailboxState, SeqIds) {

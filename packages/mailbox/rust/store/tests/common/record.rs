@@ -184,14 +184,27 @@ pub fn child_arg() -> String {
     std::env::var(ARG).unwrap_or_default()
 }
 
+/// The `--exact` name of the `child_entry` test of the module that starts the child, from that module's
+/// `module_path!()`. libtest names a test by its path from the crate root, so a file joined into `tests/all.rs`
+/// answers to `record_crash::child_entry` while `module_path!()` there is `all::record_crash` (the binary's own
+/// name comes first).
+pub fn child_entry_name(in_module: &str) -> String {
+    match in_module.split_once("::") {
+        Some((_binary, path)) => format!("{path}::child_entry"),
+        None => "child_entry".to_owned(),
+    }
+}
+
 /// Starts this test binary as a child running `role`. Its stdin is a pipe
 /// the parent keeps: a child blocked on [`child_await_byte`] goes on only
-/// when the parent calls [`release`].
-pub fn spawn(role: &str, fgos: &TempFgos, arg: &str) -> Child {
+/// when the parent calls [`release`]. `in_module` is the caller's
+/// `module_path!()`, which names this module's `child_entry` test.
+pub fn spawn(in_module: &str, role: &str, fgos: &TempFgos, arg: &str) -> Child {
+    let entry = child_entry_name(in_module);
     Command::new(std::env::current_exe().unwrap())
         .args([
             "--exact",
-            "child_entry",
+            entry.as_str(),
             "--nocapture",
             "--test-threads",
             "1",

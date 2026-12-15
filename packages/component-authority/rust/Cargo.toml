@@ -3,6 +3,9 @@ name = "fgos-component-authority"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+# Test targets are declared by hand below (one aggregate per crate plus the files that keep their own process);
+# `test/scripts/rust-test-targets.test.mjs` guards that no test file falls outside them.
+autotests = false
 
 [dependencies]
 fgos-durable-file = { path = "../../durable-file/rust" }
@@ -10,3 +13,15 @@ fgos-yaml-doc = { path = "../../yaml-doc/rust" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
+
+# One integration-test binary per crate (tests/all.rs, loaded from the files next to it) instead of one binary
+# per file: 4 targets became 1 aggregate plus the files that must keep their own process.
+# `autotests = false` turns off discovery, so every file is declared here or named by `#[path]` in
+# tests/all.rs; `test/scripts/rust-test-targets.test.mjs` fails when a file is in neither place.
+[[test]]
+name = "all"
+path = "tests/all.rs"
+
+# Each of these keeps its own target: it changes process-global state, re-executes itself, is named by
+# `--test` outside the crate, carries a `required-features` the aggregate cannot share, or is in another
+# running plan's footprint.

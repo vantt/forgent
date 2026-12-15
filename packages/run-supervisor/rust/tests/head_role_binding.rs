@@ -3,18 +3,16 @@
 //! refusal ends the attempt as not started with a named code (`start-refused.json`) and no agent ever runs.
 #![cfg(target_os = "linux")]
 
-mod support;
-
 use std::fs;
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
+use crate::support::herdr::FakeHerdr;
+use crate::support::supervisor::*;
 use fgos_identity::directory::{register_writer, HeadIds, Ids, Listed};
 use fgos_identity::resolve::{HeadRef, WriterKey, ENV_ORDER};
 use fgos_process::{facts, ProcId};
 use serde_json::{json, Value};
-use support::herdr::FakeHerdr;
-use support::supervisor::*;
 
 const LIMIT: Duration = Duration::from_secs(90);
 const STEP: Duration = Duration::from_secs(40);
@@ -22,7 +20,7 @@ const ROLE: &str = "head:planner-probe";
 
 /// A head attempt of `ROLE`, generation `gen`, over `herdr`; the agent only waits.
 fn head_run(name: &str, herdr: &FakeHerdr, role: &str, gen: u64) -> SupRun {
-    let dir = std::env::temp_dir().join(format!("fgos-sup-{name}-{}", std::process::id()));
+    let dir = sup_dir(name);
     let mut opts = RunOpts::agent(0);
     opts.preferred = "linux-pgroup".into();
     opts.grace_ms = 500;
