@@ -1,13 +1,17 @@
-//! The `advance` lock of a case, read side: whether a process advances the case now, and what its detached advance
-//! log says. The lock is the holder-lock registry row `advance` on `<runDir>/locks/advance.lock`, so a Node and a
-//! Rust holder exclude each other. A status read lists the kernel's holders and takes no lock, so it never makes a
-//! concurrent advance see the lock held; the probe, which does, is only for a platform that cannot list holders.
+//! The `advance` lock of a case: taking it, and whether a process advances the case now and what its detached
+//! advance log says. The lock is the holder-lock registry row `advance` on `<runDir>/locks/advance.lock`, a kernel
+//! mutex, so a Node and a Rust holder exclude each other and a holder killed mid-advance never leaves the case stuck.
+//! A status read lists the kernel's holders and takes no lock, so it never makes a concurrent advance see the lock
+//! held; the probe, which does, is only for a platform that cannot list holders.
 
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 
-use fgos_holder_lock::{HoldersList, Probe, Resource};
+use fgos_holder_lock::{Acquire, Handle, HoldersList, Mode, Probe, Resource, Wait};
 use serde_json::{json, Map, Value};
+
+use crate::admission::consent::ConsentPort;
+use crate::ledger::{self, LedgerError};
 
 /// The longest progress line kept, in characters.
 pub const PROGRESS_LINE_LIMIT: usize = 300;
@@ -36,6 +40,111 @@ pub fn live_advance_holder(run_dir: &Path) -> Option<Option<u32>> {
             _ => Some(None),
         },
     }
+}
+
+/// The proof that this process holds a case's `advance` lock: every ledger append and every runtime write that
+/// folds into the ledger asks for it. Dropping it releases the lock.
+#[derive(Debug)]
+pub struct AdvanceHold {
+    case_id: String,
+    handle: Option<Handle>,
+}
+
+impl AdvanceHold {
+    /// The case this hold is of.
+    pub fn case_id(&self) -> &str {
+        &self.case_id
+    }
+
+    /// Let go of the lock now.
+    pub fn release(mut self) {
+        self.let_go();
+    }
+
+    fn let_go(&mut self) {
+        if let Some(handle) = self.handle.take() {
+            fgos_holder_lock::release(handle);
+        }
+    }
+}
+
+impl Drop for AdvanceHold {
+    fn drop(&mut self) {
+        self.let_go();
+    }
+}
+
+/// Take the case's `advance` once: the hold, or `None` when another process holds it. A ledger that ends in an
+/// unfinished line is repaired here, by the one process allowed to; then, with `drain`, whatever was left beside the
+/// ledger while nobody held `advance` (binding records, settles, gate answers) is folded in, before anything reads or
+/// appends. A caller bringing a settle of its own passes no `drain` and appends it first.
+pub fn try_acquire_advance(
+    main_root: &Path,
+    case_id: &str,
+    drain: Option<&dyn ConsentPort>,
+) -> Result<Option<AdvanceHold>, LedgerError> {
+    let run_dir = ledger::run_dir(main_root, case_id)?;
+    // Taking the lock creates its directory; never bring back a case that was deleted.
+    if !run_dir.is_dir() {
+        return Err(crate::status::case_not_found(case_id));
+    }
+    let resource = advance_resource(&run_dir);
+    if let Some(parent) = resource.path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| LedgerError {
+            code: "ledger-io",
+            message: format!("the advance lock of \"{case_id}\" cannot be made: {e}"),
+        })?;
+    }
+    let handle = match fgos_holder_lock::acquire(
+        &resource,
+        Mode::Ex,
+        Wait::Try,
+        fgos_holder_lock::DEFAULT_KILL_WAIT_MS,
+    ) {
+        Acquire::Acquired(handle) => handle,
+        Acquire::Held { .. } | Acquire::Timeout { .. } => return Ok(None),
+        Acquire::Unavailable { reason, detail } => {
+            return Err(LedgerError {
+                code: "lock-unavailable",
+                message: format!(
+                    "the advance lock of \"{case_id}\" cannot be taken ({}): {detail}",
+                    reason.as_str()
+                ),
+            })
+        }
+    };
+    let hold = AdvanceHold {
+        case_id: case_id.to_string(),
+        handle: Some(handle),
+    };
+    ledger::write::recover_tail(main_root, &hold)?;
+    if let Some(consent) = drain {
+        crate::runtime::drain_case_inbox(main_root, &hold, consent)?;
+    }
+    Ok(Some(hold))
+}
+
+/// Hold the case for this process, refusing `case-advance-busy`, naming the holder, while another process holds it.
+pub fn acquire_advance(
+    main_root: &Path,
+    case_id: &str,
+    drain: Option<&dyn ConsentPort>,
+) -> Result<AdvanceHold, LedgerError> {
+    if let Some(hold) = try_acquire_advance(main_root, case_id, drain)? {
+        return Ok(hold);
+    }
+    let holder = ledger::run_dir(main_root, case_id)
+        .ok()
+        .and_then(|dir| live_advance_holder(&dir))
+        .flatten()
+        .map_or_else(
+            || "another process".to_string(),
+            |pid| format!("process {pid}"),
+        );
+    Err(LedgerError {
+        code: "case-advance-busy",
+        message: format!("Workflow run \"{case_id}\" is already being advanced by {holder}; read progress with \"fgos workflow status {case_id}\" and retry once it parks or finishes"),
+    })
 }
 
 /// The last lines of the detached advance log, each cut at [`PROGRESS_LINE_LIMIT`]; none when it cannot be read.

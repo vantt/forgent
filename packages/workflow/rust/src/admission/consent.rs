@@ -55,3 +55,29 @@ pub(crate) fn fold_gate_answer(ctx: &mut Ctx, p: &Value) {
         );
     }
 }
+
+/// Why the human gate door holds no grant for a subject: its refusal code (`consent-missing`, `consent-stale`, ...)
+/// and the sentence it gave. Anything the door cannot answer refuses too, under its own code, so consent fails toward
+/// asking.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConsentRefusal {
+    pub code: String,
+    pub detail: String,
+}
+
+/// The human gate door's `require`, as the Workflow asks it: the grant covering a subject, or why there is none. The
+/// host wires it in process; a test passes a fake.
+pub trait ConsentPort {
+    fn require(&self, subject: &Value) -> Result<Value, ConsentRefusal>;
+}
+
+/// The human gate door's subject of a Workflow gate step, bound to the digest of what its question shows.
+pub fn workflow_step_subject(case_id: &str, step_id: &str, digest: Option<&str>) -> Value {
+    let mut subject = Map::new();
+    subject.insert("kind".into(), json!("workflow-step"));
+    subject.insert("ref".into(), json!(format!("case:{case_id}#{step_id}")));
+    if let Some(digest) = digest {
+        subject.insert("digest".into(), json!(digest));
+    }
+    Value::Object(subject)
+}

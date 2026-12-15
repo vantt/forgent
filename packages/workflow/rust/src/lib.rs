@@ -9,6 +9,7 @@
 
 pub mod admission;
 pub mod bindings;
+pub mod close;
 pub mod definition;
 pub mod digests;
 pub mod inherit;
@@ -17,4 +18,5 @@ pub mod lock;
 pub mod projection;
 pub mod propose;
 pub mod records;
+pub mod runtime;
 pub mod status;

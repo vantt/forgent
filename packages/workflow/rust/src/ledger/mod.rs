@@ -1,9 +1,10 @@
 //! The case ledger, read side: `<runDir>/events.jsonl`, one `{seq, ts, type, payload}` line per event, `seq`
 //! contiguous from 1. A read fails closed: a non-empty line that is not the next event is a corrupt ledger, and a last
 //! line without its newline is an unterminated tail (an append in flight, or one a crash cut short) that only the
-//! holder of the case's `advance` lock removes. The writer side arrives with that lock.
+//! holder of the case's `advance` lock removes; [`write`] is that holder's side.
 
 pub mod state;
+pub mod write;
 
 use std::fmt;
 use std::path::{Path, PathBuf};
