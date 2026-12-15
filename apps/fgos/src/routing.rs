@@ -1522,7 +1522,7 @@ mod tests {
                 operation_id: "config.read".into()
             }
         );
-        assert_eq!(decide(route("add"), &call("add", &[])), Lane::Legacy);
+        assert_eq!(decide(route("list"), &call("list", &[])), Lane::Legacy);
     }
 
     #[test]

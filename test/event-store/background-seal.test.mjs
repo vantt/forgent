@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
-import { initGitCwd, addViaCli, run } from '../cli/helpers/fgos-cli-harness.mjs';
+import { initGitCwd, addOk, run } from '../cli/helpers/fgos-cli-harness.mjs';
 import { holdLockInChild } from '../helpers/hold-lock-in-child.mjs';
 import { prepareWorkStore } from '../../src/state/work-event-store.mjs';
 import { scan, judge, signalByIdentity } from '../../src/native/process-identity.mjs';
@@ -28,8 +28,7 @@ const waitFor = async (what, predicate, timeoutMs = 20000) => {
 
 async function workspace() {
   const cwd = fs.realpathSync(initGitCwd());
-  // Through a CLI child, so this test process never holds a pending seal of its own that would race the receipts.
-  assert.equal(addViaCli(cwd, 'bs-1').status, 0);
+  assert.equal(addOk(cwd, 'bs-1').status, 0);
   const dir = path.join(cwd, '.fgos');
   const store = prepareWorkStore(dir, dir).store;
   const eventRoot = path.join(cwd, '.git', 'fgos', 'events');
@@ -47,8 +46,8 @@ async function workspace() {
   };
   const sealChildren = () => childrenRunning('seal');
   const env = { ...process.env, FGOS_SESSION_ID: 'fgos-cli-harness-test' };
-  // The add's own seal and sync children take the seal lock until they exit, and on a slow machine they outlive the add: a test
-  // that then takes the lock itself or expects an inline seal would meet a child instead of a free lock.
+  // A seal or sync child takes the seal lock until it exits: a test that then takes the lock itself or expects an inline seal
+  // would meet a child instead of a free lock.
   await waitFor('the setup seal and sync children to exit', () => childrenRunning('seal').length === 0 && childrenRunning('sync').length === 0);
   return {
     cwd, receipt, total, sealChildren, env, eventRoot,

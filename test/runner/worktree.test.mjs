@@ -904,10 +904,10 @@ const refusal = (fn) => { try { fn(); } catch (err) { return err; } return null;
 test('admitStoreAccess: a refusal of the door is a validation error carrying its fault class and its text', () => {
   const main = mainWithCommittedFgos();
   const wt = linkedWorktreeOf(main, 'adhoc');
-  const err = refusal(() => admitStoreAccess({ verb: 'submit', store: 'require', mutates: true, dir: path.join(wt, '.fgos'), cwd: wt }));
+  const err = refusal(() => admitStoreAccess({ verb: 'rebuild', store: 'require', mutates: true, dir: path.join(wt, '.fgos'), cwd: wt }));
   assert.equal(err?.category, 'validation');
   assert.equal(err.faultClass, 'disconnected-worktree-store');
-  assert.match(err.message, /^"submit" refused: .*disconnected snapshot/);
+  assert.match(err.message, /^"rebuild" refused: .*disconnected snapshot/);
   // The verb that creates the store is told by name: `init` inside a linked worktree.
   fs.rmSync(path.join(wt, '.fgos'), { recursive: true });
   assert.equal(refusal(() => admitStoreAccess({ verb: 'init', store: 'open', dir: path.join(wt, '.fgos'), cwd: wt }))?.faultClass, 'init-in-worktree');
@@ -915,7 +915,7 @@ test('admitStoreAccess: a refusal of the door is a validation error carrying its
 
 test('admitStoreAccess: a verb that may run is admitted, and the warning line of a read from a linked worktree passes through', () => {
   const main = mainWithCommittedFgos();
-  assert.deepEqual(admitStoreAccess({ verb: 'submit', store: 'require', mutates: true, dir: path.join(main, '.fgos'), cwd: main }), { warning: null });
+  assert.deepEqual(admitStoreAccess({ verb: 'rebuild', store: 'require', mutates: true, dir: path.join(main, '.fgos'), cwd: main }), { warning: null });
   const wt = linkedWorktreeOf(main, 'adhoc');
   fs.rmSync(path.join(wt, '.fgos'), { recursive: true });
   const { warning } = admitStoreAccess({ verb: 'list', store: 'read', dir: path.join(wt, '.fgos'), cwd: wt });
@@ -933,7 +933,7 @@ test('admitStoreAccess: an install with no Git door admits a verb that needs no 
     return JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', script], { cwd: plain, encoding: 'utf8', env }));
   };
   assert.deepEqual(ask({ verb: 'help', store: 'none' }), { warning: null });
-  for (const request of [{ verb: 'list', store: 'read' }, { verb: 'submit', store: 'require', mutates: true }]) {
+  for (const request of [{ verb: 'list', store: 'read' }, { verb: 'rebuild', store: 'require', mutates: true }]) {
     const refused = ask(request);
     assert.equal(refused.category, 'validation', request.verb);
     assert.equal(refused.faultClass, 'worktree-identity-unreadable', request.verb);

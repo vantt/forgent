@@ -88,7 +88,7 @@ test('merge next on a directory with no .fgos/ at all is refused, exit 4, no mer
 
 test('merge next run from inside a linked worktree without --dir is refused, exit 4 -- never the old silent "nothing ready" false negative even though the real store has a ready item', () => {
   const { main, wt } = tmpLinkedWorktree();
-  assert.equal(run(main, ['add', 'solo', '--title', 'Solo', '--kind', 'task', '--risk', 'light', '--verify', 'true', '--description', 'tsk-535 fixture description.']).status, 0);
+  assert.equal(addOk(main, 'solo', { title: 'Solo', verify: 'true', workflowStep: 'discovery' }).status, 0);
   // tsk-40m: no real claim needed (no branch) -- straight todo -> awaiting-approval.
   assert.equal(run(main, ['move', 'solo', '--to', 'awaiting-approval']).status, 0);
   // Confirm the real store genuinely has a ready item, so a refusal below

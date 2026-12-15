@@ -17,6 +17,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { addDecision, listWork } from '../../src/state/store.mjs';
 import { spawnFgos } from '../helpers/cli-entry.mjs';
+import { addOk } from '../cli/helpers/fgos-cli-harness.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const FGOS = path.resolve(__dirname, '../../bin/fgos.mjs');
@@ -83,7 +84,7 @@ test('CLI: decision without --scope succeeds exactly as before this field existe
 test('CLI: an --id-scoped decision may still carry --scope (not mutually exclusive) -- both fold correctly', () => {
   const cwd = initCwd();
   assert.equal(
-    run(cwd, ['add', '--id', 'host-item', '--title', 'Host item', '--kind', 'task', '--risk', 'light', '--verify', 'npm test', '--description', 'fixture item']).status,
+    addOk(cwd, 'host-item', { title: 'Host item', description: 'fixture item', workflowStep: 'discovery' }).status,
     0,
   );
   const result = run(cwd, ['decision', '--id', 'host-item', '--text', 'D1: item decision that also touches platform scope', '--rationale', 'because reasons', '--relation', 'none', '--scope', 'runner']);

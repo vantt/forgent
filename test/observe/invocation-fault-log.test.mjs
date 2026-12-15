@@ -172,7 +172,7 @@ test('a fault from a linked worktree records into the main checkout, never into 
   const { main, wt } = tmpLinkedWorktree();
   assert.ok(!fs.existsSync(path.join(wt, '.fgos')));
 
-  const result = run(wt, ['submit', 'should never land']);
+  const result = run(wt, ['rebuild']);
 
   assert.equal(result.status, 4);
   assert.match(result.stderr, /\.fgos\/ not found/, 'the existing refusal must be unchanged');
@@ -189,7 +189,7 @@ test('a fault from a linked worktree records into the main checkout, never into 
 
 test('outside a git repo with no store, nothing is recorded and no store is created', () => {
   const cwd = rawTmpCwd();
-  const result = run(cwd, ['submit', 'should never land']);
+  const result = run(cwd, ['rebuild']);
 
   assert.equal(result.status, 4);
   assert.match(result.stderr, /\.fgos\/ not found/);

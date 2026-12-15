@@ -23,6 +23,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnFgos } from '../helpers/cli-entry.mjs';
+import { addOk } from '../cli/helpers/fgos-cli-harness.mjs';
 import {
   parseDecisionRelation,
   parseDecisionValidFrom,
@@ -239,7 +240,7 @@ test('CLI: the same supersession text passes once --relation supersedes:<id> or 
 test('CLI: supersedes surfaces a dangling citation of the old id that does not also name the new one', () => {
   const cwd = initCwd();
   assert.equal(
-    run(cwd, ['add', '--id', 'host-item', '--title', 'Host item', '--kind', 'task', '--risk', 'light', '--verify', 'npm test', '--description', 'fixture item']).status,
+    addOk(cwd, 'host-item', { title: 'Host item', description: 'fixture item', workflowStep: 'discovery' }).status,
     0,
   );
   fs.mkdirSync(path.join(cwd, 'docs', 'specs'), { recursive: true });
@@ -264,7 +265,7 @@ test('CLI: supersedes surfaces a dangling citation of the old id that does not a
 test('CLI: supersedes reports no dangling citations once every hit also names the new id', () => {
   const cwd = initCwd();
   assert.equal(
-    run(cwd, ['add', '--id', 'host-item', '--title', 'Host item', '--kind', 'task', '--risk', 'light', '--verify', 'npm test', '--description', 'fixture item']).status,
+    addOk(cwd, 'host-item', { title: 'Host item', description: 'fixture item', workflowStep: 'discovery' }).status,
     0,
   );
   fs.mkdirSync(path.join(cwd, 'docs', 'specs'), { recursive: true });
@@ -324,7 +325,7 @@ test('CLI: touches and amends do not run the dangling-citation sweep, because th
 test('CLI: supersedes with D-local id scopes sweep to host item CONTEXT.md only (tsk-679 regression)', () => {
   const cwd = initCwd();
   assert.equal(
-    run(cwd, ['add', '--id', 'host-item', '--title', 'Host item', '--kind', 'task', '--risk', 'light', '--verify', 'npm test', '--description', 'fixture item']).status,
+    addOk(cwd, 'host-item', { title: 'Host item', description: 'fixture item', workflowStep: 'discovery' }).status,
     0,
   );
   fs.mkdirSync(path.join(cwd, 'docs', 'history', 'host-item'), { recursive: true });

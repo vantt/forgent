@@ -14,6 +14,8 @@ import { readProjectConfig, writeProjectConfig } from '../helpers/config-fixture
 import { prepareWorkStore } from '../../src/state/work-event-store.mjs';
 import { scan, judge } from '../../src/native/process-identity.mjs';
 
+const STORE_MODULE = new URL('../../src/state/store.mjs', import.meta.url).href;
+
 seedFileLocalBwrapRegistry();
 const skip = !bwrapUsable() && 'bwrap with a pid namespace is not usable on this machine';
 const AGENT = path.resolve(import.meta.dirname, 'fixtures/seal-handoff-agent.mjs');
@@ -30,9 +32,10 @@ test('a CLI Work command inside a confined attempt is refused read-only, starts 
   const project = createProject();
   // boundary: only a real CLI process inside a real confined attempt exercises the read-only store, so no lower layer can prove it.
   const cli = (args) => spawnSync(process.execPath, [BIN_FGOS, ...args, '--dir', project.repoDir], { cwd: project.repoDir, env: project.env, encoding: 'utf8' });
-  const added = cli(['add', 'cf-1', '--title', 'T', '--kind', 'task', '--risk', 'light', '--verify', 'npm test', '--step', 'executing', '--description', 'confined seal fixture']);
+  // The item is seeded through the store door in a child of its own, under the project's identity.
+  const seed = { id: 'cf-1', title: 'T', kind: 'task', status: 'todo', deps: [], risk: 'light', refs: [], verify: 'npm test', workflowStep: 'executing', description: 'confined seal fixture' };
+  const added = spawnSync(process.execPath, ['--input-type=module', '-e', `import { addWork } from ${JSON.stringify(STORE_MODULE)}; addWork(process.argv[1], JSON.parse(process.argv[2]));`, path.join(project.repoDir, '.fgos'), JSON.stringify(seed)], { cwd: project.repoDir, env: project.env, encoding: 'utf8' });
   assert.equal(added.status, 0, added.stderr);
-  // The add's own detached seal and sync children may outlive it on a slow machine; the "no seal child" check below must only see children of the confined attempt.
   waitForSealChildrenOf(project.repoDir);
   const dirOf = path.join(project.repoDir, '.fgos');
   const store = prepareWorkStore(dirOf, dirOf).store;

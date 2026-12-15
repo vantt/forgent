@@ -7,7 +7,6 @@ import {
   ADD_BAD_FLAG_CASES,
   FGOS,
   REAL_REPO_ROOT,
-  SUBMIT_BAD_FLAG_CASES,
   StoreError,
   addAdHocWorktree,
   addBareOrigin,
@@ -15,7 +14,6 @@ import {
   addOk,
   addOutcome,
   addWork,
-  advanceThroughDiscoveryToPlanning,
   assert,
   coexistPath,
   commitFile,
@@ -67,7 +65,6 @@ import {
   writeHangScript,
   writeMarkerFake,
   writeMergeSuccessFake,
-  writeRunnerConfig,
   writeShortRunnerConfig,
   writeViewFake,
 } from './helpers/fgos-cli-harness.mjs';
@@ -133,7 +130,7 @@ test('ready prints the frontier as parseable, machine-readable envelope data, ex
 test('ready excludes a todo item whose dep sits at proposed (proposed is not done): dep at proposed does NOT open dependent work', () => {
   const cwd = tmpCwdFromTemplate();
   toProposed(cwd, 'dep-in-proposed');
-  const result = run(cwd, ['add', 'blocked-on-proposed', '--title', 'T', '--kind', 'task', '--risk', 'light', '--verify', 'x', '--deps', 'dep-in-proposed', '--description', 'tsk-535 fixture description.']);
+  const result = addOk(cwd, 'blocked-on-proposed', { title: 'T', verify: 'x', deps: ['dep-in-proposed'], workflowStep: 'discovery' });
   assert.equal(result.status, 0);
 
   const ready = envelopeData(run(cwd, ['ready']).stdout);
@@ -147,7 +144,7 @@ test('ready opens a todo item once its dep reaches done (approved, not merely pr
   toProposed(cwd, 'dep-approved');
   assert.equal(toDoneViaChain(cwd, 'dep-approved').status, 0);
   assert.equal(
-    run(cwd, ['add', 'unblocked-item', '--title', 'T', '--kind', 'task', '--risk', 'light', '--verify', 'x', '--deps', 'dep-approved', '--step', 'executing', '--description', 'tsk-535 fixture description.']).status,
+    addOk(cwd, 'unblocked-item', { title: 'T', verify: 'x', deps: ['dep-approved'], workflowStep: 'executing' }).status,
     0,
   );
 

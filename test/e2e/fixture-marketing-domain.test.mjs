@@ -47,6 +47,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { getDomain, DOMAINS, skillForStep, domainSteps } from '../../src/state/domain-registry.mjs';
 import { spawnFgos } from '../helpers/cli-entry.mjs';
+import { addOk } from '../cli/helpers/fgos-cli-harness.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const FGOS = path.resolve(__dirname, '../../bin/fgos.mjs');
@@ -72,25 +73,10 @@ function ok(result, label) {
   return result.stdout ? JSON.parse(result.stdout).data : undefined;
 }
 
+// A Work item seeded through the store door; an item is ready to dispatch from the start.
 function add(cwd, id, extra = {}) {
-  const flags = [
-    '--title', extra.title ?? `Title ${id}`,
-    '--kind', extra.kind ?? 'task',
-    '--risk', extra.risk ?? 'light',
-    '--verify', extra.verify ?? 'true',
-    // tsk-535: --description is required at add's CLI layer.
-    '--description', extra.description ?? `Title ${id}`,
-    // add-stage-default-gap D1/D2: add now defaults to stage 'clarify'
-    // instead of the old implicit 'executing' -- every test in this file
-    // needs its item immediately dispatchable/ready, and 'fixture-marketing'
-    // reuses coding's literal stage names (domain-registry.mjs), so
-    // 'executing' is correct here the same way it is for the coding domain.
-    '--step', extra.workflowStep ?? 'executing',
-  ];
-  if (extra.domain) flags.push('--domain', extra.domain);
-  if (extra.deps) flags.push('--deps', extra.deps.join(','));
-  if (extra.domainFields) flags.push('--domain-fields', JSON.stringify(extra.domainFields));
-  return ok(fgos(cwd, ['add', id, ...flags]), `add ${id}`);
+  const added = addOk(cwd, id, { verify: 'true', description: `Title ${id}`, ...extra });
+  assert.equal(added.status, 0, `seed ${id} failed: ${added.stderr}`);
 }
 
 function move(cwd, id, to, extraFlags = []) {

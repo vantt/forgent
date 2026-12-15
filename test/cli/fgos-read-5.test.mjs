@@ -8,7 +8,6 @@ import {
   ADD_BAD_FLAG_CASES,
   FGOS,
   REAL_REPO_ROOT,
-  SUBMIT_BAD_FLAG_CASES,
   StoreError,
   addAdHocWorktree,
   addBareOrigin,
@@ -16,7 +15,6 @@ import {
   addOk,
   addOutcome,
   addWork,
-  advanceThroughDiscoveryToPlanning,
   assert,
   coexistPath,
   commitFile,
@@ -72,7 +70,6 @@ import {
   writeHangScript,
   writeMarkerFake,
   writeMergeSuccessFake,
-  writeRunnerConfig,
   writeShortRunnerConfig,
   writeViewFake,
 } from './helpers/fgos-cli-harness.mjs';
@@ -91,9 +88,9 @@ import {
 
 test('conflicts verb: two ready items sharing a footprint path are flagged with shared + suggestions, pure read', () => {
   const cwd = tmpCwdFast();
-  assert.equal(run(cwd, ['add', 'a', '--title', 'A', '--kind', 'task', '--risk', 'light', '--verify', 'true', '--footprint', 'src/x.mjs,src/y.mjs', '--step', 'executing', '--description', 'tsk-535 fixture description.']).status, 0);
-  assert.equal(run(cwd, ['add', 'b', '--title', 'B', '--kind', 'task', '--risk', 'light', '--verify', 'true', '--footprint', 'src/y.mjs,src/z.mjs', '--step', 'executing', '--description', 'tsk-535 fixture description.']).status, 0);
-  assert.equal(run(cwd, ['add', 'c', '--title', 'C', '--kind', 'task', '--risk', 'light', '--verify', 'true', '--footprint', 'src/w.mjs', '--step', 'executing', '--description', 'tsk-535 fixture description.']).status, 0);
+  assert.equal(addOk(cwd, 'a', { title: 'A', verify: 'true', footprint: 'src/x.mjs,src/y.mjs', workflowStep: 'executing' }).status, 0);
+  assert.equal(addOk(cwd, 'b', { title: 'B', verify: 'true', footprint: 'src/y.mjs,src/z.mjs', workflowStep: 'executing' }).status, 0);
+  assert.equal(addOk(cwd, 'c', { title: 'C', verify: 'true', footprint: 'src/w.mjs', workflowStep: 'executing' }).status, 0);
 
   const before = eventLines(cwd).length;
   const result = run(cwd, ['conflicts']);
@@ -121,8 +118,8 @@ test('conflicts verb on a store with no overlaps: empty list, exit 0', () => {
 
 test('conflicts verb: items at DIFFERENT stages sharing a footprint are flagged (the real gap: a single-step frontier never saw this)', () => {
   const cwd = tmpCwdFast();
-  assert.equal(run(cwd, ['add', 'atdecompose', '--title', 'A', '--kind', 'task', '--risk', 'light', '--verify', 'true', '--footprint', 'bin/fgos.mjs', '--step', 'planning', '--description', 'tsk-4so fixture description.']).status, 0);
-  assert.equal(run(cwd, ['add', 'atexecuting', '--title', 'B', '--kind', 'task', '--risk', 'light', '--verify', 'true', '--footprint', 'bin/fgos.mjs', '--step', 'executing', '--description', 'tsk-4so fixture description.']).status, 0);
+  assert.equal(addOk(cwd, 'atdecompose', { title: 'A', verify: 'true', footprint: 'bin/fgos.mjs', workflowStep: 'planning' }).status, 0);
+  assert.equal(addOk(cwd, 'atexecuting', { title: 'B', verify: 'true', footprint: 'bin/fgos.mjs', workflowStep: 'executing' }).status, 0);
 
   const data = envelopeData(run(cwd, ['conflicts']).stdout);
   // tsk-4zj D7: this is exactly the scenario D7 corrects D6 for -- the two
@@ -151,8 +148,8 @@ test('conflicts verb: items at DIFFERENT stages sharing a footprint are flagged 
 // here plainly rather than silently patched over.
 test('conflicts verb: a discovery-stage item and an executing-stage item sharing a footprint are NOT flagged (discovery has no step mapping, so footprintConflicts cannot see it — see comment above)', () => {
   const cwd = tmpCwdFast();
-  assert.equal(run(cwd, ['add', 'atdiscovery', '--title', 'A', '--kind', 'task', '--risk', 'light', '--verify', 'true', '--footprint', 'src/shared.mjs', '--step', 'discovery', '--description', 'tsk-4so fixture description.']).status, 0);
-  assert.equal(run(cwd, ['add', 'atexecuting', '--title', 'B', '--kind', 'task', '--risk', 'light', '--verify', 'true', '--footprint', 'src/shared.mjs', '--step', 'executing', '--description', 'tsk-4so fixture description.']).status, 0);
+  assert.equal(addOk(cwd, 'atdiscovery', { title: 'A', verify: 'true', footprint: 'src/shared.mjs', workflowStep: 'discovery' }).status, 0);
+  assert.equal(addOk(cwd, 'atexecuting', { title: 'B', verify: 'true', footprint: 'src/shared.mjs', workflowStep: 'executing' }).status, 0);
 
   const data = envelopeData(run(cwd, ['conflicts']).stdout);
   assert.deepEqual(data, { conflicts: [], stepByItem: {} });

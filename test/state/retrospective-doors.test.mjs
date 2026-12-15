@@ -20,9 +20,10 @@ import {
   checkDocDeferralDoor,
   runFourDoorChecks,
 } from '../../src/state/retrospective-doors.mjs';
-import { readRawEvents } from '../../src/state/store.mjs';
+import { addWork, readRawEvents } from '../../src/state/store.mjs';
 import { invokeHost } from '../../src/native/host-bin.mjs';
 import { spawnFgos } from '../helpers/cli-entry.mjs';
+import { addOk } from '../cli/helpers/fgos-cli-harness.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const FGOS = path.resolve(__dirname, '../../bin/fgos.mjs');
@@ -216,13 +217,10 @@ test('runFourDoorChecks: returns all four keys, each an array, even when every d
 
 test('CLI: retrospective logs advisory friction for a freshness-door gap but still transitions the item', () => {
   const cwd = initCwd();
-  assert.equal(
-    run(cwd, [
-      'add', '--id', 'host-item', '--title', 'Host', '--kind', 'task', '--risk', 'light',
-      '--verify', 'npm test', '--description', 'fixture', '--docs-ref', 'docs/history/gone-feature',
-    ]).status,
-    0,
-  );
+  addWork(path.join(cwd, '.fgos'), {
+    id: 'host-item', title: 'Host', kind: 'task', status: 'todo', deps: [], risk: 'light', refs: [],
+    verify: 'npm test', description: 'fixture', docsRef: 'docs/history/gone-feature', workflowStep: 'discovery',
+  });
   // Force the item straight to delivered via direct state moves the same
   // way other CLI-level tests in this suite reach a status without
   // re-running the whole real lifecycle (a plain move chain is sufficient
@@ -260,7 +258,7 @@ test('CLI: retrospective logs advisory friction for a freshness-door gap but sti
 test('CLI: retrospective logs no friction and no doorFindings key for a clean item', () => {
   const cwd = initCwd();
   assert.equal(
-    run(cwd, ['add', '--id', 'clean-item', '--title', 'Clean', '--kind', 'task', '--risk', 'light', '--verify', 'npm test', '--description', 'fixture']).status,
+    addOk(cwd, 'clean-item', { title: 'Clean', description: 'fixture', workflowStep: 'discovery' }).status,
     0,
   );
   // tsk-40m: no real claim needed (no branch) -- straight todo -> awaiting-approval.

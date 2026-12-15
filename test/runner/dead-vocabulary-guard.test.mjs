@@ -179,7 +179,7 @@ test('dead vocabulary guard: Phase 3 Work tier retired, size and rigor enforced'
   assert.deepEqual(violations, [], `Work tier reads detected:\n${violations.join('\n')}`);
 
   // 3. Work verbs in command registry do not declare tier flag, and declare size + rigor
-  for (const verb of ['add', 'submit', 'discover', 'edit']) {
+  for (const verb of ['edit']) {
     const entry = COMMAND_REGISTRY.find((e) => e.invoke === `fgos ${verb}`);
     assert.ok(entry, `command-registry must have entry for fgos ${verb}`);
     assert.equal(entry.parameters?.properties?.tier, undefined, `fgos ${verb} must not declare tier flag`);

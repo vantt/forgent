@@ -27,7 +27,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { addWork, moveWork, editWork, resolveParkReason, addDecision, recordFriction, listWork, readyWork, footprintConflicts, computedSchedule, readRawEvents, putInAwaiting, answerAwaiting, recordCall, recordCallReturn, parseDecisionRelation, parseDecisionValidFrom, decisionTextLooksLikeSupersession } from '../src/state/store.mjs';
+import { moveWork, editWork, resolveParkReason, addDecision, recordFriction, listWork, readyWork, footprintConflicts, computedSchedule, readRawEvents, putInAwaiting, answerAwaiting, recordCall, recordCallReturn, parseDecisionRelation, parseDecisionValidFrom, decisionTextLooksLikeSupersession } from '../src/state/store.mjs';
 import { StoreError, categoryOf, withFaultClass } from '../src/util/store-error.mjs';
 import { EXIT_CODES } from '../src/cli/exit-codes.mjs';
 import { exitCodeOf } from '../src/cli/verb-exit.mjs';
@@ -36,8 +36,6 @@ import { computeDecisionIndex, generateDecisionIndex, staleRoleFieldHolders } fr
 import { renderLockedDecisionsTable } from '../src/report/context-render.mjs';
 import { runFourDoorChecks, collectWideSourceFiles, findWideCitationFindings, isDLocalId } from '../src/state/retrospective-doors.mjs';
 import { conflictsFor } from '../src/state/replay.mjs';
-import { deriveTitle, classify } from '../src/intake/classify.mjs';
-import { mintWorkId } from '../src/identity/identity-mint.mjs';
 import { wrapEnvelope } from '../src/state/envelope.mjs';
 import { loadRunnerConfigForDir } from '../src/native/execution-door.mjs';
 import { currentDispatchDepth } from '../src/native/dispatch-depth.mjs';
@@ -45,7 +43,6 @@ import { gateGrantPendingOf } from '../src/native/human-gate-door.mjs';
 
 import { resolveInvocationRoot } from '../src/runner/paths.mjs';
 import { fgosDirFromRoot } from '../src/convention/fgos-file-registry.mjs';
-import { replaceLockedDecisionsSection, resolveContentRoot } from '../src/intake/plan.mjs';
 import { generateEnduserDocsIndex } from '../src/report/enduser-index-generate.mjs';
 import { rankImpact } from '../src/state/impact.mjs';
 import { runWithEventStoreLifecycle } from '../src/event-store/maintenance.mjs';
@@ -61,18 +58,12 @@ import { listUseCase, graphUseCase, staleUseCase, gateStateOfWork } from '../src
 import { branchNameFor, branchExists, isMainWorktree, admitStoreAccess, currentHead, resolveRefSha } from '../src/runner/worktree.mjs';
 import { clearBeaconIfOwn } from '../src/runner/main-checkout-activity.mjs';
 import { resolveWriterIdentity } from '../src/identity/session-identity.mjs';
-import { DEFAULT_DOMAIN, getDomain, stepForPhase, domainSteps, effectiveStep } from '../src/state/domain-registry.mjs';
+import { getDomain, effectiveStep } from '../src/state/domain-registry.mjs';
 import { COMMAND_REGISTRY, declared, isNativeInvocation } from '../src/cli/command-registry.mjs';
 import { recordInvocationFault } from '../src/observe/invocation-fault-log.mjs';
 import { computeAwaitingContext } from '../src/state/awaiting-context.mjs';
 import { readConfig } from '../src/config/facade.mjs';
 import { assessCleanupReadiness, blockedItemsNowResolvable } from '../src/state/cleanup-harness.mjs';
-
-// D5: `verify` is a required non-empty field on every work item, but a
-// free-text submission has no verification plan yet — that is P15's job. The
-// submit verb fills a fixed sentinel so validation passes; it is always
-// overridable by a later edit.
-const SUBMIT_VERIFY_SENTINEL = 'chưa xác định — P15 bổ sung';
 
 // The root a verb that acts on the main checkout takes, from `cwd` or from the checkout `--dir` names.
 // `--dir` is taken as the project root the caller names.
@@ -243,122 +234,6 @@ function resolveVerifyTimeoutMs(verb, flags, repoRoot) {
   return loadRunnerConfigForDir(mainCheckoutRootAt(repoRoot)).timeoutMs;
 }
 
-// Per str73-done-flip-cos-check D2: --acceptance carries a JSON-encoded array
-// of {text, evidence} clauses (never parseListFlag's comma-separated shape —
-// clause text may itself contain commas), threaded identically through
-// add/submit/edit. Omitted entirely leaves the field undefined (present-or-
-// absent optional additive, same as --footprint); a malformed value (not a
-// string, or a string that fails JSON.parse) is refused here as a validation
-// error rather than an uncaught crash — work.mjs's validateWork stays the
-// single source for the {text, evidence} shape rule itself.
-function parseAcceptanceFlag(value, message) {
-  if (value === undefined) return undefined;
-  if (typeof value !== 'string') {
-    throw new StoreError('validation', message);
-  }
-  try {
-    return JSON.parse(value);
-  } catch (err) {
-    throw new StoreError('validation', `${message} (invalid JSON: ${err.message})`);
-  }
-}
-
-// tsk-27y D1/D2: `--verdict` on `discover` lets a live session that already
-// reasoned about clarity (fgos-coding-exploring) pass its own verdict directly,
-// skipping resolveDiscovery's judgeDiscovery subprocess call for this one
-// invocation. Omitting `--verdict` entirely leaves `callerVerdict`
-// undefined -- byte-identical to before this item. `--verify`/`--question`
-// are REQUIRED (not falling back to judgeDiscovery's own
-// FALLBACK_VERIFY/DEFAULT_UNCLEAR_QUESTION silent defaults) -- an explicit
-// caller-supplied protocol should never silently substitute a placeholder
-// for what the caller was supposed to already know.
-function parseDiscoverCallerVerdict(flags) {
-  if (flags.verdict === undefined) return undefined;
-  if (flags.verdict === 'clear') {
-    const verdict = { clear: true, verify: requireField(flags.verify, 'discover --verdict clear requires --verify "<cmd>"') };
-    // tsk-5cf D1b: --force only ever means something on the clear branch --
-    // a caller-supplied verdict of "unclear" never reaches the second-pass
-    // verify judge at all (resolveDiscovery only calls it when
-    // verdict.clear is true), so --force is silently a no-op there rather
-    // than an error -- matches this parser's own "never guess, never
-    // silently misapply" stance for every other flag here by simply not
-    // reading it on that branch.
-    if (flags.force) verdict.force = true;
-    // D12: tier/kind/risk are decided AT discovery, on evidence — the
-    // headless worker already reports them in its `fgos-verdict` block, and
-    // these three flags are the interactive path's half of that same data
-    // contract, so a live session no longer has to remember a separate
-    // `fgos edit` call to record what it just judged. Read only on the clear
-    // branch, the same way `--force` is: a classification judged against
-    // evidence that turned out insufficient must never ride an unclear
-    // verdict, and simply not reading the flags there is what enforces it —
-    // the same guard the headless path runs
-    // (`classificationPatchFromVerdict`) then re-checks the resolved outcome
-    // before anything is written. Each key is present only when the caller
-    // actually passed it, so a call that omits all three produces the exact
-    if (flags.tier !== undefined) {
-      throw new StoreError('validation', '--tier is retired; use --size (light|standard|heavy) or --rigor (low|standard|high|critical) instead.');
-    }
-    const size = optionalField(flags.size, "discover --size requires a value ('light'/'standard'/'heavy'); omit --size entirely to leave the item's size unchanged.");
-    const rigor = optionalField(flags.rigor, "discover --rigor requires a value ('low'/'standard'/'high'/'critical'); omit --rigor entirely to leave the item's rigor unchanged.");
-    const kind = optionalField(flags.kind, "discover --kind requires a value from the domain's own kind vocabulary; omit --kind entirely to leave the item's kind unchanged.");
-    const risk = optionalField(flags.risk, "discover --risk requires a value ('light'/'standard'/'heavy'); omit --risk entirely to leave the item's risk unchanged.");
-    if (size !== undefined) verdict.size = size;
-    if (rigor !== undefined) verdict.rigor = rigor;
-    if (kind !== undefined) verdict.kind = kind;
-    if (risk !== undefined) verdict.risk = risk;
-    return verdict;
-  }
-  if (flags.verdict === 'unclear') {
-    return { clear: false, question: requireField(flags.question, 'discover --verdict unclear requires --question "<text>"') };
-  }
-  throw new StoreError('validation', `discover --verdict must be "clear" or "unclear" (got "${flags.verdict}").`);
-}
-
-// tsk-27y D1/D2: `--verdict` on `plan` (renamed from `decompose`, tsk-403
-// D11 — the VALUES `pass-through`/`need-human`/`decompose` stay unchanged,
-// only the verb name changes), same shape one stage over -- lets a live
-// session that already reasoned about split-work (fgos-coding-planning)
-// pass its own verdict directly, skipping resolvePlan's retired subprocess
-// judge for this one invocation. Omitting `--verdict` entirely leaves
-// `callerVerdict` undefined -- byte-identical to before this item.
-// `--children` reuses parseAcceptanceFlag (same JSON-encoded-array shape
-// `submit --acceptance` already established) -- each element matches the
-// same child shape (title/verify required; kind/risk/refs/footprint/deps
-// optional) the retired judge used to produce, validated downstream by the
-// same `normalizeChild` a model-produced verdict goes through
-// (`resolveCallerPlanVerdict`, plan.mjs).
-function parsePlanCallerVerdict(flags) {
-  if (flags.verdict === undefined) return undefined;
-  if (flags.verdict === 'pass-through') {
-    return { verdict: 'pass-through', reason: optionalField(flags.reason, 'plan --verdict pass-through --reason requires a non-empty value when passed') };
-  }
-  if (flags.verdict === 'need-human') {
-    return { verdict: 'need-human', reason: requireField(flags.reason, 'plan --verdict need-human requires --reason "<text>"') };
-  }
-  if (flags.verdict === 'decompose') {
-    const childrenMessage =
-      'plan --verdict decompose requires --children, a JSON-encoded array of child objects ({title, verify, kind?, risk?, refs?, footprint?, deps?})';
-    const children = parseAcceptanceFlag(flags.children, childrenMessage);
-    if (children === undefined) {
-      throw new StoreError('validation', childrenMessage);
-    }
-    const verdict = {
-      verdict: 'decompose',
-      reason: requireField(flags.reason, 'plan --verdict decompose requires --reason "<text>"'),
-      children,
-    };
-    // tsk-25g D2: mirrors discover's --force (tsk-5cf D1b) -- only ever
-    // means something on the per-child second-pass verify dispute path
-    // (resolvePlan's disputedChild branch), silently a no-op on
-    // pass-through/need-human the same way discover's --force is a
-    // no-op on the unclear branch.
-    if (flags.force) verdict.force = true;
-    return verdict;
-  }
-  throw new StoreError('validation', `plan --verdict must be "pass-through", "need-human", or "decompose" (got "${flags.verdict}").`);
-}
-
 // Pagination opt-in (str46-io-contract D5/D35): `ready`/`triage`/`evolve`
 // (bare)/`list` each accept --cursor/--limit. Reads both flags and validates
 // --limit shape; the caller decides whether to actually paginate (see
@@ -380,25 +255,6 @@ function readPaginationFlags(flags, verbLabel) {
 // (per D35: the four paginated verbs' default output stays byte-identical to
 // before this cell). `order` is this verb's own literal order tag (e.g.
 // 'ready-v1'), named once at the call site.
-/**
- * An item bound to a Workflow run answers with the run, which the host owns: its state and a pointer to the
- * workflow verbs, or with `--resume` the run advanced in the host's foreground.
- */
-async function boundWorkflowRun(id, workflowRunId, repoRoot, flags) {
-  const { invokeHost } = await import('../src/native/host-bin.mjs');
-  if (flags.resume) {
-    const worktree = typeof flags.worktree === 'string' ? ['--worktree', flags.worktree] : [];
-    return invokeHost(['workflow', 'resume', workflowRunId, '--foreground', ...worktree, '--json'], { dir: repoRoot, timeoutMs: 0 });
-  }
-  const runState = invokeHost(['workflow', 'status', workflowRunId, '--json'], { dir: repoRoot, timeoutMs: 30_000 });
-  return {
-    guidance: `Item "${id}" is bound to workflow run "${workflowRunId}". Use "fgos workflow status ${workflowRunId}" or "fgos workflow resume ${workflowRunId}".`,
-    workflowRunId,
-    workflowRun: runState,
-    step: runState.status,
-  };
-}
-
 // Additive-only projection — never mutates `item`, never touches `workflowStep`
 // itself (stays absent when never explicitly set, per the lazy-default contract
 // `test/state/frontier.test.mjs`/`test/state/backward-compat.test.mjs` lock at the
@@ -407,16 +263,6 @@ async function boundWorkflowRun(id, workflowRunId, repoRoot, flags) {
 // instead of seeing an absent field with no explanation either way.
 function withStepEffective(item) {
   return { ...item, workflowStepEffective: effectiveStep(item, getDomain(item.domain)) };
-}
-
-// The step a freshly created Work item enters: its Workflow's clarify-phase step, or
-// (a domain with none, e.g. coding) the first step the item can be at. A no-op
-// onUnrecognized: an out-of-registry domain is about to be rejected by addWork's
-// validateWork anyway, so getDomain's "folding to coding" warning would describe a
-// fold that never happens.
-function entryStepFor(domainName, kind) {
-  const domain = getDomain(domainName, { onUnrecognized: () => {} });
-  return stepForPhase(domain, 'clarify', kind) ?? domainSteps(domain, kind)[0];
 }
 
 function paginateVerbResult(items, flags, order, verbLabel) {
@@ -556,325 +402,8 @@ function collectRollupData(view, id) {
   };
 }
 
-// Shared body of the `submit` verb (P14) — extracted per self-improve-loop
-// D15 so both `submit` and `evolve --submit <id>` construct the work item
-// through the exact same sequence: deriveTitle -> classify -> mintWorkId ->
-// addWork -> wrapEnvelope. `opts.async`/`opts.domain` carry `submit`'s own
-// --async|--unattended/--domain flag handling; `evolve --submit` calls this
-// with the defaults (D15: no flag surface of its own, YAGNI).
-function submitWork(dir, text, opts = {}) {
-  const title = deriveTitle(text);
-  const classified = classify(text);
-  // Per str51-llm-assist-classify D2/D5: --tier/--kind/--risk are
-  // independently overridable per-field; an omitted flag falls through to
-  // classify(text)'s own mechanical default for exactly that field, so a
-  // flagless call stays byte-identical to the pre-feature behavior.
-  const size = opts.size ?? classified.size;
-  const kind = opts.kind ?? classified.kind;
-  const risk = opts.risk ?? classified.risk;
-  const id = mintWorkId();
-  const work = {
-    id,
-    title,
-    // Per P30 (discovery-context): the full submitted text, kept
-    // alongside the derived/truncated `title` so context-discovery can
-    // read the real ask instead of just the classified summary.
-    description: text,
-    kind,
-    // Per work-item-backlog-status D2: the default stays 'todo' for both
-    // `submit` and `add` -- `opts.backlog` is the opt-in escape hatch that
-    // marks an item as a not-yet-committed idea from the moment of
-    // creation, instead of requiring submit-then-move. Same independent
-    // optional-flag shape as `opts.async` below; an omitted --backlog flag
-    // leaves this byte-identical to the prior hardcoded 'todo'. `add`
-    // deliberately gains no such flag (D2, explicit human answer) -- it is
-    // for already-planned work.
-    status: opts.backlog ? 'backlog' : 'todo',
-    // Per D4 (str83-fgos-slash-commands): --deps threaded from opts the
-    // same way --domain/--discovered-from already are, immediately below.
-    // opts.deps defaults to [] (parseListFlag's own undefined-input
-    // shape), so an omitted --deps flag stays byte-identical to the prior
-    // hardcoded deps: [].
-    deps: opts.deps ?? [],
-    risk,
-    // Per tsk-5fs D1: refs now threads from opts the same way deps does,
-    // immediately above (opts.refs defaults to [] via parseListFlag's own
-    // undefined-input shape, so an omitted --refs flag stays byte-identical
-    // to the prior hardcoded refs: []).
-    refs: opts.refs ?? [],
-    // tsk-5gu: opts.verify is the new optional --verify override (same
-    // opts.X ?? default shape as every other field-parity flag below) --
-    // omitted leaves this at the existing sentinel, unchanged.
-    verify: opts.verify ?? SUBMIT_VERIFY_SENTINEL,
-    size,
-    ...(opts.rigor !== undefined ? { rigor: opts.rigor } : {}),
-    mode: opts.async ? 'async' : 'sync',
-    // Per base-workflow-model D1-D4/S2: --domain is optional, same
-    // omitted-leaves-undefined shape as `add`'s --domain above; omitting
-    // it leaves work.domain undefined so store.mjs's addWork/
-    // validateWorkShape apply DEFAULT_DOMAIN's lazy default.
-    domain: opts.domain,
-    // Per work-graph-intelligence S2b (producer A): --discovered-from
-    // threaded from opts the same way --domain is, immediately above.
-    discoveredFrom: opts.discoveredFrom,
-    // Per str73-done-flip-cos-check D2: --acceptance threaded from opts the
-    // same way --domain/--discovered-from are, immediately above.
-    acceptance: opts.acceptance,
-    // --docs-ref threaded from opts the same way, immediately above.
-    docsRef: opts.docsRef,
-    // Per tsk-5fs D1: same field-parity flags `add`'s own work object
-    // already carries — present-or-absent shape (never default-to-[]),
-    // matching `add`'s own footprint/targets precedent exactly.
-    parent: opts.parent,
-    footprint: opts.footprint,
-    targets: opts.targets,
-    urgent: opts.urgent,
-    // Per D8: every item entering through the public door starts at its
-    // domain's Clarify-mapped stage — context-discovery must pass before
-    // it can be worked. Generalized from the hardcoded 'clarify' (D8) to
-    // stay domain-aware (base-workflow-model D1-D4/S2). tsk-qod D1/D2:
-    // coding no longer maps a Clarify stage at all (clarify is retired
-    // entirely, moved to a pre-item-creation Init helper), so
-    // stageForStep(DOMAINS.coding, 'Clarify') is now undefined and this
-    // falls straight through to `.stages[0]` — 'discovery', the domain's
-    // own entry point. A domain with no Clarify-mapped stage (e.g.
-    // 'synthetic', or 'coding' as of tsk-qod) falls back to its own first
-    // declared stage. `add` deliberately omits this (lazy default,
-    // D8) — only `submit` needs an explicit entry stage.
-    //
-    // A no-op onUnrecognized here (review-20260717-self-improve-base-workflow
-    // finding f3): an out-of-registry opts.domain is about to be rejected by
-    // addWork's validateWork below with a clean WorkValidationError anyway —
-    // getDomain's default console.warn fallback would fire a spurious
-    // "folding to coding" diagnostic first, describing a fold that never
-    // actually happens (the item is never persisted). `add`'s --domain
-    // handling never calls getDomain at all for this reason; `submit` still
-    // needs the eager stage lookup for a legal domain, so it silences the
-    // fallback rather than skip it.
-    workflowStep: entryStepFor(opts.domain, opts.kind),
-  };
-  const { event } = addWork(dir, work);
-  return event.payload;
-}
-
 async function runVerb(verb, flags, positional, dir, rawArgv = process.argv.slice(3)) {
   switch (verb) {
-    case 'add': {
-      // --id is optional: an explicit id is still honored as-is (e.g. a
-      // deliberately chosen or parent-lineage child id like "tsk-4vo-1");
-      // omitting it mints a fresh "tsk-<10 base32>" id through the Identity
-      // mint door (src/identity/identity-mint.mjs). Minting is a random draw, so
-      // the title is never part of the id and no existing-id check is needed.
-      const idFlag = optionalField(positional[0] ?? flags.id, 'add --id requires a non-empty value; omit --id entirely to mint one.');
-      if (flags.tier !== undefined) {
-        throw new StoreError('validation', '--tier is retired; use --size (light|standard|heavy) or --rigor (low|standard|high|critical) instead.');
-      }
-      requireField(flags.title, 'add requires --title (the item\'s own title)');
-      const id = idFlag ?? mintWorkId();
-      const work = {
-        id,
-        title: flags.title,
-        kind: flags.kind,
-        status: 'todo',
-        deps: parseListFlag(flags.deps),
-        risk: flags.risk,
-        refs: parseListFlag(flags.refs),
-        verify: flags.verify,
-        description: requireField(flags.description, 'add requires --description (the item\'s own full-text intake description)'),
-        learn: typeof flags.learn === 'string' ? flags.learn : undefined,
-        size: optionalField(flags.size, 'add --size requires a size value (e.g. light/standard/heavy); omit --size entirely to use the default.'),
-        rigor: optionalField(flags.rigor, 'add --rigor requires a rigor value (e.g. low/standard/high/critical); omit --rigor entirely to leave unset.'),
-        // Per base-workflow-model D1-D4/S2: --domain is optional, same
-        // omitted-leaves-undefined shape as --tier just above; omitting it
-        // leaves work.domain undefined so store.mjs's addWork/validateWorkShape
-        // apply DEFAULT_DOMAIN's lazy default. An out-of-registry value passes
-        // through unrejected here — work.mjs's validateWorkShape is the single
-        // source for the DOMAINS registry and rejects it as validation, so
-        // that rule is never duplicated here (same discipline as --tier/TIERS).
-        domain: optionalField(flags.domain, 'add --domain requires a domain name (e.g. coding/synthetic); omit --domain entirely to use the default.'),
-        // Per D1/D2 (docs/history/add-stage-default-gap/CONTEXT.md): add now
-        // stamps an entry stage the same way submit always has (line ~822
-        // above) instead of leaving stage undefined -- explicit --stage
-        // overrides; omitting it defaults to the domain's Clarify-mapped
-        // stage, which for coding (tsk-qod D1/D2: Clarify retired entirely)
-        // falls straight through to `.stages[0]` — 'discovery'. Same
-        // silenced onUnrecognized as submit's own call: an
-        // out-of-registry --domain is about to be rejected by addWork's
-        // validateWork below anyway, so this must not fire a spurious
-        // "folding to coding" warning first. An out-of-enum --stage value
-        // is rejected downstream by store.mjs's validateWorkShape (the
-        // single source for the STAGES domain), same "don't duplicate the
-        // validation source" discipline --domain/--tier already follow.
-        workflowStep: optionalField(flags.step, 'add --step requires a step value (e.g. discovery/planning/executing); omit --step entirely to use the default.')
-          ?? entryStepFor(flags.domain, flags.kind),
-        // Per work-graph-intelligence S2b (producer A): --discovered-from is
-        // an explicit, optional scalar provenance flag — same omitted-leaves-
-        // undefined shape as --domain/--tier above. work.mjs's
-        // validateWorkShape (mirroring its `parent` block) is the single
-        // source for the non-empty/non-self-referencing rule; existence of
-        // the referenced id is deliberately never enforced here (work-graph-
-        // intelligence-6, mirrors `parent`'s norm).
-        discoveredFrom: optionalField(flags['discovered-from'], 'add --discovered-from requires a non-empty id; omit it to leave unset.'),
-        // parent-flag-cli D1/D2: --parent is an optional scalar lineage flag,
-        // same omitted-leaves-undefined shape as --discovered-from above
-        // (whose own comment already calls out mirroring `parent`'s norm).
-        // Existence of the referenced id is deliberately never enforced here
-        // — work.mjs's shape validation (non-empty, non-self-referencing) is
-        // the only guard, same as discoveredFrom.
-        parent: optionalField(flags.parent, 'add --parent requires a non-empty id; omit --parent entirely to leave unset.'),
-        // Per work-graph-intelligence S9: --footprint is an optional list of
-        // the file paths this item is expected to touch (feeds the
-        // footprint-intersection advisory). Set ONLY when the flag is present
-        // so an omitted flag leaves footprint ABSENT (present-or-absent
-        // optional additive), unlike deps/refs which default to []. An empty
-        // `--footprint ''` parses to [] explicitly.
-        footprint: flags.footprint === undefined ? undefined : parseListFlag(flags.footprint),
-        // Per p50-workflow-induct D7: --docs-ref is an optional pointer to the
-        // relative docs/history/<feature>/ path this item's own decision
-        // artifacts (CONTEXT.md/plan.md) live at. Same omitted-leaves-undefined
-        // shape as --discovered-from/--domain/--tier above; work.mjs's
-        // validateWorkShape is the single source for the non-empty-string
-        // shape check, mirroring `description`'s rule.
-        docsRef: optionalField(flags['docs-ref'], 'add --docs-ref requires a non-empty path; omit it to leave unset.'),
-        // Per str73-done-flip-cos-check D2: --acceptance is an optional
-        // JSON-encoded array of {text, evidence} clauses — same omitted-
-        // leaves-undefined shape as --footprint/--docs-ref above. work.mjs's
-        // validateWorkShape is the single source for the {text, evidence}
-        // shape rule; a malformed JSON value is rejected here, before that.
-        acceptance: parseAcceptanceFlag(flags.acceptance, 'add --acceptance requires a JSON-encoded array of {text, evidence} clauses.'),
-        // Per str67-goal-directed-planning D2: --targets is an optional list
-        // of ids (existing or not-yet-created) this goal item considers
-        // "part of" it. Same present-or-absent shape as --footprint above,
-        // NOT the default-to-[] shape --deps/--refs use: set ONLY when the
-        // flag is present so an omitted flag leaves targets ABSENT. An
-        // empty `--targets ''` (or a bare `--targets` with no value)
-        // parses to [] explicitly, same as --footprint.
-        targets: flags.targets === undefined ? undefined : parseListFlag(flags.targets),
-        // Per work-item-priority-matrix D2: --urgent is optional, human-
-        // entered, same omitted-leaves-undefined shape as --tier/--domain
-        // above. work.mjs's validateWorkShape is the single source for the
-        // URGENCY_LEVELS domain and rejects an out-of-domain value.
-        urgent: optionalField(flags.urgent, "add --urgent requires a value ('low'/'medium'/'high'/'critical'); omit --urgent entirely to leave unset."),
-        // Per decision record 0027 D6 (docs/history/phase-2-status-category-
-        // schema/DISCUSSION.md §task-domain-fields): --domain-fields is an
-        // optional JSON-encoded object ({ [domainName]: {...} }) — same
-        // omitted-leaves-undefined shape as --acceptance above, reusing
-        // parseAcceptanceFlag's generic "parse JSON or reject" behavior
-        // (it never actually assumed an array — only the caller's own
-        // message text names one). work.mjs's validateWorkShape/
-        // validateDomainFields are the single source for the shape/
-        // fieldSchema rules; a malformed JSON value is rejected here first.
-        domainFields: parseAcceptanceFlag(flags['domain-fields'], 'add --domain-fields requires a JSON-encoded object ({ [domainName]: {...} }).'),
-      };
-      const { event } = addWork(dir, work);
-      return { id: event.payload.id, seq: event.seq };
-    }
-
-    // Intake verb (P14, D1-D6): takes a single free-text blob, derives its
-    // title, mechanically classifies tier/kind/risk, auto-generates a
-    // collision-free id, and persists through the SAME addWork door as `add`
-    // (C2 — no second write door). Runs parallel to `add`, never replaces it.
-    // Output is wrapped in the fgos.v1 envelope (C1). Per D6, `mode` records
-    // whether the submitter stayed to collaborate (`sync`, default) or left
-    // (`async`/`--unattended`); P14 only writes the field, nothing branches
-    // on it here.
-    case 'submit': {
-      const text = requireField(positional[0], 'submit requires a free-text description: fgos submit "<description>" [--async|--unattended]');
-      if (flags.tier !== undefined) {
-        throw new StoreError('validation', '--tier is retired; use --size (light|standard|heavy) or --rigor (low|standard|high|critical) instead.');
-      }
-      const opts = {
-        async: Boolean(flags.async || flags.unattended),
-        backlog: Boolean(flags.backlog),
-        domain: optionalField(flags.domain, 'submit --domain requires a domain name (e.g. coding/synthetic); omit --domain entirely to use the default.'),
-        discoveredFrom: optionalField(flags['discovered-from'], 'submit --discovered-from requires a non-empty id; omit it to leave unset.'),
-        deps: parseListFlag(flags.deps),
-        acceptance: parseAcceptanceFlag(flags.acceptance, 'submit --acceptance requires a JSON-encoded array of {text, evidence} clauses.'),
-        size: optionalField(flags.size, 'submit --size requires a size value (e.g. light/standard/heavy); omit --size entirely to use classify()\'s derived value.'),
-        rigor: optionalField(flags.rigor, 'submit --rigor requires a rigor value (e.g. low/standard/high/critical); omit --rigor entirely to leave unset.'),
-        kind: optionalField(flags.kind, 'submit --kind requires a kind value; omit --kind entirely to use classify()\'s derived value.'),
-        risk: optionalField(flags.risk, 'submit --risk requires a risk value; omit --risk entirely to use classify()\'s derived value.'),
-        // tsk-5gu: same optionalField shape as --tier/--kind/--risk above --
-        // a submitter who already knows the real verify command (stated in
-        // free text) previously had no way to attach it at submit time,
-        // unlike `add` (which requires --verify outright). Omitted leaves
-        // this undefined so submitWork falls through to its existing
-        // SUBMIT_VERIFY_SENTINEL default, byte-identical to before.
-        verify: optionalField(flags.verify, 'submit --verify requires a non-empty command; omit --verify entirely to use the sentinel until context-discovery designs one.'),
-        // Same optional non-empty-path field `add` already exposes
-        // (bin/fgos.mjs's `add` case) — submit previously had no way to set
-        // this at all, so an item created through the public door could
-        // never gain a docsRef except via a later `edit --docs-ref`.
-        docsRef: optionalField(flags['docs-ref'], 'submit --docs-ref requires a non-empty path; omit --docs-ref entirely to leave unset.'),
-        // Per tsk-5fs D1: submit gains the same field-parity flags `add`
-        // already exposes (bin/fgos.mjs's `add` case) — same shapes, same
-        // validation delegated to work.mjs's validateWorkShape, no rule
-        // duplicated here.
-        refs: parseListFlag(flags.refs),
-        parent: optionalField(flags.parent, 'submit --parent requires a non-empty id; omit --parent entirely to leave unset.'),
-        footprint: flags.footprint === undefined ? undefined : parseListFlag(flags.footprint),
-        targets: flags.targets === undefined ? undefined : parseListFlag(flags.targets),
-        urgent: optionalField(flags.urgent, "submit --urgent requires a value ('low'/'medium'/'high'/'critical'); omit --urgent entirely to leave unset."),
-      };
-      return submitWork(dir, text, opts);
-    }
-
-    // The sync branch's entry point into context-discovery (tsk-2b0 D1: hard
-    // split, no fallback — this verb only ever wraps `resolveDiscovery`/
-    // `judgeDiscovery`, for an item at stage `clarify`). A live session runs
-    // the SAME engine the async runner sweep calls (RUL19). A clear verdict
-    // moves the item to `decompose` (carrying a real verify, D10); the
-    // sibling `decompose` verb below is what carries it the rest of the way.
-    // The runner config (executor + tier models) is loaded the same way
-    // bin/fgos-runner.mjs loads it.
-    case 'discover': {
-      const id = requireField(positional[0] ?? flags.id, 'discover requires an id: fgos discover <id>');
-      // `path.dirname(dir)`, not `process.cwd()` (tsk-5hv, found by
-      // fgos-coding-implement): `dir` already reflects `--dir` when given
-      // (every skill's own hard rule: resolve the main checkout and pass
-      // it explicitly) or `process.cwd()` when omitted (the invocation-root door's own
-      // documented cwd-strict contract) -- reusing it here instead of a
-      // bare `process.cwd()` is what keeps this call correct for a
-      // worktree-resident session, since `.fgos/config.json` is
-      // unconditionally wiped from every freshly-created worktree
-      // (ADR0020) and a bare cwd would silently resolve to nothing there.
-      const cfg = loadRunnerConfigForDir(mainCheckoutRootAt(path.dirname(dir)));
-      const callerVerdict = parseDiscoverCallerVerdict(flags);
-      const repoRoot = path.dirname(dir);
-      const list = listWork(dir).work;
-      const work = list?.[id];
-      if (work?.workflowRunId) return boundWorkflowRun(id, work.workflowRunId, repoRoot, flags);
-      const { discoverUseCase } = await import('../src/verbs/state/step.mjs');
-      return discoverUseCase({ dir, runnerConfig: cfg }, { id, callerVerdict, role: 'session' });
-    }
-
-    // The sync branch's entry point into chia-việc/split-work judgment
-    // (tsk-2b0 D1: hard split, no fallback — this verb only ever wraps
-    // `resolvePlan` (renamed from `resolveDecompose`, tsk-403 D11 —
-    // `judgeDecompose` is long retired, no subprocess judge left to wrap),
-    // for an item at stage `planning` (or the legacy `decompose` alias,
-    // D18). A live session runs the SAME engine the async runner sweep
-    // calls (D3's sync/async parity: identical trace either way, only the
-    // role differs). `resolvePlan` either passes the item through to
-    // `executing`, splits it into children, or parks it in
-    // `awaiting-human` (D3).
-    case 'plan': {
-      const id = requireField(positional[0] ?? flags.id, 'plan requires an id: fgos plan <id>');
-      // path.dirname(dir), not process.cwd() -- see the discover case above
-      // for why (tsk-5hv, found by fgos-coding-implement).
-      const cfg = loadRunnerConfigForDir(mainCheckoutRootAt(path.dirname(dir)));
-      const callerVerdict = parsePlanCallerVerdict(flags);
-      const repoRoot = path.dirname(dir);
-      const list = listWork(dir).work;
-      const work = list?.[id];
-      if (work?.workflowRunId) return boundWorkflowRun(id, work.workflowRunId, repoRoot, flags);
-      const { planUseCase } = await import('../src/verbs/state/step.mjs');
-      return planUseCase(
-        { dir, repoRoot, runnerConfig: cfg },
-        { id, callerVerdict, validate: Boolean(flags.validate), direct: Boolean(flags.direct), role: 'session' },
-      );
-    }
-
     case 'move': {
       const id = requireField(positional[0] ?? flags.id, 'move requires an id: fgos move <id> --to <status> [--expect <status>]');
       const to = requireField(flags.to, 'move requires --to <status>');

@@ -19,5 +19,5 @@ allowed:
   - path: packages/execution/node-addon/src/execution.rs
     count: 1
     reason: carries assignment_layout::list_assignment_runs of fgos-run-supervisor to Node under its Node name (the addon's execution namespace); it walks nothing itself
-retiredBy: "261124-1026-harden-next-round#T7: the addon carrier of the assignment layout (packages/execution/node-addon/src/execution.rs) retires with its last Node caller, src/runner/operation-choice.mjs; the Node carrier of the runs root went in phase 3k"
+retiredBy: "261124-1026-harden-next-round#T7: the addon carrier of the assignment layout (packages/execution/node-addon/src/execution.rs) retires with its last Node caller; the Node carrier of the runs root went in phase 3k"
 reason: the lock report needs the run directories the runner lays out, one layer above the lock crate; the host asks fgos-execution's case runs root and fgos-run-supervisor's assignment layout for them, pinned by one fixture

@@ -1,6 +1,14 @@
 # Phase 5g: Intake verbs deleted: add, submit, discover, plan
 
-Parked: waits for the gate door plan, which edits or depends on files this phase deletes or rewires (plan.md, revision 2026-12-14); lifts: 261030-1029-harden-gate-door-two-levels
+Status: done.
+
+Close note (2026-12-16). Deleted: the arms `add`, `submit`, `discover` and `plan` of `bin/fgos.mjs` with the helpers only they used, all of `src/intake/` (`classify`, `discovery`, `plan`, `plan-verdict-from-plan-md`, `verify-pattern-check`), `src/verbs/state/step.mjs`, and `src/runner/operation-choice.mjs`, which phase 5d left here because the step use case was its last caller. Their routes, manifest entries and component model rows went with them, and so did the eight plugin skills. The gateway's `POST /v1/work` and the MCP function `submit_work` called `fgos submit` and are deleted (phase 5b left them for this phase). Retired tests are all for removed behaviour; items are owned by `apps/fgos/tests/backlog_door.rs` and `backlog_add.rs`. Tests of surviving behaviour that used `add` or `submit` as a fixture step now seed through the store door (`addOk`) or run on `rebuild`, the mutating store verb that stays.
+
+Left open, outside this phase's footprint:
+
+- `fgos knowledge handoff --request <id>` accepts only an item added by a `work.add` event (`packages/documentation/rust/src/knowledge/fold.rs`, `apps/fgos/src/wiring/knowledge.rs`). With `add` and `submit` gone no verb writes that event, so a new admission request cannot be made; step 8 of `core/skills/_shared/write-door.md` still names `fgos submit`. The handoff has to accept a backlog row, and the step has to name `fgos backlog add`.
+- `test/report/context-render.test.mjs` keeps its CLI cases of the already deleted `context-render` verb; they seed with `fgos add` and go with the knowledge report files.
+- Documents under `docs/platform/` still name `src/intake/` and `src/runner/operation-choice.mjs`.
 
 Layer: T7 Work (intake). Size: 1 agent session(s). Depends on: 5f. Wave 28.
 
