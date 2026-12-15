@@ -206,15 +206,11 @@ fn copy_tree(source: &Path, target: &Path) -> std::io::Result<()> {
 
 /// Give the checkout the skill directories the main checkout holds that Git does not: under each agent CLI's skill
 /// root, every directory the main checkout ignores and the checkout lacks. Copied for real, never hardlinked; a
-/// link is never followed; an existing target is left alone, so a rerun copies nothing.
+/// link is never followed; an existing target is left alone, so a rerun copies nothing. Git is asked about these
+/// directories only (`check-ignore`), never for the main checkout's whole ignored tree, which walks every build
+/// directory and ran past the Git port's deadline on a loaded machine.
 pub fn provision_skill_roots(driver: &GitDriver, worktree: &Path, repo_root: &Path) -> Result<()> {
-    let repo = git::open(driver, repo_root, repo_root)?;
-    let ignored_dirs: Vec<String> = git::status_entries(driver, &repo)?
-        .into_iter()
-        .filter(|e| e.ignored)
-        .map(|e| String::from_utf8_lossy(&e.path).into_owned())
-        .filter(|rel| rel.ends_with('/'))
-        .collect();
+    let mut candidates: Vec<(String, std::path::PathBuf)> = Vec::new();
     for root in SKILL_ROOTS {
         let source = repo_root.join(root);
         match fs::symlink_metadata(&source) {
@@ -231,27 +227,41 @@ pub fn provision_skill_roots(driver: &GitDriver, worktree: &Path, repo_root: &Pa
                 continue;
             }
             let rel = format!("{root}/{}", entry.file_name().to_string_lossy());
-            let target = worktree.join(&rel);
-            let covered = ignored_dirs
-                .iter()
-                .any(|dir| format!("{rel}/").starts_with(dir.as_str()));
-            if !covered || target.exists() {
-                continue;
+            if !worktree.join(&rel).exists() {
+                candidates.push((rel, entry.path()));
             }
-            if let Some(parent) = target.parent() {
-                fs::create_dir_all(parent)
-                    .map_err(|e| Error::io(format!("creating {}", parent.display()), &e))?;
-            }
-            copy_tree(&entry.path(), &target).map_err(|e| {
-                Error::worktree(format!(
-                    "could not copy skill directory \"{rel}\" into \"{}\": {e}",
-                    worktree.display()
-                ))
-                .detail("worktreePath", worktree.display().to_string())
-                .detail("skillDirectory", rel.clone())
-                .at(worktree)
-            })?;
         }
+    }
+    if candidates.is_empty() {
+        return Ok(());
+    }
+    let repo = git::open(driver, repo_root, repo_root)?;
+    let mut ignored: BTreeSet<Vec<u8>> = BTreeSet::new();
+    let paths: Vec<Vec<u8>> = candidates
+        .iter()
+        .map(|(rel, _)| rel.as_bytes().to_vec())
+        .collect();
+    for batch in paths.chunks(4096) {
+        ignored.extend(driver.ignored_paths(&repo, batch).map_err(Error::git)?);
+    }
+    for (rel, source) in candidates {
+        if !ignored.contains(rel.as_bytes()) {
+            continue;
+        }
+        let target = worktree.join(&rel);
+        if let Some(parent) = target.parent() {
+            fs::create_dir_all(parent)
+                .map_err(|e| Error::io(format!("creating {}", parent.display()), &e))?;
+        }
+        copy_tree(&source, &target).map_err(|e| {
+            Error::worktree(format!(
+                "could not copy skill directory \"{rel}\" into \"{}\": {e}",
+                worktree.display()
+            ))
+            .detail("worktreePath", worktree.display().to_string())
+            .detail("skillDirectory", rel.clone())
+            .at(worktree)
+        })?;
     }
     Ok(())
 }
