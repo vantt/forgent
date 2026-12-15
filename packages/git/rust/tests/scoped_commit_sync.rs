@@ -2326,6 +2326,46 @@ fn a_sync_settles_a_dead_writers_pending_chain_on_meet_and_still_refuses_a_live_
     assert!(is_settled(&f, "interrupted"));
 }
 
+// The large-tree proof only mutates tracked bytes; it cannot prove rollback of ignored hook writes.
+#[test]
+fn refused_hook_restores_existing_ignored_bytes_and_removes_new_ignored_files_in_scope() {
+    use std::os::unix::fs::PermissionsExt;
+    let f = Fixture::new();
+    fs::write(f.main.join(".git/info/exclude"), "scratch/\n").unwrap();
+    fs::create_dir(f.tree.join("scratch")).unwrap();
+    let original = b"\x00\xfforiginal\r\n";
+    fs::write(f.tree.join("scratch/existing"), original).unwrap();
+    let hooks = f.main.join("hooks");
+    fs::create_dir(&hooks).unwrap();
+    let hook = hooks.join("pre-commit");
+    fs::write(
+        &hook,
+        "#!/bin/sh\nprintf changed > scratch/existing\nprintf created > scratch/new\nexit 1\n",
+    )
+    .unwrap();
+    fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+    git(&f.main, &["config", "core.hooksPath", "hooks"]);
+    let baseline = f.driver.preflight_commit(&f.repo, f.held(), None).unwrap();
+    fs::write(f.tree.join("a"), b"producer").unwrap();
+    let result = f.driver.scoped_commit(
+        &f.repo,
+        f.held(),
+        &baseline,
+        &CommitRequest {
+            writes: vec!["a".into(), "scratch/**".into()],
+            message: "refused hook".into(),
+        },
+        "fixture",
+        "ignored-hook-writes",
+        &wal::OsFileSystem,
+    );
+    assert_eq!(result.unwrap_err().cause, "commit-rejected");
+    assert_eq!(fs::read(f.tree.join("scratch/existing")).unwrap(), original);
+    assert!(!f.tree.join("scratch/new").exists());
+    assert_eq!(fs::read(f.tree.join("a")).unwrap(), b"producer");
+    assert_eq!(git(&f.tree, &["rev-parse", "HEAD"]), baseline.head);
+}
+
 #[test]
 fn a_scoped_commit_ignores_a_tree_past_the_listing_bound() {
     for refused in [false, true] {

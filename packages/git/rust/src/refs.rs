@@ -494,23 +494,27 @@ fn standing_in_the_way<'a>(root: &Path, path: &'a [u8]) -> Result<Option<&'a [u8
     }
     Ok(None)
 }
-/// The longest leading part of `path` that is UTF-8 and ends at a directory boundary, `""` when no
-/// leading part is. Every cut falls on a `/`, which can never continue a UTF-8 sequence, so a part
-/// that is not UTF-8 has no longer leading part that is.
-fn utf8_parent(path: &[u8]) -> &str {
-    path.iter()
-        .enumerate()
-        .filter(|(_, b)| **b == b'/')
-        .filter_map(|(i, _)| std::str::from_utf8(&path[..i]).ok())
-        .last()
-        .unwrap_or("")
-}
-/// Whether `path` is `hit` itself or lies under it, compared as bytes.
-fn at_or_under(path: &[u8], hit: &[u8]) -> bool {
-    path == hit
-        || path
-            .strip_prefix(hit)
-            .is_some_and(|rest| rest.starts_with(b"/"))
+/// A byte-bounded glob: valid text is literal, and each invalid UTF-8 byte matches one byte.
+fn byte_glob(mut path: &[u8]) -> String {
+    let mut glob = String::new();
+    while !path.is_empty() {
+        let (valid, invalid) = match std::str::from_utf8(path) {
+            Ok(_) => (path.len(), 0),
+            Err(e) => (
+                e.valid_up_to(),
+                e.error_len().unwrap_or(path.len() - e.valid_up_to()),
+            ),
+        };
+        for c in std::str::from_utf8(&path[..valid]).unwrap().chars() {
+            if matches!(c, '*' | '?' | '[' | ']' | '\\') {
+                glob.push('\\');
+            }
+            glob.push(c);
+        }
+        glob.extend(std::iter::repeat_n('?', invalid));
+        path = &path[valid + invalid..];
+    }
+    glob
 }
 pub(crate) fn install_pin(
     driver: &GitDriver,
@@ -633,38 +637,25 @@ impl GitDriver {
             ],
             Policy::Inspect,
         )?;
-        // A hit Git can name is asked for by its own literal path. A hit whose bytes are not UTF-8 is
-        // asked for by its longest UTF-8 parent directory, or with no path part at all when it has
-        // none, and that answer is kept to the bytes at or under the hit. The key is the pathspec, empty
-        // for the group that passes no path part; the value is `None` when every path Git prints there is
-        // a collision.
-        let mut asked: BTreeMap<String, Option<std::collections::BTreeSet<Vec<u8>>>> =
-            BTreeMap::new();
+        let mut hits = std::collections::BTreeSet::new();
+        let mut pathspecs = std::collections::BTreeSet::new();
         for path in written.split(|b| *b == 0).filter(|p| !p.is_empty()) {
             let Some(hit) = standing_in_the_way(root, path)? else {
                 continue;
             };
+            hits.insert(hit.to_vec());
             match std::str::from_utf8(hit) {
                 Ok(literal) => {
-                    asked.insert(format!(":(top,literal){literal}"), None);
+                    pathspecs.insert(format!(":(top,literal){literal}"));
                 }
                 Err(_) => {
-                    let parent = utf8_parent(hit);
-                    let pathspec = match parent.is_empty() {
-                        true => String::new(),
-                        false => format!(":(top,literal){parent}"),
-                    };
-                    // A group that already keeps everything needs no filter.
-                    if let Some(keep) = asked
-                        .entry(pathspec)
-                        .or_insert_with(|| Some(Default::default()))
-                    {
-                        keep.insert(hit.to_vec());
-                    }
+                    let glob = byte_glob(hit);
+                    pathspecs.insert(format!(":(top,glob){glob}"));
+                    pathspecs.insert(format!(":(top,glob){glob}/**"));
                 }
             }
         }
-        let groups: Vec<_> = asked.iter().collect();
+        let groups: Vec<_> = pathspecs.iter().map(String::as_str).collect();
         let mut collisions = std::collections::BTreeSet::new();
         // Bounded groups keep the argument list under the system limit.
         for group in groups.chunks(256) {
@@ -677,22 +668,23 @@ impl GitDriver {
                 "-z",
                 "--",
             ];
-            args.extend(
-                group
-                    .iter()
-                    .map(|(pathspec, _)| pathspec.as_str())
-                    .filter(|pathspec| !pathspec.is_empty()),
-            );
+            args.extend_from_slice(group);
             let listed = self.checked(repo, &args, Policy::Inspect)?;
             collisions.extend(
                 listed
                     .split(|b| *b == 0)
                     .filter(|p| !p.is_empty())
                     .filter(|p| {
-                        group.iter().any(|(_, keep)| {
-                            keep.as_ref()
-                                .is_none_or(|hits| hits.iter().any(|hit| at_or_under(p, hit)))
-                        })
+                        let mut ancestor = *p;
+                        loop {
+                            if hits.contains(ancestor) {
+                                return true;
+                            }
+                            match ancestor.iter().rposition(|b| *b == b'/') {
+                                Some(end) => ancestor = &ancestor[..end],
+                                None => return false,
+                            }
+                        }
                     })
                     .map(<[u8]>::to_vec),
             );

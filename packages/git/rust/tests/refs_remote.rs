@@ -993,11 +993,11 @@ const SHAPES: &[Shape] = &[
         exclude: "linked/\n",
         tracked: &[],
         on_disk: &[
-            ("linked/target.txt", OnDisk::File("ignored bytes")),
-            ("linked/link", OnDisk::Link("target.txt")),
+            ("linked/target/precious", OnDisk::File("ignored bytes")),
+            ("linked/link", OnDisk::Link("target")),
         ],
         incoming: &[("linked/link/inside", "incoming")],
-        alive: &[("linked/link", "ignored bytes")],
+        alive: &[("linked/link/precious", "ignored bytes")],
         refused: Some("checkout-preflight-failed"),
     },
     Shape {
@@ -1189,6 +1189,177 @@ fn ignored_checkout_collisions_cover_every_ignored_shape() {
             );
         }
     }
+}
+
+fn current_tip(f: &Fixture) -> Oid {
+    Oid::parse(
+        &git(&f.path, &["rev-parse", "HEAD"]),
+        f.repo.object_format(),
+    )
+    .unwrap()
+}
+
+fn linked_at(f: &Fixture, old: &Oid) -> PathBuf {
+    let linked = f.root.join("linked");
+    git(
+        &f.path,
+        &[
+            "worktree",
+            "add",
+            "-qb",
+            "topic",
+            linked.to_str().unwrap(),
+            old.as_str(),
+        ],
+    );
+    linked
+}
+
+fn forward_linked(f: &Fixture, linked: &Path, old: &Oid, next: &Oid, id: &str) -> Result<Receipt> {
+    let lease = match acquire(
+        &Resource::new("dispatch-cwd", f.path.join(dispatch_cwd_lock_name(linked))),
+        Mode::Ex,
+        Wait::Try,
+        1000,
+    ) {
+        Acquire::Acquired(h) => h,
+        other => panic!("{other:?}"),
+    };
+    f.driver.fast_forward_checked_out(
+        &f.repo,
+        vec![BorrowedHandle::new(&lease).unwrap()],
+        &RefName::parse("refs/heads/topic").unwrap(),
+        old,
+        next,
+        "fixture",
+        id,
+    )
+}
+
+// The ordinary file shapes cannot observe a diff hidden by submodule configuration.
+#[test]
+fn incoming_gitlink_preserves_ignored_file_despite_submodule_ignore_configuration() {
+    for ignore_in_modules in [true, false] {
+        let f = Fixture::new("files");
+        fs::write(
+            f.path.join(".gitmodules"),
+            format!(
+                "[submodule \"module\"]\n\tpath = module\n\turl = ./unused\n{}",
+                if ignore_in_modules {
+                    "\tignore = all\n"
+                } else {
+                    ""
+                }
+            ),
+        )
+        .unwrap();
+        git(&f.path, &["add", ".gitmodules"]);
+        git(&f.path, &["commit", "-qm", "module configuration"]);
+        let old = current_tip(&f);
+        git(
+            &f.path,
+            &[
+                "update-index",
+                "--add",
+                "--cacheinfo",
+                "160000",
+                f.second.as_str(),
+                "module",
+            ],
+        );
+        git(&f.path, &["commit", "-qm", "incoming gitlink"]);
+        let next = current_tip(&f);
+        let linked = linked_at(&f, &old);
+        if !ignore_in_modules {
+            git(&f.path, &["config", "diff.ignoreSubmodules", "all"]);
+        }
+        fs::write(f.path.join(".git/info/exclude"), "module\n").unwrap();
+        fs::write(linked.join("module"), b"precious ignored data").unwrap();
+        let error = forward_linked(&f, &linked, &old, &next, "gitlink").unwrap_err();
+        assert_eq!(error.cause, "checkout-preflight-failed", "{error:?}");
+        assert_eq!(
+            fs::read(linked.join("module")).unwrap(),
+            b"precious ignored data"
+        );
+        assert_eq!(git(&f.path, &["rev-parse", "topic"]), old.as_str());
+    }
+}
+
+// Text-only shapes cannot exercise either byte pathspecs or their mixed-group filtering.
+#[test]
+fn names_outside_utf8_allow_tracked_updates_and_preserve_ignored_collisions() {
+    use std::os::unix::ffi::OsStrExt;
+    let name = std::ffi::OsStr::from_bytes(b"n\xff");
+    for collision in [false, true] {
+        let f = Fixture::new("files");
+        if !collision {
+            fs::write(f.path.join(name), b"old").unwrap();
+            git(&f.path, &["add", "."]);
+            git(&f.path, &["commit", "-qm", "tracked byte name"]);
+        }
+        let old = current_tip(&f);
+        fs::write(f.path.join(name), b"incoming").unwrap();
+        fs::write(f.path.join("file"), b"incoming ordinary tracked file").unwrap();
+        git(&f.path, &["add", "."]);
+        git(&f.path, &["commit", "-qm", "incoming byte name"]);
+        let next = current_tip(&f);
+        let linked = linked_at(&f, &old);
+        fs::write(f.path.join(".git/info/exclude"), b"n*\n").unwrap();
+        if collision {
+            fs::write(linked.join(name), b"precious byte name").unwrap();
+        } else {
+            // The wildcard also selects an ignored sibling, which is not a collision.
+            fs::write(linked.join("nx"), b"unrelated ignored sibling").unwrap();
+        }
+        let result = forward_linked(&f, &linked, &old, &next, "byte-name");
+        if collision {
+            assert_eq!(result.unwrap_err().cause, "checkout-preflight-failed");
+            assert_eq!(fs::read(linked.join(name)).unwrap(), b"precious byte name");
+            assert_eq!(fs::read(linked.join("file")).unwrap(), b"two");
+            assert_eq!(git(&f.path, &["rev-parse", "topic"]), old.as_str());
+        } else {
+            result.unwrap();
+            assert_eq!(fs::read(linked.join(name)).unwrap(), b"incoming");
+            assert_eq!(
+                fs::read(linked.join("nx")).unwrap(),
+                b"unrelated ignored sibling"
+            );
+            assert_eq!(git(&f.path, &["rev-parse", "topic"]), next.as_str());
+        }
+    }
+}
+
+// Collision refusals do not prove that an error while checking releases the branch and its pin.
+#[test]
+fn failed_collision_check_releases_branch_for_a_later_fast_forward() {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    let f = Fixture::new("files");
+    if fs::metadata(&f.root).unwrap().uid() == 0 {
+        return; // Root can search the directory despite its mode.
+    }
+    fs::create_dir(f.path.join("sealed")).unwrap();
+    fs::write(f.path.join("sealed/new"), b"incoming").unwrap();
+    git(&f.path, &["add", "sealed"]);
+    git(&f.path, &["commit", "-qm", "incoming under directory"]);
+    let next = current_tip(&f);
+    let linked = linked_at(&f, &f.second);
+    fs::write(f.path.join(".git/info/exclude"), "sealed/\n").unwrap();
+    let sealed = linked.join("sealed");
+    fs::create_dir(&sealed).unwrap();
+    fs::set_permissions(&sealed, fs::Permissions::from_mode(0o000)).unwrap();
+    let result = forward_linked(&f, &linked, &f.second, &next, "unsearchable");
+    // Restore before asserting so a failed assertion still leaves a removable fixture.
+    fs::set_permissions(&sealed, fs::Permissions::from_mode(0o700)).unwrap();
+    let error = result.unwrap_err();
+    assert!(error.cause.contains("Permission denied"), "{error:?}");
+    forward_linked(&f, &linked, &f.second, &next, "searchable")
+        .expect("branch is usable after check error");
+    assert_eq!(fs::read(sealed.join("new")).unwrap(), b"incoming");
+    let chain = wal::Wal::open(&f.repo)
+        .unwrap()
+        .inspect("unsearchable")
+        .unwrap();
+    assert_eq!(chain.outcome(), Some(&wal::Outcome::AbandonedBeforeAttempt));
 }
 
 #[test]
