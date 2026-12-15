@@ -21,7 +21,10 @@ use fgos_host_runtime::{
 };
 use fgos_observe::record::store::RecordDoor;
 use fgos_observe::record::types::{AttrValue, Basis, Origin, Record, SubjectRef, RECORD_VERSION};
-use fgos_supervision::land::{land_with, LandCommand, LandHooks, LandPorts, ShellRunner, TailStep};
+use fgos_supervision::land::{
+    land_with, ConsentRefusal, LandCommand, LandHooks, LandPorts, ShellRunner, TailStep,
+    TrunkChange,
+};
 use fgos_supervision::notify::MailboxNotifier;
 use fgos_supervision::pending::{PendingStore, PendingWiden};
 use fgos_supervision::portfolio::{self, Plan};
@@ -666,6 +669,7 @@ fn land_command(call: &Call) -> Result<LandCommand, CategorisedRefusal> {
         footprint: (!footprint.is_empty()).then_some(footprint),
         target: call.value("target").map_err(validation)?,
         squash: call.switch("squash").map_err(validation)?,
+        acknowledge_iron_law: call.switch("acknowledge-iron-law").map_err(validation)?,
         pending_widens: Vec::new(),
     })
 }
@@ -4846,6 +4850,22 @@ fn run_land(
     let (state, _) = fgos_holder_lock::state_root();
     let helper = fgos_holder_lock::HelperExe::current()
         .map_err(|e| refused("land-git-unavailable", e.to_string()))?;
+    // The trunk boundary: the Iron Law and the human gate door's merge consent, on the branch's own diff.
+    let consent = |change: &TrunkChange| {
+        let subject = super::human_gate::land_subject(
+            &change.branch,
+            &change.writes,
+            &change.deletes,
+            change.changed_lines,
+            &change.digest,
+        );
+        super::human_gate::land_consent(&main, &subject, change.acknowledge_iron_law).map_err(
+            |refusal| ConsentRefusal {
+                code: refusal.code,
+                detail: refusal.detail,
+            },
+        )
+    };
     let driver = GitDriver::new(&state)
         .map_err(|e| refused("land-git-unavailable", e.cause))?
         .with_helper(helper);
@@ -4908,6 +4928,7 @@ fn run_land(
             worktree_removal: Some(&remove_worktree),
             load_1m: Some(&fgos_process::facts::load_average_1m),
             capacity: Some(&capacity),
+            consent: Some(&consent),
         };
         let run = land_with(
             &command,

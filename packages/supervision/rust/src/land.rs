@@ -76,6 +76,9 @@ pub struct LandCommand {
     pub target: Option<String>,
     pub message: String,
     pub squash: bool,
+    /// The caller's word that a failing test preceded a change the Iron Law covers. The land carries it to the
+    /// consent port, which judges it.
+    pub acknowledge_iron_law: bool,
     /// The pending footprint widens of every plan, as the host read them before the land. A branch land that
     /// changes anything under a plan's directory, or a paths land that names its `plan.md` (or the directory),
     /// writes that plan's widens into its `plan.md` in the same commit and names the settled ones in its
@@ -659,7 +662,40 @@ pub struct LandPorts<'a> {
     /// The machine's capacity hold (free disk or memory under its floor), asked at the start of every branch attempt
     /// before it builds a candidate: `Some(why)` refuses the land `capacity-held` with `why`. `None` asks nothing.
     pub capacity: Option<&'a dyn Fn() -> Option<String>>,
+    /// The consent of a branch land onto the trunk, asked on the branch's real diff at the start of every attempt
+    /// before it builds a candidate: `Err` refuses the land with the port's own code and nothing is merged. A land
+    /// onto any other branch, and a paths land, are not asked. `None` asks nothing.
+    pub consent: Option<&'a ConsentFn<'a>>,
 }
+
+/// What a branch land brings onto the trunk: the facts of its own diff, from its merge base with the trunk to its
+/// tip.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TrunkChange {
+    /// The landing branch, without `refs/heads/`.
+    pub branch: String,
+    /// The paths the diff adds or changes.
+    pub writes: Vec<String>,
+    /// The paths the diff deletes.
+    pub deletes: Vec<String>,
+    /// How many lines the diff adds or removes.
+    pub changed_lines: u64,
+    /// `git patch-id --stable` of the diff, `empty` for a diff with no content. A clean rebase keeps it; any
+    /// change to the content changes it.
+    pub digest: String,
+    /// `LandCommand.acknowledge_iron_law`, as the caller gave it.
+    pub acknowledge_iron_law: bool,
+}
+
+/// Why the consent port refused a land: its own stable code and what the caller reads.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConsentRefusal {
+    pub code: String,
+    pub detail: String,
+}
+
+/// What the composition root supplies to ask for the consent of a land onto the trunk.
+pub type ConsentFn<'a> = dyn Fn(&TrunkChange) -> Result<(), ConsentRefusal> + 'a;
 
 /// What the composition root supplies to remove a worktree whose branch just landed.
 /// Passed the worktree path and the landed target ref (e.g. `refs/heads/main`).
@@ -1645,6 +1681,11 @@ impl Lander<'_> {
         if let Some(name) = &command.target {
             return Ok(name.strip_prefix("refs/heads/").unwrap_or(name).to_string());
         }
+        self.trunk_branch()
+    }
+
+    /// The project trunk's branch name, or `land-target-unknown`.
+    fn trunk_branch(&self) -> Result<String, LandRefusal> {
         let trunk = self
             .ports
             .git
@@ -1808,6 +1849,19 @@ impl Lander<'_> {
     }
 
     fn changed_paths(&self, before: &Oid, after: &Oid) -> Result<Vec<String>, LandRefusal> {
+        Ok(self
+            .changed_entries(before, after)?
+            .into_iter()
+            .map(|(path, _)| path)
+            .collect())
+    }
+
+    /// Every path that differs between two commits, with whether the change deletes it.
+    fn changed_entries(
+        &self,
+        before: &Oid,
+        after: &Oid,
+    ) -> Result<Vec<(String, bool)>, LandRefusal> {
         let p = self.ports;
         let mut paths = Vec::new();
         let mut cursor: Option<InspectCursor> = None;
@@ -1822,7 +1876,11 @@ impl Lander<'_> {
                     4096,
                 )
                 .map_err(from_git)?;
-            paths.extend(page.entries.iter().map(|e| lossy(&e.path)));
+            paths.extend(
+                page.entries
+                    .iter()
+                    .map(|e| (lossy(&e.path), e.change == b'D')),
+            );
             if page.complete {
                 return Ok(paths);
             }
@@ -2354,6 +2412,52 @@ impl Lander<'_> {
         Ok(())
     }
 
+    /// Asks the consent port about a branch land onto the trunk, on the branch's own diff. A target that cannot be
+    /// told from the trunk is asked as the trunk.
+    fn trunk_consent(
+        &self,
+        command: &LandCommand,
+        branch: &str,
+        target_branch: &str,
+        source: &Oid,
+        target: &Oid,
+    ) -> Result<(), LandRefusal> {
+        let Some(consent) = self.ports.consent else {
+            return Ok(());
+        };
+        let onto_trunk = command.target.is_none()
+            || self
+                .trunk_branch()
+                .map_or(true, |trunk| trunk == target_branch);
+        if !onto_trunk {
+            return Ok(());
+        }
+        let base = self.merge_base(target, source)?;
+        let (deletes, writes): (Vec<_>, Vec<_>) = self
+            .changed_entries(&base, source)?
+            .into_iter()
+            .partition(|(_, deleted)| *deleted);
+        let patch = self
+            .ports
+            .git
+            .patch_id(self.ports.repo, &base, source)
+            .map_err(from_git)?;
+        let paths =
+            |entries: Vec<(String, bool)>| entries.into_iter().map(|(path, _)| path).collect();
+        let change = TrunkChange {
+            branch: branch
+                .strip_prefix("refs/heads/")
+                .unwrap_or(branch)
+                .to_owned(),
+            writes: paths(writes),
+            deletes: paths(deletes),
+            changed_lines: patch.changed_lines,
+            digest: patch.patch_id.unwrap_or_else(|| "empty".to_owned()),
+            acknowledge_iron_law: command.acknowledge_iron_law,
+        };
+        consent(&change).map_err(|refusal| refuse(&refusal.code, refusal.detail))
+    }
+
     /// Whether the main checkout (the first worktree Git lists) has `dest` checked out, so a land onto `dest` writes
     /// the main checkout's files.
     fn main_checks_out(&self, dest: &str) -> Result<bool, LandRefusal> {
@@ -2725,6 +2829,7 @@ impl Lander<'_> {
             }
         }
         self.refuse_early(&source, &target, &dest)?;
+        self.trunk_consent(command, branch, target_branch, &source, &target)?;
         let merged = p
             .git
             .merge_tree(p.repo, &target, &source)

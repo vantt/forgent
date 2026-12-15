@@ -2393,6 +2393,7 @@ mod integration {
                     worktree_removal: None,
                     load_1m: None,
                     capacity: None,
+                    consent: None,
                 };
                 land(command, &config, &ports)
             };
@@ -3400,6 +3401,7 @@ mod integration {
                                 worktree_removal: None,
                                 load_1m: None,
                                 capacity: None,
+                                consent: None,
                             };
                             land(
                                 &LandCommand {
@@ -3462,6 +3464,7 @@ mod integration {
                     worktree_removal: None,
                     load_1m: None,
                     capacity: None,
+                    consent: None,
                 };
                 // Write Land B's plan change before Land A starts; B commits what is on disk when it takes the slot.
                 fs::write(

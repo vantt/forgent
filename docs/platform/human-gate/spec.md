@@ -202,6 +202,11 @@ hook.
 | Materialize of a plan's children (`resolvePlan` in `src/intake/plan.mjs`), before any child is written | `plan`, `work:<id>#validateApprove`, writes = footprint plus each child's | `require`, then one `ask` and an `awaiting-human` park carrying `askId`; a `need-human` verdict always asks |
 | Workflow admission of a step guarded by `human-consent` (`src/workflow/case-admission.mjs` (retired; last at `68bf1a0b5c`)) and the drain that folds an approved round | `workflow-step`, `case:<run>#<step>`, the step digest | `require` through the `requireConsent` port |
 | `fgos approve` (when `resolveRoot(view, id) === id`) and `sync-root` (when the item has no parent): the trunk boundary of runner RUL37 (Iron Law and merge consent ask at the one trunk boundary) | `merge`, `work:<id>`, facts and digest of the item's own real diff | `merge_consent` |
+| `fgos land` of a branch onto the trunk, at the start of every attempt before a candidate is built (the consent port of `packages/supervision/rust/src/land.rs`, wired in `apps/fgos/src/wiring/human_gate.rs`). A land onto another branch and a paths land are not asked | `merge`, `work:<branch>` (a character a ref segment does not take reads `-`), facts and digest of the branch's own real diff from its merge base with the trunk | the Iron Law (`risk::iron_law`), then `merge_consent` in process |
+
+At the land the Iron Law refuses `iron-law-unacknowledged` for a changed path in an `ironLaw: true` class, unless the
+caller passes `--acknowledge-iron-law` or `ironLaw.level` is exactly `warn` (the land goes on and says so on stderr).
+A policy answer the store cannot record still lets the land through, with a warning, as a skill gate's does.
 
 A grant recorded by a skill's `fgos gate check` (`auto`) or by a human answer covers the same subject at the guarded
 step; the skill prose no longer asks the agent to obey anything. `merge next` reports a `merge-consent-missing` as
@@ -311,3 +316,9 @@ built: an unguarded consent outside a repository would be a second consent sourc
 - **2026-12-15 — merge policy.** A merge asks only when the facts of its real diff are `high`; consent lives in the
   door (`merge_consent`), so moving merge consent into `fgos land` later (q-wvjqtaxbze) is one Rust call, no logic to
   port.
+- **2026-12-15 — merge consent and the Iron Law at `fgos land`** (owner answer q-wvjqtaxbze, option a). The land door
+  asks `merge_consent` in process for a branch landing on the trunk, and the Iron Law verdict has its native owner
+  (`risk::iron_law`); nothing was there before, the land checked neither. The subject keeps the `work:` ref form with
+  the branch name, so the subject and question contracts did not change; a grant is bound to the diff's digest, so
+  two branch names that read the same never share one. The Iron Law's acknowledge and `warn` records of the Work
+  decision log are not ported: the land says both on stderr.
