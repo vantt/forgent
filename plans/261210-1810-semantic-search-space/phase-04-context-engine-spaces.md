@@ -49,6 +49,14 @@ no `Cargo.toml`, not `Cargo.lock`, not `test/architecture.test.mjs`, not `apps/f
    `main.rs`).
 6. Update `docs/platform/agent-context-engine/spec.md`: allowed dependencies are tier 3 or below plus
    `semantic-search` (not pkm); index paths under `.fgos/runtime/search-spaces/`; the fix id; the threshold source.
+7. Rows must catch an exact copy (owner, 2026-12-15). On 2026-12-15 `fgos backlog add` given a verbatim copy of open
+   row `p-09351985` (title and every section) was not refused `near-duplicate` and opened `p-kfduy25qnm` (dropped
+   since). Suspected, not proven: the candidate is mirrored and asked by its note before the worker has embedded it,
+   so the search answers no hit. Find the cause, make the `rows` space answer only once the candidate note is indexed,
+   and add to `tests/store.rs` the case "a verbatim copy of an open row is refused" through the real wait, not a
+   pre-built index. Keep commit 794ae351ed's behaviour too: a view whose `owner.json` names another vault is rebuilt,
+   never waited on (its test `a_row_search_view_recorded_for_another_vault_is_rebuilt_not_waited_on` moves with
+   `nearest_rows`).
 
 ## Verify
 
