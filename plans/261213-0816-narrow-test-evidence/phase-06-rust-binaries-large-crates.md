@@ -1,7 +1,5 @@
 # Phase 6: One test binary per crate, large crates
 
-Parked: the land of branch narrow-test-evidence/p07 (phases 6 and 7) fails in prepare with git-output-limit, row p-w5meuxhkgy; lifts: supervisor
-
 Collect each large crate's integration test files into one test binary, keeping the files where they are. Crates:
 `apps/fgos` (32 files), `packages/config/rust` (34), `packages/event-store/rust` (32), `packages/git/rust` (24),
 `packages/run-supervisor/rust` (31). Plan: [plan.md](plan.md), criterion 8 (with phase 7).

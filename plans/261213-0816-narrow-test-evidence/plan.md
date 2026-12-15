@@ -2,7 +2,7 @@
 contract: plan-v1
 title: "Narrow test evidence: a precise affected-test selector, phases verify with it, a memory-sized release check, fewer Rust test binaries, and CI's cargo job past clippy"
 description: "Item A5, A8, B6 and B7 of the 2026-12-13 speed audit as simplifications of existing mechanisms: the selector stops counting harness reads and crate tests/ edits, follows an import edge only when it is new since the map; phase and unit verify text names the selector and keeps whole suites for release; the release check sizes Node concurrency from measured memory; each crate's integration tests share one binary where cheap; the land test's long pole is cut; two clippy errors and the known load-flaky tests are fixed."
-status: running
+status: done
 priority: P0
 blockedBy:
   - 261213-0816-stop-self-congestion
@@ -14,6 +14,8 @@ source:
   - plans/reports/audit-261213-0036-coding-domain-speed-audit/audit-3-tests.md
   - plans/reports/review-261211-2125-release-run-duration.md
   - plans/reports/triage-261212-0244-npm-red-triage.md
+  - p-5ltd7wkj7v
+keepOpen:
   - p-5ltd7wkj7v
 created: 2026-12-13
 footprint:
@@ -96,6 +98,18 @@ footprint:
   - packages/component-authority/rust/tests/**
   - apps/fgctl/Cargo.toml
   - apps/fgctl/tests/**
+  - packages/human-gate/rust/Cargo.toml
+  - packages/human-gate/rust/tests/**
+  - packages/work-item/rust/Cargo.toml
+  - packages/work-item/rust/tests/**
+  - packages/execution/checkout/Cargo.toml
+  - packages/execution/checkout/tests/**
+  - packages/agent-start-context/rust/Cargo.toml
+  - packages/agent-start-context/rust/tests/**
+  - packages/agent-protocol/rust/Cargo.toml
+  - packages/agent-protocol/rust/tests/**
+  - packages/documentation/rust/Cargo.toml
+  - packages/documentation/rust/tests/**
 tags: [test, speed, selector, rust, ci]
 ---
 
@@ -240,9 +254,9 @@ No new component, door, contract or config key: every change extends an existing
 | 3 | [Release check concurrency from memory](phase-03-release-check-concurrency.md) | 1 | scripts/run-tests.mjs, scripts/test-proof-inventory.mjs, test/scripts/run-tests.test.mjs, .fgos/config.yaml, docs/platform/run-supervisor/spec.md | 2 | done |
 | 4 | [Clippy and load-flaky tests](phase-04-clippy-and-flaky-tests.md) | - | packages/session-host/rust/tests/release.rs, packages/git/rust/src/remote.rs, apps/fgos/src/wiring/gateway_control.rs, packages/run-supervisor/rust/tests/head_request.rs, packages/mailbox/rust/core/tests/frame.rs, test/rust-host/closing-block.test.mjs | 1 | done |
 | 5 | [Land test long pole](phase-05-land-test-long-pole.md) | - | packages/supervision/rust/tests/land.rs, packages/supervision/rust/tests/land_* | 1 | done |
-| 6 | [One test binary: large crates](phase-06-rust-binaries-large-crates.md) | 4 | test/scripts/rust-test-targets.test.mjs, apps/fgos/Cargo.toml, apps/fgos/tests/**, packages/config/rust/Cargo.toml, packages/config/rust/tests/**, packages/event-store/rust/Cargo.toml, packages/event-store/rust/tests/**, packages/git/rust/Cargo.toml, packages/git/rust/tests/**, packages/run-supervisor/rust/Cargo.toml, packages/run-supervisor/rust/tests/** | 2 | running |
-| 7 | [One test binary: other crates](phase-07-rust-binaries-other-crates.md) | 4, 5, 6 | packages/mailbox/rust/store/Cargo.toml, packages/mailbox/rust/store/tests/**, packages/mailbox/rust/core/Cargo.toml, packages/mailbox/rust/core/tests/**, packages/execution/engine/Cargo.toml, packages/execution/engine/tests/**, packages/execution/rust/Cargo.toml, packages/execution/rust/tests/**, packages/process/rust/Cargo.toml, packages/process/rust/tests/**, packages/observe/rust/Cargo.toml, packages/observe/rust/tests/**, packages/identity/rust/Cargo.toml, packages/identity/rust/tests/**, packages/supervision/rust/Cargo.toml, packages/supervision/rust/tests/**, packages/holder-lock/rust/Cargo.toml, packages/holder-lock/rust/tests/**, packages/yaml-doc/rust/Cargo.toml, packages/yaml-doc/rust/tests/**, packages/distribution/rust/Cargo.toml, packages/distribution/rust/tests/**, packages/agent-context-engine/rust/Cargo.toml, packages/agent-context-engine/rust/tests/**, packages/terminal-control/rust/Cargo.toml, packages/terminal-control/rust/tests/**, packages/host-runtime/rust/Cargo.toml, packages/host-runtime/rust/tests/**, packages/session-host/rust/Cargo.toml, packages/session-host/rust/tests/**, packages/run-result/rust/Cargo.toml, packages/run-result/rust/tests/**, packages/questions/rust/Cargo.toml, packages/questions/rust/tests/**, packages/secrets/rust/Cargo.toml, packages/secrets/rust/tests/**, packages/durable-file/rust/Cargo.toml, packages/durable-file/rust/tests/**, packages/component-authority/rust/Cargo.toml, packages/component-authority/rust/tests/**, apps/fgctl/Cargo.toml, apps/fgctl/tests/** | 3 | running |
-| 8 | [Integration and measurement](phase-08-integration.md) | 1, 2, 3, 4, 5, 6, 7 | plans/261213-0816-narrow-test-evidence/reports/** | 4 | ready |
+| 6 | [One test binary: large crates](phase-06-rust-binaries-large-crates.md) | 4 | test/scripts/rust-test-targets.test.mjs, apps/fgos/Cargo.toml, apps/fgos/tests/**, packages/config/rust/Cargo.toml, packages/config/rust/tests/**, packages/event-store/rust/Cargo.toml, packages/event-store/rust/tests/**, packages/git/rust/Cargo.toml, packages/git/rust/tests/**, packages/run-supervisor/rust/Cargo.toml, packages/run-supervisor/rust/tests/** | 2 | done |
+| 7 | [One test binary: other crates](phase-07-rust-binaries-other-crates.md) | 4, 5, 6 | packages/mailbox/rust/store/Cargo.toml, packages/mailbox/rust/store/tests/**, packages/mailbox/rust/core/Cargo.toml, packages/mailbox/rust/core/tests/**, packages/execution/engine/Cargo.toml, packages/execution/engine/tests/**, packages/execution/rust/Cargo.toml, packages/execution/rust/tests/**, packages/process/rust/Cargo.toml, packages/process/rust/tests/**, packages/observe/rust/Cargo.toml, packages/observe/rust/tests/**, packages/identity/rust/Cargo.toml, packages/identity/rust/tests/**, packages/supervision/rust/Cargo.toml, packages/supervision/rust/tests/**, packages/holder-lock/rust/Cargo.toml, packages/holder-lock/rust/tests/**, packages/yaml-doc/rust/Cargo.toml, packages/yaml-doc/rust/tests/**, packages/distribution/rust/Cargo.toml, packages/distribution/rust/tests/**, packages/agent-context-engine/rust/Cargo.toml, packages/agent-context-engine/rust/tests/**, packages/terminal-control/rust/Cargo.toml, packages/terminal-control/rust/tests/**, packages/host-runtime/rust/Cargo.toml, packages/host-runtime/rust/tests/**, packages/session-host/rust/Cargo.toml, packages/session-host/rust/tests/**, packages/run-result/rust/Cargo.toml, packages/run-result/rust/tests/**, packages/questions/rust/Cargo.toml, packages/questions/rust/tests/**, packages/secrets/rust/Cargo.toml, packages/secrets/rust/tests/**, packages/durable-file/rust/Cargo.toml, packages/durable-file/rust/tests/**, packages/component-authority/rust/Cargo.toml, packages/component-authority/rust/tests/**, apps/fgctl/Cargo.toml, apps/fgctl/tests/**, `packages/human-gate/rust/Cargo.toml`, `packages/human-gate/rust/tests/**`, `packages/work-item/rust/Cargo.toml`, `packages/work-item/rust/tests/**`, `packages/execution/checkout/Cargo.toml`, `packages/execution/checkout/tests/**`, `packages/agent-start-context/rust/Cargo.toml`, `packages/agent-start-context/rust/tests/**`, `packages/agent-protocol/rust/Cargo.toml`, `packages/agent-protocol/rust/tests/**`, `packages/documentation/rust/Cargo.toml`, `packages/documentation/rust/tests/**` | 3 | done |
+| 8 | [Integration and measurement](phase-08-integration.md) | 1, 2, 3, 4, 5, 6, 7 | plans/261213-0816-narrow-test-evidence/reports/** | 4 | done |
 
 Footprint check: `fgos resource-check --plan plans/261213-0816-narrow-test-evidence` and
 `node scripts/plan-contract-check.mjs --plan plans/261213-0816-narrow-test-evidence` were run on this draft
