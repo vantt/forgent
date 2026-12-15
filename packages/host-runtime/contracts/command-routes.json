@@ -2047,11 +2047,34 @@
     ],
     "subcommands": true,
     "native_subcommands": [
+      "answer",
+      "close",
       "propose",
+      "prune",
       "records",
       "status"
     ],
     "subcommand_flags": {
+      "answer": [
+        "dir",
+        "json",
+        "help",
+        "run-id",
+        "id",
+        "step",
+        "answer",
+        "approve",
+        "foreground",
+        "worktree"
+      ],
+      "close": [
+        "dir",
+        "json",
+        "help",
+        "run-id",
+        "id",
+        "reason"
+      ],
       "propose": [
         "dir",
         "json",
@@ -2064,6 +2087,13 @@
         "verify",
         "worktree",
         "branch"
+      ],
+      "prune": [
+        "dir",
+        "json",
+        "help",
+        "older-than",
+        "apply"
       ],
       "records": [
         "dir",

@@ -429,34 +429,51 @@ fn checkout_of(driver: &GitDriver, dir: &Path) -> Option<(PathBuf, PathBuf)> {
     }
 }
 
-/// `dirDiffersFromCwdWarning` (`src/workflow/dir-guard.mjs`): a `--dir` naming another project than the working
-/// directory, where workers start. None without `--dir`, with `--worktree`, in a detached child, outside a
-/// repository on either side, in the same repository, or when one project lies inside the other.
+/// `dirDiffersFromCwdWarning` (`src/workflow/dir-guard.mjs`) of a run call.
 fn dir_differs_from_cwd(call: &RunCall) -> Option<Value> {
-    let dir = call.flags.get("dir").and_then(Value::as_str)?;
-    let worktree = call.flags.get("worktree");
-    if dir.is_empty()
-        || worktree.is_some_and(|w| match w {
-            Value::String(text) => !text.is_empty(),
-            Value::Bool(given) => *given,
-            _ => true,
-        })
-        || std::env::var("FGOS_WORKFLOW_ADVANCE_DETACHED").as_deref() == Ok("1")
-    {
+    let worktree_given = call.flags.get("worktree").is_some_and(|w| match w {
+        Value::String(text) => !text.is_empty(),
+        Value::Bool(given) => *given,
+        _ => true,
+    });
+    dir_differs_warning(
+        &call.cwd,
+        call.flags.get("dir").and_then(Value::as_str),
+        worktree_given,
+    )
+}
+
+/// `dirDiffersFromCwdWarning`: a `--dir` naming another project than the working directory `cwd`, where workers
+/// start; printed on stderr as it is found. None without `--dir`, with `--worktree`, in a detached child, outside a
+/// repository on either side, in the same repository, or when one project lies inside the other.
+pub(crate) fn dir_differs_warning(
+    cwd: &Path,
+    dir: Option<&str>,
+    worktree_given: bool,
+) -> Option<Value> {
+    let dir = dir.filter(|d| !d.is_empty())?;
+    if worktree_given || std::env::var("FGOS_WORKFLOW_ADVANCE_DETACHED").as_deref() == Ok("1") {
         return None;
     }
     let driver = GitDriver::new(&fgos_holder_lock::state_root::state_root().0).ok()?;
-    let (there, there_common) = checkout_of(&driver, &call.cwd.join(dir))?;
-    let (here, here_common) = checkout_of(&driver, &call.cwd)?;
+    let (there, there_common) = checkout_of(&driver, &cwd.join(dir))?;
+    let (here, here_common) = checkout_of(&driver, cwd)?;
     if there_common == here_common || there.starts_with(&here) || here.starts_with(&there) {
         return None;
     }
     let (there, here) = (there.display(), here.display());
-    Some(json!({
+    let warning = json!({
         "code": "dir-differs-from-cwd",
         "message": format!("--dir {there} is a different project than the current directory {here}: state is stored under --dir, but workers start in {here} and cannot read {there} without a permission prompt"),
         "fix": format!("cd {there} first and run fgos from there (or pass --worktree {there})"),
-    }))
+    });
+    eprintln!(
+        "warning [{}]: {}. Fix: {}",
+        warning["code"].as_str().unwrap_or_default(),
+        warning["message"].as_str().unwrap_or_default(),
+        warning["fix"].as_str().unwrap_or_default()
+    );
+    Some(warning)
 }
 
 // ---- the run ------------------------------------------------------------------------------------------------
@@ -489,14 +506,6 @@ fn answer(call: &RunCall) -> Result<VerbAnswer, CategorisedRefusal> {
         options.remove("caseAdmission");
     }
     let warning = dir_differs_from_cwd(call);
-    if let Some(warning) = &warning {
-        eprintln!(
-            "warning [{}]: {}. Fix: {}",
-            warning["code"].as_str().unwrap_or_default(),
-            warning["message"].as_str().unwrap_or_default(),
-            warning["fix"].as_str().unwrap_or_default()
-        );
-    }
     // This process is a controller: Ctrl-C and SIGTERM cancel the attempts it started.
     fgos_run_supervisor::controller::cancel::enable_cancel_on_signal();
     let host = execution_routes::unit_run_host(

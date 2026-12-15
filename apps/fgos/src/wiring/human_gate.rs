@@ -739,6 +739,52 @@ fn run(request: &GateRequest) -> Result<Box<dyn std::any::Any + Send>, Categoris
     }
 }
 
+/// The door of the project at `root`, asked in process as the calling process: `require` reads, `grant` writes as the
+/// caller's session. The Workflow's gate answers ask it here instead of through a nested `fgos gate`.
+fn with_door<T>(
+    root: &Path,
+    write: bool,
+    f: impl FnOnce(&Door<'_>) -> Result<T, Refusal>,
+) -> Result<T, Refusal> {
+    let caller = process_caller();
+    let writer = if write {
+        caller.caller().map(|c| c.session_id).map_err(passed)?
+    } else {
+        String::new()
+    };
+    let log = open_log(root, if write { &writer } else { "human-gate-reader" })?;
+    let asker = HostAsker {
+        root,
+        caller,
+        writer,
+    };
+    let policy = project_policy(root);
+    let channel = fgos_human_gate::channel::caller_channel();
+    f(&Door {
+        log: &log,
+        asker: &asker,
+        clock: &HostClock,
+        policy: &policy,
+        channel: channel.as_deref(),
+    })
+}
+
+/// `gate require` of `subject` in process: the grant covering it, or the door's refusal.
+pub(crate) fn require_subject(root: &Path, subject: &Value) -> Result<Value, Refusal> {
+    let subject = Subject::parse(subject)?;
+    with_door(root, false, |door| door.require(&subject)).map(|grant| json!(grant))
+}
+
+/// `gate grant --subject` in process as the calling process: the q- id the grant was recorded under. The door
+/// refuses a caller with an agent CLI among its ancestors (`answer-not-owner`).
+pub(crate) fn grant_subject(root: &Path, subject: &Value) -> Result<String, Refusal> {
+    let subject = Subject::parse(subject)?;
+    with_door(root, true, |door| {
+        door.grant(GrantTarget::Subject(&subject), None, None)
+    })
+    .map(|g| g.ask_id)
+}
+
 /// A log for a clone with no store: reads empty, refuses appends with the reason the store gave.
 struct Unavailable(Refusal);
 

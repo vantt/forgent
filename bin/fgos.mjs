@@ -1877,9 +1877,9 @@ async function runVerb(verb, flags, positional, dir, rawArgv = process.argv.slic
     // and SUGGESTS; it never moves or reclaims anything (the runner reap is the
     // only role, and it never reclaims a person's claim).
     case 'workflow': {
-      // `status` and `records` are the host's (packages/workflow/rust).
+      // `status`, `records`, `propose`, `answer`, `close` and `prune` are the host's (packages/workflow/rust).
       const sub = positional[0];
-      // start, answer and resume return at once with the run id and where to read progress, handing the
+      // start and resume return at once with the run id and where to read progress, handing the
       // advancing to a detached process; --foreground keeps it in this process. The arg parser hands
       // `--foreground <id>` the id as the flag's value.
       const detached = flags.foreground === undefined || flags.foreground === 'false';
@@ -1935,22 +1935,6 @@ async function runVerb(verb, flags, positional, dir, rawArgv = process.argv.slic
           const echoed = started.seats ? { ...started, seatsEcho: seatsEcho(started.seats) } : started;
           return seatsPreflight?.warnings.length ? { ...echoed, seatsPreflight } : echoed;
         });
-      }
-      if (sub === 'answer') {
-        const { answerWorkflow } = await import('../src/workflow/index.mjs');
-        const workflowRunId = runIdOf('fgos workflow answer <id> --step <stepId> --answer <text> [--approve]');
-        const stepId = requireField(flags.step, 'workflow answer requires --step <stepId>');
-        const answer = requireField(flags.answer, 'workflow answer requires --answer <text>');
-        const approved = flags.approve === true || flags.approve === 'true';
-        return withDirWarning(() => answerWorkflow(workflowRunId, { stepId, answer, approved, repoRoot: flags.dir, cwd: process.cwd(), worktree: flags.worktree, detached }));
-      }
-      if (sub === 'close') {
-        const { closeWorkflow } = await import('../src/workflow/index.mjs');
-        return closeWorkflow(runIdOf('fgos workflow close <id>'), { repoRoot: flags.dir, reason: text(flags.reason) });
-      }
-      if (sub === 'prune') {
-        const { pruneWorkflow } = await import('../src/workflow/index.mjs');
-        return pruneWorkflow({ olderThan: text(flags['older-than']), apply: flags.apply === true || flags.apply === 'true', repoRoot: flags.dir, cwd: process.cwd() });
       }
       if (sub === 'gate') {
         const { gateWorkflow } = await import('../src/workflow/index.mjs');
