@@ -1,6 +1,6 @@
 # Phase 1: Execute fast-lane row p-ul4fzg7m7f
 
-Parked: .fgos/config.yaml is skip-worktree and absent in the phase worktree, and neither the worker nor the lead can restore it; lifts: supervisor.
+Done: the doc line landed on main as dbd379398b; evidence and the open CI check are in `reports/lead-261215-1758-config-doc-line-closed.md`.
 
 ## Inputs
 
