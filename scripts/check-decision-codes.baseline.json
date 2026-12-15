@@ -289,11 +289,6 @@
     "test('classifyStalePostDelivery: retrospective uses the same flat 3d threshold as delivered (D7)', () => {",
     "test('classifyStalePostDelivery: cleanup is stale only past ttlDays+grace, never from cleanup-entry alone (D4)', () => {"
   ],
-  "test/state/porting-store.test.mjs": [
-    "test('addPorting under concurrent OS processes racing the SAME id: exactly one succeeds, the rest see \"already exists\", and the log has exactly one porting.add (tsk-1jp)', async () => {",
-    "test('movePorting under concurrent OS processes racing the SAME expectedStatus CAS on the SAME id: exactly one succeeds, the rest conflict, and the log has exactly one matching porting.move (tsk-1jp)', async () => {",
-    "test('concurrent movePorting calls on DIFFERENT ids never lose a write to state.json (tsk-1q5)', async () => {"
-  ],
   "test/state/replay.test.mjs": [
     "test('foldEvents accumulates every fresh ask into gates[id].askHistory, while gates[id].ask keeps overwriting as before (tsk-25g D1)', () => {"
   ],

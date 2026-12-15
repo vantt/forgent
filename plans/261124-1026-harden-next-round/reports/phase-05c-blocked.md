@@ -1,6 +1,6 @@
 # Phase 5c stopped: the host has no event door a script can append through
 
-Date: 2026-12-15. Phase status stays `draft`; nothing of 5c is committed.
+Date: 2026-12-15. Decided D (owner, 2026-12-15, chat): porting state goes back to the distill skill and the platform stops carrying it; none of (a)-(c) below was taken. The phase is done under D (`phase-05c-porting-store-to-distill.md`).
 
 ## What step 1 needs and what exists
 

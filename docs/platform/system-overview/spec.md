@@ -299,7 +299,7 @@ Ownership rows across every area: each thing a component declares it owns, with 
 
 ## Open Gaps
 
-- distillery: spec chỉ phủ porting lifecycle (docs/platform/distillery/spec.md#distillery-porting-lifecycle) — các khả năng khác (tìm nguồn mới, so sánh chéo, xếp hạng candidate) chưa có spec.
+- distillery: porting lifecycle thuộc skill distill (core/skills/distill/references/porting-lifecycle.md; docs/platform/distillery/spec.md chỉ còn là con trỏ) — các khả năng khác (tìm nguồn mới, so sánh chéo, xếp hạng candidate) chưa có spec.
 - distill-skill: chưa có area spec — harvest từ SKILL.md + lệnh thực chạy (`init/add/delta/seal/check`).
 - Shared entities ngoài 2 dòng đã liệt kê: cần harvest interview.
 - Cross-area flow học→port→luật: các bước và actor quan sát gì ở mỗi bước — cần harvest.

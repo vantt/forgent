@@ -121,7 +121,7 @@ Releasing a claim is not a status change: the item stays `todo` and stops showin
 - `fgos ready` → đọc frontier: mọi item `todo` có toàn bộ deps đã ngã-ngũ, đang ở stage `executing`, VÀ không còn hậu duệ nào (qua `parent`) dang dở, thứ tự đúng thứ tự khai — thao tác ĐỌC thuần; item `awaiting-human`, còn ở stage `discovery`/`exploring`/`planning`, hoặc còn con dang dở KHÔNG BAO GIỜ xuất hiện trong tập này. "Ngã-ngũ" ở đây tính từ `delivered` trở đi (`delivered`/`retrospective`/`cleanup`/`done`), cộng item bị hủy — nghĩa là code đã vào cây chính là đủ mở dep, không phải chờ hết cả phần đuôi tổng-hợp/thu-hồi (xem RUL12 (frontier dẫn xuất))
 - `fgos discover <id> [--verdict clear|unclear]` → chạy context-discovery cho một item đang ở stage `discovery` hoặc `exploring`, mang theo verdict của chính người gọi — đọc gì trước "Giai đoạn Soi-rõ (stage discovery) và Đào-sâu (stage exploring)" dưới; item ở stage lập-kế-hoạch dùng `plan`, không dùng verb này
 - `fgos plan <id> [--verdict pass-through|decompose|need-human] [--children <json>]` → chạy phán chia-việc cho một item đang ở stage `planning` (hoặc bí danh di sản `decompose`) — verb RIÊNG, tách bạch khỏi `discover`, xem "Giai đoạn Lập-kế-hoạch" dưới
-- `fgos rebuild` → dựng lại MỌI bản chiếu của consumer đã đăng ký (Work, porting) từ zero: đọc lại toàn bộ lịch sử Event Store (bỏ qua checkpoint `.fgos/cache/event-history.json`, rồi thay nó), fold lại và thay cache nguyên tử; in bản tóm tắt mỗi consumer (`counts` của từng collection, `revision` của view, `cover` của cache), không in view
+- `fgos rebuild` → dựng lại MỌI bản chiếu của consumer đã đăng ký (Work) từ zero: đọc lại toàn bộ lịch sử Event Store (bỏ qua checkpoint `.fgos/cache/event-history.json`, rồi thay nó), fold lại và thay cache nguyên tử; in bản tóm tắt mỗi consumer (`counts` của từng collection, `revision` của view, `cover` của cache), không in view
 - `fgos repair` (53523a917) → ĐÃ GỠ cùng cutover Event Store: verb này chỉ vá dòng cuối bị cắt của file nhật ký tracked, mà Event Store tự kiểm tra và khôi phục log mở của nó ở lượt kích hoạt kế tiếp (spec Event Store §9), nên không còn dòng cuối dở dang để vá và không còn verb nào ghi đè nhật ký bằng tay. Lịch sử hỏng thật (hash, tính liên tục, chuỗi ref) dừng đọc bằng `corrupt-log` (mã thoát 5), không tự sửa
 - `fgos metrics outcomes [id]` → đọc bản chiếu, in cặp dự đoán/thực tế (outcome) đã gộp cho một item, hoặc cho mọi item đang có dữ liệu nếu không truyền id — thao tác ĐỌC thuần
 - `fgos rollup <id>` → đọc bản chiếu, in một item gốc (title/status) kèm đếm con theo status (`k/n done`) và liệt kê từng con trực tiếp (qua `parent`, dựng từ STR16 decompose) cùng status của nó; item không con in `0/0 done` + ghi rõ "không có con"; id không tồn tại báo lỗi `validation` — thao tác ĐỌC thuần, không sự kiện mới
@@ -1070,7 +1070,7 @@ ghi thứ hai cho cùng một trường.
 ### Rebuild Verb
 
 - **Runs when:** người/agent gọi, đặc biệt khi bản chiếu mất hoặc nghi lệch so với nhật ký.
-- **What changes:** mọi bản chiếu của consumer đã đăng ký (Work: `.fgos/cache/state.json`; porting: `.fgos/cache/porting-state.json`) được dựng lại từ zero: Event Store đọc lại toàn bộ lịch sử (đã niêm phong, log mở của máy này, và lịch sử legacy đã import), bỏ qua checkpoint `.fgos/cache/event-history.json` rồi thay nó, consumer fold lại và thay cache nguyên tử — kết quả giống hệt bản chiếu trước đó khi lịch sử không đổi (test đầu-cuối chạy lệnh thật: xóa bản chiếu → rebuild → so sánh sâu bằng nhau). Một rebuild chạy đua với các lần ghi qua cổng chỉ cài bản đang còn hiện hành và dừng bằng `event-store-rebuild-busy` sau `eventStore.rebuild.maxAttempts` lần (mặc định 5). Cache mất hoặc lệch phiên bản không cần rebuild tay: lần đọc kế tiếp tự fold lại.
+- **What changes:** mọi bản chiếu của consumer đã đăng ký (Work: `.fgos/cache/state.json`) được dựng lại từ zero: Event Store đọc lại toàn bộ lịch sử (đã niêm phong, log mở của máy này, và lịch sử legacy đã import), bỏ qua checkpoint `.fgos/cache/event-history.json` rồi thay nó, consumer fold lại và thay cache nguyên tử — kết quả giống hệt bản chiếu trước đó khi lịch sử không đổi (test đầu-cuối chạy lệnh thật: xóa bản chiếu → rebuild → so sánh sâu bằng nhau). Một rebuild chạy đua với các lần ghi qua cổng chỉ cài bản đang còn hiện hành và dừng bằng `event-store-rebuild-busy` sau `eventStore.rebuild.maxAttempts` lần (mặc định 5). Cache mất hoặc lệch phiên bản không cần rebuild tay: lần đọc kế tiếp tự fold lại.
 - **On failure:** lịch sử hỏng (hash, tính liên tục hay chuỗi ref sai: `event-store-integrity`, `-chain-gap`, `-seal-mismatch`, `-ref-tampered`, `-seq-conflict`, `-order-cycle`) → báo `corrupt-log` (mã 5), không tự sửa, không nuốt; không còn trường hợp "dòng cuối dở dang" của file nhật ký vì Event Store tự khôi phục log mở của nó.
 
 ### List And Ready Verbs
@@ -1114,13 +1114,12 @@ Một verb đọc-thuần trả **metrics CƠ HỌC** của đồ thị công vi
 
 | Thứ | Nằm ở đâu | Vai trò |
 |---|---|---|
-| Sự kiện đã ack nhưng chưa niêm phong | log mở dưới `<git-common-dir>/fgos/events` (stream `project` cho Work, `project:porting` cho porting) | sự thật, cục bộ theo clone |
+| Sự kiện đã ack nhưng chưa niêm phong | log mở dưới `<git-common-dir>/fgos/events` (stream `project` cho Work; stream `project:porting` cũ chỉ còn để `fgos events export` cho skill distill chuyển đi một lần) | sự thật, cục bộ theo clone |
 | Sự kiện đã niêm phong | `refs/fgos/events/<machine-id>` (mỗi máy một ref; máy khác lấy về qua `fgos events sync`) | sự thật, chia sẻ |
 | Lịch sử trước cutover | `refs/fgos/legacy` (import một lần, giữ nguyên tên file để giữ thứ tự cũ `(ts, file, seq)`) | sự thật, chỉ đọc |
 | Fence | file tracked `.fgos/events` do `fgos events migrate` cài | chặn binary cũ và file nhật ký tái xuất hiện (`event-store-legacy-layout`) |
 | Bản chiếu Work | `.fgos/cache/state.json` (mang `revision`, `viewSchemaVersion`, `cursor`) | dẫn xuất, gitignored, dựng lại từ zero được |
 | Checkpoint lịch sử | `.fgos/cache/event-history.json` | cache, để một tiến trình mới chỉ đọc phần niêm phong thêm sau đó |
-| Bản chiếu porting | `.fgos/cache/porting-state.json` | dẫn xuất, gitignored |
 
 Dựng lại mọi bản chiếu: `fgos rebuild` (mục "Dựng lại" trên). Một repo chưa migrate vẫn đọc được lịch sử legacy nhưng từ chối ghi và chỉ lệnh `fgos events migrate` (`event-store-migration-required`; doctor `event-store-legacy-layout`).
 

@@ -33,7 +33,6 @@
     "packages/event-store/contracts",
     "packages/work-item/contracts/work-item-vocabulary.v2.json",
     "packages/work-state/contracts/event-streams.v1.json",
-    "packages/work-state/contracts/porting-event-streams.v1.json",
     "packages/identity/contracts/identity-event-streams.v1.json",
     "packages/mailbox/contracts/event-streams.v1.json",
     "packages/supervision/contracts",
@@ -59,9 +58,6 @@
     "check:before-merge": "npm run build:skills && node scripts/check-decision-citation-drift.mjs --skills-dir plugins/fgOS/skills && node scripts/check-backlog-reconciliation.mjs",
     "build:domains": "node scripts/build-domain-registry.mjs"
   },
-  "exports": {
-    "./state/porting": "./src/state/porting.mjs",
-    "./state/porting-store": "./src/state/porting-store.mjs"
-  },
+  "exports": {},
   "dependencies": {}
 }

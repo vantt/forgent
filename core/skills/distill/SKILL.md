@@ -32,7 +32,8 @@ metadata:
 Learning pipeline over reference sources: **observe** (per-source index) →
 **compare** (matrix) → **decide** (porting log), incremental by cursor so a
 source is never re-analyzed from scratch. All state is markdown in the host
-project; the script only automates the mechanical steps.
+project, except the porting status record (one JSONL file, see the layout); the
+script only automates the mechanical steps.
 
 Helper (all commands below): `node <skill-dir>/scripts/distill.mjs`
 
@@ -62,7 +63,8 @@ docs/distillery/
   intake.md             # capture queue — sources awaiting triage
   sources/<name>.md     # per-source feature index + cursor frontmatter
   comparison-matrix.md  # curated cross-source comparison
-  porting-log.md        # single source of truth for adoption decisions
+  porting-log.md        # adoption decisions; its Status column is rendered from porting-events.jsonl
+  porting-events.jsonl  # append-only porting status record (written by script `move`)
   deep-dives/<topic>.md # theme deep-dives across sources (on demand)
 upstreams/<name>/       # source copies (clones/PDFs) — gitignored via managed block
 ```
@@ -154,7 +156,8 @@ structured markdown.
   silent deletion.
 - Never trust a diff hunk alone — re-read the touched file at HEAD before
   updating an entry.
-- Porting status lives ONLY in porting-log.md; triage and porting decisions
+- Porting status lives ONLY in porting-events.jsonl, changed by script `move`, and porting-log.md
+  shows it (`references/porting-lifecycle.md`); triage and porting decisions
   belong to the human — propose `candidate` rows, never decide adoption.
   distill finds and scores what is worth porting; the actual port of a
   chosen feature is a separate job (e.g. the `xia` skill when available).

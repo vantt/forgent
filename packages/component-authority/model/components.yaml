@@ -593,9 +593,6 @@
     - path: src/state/cursor.mjs
       reason: opaque pagination cursor for the CLI verb surface, an application helper on top of the store error type; pure, with no filesystem or git import
       hexagon: use-case
-    - path: src/state/porting-store.mjs
-      reason: "the single write door for porting records: it writes the project:porting stream through the event-store consumer gate and the filesystem"
-      hexagon: infra
     - path: src/state/cleanup-harness.mjs
       reason: the skill and harness gate for cleanup to done; it inspects git and the filesystem directly, so it reaches infra adapters
       hexagon: infra

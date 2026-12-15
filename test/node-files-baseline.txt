@@ -200,8 +200,6 @@ src/state/hot-lock.mjs
 src/state/impact.mjs
 src/state/knowledge-registry.mjs
 src/state/plan-pool.mjs
-src/state/porting.mjs
-src/state/porting-store.mjs
 src/state/priority-formula.mjs
 src/state/replay.mjs
 src/state/retro-pool.mjs

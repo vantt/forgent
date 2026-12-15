@@ -8,12 +8,6 @@
       "rebuildModule": "src/state/store.mjs"
     },
     {
-      "id": "porting",
-      "contractFile": "packages/work-state/contracts/porting-event-streams.v1.json",
-      "cachePath": ".fgos/cache/porting-state.json",
-      "rebuildModule": "src/state/porting-store.mjs"
-    },
-    {
       "id": "identity",
       "contractFile": "packages/identity/contracts/identity-event-streams.v1.json"
     },
