@@ -29,6 +29,9 @@ allowed:
   - path: packages/distribution/rust/src/agent_hooks.rs
     count: 2
     reason: the hook rows' shim probe runs the project's own shim (never Node) with the `hook` route's three kinds and benign input, through the process door; the shim's `hook` route is a legacy-cli route until the hook verdicts are native
+  - path: packages/session-host/rust/src/release.rs
+    count: 1
+    reason: the release check's environment fingerprint reads the version of the Node the checks run under (the project's checks include Node tests), so a green run recorded under another Node is never reused; it runs no Node code
 debt:
   - path: packages/distribution/rust/src/init.rs
     reason: fgctl's preflight asks the Node on PATH for its version (the release requires Node until the runner moves)

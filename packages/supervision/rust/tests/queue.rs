@@ -2,7 +2,7 @@
 //! The event queue over real clones: one Event Store per clone, peers joined through a bare remote.
 use fgos_event_store::layout::Layout;
 use fgos_git::{GitDriver, ResolveRepo};
-use fgos_supervision::queue::{Queue, Raised, RaisedEvent, COORDINATION_KINDS};
+use fgos_supervision::queue::{CheckGreen, Queue, Raised, RaisedEvent, COORDINATION_KINDS};
 use fgos_supervision::watcher::event_id;
 use std::{
     fs,
@@ -571,4 +571,48 @@ fn a_reply_holds_the_oldest_events_that_fit_the_budget_and_counts_the_rest() {
     // One event over the budget still comes alone, so a reply is never empty while events wait.
     let (kept, left) = fgos_supervision::queue::bounded(vec![5_000usize, 1], |s| *s, 1_000);
     assert_eq!((kept.len(), left), (1, 1));
+}
+
+fn green(tip: &str, env: &str) -> CheckGreen {
+    CheckGreen {
+        tip: tip.into(),
+        checks: "[[\"cargo\",\"test\"]]".into(),
+        env: env.into(),
+        machine: "machine-aa".into(),
+        at: String::new(),
+    }
+}
+
+#[test]
+fn a_green_check_recorded_on_one_machine_is_found_on_a_synced_peer_for_the_same_tip_checks_and_environment(
+) {
+    let w = World::new();
+    let a = w.clone("a", "machine-aa");
+    let b = w.clone("b", "machine-bb");
+    a.queue()
+        .record_check_green(&green("tip1", "linux"))
+        .unwrap();
+    a.sync();
+    b.sync();
+    let found = b
+        .queue()
+        .check_green("tip1", "[[\"cargo\",\"test\"]]", "linux")
+        .unwrap()
+        .expect("the peer reads the recorded green run");
+    assert_eq!(found.machine, "machine-aa");
+    assert!(
+        !found.at.is_empty(),
+        "the original run's instant is the event's own"
+    );
+    for (tip, checks, env) in [
+        ("tip2", "[[\"cargo\",\"test\"]]", "linux"),
+        ("tip1", "[[\"cargo\",\"build\"]]", "linux"),
+        ("tip1", "[[\"cargo\",\"test\"]]", "macos"),
+    ] {
+        assert_eq!(
+            b.queue().check_green(tip, checks, env).unwrap(),
+            None,
+            "a changed tip, check list or environment is not a match"
+        );
+    }
 }

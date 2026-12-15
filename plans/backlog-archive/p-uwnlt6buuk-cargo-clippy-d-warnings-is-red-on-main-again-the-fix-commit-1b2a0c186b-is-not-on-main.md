@@ -1,7 +1,8 @@
 ---
 id: p-uwnlt6buuk
 title: cargo clippy -D warnings is red on main again; the fix commit 1b2a0c186b is not on main
-status: proposed
+status: wontfix
+statusC: dropped
 priority: P1
 area: process
 workType: task

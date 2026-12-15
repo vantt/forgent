@@ -128,6 +128,7 @@ fn no_publisher() -> WritePublisher {
         path_oid: Arc::new(|_, _| unreachable!("no session write in this test")),
         publish: Arc::new(|_, _, _, _| unreachable!("no session write in this test")),
         save: Arc::new(|_, _, _, _| unreachable!("no session save in this test")),
+        check_records: Arc::new(fgos_run_supervisor::route::NoCheckRecords),
     }
 }
 
@@ -206,6 +207,7 @@ fn serve_config(
         run_dir: dir.clone(),
         host_bin: script.to_string_lossy().into_owned(),
         request_host_bin: None,
+        check_records: std::sync::Arc::new(fgos_run_supervisor::route::NoCheckRecords),
         cwd: dir.clone(),
         project_root: dir.clone(),
         env: BTreeMap::from([("OUT".to_string(), dir.to_string_lossy().into_owned())]),
@@ -2409,6 +2411,10 @@ fn release_check_refuses_a_path_that_is_not_a_linked_worktree_of_the_project_and
         (
             "keepbad1",
             json!({"worktree": worktree.to_string_lossy(), "keepCheckout": "yes"}),
+        ),
+        (
+            "reusebad1",
+            json!({"worktree": worktree.to_string_lossy(), "noReuse": "yes"}),
         ),
         ("none1", json!({})),
         ("num1", json!({"worktree": 3})),
@@ -5104,6 +5110,7 @@ fn the_bind_verb_moves_the_role_to_the_agent_session_of_the_connecting_process_r
         run_dir: dir.clone(),
         host_bin: "/bin/false".into(),
         request_host_bin: None,
+        check_records: std::sync::Arc::new(fgos_run_supervisor::route::NoCheckRecords),
         cwd: dir.clone(),
         project_root: dir.clone(),
         env: BTreeMap::new(),

@@ -5,6 +5,9 @@ status: done
 priority: P1
 blockedBy: []
 base: 567e1765023955ad8b03d8f23cc4695d316a1bf3
+keepOpen:
+  - p-lkankv25yz
+  - p-gjurdvd6a7
 source:
   - p-llul5d2tzw
   - p-uasaspfcmd

@@ -96,6 +96,8 @@ footprint:
   - test/skills/fgos-supervisor-idle-lead.test.mjs
   - packages/convention/rust/src/operations.rs
   - packages/convention/rust/tests/**
+keepOpen:
+  - p-xz3rns7o52
 source:
   - plans/discussions/ds-3in4yb5thk-work-item-record/DISCUSSION.md
   - plans/discussions/ds-ubqlutna6r-domain-agnostic-item-component/DISCUSSION.md

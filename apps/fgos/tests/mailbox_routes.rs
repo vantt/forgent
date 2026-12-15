@@ -3957,6 +3957,7 @@ impl MailHost {
             path_oid: Arc::new(|_, _| unreachable!("no session write")),
             publish: Arc::new(|_, _, _, _| unreachable!("no session write")),
             save: Arc::new(|_, _, _, _| unreachable!("no session save")),
+            check_records: Arc::new(fgos_run_supervisor::route::NoCheckRecords),
         };
         let (_, server) = HeadRequests::from_envelope(&envelope, &scene.root, root, &publisher)
             .unwrap()

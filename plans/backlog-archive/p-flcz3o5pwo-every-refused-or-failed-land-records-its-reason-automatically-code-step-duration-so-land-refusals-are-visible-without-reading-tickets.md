@@ -1,7 +1,8 @@
 ---
 id: p-flcz3o5pwo
 title: Every refused or failed land records its reason automatically (code, step, duration), so land refusals are visible without reading tickets
-status: proposed
+status: wontfix
+statusC: dropped
 priority: P1
 area: supervision
 workType: task

@@ -227,6 +227,8 @@ pub struct Config {
     pub host_bin: String,
     /// None preserves the start host (including callers that do not opt into release pickup).
     pub request_host_bin: Option<RequestHostBin>,
+    /// The records of green `release check` runs, filled by the composition root.
+    pub check_records: Arc<dyn crate::route::CheckRecords>,
     pub cwd: PathBuf,
     /// State authority recorded in `session.projectRoot`, or the working cwd for older envelopes.
     pub project_root: PathBuf,
@@ -406,6 +408,7 @@ impl HeadRequests {
             run_dir: run_dir.to_path_buf(),
             host_bin: text(&envelope["hostBin"], "hostBin")?,
             request_host_bin: None,
+            check_records: publisher.check_records.clone(),
             cwd: cwd.clone(),
             project_root,
             env: step_env,
@@ -4142,6 +4145,26 @@ impl fgos_session_host::release::CheckPorts for HostRelease {
     fn run_side_by_side(&self, checks: &[Vec<String>], dir: &Path) -> Vec<Result<i32, String>> {
         fgos_session_host::release::ReleasePorts::run_side_by_side(self, checks, dir, &[])
     }
+
+    fn environment(&self) -> Option<String> {
+        fgos_session_host::release::environment_fingerprint()
+    }
+
+    fn recorded_green(
+        &self,
+        key: &fgos_session_host::release::CheckKey,
+    ) -> Option<fgos_session_host::release::Reused> {
+        self.cfg
+            .check_records
+            .find(&self.cfg.cwd, &key.tip, &key.checks, &key.env)
+            .map(|(machine, at)| fgos_session_host::release::Reused { machine, at })
+    }
+
+    fn record_green(&self, key: &fgos_session_host::release::CheckKey) {
+        self.cfg
+            .check_records
+            .record(&self.cfg.cwd, &key.tip, &key.checks, &key.env);
+    }
 }
 
 impl fgos_session_host::release::ReleasePorts for HostRelease {
@@ -4616,7 +4639,13 @@ fn release_run(cfg: &Arc<Config>, request: &Request) -> Outcome {
                             }
                         } else {
                             ports.reap_leftovers();
-                            run(&ports, RunOptions { keep_checkout })
+                            run(
+                                &ports,
+                                RunOptions {
+                                    keep_checkout,
+                                    ..RunOptions::default()
+                                },
+                            )
                         };
                         drop(gate);
                         Ok(report)
@@ -4887,10 +4916,13 @@ fn registered_linked_worktree(root: &Path, asked: &str) -> Option<PathBuf> {
 /// else (the release rule, its record and its lock are not reached). Answers at once with a ticket; the detached
 /// thread rewrites it `done` with `{green, checks}` as its result, a red check being an answer, not a failure.
 fn release_check(cfg: &Arc<Config>, request: &Request) -> Outcome {
-    let (worktree, keep_checkout) = match request.args.as_object() {
+    let (worktree, keep_checkout, no_reuse) = match request.args.as_object() {
         Some(map)
-            if map.keys().all(|k| k == "worktree" || k == "keepCheckout")
-                && map.get("keepCheckout").is_none_or(Value::is_boolean) =>
+            if map
+                .keys()
+                .all(|k| k == "worktree" || k == "keepCheckout" || k == "noReuse")
+                && map.get("keepCheckout").is_none_or(Value::is_boolean)
+                && map.get("noReuse").is_none_or(Value::is_boolean) =>
         {
             match map.get("worktree").and_then(Value::as_str) {
                 Some(worktree) => (
@@ -4898,12 +4930,13 @@ fn release_check(cfg: &Arc<Config>, request: &Request) -> Outcome {
                     map.get("keepCheckout")
                         .and_then(Value::as_bool)
                         .unwrap_or(false),
+                    map.get("noReuse").and_then(Value::as_bool).unwrap_or(false),
                 ),
                 None => {
                     return Outcome::Refused {
                         code: "bad-args",
                         detail: Some(
-                            "args is {worktree: absolute path, keepCheckout?: boolean} and nothing else"
+                            "args is {worktree: absolute path, keepCheckout?: boolean, noReuse?: boolean} and nothing else"
                                 .to_string(),
                         ),
                     };
@@ -4914,7 +4947,7 @@ fn release_check(cfg: &Arc<Config>, request: &Request) -> Outcome {
             return Outcome::Refused {
                 code: "bad-args",
                 detail: Some(
-                    "args is {worktree: absolute path, keepCheckout?: boolean} and nothing else"
+                    "args is {worktree: absolute path, keepCheckout?: boolean, noReuse?: boolean} and nothing else"
                         .to_string(),
                 ),
             };
@@ -4985,7 +5018,10 @@ fn release_check(cfg: &Arc<Config>, request: &Request) -> Outcome {
                 let checked = fgos_session_host::release::run_checks_in(
                     &ports,
                     &worktree,
-                    fgos_session_host::release::RunOptions { keep_checkout },
+                    fgos_session_host::release::RunOptions {
+                        keep_checkout,
+                        no_reuse,
+                    },
                 );
                 drop(gate);
                 Ok::<_, (&'static str, String)>(checked)
