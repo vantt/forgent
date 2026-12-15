@@ -5,8 +5,8 @@ Document type: BA-grade area specification
 Audience: Human reviewer, maintainer, implementation agent
 Purpose: Define the one component that links the search engine pkm and opens index databases, the search spaces it declares, and the one lifecycle door of every index
 Design status: Accepted. Discussion ds-gp3bqjquhs settled on 2026-12-10 (SS-D1 to SS-D9); the owner moved the engine pin to v0.9.0 on 2026-12-15. Amendments go through "Lịch sử quyết định"
-Implementation: Not on main yet. Plan 261210-1810-semantic-search-space builds it on one integration branch and lands once; until that land this document describes the accepted design, not running code
-Canonical: No, until the plan's integration phase lands the component and sets this field to Yes
+Implementation: Built: `packages/semantic-search/rust` (crate fgos-semantic-search), declared in `packages/semantic-search/spaces.v1.json`, lifecycle door wired in `apps/fgos/src/wiring/search_space.rs`
+Canonical: Yes
 Owner: Semantic-search component (layer T0-native, kernel, platform scope)
 Source: packages/semantic-search
 Contracts: packages/semantic-search/spaces.v1.json (the space declaration file)
