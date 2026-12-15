@@ -69,7 +69,7 @@ spec states what an actor expects to be able to do, never how it is drawn.
   sign-in; there is no anonymous view (mandatory token auth from v1, not deferred to a later version).
 - **Retired: the taskboard and the task detail.** They rendered the Work list
   (`fgos list`), one item's Work logs (`fgos show`) and its narrative files; the
-  Work verbs are deleted (D-ADR0093) and the item record has no list view, so
+  Work verbs are deleted (D-ADR0093 (delete Work: its store, status machine and verbs)) and the item record has no list view, so
   both screens, `GET /work`, `GET /work/{id}`, `GET /work/{id}/docs`,
   `GET /state/digest` and the MCP `list_work`/`get_work` functions were
   removed (owner decision 2026-12-15, option A of the 5b decision question of
