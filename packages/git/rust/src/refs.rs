@@ -494,6 +494,24 @@ fn standing_in_the_way<'a>(root: &Path, path: &'a [u8]) -> Result<Option<&'a [u8
     }
     Ok(None)
 }
+/// The longest leading part of `path` that is UTF-8 and ends at a directory boundary, `""` when no
+/// leading part is. Every cut falls on a `/`, which can never continue a UTF-8 sequence, so a part
+/// that is not UTF-8 has no longer leading part that is.
+fn utf8_parent(path: &[u8]) -> &str {
+    path.iter()
+        .enumerate()
+        .filter(|(_, b)| **b == b'/')
+        .filter_map(|(i, _)| std::str::from_utf8(&path[..i]).ok())
+        .last()
+        .unwrap_or("")
+}
+/// Whether `path` is `hit` itself or lies under it, compared as bytes.
+fn at_or_under(path: &[u8], hit: &[u8]) -> bool {
+    path == hit
+        || path
+            .strip_prefix(hit)
+            .is_some_and(|rest| rest.starts_with(b"/"))
+}
 pub(crate) fn install_pin(
     driver: &GitDriver,
     repo: &RepoHandle,
@@ -589,7 +607,8 @@ impl GitDriver {
     /// The ignored files the move from `old` to `next` would overwrite. A two-tree `read-tree -m -u`
     /// writes only paths that differ between the trees, so only those are looked up on disk, and Git is
     /// asked about a path only when something stands in its way: the cost follows the move, never the
-    /// amount of ignored content in the checkout.
+    /// amount of ignored content in the checkout. A submodule is such a path even when its history is
+    /// ignored, because the move still writes a directory where the gitlink stands.
     pub(crate) fn ignored_checkout_collisions(
         &self,
         repo: &RepoHandle,
@@ -603,6 +622,7 @@ impl GitDriver {
             repo,
             &[
                 "diff",
+                "--ignore-submodules=none",
                 "--name-only",
                 "--no-renames",
                 "--no-relative",
@@ -613,19 +633,41 @@ impl GitDriver {
             ],
             Policy::Inspect,
         )?;
-        let mut hits = std::collections::BTreeSet::new();
+        // A hit Git can name is asked for by its own literal path. A hit whose bytes are not UTF-8 is
+        // asked for by its longest UTF-8 parent directory, or with no path part at all when it has
+        // none, and that answer is kept to the bytes at or under the hit. The key is the pathspec, empty
+        // for the group that passes no path part; the value is `None` when every path Git prints there is
+        // a collision.
+        let mut asked: BTreeMap<String, Option<std::collections::BTreeSet<Vec<u8>>>> =
+            BTreeMap::new();
         for path in written.split(|b| *b == 0).filter(|p| !p.is_empty()) {
-            if let Some(hit) = standing_in_the_way(root, path)? {
-                hits.insert(format!(
-                    ":(top,literal){}",
-                    fgos_write_scope::path_text(hit).map_err(failure)?
-                ));
+            let Some(hit) = standing_in_the_way(root, path)? else {
+                continue;
+            };
+            match std::str::from_utf8(hit) {
+                Ok(literal) => {
+                    asked.insert(format!(":(top,literal){literal}"), None);
+                }
+                Err(_) => {
+                    let parent = utf8_parent(hit);
+                    let pathspec = match parent.is_empty() {
+                        true => String::new(),
+                        false => format!(":(top,literal){parent}"),
+                    };
+                    // A group that already keeps everything needs no filter.
+                    if let Some(keep) = asked
+                        .entry(pathspec)
+                        .or_insert_with(|| Some(Default::default()))
+                    {
+                        keep.insert(hit.to_vec());
+                    }
+                }
             }
         }
-        let hits: Vec<&str> = hits.iter().map(String::as_str).collect();
+        let groups: Vec<_> = asked.iter().collect();
         let mut collisions = std::collections::BTreeSet::new();
         // Bounded groups keep the argument list under the system limit.
-        for group in hits.chunks(256) {
+        for group in groups.chunks(256) {
             let mut args = vec![
                 "ls-files",
                 "--full-name",
@@ -635,12 +677,23 @@ impl GitDriver {
                 "-z",
                 "--",
             ];
-            args.extend(group);
+            args.extend(
+                group
+                    .iter()
+                    .map(|(pathspec, _)| pathspec.as_str())
+                    .filter(|pathspec| !pathspec.is_empty()),
+            );
             let listed = self.checked(repo, &args, Policy::Inspect)?;
             collisions.extend(
                 listed
                     .split(|b| *b == 0)
                     .filter(|p| !p.is_empty())
+                    .filter(|p| {
+                        group.iter().any(|(_, keep)| {
+                            keep.as_ref()
+                                .is_none_or(|hits| hits.iter().any(|hit| at_or_under(p, hit)))
+                        })
+                    })
                     .map(<[u8]>::to_vec),
             );
         }
@@ -1033,9 +1086,19 @@ impl GitDriver {
             // read-tree's dry-run does not consistently reject ignored-file
             // replacement. Preserve ignored content by checking its byte paths
             // against the paths the move writes, including file/directory collisions.
-            let collision = !self
-                .ignored_checkout_collisions(target, old.as_str(), next.as_str())?
-                .is_empty();
+            let collision =
+                match self.ignored_checkout_collisions(target, old.as_str(), next.as_str()) {
+                    Ok(collisions) => !collisions.is_empty(),
+                    // A check that cannot answer is refused exactly as a collision is: the operation is
+                    // abandoned with its pin released, so the branch stays usable, and the check's own
+                    // error is what the caller sees.
+                    Err(e) => {
+                        let terminal =
+                            wal.append(&chain, Phase::Outcome(Outcome::AbandonedBeforeAttempt))?;
+                        release_pin(self, repo, admin, &wal, &terminal)?;
+                        return Err(e);
+                    }
+                };
             if collision {
                 let terminal =
                     wal.append(&chain, Phase::Outcome(Outcome::AbandonedBeforeAttempt))?;
