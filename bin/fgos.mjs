@@ -1952,14 +1952,6 @@ async function runVerb(verb, flags, positional, dir, rawArgv = process.argv.slic
         const { pruneWorkflow } = await import('../src/workflow/index.mjs');
         return pruneWorkflow({ olderThan: text(flags['older-than']), apply: flags.apply === true || flags.apply === 'true', repoRoot: flags.dir, cwd: process.cwd() });
       }
-      if (sub === 'propose') {
-        // Reads the slice list (or sizes a request) and answers with a proposal; it writes nothing and opens no case.
-        const { runPropose } = await import('../src/workflow/propose.mjs');
-        return runPropose({
-          slices: text(flags.slices), plan: text(flags.plan), guide: text(flags.guide), request: text(flags.request), writes: text(flags.writes),
-          verify: text(flags.verify), worktree: text(flags.worktree), branch: text(flags.branch), dir: text(flags.dir), cwd: process.cwd(),
-        });
-      }
       if (sub === 'gate') {
         const { gateWorkflow } = await import('../src/workflow/index.mjs');
         return gateWorkflow(runIdOf('fgos workflow gate <id> --worktree <path> --writes <paths> --capability <capability>'), {
@@ -2999,12 +2991,7 @@ async function main() {
       },
     }, async () => {
       const data = await runVerb(verb, flags, positional, dir, rest);
-      if (verb === 'workflow' && positional[0] === 'propose' && !flags.json) {
-        const { renderProposalText } = await import('../src/workflow/propose.mjs');
-        process.stdout.write(renderProposalText(data));
-      } else {
-        process.stdout.write(`${JSON.stringify(wrapEnvelope(data), null, 2)}\n`);
-      }
+      process.stdout.write(`${JSON.stringify(wrapEnvelope(data), null, 2)}\n`);
       // The exit code is the verb's own call (`exitCodeOf` (src/cli/verb-exit.mjs)): outcome verbs map to the canonical execution
       // codes (RUL99), `doctor --strict` on a failing check. The default is 0.
       process.exitCode = exitCodeOf(verb, data, { positional, flags });

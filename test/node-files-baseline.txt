@@ -262,10 +262,6 @@ src/workflow/guide-schema.mjs
 src/workflow/index.mjs
 src/workflow/legacy-ledger-read.mjs
 src/workflow/loader.mjs
-src/workflow/propose-classify.mjs
-src/workflow/propose-frame.mjs
-src/workflow/propose.mjs
-src/workflow/propose-validate.mjs
 src/workflow/ref-digests.mjs
 src/workflow/runner.mjs
 src/workflow/seats.mjs

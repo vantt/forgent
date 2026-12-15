@@ -2047,10 +2047,24 @@
     ],
     "subcommands": true,
     "native_subcommands": [
+      "propose",
       "records",
       "status"
     ],
     "subcommand_flags": {
+      "propose": [
+        "dir",
+        "json",
+        "help",
+        "slices",
+        "plan",
+        "guide",
+        "request",
+        "writes",
+        "verify",
+        "worktree",
+        "branch"
+      ],
       "records": [
         "dir",
         "json",

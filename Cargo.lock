@@ -1097,6 +1097,7 @@ dependencies = [
 name = "fgos-workflow"
 version = "0.2.0"
 dependencies = [
+ "fgos-config",
  "fgos-convention",
  "fgos-execution",
  "fgos-holder-lock",

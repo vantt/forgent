@@ -528,9 +528,6 @@
       hexagon: kernel
       orchestration-ring: none
       reason: the one guide model of a Workflow definition, pure functions of plain data that import nothing and are read by the workflow definition; it plays no orchestration role, so it sits at none and every ring may read it
-    - path: src/workflow/propose.mjs
-      hexagon: use-case
-      reason: "the workflow propose verb: turns a plan's slices into one proposal for the owner to approve, an application sequence over the workflow doors"
     - path: src/workflow/case-start.mjs
       hexagon: use-case
       reason: "how a Workflow case begins: the start sources, the opening events and the detached spawn, an application sequence"

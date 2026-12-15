@@ -703,7 +703,7 @@ pub const CATALOG: &[OperationDescriptor] = &[
         allowed_host_kinds: &["cli"],
         streaming_mode: StreamingMode::None,
     },
-    // `workflow status` and `workflow records` read the case ledgers.
+    // `workflow status` and `workflow records` read the case ledgers; `workflow propose` reads the checkout and writes nothing.
     OperationDescriptor {
         operation_id: OperationId::from_static("workflow.read"),
         owning_component_id: Cow::Borrowed("workflow"),

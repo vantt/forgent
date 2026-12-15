@@ -53,18 +53,6 @@ allowed:
   - path: src/workflow/loader.mjs
     count: 1
     reason: "S6b: imports RunnerConfigError"
-  - path: src/workflow/propose-classify.mjs
-    count: 1
-    reason: "S6b: imports RunnerConfigError"
-  - path: src/workflow/propose-frame.mjs
-    count: 1
-    reason: "S6b: imports resolveCollaboration"
-  - path: src/workflow/propose.mjs
-    count: 1
-    reason: "S6b: imports RunnerConfigError, loadRunnerConfigForDir, shippedCatalog"
-  - path: src/workflow/propose-validate.mjs
-    count: 1
-    reason: "S6b: imports unservedToolAbilitiesOf"
   - path: src/workflow/ref-digests.mjs
     count: 1
     reason: "S6b: imports seatKeyOf, reportDigest"

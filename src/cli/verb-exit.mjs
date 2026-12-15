@@ -6,13 +6,12 @@ import { exitCodeForOutcome } from '../native/execution-door.mjs';
 // `data` is the verb's result; `ctx` is `{ positional, flags }` of the call.
 const EXIT_OF = {
   run: (data) => (data?.outcome ? exitCodeForOutcome(data.outcome) : 0),
-  // A foreground start/resume/answer and a gate settle exit with their outcome's code; a proposal exits 1 when it is not ok.
+  // A foreground start/resume/answer and a gate settle exit with their outcome's code.
   workflow: (data, { positional, flags }) => {
     const sub = positional[0];
     const settled = data?.outcome !== undefined && data?.outcome !== null;
     if (['start', 'resume', 'answer'].includes(sub) && flags.foreground === true && data?.status !== 'running' && settled) return exitCodeForOutcome(data.outcome);
     if (sub === 'gate' && typeof data?.outcome === 'string') return exitCodeForOutcome(data.outcome);
-    if (sub === 'propose') return data.ok ? 0 : 1;
     return 0;
   },
 };
