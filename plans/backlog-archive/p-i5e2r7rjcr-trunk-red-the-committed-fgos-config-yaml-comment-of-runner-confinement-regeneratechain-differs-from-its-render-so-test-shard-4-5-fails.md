@@ -1,10 +1,12 @@
 ---
 id: p-i5e2r7rjcr
 title: "Trunk red: the committed .fgos/config.yaml comment of runner.confinement.regenerateChain differs from its render, so test shard 4/5 fails"
-status: proposed
+status: wontfix
+statusC: dropped
 priority: P1
 area: config
 workType: task
+mergedInto: p-ul4fzg7m7f
 created: 2026-12-15
 createdBy: supervisor:fgos-24hg@fg-server2
 ---
