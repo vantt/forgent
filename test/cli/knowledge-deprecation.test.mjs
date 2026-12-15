@@ -7,7 +7,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { execSync, spawnSync } from 'node:child_process';
 import { COMMAND_REGISTRY } from '../../src/cli/command-registry.mjs';
-import { initStore, addWork, putInAwaiting, recordGateApprove } from '../../src/state/store.mjs';
+import { initStore, addWork, putInAwaiting } from '../../src/state/store.mjs';
 
 function setupGitRepoWithStore() {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-deprecate-test-'));

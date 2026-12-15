@@ -5,17 +5,23 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { validateWorkflow } from '../../src/workflow/definition.mjs';
-import { admitProposal, newReservationId, recheckReservation } from '../../src/workflow/case-admission.mjs';
+import { admitProposal, doorConsent, newReservationId, recheckReservation, workflowStepSubject } from '../../src/workflow/case-admission.mjs';
 import { loadWorkflow } from '../../src/workflow/loader.mjs';
 import { reserveParentFrame, refundParentFrame } from '../../src/workflow/case-frame.mjs';
 import { appendAll, conductorWorkflow, FRAME, openCase, projectionOf, settle, verifyReceipt, withHold, eventsOf } from '../helpers/workflow-case-fixture.mjs';
+import { initFixtureRepo } from '../helpers/git-fixture.mjs';
+import { makeFixtureDir } from '../helpers/fixture-dir.mjs';
+import { gateVerb, runAsOwner } from '../helpers/owner-and-agent-callers.mjs';
 
 const UNBOUND = (worktree) => ({ [worktree]: { answer: 'unbound' } });
+// The rules below are the predicate's own; the human gate door's answer is the port the case answers through
+// (`doorConsent`), held granted here. The door's refusals pass through admission in the wiring case at the end.
+const GRANTED = () => ({ grant: { source: 'answer', askId: 'q-granted' } });
 
 /** Admit a proposal against the ledger as it is now and, when allowed, record its events. */
-function propose(run, proposal, { digests, bindings } = {}) {
+function propose(run, proposal, { digests, bindings, requireConsent = GRANTED } = {}) {
   const projection = projectionOf(run, digests);
-  const result = admitProposal({ projection, proposal, bindingAnswers: bindings ?? (proposal.worktree ? UNBOUND(proposal.worktree) : {}), reservationId: newReservationId() });
+  const result = admitProposal({ projection, proposal, bindingAnswers: bindings ?? (proposal.worktree ? UNBOUND(proposal.worktree) : {}), reservationId: newReservationId(), requireConsent });
   if (result.reservation) appendAll(run, result.events);
   return result;
 }
@@ -32,8 +38,8 @@ function plannedCase(options) {
 }
 
 /** A case whose children are built and integrated, each with its own verify receipt. */
-function deliveredCase() {
-  const run = plannedCase();
+function deliveredCase(options) {
+  const run = plannedCase(options);
   appendAll(run, [
     { type: 'reservation', payload: { reservationId: 'r-build', activity: 'build-a', writes: [], counters: { dispatches: 1, mutatingDispatches: 1 } } },
     settle('r-build', { milestone: 'child-built', subjectDigest: 'sha256:child', receipts: [verifyReceipt('child-built', 'sha256:child')], activity: 'build-a' }),
@@ -84,7 +90,7 @@ test('an approved artifact that changed after approval is stale and the effect i
     { type: 'gate.answer', payload: { stepId: 'approve-gate', answer: 'ship it', approved: true, subjectDigest: 'sha256:tree-A', answeredAt: '2026-10-19T00:00:00.000Z' } },
   ]);
   const publish = { activity: 'publish', writes: ['content/out'], worktree: '/wt/p' };
-  const same = admitProposal({ projection: projectionOf(run, { approved: 'sha256:tree-A', integrated: 'sha256:tree' }), proposal: publish, bindingAnswers: UNBOUND('/wt/p'), reservationId: 'r-ok' });
+  const same = admitProposal({ projection: projectionOf(run, { approved: 'sha256:tree-A', integrated: 'sha256:tree' }), proposal: publish, bindingAnswers: UNBOUND('/wt/p'), reservationId: 'r-ok', requireConsent: GRANTED });
   assert.ok(same.reservation, JSON.stringify(same));
 
   const changed = propose(run, publish, { digests: { approved: 'sha256:tree-B', integrated: 'sha256:tree' } });
@@ -270,9 +276,38 @@ test('a live reservation is rechecked against the subjects as they are now: a ch
     return { projection, reservation: projection.liveReservations.find((r) => r.reservationId === admitted.reservation.reservationId) };
   };
 
-  assert.equal(recheckReservation(live(same)), null, 'what was approved is what is there, and the reservation does not collide with itself');
-  assert.ok(recheckReservation(live({ ...same, approved: 'sha256:tree-B' })).map((v) => v.code).includes('consent-stale'));
-  assert.ok(recheckReservation(live({ ...same, approved: null })).map((v) => v.code).includes('consent-subject-unknown'));
+  const recheck = (digests) => recheckReservation({ ...live(digests), requireConsent: GRANTED });
+  assert.equal(recheck(same), null, 'what was approved is what is there, and the reservation does not collide with itself');
+  assert.ok(recheck({ ...same, approved: 'sha256:tree-B' }).map((v) => v.code).includes('consent-stale'));
+  assert.ok(recheck({ ...same, approved: null }).map((v) => v.code).includes('consent-subject-unknown'));
+});
+
+test('human-consent asks the human gate door: an approval no grant stands behind is consent-missing, a grant for another version is consent-stale, the owner\'s grant admits', () => {
+  const repoRoot = initFixtureRepo(makeFixtureDir('fgos-consent-door-'));
+  const run = deliveredCase({ repoRoot });
+  // A gate answer on the ledger, as an older release or a forged round left it: the milestone is reached, the door holds nothing.
+  appendAll(run, [
+    { type: 'gate.answer', payload: { stepId: 'approve-gate', answer: 'ship it', approved: true, grant: 'q-never-granted', subjectDigest: 'sha256:tree-A', answeredAt: '2026-10-19T00:00:00.000Z' } },
+  ]);
+  const publish = { activity: 'publish', writes: ['content/out'], worktree: '/wt/p' };
+  const digests = { approved: 'sha256:tree-A', integrated: 'sha256:tree' };
+  const door = doorConsent(repoRoot);
+  const ask = () => propose(run, publish, { digests, requireConsent: door });
+  const grant = (digest) => {
+    const answer = gateVerb(runAsOwner, repoRoot, ['grant', '--subject', '-'], JSON.stringify(workflowStepSubject(run.caseId, 'approve-gate', digest)));
+    assert.equal(answer.status, 0, answer.stderr);
+  };
+
+  assert.deepEqual(codes(ask()), ['consent-missing']);
+  assert.match(ask().refused.condition, /human gate door holds no grant/);
+  const doorless = admitProposal({ projection: projectionOf(run, digests), proposal: publish, bindingAnswers: UNBOUND('/wt/p'), reservationId: 'r-doorless' });
+  assert.deepEqual(codes(doorless), ['consent-missing'], 'without the door no consent is held');
+
+  grant('sha256:tree-B');
+  assert.deepEqual(codes(ask()), ['consent-stale'], 'the owner granted another version of the subject');
+
+  grant('sha256:tree-A');
+  assert.ok(ask().reservation, 'the owner granted what the milestone stands on');
 });
 
 test('the coding guide lets a review start once the plan is validated, while integration still waits for a verified child', () => {

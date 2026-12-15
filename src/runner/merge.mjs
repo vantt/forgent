@@ -86,17 +86,25 @@ export class MergeError extends Error {
   }
 }
 
-/** Every path Inspect `diff` reports between `before` and `after` (commits
- * or trees), across all pages, as text. `scope` passes `prefix`/`renames`. */
-function diffPaths(port, before, after, scope = {}) {
-  const paths = [];
+const DELETED = 'D'.charCodeAt(0);
+
+/** Every entry Inspect `diff` reports between `before` and `after` (commits
+ * or trees), across all pages: its path as text and whether it deletes the
+ * path. `scope` passes `prefix`/`renames`. */
+function diffEntries(port, before, after, scope = {}) {
+  const entries = [];
   let cursor;
   do {
     const page = port.diff({ before, after, ...scope, maxEntries: 4096, cursor });
-    paths.push(...page.entries.map(entry => Buffer.from(entry.path).toString('utf8')));
+    entries.push(...page.entries.map(entry => ({ path: Buffer.from(entry.path).toString('utf8'), deleted: entry.change === DELETED })));
     cursor = page.nextCursor;
   } while (cursor);
-  return paths;
+  return entries;
+}
+
+/** Every path `diffEntries` reports, as text. */
+function diffPaths(port, before, after, scope = {}) {
+  return diffEntries(port, before, after, scope).map(entry => entry.path);
 }
 
 // Review patches retain the existing 50 MiB ceiling and caller override.
@@ -370,10 +378,21 @@ export function detectPostLandDrift(repoRoot, view, landedItem, { target, landed
 }
 
 export function changedFiles(repoRoot, item, opts = {}) {
+  return changedDiff(repoRoot, item, opts).paths;
+}
+
+/**
+ * The item's own diff, read once: the paths its branch changes since the merge base with `opts.trunk` (default: the
+ * repo trunk), the ones of them it deletes, and the two commits the diff spans (`base`, the merge base, and `head`,
+ * the branch tip). A non-runner item has no branch to diff: no paths, and no commits.
+ *
+ * @returns {{paths: string[], deleted: string[], base: string|null, head: string|null}}
+ */
+export function changedDiff(repoRoot, item, opts = {}) {
   const { trunk = detectTrunk(repoRoot) } = opts;
   const source = classifySource(repoRoot, item);
   if (source !== 'runner') {
-    return [];
+    return { paths: [], deleted: [], base: null, head: null };
   }
   const branch = branchNameFor(item.id);
   let tips;
@@ -382,14 +401,26 @@ export function changedFiles(repoRoot, item, opts = {}) {
   } catch (err) {
     throw new MergeError(`computing changed files for branch "${branch}" failed: ${err.message}`, { branch });
   }
-  return landedPaths(repoRoot, branch, ...tips);
+  return landedDiff(repoRoot, branch, ...tips);
 }
 
 /** The paths `branch` (at commit `after`) changes since its merge base with commit `target`. */
 function landedPaths(repoRoot, branch, target, after) {
+  return landedDiff(repoRoot, branch, target, after).paths;
+}
+
+/** What `branch` (at commit `after`) changes since its merge base with commit `target` (`changedDiff`'s shape). */
+function landedDiff(repoRoot, branch, target, after) {
   try {
     const port = inspectGit(repoRoot);
-    return diffPaths(port, port.compareCommits({ left: target, right: after }).mergeBase, after);
+    const base = port.compareCommits({ left: target, right: after }).mergeBase;
+    const entries = diffEntries(port, base, after);
+    return {
+      paths: entries.map(entry => entry.path),
+      deleted: entries.filter(entry => entry.deleted).map(entry => entry.path),
+      base,
+      head: after,
+    };
   } catch (err) {
     throw new MergeError(`computing changed files for branch "${branch}" failed: ${err.message}`, { branch });
   }

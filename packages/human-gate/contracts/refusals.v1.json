@@ -1,0 +1,25 @@
+{
+  "contract": "human-gate-refusals.v1",
+  "categories": "packages/host-runtime/contracts/exit-codes.v1.json",
+  "refusals": [
+    { "code": "consent-missing", "category": "conflict", "verbs": ["require"], "when": "No grant exists for the subject. Names the pending q- id when the door has asked and no human has answered yet." },
+    { "code": "consent-stale", "category": "conflict", "verbs": ["require"], "when": "A grant exists for the subject's ref and kind, but for another digest: the thing approved is not the thing about to run." },
+    { "code": "consent-subject-unknown", "category": "conflict", "verbs": ["require", "ask", "grant"], "when": "The subject is digest-bound (merge, workflow-step) and carries no digest, so no grant can be matched to it." },
+    { "code": "grant-outside-frame", "category": "conflict", "verbs": ["require"], "when": "A grant exists for the subject's ref and kind, but the subject writes or deletes a path outside its frame, needs a capability the frame lacks, or carries a higher risk class." },
+    { "code": "merge-consent-missing", "category": "conflict", "verbs": ["check"], "when": "A merge whose real diff the policy asks about has no grant for its digest, and the caller is not the owner on a human channel (an agent CLI among its ancestors, or the MCP channel). The door asked once (or names the ask already waiting for this digest); names that q- id." },
+    { "code": "ask-pending", "category": "conflict", "verbs": ["ask"], "when": "The door already asked about this subject with the same frame and no answer has come; names that q- id. One subject never asks twice." },
+    { "code": "ask-unknown", "category": "not-found", "verbs": ["grant"], "when": "No ask of the door has this q- id." },
+    { "code": "approve-option-missing", "category": "validation", "verbs": ["ask"], "when": "The question input has no option: the door's approving option is the input's first option." },
+    { "code": "subject-invalid", "category": "validation", "verbs": ["check", "ask", "grant", "require"], "when": "The subject is not of the contract's shape: an unknown kind, a ref of neither form work:<id>[#<gate>] nor case:<run>#<step>, or an unknown field." },
+    { "code": "source-not-allowed", "category": "validation", "verbs": ["grant"], "when": "--source names a route other than gateway:<caller>: only the dashboard relays a human answer. Nothing is written." },
+    { "code": "agent-channel-cannot-grant", "category": "precondition", "verbs": ["grant"], "when": "The calling process runs for the MCP channel (FGOS_CALLER_CHANNEL=mcp): an agent channel never grants. Nothing is written." },
+    { "code": "answer-not-owner", "category": "precondition", "verbs": ["grant"], "when": "Passed through from the questions door: an agent CLI is among the caller's process ancestors.", "passThrough": true },
+    { "code": "question-already-answered", "category": "conflict", "verbs": ["grant"], "when": "Passed through from the questions door: the ask already has an answer.", "passThrough": true },
+    { "code": "question-not-open", "category": "conflict", "verbs": ["grant"], "when": "Passed through from the questions door: the ask was cancelled.", "passThrough": true },
+    { "code": "event-store-unsupported-platform", "category": "precondition", "verbs": ["*"], "when": "Passed through from the Event Store: the platform is not Linux.", "passThrough": true },
+    { "code": "event-store-no-repository", "category": "precondition", "verbs": ["*"], "when": "Passed through from the Event Store: no repository to hold the store.", "passThrough": true },
+    { "code": "event-store-lock-timeout", "category": "lock-timeout", "verbs": ["check", "ask", "grant"], "when": "Passed through from the Event Store: an append or seal lock was not obtained in time.", "passThrough": true },
+    { "code": "event-store-integrity", "category": "corrupt-log", "verbs": ["*"], "when": "Passed through from the Event Store: a read found a broken chain or seal.", "passThrough": true },
+    { "code": "event-store-io", "category": "unexpected", "verbs": ["*"], "when": "Passed through from the Event Store: an I/O failure.", "passThrough": true }
+  ]
+}

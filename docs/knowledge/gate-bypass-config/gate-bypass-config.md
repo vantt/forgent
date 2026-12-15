@@ -7,6 +7,8 @@ mode: reference
 
 # Gate-bypass config
 
+> **Current state (2026-12-15): this reference describes a retired mechanism.** `.fgos/gate-bypass.json` is no longer read; the level is `gateBypass.level` in the effective config (`fgos config set gateBypass.level <v>`), read by `fgos gate-bypass`. `canAutoApprove`, `hasOpenItems` and `src/state/gate-bypass.mjs` are gone: `fgos gate check <id> --gate contextApprove|validateApprove` answers `{decision: auto|ask|deny, reasons}` from the facts of the action (written paths against `riskPaths`, deletions, size, open items, cost), never keywords, and records an `auto` as a policy grant. The skills ask through `fgos gate ask` and the guarded verbs refuse without a grant. Current truth: `docs/platform/human-gate/spec.md`.
+
 Reference for `.fgos/gate-bypass.json`, the `fgos gate-bypass` verb, and
 the `fgos-coding-exploring`/`fgos-coding-validating` Gate steps that consult
 them — the full mechanism that lets a skill-embedded confirmation gate
@@ -146,3 +148,7 @@ this section's `canAutoApprove` check already uses. See
 auto-approve" step for the exact, current command — kept there rather than
 duplicated here, since the gate this doc used to describe at this point
 (`fgos-coding-planning`'s `planApprove`) is exactly the one D9-D11 removed.
+
+## Evidence
+
+- 2026-12-15 plan:261030-1029-harden-gate-door-two-levels: the gate-bypass level moved to config only, and the auto-approve decision to the human gate door (`fgos gate check`).

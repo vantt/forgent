@@ -19,7 +19,7 @@ import { tryAcquireAdvanceLock } from './case-lock.mjs';
 import { applySettle, drainCaseInbox, settleRecord, writeSettlePending } from './case-runtime.mjs';
 import { isDeliveryMilestone, projectCase, readCaseProjection, receiptsFromEvaluations } from './case-projection.mjs';
 import { digestUnitRunReports } from './ref-digests.mjs';
-import { admitProposal, newReservationId, recheckReservation } from './case-admission.mjs';
+import { admitProposal, doorConsent, newReservationId, recheckReservation } from './case-admission.mjs';
 import { bindingsDir, bindWorktree, ensureBindingsSentinel, readBinding, SENTINEL_NAME } from './case-bindings.mjs';
 import { workflowCheckout } from './unit-handoff.mjs';
 import { isCaseId, runDirOf, seatKeyOf, isVerdict, currentDispatchDepth, executionVocabulary } from '../native/execution-door.mjs';
@@ -232,6 +232,7 @@ function admitUnderHold({ mainRoot, hold, id, proposal, writing }) {
       },
       bindingAnswers: target ? { [proposal.worktree]: target } : {},
       reservationId: newReservationId(),
+      requireConsent: doorConsent(mainRoot),
     });
     if (verdict.refused) return { refused: verdict.refused };
   }
@@ -328,7 +329,7 @@ export function createCaseAdmissionPort({ repoRoot, caseId = null, heldAdvance =
       const { projection } = readCase(mainRoot, id);
       const reservation = projection.liveReservations.find((r) => r.reservationId === reservationId);
       if (!reservation) return refuse('reservation-not-live', `reservation ${reservationId} of case ${id} is not live`);
-      const broken = recheckReservation({ projection, reservation });
+      const broken = recheckReservation({ projection, reservation, requireConsent: doorConsent(mainRoot) });
       return broken ? refuse(broken[0].code, broken.map((v) => v.condition).join('; ')) : { ok: true };
     },
   };

@@ -1,5 +1,5 @@
 // The CLI wiring of move: what only bin/fgos.mjs decides (the refusal of an empty reason flag, the forwarding of
-// --override-reason, --skip-return-guard, --answer and --approve, the envelope). The cases of move are owned by
+// --override-reason, --skip-return-guard, --answer, the envelope). The cases of move are owned by
 // test/direct/fgos-move.test.mjs, which calls moveUseCase in process.
 // Bộ đồ nghề dùng chung nằm ở ./helpers/fgos-cli-harness.mjs.
 import '../helpers/process-tmp-root.mjs';
@@ -94,15 +94,15 @@ test('fgos move forwards --override-reason and --skip-return-guard to their own 
   assert.equal(envelopeData(proposed.stdout).to, 'awaiting-approval');
 });
 
-test('fgos move forwards --answer and --approve out of awaiting-human', async () => {
+test('fgos move forwards --answer out of awaiting-human', async () => {
   const cwd = initGitCwdMainFast();
-  assert.equal(addOk(cwd, 'move-approve-item').status, 0);
-  await takeOk(cwd, 'move-approve-item');
-  putInAwaiting(path.join(cwd, '.fgos'), { id: 'move-approve-item', ask: QUESTION });
+  assert.equal(addOk(cwd, 'move-answer-item').status, 0);
+  await takeOk(cwd, 'move-answer-item');
+  putInAwaiting(path.join(cwd, '.fgos'), { id: 'move-answer-item', ask: QUESTION });
 
-  // boundary: --answer and --approve are forwarded by bin/fgos.mjs's flag parsing.
-  const result = run(cwd, ['move', 'move-approve-item', '--to', 'todo', '--answer', 'approved plan', '--approve']);
+  // boundary: --answer is forwarded by bin/fgos.mjs's flag parsing.
+  const result = run(cwd, ['move', 'move-answer-item', '--to', 'todo', '--answer', 'resume as planned']);
   assert.equal(result.status, 0, result.stderr);
-  assert.equal(stateView(cwd).work['move-approve-item'].status, 'todo');
-  assert.equal(stateView(cwd).gates['move-approve-item'].approved, true);
+  assert.equal(stateView(cwd).work['move-answer-item'].status, 'todo');
+  assert.equal(stateView(cwd).gates['move-answer-item'].answer, 'resume as planned');
 });

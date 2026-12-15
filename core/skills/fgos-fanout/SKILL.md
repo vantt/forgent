@@ -105,11 +105,12 @@ own judgment.
   itself), once state shows it reached `awaiting-approval`, call `fgos
   approve <id>` on its behalf — this is a DUPLICATE gate one level down
   (the leaf merges into `fgw/<root>`, never main; `return` already ran its
-  verify) — UNLESS its `title`/`description` trips the same hard-gate
-  risk-keyword check the gate-bypass floor uses
-  (`HEAVY_KEYWORDS`, `src/intake/risk-keywords.mjs`) — a hit there means
-  this skill does NOT auto-approve that one leaf; it reports the leaf back
-  as needing a person instead. This skill never calls `fgos approve` on
+  verify). This skill never judges a leaf's risk from its words: whether a
+  merge needs a person is the human gate door's decision on the real diff,
+  inside `fgos approve`. When `fgos approve` refuses `merge-consent-missing`,
+  the owner's question is already in the store (the refusal names its
+  `q-` id): report that leaf as waiting for that answer and go on with the
+  others; never retry it in a loop. This skill never calls `fgos approve` on
   `parentId` itself, or on any candidate that resolves to itself (its own
   separate root) — that gate is out of this skill's reach, always a
   person's call.
@@ -192,9 +193,9 @@ whole firing set to settle before reading state again.
 
 ### Step 5: Gather and approve
 Re-read `fgos list --json` fresh. For every dispatched id now
-`awaiting-approval`, in the `merge` verb's own ranking order: approve it
-unless its title/description trips the risk-keyword floor, in which case
-report it as needing a person instead. For every id now `blocked`, report
+`awaiting-approval`, in the `merge` verb's own ranking order: approve it.
+An approve refused `merge-consent-missing` is reported as waiting for the
+owner's answer to the question it names, never retried. For every id now `blocked`, report
 it and take no further action — the deps-not-merged guard already keeps
 its dependents from firing.
 

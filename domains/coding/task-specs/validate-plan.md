@@ -18,11 +18,14 @@ domain: coding | role: reviewer | reason: review | requires-skill: fgos-coding-v
   PLANNING`.
 
 ## Gates
-- `validateApprove` — the single gate in stage `planning`. Auto-approves
-  per gate-bypass level when the hard-keyword floor is clear, the tier is
-  covered, `plan.md` has no open items, and this task's own cost verdict
-  is `REVERSIBLE`; otherwise asks once, presenting the stuck point, the
-  attempt already made, and the specific missing input.
+- `validateApprove` — the single gate in stage `planning`, decided by
+  the human gate door (`fgos gate check`) from facts: no written path in a
+  `riskPaths` class above low, a size the gate-bypass level covers, no
+  open items in `plan.md`, and this task's own cost verdict `REVERSIBLE`
+  record a policy grant; otherwise the door asks once (`fgos gate ask`),
+  presenting the stuck point, the attempt already made, and the specific
+  missing input, and a human channel answers it. `fgos plan` refuses to
+  write children without the grant.
 
 ## Verify-template
 - Every child spec's own `verify` (if the plan calls for a split) is
@@ -38,7 +41,8 @@ domain: coding | role: reviewer | reason: review | requires-skill: fgos-coding-v
 
 **No `advise` call from this task, even when a trigger (T1/T2/T3) fires.**
 The Gate's own "ask a person" branch has no `fgos ask`/`fgos answer`
-anywhere in it — every question is live, in-session, resolved the same
-turn via `fgos gate-approve --actor human`, never a real async park.
+anywhere in it — its question is the human gate door's (`fgos gate ask`),
+and the door records the grant when a person answers through a human
+channel.
 `role: reviewer` is the roleGraph reviewer role for this operation in stage `planning`, dispatched via Assignment.
 When dispatched as a reviewer Assignment, the reviewer MUST ONLY write verdict artifacts (`result-1.json` and `report-1.md`) at the claim path the prompt names. The reviewer MUST NOT call `fgos plan` or fire Work lifecycle edges directly; the driver evaluates the verdict artifacts and executes the lifecycle movement. When executing via the direct compatibility mode (non-Assignment path), the skill fires the planning→executing engine verb directly.

@@ -14,6 +14,7 @@
     "fgos.question.answered_at": { "type": "string" },
     "fgos.question.by": { "type": "string" },
     "fgos.question.via": { "type": "string" },
+    "fgos.question.human_channel": { "type": "bool" },
     "fgos.question.reason": { "type": "string" },
     "fgos.question.defaulted_at": { "type": "string" },
     "fgos.question.deadline": { "type": "string" }
@@ -49,7 +50,8 @@
         "fgos.question.asker.machine",
         "fgos.question.answered_at",
         "fgos.question.by",
-        "fgos.question.via"
+        "fgos.question.via",
+        "fgos.question.human_channel"
       ],
       "measures": ["fgos.question.wait_ms"]
     },

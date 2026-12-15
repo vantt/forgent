@@ -23,27 +23,31 @@ this work item only. Stay inside this checkout — never touch the main
 working tree, another branch, or another worktree. Relevant refs: {refs}.
 
 # Iron Law evidence
-This repo is self-modifying: fix any of its own runner/evolve/state modules
-(`src/evolve/iron-law.mjs`'s `MODULE_RULES`) and one extra guardrail applies
-— proof a fix was validated against a real failing test before it existed.
+This repo may mark some of its own paths as self-modifying: a class of
+`riskPaths.classes` in `.fgos/config.yaml` with `ironLaw: true`. Changing a
+path in such a class adds one guardrail — proof the fix was validated against
+a real failing test before it existed.
 AFTER your implementation is written in this checkout (running this BEFORE
 your edits exist reads an empty diff and gives a false "not required" — see
 `docs/knowledge/produce-failing-test-first-proof-for-an-iron-law-gated-diff/produce-failing-test-first-proof-for-an-iron-law-gated-diff.md`'s
-"Watch out for" section), classify your own diff (the runner commits later, so
-the changed files come from the working tree, not from a branch diff):
+"Watch out for" section), classify your own changed files (the runner commits
+later, so they come from the working tree, not from a branch diff):
 
 ```bash
-node --input-type=module -e "
-import { execFileSync } from 'node:child_process';
-import { classifyIronLaw } from './src/evolve/iron-law.mjs';
-const id = process.argv[1];
-const description = process.argv[2];
-console.log(JSON.stringify(classifyIronLaw({ filesChanged: [['diff', '--name-only', '--no-renames', '--no-relative', '-z', 'HEAD'], ['ls-files', '--others', '--exclude-standard', '--full-name', '-z']].flatMap((args) => execFileSync('git', args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }).split('\0').filter(Boolean)), description })));
-" "<your item id — your current branch name, `git branch --show-current`, with the fgw/ prefix stripped>" "<your item's own Description text, verbatim, from the Description section above>"
+{ git diff --name-only --no-renames --no-relative HEAD; git ls-files --others --exclude-standard --full-name; } \
+  | node -e "process.stdout.write(JSON.stringify(require('fs').readFileSync(0, 'utf8').split('\n').filter(Boolean)))" \
+  | fgos gate risk --paths - --json
 ```
 
-If the result's `required` is `false`, do nothing further. If
-`required` is `true`, you must produce real failing-test-first proof
+The Iron Law is required when the answer's `ironLaw` is `true`; its
+`matched` entries with `ironLaw: true` name the classes and paths. If this
+sandbox has no `fgos`, compare the changed files with the `patterns` of every
+`riskPaths.classes` entry marked `ironLaw: true` in `.fgos/config.yaml`
+yourself; the runner checks the real diff again at `approve`, and that check
+is the one that decides.
+
+If it is not required, do nothing further. If it is required, you must
+produce real failing-test-first proof
 before reporting `[DONE]` — see
 `docs/knowledge/produce-failing-test-first-proof-for-an-iron-law-gated-diff/produce-failing-test-first-proof-for-an-iron-law-gated-diff.md`
 for the full recipe: identify the test file(s) covering your change, `git
@@ -53,10 +57,10 @@ actual stderr/assertion text, never a paraphrase), `git stash apply`
 (never `pop`, until green is reconfirmed) to restore your fix, rerun the
 same command and confirm it passes (green), then write
 `docs/history/<your item id>/iron-law-evidence.md` with the matched
-flags/modules from the classification above and the real red/green
+classes and paths from the classification above and the real red/green
 transcript excerpts, and leave it in this checkout (the runner commits it with
 the rest) before reporting `[DONE]`. Skipping or fabricating this evidence when
-`required` is `true` is not a valid way to finish.
+it is required is not a valid way to finish.
 
 # How to finish
 Report your completion status through a fixed token in your output — your

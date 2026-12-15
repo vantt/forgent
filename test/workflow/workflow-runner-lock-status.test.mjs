@@ -15,6 +15,7 @@ import { startWorkflow, statusWorkflow, answerWorkflow, resumeWorkflow } from '.
 import { acquireSync, createLockScope, probe } from '../../src/holder-lock/index.mjs';
 import { seedFileLocalBwrapRegistry } from '../runner/confinement-registry-fixture.helper.mjs';
 import { setupTestRepo, GATE_WORKFLOW, advanceParams, holdAdvanceHere, holdAdvanceInChild } from '../helpers/workflow-runner-fixture.mjs';
+import { answerWorkflowAsOwner } from '../helpers/owner-and-agent-callers.mjs';
 
 seedFileLocalBwrapRegistry();
 
@@ -35,7 +36,7 @@ test('a run already being advanced by a live process refuses a second advance; a
   assert.equal(eventCount(), before, 'a refused resume records nothing');
 
   // An answer never writes the ledger itself: it is kept as a file and the live holder records it.
-  const kept = await answerWorkflow(id, { ...answer, detached: true });
+  const kept = await answerWorkflowAsOwner(id, { ...answer, detached: true });
   assert.equal(kept.recorded, true);
   assert.equal(kept.appliedBy, 'live proposer');
   assert.equal(kept.detached, undefined, 'no second process is started');
@@ -65,7 +66,7 @@ test('an advance holder killed right after it took the lock does not block the n
   await exited;
 
   const startedAt = Date.now();
-  const state = await answerWorkflow(id, answer);
+  const state = await answerWorkflowAsOwner(id, answer);
   assert.equal(state.status, 'completed', 'the next advance goes in at once, with no stale lock to clear');
   assert.ok(Date.now() - startedAt < 10000);
 });
@@ -87,7 +88,7 @@ test('a run directory deleted while a process holds its advance lock gives the n
     fs.writeFileSync(path.join(runDir, 'events.jsonl'), events);
 
     assert.equal(statusWorkflow(id, { repoRoot: tmp, cwd: tmp }).advance.running, false, 'the old holder holds a file that is gone');
-    const state = await answerWorkflow(id, answer);
+    const state = await answerWorkflowAsOwner(id, answer);
     assert.equal(state.status, 'completed', 'the old holder\'s lock on the deleted inode does not hold the new run');
   } finally {
     child.kill('SIGKILL');

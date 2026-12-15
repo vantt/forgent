@@ -3,7 +3,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import fs from 'node:fs';
-import { tmpCwdFast, moveToDurableDoingForTest, eventLines } from '../cli/helpers/fgos-cli-harness.mjs';
+import { tmpCwdFast, initGitCwdFast, moveToDurableDoingForTest, eventLines } from '../cli/helpers/fgos-cli-harness.mjs';
+import { grantAsOwner } from '../helpers/owner-and-agent-callers.mjs';
+import { planGateSubject } from '../../src/intake/plan.mjs';
 import {
   addWork,
   listWork,
@@ -14,6 +16,12 @@ import {
   discoverUseCase,
   planUseCase,
 } from '../../src/verbs/state/step.mjs';
+
+// The owner's grant of item `id`'s plan gate for `children`: the human gate door's question store names the
+// checkout's commit, so these cases run in a committed fixture (`initGitCwdFast`).
+function grantPlan(cwd, dir, id, children) {
+  grantAsOwner(cwd, planGateSubject(listWork(dir).work[id], children));
+}
 
 function addTestWork(dir, id, extra = {}) {
   const defaultVerify = extra.workflowStep === 'discovery'
@@ -307,7 +315,7 @@ test('plan on a nonexistent item errors with StoreError("validation")', async ()
 });
 
 test('plan --verdict need-human --reason parks in awaiting-human with that exact reason', async () => {
-  const cwd = tmpCwdFast();
+  const cwd = initGitCwdFast();
   const dir = path.join(cwd, '.fgos');
   addTestWork(dir, 'plan-4', { workflowStep: 'planning' });
 
@@ -364,7 +372,7 @@ test('plan --verdict decompose with no reason returns outcome invalid and leaves
 });
 
 test('plan --verdict decompose with valid children writes real children with parent pointer and advances parent', async () => {
-  const cwd = tmpCwdFast();
+  const cwd = initGitCwdFast();
   const dir = path.join(cwd, '.fgos');
   addTestWork(dir, 'plan-7', { workflowStep: 'planning' });
 
@@ -372,6 +380,7 @@ test('plan --verdict decompose with valid children writes real children with par
     { title: 'Build parser', verify: 'npm test -- parser', action: 'implement the parser' },
     { title: 'Build renderer', verify: 'npm test -- renderer', action: 'implement the renderer' },
   ];
+  grantPlan(cwd, dir, 'plan-7', children);
   const res = await planUseCase(
     { dir },
     {
@@ -396,7 +405,7 @@ test('plan --verdict decompose with valid children writes real children with par
 });
 
 test('plan with docsRef and plan.md present directly processes caller verdict without running validate-plan', async () => {
-  const cwd = tmpCwdFast();
+  const cwd = initGitCwdFast();
   const dir = path.join(cwd, '.fgos');
   addTestWork(dir, 'plan-8', { workflowStep: 'planning' });
 
@@ -410,6 +419,7 @@ test('plan with docsRef and plan.md present directly processes caller verdict wi
     { title: 'Child 1', verify: 'npm test -- c1', action: 'subtask 1' },
     { title: 'Child 2', verify: 'npm test -- c2', action: 'subtask 2' },
   ];
+  grantPlan(cwd, dir, 'plan-8', children);
   const res = await planUseCase(
     { dir },
     {

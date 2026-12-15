@@ -104,6 +104,15 @@
         "matcher": null,
         "command": "S=\"${CLAUDE_PROJECT_DIR}/.fgos/installation/bin/fgos\"; [ -x \"$S\" ] || exit 0; \"$S\" hook questions --event stop || true",
         "timeout": 10
+      },
+      {
+        "cli": "claude",
+        "kind": "questions",
+        "args": "--event post-tool-use",
+        "event": "PostToolUse",
+        "matcher": "AskUserQuestion",
+        "command": "S=\"${CLAUDE_PROJECT_DIR}/.fgos/installation/bin/fgos\"; [ -x \"$S\" ] || exit 0; \"$S\" hook questions --event post-tool-use || true",
+        "timeout": 10
       }
     ],
     "codex": [

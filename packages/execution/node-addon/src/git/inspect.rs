@@ -271,6 +271,10 @@ impl GitInspect {
                 .driver
                 .count_commits(&repo, &oid("include")?, optional_oid("exclude")?.as_ref())
                 .map_err(operation)?)),
+            "patchId" => Ok(json!(self
+                .driver
+                .patch_id(&repo, &oid("before")?, &oid("after")?)
+                .map_err(operation)?)),
             "unmatchedCommitCount" => Ok(json!(self
                 .driver
                 .unmatched_commit_count(&repo, &oid("upstream")?, &oid("head")?)

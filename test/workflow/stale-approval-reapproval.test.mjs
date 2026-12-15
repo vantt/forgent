@@ -17,6 +17,7 @@ import { projectCase } from '../../src/workflow/case-projection.mjs';
 import { handoffRef } from '../../src/native/execution-door.mjs';
 import { seedFileLocalBwrapRegistry } from '../runner/confinement-registry-fixture.helper.mjs';
 import { setupWorkflowFixtureRepo } from '../helpers/workflow-fixture-repo.mjs';
+import { answerWorkflowAsOwner } from '../helpers/owner-and-agent-callers.mjs';
 
 seedFileLocalBwrapRegistry();
 
@@ -57,7 +58,7 @@ test('approve, edit the approved report, re-park, re-approve: the next step runs
 
   // The approval is given while a live holder has advance, and the approved copy is edited before it is acted on.
   const held = acquireAdvanceLock(tmp, id);
-  await answerWorkflow(id, { stepId: 'approval', answer: 'looks right', approved: true, ...opts(tmp) });
+  await answerWorkflowAsOwner(id, { stepId: 'approval', answer: 'looks right', approved: true, ...opts(tmp) });
   held.release();
   const draftRun = parked.steps.draft.units['draft-copy'].unitRunId;
   const report = handoffRef(`unit-run:${draftRun}/producer`, tmp);
@@ -68,7 +69,7 @@ test('approve, edit the approved report, re-park, re-approve: the next step runs
   assert.equal(eventsOf(tmp, id).filter((e) => e.type === 'gate.park').length, 2);
 
   // The re-approval is bound to the digest of the content as it is now, never the old one and never "unknown".
-  const final = await answerWorkflow(id, { stepId: 'approval', answer: 'the edited copy is what I approve', approved: true, ...opts(tmp) });
+  const final = await answerWorkflowAsOwner(id, { stepId: 'approval', answer: 'the edited copy is what I approve', approved: true, ...opts(tmp) });
   assert.equal(final.status, 'completed', JSON.stringify(final.steps));
   const events = eventsOf(tmp, id);
   const answers = events.filter((e) => e.type === 'gate.answer' && e.payload.approved === true);
@@ -100,7 +101,7 @@ test('an edit no approval covers is still refused: only the exact approved bytes
 
   // The run itself: nothing is approved for the edited copy, so the gate asks and no next Unit starts.
   const held = acquireAdvanceLock(tmp, parked.workflowRunId);
-  await answerWorkflow(parked.workflowRunId, { stepId: 'approval', answer: 'ok', approved: true, ...opts(tmp) });
+  await answerWorkflowAsOwner(parked.workflowRunId, { stepId: 'approval', answer: 'ok', approved: true, ...opts(tmp) });
   held.release();
   fs.appendFileSync(report, 'And once more.\n');
   const state = await resumeWorkflow(parked.workflowRunId, opts(tmp));

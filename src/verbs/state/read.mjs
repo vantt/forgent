@@ -1,11 +1,11 @@
 import path from 'node:path';
 import { listWork, graphMetrics, graphWhatIf, staleDoingAdvisory, stalePostDeliveryAdvisory, StoreError } from '../../state/store.mjs';
-import { readGateBypassLevel, canAutoApprove, canAutoApproveMergedGate } from '../../state/gate-bypass.mjs';
 import { DEFAULT_DOMAIN, resolveDomainName, operationsForStep, getDomain, effectiveStep } from '../../state/domain-registry.mjs';
 import { executionOp } from '../../native/execution-door.mjs';
 import { isResolvedStatus } from '../../state/frontier.mjs';
 import { paginate } from '../../state/cursor.mjs';
 import { computeAwaitingContext } from '../../state/awaiting-context.mjs';
+import { gateShow } from '../../native/human-gate-door.mjs';
 
 export function graphUseCase({ dir }, { whatIfId } = {}) {
   if (whatIfId !== undefined) return graphWhatIf(dir, whatIfId);
@@ -25,21 +25,6 @@ export function workflowUseCase(_ctx, { step, domain = DEFAULT_DOMAIN, workflow 
   };
 }
 
-export function gateCheckUseCase({ dir }, { id, gate, artifactText, planText, childSpecs = [], cost }) {
-  const item = listWork(dir).work[id];
-  if (!item) {
-    throw new StoreError('validation', `gate-check: no work item "${id}"`);
-  }
-  const level = readGateBypassLevel(dir);
-  if (gate === 'contextApprove') {
-    return { canAutoApprove: canAutoApprove(item, artifactText, level) };
-  }
-  if (gate === 'validateApprove') {
-    return { canAutoApprove: canAutoApproveMergedGate(item, planText, childSpecs, cost, level) };
-  }
-  throw new StoreError('validation', `gate-check: --gate must be "contextApprove" or "validateApprove", got "${gate}"`);
-}
-
 export async function staleUseCase({ dir, repoRoot, cleanupTtlDays }, { reconcile = false } = {}) {
   const doing = staleDoingAdvisory(dir);
   const postDelivery = stalePostDeliveryAdvisory(dir, { ttlDays: cleanupTtlDays });
@@ -56,6 +41,35 @@ export function parseListFlag(value) {
     .map((s) => s.trim())
     .filter(Boolean);
 }
+
+/**
+ * The human gate door's state of Work items, read once: item id to `{pending[], granted[]}` (each entry names the
+ * gate's ref; a pending one its q- id, a granted one its source, q- id and answer route). `work` reads one item.
+ * Display only: nothing decides from it, and a door that cannot answer (no host, no repository) gives null.
+ */
+export function gateStateOfWork(dir, work) {
+  let subjects;
+  try {
+    subjects = gateShow(work ? { work } : {}, { dir }).subjects;
+  } catch {
+    return null;
+  }
+  const byWork = new Map();
+  for (const subject of subjects) {
+    const id = /^work:([^#]+)/.exec(subject.ref)?.[1];
+    if (!id) continue;
+    const state = byWork.get(id) ?? { pending: [], granted: [] };
+    state.pending.push(...subject.pending.map((p) => ({ ref: subject.ref, askId: p.askId })));
+    state.granted.push(...subject.grants.map((g) => ({ ref: subject.ref, source: g.source, ...(g.askId ? { askId: g.askId } : {}), ...(g.via ? { via: g.via } : {}), at: g.at })));
+    byWork.set(id, state);
+  }
+  return byWork;
+}
+
+const withGate = (work, gates) =>
+  gates
+    ? Object.fromEntries(Object.entries(work).map(([id, item]) => [id, gates.has(id) ? { ...item, gate: gates.get(id) } : item]))
+    : work;
 
 export function withStepEffective(item) {
   return { ...item, workflowStepEffective: effectiveStep(item, getDomain(item.domain)) };
@@ -131,7 +145,7 @@ export function listUseCase({ dir }, { id, fields, all = false, cursor, limit } 
     const scopedById = (section) => (section?.[id] !== undefined ? { [id]: section[id] } : {});
     const singleView = {
       ...rawView,
-      work: { [id]: withStepEffective(item) },
+      work: withGate({ [id]: withStepEffective(item) }, gateStateOfWork(dir, id)),
       decisions: (rawView.decisions ?? []).filter((d) => d.id === id),
       discovery: scopedById(rawView.discovery),
       gates: scopedById(rawView.gates),
@@ -171,6 +185,9 @@ export function listUseCase({ dir }, { id, fields, all = false, cursor, limit } 
         }),
     );
   }
+
+  // Read once for the listed set.
+  view.work = withGate(view.work, gateStateOfWork(dir));
 
   const awaitingContext = {};
   for (const item of Object.values(view.work)) {

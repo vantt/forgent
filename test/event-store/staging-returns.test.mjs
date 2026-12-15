@@ -11,8 +11,9 @@ test('the stream census covers literal append types, dynamic FSM types, topic/do
     ...Array.from(source.matchAll(/type: '([\w.-]+)'/g), m => m[1]),
     ...Array.from(source.matchAll(/appendKnowledgeEvent\(dir, '([\w.-]+)'/g), m => m[1]),
     'executor.dispatch',
-    // Retired from the writers, still readable: logs written before the retirement carry it and replay folds it to nothing.
+    // Retired from the writers, still readable: logs written before the retirement carry them and replay folds them to nothing.
     'goal.focus',
+    'work.gate-approve',
   ]);
   for (const file of ['status-fsm', 'step-fsm']) {
     const fsm = fs.readFileSync(new URL(`../../src/state/${file}.mjs`, import.meta.url), 'utf8');

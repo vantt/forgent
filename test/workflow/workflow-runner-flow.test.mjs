@@ -17,6 +17,7 @@ import { seedFileLocalBwrapRegistry } from '../runner/confinement-registry-fixtu
 import { withProviderFamilies } from '../helpers/provider-families.mjs';
 import { writeProjectConfig, readProjectConfig } from '../helpers/config-fixture.mjs';
 import { setupTestRepo } from '../helpers/workflow-runner-fixture.mjs';
+import { answerWorkflowAsOwner } from '../helpers/owner-and-agent-callers.mjs';
 
 seedFileLocalBwrapRegistry();
 
@@ -64,7 +65,7 @@ test('runner: executes workflow with parallel steps and parks at human gate', as
   assert.equal(state.steps['step-b'].status, 'completed');
 
   // Answer human gate with approval
-  state = await answerWorkflow(state.workflowRunId, {
+  state = await answerWorkflowAsOwner(state.workflowRunId, {
     stepId: 'step-gate',
     answer: 'approved',
     approved: true,
@@ -203,7 +204,7 @@ test('human consent gate: answering without --approve leaves gate parked with cl
   assert.ok(answerContent.includes('chưa rõ, giải thích thêm ngân sách'));
 
   // Round 2: Explicit approval
-  state = await answerWorkflow(runId, {
+  state = await answerWorkflowAsOwner(runId, {
     stepId: 'gate-step',
     answer: 'đồng ý triển khai',
     approved: true,

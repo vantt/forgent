@@ -6,9 +6,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { activateGitFixture } from '../helpers/git-fixture.mjs';
 import { execFileSync } from 'node:child_process';
-import { resolveDiscovery, RETIRED_P14_PLACEHOLDER, FALLBACK_VERIFY, classificationPatchFromVerdict, assertCallerClassification } from '../../src/intake/discovery.mjs';
+import { resolveDiscovery, RETIRED_P14_PLACEHOLDER, FALLBACK_VERIFY, classificationPatchFromVerdict, assertCallerClassification, contextGateSubject } from '../../src/intake/discovery.mjs';
+import { grantAsOwner } from '../helpers/owner-and-agent-callers.mjs';
 import { computeImpact, computePriority } from '../../src/state/priority-formula.mjs';
-import { addWork, listWork, StoreError, categoryOf, putInAwaiting, answerAwaiting, moveWork, recordGateApprove, readRawEvents } from '../../src/state/store.mjs';
+import { addWork, listWork, StoreError, categoryOf, putInAwaiting, answerAwaiting, moveWork, readRawEvents } from '../../src/state/store.mjs';
 import { appendWorkEvent } from '../helpers/work-event-fixture.mjs';
 import { createWorktree } from '../../src/runner/worktree.mjs';
 import { acquireClaim } from '../../src/state/runtime-coordination.mjs';
@@ -47,8 +48,16 @@ import { initializeWorkRepository } from '../helpers/work-store-release.mjs';
 // impactScore-present branch is now dead code with nothing left to
 // exercise).
 
+// A seed commit: the owner-question store the human gate door asks through names the checkout's commit.
 function tmpStoreDir() {
-  return initializeWorkRepository(fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-resolve-discovery-')));
+  const dir = initializeWorkRepository(fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-resolve-discovery-')));
+  execFileSync('git', ['-C', path.dirname(dir), 'commit', '-q', '--allow-empty', '-m', 'seed']);
+  return dir;
+}
+
+// The owner's grant of item `id`'s context gate, as `fgos gate grant` from a terminal.
+function grantContext(storeDir, id = 'item-x') {
+  return grantAsOwner(path.dirname(storeDir), contextGateSubject(listWork(storeDir).work[id]));
 }
 
 function sampleWork(overrides = {}) {
@@ -119,9 +128,9 @@ test('resolveDiscovery with no callerVerdict and no role given (undefined, same 
 
 // --- trust signal (tsk-ozl D1-D3): resolveDiscovery skips requiring a
 // verdict entirely when the item already carries a committed, non-empty
-// CONTEXT.md under its docsRef, instead of guessing past a decision a
-// human already locked. Same signal for both `session` and `runner`
-// callers — no role branch. ---------------------------------
+// CONTEXT.md under its docsRef and the human gate door holds a grant for
+// its context gate. Same signal for both `session` and `runner` callers —
+// no role branch. ---------------------------------
 
 function mkLockedContextFixture(storeDir, content = '# CONTEXT\n\nD1: locked.\n') {
   const repoRoot = path.dirname(storeDir);
@@ -130,11 +139,17 @@ function mkLockedContextFixture(storeDir, content = '# CONTEXT\n\nD1: locked.\n'
   return path.basename(featureDir);
 }
 
-test('resolveDiscovery advances to planning when docsRef points at a real, non-empty CONTEXT.md, with no verdict required (tsk-30v D2/D6: trust-signal skip is a clear verdict, skips exploring)', () => {
+test('resolveDiscovery refuses the locked-context advance without a context gate grant and writes nothing; with the owner\'s grant it advances to planning, no verdict required', () => {
   const storeDir = tmpStoreDir();
   const docsRef = mkLockedContextFixture(storeDir);
   addWork(storeDir, sampleWork({ docsRef }));
 
+  const refused = resolveDiscovery(storeDir, 'item-x', {}, 'session');
+  assert.deepEqual(refused, { outcome: 'gate-refused', id: 'item-x', code: 'consent-missing' });
+  assert.equal(listWork(storeDir).work['item-x'].workflowStep, 'discovery');
+  assert.equal(listWork(storeDir).discovery?.['item-x'], undefined);
+
+  grantContext(storeDir);
   const result = resolveDiscovery(storeDir, 'item-x', {}, 'session');
   assert.equal(result.outcome, 'clear');
   assert.equal(result.verdict.skipped, true);
@@ -151,29 +166,18 @@ test('resolveDiscovery skip path applies identically for role "runner" (RUL19 sw
   const storeDir = tmpStoreDir();
   const docsRef = mkLockedContextFixture(storeDir);
   addWork(storeDir, sampleWork({ docsRef }));
+  grantContext(storeDir);
 
   const result = resolveDiscovery(storeDir, 'item-x', {}, 'runner');
   assert.equal(result.outcome, 'clear');
   assert.equal(result.verdict.skipped, true);
 });
 
-test('resolveDiscovery skip path uses gates[id].contextApprove.verify when a Track A approve record exists, instead of FALLBACK_VERIFY', () => {
+test('resolveDiscovery skip path falls back to FALLBACK_VERIFY when the item carries no real verify', () => {
   const storeDir = tmpStoreDir();
   const docsRef = mkLockedContextFixture(storeDir);
   addWork(storeDir, sampleWork({ docsRef }));
-  recordGateApprove(storeDir, { id: 'item-x', gate: 'contextApprove', actor: 'bypass', verify: 'node --test test/real-item-x.test.mjs' });
-
-  const result = resolveDiscovery(storeDir, 'item-x', {}, 'session');
-  assert.equal(result.outcome, 'clear');
-
-  const view = listWork(storeDir);
-  assert.equal(view.work['item-x'].verify, 'node --test test/real-item-x.test.mjs');
-});
-
-test('resolveDiscovery skip path falls back to FALLBACK_VERIFY when no contextApprove record exists (unchanged behavior)', () => {
-  const storeDir = tmpStoreDir();
-  const docsRef = mkLockedContextFixture(storeDir);
-  addWork(storeDir, sampleWork({ docsRef }));
+  grantContext(storeDir);
 
   resolveDiscovery(storeDir, 'item-x', {}, 'session');
 
@@ -185,6 +189,7 @@ test('resolveDiscovery skip path preserves an existing real work.verify instead 
   const storeDir = tmpStoreDir();
   const docsRef = mkLockedContextFixture(storeDir);
   addWork(storeDir, sampleWork({ docsRef, verify: 'node --test test/real-locked-item.test.mjs' }));
+  grantContext(storeDir);
 
   const result = resolveDiscovery(storeDir, 'item-x', {}, 'session');
   assert.equal(result.outcome, 'clear');
@@ -197,6 +202,7 @@ test('resolveDiscovery skip path treats a free-text "chưa xác định —" pla
   const storeDir = tmpStoreDir();
   const docsRef = mkLockedContextFixture(storeDir);
   addWork(storeDir, sampleWork({ docsRef, verify: 'chưa xác định — clarify sẽ khoá' }));
+  grantContext(storeDir);
 
   const result = resolveDiscovery(storeDir, 'item-x', {}, 'session');
   assert.equal(result.outcome, 'clear');
@@ -234,6 +240,7 @@ test('resolveDiscovery skip path finds CONTEXT.md via process.cwd() when the sta
   fs.writeFileSync(path.join(featureDir, 'CONTEXT.md'), '# CONTEXT\n\nD1: locked.\n');
 
   addWork(storeDir, sampleWork({ docsRef: 'feature' }));
+  grantContext(storeDir);
 
   const originalCwd = process.cwd();
   process.chdir(contentDir);
@@ -260,6 +267,7 @@ test('resolveDiscovery skip path finds CONTEXT.md via a real registered worktree
   execFileSync('git', ['commit', '-q', '-m', 'context: item-x'], { cwd: worktreePath });
 
   addWork(storeDir, sampleWork({ docsRef: 'feature' }));
+  grantContext(storeDir);
 
   const elsewhere = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-discovery-content-root-elsewhere-'));
   const originalCwd = process.cwd();
@@ -304,10 +312,17 @@ test('resolveDiscovery advances discovery -> planning on a caller-supplied clear
   assert.equal(view.work['item-x'].workflowStep, 'planning');
 });
 
-test('resolveDiscovery advances exploring -> decompose on a caller-supplied clear verdict (tsk-4b2 D6)', () => {
+test('resolveDiscovery refuses a caller-supplied clear verdict out of exploring without a context gate grant and writes nothing; with the owner\'s grant it advances to planning', () => {
   const storeDir = tmpStoreDir();
   addWork(storeDir, sampleWork({ workflowStep: 'exploring' }));
 
+  const refused = resolveDiscovery(storeDir, 'item-x', {}, 'session', { clear: true, verify: 'npm test -- exploring' });
+  assert.deepEqual(refused, { outcome: 'gate-refused', id: 'item-x', code: 'consent-missing' });
+  assert.equal(listWork(storeDir).work['item-x'].workflowStep, 'exploring');
+  assert.equal(listWork(storeDir).discovery?.['item-x'], undefined);
+  assert.equal(listWork(storeDir).decisionsById?.['item-x'], undefined);
+
+  grantContext(storeDir);
   const result = resolveDiscovery(storeDir, 'item-x', {}, 'session', { clear: true, verify: 'npm test -- exploring' });
   assert.equal(result.outcome, 'clear');
 
@@ -329,6 +344,7 @@ test('resolveDiscovery refuses a clear verdict for a coding-domain item already 
 test('resolveDiscovery keeps the direct clarify->decompose edge unchanged for a domain that never registered discovery/exploring (tsk-4b2, domain-aware nextDiscoveryEdge)', () => {
   const storeDir = tmpStoreDir();
   addWork(storeDir, sampleWork({ domain: 'triage', workflowStep: 'triage' }));
+  grantContext(storeDir); // `triage` plays the exploring phase: leaving it is the context gate
 
   const result = resolveDiscovery(storeDir, 'item-x', {}, 'session', { clear: true, verify: 'npm test -- triage' });
   assert.equal(result.outcome, 'clear');
@@ -422,8 +438,8 @@ test('resolveDiscovery caller-supplied verdict takes precedence over the readLoc
 
   const view = listWork(storeDir);
   // The caller-supplied verify wins -- if readLockedContext's own skip path
-  // had fired instead, verify would be FALLBACK_VERIFY (no contextApprove
-  // record exists in this fixture), never this caller-supplied string.
+  // had fired instead, it would have been refused for want of a context gate
+  // grant, never advanced with this caller-supplied string.
   assert.equal(view.work['item-x'].verify, 'npm test -- precedence');
   const decisions = view.decisionsById?.['item-x'] ?? [];
   assert.ok(decisions.some((d) => d.text.startsWith('discovery caller-supplied:')));

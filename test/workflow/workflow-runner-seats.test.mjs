@@ -16,6 +16,7 @@ import { startWorkflow, statusWorkflow, answerWorkflow, preflightWorkflowSeats }
 import { seedFileLocalBwrapRegistry } from '../runner/confinement-registry-fixture.helper.mjs';
 import { writeProjectConfig, readProjectConfig } from '../helpers/config-fixture.mjs';
 import { setupTestRepo, BIN_FGOS, STANCE_CLI_CALL_TIMEOUT_MS, memberSeats, useDistinctFamilies } from '../helpers/workflow-runner-fixture.mjs';
+import { answerWorkflowAsOwner } from '../helpers/owner-and-agent-callers.mjs';
 
 seedFileLocalBwrapRegistry();
 
@@ -246,7 +247,7 @@ test('a named persona lands on its own seat only, mixed with a lens and an insta
   // One persona file is edited and another deleted after the start: the later round reads neither.
   writeWorkspacePersona(tmp, 'finance-controller', FINANCE_PERSONA(' EDITED AFTER START'));
   fs.rmSync(path.join(tmp, 'fgos', 'agents', 'ledger-keeper.yaml'));
-  const done = await answerWorkflow(state.workflowRunId, { stepId: 'again', answer: 'go', approved: true, repoRoot: tmp, cwd: tmp, worktree: tmp });
+  const done = await answerWorkflowAsOwner(state.workflowRunId, { stepId: 'again', answer: 'go', approved: true, repoRoot: tmp, cwd: tmp, worktree: tmp });
   assert.equal(done.status, 'completed', JSON.stringify(done.steps));
   const laterRun = done.steps.again.units['panel-two'].unitRunId;
   const edited = seatBrief(tmp, laterRun, 'member-2');

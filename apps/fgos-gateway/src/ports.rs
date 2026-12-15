@@ -20,4 +20,17 @@ pub trait VerbGateway: Send + Sync {
     /// `GatewayError` carrying the same closed category taxonomy CTR001's
     /// own `EXIT_CODES` defines (`src/state/store.mjs`) on a non-zero exit.
     fn run_verb(&self, args: &[String]) -> Result<serde_json::Value, crate::gateway::GatewayError>;
+
+    /// Runs the verb for an agent channel (the MCP transport): the real adapter marks the child process with
+    /// `FGOS_CALLER_CHANNEL=<channel>`, which the human gate door reads to refuse a grant. REST routes (the
+    /// dashboard) call [`Self::run_verb`] and carry no marker. A test double that spawns nothing may keep this
+    /// default, which runs the verb unmarked.
+    fn run_verb_for_channel(
+        &self,
+        args: &[String],
+        channel: &'static str,
+    ) -> Result<serde_json::Value, crate::gateway::GatewayError> {
+        let _ = channel;
+        self.run_verb(args)
+    }
 }

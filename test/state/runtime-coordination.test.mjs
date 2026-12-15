@@ -8,7 +8,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { fork } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { initStore, addWork, settleClaim, listWork, readyWork, moveWork, editWork, graphWhatIf, footprintConflicts, computedSchedule, staleDoingAdvisory, readRawEvents, addDecision, recordGateApprove, StoreError } from '../../src/state/store.mjs';
+import { initStore, addWork, settleClaim, listWork, readyWork, moveWork, editWork, graphWhatIf, footprintConflicts, computedSchedule, staleDoingAdvisory, readRawEvents, addDecision, StoreError } from '../../src/state/store.mjs';
 import { acquireClaim, releaseClaim, readClaim, readClaims, buildEffectiveView, getItemDurableRevision, ClaimError } from '../../src/state/runtime-coordination.mjs';
 import { resolveFgosFile, FGOS_FILE } from '../../src/convention/fgos-file-registry.mjs';
 import { loadNativeAddon } from '../../src/git/native.mjs';
@@ -681,15 +681,15 @@ test('settleClaim reconciles a revision drift caused entirely by the SAME writer
 });
 
 // tsk-1ht: the live bug the first version of this fix actually shipped
-// with -- `fgos decision`/`fgos gate-approve` never stamp `payload.writer`
-// at all (confirmed: neither call site in store.mjs sets it), and
-// fgos-coding-planning/fgos-coding-validating call them routinely
-// mid-lifecycle. Treating them as drift-relevant made the reconcile fail
-// closed on every real coding-domain item. Neither event actually mutates
-// view.work[id] (decision -> view.decisions/decisionsById, gate-approve ->
-// view.gates -- both side logs replay.mjs folds separately), so they must
-// never block the same-writer reconcile regardless of writer stamp.
-test('settleClaim reconciles a same-writer drift even when unstamped side-log events (decision, gate-approve) also happened mid-claim', () => {
+// with -- `fgos decision` never stamps `payload.writer` at all
+// (confirmed: its call site in store.mjs does not set it), and
+// fgos-coding-planning/fgos-coding-validating call it routinely
+// mid-lifecycle. Treating it as drift-relevant made the reconcile fail
+// closed on every real coding-domain item. The event never mutates
+// view.work[id] (decision -> view.decisions/decisionsById, a side log
+// replay.mjs folds separately), so it must never block the same-writer
+// reconcile regardless of writer stamp.
+test('settleClaim reconciles a same-writer drift even when an unstamped side-log event (decision) also happened mid-claim', () => {
   const dir = makeTmpDir();
   addWork(dir, { id: 'tsk-1', title: 'Task 20', kind: 'bug', status: 'todo', deps: [], refs: [], risk: 'heavy', verify: 'npm test', domain: 'coding' });
   clockTick();
@@ -702,13 +702,12 @@ test('settleClaim reconciles a same-writer drift even when unstamped side-log ev
 
     editWork(dir, { id: 'tsk-1', patch: { size: 'standard' } });
     addDecision(dir, { id: 'tsk-1', text: 'a routine mid-lifecycle decision', rationale: 'because', kind: 'engine' });
-    recordGateApprove(dir, { id: 'tsk-1', gate: 'validateApprove', actor: 'bypass', verify: 'npm test' });
 
     const curRev = getItemDurableRevision(listWork(dir), 'tsk-1');
     assert.notEqual(curRev, preClaimRevision, 'the same-writer edit must actually have drifted the durable revision, or this test proves nothing');
 
     const res = settleClaim(dir, { id: 'tsk-1', claimId: claim.claimId, finalStatus: 'awaiting-approval' });
-    assert.equal(res.view.work['tsk-1'].status, 'awaiting-approval', 'unstamped decision/gate-approve events must never block a real same-writer reconcile');
+    assert.equal(res.view.work['tsk-1'].status, 'awaiting-approval', 'an unstamped decision event must never block a real same-writer reconcile');
   } finally {
     if (originalSessionId === undefined) delete process.env.FGOS_SESSION_ID;
     else process.env.FGOS_SESSION_ID = originalSessionId;

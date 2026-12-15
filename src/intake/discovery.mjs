@@ -54,6 +54,7 @@ import { judgeVerifySemanticCorrectness } from './verify-pattern-check.mjs';
 import { readLockedContext, resolveContentRoot } from './plan.mjs';
 import { DEFAULTS, validateWorkShape } from '../state/work.mjs';
 import { listWork, moveStep, addDiscovery, addDecision, putInAwaiting, editWork, StoreError } from '../state/store.mjs';
+import { gateRequire } from '../native/human-gate-door.mjs';
 import { getDomain, stepForPhase, resolveDomainName, discoverableSteps, effectiveStep } from '../state/domain-registry.mjs';
 import { rankImpact } from '../state/impact.mjs';
 import { checkDecisionQuestion, formatDecisionQuestion, requiredPartsForStage } from '../state/decision-question.mjs';
@@ -243,9 +244,11 @@ export function assertCallerClassification(work, callerVerdict) {
  * TRUST SIGNAL (tsk-ozl D1-D3): before requiring an explicit verdict, check
  * whether the item already carries a committed, non-empty CONTEXT.md under
  * its `docsRef` (`readLockedContext`, shared with plan.mjs's own
- * locked-context read). When it does, decisions are already locked and
- * approved — advance directly, logging a `discovery skip:` decision for
- * the audit trail (mirrors `logDecomposeVerdict`'s pattern in
+ * locked-context read). When it does, decisions are already locked; they
+ * count as approved only under a grant of the human gate door for the
+ * item's context gate (`contextGateSubject`). With one, advance directly,
+ * logging a `discovery skip:` decision for the audit trail; without one,
+ * answer `{outcome: 'gate-refused', code, askId?}` and write nothing (mirrors `logDecomposeVerdict`'s pattern in
  * plan.mjs) — same content-based signal for BOTH the sync `session`
  * caller and the runner's RUL19 sweep (`role: 'runner'`), never a role
  * branch: a sweep that finds a real committed CONTEXT.md on an untouched
@@ -295,6 +298,15 @@ export function assertCallerClassification(work, callerVerdict) {
 // sweep). Removing it would shift `role`/`callerVerdict`'s positions and
 // ripple into files this item never touches; left as a named, honest
 // finding rather than a silent no-op parameter.
+/**
+ * The human gate door's subject of an item's context gate (`fgos gate check --gate contextApprove` decides and
+ * records the same one): accepting its CONTEXT.md, over the paths the item declares it will write.
+ */
+export function contextGateSubject(work) {
+  const writes = Array.isArray(work.footprint) ? work.footprint.filter((p) => typeof p === 'string' && p) : [];
+  return { kind: 'context', ref: `work:${work.id}#contextApprove`, facts: { writes } };
+}
+
 export function resolveDiscovery(dir, id, cfg, role, callerVerdict) {
   const view = listWork(dir);
   const work = view.work[id];
@@ -316,6 +328,17 @@ export function resolveDiscovery(dir, id, cfg, role, callerVerdict) {
           : DEFAULT_UNCLEAR_QUESTION,
       );
     }
+    // The context gate stands on a clear verdict out of the exploring-phase step as on the locked-context path
+    // below: the advance needs a grant of the human gate door, asked before anything is written. A parked item never
+    // advances on a clear verdict (refused below, "answer it first"), so it is not asked.
+    const exploringStep = stepForPhase(getDomain(work.domain), 'exploring', work.kind);
+    if (verdict.clear && exploringStep !== undefined && work.workflowStep === exploringStep && work.status !== 'awaiting-human') {
+      try {
+        gateRequire(contextGateSubject(work), { dir });
+      } catch (err) {
+        return { outcome: 'gate-refused', id, code: err.code ?? 'gate-refused', ...(err.pending ? { askId: err.pending } : {}) };
+      }
+    }
     addDecision(dir, {
       id,
       text: `discovery caller-supplied: clear=${verdict.clear}`,
@@ -332,26 +355,28 @@ export function resolveDiscovery(dir, id, cfg, role, callerVerdict) {
     const repoRoot = resolveContentRoot(stateRoot, id, work.docsRef);
     const lockedContext = readLockedContext(repoRoot, work.docsRef);
     if (lockedContext) {
+      // The context gate: a locked CONTEXT.md advances only under a grant of the human gate door (an owner's
+      // answer, or the policy grant `fgos gate check` recorded). Asked before anything is written, and outside the
+      // Work state lock, which every write below takes on its own.
+      try {
+        gateRequire(contextGateSubject(work), { dir });
+      } catch (err) {
+        return { outcome: 'gate-refused', id, code: err.code ?? 'gate-refused', ...(err.pending ? { askId: err.pending } : {}) };
+      }
       addDecision(dir, {
         id,
         text: 'discovery skip: trusted committed CONTEXT.md, no verdict required',
         source: 'resolveDiscovery',
         kind: 'engine',
         rationale:
-          'docsRef points at a non-empty CONTEXT.md (D2 trust signal, tsk-ozl) — advancing without re-deriving a decision already locked and approved',
+          'docsRef points at a non-empty CONTEXT.md (D2 trust signal, tsk-ozl) and the human gate door holds a grant for its context gate — advancing without re-deriving a decision already locked and approved',
       });
       addDiscovery(dir, { id, clear: true });
-      // Real verify (tsk-19j D1/D11, closes gap 2): `gates[id].contextApprove.
-      // verify` is the real command fgos-coding-exploring's own Gate recorded for
-      // this item when it approved CONTEXT.md — preferred over the retired
-      // placeholder whenever a Track A approve record actually exists (an item
-      // that never went through that Gate, e.g. from before this item, keeps
-      // today's fallback unchanged). tsk-1ni D2: work.verify wins over both
-      // when it is already real.
+      // The item's own verify when real (the exploring skill sets it with `fgos edit --verify`), else the fallback.
       moveStep(dir, {
         id,
         ...nextDiscoveryEdge(work, { clear: true }),
-        verify: hasRealVerify(work.verify) ? work.verify : (view.gates?.[id]?.contextApprove?.verify ?? FALLBACK_VERIFY),
+        verify: hasRealVerify(work.verify) ? work.verify : FALLBACK_VERIFY,
         role,
       });
       return { outcome: 'clear', id, verdict: { clear: true, skipped: true } };

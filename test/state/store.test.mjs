@@ -20,7 +20,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fork, execFileSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { initStore, addWork, editWork, moveWork, moveStep, addOutcome, addDecision, recordGateApprove, listWork, readRawEvents, rebuild, StoreError, assertPlanEvidence } from '../../src/state/store.mjs';
+import { initStore, addWork, editWork, moveWork, moveStep, addOutcome, addDecision, listWork, readRawEvents, rebuild, StoreError, assertPlanEvidence } from '../../src/state/store.mjs';
 import { appendEvent } from '../helpers/legacy-event-fixture.mjs';
 import { MAX_TITLE_LENGTH } from '../../src/state/work.mjs';
 import { resolveFgosFile, FGOS_FILE } from '../../src/convention/fgos-file-registry.mjs';
@@ -1161,54 +1161,19 @@ test('editWork does not reshape a stored title when the patch does not carry one
   assert.equal(listWork(dir).work['untouched-title'].title, afterAdd);
 });
 
-// tsk-19j D1/D11: recordGateApprove writes a structured approve record,
-// folded into gates[id][gate] — separate from, and alongside, the
-// ask/answer pair the SAME lazy `gates[id]` object already carries.
-test('recordGateApprove folds into gates[id].<gate> with actor/at/verify, one field per gate, never merged across gates', () => {
+test('an old work.gate-approve event replays without error and changes no field of the view', () => {
+  // The verb that wrote it is gone (consent is the human gate door's); logs written before still carry the event,
+  // and replay's unknown-type branch skips it.
   const dir = tmpDir();
   addSampleWork(dir, 'gate-approve-item');
+  const before = rebuild(dir);
 
-  recordGateApprove(dir, { id: 'gate-approve-item', gate: 'contextApprove', actor: 'bypass', verify: 'npm test' });
-  const afterContext = listWork(dir).work; // sanity: does not disturb work.mjs's own view shape
-  assert.ok(afterContext['gate-approve-item']);
+  appendWorkEvent(dir, { type: 'work.gate-approve', payload: { id: 'gate-approve-item', gate: 'contextApprove', actor: 'bypass', verify: 'npm test' } });
 
-  const viewAfterContext = listWork(dir);
-  assert.equal(viewAfterContext.gates['gate-approve-item'].contextApprove.actor, 'bypass');
-  assert.equal(viewAfterContext.gates['gate-approve-item'].contextApprove.verify, 'npm test');
-  assert.equal(typeof viewAfterContext.gates['gate-approve-item'].contextApprove.at, 'string');
-
-  recordGateApprove(dir, { id: 'gate-approve-item', gate: 'planApprove', actor: 'human', verify: 'node --test test/x.test.mjs' });
-  const viewAfterPlan = listWork(dir);
-  // planApprove lands alongside contextApprove, never overwriting it.
-  assert.equal(viewAfterPlan.gates['gate-approve-item'].contextApprove.actor, 'bypass');
-  assert.equal(viewAfterPlan.gates['gate-approve-item'].planApprove.actor, 'human');
-  assert.equal(viewAfterPlan.gates['gate-approve-item'].planApprove.verify, 'node --test test/x.test.mjs');
-
-  // A second approve on the SAME gate overwrites just that gate's own field.
-  recordGateApprove(dir, { id: 'gate-approve-item', gate: 'contextApprove', actor: 'human', verify: 'npm run lint' });
-  const viewAfterReapprove = listWork(dir);
-  assert.equal(viewAfterReapprove.gates['gate-approve-item'].contextApprove.actor, 'human');
-  assert.equal(viewAfterReapprove.gates['gate-approve-item'].contextApprove.verify, 'npm run lint');
-  assert.equal(viewAfterReapprove.gates['gate-approve-item'].planApprove.actor, 'human'); // untouched
-});
-
-test('recordGateApprove rejects a missing id, an unrecognized gate, an unrecognized actor, and an empty verify', () => {
-  const dir = tmpDir();
-  addSampleWork(dir, 'gate-approve-bad');
-
-  assert.throws(() => recordGateApprove(dir, { gate: 'contextApprove', actor: 'human', verify: 'npm test' }), StoreError);
-  assert.throws(
-    () => recordGateApprove(dir, { id: 'gate-approve-bad', gate: 'notAGate', actor: 'human', verify: 'npm test' }),
-    StoreError,
-  );
-  assert.throws(
-    () => recordGateApprove(dir, { id: 'gate-approve-bad', gate: 'contextApprove', actor: 'robot', verify: 'npm test' }),
-    StoreError,
-  );
-  assert.throws(
-    () => recordGateApprove(dir, { id: 'gate-approve-bad', gate: 'contextApprove', actor: 'human', verify: '  ' }),
-    StoreError,
-  );
+  const after = rebuild(dir);
+  assert.equal(readRawEvents(dir).at(-1).type, 'work.gate-approve');
+  assert.deepEqual(after.work, before.work);
+  assert.deepEqual(after.gates, before.gates);
 });
 
 // tsk-1ne D1/D2: editWork used to re-validate the WHOLE merged candidate on

@@ -4,6 +4,8 @@ mode: reference
 ---
 # `recordGateApprove`'s real contract
 
+> **Current state (2026-12-15): `recordGateApprove` and `fgos gate-approve` are removed.** A self-declared approval record decided nothing and is replaced by the human gate door's grants (`docs/platform/human-gate/spec.md`): a policy grant (`human-gate.auto`) or an owner answer through a human channel. Old `work.gate-approve` events stay readable in the Event Store and are ignored by replay.
+
 `recordGateApprove(dir, { id, gate, actor, verify })`
 (`src/state/store.mjs`, `tsk-19j-1`, child of `tsk-19j`) logs a
 structured gate-approve event — an explicit, durable record that a
@@ -81,3 +83,7 @@ Appends `{ type: 'work.gate-approve', payload: { id, gate, actor, verify } }`
 to the event log, then refreshes the derived view — the same
 append-then-refresh pattern every other write door in `store.mjs`
 follows.
+
+## Evidence
+
+- 2026-12-15 plan:261030-1029-harden-gate-door-two-levels: `gate-approve` and `recordGateApprove` were removed; grants are the human gate door's.

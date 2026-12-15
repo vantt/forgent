@@ -1,0 +1,314 @@
+# Human Gate Component Specification
+
+```txt
+Document type: BA-grade area specification
+Audience: Owner, maintainer, implementation agent
+Purpose: One authority that decides whether a guarded step needs a human, asks, turns a human answer into a grant and refuses a guarded step without one
+Design status: Owner decisions 55 and 56 (plans/261021-1118-harden-low-layers-bottom-up/plan.md); built by plans/261030-1029-harden-gate-door-two-levels; one owner question open (section 11)
+Implementation: `packages/human-gate/rust` (crate fgos-human-gate, pure domain) holds decide, ask, grant, require, show, risk and merge consent; the host serves `fgos gate` (apps/fgos/src/wiring/human_gate.rs) and the level (apps/fgos/src/wiring/gate_level.rs, verb `fgos gate-bypass`); every guarded step calls the door
+Canonical: Yes for the scope below
+Owner: Human gate component
+Source: packages/human-gate/rust (crate fgos-human-gate); host wiring apps/fgos/src/wiring/human_gate.rs and gate_level.rs; Node adapter src/native/human-gate-door.mjs
+Contracts: packages/human-gate/contracts/ (refusals.v1.json, human-gate-event-streams.v1.json, human-gate-event-payloads.v1.json); packages/host-runtime/rust/src/catalog.rs (`gate.read`, `gate.write`, `gate.level.show`)
+Provenance: plans/261030-1029-harden-gate-door-two-levels/plan.md (revision of 2026-12-14) and its phase deviations
+Writer type: Agent draft writer
+Canonical for: The gate-bypass level, the gate decision, the gate grant, merge consent and enforcement at guarded steps
+Use this when: Changing when a step needs a human, how a human approves it, or what a step without approval does
+Do not use this for: The question record and its answer (questions), Work item status (work-item), the path-class table's schema (config)
+Last reviewed: 2026-12-15
+Related:
+- docs/platform/questions/spec.md
+- docs/platform/config/spec.md
+- docs/platform/workflow/spec.md
+- docs/platform/runner/subcomponents/h-6979005beaf7/spec.md
+- plans/261030-1029-harden-gate-door-two-levels/plan.md
+```
+
+## 1. Purpose and owned decisions
+
+Some steps must not run without a human: accepting the context of an item, accepting its plan, merging its work, a
+Workflow step marked for consent. The decision whether such a step needs a human, and the proof that a human agreed,
+live in one place that an agent cannot write for itself by typing a flag.
+
+This component owns:
+
+| Decision | Owner here |
+|---|---|
+| The gate-bypass level names (`off`, `light`, `standard`, `heavy`) and what each lets pass | the decision; the host reads a project's level (section 3) |
+| Whether a guarded step runs without a human (`auto`), asks (`ask`) or is refused because its facts cannot be read (`deny`) | `decide` (section 5) |
+| The risk class of an action, from its facts | `risk` (section 6) |
+| What counts as a grant | a policy grant, or an approving answer through a human channel (section 7) |
+| Refusing a guarded step that holds no grant | `require`, called by the guarded verb (section 8) |
+| Consent to a merge on its real diff | `merge_consent` (section 8) |
+
+It does not own: the question record, its answer and who may answer (questions); the status of a Work item, including
+`awaiting-human` (work-item); the schema of the `riskPaths` section (config, read here); whether a diff needs
+failing-test-first proof once its classes are known (the Iron Law, runner
+RUL34 (Iron Law applies on an `ironLaw: true` path class)).
+
+**Two levels.** The door decides and enforces; Work and the dashboard only show gate state. No code decides from the
+Work view (`fgos show`, `fgos list`), the dashboard or the scorecard.
+
+## 2. Shared entities
+
+| Entity | Meaning |
+|---|---|
+| Subject | What a gate is about: its kind (`context`, `plan`, `merge`, `workflow-step`), its ref, the facts of the action (`writes`, `deletes`, `capabilities`, `outsideReach`, `sizeLines`), an optional digest and the reasons a caller raised. A text hint (the Work item's size, the gated artifact, the cost verdict) feeds `decide` only and is never recorded |
+| Ref | `work:<id>#contextApprove` (kind `context`), `work:<id>#validateApprove` (kind `plan`), `work:<id>` (kind `merge`), `case:<run>#<step>` (kind `workflow-step`). A grant is matched by kind and exact ref |
+| Frame | What a grant allows, fixed when the door asks or the policy grants: the paths and capabilities the subject may touch, the highest risk class it may carry, and for a digest-bound subject the exact digest |
+| Digest | For a merge: `git patch-id --stable` of the diff from the merge base to the branch tip, read through the Git door's `Inspect::patch_id` (a binary edit changes it too; an empty diff is `empty`). A clean rebase keeps it; any content change changes it. For a Workflow step: the step subject's digest (`stepSubjectDigest`) |
+| Ask | One owner question asked through the questions door for a subject (its ref set to the subject's), with the option that approves (the input's first option) |
+| Grant | A policy grant (`human-gate.auto`) or an approving answer to the door's own question given through a human channel |
+| Level | The project's `gateBypass.level`; each higher level lets larger work pass without asking |
+
+## 3. Level
+
+- The level is read from the effective config of the project the caller acts on (project file, then the machine's
+  global file, then the bundled standard). It fails closed: a refused config, an unknown value or no `HOME` reads as
+  `off`. A directory with no project answers the default and creates nothing.
+- The standalone `.fgos/gate-bypass.json` of the old shape is not read (owner answer Q1 (a), decision 56). Set the
+  level with `fgos config set gateBypass.level <value>`.
+- Read operation `gate.level.show` (provider `gate.level.show.builtin`, contracts `gate.level.show.request` and
+  `gate.level.show.outcome` 1.0.0), served natively by `fgos gate-bypass`; envelope `data.level`.
+- The crate reads no file: the level is an input of the decision. The host's adapter
+  (`apps/fgos/src/wiring/gate_level.rs`) reads it through the effective config (`fgos-config`) and the project root
+  resolver (`fgos-git` `invocation_root`), and serves `gate.level.show`. The component has no infrastructure
+  exception.
+- The level never touches the Iron Law (`ironLaw.level`, runner
+  RUL64 (the Iron Law's own config key, fail-closed to `ask`)), and it never applies to a merge or a Workflow step
+  (section 5).
+
+## 4. Verb and ports
+
+`fgos gate <sub>`, native, two operations as the questions door has: `gate.read` (`show`, `require`, `risk`) and
+`gate.write` (`check`, `ask`, `grant`).
+
+| Sub-command | What it does |
+|---|---|
+| `check <id> --gate contextApprove\|validateApprove [--artifact <f>] [--plan <f>] [--children <json>] [--cost <v>]` | `decide` for a skill gate of a Work item; answers `{decision: auto\|ask\|deny, reasons}` (a skill continues on `auto`, asks through `ask` and a channel on `ask`, stops and reports on `deny`). An `auto` is recorded as `human-gate.auto`; when the clone has no store or Identity names no caller the answer stands, `recorded: false` is set and a warning names why. An unknown item is refused `work-item-unknown` |
+| `check --subject <file\|->` | `merge_consent` for a merge subject (section 8); answers `{consent: {by: policy\|grant\|caller, ...}}` |
+| `ask --subject <file\|-> --input <file>` | asks the owner through the questions door and records `human-gate.asked`; prints the `[q-<id>]` marker and the option labels to copy into a Claude `AskUserQuestion` prompt |
+| `grant --ask <q-id> \| --subject <file\|-> [--option <label>] [--source gateway:<caller>]` | answers a pending ask of the door as the owner (default: its approving option); for a subject with no pending ask, asks a fixed question (options `approve`/`decline`) and answers it |
+| `require --subject <file\|->` | the grant that covers the subject, or the refusal by name (section 8) |
+| `show [--work <id> \| --case <run>] [--pending]` | display only: per subject, the pending asks, the grants and the declines |
+| `risk --paths <file\|->` | the risk class of a list of paths and the classes they matched (section 6) |
+
+Ports of the crate: `log::GateLog` (the door's Event Store stream, wired to the store log adapter `StoreLogDoor`),
+`ops::Asker` (the owner-question store, reached only through the questions door, caller from Identity),
+`ops::Clock`, and `ops::Policy` (the project's level and `riskPaths` classes). A `work:` ref is checked against the
+Work view before `ask` and `grant --subject` (`work-item-unknown`).
+
+**Node budget: one adapter.** `src/native/human-gate-door.mjs` is the only Node caller of `fgos gate`, over
+`invokeHost` (`gateDecide`, `gateAsk`, `gateGrant`, `gateGrantPendingOf`, `gateRequire`, `gateShow`, `gateRisk`,
+`gateMergeConsent`). Every call is placed before the Work state lock is taken (a spawn under the hot lock is refused
+`exec-under-hot-lock`). The adapter throws an error carrying the door's `code` and its `category`, read from the
+door's own `refusals.v1.json`.
+
+## 5. Decide
+
+`decide(subject, level, classes)` returns `auto`, `ask` or `deny` with every reason, in check order:
+
+- A Workflow step always asks (`kind-always-asks`).
+- A merge is decided on the facts of its real diff alone, whatever the level: it asks only when they are `high`, then
+  for each raised reason. Size, open items, cost and the level do not enter; the earlier gates asked about the
+  declared work, and the merge asks late only about what that did not show.
+- A context or plan gate without the Work item's facts is denied (`work-facts-missing`).
+- Otherwise: `risk:<class>` (with `deletes-tracked-files`, `outside-reach` and `risk-path:<name>` naming why) for a
+  class above `low`, `size-not-covered` when the level does not cover the item's size (`off` covers nothing; any
+  other level covers its own size and every lighter one), `open-items` when the gated artifact has a real
+  `TODO:`/`FIXME(` marker or no `## Outstanding questions` section starting with `None`, `cost-not-reversible` (plan
+  gate) for any cost verdict but exactly `REVERSIBLE`, then `raised:<reason>` for each reason the caller raised.
+- The plan gate's writes include its children's footprints (`child_footprints`), as facts.
+
+Decide reads no words: no title, description or heavy-keyword list reaches it
+(D-ADR0091 (keywords leave every gate; risk from facts)).
+
+## 6. Risk from facts
+
+- A subject is `high` when it deletes tracked files, reaches outside its worktree, or writes or deletes a path of a
+  `high` class; `medium` for a path of a `medium` class; else `low`. High wins over medium over low.
+- The classes are the effective config's `riskPaths.classes`: a **map keyed by class name**, each class
+  `{risk: high|medium, ironLaw: bool, patterns: [glob]}`, merged deep across levels (`x-fgos-merge: deep`). A project
+  adds a class or changes one by its name in `.fgos/config.yaml`, and switches a standard class off with `null`. A
+  list would not merge across levels and a project's rows would drop the bundled ones, which is why it is a map.
+- Patterns match through `packages/write-scope` (the same glob dialect as frames and write scopes); a glob the
+  grammar refuses matches nothing, so a malformed class never widens a grant.
+- **The generic standard set** (owner answer Q4 (a), `core/config-standard/riskPaths.yaml`), all `high`, none
+  `ironLaw`: `migrations` (`**/migrations/**`, `**/*.sql`), `ci` (`.github/workflows/**`), `secrets` (`**/.env*`,
+  `**/*secret*`, `**/*.pem`, `**/*.key`).
+- **This repository's rows** (`.fgos/config.yaml`), all `high`: `iron-law` (`ironLaw: true`; the former Iron Law
+  module list moved verbatim: `src/runner/**`, `bin/fgos.mjs`, `src/state/store.mjs`, `src/state/status-fsm.mjs`,
+  `src/intake/classify.mjs`, `src/state/step-fsm.mjs`, `src/state/domain-registry.mjs`,
+  `src/setup/bin-discovery.mjs`), `cores` (`packages/git/**`, `packages/holder-lock/**`, `packages/event-store/**`),
+  `human-gate` (`packages/human-gate/**`), `contracts` (`packages/*/contracts/**`) and `config-schema`
+  (`core/config-schema/**`).
+- **The Iron Law reads the same classes.** It applies when a changed path is in a class with `ironLaw: true`;
+  `ironLawForItem` (`src/runner/iron-law-gate.mjs`) answers `{filesChanged, required, matchedClasses, matchedPaths}`
+  through `fgos gate risk`, and never reads the item's description.
+
+## 7. Channels: what grants and what does not
+
+A grant is either a policy grant (`human-gate.auto`, written when `decide` answered `auto`) or an approving answer to
+the door's own question given through one of three human channels:
+
+| Channel | How the answer is recorded | Grants |
+|---|---|---|
+| Claude Code `AskUserQuestion` | the questions receipt hook's `post-tool-use` event (matcher `AskUserQuestion`) reads the real tool result; an answer whose question text carries the `[q-<id>]` marker answers that question, only if the payload's own session asked it, with one of its options; `via` `hook:claude` | yes |
+| Dashboard (gateway) | the gateway answers with `--source gateway:<caller>`; `via` `gateway:<caller>`, and the answer event records the writer (`src`) and the machine (`origin`) | yes |
+| CLI from a non-agent session | `fgos gate grant`, `fgos questions answer`, `fgos answer <id> --approve` or `fgos workflow answer --approve` from a terminal with no agent CLI among its process ancestors (the questions owner check); no route | yes |
+| Secretary or shaper relay (`via` `secretary`, `shaper`) | recorded by the questions door | no: decline `not-human-channel` |
+| Externally attested answer (`answerer` set) | recorded by the questions door | no: decline `not-human-channel` |
+| A cancelled ask | — | no: decline `cancelled` |
+| MCP | every verb an MCP script runs carries `FGOS_CALLER_CHANNEL=mcp` (set by the gateway's one MCP chokepoint through `VerbGateway::run_verb_for_channel`); `grant` refuses `agent-channel-cannot-grant` before anything is written, and a merge run over MCP is never the caller's own consent | no |
+| An agent CLI session | the questions owner check refuses `answer-not-owner`; nothing is written | no |
+
+`--source` on `grant` takes only `gateway:<caller>` (`source-not-allowed` otherwise). The channel marker can only
+lower privilege: no value of `FGOS_CALLER_CHANNEL` lets a caller do more. MCP `answer_work` takes no approve
+argument, and MCP `approve_work` is refused `merge-consent-missing` when no grant covers the diff. A plain chat answer
+is not a grant: the agent asks again through a channel. On Codex and agy, which have no `AskUserQuestion` result hook,
+the owner answers on the dashboard or a terminal.
+
+**The same-user limit (owner answer Q3 (a), decision 56).** The channel checks raise the bar from typing a flag to a
+deliberate forge; they are not a security boundary against a process of the same OS user. Two forge routes remain
+open on purpose: such a process can pipe a made-up `PostToolUse` payload into the hook, and it can call the dashboard
+with the gateway token it can read from disk. A detached terminal with no agent ancestor also passes the owner check.
+What stops silent abuse is the record: every grant carries its channel (the answer's `via`), its writer (`src`) and
+its machine (`origin`); a policy grant carries the `human-gate.auto` envelope's `src` and `origin`.
+
+## 8. Require, merge consent and the guarded steps
+
+`require(subject)` folds the door's stream with the answers of its own asks and returns the covering grant, or
+refuses by name:
+
+| Refusal | When |
+|---|---|
+| `consent-subject-unknown` | a digest-bound subject (merge, Workflow step) carries no digest |
+| `consent-stale` | a grant exists for the ref and kind, but for another digest |
+| `grant-outside-frame` | a grant exists, but the subject writes or deletes a path outside its frame, needs a capability the frame lacks, or carries a higher risk class |
+| `consent-missing` | no grant; names the pending `q-` id when the door asked and nobody has answered yet |
+
+A change inside the approved frame does not ask again; a write outside the frame or in a higher class does. A
+digest-bound subject is covered only by an equal digest.
+
+`merge_consent(subject)` runs the whole merge procedure in the door: `decide` (an `auto` is recorded and runs), then
+`require` for the same digest, then the caller's own call when it is the owner on a human channel (running the merge
+is the consent; the door asks and answers at once), else one ask (or the ask already waiting for that digest) and the
+refusal `merge-consent-missing` naming that `q-` id. The owner then answers on a terminal, the dashboard or the Claude
+hook.
+
+| Guarded step | Subject | Door call |
+|---|---|---|
+| Discovery advance out of the context gate (`src/intake/discovery.mjs`): the locked-context path and a clear verdict out of the exploring-phase step | `context`, `work:<id>#contextApprove`, writes = the item's footprint | `require` |
+| Materialize of a plan's children (`resolvePlan` in `src/intake/plan.mjs`), before any child is written | `plan`, `work:<id>#validateApprove`, writes = footprint plus each child's | `require`, then one `ask` and an `awaiting-human` park carrying `askId`; a `need-human` verdict always asks |
+| Workflow admission of a step guarded by `human-consent` (`src/workflow/case-admission.mjs`) and the drain that folds an approved round | `workflow-step`, `case:<run>#<step>`, the step digest | `require` through the `requireConsent` port |
+| `fgos approve` (when `resolveRoot(view, id) === id`) and `sync-root` (when the item has no parent): the trunk boundary of runner RUL37 (Iron Law and merge consent ask at the one trunk boundary) | `merge`, `work:<id>`, facts and digest of the item's own real diff | `merge_consent` |
+
+A grant recorded by a skill's `fgos gate check` (`auto`) or by a human answer covers the same subject at the guarded
+step; the skill prose no longer asks the agent to obey anything. `merge next` reports a `merge-consent-missing` as
+`{picked, blocked: 'merge-consent'}` and goes on to the next candidate. A pass-through verdict and the tiny/small skip
+write no child and are not gated at materialize; the merge check on the real diff covers them.
+
+**Both context advances ask.** The locked-context path of `fgos discover` and a clear verdict out of the
+exploring-phase step (`fgos discover <id> --verdict clear` at `exploring`, or any domain's step playing that phase)
+both call `require` on `work:<id>#contextApprove` before anything is written; without a grant they answer
+`gate-refused` with the door's code and the pending `q-` id. A clear verdict at `discovery` (skipping exploring) and a
+parked item are not asked: the former is the researcher's verdict before any context exists, the latter is refused
+until its question is answered.
+
+**Work and Workflow callers.** `fgos answer <id> --approve` grants each pending ask of the item through the door
+(`gateGrantPendingOf`) and answers `granted: [q-...]`, or warns `no-pending-gate`; it no longer writes an `approved`
+flag. `fgos move --approve` and `fgos gate-approve` are removed (`7c71fc5633`). `fgos workflow answer --approve` cites a grant that
+already covers the step at the current digest, or grants (owner channels only); the round keeps `approved` as the
+record of a grant and adds `grant` (the `q-` id); only the door's grant is the authority.
+
+## 9. Stream and projection
+
+- Event Store consumer `human-gate` (`packages/event-store/contracts/consumers.v1.json`), project scope, sealed on
+  write, no Node cache. The door is the only writer of its two types: `human-gate.asked {askId, subject, frame,
+  approveOption, askedAt}` and `human-gate.auto {subject, frame, reasons, at}`. The question and its answer live once,
+  in the owner-question store; the door never copies them.
+- The projection is a pure fold of the stream and the answers of its own asks, rebuilt on every read (no cache
+  file): per subject (ref and kind), the pending asks, the grants and the declines. A human-answer grant shows no writer
+  or origin (they are on the answer event in the questions store); a policy grant shows the envelope's `src` and
+  `origin`.
+- **Across machines.** A grant written on one machine is honoured by `require` on another after `fgos events sync`;
+  until then `require` names the pending `q-` id.
+- **Display.** `fgos show` always carries `gate: {pending[{ref, askId}], granted[{ref, source, via?, askId?, at}]}`;
+  `fgos list` adds it only to items with gate state. A door that cannot answer (no host, no repository) leaves the field
+  out. The dashboard's task detail (pending q- ids open S04) and S04 read the same state; the scorecard counts, per
+  item, gate answers on a human channel from the questions record source (attr `fgos.question.human_channel`).
+- Measured (phase 3, machine under load): `require` over 1000 events had a p95 of about 98 ms; a cache is a later
+  item, not built.
+
+## 10. Refusals, config and doctor
+
+- Refusals: `packages/human-gate/contracts/refusals.v1.json`, each with an exit category of
+  `packages/host-runtime/contracts/exit-codes.v1.json`: `consent-missing`, `consent-stale`,
+  `consent-subject-unknown`, `grant-outside-frame`, `merge-consent-missing`, `ask-pending`, `ask-unknown`,
+  `approve-option-missing`, `subject-invalid`, `source-not-allowed`, `agent-channel-cannot-grant`, and, passed through,
+  `answer-not-owner`, `question-already-answered`, `question-not-open` (questions) and the Event Store's
+  `event-store-unsupported-platform`, `event-store-no-repository`, `event-store-lock-timeout`,
+  `event-store-integrity`, `event-store-io`. The host adds `work-item-unknown` for a `work:` ref the Work view lacks.
+- Config keys: `gateBypass.level` (section 3) and `riskPaths.classes` (section 6), both through the config door
+  (standard, schema, bundle). An older release reading `riskPaths` warns `config-unknown-key`; it does not refuse.
+- Doctor coverage: none new. The `AskUserQuestion` hook row is a row of the agent hook table
+  (`packages/distribution/rust/src/agent_hooks.rs`), judged by the existing hook-wired rows.
+
+## 11. A gated Workflow outside a repository
+
+**Decided by default A per q-dwutzjmlz6 (pending an explicit owner answer; a later B or C answer opens its own
+change).** Owner decision 2026-10-18 (Git plan Q1, `docs/platform/git/spec.md` section 18 item 8) lets a read-only
+Workflow run in a directory that is not a repository. The door's stream and the questions store both need a
+repository, and no store outside a repository exists (the Event Store refuses one with `event-store-no-repository`
+and adds no second storage form), so a gate there could never be approved.
+
+**Behaviour.** `workflow start` outside a repository refuses a Workflow whose definition can stop at a human gate (a
+step with `gate.kind: human`, or a guide row guarded `human-consent`) before any run exists, with code
+`event-store-no-repository` and a message that says to run `git init` (`src/workflow/case-start.mjs`). A read-only
+Workflow with no human gate still runs there. Proof: `test/git/e2e-consumer-noncoding.test.mjs`, "outside a repository
+a gated Workflow is refused at start, naming git init, and a gate-less read-only one completes". No fallback store was
+built: an unguarded consent outside a repository would be a second consent source.
+
+| Option | What it does | Cost |
+|---|---|---|
+| A (built, default) | refuse a Workflow that has a gate at `workflow start` outside a repository, naming the fix (`git init`) | narrows the 2026-10-18 decision to ungated Workflows |
+| B | a per-machine consent store outside a repository | a new storage mechanism the Event Store spec rules out; a second consent source |
+| C | create a repository for the run | contradicts "nothing creates one" of the same decision |
+
+## 12. Lịch sử quyết định
+
+- **2026-10-30 — owner decision 55** (`plans/261021-1118-harden-low-layers-bottom-up/plan.md` item 55, «1a, 2a, 3a,
+  4a»): human gates in two levels: one Rust gate door decides and enforces at the guarded step, Work only shows; a
+  human answer counts only from a channel the agent cannot forge by a flag (the hook on the real `AskUserQuestion`
+  result, the dashboard, the CLI from a non-agent session); risk from facts of the action, never keywords; the keyword
+  list leaves every gate, the Iron Law included, by superseding
+  RUL35 (one shared heavy-keyword list for intake and the Iron Law). HARDEN's own challenge adjusted the shape in five points (shape report
+  `plans/reports/brainstorm-261029-1743-harden-gate-two-levels-shape.md`): one log with two roles, not two stores; gate
+  events on the Event Store so approvals cross machines and outlive agents; a grant bound to an approved frame (scope,
+  budget, risk class) rather than a byte digest, except at merge; the hook is one channel of three, and a plain-chat
+  answer is not a grant; the merge-time check on the real diff stays mandatory and may ask late.
+- **2026-10-30 — owner decision 56** («1a 2a 3a 4a»): Q1 (a) the legacy `.fgos/gate-bypass.json` fallback is deleted;
+  Q2 (a) the heavy word list moves into `src/intake/classify.mjs` as a size hint that blocks nothing and
+  src/intake/risk-keywords.mjs is deleted (`414bfbaf0a`); Q3 (a) the same-OS-user limit is accepted, every grant records its channel
+  and session, and this spec states the limit (section 7); Q4 (a) a small generic `riskPaths` set ships in the bundled
+  standard. As built, the merge check asks on deletions, reach outside the worktree and `high` classes; size does not
+  ask at merge (section 5).
+- **2026-12-14 — the plan was revised and built at once** (`reports/validate-redteam-261214.md` of the plan): the door
+  asks through the questions door instead of keeping its own question record, dashboard route or channel check; MCP is
+  told apart from the dashboard by an environment marker set by the MCP adapter, because both share one process and
+  token; the Workflow round keeps `approved` as the record and adds `grant`, so the ledger format does not change and
+  admission decides from the door; the merge digest is the patch-id against the merge base, not the tree id, so a
+  clean rebase does not ask again; Node calls the door before the Work state lock.
+- **2026-12-14 — q-3fdusgenyz**, owner answer (a) «G-a»: approve declaring the `human-gate` component. Declared after
+  phase 3. The first layout failed the authority check (the domain crate read config and Git); option A moved the level
+  reader to the host adapter `gate_level.rs`, and the crate dropped `fgos-config` and `fgos-git`.
+- **2026-12-14 — `riskPaths.classes` is a map keyed by class name**, not a list, because a config list does not merge
+  across levels and a project's rows would silently drop the bundled ones. `decide` gained the verdict `deny` for facts
+  that cannot be read.
+- **2026-12-15 — D-ADR0091 (keywords leave every gate; risk from facts)** supersedes
+  RUL35 (one shared heavy-keyword list for intake and the Iron Law). The narrative is in
+  `docs/platform/runner/decisions/h-36d872fbb0e5.md`; the rule text in
+  `docs/platform/runner/subcomponents/h-6979005beaf7/spec.md`.
+- **2026-12-15 — merge policy.** A merge asks only when the facts of its real diff are `high`; consent lives in the
+  door (`merge_consent`), so moving merge consent into `fgos land` later (q-wvjqtaxbze) is one Rust call, no logic to
+  port.

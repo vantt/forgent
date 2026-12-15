@@ -9,6 +9,8 @@ mode: explanation
 ---
 # Why planning and validating collapsed into one co-adjustment gate
 
+> **Current state (2026-12-15).** The one merged gate in stage `planning` still stands, but it is enforced by the human gate door, not by skill prose: the skill runs `fgos gate check <id> --gate validateApprove`, asks through `fgos gate ask` when the verdict is `ask`, and `fgos plan` refuses to materialize children without a grant for `work:<id>#validateApprove`. The keyword ask-trigger is retired (D-ADR0091 (keywords leave every gate; risk from facts)); the triggers are written paths against `riskPaths`, size, open items and the cost verdict. `planApprove` and `gate-approve` records are gone. Current truth: `docs/platform/human-gate/spec.md`.
+
 `tsk-224`. Full design: `docs/history/coding-planning-validating-gate-redesign/`.
 Grounded in a real case study (`tsk-5wr`, the backlog-status feature —
 see `docs/reference/backlog-status-schema.md`).
@@ -302,3 +304,7 @@ gate this whole redesign exists to remove. `planning -> exploring` is
 explicitly not a stage move (the `coding` domain's 8 edges never go
 backward, `workflow-stage-graphs.mjs:125-160`) — it stays a same-session
 skill call, and every patch here must preserve that.
+
+## Evidence
+
+- 2026-12-15 plan:261030-1029-harden-gate-door-two-levels: the merged planning gate is now enforced by the human gate door's `require` at materialize.

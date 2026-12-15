@@ -67,10 +67,13 @@ export interface TaskDetailProps {
   baseUrl: string
   itemId: string
   onBack: () => void
+  // Opens S04, where a pending gate's owner question is answered; this
+  // screen never answers a gate itself.
+  onOpenNeedsAnswer?: () => void
   pollIntervalMs?: number
 }
 
-export function TaskDetail({ client, baseUrl, itemId, onBack, pollIntervalMs = 5000 }: TaskDetailProps) {
+export function TaskDetail({ client, baseUrl, itemId, onBack, onOpenNeedsAnswer, pollIntervalMs = 5000 }: TaskDetailProps) {
   const [detail, setDetail] = useState<WorkDetail | null>(null)
   const [docs, setDocs] = useState<WorkDocsData | null>(null)
   const [loading, setLoading] = useState(true)
@@ -201,9 +204,8 @@ export function TaskDetail({ client, baseUrl, itemId, onBack, pollIntervalMs = 5
   const exposed = isNonLoopbackHost(baseUrl)
   const decisions = detail.decisions ?? []
   const canApprove = item.status === 'awaiting-approval'
-  const gateHistory = (['contextApprove', 'planApprove', 'validateApprove'] as const)
-    .map((name) => [name, gates[name]] as const)
-    .filter((entry): entry is [typeof entry[0], NonNullable<typeof entry[1]>] => entry[1] !== undefined)
+  const gatePending = detail.gate?.pending ?? []
+  const gateGranted = detail.gate?.granted ?? []
   const color = statusColor(item.status)
 
   // D17 (docs/history/herdr-web-dashboard/CONTEXT.md): the classification
@@ -397,24 +399,32 @@ export function TaskDetail({ client, baseUrl, itemId, onBack, pollIntervalMs = 5
               </ul>
             )}
 
-            {gateHistory.length > 0 && (
-              // D4-scope decision (2026-08-15, user-confirmed): the
-              // gate-approve channel has no durable PENDING-question state to
-              // show remotely (a live `gates` object only ever carries a
-              // COMPLETED `{actor, at, verify}` record once a gate is
-              // approved -- confirmed via `fgos show`, no "pending question"
-              // field exists anywhere in it). Rather than fabricate a
-              // "GATE · <name>" needs-answer row S04's own mock draws, this
-              // renders the real, completed gate history instead -- history,
-              // not a question. Making gate questions durably visible to a
-              // remote client while still open is a real architecture gap,
-              // out of this item's own scope.
-              <div data-testid="gate-history" className="mt-3 border-t border-border pt-3">
-                <h3 className="text-xs font-semibold text-ink">Gate history</h3>
+            {(gatePending.length > 0 || gateGranted.length > 0) && (
+              // The human gate door's state of this item, as `fgos show`
+              // reads it from the door: display only, nothing here decides.
+              // A pending gate is an owner question, answered on S04.
+              <div data-testid="gate-state" className="mt-3 border-t border-border pt-3">
+                <h3 className="text-xs font-semibold text-ink">Human gates</h3>
                 <ul className="mt-1 space-y-1 text-xs text-ink-muted">
-                  {gateHistory.map(([name, record]) => (
-                    <li key={name} data-testid={`gate-history-${name}`}>
-                      {name} · {record.actor} · {record.at}
+                  {gatePending.map((p) => (
+                    <li key={p.askId} data-testid={`gate-pending-${p.askId}`}>
+                      waiting · {p.ref} ·{' '}
+                      {onOpenNeedsAnswer ? (
+                        <button
+                          data-testid={`gate-question-${p.askId}`}
+                          onClick={onOpenNeedsAnswer}
+                          className="font-medium text-brand hover:underline"
+                        >
+                          {p.askId}
+                        </button>
+                      ) : (
+                        p.askId
+                      )}
+                    </li>
+                  ))}
+                  {gateGranted.map((g, i) => (
+                    <li key={`${g.ref}-${i}`} data-testid={`gate-granted-${i}`}>
+                      granted · {g.ref} · {[g.source, g.via].filter(Boolean).join(' · ')} · {g.at}
                     </li>
                   ))}
                 </ul>
@@ -507,12 +517,9 @@ export function TaskDetail({ client, baseUrl, itemId, onBack, pollIntervalMs = 5
 }
 
 // tsk-4id (D4 of docs/history/herdr-web-dashboard/CONTEXT.md): "needs
-// answer" covers BOTH the ask channel AND the gate-approve channel. This
-// item's own detail screen only ever shows the ask channel's live
-// question (`gates.ask`, present exactly when `status === 'awaiting-
-// human'`) -- a gate-approve park (`status === 'awaiting-approval'`) has
-// no free-text question to show here at all (`gates.contextApprove`/
-// `planApprove`/`validateApprove` are `{actor, at, verify}` records, not
-// questions); S04 (NeedsAnswer.tsx) is where both channels are unified
-// into one list, per its own spec.
+// answer" covers BOTH the ask channel AND the human gate questions. This
+// item's own detail screen shows the ask channel's live question
+// (`gates.ask`, present exactly when `status === 'awaiting-human'`) and the
+// gate state the door reports (`gate.pending`, `gate.granted`); S04
+// (NeedsAnswer.tsx) is where both are answered, in one list, per its own spec.
 export { NEEDS_ANSWER_STATUSES }

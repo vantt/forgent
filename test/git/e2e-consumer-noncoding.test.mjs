@@ -18,6 +18,7 @@ import { startWorkflow, answerWorkflow } from '../../src/workflow/index.mjs';
 import { validateWorkflow } from '../../src/workflow/definition.mjs';
 import { seedFileLocalBwrapRegistry } from '../runner/confinement-registry-fixture.helper.mjs';
 import { setupWorkflowFixtureRepo } from '../helpers/workflow-fixture-repo.mjs';
+import { answerWorkflowAsOwner } from '../helpers/owner-and-agent-callers.mjs';
 
 seedFileLocalBwrapRegistry();
 
@@ -39,7 +40,7 @@ async function runToCompletion(dir) {
   let state = await startWorkflow({ workflowId: 'business-discussion', repoRoot: dir, cwd: dir });
   assert.equal(state.status, 'parked', JSON.stringify(state.steps));
   assert.equal(state.questions[0].stepId, 'approval');
-  state = await answerWorkflow(state.workflowRunId, { stepId: 'approval', answer: 'Approved', approved: true, repoRoot: dir, cwd: dir });
+  state = await answerWorkflowAsOwner(state.workflowRunId, { stepId: 'approval', answer: 'Approved', approved: true, repoRoot: dir, cwd: dir });
   assert.equal(state.status, 'completed');
   assert.equal(state.outcome, 'pass');
 }
@@ -59,13 +60,28 @@ test('business-discussion completes on a detached HEAD without origin/HEAD and m
   assert.equal(fs.readFileSync(path.join(git, 'refs/heads/main'), 'utf8').trim(), tip);
 });
 
-test('business-discussion completes in a directory that is not a repository', async () => {
-  // Owner decision 2026-10-18 (Git plan Q1, spec §18 item 8): a Workflow whose Units declare no
-  // writes runs outside a repository; Inspect answers notARepository and nothing creates one.
+test('outside a repository a gated Workflow is refused at start, naming git init, and a gate-less read-only one completes', async () => {
+  // Owner decision 2026-10-18 (Git plan Q1, spec §18 item 8): a Workflow whose Units declare no writes runs outside
+  // a repository; Inspect answers notARepository and nothing creates one. A human gate's approval lives in the
+  // repository's event store, so a gated Workflow is refused at start instead (q-dwutzjmlz6, default A).
   const dir = businessProject('fgos-consumer-norepo-');
   fs.rmSync(path.join(dir, '.git'), { recursive: true, force: true });
 
-  await runToCompletion(dir);
+  const before = fs.readdirSync(dir, { recursive: true }).sort();
+  await assert.rejects(
+    startWorkflow({ workflowId: 'business-discussion', repoRoot: dir, cwd: dir }),
+    (err) => err.code === 'event-store-no-repository' && /has a human gate/.test(err.message) && /git init/.test(err.message),
+  );
+  assert.deepEqual(fs.readdirSync(dir, { recursive: true }).sort(), before, 'the refusal creates no run and no file');
+
+  const workflow = validateWorkflow({
+    id: 'noncoding-read-only-fixture',
+    steps: [
+      { id: 'framing', units: [{ id: 'frame-problem', template: { capability: 'business:frame', pattern: 'solo', objective: 'Frame the business problem.' } }] },
+    ],
+  });
+  const state = await startWorkflow({ workflow, repoRoot: dir, cwd: dir });
+  assert.equal(state.status, 'completed', JSON.stringify(state.steps));
 
   assert.equal(fs.existsSync(path.join(dir, '.git')), false);
 });

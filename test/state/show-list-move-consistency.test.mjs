@@ -14,7 +14,6 @@ import {
   initStore,
   addWork,
   moveWork,
-  recordGateApprove,
   listWork,
   currentEffectiveView,
   rebuild,
@@ -133,16 +132,7 @@ test('show, list, and move precondition read paths report identical stage and st
   });
   assertReadPathsAgree(dir, id, 'after moveWork to awaiting-approval');
 
-  // 3. Record gate approval
-  recordGateApprove(dir, {
-    id,
-    gate: 'validateApprove',
-    actor: 'human',
-    verify: 'npm test',
-  });
-  assertReadPathsAgree(dir, id, 'after recordGateApprove');
-
-  // 4. Drive through approve-like transition (moveWork to delivered + merge info)
+  // 3. Drive through approve-like transition (moveWork to delivered + merge info)
   moveWork(dir, {
     id,
     to: 'delivered',
@@ -153,7 +143,7 @@ test('show, list, and move precondition read paths report identical stage and st
   });
   assertReadPathsAgree(dir, id, 'immediately after moveWork to delivered');
 
-  // 5. Force store rebuild / refresh (simulating state refresh post merge)
+  // 4. Force store rebuild / refresh (simulating state refresh post merge)
   rebuild(dir);
   assertReadPathsAgree(dir, id, 'after store rebuild');
 });

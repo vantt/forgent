@@ -347,26 +347,15 @@ test('answerAwaiting with rationale/source -> both land on gates[id] alongside t
   assert.equal(view.gates['item-x'].source, 'human');
 });
 
-test('answerAwaiting --approve marks the gate approved; a later ask or plain answer clears it', () => {
+test('an old answer event carrying approved: true replays as a plain answer: the Work view keeps no approval', () => {
+  // Work dropped its approval flag: consent is the human gate door's alone. Events written before keep the field in
+  // history; the fold reads them as the clarification-shaped answer they always also were.
   const dir = tmpDir();
   addSampleWork(dir);
-  putInAwaiting(dir, { id: 'item-x', ask: VALID_ASK, expectedStatus: 'todo', source: 'session' });
-
-  const { view } = answerAwaiting(dir, {
-    id: 'item-x',
-    answer: 'OAuth',
-    expectedStatus: 'awaiting-human',
-    role: 'human',
-    rationale: 'confirmed OAuth per compliance requirement',
-    source: 'human',
-    approved: true,
-  });
-  assert.equal(view.gates['item-x'].approved, true);
-  assert.equal(view.gates['item-x'].rationale, 'confirmed OAuth per compliance requirement');
-  assert.equal(view.gates['item-x'].askSource, 'session');
-
   putInAwaiting(dir, { id: 'item-x', ask: VALID_ASK, expectedStatus: 'todo' });
-  assert.ok(!('approved' in listWork(dir).gates['item-x']), 'a fresh ask must not inherit the previous approval');
-  const plain = answerAwaiting(dir, { id: 'item-x', answer: 'chưa hiểu', expectedStatus: 'awaiting-human', role: 'human' });
-  assert.ok(!('approved' in plain.view.gates['item-x']), 'an answer without approval leaves the gate unapproved');
+  appendWorkEvent(dir, { type: 'work.move', payload: { id: 'item-x', from: 'awaiting-human', to: 'todo', answer: 'OAuth', approved: true } });
+
+  const view = rebuild(dir);
+  assert.equal(view.work['item-x'].status, 'todo');
+  assert.deepEqual(view.gates['item-x'], { ask: VALID_ASK, answer: 'OAuth', askHistory: [VALID_ASK], durableStatusAtAsk: 'todo' });
 });

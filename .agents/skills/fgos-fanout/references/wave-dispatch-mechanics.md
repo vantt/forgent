@@ -87,13 +87,13 @@ fgos list --json
 For each id in this iteration's dispatched set now `awaiting-approval`,
 in the `merge` verb's own ranking order (never an invented priority):
 
-- If its title/description trips the risk-keyword floor: report it back
-  as needing a person; do not approve it.
-- Otherwise:
+```bash
+fgos approve "<id>"
+```
 
-  ```bash
-  fgos approve "<id>"
-  ```
+If it refuses `merge-consent-missing`, the human gate door asked the owner
+about the real diff and the refusal names the `q-` id: report the leaf as
+waiting for that answer and go on; never retry it in a loop.
 
 For each id now `blocked`: report it; take no further action on it — the
 deps-not-merged guard already keeps its dependents from firing. A blocked

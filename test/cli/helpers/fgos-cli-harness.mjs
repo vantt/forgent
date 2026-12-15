@@ -29,7 +29,7 @@ import { resolveFgosFile, FGOS_FILE } from '../../../src/convention/fgos-file-re
 import { invokeHost } from '../../../src/native/host-bin.mjs';
 import { cliEntryFor, spawnFgos } from '../../helpers/cli-entry.mjs';
 import { initFixtureRepo, activateGitFixture } from '../../helpers/git-fixture.mjs';
-import { projectConfigPath, writeProjectConfig } from '../../helpers/config-fixture.mjs';
+import { projectConfigPath, readProjectConfig, writeProjectConfig } from '../../helpers/config-fixture.mjs';
 
 // The CLI under test, resolved by absolute path so it works regardless of
 // the spawned process's cwd (which every test below points at a fresh
@@ -765,17 +765,33 @@ async function makeRunnerProposedLeafItem(cwd, rootId, leafId, extra = {}) {
 // --- approve Iron Law gate (self-improve-loop P13 Slice 3, D16/D17) --------
 //
 // A runner-sourced diff that touches a self-modifying-capable module
-// (iron-law.mjs's D10/D14 list) must not merge without the approver
+// (a path of the project's `ironLaw: true` riskPaths class) must not merge without the approver
 // consciously passing --acknowledge-iron-law. The check is generic to every
 // runner-sourced proposal (D16), scoped inside the runner-source block before
 // the leaf/root split, and refuses BEFORE any git mutation (D17). An ordinary
 // diff (no module/keyword match) is entirely unaffected — the backward-
 // compatibility guarantee proven by every pr-gate scenario above.
 
+// The Iron Law applies to the paths of a `riskPaths` class with
+// `ironLaw: true` in the project's own config, as this repository's
+// `.fgos/config.yaml` declares its self-modifying modules. A fixture that
+// exercises the law declares `src/runner/**` the same way, committed so the
+// main tree stays clean for approve. The class is `medium`, so these merges
+// test the Iron Law alone: only a `high` diff asks for merge consent, whose
+// cases test/verbs/merge/approve.test.mjs owns.
+function declareIronLawPaths(cwd, patterns = ['src/runner/**']) {
+  writeProjectConfig(cwd, {
+    ...readProjectConfig(cwd),
+    riskPaths: { classes: { 'iron-law': { risk: 'medium', ironLaw: true, patterns } } },
+  });
+  commitPending(cwd, 'config: Iron Law paths');
+}
+
 // Like makeRunnerProposedItem, but the branch's real commit lands its file at
 // `relPath` (relative to cwd) — used to make the branch diff touch (or not
-// touch) a self-modifying-capable module path the Iron Law classifies.
+// touch) a path of the fixture's Iron Law class (`declareIronLawPaths`).
 async function makeRunnerProposedItemTouching(cwd, id, relPath, extra = {}) {
+  declareIronLawPaths(cwd);
   addOk(cwd, id, extra);
   // tsk-40m: `take` writes no durable move, but claimWork still durably
   // appends a predicted work.outcome -- flush both that and the earlier
@@ -1140,6 +1156,7 @@ export {
   makeMilestone,
   makeRunnerProposedItem,
   makeRunnerProposedItemTouching,
+  declareIronLawPaths,
   makeRunnerProposedLeafItem,
   mkLocalDependency,
   moveStep,

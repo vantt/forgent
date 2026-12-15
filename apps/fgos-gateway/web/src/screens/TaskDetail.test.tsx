@@ -224,19 +224,43 @@ describe('TaskDetail', () => {
     await waitFor(() => expect(screen.getByTestId('narrative-missing').textContent).toContain('docs/history/gone/'))
   })
 
-  it('shows completed gate-approve history (D15) -- never a pending question', async () => {
+  it('shows the human gate door state from fgos show: a pending gate opens its S04 question, a grant names its route', async () => {
     vi.stubGlobal('fetch', vi.fn().mockImplementation((url: string) => {
       if (url.includes('/docs')) return Promise.resolve(jsonResponse(envelope({ docsRef: null, contextMd: null, planMd: null })))
       return Promise.resolve(
         jsonResponse(
-          envelope(workDetail({ gates: { validateApprove: { actor: 'human', at: '2026-08-15T00:00:00Z', verify: 'npm test' } } })),
+          envelope(
+            workDetail({
+              gate: {
+                pending: [{ ref: 'work:tsk-4id#validateApprove', askId: 'q-abc123' }],
+                granted: [
+                  { ref: 'work:tsk-4id#contextApprove', source: 'answer', askId: 'q-def456', via: 'hook:claude', at: '2026-12-15T01:00:00Z' },
+                ],
+              },
+            }),
+          ),
         ),
       )
     }))
+    const onOpenNeedsAnswer = vi.fn()
     const client = createApiClient({ baseUrl: 'http://localhost:4170/v1', token: 't' })
-    render(<TaskDetail client={client} baseUrl="http://localhost:4170/v1" itemId="tsk-4id" onBack={() => {}} pollIntervalMs={999999} />)
-    await waitFor(() => expect(screen.getByTestId('gate-history-validateApprove')).toBeTruthy())
-    expect(screen.getByTestId('gate-history-validateApprove').textContent).toContain('human')
+    render(
+      <TaskDetail
+        client={client}
+        baseUrl="http://localhost:4170/v1"
+        itemId="tsk-4id"
+        onBack={() => {}}
+        onOpenNeedsAnswer={onOpenNeedsAnswer}
+        pollIntervalMs={999999}
+      />,
+    )
+    await waitFor(() => expect(screen.getByTestId('gate-pending-q-abc123')).toBeTruthy())
+    expect(screen.getByTestId('gate-pending-q-abc123').textContent).toContain('work:tsk-4id#validateApprove')
+    fireEvent.click(screen.getByTestId('gate-question-q-abc123'))
+    expect(onOpenNeedsAnswer).toHaveBeenCalledTimes(1)
+    const granted = screen.getByTestId('gate-granted-0').textContent
+    expect(granted).toContain('hook:claude')
+    expect(granted).toContain('2026-12-15T01:00:00Z')
   })
 
   it('R7: Approve merge is disabled unless the item is awaiting-approval', async () => {

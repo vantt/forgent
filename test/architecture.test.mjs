@@ -1214,6 +1214,7 @@ const ARM_STATIC_IMPORTS = [
   '../src/intake/plan.mjs',
   '../src/intake/verify-pattern-check.mjs',
   '../src/native/execution-door.mjs',
+  '../src/native/human-gate-door.mjs',
   '../src/observe/invocation-fault-log.mjs',
   '../src/report/authoritative-match.mjs',
   '../src/report/capability-plan-lint.mjs',

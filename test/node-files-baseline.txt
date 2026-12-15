@@ -106,7 +106,6 @@ src/event-store/index.mjs
 src/event-store/maintenance.mjs
 src/event-store/native.mjs
 src/event-store/seal-coalescing.mjs
-src/evolve/iron-law.mjs
 src/git/config.mjs
 src/git/index.mjs
 src/git/inspect.mjs
@@ -134,12 +133,12 @@ src/intake/classify.mjs
 src/intake/discovery.mjs
 src/intake/plan.mjs
 src/intake/plan-verdict-from-plan-md.mjs
-src/intake/risk-keywords.mjs
 src/intake/verify-pattern-check.mjs
 src/native/dispatch-depth.mjs
 src/native/dispatch-error.mjs
 src/native/door.mjs
 src/native/execution-door.mjs
+src/native/human-gate-door.mjs # reason: the one Node adapter to the human-gate door until plan 261124-1026 moves its callers to Rust
 src/native/legacy-view.mjs
 src/native/process-identity.mjs
 src/native/proof-helpers.mjs
@@ -246,7 +245,6 @@ src/state/drift-status.mjs
 src/state/envelope.mjs
 src/state/event-log.mjs
 src/state/frontier.mjs
-src/state/gate-bypass.mjs
 src/state/graph-adapter.mjs
 src/state/graph-harness.mjs
 src/state/graph-metrics.mjs

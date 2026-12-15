@@ -189,7 +189,7 @@ const NATIVE = COMMAND_REGISTRY.filter((entry) => entry.subcommands && entry.nat
 
 test('the drift scan covers the verbs that branch on a positional sub-verb', () => {
   assert.deepEqual(MULTI.map((e) => e.name).sort(), ['doc', 'merge', 'request', 'session', 'workflow']);
-  assert.deepEqual(NATIVE.map((e) => e.name).sort(), ['agents', 'authority', 'backlog', 'config', 'convention', 'dispatch', 'events', 'friction', 'gateway', 'git', 'identity', 'lock', 'mailbox', 'metrics', 'migrate', 'questions', 'supervisor', 'watcher', 'worktree']);
+  assert.deepEqual(NATIVE.map((e) => e.name).sort(), ['agents', 'authority', 'backlog', 'config', 'convention', 'dispatch', 'events', 'friction', 'gate', 'gateway', 'git', 'identity', 'lock', 'mailbox', 'metrics', 'migrate', 'questions', 'supervisor', 'watcher', 'worktree']);
 });
 
 // A verb that lists sub-verbs in `native` serves those in the Rust host: the Node handler holds no branch for them
@@ -257,6 +257,7 @@ test('the scanner sees what it claims to: known reads in known regions', () => {
 // migrate -> one parser in apps/fgos/src/wiring/migrate.rs (`project_migrate_request`),
 // backlog -> its one sub-verb's parser in apps/fgos/src/wiring/portfolio.rs (`project_backlog_request`),
 // its sub-verb names in the crate's BACKLOG_SUBCOMMANDS,
+// gate -> one parser in apps/fgos/src/wiring/human_gate.rs (`project_request`),
 // mailbox -> one parser in apps/fgos/src/wiring/mailbox_verbs.rs, so
 // its flags must equal the union of the sub-verbs' schemas; its sub-verb names
 // live in mailbox_surface.rs, shared by every platform build; worktree -> its sub-verb's match arm in
@@ -395,6 +396,16 @@ const NATIVE_SOURCES = {
       assert.ok(start >= 0, `worktree.rs has no "${sub}" arm`);
       const ends = subs.map((other) => src.indexOf(`Some("${other}") =>`, start + 1)).filter((i) => i > start);
       return src.slice(start, Math.min(...ends, src.indexOf('Some(other) =>', start)));
+    },
+  },
+  // gate -> one parser shared by every sub-verb (project_request in apps/fgos/src/wiring/human_gate.rs).
+  gate: {
+    subs: RUST('apps/fgos/src/wiring/human_gate.rs'),
+    shared: () => {
+      const src = RUST('apps/fgos/src/wiring/human_gate.rs');
+      const start = src.indexOf('pub fn project_request');
+      assert.ok(start >= 0, 'human_gate.rs has no fn project_request');
+      return src.slice(start, matchBrace(src, src.indexOf('{', start)) + 1);
     },
   },
   questions: {

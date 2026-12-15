@@ -45,6 +45,8 @@ fn native_invocation_reads_stdin(op_id: &str, cli_args: &[std::ffi::OsString]) -
                 && call.parsed().flag("input")
                     == Some(&FlagValue::One(FlagScalar::Str("-".to_owned())))
         }
+        // `gate ask|grant|require|risk` read a `-` file flag from stdin.
+        "gate.read" | "gate.write" => wiring::human_gate::reads_stdin(cli_args),
         // `backlog add --input -` carries the row on stdin.
         "backlog.write" => {
             use fgos_host_runtime::cli_args::{FlagScalar, FlagValue};
@@ -150,7 +152,7 @@ fn answer_help(answer: Result<String, help::Refusal>) -> ! {
 /// Static provider table for the composition root.
 static COMPOSITION_PROVIDERS: &[ProviderDescriptor] = &[
     fgos_distribution::DISTRIBUTION_BUILD_SHOW_DESCRIPTOR,
-    fgos_work_state::WORK_GATE_BYPASS_SHOW_DESCRIPTOR,
+    wiring::gate_level::LEVEL_SHOW_DESCRIPTOR,
     fgos_observe::OBSERVE_METRICS_DESCRIPTOR,
     fgos_observe::OBSERVE_FRICTION_DESCRIPTOR,
     fgos_convention::CONVENTION_DESCRIPTOR,
@@ -194,6 +196,8 @@ static COMPOSITION_PROVIDERS: &[ProviderDescriptor] = &[
     wiring::dispatch_subs::PROBE_SESSION_DESCRIPTOR,
     wiring::agents::DESCRIPTOR,
     wiring::can_i::DESCRIPTOR,
+    wiring::human_gate::READ_DESCRIPTOR,
+    wiring::human_gate::WRITE_DESCRIPTOR,
     wiring::run::DESCRIPTOR,
     wiring::worktree::CREATE_DESCRIPTOR,
     wiring::worktree::REMOVE_DESCRIPTOR,
@@ -420,7 +424,7 @@ fn main() {
     let snapshot = build_snapshot(CATALOG, COMPOSITION_PROVIDERS, "fgos-composition-root-v1");
     let service = InvocationService::new(snapshot);
     service.register_provider(Arc::new(fgos_distribution::BuildShowProvider::new()));
-    service.register_provider(Arc::new(fgos_work_state::GateBypassShowProvider::new()));
+    service.register_provider(Arc::new(wiring::gate_level::LevelShowProvider::new()));
     let observe_wiring = Arc::new(fgos_observe::ObserveWiring {
         sources: wiring::metrics_sources::build_metrics_sources(),
         work_source: wiring::metrics_sources::build_work_observation_source(),
@@ -559,6 +563,14 @@ fn main() {
         active_payload_root,
     )));
     service.register_provider(Arc::new(wiring::can_i::CanIProvider::new()));
+    for descriptor in [
+        wiring::human_gate::READ_DESCRIPTOR,
+        wiring::human_gate::WRITE_DESCRIPTOR,
+    ] {
+        service.register_provider(Arc::new(wiring::human_gate::GateProvider::for_descriptor(
+            descriptor,
+        )));
+    }
     service.register_provider(Arc::new(wiring::run::RunProvider::new()));
     for descriptor in [
         wiring::doc_locate::LOCATE_DESCRIPTOR,

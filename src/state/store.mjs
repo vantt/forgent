@@ -511,7 +511,7 @@ function sameLandSettlement(recorded, wanted) {
   return LAND_SETTLEMENT_KEYS.every(key => recorded?.[key] === wanted[key]);
 }
 
-function moveWorkOnce(dir, { id, to, expectedStatus, reason, ask, answer, role, engineDecision, headAtTake, headAtReturn, branchHeadAtTake, branchHeadAtReturn, parentSnapshotAtAsk, claimTrigger, statusAtAsk, releaseTrigger, rationale, alternatives, source, askSource, approved, mergedSha, mergedInto, landSettlement, landOperationIds } = {}, planSnapshot = null) {
+function moveWorkOnce(dir, { id, to, expectedStatus, reason, ask, answer, role, engineDecision, headAtTake, headAtReturn, branchHeadAtTake, branchHeadAtReturn, parentSnapshotAtAsk, claimTrigger, statusAtAsk, releaseTrigger, rationale, alternatives, source, askSource, mergedSha, mergedInto, landSettlement, landOperationIds } = {}, planSnapshot = null) {
   const result = withStateAndRefresh(dir, (tx) => {
   if (landOperationIds !== undefined
     && (to !== 'blocked' || !Array.isArray(landOperationIds) || !landOperationIds.length
@@ -714,11 +714,6 @@ function moveWorkOnce(dir, { id, to, expectedStatus, reason, ask, answer, role, 
   if (askSource !== undefined) {
     rawEvent.payload.askSource = askSource;
   }
-  // approved: the owner answered with an explicit `--approve`. Gates that
-  // need consent release only on this, never on any non-empty answer.
-  if (approved === true) {
-    rawEvent.payload.approved = true;
-  }
   // Release-trigger marker (claim-lock §3b, tsk-2zv): what released this
   // specific `doing -> todo` move — additive, fsm-ignored, same
   // post-transition stamp pattern as claimTrigger above. Historically only
@@ -869,9 +864,9 @@ function moveWorkOnce(dir, { id, to, expectedStatus, reason, ask, answer, role, 
  * `view.outcomes`, or `view.callThreads` (all separate,
  * type folds into one of those side logs can NEVER cause a revision drift,
  * no matter who wrote it or whether it carries a writer stamp at all — a
- * confirmed live case: `fgos decision`/`fgos gate-approve` (routinely
- * called by `fgos-coding-planning`/`fgos-coding-validating` mid-lifecycle,
- * by design) never stamp `payload.writer`, so treating them as
+ * confirmed live case: `fgos decision` (routinely called by
+ * `fgos-coding-planning`/`fgos-coding-validating` mid-lifecycle, by design)
+ * never stamps `payload.writer`, so treating them as
  * drift-relevant made the very first version of this fix fail closed on
  * every real coding-domain item, never actually reconciling anything.
  * `SIDE_LOG_ONLY_EVENT_TYPES` is a DENYLIST, not an allowlist, on purpose:
@@ -880,7 +875,6 @@ function moveWorkOnce(dir, { id, to, expectedStatus, reason, ask, answer, role, 
  */
 const SIDE_LOG_ONLY_EVENT_TYPES = new Set([
   'decision',
-  'work.gate-approve',
   'work.discovery',
   'work.outcome',
   'work.friction',
@@ -1307,12 +1301,12 @@ export function putInAwaiting(dir, { id, ask, expectedStatus, parentSnapshotAtAs
  * final default for pre-existing logs/gates with neither field,
  * preserving the historical hardcoded-`todo` behavior byte for byte.
  */
-export function answerAwaiting(dir, { id, answer, expectedStatus, role, rationale, alternatives, source, approved } = {}) {
+export function answerAwaiting(dir, { id, answer, expectedStatus, role, rationale, alternatives, source } = {}) {
   const view = listWork(dir);
   const gate = view.gates?.[id];
   const recorded = gate?.durableStatusAtAsk ?? gate?.statusAtAsk;
   const to = recorded === 'doing' ? 'todo' : (recorded ?? 'todo');
-  return moveWork(dir, { id, to, expectedStatus, answer, role, rationale, alternatives, source, approved });
+  return moveWork(dir, { id, to, expectedStatus, answer, role, rationale, alternatives, source });
 }
 
 /**
@@ -1506,41 +1500,6 @@ export function addDiscovery(dir, payload) {
     throw new StoreError('validation', 'discovery requires a non-empty "id".');
   }
   return withStateAndRefresh(dir, (tx) => tx.append({ type: 'work.discovery', payload }));
-}
-
-// Gate approve record shape (tsk-19j D1/D11): the 3 skill-embedded Gates
-// this schema covers — one per stage in the clarify->decompose sequence —
-// and the only 2 actors a real approve record can name (a person, or the
-// gate-bypass mechanism auto-approving on the person's behalf).
-const GATE_APPROVE_GATES = new Set(['contextApprove', 'planApprove', 'validateApprove']);
-const GATE_APPROVE_ACTORS = new Set(['human', 'bypass']);
-
-/**
- * Log a structured gate-approve event (tsk-19j D1/D11) — an explicit,
- * durable record that a skill-embedded Gate was approved, separate from the
- * `awaiting-human` ask/answer mechanism (putInAwaiting/answerAwaiting
- * above). No FSM/work validation beyond requiring `id`; each call is its own
- * occurrence, folded by `gate` into `gates[id]` in replay.mjs (a later
- * approve on the SAME gate overwrites that gate's own field, never the other
- * two). Mirrors `addDiscovery`'s shape exactly: single write door,
- * append-then-refresh tail, no CAS — an approve record never itself moves
- * the item.
- */
-export function recordGateApprove(dir, { id, gate, actor, verify } = {}) {
-  if (typeof id !== 'string' || !id.trim()) {
-    throw new StoreError('validation', 'gate-approve requires a non-empty "id".');
-  }
-  if (typeof gate !== 'string' || !GATE_APPROVE_GATES.has(gate)) {
-    throw new StoreError('validation', `gate-approve requires "gate" to be one of: ${[...GATE_APPROVE_GATES].join(', ')}.`);
-  }
-  if (typeof actor !== 'string' || !GATE_APPROVE_ACTORS.has(actor)) {
-    throw new StoreError('validation', `gate-approve requires "actor" to be one of: ${[...GATE_APPROVE_ACTORS].join(', ')}.`);
-  }
-  if (typeof verify !== 'string' || !verify.trim()) {
-    throw new StoreError('validation', 'gate-approve requires a non-empty "verify".');
-  }
-  return withStateAndRefresh(dir, (tx) =>
-    tx.append({ type: 'work.gate-approve', payload: { id, gate, actor, verify } }));
 }
 
 /**

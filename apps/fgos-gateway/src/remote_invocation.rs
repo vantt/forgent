@@ -257,7 +257,7 @@ mod tests {
 
     #[test]
     fn test_project_remote_invocation_unsupported_operation() {
-        let err = project_remote_invocation("work.gate-bypass.show")
+        let err = project_remote_invocation("gate.level.show")
             .expect_err("unsupported operation must fail");
         assert_eq!(err.category, ErrorCategory::Validation);
         assert!(err.message.contains("has no request mapping"));

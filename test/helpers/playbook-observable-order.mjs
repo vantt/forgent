@@ -13,6 +13,7 @@ import { loadWorkflow } from '../../src/workflow/loader.mjs';
 import { startWorkflow, answerWorkflow } from '../../src/workflow/index.mjs';
 import { readWorkflowEvents } from '../../src/workflow/store.mjs';
 import { setupWorkflowFixtureRepo } from './workflow-fixture-repo.mjs';
+import { answerWorkflowAsOwner } from './owner-and-agent-callers.mjs';
 
 export const PLAYBOOKS = [
   'council-lite',
@@ -128,7 +129,7 @@ async function runToEnd(repoRoot, begin) {
   // Each gate is answered once; a clarification-only answer would leave the gate parked.
   while (state.status === 'parked') {
     const stepId = state.questions[0].stepId;
-    state = await answerWorkflow(state.workflowRunId, { repoRoot, cwd: repoRoot, stepId, answer: 'Approved as proposed.', approved: true });
+    state = await answerWorkflowAsOwner(state.workflowRunId, { repoRoot, cwd: repoRoot, stepId, answer: 'Approved as proposed.', approved: true });
   }
   return { state, events: readWorkflowEvents({ repoRoot, workflowRunId: state.workflowRunId }) };
 }

@@ -1,0 +1,176 @@
+//! Risk from facts: paths matched against `riskPaths.classes`, high over medium over low, with the Iron Law flag; the
+//! bundled standard classes; and this repository's own classes, which carry the Iron Law module list.
+
+use fgos_human_gate::frame::RiskClass;
+use fgos_human_gate::risk::{classes_from_config, risk_of, PathClass};
+use serde_json::json;
+use std::path::{Path, PathBuf};
+
+fn paths(list: &[&str]) -> Vec<String> {
+    list.iter().map(|s| (*s).to_owned()).collect()
+}
+
+fn table() -> Vec<PathClass> {
+    classes_from_config(&json!({
+        "riskPaths": { "classes": {
+            "migrations": { "risk": "high", "ironLaw": true, "patterns": ["**/migrations/**", "**/*.sql"] },
+            "ci": { "risk": "medium", "patterns": [".github/workflows/**"] },
+            "off": null
+        } }
+    }))
+}
+
+#[test]
+fn the_highest_class_that_matches_wins_and_its_iron_law_flag_carries() {
+    let classes = table();
+    assert_eq!(classes.len(), 2, "a class set to null is switched off");
+    let rows: &[(&[&str], RiskClass, bool, usize)] = &[
+        (&["docs/a.md"], RiskClass::Low, false, 0),
+        (&[".github/workflows/ci.yml"], RiskClass::Medium, false, 1),
+        (
+            &["db/migrations/001.sql", ".github/workflows/ci.yml"],
+            RiskClass::High,
+            true,
+            2,
+        ),
+        (&["schema.sql"], RiskClass::High, true, 1),
+    ];
+    for (list, class, iron_law, matched) in rows {
+        let risk = risk_of(&paths(list), &classes);
+        assert_eq!(
+            (risk.risk_class, risk.iron_law, risk.matched.len()),
+            (*class, *iron_law, *matched),
+            "{list:?}"
+        );
+    }
+    let risk = risk_of(
+        &paths(&["schema.sql", ".github/workflows/ci.yml"]),
+        &classes,
+    );
+    let named: Vec<(&str, bool)> = risk
+        .matched
+        .iter()
+        .map(|m| (m.class.as_str(), m.iron_law))
+        .collect();
+    assert_eq!(named, [("migrations", true), ("ci", false)]);
+}
+
+#[test]
+fn an_absent_or_malformed_table_makes_every_path_low() {
+    for config in [
+        json!({}),
+        json!({ "riskPaths": { "classes": "nope" } }),
+        json!({ "riskPaths": { "classes": [{ "risk": "high", "patterns": ["**"] }] } }),
+        json!({ "riskPaths": { "classes": { "bad": { "risk": "extreme", "patterns": ["**"] } } } }),
+    ] {
+        let risk = risk_of(
+            &paths(&["db/migrations/001.sql"]),
+            &classes_from_config(&config),
+        );
+        assert_eq!(
+            (risk.risk_class, risk.iron_law, risk.matched.len()),
+            (RiskClass::Low, false, 0),
+            "{config}"
+        );
+    }
+}
+
+fn repo_root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..")
+}
+
+/// This repository's effective config with no machine-wide file: the bundled standard under its own
+/// `.fgos/config.yaml`.
+fn repo_classes() -> Vec<PathClass> {
+    let home = std::env::temp_dir().join(format!("fgos-human-gate-risk-{}", std::process::id()));
+    std::fs::create_dir_all(&home).unwrap();
+    let home_text = home.display().to_string();
+    let snapshot = fgos_config::machine::project_snapshot(&repo_root(), |name| {
+        (name == fgos_config::machine::HOME_VAR).then(|| home_text.clone())
+    })
+    .expect("the repository's config reads");
+    let _ = std::fs::remove_dir(&home);
+    classes_from_config(&snapshot.value)
+}
+
+#[test]
+fn the_bundled_standard_classes_make_migrations_ci_and_secrets_high_without_the_iron_law() {
+    let classes = repo_classes();
+    let dotenv = format!(".{}", "env");
+    let local_dotenv = format!("app/.{}.local", "env");
+    for path in [
+        "db/migrations/001_init.rb",
+        "schema.sql",
+        ".github/workflows/ci.yml",
+        dotenv.as_str(),
+        local_dotenv.as_str(),
+        "config/client_secret.json",
+        "tls/server.pem",
+        "tls/server.key",
+    ] {
+        let risk = risk_of(&paths(&[path]), &classes);
+        assert_eq!(risk.risk_class, RiskClass::High, "{path}");
+        assert!(!risk.iron_law, "{path}");
+        assert!(
+            risk.matched
+                .iter()
+                .any(|m| ["migrations", "ci", "secrets"].contains(&m.class.as_str())),
+            "{path}: {:?}",
+            risk.matched
+        );
+    }
+    for path in ["package-lock.json", "Cargo.lock", "docs/readme.md"] {
+        assert_eq!(
+            risk_of(&paths(&[path]), &classes).risk_class,
+            RiskClass::Low,
+            "{path}"
+        );
+    }
+}
+
+#[test]
+fn every_former_iron_law_module_path_still_trips_the_iron_law_under_this_repositorys_config() {
+    let classes = repo_classes();
+    // The rows of `MODULE_RULES` (retired `src/evolve/iron-law.mjs`) whose files still exist: the `src/runner/`
+    // prefix and the exact paths. `src/evolve/` and `src/intake/risk-keywords.mjs` were deleted with it.
+    let former = [
+        "src/runner/merge.mjs",
+        "src/runner/nested/deeper.mjs",
+        "bin/fgos.mjs",
+        "src/state/store.mjs",
+        "src/state/status-fsm.mjs",
+        "src/intake/classify.mjs",
+        "src/state/step-fsm.mjs",
+        "src/state/domain-registry.mjs",
+        "src/setup/bin-discovery.mjs",
+    ];
+    for path in former {
+        let risk = risk_of(&paths(&[path]), &classes);
+        assert!(risk.iron_law, "{path}: {:?}", risk.matched);
+        assert_eq!(risk.risk_class, RiskClass::High, "{path}");
+    }
+    for (path, class) in [
+        ("packages/git/rust/src/lib.rs", "cores"),
+        ("packages/holder-lock/rust/src/lib.rs", "cores"),
+        ("packages/event-store/rust/src/lib.rs", "cores"),
+        ("packages/human-gate/rust/src/decide.rs", "human-gate"),
+        ("packages/questions/contracts/refusals.v1.json", "contracts"),
+        ("core/config-schema/riskPaths.schema.yaml", "config-schema"),
+    ] {
+        let risk = risk_of(&paths(&[path]), &classes);
+        assert_eq!(risk.risk_class, RiskClass::High, "{path}");
+        assert!(!risk.iron_law, "{path} is high without the Iron Law");
+        assert!(
+            risk.matched.iter().any(|m| m.class == class),
+            "{path}: {:?}",
+            risk.matched
+        );
+    }
+    for path in [
+        "src/state/other.mjs",
+        "src/runnerish.mjs",
+        "docs/platform/runner/spec.md",
+    ] {
+        assert!(!risk_of(&paths(&[path]), &classes).iron_law, "{path}");
+    }
+}

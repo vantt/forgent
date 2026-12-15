@@ -46,24 +46,23 @@ git add <files this item actually changed>
 git commit -m "<conventional-commit message, item id included>"
 ```
 
-— THEN compute the exact file set the gate itself uses and classify it
-the same way (`classifyIronLaw`, `src/evolve/iron-law.mjs`), against that
-now-real committed diff:
+— THEN run the gate itself (`ironLawForItem`, `src/runner/iron-law-gate.mjs`:
+the item's own changed files, matched by `fgos gate risk` against the
+project's `riskPaths` classes with `ironLaw: true`) against that now-real
+committed diff:
 
 ```bash
 root=$(git rev-parse --path-format=absolute --git-common-dir | xargs dirname)
 node --input-type=module -e "
-import { changedFiles } from './src/runner/merge.mjs';
-import { classifyIronLaw } from './src/evolve/iron-law.mjs';
+import { ironLawForItem } from './src/runner/iron-law-gate.mjs';
 import { listWork } from './src/state/store.mjs';
 const item = listWork(process.argv[2]).work[process.argv[1]];
-const filesChanged = changedFiles(process.argv[3], item);
-console.log(JSON.stringify(classifyIronLaw({ filesChanged, description: item.description })));
+console.log(JSON.stringify(ironLawForItem(process.argv[3], item)));
 " "<id>" "$root/.fgos" "$root"
 ```
 
 When the result's `required` is `true`, write
-`docs/history/<id>/iron-law-evidence.md` — the matched flags/modules
+`docs/history/<id>/iron-law-evidence.md` — the matched classes and paths
 from that same result, the test command Step 3 already ran, and its real
 failing-before/passing-after transcript excerpts (the failing-test-first
 proof) — and commit it as its own follow-up commit (the implementation
