@@ -178,6 +178,19 @@ not fixed here.
   (above). The `fgos` reds were not re-run on the branch point; the same binaries were green in the quiet run.
 - Third merge of `origin/main`: `135bb37eea`; the regenerate chain was run on the merged tree.
 
+### Clean runs on `1872bd6e40` (2026-12-16, quiet machine, `/tmp` quota free again)
+
+- `node scripts/test-affected.mjs run --base e40cf6d761`, Node part: 3404 tests, 3383 pass, 0 fail, 21 skipped.
+  Its Rust part stops at the first red and stopped at `fgos-git`
+  `a_prepare_that_fails_between_the_candidate_commit_and_the_chain_leaves_no_candidate` (`tests/land.rs`), which
+  passed 2 of 2 times alone; the branch changes nothing in `fgos-git`.
+- `cargo test --offline --workspace --no-fail-fast`: exit 0, 234 test binaries green, none red. That includes every
+  binary that was red in the disk-backed run under load (`fgos` `all`, `backlog_add`, `questions_verb`,
+  `supervision_verbs`, the context engine, `fgos-event-store`) and `fgos-git`.
+
+These two runs supersede the "affected run" table above: on this machine the branch now has a clean affected Node
+run and a clean whole-workspace Rust run.
+
 ## Named debt
 
 1. **Criterion 11, rows threshold.** Measured on 72 labelled pairs over 110 real rows: no threshold separates
