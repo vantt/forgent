@@ -18,6 +18,9 @@ mod head;
 #[path = "head_finder.rs"]
 mod head_finder;
 
+#[path = "hook_shell.rs"]
+mod hook_shell;
+
 #[path = "hook_payloads.rs"]
 mod hook_payloads;
 
@@ -39,11 +42,20 @@ mod record_bodies;
 #[path = "record_ceiling.rs"]
 mod record_ceiling;
 
+#[path = "record_contention.rs"]
+mod record_contention;
+
+#[path = "record_crash.rs"]
+mod record_crash;
+
 #[path = "record_ingest.rs"]
 mod record_ingest;
 
 #[path = "record_prune.rs"]
 mod record_prune;
+
+#[path = "record_snapshot.rs"]
+mod record_snapshot;
 
 #[path = "verbs.rs"]
 mod verbs;

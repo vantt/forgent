@@ -2,6 +2,7 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 // Reuse Land/SafeRestore's real repository fixture. The syscall crash harness
 // follows land_crash_matrix/worktree: no production fault flag or synthetic WAL.
+include!("support/child.rs");
 include!("support/land.rs");
 use fgos_holder_lock::{acquire, Acquire, BorrowedHandle, Handle, Mode, Resource, Wait};
 use serde_json::{json, Value};
@@ -278,7 +279,7 @@ fn interrupt_at(f: &Fixture, kind: &str, boundary: &str) {
     let mut controller = Command::new(std::env::current_exe().unwrap())
         .args([
             "--exact",
-            "recovery_trace_controller",
+            &child_name("recovery_trace_controller"),
             "--ignored",
             "--nocapture",
         ])
@@ -308,7 +309,7 @@ fn recovery_trace_controller() {
     command
         .args([
             "--exact",
-            "recovery_matrix_child",
+            &child_name("recovery_matrix_child"),
             "--ignored",
             "--nocapture",
         ])

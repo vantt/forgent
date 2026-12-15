@@ -3,6 +3,7 @@
 //! per-operation `git-operation` lock: admission answers `resource-busy`
 //! while a live process holds it and `resource-recovery-required` once the
 //! kernel has freed it.
+include!("support/child.rs");
 include!("support/land.rs");
 use std::io::{BufRead, BufReader, Read, Write};
 use std::process::{Child, Stdio};
@@ -74,7 +75,12 @@ fn parked_child() {
 #[allow(clippy::zombie_processes)] // the caller kills and waits for the child
 fn spawn_parked() -> (Child, BufReader<std::process::ChildStdout>, PathBuf) {
     let mut c = Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", "parked_child", "--ignored", "--nocapture"])
+        .args([
+            "--exact",
+            &child_name("parked_child"),
+            "--ignored",
+            "--nocapture",
+        ])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())

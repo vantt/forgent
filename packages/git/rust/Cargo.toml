@@ -29,37 +29,24 @@ windows-sys.workspace = true
 name = "all"
 path = "tests/all.rs"
 
-# Each of these keeps its own target: it re-executes itself as child processes, changes process-global state, is
-# named by `--test` in a workflow, or is in another running plan's footprint.
+# `docs/platform/git/spec.md` names `cargo test -p fgos-git --test borrow_deadline <test> -- --exact --ignored`.
 [[test]]
 name = "borrow_deadline"
 
+# `cargo test -p fgos-git --test land` in `261213-0816-land-and-run-fail-early-visible`, and it sets `HOME` and
+# `GIT_CONFIG_*` with `std::env::set_var` (process-global).
 [[test]]
 name = "land"
 
-[[test]]
-name = "land_crash_matrix"
-
+# The floor verdict a repository resolution reads is cached for the whole process: in the probe child it is empty and
+# `git` on `PATH` is a recording script, so the file needs a test process of its own.
 [[test]]
 name = "non_repository_spawns_no_git"
 
-[[test]]
-name = "pending_op_liveness"
-
+# It changes the umask with `libc::umask` to prove the mode a created file gets, and that is process-global.
 [[test]]
 name = "publication"
 
-[[test]]
-name = "recovery_matrix"
-
-[[test]]
-name = "refs_remote"
-
-[[test]]
-name = "repository_config"
-
-[[test]]
-name = "safe_restore"
-
+# `cargo test -p fgos-git --test worktree` in `.github/workflows/release-assets-check.yml`.
 [[test]]
 name = "worktree"

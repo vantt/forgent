@@ -18,6 +18,8 @@ mod attention_definitions;
 mod authority_check;
 #[path = "backlog_door_schema.rs"]
 mod backlog_door_schema;
+#[path = "cli_tests.rs"]
+mod cli_tests;
 #[path = "context_engine.rs"]
 mod context_engine;
 #[path = "doc_locate.rs"]

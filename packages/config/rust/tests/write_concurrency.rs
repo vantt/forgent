@@ -2,14 +2,13 @@
 //! lock, the second revision check and an observer that aborts. Real threads, real child processes,
 //! real lock files; nothing is switched off for a test.
 #![cfg(unix)]
-mod common;
 
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Mutex;
 
-use common::{files, refs};
+use crate::common::{self, files, refs};
 use fgos_config::detect::NoDetectors;
 use fgos_config::scope::SourceKind;
 use fgos_config::snapshot::{Context, SessionClass, SnapshotError, SnapshotRequest};
@@ -19,8 +18,7 @@ use fgos_yaml_doc::path::parse_path;
 use serde_json::json;
 use sha2::{Digest, Sha256};
 
-#[path = "common/machine_fs.rs"]
-mod machine_fs;
+use crate::machine_fs;
 use machine_fs::hold_lock;
 
 /// The child process of the held-lock case runs this test of the same binary.
@@ -43,6 +41,7 @@ fn hold(dir: &Path) -> machine_fs::Holder {
         dir,
         "project-config",
         &dir.join("project/.fgos/locks/project-config.lock"),
+        &machine_fs::child_entry(module_path!()),
     )
 }
 

@@ -28,22 +28,6 @@ libc = { workspace = true }
 name = "all"
 path = "tests/all.rs"
 
-# named by `scripts/record-mailbox-hook-fixtures.mjs` (`--test fixtures_contract`); re-executes itself
+# named by `scripts/record-mailbox-hook-fixtures.mjs` (`--test fixtures_contract`)
 [[test]]
 name = "fixtures_contract"
-
-# re-executes itself; the shared `common::record::spawn` helper filters on the unqualified `child_entry`
-[[test]]
-name = "hook_shell"
-
-# re-executes itself; the shared `common::record::spawn` helper filters on the unqualified `child_entry`
-[[test]]
-name = "record_contention"
-
-# re-executes itself; the shared `common::record::spawn` helper filters on the unqualified `child_entry`
-[[test]]
-name = "record_crash"
-
-# re-executes itself; the shared `common::record::spawn` helper filters on the unqualified `child_entry`
-[[test]]
-name = "record_snapshot"

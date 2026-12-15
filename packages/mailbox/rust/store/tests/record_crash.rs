@@ -6,7 +6,7 @@
 //!
 //! Process crash only: power loss is out of scope (spec §6.4 claims none).
 #![cfg(unix)]
-mod common;
+use crate::common;
 
 use crate::common::record::{self as rec, TempFgos, T0};
 use fgos_holder_lock::LockScope;
@@ -231,7 +231,7 @@ fn assert_next_send_leaves_no_orphan(fgos: &TempFgos, record: &Record, to: &str)
 
 /// Starts the child at `step`, waits until it stands there, kills it.
 fn kill_at(fgos: &TempFgos, role: &str, step: Step, to: &str) {
-    let mut child = rec::spawn(role, fgos, &format!("{step:?}|{to}"));
+    let mut child = rec::spawn(module_path!(), role, fgos, &format!("{step:?}|{to}"));
     rec::wait_for(&mut child, &fgos.scratch().join(READY));
     child.kill().unwrap();
     child.wait().unwrap();

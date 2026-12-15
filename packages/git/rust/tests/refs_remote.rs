@@ -1,5 +1,6 @@
 // Linux only: its Git children run through a borrowed lock, which on Windows needs a helper executable that a library test harness is not; the Windows proof of this port runs from apps/fgos/tests/windows_git_custody.rs.
 #![cfg(target_os = "linux")]
+include!("support/child.rs");
 use fgos_git::{
     wal::{self, FileSystem, Phase},
     *,
@@ -392,7 +393,11 @@ fn worktree_add_queued_on_admin_cannot_attach_after_delete() {
         fn checkpoint(&self, step: &'static str) -> std::io::Result<()> {
             if step == "before-target-cas" {
                 let child = Command::new(std::env::current_exe()?)
-                    .args(["--exact", "queued_worktree_add_child", "--nocapture"])
+                    .args([
+                        "--exact",
+                        &child_name("queued_worktree_add_child"),
+                        "--nocapture",
+                    ])
                     .current_dir(&self.root)
                     .spawn()?;
                 *self.child.lock().unwrap() = Some(child);

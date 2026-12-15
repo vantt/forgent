@@ -3467,8 +3467,14 @@ fn lock_fence_refuses_without_yes_then_ends_the_holder_and_starts_no_node() {
     fs::create_dir_all(project.join(".fgos/locks")).unwrap();
     let lock_file = project.join(".fgos/locks/main-checkout.lock");
     let ready = base.join("ready");
+    // A joined file's test is named by its module in the aggregate binary (`tests/all.rs`), unlike the bare name a
+    // file that keeps a target of its own answers to.
     let mut holder = Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", "lock_fence_holder_child_body", "--nocapture"])
+        .args([
+            "--exact",
+            "cli_tests::lock_fence_holder_child_body",
+            "--nocapture",
+        ])
         .env("FGOS_TEST_FENCE_HOLD", &lock_file)
         .env("FGOS_TEST_FENCE_READY", &ready)
         .stdout(std::process::Stdio::null())

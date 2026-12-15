@@ -26,6 +26,8 @@ mod kill_append;
 mod legacy_import;
 #[path = "legacy_reader.rs"]
 mod legacy_reader;
+#[path = "lifecycle.rs"]
+mod lifecycle;
 #[path = "offline_sync.rs"]
 mod offline_sync;
 #[path = "order_kahn.rs"]

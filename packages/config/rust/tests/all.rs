@@ -6,6 +6,12 @@
 
 mod common;
 
+// The lock child of `machine_files`, `relocate` and `write_concurrency`; declared once so the aggregate
+// compiles it once. It symlinks and sets file modes with `std::os::unix`.
+#[cfg(unix)]
+#[path = "common/machine_fs.rs"]
+mod machine_fs;
+
 #[path = "authoring_equivalence.rs"]
 mod authoring_equivalence;
 #[path = "cache.rs"]
@@ -40,6 +46,8 @@ mod golden_migrate;
 mod golden_no_echo;
 #[path = "golden_schema.rs"]
 mod golden_schema;
+#[path = "golden_scope.rs"]
+mod golden_scope;
 #[path = "golden_snapshot.rs"]
 mod golden_snapshot;
 #[path = "golden_standard.rs"]
@@ -50,15 +58,21 @@ mod golden_validate;
 mod inspect_verbs;
 #[path = "lock_rows.rs"]
 mod lock_rows;
+#[path = "machine_files.rs"]
+mod machine_files;
 #[path = "machine_view.rs"]
 mod machine_view;
 #[path = "migrate_files.rs"]
 mod migrate_files;
 #[path = "registry_defaults.rs"]
 mod registry_defaults;
+#[path = "relocate.rs"]
+mod relocate;
 #[path = "session.rs"]
 mod session;
 #[path = "validator_acceptance.rs"]
 mod validator_acceptance;
+#[path = "write_concurrency.rs"]
+mod write_concurrency;
 #[path = "write_golden.rs"]
 mod write_golden;

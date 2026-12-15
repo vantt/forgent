@@ -1278,12 +1278,10 @@ mod tests {
     /// A fixture crate directory whose release binary is the shell script `body`.
     #[cfg(unix)]
     fn stub_gateway(root: &Path, body: &str) -> PathBuf {
-        use std::os::unix::fs::PermissionsExt;
         let release = gateway_crate_dir(root).join("target").join("release");
         std::fs::create_dir_all(&release).unwrap();
         let binary = release.join("fgos-gateway");
-        std::fs::write(&binary, format!("#!/bin/sh\n{body}\n")).unwrap();
-        std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o755)).unwrap();
+        write_script(&binary, body);
         binary
     }
 

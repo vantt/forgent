@@ -1,6 +1,7 @@
 // Unix only: its Git children run through a borrowed lock, which on Windows needs a helper executable that a library test harness is not; the Windows proof of this port runs from apps/fgos/tests/windows_git_custody.rs, and it asserts Unix file modes and symlinks.
 #![cfg(unix)]
 // Keep the existing real-repository fixture and its platform-safe driver setup.
+include!("support/child.rs");
 include!("support/land.rs");
 use fgos_git::wal::{FileSystem, Outcome, Wal};
 use fgos_holder_lock::{acquire, Acquire, BorrowedHandle, Mode, Resource, Wait};
@@ -166,7 +167,12 @@ fn restore_crash_child() {
 fn run_child(at: usize) -> (Fixture, Vec<String>, std::process::ExitStatus) {
     use std::{io::Write, process::Stdio};
     let mut child = Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", "restore_crash_child", "--ignored", "--nocapture"])
+        .args([
+            "--exact",
+            &child_name("restore_crash_child"),
+            "--ignored",
+            "--nocapture",
+        ])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

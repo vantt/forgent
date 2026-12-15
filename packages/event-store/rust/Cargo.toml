@@ -43,12 +43,11 @@ bench = false
 name = "all"
 path = "tests/all.rs"
 
-# Each of these keeps its own target: it changes process-global state, or is in another running plan's footprint.
+# Each of these keeps its own target: it sets `PATH` with `std::env::set_var` (process-global, so joined into
+# `tests/all.rs` it would reach every other test in that binary), or, for `v_event`, is named by
+# `cargo test -p fgos-event-store --test v_event` in `docs/platform/git/spec.md`.
 [[test]]
 name = "git_children"
-
-[[test]]
-name = "lifecycle"
 
 [[test]]
 name = "read_head_children"

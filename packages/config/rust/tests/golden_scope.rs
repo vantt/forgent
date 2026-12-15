@@ -1,8 +1,7 @@
 //! Owning proof of which file may hold which key (scope, ancestors, wildcards, file placement),
 //! over small schemas that inline the shape the real sections ship.
-mod common;
 
-use common::{cases, files, refs, text};
+use crate::common::{cases, files, refs, text};
 use fgos_config::schema::Schemas;
 use fgos_config::scope::{judge, SourceKind};
 use fgos_yaml_doc::{parse, Profile};
@@ -160,15 +159,18 @@ fn project_only_patch_checks_real_targets_before_writing() {
         return;
     }
 
-    let fixture = common::fixture("scope.v1.json");
+    let fixture = crate::common::fixture("scope.v1.json");
     for row in fixture["patch-project-only"].as_array().unwrap() {
-        let dir = common::temp("patch-scope", row["id"].as_str().unwrap());
+        let dir = crate::common::temp("patch-scope", row["id"].as_str().unwrap());
         fs::create_dir_all(dir.join("home")).unwrap();
         // Isolate HOME and confinement in a child instead of racing the test process's env.
         let output = Command::new(std::env::current_exe().unwrap())
             .args([
                 "--exact",
-                "project_only_patch_checks_real_targets_before_writing",
+                &crate::machine_fs::test_name(
+                    module_path!(),
+                    "project_only_patch_checks_real_targets_before_writing",
+                ),
                 "--nocapture",
             ])
             .current_dir(&dir)

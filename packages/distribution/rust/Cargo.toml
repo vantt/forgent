@@ -46,10 +46,6 @@ name = "activation_lock_multiprocess"
 [[test]]
 name = "install_lock_multiprocess"
 
-# in the footprint of a running plan (`261213-0816-fast-lane-and-unblocking`)
-[[test]]
-name = "native_addon"
-
 # sets process-global env (`std::env::set_var`)
 [[test]]
 name = "pin_drift"

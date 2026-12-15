@@ -82,35 +82,40 @@ windows-sys = { workspace = true }
 name = "all"
 path = "tests/all.rs"
 
-# Each of these keeps its own target: it changes process-global state (environment, cwd), re-executes itself as
-# a child process, is named by `--test` in a workflow or a doc comment, or is in another running plan's footprint.
+# in the footprint of a running plan (`261213-0816-fast-lane-and-unblocking`)
 [[test]]
 name = "authority"
 
+# sets process-global env (`std::env::set_var`)
 [[test]]
 name = "backlog_add"
 
+# sets process-global env (`std::env::set_var`) and re-executes itself as a child process by a bare `--exact` name
 [[test]]
 name = "backlog_door"
 
-[[test]]
-name = "cli_tests"
-
+# Its `serial()` mutex assumes no other test in the process forks: those routes hold a real lock from a child, so the
+# file keeps a test process of its own.
 [[test]]
 name = "internal_lock_routes"
 
+# sets process-global env (`std::env::set_var`) and re-executes itself as a child process by a bare `--exact` name
 [[test]]
 name = "portfolio"
 
+# in the footprint of a running plan (`261213-0816-fast-lane-and-unblocking`)
 [[test]]
 name = "questions_head"
 
+# in the footprint of a running plan (`261213-0816-fast-lane-and-unblocking`)
 [[test]]
 name = "questions_hook"
 
+# in the footprint of a running plan (`261213-0816-fast-lane-and-unblocking`)
 [[test]]
 name = "questions_verb"
 
+# sets process-global env (`std::env::set_var`)
 [[test]]
 name = "session_write_publish"
 
@@ -120,17 +125,22 @@ name = "session_write_publish"
 [[test]]
 name = "sleeping_lead_worktree"
 
+# in the footprint of a running plan (`261213-0816-fast-lane-and-unblocking`)
 [[test]]
 name = "supervision_verbs"
 
+# Windows-only
 [[test]]
 name = "windows_borrow"
 
+# Windows-only
 [[test]]
 name = "windows_cwd_lease_owner"
 
+# Windows-only
 [[test]]
 name = "windows_git_custody"
 
+# Windows-only
 [[test]]
 name = "windows_predecessor_stress"

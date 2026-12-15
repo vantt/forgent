@@ -1,5 +1,6 @@
 // Linux only: it kills children at exact syscalls with ptrace and forks fixture processes, and its children run through a borrowed lock that a library test harness cannot serve on Windows.
 #![cfg(target_os = "linux")]
+include!("support/child.rs");
 include!("support/land.rs");
 include!("support/ignored_tree.rs");
 use std::io::{Read, Write};
@@ -92,7 +93,12 @@ fn child(
 ) -> (PathBuf, LandRequest, Vec<String>, std::process::ExitStatus) {
     use std::process::Stdio;
     let mut c = Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", "crash_child", "--ignored", "--nocapture"])
+        .args([
+            "--exact",
+            &child_name("crash_child"),
+            "--ignored",
+            "--nocapture",
+        ])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -603,7 +609,12 @@ fn native_trace_controller() {
     std::io::stdin().read_to_string(&mut boundary).unwrap();
     let mut command = Command::new(std::env::current_exe().unwrap());
     command
-        .args(["--exact", "crash_child", "--ignored", "--nocapture"])
+        .args([
+            "--exact",
+            &child_name("crash_child"),
+            "--ignored",
+            "--nocapture",
+        ])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -869,7 +880,7 @@ fn native_read_tree_syscall_crashes() {
         let mut child = Command::new(std::env::current_exe().unwrap())
             .args([
                 "--exact",
-                "native_trace_controller",
+                &child_name("native_trace_controller"),
                 "--ignored",
                 "--nocapture",
             ])

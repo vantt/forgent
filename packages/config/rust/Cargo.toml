@@ -37,27 +37,19 @@ host-provider = ["dep:fgos-git", "fgos-identity/provider"]
 serde_json = { workspace = true, features = ["preserve_order", "arbitrary_precision"] }
 
 # One integration-test binary per crate (tests/all.rs, loaded from the files next to it) instead of one binary
-# per file. `autotests = false` turns off discovery, so every file is declared here or named by `#[path]` in
-# tests/all.rs; `test/scripts/rust-test-targets.test.mjs` fails when a file is in neither place.
+# per file: 34 targets became 1 aggregate plus the files that must keep their own process. `autotests = false`
+# turns off discovery, so every file is declared here or named by `#[path]` in tests/all.rs;
+# `test/scripts/rust-test-targets.test.mjs` fails when a file is in neither place.
 [[test]]
 name = "all"
 path = "tests/all.rs"
 
-# Each of these keeps its own target: it changes process-global state or re-executes itself as a child process.
-[[test]]
-name = "golden_scope"
-
-[[test]]
-name = "machine_files"
-
-[[test]]
-name = "relocate"
-
+# Each of these sets `HOME`, `FGOS_CONFINED` or the pinned state root with `std::env::set_var`, which is
+# process-global: joined into `tests/all.rs` those writes would reach every other test in that binary, so each
+# keeps a target of its own.
 [[test]]
 name = "show_state_root"
 
 [[test]]
 name = "stripped_project_file"
 
-[[test]]
-name = "write_concurrency"

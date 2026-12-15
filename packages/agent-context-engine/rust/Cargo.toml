@@ -4,6 +4,10 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 description = "Rule units: the schema, the when: key registry, composition, the compiled effective set with its digest, and the pkm store that checks them."
+# One integration-test binary per crate (tests/all.rs, loaded from the files next to it) instead of one binary
+# per file: 8 targets became 1. `autotests = false` turns off discovery, so every file is named by `#[path]` in
+# tests/all.rs; `test/scripts/rust-test-targets.test.mjs` fails when a file is in neither place.
+autotests = false
 
 [features]
 # The store adapter (index, in force, validate) is the only code that links pkm. A reader of the compiled set builds
@@ -25,3 +29,7 @@ fgos-yaml-doc = { path = "../../yaml-doc/rust", optional = true }
 # pkm's deterministic embedder, so the search tests need no 130 MB model; production always selects the real one.
 pkm-core = { git = "https://github.com/vantt/pkm", tag = "v0.7.1", features = ["search", "test-embedder"] }
 tempfile = "3"
+
+[[test]]
+name = "all"
+path = "tests/all.rs"

@@ -2,7 +2,7 @@
 //! reads the snapshot, changes it in memory and installs it, or writes
 //! nothing; versions it cannot use are refused and never overwritten.
 #![cfg(unix)]
-mod common;
+use crate::common;
 
 use crate::common::record::{self as rec, TempFgos, T0};
 use fgos_holder_lock::LockScope;
@@ -547,7 +547,7 @@ fn ids_drawn_by_two_processes_do_not_collide() {
     let fgos = TempFgos::new("ids");
     let mut children: Vec<_> = ["one", "two"]
         .iter()
-        .map(|name| rec::spawn("draw-ids", &fgos, name))
+        .map(|name| rec::spawn(module_path!(), "draw-ids", &fgos, name))
         .collect();
     for child in &mut children {
         assert!(rec::wait_exit(child).success());

@@ -5,7 +5,7 @@
 //! generation, and a hold that cannot get the lock within the wait cap
 //! changes nothing.
 #![cfg(unix)]
-mod common;
+use crate::common;
 
 use crate::common::record::{self as rec, TempFgos, T0};
 use fgos_mailbox::head::judge_stored;
@@ -144,7 +144,7 @@ fn child_entry() {
 fn start_together(fgos: &TempFgos, role: &str, children: &[(&str, String)]) -> Vec<Child> {
     let mut started: Vec<Child> = children
         .iter()
-        .map(|(name, arg)| rec::spawn(role, fgos, &format!("{name}|{arg}")))
+        .map(|(name, arg)| rec::spawn(module_path!(), role, fgos, &format!("{name}|{arg}")))
         .collect();
     for (child, (name, _)) in started.iter_mut().zip(children) {
         rec::wait_for(child, &fgos.scratch().join(format!("{name}.ready")));
@@ -369,7 +369,7 @@ fn a_hold_that_cannot_get_the_lock_within_the_wait_cap_changes_nothing() {
     let wait_ms = common::hook_limits().hook.lock_wait_ms;
     heads(&record, &["head-a"]);
     let before = std::fs::read(fgos.paths().snapshot()).unwrap();
-    let mut holder = rec::spawn("hold-at-locked", &fgos, "holder");
+    let mut holder = rec::spawn(module_path!(), "hold-at-locked", &fgos, "holder");
     rec::wait_for(&mut holder, &fgos.scratch().join("holder.ready"));
 
     let err = record
@@ -462,7 +462,7 @@ fn an_unbound_heads_hook_call_waits_past_the_hook_wait_for_the_lock_and_still_re
     let fgos = TempFgos::new("register-waits");
     let record = fgos.record();
     let hook_wait = common::hook_limits().hook.lock_wait_ms;
-    let mut holder = rec::spawn("hold-at-locked", &fgos, "holder");
+    let mut holder = rec::spawn(module_path!(), "hold-at-locked", &fgos, "holder");
     rec::wait_for(&mut holder, &fgos.scratch().join("holder.ready"));
 
     let fgos_dir = record.paths().fgos_dir().to_path_buf();

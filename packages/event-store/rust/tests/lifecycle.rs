@@ -1,8 +1,7 @@
 #![cfg(target_os = "linux")]
 //! Owning proof of the maintain policy of the lifecycle triggers: what a trigger seals, when a publish is due,
 //! and that one failing step does not stop the next.
-mod common;
-use common::Repo;
+use crate::common::Repo;
 use fgos_event_store::{
     append::{append, AppendRequest, EventInput, Positions},
     lifecycle::{maintain, sync_due, Outcome, Policy, Request, Timers},

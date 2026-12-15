@@ -7,6 +7,9 @@
 #[path = "fetch_download.rs"]
 mod fetch_download;
 
+#[path = "native_addon.rs"]
+mod native_addon;
+
 #[path = "outside_text.rs"]
 mod outside_text;
 
