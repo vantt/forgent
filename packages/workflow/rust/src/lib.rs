@@ -7,4 +7,12 @@
 //! read side and projection, `workflow propose`, the ledger write side with the `advance` lock, the native admission
 //! port and consent, and the case start, resume and unit hand-off.
 
+pub mod admission;
+pub mod bindings;
 pub mod definition;
+pub mod digests;
+pub mod ledger;
+pub mod lock;
+pub mod projection;
+pub mod records;
+pub mod status;

@@ -1099,6 +1099,8 @@ version = "0.2.0"
 dependencies = [
  "fgos-convention",
  "fgos-execution",
+ "fgos-holder-lock",
+ "fgos-host-runtime",
  "fgos-write-scope",
  "fgos-yaml-doc",
  "serde_json",

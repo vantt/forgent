@@ -13,6 +13,10 @@ fgos-write-scope = { path = "../../write-scope" }
 fgos-yaml-doc = { path = "../../yaml-doc/rust" }
 # The packaged workflow file name (`wf.<name>.yaml`) is Convention's rule.
 fgos-convention = { path = "../../convention/rust" }
+# The `advance` lock of a case is the registry's kernel mutex; a status read lists its holder without taking it.
+fgos-holder-lock = { path = "../../holder-lock/rust" }
+# Ledger timestamps are read by the one civil-time door.
+fgos-host-runtime = { path = "../../host-runtime/rust" }
 sha2 = { workspace = true }
 # preserve_order: a normalized definition keeps the key order Node writes, which its digests read.
 serde_json = { workspace = true, features = ["preserve_order"] }
