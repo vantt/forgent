@@ -7,13 +7,13 @@ Purpose: Preserve the Workflow contract, rules, decisions and implementation poi
 Design status: Accepted at atomic cutover
 Owner: Workflow component
 Source: docs/specs/workflow.md at 947dc310396071a4d530216d5c06d05993d63bf5
-Implementation: Installed and hardened (Node, no Rust move); sizes and budgets in section 9 were measured on 2026-11-08; the coding cutover (`wf-coding-cutover`) is not done
+Implementation: Native in Rust (`packages/workflow/rust`, D-ADR0092); only the definition kernel trio stays in Node; sizes in section 9 were measured on 2026-12-15 after T6 closed (phase 3k of harden-next-round); the coding cutover (`wf-coding-cutover`) is not done
 Provenance: docs/specs/workflow.md at 947dc310396071a4d530216d5c06d05993d63bf5; first committed in 9ec72efbc (2026-10-19)
 Writer type: Human + agent coauthor
 Canonical for: The Workflow contract: guide, case and admission, with its rules, decisions and implementation pointers
 Use this when: Changing how a workflow guide is admitted or how a case runs, or reading the workflow decisions
 Do not use this for: Claims that every settled rule is implemented; consult the implementation pointers and tests
-Last reviewed: 2026-11-27
+Last reviewed: 2026-12-15
 Related:
 - docs/platform/component-boundary.md
 - docs/platform/work-state/contracts/knowledge-registry.md
@@ -447,23 +447,21 @@ Trước `workflow start`, conductor (ví dụ `fgos-cook`) chạy `fgos workflo
 
 **Không đổi tại hai cửa:** vẫn là hai cửa thi hành duy nhất; `bind()` là bên duy nhất chọn ai/model/persona; (hợp đồng đích: [spec.md](../seat-binding/spec.md) thành authority chọn ghế agent và workflow khai `seats:` tường minh cùng `tier` khuyến nghị, trên ghế hoặc trên unit (unit `tier` phủ mọi ghế của unit, ghế checker do pattern sinh gồm cả; chỉ định nghĩa workflow đã đăng ký được khai); code đổi cùng plan của nó, D-ADR0072 (Seat Binding: one authority for agent seat choice)); `writes` + commit do harness; approve door là authority merge; policy confinement phía đọc không đổi; flag không bị spec khoá.
 
-## 9. Component, hợp đồng và ngân sách Node (đã đo 2026-11-08, sau T6)
+## 9. Component, hợp đồng và kích thước (đo 2026-12-15, sau khi T6 đóng)
 
-Workflow là **Node thuần, không chuyển Rust** (mục 5.6); Playbook proposer nằm trong cùng mô hình case (mọi unit qua admission). Ngân sách là bản owner duyệt ở quyết định 71 (mục 6a); cột "Đo" là `wc -l` trên `main` sau T6, "Gốc" là trước T6. Số đo nằm trong báo cáo đóng của T6, không chép ở đây.
+Workflow chạy trong host Rust (D-ADR0092, mục 5.6): crate `packages/workflow/rust` giữ mọi quyết định, `apps/fgos/src/wiring/workflow*.rs` là cửa verb. Node chỉ còn bộ ba kernel định nghĩa (`definition.mjs`, `guide-schema.mjs`, `steps.mjs`, 860 dòng) cho caller T7 còn lại; nó đi cùng T7. Ngân sách Node của quyết định 71 hết hiệu lực vì code Node đã xoá. Cột "Gốc Node" là `wc -l` tại điểm rẽ nhánh `b7c0fa4f77`; cột "Rust" là `wc -l` dòng production (test nằm riêng ở `packages/workflow/rust/tests` và `apps/fgos/tests/workflow_verbs.rs`). Báo cáo đóng T6: `plans/261124-1026-harden-next-round/reports/phase-03k-close.md`.
 
-| Component | Quyết định (một authority) | Hợp đồng và port | File (`src/workflow`) | Gốc | Ngân sách | Đo |
-|---|---|---|---|---|---|---|
-| Guide | điều một guide hay định nghĩa Playbook được nói; catalog guard đóng; id và alias step; digest ref ghim | schema `guide-schema.mjs` là nơi duy nhất định nghĩa thứ tự rigor, chế độ cổng và loại guide; loader dùng một bước đi tầng | `guide-schema`, `definition`, `steps`, `loader`, `checked`, `ref-digests` | 1 345 | ≤ 1 290 | 1 216 |
-| Case ledger | ledger append-only (fsync, fail closed), fold thuần ra milestone/route/khung, file runtime, hold `advance`, đếm khung, đóng, dọn | một bộ đọc `readCaseProjection` (`retryTail` chỉ cho đuôi dở), một cửa đường dẫn run `case-run-paths` (`invalid-case-id`), ghi bền qua `replaceDurably`/`installOnce` | `store`, `case-projection`, `case-runtime`, `case-lock`, `case-frame`, `case-close` | 1 251 | ≤ 1 200; dọn ≤ 150 | 1 640 (dọn khoảng 240) |
-| Admission | lượt này có hợp lệ không; bảng MUST/SHOULD/route; reservation và settle; một binding mỗi worktree; receipt cổng | cài AdmissionPort do Execution Core sở hữu; `admitProposal` sáu guard | `case-admission`, `case-admission-port`, `case-bindings`, `case-gate` | 965 | ≤ 930 | 1 049 |
-| Conductor entry | biến mảnh thành một đề xuất cho owner; mở case dưới khung đã duyệt; nhận mốc case đã đóng; năm verb case | `fgos workflow propose|start|answer|resume|close|prune|gate|status`, một verb cho mỗi lệnh nhận `{ detached }` | `propose*`, `case-start`, `case-inherit`, `case-verbs` | 2 171 | ≤ 2 040 | 2 135 |
-| Playbook runner | thứ tự step của preset và `--units`, gate đậu, hand-off Unit, danh sách ghế | một vòng ngắn trên các bước có tên; một bộ so glob (`write-scope.mjs`); đường chạy qua cửa `fgos run` | `runner`, `unit-handoff`, `units-source`, `seats`, `seat-providers`, `dir-guard`, `index` | 1 556 | ≤ 1 300 | 1 309 |
-| Doors | phân tích đối số và advance tách tiến trình | nhánh `workflow` của `bin/fgos.mjs` (116 dòng) và `src/cli/command-registry.mjs` | — | ≈ 145 | ≤ 120 (+ `prune`) | 116 |
-| Doctor side | máy hay project cần gì để Workflow chạy | một hàng con trỏ mỗi component; hàng `workflow-case-bindings` do Workflow đọc | `apps/fgos/src/wiring/doctor/workflow.rs` | 238 | ≤ 180 | 150 |
+| Component | Quyết định (một authority) | Hợp đồng và port | File Rust | Gốc Node | Rust |
+|---|---|---|---|---|---|
+| Guide | điều một guide hay định nghĩa Playbook được nói; catalog guard đóng; id và alias step; digest ref ghim | schema guide một nơi; loader một bước đi tầng | `definition/*`, `digests.rs` | 1 345 | 3 062 |
+| Case ledger | ledger append-only (fsync, fail closed), fold thuần ra milestone/route/khung, file runtime, hold `advance`, đóng, dọn, status, records | một bộ đọc projection, một cửa đường dẫn run (`invalid-case-id`), ghi bền qua durable-file | `ledger/*`, `projection.rs`, `runtime.rs`, `lock.rs`, `close.rs`, `records.rs`, `status.rs` | 1 251 | 3 470 |
+| Admission | lượt này có hợp lệ không; bảng MUST/SHOULD/route; reservation và settle; một binding mỗi worktree; receipt cổng | AdmissionPort chạy trong tiến trình host (`CasePort`); không còn peer qua tiến trình | `admission/*`, `bindings.rs`, `gate.rs`, `inherit.rs` | 965 | 2 667 |
+| Conductor entry | biến mảnh thành một đề xuất cho owner; mở case dưới khung đã duyệt | `fgos workflow propose|start|answer|resume|close|prune|gate|status` | `propose/*`, `start.rs` | 2 171 | 4 009 |
+| Playbook runner | thứ tự step, gate đậu, hand-off Unit, danh sách ghế | Playbook proposer trên engine `run_unit` trong tiến trình | `proposer.rs`, `handoff.rs` | 1 556 | 1 844 |
+| Doors | phân tích đối số và advance tách tiến trình | `apps/fgos/src/wiring/{workflow,workflow_start,workflow_advance}.rs` | — | ≈ 145 | 2 314 |
+| Doctor side | máy hay project cần gì để Workflow chạy | một hàng con trỏ mỗi component; hàng `workflow-case-bindings` do Workflow đọc | `apps/fgos/src/wiring/doctor/workflow.rs` | 238 | 1 104 |
 
-Không function nào trong `src/workflow` dài quá 300 dòng; dài nhất là `createCaseAdmissionPort` 96 dòng, và `projectCase` (một hàm gấp cho mỗi loại event) còn 61 dòng so với ngân sách 120. Toàn `src/workflow` đo 7 349 dòng (gốc 7 288, ngân sách khoảng 6 900). Phần còn của Work step-machine (`phase`, `skill`, `operations`, `transitions`, `aliases`, `statusSkills`) nằm cuối `definition.mjs` thành các normalizer có tên cho `wf-coding-cutover` và không tính vào ngân sách.
-
-**Chưa đạt ngân sách (chấp nhận theo quyết định 73):** ba component vượt (Case ledger, Admission, Conductor entry) và Playbook runner vượt 9 dòng; phần tăng của ledger và admission chờ cutover coding (`wf-coding-cutover`) vì cắt trước sẽ cắt code cutover còn cần. Lý do và số ròng nằm ở báo cáo đóng T6 và phần bổ sung của nó, không nằm ở spec này.
+Ròng của T6 (điểm rẽ nhánh đến 3k): Node production −12 050 dòng (`src/workflow` 7 744 → 860, `src/runner/dispatch` 4 972 → `run-timeout.mjs`, seam `src/native/execution-door.mjs` 748 → 590), Rust +27 876 gộp cả test. Rust dài hơn Node vì kiểu tường minh, lỗi có tên và vector byte-compat; phần trả giá được nêu ở báo cáo đóng.
 
 ## 10. Ví dụ minh hoạ trước → sau
 

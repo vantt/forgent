@@ -7,9 +7,6 @@ patterns:
   - "['\"`]workflow-runs['\"`]\\)"
   - \bfn (?:workflow_run_dirs|assignment_run_dirs|(?:list_)?open_attempt_dirs|scan_assignment_layout|list_assignment_runs|assignment_runs|walk_assignments|scan_assignment_runs)\b
 allowed:
-  - path: src/native/execution-door.mjs
-    count: 1
-    reason: carries case_paths::runs_root of fgos-execution to Node under its Node name (the addon's execution namespace); it lists nothing
   - path: packages/execution/rust/src/case_paths/mod.rs
     count: 1
     reason: the Rust port of case-run-paths.mjs on the same vectors; the execution crate's one spelling of the case runs root, which hand-off naming asks instead of repeating it
@@ -22,5 +19,5 @@ allowed:
   - path: packages/execution/node-addon/src/execution.rs
     count: 1
     reason: carries assignment_layout::list_assignment_runs of fgos-run-supervisor to Node under its Node name (the addon's execution namespace); it walks nothing itself
-retiredBy: "261124-1026-harden-next-round#T6: the Node carrier of the runs root (src/native/execution-door.mjs) retires when the Workflow crate (packages/workflow/rust) reads case_paths::runs_root of fgos-execution itself and the last Node verb goes"
+retiredBy: "261124-1026-harden-next-round#T7: the addon carrier of the assignment layout (packages/execution/node-addon/src/execution.rs) retires with its last Node caller, src/runner/operation-choice.mjs; the Node carrier of the runs root went in phase 3k"
 reason: the lock report needs the run directories the runner lays out, one layer above the lock crate; the host asks fgos-execution's case runs root and fgos-run-supervisor's assignment layout for them, pinned by one fixture

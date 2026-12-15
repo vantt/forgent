@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "3a9b788285da7014dea779b7062bd51cbce66b9ef56254cdc0e4b31afeb06d4f",
+  "payloadDigest": "be9e1bde0ec4c6a919d0d04370f6cdf728435d461791c41c3f520d6792ededef",
   "files": {
     ".githooks/pre-commit": "cf75c533d00cbf6e443e4cb56376d7c98fc57683d2cdcdb671fd88bb8e0e5283",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -733,7 +733,7 @@
     "packages/execution/node-addon/src/config.rs": "d3f4ca093bc6a070a916d09c4f72e82c478ec783f5038c6d59f07a4d1ed1aa4c",
     "packages/execution/node-addon/src/durable_file.rs": "92d33582a588824a105683b230a694f3b103657b1b1520fc0b86bac079c490e1",
     "packages/execution/node-addon/src/event_store.rs": "89d6b6d33fcbc89b86b699ee38c2f346afd7fe7d220c6896344e5898313ec9c9",
-    "packages/execution/node-addon/src/execution.rs": "e98ec41b6bd3f10c2d3a1738b02c1be938f25ee589d826cf0df52f0c3a7d066b",
+    "packages/execution/node-addon/src/execution.rs": "ff811355b44edbb22092cd053252c93f89245106731f9a33257a744b2507478e",
     "packages/execution/node-addon/src/git.rs": "ac150c6731d4256f2da093d7863af8a0268f459170624225552d82548637805a",
     "packages/execution/node-addon/src/git/config.rs": "a4f4d6497b6c1f9b3110101b7e39d773ac9a4fab05c096cac8ba6adb31c5648f",
     "packages/execution/node-addon/src/git/handover.rs": "7df66e505c41a90315bcaa389491059922e76689265efbd725b177cd3a62eb9f",
@@ -1693,7 +1693,7 @@
     "src/native/dispatch-depth.mjs": "28e6bc0fb4da4348694822c537078b38e066d15f8fb8d84a02fa3217dbe7612b",
     "src/native/dispatch-error.mjs": "d8eec6bd6afa2b88ba9bd7e0d125310ed6b0cac1d46a1c890cadf9823d6d5894",
     "src/native/door.mjs": "f4112fbbbf132cceae20aa8a2d9e5b4010b1b0947058e985f7f68a8db98018a2",
-    "src/native/execution-door.mjs": "c9d2ee1f28fd9838daee30510a8279888510d22cdd3ec0dc04254f0462554a58",
+    "src/native/execution-door.mjs": "4646b29189538f4475b4c9294541dbf55d7e0e29841fe198f840c7971c42e423",
     "src/native/host-bin-path.mjs": "d40479354aca0538559914cacc59a14dfbd01a211a3eb62827428f88748dc9e6",
     "src/native/host-bin.mjs": "c23fd6c746a03ebfa0ed9e349de150b7591673cc4b35b20dc091ebc2a28202b2",
     "src/native/human-gate-door.mjs": "3883c5586711f784a681915e94ddb139c05a0788ceb4f7810b3b4f083a30831f",
@@ -5169,14 +5169,14 @@
     },
     {
       "path": "src/native/execution-door.mjs",
-      "line": 215,
+      "line": 216,
       "spawn": "spawn",
       "binary": "(env FGOS_HOST_BIN)",
       "class": "configured-binary"
     },
     {
       "path": "src/native/execution-door.mjs",
-      "line": 292,
+      "line": 293,
       "spawn": "spawnSync",
       "binary": "(env FGOS_HOST_BIN)",
       "class": "configured-binary"

@@ -14,12 +14,6 @@ allowed:
   - path: packages/execution/rust/src/runner_check.rs
     count: 1
     reason: the runner config check is derived here from the contracts under packages/execution/contracts
-  - path: src/native/execution-door.mjs
-    count: 3
-    reason: carries fgos-execution's herdr detection (machine_reads::herdr_present) to Node under its Node name; it derives nothing
-  - path: packages/execution/node-addon/src/execution.rs
-    count: 2
-    reason: the addon's execution namespace carries fgos-execution's account inventory and state key (accounts.rs) to Node under their Node names; it derives nothing
 debt: []
-retiredBy: "261124-1026-harden-next-round#T7: the Node execution door and its addon bridge go with the Node payload"
+retiredBy: "261124-1026-harden-next-round#T7: the Node execution door and its addon bridge go with the Node payload (phase 3k already removed their executor-fact carriers)"
 reason: the facts about an executor (its family, lookup, confinement, credential store, effort levels, posture, account inventory, config shape) are derived once, in the fgos-execution crate, over executor-model.v1.json and its vectors. launch runs in the host since S6a; each Node definition left is a declared twin proven on the same vectors
