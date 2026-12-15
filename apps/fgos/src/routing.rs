@@ -105,6 +105,8 @@ pub static NATIVE_SUBCOMMANDS: &[(&str, &[&str])] = &[
     ("session", wiring::supervision::SESSION_SUBCOMMANDS),
     ("migrate", wiring::migrate::AVAILABLE_SUBCOMMANDS),
     ("doc", DOC_SUBCOMMANDS),
+    ("topic", wiring::knowledge::TOPIC_SUBCOMMANDS),
+    ("knowledge", wiring::knowledge::KNOWLEDGE_SUBCOMMANDS),
     ("workflow", wiring::workflow::SUBCOMMANDS),
     ("backlog", wiring::portfolio::BACKLOG_SUBCOMMANDS),
     ("request", wiring::head_relay::REQUEST_SUBCOMMANDS),
@@ -133,14 +135,6 @@ pub fn default_subcommand(selector: &str) -> Option<&'static str> {
         .find(|(name, _)| *name == selector)
         .map(|(_, sub)| *sub)
 }
-
-/// The operation a `legacy-cli` selector runs for the first positionals it serves natively. The route table gives
-/// one only to a verb that is native whole, so a verb served in part names its operation here.
-const PARTIAL_VERB_OPERATIONS: &[(&str, &str)] = &[
-    ("doc", wiring::doc_locate::LOCATE_OPERATION_ID),
-    ("topic", wiring::knowledge::OPERATION_ID),
-    ("knowledge", wiring::knowledge::OPERATION_ID),
-];
 
 /// The `hook` kinds the host runs before the composition root.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -360,11 +354,7 @@ pub fn decide(route: &CommandRouteDescriptor, call: &Call) -> Lane {
     if route.selector == RAW_KIND_VERB {
         return HookKind::named(sub).map_or(Lane::Legacy, Lane::HookProtocol);
     }
-    let partial = PARTIAL_VERB_OPERATIONS
-        .iter()
-        .find(|(selector, _)| *selector == route.selector)
-        .map(|(_, operation_id)| (*operation_id).to_owned());
-    match route.operation_id.clone().or(partial) {
+    match route.operation_id.clone() {
         Some(operation_id) => Lane::Native { operation_id },
         None => Lane::Legacy,
     }
@@ -1273,10 +1263,7 @@ mod tests {
                     );
                 } else {
                     assert!(
-                        route.operation_id.is_some()
-                            || PARTIAL_VERB_OPERATIONS
-                                .iter()
-                                .any(|(selector, _)| *selector == route.selector),
+                        route.operation_id.is_some(),
                         "{} {sub} names no operation",
                         route.selector
                     );

@@ -7,6 +7,10 @@
 
 #[path = "knowledge.rs"]
 mod knowledge;
+#[path = "knowledge_indexes.rs"]
+mod knowledge_indexes;
+#[path = "knowledge_lints.rs"]
+mod knowledge_lints;
 #[path = "locate.rs"]
 mod locate;
 

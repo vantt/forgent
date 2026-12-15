@@ -1,16 +1,14 @@
-//! The knowledge registry's write verbs, served by the host: `topic register|rename`, `doc
+//! The knowledge registry's verbs, served by the host. The write verbs are here: `topic register|rename`, `doc
 //! reserve|register|promote|supersede|retire` and `knowledge attest|handoff`. Each reads its arguments the way the
 //! Node CLI did (positionals before flags, the same refusal texts), then writes one registry event through the
 //! documentation crate's writer (`fgos_documentation::knowledge::writer`), which folds the project stream, applies
-//! the event and appends it only when the fold accepts it.
+//! the event and appends it only when the fold accepts it. The verbs that only read the registry (`knowledge
+//! status`, `docs-index`, `decision-index`) are in `knowledge_views`.
 //!
 //! This module is the event-store side of that writer: [`ProjectLog`] reads the `project` stream (legacy history,
 //! then the store's sequence) and appends after the cover it read, so a writer that moved the stream in between
 //! makes the append stale and the whole write is judged again. A capture handoff names an admission request item;
 //! the items it may name are the work items added on the same stream.
-//!
-//! `knowledge status`, `docs-index`, `decision-index` and `context-render` read the Work view and stay in the Node
-//! payload until the Work layer goes (phase 5k of plan `261124-1026-harden-next-round`).
 
 use crate::routing::Call;
 use fgos_documentation::knowledge::resolve::{resolve_doc_path, Resolved};
@@ -38,23 +36,54 @@ use std::pin::Pin;
 
 use super::event_store_clone::{self, EventStoreClone};
 
+/// The verbs that record a registry event.
 pub const OPERATION_ID: &str = "knowledge.write";
+/// `knowledge status`: reads the registry and the docs tree, writes nothing.
+pub const READ_OPERATION_ID: &str = "knowledge.read";
+/// `docs-index` and `decision-index`: each regenerates one file of the docs tree.
+pub const INDEX_OPERATION_ID: &str = "knowledge.index";
 
-pub const DESCRIPTOR: ProviderDescriptor = ProviderDescriptor {
-    provider_id: Cow::Borrowed(OPERATION_ID),
-    operation_id: OperationId::from_static(OPERATION_ID),
-    component_class: Cow::Borrowed("documentation"),
-    mechanism: Cow::Borrowed("builtin"),
-    lifecycle: ProviderLifecycle::Singleton,
-    request_contract: ContractRef::from_static("knowledge.write.request", "1.0.0"),
-    outcome_contract: ContractRef::from_static("knowledge.write.outcome", "1.0.0"),
-    allowed_hosts: &["cli"],
-    allowed_modes: &["sync"],
-    capabilities: &[],
-    replacement: None,
-    concurrency: None,
-    health: None,
-};
+const fn descriptor(
+    operation_id: &'static str,
+    request_contract: &'static str,
+    outcome_contract: &'static str,
+) -> ProviderDescriptor {
+    ProviderDescriptor {
+        provider_id: Cow::Borrowed(operation_id),
+        operation_id: OperationId::from_static(operation_id),
+        component_class: Cow::Borrowed("documentation"),
+        mechanism: Cow::Borrowed("builtin"),
+        lifecycle: ProviderLifecycle::Singleton,
+        request_contract: ContractRef::from_static(request_contract, "1.0.0"),
+        outcome_contract: ContractRef::from_static(outcome_contract, "1.0.0"),
+        allowed_hosts: &["cli"],
+        allowed_modes: &["sync"],
+        capabilities: &[],
+        replacement: None,
+        concurrency: None,
+        health: None,
+    }
+}
+
+pub const DESCRIPTOR: ProviderDescriptor = descriptor(
+    OPERATION_ID,
+    "knowledge.write.request",
+    "knowledge.write.outcome",
+);
+pub const READ_DESCRIPTOR: ProviderDescriptor = descriptor(
+    READ_OPERATION_ID,
+    "knowledge.read.request",
+    "knowledge.read.outcome",
+);
+pub const INDEX_DESCRIPTOR: ProviderDescriptor = descriptor(
+    INDEX_OPERATION_ID,
+    "knowledge.index.request",
+    "knowledge.index.outcome",
+);
+
+/// The sub-commands `topic` and `knowledge` serve.
+pub const TOPIC_SUBCOMMANDS: &[&str] = &["register", "rename"];
+pub const KNOWLEDGE_SUBCOMMANDS: &[&str] = &["attest", "handoff", "status"];
 
 /// The `doc` sub-verbs that write the registry; `locate` and `index` are `doc_locate`'s.
 pub const DOC_SUBCOMMANDS: &[&str] = &["promote", "register", "reserve", "retire", "supersede"];
@@ -66,7 +95,7 @@ const HEAD_READ_BYTES: usize = 32 * 1024 * 1024;
 
 /// A flag's value as the shared parser gives it: text, or `true` for a flag given bare.
 #[derive(Debug, Clone, PartialEq, Eq)]
-enum Arg {
+pub(super) enum Arg {
     Text(String),
     Bare,
 }
@@ -79,7 +108,7 @@ impl Arg {
         }
     }
 
-    fn truthy(&self) -> bool {
+    pub(super) fn truthy(&self) -> bool {
         matches!(self, Arg::Text(t) if !t.is_empty()) || *self == Arg::Bare
     }
 
@@ -103,7 +132,7 @@ pub struct KnowledgeRequest {
     flags: BTreeMap<String, Arg>,
 }
 
-fn validation(message: impl Into<String>) -> CategorisedRefusal {
+pub(super) fn validation(message: impl Into<String>) -> CategorisedRefusal {
     CategorisedRefusal::new("validation", message)
 }
 
@@ -151,7 +180,7 @@ impl KnowledgeRequest {
         }
     }
 
-    fn flag(&self, name: &str) -> Option<Arg> {
+    pub(super) fn flag(&self, name: &str) -> Option<Arg> {
         self.flags.get(name).cloned()
     }
 
@@ -276,12 +305,12 @@ impl RequestItems for ProjectLog<'_> {
 }
 
 /// The registry of the project at `root`: its clone's store, opened once per call.
-struct Registry {
+pub(super) struct Registry {
     clone: EventStoreClone,
 }
 
 impl Registry {
-    fn open(root: &Path) -> Result<Self, CategorisedRefusal> {
+    pub(super) fn open(root: &Path) -> Result<Self, CategorisedRefusal> {
         let clone = event_store_clone::open(root)
             .map_err(|f| CategorisedRefusal::unexpected(format!("{}: {}", f.reason, f.detail)))?
             .ok_or_else(|| {
@@ -304,12 +333,26 @@ impl Registry {
         })
     }
 
+    /// The clone whose store the registry is read from.
+    pub(super) fn store(&self) -> &EventStoreClone {
+        &self.clone
+    }
+
     /// The registry as the stream holds it now.
     fn view(&self) -> Result<View, CategorisedRefusal> {
+        self.read().map(|(view, _)| view)
+    }
+
+    /// The registry as the stream holds it now, with the captures of the same stream that recorded a doc path.
+    pub(super) fn read(&self) -> Result<(View, Vec<(String, String)>), CategorisedRefusal> {
         let log = self.log()?;
         let events = log.read().map_err(log_refusal)?;
-        fgos_documentation::knowledge::fold::fold(&events, &log)
-            .map_err(|e| unfoldable(&e.refusal.message, e.index))
+        let view = fgos_documentation::knowledge::fold::fold(&events, &log)
+            .map_err(|e| unfoldable(&e.refusal.message, e.index))?;
+        Ok((
+            view,
+            fgos_documentation::knowledge::enduser_index::captures(&events),
+        ))
     }
 
     /// Writes one event, judged again from a fresh read while another writer keeps moving the stream.
@@ -349,7 +392,7 @@ fn unfoldable(message: &str, index: usize) -> CategorisedRefusal {
 }
 
 /// Whether `relative` is committed at the `HEAD` of the clone; any failure answers no.
-fn exists_at_head(clone: &EventStoreClone, relative: &str) -> bool {
+pub(super) fn exists_at_head(clone: &EventStoreClone, relative: &str) -> bool {
     let Ok(Some(head)) = clone.driver.resolve_commit_ref(&clone.repo, "HEAD") else {
         return false;
     };
@@ -412,7 +455,7 @@ fn written(written: Written) -> Result<VerbAnswer, CategorisedRefusal> {
     Ok(answer(json!({ "event": written.event, "view": view })))
 }
 
-fn answer(data: Value) -> VerbAnswer {
+pub(super) fn answer(data: Value) -> VerbAnswer {
     VerbAnswer {
         data,
         exit: 0,
@@ -426,14 +469,11 @@ fn answer(data: Value) -> VerbAnswer {
 pub fn run(request: &KnowledgeRequest) -> Result<VerbAnswer, CategorisedRefusal> {
     let sub = request.sub.as_deref().unwrap_or_default();
     match (request.verb.as_str(), sub) {
+        ("docs-index", _) => super::knowledge_views::docs_index(request),
+        ("decision-index", _) => super::knowledge_views::decision_index(request),
+        ("knowledge", "status") => super::knowledge_views::status(request),
         ("topic", "register") => topic_register(request),
         ("topic", "rename") => topic_rename(request),
-        ("topic", "") => Err(validation(
-            "topic requires a subcommand (register, rename).",
-        )),
-        ("topic", other) => Err(validation(format!(
-            "topic: unknown subcommand \"{other}\" (supported: register, rename)."
-        ))),
         ("doc", "reserve") => doc_reserve(request),
         ("doc", "register") => doc_register(request),
         ("doc", "promote") => doc_promote(request),
@@ -788,10 +828,8 @@ pub struct KnowledgeProvider {
 }
 
 impl KnowledgeProvider {
-    pub fn new() -> Self {
-        Self {
-            descriptor: DESCRIPTOR,
-        }
+    pub fn for_descriptor(descriptor: ProviderDescriptor) -> Self {
+        Self { descriptor }
     }
 }
 
@@ -808,7 +846,7 @@ impl OperationProvider for KnowledgeProvider {
         events: &'a dyn EventSink,
     ) -> Pin<Box<dyn Future<Output = Result<ProviderOutcome, ProviderError>> + Send + 'a>> {
         Box::pin(async move {
-            events.record_event(&format!("{OPERATION_ID}.invoked"));
+            events.record_event(&format!("{}.invoked", self.descriptor.provider_id));
             let request = request
                 .input
                 .downcast_ref::<KnowledgeRequest>()

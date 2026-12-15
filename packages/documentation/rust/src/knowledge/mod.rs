@@ -2,8 +2,14 @@
 //! them. Its truth is the `topic.*`, `doc.*` and `capture.handoff` events of the project stream; the view is their
 //! fold (`fold`), and a write is one event appended after the fold accepts it (`writer`). The registry owns no
 //! stream of its own and the event payloads keep the shape they have always had.
+//!
+//! Beside the registry sit what is read off it: its lints (`lints`), and the two generated indexes of the docs
+//! tree, the end-user docs index (`enduser_index`) and the decisions index (`decision_index`).
 
+pub mod decision_index;
+pub mod enduser_index;
 pub mod fold;
+pub mod lints;
 pub mod resolve;
 pub mod view;
 pub mod writer;
