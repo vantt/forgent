@@ -278,12 +278,30 @@ test('the recorder writes the repository files a test process loads, reads, list
       `spawnSync(process.execPath, ["-e", "0", ${JSON.stringify(stagedHost)}]);`,
       '',
     ].join('\n'));
+    fs.writeFileSync(path.join(dir, 'shell.test.mjs'), [
+      "import { spawnSync } from 'node:child_process';",
+      `spawnSync('bash', ['-c', ${JSON.stringify(stagedHost)}]);`,
+      '',
+    ].join('\n'));
+    fs.writeFileSync(path.join(dir, 'text.test.mjs'), [
+      "import { spawnSync } from 'node:child_process';",
+      `spawnSync(process.execPath, ['-e', ${JSON.stringify(`JSON.stringify({ entries: { fgos: ${JSON.stringify(stagedHost)} } })`)}]);`,
+      '',
+    ].join('\n'));
+    fs.writeFileSync(path.join(dir, 'exec.test.mjs'), [
+      "import assert from 'node:assert/strict';",
+      "import { exec } from 'node:child_process';",
+      "import { promisify } from 'node:util';",
+      "const out = await promisify(exec)('printf ok');",
+      "assert.deepEqual(out, { stdout: 'ok', stderr: '' });",
+      '',
+    ].join('\n'));
     const log = path.join(dir, 'deps.jsonl');
     const recordFile = (file) => spawnSync(process.execPath, [`--import=${pathToFileURL(RECORDER).href}`, path.join(dir, file)], {
       // Without the outer run's own recorder state: this process is a fresh test file, not a child of the one running here.
       cwd: dir, encoding: 'utf8', env: { ...process.env, NODE_OPTIONS: '', FGOS_TEST_DEP_OWNER: '', FGOS_TEST_DEP_LOG: log, FGOS_TEST_DEP_ROOT: dir },
     });
-    for (const file of ['x.test.mjs', 'probe.test.mjs', 'start.test.mjs', 'arg.test.mjs']) {
+    for (const file of ['x.test.mjs', 'probe.test.mjs', 'start.test.mjs', 'arg.test.mjs', 'shell.test.mjs', 'text.test.mjs', 'exec.test.mjs']) {
       const run = recordFile(file);
       assert.equal(run.status, 0, `${file}: ${run.stderr}`);
     }
@@ -300,6 +318,9 @@ test('the recorder writes the repository files a test process loads, reads, list
     assert.ok(mapped['probe.test.mjs'].includes('rust:fgos-node-addon'), 'the staged addon stays a dependency');
     assert.ok(mapped['start.test.mjs'].includes('rust:fgos'), 'a started staged host is a dependency');
     assert.ok(mapped['arg.test.mjs'].includes('rust:fgos'), 'a staged host passed as an argument to a started process is a dependency');
+    assert.ok(mapped['shell.test.mjs'].includes('rust:fgos'), 'a staged host started inside bash -c is a dependency');
+    assert.ok(!mapped['text.test.mjs'].includes('rust:fgos'), 'a node -e source containing the host path as text is no dependency');
+    assert.ok(!mapped['exec.test.mjs'].includes('rust:fgos'), 'promisify(exec) resolves to { stdout, stderr } without false host deps');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
