@@ -8,6 +8,8 @@ Runs as 2 sessions on one branch: each session ends at a green checkpoint commit
 
 Retires: routes `approve`, `sync-root`, `merge`; bridged doctor rows −2.
 
+Vectors: none to record (side branch `plan/harden-next-round-side` at 5b7f89e5bc). This phase only deletes Work verbs (decision 78: delete Work, port none) and names no record-before-delete step or contract path; the native owners it names already hold the behaviour.
+
 ## Inputs
 
 - `plan.md` (§ Phase rules), `reports/phase-00-recount.md` (§3 one-door map, §6 decisions)

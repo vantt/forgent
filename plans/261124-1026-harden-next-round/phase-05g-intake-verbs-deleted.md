@@ -6,6 +6,8 @@ Layer: T7 Work (intake). Size: 1 agent session(s). Depends on: 5f. Wave 28.
 
 Retires: routes `add`, `submit`, `discover`, `plan`; Node ~1,980 lines.
 
+Vectors: none to record (side branch `plan/harden-next-round-side` at 5b7f89e5bc). This phase only deletes Work verbs (decision 78: delete Work, port none) and names no record-before-delete step or contract path; the native owners it names already hold the behaviour.
+
 ## Inputs
 
 - `plan.md` (§ Phase rules), `reports/phase-00-recount.md` (§3 one-door map, §6 decisions)

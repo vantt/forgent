@@ -8,6 +8,25 @@ Runs as 2 sessions on one branch: each session ends at a green checkpoint commit
 
 Retires: 10 routes; bridged doctor rows −4; Node ~2,860 lines.
 
+Vectors recorded on side branch `plan/harden-next-round-side` at 5b7f89e5bc, for the one port of this phase (step 2,
+`worker-slots-ceiling-usable`). The phase names no contract path, so they stay here; the Rust row and its test
+reproduce them. Node row `checkWorkerSlotsCeiling` (`src/setup/registrations.mjs`), run through the test runner with
+`workerSlots.ceiling` set in a throwaway machine (global) file:
+
+| `workerSlots.ceiling` in the machine file | passed | message |
+|---|---|---|
+| unset (standard) | true | `workerSlots.ceiling = 4 worker seat(s) per machine` |
+| `6` | true | `workerSlots.ceiling = 6 worker seat(s) per machine` |
+| `0` | false | `config-schema global:config.yaml:5:5 workerSlots.ceiling (minimum)` |
+| `-1` | false | `config-schema global:config.yaml:5:5 workerSlots.ceiling (minimum)` |
+| `null` | false | `config-schema global:config.yaml:5:5 workerSlots.ceiling (type)` |
+| `2.5` | false | `config-schema global:config.yaml:5:5 workerSlots.ceiling (type)` |
+| `"3"` | false | `config-schema global:config.yaml:5:5 workerSlots.ceiling (type)` |
+
+The config door refuses every bad value before the row's own positive-integer branch runs (schema `minimum: 1`,
+`type: integer`), so that branch's message (`... is not a usable seat count -- expected a positive integer ...`) is
+unreachable through the snapshot; the Rust row needs only the pass message and the config refusal.
+
 ## Inputs
 
 - `plan.md` (§ Phase rules), `reports/phase-00-recount.md` (§3 one-door map, §6 decisions)
