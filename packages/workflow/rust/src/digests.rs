@@ -121,7 +121,10 @@ pub fn digest_unit_run_reports(
 }
 
 /// The completed Unit runs of `step_ids`, each with the seats whose results carry a run result.
-fn unit_runs_of(state: &Value, step_ids: &[String]) -> Option<Vec<(String, Vec<String>)>> {
+pub(crate) fn unit_runs_of(
+    state: &Value,
+    step_ids: &[String],
+) -> Option<Vec<(String, Vec<String>)>> {
     let mut runs = Vec::new();
     for step_id in step_ids {
         let units = state
