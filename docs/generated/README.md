@@ -24,8 +24,6 @@ Known generated/projection artifacts during migration:
 
 | Artifact | Source / generator |
 |---|---|
-| `docs/doc-registry.md` | `fgos doc-registry` |
-| `docs/doc-registry.json` | `fgos doc-registry` |
 | `docs/decisions/index.md` | `fgos decision-index` |
 | `docs/enduser-docs-index.json` | `fgos docs-index` |
 | `docs/ui-spec/generated/**` | UI spec build tooling |

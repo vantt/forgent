@@ -98,8 +98,6 @@ docs/
   storytelling-material/
 
   backlog.md
-  doc-registry.md
-  doc-registry.json
   enduser-docs-index.json
 ```
 

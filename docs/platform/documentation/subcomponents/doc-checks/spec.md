@@ -141,7 +141,7 @@ This is item `p-cd2ejz7wa5`. It comes first because a promise that "commit refus
 
 ### 6.6. Registry lints and repairs
 
-The registry lints judge history-derived state, so they run in `fgos knowledge status` (its `findings`, module `src/report/knowledge-lints.mjs`), not in `fgos doctor`. `fgos doc-registry --check` reports a stale projection without writing, and doctor no longer refreshes the registry. The lints are `doc-alias-broken`, `doc-active-duplicate`, `doc-current-path-missing`, `doc-source-unreachable`, `doc-near-duplicate`, `doc-provisional-aged`, `doc-topic-oversized`, `doc-role-underused`, `doc-source-conservation`.
+The registry lints judge history-derived state, so they run in `fgos knowledge status` (its `findings`, module `src/report/knowledge-lints.mjs`), not in `fgos doctor`. The registry has no file projection; doctor does not read it. The lints are `doc-alias-broken`, `doc-active-duplicate`, `doc-current-path-missing`, `doc-source-unreachable`, `doc-near-duplicate`, `doc-provisional-aged`, `doc-topic-oversized`, `doc-role-underused`, `doc-source-conservation`.
 
 Repairs the gate would otherwise inherit:
 

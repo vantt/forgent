@@ -117,8 +117,7 @@ failure says nothing about that. Each lives in the test that owns it, run by
 
 A project refreshes its end-user docs index and decisions index with
 `fgos docs-index` and `fgos decision-index`; doctor no longer regenerates them.
-The knowledge registry lints are read with `fgos knowledge status` (`findings`),
-and a stale registry projection is reported by `fgos doc-registry --check`.
+The knowledge registry lints are read with `fgos knowledge status` (`findings`).
 
 `active-release-matches-checkout` compares a source checkout's Node payload
 working-tree bytes with its own activated manifest, using the release builder's

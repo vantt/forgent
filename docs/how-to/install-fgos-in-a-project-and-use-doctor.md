@@ -336,9 +336,7 @@ This table is selective for the Event Store: it lists the one row a project owne
 to see the registry lints (`doc-alias-broken`, `doc-active-duplicate`,
 `doc-current-path-missing`, `doc-source-unreachable`, `doc-near-duplicate`,
 `doc-provisional-aged`, `doc-topic-oversized`, `doc-role-underused`,
-`doc-source-conservation`) as `findings`, `fgos doc-registry --check` to see
-whether `docs/doc-registry.md` and `.json` are current, and `fgos doc-registry`
-to refresh them.
+`doc-source-conservation`) as `findings`.
 
 ### 4.7. Every row and its registered fix
 

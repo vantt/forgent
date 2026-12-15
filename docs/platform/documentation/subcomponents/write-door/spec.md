@@ -59,7 +59,7 @@ The write door is one skill that every agent reaches through one always-loaded p
 
 | Actor | May | May not |
 |---|---|---|
-| Documentation skill (agent) | Call locate; read candidates, governance, Convention classify, the registry and decisions; write prose; call `fgos convention`, `fgos doc reserve/mark-rendered/promote` and the check command; request admission | Choose a path by hand; skip locate or the check; edit a generated file; promote a user document to `active` without a person; change areas, kinds or registers to get past a refusal |
+| Documentation skill (agent) | Call locate; read candidates, governance, Convention classify, the registry and decisions; write prose; call `fgos convention`, `fgos doc reserve/register/promote` and the check command; request admission | Choose a path by hand; skip locate or the check; edit a generated file; promote a user document to `active` without a person; change areas, kinds or registers to get past a refusal |
 
 ## 5. Concepts
 
@@ -75,7 +75,7 @@ The write door is one skill that every agent reaches through one always-loaded p
 Runs when: a request to write, change, move or retire maintained documentation reaches the documentation skill.
 Blocked when: locate found an owner and the request would create a second one; admission refused a creation or a move; the target path fails Convention; the check command fails.
 What changes: the agent grows the owning section, or creates a document after admission, and runs the check.
-Afterwards / side effects: generated projections are regenerated through their existing verbs (decision-index, docs-index, doc-registry); mdview preview runs when governance requires it; the agent reports the disposition and the check output.
+Afterwards / side effects: generated projections are regenerated through their existing verbs (decision-index, docs-index); mdview preview runs when governance requires it; the agent reports the disposition and the check output.
 ```
 
 1. **State what the change asserts**, and choose `area` and `question` for it from their closed lists ([document identity 5.4 and 5.7](../document-identity/spec.md#5-core-model)).

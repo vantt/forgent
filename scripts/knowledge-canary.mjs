@@ -1,5 +1,5 @@
 // scripts/knowledge-canary.mjs
-// Phase 10 canary runner to verify single-doc writer flow end-to-end.
+// Canary runner to verify the single-doc writer flow end-to-end: topic, doc slot, commit, attest, promote.
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -30,9 +30,9 @@ export function runKnowledgeCanary(repoRoot) {
   // 1. Topic register
   execSync(`node "${fgosBin}" topic register t1 --purpose-slug worktree-reclaim --purpose-title "Worktree Reclaim"`, { cwd: repoRoot });
 
-  // 2. Reserve doc slot
+  // 2. Register the doc slot as provisional
   const docPath = 'docs/worktree-reclaim/guide.md';
-  execSync(`node "${fgosBin}" doc reserve t1 guide ${docPath}`, { cwd: repoRoot });
+  execSync(`node "${fgosBin}" doc register t1 guide ${docPath}`, { cwd: repoRoot });
 
   // 3. Write file and commit
   const fullPath = path.join(repoRoot, docPath);
@@ -62,14 +62,8 @@ export function runKnowledgeCanary(repoRoot) {
     throw new Error(`Canary failed: knowledge attest did not return attested: true (got: ${attestOut.trim()})`);
   }
 
-  // 5. Mark rendered
-  execSync(`node "${fgosBin}" doc mark-rendered --topic-id t1 --role guide`, { cwd: repoRoot });
-
-  // 6. Promote
+  // 5. Promote
   execSync(`node "${fgosBin}" doc promote t1 guide`, { cwd: repoRoot });
-
-  // 7. Generate projections
-  execSync(`node "${fgosBin}" doc-registry`, { cwd: repoRoot });
 
   const view = rebuild(path.join(repoRoot, '.fgos'));
   const activeDoc = view.docs['t1:guide'];

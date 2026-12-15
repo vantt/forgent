@@ -62,16 +62,6 @@
     "store": "require",
     "mutates_store": true
   },
-  "authoritative-match": {
-    "selector": "authoritative-match",
-    "route_kind": "legacy-cli",
-    "legacy_payload": "legacy-node",
-    "owner_path": "src/cli/command-registry.mjs",
-    "compatibility_tests": [
-      "test/rust-host/command-routes.test.mjs"
-    ],
-    "store": "none"
-  },
   "authority": {
     "selector": "authority",
     "route_kind": "native",
@@ -237,17 +227,6 @@
   },
   "cleanup": {
     "selector": "cleanup",
-    "route_kind": "legacy-cli",
-    "legacy_payload": "legacy-node",
-    "owner_path": "src/cli/command-registry.mjs",
-    "compatibility_tests": [
-      "test/rust-host/command-routes.test.mjs"
-    ],
-    "store": "require",
-    "mutates_store": true
-  },
-  "compound": {
-    "selector": "compound",
     "route_kind": "legacy-cli",
     "legacy_payload": "legacy-node",
     "owner_path": "src/cli/command-registry.mjs",
@@ -590,36 +569,13 @@
     "mutates_store": [
       "reserve",
       "register",
-      "mark-rendered",
-      "move-path",
       "promote",
-      "demote",
       "supersede",
       "retire"
     ],
     "event_store_child": [
       "index"
     ]
-  },
-  "doc-registry": {
-    "selector": "doc-registry",
-    "route_kind": "legacy-cli",
-    "legacy_payload": "legacy-node",
-    "owner_path": "src/cli/command-registry.mjs",
-    "compatibility_tests": [
-      "test/rust-host/command-routes.test.mjs"
-    ],
-    "store": "none"
-  },
-  "doc-sources": {
-    "selector": "doc-sources",
-    "route_kind": "legacy-cli",
-    "legacy_payload": "legacy-node",
-    "owner_path": "src/cli/command-registry.mjs",
-    "compatibility_tests": [
-      "test/rust-host/command-routes.test.mjs"
-    ],
-    "store": "read"
   },
   "docs-index": {
     "selector": "docs-index",

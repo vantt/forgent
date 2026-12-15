@@ -1663,41 +1663,6 @@
       "deprecated": null
     },
     {
-      "name": "compound",
-      "invoke": "fgos compound",
-      "description": "Tag a retrospective-status work item's outcome with a Diataxis doc-type/doc-path linkage (tutorial | how-to | reference | explanation) -- the producer surface fgos-coding-compounding uses to record its synthesis classification. Requires the item to be at status \"retrospective\"; omitted --doc-type is a no-op.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "description": "Work item id (positional or --id)."
-          },
-          "doc-type": {
-            "type": "string",
-            "description": "Optional Diataxis quadrant to tag the capture with: tutorial | how-to | reference | explanation. Omit to leave the item untagged (no-op)."
-          },
-          "doc-path": {
-            "type": "string",
-            "description": "Optional end-user doc path this capture links to, alongside --doc-type."
-          }
-        },
-        "positional": [
-          "id"
-        ],
-        "required": [
-          "id"
-        ]
-      },
-      "examples": [
-        "fgos compound tsk-3o3 --doc-type how-to --doc-path docs/how-to/example.md"
-      ],
-      "touchesState": true,
-      "externalEffect": false,
-      "paginated": false,
-      "deprecated": "fgos doc reserve/register/promote"
-    },
-    {
       "name": "edit",
       "invoke": "fgos edit",
       "description": "Patch fields on an existing item (title/description/kind/risk/verify/tier/refs/deps/footprint/action/acceptance/priority/intent/docs-ref/parent/urgent/impact/effort/merge-after). At least one field must be given.",
@@ -5694,83 +5659,15 @@
       "deprecated": null
     },
     {
-      "name": "doc-sources",
-      "invoke": "fgos doc-sources",
-      "description": "Read-only: gather every compound-learn capture linked to a docPath (ALL matches, not just the first) as check-content (id/predicted/actual/docType/docPath), so an export skill can reconstruct a doc from source with no loss (CONTEXT.md D13). A docPath with zero linked captures is success, reported as an empty list.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "doc-path": {
-            "type": "string",
-            "description": "The end-user doc path to gather linked captures for (positional or --doc-path)."
-          }
-        },
-        "positional": [
-          "doc-path"
-        ],
-        "required": [
-          "doc-path"
-        ]
-      },
-      "examples": [
-        "fgos doc-sources docs/knowledge/how-to-check-a-root-item-s-progress-with-fgos-rollup/check-rollup-progress.md"
-      ],
-      "touchesState": false,
-      "externalEffect": false,
-      "paginated": false,
-      "deprecated": null
-    },
-    {
-      "name": "authoritative-match",
-      "invoke": "fgos authoritative-match",
-      "description": "Read-only: skeleton-match a topic against every docs/<quadrant>/*.md doc's own authoritative_for frontmatter (fgos-coding-compounding's find-before-create doctrine, tsk-1lv-6) -- returns the matching doc path, or null when none claims the topic. --check-duplicates runs the harness-backstop scan instead: reports every group of 2+ docs claiming the same subject.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "quadrant": {
-            "type": "string",
-            "description": "The docs/<quadrant> directory to scan (e.g. docs/how-to)."
-          },
-          "topic": {
-            "type": "string",
-            "description": "The subject text to skeleton-match against each doc's authoritative_for (required unless --check-duplicates is set)."
-          },
-          "check-duplicates": {
-            "type": "boolean",
-            "description": "Scan for docs that claim the same subject instead of matching one topic."
-          }
-        },
-        "required": [
-          "quadrant"
-        ]
-      },
-      "examples": [
-        "fgos authoritative-match --quadrant docs/how-to --topic \"claiming a work item\"",
-        "fgos authoritative-match --quadrant docs/how-to --check-duplicates"
-      ],
-      "touchesState": false,
-      "externalEffect": false,
-      "paginated": false,
-      "deprecated": null
-    },
-    {
       "name": "topic",
       "invoke": "fgos topic <subcommand>",
-      "description": "Manage knowledge topics (register, split, merge, rename, retire).",
+      "description": "Manage knowledge topics (register, rename).",
       "parameters": {
         "type": "object",
         "properties": {
           "entities": {
             "type": "string",
             "description": "Comma-separated entity names."
-          },
-          "into": {
-            "type": "string",
-            "description": "JSON array of target topics (split)."
-          },
-          "sources": {
-            "type": "string",
-            "description": "Comma-separated source topic ids (merge)."
           },
           "topic-id": {
             "type": "string",
@@ -5791,14 +5688,6 @@
           "new-purpose-title": {
             "type": "string",
             "description": "New purpose title (rename)."
-          },
-          "new-topics": {
-            "type": "string",
-            "description": "JSON array of new topics (split), alias of --into."
-          },
-          "target-topic": {
-            "type": "string",
-            "description": "Topic id receiving a merge or retirement."
           }
         },
         "required": []
@@ -5814,8 +5703,8 @@
     },
     {
       "name": "doc",
-      "invoke": "fgos doc <locate|index|reserve|register|mark-rendered|move-path|promote|demote|supersede|retire>",
-      "description": "Documents: \"locate\" lists the documents most likely to already hold a draft (served by the Rust host over pkm), \"index run\" is the detached index worker it starts; reserve, register, mark-rendered, move-path, promote, demote, supersede and retire manage knowledge doc slots and lifecycles.",
+      "invoke": "fgos doc <locate|index|reserve|register|promote|supersede|retire>",
+      "description": "Documents: \"locate\" lists the documents most likely to already hold a draft (served by the Rust host over pkm), \"index run\" is the detached index worker it starts; reserve, register, promote, supersede and retire manage knowledge doc slots and lifecycles.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -5827,10 +5716,7 @@
               "index",
               "reserve",
               "register",
-              "mark-rendered",
-              "move-path",
               "promote",
-              "demote",
               "supersede",
               "retire"
             ]
@@ -6012,58 +5898,6 @@
             "fgos doc register worktree-reclaim guide"
           ]
         },
-        "mark-rendered": {
-          "description": "Doc lifecycle: mark-rendered.",
-          "parameters": {
-            "type": "object",
-            "properties": {
-              "role": {
-                "type": "string",
-                "description": "Doc role (also accepted as positional)."
-              },
-              "topic-id": {
-                "type": "string",
-                "description": "Topic id."
-              },
-              "doc-id": {
-                "type": "string",
-                "description": "Doc id."
-              }
-            },
-            "required": []
-          },
-          "examples": [
-            "fgos doc mark-rendered worktree-reclaim guide"
-          ]
-        },
-        "move-path": {
-          "description": "Doc lifecycle: move-path.",
-          "parameters": {
-            "type": "object",
-            "properties": {
-              "role": {
-                "type": "string",
-                "description": "Doc role (also accepted as positional)."
-              },
-              "topic-id": {
-                "type": "string",
-                "description": "Topic id."
-              },
-              "doc-id": {
-                "type": "string",
-                "description": "Doc id."
-              },
-              "new-path": {
-                "type": "string",
-                "description": "New path (move)."
-              }
-            },
-            "required": []
-          },
-          "examples": [
-            "fgos doc move-path worktree-reclaim guide"
-          ]
-        },
         "promote": {
           "description": "Doc lifecycle: promote.",
           "parameters": {
@@ -6086,30 +5920,6 @@
           },
           "examples": [
             "fgos doc promote worktree-reclaim guide"
-          ]
-        },
-        "demote": {
-          "description": "Doc lifecycle: demote.",
-          "parameters": {
-            "type": "object",
-            "properties": {
-              "role": {
-                "type": "string",
-                "description": "Doc role (also accepted as positional)."
-              },
-              "topic-id": {
-                "type": "string",
-                "description": "Topic id."
-              },
-              "doc-id": {
-                "type": "string",
-                "description": "Doc id."
-              }
-            },
-            "required": []
-          },
-          "examples": [
-            "fgos doc demote worktree-reclaim guide"
           ]
         },
         "supersede": {
@@ -6220,29 +6030,6 @@
       ],
       "touchesState": true,
       "externalEffect": false,
-      "paginated": false,
-      "deprecated": null
-    },
-    {
-      "name": "doc-registry",
-      "invoke": "fgos doc-registry",
-      "description": "Generate machine (docs/doc-registry.json) and human (docs/doc-registry.md) projection files for the knowledge registry. --check never writes: it refuses (validation) when either file differs from a fresh regenerate.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "check": {
-            "type": "boolean",
-            "description": "Never write; refuse (validation) if either projection file would change on a fresh regenerate."
-          }
-        },
-        "required": []
-      },
-      "examples": [
-        "fgos doc-registry",
-        "fgos doc-registry --check"
-      ],
-      "touchesState": false,
-      "externalEffect": true,
       "paginated": false,
       "deprecated": null
     },

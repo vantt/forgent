@@ -24,7 +24,7 @@ function setupGitRepoWithStore() {
 
 // The skill's default path: a unit that already carries the claim gains one
 // evidence line and an attestation; the writer opens no topic and reserves no
-// slot. Reserve, mark-rendered and promote keep their own proofs in
+// slot. Reserve, register and promote keep their own proofs in
 // test/cli/knowledge-verbs.test.mjs; here they only build the existing unit.
 test('fgos-coding-knowledge grows an existing unit with an evidence line and attests it, without opening a topic or slot', async () => {
   const { tmpDir, fgosDir } = setupGitRepoWithStore();

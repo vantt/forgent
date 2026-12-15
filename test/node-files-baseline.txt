@@ -152,7 +152,6 @@ src/report/enduser-index-generate.mjs
 src/report/enduser-index.mjs
 src/report/item-trace.mjs
 src/report/knowledge-lints.mjs
-src/report/knowledge-projection.mjs
 src/report/knowledge-resolver.mjs
 src/runner/agent-definitions.mjs
 src/runner/agent-roster.mjs

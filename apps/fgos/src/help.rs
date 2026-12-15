@@ -525,12 +525,36 @@ mod tests {
         assert_eq!(selectors, names);
     }
 
+    /// The shipped manifest plus one deprecated verb, so the Compatibility rendering is proven whether or not a
+    /// shipped verb is deprecated today.
+    fn with_a_deprecated_verb() -> Vec<Value> {
+        let mut entries = commands().to_vec();
+        entries.push(serde_json::json!({
+            "name": "old-verb",
+            "invoke": "fgos old-verb",
+            "description": "An old verb.",
+            "parameters": { "type": "object", "properties": {}, "required": [] },
+            "touchesState": false,
+            "externalEffect": false,
+            "deprecated": "fgos new-verb",
+        }));
+        entries
+    }
+
     #[test]
     fn top_level_text_lists_live_verbs_then_one_compatibility_section() {
-        let text = top_level(&[]).unwrap();
-        assert!(text.starts_with("fgos — the fgOS work-item CLI (schema_version 3.0)\n\n"));
-        assert!(text.ends_with("\n") && !text.ends_with("\n\n"));
-        let compat = text.split("Compatibility (deprecated, still callable; `fgos <verb> --help` has the detail):\n").nth(1).unwrap();
+        let shipped = top_level(&[]).unwrap();
+        assert!(shipped.starts_with("fgos — the fgOS work-item CLI (schema_version 3.0)\n\n"));
+        assert!(shipped.ends_with("\n") && !shipped.ends_with("\n\n"));
+        assert_eq!(
+            shipped.contains("Compatibility ("),
+            commands().iter().any(|e| truthy(e.get("deprecated")))
+        );
+        let entries = with_a_deprecated_verb();
+        let text = render_help_text(&entries);
+        let (verbs, compat) = text
+            .split_once("Compatibility (deprecated, still callable; `fgos <verb> --help` has the detail):\n")
+            .expect("a Compatibility section");
         assert!(
             compat
                 .lines()
@@ -539,28 +563,39 @@ mod tests {
         );
         assert_eq!(
             compat.lines().count(),
-            commands()
+            entries
                 .iter()
                 .filter(|e| truthy(e.get("deprecated")))
                 .count()
         );
-        for entry in commands().iter().filter(|e| truthy(e.get("deprecated"))) {
-            assert!(
-                !text.contains(&format!("{} [", entry["invoke"].as_str().unwrap())),
-                "{}",
-                entry["name"]
-            );
-        }
+        assert!(
+            compat.contains("    fgos old-verb — fgos new-verb"),
+            "{compat}"
+        );
+        assert!(
+            !verbs.contains("fgos old-verb ["),
+            "a deprecated verb is listed among the verbs"
+        );
     }
 
     #[test]
-    fn a_deprecated_verb_keeps_its_full_entry_when_asked_for_alone() {
-        let text = verb("compound", None, false).unwrap();
-        assert!(
-            text.contains("    DEPRECATED — fgos doc reserve/register/promote"),
-            "{text}"
-        );
-        assert!(!text.contains("Compatibility ("));
+    fn a_deprecated_verb_keeps_its_full_entry_and_a_plain_notice_when_asked_for_alone() {
+        let entries = with_a_deprecated_verb();
+        for entry in entries.iter().filter(|e| truthy(e.get("deprecated"))) {
+            let text = render_help_text(std::slice::from_ref(entry));
+            assert!(
+                text.contains(&format!("{} [", js_text(entry.get("invoke")))),
+                "{text}"
+            );
+            assert!(text.contains("    DEPRECATED — "), "{text}");
+            assert!(!text.contains("Compatibility ("), "{text}");
+            assert!(
+                !text.contains("undefined") && !text.contains("[object Object]"),
+                "{text}"
+            );
+        }
+        let old = render_help_text(&entries[entries.len() - 1..]);
+        assert!(old.contains("    DEPRECATED — fgos new-verb"), "{old}");
     }
 
     #[test]
@@ -964,38 +999,5 @@ mod tests {
             .find(|b| b.starts_with("show-run\n"))
             .expect("show-run block");
         assert!(show_run.contains("positional: run-id"), "{show_run}");
-    }
-
-    #[test]
-    fn every_deprecated_verb_prints_a_plain_notice_alone_and_compound_is_listed_under_compatibility(
-    ) {
-        for entry in commands().iter().filter(|e| truthy(e.get("deprecated"))) {
-            let name = entry["name"].as_str().unwrap();
-            let text = verb(name, None, false).unwrap();
-            assert!(text.contains("DEPRECATED — "), "{name}");
-            assert!(
-                !text.contains("undefined") && !text.contains("[object Object]"),
-                "{name}: {text}"
-            );
-        }
-        let compound = verb("compound", None, false).unwrap();
-        assert!(
-            compound.contains("fgos doc reserve/register/promote"),
-            "compound notice lacks its replacement"
-        );
-        let whole = top_level(&[]).unwrap();
-        let (verbs, compatibility) = whole
-            .split_once("Compatibility (")
-            .expect("a Compatibility section");
-        assert!(
-            !verbs.contains("\nfgos compound ["),
-            "compound is listed among the verbs"
-        );
-        assert!(
-            compatibility
-                .lines()
-                .any(|l| l.contains("fgos compound") && l.contains("fgos doc reserve")),
-            "{compatibility}"
-        );
     }
 }

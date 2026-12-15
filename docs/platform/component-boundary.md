@@ -1134,9 +1134,9 @@ Likely additional or more explicit boundaries:
 8. Knowledge, Learning, And Documentation Registry.
 
    Existing code under `src/state/knowledge-registry.mjs`,
-   `src/report/knowledge-resolver.mjs`, `src/report/knowledge-projection.mjs`,
-   `src/report/item-trace.mjs`, and `src/evolve/**` owns retrospective
-   knowledge, topic/doc slots, projection, trace, and learning outputs. This is
+   `src/report/knowledge-resolver.mjs`, `src/report/item-trace.mjs`, and
+   `src/evolve/**` owns retrospective knowledge, topic/doc slots, trace, and
+   learning outputs. This is
    lifecycle-adjacent and evidence-adjacent, but it is not Agent Coordination.
 
 Naming risks found during the scan:

@@ -156,7 +156,7 @@ export function bootstrapRegistry(dir, inventoryDataPath) {
   }
   if (driftErrors.length > 0) {
     throw new Error(
-      `Bootstrap refused: ${driftErrors.length} drift issue(s) between the registry and the classifier inventory -- registry and classifier output have drifted. Reconcile with "fgos topic rename"/"fgos doc move-path" or fix the inventory rows before bootstrapping: ${driftErrors.join('; ')}`
+      `Bootstrap refused: ${driftErrors.length} drift issue(s) between the registry and the classifier inventory -- registry and classifier output have drifted. Reconcile with "fgos topic rename" or fix the inventory rows before bootstrapping: ${driftErrors.join('; ')}`
     );
   }
 

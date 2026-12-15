@@ -7,7 +7,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { computeKnowledgeProjection } from '../../src/report/knowledge-projection.mjs';
 import { knowledgeFindings } from '../../src/report/knowledge-lints.mjs';
 import { listWork } from '../../src/state/store.mjs';
 import { initStore, registerTopicStore, registerDocStore, supersedeDocStore, moveDocPathStore } from '../../src/state/store.mjs';
@@ -25,53 +24,6 @@ function setupGitRepoWithStore() {
 const findingsOf = (tmpDir, fgosDir, options = {}) => knowledgeFindings(listWork(fgosDir), { root: tmpDir, topicMaxDocs: 10, ...options });
 const lint = (findings, id) => findings.find((f) => f.lint === id);
 
-test('knowledge projection - computeKnowledgeProjection generates expected structure', () => {
-  const view = {
-    topics: {
-      t1: { topicId: 't1', purposeTitle: 'Test Topic', purposeSlug: 'test-topic', status: 'active' }
-    },
-    docs: {
-      't1:guide': { docId: 't1:guide', topicId: 't1', role: 'guide', currentPath: 'docs/test/guide.md', docLifecycle: 'active', aliases: ['docs/test/old-guide.md'] }
-    }
-  };
-
-  const { jsonContent, mdContent } = computeKnowledgeProjection(view);
-  const parsed = JSON.parse(jsonContent);
-  assert.equal(parsed.topics.length, 1);
-  assert.equal(parsed.docs.length, 1);
-  assert.ok(mdContent.includes('generated: true'));
-  assert.ok(mdContent.includes('Test Topic'));
-  assert.ok(mdContent.includes('docs/test/guide.md'));
-  assert.ok(mdContent.includes('docs/test/old-guide.md'));
-});
-
-// boundary: the verb's own wiring (flag parsing, exit code, nothing written) is the thing proved, so the CLI is spawned.
-test('doc-registry --check refuses a missing or stale projection, passes a fresh one, and never writes', () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-doc-registry-check-'));
-  try {
-    const fgosDir = initializeWorkRepository(tmpDir);
-    initStore(fgosDir);
-    registerTopicStore(fgosDir, { topicId: 't1', purposeSlug: 'test-topic' });
-    registerDocStore(fgosDir, { docId: 't1:guide', topicId: 't1', role: 'guide', currentPath: 'docs/test/guide.md', docLifecycle: 'active' });
-    const check = () => spawnSync('node', [fgosBin, 'doc-registry', '--check', '--json'], { cwd: tmpDir, encoding: 'utf8' });
-
-    const absent = check();
-    assert.equal(absent.status, 4, absent.stderr); // validation refusal, as decision-index --check
-    assert.match(absent.stderr + absent.stdout, /stale/);
-    assert.equal(fs.existsSync(path.join(tmpDir, 'docs/doc-registry.md')), false, '--check must not write');
-
-    execFileSync('node', [fgosBin, 'doc-registry'], { cwd: tmpDir });
-    const fresh = check();
-    assert.equal(fresh.status, 0, fresh.stderr);
-
-    fs.appendFileSync(path.join(tmpDir, 'docs/doc-registry.md'), 'hand edit\n');
-    assert.equal(check().status, 4);
-  } finally {
-    fs.rmSync(tmpDir, { recursive: true, force: true });
-  }
-});
-
-// boundary: proves `knowledge status` carries the lint answer next to its counts, through the real verb.
 test('knowledge status reports the lint findings next to the unchanged counts and exits 0', () => {
   const { tmpDir, fgosDir } = setupGitRepoWithStore();
   try {

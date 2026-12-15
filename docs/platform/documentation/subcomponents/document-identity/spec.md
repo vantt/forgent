@@ -68,7 +68,7 @@ The 2026-08 discussion chose four labels for user documents ([advisor brief, sec
 | Entity | many | frontmatter tag |
 | Framework and mode | one per framework | frontmatter, not identity |
 
-Measured on `docs/doc-registry.json` on 2026-11-12:
+Measured on the registry projection (docs/doc-registry.json, removed 2026-12-15) on 2026-11-12:
 
 | Measure | Value | Meaning |
 |---|---|---|

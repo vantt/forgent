@@ -30,10 +30,6 @@ test('knowledge-canary - canary execution GREEN end to end', () => {
     assert.equal(res.success, true);
     assert.equal(res.docId, 't1:guide');
     assert.equal(res.currentPath, 'docs/worktree-reclaim/guide.md');
-
-    // Verify projections created
-    assert.ok(fs.existsSync(path.join(tmpDir, 'docs/doc-registry.json')));
-    assert.ok(fs.existsSync(path.join(tmpDir, 'docs/doc-registry.md')));
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

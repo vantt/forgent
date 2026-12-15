@@ -285,7 +285,7 @@ runId alone. The standalone reassign action is a fenced controller-epoch
 record with a checked authority input; it does not launch a replacement
 worker or execute the retired session `driver-replaced` continuation door.
 Evidence: `src/runner/dispatch/assignment-runner.mjs:2118` creates the random (retired; last at `85760c6f2`)
-launch command; `src/runner/dispatch/confinement/authority.mjs:1608-1629`
+launch command; `src/runner/dispatch/confinement/authority.mjs:1608-1629` (retired; last at `116a4a77e9`)
 normalizes and persists its identity. Replacement authority is checked in
 `packages/execution/engine/src/planning/recovery.rs`; reassign records
 the fenced epoch without launching a worker in

@@ -345,14 +345,13 @@ Reducer and model tests:
 Command tests:
 
 - `fgos topic register` records a topic event;
-- `fgos topic split` records lineage and successors;
-- `fgos topic merge` retires predecessors and points to successor;
 - `fgos doc reserve` refuses a duplicate active/reserved slot;
-- `fgos doc move-path` changes current path and preserves old path as alias;
 - `fgos doc promote` accepts only `provisional -> active`;
 - `fgos doc promote` refuses when another active doc already owns `(topicId, role)`;
 - `fgos doc promote` refuses if the current path is absent from `HEAD`;
-- no command creates an extra active document for the same topic and role without a split.
+- no command creates an extra active document for the same topic and role.
+
+The `topic split|merge|retire` and `doc mark-rendered|move-path|demote` verbs were removed on 2026-12-15 with no caller; their past events still fold.
 
 ### 14.3 Producer Gate Harness
 
@@ -396,11 +395,12 @@ write-side, đối trọng với mặt read-side (area `enduser-docs-index` — 
 
 - **Việc tới status `retrospective`** — người hoặc agent thực thi kỷ luật soạn tài liệu
   cho việc đó. Không có lịch tự động; kỷ luật chạy khi việc ở đúng status này.
-- **`fgos compound <id> --doc-type <quadrant> --doc-path <path>`** — bề mặt producer duy
+- **(đã gỡ 2026-12-15, không còn caller; `compound` và `doc-sources` bên dưới chỉ còn là lịch sử)**
+- **retired `compound <id> --doc-type <quadrant> --doc-path <path>`** — bề mặt producer duy
   nhất được phép dùng: nó lưu **tag ngăn Diataxis** và **móc đường-dẫn** lên capture của
   việc trong một lần gọi. Vì chỉ chạy khi việc đã ở status `retrospective`, lần gọi này
   chỉ gắn tag, không dời khâu thêm.
-- **`fgos doc-sources <docPath>`** (đọc-thuần, area `enduser-docs-index`) — gom **mọi**
+- **retired `doc-sources <docPath>`** (đọc-thuần, area `enduser-docs-index`) — gom **mọi**
   capture đã liên kết tới một đường dẫn, làm nguồn để dựng/nuôi tài liệu không mất chi
   tiết.
 
@@ -494,10 +494,10 @@ write-side, đối trọng với mặt read-side (area `enduser-docs-index` — 
 
 - Kỷ luật soạn: kỹ năng `fgos-coding-compounding` (cả hai gốc `repo/.claude/skills/` và
   `repo/.agents/skills/`), Flow bước 1-5 — gom capture, phân ngăn, lưu tag+móc, gom
-  mọi nguồn qua `fgos doc-sources` rồi grow-or-create theo tồn-tại-tệp, xác nhận.
+  mọi nguồn qua retired `doc-sources` rồi grow-or-create theo tồn-tại-tệp, xác nhận.
 - Producer tag+móc: nhánh `compound` trong `repo/bin/fgos.mjs` (nhánh tổng-hợp ghi
   outcome mang `docPath`).
-- Gom nguồn: verb `fgos doc-sources` (area `enduser-docs-index`).
+- Gom nguồn: verb retired `doc-sources` (area `enduser-docs-index`).
 - Tài liệu thật đầu tiên: `repo/docs/how-to/check-rollup-progress.md`, liên kết tới
   capture `doc-fgos-rollup-howto`.
 
@@ -535,7 +535,7 @@ cung cấp truy vấn ngược "một tài liệu sinh ra từ những capture n
 - Kỳ vọng chạy sau khi một tài liệu người-dùng-cuối mới được soạn ở khâu
   tổng-hợp (việc mang status `retrospective`), để chỉ mục bắt kịp tài liệu và
   linkage mới.
-- **`fgos doc-sources <docPath>`** — người hoặc agent gọi verb này để lấy **mọi**
+- **retired `doc-sources <docPath>`** — người hoặc agent gọi verb này để lấy **mọi**
   capture đã liên kết tới một đường dẫn tài liệu (truy vấn ngược nhiều-kết-quả), làm
   nguồn cho area `enduser-docs-authoring` dựng lại tài liệu không mất chi tiết. Cũng
   đọc-thuần, không lịch chạy tự động, không sự kiện kích hoạt.
@@ -573,7 +573,7 @@ tệp — soạn lúc tài liệu được tạo/backfill, không phải do `fgo
 
 Trường `móc-liên-kết-nguồn` KHÔNG phải nguồn thẩm quyền (xem R1 mở rộng, R11) — nó là
 bản sao tiện dụng để tài liệu tự-đọc-được mà không cần chạy verb; nguồn thẩm quyền
-duy nhất của linkage vẫn là nhật ký capture, tra qua `fgos doc-sources`.
+duy nhất của linkage vẫn là nhật ký capture, tra qua retired `doc-sources`.
 
 ### Behaviors & Operations
 
@@ -613,7 +613,7 @@ duy nhất của linkage vẫn là nhật ký capture, tra qua `fgos doc-sources
 
 #### Truy nguồn của một tài liệu (fgos doc-sources)
 
-- **Triggers:** gọi `fgos doc-sources <docPath>`.
+- **Triggers:** gọi retired `doc-sources <docPath>`.
 - **Blocked when:** không có điều kiện chặn riêng; đọc-thuần đối với trạng thái việc.
 - **Điều gì xảy ra:** dựng bản chiếu capture từ nhật ký (đọc-thuần), rồi trả về **mọi**
   bản ghi outcome khai `docPath` trùng đúng tệp được hỏi, theo thứ tự ghi ổn định —
@@ -662,7 +662,7 @@ duy nhất của linkage vẫn là nhật ký capture, tra qua `fgos doc-sources
   **chốt**: ngăn Diataxis là trục cấu trúc duy nhất của tài liệu; purpose/audience là
   trường **mô tả** (metadata), không phải trục cấu trúc thứ hai. Chỉ thêm trục thứ hai
   (vd đối tượng/persona) khi tài liệu thật va chạm — rẻ vì audience đã là trường sẵn có.
-- **R9 (truy nguồn là gom NHIỀU, khác móc chỉ mục gom MỘT).** `fgos doc-sources` trả về
+- **R9 (truy nguồn là gom NHIỀU, khác móc chỉ mục gom MỘT).** retired `doc-sources` trả về
   mọi capture của một đường dẫn; móc `sourceCaptureId` trong manifest chỉ giữ capture
   đầu tiên khớp. Sự khác biệt là có chủ đích: chỉ mục cần một con trỏ gọn, còn việc nuôi
   tài liệu cần trọn nguồn để không mất chi tiết.

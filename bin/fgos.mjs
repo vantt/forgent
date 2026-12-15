@@ -29,20 +29,17 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, execSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { addWork, moveWork, settleClaim, editWork, resolveParkReason, addDecision, addOutcome, recordFriction, listWork, readyWork, isDepsAndLineageReady, footprintConflicts, computedSchedule, readRawEvents, putInAwaiting, answerAwaiting, assertAcceptanceEvidence, assertPlanEvidence, assertValidDocType, recordCall, recordCallReturn,      parseDecisionRelation, parseDecisionValidFrom, decisionTextLooksLikeSupersession, registerTopicStore, renameTopicStore, splitTopicStore, mergeTopicStore, retireTopicStore, reserveDocStore, registerDocStore, markDocRenderedStore, promoteDocStore, demoteDocStore, supersedeDocStore, retireDocStore, moveDocPathStore, attestDocStore, handoffCaptureStore } from '../src/state/store.mjs';
+import { addWork, moveWork, settleClaim, editWork, resolveParkReason, addDecision, addOutcome, recordFriction, listWork, readyWork, isDepsAndLineageReady, footprintConflicts, computedSchedule, readRawEvents, putInAwaiting, answerAwaiting, assertAcceptanceEvidence, assertPlanEvidence, recordCall, recordCallReturn, parseDecisionRelation, parseDecisionValidFrom, decisionTextLooksLikeSupersession, registerTopicStore, renameTopicStore, reserveDocStore, registerDocStore, promoteDocStore, supersedeDocStore, retireDocStore, attestDocStore, handoffCaptureStore } from '../src/state/store.mjs';
 import { StoreError, categoryOf, withFaultClass } from '../src/util/store-error.mjs';
 import { EXIT_CODES } from '../src/cli/exit-codes.mjs';
 import { exitCodeOf } from '../src/cli/verb-exit.mjs';
 import { resolveDocPath } from '../src/report/knowledge-resolver.mjs';
 import { resolveDocId } from '../src/state/knowledge-registry.mjs';
-import { computeKnowledgeProjection } from '../src/report/knowledge-projection.mjs';
 import { knowledgeFindings } from '../src/report/knowledge-lints.mjs';
 import { computeDecisionIndex, generateDecisionIndex, staleRoleFieldHolders } from '../src/report/decision-index.mjs';
 import { renderLockedDecisionsTable } from '../src/report/context-render.mjs';
 import { runFourDoorChecks, collectWideSourceFiles, findWideCitationFindings, isDLocalId } from '../src/state/retrospective-doors.mjs';
-import { findAuthoritativeMatch, findDuplicateAuthoritativeClaims } from '../src/report/authoritative-match.mjs';
 import { checkVerifyForC4 } from '../src/intake/verify-pattern-check.mjs';
-import { describeYamlError, readFrontmatter, YamlParseError } from '../src/config/yaml.mjs';
 import { EventLogError } from '../src/state/event-log.mjs';
 import { foldEvents, conflictsFor } from '../src/state/replay.mjs';
 import { deriveTitle, classify } from '../src/intake/classify.mjs';
@@ -64,7 +61,6 @@ import { resolveInvocationRoot } from '../src/runner/paths.mjs';
 import { resolveFgosFile, FGOS_FILE, fgosDirFromRoot } from '../src/convention/fgos-file-registry.mjs';
 import { hasRealVerify } from '../src/intake/discovery.mjs';
 import { replaceLockedDecisionsSection, resolveContentRoot } from '../src/intake/plan.mjs';
-import { findSourceCaptureIds } from '../src/report/enduser-index.mjs';
 import { generateEnduserDocsIndex } from '../src/report/enduser-index-generate.mjs';
 import { rankImpact } from '../src/state/impact.mjs';
 import { FINAL_STATUSES } from '../src/state/work.mjs';
@@ -1203,32 +1199,10 @@ async function runVerb(verb, flags, positional, dir, rawArgv = process.argv.slic
       return { id, to: 'done', seq: event.seq, cleanupWarnings };
     }
 
-    // Restored (tsk-3o3, git-recovered from fcfbae5/tsk-1zi which removed
-    // it along with the retired `compound-learn` stage): the producer
-    // surface `fgos-coding-compounding` uses to store its Diataxis classification
-    // on a `retrospective`-status item's outcome. Unlike the removed
-    // version, this never moves stage — there is no `compound-learn` stage
-    // left to move into (D11); the only precondition is the item actually
-    // sitting at status `retrospective`, the status-based trigger that
-    // superseded the retired stage move (tsk-1zi).
-    //
-    // `--doc-type <quadrant>` is pre-validated via store.mjs's exported
-    // `assertValidDocType` (the single `DIATAXIS_DOC_TYPES` set, not
-    // re-implemented here) BEFORE any write — a non-quadrant value is
-    // rejected with zero events. Omitted entirely, `compound` writes
-    // nothing and returns a `docType: null` no-op (there is no stage move
-    // left for a bare call to perform).
-    //
-    // `--doc-path <path>` is an additive linkage field alongside
-    // `--doc-type`: it records which real end-user doc the tagged capture
-    // belongs to, so a later read-side index can back-link a doc to its
-    // source capture with no loss of detail. Only meaningful alongside
-    // `--doc-type` — same optional-shape idiom, only a bare/empty value is
-    // refused.
     case 'topic': {
       const sub = positional[0];
       if (!sub) {
-        throw new StoreError('validation', 'topic requires a subcommand (register, split, merge, rename, retire).');
+        throw new StoreError('validation', 'topic requires a subcommand (register, rename).');
       }
       if (sub === 'register') {
         const topicId = requireField(positional[1] ?? flags['topic-id'], 'topic register requires topicId positional or --topic-id');
@@ -1241,35 +1215,15 @@ async function runVerb(verb, flags, positional, dir, rawArgv = process.argv.slic
         const newPurposeSlug = flags['new-purpose-slug'];
         const newPurposeTitle = flags['new-purpose-title'];
         return renameTopicStore(dir, { topicId, newPurposeSlug, newPurposeTitle });
-      } else if (sub === 'split') {
-        const topicId = requireField(positional[1] ?? flags['topic-id'], 'topic split requires topicId positional or --topic-id');
-        const intoRaw = requireField(flags.into ?? flags['new-topics'], 'topic split requires --into or --new-topics JSON array');
-        let newTopics;
-        try {
-          newTopics = typeof intoRaw === 'string' ? JSON.parse(intoRaw) : intoRaw;
-        } catch {
-          throw new StoreError('validation', 'topic split --into must be a valid JSON array of new topics');
-        }
-        return splitTopicStore(dir, { topicId, newTopics });
-      } else if (sub === 'merge') {
-        const targetTopicId = requireField(positional[1] ?? flags['target-topic'], 'topic merge requires targetTopicId positional or --target-topic');
-        const sourceTopicIds = parseListFlag(flags.sources);
-        if (sourceTopicIds.length === 0) {
-          throw new StoreError('validation', 'topic merge requires --sources (comma-separated list of source topicIds)');
-        }
-        return mergeTopicStore(dir, { sourceTopicIds, targetTopicId });
-      } else if (sub === 'retire') {
-        const topicId = requireField(positional[1] ?? flags['topic-id'], 'topic retire requires topicId positional or --topic-id');
-        return retireTopicStore(dir, { topicId });
       } else {
-        throw new StoreError('validation', `topic: unknown subcommand "${sub}" (supported: register, split, merge, rename, retire).`);
+        throw new StoreError('validation', `topic: unknown subcommand "${sub}" (supported: register, rename).`);
       }
     }
 
     case 'doc': {
       const sub = positional[0];
       if (!sub) {
-        throw new StoreError('validation', 'doc requires a subcommand (reserve, register, mark-rendered, move-path, promote, demote, supersede, retire).');
+        throw new StoreError('validation', 'doc requires a subcommand (reserve, register, promote, supersede, retire).');
       }
       if (sub === 'reserve') {
         const topicId = requireField(positional[1] ?? flags['topic-id'], 'doc reserve requires topicId');
@@ -1298,16 +1252,6 @@ async function runVerb(verb, flags, positional, dir, rawArgv = process.argv.slic
           sourceCaptureIds: parseListFlag(flags['source-captures']),
           docId: flags['doc-id'],
         });
-      } else if (sub === 'mark-rendered') {
-        const docId = flags['doc-id'];
-        const topicId = positional[1] ?? flags['topic-id'];
-        const role = positional[2] ?? flags.role;
-        return markDocRenderedStore(dir, { docId, topicId, role });
-      } else if (sub === 'move-path') {
-        const topicId = positional[1] ?? flags['topic-id'];
-        const role = positional[2] ?? flags.role;
-        const newPath = requireField(flags['new-path'] ?? positional[3], 'doc move-path requires --new-path');
-        return moveDocPathStore(dir, { docId: flags['doc-id'], topicId, role, newPath });
       } else if (sub === 'promote') {
         const topicId = positional[1] ?? flags['topic-id'];
         const role = positional[2] ?? flags.role;
@@ -1337,7 +1281,7 @@ async function runVerb(verb, flags, positional, dir, rawArgv = process.argv.slic
         if (targetDoc.docLifecycle === 'reserved') {
           throw new StoreError(
             'validation',
-            `doc promote: cannot promote doc '${targetDoc.docId}' from 'reserved' state. Remedy: render content and run 'fgos doc mark-rendered' or register as provisional first.`
+            `doc promote: cannot promote doc '${targetDoc.docId}' from 'reserved' state. Remedy: register it as provisional first ('fgos doc register').`
           );
         }
 
@@ -1361,7 +1305,7 @@ async function runVerb(verb, flags, positional, dir, rawArgv = process.argv.slic
         if (activeDocs.length > 0) {
           throw new StoreError(
             'validation',
-            `doc promote: activeDoc(${targetDoc.topicId}, ${targetDoc.role}) already exists: '${activeDocs[0].currentPath}'. Remedy: use 'fgos topic split' to create a new topic for extra doc or supersede existing active doc.`
+            `doc promote: activeDoc(${targetDoc.topicId}, ${targetDoc.role}) already exists: '${activeDocs[0].currentPath}'. Remedy: supersede the existing active doc.`
           );
         }
 
@@ -1374,10 +1318,6 @@ async function runVerb(verb, flags, positional, dir, rawArgv = process.argv.slic
         }
 
         return promoteDocStore(dir, { docId: targetDoc.docId, topicId: targetDoc.topicId, role: targetDoc.role });
-      } else if (sub === 'demote') {
-        const topicId = positional[1] ?? flags['topic-id'];
-        const role = positional[2] ?? flags.role;
-        return demoteDocStore(dir, { docId: flags['doc-id'], topicId, role });
       } else if (sub === 'supersede') {
         const topicId = positional[1] ?? flags['topic-id'];
         const role = positional[2] ?? flags.role;
@@ -1516,89 +1456,6 @@ async function runVerb(verb, flags, positional, dir, rawArgv = process.argv.slic
       } else {
         throw new StoreError('validation', `knowledge: unknown subcommand "${sub}".`);
       }
-    }
-
-    case 'doc-registry': {
-      const view = listWork(dir);
-      const { jsonContent, mdContent } = computeKnowledgeProjection(view);
-      const root = path.dirname(dir);
-      const mdPath = path.join(root, 'docs/doc-registry.md');
-      const jsonPath = path.join(root, 'docs/doc-registry.json');
-      if (flags.check) {
-        const fresh = (file, content) => fs.existsSync(file) && fs.readFileSync(file, 'utf8') === content;
-        if (!fresh(mdPath, mdContent) || !fresh(jsonPath, jsonContent)) {
-          throw new StoreError('validation', 'docs/doc-registry.md or docs/doc-registry.json is stale -- run "fgos doc-registry" (no --check) to refresh it.');
-        }
-        return { stale: false, mdPath, jsonPath };
-      }
-      fs.mkdirSync(path.dirname(mdPath), { recursive: true });
-      fs.writeFileSync(mdPath, mdContent, 'utf8');
-      fs.writeFileSync(jsonPath, jsonContent, 'utf8');
-      return { mdPath, jsonPath, topics: Object.keys(view.topics || {}).length, docs: Object.keys(view.docs || {}).length };
-    }
-
-    case 'compound': {
-      console.error('[DEPRECATION WARNING] fgos compound is deprecated. Use fgos doc reserve/register/promote instead.');
-      const id = requireField(positional[0] ?? flags.id, 'compound requires an id: fgos compound <id>');
-      const item = listWork(dir).work[id];
-      if (!item) {
-        throw new StoreError('validation', `compound: work "${id}" not found.`);
-      }
-      if (item.status !== 'retrospective') {
-        throw new StoreError('validation', `compound: work "${id}" is "${item.status}", not "retrospective" — nothing to tag.`);
-      }
-      const docType = optionalField(flags['doc-type'], 'compound --doc-type requires a non-empty value: tutorial | how-to | reference | explanation.');
-      if (docType !== undefined) {
-        assertValidDocType({ docType });
-      }
-      const docPath = optionalField(flags['doc-path'], 'compound --doc-path requires a non-empty value.');
-      if (docType === undefined) {
-        return { id, docType: null, docPath: null, status: item.status };
-      }
-      // retrospective-doc-write-path D3: a tag is only ever recorded for a
-      // document already COMMITTED at the main checkout's HEAD — never one
-      // merely present on disk (untracked or staged-only). `dir` is always
-      // `<repoRoot>/.fgos` (fgosDirFromRoot), so its parent recovers the
-      // real root regardless of whether this session's cwd is a linked
-      // worktree. `git cat-file -e HEAD:<path>` succeeds only when the path
-      // resolves inside the HEAD commit's own tree — an untracked or
-      // staged-only file has no entry there and correctly fails this,
-      // unlike a plain `fs.existsSync` which cannot tell the two apart.
-      // This is the invariant D3 makes impossible to violate rather than
-      // detected later: the exact gap that let 34 documents go missing
-      // while their tags still claimed they existed.
-      if (docPath !== undefined) {
-        const repoRoot = path.dirname(dir);
-        if (!(existsAtHead(repoRoot, docPath))) {
-          throw new StoreError('validation', `compound: --doc-path "${docPath}" is not committed at the main checkout's HEAD ("${repoRoot}") — write and commit the document there before tagging it.`);
-        }
-        // docs/platform/work-state/contracts/knowledge-registry.md §8: "The new
-        // producer gate extends [the HEAD-commit rule]: require registry
-        // enforcement active, require path equals a registered document
-        // currentPath, reject alias paths". This legacy verb is deprecated
-        // (see the warning above) but stays reachable until `fgos knowledge
-        // attest`/`fgos doc *` fully replace it — enforcing the SAME
-        // registry-membership rule here (when the operator has turned
-        // enforcement on) closes the gap that let it keep tagging a path
-        // the registry never heard of.
-        if (readConfig({ projectRoot: repoRoot, sections: ['docRegistry'] }).value.docRegistry.enforce === true) {
-          const registryView = listWork(dir);
-          const resolved = resolveDocPath(registryView, docPath);
-          if (Array.isArray(resolved)) {
-            throw new StoreError('validation', `compound: --doc-path "${docPath}" resolves ambiguously to ${resolved.length} docs (${resolved.map((d) => d.docId).join(', ')}) (docRegistry.enforce is on) — fail-closed rather than guess which one to tag.`);
-          }
-          const match = resolved;
-          if (!match) {
-            throw new StoreError('validation', `compound: --doc-path "${docPath}" is not registered in the knowledge registry (docRegistry.enforce is on) — run "fgos doc reserve"/"fgos doc register" first, or use "fgos knowledge attest" instead of this deprecated verb.`);
-          }
-          if (match.currentPath !== docPath) {
-            throw new StoreError('validation', `compound: --doc-path "${docPath}" is an ALIAS, not the registered currentPath "${match.currentPath}" (docRegistry.enforce is on) — use the currentPath.`);
-          }
-        }
-      }
-      const { event } = addOutcome(dir, { id, docType, ...(docPath !== undefined ? { docPath } : {}) });
-      clearBeaconIfOwn(dir, resolveWriterIdentity().id);
-      return { id, docType, docPath: docPath ?? null, status: item.status, seq: event.seq };
     }
 
     // Patches fields on an existing item (P23, D2-D5) — the "always
@@ -2393,114 +2250,6 @@ async function runVerb(verb, flags, positional, dir, rawArgv = process.argv.slic
       const repoRoot = path.dirname(dir);
       const { path: manifestRelPath, count, entries } = generateEnduserDocsIndex(repoRoot, dir);
       return { path: manifestRelPath, count, entries };
-    }
-
-    // Read-only doc↔capture linkage gather (Slice ① gộp-sống, CONTEXT.md
-    // D13/D17): given a docPath, gathers EVERY compound-learn capture linked
-    // to it — via the plural `findSourceCaptureIds` helper over the SAME
-    // outcomes view `docs-index` folds — each rendered as the same
-    // check-content shape `fgos check` already returns
-    // (id/predicted/actual/docType/docPath), so a future export skill can
-    // reconstruct a living doc from source with no loss of detail (D13).
-    //
-    // Uses `listWork(dir)` — NOT `rebuild(dir)` — for the exact same reason
-    // `docs-index` above does: both replay the same event log through the
-    // same fold, but `rebuild(dir)` additionally overwrites
-    // `.fgos/state.json`, which would contradict this verb's own
-    // `access: 'read'` declaration. Never calls `rebuild`/`writeView`.
-    //
-    // A docPath with zero linked captures is SUCCESS, not an error — an
-    // as-yet-unlinked doc (or one with no captures recorded) is a
-    // legitimate, common state; the caller still exits 0 with an empty list.
-    case 'doc-sources': {
-      const docPath = requireField(
-        positional[0] ?? flags['doc-path'],
-        'doc-sources requires a docPath: fgos doc-sources <docPath>',
-      );
-      const view = listWork(dir);
-      const outcomes = view.outcomes ?? {};
-      const ids = findSourceCaptureIds(outcomes, docPath, view);
-      return {
-        docPath,
-        count: ids.length,
-        captures: ids.map((id) => collectOutcomeEntry(id, outcomes[id])),
-      };
-    }
-
-    // tsk-1lv review-fix F11: fgos-coding-compounding's own D8
-    // tìm-trước-khi-tạo doctrine (SKILL.md step 3) described calling
-    // `findAuthoritativeMatch` directly as a raw Node import -- no CLI
-    // verb backed it, so it had zero real callers anywhere in the repo
-    // (confirmed by grep before this fix), and the doctrine's own worked
-    // example was unfollowable without hand-writing throwaway Node code
-    // each time. This verb IS the real, discoverable surface for both
-    // halves the module already exports: the doctrine's own find-before-
-    // create lookup (default mode), and D8's "harness backstop" duplicate-
-    // claim scan (`--check-duplicates`) -- read-only either way, never a
-    // live gate, matching CONTEXT.md D8's own "never a gate sống" line.
-    case 'authoritative-match': {
-      const quadrantDir = requireField(
-        flags.quadrant,
-        'authoritative-match requires --quadrant <docs/quadrant-dir>',
-      );
-      const repoRoot = path.dirname(dir);
-      const absQuadrantDir = path.join(repoRoot, quadrantDir);
-      const candidates = [];
-      const refused = [];
-      let entries = [];
-      // tsk-1lv round-2 review, M1: a bad/typo'd --quadrant used to
-      // degrade silently to candidateCount:0, match:null -- exit 0,
-      // indistinguishable from "scanned real docs, none claim this
-      // topic." For a find-before-create doctrine whose entire job is
-      // preventing duplicate authoritative docs, that reads as "create a
-      // new doc" on a path typo instead of "this call was wrong."
-      // `quadrantExists` lets a caller (the compounding skill's own
-      // doctrine step) tell the two apart.
-      let quadrantExists = true;
-      try {
-        entries = fs.readdirSync(absQuadrantDir, { withFileTypes: true });
-      } catch {
-        entries = [];
-        quadrantExists = false;
-      }
-      for (const entry of entries) {
-        if (!entry.isFile() || !entry.name.endsWith('.md')) continue;
-        const relPath = path.posix.join(quadrantDir, entry.name);
-        const content = fs.readFileSync(path.join(absQuadrantDir, entry.name), 'utf8');
-        let meta;
-        try {
-          ({ meta } = readFrontmatter(content, relPath));
-        } catch (err) {
-          if (!(err instanceof YamlParseError)) throw err;
-          refused.push(`${relPath}: ${describeYamlError(err)}`);
-          continue;
-        }
-        candidates.push({ path: relPath, authoritativeFor: meta.authoritative_for });
-      }
-      if (refused.length > 0) {
-        throw new StoreError('validation', `authoritative-match: frontmatter refused by the YAML door:\n${refused.map((line) => `  ${line}`).join('\n')}`);
-      }
-      if (flags['check-duplicates'] !== undefined) {
-        const duplicates = findDuplicateAuthoritativeClaims(candidates);
-        return {
-          quadrant: quadrantDir,
-          quadrantExists,
-          candidateCount: candidates.length,
-          duplicateGroups: duplicates.map((group) => group.map((c) => c.path)),
-        };
-      }
-      const topic = requireField(
-        flags.topic,
-        'authoritative-match requires --topic "<subject text>" (or pass --check-duplicates to scan for duplicate claims instead)',
-      );
-      const match = findAuthoritativeMatch(topic, candidates);
-      return {
-        quadrant: quadrantDir,
-        quadrantExists,
-        topic,
-        candidateCount: candidates.length,
-        match: match ? match.path : null,
-      };
     }
 
     // Cửa pull — take (stage-decompose S2-pull D1): a tác nhân ngoài runner

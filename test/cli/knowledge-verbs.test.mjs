@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { execSync, execFileSync } from 'node:child_process';
+import { execSync } from 'node:child_process';
 import { initStore, rebuild, StoreError } from '../../src/state/store.mjs';
 
 function setupGitRepoWithStore() {
@@ -25,7 +25,7 @@ function setupGitRepoWithStore() {
   return { tmpDir, fgosDir };
 }
 
-test('knowledge-verbs - topic register, rename, split, merge, retire', async () => {
+test('knowledge-verbs - topic register, rename', async () => {
   const { tmpDir, fgosDir } = setupGitRepoWithStore();
   try {
     // 1. topic register
@@ -39,71 +39,6 @@ test('knowledge-verbs - topic register, rename, split, merge, retire', async () 
     view = rebuild(fgosDir);
     assert.equal(view.topics.t1.purposeSlug, 'worktree-mgmt');
     assert.equal(view.topics.t1.lineage.renamedFrom, 'worktree-reclaim');
-
-    // 3. topic split
-    const intoJson = JSON.stringify([{ topicId: 't2', purposeSlug: 'worktree-reclaim' }, { topicId: 't3', purposeSlug: 'worktree-clean' }]);
-    execFileSync(process.execPath, [fgosBin, 'topic', 'split', 't1', '--into', intoJson], { cwd: tmpDir });
-    view = rebuild(fgosDir);
-    assert.equal(view.topics.t1.status, 'retired');
-    assert.equal(view.topics.t2.status, 'active');
-    assert.equal(view.topics.t2.lineage.splitFrom, 't1');
-
-    // 4. topic merge
-    execSync(`node "${fgosBin}" topic merge t3 --sources t2`, { cwd: tmpDir });
-    view = rebuild(fgosDir);
-    assert.equal(view.topics.t2.status, 'retired');
-    assert.equal(view.topics.t3.lineage.mergedFrom[0], 't2');
-
-    // 5. topic retire
-    execSync(`node "${fgosBin}" topic retire t3`, { cwd: tmpDir });
-    view = rebuild(fgosDir);
-    assert.equal(view.topics.t3.status, 'retired');
-  } finally {
-    fs.rmSync(tmpDir, { recursive: true, force: true });
-  }
-});
-
-test('knowledge-verbs - doc verbs resolve by (topicId, role) after topic split, not by a stale docId string', async () => {
-  const { tmpDir, fgosDir } = setupGitRepoWithStore();
-  try {
-    const fgosBin = path.resolve('bin/fgos.mjs');
-
-    execSync(`node "${fgosBin}" topic register t1 --purpose-slug worktree-all`, { cwd: tmpDir });
-    // Default docId (no --doc-id): the common case, and exactly what a
-    // split leaves stale since docId stays "t1:guide" while topicId moves.
-    execSync(`node "${fgosBin}" doc reserve t1 guide docs/worktree-all/guide.md`, { cwd: tmpDir });
-
-    const intoJson = JSON.stringify([
-      { topicId: 't2', purposeSlug: 'worktree-reclaim', rolesToMove: ['guide'] },
-      { topicId: 't3', purposeSlug: 'worktree-cleanup' },
-    ]);
-    execFileSync(process.execPath, [fgosBin, 'topic', 'split', 't1', '--into', intoJson], { cwd: tmpDir });
-
-    let view = rebuild(fgosDir);
-    assert.equal(view.docs['t1:guide'].topicId, 't2');
-
-    // doc mark-rendered (by new topicId/role) must find and advance the SAME
-    // doc, not "doc not found" from reconstructing a "t2:guide" key that was
-    // never the real docId.
-    execSync(`node "${fgosBin}" doc mark-rendered t2 guide`, { cwd: tmpDir });
-    view = rebuild(fgosDir);
-    assert.equal(view.docs['t1:guide'].docLifecycle, 'provisional');
-    assert.equal(view.docs['t2:guide'], undefined);
-
-    const docFile = path.join(tmpDir, 'docs/worktree-all/guide.md');
-    fs.mkdirSync(path.dirname(docFile), { recursive: true });
-    fs.writeFileSync(docFile, '# Guide\n', 'utf8');
-    execSync('git add docs/worktree-all/guide.md && git commit -m "add guide"', { cwd: tmpDir, stdio: 'ignore' });
-
-    // doc promote (by new topicId/role) must resolve the same pre-split docId.
-    execSync(`node "${fgosBin}" doc promote t2 guide`, { cwd: tmpDir });
-    view = rebuild(fgosDir);
-    assert.equal(view.docs['t1:guide'].docLifecycle, 'active');
-
-    // doc move-path (by new topicId/role) must resolve the same pre-split docId.
-    execSync(`node "${fgosBin}" doc move-path t2 guide --new-path docs/worktree-reclaim/guide.md`, { cwd: tmpDir });
-    view = rebuild(fgosDir);
-    assert.equal(view.docs['t1:guide'].currentPath, 'docs/worktree-reclaim/guide.md');
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
@@ -154,32 +89,6 @@ test('knowledge-verbs - doc lifecycle and promote preconditions', async () => {
     execSync('git add docs/worktree-reclaim/guide.md && git commit -m "add guide"', { cwd: tmpDir, stdio: 'ignore' });
 
     // Now promote -> SUCCESS
-    execSync(`node "${fgosBin}" doc promote t1 guide`, { cwd: tmpDir });
-    view = rebuild(fgosDir);
-    assert.equal(view.docs['t1:guide'].docLifecycle, 'active');
-
-    // doc demote is the mirror of promote (active -> provisional, e.g. for
-    // migration's "leaves every migrated document provisional" policy) --
-    // refuses a non-active doc, then succeeds and re-promote restores the
-    // active state the rest of this test expects below.
-    errOutput = '';
-    try {
-      execSync(`node "${fgosBin}" doc demote t1 guide`, { cwd: tmpDir, stdio: 'pipe' });
-    } catch (err) {
-      errOutput = 'unexpected-throw:' + err.stderr.toString();
-    }
-    assert.equal(errOutput, '', 'demote on an active doc must succeed');
-    view = rebuild(fgosDir);
-    assert.equal(view.docs['t1:guide'].docLifecycle, 'provisional');
-
-    errOutput = '';
-    try {
-      execSync(`node "${fgosBin}" doc demote t1 guide`, { cwd: tmpDir, stdio: 'pipe' });
-    } catch (err) {
-      errOutput = err.stderr.toString();
-    }
-    assert.ok(errOutput.includes("is 'provisional', must be 'active'"), 'demote on a non-active doc must be refused');
-
     execSync(`node "${fgosBin}" doc promote t1 guide`, { cwd: tmpDir });
     view = rebuild(fgosDir);
     assert.equal(view.docs['t1:guide'].docLifecycle, 'active');
