@@ -2,7 +2,7 @@
 contract: plan-v1
 title: "Trunk red: cargo fmt --check fails on main in agent-context-engine store.rs (src line 751, tests line 783), so the CI cargo job stops before any cargo test"
 lane: fast
-status: running
+status: done
 priority: P1
 blockedBy: []
 base: 5d2f0174749f16a67abc62b4a5b7e54981bd8bee
@@ -12,6 +12,8 @@ source:
   - p-35tyozig4z
 footprint:
   - plans/261215-1907-fast-p-35tyozig4z/**
+  - packages/agent-context-engine/rust/src/store.rs
+  - packages/agent-context-engine/rust/tests/store.rs
 created: 2026-12-15
 ---
 
@@ -41,7 +43,7 @@ Trunk red: cargo fmt --check fails on main in agent-context-engine store.rs (src
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Execute fast-lane row p-35tyozig4z](phase-01-fast-lane.md) | - | `plans/261215-1907-fast-p-35tyozig4z/**` | 1 | ready |
+| 1 | [Execute fast-lane row p-35tyozig4z](phase-01-fast-lane.md) | - | `plans/261215-1907-fast-p-35tyozig4z/**`, `packages/agent-context-engine/rust/src/store.rs`, `packages/agent-context-engine/rust/tests/store.rs` | 1 | done |
 
 ## Unattended run
 
