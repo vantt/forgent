@@ -542,10 +542,11 @@ fn serve_call(
                 "set" => door.set(
                     first,
                     &SetItem {
-                        // The plan files are read for a `done` status only, the one that needs a closing plan.
+                        // The plan files are read for a `done` status only, the one that needs a closing plan; the
+                        // check reads the word `done` in the main checkout's plan files, never the caller's tree.
                         closed_by_plan: (call.status.as_deref() == Some("done"))
                             .then(|| {
-                                let (_, plans) = citing_of(root);
+                                let (_, plans) = citing_of(&main_root(root));
                                 closing_plan(&plans, first).map(str::to_owned)
                             })
                             .flatten(),

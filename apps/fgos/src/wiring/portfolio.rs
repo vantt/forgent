@@ -975,8 +975,39 @@ pub fn discussion_id(dir: &str) -> Option<String> {
     (ds == "ds" && !id.is_empty()).then(|| format!("ds-{id}"))
 }
 
+/// The frontmatter of a plan file as YAML entries; `None` when it has none or is not a mapping.
+fn yaml_front(path: &Path) -> Option<Vec<(String, fgos_yaml_doc::Value)>> {
+    let text = fs::read_to_string(path).ok()?;
+    let front = fgos_work_item::render::split(&text)?.front;
+    let doc = fgos_yaml_doc::parse(
+        front.as_bytes(),
+        fgos_yaml_doc::Profile::Tool,
+        &path.to_string_lossy(),
+    )
+    .ok()?;
+    match doc.value() {
+        fgos_yaml_doc::Value::Map(entries) => Some(entries.clone()),
+        _ => None,
+    }
+}
+
+/// A YAML list of strings (block or flow form); an absent or null key is empty, anything else unreadable is an error.
+fn yaml_list(entries: &[(String, fgos_yaml_doc::Value)], key: &str) -> Result<Vec<String>, ()> {
+    match entries.iter().find(|(k, _)| k == key).map(|(_, v)| v) {
+        Some(fgos_yaml_doc::Value::Seq(items)) => items
+            .iter()
+            .map(|v| match v {
+                fgos_yaml_doc::Value::Str(s) => Ok(s.clone()),
+                _ => Err(()),
+            })
+            .collect(),
+        None | Some(fgos_yaml_doc::Value::Null) => Ok(Vec::new()),
+        Some(_) => Err(()),
+    }
+}
+
 /// The discussions and plans of the checkout that may cite items, as their files say: the one reader of those
-/// files for the index, the land's close and `fgos backlog set`.
+/// files for the index render (`session_write_publish`) and `fgos backlog set`.
 pub fn citing_of(
     root: &Path,
 ) -> (
@@ -1026,11 +1057,22 @@ pub fn citing_of(
                     }
                 }
             } else if let Some(front) = front_of(&entry.path().join("plan.md")) {
+                let yaml = yaml_front(&entry.path().join("plan.md"));
+                let source = match yaml.as_ref().map(|y| yaml_list(y, "source")) {
+                    Some(Ok(ids)) => ids,
+                    _ => list_of(&front, "source"),
+                };
+                let keep_open = match yaml.as_ref().map(|y| yaml_list(y, "keepOpen")) {
+                    Some(Ok(ids)) => ids,
+                    // A keepOpen that is present but cannot be read keeps every source row open.
+                    _ if front.iter().any(|e| e.key == "keepOpen") => source.clone(),
+                    _ => Vec::new(),
+                };
                 plans.push(CitingPlan {
                     dir,
                     status: text_of(&front, "status"),
-                    source: list_of(&front, "source"),
-                    keep_open: list_of(&front, "keepOpen"),
+                    source,
+                    keep_open,
                 });
             }
         }
