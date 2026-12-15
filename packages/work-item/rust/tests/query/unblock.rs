@@ -1,7 +1,7 @@
 use fgos_work_item::model::view::View;
 use fgos_work_item::query::{goal_scope, top_unblock};
 
-use crate::support::{depends, item, view};
+use crate::query::support::{depends, item, view};
 
 fn chain() -> View {
     view(vec![

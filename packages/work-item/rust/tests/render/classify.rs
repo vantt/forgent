@@ -9,7 +9,7 @@ use fgos_work_item::render::{
     classify, diff, render_item, Change, Classified, Scope, Verdict, INVALID_FIELD,
 };
 
-use crate::support::*;
+use crate::render::support::*;
 
 fn item_view_in(status: &str) -> fgos_work_item::model::view::View {
     item_view(created("p-a", "t", status))

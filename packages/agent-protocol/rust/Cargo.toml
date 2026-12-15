@@ -3,6 +3,9 @@ name = "fgos-agent-protocol"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+# Test targets are declared by hand below; `test/scripts/rust-test-targets.test.mjs` guards that no top-level
+# test file falls outside them.
+autotests = false
 
 [dependencies]
 fgos-durable-file = { path = "../../durable-file/rust" }
@@ -10,3 +13,9 @@ serde_json = { workspace = true }
 
 [dev-dependencies]
 serde_json = { workspace = true }
+
+# One integration-test binary per crate (tests/all.rs, loaded from the files next to it) instead of one binary
+# per file: 2 targets became 1 aggregate.
+[[test]]
+name = "all"
+path = "tests/all.rs"

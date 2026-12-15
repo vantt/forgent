@@ -1,7 +1,6 @@
 //! Real-process acceptance of the synchronous bounded-I/O borrow family.
-mod common;
 
-use common::*;
+use crate::common::*;
 use fgos_holder_lock::*;
 use std::fs;
 #[cfg(unix)]
@@ -60,7 +59,7 @@ fn child_entry() {
     if release_race_role() {
         return;
     }
-    common::child_entry()
+    crate::common::child_entry()
 }
 
 // Real children here are `sh` scripts and, on Windows, the borrow needs the `fgos` binary as
@@ -73,7 +72,7 @@ fn contender_blocks_during_borrow_and_acquires_after_return_and_release() {
     let res = resource(&dir, "io");
     let handle = held(&res);
     let ready = dir.join("contender-ready");
-    let mut contender = spawn_role("holder", &res.path, &ready, "");
+    let mut contender = spawn_role("borrow_io::child_entry", "holder", &res.path, &ready, "");
     let start = dir.join("started");
     std::thread::scope(|scope| {
         let worker = scope.spawn(|| {
@@ -779,7 +778,7 @@ fn recipient_release_in_table(drop_only: bool, replace: bool, nested: bool, larg
         Command::new(&exe)
     };
     let mut process = command
-        .args(["--exact", "child_entry", "--nocapture"])
+        .args(["--exact", "borrow_io::child_entry", "--nocapture"])
         .env("SCM_ROLE", "parent")
         .current_dir(&dir)
         .stdin(std::process::Stdio::null())
@@ -818,7 +817,7 @@ fn recipient_release_in_table(drop_only: bool, replace: bool, nested: bool, larg
             argv: vec![
                 std::env::current_exe().unwrap().to_str().unwrap().into(),
                 "--exact".into(),
-                "child_entry".into(),
+                "borrow_io::child_entry".into(),
                 "--nocapture".into(),
             ],
             env: [("SCM_ROLE".into(), "sender".into())].into(),
@@ -874,7 +873,7 @@ fn scm_role() -> bool {
     };
     if role == "parent" {
         let mut child = Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", "child_entry", "--nocapture"])
+            .args(["--exact", "borrow_io::child_entry", "--nocapture"])
             .env("SCM_ROLE", "receiver")
             .spawn()
             .unwrap();
@@ -978,7 +977,7 @@ fn thousand_legitimate_contenders_are_never_signalled_at_release() {
     // Read protocol markers past the test harness preamble.
     let mut child = Guard(
         Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", "child_entry", "--nocapture"])
+            .args(["--exact", "borrow_io::child_entry", "--nocapture"])
             .env("RELEASE_RACE", &res.path)
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())
@@ -1116,7 +1115,7 @@ fn adopted_direct_child_is_drained_on_borrow_and_release() {
         assert!(Command::new(std::env::current_exe().unwrap())
             .args([
                 "--exact",
-                "adopted_direct_child_is_drained_on_borrow_and_release",
+                "borrow_io::adopted_direct_child_is_drained_on_borrow_and_release",
                 "--nocapture"
             ])
             .env(ROLE, "1")

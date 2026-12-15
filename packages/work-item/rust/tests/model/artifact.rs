@@ -6,7 +6,7 @@ use fgos_work_item::model::artifact::{
 use fgos_work_item::model::refusal::code;
 use fgos_work_item::model::view::View;
 
-use crate::support::*;
+use crate::model::support::*;
 
 fn view(events: Vec<fgos_work_item::Event>) -> View {
     View::fold(sequenced(events))

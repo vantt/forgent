@@ -3,8 +3,6 @@
 //! is inside; 0 violations and every worker finishing is the bar.
 #![cfg(target_os = "linux")]
 
-mod common;
-
 use std::fs;
 use std::time::{Duration, Instant};
 
@@ -12,7 +10,7 @@ use crate::common::*;
 
 #[test]
 fn child_entry() {
-    common::child_entry()
+    crate::common::child_entry()
 }
 
 const WORKERS: usize = 8;
@@ -30,7 +28,7 @@ fn eight_processes_with_sigkills_never_overlap_and_never_stick() {
     let mut spawn = |dir: &std::path::Path| -> Guard {
         spawned += 1;
         let ready = dir.join(format!("ready-{spawned}"));
-        let mut child = spawn_role("stress", &res.path, &ready, ROUNDS);
+        let mut child = spawn_role("stress::child_entry", "stress", &res.path, &ready, ROUNDS);
         wait_ready(&ready, &mut child);
         child
     };

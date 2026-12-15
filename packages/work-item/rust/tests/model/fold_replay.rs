@@ -3,7 +3,7 @@
 use fgos_work_item::model::view::View;
 use serde_json::json;
 
-use crate::support::*;
+use crate::model::support::*;
 
 fn stream() -> Vec<(u64, fgos_work_item::Event)> {
     sequenced(vec![

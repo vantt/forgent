@@ -1,7 +1,6 @@
 #![cfg(unix)]
 //! Create, provision, remove and resync on real temporary repositories.
-mod common;
-use common::{git, Fixture};
+use crate::common::{git, Fixture};
 use fgos_checkout::{create, record, remove, resync, ErrorKind, Provision, ResyncRequest};
 use fgos_git::SEAT_CARGO_TARGET;
 use std::fs;

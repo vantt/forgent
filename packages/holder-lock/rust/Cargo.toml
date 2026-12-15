@@ -35,15 +35,3 @@ name = "borrow_git"
 # Windows-only: named by a workflow (`--test windows_lockfileex`) and re-executes itself with an unqualified `--exact` name
 [[test]]
 name = "windows_lockfileex"
-
-# re-executes itself through `common::spawn_role`, whose `--exact child_entry` filter a joined module cannot match
-[[test]]
-name = "borrow_io"
-
-# re-executes itself through `common::spawn_role`, whose `--exact child_entry` filter a joined module cannot match
-[[test]]
-name = "multiprocess"
-
-# re-executes itself through `common::spawn_role`, whose `--exact child_entry` filter a joined module cannot match
-[[test]]
-name = "stress"

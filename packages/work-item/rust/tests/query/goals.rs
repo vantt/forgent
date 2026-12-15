@@ -1,6 +1,6 @@
 use fgos_work_item::query::goals;
 
-use crate::support::{item, view};
+use crate::query::support::{item, view};
 
 #[test]
 fn goals_list_goal_items_in_owner_order_with_reviewed_and_active() {

@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use fgos_work_item::render::{archive_moves, render_index, CitingDiscussion, CitingPlan};
 
-use crate::support::*;
+use crate::render::support::*;
 
 #[test]
 fn the_index_keeps_todays_columns_and_orders_rows_by_priority_created_id() {

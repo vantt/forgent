@@ -9,7 +9,7 @@ use fgos_work_item::model::view::View;
 use fgos_work_item::{DomainSpec, Registry};
 use serde_json::json;
 
-use crate::support::*;
+use crate::model::support::*;
 
 struct OneDomain;
 

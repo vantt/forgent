@@ -1,8 +1,7 @@
 #![cfg(unix)]
 //! The lifecycle of Work's checkouts (`fgw/<id>`) on real temporary repositories: create, claim, verify, remove,
 //! reclaim and the leftovers listing.
-mod common;
-use common::{git, Fixture};
+use crate::common::{git, Fixture};
 use fgos_checkout::{
     create_claim_worktree, create_dispatch_worktree, create_verify_checkout, create_worktree,
     list_leftovers, prune_missing_checkout, reclaim_orphaned_checkout, record,

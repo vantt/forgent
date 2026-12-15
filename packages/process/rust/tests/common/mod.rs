@@ -112,28 +112,28 @@ pub fn require_bwrap() -> Option<PathBuf> {
 }
 
 #[cfg(windows)]
-pub fn helper_argv() -> Vec<String> {
+pub fn helper_argv(entry: &str) -> Vec<String> {
     let me = std::env::current_exe().unwrap().display().to_string();
     vec![
         me,
         "--exact".into(),
-        "helper_role".into(),
+        entry.into(),
         "--nocapture".into(),
         "--test-threads=1".into(),
     ]
 }
 
 #[cfg(windows)]
-pub fn helper_command() -> std::process::Command {
-    let argv = helper_argv();
+pub fn helper_command(entry: &str) -> std::process::Command {
+    let argv = helper_argv(entry);
     let mut cmd = std::process::Command::new(&argv[0]);
     cmd.args(&argv[1..]);
     cmd
 }
 
 #[cfg(windows)]
-pub fn win_spec(role: &str, dir: &Path, extra: &[(&str, &str)]) -> SpawnSpec {
-    let mut s = spec(helper_argv());
+pub fn win_spec(entry: &str, role: &str, dir: &Path, extra: &[(&str, &str)]) -> SpawnSpec {
+    let mut s = spec(helper_argv(entry));
     s.cwd = dir.to_path_buf();
     s.env = std::env::vars().collect();
     s.env.insert("FGOS_TEST_ROLE".into(), role.into());
@@ -165,7 +165,7 @@ fn write_pid(dir: &Path, name: &str, pid: u32) {
 }
 
 #[cfg(windows)]
-pub fn run_helper_role() {
+pub fn run_helper_role(entry: &str) {
     use std::io::BufRead;
     use std::os::windows::process::CommandExt;
     let Ok(role) = std::env::var("FGOS_TEST_ROLE") else {
@@ -177,12 +177,12 @@ pub fn run_helper_role() {
             std::thread::sleep(Duration::from_secs(3600));
         },
         "tree" => {
-            let child = spawn_unreaped(helper_command().creation_flags(0));
+            let child = spawn_unreaped(helper_command(entry).creation_flags(0));
             write_pid(&dir, "child.pid", child);
-            let detached = spawn_unreaped(helper_command().creation_flags(0x0000_0008));
+            let detached = spawn_unreaped(helper_command(entry).creation_flags(0x0000_0008));
             write_pid(&dir, "detached.pid", detached);
             let nest = spawn_unreaped(
-                helper_command()
+                helper_command(entry)
                     .env("FGOS_TEST_ROLE", "nest")
                     .env("FGOS_TEST_DIR", &dir),
             );
@@ -192,7 +192,7 @@ pub fn run_helper_role() {
             }
         }
         "nest" => {
-            let grandchild = spawn_unreaped(helper_command().creation_flags(0));
+            let grandchild = spawn_unreaped(helper_command(entry).creation_flags(0));
             write_pid(&dir, "grandchild.pid", grandchild);
             loop {
                 std::thread::sleep(Duration::from_secs(3600));
@@ -206,7 +206,7 @@ pub fn run_helper_role() {
             std::process::exit(code);
         }
         "lingering" => {
-            let _ = helper_command()
+            let _ = helper_command(entry)
                 .creation_flags(0x0000_0008)
                 .spawn()
                 .unwrap();
@@ -223,7 +223,7 @@ pub fn run_helper_role() {
             std::process::exit(7);
         }
         "breakaway" => {
-            let outcome = match helper_command().creation_flags(0x0100_0000).spawn() {
+            let outcome = match helper_command(entry).creation_flags(0x0100_0000).spawn() {
                 Ok(child) => format!("allowed {}", child.id()),
                 Err(_) => "denied".to_string(),
             };
@@ -237,7 +237,7 @@ pub fn run_helper_role() {
                 &std::env::var("FGOS_TEST_JOB").unwrap(),
             )
             .unwrap();
-            let agent = spawn_unreaped(helper_command().creation_flags(0));
+            let agent = spawn_unreaped(helper_command(entry).creation_flags(0));
             write_pid(&dir, "agent.pid", agent);
             write_pid(&dir, "gate.pid", std::process::id());
             loop {
@@ -254,7 +254,7 @@ pub fn run_helper_role() {
             let _spawned = driver
                 .spawn_in(
                     &mut domain,
-                    win_spec("holder", &dir, &[("FGOS_TEST_JOB", &job)]),
+                    win_spec(entry, "holder", &dir, &[("FGOS_TEST_JOB", &job)]),
                 )
                 .unwrap();
             write_pid(&dir, "supervisor.pid", std::process::id());
@@ -268,7 +268,6 @@ pub fn run_helper_role() {
 
 /// How many processes have `pattern` in their command line (`pgrep -f`).
 #[cfg(unix)]
-#[allow(dead_code)] // used by the conformance suite (its own test binary) only
 pub fn running(pattern: &str) -> usize {
     let out = std::process::Command::new("pgrep")
         .args(["-f", pattern])
@@ -279,7 +278,6 @@ pub fn running(pattern: &str) -> usize {
 
 /// Ends every process with `pattern` in its command line.
 #[cfg(unix)]
-#[allow(dead_code)] // used by the conformance suite (its own test binary) only
 pub fn end_all(pattern: &str) {
     let _ = std::process::Command::new("pkill")
         .args(["-KILL", "-f", pattern])

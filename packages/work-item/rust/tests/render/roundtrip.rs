@@ -12,7 +12,7 @@ use fgos_work_item::render::{
     render_item_over, Field, Scope,
 };
 
-use crate::support::*;
+use crate::render::support::*;
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..")

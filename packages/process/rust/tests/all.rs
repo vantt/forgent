@@ -9,6 +9,9 @@ mod common;
 #[path = "containment_bwrap.rs"]
 mod containment_bwrap;
 
+#[path = "containment_conformance.rs"]
+mod containment_conformance;
+
 #[path = "containment_pgroup.rs"]
 mod containment_pgroup;
 
