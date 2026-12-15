@@ -2,7 +2,7 @@
 contract: plan-v1
 title: "Trunk red: the committed config's doc line for runner.confinement.regenerateChain differs from its render"
 lane: fast
-status: running
+status: done
 priority: P1
 blockedBy: []
 base: 8b85bf949577304bc9bb4b92a57be4a5bf3647b7
@@ -41,7 +41,7 @@ test/config/committed-config-render.test.mjs fails on main in CI run 49486654358
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Execute fast-lane row p-ul4fzg7m7f](phase-01-fast-lane.md) | - | `plans/261215-1738-fast-p-ul4fzg7m7f/**` | 1 | ready |
+| 1 | [Execute fast-lane row p-ul4fzg7m7f](phase-01-fast-lane.md) | - | `plans/261215-1738-fast-p-ul4fzg7m7f/**` | 1 | done |
 
 ## Unattended run
 

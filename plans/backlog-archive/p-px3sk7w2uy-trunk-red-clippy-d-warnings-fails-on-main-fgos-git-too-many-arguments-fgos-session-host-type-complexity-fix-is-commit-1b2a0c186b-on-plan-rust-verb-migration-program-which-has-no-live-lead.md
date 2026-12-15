@@ -1,7 +1,8 @@
 ---
 id: p-px3sk7w2uy
 title: "Trunk red: clippy -D warnings fails on main (fgos-git too_many_arguments, fgos-session-host type_complexity); commit 1b2a0c186b on plan/rust-verb-migration-program fixes only part, and no lead owns it"
-status: proposed
+status: wontfix
+statusC: dropped
 priority: P1
 area: component-authority
 created: 2026-12-13

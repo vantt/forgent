@@ -1,7 +1,8 @@
 ---
 id: p-szigpcnqw5
 title: "cargo clippy -p fgos-git -D warnings red: too_many_arguments on delete_claim_ref"
-status: proposed
+status: wontfix
+statusC: dropped
 priority: P1
 area: git
 workType: task
