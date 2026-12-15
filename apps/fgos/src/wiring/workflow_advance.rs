@@ -84,11 +84,11 @@ impl ProposerHost for HostProposer {
         let checked = fgos_execution::run_unit_contract::request(&object)
             .map_err(|e| RunUnitError::other("error", e))?;
         let options = &checked["options"];
-        let port = RunPort::Case(CasePort::held(
+        let port: RunPort = CasePort::held(
             &self.root,
             Arc::clone(hold),
             HostAdmission::new(&self.root),
-        ));
+        );
         let mut host = execution_routes::unit_run_host(options, Some(port))
             .map_err(|e| RunUnitError::other("error", e))?;
         let UnitRunEvents {

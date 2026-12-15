@@ -517,9 +517,6 @@
     - packages/workflow/
     - docs/platform/workflow/
   exceptions:
-    - path: src/workflow/seats.mjs
-      hexagon: domain
-      reason: pure validation of the seat list of a unit, inside the infra-ranked workflow component; old Node owned by p-rdl2guk75f
     - path: src/workflow/definition.mjs
       hexagon: kernel
       orchestration-ring: none
@@ -528,15 +525,6 @@
       hexagon: kernel
       orchestration-ring: none
       reason: the one guide model of a Workflow definition, pure functions of plain data that import nothing and are read by the workflow definition; it plays no orchestration role, so it sits at none and every ring may read it
-    - path: src/workflow/case-start.mjs
-      hexagon: use-case
-      reason: "how a Workflow case begins: the start sources, the opening events and the detached spawn, an application sequence"
-    - path: src/workflow/runner.mjs
-      hexagon: use-case
-      reason: "the Playbook proposer: proposes the routes a guide lists at each decision point, an application sequence"
-    - path: src/workflow/index.mjs
-      hexagon: use-case
-      reason: the verbs the CLI door calls into the workflow component; each verb sequences the file that owns the work
     - path: src/workflow/steps.mjs
       hexagon: kernel
       orchestration-ring: none

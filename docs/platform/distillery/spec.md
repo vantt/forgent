@@ -42,13 +42,13 @@ the area's pointer and its decision history.
 - 2026-12-15 — porting state goes back to the distill skill (owner, chat;
   plan `plans/261124-1026-harden-next-round` phase 5c, option D). The
   transition table and the record move into the skill's scripts
-  (`scripts/porting.mjs`); the record is an append-only JSONL file in the
+  (`core/skills/distill/scripts/porting.mjs`); the record is an append-only JSONL file in the
   learning area, and `porting-log.md`'s Status column is rendered from it. The
-  platform deletes `src/state/porting.mjs`, `src/state/porting-store.mjs`, the
+  platform deletes `src/state/porting.mjs`, `src/state/porting-store.mjs` (retired; last at `017b1ecb2c`), the
   `forgent/state/porting-store` package export, the `porting` event-store
   consumer and its contract `porting-event-streams.v1.json`. Events already in
   the `project:porting` stream stay readable through `fgos events export` and
-  are taken over once by `scripts/migrate-porting-events.mjs`. Why: the
+  are taken over once by `core/skills/distill/scripts/migrate-porting-events.mjs`. Why: the
   platform has no append door a skill script could use, and a porting-specific
   door would make fgOS carry one skill's domain (mission boundary). Outside
   projects that imported `forgent/state/porting-store` (forgent-workshop) must

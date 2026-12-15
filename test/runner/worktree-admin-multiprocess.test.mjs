@@ -10,7 +10,6 @@ import { fileURLToPath } from 'node:url';
 import { createLockScope, probe } from '../../src/holder-lock/index.mjs';
 import { withMainCheckout } from '../../src/runner/repo-locks.mjs';
 import { createCheckout, createClaimWorktree, createWorktree, removeWorktree } from '../../src/runner/worktree.mjs';
-import { createWorkflowWorktree } from '../../src/workflow/unit-handoff.mjs';
 import { holdLockInChild } from '../helpers/hold-lock-in-child.mjs';
 import { HOOK_TEST_SKIP } from '../helpers/main-checkout-hook-repo.mjs';
 
@@ -118,13 +117,6 @@ test('createClaimWorktree forks from startSha, not from the HEAD it would read n
   } finally {
     removeWorktree(root, wt.path, { force: true });
   }
-});
-
-test('createWorkflowWorktree adds through the lock and releases it', { skip }, () => {
-  const { root, fgosDir } = tempRepo();
-  const wt = createWorkflowWorktree({ repoRoot: root, branch: 'wf/one', worktreeDir: path.join(root, 'wf-one') });
-  assert.equal(fs.existsSync(wt.worktreePath), true);
-  assert.equal(probe('worktree-admin', { fgosDir }).result, 'free');
 });
 
 test('createWorktree surfaces a held worktree-admin as lock-held, not a generic worktree failure', { skip }, async () => {

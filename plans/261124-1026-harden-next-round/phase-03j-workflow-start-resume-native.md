@@ -63,6 +63,25 @@ Revert the phase commits on the branch. No state outside the tree changes format
   `route_kind: native` (operation `workflow.read`); `workflow operations` and `workflowUseCase` are deleted (D-R15);
   `discover`/`plan` on a bound item ask the host (`workflow status|resume --json`, Q3 option a). Door rows declare the
   proposer's checkout, run-unit and ledger-create sites; the recovery branch suffix reads `fgos_process::random`.
-- Left for the next session: steps 3-5 below (Node `src/workflow` deletion, admission peer, test moves). The two spec
-  lines naming `workflow operations` (`docs/platform/workflow/spec.md:446`, `docs/platform/work-state/spec.md:358`) are
-  3k's doc edit.
+- Session 3, steps 3-5 (done): `src/workflow` holds only the kernel trio (`definition`, `guide-schema`, `steps`).
+  The admission half of the peer is gone (`PeerAdmission`, the six operations, `RunPort::Caller`, the run-unit route's
+  `admission: true`, `serveAdmissionPeer`, the door row `case admission crosses the process boundary only through the
+  peer protocol`). Deviation: `unit_run/peer.rs` and `contracts/admission-peer/` stay, cut down to the run-unit caller
+  channel. A `run-unit` process still tells its Node caller (the T7 runner: `work-dispatch`, `fanout-batch`,
+  `operation-choice`) `unitRunCreated` and `caseAdmitted`, and the channel's reader thread is what notices a caller
+  that went away. Node acknowledges with `answerEventLine`. The channel goes with the last Node caller (T7).
+- Retired Node tests and their owners. Rust: `packages/workflow/rust/tests/definition.rs` (live catalog, 13 tests),
+  `proposer.rs` (every shipped playbook against `test/fixtures/workflow/playbook-observable-order.json`),
+  `case_state.rs` (close, runtime, bindings, inherit, digests, ledger reads, lock, legacy `refused`, handoff; 34
+  tests), `apps/fgos/tests/workflow_verbs.rs` (host start, resume, answer, gate, close and refusals; 25 tests),
+  `workflow_start.rs` unit tests (seat evidence), and the existing vector replays. Kept and repointed at the host:
+  `fgos-case-doors`, `dir-differs-from-cwd`, `fgos-workflow-propose`, `e2e-consumer-noncoding`,
+  `work-path-case-admission`, `driver-rununit`, `terminal-fallback`, `guide-schema` (kernel validator), and
+  `core-workflow-seats` (the dry-bind through the seat-binding client only). Behaviour removed: the admission peer
+  protocol, Node loader and store internals, and the `assertPreferNamesRegisteredExecutors` fixture helper.
+- Port bugs the new host tests found, both fixed: seat preflight asked `serve_on("dryBind")` instead of `dry-bind`,
+  so a `--seats` start was never dry-bound; and the detached advance wrote its result envelope into `advance.log`.
+- Not covered by a new proof: a persona's pinned text reaching a second panel round, resume custody with a kept
+  predecessor (units-runner 471), and roles and seat counts per round in the observable-order baseline. These need
+  the pattern engine, not a fake.
+- The two spec lines naming `workflow operations` are fixed here, ahead of 3k.

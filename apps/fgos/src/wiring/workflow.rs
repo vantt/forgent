@@ -478,10 +478,13 @@ pub fn answer(read: &WorkflowRead, now_ms: i64) -> Result<VerbAnswer, Categorise
         WorkflowRead::Start(ask) => super::workflow_start::start(ask)?,
         WorkflowRead::Resume(ask) => super::workflow_start::resume(ask)?,
     };
+    // The detached advance writes only its progress lines to its log: the result is read with `workflow status`.
+    let detached_child = matches!(read, WorkflowRead::Resume(ask) if !ask.detached)
+        && std::env::var(fgos_workflow::proposer::ADVANCE_DETACHED_ENV).as_deref() == Ok("1");
     Ok(VerbAnswer {
         exit: settled_exit(&data, outcome_exit),
         data,
-        text: None,
+        text: detached_child.then(String::new),
     })
 }
 

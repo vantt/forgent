@@ -935,7 +935,8 @@ export function generateCoverageFloorCases() {
   // - stdout zero
   cases.push({
     id: "coverage-exit-category-stdout-zero",
-    args: ["workflow", "list"],
+    args: ["ready"],
+    cwd: readRepo,
     modes: ["semantic-json"],
     expectedExitCode: 0,
     ignoreChildren: true,
@@ -951,10 +952,12 @@ export function generateCoverageFloorCases() {
     ignoreChildren: true,
   });
 
-  // 3. A read that needs no store (`version` is a native route the Node entry no longer serves)
+  // 3. A plain read both entries serve (`version` is native only, and `workflow` left the Node entry in
+  // HARDEN 3e, so the prepared read repository is the one read both still answer)
   cases.push({
     id: "coverage-read-version",
-    args: ["workflow", "list"],
+    args: ["ready"],
+    cwd: readRepo,
     modes: ["semantic-json"],
     expectedExitCode: 0,
     ignoreChildren: true,
@@ -1010,7 +1013,7 @@ export function generateCoverageFloorCases() {
   // 9. Caller cwd distinct from product root
   cases.push({
     id: "coverage-distinct-caller-cwd",
-    args: ["workflow", "list"],
+    args: ["ready", "--dir", readRepo],
     cwd: os.tmpdir(),
     modes: ["semantic-json"],
     expectedExitCode: 0,
@@ -1020,7 +1023,8 @@ export function generateCoverageFloorCases() {
   // 10. Stdin-consuming case
   cases.push({
     id: "coverage-stdin-consuming-case",
-    args: ["workflow", "list"],
+    args: ["ready"],
+    cwd: readRepo,
     stdin: "synthetic stdin payload\n",
     modes: ["semantic-json"],
     expectedExitCode: 0,
@@ -1030,10 +1034,13 @@ export function generateCoverageFloorCases() {
   // 11. Target-specific signal / process-tree case
   cases.push({
     id: "coverage-signal-process-tree-case",
-    args: ["workflow", "list"],
-    modes: ["semantic-json"],
+    // A verb that reaches no Git: a Git read runs the one-time capability probe, whose children land in
+    // whichever of the two concurrent entries reaches it first.
+    args: ["hook"],
+    cwd: os.tmpdir(),
+    modes: ["exact-bytes"],
     expectedExitCode: 0,
-    ignoreChildren: false, // Asserts child process (git rev-parse) parity!
+    ignoreChildren: false, // Asserts the two entries spawn the same child processes.
   });
 
   return cases;

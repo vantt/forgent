@@ -1,4 +1,5 @@
-// test/workflow/guide-schema.test.mjs — the one guide model: playbook step form, explicit guide form, load errors
+// test/workflow/guide-schema.test.mjs — the one guide model: playbook step form, explicit guide form, load errors.
+// What the shipped definitions' guides say is proved over the live catalog in packages/workflow/rust/tests/definition.rs.
 
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -7,11 +8,8 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 
 import { validateWorkflow, WorkflowDefinitionError } from '../../src/workflow/definition.mjs';
-import { GUARD_PRIMITIVES, PLATFORM_GUARDS } from '../../src/workflow/guide-schema.mjs';
-import { discoverWorkflows, loadWorkflow } from '../../src/workflow/loader.mjs';
-import { translateUnitsToWorkflow } from '../../src/workflow/units-source.mjs';
-import { readWorkflowEvents } from '../../src/workflow/store.mjs';
-import { startWorkflow } from '../../src/workflow/index.mjs';
+import { eventsOf } from '../helpers/workflow-case-fixture.mjs';
+import { spawnFgos } from '../helpers/cli-entry.mjs';
 import { domainSteps, getDomain } from '../../src/state/domain-registry.mjs';
 import { compileDomain } from '../../src/state/domain-compile.mjs';
 import { makeFixtureDir } from '../helpers/fixture-dir.mjs';
@@ -34,79 +32,11 @@ const refuses = (raw, pattern) => assert.throws(() => validateWorkflow(raw), (er
   return true;
 });
 
-const REGISTERED = [...discoverWorkflows({ packageRoot: ROOT }).values()];
-// The coding workflows are written in guide form; every other registered workflow is a playbook step form.
-const GUIDE_FORM = new Set(['coding/feature', 'coding/bugfix']);
-
-test('every registered workflow carries a guide model', () => {
-  assert.equal(REGISTERED.length, 10);
-  for (const wf of REGISTERED) {
-    assert.ok(wf.guide, wf.id);
-    assert.equal(wf.guide.id, wf.id);
-    assert.ok(wf.guide.frameDefaults || wf.id === 'coding/feature', `${wf.id} states its frame defaults`);
-  }
-});
-
-test('a playbook step form becomes one activity per step in step order, dependsOn as entry milestones', () => {
-  for (const wf of REGISTERED.filter((w) => !GUIDE_FORM.has(w.id))) {
-    const guide = wf.guide;
-    assert.equal(guide.kind, 'playbook', wf.id);
-    assert.deepEqual(guide.activities.map((a) => a.id), wf.steps.map((s) => s.id), wf.id);
-    wf.steps.forEach((step, i) => {
-      const activity = guide.activities[i];
-      assert.deepEqual(activity.entry, step.dependsOn.map((dep) => `${dep}.settled`), `${wf.id}/${step.id}`);
-      assert.ok(activity.produces.includes(`${step.id}.settled`), `${wf.id}/${step.id}`);
-      assert.deepEqual(activity.unit?.units ?? [], step.units.map((u) => u.id), `${wf.id}/${step.id}`);
-      assert.equal(activity.effects === 'writes', step.units.some((u) => u.template.writes.length > 0), `${wf.id}/${step.id}`);
-    });
-    for (const decision of guide.decisions) assert.equal(decision.listedRoutesOnly, true, `${wf.id} decision at ${decision.at}`);
-    const gated = wf.steps.filter((s) => s.gate).map((s) => `${s.id}.settled`);
-    assert.deepEqual(guide.decisions.filter((d) => d.gate).map((d) => d.at), gated, wf.id);
-  }
-});
-
-test('the architecture advisory chain keeps its single-parent entry milestones and blind-seat MUST', () => {
-  const guide = loadWorkflow('architecture-advisory').guide;
-  assert.deepEqual(guide.activities.map((a) => [a.id, a.entry]), [
-    ['framing', []],
-    ['shaping', ['framing.settled']],
-    ['critique', ['shaping.settled']],
-    ['synthesis', ['critique.settled']],
-    ['explanation', ['synthesis.settled']],
-    ['close', ['explanation.settled']],
-  ]);
-  assert.deepEqual(guide.must.map((m) => [m.guard, m.subject]), [['independence-blind', 'shaping.settled']]);
-  assert.deepEqual(guide.closure, ['close.settled']);
-});
-
-test('content-publish states its guide head: milestones, consent bound to the approved copy, an unenforced channel', () => {
-  const guide = loadWorkflow('marketing/content-publish').guide;
-  assert.deepEqual(guide.milestones.filter((m) => m.settledBy).map((m) => m.id), ['brief-ready', 'draft-reviewed', 'copy-approved', 'publish-recorded']);
-  assert.deepEqual(guide.activities.find((a) => a.id === 'approval').produces, ['approval.settled', 'copy-approved']);
-  assert.deepEqual(guide.must.map((m) => [m.guard, m.subject ?? null]), [['human-consent', 'copy-approved'], ['write-scope-isolation', null]]);
-  assert.equal(guide.unenforced[0].id, 'published-on-the-channel');
-  assert.equal(guide.activities.find((a) => a.id === 'publish').effects, 'writes');
-});
-
-test('building a built definition again yields the same guide', () => {
-  for (const wf of REGISTERED) assert.deepEqual(validateWorkflow(wf).guide, wf.guide, wf.id);
-});
-
-test('a workflow with no head and a units file still load with a derived playbook guide', () => {
+test('a workflow with no head still loads with a derived playbook guide', () => {
   const plain = guideOf({ id: 'plain', steps: [{ id: 'only' }] });
   assert.equal(plain.kind, 'playbook');
   assert.equal(plain.frameDefaults, null);
   assert.deepEqual(plain.must, []);
-
-  const dir = makeFixtureDir('fgos-guide-units-');
-  made.push(dir);
-  const file = path.join(dir, 'units.json');
-  fs.writeFileSync(file, JSON.stringify([
-    { id: 'one', objective: 'Read the code', capability: 'docs:write' },
-    { id: 'two', objective: 'Summarise it', capability: 'docs:write', dependsOn: ['one'] },
-  ]));
-  const wf = translateUnitsToWorkflow(file);
-  assert.deepEqual(wf.guide.activities.map((a) => [a.id, a.entry]), [['one', []], ['two', ['one.settled']]]);
 });
 
 test('an explicit guide with its own activities leaves the steps to the Work lifecycle', () => {
@@ -132,22 +62,10 @@ test('an explicit guide with its own activities leaves the steps to the Work lif
   assert.deepEqual(guide.decisions[0].should, ['work']);
 });
 
-test('the coding workflow has both parts: the four lifecycle steps and a guide, compiled and loaded', () => {
-  const wf = loadWorkflow('coding/feature');
-  assert.equal(wf.guide.kind, 'guide');
-  assert.deepEqual(wf.steps.map((s) => s.id), ['discovery', 'exploring', 'planning', 'executing']);
+test('the coding domain registry walks the four lifecycle steps and its compiled file carries the guide part', () => {
   assert.deepEqual(domainSteps(getDomain('coding')), ['discovery', 'exploring', 'planning', 'executing']);
   const compiled = compileDomain(path.join(ROOT, 'domains', 'coding'));
   assert.ok(compiled.workflows.feature.activities.length > 0, 'the compiled file carries the guide part');
-
-  const operations = new Set(wf.steps.flatMap((s) => s.operations.map((o) => `${s.id}/${o.id}`)));
-  const named = wf.guide.activities.map((a) => a.operation).filter((op) => op && op !== 'none');
-  assert.ok(named.length > 0);
-  for (const op of named) assert.ok(operations.has(op), `activity names operation ${op}, which a step offers`);
-  for (const must of wf.guide.must) {
-    assert.ok(must.guard, must.id);
-    assert.ok(GUARD_PRIMITIVES.includes(must.guard) || PLATFORM_GUARDS.includes(must.guard.replace(/^platform:/, '')), must.id);
-  }
 });
 
 test('a MUST naming a guard outside the catalog is refused and pointed at unenforced', () => {
@@ -202,14 +120,19 @@ test('a run records the normalised guide in its start snapshot', async () => {
   made.push(repo);
   execFileSync('git', ['init', '-b', 'main'], { cwd: repo, stdio: 'ignore' });
   execFileSync('git', ['-c', 'user.name=Guide Test', '-c', 'user.email=guide@test.local', 'commit', '--allow-empty', '-m', 'fixture'], { cwd: repo, stdio: 'ignore' });
-  const workflow = validateWorkflow({
+  const raw = {
     id: 'snapshot-test',
     steps: [{ id: 'only' }],
     must: [{ id: 'blind', guard: 'independence-blind', subject: 'only.settled', reason: 'independent seats' }],
-  });
-  const state = await startWorkflow({ workflow, repoRoot: repo, cwd: repo });
+  };
+  const workflow = validateWorkflow(raw);
+  fs.mkdirSync(path.join(repo, 'core', 'workflows'), { recursive: true });
+  fs.writeFileSync(path.join(repo, 'core', 'workflows', 'snapshot-test.json'), JSON.stringify(raw));
+  const started = spawnFgos(path.resolve(ROOT, 'bin/fgos.mjs'), ['workflow', 'start', 'snapshot-test', '--foreground', '--json', '--dir', repo], { cwd: repo, encoding: 'utf8' });
+  assert.equal(started.status, 0, started.stderr);
+  const state = JSON.parse(started.stdout).data;
   assert.equal(state.status, 'completed');
-  const [start] = readWorkflowEvents({ repoRoot: repo, workflowRunId: state.workflowRunId });
+  const [start] = eventsOf({ repoRoot: repo, caseId: state.workflowRunId });
   assert.equal(start.type, 'workflow.start');
   assert.deepEqual(start.payload.workflow.guide, JSON.parse(JSON.stringify(workflow.guide)));
   assert.deepEqual(start.payload.workflow.guide.must.map((m) => m.guard), ['independence-blind']);

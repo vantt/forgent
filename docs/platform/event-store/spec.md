@@ -406,7 +406,7 @@ This spec keeps that serialization and moves only the append target. The gate is
 
 No commit-DAG walk, no git call and no process spawn runs inside the gate. A foreign event fetched after step 1 is not folded by this mutation. Its `seen` then names exactly the foreign coverage of the view, so section 12 treats that event as concurrent and loses nothing. A rebuild computed outside the gate is installed under the gate only when the own-stream positions it was computed from are still current; otherwise it is computed again, at most `eventStore.rebuild.maxAttempts` times (agent default 5). After the last mismatch the consumer stops with `event-store-rebuild-busy`: the current cache stays valid, no stale snapshot is installed, and the result is never reported as a successful rebuild. An ordinary mutation that keeps losing the catch-up race has its own budget of 5 attempts and stops with `event-store-catch-up-busy`; it never borrows the rebuild budget. Once the append is acknowledged, a failing staged effect or cache write is reported as `event-store-acked-effects-incomplete`, which carries the acknowledged events and the original error: the batch is durable, so a caller never retries it. Retrying alone cannot promise progress under sustained writes (the corrected model check found that livelock, N1); a handoff that guarantees installation is a later item that needs its own proof.
 
-The per-stream `event-append` lock protects only the bytes and the sequence of one open log; it never replaces the gate. The draft's lines "Per-writer lock; writers never contend" (draft section 11) and "P01 and P02/P04 are re-cut around claims only" (draft section 15) are withdrawn. Porting keeps its own gate (`porting-events`, rank 60, `src/state/porting-store.mjs:89`) the same way.
+The per-stream `event-append` lock protects only the bytes and the sequence of one open log; it never replaces the gate. The draft's lines "Per-writer lock; writers never contend" (draft section 11) and "P01 and P02/P04 are re-cut around claims only" (draft section 15) are withdrawn. Porting keeps its own gate (`porting-events`, rank 60, `src/state/porting-store.mjs:89` (retired; last at `017b1ecb2c`)) the same way.
 
 ## 14. Sharing across machines
 
@@ -605,7 +605,7 @@ Not removed here: stripping `.fgos` from worktrees and the general `fgos-write-r
 
 **Observe and `fgos-work-state`.** They read events through the crate (`work_source.rs:470-480` today reads files). Observe's own stores become `local` streams in a later change.
 
-**Porting store.** It writes `<dir>/porting/events.jsonl` under its own gate (`src/state/porting-store.mjs:28`, `:89`). It becomes an Event Store consumer in the same cutover (its existing log imported into `refs/fgos/legacy`), so no second write path survives. Its scope is declared by its owner.
+**Porting store.** It writes `<dir>/porting/events.jsonl` under its own gate (`src/state/porting-store.mjs:28` (retired; last at `017b1ecb2c`), `:89`). It becomes an Event Store consumer in the same cutover (its existing log imported into `refs/fgos/legacy`), so no second write path survives. Its scope is declared by its owner.
 
 ## 21. Setup, doctor and configuration
 

@@ -72,7 +72,7 @@ rules:
       - "src/state/hot-lock.mjs"
       - "src/runner/repo-locks.mjs"
       - "apps/fgos/src/wiring/doctor/holder_lock.rs"
-      - "src/workflow/case-lock.mjs"
+      - "packages/workflow/rust/src/lock.rs"
   - id: code
     kind: code
     capability: code:implement

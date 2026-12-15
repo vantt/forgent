@@ -396,7 +396,7 @@ fn preflight_seats(resolved: &Resolved) -> Result<Vec<String>, CategorisedRefusa
             "runner": resolved.runner,
             "session": { "headless": true, "herdrPresent": machine::herdr_present() },
         });
-        let (_, line) = super::seat_binding::serve_on("dryBind", &request, &machine);
+        let (_, line) = super::seat_binding::serve_on("dry-bind", &request, &machine);
         if line["result"] != "ok" {
             let failure = line.get("failure").unwrap_or(&line);
             return Err(validation(fgos_execution::js::text(failure.get("message"))));
@@ -796,4 +796,44 @@ pub(crate) fn spawn_advance(
         "statusCommand": format!("fgos workflow status {case_id}"),
     });
     Ok(state)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn plain_path_refs_are_digested_run_refs_skipped_and_a_missing_file_marked_unreadable() {
+        let root = std::env::temp_dir().join(format!("fgos-ref-digests-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("policy.md"), "close in 6 days").unwrap();
+        let refs: Vec<String> = ["policy.md", "unit-run:abc/producer", "gate-answer:wf/close", "gone.md"]
+            .iter()
+            .map(|r| r.to_string())
+            .collect();
+        let digests = digest_context_refs(&refs, &root);
+        std::fs::remove_dir_all(&root).unwrap();
+        assert_eq!(
+            digests,
+            json!([
+                { "ref": "policy.md", "sha256": fgos_execution::handoff::sha256_hex(b"close in 6 days"), "bytes": 15 },
+                { "ref": "gone.md", "unreadable": true },
+            ])
+        );
+    }
+
+    #[test]
+    fn the_echo_names_the_pinned_personas_and_totals_the_refs_without_carrying_persona_text() {
+        let echo = seats_echo(&json!({
+            "personas": [{ "seat": "panelist-1", "name": "x", "tier": "domain", "source": "domains/d/agents/x.yaml", "text": "SECRET TEXT", "digest": "d" }],
+            "refDigests": [{ "ref": "a.md", "sha256": "s", "bytes": 10 }, { "ref": "b.md", "unreadable": true }],
+        }));
+        assert_eq!(
+            echo["personas"],
+            json!([{ "seat": "panelist-1", "name": "x", "tier": "domain", "source": "domains/d/agents/x.yaml" }])
+        );
+        assert_eq!(echo["refs"], json!({ "count": 2, "totalBytes": 10, "unreadable": ["b.md"] }));
+        assert!(!echo.to_string().contains("SECRET TEXT"));
+        assert!(echo["note"].as_str().unwrap().contains("read them live"));
+    }
 }

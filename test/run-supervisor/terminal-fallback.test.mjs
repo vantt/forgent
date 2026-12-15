@@ -167,7 +167,7 @@ test('a writing unit whose first candidate hits a limit is committed through the
 test('a seat whose pane shell never gave up the foreground is handed back to the case frame: the dispatch is not counted', { skip: SKIP, timeout: 240_000 }, async () => {
   const project = await newProject('refund');
   const run = openCase({ repoRoot: project.repoDir });
-  assert.equal(projectionOf(run).frameUsed.dispatches, 0);
+  assert.equal(projectionOf(run).frameRemaining.dispatches, 8);
   // The screen reads as working while the agent is reported, then the pane's shell holds the foreground and the screen turns idle:
   // the supervisor judges the agent gone before a brief was typed.
   project.setVerdict('working');
@@ -182,9 +182,7 @@ test('a seat whose pane shell never gave up the foreground is handed back to the
   assert.deepEqual(project.sent(), [], 'nothing was typed at the pane');
   assert.equal(readJson(path.join(firstAttempt(), 'receipt.json')).reason, 'terminal:foreground-not-agent');
 
-  const projection = projectionOf(run);
-  assert.equal(projection.frameUsed.dispatches, 0, 'the case frame counts no dispatch for a brief that never reached an agent');
-  assert.equal(projection.frameRemaining.dispatches, 8);
+  assert.equal(projectionOf(run).frameRemaining.dispatches, 8, 'the case frame counts no dispatch for a brief that never reached an agent');
 });
 
 test('a seat that was launched and then stopped on the provider limit keeps its dispatch spent in the case frame', { skip: SKIP, timeout: 240_000 }, async () => {
@@ -196,5 +194,5 @@ test('a seat that was launched and then stopped on the provider limit keeps its 
   assert.notEqual(exit.code, 0, door.output().stderr.slice(-1500));
   assert.equal(readJson(path.join(project.attemptDir(), 'result.json')).classification.failure.code, 'provider-limit');
 
-  assert.equal(projectionOf(run).frameUsed.dispatches, 1, 'a seat that read its brief and failed did work the frame pays for');
+  assert.equal(projectionOf(run).frameRemaining.dispatches, 7, 'a seat that read its brief and failed did work the frame pays for');
 });

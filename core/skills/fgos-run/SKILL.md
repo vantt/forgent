@@ -8,7 +8,7 @@ description: >-
 
 # fgos-run — Single Execution Driver
 
-`fgos-run` is the thin driver for executing work across all domains. It does not own scheduling, merging, or execution mechanics directly — it delegates completely to the **Workflow runner** (`src/workflow/runner.mjs`) and the **P1 Execution Core** (`packages/execution/engine/src/unit_run/` (unit run door; retired Node `src/runner/execution/run.mjs`, last at `85760c6f2`)).
+`fgos-run` is the thin driver for executing work across all domains. It does not own scheduling, merging, or execution mechanics directly — it delegates completely to the **Workflow proposer** (`packages/workflow/rust/src/proposer.rs`) and the **P1 Execution Core** (`packages/execution/engine/src/unit_run/` (unit run door; retired Node `src/runner/execution/run.mjs`, last at `85760c6f2`)).
 
 ---
 

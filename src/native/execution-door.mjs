@@ -3,7 +3,7 @@
 //
 // It holds the two error classes a caller branches on with `instanceof` (one declaration each, re-exported by
 // their old modules, so an error thrown in process and one rethrown from a native result are the same class),
-// the admission peer server (the Workflow's case admission port served as framed JSON lines over a stream pair,
+// the acknowledgement of a `run-unit` process's two events (framed JSON lines over its stdout and stdin,
 // `packages/execution/contracts/admission-peer/admission-peer.v1.json`), and the rethrow of a native `run-unit`
 // error result (`packages/execution/contracts/unit-run/run-unit.v1.json`), and the calls of the host's Execution
 // operations (`fgos internal execution <op> --protocol 1`, `packages/execution/contracts/execution-routes/
@@ -79,73 +79,45 @@ export class CaseAdmissionRefusedError extends RunnerConfigError {
   }
 }
 
-/** The prefix of an admission peer message line; any other line on the channel is stray output. */
-export const ADMISSION_PEER_PREFIX = '\u001eFGOS-ADMISSION-PEER ';
-/** The protocol number every admission peer frame carries. */
-export const ADMISSION_PEER_PROTOCOL = 1;
+/** The prefix of a `run-unit` event line; any other line on the channel is stray output. */
+const EVENT_PREFIX = '\u001eFGOS-ADMISSION-PEER ';
+/** The protocol number every event frame carries. */
+const EVENT_PROTOCOL = 1;
 export const HOST_VERSION_MISMATCH = 'host-version-mismatch';
 
-const frame = (message) => `${ADMISSION_PEER_PREFIX}${JSON.stringify(message)}\n`;
-
-/** How each operation of the peer protocol calls the Node port: the port's own signatures. */
-const OPERATIONS = Object.freeze({
-  resolveBinding: (port, payload) => port.resolveBinding(payload),
-  admit: (port, payload) => port.admit(payload),
-  recheckEffect: (port, { reservationId, caseId, paths }) => port.recheckEffect(reservationId, { caseId, paths }),
-  settle: (port, { reservationId, settle }) => port.settle(reservationId, settle),
-  activityUnitOf: (port, payload) => port.activityUnitOf(payload),
-  confinedWriteRefusal: (port, payload) => port.confinedWriteRefusal(payload),
-});
+const frame = (message) => `${EVENT_PREFIX}${JSON.stringify(message)}\n`;
 
 /**
- * Serves `port` to a unit run over `input` (the run's requests) and `output` (the answers), one request at a time,
- * until `input` ends. `port` carries the operations the run may ask (`resolveBinding`, `admit`, `recheckEffect`,
- * `settle` of a case admission port, plus `activityUnitOf` and `confinedWriteRefusal`); an operation it lacks is
- * answered with an error, never guessed. `events` receives the two acknowledged events (`onUnitRunCreated(unitRunId)`,
- * `onCaseAdmitted(caseId, reservationId)`). Resolves once `input` ends.
+ * The framed acknowledgement of one line a `run-unit` process wrote, or null for a line that is no event (stray
+ * output). `events` receives the two events (`onUnitRunCreated(unitRunId)`, `onCaseAdmitted(caseId, reservationId)`).
  */
-export async function serveAdmissionPeer(port, input, output, events = {}) {
-  const lines = readline.createInterface({ input, crlfDelay: Infinity });
-  for await (const line of lines) {
-    const answered = await answerPeerLine(port, line, events);
-    if (answered !== null) output.write(answered);
-  }
-}
-
-/** The framed answer to one line of the channel, or null for a line that is no peer message (stray output). */
-async function answerPeerLine(port, line, events) {
-  if (!line.startsWith(ADMISSION_PEER_PREFIX)) return null;
+export async function answerEventLine(line, events = {}) {
+  if (!line.startsWith(EVENT_PREFIX)) return null;
   let message;
   try {
-    message = JSON.parse(line.slice(ADMISSION_PEER_PREFIX.length));
+    message = JSON.parse(line.slice(EVENT_PREFIX.length));
   } catch {
     return null;
   }
-  return frame(await answer(port, message, events));
+  return frame(await answerEvent(message, events));
 }
 
-async function answer(port, message, events) {
+async function answerEvent(message, events) {
   const id = message?.id ?? null;
-  const fail = (code, text) => ({ protocol: ADMISSION_PEER_PROTOCOL, id, error: { code, message: text } });
-  if (message?.protocol !== ADMISSION_PEER_PROTOCOL) {
-    return fail(HOST_VERSION_MISMATCH, `${HOST_VERSION_MISMATCH}: the run speaks protocol ${message?.protocol ?? 'none'}, this peer ${ADMISSION_PEER_PROTOCOL}`);
+  const fail = (code, text) => ({ protocol: EVENT_PROTOCOL, id, error: { code, message: text } });
+  if (message?.protocol !== EVENT_PROTOCOL) {
+    return fail(HOST_VERSION_MISMATCH, `${HOST_VERSION_MISMATCH}: the run speaks protocol ${message?.protocol ?? 'none'}, this caller ${EVENT_PROTOCOL}`);
   }
   const { op, payload = {} } = message;
+  if (op !== 'event') return fail('unknown-operation', `a run-unit caller answers only events, not "${op}"`);
   try {
-    if (op === 'event') {
-      const data = payload?.data ?? {};
-      if (payload?.event === 'unitRunCreated') await events.onUnitRunCreated?.(data.unitRunId);
-      else if (payload?.event === 'caseAdmitted') await events.onCaseAdmitted?.(data.caseId, data.reservationId);
-      else return fail('unknown-event', `the admission peer knows no event "${payload?.event}"`);
-      return { protocol: ADMISSION_PEER_PROTOCOL, id, result: { acknowledged: true } };
-    }
-    const call = Object.hasOwn(OPERATIONS, op) ? OPERATIONS[op] : null;
-    if (call === null) return fail('unknown-operation', `the admission peer knows no operation "${op}"`);
-    if (typeof port?.[op] !== 'function') return fail('operation-not-served', `the admission peer serves no "${op}"`);
-    const result = await call(port, payload);
-    return { protocol: ADMISSION_PEER_PROTOCOL, id, result: result === undefined ? null : result };
+    const data = payload?.data ?? {};
+    if (payload?.event === 'unitRunCreated') await events.onUnitRunCreated?.(data.unitRunId);
+    else if (payload?.event === 'caseAdmitted') await events.onCaseAdmitted?.(data.caseId, data.reservationId);
+    else return fail('unknown-event', `a run-unit caller knows no event "${payload?.event}"`);
+    return { protocol: EVENT_PROTOCOL, id, result: { acknowledged: true } };
   } catch (err) {
-    return fail(typeof err?.code === 'string' && err.code ? err.code : 'peer-operation-failed', err?.message ?? String(err));
+    return fail(typeof err?.code === 'string' && err.code ? err.code : 'event-failed', err?.message ?? String(err));
   }
 }
 
@@ -211,7 +183,7 @@ export function runUnitErrorOf(result) {
   return thrown;
 }
 
-/** The prefix of the answer line of an Execution operation; every other line is a peer frame or stray output. */
+/** The prefix of the answer line of an Execution operation; every other line is an event frame or stray output. */
 export const EXECUTION_PREFIX = '\u001eFGOS-EXECUTION ';
 /** The protocol of `fgos internal execution`. */
 export const EXECUTION_PROTOCOL = 1;
@@ -233,12 +205,12 @@ function hostBinOf(cwd) {
 
 /**
  * One host Execution operation: `payload` goes to `fgos internal execution <op> --protocol 1` on its stdin; the
- * answer line's `result` comes back. `port` (with `events`) is the case admission port the operation may ask over
- * the child's stdout and stdin; without one only the two events are served. The child is spawned asynchronously
+ * answer line's `result` comes back. `events` receives the two events a `run-unit` tells its caller over the
+ * child's stdout and stdin. The child is spawned asynchronously
  * and never through a shell. A child that ends without an answer resolves `{ ended: { code, signal, stderr } }`
  * for the caller to judge; a refusal of the route (usage, protocol, request) throws ExecutionRouteError.
  */
-async function callHost(op, payload, { cwd = process.cwd(), port = {}, events = {} } = {}) {
+async function callHost(op, payload, { cwd = process.cwd(), events = {} } = {}) {
   const bin = hostBinOf(cwd);
   const child = spawn(bin, ['internal', 'execution', op, '--protocol', String(EXECUTION_PROTOCOL)], {
     cwd,
@@ -269,7 +241,7 @@ async function callHost(op, payload, { cwd = process.cwd(), port = {}, events = 
       }
       continue;
     }
-    const answered = await answerPeerLine(port, line, events);
+    const answered = await answerEventLine(line, events);
     if (answered !== null && child.stdin.writable) child.stdin.write(answered);
   }
   child.stdin.end();
@@ -345,35 +317,20 @@ export function executionOpSync(op, payload, { cwd = process.cwd() } = {}) {
 export const prepareConfinementInHost = (resolve, request, backend, { cwd } = {}) => executionOpSync('prepare-confinement', { resolve, request, ...(backend ? { backend } : {}) }, { cwd });
 
 /**
- * `runUnit(request)` run by the host's engine: the same options (plain data; `caseAdmissionRoot` (the project whose case port the host asks in its own process) or `caseAdmission` (a port the caller serves), `onUnitRunCreated`
- * and `onCaseAdmitted` are passed beside it) and the same result. An error result is rethrown as the class its tag
- * names (`runUnitErrorOf`), so `instanceof RunnerConfigError` holds for a refusal and an admission refusal. A host
- * that ends without an answer settles nothing. When a unit run may exist (a reservation was admitted and not settled,
- * `resumeUnitRunId` was given, or `onUnitRunCreated` was called) it throws ExecutionRouteError
- * `execution-route-unsettled` carrying `unsettled: { reservationId, unitRunId, code, signal, stderr }`: the unit run
- * and its reservation are left as they stand for the next caller to resume or sweep. Otherwise it throws
- * `execution-route-no-answer`.
+ * `runUnit(request)` run by the host's engine: the same options (plain data; `caseAdmissionRoot` (the project whose
+ * case port the host asks in its own process), `onUnitRunCreated` and `onCaseAdmitted` are passed beside it) and the
+ * same result. An error result is rethrown as the class its tag names (`runUnitErrorOf`), so `instanceof
+ * RunnerConfigError` holds for a refusal and an admission refusal. A host that ends without an answer settles
+ * nothing. When a unit run may exist (a reservation was admitted, `resumeUnitRunId` was given, or `onUnitRunCreated`
+ * was called) it throws ExecutionRouteError `execution-route-unsettled` carrying
+ * `unsettled: { reservationId, unitRunId, code, signal, stderr }`: the unit run and its reservation are left as they
+ * stand for the next caller to resume or sweep. Otherwise it throws `execution-route-no-answer`.
  */
-export async function runUnitInHost(request, { caseAdmissionRoot, caseAdmission, onUnitRunCreated, onCaseAdmitted } = {}) {
-  const BESIDE = new Set(['caseAdmissionRoot', 'caseAdmission', 'onUnitRunCreated', 'onCaseAdmitted']);
+export async function runUnitInHost(request, { caseAdmissionRoot, onUnitRunCreated, onCaseAdmitted } = {}) {
+  const BESIDE = new Set(['caseAdmissionRoot', 'onUnitRunCreated', 'onCaseAdmitted']);
   const options = Object.fromEntries(Object.entries(request ?? {}).filter(([key, value]) => value !== undefined && !BESIDE.has(key)));
   let admitted = null;
-  let settled = false;
   let createdUnitRunId = null;
-  const port = caseAdmission
-    ? {
-        ...Object.fromEntries(Object.keys(OPERATIONS).filter((op) => typeof caseAdmission[op] === 'function').map((op) => [op, caseAdmission[op].bind(caseAdmission)])),
-        ...(typeof caseAdmission.settle === 'function'
-          ? {
-              settle: async (reservationId, settle) => {
-                const done = await caseAdmission.settle(reservationId, settle);
-                if (reservationId === admitted) settled = true;
-                return done;
-              },
-            }
-          : {}),
-      }
-    : {};
   const events = {
     onUnitRunCreated: (unitRunId) => {
       createdUnitRunId = unitRunId;
@@ -386,16 +343,15 @@ export async function runUnitInHost(request, { caseAdmissionRoot, caseAdmission,
   };
   const payload = {
     request: { contract: { id: 'run-unit-request', version: 1 }, options },
-    // The host asks the Workflow's case port of the project at `caseAdmissionRoot` in its own process; a caller that
-    // holds the case's `advance` serves its own port over the channel instead.
-    admission: caseAdmission ? true : (typeof caseAdmissionRoot === 'string' && caseAdmissionRoot !== '' ? { root: caseAdmissionRoot } : false),
+    // The host asks the Workflow's case port of the project at `caseAdmissionRoot` in its own process.
+    admission: typeof caseAdmissionRoot === 'string' && caseAdmissionRoot !== '' ? { root: caseAdmissionRoot } : false,
   };
-  const called = await callHost('run-unit', payload, { cwd: typeof options.cwd === 'string' ? options.cwd : process.cwd(), port, events });
+  const called = await callHost('run-unit', payload, { cwd: typeof options.cwd === 'string' ? options.cwd : process.cwd(), events });
   if (called.ended) {
     const { code, signal, stderr } = called.ended;
     const how = `${signal ? `signal ${signal}` : `exit ${code}`})${stderr ? `: ${stderr}` : ''}`;
     const unitRunId = createdUnitRunId ?? (typeof options.resumeUnitRunId === 'string' ? options.resumeUnitRunId : null);
-    if ((admitted !== null && !settled) || unitRunId !== null) {
+    if (admitted !== null || unitRunId !== null) {
       const thrown = new ExecutionRouteError('execution-route-unsettled', `fgos internal execution run-unit ended without an answer after its unit run began, nothing settled (${how}`);
       thrown.unsettled = { reservationId: admitted, unitRunId, code, signal, stderr };
       throw thrown;

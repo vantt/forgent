@@ -1,25 +1,21 @@
-// test/native/execution-door.test.mjs — Execution's Node seam: the admission peer server and the run-unit rethrow.
+// test/native/execution-door.test.mjs — Execution's Node seam: the run-unit event acknowledgement and rethrow.
 //
-// The Rust side of the peer protocol is proven in packages/execution/engine/tests/unit_run.rs against the same
-// contract vectors; this file proves the Node side answers them, and that the peer entry the host starts serves the
-// Workflow's port over its own stdin and stdout.
+// The Rust side of the event channel is proven in packages/execution/engine/tests/unit_run.rs against the same
+// contract vectors; this file proves the Node side acknowledges them.
 
 import '../helpers/process-tmp-root.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
-import { PassThrough } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 
 import {
-  ADMISSION_PEER_PREFIX,
+  answerEventLine,
   CaseAdmissionRefusedError,
   RunnerConfigError,
   runUnitErrorOf,
   DispatchError,
-  serveAdmissionPeer,
   runDirOf,
   loadRunnerConfigForDir,
   judgeUnitRun,
@@ -42,102 +38,27 @@ const readContract = (rel) => JSON.parse(fs.readFileSync(path.join(root, rel), '
 const peerContract = readContract('packages/execution/contracts/admission-peer/admission-peer.v1.json');
 const runUnitContract = readContract('packages/execution/contracts/unit-run/run-unit.v1.json');
 
-const frame = (message) => `${ADMISSION_PEER_PREFIX}${JSON.stringify(message)}\n`;
+const PREFIX = peerContract.framing.prefix;
+const frame = (message) => `${PREFIX}${JSON.stringify(message)}`;
+const unframe = (line) => JSON.parse(line.slice(PREFIX.length));
 
-/** A client of the peer over a stream pair: send frames, read the prefixed answers. */
-function client(fromPeer) {
-  const answers = [];
-  let buffered = '';
-  const waiting = [];
-  fromPeer.on('data', (chunk) => {
-    buffered += chunk.toString('utf8');
-    let at;
-    while ((at = buffered.indexOf('\n')) !== -1) {
-      const line = buffered.slice(0, at);
-      buffered = buffered.slice(at + 1);
-      if (!line.startsWith(ADMISSION_PEER_PREFIX)) continue;
-      answers.push(JSON.parse(line.slice(ADMISSION_PEER_PREFIX.length)));
-      while (waiting.length > 0 && waiting[0].count <= answers.length) waiting.shift().resolve();
-    }
-  });
-  return {
-    answers,
-    until: (count) => (answers.length >= count ? Promise.resolve() : new Promise((resolve) => waiting.push({ count, resolve }))),
-  };
-}
-
-test('the admission peer answers every contract vector from the port, ignores stray lines and acknowledges both events', async () => {
-  // Requests are served one at a time, in order: the port answers each with the vector it was asked for.
-  const asked = [];
-  const answerOf = (op) => (payload) => {
-    const vector = peerContract.vectors[asked.length];
-    asked.push({ op, payload });
-    assert.deepEqual([op, payload], [vector.op, vector.payload], vector.name);
-    return vector.result;
-  };
-  const port = {
-    resolveBinding: answerOf('resolveBinding'),
-    admit: answerOf('admit'),
-    recheckEffect: (reservationId, ask) => answerOf('recheckEffect')({ reservationId, ...ask }),
-    settle: (reservationId, settle) => answerOf('settle')({ reservationId, settle }),
-    activityUnitOf: answerOf('activityUnitOf'),
-    confinedWriteRefusal: answerOf('confinedWriteRefusal'),
-  };
+test('a run-unit caller acknowledges both contract events, ignores stray lines and refuses another protocol or a non-event', async () => {
   const events = [];
-  const toPeer = new PassThrough();
-  const fromPeer = new PassThrough();
-  const answers = client(fromPeer);
-  const served = serveAdmissionPeer(port, toPeer, fromPeer, {
+  const handlers = {
     onUnitRunCreated: (unitRunId) => events.push(['unitRunCreated', unitRunId]),
     onCaseAdmitted: (caseId, reservationId) => events.push(['caseAdmitted', caseId, reservationId]),
-  });
-
+  };
+  assert.equal(await answerEventLine('stray output of a body', handlers), null);
   let id = 0;
-  for (const vector of peerContract.vectors) {
-    toPeer.write('stray output of a body\n');
-    toPeer.write(frame({ protocol: 1, id: ++id, op: vector.op, payload: vector.payload }));
-  }
   for (const vector of peerContract.eventVectors) {
-    toPeer.write(frame({ protocol: 1, id: ++id, op: 'event', payload: { event: vector.event, data: vector.data } }));
-  }
-  toPeer.end();
-  await served;
-  await answers.until(id);
-
-  peerContract.vectors.forEach((vector, i) => {
-    assert.deepEqual(answers.answers[i], { protocol: 1, id: i + 1, result: vector.result }, vector.name);
-  });
-  for (const answer of answers.answers.slice(peerContract.vectors.length)) {
-    assert.deepEqual(answer.result, { acknowledged: true });
+    const answer = unframe(await answerEventLine(frame({ protocol: 1, id: ++id, op: 'event', payload: { event: vector.event, data: vector.data } }), handlers));
+    assert.deepEqual(answer, { protocol: 1, id, result: { acknowledged: true } }, vector.name);
   }
   assert.deepEqual(events, [['unitRunCreated', 'unit-run-1'], ['caseAdmitted', 'case-1', 'res-1']]);
-  assert.equal(asked.length, peerContract.vectors.length);
-});
-
-test('the admission peer refuses another protocol, an unknown operation and an operation the port lacks, and carries a port failure', async () => {
-  const toPeer = new PassThrough();
-  const fromPeer = new PassThrough();
-  const answers = client(fromPeer);
-  const port = {
-    resolveBinding() {
-      throw Object.assign(new Error('bindings unreadable'), { code: 'binding-view-unavailable' });
-    },
-  };
-  const served = serveAdmissionPeer(port, toPeer, fromPeer);
-  toPeer.write(frame({ protocol: 2, id: 1, op: 'admit', payload: {} }));
-  toPeer.write(frame({ protocol: 1, id: 2, op: 'launch', payload: {} }));
-  toPeer.write(frame({ protocol: 1, id: 3, op: 'admit', payload: {} }));
-  toPeer.write(frame({ protocol: 1, id: 4, op: 'resolveBinding', payload: { worktree: '/w', caseId: null } }));
-  toPeer.end();
-  await served;
-  await answers.until(4);
-  assert.deepEqual(answers.answers.map((a) => [a.protocol, a.id, a.error?.code]), [
-    [1, 1, 'host-version-mismatch'],
-    [1, 2, 'unknown-operation'],
-    [1, 3, 'operation-not-served'],
-    [1, 4, 'binding-view-unavailable'],
-  ]);
-  assert.equal(answers.answers[3].error.message, 'bindings unreadable');
+  const codeOf = async (message) => unframe(await answerEventLine(frame(message), handlers)).error?.code;
+  assert.equal(await codeOf({ protocol: 2, id: 9, op: 'event', payload: {} }), 'host-version-mismatch');
+  assert.equal(await codeOf({ protocol: 1, id: 10, op: 'admit', payload: {} }), 'unknown-operation');
+  assert.equal(await codeOf({ protocol: 1, id: 11, op: 'event', payload: { event: 'other' } }), 'unknown-event');
 });
 
 test('a native run-unit error result is rethrown as the Node class its tag names, with the class Node gave it', () => {

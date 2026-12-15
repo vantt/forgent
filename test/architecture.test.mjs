@@ -61,7 +61,7 @@ function extractImports(source) {
 }
 
 // ─── Workflow never takes worktree custody: that mechanism is Execution's door ─────────────────────
-// `src/workflow/case-lock.mjs` takes Workflow's own `advance` lock through holder-lock, which stays allowed.
+// Workflow's own `advance` lock (packages/workflow/rust/src/lock.rs) goes through holder-lock, which stays allowed.
 
 const CUSTODY_MECHANISMS = /cwd-lock|unit-custody|workflow-worktree/g;
 
@@ -1764,24 +1764,6 @@ test('door check: a unit is run only by the engine and the host callers of its o
   assert.deepEqual(doorHits(row, 'apps/fgos/src/wiring/seeded.rs', '// host.run_unit(&options)\n'), []);
 });
 
-test('door check: case admission crosses processes only through the peer adapter, the host ends that open it and the Node server', () => {
-  const row = execRow('case admission crosses the process boundary only through the peer protocol');
-  for (const [file, text] of [
-    ['apps/fgos/src/wiring/seeded.rs', 'let ch = PeerChannel::over_child(&mut child, d);\n'],
-    ['apps/fgos/src/wiring/seeded.rs', 'impl CaseAdmission for Wire {}\n'],
-    ['packages/execution/engine/src/seeded.rs', 'const P: &str = "\\u{1e}FGOS-ADMISSION-PEER ";\n'],
-    ['src/workflow/seeded.mjs', "await serveAdmissionPeer(port, process.stdin, process.stdout);\n"],
-    ['src/workflow/seeded.mjs', "const PREFIX = '\\u001eFGOS-ADMISSION-PEER ';\n"],
-  ]) assert.equal(doorHits(row, file, text).length, 1, `${file}: ${text}`);
-  assert.equal(doorHits(row, 'apps/fgos/src/wiring/seeded.rs', 'impl<P: Port> CaseAdmission for Wire<P> {}\n').length, 1, 'a generic adapter');
-  assert.equal(doorHits(row, 'apps/fgos/src/wiring/seeded.rs', 'const PEER: &str = "src/workflow/admission-peer.mjs";\n').length, 1, 'a second spawn of the peer module');
-  assert.equal(doorHits(row, 'apps/fgos/src/wiring/run.rs', 'const PEER_MODULE: &str = "src/workflow/admission-peer.mjs";\n').length, 1, 'fgos run asks the case port in process');
-  assert.deepEqual(doorHits(row, 'packages/workflow/rust/src/admission/port.rs', 'impl<H: AdmissionHost> CaseAdmission for CasePort<H> {}\n'), []);
-  assert.deepEqual(doorHits(row, 'packages/execution/engine/src/unit_run/peer.rs', 'impl CaseAdmission for PeerAdmission {}\n'), []);
-  assert.deepEqual(doorHits(row, 'apps/fgos/src/wiring/execution_routes.rs', 'PeerChannel::with_deadline(i, o, d)\n'), []);
-  assert.deepEqual(doorHits(row, 'src/workflow/seeded.mjs', "const port = createCaseAdmissionPort({ repoRoot });\n"), [], 'building the port in process is not a wire');
-});
-
 test('door check: a Node import past the Execution seam into the old Execution directories fails outside the named callers', () => {
   const row = execRow('Node callers reach Execution only through its seam, never into the Node Execution closure');
   assert.match(row.retiredBy, /mailbox lane|S6b|S7|261122-0118/);
@@ -1800,7 +1782,6 @@ test('door check: a new importer of the Execution seam or a second spawn of its 
   for (const text of ["import { runUnitInHost } from '../native/execution-door.mjs';\n", "const door = await import('../../native/execution-door.mjs');\n", "spawn(bin, ['internal', 'execution', op]);\n"]) {
     assert.equal(doorHits(row, 'src/verbs/seeded.mjs', text).length, 1, text);
   }
-  assert.deepEqual(doorHits(row, 'src/workflow/runner.mjs', "import { runUnitInHost } from '../native/execution-door.mjs';\n"), []);
   assert.deepEqual(doorHits(row, 'src/runner/work-dispatch.mjs', "import { runUnitInHost } from '../native/execution-door.mjs';\n"), []);
   assert.deepEqual(doorHits(row, 'src/verbs/seeded.mjs', "// see src/native/execution-door.mjs\n"), []);
 });

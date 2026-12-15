@@ -200,7 +200,7 @@ hook.
 |---|---|---|
 | Discovery advance out of the context gate (`src/intake/discovery.mjs`): the locked-context path and a clear verdict out of the exploring-phase step | `context`, `work:<id>#contextApprove`, writes = the item's footprint | `require` |
 | Materialize of a plan's children (`resolvePlan` in `src/intake/plan.mjs`), before any child is written | `plan`, `work:<id>#validateApprove`, writes = footprint plus each child's | `require`, then one `ask` and an `awaiting-human` park carrying `askId`; a `need-human` verdict always asks |
-| Workflow admission of a step guarded by `human-consent` (`src/workflow/case-admission.mjs`) and the drain that folds an approved round | `workflow-step`, `case:<run>#<step>`, the step digest | `require` through the `requireConsent` port |
+| Workflow admission of a step guarded by `human-consent` (`src/workflow/case-admission.mjs` (retired; last at `6bd17b69f4`)) and the drain that folds an approved round | `workflow-step`, `case:<run>#<step>`, the step digest | `require` through the `requireConsent` port |
 | `fgos approve` (when `resolveRoot(view, id) === id`) and `sync-root` (when the item has no parent): the trunk boundary of runner RUL37 (Iron Law and merge consent ask at the one trunk boundary) | `merge`, `work:<id>`, facts and digest of the item's own real diff | `merge_consent` |
 
 A grant recorded by a skill's `fgos gate check` (`auto`) or by a human answer covers the same subject at the guarded
@@ -263,7 +263,7 @@ and adds no second storage form), so a gate there could never be approved.
 
 **Behaviour.** `workflow start` outside a repository refuses a Workflow whose definition can stop at a human gate (a
 step with `gate.kind: human`, or a guide row guarded `human-consent`) before any run exists, with code
-`event-store-no-repository` and a message that says to run `git init` (`src/workflow/case-start.mjs`). A read-only
+`event-store-no-repository` and a message that says to run `git init` (`src/workflow/case-start.mjs` (retired; last at `6bd17b69f4`)). A read-only
 Workflow with no human gate still runs there. Proof: `test/git/e2e-consumer-noncoding.test.mjs`, "outside a repository
 a gated Workflow is refused at start, naming git init, and a gate-less read-only one completes". No fallback store was
 built: an unguarded consent outside a repository would be a second consent source.

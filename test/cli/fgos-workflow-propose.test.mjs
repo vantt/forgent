@@ -12,7 +12,7 @@ import { execFileSync } from 'node:child_process';
 import { COMMAND_REGISTRY } from '../../src/cli/command-registry.mjs';
 import { unknownFlagMessage } from '../../src/cli/flag-check.mjs';
 import { parseArgs } from '../../src/cli/parse-args.mjs';
-import { readWorkflowEvents } from '../../src/workflow/store.mjs';
+import { eventsOf } from '../helpers/workflow-case-fixture.mjs';
 import { seedFileLocalBwrapRegistry } from '../runner/confinement-registry-fixture.helper.mjs';
 import { setupWorkflowFixtureRepo } from '../helpers/workflow-fixture-repo.mjs';
 import { makeFixtureDir } from '../helpers/fixture-dir.mjs';
@@ -104,7 +104,7 @@ test('the proposal writes nothing, and the lines it generates are accepted by th
   // Every dispatch line runs verbatim, in order, against the case; each one the case admits leaves a reservation on its ledger,
   // so a line the case would refuse (a flag, a rigor under the floor, a launch ceiling, a route) shows up as a missing one. The fake worker
   // writes no file, so a writing slice may end in an execution failure; admission is what this test is about, not the outcome.
-  const reservations = () => readWorkflowEvents({ repoRoot: tmp, workflowRunId: caseId }).filter((e) => e.type === 'reservation');
+  const reservations = () => eventsOf({ repoRoot: tmp, caseId }).filter((e) => e.type === 'reservation');
   const lines = proposal.commands.filter((c) => c.id !== 'worktree' && c.id !== 'start');
   for (const c of lines) {
     const before = reservations().length;

@@ -239,7 +239,7 @@ fn checkout_of(driver: &GitDriver, dir: &Path) -> Option<(PathBuf, PathBuf)> {
     }
 }
 
-/// `dirDiffersFromCwdWarning` (`src/workflow/dir-guard.mjs`) of a run call.
+/// The dir-differs-from-cwd warning ([`dir_differs_warning`]) of a run call.
 fn dir_differs_from_cwd(call: &RunCall) -> Option<Value> {
     let worktree_given = call.flags.get("worktree").is_some_and(|w| match w {
         Value::String(text) => !text.is_empty(),

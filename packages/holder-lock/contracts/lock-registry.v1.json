@@ -41,7 +41,7 @@
       "rank": 80,
       "v3Path": "<workflowRunDir>/locks/advance.lock",
       "owner": "4.2",
-      "note": "v1 source: src/workflow/case-lock.mjs (the advance lock file under the case run directory)"
+      "note": "v1 source: packages/workflow/rust/src/lock.rs (the advance lock file under the case run directory)"
     },
     {
       "name": "reconcile",

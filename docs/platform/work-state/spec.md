@@ -355,7 +355,7 @@ retired`). Sự kiện mới ghi là `work.step`.
 Tên đã đổi trên bề mặt: field `workflowStep` (thay `stage`), `workflowStepEffective`
 (thay `stageEffective`), `stepByItem` (thay `stageByItem`), `fgos add --step`,
 `fgos ready --phase clarify|plan|execute` (thay `--step Clarify|Divide|Execute`),
-`fgos workflow operations --step`, kiểm doctor `work-step-vocabulary`.
+kiểm doctor `work-step-vocabulary` (`fgos workflow operations --step` đã xoá, D-R15).
 
 ### Discovery And Exploring Stages
 

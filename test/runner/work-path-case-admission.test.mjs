@@ -1,5 +1,6 @@
-// test/runner/work-path-case-admission.test.mjs — the Work paths carry the real admission port: a claim
-// worktree no case owns answers `unbound` and the run goes on as before; one a case owns is refused.
+// test/runner/work-path-case-admission.test.mjs — the Work paths name the project whose case port the host asks: a
+// claim worktree no case owns answers `unbound` and the run goes on as before. A worktree a case owns is refused by
+// the same port, proven at the host door (test/cli/fgos-case-doors.test.mjs).
 
 import '../helpers/process-tmp-root.mjs';
 import { test } from 'node:test';
@@ -10,7 +11,6 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 import { spawnWorker } from '../../src/runner/work-dispatch.mjs';
-import { createPendingBinding, commitBinding } from '../../src/workflow/case-bindings.mjs';
 import { confinedRunnerConfig, persistRunnerConfig } from './loop-worker-fixture.helper.mjs';
 import { seedFileLocalBwrapRegistry } from './confinement-registry-fixture.helper.mjs';
 import { makeFixtureDir } from '../helpers/fixture-dir.mjs';
@@ -47,17 +47,10 @@ function fixture() {
   return { repoRoot, fgosDir, worktree, run: () => spawnWorker(work, cfg, worktree, { fgosDir }) };
 }
 
-test('a Work driver step with writes in an unbound claim worktree runs as before; the same worktree owned by a case is refused', async () => {
+test('a Work driver step with writes in an unbound claim worktree runs as before', async () => {
   const free = fixture();
   const result = await free.run();
   assert.equal(result.status, 0, 'the unbound claim worktree is not held up by the port');
-
-  const owned = fixture();
-  const made = createPendingBinding({ mainRoot: owned.repoRoot, caseId: 'wf-owner', generation: 1, worktree: owned.worktree });
-  commitBinding({ mainRoot: owned.repoRoot, key: made.key, caseId: 'wf-owner', generation: 1 });
-  await assert.rejects(() => owned.run(), (err) => err.code === 'bound-worktree-requires-case-authority' && /wf-owner/.test(err.message));
-  const assignments = path.join(owned.repoRoot, '.fgos', 'assignments');
-  assert.deepEqual(fs.existsSync(assignments) ? fs.readdirSync(assignments) : [], [], 'refused before a unit run exists');
 });
 
 // The text of the call whose `(` is at `open`: up to its matching `)`.
@@ -70,9 +63,8 @@ function callText(source, open) {
   return '';
 }
 
-test('every production call of a unit run injects the case admission port, so no writer is missed', () => {
+test('every production call of a unit run names the project whose case port the host asks, so no writer is missed', () => {
   const files = [
-    'src/workflow/runner.mjs',
     'src/runner/work-dispatch.mjs',
     'src/runner/operation-choice.mjs',
     'src/runner/fanout-batch.mjs',
@@ -80,19 +72,12 @@ test('every production call of a unit run injects the case admission port, so no
   let calls = 0;
   for (const rel of files) {
     const source = fs.readFileSync(path.join(root, rel), 'utf8');
-    // `runInHost` is the Workflow runner's one wrapper of runUnitInHost over its shared options.
-    for (const match of source.matchAll(/(?<!function )\b(runUnitInHost|runInHost)\(/g)) {
-      const call = callText(source, match.index + match[1].length);
-      if (/^\(\{ caseAdmission, onUnitRunCreated, onCaseAdmitted, \.\.\.request \}\)/.test(call) || /^\(request, \{ caseAdmission/.test(call)) continue;
+    for (const match of source.matchAll(/(?<!function )\brunUnitInHost\(/g)) {
       calls += 1;
-      if (/runOptions/.test(call)) {
-        assert.match(source, /const runOptions = \{[\s\S]*?caseAdmission: run\.port,[\s\S]*?\n {2}\};/, `${rel}: the shared options carry the port`);
-      } else {
-        assert.match(call, /caseAdmission/, `${rel}: ${match[1]} call without caseAdmission`);
-      }
+      assert.match(callText(source, match.index + 'runUnitInHost'.length), /caseAdmissionRoot: /, `${rel}: runUnitInHost call without caseAdmissionRoot`);
     }
   }
-  assert.equal(calls, 5, 'the five writing call sites of a unit run are the ones checked');
+  assert.equal(calls, 3, 'the three writing call sites of a unit run are the ones checked');
   // The native `fgos run` builds its request, port included, in the host (fgos-execution run_request).
   // runUnitInHost (the host seam) is the only door to a unit run; nothing else names one.
   const core = ['src/native/execution-door.mjs'];

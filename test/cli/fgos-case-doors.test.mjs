@@ -11,13 +11,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import { spawn, execFileSync } from 'node:child_process';
 
-import { createPendingBinding, commitBinding } from '../../src/workflow/case-bindings.mjs';
-import { acquireAdvanceLock } from '../../src/workflow/case-lock.mjs';
-import { readWorkflowEvents } from '../../src/workflow/store.mjs';
 import { readProjectConfig, writeProjectConfig } from '../helpers/config-fixture.mjs';
-import { appendAll, openCase, settle, verifyReceipt } from '../helpers/workflow-case-fixture.mjs';
+import { appendAll, conductorDefinition, emptyTreeDigest, eventsOf, openCase, settle, verifyReceipt } from '../helpers/workflow-case-fixture.mjs';
 import { fgosProcess, spawnFgos } from '../helpers/cli-entry.mjs';
-import { digestSubject } from '../../src/workflow/ref-digests.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const FGOS = path.resolve(__dirname, '../../bin/fgos.mjs');
@@ -54,12 +50,16 @@ test('fgos run --writes into a worktree a case binds, naming no case, is refused
   const wt = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-case-doors-wt-')), 'wt');
   t.after(() => fs.rmSync(path.dirname(wt), { recursive: true, force: true }));
   execFileSync('git', ['worktree', 'add', '-q', '-b', 'doors/wt', wt], { cwd: tmp });
-  const made = createPendingBinding({ mainRoot: tmp, caseId: 'wf-owner', generation: 1, worktree: wt });
-  commitBinding({ mainRoot: tmp, key: made.key, caseId: 'wf-owner', generation: 1 });
+  // A conductor case binds the worktree it opens in.
+  fs.mkdirSync(path.join(tmp, 'core', 'workflows'), { recursive: true });
+  fs.writeFileSync(path.join(tmp, 'core', 'workflows', 'case-fixture.json'), JSON.stringify(conductorDefinition()));
+  const opened = fgos(tmp, 'workflow', 'start', 'case-fixture', '--worktree', wt, '--foreground');
+  assert.equal(opened.status, 0, opened.stderr);
+  const owner = JSON.parse(opened.stdout).data.workflowRunId;
   const refused = fgos(tmp, 'run', 'edit the docs', '--writes', 'docs', '--worktree', wt);
   assert.notEqual(refused.status, 0);
   assert.match(refused.stderr, /bound-worktree-requires-case-authority/);
-  assert.match(refused.stderr, /--case wf-owner --activity/);
+  assert.match(refused.stderr, new RegExp(`--case ${owner} --activity`));
 });
 
 test('fgos workflow start --case: a Playbook parent is refused by name, a missing one is invalid, and no run is created', (t) => {
@@ -93,8 +93,9 @@ test('fgos run --case with a request and no --reason refuses request-reason-requ
 /** An open case that planned and built a child with a verify receipt: the gate is what it may run next. */
 function builtCase(tmp) {
   const run = openCase({ repoRoot: tmp });
-  // The case reader compares a delivery milestone with the tree it leaves now, so the digest is the real one.
-  const built = digestSubject({ tree: ['src/a'] }, tmp);
+  // The case reader compares a delivery milestone with the tree it leaves now, so the digest is the real one
+  // (src/a holds nothing in this repository).
+  const built = emptyTreeDigest(['src/a']);
   appendAll(run, [
     { type: 'reservation', payload: { reservationId: 'r-plan', activity: 'plan', writes: [], counters: { dispatches: 1, mutatingDispatches: 0 } } },
     settle('r-plan', { milestone: 'plan-ready', subjectDigest: 'sha256:plan', activity: 'plan' }),
@@ -112,8 +113,7 @@ function declareGate(tmp, command) {
   writeProjectConfig(tmp, cfg);
 }
 
-// The settle events, the frame and the refusals by name are proved against `gateWorkflow` in
-// test/workflow/case-verbs.test.mjs; what only the CLI can show is that the verb reaches it and prints the answer. A failed gate is a settled answer that still exits with the canonical code of its outcome (14 for findings), like `fgos run`, so a script can branch on it.
+// The settle events, the frame and the refusals by name are proved in the Workflow crate's gate; what only the CLI can show is that the verb reaches it and prints the answer. A failed gate is a settled answer that still exits with the canonical code of its outcome (14 for findings), like `fgos run`, so a script can branch on it.
 test('fgos workflow gate: a passing command prints the pass outcome and exits 0; a failing one prints findings and exits with the canonical findings code', (t) => {
   const tmp = repo(t);
   fs.writeFileSync(path.join(tmp, 'README.md'), '# gate\n');
@@ -139,7 +139,7 @@ test('fgos workflow gate: a passing command prints the pass outcome and exits 0;
   assert.match(named.stderr, /--verify/);
 });
 
-// boundary: only the real CLI process can be killed mid-gate; the release rules themselves are proved against the drain in test/workflow/case-runtime.test.mjs.
+// boundary: only the real CLI process can be killed mid-gate; the release rules themselves are proved against the drain in the Workflow crate.
 test('fgos workflow gate: a killed gate\'s command keeps the worktree custody, so its reservation stays until the command ends and is then given back as not-started', { skip: process.platform === 'win32' }, async (t) => {
   const tmp = repo(t);
   fs.writeFileSync(path.join(tmp, 'README.md'), '# gate\n');
@@ -157,15 +157,17 @@ test('fgos workflow gate: a killed gate\'s command keeps the worktree custody, s
   await until(() => fs.existsSync(pidFile) && fs.readFileSync(pidFile, 'utf8') !== '');
   const command = Number(fs.readFileSync(pidFile, 'utf8'));
   t.after(() => { if (alive(command)) process.kill(command, 'SIGKILL'); });
-  const gateSettles = () => readWorkflowEvents({ repoRoot: tmp, workflowRunId: id }).filter((e) => e.type === 'settle' && e.payload.activity === 'integrate');
+  const gateSettles = () => eventsOf({ repoRoot: tmp, caseId: id }).filter((e) => e.type === 'settle' && e.payload.activity === 'integrate');
+  // A resume of a conductor case takes its advance, which runs the drain that releases dead reservations.
+  const drain = () => assert.equal(fgos(tmp, 'workflow', 'resume', id, '--foreground').status, 0);
 
   gate.kill('SIGKILL');
   await exited;
-  acquireAdvanceLock(tmp, id).release();
+  drain();
   assert.deepEqual(gateSettles(), [], 'the command still holds the custody, so the reservation is not proven dead');
 
   process.kill(command, 'SIGKILL');
   await until(() => !alive(command));
-  acquireAdvanceLock(tmp, id).release();
+  drain();
   assert.deepEqual(gateSettles().map((e) => e.payload.outcome), ['not-started']);
 });

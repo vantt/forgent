@@ -25,7 +25,7 @@ this lower layer executes named definitions.
 
 Discussion patterns in fgOS are represented as:
 1. **Discussion Workflows** in `domains/council/workflows/*.yaml`, executed by the
-   Workflow Runner (`src/workflow/runner.mjs`) and CLI (`fgos workflow`):
+   Workflow proposer (`packages/workflow/rust/src/proposer.rs`) and CLI (`fgos workflow`):
    - `council-lite`: One blind panel with three analytic postures and a split-first verdict, no gate (judges options the person already has)
    - `delphi`: Multi-round Delphi deliberation (blind proposals -> feedback synthesis -> second round -> final consensus)
    - `nominal-group`: Nominal Group Technique (silent generation -> round-robin sharing -> voting/ranking -> final ranking)
@@ -55,7 +55,7 @@ cross-provider review.
 ## 1. Discover available Workflows & Patterns
 
 Workflows are declared in `domains/council/workflows/*.yaml` and validated by
-`src/workflow/definition.mjs`. Use the Workflow loader to list registered workflows:
+the Workflow catalog (`packages/workflow/rust/src/definition/`). To see how to start one:
 
 ```bash
 fgos workflow start --help
@@ -165,7 +165,7 @@ or name the same catalog pattern, else the door refuses `selector-conflict`.
 
 ## Invariants and Safety
 
-- **Single Authority:** `src/workflow/runner.mjs` is the sequencer; `src/runner/execution/bind.mjs` is the binding authority; `packages/execution/engine/src/unit_run/` is the unit execution door (`fgos run`).
+- **Single Authority:** the Workflow proposer (`packages/workflow/rust/src/proposer.rs`) is the sequencer; `src/runner/execution/bind.mjs` is the binding authority; `packages/execution/engine/src/unit_run/` is the unit execution door (`fgos run`).
 - **Inputs & Visibility:** Step inputs and pane isolation enforce visibility boundaries (e.g. blind proposals in `delphi` round 1, silent generation in `nominal-group`).
 - **No Protocol IDs:** Patterns and routes identify workflows and patterns strictly by their canonical names (`delphi`, `nominal-group`, `group-cognition`, `rfc`, etc.).
 ## The gate, and why it holds

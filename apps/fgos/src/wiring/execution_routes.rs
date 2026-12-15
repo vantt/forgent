@@ -3,16 +3,15 @@
 //!
 //! The request is the first line of stdin, one JSON object. The answer is one framed line on stdout, behind
 //! [`PREFIX`]: `{ v, protocol, op, result }`, or `{ v, protocol, op, error: { code, message } }` for anything that is
-//! not an answer of the operation. Every other stdout line is either an admission peer frame (`run-unit` tells its
-//! caller two events, and asks a caller that serves its own case admission port, over this process's stdout and stdin)
-//! or stray output, which the caller never reads as an answer. The protocol is checked before the op.
+//! not an answer of the operation. Every other stdout line is either a caller channel frame (`run-unit` tells its
+//! caller two events over this process's stdout and stdin) or stray output, which the caller never reads as an
+//! answer. The protocol is checked before the op.
 //!
 //! Ops (contract `packages/execution/contracts/execution-routes/execution-routes.v1.json`):
 //!
 //! * `run-unit`: `{ request, admission }`, `request` the `run-unit-request` document; `admission` is `{ root }` for the
-//!   Workflow's case port of the project at `root`, asked in this process, or `true` when the caller serves its own
-//!   port over the channel (a proposer that holds the case's `advance`); the caller always serves the two events. The
-//!   result is the `run-unit-result` document, an error result included: a run that refused is an answer, not a fault
+//!   Workflow's case port of the project at `root`, asked in this process, or `false`; the caller serves the two
+//!   events. The result is the `run-unit-result` document, an error result included: a run that refused is an answer, not a fault
 //!   of the route.
 //! * `launch-session`: what `launchSessionAttempt` is given (`{ binding, runnerConfig, key, role, grant, opening,
 //!   ceilingMs, env?, projectRoot, beside?, display?, opts? }`): start a head session as a supervised terminal attempt
@@ -51,7 +50,7 @@
 //! the supervisor (unix) the process ends at once, as the controller inside a dead Node caller did. On Windows the
 //! controller itself holds a writing attempt's cwd lease and serves it to the supervisor for the attempt's whole
 //! life, so ending would drop custody under a writing agent: there it ignores the end of stdin and runs the unit run
-//! to its end, its peer calls failing closed (`peer-closed`), and then exits normally. Either way nothing is
+//! to its end, its events failing closed (`peer-closed`), and then exits normally. Either way nothing is
 //! settled for a caller that is gone; the next caller resumes the unit run or the Workflow's dead-reservation sweep
 //! decides it.
 
@@ -60,8 +59,8 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use fgos_execution::admission::{Admission, CaseAdmission, Recheck};
-use fgos_execution_engine::unit_run::peer::{PeerAdmission, PeerChannel, DEFAULT_DEADLINE};
+use fgos_execution::admission::CaseAdmission;
+use fgos_execution_engine::unit_run::peer::{PeerChannel, DEFAULT_DEADLINE};
 use fgos_execution_engine::unit_run::run_unit_contract::{ok_result, RunUnitError};
 use fgos_execution_engine::unit_run::verify::{Verdict, Verified};
 use fgos_host_runtime::cli_args::{parse_args, FlagScalar, FlagValue};
@@ -76,7 +75,7 @@ use super::workflow::HostAdmission;
 
 /// The protocol this route speaks.
 pub const PROTOCOL: u64 = 1;
-/// The prefix of the answer line; any other line on stdout is a peer frame or stray output.
+/// The prefix of the answer line; any other line on stdout is a caller channel frame or stray output.
 pub const PREFIX: &str = "\u{1e}FGOS-EXECUTION ";
 pub const EXIT_USAGE: i32 = 2;
 pub const EXIT_VERSION_MISMATCH: i32 = 3;
@@ -127,7 +126,7 @@ fn caller_gone() {
 }
 
 /// On Windows the controller holds a writing attempt's cwd lease for the supervisor, so a gone caller does not end
-/// it: the unit run goes on to its end (its peer calls fail closed, `peer-closed`) and the process exits normally.
+/// it: the unit run goes on to its end (its events fail closed, `peer-closed`) and the process exits normally.
 #[cfg(not(unix))]
 fn caller_gone() {}
 
@@ -183,7 +182,7 @@ pub fn frame(line: &Value) -> String {
 }
 
 /// The route without a process around it: the request is the first line `input` carries; the rest of `input` and
-/// `output` become the channel to the caller's admission port when the op asks it. Returns the exit code and the
+/// `output` become the channel the op tells its caller its events over. Returns the exit code and the
 /// answer line, which the caller frames.
 pub fn run(
     args: &[String],
@@ -299,46 +298,6 @@ fn timeout_ms(request: &Value) -> Result<Option<u64>, String> {
     }
 }
 
-/// One port shared by a unit run's host and the other askers of the same port (the run's two events, the
-/// request `fgos run` builds before the run exists).
-pub struct SharedPort<P>(pub Arc<P>);
-
-impl<P: CaseAdmission> CaseAdmission for SharedPort<P> {
-    type Error = P::Error;
-    fn resolve_binding(&self, ask: &Value) -> Result<Value, P::Error> {
-        self.0.resolve_binding(ask)
-    }
-    fn admit(&self, proposal: &Value) -> Result<Admission, P::Error> {
-        self.0.admit(proposal)
-    }
-    fn recheck_effect(
-        &self,
-        reservation_id: &str,
-        case_id: &str,
-        paths: &[String],
-    ) -> Result<Recheck, P::Error> {
-        self.0.recheck_effect(reservation_id, case_id, paths)
-    }
-    fn settle(&self, reservation_id: &str, settle: &Value) -> Result<(), P::Error> {
-        self.0.settle(reservation_id, settle)
-    }
-    fn activity_unit_of(
-        &self,
-        main_root: &str,
-        case_id: &str,
-        activity: &str,
-    ) -> Result<Option<Value>, P::Error> {
-        self.0.activity_unit_of(main_root, case_id, activity)
-    }
-    fn confined_write_refusal(
-        &self,
-        main_root: &str,
-        case_id: Option<&str>,
-    ) -> Result<Option<String>, P::Error> {
-        self.0.confined_write_refusal(main_root, case_id)
-    }
-}
-
 /// The machine a unit run started by this process launches its attempts with: this host binary and the payload of
 /// the release it belongs to.
 pub fn attempt_host() -> Result<AttemptHost, String> {
@@ -368,121 +327,37 @@ pub fn unit_run_host<A: CaseAdmission>(
     Ok(host)
 }
 
-/// The case admission port a unit run of this op asks.
-pub enum RunPort {
-    /// The caller's own port over the channel: a proposer that holds the case's `advance`.
-    Caller(SharedPort<PeerAdmission>),
-    /// The Workflow's case port of the project at a root, in this process.
-    Case(CasePort<HostAdmission>),
-}
+/// The case admission port a unit run asks: the Workflow's case port of the project at a root, in this process.
+pub type RunPort = CasePort<HostAdmission>;
 
-/// Why a [`RunPort`] could not answer, as its port said it.
-#[derive(Debug)]
-pub struct PortFault(String);
-
-impl std::fmt::Display for PortFault {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
-    }
-}
-
-impl std::error::Error for PortFault {}
-
-fn fault<E: std::fmt::Display>(e: E) -> PortFault {
-    PortFault(e.to_string())
-}
-
-impl CaseAdmission for RunPort {
-    type Error = PortFault;
-    fn resolve_binding(&self, ask: &Value) -> Result<Value, PortFault> {
-        match self {
-            Self::Caller(p) => p.resolve_binding(ask).map_err(fault),
-            Self::Case(p) => p.resolve_binding(ask).map_err(fault),
-        }
-    }
-    fn admit(&self, proposal: &Value) -> Result<Admission, PortFault> {
-        match self {
-            Self::Caller(p) => p.admit(proposal).map_err(fault),
-            Self::Case(p) => p.admit(proposal).map_err(fault),
-        }
-    }
-    fn recheck_effect(
-        &self,
-        reservation_id: &str,
-        case_id: &str,
-        paths: &[String],
-    ) -> Result<Recheck, PortFault> {
-        match self {
-            Self::Caller(p) => p
-                .recheck_effect(reservation_id, case_id, paths)
-                .map_err(fault),
-            Self::Case(p) => p
-                .recheck_effect(reservation_id, case_id, paths)
-                .map_err(fault),
-        }
-    }
-    fn settle(&self, reservation_id: &str, settle: &Value) -> Result<(), PortFault> {
-        match self {
-            Self::Caller(p) => p.settle(reservation_id, settle).map_err(fault),
-            Self::Case(p) => p.settle(reservation_id, settle).map_err(fault),
-        }
-    }
-    fn activity_unit_of(
-        &self,
-        main_root: &str,
-        case_id: &str,
-        activity: &str,
-    ) -> Result<Option<Value>, PortFault> {
-        match self {
-            Self::Caller(p) => p
-                .activity_unit_of(main_root, case_id, activity)
-                .map_err(fault),
-            Self::Case(p) => p
-                .activity_unit_of(main_root, case_id, activity)
-                .map_err(fault),
-        }
-    }
-    fn confined_write_refusal(
-        &self,
-        main_root: &str,
-        case_id: Option<&str>,
-    ) -> Result<Option<String>, PortFault> {
-        match self {
-            Self::Caller(p) => p.confined_write_refusal(main_root, case_id).map_err(fault),
-            Self::Case(p) => p.confined_write_refusal(main_root, case_id).map_err(fault),
-        }
-    }
-}
-
-/// A unit run whose two events reach the caller over `peer`, asking the port `admission` names: `{ root }` for the
-/// case port of that project, `true` for the caller's own port over the same channel. Returns the `run-unit-result`
-/// document.
+/// A unit run whose two events reach the caller over `peer`, asking the case port of the project at
+/// `admission.root` (`false` or absent: no case port). Returns the `run-unit-result` document.
 pub fn run_unit_over(options: &Value, peer: PeerChannel, admission: &Value) -> Value {
-    let shared = Arc::new(PeerAdmission::new(peer));
     let port = match admission {
-        Value::Bool(true) => Some(RunPort::Caller(SharedPort(Arc::clone(&shared)))),
+        Value::Null | Value::Bool(false) => None,
         Value::Object(_) => match admission.get("root").and_then(Value::as_str) {
-            Some(root) if !root.is_empty() => {
-                Some(RunPort::Case(HostAdmission::port(Path::new(root))))
-            }
+            Some(root) if !root.is_empty() => Some(HostAdmission::port(Path::new(root))),
             _ => {
                 return RunUnitError::other("error", "admission.root must name the project root")
                     .to_json()
             }
         },
-        _ => None,
+        _ => {
+            return RunUnitError::other("error", "admission must be { root } or false").to_json()
+        }
     };
     let mut host = match unit_run_host(options, port) {
         Ok(host) => host,
         Err(message) => return RunUnitError::other("error", message).to_json(),
     };
-    let created = Arc::clone(&shared);
+    let channel = Arc::new(peer);
+    let created = Arc::clone(&channel);
     host.on_unit_run_created = Some(Box::new(move |unit_run_id, _| {
-        let _ = created.channel().unit_run_created(unit_run_id);
+        let _ = created.unit_run_created(unit_run_id);
     }));
-    let admitted = Arc::clone(&shared);
+    let admitted = Arc::clone(&channel);
     host.on_case_admitted = Some(Box::new(move |case_id, reservation_id| {
-        let _ = admitted.channel().case_admitted(case_id, reservation_id);
+        let _ = admitted.case_admitted(case_id, reservation_id);
     }));
     match host.run_unit(options) {
         Ok(result) => ok_result(result),
