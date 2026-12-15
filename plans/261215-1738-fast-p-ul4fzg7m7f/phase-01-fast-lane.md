@@ -1,5 +1,7 @@
 # Phase 1: Execute fast-lane row p-ul4fzg7m7f
 
+Parked: .fgos/config.yaml is skip-worktree and absent in the phase worktree, and neither the worker nor the lead can restore it; lifts: supervisor.
+
 ## Inputs
 
 - `plans/261215-1738-fast-p-ul4fzg7m7f/plan.md` (Outcome, Acceptance criteria, Non-goals).
