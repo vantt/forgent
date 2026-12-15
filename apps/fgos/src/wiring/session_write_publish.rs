@@ -556,6 +556,7 @@ fn catch_up_within(
         worktree_removal: None,
         load_1m: None,
         capacity: None,
+        consent: None,
     };
     let command = LandCommand {
         target: Some(target),
@@ -696,6 +697,7 @@ fn publish_with_edit(
                 worktree_removal: None,
                 load_1m: None,
                 capacity: None,
+                consent: None,
             };
             land(&command, &config, &ports)
         },
@@ -2485,6 +2487,7 @@ mod tests {
             worktree_removal: None,
             load_1m: None,
             capacity: None,
+            consent: None,
         };
         let config = LandConfig {
             gates: vec![Gate {

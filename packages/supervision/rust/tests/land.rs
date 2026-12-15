@@ -6,8 +6,9 @@
 //! are owned by `packages/git/rust/tests/land.rs`; one pass-through proof lives here.
 use fgos_git::{GitDriver, RemoteGrant, RepoHandle, ResolveRepo};
 use fgos_supervision::land::{
-    catch_up, clean_landed_worktree, land, land_with, BacklogPort, BacklogRef, Gate, LandCommand,
-    LandConfig, LandHooks, LandOutcome, LandPorts, Regenerate, ShellRunner,
+    catch_up, clean_landed_worktree, land, land_with, BacklogPort, BacklogRef, ConsentRefusal,
+    Gate, LandCommand, LandConfig, LandHooks, LandOutcome, LandPorts, Regenerate, ShellRunner,
+    TrunkChange,
 };
 use std::fs;
 use std::fs::File;
@@ -221,6 +222,7 @@ fn ports<'a>(env: &'a Env, next: &'a dyn Fn() -> String, wait_ms: u64) -> LandPo
         worktree_removal: None,
         load_1m: None,
         capacity: None,
+        consent: None,
     }
 }
 
@@ -966,6 +968,140 @@ fn a_land_below_the_disk_floor_at_its_second_attempt_refuses_before_that_candida
     assert_eq!(asked.get(), 2, "asked once per attempt");
     assert_eq!(candidates.get(), 1, "the second attempt built a candidate");
     assert_ne!(f.remote_tip(), git(&f.main, &["rev-parse", "topic"]));
+}
+
+/// A branch that changes `a` and deletes `b`, committed in the main checkout, then back on trunk.
+fn guarded_topic(f: &Fixture) {
+    git(&f.main, &["checkout", "-qb", "topic"]);
+    fs::write(f.main.join("a"), "incoming\n").unwrap();
+    git(&f.main, &["rm", "-q", "b"]);
+    git(&f.main, &["commit", "-qam", "topic"]);
+    git(&f.main, &["checkout", "-q", "trunk"]);
+}
+
+#[test]
+fn a_branch_land_onto_the_trunk_refuses_without_consent_before_any_candidate_and_lands_with_a_grant(
+) {
+    // Owns: the consent port of a land. No other test asks it: a refusal carries the port's own code and nothing is
+    // built, gated or pushed; with a grant the same diff lands; the port reads the branch's own diff and the
+    // caller's Iron Law word.
+    let f = Fixture::new();
+    guarded_topic(&f);
+    let granted = std::cell::Cell::new(false);
+    let asked = std::cell::RefCell::new(Vec::<TrunkChange>::new());
+    let consent = |change: &TrunkChange| {
+        asked.borrow_mut().push(change.clone());
+        if granted.get() {
+            Ok(())
+        } else {
+            Err(ConsentRefusal {
+                code: "merge-consent-missing".into(),
+                detail: "merge work:topic needs the owner's consent; q-t0 waits".into(),
+            })
+        }
+    };
+    let ran = f.temp.join("gate-ran");
+    let cfg = config(vec![gate(&format!("touch {}", ran.display()))]);
+    let candidates = std::cell::Cell::new(0);
+    let progress = |phase: &str, _: Option<&str>, _: u32| {
+        if phase == "candidate" {
+            candidates.set(candidates.get() + 1);
+        }
+    };
+    let next = || format!("op-{}", f.ids.fetch_add(1, Ordering::Relaxed));
+    let ports = LandPorts {
+        consent: Some(&consent),
+        ..ports(&f.env, &next, 30_000)
+    };
+    let hooks = LandHooks {
+        progress: Some(&progress),
+        now: None,
+    };
+    let before = f.remote_tip();
+
+    let refusal = land_with(&branch("topic"), &cfg, &ports, hooks)
+        .result
+        .unwrap_err();
+    assert_eq!(refusal.code, "merge-consent-missing", "{refusal:?}");
+    assert!(refusal.detail.contains("q-t0 waits"), "{}", refusal.detail);
+    assert_eq!(candidates.get(), 0, "a candidate was built");
+    assert!(!ran.exists(), "a gate ran");
+    assert_eq!(f.remote_tip(), before, "the refused land pushed");
+    assert_eq!(f.local_tip(), before, "the refused land moved local trunk");
+
+    granted.set(true);
+    let command = LandCommand {
+        acknowledge_iron_law: true,
+        ..branch("topic")
+    };
+    let landed = land_with(&command, &cfg, &ports, hooks)
+        .result
+        .expect("the granted land");
+    assert!(ran.exists(), "the gate ran");
+    assert_eq!(f.remote_tip(), landed.main_sha);
+    assert_eq!(git(&f.remote, &["show", "trunk:a"]), "incoming");
+    assert!(
+        !git_ok(&f.remote, &["cat-file", "-e", "trunk:b"]),
+        "b landed"
+    );
+
+    let asked = asked.borrow();
+    assert_eq!(asked.len(), 2, "asked once per land");
+    assert_eq!(
+        asked[0],
+        TrunkChange {
+            branch: "topic".into(),
+            writes: vec!["a".into()],
+            deletes: vec!["b".into()],
+            changed_lines: 3,
+            digest: asked[0].digest.clone(),
+            acknowledge_iron_law: false,
+        }
+    );
+    assert!(
+        asked[0].digest.len() == 40 && asked[0].digest.chars().all(|c| c.is_ascii_hexdigit()),
+        "a patch id: {asked:?}"
+    );
+    assert_eq!(asked[1].digest, asked[0].digest, "the same diff");
+    assert!(
+        asked[1].acknowledge_iron_law,
+        "the caller's word is carried"
+    );
+}
+
+#[test]
+fn a_branch_land_onto_a_branch_that_is_not_the_trunk_asks_no_consent() {
+    // Owns: the consent port is asked at the trunk boundary alone. No other test lands onto a second branch with
+    // the port set.
+    let f = Fixture::new();
+    git(&f.main, &["branch", "side", "trunk"]);
+    git(&f.main, &["push", "-q", "origin", "side"]);
+    git(&f.main, &["remote", "set-head", "origin", "trunk"]);
+    guarded_topic(&f);
+    let asked = std::cell::Cell::new(0);
+    let consent = |_: &TrunkChange| {
+        asked.set(asked.get() + 1);
+        Err(ConsentRefusal {
+            code: "merge-consent-missing".into(),
+            detail: "asked".into(),
+        })
+    };
+    let next = || format!("op-{}", f.ids.fetch_add(1, Ordering::Relaxed));
+    let ports = LandPorts {
+        consent: Some(&consent),
+        ..ports(&f.env, &next, 30_000)
+    };
+    let command = LandCommand {
+        target: Some("side".into()),
+        ..branch("topic")
+    };
+    let landed = land(&command, &config(vec![gate("true")]), &ports).expect("the land onto side");
+    assert_eq!(asked.get(), 0, "a land onto a side branch was asked");
+    assert_eq!(
+        git(&f.remote, &["rev-parse", "refs/heads/side"]),
+        landed.main_sha
+    );
+    assert_eq!(git(&f.remote, &["show", "side:a"]), "incoming");
 }
 
 #[test]
