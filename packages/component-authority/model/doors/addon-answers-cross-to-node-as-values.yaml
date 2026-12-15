@@ -1,0 +1,8 @@
+job: addon answers cross to Node as values
+kind: door
+severity: low
+patterns:
+  - \bto_js_value\b
+allowed: []
+debt: []
+reason: "an addon entry hands a serde_json::Value to Node through napi's Value conversion (a `Result<Value>` return, or `Value::to_napi_value`), never through serde's Serialize (`Env::to_js_value`). Any build that also selects apps/fgos (cargo test --workspace, a release build of fgos with the addon) unifies serde_json's arbitrary_precision into the addon, and the Serialize path then hands Node `{\"$serde_json::private::Number\": \"1\"}` for the number 1; the Value conversion reads a number in every build"
