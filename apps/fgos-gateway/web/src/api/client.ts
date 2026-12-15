@@ -82,22 +82,6 @@ export function createApiClient(config: ApiClientConfig) {
     // POST /work (fgos-gateway-api-v1.yaml:150-181)
     submitWork: (text: string) => request<WorkItem>(config, '/work', jsonBody({ text })),
 
-    // POST /work/{id}/move (fgos-gateway-api-v1.yaml:205-224)
-    moveWork: (id: string, to: string, expect?: string) =>
-      request<WorkItem>(config, `/work/${encodeURIComponent(id)}/move`, jsonBody({ to, expect })),
-
-    // POST /work/{id}/ask (fgos-gateway-api-v1.yaml:226-244)
-    askWork: (id: string, text: string) =>
-      request<WorkItem>(config, `/work/${encodeURIComponent(id)}/ask`, jsonBody({ text })),
-
-    // POST /work/{id}/answer (fgos-gateway-api-v1.yaml:246-264)
-    answerWork: (id: string, text: string, approve?: boolean) =>
-      request<WorkItem>(
-        config,
-        `/work/${encodeURIComponent(id)}/answer`,
-        jsonBody({ text, ...(approve !== undefined ? { approve } : {}) }),
-      ),
-
     // GET /questions (fgos-gateway-api-v1.yaml)
     listQuestions: () => request<ListQuestionsData>(config, '/questions'),
 

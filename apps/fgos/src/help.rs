@@ -987,11 +987,6 @@ mod tests {
             submit.contains("positional: text") && !submit.contains("required: --text"),
             "{submit}"
         );
-        let mv = block_of("move");
-        assert!(
-            mv.contains("positional: id") && mv.contains("required: --to") && !mv.contains("--id"),
-            "{mv}"
-        );
         let dispatch = verb("dispatch", None, false).unwrap();
         assert!(dispatch.contains("    positional: sub\n"), "{dispatch}");
         let show_run = dispatch

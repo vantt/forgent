@@ -22,7 +22,6 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { addOutcome, recordFriction, addDiscovery, moveWork, moveStep, addWork, editWork, listWork, readRawEvents, StoreError, rebuild, initStore } from '../../../src/state/store.mjs';
 import { EXIT_CODES } from '../../../src/cli/exit-codes.mjs';
 import { releaseClaim } from '../../../src/state/runtime-coordination.mjs';
-import { moveUseCase } from '../../../src/verbs/state/move.mjs';
 import { claimWork } from '../../../src/runner/claim-port.mjs';
 import { resolveFgosFile, FGOS_FILE } from '../../../src/convention/fgos-file-registry.mjs';
 import { invokeHost } from '../../../src/native/host-bin.mjs';
@@ -273,7 +272,7 @@ function addOk(cwd, id, extra = {}) {
 
 // A move a fixture needs, through the use case `fgos move` calls.
 function moveOk(cwd, id, to, options = {}) {
-  return inProcess(() => moveUseCase({ dir: path.join(cwd, '.fgos'), repoRoot: cwd }, { id, to, ...options }));
+  return inProcess(() => moveWork(path.join(cwd, '.fgos'), { id, to, role: 'human', ...options }));
 }
 
 // A claim made in this process under `session` (when given), the writer identity a later `run()` child must share to
@@ -676,7 +675,7 @@ async function makeRunnerProposedItem(cwd, id, extra = {}) {
   // item's real durable status behind an effective 'doing' overlay forever
   // -- release it explicitly right after, same as every other fixture here
   // that settles via a raw move instead of the real return/reject door.
-  moveOk(cwd, id, 'awaiting-approval', { skipReturnGuard: "test fixture setup, not exercising return's own guard" });
+  moveOk(cwd, id, 'awaiting-approval');
   releaseClaimFor(cwd, id);
   commitPending(cwd, `state: propose ${id}`);
 }
@@ -744,7 +743,7 @@ async function makeRunnerProposedLeafItem(cwd, rootId, leafId, extra = {}) {
   // The raw move below never goes through settleClaim -- release the
   // runtime claim explicitly right after, or it leaks and keeps masking
   // the item's real durable status behind an effective 'doing' overlay.
-  moveOk(cwd, leafId, 'awaiting-approval', { skipReturnGuard: "test fixture setup, not exercising return's own guard" });
+  moveOk(cwd, leafId, 'awaiting-approval');
   releaseClaimFor(cwd, leafId);
   commitPending(cwd, `state: propose ${leafId}`);
 }
@@ -797,7 +796,7 @@ async function makeRunnerProposedItemTouching(cwd, id, relPath, extra = {}) {
   // The raw move below never goes through settleClaim -- release the
   // runtime claim explicitly right after, same reasoning as
   // makeRunnerProposedItem/makeRunnerProposedLeafItem above.
-  moveOk(cwd, id, 'awaiting-approval', { skipReturnGuard: "test fixture setup, not exercising return's own guard" });
+  moveOk(cwd, id, 'awaiting-approval');
   releaseClaimFor(cwd, id);
   commitPending(cwd, `state: propose ${id}`);
 }

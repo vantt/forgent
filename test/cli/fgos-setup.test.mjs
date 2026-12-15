@@ -14,6 +14,7 @@ import {
   addBareOrigin,
   addDiscovery,
   addOk,
+  moveOk,
   addOutcome,
   addWork,
   advanceThroughDiscoveryToPlanning,
@@ -160,7 +161,7 @@ test('rebuild reconstructs state.json from the log alone after the view file is 
   const cwd = tmpCwd();
   addOk(cwd, 'a');
   addOk(cwd, 'b');
-  run(cwd, ['move', 'a', '--to', 'doing']);
+  moveOk(cwd, 'a', 'blocked');
   const before = foldedView(cwd);
 
   fs.rmSync(viewPath(cwd));
@@ -183,7 +184,7 @@ test('rebuild reconstructs state.json from the log alone when the view file stil
   const cwd = tmpCwd();
   addOk(cwd, 'a');
   addOk(cwd, 'b');
-  run(cwd, ['move', 'a', '--to', 'doing']);
+  moveOk(cwd, 'a', 'blocked');
   const freshFromLog = foldedView(cwd);
 
   // Corrupt the view IN PLACE (file still exists) rather than deleting it:

@@ -88,7 +88,7 @@ preselected, and a note field. Answering posts `{option?, text?}` to
 `POST /v1/questions/{id}/answer`; the verb's refusal (already answered, not
 the owner) shows under the question.
 
-`fgos ask` items keep the Work answer route (`POST /v1/work/{id}/answer`).
+A Work item parked on a question is shown with its question and has no answer control: the Work answer route (`POST /v1/work/{id}/answer`) was removed with `fgos answer`.
 Gates only show their `fgos workflow answer` command, because the Work
 layer is on hold.
 

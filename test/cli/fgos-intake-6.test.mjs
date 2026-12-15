@@ -225,24 +225,6 @@ test('submit --docs-ref persists docsRef, exit 0 -- an item created through the 
 // covered at the runner unit-test layer). ---------------------------------
 
 
-test('move to done via the real CLI stamps role "human" on the event payload and folds into a "close" settlement', () => {
-  const cwd = tmpCwdFromTemplate();
-  toProposed(cwd, 'close-actor-item');
-
-  for (const to of ['delivered', 'retrospective', 'cleanup']) assert.equal(run(cwd, ['move', 'close-actor-item', '--to', to]).status, 0);
-  const result = run(cwd, ['move', 'close-actor-item', '--to', 'done']);
-  assert.equal(result.status, 0);
-
-  const lines = eventLines(cwd);
-  const lastEvent = JSON.parse(lines[lines.length - 1]);
-  assert.equal(lastEvent.payload.role, 'human');
-
-  const view = stateView(cwd);
-  assert.equal(view.settlements['close-actor-item'].length, 1);
-  assert.equal(view.settlements['close-actor-item'][0].kind, 'close');
-  assert.equal(view.settlements['close-actor-item'][0].role, 'human');
-});
-
 
 // --- `submit` extraction regression (self-improve-loop D15): the verb's
 // body was pulled out into a shared submitWork(dir, text, opts) so `evolve

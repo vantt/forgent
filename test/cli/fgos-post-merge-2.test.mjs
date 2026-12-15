@@ -13,6 +13,7 @@ import {
   addBareOrigin,
   addDiscovery,
   addOk,
+  moveOk,
   addWork,
   advanceThroughDiscoveryToPlanning,
   assert,
@@ -83,17 +84,6 @@ test('a mutation (add) attempted on an already-corrupt log is refused as corrupt
 });
 
 
-test('a mutation (move) attempted on an already-corrupt log is refused as corrupt-log, exit 5, no event written', () => {
-  const cwd = tmpCwdFromTemplate();
-  addOk(cwd, 'move-target');
-  const damaged = corruptEventStore(cwd);
-  const before = fs.readFileSync(damaged, 'utf8');
-
-  const result = run(cwd, ['move', 'move-target', '--to', 'doing']);
-  assert.equal(result.status, 5);
-  assert.equal(fs.readFileSync(damaged, 'utf8'), before, 'no event written');
-});
-
 
 test('a dependency cycle is impossible to construct: add requires deps to already exist, so both sides of an attempted cycle are rejected as validation, exit 4', () => {
   const cwd = tmpCwdFromTemplate();
@@ -151,7 +141,7 @@ test('GOLDEN request-class: running ready twice never appends an event, and the 
   const cwd = tmpCwdFromTemplate();
   addOk(cwd, 'golden-a');
   addOk(cwd, 'golden-b');
-  run(cwd, ['move', 'golden-b', '--to', 'doing']);
+  moveOk(cwd, 'golden-b', 'blocked');
 
   const logBefore = eventLines(cwd).join('\n');
   const viewExistedBefore = fs.existsSync(viewPath(cwd));

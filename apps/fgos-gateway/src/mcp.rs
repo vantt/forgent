@@ -144,7 +144,7 @@ async fn search_contract(root: &std::path::Path, query: Option<String>) -> Resul
 #[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
 pub struct ExecuteParams {
     /// Rhai source to run against the bound work-item functions:
-    /// `submit_work`, `move_work`, `approve_work`, `ready_work`, `rollup`,
+    /// `submit_work`, `approve_work`, `ready_work`, `rollup`,
     /// `graph`. `ready_work()`, `rollup(id)` and `graph()` read the
     /// item record (`fgos backlog query ready|goal|order`). Each returns the
     /// parsed `fgos.v1` envelope (or throws a string error on failure) — call
@@ -260,22 +260,6 @@ fn build_engine(gateway: Arc<dyn VerbGateway>, output: Arc<Mutex<Vec<String>>>, 
     });
 
     let gw = gateway.clone();
-    engine.register_fn(
-        "move_work",
-        move |id: &str, to: &str, expect: &str| -> Result<Dynamic, Box<rhai::EvalAltResult>> {
-            reject_leading_dash(id, "id")?;
-            reject_leading_dash(to, "to")?;
-            let mut args = vec!["move".to_string(), id.to_string(), "--to".to_string(), to.to_string(), "--json".to_string()];
-            if !expect.is_empty() {
-                reject_leading_dash(expect, "expect")?;
-                args.push("--expect".to_string());
-                args.push(expect.to_string());
-            }
-            call_verb(&gw, args)
-        },
-    );
-
-    let gw = gateway.clone();
     engine.register_fn("approve_work", move |id: &str| -> Result<Dynamic, Box<rhai::EvalAltResult>> {
         reject_leading_dash(id, "id")?;
         call_verb(&gw, vec!["approve".to_string(), id.to_string(), "--json".to_string()])
@@ -375,7 +359,7 @@ impl FgosMcpServer {
     }
 
     #[tool(
-        description = "Run Rhai script against the gateway's bound work-item functions (submit_work, move_work, approve_work, ready_work, rollup, graph) — every call funnels through the same chokepoint the gateway's REST routes use, marked as the MCP channel, so no call grants a human gate: no bound function answers a question, and answers and approvals go through the dashboard or a human terminal. No filesystem, process, or network access is exposed beyond these bound functions."
+        description = "Run Rhai script against the gateway's bound work-item functions (submit_work, approve_work, ready_work, rollup, graph) — every call funnels through the same chokepoint the gateway's REST routes use, marked as the MCP channel, so no call grants a human gate: no bound function answers a question, and answers and approvals go through the dashboard or a human terminal. No filesystem, process, or network access is exposed beyond these bound functions."
     )]
     async fn execute(&self, Parameters(ExecuteParams { script }): Parameters<ExecuteParams>) -> Result<CallToolResult, McpError> {
         let gateway = self.gateway.clone();
@@ -620,13 +604,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn execute_move_work_rejects_a_dash_prefixed_to_before_it_ever_reaches_the_verb_chokepoint() {
+    async fn execute_approve_work_rejects_a_dash_prefixed_id_before_it_ever_reaches_the_verb_chokepoint() {
         let gateway = fake(Ok(json!({"ok": true})));
-        let script = r#"move_work("tsk-1", "--delivered", "")"#;
+        let script = r#"approve_work("--force")"#;
         let result = tokio::task::spawn_blocking(move || run_script(gateway, script)).await.unwrap();
         assert!(
             result.is_err(),
-            "a dash-prefixed 'to' value must be refused as validation, never reach the verb chokepoint where it could be misread as a flag"
+            "a dash-prefixed id must be refused as validation, never reach the verb chokepoint where it could be misread as a flag"
         );
     }
 

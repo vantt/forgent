@@ -15,13 +15,6 @@
 // baseline (tsk-37i D4/D8): --write-baseline snapshots every current
 // finding of every kind; a bare run only fails on a finding NOT already
 // in the baseline.
-//
-// tsk-1lv-1 additive exports (below `runCli`): the write-time sweep
-// `fgos decision --relation supersedes:<id>` runs widens this file's own
-// citation scan from backlog.md+platform specs/decisions only to
-// docs/**+src/**+plugins/**, for an arbitrary relation id — see
-// `collectWideSourceFiles`/`findWideCitationFindings`, which now live in
-// src/state/retrospective-doors.mjs (their only callers are state-layer).
 
 import fs from 'node:fs';
 import path from 'node:path';

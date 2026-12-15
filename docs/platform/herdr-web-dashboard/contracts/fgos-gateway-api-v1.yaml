@@ -74,7 +74,7 @@ tags:
   - name: questions
     description: The owner-question store and the Work layer's waiting items, one-to-one with `fgos questions list/show/answer`. REST only; the gateway's MCP surface has no binding for any of these routes.
   - name: work
-    description: Work-item lifecycle (read + write), one-to-one with `fgos list/show/submit/move/ask/answer` etc.
+    description: Work-item lifecycle (read + write), one-to-one with `fgos list/show/submit` etc.
   - name: frontier
     description: Read-only frontier/rollup/graph views used for dashboards.
   - name: orchestration
@@ -140,100 +140,6 @@ paths:
         default:
           $ref: '#/components/responses/Error'
 
-  /work/{id}:
-    parameters:
-      - $ref: '#/components/parameters/WorkId'
-    patch:
-      operationId: editWork
-      tags: [work]
-      summary: Partial update of an existing item's editable fields (wraps `fgos edit`)
-      description: |
-        PATCH, not PUT: only fields present in the body change (tsk-41h,
-        D1 of docs/history/herdr-web-dashboard-plan-realignment/CONTEXT.md)
-        -- this is `fgos edit`'s own partial-update semantics, never a
-        full-resource replace. Every field is optional; the request body
-        is `EditableWorkFields` (a strict subset of `WorkItem`'s own
-        properties -- `id`/`status`/`domain` are never editable through
-        this route). A field this route does not recognize is silently
-        dropped, same as an unrecognized flag on the CLI's own `edit`
-        command -- this route translates to `fgos edit`, it does not
-        re-validate what the engine already validates (area spec R2).
-        `fgos edit` itself refuses when no field actually changes; that
-        refusal reaches the caller verbatim as the same `ErrorEnvelope`
-        every other write route already uses, never swallowed or
-        replaced with a client-side check.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: '#/components/schemas/EditableWorkFields' }
-      responses:
-        '200': { $ref: '#/components/responses/WorkOk' }
-        default:
-          $ref: '#/components/responses/Error'
-
-  /work/{id}/move:
-    parameters:
-      - $ref: '#/components/parameters/WorkId'
-    post:
-      operationId: moveWork
-      tags: [work]
-      summary: Move a work item through the status FSM (wraps `fgos move`)
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [to]
-              properties:
-                to: { type: string, description: Target status. }
-                expect: { type: string, description: Optional CAS guard — current status expected before the move. }
-      responses:
-        '200': { $ref: '#/components/responses/WorkOk' }
-        default: { $ref: '#/components/responses/Error' }
-
-  /work/{id}/ask:
-    parameters:
-      - $ref: '#/components/parameters/WorkId'
-    post:
-      operationId: askWork
-      tags: [work]
-      summary: Park an item in awaiting-human with a question (wraps `fgos ask`)
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [text]
-              properties:
-                text: { type: string }
-      responses:
-        '200': { $ref: '#/components/responses/WorkOk' }
-        default: { $ref: '#/components/responses/Error' }
-
-  /work/{id}/answer:
-    parameters:
-      - $ref: '#/components/parameters/WorkId'
-    post:
-      operationId: answerWork
-      tags: [work]
-      summary: Answer a parked question and resume the item (wraps `fgos answer`)
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [text]
-              properties:
-                text: { type: string }
-                approve: { type: boolean, description: "Explicit approval signal for consent gates. When true, forwards --approve to fgos answer." }
-      responses:
-        '200': { $ref: '#/components/responses/WorkOk' }
-        default: { $ref: '#/components/responses/Error' }
-
   /questions:
     get:
       operationId: listQuestions
@@ -242,7 +148,7 @@ paths:
       description: |
         One list, one count. `data.questions` are the owner-question store's open questions (headline,
         recommended option, `blocks`, age, in plan-priority then age order); `data.work` carries the Work
-        layer's `asks` (`fgos ask` items, answered through `POST /work/{id}/answer`) and `gates` (each with
+        layer's `asks` (Work items parked on a question; no route answers them) and `gates` (each with
         its `fgos workflow answer` command in `answerDoor`), or `{unavailable: <reason>}` when the Work
         layer could not be read. `data.needsYou` counts all of them. The verb owns the set and the order;
         the gateway adds nothing. There is NO MCP binding for these routes: answering is an owner action
@@ -573,52 +479,6 @@ components:
         footprint: { type: array, items: { type: string } }
         verify: { type: string }
         docsRef: { type: string, nullable: true, description: "Path under docs/history/ -- content readable via GET /work/{id}/docs (tsk-4id)." }
-
-    EditableWorkFields:
-      type: object
-      description: |
-        tsk-41h: `PATCH /work/{id}`'s request body -- every field
-        `src/state/store.mjs`'s `EDITABLE_FIELDS` allows `fgos edit` to
-        change (25 entries, read directly from that constant, never
-        re-guessed). All optional; only fields present in the body are
-        patched. `id`/`status`/`domain`/`workflowStep` are never editable through
-        this route (`status` moves only through `/work/{id}/move`,
-        `workflowStep`/`domain` only through the engine's own step
-        transitions -- neither is in `EDITABLE_FIELDS`).
-      properties:
-        title: { type: string }
-        description: { type: string }
-        kind: { type: string }
-        risk: { type: string }
-        verify: { type: string }
-        tier: { type: string }
-        refs: { type: array, items: { type: string } }
-        deps: { type: array, items: { type: string } }
-        footprint: { type: array, items: { type: string } }
-        acceptance:
-          type: array
-          description: Replaces the whole array (latest-wins), never a deep merge. Each clause is `{text, evidence}`.
-          items: { type: object }
-        priority: { type: integer }
-        intent: { type: integer }
-        docsRef: { type: string, description: "Non-empty path, or omit to leave unchanged. There is no clear-to-empty form on this route." }
-        parent: { type: string, nullable: true, description: "Empty string clears (un-parents) the item." }
-        urgent:
-          type: string
-          enum: [low, medium, high, critical]
-          description: "Despite the name, a string enum (confirmed via a live `fgos edit --urgent` smoke test: the literal boolean `true` is rejected by the engine), not a boolean flag."
-        impact: { type: number }
-        effort: { type: number }
-        action: { type: string, description: "Action directive prose." }
-        mergeAfter: { type: array, items: { type: string } }
-        supersededBy: { type: string, nullable: true, description: "Empty string clears." }
-        duplicates: { type: array, items: { type: string } }
-        domainFields:
-          type: object
-          description: Replaces the whole object (latest-wins) for the item's `domain`, never a deep merge of nested keys.
-        goalTier: { type: string, description: "'mvp' or 'milestone'." }
-        nextOperation: { type: string, nullable: true, description: "Next recommended stage operation or fix operation. Empty string or null clears." }
-        secondaryOperation: { type: string, nullable: true, description: "Active secondary consult/review operation. Empty string or null clears." }
 
     Session:
       type: object

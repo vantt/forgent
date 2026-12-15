@@ -27,14 +27,13 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { addWork, moveWork, editWork, recordFriction, listWork, readyWork, footprintConflicts, computedSchedule, readRawEvents } from '../src/state/store.mjs';
+import { addWork, listWork, readyWork, footprintConflicts, computedSchedule } from '../src/state/store.mjs';
 import { StoreError, categoryOf, withFaultClass } from '../src/util/store-error.mjs';
 import { EXIT_CODES } from '../src/cli/exit-codes.mjs';
 import { exitCodeOf } from '../src/cli/verb-exit.mjs';
 import { knowledgeFindings } from '../src/report/knowledge-lints.mjs';
 import { computeDecisionIndex, generateDecisionIndex, staleRoleFieldHolders } from '../src/report/decision-index.mjs';
 import { renderLockedDecisionsTable } from '../src/report/context-render.mjs';
-import { runFourDoorChecks } from '../src/state/retrospective-doors.mjs';
 import { conflictsFor } from '../src/state/replay.mjs';
 import { deriveTitle, classify } from '../src/intake/classify.mjs';
 import { mintWorkId } from '../src/identity/identity-mint.mjs';
@@ -51,20 +50,16 @@ import { runWithEventStoreLifecycle } from '../src/event-store/maintenance.mjs';
 import { paginate } from '../src/state/cursor.mjs';
 import { runGoalCheck } from '../src/runner/goal-check.mjs';
 import { collectOutcomeEntry } from '../src/report/item-trace.mjs';
-import { cleanupMergedBranch, isWorkingTreeClean as isMainTreeClean } from '../src/runner/merge.mjs';
-import { editUseCase, parseEditFlags } from '../src/verbs/state/edit.mjs';
+import { isWorkingTreeClean as isMainTreeClean } from '../src/runner/merge.mjs';
 import { unknownFlagMessage } from '../src/cli/flag-check.mjs';
 import { parseArgs, parseListFlag } from '../src/cli/parse-args.mjs';
-import { moveUseCase } from '../src/verbs/state/move.mjs';
 import { listUseCase, graphUseCase, staleUseCase, gateStateOfWork } from '../src/verbs/state/read.mjs';
-import { branchNameFor, branchExists, isMainWorktree, admitStoreAccess, currentHead, resolveRefSha } from '../src/runner/worktree.mjs';
-import { clearBeaconIfOwn } from '../src/runner/main-checkout-activity.mjs';
-import { resolveWriterIdentity } from '../src/identity/session-identity.mjs';
+import { isMainWorktree, admitStoreAccess, currentHead, resolveRefSha } from '../src/runner/worktree.mjs';
 import { DEFAULT_DOMAIN, getDomain, stepForPhase, domainSteps, effectiveStep } from '../src/state/domain-registry.mjs';
 import { COMMAND_REGISTRY, declared, isNativeInvocation } from '../src/cli/command-registry.mjs';
 import { recordInvocationFault } from '../src/observe/invocation-fault-log.mjs';
 import { readConfig } from '../src/config/facade.mjs';
-import { assessCleanupReadiness, blockedItemsNowResolvable } from '../src/state/cleanup-harness.mjs';
+import { blockedItemsNowResolvable } from '../src/state/cleanup-harness.mjs';
 
 // D5: `verify` is a required non-empty field on every work item, but a
 // free-text submission has no verification plan yet — that is P15's job. The
@@ -871,169 +866,6 @@ async function runVerb(verb, flags, positional, dir, rawArgv = process.argv.slic
         { dir, repoRoot, runnerConfig: cfg },
         { id, callerVerdict, validate: Boolean(flags.validate), direct: Boolean(flags.direct), role: 'session' },
       );
-    }
-
-    case 'move': {
-      const id = requireField(positional[0] ?? flags.id, 'move requires an id: fgos move <id> --to <status> [--expect <status>]');
-      const to = requireField(flags.to, 'move requires --to <status>');
-      const expectedStatus = optionalField(flags.expect, 'move --expect requires a status value (omit --expect entirely to skip the CAS check)');
-      // --reason only matters on the awaiting-approval -> todo rejection edge (per
-      // D5) and the awaiting-approval -> blocked park edge (per pr-lifecycle D3);
-      // fsm.mjs is the single place that enforces "required there, ignored
-      // everywhere else" — this verb just forwards whatever the caller
-      // supplied.
-      const reason = optionalField(flags.reason, 'move --reason requires a non-empty reason value (omit --reason entirely when not rejecting a proposal)');
-      // tsk-2lc: transitionWork (status-fsm.mjs) requires a non-empty
-      // `answer` for ANY exit from awaiting-human, regardless of `to` --
-      // this verb never forwarded one, so the awaiting-human -> wontfix
-      // edge (tsk-2ub) was unreachable through `move` even though the FSM
-      // table already carries it: `fgos answer` is the only other door out
-      // of awaiting-human, and it only ever resumes to todo/doing, never
-      // wontfix. Optional here exactly like `reason` above -- ignored by
-      // transitionWork for every edge that doesn't require it.
-      const answer = optionalField(flags.answer, 'move --answer requires a non-empty value (omit --answer entirely when not resuming/closing an item out of awaiting-human)');
-      const overrideReason = to === 'delivered'
-        ? optionalField(flags['override-reason'], 'move --to delivered --override-reason requires a non-empty reason value (omit --override-reason entirely when the branch is already reachable, or use "fgos approve" to merge for real)')
-        : undefined;
-      const skipReturnGuard = to === 'awaiting-approval'
-        ? optionalField(flags['skip-return-guard'], 'move --to awaiting-approval --skip-return-guard requires a non-empty reason value (omit --skip-return-guard entirely when the item is not "doing", or use "fgos return" to prove real progress for real)')
-        : undefined;
-      return moveUseCase(
-        { dir, repoRoot: process.cwd() },
-        { id, to, expectedStatus, reason, answer, overrideReason, skipReturnGuard, role: 'human' },
-      );
-    }
-
-    // work-item-status-delivered-retrospective-cleanup D9: the mechanical
-    // half of retrospective — a batch sweep, run once per invocation,
-    // moving every `delivered` item to `retrospective` (marking it picked
-    // up for the batch synthesis pass). Never runs inline in
-    // return/approve, per the same D9 decision. The actual synthesis
-    // (settlement/decision/enduser-docs, formerly `fgos-coding-compounding`'s
-    // stage-triggered job) is a session's own separate work while an item
-    // sits at `retrospective`; this verb only performs the mechanical
-    // claim-like transition, exactly once per swept item, never the
-    // synthesis itself. Moving on to `cleanup` afterward is the plain
-    // generic `fgos move <id> --to cleanup` — no dedicated verb needed,
-    // since `cleanup`'s own harness (below) re-verifies real content
-    // exists before it will ever reach `done`.
-    case 'retrospective': {
-      const view = listWork(dir);
-      const repoRoot = path.dirname(dir);
-      const swept = [];
-      for (const item of Object.values(view.work)) {
-        if (item.status !== 'delivered') continue;
-        const { event } = moveWork(dir, { id: item.id, to: 'retrospective', expectedStatus: 'delivered', role: 'system' });
-        const sweptEntry = { id: item.id, seq: event.seq };
-        // tsk-1lv-5 D7/D9/D11: 4-door check runs INSIDE this existing batch
-        // sweep, for every item regardless of risk tier -- advisory only,
-        // never a reason to hold this item out of retrospective (this
-        // verb's own transition above already succeeded; see
-        // retrospective-doors.mjs's own header for why this stays
-        // non-blocking). One friction event per non-empty door, so a
-        // finding is queryable (`fgos check <id>`) without spamming one
-        // event per individual finding.
-        const doors = runFourDoorChecks(item, view, repoRoot);
-        const doorFindings = {};
-        for (const [doorName, findings] of Object.entries(doors)) {
-          if (findings.length === 0) continue;
-          doorFindings[doorName] = findings.length;
-          recordFriction(dir, {
-            producer: 'bin.fgos.retrospective',
-            id: item.id,
-            disposition: 'advisory',
-            errorClass: `retrospective-door-${doorName}`,
-            layer: 'docs',
-            detail: findings.map((f) => f.message).join('\n'),
-          });
-        }
-        if (Object.keys(doorFindings).length > 0) sweptEntry.doorFindings = doorFindings;
-        swept.push(sweptEntry);
-      }
-      return { swept, count: swept.length };
-    }
-
-    // work-item-status-delivered-retrospective-cleanup D8, tsk-4jf
-    // restore-to-decision: the dedicated harness gating `cleanup -> done`,
-    // never folded into return/compound. Checks (cleanup-harness.mjs's
-    // assessCleanupReadiness): the global TTL (D7) is a park PRECONDITION,
-    // never itself a `blocked` reason — only the two real D8 gate checks
-    // (retrospective produced real content; for a worktree-backed domain
-    // (D5), the merge still resolves on main) can park `cleanup ->
-    // blocked`. `failed` non-empty: parks `cleanup -> blocked` with every
-    // failing D8 reason joined into one `reason` string (fsm.mjs requires
-    // this edge to carry one, mirroring `awaiting-approval -> blocked`) —
-    // TTL's own detail is included too when it's ALSO not-elapsed, so a
-    // reader still sees the full picture. `failed` empty but
-    // `notReadyYet` non-empty: a no-op — TTL alone is never a park
-    // reason, so the item stays at `cleanup` with no `moveWork` call, no
-    // new event. All ready: performs the actual branch/worktree cleanup
-    // (cleanupMergedBranch, idempotent if a synchronous cleanup already
-    // ran elsewhere) and closes to `done`.
-    case 'cleanup': {
-      const id = requireField(positional[0] ?? flags.id, 'cleanup requires an id: fgos cleanup <id>');
-      const view = listWork(dir);
-      const item = view.work[id];
-      if (!item) {
-        throw new StoreError('validation', `cleanup: work "${id}" not found.`);
-      }
-      if (item.status !== 'cleanup') {
-        throw new StoreError('precondition', `cleanup: work "${id}" is "${item.status}", not "cleanup" — nothing to finish.`);
-      }
-
-      const domain = getDomain(item.domain);
-      const rawEvents = readRawEvents(dir);
-      const repoRoot = process.cwd();
-      // The standard supplies both values (7 and 0); a leaf gets leafTtlDays instead of ttlDays,
-      // resolved per-item inside assessCleanupReadiness (resolveTtlDaysForItem).
-      const { ttlDays, leafTtlDays } = readConfig({ projectRoot: repoRoot, sections: ['cleanup'] }).value.cleanup;
-
-      const assessment = assessCleanupReadiness({
-        view,
-        rawEvents,
-        id,
-        repoRoot,
-        worktreeBacked: domain.worktreeBacked ?? false,
-        ttlDays,
-        leafTtlDays,
-      });
-
-      if (assessment.failed.length > 0) {
-        const reason = [...assessment.notReadyYet, ...assessment.failed].join('; ');
-        const { event } = moveWork(dir, { id, to: 'blocked', expectedStatus: 'cleanup', reason, role: 'system' });
-        clearBeaconIfOwn(dir, resolveWriterIdentity().id);
-        return { id, to: 'blocked', reason, seq: event.seq };
-      }
-
-      if (assessment.notReadyYet.length > 0) {
-        return { id, to: 'cleanup', noop: true, reasons: assessment.notReadyYet };
-      }
-
-      let cleanupWarnings = [];
-      if (domain.worktreeBacked) {
-        const branch = branchNameFor(id);
-        if (branchExists(repoRoot, branch)) {
-          const result = cleanupMergedBranch(repoRoot, branch);
-          cleanupWarnings = result.warnings;
-        }
-      }
-      const { event } = moveWork(dir, { id, to: 'done', expectedStatus: 'cleanup', role: 'human' });
-      clearBeaconIfOwn(dir, resolveWriterIdentity().id);
-      return { id, to: 'done', seq: event.seq, cleanupWarnings };
-    }
-
-    // Patches fields on an existing item (P23, D2-D5) — the "always
-    // overridable" door `submit`'s mechanical classification leaves open.
-    // Same D4 allowlist as store.mjs's editWork; a flag simply omitted
-    // leaves that field untouched (never included in `patch`), while an
-    // explicit `--refs ''`/`--deps ''` parses to `[]` and DOES clear the
-    // field — parseListFlag already makes that distinction for `add`, reused
-    // here unchanged.
-    case 'edit': {
-      const id = requireField(positional[0] ?? flags.id, 'edit requires an id: fgos edit <id> --<field> <value> [...]');
-      const role = optionalField(flags.role, 'edit --role requires "human" or "session" (omit --role entirely to default to human)') ?? 'human';
-      const patch = parseEditFlags(flags, { id, dir, cwd: process.cwd() });
-      return editUseCase({ dir }, { id, patch, role });
     }
 
     case 'list': {

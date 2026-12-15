@@ -39,19 +39,13 @@
     "test('sync-root --trust-dir with --dir succeeds from inside a linked worktree (tsk-4uj)', async () => {",
     "test('sync-root --trust-dir WITHOUT --dir is a no-op -- still refuses from inside a linked worktree (tsk-4uj)', async () => {"
   ],
-  "test/cli/fgos-post-merge-4.test.mjs": [
-    "test('cleanup is a no-op — writes zero work.move events and stays at cleanup — when only TTL has not elapsed and the D8 checks pass', () => {",
-    "test('cleanup of a LEAF item deletes its own branch even though the ROOT branch is still unmerged into main (tsk-1p9 D7/D8)', async () => {"
-  ],
   "test/cli/fgos-post-merge.test.mjs": [
     "test('the same state verb with no --dir, from the same .fgos/-less worktree cwd, still refuses exactly as before (tsk-4fu-2 regression guard)', () => {",
     "test('docs-index from a .fgos/-less linked worktree with no --dir gives the SAME real answer as from the main checkout, no warning (D3: correctly excluded)', () => {",
     "test('docs-index run from a .fgos/-less worktree cwd with --dir writes the shared manifest at the real root, not the worktree cwd (tsk-1wn D1)', () => {",
     "test('docs-index re-run with no doc changes does not rewrite the manifest file (tsk-1wn D3 write-only-if-changed guard)', () => {",
     "test('docs-index re-run after a real doc change DOES rewrite the manifest (tsk-1wn D3 guard does not mask real updates)', () => {",
-    "test('docs-index manifest entries come out in deterministic order regardless of directory-read order (tsk-1wn D3 sort)', () => {",
-    "test('cleanup (to blocked branch) clears the commit-activity beacon of the caller session (tsk-5zv)', () => {",
-    "test('cleanup (to done branch) clears the commit-activity beacon of the caller session (tsk-5zv)', async () => {"
+    "test('docs-index manifest entries come out in deterministic order regardless of directory-read order (tsk-1wn D3 sort)', () => {"
   ],
   "test/cli/fgos-read-2.test.mjs": [
     "test('ready --step Divide returns only planning-stage items, not the default Execute frontier (tsk-qod D1/D2: Clarify no longer maps to any coding stage, so Divide is the demonstration step now)', () => {"
@@ -258,19 +252,7 @@
     "test('checkMergeStillResolves: a decomposed ROOT is ok:true when its own branch merged into main AND all its children resolve (tsk-5j0)', () => {",
     "test(\"checkMergeStillResolves: a decomposed ROOT still ok:false when a child fails, even though the root's own branch did merge into main (tsk-5j0 regression guard)\", () => {",
     "test(\"checkMergeStillResolves: a decomposed ROOT whose own branch is pruned post-merge still resolves ok:true via its recorded sha (tsk-2k4)\", () => {",
-    "test(\"checkMergeStillResolves: a decomposed ROOT whose branch is gone AND whose recorded sha is genuinely not an ancestor stays ok:false (tsk-2k4 regression guard)\", () => {",
-    "test('checkRetrospectiveContent: NOT ok when the item has a claim-lifecycle predicted/actual outcome but no real doc (tsk-558 false-pass regression)', () => {",
-    "test('checkRetrospectiveContent: ok when docType/docPath are recorded AND the file actually exists on disk, with no predicted/actual at all (tsk-558 false-fail regression)', () => {",
-    "test('resolveTtlDaysForItem: leafTtlDays omitted entirely falls back to ttlDays for both a root AND a leaf -- byte-identical to before tsk-59x', () => {",
-    "test('assessCleanupReadiness: TTL elapsed + D8 checks pass -> ready:true, both arrays empty', () => {",
-    "test('assessCleanupReadiness: TTL elapsed + D8 checks fail -> ready:false, failure lands in `failed`, not `notReadyYet`', () => {",
-    "test('assessCleanupReadiness: TTL not elapsed + D8 checks pass -> ready:false, but ONLY notReadyYet is non-empty', () => {",
-    "test('assessCleanupReadiness: TTL not elapsed + D8 checks fail -> ready:false, BOTH arrays non-empty', () => {",
-    "test('assessCleanupReadiness: skips the merge-resolves check entirely when worktreeBacked is false (synthetic domain, D5)', () => {"
-  ],
-  "test/state/cleanup-pool.test.mjs": [
-    "test('two TTL-elapsed candidates: the earlier delivered entry wins (D1 FIFO)', () => {",
-    "test('leafTtlDays omitted entirely: a leaf 1 day into cleanup is still excluded, byte-identical to before tsk-59x', () => {"
+    "test(\"checkMergeStillResolves: a decomposed ROOT whose branch is gone AND whose recorded sha is genuinely not an ancestor stays ok:false (tsk-2k4 regression guard)\", () => {"
   ],
   "test/state/compound-learn-done-gate.test.mjs": [
     "test(\"composeLearning (RUL21) still fires on done's one remaining door in (cleanup->done)\", () => {",
@@ -327,10 +309,6 @@
     "test('serializeView returns serialized JSON string and matching revision hash (tsk-37d)', () => {",
     "test(\"foldEvents skips retired tool.register/tool.remove events (tsk-in1-1 D1) — forward-compatible, never an error, never creates view.tools\", () => {",
     "test('work.handoff replay normalizes the retired human-advisor literal to advisor (tsk-397 D16 rename) -- an append-only history already carrying pre-rename events must not strand an item with a holder the current vocabulary rejects', () => {"
-  ],
-  "test/state/retrospective-doors.test.mjs": [
-    "test('checkFreshnessDoor: a bare tsk-*/STR*/ADR*-shaped ref is never treated as a file path -- F7 tsk-1lv regression (refs holds a mix of ids and paths, per command-registry.mjs)', () => {",
-    "test('checkImpactDoor: scopes D-local superseded id to item docsRef CONTEXT.md only (tsk-679 regression)', () => {"
   ],
   "test/state/store.test.mjs": [
     "test('tsk-37t: addDecision throws \"work <id> not found\" for a nonexistent id, same shape editWork/moveWork already use', () => {",

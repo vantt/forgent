@@ -8,6 +8,7 @@ import { holdLockInChild } from '../helpers/hold-lock-in-child.mjs';
 import {
   FGOS,
   addOk,
+  moveOk,
   assert,
   commitPendingBeforeApprove,
   envelopeData,
@@ -90,7 +91,7 @@ test('merge next run from inside a linked worktree without --dir is refused, exi
   const { main, wt } = tmpLinkedWorktree();
   assert.equal(run(main, ['add', 'solo', '--title', 'Solo', '--kind', 'task', '--risk', 'light', '--verify', 'true', '--description', 'tsk-535 fixture description.']).status, 0);
   // tsk-40m: no real claim needed (no branch) -- straight todo -> awaiting-approval.
-  assert.equal(run(main, ['move', 'solo', '--to', 'awaiting-approval']).status, 0);
+  assert.equal(moveOk(main, 'solo', 'awaiting-approval').status, 0);
   // Confirm the real store genuinely has a ready item, so a refusal below
   // cannot be mistaken for a true "nothing ready" negative.
   assert.deepEqual(envelopeData(run(main, ['merge', 'list']).stdout).ready, ['solo']);

@@ -47,7 +47,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { getDomain, DOMAINS, skillForStep, domainSteps } from '../../src/state/domain-registry.mjs';
 import { spawnFgos } from '../helpers/cli-entry.mjs';
-import { putInAwaiting, answerAwaiting } from '../../src/state/store.mjs';
+import { putInAwaiting, answerAwaiting, moveWork, editWork } from '../../src/state/store.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const FGOS = path.resolve(__dirname, '../../bin/fgos.mjs');
@@ -94,8 +94,8 @@ function add(cwd, id, extra = {}) {
   return ok(fgos(cwd, ['add', id, ...flags]), `add ${id}`);
 }
 
-function move(cwd, id, to, extraFlags = []) {
-  return ok(fgos(cwd, ['move', id, '--to', to, ...extraFlags]), `move ${id} -> ${to}`);
+function move(cwd, id, to) {
+  moveWork(path.join(cwd, '.fgos'), { id, to, role: 'human' });
 }
 
 function envelopeData(stdout) {
@@ -234,8 +234,7 @@ test('e2e: work.add/work.edit --domain-fields round-trips for a fixture-marketin
   // Accepted shape via edit: whole-object overwrite (latest-wins, never a
   // deep merge) — omitting "budget" on this second write must NOT leave the
   // prior 500 surviving.
-  const editOk = fgos(repoRoot, ['edit', 'fx-fields', '--domain-fields', JSON.stringify({ [DOMAIN]: { campaign: 'relaunch' } })]);
-  assert.equal(editOk.status, 0, `edit (accepted shape) failed: ${editOk.stderr}`);
+  editWork(path.join(repoRoot, '.fgos'), { id: 'fx-fields', patch: { domainFields: { [DOMAIN]: { campaign: 'relaunch' } } }, role: 'human' });
   view = stateView(repoRoot);
   assert.deepEqual(view.work['fx-fields'].domainFields, { [DOMAIN]: { campaign: 'relaunch' } });
   assert.equal(view.work['fx-fields'].domainFields[DOMAIN].budget, undefined, 'whole-object overwrite drops the prior budget value, no deep merge');
@@ -243,8 +242,10 @@ test('e2e: work.add/work.edit --domain-fields round-trips for a fixture-marketin
   // Rejected shape: fieldSchema declares campaign: 'string' — a number
   // violates it, validateDomainFields must refuse before any event is
   // appended.
-  const editBad = fgos(repoRoot, ['edit', 'fx-fields', '--domain-fields', JSON.stringify({ [DOMAIN]: { campaign: 12345 } })]);
-  assert.notEqual(editBad.status, 0, 'edit with a schema-violating domainFields shape must fail');
+  assert.throws(
+    () => editWork(path.join(repoRoot, '.fgos'), { id: 'fx-fields', patch: { domainFields: { [DOMAIN]: { campaign: 12345 } } }, role: 'human' }),
+    'edit with a schema-violating domainFields shape must fail',
+  );
   view = stateView(repoRoot);
   assert.deepEqual(
     view.work['fx-fields'].domainFields,
