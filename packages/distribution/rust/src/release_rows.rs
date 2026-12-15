@@ -340,10 +340,39 @@ pub fn check_rust_host_target_supported(os: &str, arch: &str) -> RowResult {
     )
 }
 
-/// Row `legacy-node-payload-present`.
+/// The root of the manifest's one payload entry, whichever kind it carries: a content payload
+/// (`components.payload`) or the Node package (`components.legacyNode`).
+fn manifest_payload_root(manifest: &Value) -> Option<&str> {
+    ["/components/payload/root", "/components/legacyNode/root"]
+        .iter()
+        .find_map(|pointer| manifest.pointer(pointer).and_then(Value::as_str))
+}
+
+/// Row `legacy-node-payload-present`. A release whose payload is content with no Node entry is judged on its
+/// payload root instead: there is no Node script to find.
 pub fn check_legacy_node_payload_present(cwd: &Path, env: &ReleaseEnv) -> RowResult {
     let candidates = candidate_dirs(cwd, env);
     let release = resolve_active_release(cwd, &candidates, env.get);
+    if let Some(root) = release
+        .manifest
+        .as_ref()
+        .and_then(|manifest| manifest.pointer("/components/payload/root"))
+        .and_then(Value::as_str)
+    {
+        return match confined(&release.release_path, &[root]) {
+            Some(path) if path.is_dir() => {
+                judged(true, format!("content payload present: {}", path.display()))
+            }
+            Some(path) => judged(
+                false,
+                format!("content payload does not exist at {}", path.display()),
+            ),
+            None => judged(
+                false,
+                format!("active release manifest's payload root (\"{root}\") escapes the active release path"),
+            ),
+        };
+    }
     let payload = if let Some(manifest) = &release.manifest {
         let text = |pointers: &[&str], default: &str| {
             pointers
@@ -581,19 +610,17 @@ fn drift(dir: &Path, env: &ReleaseEnv) -> Result<RowResult, String> {
         .manifest
         .filter(|m| m.get("files").is_some_and(Value::is_array))
         .ok_or("Active release manifest must contain files[]")?;
-    let raw_root = manifest
-        .pointer("/components/legacyNode/root")
-        .and_then(Value::as_str)
+    let raw_root = manifest_payload_root(&manifest)
         .filter(|r| !r.is_empty())
-        .ok_or("Active release manifest missing components.legacyNode.root")?;
+        .ok_or("Active release manifest missing its payload root (components.legacyNode.root or components.payload.root)")?;
     if raw_root != "." && !canonical_posix(raw_root) {
         return Err(format!(
-            "Non-canonical legacyNode.root in active manifest: {raw_root}"
+            "Non-canonical payload root in active manifest: {raw_root}"
         ));
     }
     let payload_root = drift_path(&release_path, raw_root, false)?;
     if raw_root == "." && payload_root.as_deref() == Some(checkout.as_path()) {
-        return skip("development manifest uses this checkout directly (legacyNode.root=\".\")");
+        return skip("development manifest uses this checkout directly (payload root=\".\")");
     }
     let Some(activation) = activation else {
         return skip("no activation owned by doctor dir (explicit manifest is not this checkout development payload)");
@@ -989,6 +1016,40 @@ mod tests {
         assert_eq!(
             message(&check_legacy_node_payload_present(&cwd, &env)),
             "active release manifest's legacyNode root/entry (\"../x\"/\"bin/fgos.mjs\") escapes the active release path"
+        );
+    }
+
+    #[test]
+    fn a_content_payload_release_is_judged_on_its_payload_root_not_on_a_node_entry() {
+        let dir = scratch("rr-content-payload");
+        let cwd = dir.join("project");
+        fs::create_dir_all(&cwd).unwrap();
+        let release = dir.join("release");
+        put_json(
+            &release,
+            "manifest.json",
+            &json!({ "schemaVersion": 2, "components": { "payload": { "root": "share/fgos" } } }),
+        );
+        let release_text = release.display().to_string();
+        let get = move |k: &str| (k == "FGOS_ACTIVE_RELEASE_PATH").then(|| release_text.clone());
+        let env = ReleaseEnv {
+            get: &get,
+            process_cwd: &dir,
+        };
+        let row = check_legacy_node_payload_present(&cwd, &env);
+        assert!(!row.passed && message(&row).starts_with("content payload does not exist at "));
+        put(&release, "share/fgos/core/a.md", "x");
+        let row = check_legacy_node_payload_present(&cwd, &env);
+        assert!(row.passed && message(&row).starts_with("content payload present: "));
+
+        put_json(
+            &release,
+            "manifest.json",
+            &json!({ "schemaVersion": 2, "components": { "payload": { "root": "../x" } } }),
+        );
+        assert_eq!(
+            message(&check_legacy_node_payload_present(&cwd, &env)),
+            "active release manifest's payload root (\"../x\") escapes the active release path"
         );
     }
 

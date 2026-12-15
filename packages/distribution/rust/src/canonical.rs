@@ -131,11 +131,12 @@ mod tests {
             },
             components: crate::manifest::ComponentsInfo {
                 native_addon: None,
-                legacy_node: crate::manifest::LegacyNodeComponent {
+                legacy_node: Some(crate::manifest::LegacyNodeComponent {
                     root: "libexec".to_string(),
                     entry: "bin/fgos.mjs".to_string(),
                     digest: "sha256:dummy".to_string(),
-                },
+                }),
+                payload: None,
                 runner: None,
                 workshop: None,
             },

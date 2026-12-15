@@ -4,9 +4,10 @@
 //! spawns Node with preserved arguments and environment, forwards signals,
 //! enforces recursion guard, and records invocation lifecycle.
 
+use fgos_distribution::manifest::{parse_manifest_str, ManifestReadError};
 use fgos_distribution::verify::{
-    recompute_artifact_digest, verify_legacy_node, verify_legacy_node_by_stamp,
-    verify_release_files_by_stamp, verify_release_files_except_running,
+    recompute_artifact_digest, verify_payload, verify_payload_by_stamp,
+    verify_release_files_by_stamp, verify_release_files_except_running, VerifiedPayload,
 };
 use fgos_distribution::ReleaseManifest;
 use fgos_host_runtime::invocation_service::LifecycleTracker;
@@ -46,8 +47,9 @@ pub fn check_recursion_guard() -> Result<(), String> {
     Ok(())
 }
 
-/// Resolves the payload entry path according to R4:
-/// `join(activeReleasePath, components.legacyNode.root, components.legacyNode.entry)`
+/// Resolves the Node payload entry path according to R4:
+/// `join(activeReleasePath, components.legacyNode.root, components.legacyNode.entry)`,
+/// refusing a release whose payload is content with no Node entry,
 /// primarily from `FGOS_ACTIVE_RELEASE_PATH`/`FGOS_ACTIVE_MANIFEST_PATH` --
 /// the contract `scripts/run-rust-dev-host.mjs` and a real release both set.
 ///
@@ -68,15 +70,18 @@ pub fn check_recursion_guard() -> Result<(), String> {
 /// `active_release_path` was determined, which is what red-team's other,
 /// genuinely valid HIGH finding on this function was actually about.)
 pub fn resolve_payload_path() -> Result<PathBuf, String> {
-    resolve_payload().map(|payload| payload.entry)
+    resolve_payload()?.entry.ok_or_else(|| {
+        "the active release ships a content payload with no Node entry, so there is nothing for the legacy-cli route to run".to_string()
+    })
 }
 
-/// The legacy payload of the active release: its root directory and its entry script, both canonical, found
-/// only through the manifest's `components.legacyNode` fields.
+/// The payload of the active release: its root directory and, when the payload is the Node package, its entry
+/// script, both canonical, found only through the manifest's one payload entry (`ReleaseManifest::payload`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Payload {
     pub root: PathBuf,
-    pub entry: PathBuf,
+    /// The Node entry script; `None` for a content payload, which runs nothing.
+    pub entry: Option<PathBuf>,
     /// The release manifest's `requires.node`, when it declares one.
     pub requires_node: Option<String>,
 }
@@ -90,10 +95,10 @@ pub struct Payload {
 /// and this process then writes nothing: only activation stamps a tree.
 pub fn resolve_payload() -> Result<Payload, String> {
     static VERIFIED: std::sync::OnceLock<Result<Payload, String>> = std::sync::OnceLock::new();
-    VERIFIED.get_or_init(verify_payload).clone()
+    VERIFIED.get_or_init(verify_active_release).clone()
 }
 
-fn verify_payload() -> Result<Payload, String> {
+fn verify_active_release() -> Result<Payload, String> {
     let active_release_path = if let Ok(p) = env::var("FGOS_ACTIVE_RELEASE_PATH") {
         PathBuf::from(p)
     } else {
@@ -157,17 +162,17 @@ fn verify_payload() -> Result<Payload, String> {
         )
     })?;
 
-    let manifest: ReleaseManifest = serde_json::from_slice(&manifest_bytes).map_err(|e| {
-        format!(
-            "failed to parse manifest at '{}': {}",
-            manifest_path.display(),
-            e
-        )
-    })?;
-
-    manifest
-        .validate_v1_invariants()
-        .map_err(|err| format!("manifest {}", err))?;
+    let manifest = String::from_utf8(manifest_bytes)
+        .map_err(|e| ManifestReadError::Json(serde::de::Error::custom(e)))
+        .and_then(|text| parse_manifest_str(&text))
+        .map_err(|error| match error {
+            ManifestReadError::InvalidInvariant(invariant) => format!("manifest {invariant}"),
+            other => format!(
+                "failed to parse manifest at '{}': {}",
+                manifest_path.display(),
+                other
+            ),
+        })?;
 
     let manifest_digest = recompute_artifact_digest(&manifest_path)
         .map_err(|err| format!("manifest verification failed: {}", err))?;
@@ -178,39 +183,29 @@ fn verify_payload() -> Result<Payload, String> {
     // declared files are accepted on those stats instead of being re-hashed on every host call. Anything the stamp
     // cannot prove falls back to hashing the whole release, so a refusal is exactly the refusal it always was, and
     // nothing here writes into the release directory.
-    let entry = match accept_on_stamp(release_root, &manifest, &manifest_digest) {
-        Some(entry) => entry,
+    let verified = match accept_on_stamp(release_root, &manifest, &manifest_digest) {
+        Some(verified) => verified,
         None => accept_by_hash(release_root, &manifest, &running)?,
     };
-    // The entry is `root/<legacyNode.entry>`: the root is that many components above it.
-    let depth = Path::new(&manifest.components.legacy_node.entry)
-        .components()
-        .filter(|part| matches!(part, std::path::Component::Normal(_)))
-        .count();
-    let root = entry
-        .ancestors()
-        .nth(depth)
-        .map(Path::to_path_buf)
-        .ok_or_else(|| "the legacy entry sits above no payload root".to_string())?;
     Ok(Payload {
-        root,
-        entry,
+        root: verified.root,
+        entry: verified.entry,
         requires_node: manifest.requires.node.clone(),
     })
 }
 
-/// The payload entry of a release proved by the stamp beside it — every declared file's stat still matches, and
-/// the entry is one of them — or `None` when the stamp cannot prove it and the caller has to hash.
+/// The payload of a release proved by the stamp beside it — every declared file's stat still matches, and a Node
+/// entry is one of them — or `None` when the stamp cannot prove it and the caller has to hash.
 fn accept_on_stamp(
     release_root: &Path,
     manifest: &ReleaseManifest,
     manifest_digest: &str,
-) -> Option<PathBuf> {
+) -> Option<VerifiedPayload> {
     let files = verify_release_files_by_stamp(release_root, manifest, manifest_digest).ok()?;
-    verify_legacy_node_by_stamp(release_root, manifest, files).ok()
+    verify_payload_by_stamp(release_root, manifest, files).ok()
 }
 
-/// The payload entry of a release proved by hashing every declared file: the path for a release activation stamped
+/// The payload of a release proved by hashing every declared file: the path for a release activation stamped
 /// nothing for, or whose stamp no longer describes it. Nothing is written — only activation stamps a release, so a
 /// host that hashed one leaves it exactly as it found it and the next call pays the same — and a refusal comes back
 /// as the message it always was.
@@ -218,12 +213,12 @@ fn accept_by_hash(
     release_root: &Path,
     manifest: &ReleaseManifest,
     running: &Path,
-) -> Result<PathBuf, String> {
+) -> Result<VerifiedPayload, String> {
     let files = verify_release_files_except_running(release_root, manifest, running)
         .map_err(|err| format!("manifest file verification failed: {}", err))?;
     let verified =
-        verify_legacy_node(release_root, manifest, files).map_err(|err| format!("{}", err))?;
-    Ok(verified.entry)
+        verify_payload(release_root, manifest, files).map_err(|err| format!("{}", err))?;
+    Ok(verified.payload)
 }
 
 #[cfg(unix)]
