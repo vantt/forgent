@@ -15,6 +15,8 @@ pkm-core = { git = "https://github.com/vantt/pkm", tag = "v0.9.0", features = ["
 pkm-lifecycle = { git = "https://github.com/vantt/pkm", tag = "v0.9.0", features = ["search"] }
 # The embedding model's manifest (files, sizes, sha256), which the model row and the fetch read.
 pkm-embed = { git = "https://github.com/vantt/pkm", tag = "v0.9.0" }
+# The search spaces: the one crate that links the search engine. `index` gives the open, query and lifecycle calls.
+fgos-semantic-search = { path = "../../semantic-search/rust", features = ["index"] }
 serde = { workspace = true }
 serde_json = { workspace = true, features = ["preserve_order"] }
 indexmap = "2"
@@ -22,10 +24,9 @@ indexmap = "2"
 [dev-dependencies]
 # pkm's deterministic embedder, so the adapter test needs no 130 MB model; production always selects the real one.
 pkm-core = { git = "https://github.com/vantt/pkm", tag = "v0.9.0", features = ["search", "test-embedder"] }
-# The licence export the release copies are proven against; a dev-dependency, so the binary does not carry pkm-cli.
-pkm-cli = { git = "https://github.com/vantt/pkm", tag = "v0.9.0", default-features = false }
+# The deterministic embedder through the search-space crate, so the tests need no 130 MB model.
+fgos-semantic-search = { path = "../../semantic-search/rust", features = ["index", "test-embedder"] }
 tempfile = "3"
-sha2 = { workspace = true }
 
 # One integration-test binary per crate (tests/all.rs, loaded from the files next to it) instead of one binary
 # per file: 2 targets became 1 aggregate.

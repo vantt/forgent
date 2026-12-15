@@ -13,7 +13,7 @@ autotests = false
 # The store adapter (index, in force, validate) is the only code that links pkm. A reader of the compiled set builds
 # with `--no-default-features` and links neither pkm nor the YAML reader.
 default = ["store"]
-store = ["dep:pkm-core", "dep:fgos-yaml-doc"]
+store = ["dep:pkm-core", "dep:fgos-yaml-doc", "dep:fgos-semantic-search"]
 
 [dependencies]
 fgos-canonical-json = { path = "../../canonical-json/rust" }
@@ -24,10 +24,14 @@ sha2 = { workspace = true }
 # pkm is linked as a library, at the tag and with the features fgos-documentation links.
 pkm-core = { git = "https://github.com/vantt/pkm", tag = "v0.9.0", features = ["search"], optional = true }
 fgos-yaml-doc = { path = "../../yaml-doc/rust", optional = true }
+# The search spaces `rules` and `rows`: the one crate that links the search engine; only the store reaches it.
+fgos-semantic-search = { path = "../../semantic-search/rust", features = ["index"], optional = true }
 
 [dev-dependencies]
 # pkm's deterministic embedder, so the search tests need no 130 MB model; production always selects the real one.
 pkm-core = { git = "https://github.com/vantt/pkm", tag = "v0.9.0", features = ["search", "test-embedder"] }
+# The deterministic embedder through the search-space crate, so the tests need no 130 MB model.
+fgos-semantic-search = { path = "../../semantic-search/rust", features = ["index", "test-embedder"] }
 tempfile = "3"
 
 [[test]]

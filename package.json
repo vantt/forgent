@@ -41,7 +41,7 @@
     "packages/human-gate/contracts/refusals.v1.json",
     "packages/work-item/contracts/work-item-event-streams.v1.json",
     "packages/git/contracts/mutation-census.v1.json",
-    "packages/documentation/third-party",
+    "packages/semantic-search/third-party",
     "packages/agent-context-engine/pkm"
   ],
   "scripts": {

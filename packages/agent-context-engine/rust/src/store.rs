@@ -32,7 +32,7 @@ const SEARCH_WAIT: Duration = Duration::from_secs(180);
 /// candidates the check ranks.
 const NEAREST_LIMIT: u64 = 12;
 
-pub use pkm_core::search::EmbedderChoice;
+pub use fgos_semantic_search::EmbedderChoice;
 
 /// A limit large enough that pkm never cuts a list of rules.
 const NO_LIMIT: i64 = 1_000_000;
@@ -259,7 +259,10 @@ impl RuleIndex {
                 model_dir: Some(paths.search.model_dir.clone()),
                 worker: WorkerChoice::Thread,
                 worker_idle: Duration::ZERO,
-                embedder: paths.search.embedder,
+                embedder: match paths.search.embedder {
+                    EmbedderChoice::Model => pkm_core::search::EmbedderChoice::Model,
+                    EmbedderChoice::Fake => pkm_core::search::EmbedderChoice::Fake,
+                },
                 // Only the rule roots of the profile are embedded, not every Markdown file of the repository.
                 scope: SearchScope::Profile,
                 ..SearchOptions::default()

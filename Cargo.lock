@@ -553,6 +553,7 @@ dependencies = [
  "fgos-run-result",
  "fgos-run-supervisor",
  "fgos-seat-binding",
+ "fgos-semantic-search",
  "fgos-session-host",
  "fgos-supervision",
  "fgos-terminal-control",
@@ -576,6 +577,7 @@ version = "0.2.0"
 dependencies = [
  "fgos-canonical-json",
  "fgos-durable-file",
+ "fgos-semantic-search",
  "fgos-yaml-doc",
  "pkm-core",
  "serde",
@@ -692,14 +694,13 @@ dependencies = [
 name = "fgos-documentation"
 version = "0.2.0"
 dependencies = [
+ "fgos-semantic-search",
  "indexmap",
- "pkm-cli",
  "pkm-core",
  "pkm-embed",
  "pkm-lifecycle",
  "serde",
  "serde_json",
- "sha2",
  "tempfile",
 ]
 

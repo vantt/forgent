@@ -15,7 +15,7 @@ use pkm_lifecycle::install::model;
 use serde::Serialize;
 use serde_json::Value;
 
-pub use pkm_core::search::EmbedderChoice;
+pub use fgos_semantic_search::EmbedderChoice;
 pub use pkm_lifecycle::install::ModelSource;
 
 use crate::port::{
@@ -44,7 +44,10 @@ pub fn search_options(paths: &LocatePaths, embedder: EmbedderChoice) -> SearchOp
         db: Some(paths.search_db.clone()),
         model_dir: Some(paths.model_dir.clone()),
         worker: WorkerChoice::External,
-        embedder,
+        embedder: match embedder {
+            EmbedderChoice::Model => search::EmbedderChoice::Model,
+            EmbedderChoice::Fake => search::EmbedderChoice::Fake,
+        },
         ..SearchOptions::default()
     }
 }

@@ -228,8 +228,7 @@ pub fn write_if_changed(docs_root: &Path, file: &Path) -> io::Result<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pkm_core::structure::placement::{place_one, Facts};
-    use pkm_core::structure::Profile;
+    use fgos_semantic_search::profile::ProfileView;
 
     fn corpus() -> tempfile::TempDir {
         let t = tempfile::tempdir().unwrap();
@@ -259,28 +258,21 @@ mod tests {
     }
 
     #[test]
-    fn the_rendered_profile_reads_in_pkm_and_places_each_kind_of_document() {
+    fn the_rendered_profile_reads_in_the_index_and_places_each_kind_of_document() {
         let t = corpus();
-        let file = t.path().join("profile.yaml");
-        fs::write(&file, render(t.path()).unwrap()).unwrap();
-        let profile = Profile::find(t.path(), Some(&file)).unwrap().unwrap();
-        assert!(profile.read_only(), "the corpus is read-only to pkm");
-        let area = profile.facet("area").unwrap();
-        let names: Vec<&str> = area.values.keys().map(String::as_str).collect();
+        let profile = ProfileView::read(&render(t.path()).unwrap()).unwrap();
+        assert!(profile.read_only(), "the corpus is read-only to the index");
         assert_eq!(
-            names,
+            profile.facet_values("area").unwrap(),
             vec![PLATFORM, "runner"],
             "one area plus platform; a folder without spec.md is no area"
         );
-        let question = profile.facet("question").unwrap();
         assert!(
-            !question.is_target("past-state"),
+            !profile.is_target("question", "past-state"),
             "past-state is never a place for new content"
         );
-        assert!(question.is_target("current-truth"));
-        let value = |facet: &str, path: &str| {
-            place_one(profile.facet(facet).unwrap(), path, &Facts::default()).map(|p| p.value)
-        };
+        assert!(profile.is_target("question", "current-truth"));
+        let value = |facet: &str, path: &str| profile.place(facet, path);
         assert_eq!(
             value("area", "platform/runner/spec.md").as_deref(),
             Some("runner")

@@ -1,0 +1,56 @@
+{
+  "contract": "semantic-search.spaces.v1",
+  "spaces": [
+    {
+      "id": "doc-locate",
+      "owner": "document-identity",
+      "question": "Which maintained document already holds this draft, and where would new content go?",
+      "door": "fgos doc locate",
+      "corpus": {
+        "kind": "tree",
+        "root": "the project's docs/ directory",
+        "profile": "rendered",
+        "scope": "tree"
+      },
+      "threshold": null,
+      "worker": "external",
+      "worker_idle": 600
+    },
+    {
+      "id": "rules",
+      "owner": "agent-context-engine",
+      "question": "Which rule in force says nearly the same as this rule unit?",
+      "door": "internal",
+      "corpus": {
+        "kind": "tree",
+        "root": "the project root; the profile includes the three rule roots only",
+        "profile": "fixed",
+        "scope": "profile"
+      },
+      "threshold": {
+        "value": 0.93,
+        "source": "plans/261130-0940-any-agent-row-and-planner-claim/plan.md"
+      },
+      "worker": "thread",
+      "worker_idle": 0
+    },
+    {
+      "id": "rows",
+      "owner": "agent-context-engine",
+      "question": "Which open backlog row is nearly the same work as this new row?",
+      "door": "internal",
+      "corpus": {
+        "kind": "mirror",
+        "root": "the open backlog rows the caller hands in, copied under the space directory",
+        "profile": "fixed",
+        "scope": "profile"
+      },
+      "threshold": {
+        "value": 0.93,
+        "source": "provisional"
+      },
+      "worker": "thread",
+      "worker_idle": 0
+    }
+  ]
+}

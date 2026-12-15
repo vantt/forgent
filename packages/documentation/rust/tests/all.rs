@@ -7,6 +7,3 @@
 
 #[path = "locate.rs"]
 mod locate;
-
-#[path = "third_party.rs"]
-mod third_party;

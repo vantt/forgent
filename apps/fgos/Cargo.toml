@@ -49,6 +49,8 @@ fgos-yaml-doc = { path = "../../packages/yaml-doc/rust" }
 # `fgos internal context-engine`: the rule units checked and compiled (the store links pkm, already linked by the doc door).
 fgos-agent-context-engine = { path = "../../packages/agent-context-engine/rust" }
 fgos-agent-start-context = { path = "../../packages/agent-start-context/rust" }
+# The search spaces: the host implements the worker launcher port and serves the lifecycle door.
+fgos-semantic-search = { path = "../../packages/semantic-search/rust", features = ["index"] }
 fgos-agent-protocol = { path = "../../packages/agent-protocol/rust" }
 tokio = { workspace = true }
 serde = { workspace = true }
@@ -67,6 +69,8 @@ libc = { workspace = true }
 fgos-process = { path = "../../packages/process/rust", features = ["test-support"] }
 # pkm's deterministic embedder, so the near-duplicate test needs no 130 MB model; production always selects the real one.
 pkm-core = { git = "https://github.com/vantt/pkm", tag = "v0.9.0", features = ["search", "test-embedder"] }
+# The deterministic embedder through the search-space crate, so the tests need no 130 MB model.
+fgos-semantic-search = { path = "../../packages/semantic-search/rust", features = ["index", "test-embedder"] }
 
 [target.'cfg(unix)'.dev-dependencies]
 libc = { workspace = true }
