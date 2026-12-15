@@ -161,16 +161,12 @@ src/runner/attestation-guard.mjs
 src/runner/capability-config.mjs
 src/runner/claim-liveness.mjs
 src/runner/claim-port.mjs
-src/runner/dispatch/assignment-layout.mjs
-src/runner/dispatch/confinement/attestation-store.mjs
-src/runner/dispatch/confinement/authority.mjs
 src/runner/dispatch/confinement/cleanup.mjs
 src/runner/dispatch/llm-accounts.mjs
 src/runner/dispatch/provider-adapter.mjs
 src/runner/dispatch/provider-capacity.mjs
 src/runner/dispatch/provider-credential-probe.mjs
 src/runner/dispatch/provider-credential-renewal.mjs
-src/runner/dispatch/runner-config-error.mjs
 src/runner/dispatch/run-timeout.mjs
 src/runner/dispatch/terminal-slot.mjs
 src/runner/dispatch/tier-cell.mjs

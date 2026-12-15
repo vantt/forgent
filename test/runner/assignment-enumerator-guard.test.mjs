@@ -1,5 +1,6 @@
-// Every directory listing under `.fgos/assignments` must go through
-// src/runner/dispatch/assignment-layout.mjs, which knows that assignments nest
+// Every directory listing under `.fgos/assignments` must go through the
+// assignment layout of fgos-run-supervisor (packages/run-supervisor/rust/src/assignment_layout.rs),
+// which Node reaches through src/native/execution-door.mjs and which knows that assignments nest
 // (`unit/<seat>/<round>/runs/<attempt>`), stops at `runs/`, and never follows
 // symlinks. A private walker that only lists the top level silently misses
 // nested runs, which is exactly how nested panel runs went unseen before.
@@ -56,7 +57,7 @@ import { lexSource } from '../../scripts/lib/js-source-lexer.mjs';
 import { fgosDirFromRoot } from '../../src/convention/fgos-file-registry.mjs';
 
 const root = path.resolve(fileURLToPath(new URL('../..', import.meta.url)));
-const LAYOUT_OWNER = 'src/runner/dispatch/assignment-layout.mjs';
+const LAYOUT_OWNER = 'src/native/execution-door.mjs';
 const SCAN_ROOTS = ['src', 'scripts', 'apps', 'bin'];
 const SOURCE_EXT = /\.(?:mjs|cjs|js)$/;
 const SKIP_DIRS = new Set(['node_modules', 'target', 'dist', '.git']);
@@ -458,10 +459,10 @@ test('no assignment-tree directory listing exists outside the layout owner unles
     .map(([key, count]) => (ALLOWED.has(key) ? `  ${key}  (found ${count}, allowed ${ALLOWED.get(key).count})` : `  ${key}  (found ${count}, not allowed)`))
     .sort();
   assert.deepEqual(unexpected, [], [
-    'New directory listing(s) under .fgos/assignments outside assignment-layout.mjs:',
+    'New directory listing(s) under .fgos/assignments outside the assignment layout:',
     ...unexpected,
     'Assignments nest (unit/<seat>/<round>/runs/<attempt>); a private walker misses nested runs.',
-    'Fix: enumerate through scanAssignmentLayout / listAssignmentRuns / findRunDir in',
+    'Fix: enumerate through listAssignmentRuns in',
     `${LAYOUT_OWNER}, or resolve one directory with assignmentDir(). If this listing truly`,
     'reads inside one already-resolved assignment/run directory (or a unit owner\'s own',
     'directory), add it to ALLOWED in this test (or raise its count) with the reason it is',

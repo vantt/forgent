@@ -125,12 +125,6 @@ allowed:
   - path: src/runner/agent-definitions.mjs
     count: 1
     reason: "S7: the Node agent definition reader names the runner config error class"
-  - path: src/runner/dispatch/assignment-layout.mjs
-    count: 1
-    reason: "plan 261122-0118 tail: a facade for the session-host callers (head request), removed when they import the door"
-  - path: src/runner/dispatch/confinement/authority.mjs
-    count: 1
-    reason: "plan 261122-0118 tail: a facade for the session rotation, removed when it imports the door"
   - path: src/runner/execution/bind.mjs
     count: 1
     reason: the Node bind facade (its own row names its callers) reads the runner config error class
@@ -143,9 +137,6 @@ allowed:
   - path: src/setup/seat-binding-checks.mjs
     count: 1
     reason: doctor row seat-binding-dry-bind, bridge:S6b
-  - path: src/runner/dispatch/runner-config-error.mjs
-    count: 1
-    reason: "S6b: live re-export of the runner config error class for Workflow and domain contract validation"
 debt: []
 retiredBy: "261124-1026-harden-next-round#T7: the phase that closes last; T6 retires the Workflow and doctor callers, T7 the Work callers; the session-host facades and the doctor rows go with their bridge steps"
 reason: "Node above tier 5 reaches Execution only through src/native/execution-door.mjs: host routes over stdin and stdout for long or effectful operations, the addon execution namespace for reads (plan decisions P4, P14). Every importer is named with the step that retires it, so a new Node caller of Execution is a decision, not an accident"

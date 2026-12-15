@@ -7,8 +7,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { loadRunnerConfigForDir } from '../../src/native/execution-door.mjs';
-import { RunnerConfigError } from '../../src/runner/dispatch/runner-config-error.mjs';
+import { loadRunnerConfigForDir, RunnerConfigError } from '../../src/native/execution-door.mjs';
 import { writeGlobalConfig, writeProjectConfig } from '../helpers/config-fixture.mjs';
 
 function load(tierFallback, globalRunner) {
