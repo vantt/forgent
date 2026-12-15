@@ -209,7 +209,7 @@ test('only a Land verb in a non-dispatched session sweeps retained Land candidat
   const cli = cliWithNativeSpy(t);
   const sweeps = (args, options) => cli(args, { ...options, storeDir: false }).calls.filter((call) => call === 'listRetainedLand').length;
   // A refusal still ends the command, so the sweep is proven without building a landable item.
-  for (const args of [['approve', 'tsk-absent'], ['sync-root', 'tsk-absent'], ['promote-to-component', 'tsk-a,tsk-b'], ['merge', 'next']]) {
+  for (const args of [['approve', 'tsk-absent'], ['sync-root', 'tsk-absent'], ['merge', 'next']]) {
     assert.equal(sweeps(args, { dispatched: false }), 1, `${args[0]} sweeps once at its end`);
     assert.equal(sweeps(args, { dispatched: true }), 0, `${args[0]} in a dispatched worker never sweeps`);
   }

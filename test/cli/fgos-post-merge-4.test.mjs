@@ -21,7 +21,6 @@ import {
   commitFile,
   commitPending,
   commitPendingBeforeApprove,
-  cutMemberBranch,
   docsIndexManifestPath,
   editWork,
   envelopeData,
@@ -38,12 +37,8 @@ import {
   initHeadlessGitCwd,
   linkFgosBinInto,
   logPath,
-  makeAlreadyCaughtUpItem,
   makeBlockedBranchItem,
-  makeBlockedLeafItem,
-  makeBlockedRunnerItem,
   makeDriftedRoot,
-  makeFlatMember,
   makeLegacyProposedItem,
   makeMilestone,
   makeRunnerProposedItem,
@@ -55,7 +50,6 @@ import {
   os,
   path,
   rawTmpCwd,
-  registerFlatMember,
   removeAdHocWorktree,
   run,
   spawnSync,
@@ -275,32 +269,4 @@ test('cleanup parks cleanup -> blocked when the recorded commit no longer resolv
   const data = envelopeData(result.stdout);
   assert.equal(data.to, 'blocked');
   assert.match(data.reason, /no longer reachable/);
-});
-
-
-test('catchup succeeds when invoked with cwd inside the item\'s own linked worktree and --dir pointed at the main checkout (tsk-5vl regression guard)', async () => {
-  const cwd = initGitCwdMain();
-  run(cwd, ['init']);
-  await makeBlockedRunnerItem(cwd, 'catchup-worktree-cwd', 'integration-drift', { verify: 'test -f catchup-worktree-cwd-produced.txt' });
-
-  const wt = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-cli-catchup-wt-'));
-  fs.rmdirSync(wt);
-  gitAtCwd(cwd, ['worktree', 'add', wt, 'fgw/catchup-worktree-cwd']);
-
-  // Events no longer ride main's tree, so main only drifts past the branch when something is committed on it.
-  gitAtCwd(cwd, ['commit', '--allow-empty', '-q', '-m', 'main advances past the item branch']);
-  const mainHeadBefore = gitHead(cwd);
-  const result = run(wt, ['catchup', 'catchup-worktree-cwd', '--dir', cwd]);
-  assert.equal(result.status, 0, `catchup from inside the item's own worktree unexpectedly failed: ${result.stderr}`);
-  assert.doesNotMatch(result.stderr ?? '', /Cannot force update the current branch/);
-  const catchupData = envelopeData(result.stdout);
-  assert.equal(catchupData.from, 'blocked');
-  assert.equal(catchupData.to, 'awaiting-approval');
-
-  assert.equal(gitHead(cwd), mainHeadBefore, "catchup must never touch the human's own main checkout");
-  assert.equal(stateView(cwd).work['catchup-worktree-cwd'].status, 'awaiting-approval');
-  const branchLog = gitAtCwd(cwd, ['log', '--oneline', 'fgw/catchup-worktree-cwd']);
-  assert.match(branchLog, /catch-up: merge main into fgw\/catchup-worktree-cwd/);
-
-  gitAtCwd(cwd, ['worktree', 'remove', '--force', wt]);
 });

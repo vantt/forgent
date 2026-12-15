@@ -164,8 +164,8 @@ function parseWaitFlags(flags, verbName) {
   return { noWait, waitMs };
 }
 
-// Shared --timeout/--no-timeout resolution for return/approve/sync-root/
-// catchup (tsk-3vo D2/D3/D5): omitting both falls back to the runner
+// Shared --timeout/--no-timeout resolution for approve/sync-root
+// (tsk-3vo D2/D3/D5): omitting both falls back to the runner
 // config's own timeoutMs -- the same value and the same runGoalCheck
 // primitive the runner loop already uses at loop.mjs -- instead of
 // silently running verify unbounded, which used to leave a hung verify
@@ -1228,7 +1228,7 @@ async function runVerb(verb, flags, positional, dir, rawArgv = process.argv.slic
       // on addDecision already established this for the field itself; only
       // the CLI-surface plumbing was missing). Internal engine bookkeeping
       // (`resolveDiscovery`/`resolvePlan`, `move`'s two override branches,
-      // the Iron Law warn-skip record, `sync-root`/`promote-to-component`)
+      // the Iron Law warn-skip record, `sync-root`)
       // still calls `addDecision` directly with a hardcoded `kind: 'engine'`
       // and is unaffected by this flag.
       const kind = optionalField(flags.kind, 'decision --kind requires a non-empty value (omit --kind entirely to default to "design")');
@@ -1557,12 +1557,9 @@ async function runVerb(verb, flags, positional, dir, rawArgv = process.argv.slic
 
 
     // Read-only, report-only (tsk-597z): re-runs checkMergeStillResolves
-    // LIVE against every current status:blocked item -- the same live
-    // re-check `catchup`'s own eligibility gate already trusts over the
-    // stored `reason` text (see the comment on that gate above) -- and
-    // reports which ones would now pass their own park-causing ancestry
-    // check. Never transitions anything; a person (or `fgos catchup <id>`)
-    // still does the acting.
+    // LIVE against every current status:blocked item, never trusting the
+    // stored `reason` text, and reports which ones would now pass their own
+    // park-causing ancestry check. Never transitions anything.
     case 'recheck-blocked': {
       const recheckView = listWork(dir);
       const repoRoot = path.dirname(dir);
@@ -1676,27 +1673,6 @@ async function runVerb(verb, flags, positional, dir, rawArgv = process.argv.slic
       return { path: manifestRelPath, count, entries };
     }
 
-    // Cổng duyệt PR nội bộ (pr-lifecycle D1/D4): a proposed item's diff,
-    // shown from whichever source classifySource resolves (runner branch,
-    // pull-door head range, or legacy degrade — merge.mjs). A pure read —
-    // never appends an event, never mutates state.json, same D1 request-class
-    // as `ready`/`list`/`check`.
-    case 'review': {
-      const id = requireField(positional[0] ?? flags.id, 'review requires an id: fgos review <id>');
-      // `--pr` is forwarded RAW and validated inside the use case, at the
-      // point the old case block validated it: after the found/status
-      // guards, inside the `--github` branch. Checking it here instead
-      // would let a bare `--pr` outrank a nonexistent id in the refusal,
-      // and would turn a stray `--pr` without `--github` — ignored before —
-      // into a new validation error. `approve` already keeps its own `--pr`
-      // check inside its use case for the same reason.
-      const { reviewUseCase } = await import('../src/verbs/merge/review.mjs');
-      return await reviewUseCase(
-        { dir, cwd: process.cwd() },
-        { id, github: Boolean(flags.github), prNumber: flags.pr, ...ghCommandOpts() },
-      );
-    }
-
     case 'approve': {
       const id = requireField(positional[0] ?? flags.id, 'approve requires an id: fgos approve <id> [--timeout <ms>|--no-timeout]');
       // repoRoot: process.cwd() by default -- the use case's guards then
@@ -1706,7 +1682,7 @@ async function runVerb(verb, flags, positional, dir, rawArgv = process.argv.slic
       // while claiming "verified on main" (the P44/review-260718 incident
       // history this file's own comments already document). --trust-dir
       // (tsk-4uj) opts into deriving repoRoot from --dir instead, the same
-      // substitution tsk-k8u/tsk-5vl already proved for take/pick/catchup
+      // substitution as --dir elsewhere
       // -- but gated behind this explicit flag, never the unconditional
       // default, given approve's own incident history: the caller must say
       // it knows --dir is trustworthy rather than getting the relaxed
@@ -1735,88 +1711,14 @@ async function runVerb(verb, flags, positional, dir, rawArgv = process.argv.slic
       // guard then refuses outright when cwd is any linked worktree,
       // catching a merge that would otherwise land on that worktree's own
       // (possibly stale) checkout. --trust-dir (tsk-4uj) opts into deriving
-      // repoRoot from --dir instead, the same substitution tsk-k8u/tsk-5vl
-      // already proved for take/pick/catchup -- but gated behind this
-      // explicit flag here, never the unconditional default: unlike
-      // catchup, sync-root's guard is deliberate (mirrors approve's own
-      // discipline), so the caller must say it knows --dir is trustworthy
+      // repoRoot from --dir instead -- but gated behind this
+      // explicit flag here, never the unconditional default: sync-root's
+      // guard is deliberate (mirrors approve's own discipline), so the caller must say it knows --dir is trustworthy
       // rather than getting the relaxed behavior silently. Byte-identical
       // to today when the flag is omitted.
       const repoRoot = flags['trust-dir'] === true ? path.dirname(dir) : process.cwd();
       const { syncRootUseCase } = await import('../src/verbs/merge/sync-root.mjs');
       return await syncRootUseCase({ dir, repoRoot }, parseMergeClusterOptions('sync-root', flags, dir, { id }));
-    }
-
-    // tsk-3gx-3: Layer 2 action — takes N flat sibling item ids (D2: caller's
-    // own explicit list, this verb only light-validates, never infers
-    // grouping), resolves/creates the shared root (D1), retargets each
-    // member via tsk-3gx-2's engine (gated per member by tsk-3gx-1's
-    // read-only preflight), and ONLY when a member's own real git merge
-    // truly succeeds does it set that member's `parent` — never on say-so,
-    // matching the item's own framing ("CHỈ khi git thành công thật mới set
-    // field parent"). Records one real decision summarizing every member's
-    // outcome.
-    case 'promote-to-component': {
-      const ids = parseListFlag(flags.ids ?? positional.join(','));
-      if (!Array.isArray(ids) || ids.length < 2) {
-        throw new StoreError('validation', 'promote-to-component requires --ids (or positional args) listing at least 2 member item ids.');
-      }
-      // repoRoot: process.cwd() by default -- the use case's isMainWorktree
-      // guard then refuses outright when cwd is any linked worktree,
-      // catching a batch promotion that would otherwise merge member
-      // branches against that worktree's own (possibly stale) checkout.
-      // --trust-dir (tsk-2bg) opts into deriving repoRoot from --dir
-      // instead, the same substitution tsk-4uj already shipped for
-      // sync-root/approve (CONTEXT.md D5/D6) -- gated behind this explicit
-      // flag here, never the unconditional default: same posture as
-      // sync-root (merges land on a runner-owned integration branch, never
-      // main directly), so the caller must say it knows --dir is
-      // trustworthy rather than getting the relaxed behavior silently.
-      // Byte-identical to today when the flag is omitted. retargetMember's
-      // own isMainWorktree check (promote-engine.mjs) inherits this
-      // relaxation for free -- it receives this same repoRoot value
-      // unchanged, never re-derives it.
-      const repoRoot = flags['trust-dir'] === true ? path.dirname(dir) : process.cwd();
-      // Raw Number(), deliberately NOT resolveVerifyTimeoutMs: this verb
-      // has never read the runner config's verify timeout, and keeping it
-      // that way is the only way this stays a pure move.
-      const timeoutMs = flags.timeout !== undefined ? Number(flags.timeout) : undefined;
-      const { promoteToComponentUseCase } = await import('../src/verbs/merge/promote-to-component.mjs');
-      return await promoteToComponentUseCase(
-        { dir, repoRoot },
-        { ids, rootId: flags['root-id'], rootTitle: flags['root-title'], timeoutMs },
-      );
-    }
-
-    // Cổng duyệt — reject (pr-lifecycle D4): awaiting-approval -> todo, reason
-    // mandatory (fsm.mjs already enforces this edge). NEVER runs a single git
-    // command — the code (if any landed on main via a pull-door item) is
-    // history, not something this verb rewrites; a human who wants it gone
-    // commits their own revert and still rejects (D4's "không auto-revert").
-    case 'reject': {
-      const id = requireField(positional[0] ?? flags.id, 'reject requires an id: fgos reject <id> --reason "..."');
-      const reason = requireField(flags.reason, 'reject requires --reason "..."');
-      const { rejectUseCase } = await import('../src/verbs/merge/reject.mjs');
-      return rejectUseCase({ dir }, { id, reason });
-    }
-
-    case 'catchup': {
-      const id = requireField(positional[0] ?? flags.id, 'catchup requires an id: fgos catchup <id> [--timeout <ms>|--no-timeout]');
-      const timeoutMs = resolveVerifyTimeoutMs('catchup', flags, path.dirname(dir));
-      // repoRoot from --dir, never raw process.cwd() (tsk-5vl, same class
-      // as tsk-k8u's take/pick fix): a caller running catchup from inside
-      // the item's own linked worktree (e.g. a session that just hit
-      // verify-fail-post-merge and is still sitting inside its own picked
-      // worktree) always passes --dir at the stable main checkout —
-      // deriving repoRoot from it keeps catchup's Sync and its trusted
-      // main resolution on that stable root instead of the worktree
-      // currently checked out on the item's own branch. Byte-identical to today when
-      // --dir is omitted (the invocation-root door resolves dir from process.cwd() too
-      // in that case). This verb has no `--trust-dir` gate, unlike
-      // approve/sync-root/promote-to-component — a real per-verb
-      // difference the adapter owns.
-      const { catchupUseCase } = await import('../src/verbs/merge/catchup.mjs');
-      return await catchupUseCase({ dir, repoRoot: path.dirname(dir) }, { id, timeoutMs });
     }
 
     // Gate A — candidate ranking (self-improve-loop P13 Slice 1, D1/D3/D6):
@@ -1864,8 +1766,7 @@ async function forwardHelp() {
 // `dataDir()`'s cwd-strict resolution accepts the snapshot as the live store. Every invocation that writes the
 // shared store says so with `mutatesStore` and is refused from there. Left unmarked on purpose: `doctor`,
 // `uninstall` and `git` (they resolve the main checkout themselves), `tool` (writes only the local status overlay),
-// and the verbs with a worktree guard of their own (`init`, `approve`, `sync-root`, `promote-to-component`,
-// `catchup`, whose own registered-session check is deliberately more permissive).
+// and the verbs with a worktree guard of their own (`init`, `approve`, `sync-root`).
 // Every hook kind is served by the native host; this channel only names them.
 async function handleHook(rest) {
   const [kind] = rest;

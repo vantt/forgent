@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { nulPaths, statusPaths, nameStatusPaths } from '../../src/git/git-paths.mjs';
-import { checkoutDirtyPaths, isCheckoutDirty } from '../../src/runner/worktree.mjs';
+import { checkoutDirtyPaths } from '../../src/runner/worktree.mjs';
 
 const VIET = 'tài liệu/ghi chú.md';
 const EDGE = ' lề .md';
@@ -102,13 +102,4 @@ test('checkoutDirtyPaths sees untracked files when status.showUntrackedFiles is 
   write(repoRoot, 'new.md', 'new\n');
 
   assert.deepEqual(checkoutDirtyPaths(repoRoot, repoRoot), ['new.md']);
-});
-
-test('isCheckoutDirty sees an untracked file when status.showUntrackedFiles is no', (t) => {
-  const repoRoot = initRepo(t);
-  git(repoRoot, ['config', 'status.showUntrackedFiles', 'no']);
-  assert.equal(isCheckoutDirty(repoRoot, repoRoot), false);
-  write(repoRoot, 'new.md', 'new\n');
-
-  assert.equal(isCheckoutDirty(repoRoot, repoRoot), true);
 });

@@ -1,4 +1,4 @@
-// The merge-cluster use cases (review, sync-root, promote-to-component, reject, merge list/next), called in this process.
+// The merge-cluster use cases (sync-root, merge list/next), called in this process.
 // test/cli/fgos-merge.test.mjs keeps what only the CLI adapter decides: flag parsing and forwarding, --trust-dir,
 // and the refusal of a directory without .fgos/.
 import '../helpers/process-tmp-root.mjs';
@@ -7,17 +7,13 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
 import { checkRetrospectiveContent } from '../../src/state/cleanup-harness.mjs';
-import { addWork, editWork, StoreError } from '../../src/state/store.mjs';
+import { addWork, StoreError } from '../../src/state/store.mjs';
 import { EXIT_CODES } from '../../src/cli/exit-codes.mjs';
-import { reviewUseCase } from '../../src/verbs/merge/review.mjs';
 import { syncRootUseCase } from '../../src/verbs/merge/sync-root.mjs';
-import { promoteToComponentUseCase } from '../../src/verbs/merge/promote-to-component.mjs';
 import { approveUseCase } from '../../src/verbs/merge/approve.mjs';
-import { rejectUseCase } from '../../src/verbs/merge/reject.mjs';
 import { mergeList, mergeNext } from '../../src/verbs/merge/merge.mjs';
-import { addBareOrigin, addOk, commitFile, commitPending, commitPendingBeforeApprove, cutMemberBranch, eventLines, gitAtCwd, gitHead, initGitCwdFast, initGitCwdMainFast, makeDriftedRoot, makeFlatMember, makeLegacyProposedItem, makeRunnerProposedItem, makeRunnerProposedItemTouching, makeRunnerProposedLeafItem, moveOk, registerFlatMember, stateView, tmpCwdFast, toProposed, writeAuthFailFake, writeCreateFake, writeMarkerFake, writeViewFake } from '../cli/helpers/fgos-cli-harness.mjs';
+import { addOk, commitPending, commitPendingBeforeApprove, eventLines, gitAtCwd, gitHead, initGitCwdMainFast, makeDriftedRoot, makeRunnerProposedItem, makeRunnerProposedItemTouching, moveOk, stateView, tmpCwdFast, toProposed } from '../cli/helpers/fgos-cli-harness.mjs';
 
 const fgosDir = (cwd) => path.join(cwd, '.fgos');
 
@@ -30,9 +26,7 @@ const MERGE_OPTIONS = {
   github: false,
 };
 
-const review = (cwd, id, options = {}) => reviewUseCase({ dir: fgosDir(cwd), cwd }, { id, github: false, ...options });
 const syncRoot = (cwd, id, repoRoot = cwd) => syncRootUseCase({ dir: fgosDir(cwd), repoRoot }, { ...MERGE_OPTIONS, id });
-const promote = (cwd, ids, options = {}, repoRoot = cwd) => promoteToComponentUseCase({ dir: fgosDir(cwd), repoRoot }, { ids, ...options });
 const approve = (cwd, id) => approveUseCase({ dir: fgosDir(cwd), repoRoot: cwd }, { ...MERGE_OPTIONS, id });
 const list = (cwd) => mergeList({ dir: fgosDir(cwd), cwd });
 const next = (cwd) => mergeNext(
@@ -79,176 +73,6 @@ function linkedWorktree(cwd, branch) {
   gitAtCwd(cwd, ['worktree', 'add', '-q', '-b', branch, wt]);
   return wt;
 }
-
-// ---------------------------------------------------------------------------
-// review
-// ---------------------------------------------------------------------------
-
-test('review on a nonexistent id is refused as validation', async () => {
-  await assert.rejects(review(tmpCwdFast(), 'ghost'), refusal(4));
-});
-
-test('review on a non-proposed item is refused as precondition', async () => {
-  const cwd = tmpCwdFast();
-  addOk(cwd, 'not-proposed-review');
-  await assert.rejects(review(cwd, 'not-proposed-review'), refusal(2));
-});
-
-test('review of a runner-source proposed item returns the branch diff and no warnings', async () => {
-  const cwd = initGitCwdMainFast();
-  await makeRunnerProposedItem(cwd, 'review-runner-item');
-
-  const data = await review(cwd, 'review-runner-item');
-  assert.equal(data.mode, 'local');
-  assert.equal(data.source, 'runner');
-  assert.match(data.diff, /review-runner-item-produced\.txt/);
-  assert.deepEqual(data.warnings, []);
-});
-
-test('review of a legacy proposed item (no branch, no headAtTake/headAtReturn) degrades honestly to a warning, never a throw', async () => {
-  const cwd = tmpCwdFast();
-  addOk(cwd, 'review-legacy-item');
-  // No claim: no branch and no headAtTake/headAtReturn, straight todo -> awaiting-approval.
-  assert.equal(moveOk(cwd, 'review-legacy-item', 'awaiting-approval').status, 0);
-
-  const data = await review(cwd, 'review-legacy-item');
-  assert.equal(data.source, 'legacy');
-  assert.match(data.warnings.join('\n'), /no live diff source/);
-});
-
-test('review of a leaf proposed item diffs against its resolved root branch (fgw/<root>), not main', async () => {
-  const cwd = initGitCwdMainFast();
-  await makeRunnerProposedLeafItem(cwd, 'review-leaf-root', 'review-leaf-child', { rootDivergesFromMain: true });
-
-  const data = await review(cwd, 'review-leaf-child');
-  assert.equal(data.source, 'runner');
-  assert.match(data.diff, /review-leaf-child-produced\.txt/);
-  assert.doesNotMatch(data.diff, /root-only\.txt/, 'diff against fgw/<root> must not include the root branch\'s own divergence from main');
-});
-
-test('review of a root proposed item still diffs against main', async () => {
-  const cwd = initGitCwdMainFast();
-  await makeRunnerProposedItem(cwd, 'review-root-regression-item');
-
-  const data = await review(cwd, 'review-root-regression-item');
-  assert.equal(data.source, 'runner');
-  assert.match(data.diff, /review-root-regression-item-produced\.txt/);
-});
-
-test('review --github on a legacy (non-runner) item is a validation error, no state change, and no gh call is attempted', async () => {
-  const cwd = initGitCwdMainFast();
-  makeLegacyProposedItem(cwd, 'gh-review-legacy');
-  const marker = path.join(cwd, 'gh-was-called');
-  const ghCommand = writeMarkerFake(cwd, marker);
-
-  await assert.rejects(review(cwd, 'gh-review-legacy', { github: true, ghCommand }), refusal(4, /runner-sourced item/));
-  assert.equal(stateView(cwd).work['gh-review-legacy'].status, 'awaiting-approval');
-  assert.ok(!fs.existsSync(marker), 'the source gate must reject before any gh CLI call');
-});
-
-test('review --github on a runner item pushes the branch and opens a PR through the gh command, reports the PR number, and never mutates FSM state', async () => {
-  const cwd = initGitCwdMainFast();
-  await makeRunnerProposedItem(cwd, 'gh-review-ok');
-  addBareOrigin(cwd);
-  const ghLog = path.join(cwd, 'gh-invocations.log');
-  const ghCommand = writeCreateFake(cwd, ghLog, 314);
-
-  const ghData = await review(cwd, 'gh-review-ok', { github: true, ghCommand });
-  assert.equal(ghData.outcome, 'created');
-  assert.equal(ghData.prNumber, 314);
-  assert.equal(ghData.head, 'fgw/gh-review-ok');
-  assert.equal(ghData.base, 'main');
-
-  // Crossed the real process boundary: the fake logged its argv.
-  assert.match(fs.readFileSync(ghLog, 'utf8'), /pr create .*-H fgw\/gh-review-ok -B main/);
-  // The branch really got pushed to origin.
-  assert.match(execFileSync('git', ['ls-remote', '--heads', 'origin', 'fgw/gh-review-ok'], { cwd, encoding: 'utf8' }), /fgw\/gh-review-ok/);
-  // review stays read-only on FSM state.
-  assert.equal(stateView(cwd).work['gh-review-ok'].status, 'awaiting-approval');
-});
-
-test('review --github reports a gh failure as a result with no state mutation (read-only contract holds on the blocked path)', async () => {
-  const cwd = initGitCwdMainFast();
-  await makeRunnerProposedItem(cwd, 'gh-review-blocked');
-  addBareOrigin(cwd);
-
-  const ghData = await review(cwd, 'gh-review-blocked', { github: true, ghCommand: writeAuthFailFake(cwd) });
-  assert.equal(ghData.outcome, 'failed');
-  assert.equal(ghData.reason, 'auth-failure');
-  assert.equal(stateView(cwd).work['gh-review-blocked'].status, 'awaiting-approval', 'review never transitions state, even on a gh failure');
-  assert.equal(stateView(cwd).frictions?.['gh-review-blocked'], undefined, 'review never records friction');
-});
-
-// --- `review --github --pr <n>` read-only status check ---
-//
-// Detection-only: reports an existing PR's live GitHub status and never mutates
-// FSM state or friction under any outcome (a GitHub-side close is not itself an
-// approval or reject action — only local `fgos reject` moves the item).
-// Classification branches solely on `closed` + `mergedAt`, never the `state`
-// string. Every gh is the same subprocess-injected fake; no real gh binary, no network call.
-// The still-open case is the CLI's wiring proof in test/cli/fgos-merge.test.mjs.
-
-test('review --github --pr on a legacy (non-runner) item is the same runner-sourced validation error as without --pr, and no gh call is attempted', async () => {
-  const cwd = initGitCwdMainFast();
-  makeLegacyProposedItem(cwd, 'gh-status-legacy');
-  const marker = path.join(cwd, 'gh-was-called');
-  const ghCommand = writeMarkerFake(cwd, marker);
-
-  await assert.rejects(review(cwd, 'gh-status-legacy', { github: true, prNumber: '9', ghCommand }), refusal(4, /runner-sourced item/));
-  assert.equal(stateView(cwd).work['gh-status-legacy'].status, 'awaiting-approval');
-  assert.ok(!fs.existsSync(marker), 'the source gate must reject before any gh CLI call, --pr present or not');
-});
-
-test('review --github --pr on a merged PR (closed:true, mergedAt set) reports it merged, informational only, with no local state or friction change', async () => {
-  const cwd = initGitCwdMainFast();
-  await makeRunnerProposedItem(cwd, 'gh-status-merged');
-  const ghCommand = writeViewFake(cwd, 'gh-view-merged.cjs', path.join(cwd, 'gh-view.log'),
-    { state: 'MERGED', mergeable: 'MERGEABLE', mergeStateStatus: 'CLEAN', mergedAt: '2026-07-17T10:00:00Z', closed: true, closedAt: '2026-07-17T10:00:00Z' });
-
-  const mergedStatusData = await review(cwd, 'gh-status-merged', { github: true, prNumber: '42', ghCommand });
-  assert.equal(mergedStatusData.prNumber, '42');
-  assert.equal(mergedStatusData.outcome, 'merged');
-  assert.equal(mergedStatusData.mergedAt, '2026-07-17T10:00:00Z');
-  const view = stateView(cwd);
-  // A GitHub-side merge is never reconciled into FSM state here.
-  assert.equal(view.work['gh-status-merged'].status, 'awaiting-approval');
-  assert.equal(view.frictions?.['gh-status-merged'], undefined);
-});
-
-test('review --github --pr on a closed-without-merge PR names the PR, points to fgos reject, mutates nothing, and resolves in exactly one gh invocation with mergeable UNKNOWN — proving pollTimeoutMs:0', async () => {
-  const cwd = initGitCwdMainFast();
-  await makeRunnerProposedItem(cwd, 'gh-status-closed');
-  const ghLog = path.join(cwd, 'gh-view.log');
-  // mergeable:"UNKNOWN" is the honest test: were pollTimeoutMs the default 10s,
-  // viewGitHubPRStatus would re-invoke this fake on a poll loop while mergeable
-  // stays UNKNOWN. Exactly one logged invocation proves the pollTimeoutMs:0
-  // override collapsed the loop to a single read.
-  const ghCommand = writeViewFake(cwd, 'gh-view-closed.cjs', ghLog,
-    { state: 'CLOSED', mergeable: 'UNKNOWN', mergeStateStatus: 'UNKNOWN', mergedAt: null, closed: true, closedAt: '2026-07-17T09:00:00Z' });
-
-  const closedData = await review(cwd, 'gh-status-closed', { github: true, prNumber: '77', ghCommand });
-  assert.equal(closedData.prNumber, '77');
-  assert.equal(closedData.outcome, 'closed-unmerged');
-
-  const invocations = fs.readFileSync(ghLog, 'utf8').trim().split('\n').filter(Boolean);
-  assert.equal(invocations.length, 1, `expected exactly one gh invocation under pollTimeoutMs:0, got ${invocations.length}`);
-
-  const view = stateView(cwd);
-  assert.equal(view.work['gh-status-closed'].status, 'awaiting-approval', 'a GitHub-side close is not a reject — no FSM mutation');
-  assert.equal(view.frictions?.['gh-status-closed'], undefined, 'the status check never records friction');
-});
-
-test('review --github --pr reports a gh status-check failure as a result with no state mutation or friction', async () => {
-  const cwd = initGitCwdMainFast();
-  await makeRunnerProposedItem(cwd, 'gh-status-failed');
-
-  const failedData = await review(cwd, 'gh-status-failed', { github: true, prNumber: '5', ghCommand: writeAuthFailFake(cwd) });
-  assert.equal(failedData.outcome, 'check-failed');
-  assert.equal(failedData.reason, 'auth-failure');
-  const view = stateView(cwd);
-  assert.equal(view.work['gh-status-failed'].status, 'awaiting-approval');
-  assert.equal(view.frictions?.['gh-status-failed'], undefined);
-});
 
 // ---------------------------------------------------------------------------
 // sync-root
@@ -479,175 +303,6 @@ test('sync-root outcome guard catches a publication Land refuses over an untrack
 
   const mergedDecisions = decisionsFor(cwd, 'sync-root-merge-failed').filter((e) => /merged/.test(e.payload?.text ?? ''));
   assert.equal(mergedDecisions.length, 0, 'must never record a "merged" decision for a merge that never actually completed');
-});
-
-// ---------------------------------------------------------------------------
-// promote-to-component
-// ---------------------------------------------------------------------------
-
-test('promote-to-component on a nonexistent member id is refused as validation', async () => {
-  const cwd = initGitCwdMainFast();
-  await makeFlatMember(cwd, 'ptc-real-a');
-  await assert.rejects(promote(cwd, ['ptc-real-a', 'ptc-ghost'], { rootTitle: 'Component ghost' }), refusal(4, /ptc-ghost.*not found/));
-});
-
-test('promote-to-component refuses a member that already has a parent', async () => {
-  const cwd = initGitCwdMainFast();
-  await makeFlatMember(cwd, 'ptc-sibling');
-  await makeFlatMember(cwd, 'ptc-already-parented', { deps: ['ptc-sibling'] });
-  editWork(fgosDir(cwd), { id: 'ptc-already-parented', patch: { parent: 'some-other-root' } });
-  commitPending(cwd, 'state: pre-parent ptc-already-parented');
-
-  await assert.rejects(promote(cwd, ['ptc-already-parented', 'ptc-sibling'], { rootTitle: 'Component reject' }), refusal(4, /already has parent/));
-});
-
-test('promote-to-component refuses ids that are not connected via deps/mergeAfter', async () => {
-  const cwd = initGitCwdMainFast();
-  await makeFlatMember(cwd, 'ptc-disconnected-a');
-  await makeFlatMember(cwd, 'ptc-disconnected-b');
-  await assert.rejects(promote(cwd, ['ptc-disconnected-a', 'ptc-disconnected-b'], { rootTitle: 'Component disconnected' }), refusal(4, /not all connected/));
-});
-
-test('promote-to-component with a new root: creates a fresh root, merges both members into it, sets parent only after real success, records one engine decision', async () => {
-  const cwd = initGitCwdMainFast();
-  await registerFlatMember(cwd, 'ptc-new-root-a');
-  await registerFlatMember(cwd, 'ptc-new-root-b', { deps: ['ptc-new-root-a'] });
-  commitPending(cwd, 'state: setup ptc-new-root members');
-  cutMemberBranch(cwd, 'ptc-new-root-a');
-  cutMemberBranch(cwd, 'ptc-new-root-b');
-
-  const data = await promote(cwd, ['ptc-new-root-a', 'ptc-new-root-b'], { rootTitle: 'Component new root' });
-  assert.equal(data.rootCreated, true);
-  assert.equal(data.results.find((r) => r.id === 'ptc-new-root-a').outcome, 'merged');
-  assert.equal(data.results.find((r) => r.id === 'ptc-new-root-b').outcome, 'merged');
-
-  const view = stateView(cwd);
-  assert.equal(view.work['ptc-new-root-a'].parent, data.rootId);
-  assert.equal(view.work['ptc-new-root-b'].parent, data.rootId);
-  assert.equal(view.work[data.rootId].status, 'todo', 'a freshly created root is not claimed by this action');
-
-  const rootFiles = gitAtCwd(cwd, ['ls-tree', '-r', '--name-only', `fgw/${data.rootId}`]);
-  assert.match(rootFiles, /ptc-new-root-a-produced\.txt/);
-  assert.match(rootFiles, /ptc-new-root-b-produced\.txt/);
-
-  const decisionEvents = decisionsFor(cwd, data.rootId);
-  assert.equal(decisionEvents.length, 1, 'promote-to-component must append exactly one real decision record');
-  assert.match(decisionEvents[0].payload.text, /ptc-new-root-a/);
-  assert.match(decisionEvents[0].payload.text, /ptc-new-root-b/);
-  // Converging siblings into a component is machinery, so its record must
-  // not read as reflection at the retrospective gate.
-  assert.equal(decisionEvents[0].payload.kind, 'engine', 'a mechanical component promotion is engine bookkeeping, not a design decision');
-  const gate = checkRetrospectiveContent(stateView(cwd), data.rootId, cwd);
-  assert.equal(gate.ok, false, 'a promoted root with no retrospective document must not pass the cleanup gate on its promotion record alone');
-});
-
-test('promote-to-component reusing a member as root: the root itself is skipped, not merged', async () => {
-  const cwd = initGitCwdMainFast();
-  // Connectivity edge direction matters here: buildUnifiedAdjacency adds
-  // parent -> child for a `parent` edge and id -> target for both `deps` and
-  // `mergeAfter` — the SAME direction. Promoting ptc-reuse-root to root sets
-  // ptc-reuse-other.parent = 'ptc-reuse-root' (edge root -> other); an edge
-  // ptc-reuse-other -> ptc-reuse-root would close a real cycle (see the
-  // merged-parent-rejected test below). Declaring the edge on the ROOT side
-  // matches the parent edge's own direction, so no cycle.
-  await registerFlatMember(cwd, 'ptc-reuse-other');
-  await registerFlatMember(cwd, 'ptc-reuse-root', { mergeAfter: ['ptc-reuse-other'] });
-  commitPending(cwd, 'state: setup ptc-reuse members');
-  cutMemberBranch(cwd, 'ptc-reuse-root');
-  cutMemberBranch(cwd, 'ptc-reuse-other');
-
-  const data = await promote(cwd, ['ptc-reuse-root', 'ptc-reuse-other'], { rootId: 'ptc-reuse-root' });
-  assert.equal(data.rootCreated, false);
-  assert.equal(data.rootId, 'ptc-reuse-root');
-  assert.equal(data.results.find((r) => r.id === 'ptc-reuse-root').outcome, 'skipped');
-  assert.equal(data.results.find((r) => r.id === 'ptc-reuse-other').outcome, 'merged');
-
-  const view = stateView(cwd);
-  assert.equal(view.work['ptc-reuse-other'].parent, 'ptc-reuse-root');
-  assert.equal(view.work['ptc-reuse-root'].parent, undefined, 'root never sets its own parent to itself');
-  assert.match(gitAtCwd(cwd, ['ls-tree', '-r', '--name-only', 'fgw/ptc-reuse-root']), /ptc-reuse-other-produced\.txt/);
-});
-
-test('promote-to-component reports merged-parent-rejected (never crashes) when the real git merge succeeds but setting parent would close a deps+parent cycle', async () => {
-  const cwd = initGitCwdMainFast();
-  await registerFlatMember(cwd, 'ptc-cycle-root');
-  // deps (not mergeAfter) deliberately: ptc-cycle-other depends on the very
-  // item this test promotes to root, so setting ptc-cycle-other.parent =
-  // 'ptc-cycle-root' afterward closes a real deps+parent cycle.
-  await registerFlatMember(cwd, 'ptc-cycle-other', { deps: ['ptc-cycle-root'] });
-  commitPending(cwd, 'state: setup ptc-cycle members');
-  cutMemberBranch(cwd, 'ptc-cycle-root');
-  cutMemberBranch(cwd, 'ptc-cycle-other');
-
-  const data = await promote(cwd, ['ptc-cycle-root', 'ptc-cycle-other'], { rootId: 'ptc-cycle-root' });
-  const otherResult = data.results.find((r) => r.id === 'ptc-cycle-other');
-  assert.equal(otherResult.outcome, 'merged-parent-rejected');
-  assert.match(otherResult.reason, /graph cycle/);
-
-  // The real git merge landed regardless of the state-layer rejection —
-  // this outcome exists precisely because git succeeded where state didn't.
-  assert.match(gitAtCwd(cwd, ['ls-tree', '-r', '--name-only', 'fgw/ptc-cycle-root']), /ptc-cycle-other-produced\.txt/);
-  assert.equal(stateView(cwd).work['ptc-cycle-other'].parent, undefined, 'a rejected parent-set never silently applies anyway');
-
-  const decisionEvents = decisionsFor(cwd, data.rootId);
-  assert.equal(decisionEvents.length, 1, 'a per-member rejection still gets exactly one real decision record');
-  assert.match(decisionEvents[0].payload.text, /ptc-cycle-other/);
-});
-
-test('promote-to-component refuses a linked worktree as its repo root (it must land on the real main checkout)', async () => {
-  const cwd = initGitCwdMainFast();
-  await makeFlatMember(cwd, 'ptc-worktree-guard-a');
-  await makeFlatMember(cwd, 'ptc-worktree-guard-b', { deps: ['ptc-worktree-guard-a'] });
-  const wt = linkedWorktree(cwd, 'ptc-worktree-guard-side-branch');
-
-  try {
-    await assert.rejects(
-      promote(cwd, ['ptc-worktree-guard-a', 'ptc-worktree-guard-b'], { rootTitle: 'Component worktree guard' }, wt),
-      refusal(4, /main checkout/),
-    );
-  } finally {
-    gitAtCwd(cwd, ['worktree', 'remove', '--force', wt]);
-  }
-});
-
-// ---------------------------------------------------------------------------
-// reject
-// ---------------------------------------------------------------------------
-
-const reject = (cwd, id, reason) => rejectUseCase({ dir: fgosDir(cwd) }, { id, reason });
-
-test('reject on a nonexistent id is refused as validation', () => {
-  assert.throws(() => reject(tmpCwdFast(), 'ghost', 'nope'), refusal(4));
-});
-
-test('reject on an item not awaiting approval is refused as precondition', () => {
-  const cwd = tmpCwdFast();
-  addOk(cwd, 'reject-not-proposed-item');
-  assert.throws(() => reject(cwd, 'reject-not-proposed-item', 'nope'), refusal(2));
-  assert.equal(stateView(cwd).work['reject-not-proposed-item'].status, 'todo');
-});
-
-test('reject moves awaiting-approval -> todo with the reason recorded, role human, and runs no git command at all — never a revert', () => {
-  const cwd = initGitCwdFast();
-  addOk(cwd, 'reject-pull-item', { verify: 'test -f proof.txt' });
-  commitFile(cwd, 'proof.txt');
-  assert.equal(moveOk(cwd, 'reject-pull-item', 'awaiting-approval', { skipReturnGuard: "test fixture setup, not exercising return's own guard" }).status, 0);
-
-  const headBefore = gitHead(cwd);
-  const data = reject(cwd, 'reject-pull-item', 'needs more test coverage');
-  assert.equal(data.from, 'awaiting-approval');
-  assert.equal(data.to, 'todo');
-  assert.equal(data.reason, 'needs more test coverage');
-  assert.equal(typeof data.seq, 'number');
-
-  assert.equal(gitHead(cwd), headBefore, 'reject must never touch git — HEAD unchanged');
-  assert.ok(fs.existsSync(path.join(cwd, 'proof.txt')), 'reject never reverts the code already on main (D4)');
-  assert.equal(stateView(cwd).work['reject-pull-item'].status, 'todo');
-
-  const lines = eventLines(cwd);
-  const lastEvent = JSON.parse(lines[lines.length - 1]);
-  assert.equal(lastEvent.payload.reason, 'needs more test coverage');
-  assert.equal(lastEvent.payload.role, 'human');
 });
 
 // ---------------------------------------------------------------------------

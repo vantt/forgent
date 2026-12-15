@@ -10,7 +10,7 @@
 // green with no retrospective document behind it for essentially every item
 // that ever auto-approved its validateApprove gate. Internal engine
 // bookkeeping (resolveDiscovery/resolvePlan, move's override branches, the
-// Iron Law warn-skip record, sync-root/promote-to-component) already passes
+// Iron Law warn-skip record, sync-root) already passes
 // `kind: 'engine'` directly to `addDecision` and is unaffected here -- this
 // only wires the same field through the general-purpose CLI verb. The skill
 // gates no longer write that audit line (the human gate door records its own

@@ -287,7 +287,7 @@ function applyEvent(view, event) {
       // Branch-source return marker (human-rounds D2, mirrors headAtReturn
       // above): folds onto the item from THIS return's `to === 'awaiting-approval'`
       // move alone. A branch-source return never carries headAtReturn (CẤM
-      // per D2 — mixing the two markers would give reviewDiff a meaningless
+      // per D2 — mixing the two markers would give a reader a meaningless
       // range), so the two fields are always mutually exclusive on a given
       // item, but the fold itself imposes no such check — it just reads
       // whichever field the move actually carried.

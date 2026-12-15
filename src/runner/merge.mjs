@@ -26,16 +26,6 @@
 // -> done / -> blocked) stays in bin/fgos.mjs, the sole write door via
 // src/state/store.mjs, exactly like worktree.mjs/goal-check.mjs never touch
 // state.json either.
-//
-// TRUNK PARAMETERIZATION (per D3, fan-out-parallel): `reviewDiff`'s "runner"
-// source diff trunk is caller-parameterizable via `opts.trunk` — fan-out's
-// per-root branch tree (`fgw/<root>`) needs a leaf's diff computed against
-// its parent branch instead of the repo's actual trunk. When `opts.trunk` is
-// omitted, `detectTrunk` resolves the default (origin/HEAD's target, falling
-// back to a local `main`/`master` branch) instead of a hardcoded `'main'` —
-// this repo's own trunk is `main`, but nothing here assumes that literal
-// name anymore. Wiring an actual caller to pass a non-default trunk is out
-// of scope here (Epic 4's job); this only makes the primitive capable.
 
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -105,29 +95,6 @@ function diffEntries(port, before, after, scope = {}) {
 /** Every path `diffEntries` reports, as text. */
 function diffPaths(port, before, after, scope = {}) {
   return diffEntries(port, before, after, scope).map(entry => entry.path);
-}
-
-// Review patches retain the existing 50 MiB ceiling and caller override.
-// Inspect enforces the bound before returning patch text to Node.
-const DIFF_MAX_BUFFER = 50 * 1024 * 1024;
-
-// tsk-648: raised once a diff still overflows maxBuffer above — names the
-// real condition (a diff too large to compute, most often because the
-// branch is very stale) instead of forwarding Node's raw ENOBUFS message,
-// which gave no path forward. Only fires on that one specific failure
-// mode; every other git failure keeps its original "computing <label>
-// failed: <err.message>" shape unchanged. `label` is the call site's own
-// pre-formatted description (e.g. `diff for branch "${branch}"` or
-// `pull-door diff for range "${range}"`) — this helper never reformats it.
-function diffFailureMessage(label, err) {
-  if (err.code === 'ENOBUFS' || nativeError(err).cause === 'git-output-limit') {
-    return (
-      `${label} exceeds the ${DIFF_MAX_BUFFER}-byte diff limit — ` +
-      'the branch is likely very stale relative to its merge target (many commits behind); ' +
-      'sync/rebase it before reviewing.'
-    );
-  }
-  return `computing ${label} failed: ${err.message}`;
 }
 
 /** Whether one path Git Inspect reports (a rename or copy as both halves) is ignorable by the clean-tree
@@ -247,80 +214,12 @@ export function classifySource(repoRoot, item) {
 }
 
 /**
- * Build the human-viewable diff for a proposed item's `review` (never
- * throws on a legacy item — it degrades to a warning, no diff). For a
- * "runner" item, the trunk compared against defaults to the repo's detected
- * trunk (`detectTrunk` — no longer a hardcoded `'main'`) but is caller-
- * parameterizable via `opts.trunk` (per D3, fan-out-parallel) — a leaf's
- * diff against its parent root branch instead of the trunk, without
- * changing the default behavior for every existing caller.
- *
- * Pull-door range (per plan's deferred-to-planning resolution): the range is
- * fixed at `headAtTake..headAtReturn`, so it never picks up commits landed
- * on main AFTER this item's own return — but it CAN contain commits from
- * another session's take/return interleaved inside this item's own window
- * (multi-session is a valid scenario, not an error). This is reported as an
- * honest warning (commit count in range) rather than silently attributing
- * every line in the diff to this one item.
- *
- * `opts.maxBuffer` (tsk-648): overrides DIFF_MAX_BUFFER for both full-diff
- * calls below — the seam a test uses to prove the ENOBUFS-diagnosis path
- * deterministically, without needing an actually-hundreds-of-commits-stale
- * diff. Omitted in every real caller today, so the generous default applies.
- */
-export function reviewDiff(repoRoot, item, opts = {}) {
-  const { trunk = detectTrunk(repoRoot), maxBuffer = DIFF_MAX_BUFFER } = opts;
-  const source = classifySource(repoRoot, item);
-
-  if (source === 'runner') {
-    const branch = branchNameFor(item.id);
-    let diff;
-    try {
-      const port = inspectGit(repoRoot);
-      const after = resolveRefSha(repoRoot, branch);
-      const before = port.compareCommits({ left: resolveRefSha(repoRoot, trunk), right: after }).mergeBase;
-      diff = port.diffText({ before, after, maxBytes: maxBuffer });
-    } catch (err) {
-      throw new MergeError(diffFailureMessage(`diff for branch "${branch}"`, err), { branch });
-    }
-    return { source, diff, warnings: [] };
-  }
-
-  if (source === 'pull') {
-    const { headAtTake, headAtReturn } = resolvePullDoorHeads(item);
-    const range = `${headAtTake}..${headAtReturn}`;
-    let diff;
-    let commitCount;
-    try {
-      const port = inspectGit(repoRoot);
-      const before = resolveRefSha(repoRoot, headAtTake);
-      const after = resolveRefSha(repoRoot, headAtReturn);
-      diff = port.diffText({ before, after, maxBytes: maxBuffer });
-      commitCount = port.compareCommits({ left: before, right: after }).right;
-    } catch (err) {
-      throw new MergeError(diffFailureMessage(`pull-door diff for range "${range}"`, err), { range });
-    }
-    const warnings = commitCount > 1
-      ? [`range headAtTake..headAtReturn contains ${commitCount} commits — may include commits from another session's take/return interleaved with this one (multi-session is a valid scenario; honest degrade, not an error)`]
-      : [];
-    return { source, diff, warnings };
-  }
-
-  return {
-    source: 'legacy',
-    diff: null,
-    warnings: ['no live diff source for this item — no fgw/<id> branch and no headAtTake/headAtReturn recorded (a legacy proposed item predating pr-lifecycle); review/approve/reject still work, just without a viewable diff'],
-  };
-}
-
-/**
  * The changed file paths of a runner item's branch, relative to the repo
  * root — the input the Iron Law classifier (evolve/iron-law.mjs) checks its
- * self-modifying-capable module rules against (D16). Reuses the exact same
- * trunk/branch resolution `reviewDiff`'s runner path already uses
- * (`detectTrunk` + `branchNameFor`, `opts.trunk` overridable per D3) but runs
- * `git diff --name-only <trunk>...<branch>` instead of the full textual diff,
- * returning the paths as an array of strings (empty entries dropped).
+ * self-modifying-capable module rules against (D16). Resolves the trunk
+ * and branch with `detectTrunk` + `branchNameFor` (`opts.trunk` overridable
+ * per D3) and returns the paths `git diff --name-only <trunk>...<branch>`
+ * names, as an array of strings (empty entries dropped).
  *
  * Scoped to runner-sourced items only (per D16): a pull/legacy item returns
  * an empty array — its code is already human-committed directly to main (the

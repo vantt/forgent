@@ -235,8 +235,7 @@ export function resolveTaskSpecPath(domain, specId, options = {}) {
 //    committed to (fgos-coding-exploring's/fgos-coding-planning's own hard rule: commit
 //    before calling either verb). Zero extra cost.
 // 2) the item's own fgw/<id> worktree from Git Inspect's worktree list
-//    (`checkoutPathForBranch`, the same "is this branch checked out
-//    somewhere" read `promote-preflight.mjs` uses)
+//    (`checkoutPathForBranch`)
 //    -- covers the crashed-mid-session case tsk-ozl D3 named as the
 //    reason a sweep should trust a committed CONTEXT.md even with no live
 //    session attached: the worktree still exists on disk after the

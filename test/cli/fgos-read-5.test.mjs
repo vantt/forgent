@@ -22,7 +22,6 @@ import {
   commitFile,
   commitPending,
   commitPendingBeforeApprove,
-  cutMemberBranch,
   docsIndexManifestPath,
   editWork,
   envelopeData,
@@ -42,12 +41,8 @@ import {
   initHeadlessGitCwdFast,
   linkFgosBinInto,
   logPath,
-  makeAlreadyCaughtUpItem,
   makeBlockedBranchItem,
-  makeBlockedLeafItem,
-  makeBlockedRunnerItem,
   makeDriftedRoot,
-  makeFlatMember,
   makeLegacyProposedItem,
   makeMilestone,
   makeRunnerProposedItem,
@@ -60,7 +55,6 @@ import {
   os,
   path,
   rawTmpCwd,
-  registerFlatMember,
   removeAdHocWorktree,
   run,
   spawnSync,
@@ -167,8 +161,7 @@ test('conflicts verb: a discovery-stage item and an executing-stage item sharing
 
 // --- tsk-597z: `fgos recheck-blocked` -- report-only sweep re-running the
 // merge-still-resolves ancestry check LIVE against every status:blocked
-// item, instead of trusting stored reason/detail text (same live-recheck
-// stance `fgos catchup`'s own eligibility gate already takes). ------------
+// item, instead of trusting stored reason/detail text. ------------------
 
 test('recheck-blocked verb on a store with nothing blocked: all-empty envelope, exit 0, pure read (no event)', () => {
   const cwd = tmpCwdFast();

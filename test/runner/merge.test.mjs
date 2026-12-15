@@ -8,7 +8,6 @@ import { execFileSync, spawn, fork } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
   classifySource,
-  reviewDiff,
   landRunnerItem,
   cleanupMergedBranch,
   changedFiles,
@@ -99,110 +98,6 @@ test('classifySource prefers "runner" even when headAtTake/headAtReturn are also
   const head = headOf(repoRoot);
   makeBranchWithCommit(repoRoot, 'fgw/demo-item', 'produced.txt', 'ok\n');
   assert.equal(classifySource(repoRoot, makeItem({ headAtTake: head, headAtReturn: head })), 'runner');
-});
-
-// --- reviewDiff ---------------------------------------------------------
-
-test('reviewDiff for a runner item with an explicit opts.trunk diffs against that trunk instead of main', () => {
-  const repoRoot = initRepo();
-  // A non-main trunk, forked from main, with its own commit — then a leaf
-  // branch forked from THAT trunk's tip, per D3's fgw/<root> tree shape.
-  makeBranchWithCommit(repoRoot, 'fgw/parent-root', 'root-only.txt', 'root\n');
-  git(repoRoot, ['checkout', 'fgw/parent-root']);
-  makeBranchWithCommit(repoRoot, 'fgw/demo-item', 'produced.txt', 'ok\n');
-  git(repoRoot, ['checkout', 'main']);
-
-  const result = reviewDiff(repoRoot, makeItem(), { trunk: 'fgw/parent-root' });
-  assert.equal(result.source, 'runner');
-  assert.match(result.diff, /produced\.txt/);
-  assert.doesNotMatch(result.diff, /root-only\.txt/, 'diff against the custom trunk must not include the trunk\'s own changes relative to main');
-  assert.deepEqual(result.warnings, []);
-});
-
-test('reviewDiff for a runner item with no opts.trunk still defaults to main (regression)', () => {
-  const repoRoot = initRepo();
-  makeBranchWithCommit(repoRoot, 'fgw/demo-item', 'produced.txt', 'ok\n');
-  const result = reviewDiff(repoRoot, makeItem());
-  assert.equal(result.source, 'runner');
-  assert.match(result.diff, /produced\.txt/);
-  assert.deepEqual(result.warnings, []);
-});
-
-test('reviewDiff for a pull item diffs headAtTake..headAtReturn with no warning for a single-commit range', () => {
-  const repoRoot = initRepo();
-  const headAtTake = headOf(repoRoot);
-  fs.writeFileSync(path.join(repoRoot, 'proof.txt'), 'proof\n');
-  git(repoRoot, ['add', 'proof.txt']);
-  git(repoRoot, ['commit', '-q', '-m', 'return commit']);
-  const headAtReturn = headOf(repoRoot);
-
-  const result = reviewDiff(repoRoot, makeItem({ headAtTake, headAtReturn }));
-  assert.equal(result.source, 'pull');
-  assert.match(result.diff, /proof\.txt/);
-  assert.deepEqual(result.warnings, []);
-});
-
-test('reviewDiff for a pull item warns when the range contains more than one commit (possible interleaved session)', () => {
-  const repoRoot = initRepo();
-  const headAtTake = headOf(repoRoot);
-  fs.writeFileSync(path.join(repoRoot, 'other.txt'), 'other\n');
-  git(repoRoot, ['add', 'other.txt']);
-  git(repoRoot, ['commit', '-q', '-m', 'interleaved commit from another session']);
-  fs.writeFileSync(path.join(repoRoot, 'proof.txt'), 'proof\n');
-  git(repoRoot, ['add', 'proof.txt']);
-  git(repoRoot, ['commit', '-q', '-m', 'return commit']);
-  const headAtReturn = headOf(repoRoot);
-
-  const result = reviewDiff(repoRoot, makeItem({ headAtTake, headAtReturn }));
-  assert.equal(result.warnings.length, 1);
-  assert.match(result.warnings[0], /2 commits/);
-});
-
-test('reviewDiff for a legacy item (no branch, no head markers) returns a null diff and a non-throwing warning', () => {
-  const repoRoot = initRepo();
-  const result = reviewDiff(repoRoot, makeItem());
-  assert.equal(result.source, 'legacy');
-  assert.equal(result.diff, null);
-  assert.equal(result.warnings.length, 1);
-  assert.match(result.warnings[0], /no live diff source/);
-});
-
-// tsk-648: a diff larger than Node's own 1 MiB execFileSync default (the
-// default in force before this item, since `git()` used to pass no
-// maxBuffer at all) must still succeed under reviewDiff's own generous
-// ceiling -- direct regression proof for the reported ENOBUFS crash
-// (fgw/tsk-19y, 332 commits stale).
-test('reviewDiff succeeds on a diff larger than Node\'s old 1 MiB execFileSync default (tsk-648 regression)', () => {
-  const repoRoot = initRepo();
-  const bigContent = `${'x'.repeat(2 * 1024 * 1024)}\n`; // 2 MiB, well past the old 1 MiB default
-  makeBranchWithCommit(repoRoot, 'fgw/demo-item', 'big.txt', bigContent);
-
-  const result = reviewDiff(repoRoot, makeItem());
-  assert.equal(result.source, 'runner');
-  assert.ok(result.diff.length > 1024 * 1024, 'the diff itself must exceed the old 1 MiB default to be a real regression proof');
-  assert.match(result.diff, /big\.txt/);
-  assert.deepEqual(result.warnings, []);
-});
-
-// tsk-648: once a diff still overflows maxBuffer (proven deterministically
-// here via an explicitly tiny override, not by needing an actually
-// gigantic diff), reviewDiff must throw a MergeError naming the real
-// condition -- never a raw, unhelpful "spawnSync git ENOBUFS" passthrough,
-// and never an uncaught crash.
-test('reviewDiff reports a diagnosable MergeError, not a raw ENOBUFS passthrough, when a diff still exceeds maxBuffer', () => {
-  const repoRoot = initRepo();
-  makeBranchWithCommit(repoRoot, 'fgw/demo-item', 'produced.txt', `${'y'.repeat(4096)}\n`);
-
-  assert.throws(
-    () => reviewDiff(repoRoot, makeItem(), { maxBuffer: 64 }),
-    (err) => {
-      assert.ok(err instanceof MergeError, 'must still be a MergeError, not an uncaught raw exception');
-      assert.match(err.message, /exceeds the .*-byte diff limit/);
-      assert.match(err.message, /stale/i);
-      assert.doesNotMatch(err.message, /spawnSync/, 'must not forward Node\'s raw spawnSync message verbatim');
-      return true;
-    },
-  );
 });
 
 // --- changedFiles (the Iron Law classifier's approve-side input, D16) ----
@@ -1278,23 +1173,6 @@ test('detectTrunk resolves "master" on a repo whose only trunk branch is master 
   const repoRoot = initMasterRepo();
   assert.equal(detectTrunk(repoRoot), 'master');
 });
-
-test('reviewDiff diffs a runner branch against the detected master trunk (no hardcoded main)', () => {
-  const repoRoot = initMasterRepo();
-  const item = makeItem();
-  makeBranchWithCommitOn(repoRoot, 'master', branchNameFor(item.id), 'change.txt', 'branch change\n');
-  const out = reviewDiff(repoRoot, item);
-  assert.equal(out.source, 'runner');
-  assert.match(out.diff, /change\.txt/);
-});
-
-function makeBranchWithCommitOn(repoRoot, trunk, branch, filename, content) {
-  git(repoRoot, ['checkout', '-b', branch]);
-  fs.writeFileSync(path.join(repoRoot, filename), content);
-  git(repoRoot, ['add', filename]);
-  git(repoRoot, ['commit', '-q', '-m', `on ${branch}`]);
-  git(repoRoot, ['checkout', trunk]);
-}
 
 // --- detectTrunk via the origin/HEAD target (the FIRST resolution branch) ---
 // A cloned repo carries refs/remotes/origin/HEAD as a symbolic ref to the

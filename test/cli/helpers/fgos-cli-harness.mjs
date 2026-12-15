@@ -21,7 +21,6 @@ import { fileURLToPath } from 'node:url';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { addOutcome, recordFriction, addDiscovery, moveWork, moveStep, addWork, editWork, listWork, readRawEvents, StoreError, rebuild, initStore } from '../../../src/state/store.mjs';
 import { EXIT_CODES } from '../../../src/cli/exit-codes.mjs';
-import { appendEvent } from '../../helpers/legacy-event-fixture.mjs';
 import { releaseClaim } from '../../../src/state/runtime-coordination.mjs';
 import { moveUseCase } from '../../../src/verbs/state/move.mjs';
 import { claimWork } from '../../../src/runner/claim-port.mjs';
@@ -294,18 +293,6 @@ async function claimAs(session, claim) {
 // A take a fixture needs, through the claim `fgos take` makes for an explicit id on the main checkout.
 function takeOk(cwd, id, { session } = {}) {
   return claimAs(session, () => claimWork(path.join(cwd, '.fgos'), { id, actor: 'human', isolate: false, repoRoot: cwd }));
-}
-
-// A pick a fixture needs, through the claim `fgos pick` makes for an explicit id: its own fgw/<id> worktree under
-// .claude/worktrees/. Answers what the verb prints as its data.
-function pickOk(cwd, id, { session } = {}) {
-  return claimAs(session, () => claimWork(path.join(cwd, '.fgos'), {
-    id,
-    actor: 'session',
-    isolate: true,
-    repoRoot: cwd,
-    worktreeDir: path.join(cwd, '.claude', 'worktrees'),
-  }));
 }
 
 // The same item through the real `fgos add` child, for the tests that prove that verb's flags and defaults.
@@ -844,54 +831,6 @@ async function makeDriftedRoot(cwd, rootId, opts = {}) {
   gitAtCwd(cwd, ['checkout', 'main']);
 }
 
-// --- promote-to-component (tsk-3gx-3, docs/history/promote-to-component/) -
-//
-// Takes N flat sibling item ids (D2: caller's own explicit list) and
-// converges them into one component: resolve/create a shared root (D1),
-// merge each member's own branch into it (never a rebase, reusing
-// mergeRunnerItem via tsk-3gx-2's engine), and set `parent` ONLY for a
-// member whose real merge truly succeeded (never on say-so).
-
-// Register a flat member's state (add + claim) WITHOUT cutting its branch
-// yet. Split from the branch-cut step below so a multi-member test can fold
-// every member's state onto ONE shared main commit before any branch
-// exists — cutting branches at different points in main's history would
-// leave their .fgos/events.jsonl content genuinely diverged (each branch
-// carrying a different subset of add/claim events), which mergeRunnerItem's
-// real ADR0020 guard correctly refuses as a staged .fgos/ change. A
-// single-member test can use makeFlatMember below instead, where this
-// distinction never matters.
-async function registerFlatMember(cwd, id, opts = {}) {
-  const dir = path.join(cwd, '.fgos');
-  addWork(dir, { id, title: `Title ${id}`, kind: 'task', status: 'todo', deps: opts.deps ?? [], mergeAfter: opts.mergeAfter, risk: 'light', refs: [], verify: opts.verify ?? 'true' });
-  // tsk-40m: claim time writes no durable event anymore -- the item stays
-  // effectively 'doing' via the runtime claim, nothing to commit for it.
-  await takeOk(cwd, id);
-}
-
-// Cut `id`'s own `fgw/<id>` branch from whatever main currently is, with one
-// real commit. Callers with more than one member must commitPending() all
-// registerFlatMember() calls first, THEN cut every branch — see the comment
-// above.
-function cutMemberBranch(cwd, id) {
-  gitAtCwd(cwd, ['checkout', '-b', `fgw/${id}`]);
-  fs.writeFileSync(path.join(cwd, `${id}-produced.txt`), 'ok\n');
-  gitAtCwd(cwd, ['add', `${id}-produced.txt`]);
-  gitAtCwd(cwd, ['commit', '-q', '-m', `work for ${id}`]);
-  gitAtCwd(cwd, ['checkout', 'main']);
-}
-
-// A plain flat member: its own `fgw/<id>` branch exists with one real
-// commit, item status stays 'doing' (claimed, mid-flight — no parent set).
-// Safe for single-member setups; a multi-member test that needs the merged
-// branches to actually share history should use registerFlatMember +
-// cutMemberBranch directly instead (see their own comments above).
-async function makeFlatMember(cwd, id, opts = {}) {
-  await registerFlatMember(cwd, id, opts);
-  commitPending(cwd, `state: setup ${id}`);
-  cutMemberBranch(cwd, id);
-}
-
 // --- close-out drift guard (tsk-62y, docs/history/
 //     tsk-3bn-merge-conductor-harness-v2/) ----------------------------------
 //
@@ -997,39 +936,6 @@ function makeLegacyProposedItem(cwd, id) {
   moveOk(cwd, id, 'awaiting-approval');
 }
 
-// --- catchup (D6/D7/D11: unified catch-up-by-merge for a merge-related park) ---
-
-// Builds on makeRunnerProposedItem: proposes a ROOT/standalone runner item,
-// then parks it blocked with `reason` via the real awaiting-approval -> blocked edge
-// (status-fsm.mjs's own reason requirement on that edge, same as the existing
-// 'approve of a runner item that conflicts' test above) so item.reason is
-// genuine, not synthesized.
-async function makeBlockedRunnerItem(cwd, id, reason, extra = {}) {
-  await makeRunnerProposedItem(cwd, id, extra);
-  moveOk(cwd, id, 'blocked', { reason });
-  commitPending(cwd, `state: park ${id} (${reason})`);
-}
-
-// Same shape, for a leaf under a per-root branch tree (mirrors
-// makeRunnerProposedLeafItem above).
-async function makeBlockedLeafItem(cwd, rootId, leafId, reason, extra = {}) {
-  await makeRunnerProposedLeafItem(cwd, rootId, leafId, extra);
-  moveOk(cwd, leafId, 'blocked', { reason });
-  commitPending(cwd, `state: park ${leafId} (${reason})`);
-}
-
-// The branch already contains the target's tip, so catchup's own merge would
-// stage nothing and its `git commit` would die with "nothing to commit",
-// leaving the item blocked forever. Reproduced here the way it happens for
-// real: a person merges the target by hand (or a prior catch-up landed the
-// merge and died later), then calls catchup.
-async function makeAlreadyCaughtUpItem(cwd, id, verify) {
-  await makeBlockedRunnerItem(cwd, id, 'integration-drift', { verify });
-  gitAtCwd(cwd, ['checkout', '-q', `fgw/${id}`]);
-  gitAtCwd(cwd, ['merge', '--no-edit', '-q', 'main']);
-  gitAtCwd(cwd, ['checkout', '-q', 'main']);
-}
-
 // --- coexistence: harness marker detection + territory manifest -----------
 // (install-coexistence D2/D4/D6 — see packages/distribution/rust/src/coexistence.rs)
 
@@ -1114,7 +1020,6 @@ export {
   addOk,
   addViaCli,
   takeOk,
-  pickOk,
   moveOk,
   addOutcome,
   addWork,
@@ -1124,7 +1029,6 @@ export {
   commitFile,
   commitPending,
   commitPendingBeforeApprove,
-  cutMemberBranch,
   docsIndexManifestPath,
   editWork,
   envelopeData,
@@ -1143,20 +1047,14 @@ export {
   initGitCwdWithWorktree,
   initHeadlessGitCwd,
   initHeadlessGitCwdFast,
-  initFgosFixtureInProcess,
   linkFgosBinInto,
   logPath,
-  makeAlreadyCaughtUpItem,
   makeBlockedBranchItem,
-  makeBlockedLeafItem,
-  makeBlockedRunnerItem,
   makeDriftedRoot,
-  makeFlatMember,
   makeLegacyProposedItem,
   makeMilestone,
   makeRunnerProposedItem,
   makeRunnerProposedItemTouching,
-  declareIronLawPaths,
   makeRunnerProposedLeafItem,
   mkLocalDependency,
   moveStep,
@@ -1165,12 +1063,10 @@ export {
   os,
   path,
   rawTmpCwd,
-  registerFlatMember,
   removeAdHocWorktree,
   run,
   cliEntryFor,
   rawPersistedView,
-  releaseClaimFor,
   spawnSync,
   stateView,
   tmpCwd,

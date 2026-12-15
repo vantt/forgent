@@ -1,6 +1,8 @@
 # Phase 5e: review, reject, catchup and promote-to-component deleted
 
-Parked: waits for the gate door plan, which edits or depends on files this phase deletes or rewires (plan.md, revision 2026-12-14); lifts: 261030-1029-harden-gate-door-two-levels
+Status: done.
+
+Close note (2026-12-15). Deleted: the use cases `src/verbs/merge/{review,reject,catchup,promote-to-component}.mjs`, the promote engine and preflight (`src/runner/promote-engine.mjs`, `promote-preflight.mjs`), their arms in `bin/fgos.mjs`, their routes and manifest entries, and their rows in the component model. Retired tests, all for removed behaviour (nothing ported): `test/verbs/merge/catchup.test.mjs`, `test/runner/promote-engine.test.mjs`, `test/runner/promote-preflight.test.mjs`, `test/cli/fgos-review-pr-precedence.test.mjs`, the review, reject, catchup and promote cases of `test/cli/fgos-merge.test.mjs`, `test/direct/fgos-merge.test.mjs`, `test/direct/merge-gate.test.mjs`, `test/cli/fgos-post-merge-3.test.mjs`, `test/cli/fgos-post-merge-4.test.mjs`, and the promote case of `test/runner/land-vs-manual-commit.test.mjs` (the Land cases of that file stay). Catch-up lives in `fgos land --catch-up` and `fgos resync-worktree`. The Rust host tests that used `review` as their sample payload verb now use `context-render`. Left for later phases: `src/state/cleanup-harness.mjs` (still called by `bin/fgos.mjs` and `src/state/cleanup-pool.mjs`), the exports only the removed verbs called (`reviewDiff` in `src/runner/merge.mjs`, `createGitHubPR` in `src/runner/github-adapter.mjs`, `collectReviewTrace` in `src/report/item-trace.mjs`, `isCheckoutDirty` in `src/runner/worktree.mjs`), the skill text that names `fgos catchup` (`core/skills/_shared/catchup-self-recovery.md` and the approve and merge skills that 5f retires), and the catch-up and review sections of the runner specs.
 
 Layer: T7 Work (runner). Size: 0.5 agent session(s). Depends on: 5d. Wave 26.
 

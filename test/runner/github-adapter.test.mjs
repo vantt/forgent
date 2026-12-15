@@ -6,7 +6,6 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   classifyGhFailure,
-  createGitHubPR,
   viewGitHubPRStatus,
   mergeGitHubPR,
 } from '../../src/runner/github-adapter.mjs';
@@ -39,19 +38,6 @@ const SETTLED_VIEW = JSON.stringify({
   closed: false,
   closedAt: null,
 });
-
-/** A fake that logs each invocation's argv to `logPath`, then for `pr create`
- * prints the real observed URL shape and exits 0. */
-function writeCreateFake(dir, logPath, prNumber) {
-  return writeFakeGh(
-    dir,
-    'gh-create.cjs',
-    `const fs = require('fs');
-fs.appendFileSync(${JSON.stringify(logPath)}, process.argv.slice(2).join(' ') + '\\n');
-process.stdout.write('https://github.com/vantt/forgent/pull/${prNumber}\\n');
-process.exit(0);`,
-  );
-}
 
 /** A fake that exits 1 with S1's real auth-failure stderr on ANY call. */
 function writeAuthFailFake(dir) {
@@ -170,43 +156,6 @@ test('classifyGhFailure maps a connectivity stderr to unreachable', () => {
 test('classifyGhFailure buckets anything else (incl. gh missing/ENOENT) as gh-invocation-failed', () => {
   assert.equal(classifyGhFailure({ status: 1, stderr: 'some other gh error' }), 'gh-invocation-failed');
   assert.equal(classifyGhFailure({ status: undefined, stderr: undefined }), 'gh-invocation-failed');
-});
-
-// --- createGitHubPR --------------------------------------------------------
-
-test('createGitHubPR resolves created+prNumber on success and runs no git push', async () => {
-  const dir = mkTempDir();
-  const logPath = path.join(dir, 'invocations.log');
-  const ghCommand = writeCreateFake(dir, logPath, 42);
-
-  const result = await createGitHubPR(
-    mkTempDir(),
-    { head: 'fgw/item-x', base: 'main', title: 'T', body: 'B' },
-    { ghCommand },
-  );
-
-  assert.deepEqual(result, { outcome: 'created', step: 'create', prNumber: 42 });
-
-  const log = fs.readFileSync(logPath, 'utf8').trim();
-  assert.equal(log.split('\n').length, 1, 'exactly one gh invocation — no extra calls');
-  assert.ok(log.startsWith('pr create'), `expected a single "pr create" call, got: ${log}`);
-  assert.ok(!log.includes('push'), 'createGitHubPR must not push the branch itself');
-});
-
-test('createGitHubPR resolves blocked/create (not throw) when gh fails', async () => {
-  const ghCommand = writeAuthFailFake(mkTempDir());
-  const result = await createGitHubPR(
-    mkTempDir(),
-    { head: 'fgw/item-x', base: 'main', title: 'T', body: 'B' },
-    { ghCommand },
-  );
-  assert.equal(result.outcome, 'blocked');
-  assert.equal(result.step, 'create');
-  assert.equal(result.reason, 'auth-failure');
-});
-
-test('createGitHubPR rejects only for a caller programming error (missing args)', async () => {
-  await assert.rejects(() => createGitHubPR(mkTempDir(), { base: 'main', title: 'T' }, {}), TypeError);
 });
 
 // --- viewGitHubPRStatus ----------------------------------------------------

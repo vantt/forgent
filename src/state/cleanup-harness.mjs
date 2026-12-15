@@ -557,9 +557,7 @@ export function assessCleanupReadiness({ view, rawEvents, id, repoRoot, worktree
 /**
  * tsk-597z: report-only sweep across every currently `status: blocked`
  * item -- re-runs `checkMergeStillResolves` LIVE against each one instead
- * of trusting its stored `reason`/`detail` text, the same pattern
- * `catchup`'s own eligibility gate already uses (`bin/fgos.mjs`'s
- * `case 'catchup'`) for exactly this reason: the `cleanup -> blocked` park
+ * of trusting its stored `reason`/`detail` text: the `cleanup -> blocked` park
  * path stores the FULL human-readable diagnostic in `reason` itself
  * (possibly joined with an unrelated failure), so it can never be trusted
  * to match by content. Re-running the check is what proves whether the

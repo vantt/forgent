@@ -121,24 +121,12 @@
     - path: src/verbs/merge/approve.mjs
       hexagon: use-case
       reason: "the merge approve verb: lands a runner item's branch into its target through Land, or re-runs a pull-door item's own verify on the current tree"
-    - path: src/verbs/merge/catchup.mjs
-      hexagon: use-case
-      reason: "the merge catchup verb: bounces a parked item by merging its parent or target tip into its branch"
     - path: src/verbs/merge/iron-law-level.mjs
       hexagon: use-case
       reason: "the merge iron-law level judgement: reads the ask or warn level and records the skip at warn, shared by the merge verbs that gate on the Iron Law"
     - path: src/verbs/merge/merge.mjs
       hexagon: use-case
       reason: "the merge list and merge next verbs: a pure read that ranks which proposed items are ready to merge now"
-    - path: src/verbs/merge/promote-to-component.mjs
-      hexagon: use-case
-      reason: "the merge promote-to-component verb: takes a caller's list of sibling items, resolves or creates the shared root and retargets each item onto it"
-    - path: src/verbs/merge/reject.mjs
-      hexagon: use-case
-      reason: "the merge reject verb: moves a proposed item back with the owner's reason"
-    - path: src/verbs/merge/review.mjs
-      hexagon: use-case
-      reason: "the merge review verb: a pure read that shows a proposed item's diff from its runner branch or pull-door range"
     - path: src/verbs/merge/sync-root.mjs
       hexagon: use-case
       reason: "the merge sync-root verb: merges a root's branch tip into its real target without touching the root item's status"
@@ -980,9 +968,6 @@
     - path: src/runner/main-checkout-activity.mjs
       hexagon: infra
       reason: the someone-just-committed beacon the pre-commit hook leaves on the main checkout; it reads and writes a file there (file work); it does this work itself, so it is an adapter
-    - path: src/runner/promote-preflight.mjs
-      hexagon: infra
-      reason: read-only judgement whether it is safe to retarget a work item's branch onto another branch; it reads git state directly (process work through git); it does this work itself, so it is an adapter
     - path: src/runner/worker-log.mjs
       hexagon: infra
       reason: the sole writer of .fgos/logs; it appends worker dispatch logs to disk (file work); it does this work itself, so it is an adapter

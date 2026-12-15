@@ -155,8 +155,6 @@ src/runner/merge.mjs
 src/runner/operation-capability.mjs
 src/runner/operation-choice.mjs
 src/runner/paths.mjs
-src/runner/promote-engine.mjs
-src/runner/promote-preflight.mjs
 src/runner/prompt-templates.mjs
 src/runner/repo-locks.mjs
 src/runner/rigor.mjs
@@ -220,12 +218,8 @@ src/config/yaml.mjs
 src/verbs/events/context.mjs
 src/verbs/events/rebuild.mjs
 src/verbs/merge/approve.mjs
-src/verbs/merge/catchup.mjs
 src/verbs/merge/iron-law-level.mjs
 src/verbs/merge/merge.mjs
-src/verbs/merge/promote-to-component.mjs
-src/verbs/merge/reject.mjs
-src/verbs/merge/review.mjs
 src/verbs/merge/sync-root.mjs
 src/verbs/state/edit.mjs
 src/verbs/state/move.mjs

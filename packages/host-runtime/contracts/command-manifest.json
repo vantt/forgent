@@ -3709,7 +3709,7 @@
     {
       "name": "recheck-blocked",
       "invoke": "fgos recheck-blocked",
-      "description": "Read-only, report-only advisory: re-runs the merge-still-resolves ancestry check LIVE against every current status:blocked item, instead of trusting its stored reason/detail text (the same live-recheck stance fgos catchup's own eligibility gate already takes). Reports which blocked items would now pass that check (resolvable), which are still genuinely blocked (stillBlocked), and which the check does not apply to at all — a non-worktree-backed domain, or an item with no recorded merge commit (notApplicable). Never transitions anything; run fgos catchup <id> to actually act on a resolvable item.",
+      "description": "Read-only, report-only advisory: re-runs the merge-still-resolves ancestry check LIVE against every current status:blocked item, instead of trusting its stored reason/detail text. Reports which blocked items would now pass that check (resolvable), which are still genuinely blocked (stillBlocked), and which the check does not apply to at all — a non-worktree-backed domain, or an item with no recorded merge commit (notApplicable). Never transitions anything.",
       "parameters": {
         "type": "object",
         "properties": {},
@@ -5198,42 +5198,6 @@
       "deprecated": null
     },
     {
-      "name": "review",
-      "invoke": "fgos review",
-      "description": "Show an awaiting-approval item's diff and trace (local, read-only) or, with --github, open/inspect a real GitHub PR for a runner-sourced item.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "description": "Work item id (positional or --id)."
-          },
-          "github": {
-            "type": "boolean",
-            "description": "Use the GitHub transport instead of the local diff."
-          },
-          "pr": {
-            "type": "string",
-            "description": "With --github: an existing PR number to report status for instead of creating one."
-          }
-        },
-        "positional": [
-          "id"
-        ],
-        "required": [
-          "id"
-        ]
-      },
-      "examples": [
-        "fgos review build-cli",
-        "fgos review build-cli --github"
-      ],
-      "touchesState": false,
-      "externalEffect": true,
-      "paginated": false,
-      "deprecated": null
-    },
-    {
       "name": "approve",
       "invoke": "fgos approve",
       "description": "Merge a runner item into main (or re-verify a pull/legacy item on main) and move it to delivered, or park it blocked on conflict/verify failure. done is reached later via retrospective/cleanup.",
@@ -5358,115 +5322,6 @@
       ],
       "touchesState": true,
       "externalEffect": true,
-      "paginated": false,
-      "deprecated": null
-    },
-    {
-      "name": "promote-to-component",
-      "invoke": "fgos promote-to-component",
-      "description": "Take N flat sibling item ids (linked only via deps/mergeAfter) and converge them into one component: resolve or create a shared root (an existing member promoted, or a fresh milestone-style item), merge each member's own branch into it (never a rebase), and set parent only for a member whose merge truly succeeded. Never infers which items belong together — that judgment is the caller's.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "trust-dir": {
-            "type": "boolean",
-            "description": "Derive the repo root from --dir instead of the cwd."
-          },
-          "ids": {
-            "type": "string",
-            "description": "Comma-separated list of at least 2 flat sibling item ids (or pass them as positional args)."
-          },
-          "root-id": {
-            "type": "string",
-            "description": "Promote this existing member to root instead of creating a new item (D1 reuse-member path)."
-          },
-          "root-title": {
-            "type": "string",
-            "description": "Title for a freshly created root item (D1 new-item path) — required when --root-id is omitted."
-          },
-          "timeout": {
-            "type": "number",
-            "description": "Optional verify timeout in milliseconds, forwarded per member."
-          }
-        },
-        "positional": [
-          "ids"
-        ],
-        "required": []
-      },
-      "examples": [
-        "fgos promote-to-component --ids tsk-a,tsk-b --root-title \"Component: X\"",
-        "fgos promote-to-component tsk-a,tsk-b --root-id tsk-a"
-      ],
-      "touchesState": true,
-      "externalEffect": true,
-      "paginated": false,
-      "deprecated": null
-    },
-    {
-      "name": "reject",
-      "invoke": "fgos reject",
-      "description": "Reject an awaiting-approval item back to todo with a mandatory reason.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "description": "Work item id (positional or --id)."
-          },
-          "reason": {
-            "type": "string",
-            "description": "Why the item is rejected."
-          }
-        },
-        "positional": [
-          "id"
-        ],
-        "required": [
-          "id",
-          "reason"
-        ]
-      },
-      "examples": [
-        "fgos reject build-cli --reason \"needs more work\""
-      ],
-      "touchesState": true,
-      "externalEffect": false,
-      "paginated": false,
-      "deprecated": null
-    },
-    {
-      "name": "catchup",
-      "invoke": "fgos catchup",
-      "description": "Catch up a merge-related blocked item by merging its target into its own branch, re-verifying, and landing (blocked -> awaiting-approval) or reporting the conflict/verify-fail.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "no-timeout": {
-            "type": "boolean",
-            "description": "Run the verify command without a time limit."
-          },
-          "id": {
-            "type": "string",
-            "description": "Work item id (positional or --id)."
-          },
-          "timeout": {
-            "type": "number",
-            "description": "Optional verify timeout in milliseconds."
-          }
-        },
-        "positional": [
-          "id"
-        ],
-        "required": [
-          "id"
-        ]
-      },
-      "examples": [
-        "fgos catchup build-cli"
-      ],
-      "touchesState": true,
-      "externalEffect": false,
       "paginated": false,
       "deprecated": null
     },
