@@ -864,8 +864,8 @@ pub struct Reused {
 /// The machine fingerprint a check result is only valid under: operating system, architecture and the compiler and
 /// runtime versions the checks build and test with. `None` when a version cannot be read.
 pub fn environment_fingerprint() -> Option<String> {
-    let version = |program: &str| -> Option<String> {
-        let out = std::process::Command::new(program)
+    let version = |mut command: std::process::Command| -> Option<String> {
+        let out = command
             .arg("--version")
             .output()
             .ok()
@@ -877,8 +877,8 @@ pub fn environment_fingerprint() -> Option<String> {
         "{} {} | {} | node {}",
         std::env::consts::OS,
         std::env::consts::ARCH,
-        version("rustc")?,
-        version("node")?
+        version(std::process::Command::new("rustc"))?,
+        version(std::process::Command::new("node"))?
     ))
 }
 
