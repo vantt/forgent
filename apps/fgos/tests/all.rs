@@ -26,6 +26,8 @@ mod doc_locate;
 mod driving_definitions;
 #[path = "git_recover_confirm_dead.rs"]
 mod git_recover_confirm_dead;
+#[path = "human_gate_verb.rs"]
+mod human_gate_verb;
 #[path = "mailbox_routes.rs"]
 mod mailbox_routes;
 #[path = "mailbox_sync_child.rs"]
