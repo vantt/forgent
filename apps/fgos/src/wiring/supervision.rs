@@ -5534,6 +5534,9 @@ fn run_fast_lane(root: &Path, row_id: &str) -> Result<Value, CategorisedRefusal>
         answer["hold"] = json!(hold);
         return Ok(answer);
     }
+    // The lead reads its plan at the trunk tip, and the land pushed by URL, which leaves the remote-tracking ref one
+    // land behind: catch up once more so the tip holds the plan this land made.
+    run_land_catch_up(root)?;
     wake::Admission::admit(&admission, &candidate, &role).map_err(|refusal| {
         refused(
             &format!("admission-claim-refused:{}", refusal.code),

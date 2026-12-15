@@ -43,19 +43,11 @@ fn digest(bytes: &[u8]) -> String {
 }
 
 /// The legacy payload of the release: one script that appends the arguments it was run with to `calls.log`, so a
-/// verb the host hands to Node (`session start`) is seen with its argv and nothing else runs.
+/// verb that reached Node would be seen with its argv; the host serves every verb these tests call itself.
 const RECORDING_ENTRY: &str = r#"
 import fs from 'node:fs';
 fs.appendFileSync(process.env.SUPERVISION_CALLS, JSON.stringify(process.argv.slice(2)) + '\n');
-const args = process.argv.slice(2);
-if (args[0] === 'session' && args[1] === 'stop') {
-  // The host's answer to a stop; a test writes `stop-answer.json` beside the log to have the stop declined.
-  const file = process.env.SUPERVISION_CALLS.replace(/calls\.log$/, 'stop-answer.json');
-  const data = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : { stopped: true };
-  process.stdout.write(JSON.stringify({ data }) + '\n');
-} else {
-  process.stdout.write('{"started":true}\n');
-}
+process.stdout.write('{"started":true}\n');
 "#;
 
 fn release(root: &Path) {
@@ -87,6 +79,8 @@ fn release(root: &Path) {
 /// state root and the release above.
 struct Scene {
     root: PathBuf,
+    /// Variables every command of this scene runs with (the terminal host a test serves heads on).
+    vars: std::cell::RefCell<Vec<(String, String)>>,
 }
 
 impl Scene {
@@ -142,7 +136,10 @@ impl Scene {
         }
         Self::fixture(&root, &project, config);
         release(&root);
-        Self { root }
+        Self {
+            root,
+            vars: Default::default(),
+        }
     }
 
     /// The first commit of the shared remote: the plan, a settled discussion and the project id.
@@ -208,7 +205,7 @@ impl Scene {
         // The fixture files the verbs read are not changes a landing should find in the main checkout.
         fs::write(
             project.join(".git/info/exclude"),
-            "defs/\ncore/\n.fgos/config.yaml\n.fgos/locks/\n.fgos/runtime/\n.fgos/observe/\n.fgos/cache/\n",
+            "defs/\ncore/\nfgos/\n.fgos/config.yaml\n.fgos/locks/\n.fgos/runtime/\n.fgos/observe/\n.fgos/cache/\n.fgos/instructions/\n.fgos/assignments/\n",
         )
         .unwrap();
     }
@@ -236,6 +233,7 @@ impl Scene {
             .env("FGOS_SESSION_ID", SESSION)
             .env("FGOS_ACTIVE_RELEASE_PATH", self.root.join("release"))
             .env("SUPERVISION_CALLS", self.root.join("calls.log"))
+            .envs(self.vars.borrow().iter().map(|(k, v)| (k, v)))
             .args(args)
             .stdin(Stdio::null());
         cmd
@@ -252,6 +250,73 @@ impl Scene {
         let parsed: Value = serde_json::from_slice(&out.stdout)
             .unwrap_or_else(|e| panic!("{args:?}: {e}: {}", text(&out)));
         parsed["data"].clone()
+    }
+
+    /// What a native `session start` needs to place a head for real, as on an initialised machine: the core personas
+    /// in the project's agent tier, the compiled rule set, a stub `claude` as the one executor (bwrap-confined) and a
+    /// fake terminal host whose panes run it. Every command of the scene runs with that terminal host; the returned
+    /// guard stops what the heads ran when the test ends.
+    fn serve_heads(&self) -> IdleHerdr {
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let project = self.project();
+        let agents = project.join("fgos/agents");
+        fs::create_dir_all(&agents).unwrap();
+        for persona in ["lead", "planner", "supervisor"] {
+            let file = format!("{persona}.yaml");
+            fs::copy(repo.join("core/agents").join(&file), agents.join(&file)).unwrap();
+        }
+        let rules = project.join(".fgos/instructions/effective");
+        fs::create_dir_all(&rules).unwrap();
+        fs::copy(
+            repo.join("packages/agent-context-engine/contracts/vectors/effective-set.json"),
+            rules.join("rules.json"),
+        )
+        .unwrap();
+        // The agent a head runs: named `claude` for its terminal adapter, it only waits.
+        let bin = self.root.join("bin");
+        fs::create_dir_all(&bin).unwrap();
+        fs::write(bin.join("claude"), "#!/bin/sh\nexec sleep 300\n").unwrap();
+        fs::set_permissions(bin.join("claude"), fs::Permissions::from_mode(0o755)).unwrap();
+        let tiers = ["nano", "mini", "standard", "advanced", "frontier"];
+        let policies: String = tiers
+            .iter()
+            .map(|t| format!("      {t}: stub-model\n"))
+            .collect();
+        let fallback: String = tiers.iter().map(|t| format!("    {t}: [stub]\n")).collect();
+        self.set_global(&format!(
+            "# @fgos:v1\nrunner:\n  executors:\n    stub:\n      kind: agent\n      providerModel: stub\n      allowCrossProvider: true\n      invocations:\n        - id: stub-cli\n          via: cli\n          adapter: cli-spawn\n          command: {}\n          args: [\"{{prompt}}\"]\n          confinement:\n            backend: bwrap\n  capabilities:\n    execute:\n      prefer: stub\n  modelPolicies:\n    stub:\n{policies}  tierFallback:\n{fallback}",
+            bin.join("claude").display()
+        ));
+        let homes = self.root.join("homes");
+        fs::write(
+            self.root.join("home/.fgos/confinement-backends.json"),
+            serde_json::json!({
+                "contract": "confinement-backend-registry.v1",
+                "confinementBackends": { "bwrap": { "type": "bwrap", "enabled": true, "executable": "/usr/bin/bwrap",
+                    "tempRoot": homes, "privateHomeRoot": homes } },
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let herdr = idle_herdr_slots(self, &[], false);
+        self.vars.borrow_mut().extend(herdr.env.iter().cloned());
+        herdr
+    }
+
+    /// The heads a native `session start` placed in this clone, in key order: `head-<persona>-<name>-<gen>` for
+    /// every attempt whose run supervisor bound it.
+    fn head_starts(&self) -> Vec<String> {
+        let Ok(entries) = fs::read_dir(self.project().join(".fgos/assignments")) else {
+            return Vec::new();
+        };
+        let mut started: Vec<String> = entries
+            .flatten()
+            .filter(|e| e.path().join("runs/01/supervisor-binding.json").exists())
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|n| n.starts_with("head-"))
+            .collect();
+        started.sort();
+        started
     }
 
     /// The argv lines the recording payload saw.
@@ -764,20 +829,14 @@ fn wake_with_no_live_supervisor_and_an_unhandled_event_starts_one_through_sessio
         "  defaultAction: none\n  actions:\n    discussion-settled: wake-supervisor\n",
     );
     let scene = Scene::new("wake", &config);
+    let _heads = scene.serve_heads();
     seed_ready_plan(&scene);
     let origin_tip = git(&scene.root.join("remote.git"), &["rev-parse", "main"]);
     // Admission runs even without an event; only the supervisor has nothing to wake for.
     let idle = scene.data(&["supervisor", "wake", "--json"]);
     assert_eq!(idle["outcome"], "nothing-unhandled", "{idle}");
-    let lead = serde_json::json!([
-        "session",
-        "start",
-        "lead",
-        "--name",
-        "demo-260101-0000-demo",
-        "--json"
-    ]);
-    assert_eq!(scene.payload_calls(), vec![lead.clone()]);
+    let lead = "head-lead-demo-260101-0000-demo-1".to_owned();
+    assert_eq!(scene.head_starts(), vec![lead.clone()]);
     // Admission records `running` and the claim on the record; it writes no `plan.md` and makes no commit.
     let admitted = scene.data(&["backlog", "show", &format!("plan:{PLAN}"), "--json"]);
     assert_eq!(admitted["status"], "running", "{admitted}");
@@ -794,18 +853,24 @@ fn wake_with_no_live_supervisor_and_an_unhandled_event_starts_one_through_sessio
     // A tick that leaves a judgement event unhandled starts the supervisor, not another lead.
     let report = first_tick(&scene);
     assert_eq!(report["wakes"], 1, "{report}");
-    let start = serde_json::json!(["session", "start", "supervisor", "--name", "demo", "--json"]);
-    assert_eq!(scene.payload_calls(), vec![lead.clone(), start.clone()]);
-    // A wake inside the start window leaves that start alone.
+    let supervisor = |gen: u32| format!("head-supervisor-demo-{gen}");
+    assert_eq!(scene.head_starts(), vec![lead.clone(), supervisor(1)]);
+    // A wake inside the start window leaves that start alone, though the supervisor it started is not live (yet, or
+    // any more: here it is stopped).
+    let stopped = scene.data(&["session", "stop", "supervisor", "--name", "demo", "--json"]);
+    assert_eq!(stopped["stopped"], true, "{stopped}");
     let again = scene.data(&["supervisor", "wake", "--json"]);
     assert_eq!(again["outcome"], "starting", "{again}");
-    assert_eq!(scene.payload_calls(), vec![lead.clone(), start.clone()]);
+    assert_eq!(scene.head_starts(), vec![lead.clone(), supervisor(1)]);
 
     // With the last start long past and no live supervisor, the wake door starts one.
     fs::remove_file(scene.project().join(".fgos/runtime/supervision/wake.json")).unwrap();
     let woke = scene.data(&["supervisor", "wake", "--json"]);
     assert_eq!(woke["outcome"], "started", "{woke}");
-    assert_eq!(scene.payload_calls(), vec![lead, start.clone(), start]);
+    assert_eq!(
+        scene.head_starts(),
+        vec![lead, supervisor(1), supervisor(2)]
+    );
 }
 
 /// Puts `PLAN` in this clone's record as `ready`. A plan's status is a fact of the record: whatever its `plan.md` says,
@@ -853,6 +918,7 @@ fn a_missing_or_invalid_machine_id_refuses_admission_without_a_lead_or_a_commit(
         return;
     }
     let scene = Scene::new("no-machine-id", WATCHER_CONFIG);
+    let _heads = scene.serve_heads();
     seed_ready_plan(&scene);
     let remote = scene.root.join("remote.git");
     let tip = git(&remote, &["rev-parse", "main"]);
@@ -869,7 +935,7 @@ fn a_missing_or_invalid_machine_id_refuses_admission_without_a_lead_or_a_commit(
         scene.data(&["supervisor", "wake", "--json"]);
         let errors = wake_errors(&scene);
         assert!(errors.iter().any(|e| e == code), "{code}: {errors:?}");
-        assert!(scene.payload_calls().is_empty(), "no lead starts");
+        assert!(scene.head_starts().is_empty(), "no lead starts");
         assert_eq!(
             git(&remote, &["rev-parse", "main"]),
             tip,
@@ -988,6 +1054,7 @@ fn fast_lane_lands_one_plan_commit_and_starts_one_lead_and_at_the_cap_writes_the
         "{WATCHER_CONFIG}supervisor:\n  maxLeads: 1\n  fastLaneLeads: 1\nauthority:\n  modelDir: model\n"
     );
     let scene = Scene::new("fast-lane", &config);
+    let _heads = scene.serve_heads();
     seed_authority_model(&scene);
     // A normal plan holds the one maxLeads slot: only the fast-lane reserve is free.
     scene.data(&[
@@ -1023,12 +1090,7 @@ fn fast_lane_lands_one_plan_commit_and_starts_one_lead_and_at_the_cap_writes_the
     let lead = admitted["lead"].as_str().unwrap();
     assert!(plan.contains(&format!("lead: {lead}\n")), "{plan}");
     let name = lead.strip_prefix("head:lead-").unwrap();
-    assert_eq!(
-        scene.payload_calls(),
-        vec![serde_json::json!([
-            "session", "start", "lead", "--name", name, "--json"
-        ])]
-    );
+    assert_eq!(scene.head_starts(), vec![format!("head-lead-{name}-1")]);
     let record = scene.data(&["backlog", "show", &format!("plan:{dir}"), "--json"]);
     assert_eq!(record["status"], "running", "{record}");
 
@@ -1039,7 +1101,7 @@ fn fast_lane_lands_one_plan_commit_and_starts_one_lead_and_at_the_cap_writes_the
     let dir = held["plan"].as_str().unwrap();
     let plan = git(&remote, &["show", &format!("main:plans/{dir}/plan.md")]);
     assert!(plan.contains("lane: fast\nstatus: ready\n"), "{plan}");
-    assert_eq!(scene.payload_calls().len(), 1, "no second lead");
+    assert_eq!(scene.head_starts().len(), 1, "no second lead");
     let record = scene.data(&["backlog", "show", &format!("plan:{dir}"), "--json"]);
     assert_eq!(record["status"], "ready", "{record}");
 
@@ -1126,11 +1188,14 @@ struct IdleHerdr {
 }
 
 impl Drop for IdleHerdr {
-    /// Stops the agent process a test launched in the fake pane.
+    /// Stops every agent process a test launched in a fake pane.
     fn drop(&mut self) {
-        for name in ["script.pid", "script.fk:p1.pid", "script.fk:p2.pid"] {
-            if let Ok(pid) = fs::read_to_string(self.dir.join(name)) {
-                let _ = Command::new("kill").arg(pid.trim()).status();
+        for entry in fs::read_dir(&self.dir).into_iter().flatten().flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if name.starts_with("script") && name.ends_with(".pid") {
+                if let Ok(pid) = fs::read_to_string(entry.path()) {
+                    let _ = Command::new("kill").arg(pid.trim()).status();
+                }
             }
         }
     }
@@ -1166,6 +1231,17 @@ fn idle_herdr_slots(scene: &Scene, keys: &[&str], agent_running: bool) -> IdleHe
     )
     .unwrap();
 
+    let wrapper = scene.root.join("herdr-bin");
+    fs::write(
+        &wrapper,
+        format!(
+            "#!/bin/sh\nFAKE_HERDR_DIR='{}' exec python3 '{}' \"$@\"\n",
+            dir.display(),
+            bin.display()
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(&wrapper, fs::Permissions::from_mode(0o755)).unwrap();
     let mut herdr = HerdrConfig::new(bin.to_string_lossy().into_owned());
     herdr.socket_path = Some(socket.to_string_lossy().into_owned());
     herdr
@@ -1223,7 +1299,10 @@ fn idle_herdr_slots(scene: &Scene, keys: &[&str], agent_running: bool) -> IdleHe
     IdleHerdr {
         dir: dir.clone(),
         env: vec![
-            ("FGOS_HERDR_BIN".into(), bin.to_string_lossy().into_owned()),
+            (
+                "FGOS_HERDR_BIN".into(),
+                wrapper.to_string_lossy().into_owned(),
+            ),
             ("FAKE_HERDR_DIR".into(), dir.to_string_lossy().into_owned()),
             (
                 "HERDR_SOCKET_PATH".into(),
@@ -1240,25 +1319,31 @@ fn a_wake_stops_an_idle_finished_lead_through_the_real_adapter_and_session_stop_
         eprintln!("skip: a_wake_stops_an_idle_finished_lead_through_the_real_adapter_and_session_stop_names_its_role: running under the fgOS gate");
         return;
     }
-    // The host answers a declined stop with exit 0 and `stopped: false`: the span records the refusal, not a stop.
-    for (answer, outcome, error) in [
-        (None, "stopped-finished", ""),
-        (
-            Some(r#"{"stopped":false,"reason":"no-supervisor"}"#),
-            "stop-failed",
-            "no-supervisor",
-        ),
+    // A lead whose role names a head lineage is ended through its run supervisor; one started by hand has no lineage,
+    // and the host declines its stop with exit 0 and `stopped: false`: the span records the refusal, not a stop.
+    for (placed, outcome, error) in [
+        (true, "stopped-finished", ""),
+        (false, "stop-failed", "no-supervisor"),
     ] {
-        a_finished_lead_is_woken_over(answer, outcome, error);
+        a_finished_lead_is_woken_over(placed, outcome, error);
     }
 }
 
-fn a_finished_lead_is_woken_over(answer: Option<&str>, outcome: &str, error: &str) {
+/// A plan done under `lead:S1`, whose holder sits idle; with `placed` the role is held over a head the host really
+/// started (lineage `lead-<name>`), else over a bare terminal slot.
+fn a_finished_lead_is_woken_over(placed: bool, outcome: &str, error: &str) {
     let scene = Scene::new("idle-lead", WATCHER_CONFIG);
-    if let Some(answer) = answer {
-        fs::write(scene.root.join("stop-answer.json"), answer).unwrap();
-    }
     let project = scene.project();
+    let name = "demo-260101-0000-demo";
+    let (_herdr, key) = if placed {
+        let heads = scene.serve_heads();
+        let started = scene.data(&["session", "start", "lead", "--name", name, "--json"]);
+        (heads, started["key"].as_str().unwrap().to_owned())
+    } else {
+        let herdr = idle_herdr(&scene, "slot-s1");
+        scene.vars.borrow_mut().extend(herdr.env.iter().cloned());
+        (herdr, "slot-s1".to_owned())
+    };
     let plan = project.join(format!("plans/{PLAN}/plan.md"));
     let body = fs::read_to_string(&plan).unwrap();
     fs::write(
@@ -1269,23 +1354,30 @@ fn a_finished_lead_is_woken_over(answer: Option<&str>, outcome: &str, error: &st
     git(&project, &["add", "-f", "."]);
     git(&project, &["commit", "-q", "-m", "finish plan"]);
     git(&project, &["push", "-q", "origin", "main"]);
-    let herdr = idle_herdr(&scene, "slot-s1");
-    register_lead_session(&scene, "lead:S1", "idle-lead-session", "slot-s1");
-
-    let mut wake = scene.command(&["supervisor", "wake", "--json"]);
-    for (k, v) in &herdr.env {
-        wake.env(k, v);
-    }
-    let out = wake.output().unwrap();
-    assert!(out.status.success(), "{}", text(&out));
-    assert_eq!(
-        scene.payload_calls(),
-        vec![serde_json::json!([
-            "session", "stop", "--role", "lead:S1", "--json"
-        ])],
-        "the idle finished lead is stopped by its role: {}",
-        text(&out)
+    register_session_at(
+        &scene,
+        "lead:S1",
+        "idle-lead-session",
+        Some(&key),
+        false,
+        None,
+        placed.then_some(("lead", name)),
     );
+
+    let out = scene.run(&["supervisor", "wake", "--json"]);
+    assert!(out.status.success(), "{}", text(&out));
+    // The stop reached the head the role names: its attempt is closed and its lineage record stamped retired.
+    let lineage = project.join(format!(
+        ".fgos/runtime/session-rotation/lead-{name}/placement.json"
+    ));
+    if placed {
+        let record: Value = serde_json::from_slice(&fs::read(&lineage).unwrap()).unwrap();
+        assert!(record["retiredAt"].is_string(), "{record}: {}", text(&out));
+        let run = record["runDir"].as_str().unwrap();
+        assert!(Path::new(run).join("closed.json").exists(), "{record}");
+    } else {
+        assert!(!lineage.exists(), "no head was placed");
+    }
     // The span of the stop names the lead and carries the host's reason when the stop was declined.
     let records = observe_records(&project.join(".fgos/observe"));
     let span = records
@@ -2055,20 +2147,22 @@ fn a_confined_land_that_names_the_footprint_is_refused_before_the_socket() {
 
 /// A live session of this project holding `role`, with a terminal pane in Identity; returns its handle.
 fn register_session(scene: &Scene, role: &str, value: &str) -> String {
-    register_session_at(scene, role, value, None, false, None)
+    register_session_at(scene, role, value, None, false, None, None)
 }
 
 /// [`register_lead_session`] whose CLI session record carries no pid and no start time: the confined shape of a
 /// head whose CLI version can only come from the process running in its pane.
 fn register_claude_head(scene: &Scene, role: &str, value: &str, key: &str) -> String {
-    register_session_at(scene, role, value, Some(key), true, None)
+    register_session_at(scene, role, value, Some(key), true, None, None)
 }
 
 /// [`register_session`] whose terminal group names the slot `key`, as a lead's supervisor records it.
 fn register_lead_session(scene: &Scene, role: &str, value: &str, key: &str) -> String {
-    register_session_at(scene, role, value, Some(key), false, None)
+    register_session_at(scene, role, value, Some(key), false, None, None)
 }
 
+/// Registers a live session holding `role` in this scene's Identity directory: its terminal slot `key`, its CLI
+/// session when asked, and the head lineage (`persona`, `name`, generation 1) its record names when given.
 fn register_session_at(
     scene: &Scene,
     role: &str,
@@ -2076,6 +2170,7 @@ fn register_session_at(
     key: Option<&str>,
     with_cli_session: bool,
     cli_pid: Option<u32>,
+    head: Option<(&str, &str)>,
 ) -> String {
     let state = scene.root.join("state");
     let info = fgos_identity::session_for(
@@ -2113,6 +2208,11 @@ fn register_session_at(
             pane_id: "p-test".to_string(),
             tab_id: None,
             workspace_id: None,
+        }),
+        head: head.map(|(persona, name)| fgos_identity::directory::HeadIds {
+            persona: persona.to_string(),
+            name: name.to_string(),
+            gen: 1,
         }),
         ..Default::default()
     });
@@ -2797,6 +2897,7 @@ fn a_wake_with_a_freed_lane_and_a_settled_input_named_by_the_standing_order_star
         "  defaultAction: none\n  schedulingSources: [standing-orders]\n",
     );
     let scene = Scene::new("standing-order", &config);
+    let _heads = scene.serve_heads();
     // The machine has run a worker before: the lane pool holds its first seat, free.
     let pool = scene.root.join("state/locks/lane");
     fs::create_dir_all(&pool).unwrap();
@@ -2817,25 +2918,26 @@ fn a_wake_with_a_freed_lane_and_a_settled_input_named_by_the_standing_order_star
         &["commit", "-q", "-m", "free the lane and record the order"],
     );
     git(&project, &["push", "-q", "origin", "main"]);
+    // The planner claims the discussion through the record, which holds it settled.
+    scene.data(&[
+        "backlog",
+        "set",
+        "discussion:ds-aaaaaaaaaa-demo",
+        "--status",
+        "settled",
+    ]);
 
     let planner_starts = |scene: &Scene| {
         scene
-            .payload_calls()
+            .head_starts()
             .into_iter()
-            .filter(|call| call[0] == "session" && call[1] == "start" && call[2] == "planner")
+            .filter(|key| key.starts_with("head-planner-"))
             .collect::<Vec<_>>()
     };
     scene.data(&["supervisor", "wake", "--json"]);
     assert_eq!(
         planner_starts(&scene),
-        vec![serde_json::json!([
-            "session",
-            "start",
-            "planner",
-            "--name",
-            "demo-ds-aaaaaaaaaa-demo",
-            "--json"
-        ])]
+        vec!["head-planner-demo-ds-aaaaaaaaaa-demo-1".to_owned()]
     );
     scene.data(&["supervisor", "wake", "--json"]);
     assert_eq!(planner_starts(&scene).len(), 1);
