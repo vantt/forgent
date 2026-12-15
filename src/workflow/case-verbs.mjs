@@ -22,7 +22,6 @@ import { gateOfStep, readCaseProjection } from './case-projection.mjs';
 import { CONFINED_WRITE_CODE, confinedWriteRefusal, confinedWriteText } from './case-admission-port.mjs';
 import { DEFAULT_PRUNE_DAYS, closeCaseUnderHold, pruneFinishedCases } from './case-close.mjs';
 import { detachedResult, openCaseOnLedger, prepareWorkflowRun, refundIfNotOpened, spawnDetachedAdvance } from './case-start.mjs';
-import { runCaseGate } from './case-gate.mjs';
 import { advanceWorkflowRun } from './runner.mjs';
 import { normalizeSeats } from './seats.mjs';
 import { stepSubjectDigest } from './ref-digests.mjs';
@@ -391,22 +390,4 @@ export function pruneWorkflow(options = {}) {
   const mainRoot = options.repoRoot ? path.resolve(options.repoRoot) : resolveGitRoots(options.cwd ?? process.cwd(), { allowNoRepository: true }).mainCheckoutRoot;
   const result = pruneFinishedCases({ mainRoot, olderThanMs: Number(days) * DAY_MS, apply: options.apply === true });
   return { applied: options.apply === true, olderThanDays: Number(days), ...result };
-}
-
-/**
- * Run the project's whole-worktree check for a case as the runner, in `options.worktree`, and settle the
- * result as the receipt of `options.activity`. The verb is opt-in: nothing runs it by itself.
- */
-export async function gateWorkflow(workflowRunId, options = {}) {
-  const { mainRoot, worktreePath } = rootsOf(workflowRunId, options, 'gateWorkflow');
-  return runCaseGate({
-    mainRoot,
-    caseId: workflowRunId,
-    worktree: options.worktree ? path.resolve(options.worktree) : worktreePath,
-    writes: options.writes,
-    activity: options.activity,
-    capability: options.capability,
-    timeoutMs: options.timeoutMs,
-    reason: options.reason,
-  });
 }

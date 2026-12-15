@@ -179,23 +179,6 @@ test('a native run-unit error result is rethrown as the Node class its tag names
   assert.deepEqual(dispatch.data, { cwd: '/w', code: 'lease-conflict' }, 'its details ride in data, as the constructor keeps them');
 });
 
-test('the peer entry the host starts serves the Workflow port of the main checkout over its stdin and stdout', async () => {
-  const repoRoot = makeFixtureDir('admission-peer-');
-  const env = { ...process.env };
-  delete env.FGOS_DISPATCH_DEPTH;
-  const child = spawn(process.execPath, [path.join(root, 'src/workflow/admission-peer.mjs'), '--repo-root', repoRoot], { env, stdio: ['pipe', 'pipe', 'inherit'] });
-  const answers = client(child.stdout);
-  child.stdin.write(frame({ protocol: 1, id: 1, op: 'confinedWriteRefusal', payload: { mainRoot: repoRoot, caseId: null } }));
-  child.stdin.write(frame({ protocol: 1, id: 2, op: 'activityUnitOf', payload: { mainRoot: repoRoot, caseId: 'case-none', activity: 'build' } }));
-  child.stdin.write(frame({ protocol: 1, id: 3, op: 'resolveBinding', payload: { worktree: repoRoot, caseId: null } }));
-  child.stdin.end();
-  const exited = new Promise((resolve) => child.on('exit', resolve));
-  await answers.until(3);
-  assert.equal(await exited, 0);
-  assert.deepEqual(answers.answers.slice(0, 2), [{ protocol: 1, id: 1, result: null }, { protocol: 1, id: 2, result: null }]);
-  assert.equal(answers.answers[2].result.answer, 'unbound');
-});
-
 test('the addon helpers answer under their Node names: a refusal comes back as the Node class with its code, a runner config keeps its origins', () => {
   const dir = makeFixtureDir('execution-door-addon');
   assert.throws(() => runDirOf(dir, '../escape'), (err) => err instanceof RunnerConfigError && err.code === 'invalid-case-id' && /is not a case id/.test(err.message));

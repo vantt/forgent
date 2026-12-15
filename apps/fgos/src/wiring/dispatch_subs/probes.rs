@@ -6,11 +6,11 @@
 
 use super::{validation, Answer, Answered, Flags, SubRequest};
 use crate::wiring::dispatch_decide::HostWorkspace;
-use crate::wiring::execution_routes::{attempt_host, unit_run_host, SharedPort};
-use crate::wiring::run::LazyPeer;
+use crate::wiring::execution_routes::{attempt_host, unit_run_host};
 use crate::wiring::seat_binding::HostMachine;
 use crate::wiring::terminal_route::HostRoute;
 use crate::wiring::unit_run_host::execution::HostExecution;
+use crate::wiring::workflow::HostAdmission;
 use fgos_execution::account_pin::config_pinned_to_account;
 use fgos_execution::accounts::provider_account_inventory;
 use fgos_execution::decide::{load_checked_runner, CheckoutFacts};
@@ -41,7 +41,6 @@ use fgos_session_host::SessionHost;
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::time::Instant;
 
 pub const ACCOUNT_PROBE_PROMPT: &str =
@@ -734,10 +733,7 @@ fn random_hex3() -> String {
 /// The probe seat run through the unit run door, as `fgos run` runs a read-only unit: the result of its last seat,
 /// or the round that did not run.
 fn run_probe_seat(options: &Value, repo_root: &Path) -> (RunRead, Value) {
-    let peer = Arc::new(LazyPeer::new(Some(
-        repo_root.to_string_lossy().into_owned(),
-    )));
-    let host = match unit_run_host(options, Some(SharedPort(Arc::clone(&peer)))) {
+    let host = match unit_run_host(options, Some(HostAdmission::port(repo_root))) {
         Ok(host) => host,
         Err(message) => {
             return (

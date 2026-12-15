@@ -1936,18 +1936,6 @@ async function runVerb(verb, flags, positional, dir, rawArgv = process.argv.slic
           return seatsPreflight?.warnings.length ? { ...echoed, seatsPreflight } : echoed;
         });
       }
-      if (sub === 'gate') {
-        const { gateWorkflow } = await import('../src/workflow/index.mjs');
-        return gateWorkflow(runIdOf('fgos workflow gate <id> --worktree <path> --writes <paths> --capability <capability>'), {
-          repoRoot: flags.dir,
-          worktree: requireField(flags.worktree, 'workflow gate requires --worktree <path>'),
-          writes: parseListFlag(flags.writes),
-          activity: text(flags.activity),
-          capability: text(flags.capability),
-          timeoutMs: flags.timeout === undefined ? undefined : parseRunTimeout(requireField(flags.timeout, '--timeout requires a duration, e.g. 45m or 2700s')),
-          reason: text(flags.reason),
-        });
-      }
       if (sub === 'resume') {
         const { resumeWorkflow } = await import('../src/workflow/index.mjs');
         const workflowRunId = runIdOf('fgos workflow resume <id>');

@@ -12,6 +12,7 @@ pub mod bindings;
 pub mod close;
 pub mod definition;
 pub mod digests;
+pub mod gate;
 pub mod inherit;
 pub mod ledger;
 pub mod lock;

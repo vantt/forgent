@@ -16,7 +16,7 @@ import { acquireAdvanceLock } from '../../src/workflow/case-lock.mjs';
 import { readWorkflowEvents } from '../../src/workflow/store.mjs';
 import { readProjectConfig, writeProjectConfig } from '../helpers/config-fixture.mjs';
 import { appendAll, openCase, settle, verifyReceipt } from '../helpers/workflow-case-fixture.mjs';
-import { spawnFgos } from '../helpers/cli-entry.mjs';
+import { fgosProcess, spawnFgos } from '../helpers/cli-entry.mjs';
 import { digestSubject } from '../../src/workflow/ref-digests.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -149,7 +149,8 @@ test('fgos workflow gate: a killed gate\'s command keeps the worktree custody, s
   fs.writeFileSync(script, `import fs from 'node:fs'; fs.writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)); setInterval(() => {}, 1000);`);
   declareGate(tmp, `"${process.execPath}" "${script}"`);
   // boundary: only the real CLI process can be killed mid-gate.
-  const gate = spawn(process.execPath, [FGOS, ...gateArgs(id), '--dir', tmp], { cwd: tmp, stdio: 'ignore' });
+  const entry = fgosProcess(FGOS, [...gateArgs(id), '--dir', tmp]);
+  const gate = spawn(entry.command, entry.args, { cwd: tmp, env: entry.env, stdio: 'ignore' });
   const exited = new Promise((resolve) => gate.once('exit', resolve));
   const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
   const until = async (condition) => { for (let i = 0; i < 150 && !condition(); i += 1) await new Promise((resolve) => setTimeout(resolve, 100)); };

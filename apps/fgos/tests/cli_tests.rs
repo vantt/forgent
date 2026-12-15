@@ -6055,42 +6055,6 @@ fn the_execution_route_verify_op_answers_the_facts_of_its_command() {
         .starts_with("sha256:"));
 }
 
-// The command is a POSIX shell line.
-#[cfg(unix)]
-#[test]
-fn the_execution_route_custody_op_asks_the_peer_admit_first_and_runs_nothing_it_refused() {
-    let scratch = ExecutionScratch::new("custody");
-    let (fgos_dir, worktree) = (scratch.0.join("fgos"), scratch.0.join("tree"));
-    fs::create_dir_all(&fgos_dir).unwrap();
-    fs::create_dir_all(&worktree).unwrap();
-    let marker = scratch.0.join("ran");
-    let verify = serde_json::json!({ "command": format!("touch '{}'", marker.display()) });
-    let refused = serde_json::json!({ "fgosDir": fgos_dir, "worktree": worktree, "admit": { "unitRunId": "g-1" }, "verify": verify });
-    let (code, line) = execution_route(
-        &["custody", "--protocol", "1"],
-        &refused,
-        &[],
-        &|op, payload| {
-            assert_eq!(op, "admit");
-            assert_eq!(payload["unitRunId"], "g-1");
-            serde_json::json!({ "refused": { "code": "case-admission-busy", "condition": "busy" } })
-        },
-    );
-    assert_eq!(code, Some(0), "{line}");
-    assert_eq!(
-        line["result"]["admission"]["refused"]["code"],
-        "case-admission-busy"
-    );
-    assert!(line["result"].get("verified").is_none());
-    assert!(!marker.exists(), "a refused admission ran the command");
-
-    let held = serde_json::json!({ "fgosDir": fgos_dir, "worktree": worktree, "verify": verify });
-    let (code, line) = execution_route(&["custody", "--protocol", "1"], &held, &[], &no_peer);
-    assert_eq!(code, Some(0), "{line}");
-    assert_eq!(line["result"]["verified"]["verdict"], "pass");
-    assert!(marker.exists());
-}
-
 #[test]
 fn the_execution_route_sweep_and_cancel_ops_answer_for_a_root_and_a_directory_without_attempts() {
     let scratch = ExecutionScratch::new("sweep");
@@ -6601,35 +6565,7 @@ fn run_builds_the_unit_a_prompt_or_a_unit_file_stands_for_and_starts_no_node_for
 
 #[cfg(unix)]
 #[test]
-fn a_writing_run_starts_the_admission_peer_and_fails_closed_when_it_cannot_answer() {
-    // A peer that reads the run's first question and ends without an answer.
-    let world = RunWorld::new("fgos_run_writes", "read -r line\nexit 1");
-    let wt = world.worktree.to_str().unwrap();
-    let writing = world.run(
-        &[
-            "Write notes",
-            "--capability",
-            "docs:write",
-            "--writes",
-            "notes.md",
-            "--worktree",
-            wt,
-        ],
-        &[],
-    );
-    assert_eq!(writing.status.code(), Some(1), "{}", stderr_of(&writing));
-    assert!(
-        stderr_of(&writing)
-            .starts_with("fgos: admission peer closed the channel during resolveBinding"),
-        "{}",
-        stderr_of(&writing)
-    );
-    assert_eq!(world.node_starts(), 1, "one peer for the run");
-}
-
-#[cfg(unix)]
-#[test]
-fn a_case_run_reaches_the_workflow_port_through_the_peer() {
+fn a_case_run_reaches_the_workflow_port_in_process() {
     let world = RunWorld::new("fgos_run_case", &RunWorld::real_node());
     let refused = world.run(
         &[
@@ -6648,11 +6584,7 @@ fn a_case_run_reaches_the_workflow_port_through_the_peer() {
         stderr_of(&refused),
         "fgos: case admission refused authority-context-invalid: the call names case wf-missing, which does not exist\n"
     );
-    assert_eq!(
-        world.node_starts(),
-        1,
-        "one peer for the request and the run"
-    );
+    assert_eq!(world.node_starts(), 0, "the case port is asked in process");
 }
 
 #[cfg(unix)]
@@ -6673,7 +6605,7 @@ fn a_dispatched_writing_run_is_refused_by_the_port_before_any_unit_run_exists_an
         "{}",
         stderr_of(&refused)
     );
-    assert_eq!(world.node_starts(), 1);
+    assert_eq!(world.node_starts(), 0);
     assert!(!world.world.project.join(".fgos/assignments").exists());
     // A read-only run at the same depth is not the port's business: it goes on past the request (here to the
     // refusal of its tier raise) without asking it.
@@ -6692,11 +6624,7 @@ fn a_dispatched_writing_run_is_refused_by_the_port_before_any_unit_run_exists_an
         "{}",
         stderr_of(&read_only)
     );
-    assert_eq!(
-        world.node_starts(),
-        1,
-        "the read-only run asked the port nothing"
-    );
+    assert_eq!(world.node_starts(), 0, "no Node is started");
 }
 
 /// `fgos run` exits as Node's CLI exited for the class of the error it ends in: a `RunnerConfigError` (here the

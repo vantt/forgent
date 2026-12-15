@@ -2,7 +2,6 @@ import { execFileSync } from 'node:child_process';
 import { resolveMainCheckoutRoot, resolveRepoRoot } from './paths.mjs';
 import { listWork } from '../state/store.mjs';
 import { loadRunnerConfigForDir, runUnitInHost } from '../native/execution-door.mjs';
-import { createCaseAdmissionPort } from '../workflow/case-admission-port.mjs';
 import { workUnitFor } from './work-dispatch.mjs';
 import fs from 'node:fs';
 import { resolveActiveHostBin } from '../native/host-bin-path.mjs';
@@ -103,7 +102,7 @@ export async function fanoutBatchExecutorCli(
           raiseAuthorized: false,
           session: { headless: true, herdrPresent: false },
         }, {
-          caseAdmission: createCaseAdmissionPort({ repoRoot: root }),
+          caseAdmissionRoot: root,
           onUnitRunCreated: (id) => { unitRunId = id; },
         });
         unitRunId = unit.unitRunId;

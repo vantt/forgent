@@ -1776,11 +1776,10 @@ test('door check: case admission crosses processes only through the peer adapter
   ]) assert.equal(doorHits(row, file, text).length, 1, `${file}: ${text}`);
   assert.equal(doorHits(row, 'apps/fgos/src/wiring/seeded.rs', 'impl<P: Port> CaseAdmission for Wire<P> {}\n').length, 1, 'a generic adapter');
   assert.equal(doorHits(row, 'apps/fgos/src/wiring/seeded.rs', 'const PEER: &str = "src/workflow/admission-peer.mjs";\n').length, 1, 'a second spawn of the peer module');
-  assert.deepEqual(doorHits(row, 'apps/fgos/src/wiring/run.rs', 'const PEER_MODULE: &str = "src/workflow/admission-peer.mjs";\n'), []);
+  assert.equal(doorHits(row, 'apps/fgos/src/wiring/run.rs', 'const PEER_MODULE: &str = "src/workflow/admission-peer.mjs";\n').length, 1, 'fgos run asks the case port in process');
+  assert.deepEqual(doorHits(row, 'packages/workflow/rust/src/admission/port.rs', 'impl<H: AdmissionHost> CaseAdmission for CasePort<H> {}\n'), []);
   assert.deepEqual(doorHits(row, 'packages/execution/engine/src/unit_run/peer.rs', 'impl CaseAdmission for PeerAdmission {}\n'), []);
-  assert.deepEqual(doorHits(row, 'apps/fgos/src/wiring/run.rs', 'let ch = PeerChannel::over_child(&mut child, d);\n'), []);
   assert.deepEqual(doorHits(row, 'apps/fgos/src/wiring/execution_routes.rs', 'PeerChannel::with_deadline(i, o, d)\n'), []);
-  assert.deepEqual(doorHits(row, 'src/workflow/admission-peer.mjs', "await serveAdmissionPeer(port, process.stdin, process.stdout);\n"), []);
   assert.deepEqual(doorHits(row, 'src/workflow/seeded.mjs', "const port = createCaseAdmissionPort({ repoRoot });\n"), [], 'building the port in process is not a wire');
 });
 

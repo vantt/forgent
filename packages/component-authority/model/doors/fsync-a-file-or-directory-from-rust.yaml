@@ -38,6 +38,9 @@ allowed:
   - path: packages/observe/rust/src/shard.rs
     count: 1
     reason: appends lines to an existing shard file and syncs it; the door installs whole files
+  - path: packages/workflow/rust/src/ledger/write.rs
+    count: 2
+    reason: appends one event line to a case ledger under its advance hold and syncs it, and truncates a torn last line before the repair event; the door installs whole files
   - path: packages/run-supervisor/rust/src/gate.rs
     count: 1
     reason: rewrites an existing gate-exit file in place because a file bind-mounted read-only into the sandbox cannot be renamed; the door installs by rename

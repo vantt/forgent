@@ -23,9 +23,6 @@ allowed:
   - path: apps/fgos/src/wiring/doctor/bridge.rs
     count: 4
     reason: the one bridge to the Node-owned doctor rows
-  - path: apps/fgos/src/wiring/run.rs
-    count: 1
-    reason: fgos run starts the Workflow's admission peer through legacy_exec when the run asks the case admission port, until Workflow admission is Rust
   - path: packages/distribution/rust/src/agent_hooks.rs
     count: 2
     reason: the hook rows' shim probe runs the project's own shim (never Node) with the `hook` route's three kinds and benign input, through the process door; the shim's `hook` route is a legacy-cli route until the hook verdicts are native

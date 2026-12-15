@@ -241,13 +241,11 @@ src/verbs/state/edit.mjs
 src/verbs/state/move.mjs
 src/verbs/state/read.mjs
 src/verbs/state/step.mjs
-src/workflow/admission-peer.mjs
 src/workflow/case-admission.mjs
 src/workflow/case-admission-port.mjs
 src/workflow/case-bindings.mjs
 src/workflow/case-close.mjs
 src/workflow/case-frame.mjs
-src/workflow/case-gate.mjs
 src/workflow/case-inherit.mjs
 src/workflow/case-lock.mjs
 src/workflow/case-projection.mjs

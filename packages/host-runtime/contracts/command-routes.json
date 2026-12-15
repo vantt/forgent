@@ -2049,6 +2049,7 @@
     "native_subcommands": [
       "answer",
       "close",
+      "gate",
       "propose",
       "prune",
       "records",
@@ -2073,6 +2074,19 @@
         "help",
         "run-id",
         "id",
+        "reason"
+      ],
+      "gate": [
+        "dir",
+        "json",
+        "help",
+        "run-id",
+        "id",
+        "worktree",
+        "writes",
+        "activity",
+        "capability",
+        "timeout",
         "reason"
       ],
       "propose": [

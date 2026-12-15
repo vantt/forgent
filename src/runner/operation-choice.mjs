@@ -19,7 +19,6 @@ import { planVerdictFromPlanMd } from '../intake/plan-verdict-from-plan-md.mjs';
 import { executorIdForWork, resolveCapabilityIdentityDetails, resolveCapabilityIdentity, buildPrompt } from './work-compat.mjs';
 import { workUnitFor } from './work-dispatch.mjs';
 import { loadRunnerConfigForDir, runUnitInHost, isReadOnlyAssignment, validateAgentResultClaim, isSubstantiveReportText, resolveWorkerArtifactPath, interpretRunResult, runOutcome, stampDeclaredAssignment, assignmentDir, listAssignmentRuns } from '../native/execution-door.mjs';
-import { createCaseAdmissionPort } from '../workflow/case-admission-port.mjs';
 import { detectTrunk, compareCommits } from './worktree.mjs';
 import { readAgentFileSync } from '../native/proof-helpers.mjs';
 
@@ -2337,7 +2336,7 @@ export async function executeDriverOperationChoice(work, choice, opts = {}) {
       // A background step: no Lead to fall back on, and the worker runs as a direct spawn.
       session: { headless: true, herdrPresent: false },
     }, {
-      caseAdmission: createCaseAdmissionPort({ repoRoot: stateRoot }),
+      caseAdmissionRoot: stateRoot,
       ...(opts.onUnitRunCreated ? { onUnitRunCreated: opts.onUnitRunCreated } : {}),
     });
     // The producer seat's own RunResult (the last attempt, after any fallback), never the

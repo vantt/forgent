@@ -8,5 +8,4 @@ export {
   resumeWorkflow,
   closeWorkflow,
   pruneWorkflow,
-  gateWorkflow,
 } from './case-verbs.mjs';

@@ -52,3 +52,13 @@ Pass when every command below succeeds. `run-one <test files>` = `node -e "impor
 ## Rollback
 
 Revert the phase commits on the branch. No state outside the tree changes format. Lands with 3h and 3j.
+
+## Moved to 3j
+
+The admission peer itself (`engine/src/unit_run/peer.rs`, the admission-peer contract, `serveAdmissionPeer`, the
+`run-unit` route's `admission: true` channel and the door row) stays until 3j: its last caller is the Node Playbook
+proposer (`src/workflow/runner.mjs`), which holds the case's advance and serves its own port, and goes with the start
+and resume port. 3i removed every other caller: `fgos run`, the probes, `workflow gate` and the Work runner's
+`run-unit` calls (`admission: { root }`) ask `packages/workflow/rust/src/admission/port.rs` in process;
+`src/workflow/admission-peer.mjs`, `case-gate.mjs` and the `custody` route op are deleted. `case-frame.mjs`,
+`case-admission.mjs` and `case-admission-port.mjs` go in 3j with their last callers (case-start, case-verbs, runner).

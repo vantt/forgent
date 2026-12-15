@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "85b5bc04c55c716a31dbf43ca5fb1b818643d3449813cc57836e2cc33802b9b5",
+  "payloadDigest": "4b58054ec79340ed17fad40ac5d4be5b4f2ca3ec7e268bd625c839347f68c3b5",
   "files": {
     ".githooks/pre-commit": "cf75c533d00cbf6e443e4cb56376d7c98fc57683d2cdcdb671fd88bb8e0e5283",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -47,7 +47,7 @@
     "apps/fgos/src/wiring/dispatch_subs.rs": "b78b49e4cec08080e575c452dba231cf2cdd0e49a8c01752ad3888e703c5ef9c",
     "apps/fgos/src/wiring/dispatch_subs/inspect.rs": "c078fb156632272058cf3552dd9cfef7dd9fdbf75bd79099831c6e5b813f873d",
     "apps/fgos/src/wiring/dispatch_subs/observe.rs": "370ed7cc4445d66df40cbe1bf9da113e7891b81bbc7bda3498751ae941c40a06",
-    "apps/fgos/src/wiring/dispatch_subs/probes.rs": "be03ad3ef0ffd3c5c599675a425e7e1155fda0f08f4f69ab23ec9547e680cf6b",
+    "apps/fgos/src/wiring/dispatch_subs/probes.rs": "dab35055bb17e4fc1d01d67b247023f72b3241f3a6951105fba4a25f83e9a79c",
     "apps/fgos/src/wiring/dispatch_subs/reconcile.rs": "a727d6a920048c9320bac78a9263a86b682ef21262192cb675672b12d84bb71e",
     "apps/fgos/src/wiring/dispatch_subs/recover.rs": "90663087335081c29dc40a7e1a8a6351c235901ae757ac4547515ea4f3a34bb5",
     "apps/fgos/src/wiring/dispatch_subs/tests.rs": "55310ed167a2ed6ed4188009c914444a4b11e03db3175f850874f4de259576a0",
@@ -72,7 +72,7 @@
     "apps/fgos/src/wiring/doctor/workflow.rs": "b1df85527f0dd0bbe393dbae0afe0308324e46dcfdcf13ad36c15e5299acfa0d",
     "apps/fgos/src/wiring/event_store_clone.rs": "807f238ee7198fdad9baa25158d46a1c4a0b44c2946e6d1aa0bb47bf8f7c0a78",
     "apps/fgos/src/wiring/events.rs": "759ba5e2e062108fd0f9cb8617d9e0ebd33fa25a4207a25c6faaa3de87fd04d8",
-    "apps/fgos/src/wiring/execution_routes.rs": "484f4224ca5700ac57fe87056766ce86beda23df4b60b56711f37b11e0103789",
+    "apps/fgos/src/wiring/execution_routes.rs": "b7cad8bb01d872489c28a9f9fefc9a00b555fc10fa4ffc751a9f30d28218cc56",
     "apps/fgos/src/wiring/gate_level.rs": "ece1cc5a70c8ec9149e20becc43b9d2bbb4067d8638dbcf4a6fa12cbb4aaa62c",
     "apps/fgos/src/wiring/gateway_control.rs": "233b535b45b7e202efd1ce657b074696eb176d5359958af24dfb9572386b7810",
     "apps/fgos/src/wiring/git_housekeeping.rs": "d801481f8a324e627d234e492492ea092d42204ba4d6fcff6eea9556e69d4683",
@@ -123,7 +123,7 @@
     "apps/fgos/src/wiring/questions_hook.rs": "8095c31f220f93d38c64ea2122dfdf9689c90edf732d130e9fceef494bea8512",
     "apps/fgos/src/wiring/questions_hook_unsupported.rs": "a95f0cf73750cc8878fb8ee62c0506e4f19473d8d8721e36eb274315370bf195",
     "apps/fgos/src/wiring/resource_check.rs": "cd81039ac7b4e22735177bec798b8cb2c7054d756d3cca5c04b105573c6520db",
-    "apps/fgos/src/wiring/run.rs": "790d4ae032a5bc68ba7a466db9b967ce02385120c06e68451461bfbdf973bc86",
+    "apps/fgos/src/wiring/run.rs": "459ccf19e4f5f59f8ad0b43261f518ca8dd90e6012f86224fe0697e5a4525c64",
     "apps/fgos/src/wiring/run_dirs.rs": "78007c9d788ccffb96e2d38e7fc7dc5ba8f18ef4f4349ce2add529b166f3f63b",
     "apps/fgos/src/wiring/seat_binding.rs": "22d5b86ffc4550da4419a70d512098168222809628e02a296954f5260748c4de",
     "apps/fgos/src/wiring/session_rotation_hook.rs": "c26f4322b9cf05d54372c1460753caac4adf8177d2910568a786d4ae86b218b9",
@@ -155,7 +155,7 @@
     "apps/fgos/src/wiring/unit_run_host/tests/terminal.rs": "a96c3fc26fad0dcebe2d752cbf05ebe8279c9201f1e3f6c17c863c23da886b12",
     "apps/fgos/src/wiring/unit_run_host/verify.rs": "ee99c7241a85d7a14462c7e7750eeb125e5bf7469786c45732cbbde2bd7955af",
     "apps/fgos/src/wiring/wire_agents.rs": "0b5b07355bd3353864ae79dd8821d10e3fe35ef353466c2c3eb0a9d5d49a98ca",
-    "apps/fgos/src/wiring/workflow.rs": "0c019819c92859d8069c4028f798e309359777a15522b326a87ec65c4836f8bb",
+    "apps/fgos/src/wiring/workflow.rs": "3b252f2c8948c0131f11428e2ea7b2858dc8e940d3097faaa1070ea495ba3db3",
     "apps/fgos/src/wiring/worktree.rs": "428b22e21fc952dade4c5f4e411624fb13b3263b38839cb8b47a6a075f8fc323",
     "apps/fgos/tests/attention_definitions.rs": "81db902eb0d8bf5515f7574bcf4b13f61db680dc0d569f4db55b4271e4df9a54",
     "apps/fgos/tests/authority.rs": "9cebfbc16e0745b389e5474280b30aca1fd9d6067a5a1d1a052bd91f781fdf3c",
@@ -163,7 +163,7 @@
     "apps/fgos/tests/backlog_add.rs": "384a1ccc008809e9bd3a694fd6e15fa5e99ae3a1394ccabff535a9f479a00698",
     "apps/fgos/tests/backlog_door.rs": "c47ab77baaca3050a7cacc76bec3da6cd1a68f80a2465b39663040b44d239728",
     "apps/fgos/tests/backlog_door_schema.rs": "46cdf7092064df3b412d6e305a2328b54af66b209efbd51b897f875c1f535944",
-    "apps/fgos/tests/cli_tests.rs": "a67fb344d48244c9d99c12721de0664e1387461352d4173e3ebcda7aba3e1549",
+    "apps/fgos/tests/cli_tests.rs": "d7b88f6c07511bd11d01e6f8af8896a9d1ab888d1ed78ce9bcf47cf8e82662ca",
     "apps/fgos/tests/context_engine.rs": "bf12651ccb5d6c7c03d01de0d6db5420d9686878c68cb5dec2121c3b9742f3eb",
     "apps/fgos/tests/delete_guard_hook.rs": "a15324839d91f4541e9338fa37b212c6e0be41e3e57a4e2463a0fc37ea9b6d21",
     "apps/fgos/tests/doc_locate.rs": "96f6b44203e68a196cddac862580f335317265d316b111625c9736e8dbdeacc1",
@@ -196,7 +196,7 @@
     "apps/fgos/tests/windows_semantics_probe.rs": "ecb59690bbf1259baa1defb6417c24005138526bb565f216f9db3c2ad784d240",
     "apps/fgos/tests/windows_support/mod.rs": "051d6424420d37021b214c1232d5421b1e6a452ab7dff4c8bbeada74da76d52e",
     "bin/fgos-runner.mjs": "5e09ca42a394267dc54a4cbff4cbf5f527330162916f32f1f49a5fe9c9379f63",
-    "bin/fgos.mjs": "5eecae566cc51b0c4ee5a702402c4721f2fbc31cd01efcda30ab9858a74c899e",
+    "bin/fgos.mjs": "7c33fefa56e161dd0191f9de98c9396316f76d031ca5d70ca959172d3bb931c4",
     "core/skills/_shared/capability-catalog.md": "2efc2799306f3ea8db6077d7c3ae13564b98306bf13b7bd64e02ae231492f14a",
     "core/skills/_shared/capability-matching.md": "4963a7b8be73b02f8eeb87946f343509d36f46ea09a9abfe0b48419be5a495b3",
     "core/skills/_shared/catchup-self-recovery.md": "7c4bc5b060dd61c8a05360a8f0abb229691a52b8ec34b6ad025f79f79af97890",
@@ -1459,7 +1459,9 @@
     "packages/work-state/rust/src/lib.rs": "2af8dfc49a4f5d0d93387ebfa01dd88b0ee2b47a315b63e7872cc08b5a92854a",
     "packages/work-state/rust/src/work_source.rs": "19f87187eb4cc045b57324e3de6e3a8c7a45e091dde28005c171fbac3d4831a6",
     "packages/workflow/rust/src/admission/consent.rs": "3768649c9561447b34674197d6d3424bf673db48cc2d48ff107aa971f9e9f030",
-    "packages/workflow/rust/src/admission/mod.rs": "0f2b296da6efe3a943da0293ce786692595f3c39a93dc424e95a2489b25c1242",
+    "packages/workflow/rust/src/admission/mod.rs": "90842e79bc2a1a7d1f6cb2988ceddc5a73294fcc2d494a00a57523aa03560d59",
+    "packages/workflow/rust/src/admission/port.rs": "c3c918b74eb1f0be7c3bc9e7f0e32ad32767b20f3add67cb5510c4cb823abc8e",
+    "packages/workflow/rust/src/admission/rules.rs": "9cd6e65b603fd48486169e4ee169ff60c7d1d409d43dc58a05599bf96d13ae29",
     "packages/workflow/rust/src/bindings.rs": "a310d6e4531b1e883c8f5e4a09b4d52c65efe4dd4169398191314485abfc417a",
     "packages/workflow/rust/src/close.rs": "190369341426fbfa8a4de88407c983449a24a8548522eb2d96b57084856881fe",
     "packages/workflow/rust/src/definition/catalog.rs": "17da11f34f4b7174db9aa4d041f945cb904cd0a54f5ef1ad5d3890c7ec6e49a0",
@@ -1471,11 +1473,12 @@
     "packages/workflow/rust/src/definition/units.rs": "58d061acdf6a0dbffd16b4d338bde5b2427a95b3100fa66c97741eeae9741d89",
     "packages/workflow/rust/src/definition/validate.rs": "d3df0e0c946bb16aff943b474433b6df96ac83d29f83a7d2e0e630e47566d5d7",
     "packages/workflow/rust/src/digests.rs": "3ef82e90c46fb573189ed9c999a8384a6f43eafcf9f90f53098e97445d29485c",
+    "packages/workflow/rust/src/gate.rs": "14f298e217f4520e977cab31b7d5ab7933ce35d41e79042b12857f8a7a8b519e",
     "packages/workflow/rust/src/inherit.rs": "8326b7b5d729285f2e3a92f556b0ae9048046e7a322de20b9b7853beea239e21",
     "packages/workflow/rust/src/ledger/mod.rs": "467f25ee0ac99d69b08712eb0d1ac55215ed0df668774147e48fba358d28366b",
     "packages/workflow/rust/src/ledger/state.rs": "ab410ff6e7771e25c065b16dc6866d97b0fd1579058272639f25bd5c8d141524",
     "packages/workflow/rust/src/ledger/write.rs": "7e625c85de87f6b03165dfecb0711b5986e6502f3d225feb3c974af44bd760e9",
-    "packages/workflow/rust/src/lib.rs": "9e77bb1dcd6f9453772377a46cbc8cc1b7c1706b4fc57014f6bc359bb588065e",
+    "packages/workflow/rust/src/lib.rs": "587dce8e81717f91925ae5bae06cf7ca71c3b5e4f60db592913a55b1f8f41fb3",
     "packages/workflow/rust/src/lock.rs": "ad0ef613246c75f222697a4cb4b7d065625ca9601a9b8f081eb2e2c96195c120",
     "packages/workflow/rust/src/projection.rs": "8f1cb335bcabaa75d45a122da4718041e3f0ec16f7c6872cc5a0812eb5e999fa",
     "packages/workflow/rust/src/propose/classify.rs": "38efce4c2b942ea847adfffede2c02585bec6a99ddb942502dec10a4bb3e97b8",
@@ -1483,8 +1486,9 @@
     "packages/workflow/rust/src/propose/mod.rs": "499d7b2b8c33c4315b55ae0569fb5daf18589cd142df3e18d78ba87fe56d0205",
     "packages/workflow/rust/src/propose/validate.rs": "1e71aff2cac0f685d9337f2da6199e79870f2f22a0bcf02a7381933a52a4222b",
     "packages/workflow/rust/src/records.rs": "6514a9e79ac13e5058a4400ab8d8a774b3c7203ca4abb8de68228757436af1f8",
-    "packages/workflow/rust/src/runtime.rs": "28cba78ecba6913e9e50774593dc0fb8ce6ef6df9605e879e43beb3738eb7f7f",
+    "packages/workflow/rust/src/runtime.rs": "44eaf95404e3768f0ce51f59ba1e0fbd2f024c286cbba3bf1a071e72e289ef9f",
     "packages/workflow/rust/src/status.rs": "aa099e832ff22262c76c6e9abf8a690fc683f01b2225ab10d0f7a8f0da4489a7",
+    "packages/workflow/rust/tests/admission.rs": "e436930159d4795cbf6bac9b98105f88362949085ad76ed8bb5dc645fc10f4a7",
     "packages/workflow/rust/tests/definition.rs": "132c226c74f24854bc9017aa81d9bbba8ec0fb5992f00a570f2395c7c6cd3b2b",
     "packages/workflow/rust/tests/ledger_write.rs": "3a9000cdaeb3d1c9820fb2435a9f777488dd3571d01435744742d902c307305f",
     "packages/workflow/rust/tests/projection.rs": "4ae9b4cd286db9f03864859f1df661460aca86454998f0345168db79fde985d5",
@@ -1680,7 +1684,7 @@
     "src/native/dispatch-depth.mjs": "28e6bc0fb4da4348694822c537078b38e066d15f8fb8d84a02fa3217dbe7612b",
     "src/native/dispatch-error.mjs": "d8eec6bd6afa2b88ba9bd7e0d125310ed6b0cac1d46a1c890cadf9823d6d5894",
     "src/native/door.mjs": "f4112fbbbf132cceae20aa8a2d9e5b4010b1b0947058e985f7f68a8db98018a2",
-    "src/native/execution-door.mjs": "0166f3d4eefdce96ace1afd8cee0e824c43c70a60dce1295d181a77c4c7c528b",
+    "src/native/execution-door.mjs": "ea27253b6448c0993c8f829b0c893a3026fc05e0180366f026e2b12e54dfa707",
     "src/native/host-bin-path.mjs": "d40479354aca0538559914cacc59a14dfbd01a211a3eb62827428f88748dc9e6",
     "src/native/host-bin.mjs": "c23fd6c746a03ebfa0ed9e349de150b7591673cc4b35b20dc091ebc2a28202b2",
     "src/native/human-gate-door.mjs": "3883c5586711f784a681915e94ddb139c05a0788ceb4f7810b3b4f083a30831f",
@@ -1713,7 +1717,7 @@
     "src/runner/execution/bind.mjs": "e893b0c6f28d11b325559413721712c379425ac721a7d23fc80fe23a5df3f562",
     "src/runner/execution/legacy-seat-read.mjs": "8126d8b92841f992d7347190cd11f2566ffcf60fb23d12b75caf318ebefef754",
     "src/runner/execution/outcome.mjs": "24f6999ee97bc39be66e7b0680dfcced385115f65e6a2e6427627b102dab9794",
-    "src/runner/fanout-batch.mjs": "68462c0049a3ecfe67135f9220416eff604737a16fa80dbbf8c301b74324928f",
+    "src/runner/fanout-batch.mjs": "4e19ad5361a0da28830a37e09331f232330e95e3e38a3bf2429e41a788a7dc5c",
     "src/runner/frozen-judge.mjs": "96265fab86a2a57ae4b191c83a864a4f285942f2c35318fbdae435a832bb75ed",
     "src/runner/github-adapter.mjs": "162d7b2064b9b311ea88afba25567601420626743dff6b72b0aba78f42220c00",
     "src/runner/goal-check.mjs": "bed1a778d1f702695160cab5896bb65a96e6c18c7a446ed6bc3b530c7b8ab66c",
@@ -1723,7 +1727,7 @@
     "src/runner/main-checkout-activity.mjs": "d6f7169033c1fbdd46280d2075700aeda87f447ecc6fdb2da516be6ca3c0011f",
     "src/runner/merge.mjs": "90343a9da862dccc41eceddf16cb8e0f2f5d7042b952ce035a4ad3c6005e4d92",
     "src/runner/operation-capability.mjs": "09112f85fe94e2786d5f5a1d5cf1639e718ffe537413bb2a990185f6f5054a9f",
-    "src/runner/operation-choice.mjs": "0e46332d1642805070d2c53a139666056713fa1b819866e3ec80d62b2d8a0cc7",
+    "src/runner/operation-choice.mjs": "1ec0558418f3a32dcfac2baa3f6077c774f02832154c16fb5934d9c84aff8b35",
     "src/runner/paths.mjs": "fb314bad59bd0e9f50ef3b6abc9994fa492eb00b6b1a9df4db93bf6f6f1ef1dc",
     "src/runner/promote-engine.mjs": "36b87e1bd743c7d38bfe48db02fafbcd79a5c9f1d092a32a2be20167ec61cf02",
     "src/runner/promote-preflight.mjs": "15fdde4aea4a5025dfaa7f0da9ab03d5a1c9a10883f6ac148080bb006e200784",
@@ -1734,7 +1738,7 @@
     "src/runner/root-affinity.mjs": "0e074df4c61d29f60a2ce43fb62830ec2a2eaebe0e1998fec0cbacb4cd15e871",
     "src/runner/stray-writes.mjs": "dc597eac4e667dddeef96a8adba939ab301da9d3ed276b3021312bde93307f78",
     "src/runner/work-compat.mjs": "77d3ed4b0557eb29485951590d3c03fe39d43e832a510d87a2ad68fb7968e0ff",
-    "src/runner/work-dispatch.mjs": "3de6b84184407568b1d26c47612601e1892ec41b90cfc7e8690a233c2f4654e8",
+    "src/runner/work-dispatch.mjs": "9560fba4114dd0040a4c51270f365daf7bf53b5684495a40425315f65436a1a7",
     "src/runner/worker-log.mjs": "c5b978ff9fa7533a62213c77cf7b6241d7b10e43d9fd5cf07f15209b7335a793",
     "src/runner/worktree.mjs": "496316a86cd975ec53c8ff1f082a0d7254cba520afd9cff592684f93ac507841",
     "src/runner/write-queue.mjs": "a816a82d6c4499cca921f2b105eaaafe646f1413ff202ce3f132c4b84ed7a2b3",
@@ -1793,24 +1797,22 @@
     "src/verbs/state/move.mjs": "66e22546d09dc536cb92c29c5faa436e10c0e246d81b00d745ad6d782fe46806",
     "src/verbs/state/read.mjs": "5a11a295a7dc7e94508efa85ac4b1ae4a35e82803641b73f790053eddf0bb23b",
     "src/verbs/state/step.mjs": "ddebfcb5b53edfd67086ead35d886b86a1f49ad0ce18b98d7b637df239b059fb",
-    "src/workflow/admission-peer.mjs": "6a657ef830dc6c60c9eb9a5c30ca239d27075173b2c06616a52498ee25be44b1",
     "src/workflow/case-admission-port.mjs": "ff058101ad4e35854a1f3d5df46fe761224f09f3dff975d9aab20e284b2fb782",
     "src/workflow/case-admission.mjs": "829867fce0393b3f51d23dfa720dee654fae79395f9762dce68bb842f315189e",
     "src/workflow/case-bindings.mjs": "21b4ce8e53913d37db276ff1325d55f98b30ef57df9fb1cccee802dd210a5d4b",
     "src/workflow/case-close.mjs": "7b6451624cb96f4e6083d739dcc74451549f285fc5b03cc78eb4f564b336f000",
     "src/workflow/case-frame.mjs": "5130563bccb489df1bee555f17fce9d2c75f92b6320489409b8cf2d8a34868d1",
-    "src/workflow/case-gate.mjs": "5cd09b59423bdaccfbed1a8783497d86991cb61f25f1d3eb2e2333326a8a16c2",
     "src/workflow/case-inherit.mjs": "f928df9936e72417cc1eb2d997e02fc91bd553bb9f0c42b287d9aefb694b38d9",
     "src/workflow/case-lock.mjs": "43f6f0408b8690e57899946ab3112473bcadad74a30fd27991ffd2b63b9c2193",
     "src/workflow/case-projection.mjs": "7d902c9e2209e671bb32d937f5903fa718da809dbdd71a86e8d5e8cf9144aa01",
     "src/workflow/case-runtime.mjs": "8eecdcaa90ddae99695e1d5711b9abb40f69c3a52cb1ddcf4698ef9395324658",
     "src/workflow/case-start.mjs": "3f8dccbeceef0f9bcbef9de6d1f032ec76c1beef09338a0bc69b107ed29a9134",
-    "src/workflow/case-verbs.mjs": "a8934a2fbfcebbe951253cc536c4eab314638125c795c1711a03b0430acf7e4f",
+    "src/workflow/case-verbs.mjs": "cfc26543fd2da38cd5066193c8b57404ac25eacc0a7c02efe326deb4cababef6",
     "src/workflow/checked.mjs": "edb02d57d66bd87d36b0a94d8f68023f1e94f6c19e2a372679f9ccc44ec0b8f6",
     "src/workflow/definition.mjs": "0dceebc35d37bd713a795eed819d410cbd8e5fc5bcb90288db1a3cf0f3a06fba",
     "src/workflow/dir-guard.mjs": "d8224116ef0781fe57fef08bf706c1d51f25619a2b0a641c696432bdd2973044",
     "src/workflow/guide-schema.mjs": "219f32c91c2f21bd21391ac35b0108f5fb5f953417f09755c50362475e55eaf7",
-    "src/workflow/index.mjs": "5daabe5ac2e3beb2318f0431aa38b62bc5e3d6e751a3536040313efddf71d65e",
+    "src/workflow/index.mjs": "94ff90b22c61da40de6f8abdf56e358678e16729cc9de4d821248812c4c42f56",
     "src/workflow/legacy-ledger-read.mjs": "a24f2debd8bf6bcbd49dcdd2ae499c322bde5de28eb211accea0410bf6c567f3",
     "src/workflow/loader.mjs": "dfef282547eb2f3bc97124d79a5d4e3bfda9160b7a144f1013ab075283cc9974",
     "src/workflow/ref-digests.mjs": "df4201bf19129628ccee358dbba3a56426b3478b3a57186b014737e25dc10167",
@@ -1820,7 +1822,7 @@
     "src/workflow/store.mjs": "91fbf26c7db7db2cf7ef52da45716cd6d171709c5ff23c90dfd5f67632332a3e",
     "src/workflow/unit-handoff.mjs": "6d2a98d8402be09f8e838177c117c4925ab8e6832fccae908c13f678f75f2347",
     "src/workflow/units-source.mjs": "a5f771fe06686bd272d4802acd768ff232c9f44843cdd45e49690650db2f6462",
-    "scripts/lib/git-one-door-declarations.v1.json": "38bcc3eebfb569546ad4a4b43300fdb0219b20f12f0d7dfc042f5f50f17f32bf"
+    "scripts/lib/git-one-door-declarations.v1.json": "a921646767ed81268cd8720fb42a2fae98fe5efaf4be1ea3372a4d27a90d6ab3"
   },
   "sites": [],
   "classes": [
@@ -2472,17 +2474,6 @@
       "class": "rust-test"
     },
     {
-      "path": "apps/fgos/src/wiring/run.rs",
-      "line": 191,
-      "spawn": "Command::new <- packages/process/rust/src/mapped.rs:432",
-      "binary": "? command.get_program().to_os_string()",
-      "siteId": "start:52fb060d959cd6976b9b1e1dfc540f2344054ffc5cb23901936bca9028155887",
-      "family": "unresolved-binary",
-      "class": "configured-binary",
-      "reason": "the admission peer: the legacy-node payload entry that legacy_exec::payload_module_command reads from the activated release manifest, started through the mapped spawn door with the program of the Command it built",
-      "retireWhen": "the scanner's Rust path follows Command::get_program of a Command built by a function into the argv of a mapped spawn request"
-    },
-    {
       "path": "apps/fgos/src/wiring/session_write_publish.rs",
       "line": 2256,
       "spawn": "Command::new",
@@ -2555,11 +2546,11 @@
     },
     {
       "path": "apps/fgos/src/wiring/workflow.rs",
-      "line": 700,
+      "line": 967,
       "spawn": "Command::new",
       "binary": "(self)",
       "class": "argv-runner",
-      "resolvedAt": "apps/fgos/src/wiring/workflow.rs:663"
+      "resolvedAt": "apps/fgos/src/wiring/workflow.rs:930"
     },
     {
       "path": "apps/fgos/tests/attention_definitions.rs",
@@ -2710,21 +2701,21 @@
     },
     {
       "path": "apps/fgos/tests/cli_tests.rs",
-      "line": 6400,
+      "line": 6364,
       "spawn": "Command::new",
       "binary": "(env CARGO)",
       "class": "rust-test"
     },
     {
       "path": "apps/fgos/tests/cli_tests.rs",
-      "line": 6506,
+      "line": 6470,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"
     },
     {
       "path": "apps/fgos/tests/cli_tests.rs",
-      "line": 6533,
+      "line": 6497,
       "spawn": "Command::new",
       "binary": "sh",
       "class": "rust-test"
@@ -3004,14 +2995,14 @@
     },
     {
       "path": "bin/fgos.mjs",
-      "line": 2485,
+      "line": 2473,
       "spawn": "runInvariantChecks -> src/runner/goal-check.mjs:180",
       "binary": "(config door value (readConfig({ projectRoot: repoRoot, sections: ['invariantChecks'] })))",
       "class": "configured-binary"
     },
     {
       "path": "bin/fgos.mjs",
-      "line": 2600,
+      "line": 2588,
       "spawn": "runInvariantChecks -> src/runner/goal-check.mjs:180",
       "binary": "(config door value (readConfig({ projectRoot: repoRoot, sections: ['invariantChecks'] })))",
       "class": "configured-binary"
@@ -4100,7 +4091,7 @@
       "spawn": "Command::new",
       "binary": "(self)",
       "class": "argv-runner",
-      "resolvedAt": "apps/fgos/src/wiring/workflow.rs:663"
+      "resolvedAt": "apps/fgos/src/wiring/workflow.rs:930"
     },
     {
       "path": "packages/process/rust/src/mapped.rs",
@@ -5170,7 +5161,7 @@
     },
     {
       "path": "src/native/execution-door.mjs",
-      "line": 321,
+      "line": 320,
       "spawn": "spawnSync",
       "binary": "(env FGOS_HOST_BIN)",
       "class": "configured-binary"
@@ -5191,14 +5182,14 @@
     },
     {
       "path": "src/runner/fanout-batch.mjs",
-      "line": 64,
+      "line": 63,
       "spawn": "execFileSync",
       "binary": "(env FGOS_HOST_BIN)",
       "class": "configured-binary"
     },
     {
       "path": "src/runner/fanout-batch.mjs",
-      "line": 79,
+      "line": 78,
       "spawn": "execFileSync",
       "binary": "(env FGOS_HOST_BIN)",
       "class": "configured-binary"

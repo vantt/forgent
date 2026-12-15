@@ -8,9 +8,6 @@ allowed:
   - path: src/native/execution-door.mjs
     count: 2
     reason: "the seam itself: spawns `fgos internal execution <op> --protocol 1` (asynchronously, and once synchronously for `prepare-confinement`) and carries the addon `execution` namespace under its Node names"
-  - path: src/workflow/admission-peer.mjs
-    count: 1
-    reason: "S6b: the admission peer payload module the host starts for a standalone `fgos run`; serves the case admission port over the peer protocol"
   - path: src/workflow/case-admission-port.mjs
     count: 1
     reason: "S6b: imports isCaseId, runDirOf, seatKeyOf, isVerdict, currentDispatchDepth, executionVocabulary"
@@ -23,9 +20,6 @@ allowed:
   - path: src/workflow/case-frame.mjs
     count: 1
     reason: "S6b: imports RunnerConfigError"
-  - path: src/workflow/case-gate.mjs
-    count: 1
-    reason: "S6b: imports executionOp, loadRunnerConfigForDir, verifyCommandOf, verifySeatResult and the refusal classes"
   - path: src/workflow/case-inherit.mjs
     count: 1
     reason: "S6b: imports RunnerConfigError, runsRoot"

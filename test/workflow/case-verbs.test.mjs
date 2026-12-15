@@ -9,7 +9,8 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 
 import { validateWorkflow } from '../../src/workflow/definition.mjs';
-import { startWorkflow, resumeWorkflow, answerWorkflow, closeWorkflow, gateWorkflow } from '../../src/workflow/index.mjs';
+import { startWorkflow, resumeWorkflow, answerWorkflow, closeWorkflow } from '../../src/workflow/index.mjs';
+import { spawnFgos } from '../helpers/cli-entry.mjs';
 import { statusWorkflow } from '../helpers/workflow-status.mjs';
 import { readWorkflowEvents } from '../../src/workflow/store.mjs';
 import { digestSubject } from '../../src/workflow/ref-digests.mjs';
@@ -279,6 +280,18 @@ async function builtCase(tmp) {
 
 const nodeExit = (code) => `"${process.execPath}" -e "process.exit(${code})"`;
 const GATE = { capability: 'code:implement' };
+const FGOS = path.resolve(import.meta.dirname, '../../bin/fgos.mjs');
+/** `fgos workflow gate` through the host: its answer, or an error carrying the code of the refusal it printed. */
+async function gateWorkflow(id, { repoRoot, worktree = repoRoot, writes = [], capability }) {
+  const args = ['workflow', 'gate', id, '--json', '--dir', repoRoot, '--worktree', worktree, ...(writes.length > 0 ? ['--writes', writes.join(',')] : []), ...(capability ? ['--capability', capability] : [])];
+  const ran = spawnFgos(FGOS, args, { cwd: repoRoot, encoding: 'utf8' });
+  const answer = ran.stdout.trim() ? JSON.parse(ran.stdout) : null;
+  if (answer?.data?.outcome) return answer.data;
+  const text = `${ran.stderr}${ran.stdout}`;
+  const err = new Error(text);
+  err.code = (/refused ([a-z0-9-]+):/.exec(text) ?? /\b(gate-[a-z-]+):/.exec(text))?.[1];
+  throw err;
+}
 /** The project declares the command its gate runs, as `capabilities.code:implement.verify`. */
 function declareGate(tmp, command) {
   const cfg = readProjectConfig(tmp);

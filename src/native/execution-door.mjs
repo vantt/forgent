@@ -304,12 +304,11 @@ function resultOf(op, called) {
 }
 
 /**
- * The result of one host Execution operation (`custody`, `verify`, `sweep-attempts`, `cancel`; the contract names
- * each payload and result). `options.caseAdmission` is the port `custody` asks `admit` of when its payload names a
- * proposal. A host that ends without an answer throws ExecutionRouteError `execution-route-no-answer`.
+ * The result of one host Execution operation (`verify`, `sweep-attempts`, `cancel`; the contract names each payload
+ * and result). A host that ends without an answer throws ExecutionRouteError `execution-route-no-answer`.
  */
-export async function executionOp(op, payload, { cwd, caseAdmission } = {}) {
-  return resultOf(op, await callHost(op, payload, { cwd, port: caseAdmission ?? {} }));
+export async function executionOp(op, payload, { cwd } = {}) {
+  return resultOf(op, await callHost(op, payload, { cwd }));
 }
 
 /**
@@ -346,7 +345,7 @@ export function executionOpSync(op, payload, { cwd = process.cwd() } = {}) {
 export const prepareConfinementInHost = (resolve, request, backend, { cwd } = {}) => executionOpSync('prepare-confinement', { resolve, request, ...(backend ? { backend } : {}) }, { cwd });
 
 /**
- * `runUnit(request)` run by the host's engine: the same options (plain data; `caseAdmission`, `onUnitRunCreated`
+ * `runUnit(request)` run by the host's engine: the same options (plain data; `caseAdmissionRoot` (the project whose case port the host asks in its own process) or `caseAdmission` (a port the caller serves), `onUnitRunCreated`
  * and `onCaseAdmitted` are passed beside it) and the same result. An error result is rethrown as the class its tag
  * names (`runUnitErrorOf`), so `instanceof RunnerConfigError` holds for a refusal and an admission refusal. A host
  * that ends without an answer settles nothing. When a unit run may exist (a reservation was admitted and not settled,
@@ -355,8 +354,8 @@ export const prepareConfinementInHost = (resolve, request, backend, { cwd } = {}
  * and its reservation are left as they stand for the next caller to resume or sweep. Otherwise it throws
  * `execution-route-no-answer`.
  */
-export async function runUnitInHost(request, { caseAdmission, onUnitRunCreated, onCaseAdmitted } = {}) {
-  const BESIDE = new Set(['caseAdmission', 'onUnitRunCreated', 'onCaseAdmitted']);
+export async function runUnitInHost(request, { caseAdmissionRoot, caseAdmission, onUnitRunCreated, onCaseAdmitted } = {}) {
+  const BESIDE = new Set(['caseAdmissionRoot', 'caseAdmission', 'onUnitRunCreated', 'onCaseAdmitted']);
   const options = Object.fromEntries(Object.entries(request ?? {}).filter(([key, value]) => value !== undefined && !BESIDE.has(key)));
   let admitted = null;
   let settled = false;
@@ -387,7 +386,9 @@ export async function runUnitInHost(request, { caseAdmission, onUnitRunCreated, 
   };
   const payload = {
     request: { contract: { id: 'run-unit-request', version: 1 }, options },
-    admission: Boolean(caseAdmission),
+    // The host asks the Workflow's case port of the project at `caseAdmissionRoot` in its own process; a caller that
+    // holds the case's `advance` serves its own port over the channel instead.
+    admission: caseAdmission ? true : (typeof caseAdmissionRoot === 'string' && caseAdmissionRoot !== '' ? { root: caseAdmissionRoot } : false),
   };
   const called = await callHost('run-unit', payload, { cwd: typeof options.cwd === 'string' ? options.cwd : process.cwd(), port, events });
   if (called.ended) {

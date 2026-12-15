@@ -1,6 +1,7 @@
-//! `fgos workflow status|records|propose|answer|close|prune`: thin wiring over `fgos-workflow`. `status`, `records`
-//! and `propose` only read; `answer`, `close` and `prune` write a case through its `advance` hold. `start`, `resume`,
-//! `gate` and `operations` still run on the legacy payload.
+//! `fgos workflow status|records|propose|answer|close|prune|gate`: thin wiring over `fgos-workflow`. `status`, `records`
+//! and `propose` only read; `answer`, `close` and `prune` write a case through its `advance` hold; `gate` runs the
+//! project's declared check under the worktree's custody and settles it through the case port. `start`, `resume` and
+//! `operations` still run on the legacy payload.
 //!
 //! `status` answers a case's run state with its projection (`case`), the process that advances it (`advance`), the
 //! bindings judgment and the seat providers; an id that names no case is refused `case-not-found`. `records` answers
@@ -26,7 +27,10 @@ use std::pin::Pin;
 use fgos_execution::tools::unserved_tool_ability;
 use fgos_host_runtime::cli_args::{FlagScalar, FlagValue};
 use fgos_workflow::admission::consent::{workflow_step_subject, ConsentPort, ConsentRefusal};
-use fgos_workflow::bindings::{bindings_dir, SENTINEL_NAME};
+use fgos_workflow::admission::port::{
+    confined_write_refusal, confined_write_text, reservation_id_of, AdmissionHost, CasePort,
+    CONFINED_WRITE_CODE,
+};
 use fgos_workflow::close::{
     close_case_under_hold, prune_finished_cases, Closed, DAY_MS, DEFAULT_PRUNE_DAYS,
 };
@@ -55,7 +59,9 @@ use crate::routing::Call;
 pub const OPERATION_ID: &str = "workflow.read";
 
 /// The sub-commands the host serves; the rest of `workflow` is the legacy payload's.
-pub const SUBCOMMANDS: &[&str] = &["answer", "close", "propose", "prune", "records", "status"];
+pub const SUBCOMMANDS: &[&str] = &[
+    "answer", "close", "gate", "propose", "prune", "records", "status",
+];
 
 pub const DESCRIPTOR: ProviderDescriptor = ProviderDescriptor {
     provider_id: Cow::Borrowed(OPERATION_ID),
@@ -90,6 +96,7 @@ pub enum WorkflowRead {
         case_id: String,
         reason: Option<String>,
     },
+    Gate(Box<GateAsk>),
     Prune {
         root: PathBuf,
         older_than: Option<String>,
@@ -110,6 +117,19 @@ pub struct AnswerAsk {
     /// Without `--foreground` a playbook case is advanced by a detached process.
     pub detached: bool,
     pub worktree: Option<String>,
+}
+
+/// One `workflow gate`: the case, the worktree and the paths its check tests, and the check.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GateAsk {
+    pub root: PathBuf,
+    pub case_id: String,
+    pub worktree: PathBuf,
+    pub writes: Vec<String>,
+    pub activity: Option<String>,
+    pub capability: Option<String>,
+    pub timeout: Option<String>,
+    pub reason: Option<String>,
 }
 
 /// The flags of one `workflow propose`, and where it was asked from.
@@ -230,6 +250,34 @@ pub fn project_request(
             apply: truly("apply"),
             root,
         }),
+        Some("gate") => {
+            let case_id = case_id(
+                "fgos workflow gate <id> --worktree <path> --writes <paths> --capability <capability>",
+            )?;
+            let worktree = required("worktree", "workflow gate requires --worktree <path>")?;
+            let worktree = std::path::absolute(&worktree)
+                .map_err(|e| validation(format!("--worktree {worktree}: {e}")))?;
+            let writes = call
+                .value("writes")
+                .map_err(validation)?
+                .map(|w| {
+                    w.split(',')
+                        .map(|s| fgos_execution::js::trim(s).to_string())
+                        .filter(|s| !s.is_empty())
+                        .collect()
+                })
+                .unwrap_or_default();
+            Ok(WorkflowRead::Gate(Box::new(GateAsk {
+                case_id,
+                worktree,
+                writes,
+                activity: call.value("activity").map_err(validation)?,
+                capability: call.value("capability").map_err(validation)?,
+                timeout: call.value("timeout").map_err(validation)?,
+                reason: call.value("reason").map_err(validation)?,
+                root,
+            })))
+        }
         Some("records") => Ok(WorkflowRead::Records { root }),
         Some("status") => {
             let id = match call.parsed().positional.get(1) {
@@ -267,6 +315,18 @@ pub fn answer(read: &WorkflowRead, now_ms: i64) -> Result<VerbAnswer, Categorise
             case_id,
             reason,
         } => close_case(root, case_id, reason.as_deref()).map_err(refused_by)?,
+        WorkflowRead::Gate(ask) => {
+            // A gate that ran is a settled answer; it exits with the canonical code of its outcome, as `fgos run` does.
+            let data = gate_case(ask)?;
+            let exit = fgos_execution::outcome::exit_code_for_outcome(
+                data["outcome"].as_str().unwrap_or_default(),
+            );
+            return Ok(VerbAnswer {
+                data,
+                exit,
+                text: None,
+            });
+        }
         WorkflowRead::Prune {
             root,
             older_than,
@@ -459,7 +519,7 @@ fn refusal(code: &'static str, message: String) -> LedgerError {
     LedgerError { code, message }
 }
 
-fn writable(dir: &Path) -> bool {
+pub(crate) fn writable(dir: &Path) -> bool {
     #[cfg(unix)]
     {
         use std::os::unix::ffi::OsStrExt;
@@ -472,30 +532,237 @@ fn writable(dir: &Path) -> bool {
     }
 }
 
+/// `(commonDir, ref)` of the checkout `worktree` is: the Git common directory and the branch it has out (`HEAD` when
+/// detached); both null outside a repository.
+fn workflow_checkout(worktree: &Path) -> Result<(Value, Value), String> {
+    let Some((driver, repo)) = fgos_git::GitDriver::open_at(worktree)
+        .map_err(|e| format!("{} cannot be read as a checkout: {e:?}", worktree.display()))?
+    else {
+        return Ok((Value::Null, Value::Null));
+    };
+    let real = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    let root = repo.work_tree().map(real);
+    let common = json!(repo.common_dir().to_string_lossy());
+    let mut cursor = None;
+    loop {
+        let page = driver
+            .list_worktrees(&repo, cursor, 4096)
+            .map_err(|e| format!("the worktrees cannot be listed: {e:?}"))?;
+        for row in page.entries.into_iter().filter(|r| !r.bare) {
+            if Some(real(Path::new(&*String::from_utf8_lossy(&row.path)))) == root {
+                let reference = row.branch.as_ref().map_or_else(
+                    || "HEAD".to_string(),
+                    |b| b.as_str().trim_start_matches("refs/heads/").to_string(),
+                );
+                return Ok((common, json!(reference)));
+            }
+        }
+        if page.complete {
+            return Err("checkout registration not found".into());
+        }
+        cursor = page.next_cursor;
+    }
+}
+
+/// What the case port asks of this machine: the human gate door of the project in process, Git for a worktree's
+/// checkout, this process's dispatch depth and environment.
+pub(crate) struct HostAdmission {
+    root: PathBuf,
+}
+
+impl HostAdmission {
+    pub(crate) fn new(root: &Path) -> Self {
+        Self {
+            root: root.to_path_buf(),
+        }
+    }
+
+    /// The case port of the project at `root`.
+    pub(crate) fn port(root: &Path) -> CasePort<HostAdmission> {
+        CasePort::new(root, Self::new(root))
+    }
+}
+
+impl ConsentPort for HostAdmission {
+    fn require(&self, subject: &Value) -> Result<Value, ConsentRefusal> {
+        HostConsent(&self.root).require(subject)
+    }
+}
+
+impl AdmissionHost for HostAdmission {
+    fn consent(&self) -> &dyn ConsentPort {
+        self
+    }
+    fn checkout(&self, worktree: &Path) -> Result<(Value, Value), String> {
+        workflow_checkout(worktree)
+    }
+    fn dispatch_depth(&self) -> f64 {
+        fgos_execution::dispatch_env::current_dispatch_depth()
+    }
+    fn env(&self, key: &str) -> Option<String> {
+        std::env::var(key).ok()
+    }
+    fn reservation_id(&self) -> Result<String, String> {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_millis() as u64);
+        let random = fgos_identity::text::random_bytes::<4>()
+            .map_err(|e| format!("no random bytes for a reservation id: {e}"))?;
+        Ok(reservation_id_of(now, random))
+    }
+    fn writable(&self, dir: &Path) -> bool {
+        writable(dir)
+    }
+}
+
+/// `workflow gate`: admit the activity under the worktree's custody, run the check the runner config declares for the
+/// capability there, and settle the result through the case port. The command is never one a caller supplies; with
+/// none declared the gate refuses by name, so a gate never passes for want of something to run.
+fn gate_case(ask: &GateAsk) -> Result<Value, CategorisedRefusal> {
+    use fgos_execution::admission::{Admission, CaseAdmission};
+    use fgos_execution_engine::unit_run::verify as verdicts;
+    if ask.writes.is_empty() {
+        return Err(validation(
+            "gate-writes-required: a gate names the paths it tests: pass --writes <paths>",
+        ));
+    }
+    if !ask.worktree.exists() {
+        return Err(validation(format!(
+            "gate-worktree-missing: a gate runs in a worktree that exists: {}",
+            ask.worktree.display()
+        )));
+    }
+    let root = &ask.root;
+    let cfg = load_runner_config(root).map_err(|e| validation(e.message))?;
+    let unit = json!({ "capability": ask.capability });
+    let Some(command) = fgos_execution::loops::verify_command_of(&unit, &cfg)
+        .map(|c| fgos_execution::js::trim(&c).to_string())
+    else {
+        return Err(validation("gate-command-missing: a gate runs the command declared as capabilities.<capability>.verify: declare it and pass --capability <capability>"));
+    };
+    let limit = match &ask.timeout {
+        Some(text) => {
+            json!(fgos_execution::bind::parse_run_timeout(text, "--timeout").map_err(validation)?)
+        }
+        None => cfg.get("timeoutMs").cloned().unwrap_or(Value::Null),
+    };
+    if let Some(problem) = fgos_execution::bind::run_timeout_problem(&limit, "gate timeoutMs") {
+        return Err(validation(problem));
+    }
+    let worktree = std::fs::canonicalize(&ask.worktree)
+        .map_err(|e| validation(format!("{}: {e}", ask.worktree.display())))?;
+    let activity = ask
+        .activity
+        .as_deref()
+        .unwrap_or(fgos_workflow::gate::GATE_ACTIVITY);
+    let random = fgos_identity::text::random_bytes::<4>().map_err(|e| {
+        CategorisedRefusal::unexpected(format!("no random bytes for the gate run: {e}"))
+    })?;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis());
+    let hex: String = random.iter().map(|b| format!("{b:02x}")).collect();
+    let unit_run_id = format!("{}{now}-{hex}", fgos_workflow::runtime::GATE_RUN_PREFIX);
+    let proposal = fgos_workflow::gate::gate_proposal(
+        &ask.case_id,
+        activity,
+        &ask.writes,
+        &worktree.to_string_lossy(),
+        &unit_run_id,
+        ask.reason.as_deref(),
+    );
+    let port = HostAdmission::port(root);
+    // The command runs as a borrower of the worktree's custody lease, so killing the gate ends the command with it
+    // and a reservation whose custody is free is provably dead. Custody is released before the settle, so the
+    // worktree is quiet when the port gives its binding back.
+    let mut admitted = None;
+    let ran = fgos_execution_engine::unit_run::custody::run_under_custody(
+        &worktree,
+        &fgos_workflow::ledger::fgos_dir(root),
+        |custody| {
+            let answer = port.admit(&proposal);
+            let go = matches!(answer, Ok(Admission::Admitted { .. }));
+            admitted = Some(answer);
+            if !go {
+                return Value::Null;
+            }
+            // Only a tree that did not change while the check ran is the tree it tested.
+            let before = verdicts::tested_tree_digest(&ask.writes, &worktree);
+            let timeout = limit.as_u64();
+            let verified =
+                super::unit_run_host::verify::verify(&command, &worktree, timeout, Some(custody));
+            let tested = before.filter(|d| {
+                verdicts::tested_tree_digest(&ask.writes, &worktree).as_ref() == Some(d)
+            });
+            let mut answer = verdicts::answer_of_verify(&verified, "Gate command", &command);
+            if let (Some(digest), verdicts::Verdict::Pass) = (tested, &verified.verdict) {
+                answer["testedDigest"] = json!(digest);
+            }
+            json!({
+                "verified": super::execution_routes::verified_json(&verified),
+                "outcome": verdicts::outcome_of_verify(&verified),
+                "answer": answer,
+            })
+        },
+    )
+    .map_err(|e| CategorisedRefusal::unexpected(format!("{}: {}", e.code, e.message)))?;
+    let reservation_id = match admitted {
+        Some(Ok(Admission::Admitted { reservation_id, .. })) => reservation_id,
+        Some(Ok(Admission::Refused(r))) => {
+            return Err(validation(format!(
+                "case admission refused {}: {}",
+                r.code, r.condition
+            )))
+        }
+        Some(Err(e)) => {
+            return Err(CategorisedRefusal::unexpected(format!(
+                "{}: {}",
+                e.code, e.message
+            )))
+        }
+        None => {
+            return Err(CategorisedRefusal::unexpected(
+                "the gate was never admitted",
+            ))
+        }
+    };
+    let outcome = ran["outcome"]
+        .as_str()
+        .unwrap_or("execution-failure")
+        .to_string();
+    let gate = fgos_workflow::gate::gate_record(&command, &outcome, &ran["verified"]);
+    let settle = fgos_workflow::gate::gate_settle(
+        &ask.case_id,
+        &outcome,
+        &unit_run_id,
+        &ran["answer"],
+        &gate,
+    );
+    port.settle(&reservation_id, &settle)
+        .map_err(|e| CategorisedRefusal::unexpected(format!("{}: {}", e.code, e.message)))?;
+    let mut shown = gate;
+    if outcome != "pass" {
+        shown["tail"] = ran["verified"]["tail"].clone();
+    }
+    Ok(json!({
+        "caseId": ask.case_id,
+        "activity": activity,
+        "reservationId": reservation_id,
+        "outcome": outcome,
+        "gate": shown,
+    }))
+}
+
 /// An answer is the owner's consent: no dispatched worker gives one, whatever its views of the ledger allow. The
 /// refusal names what the worker's view lacks, when it lacks something.
 fn refuse_a_worker(root: &Path, case_id: &str) -> Result<(), LedgerError> {
-    if fgos_execution::dispatch_env::current_dispatch_depth() == 0.0 {
+    let host = HostAdmission::new(root);
+    if host.dispatch_depth() == 0.0 {
         return Ok(());
     }
-    let run_dir = fgos_workflow::ledger::run_dir(root, case_id).ok();
-    let bindings = bindings_dir(root);
-    let why = if run_dir
-        .as_deref()
-        .is_some_and(|d| d.exists() && !writable(d))
-    {
-        "its view of the case ledger is read-only"
-    } else if !bindings.join(SENTINEL_NAME).exists() {
-        "it cannot see the real bindings directory"
-    } else if !writable(&bindings) {
-        "its view of the bindings is read-only"
-    } else {
-        "a gate answer is the owner's, never a worker's"
-    };
-    Err(refusal(
-        "nested-write-from-confined-worker",
-        format!("a writing dispatch from inside a confined worker is refused: {why}; a confined worker may dispatch read-only work only"),
-    ))
+    let why = confined_write_refusal(&host, root, Some(case_id))
+        .unwrap_or_else(|| "a gate answer is the owner's, never a worker's".into());
+    Err(refusal(CONFINED_WRITE_CODE, confined_write_text(&why)))
 }
 
 /// A case as an agent reads it; one with no events is no case.
