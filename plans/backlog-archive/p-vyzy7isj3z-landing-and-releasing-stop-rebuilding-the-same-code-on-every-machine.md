@@ -1,7 +1,8 @@
 ---
 id: p-vyzy7isj3z
 title: "Landing and releasing stop rebuilding the same code on every machine: land gates reuse a build, releases are built once and downloaded (distribution, priority P1; owner decision 2026-11-24)"
-status: proposed
+status: wontfix
+statusC: dropped
 priority: P1
 area: packaging-distribution
 created: 2026-11-24
