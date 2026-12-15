@@ -250,6 +250,10 @@ Hôm nay `advance` giữ suốt `advanceWorkflowRun` và kiêm "lease sống" c�
 
 ### 5.6 Có nên chuyển Rust? (N14)
 
+> **Superseded 2026-12-15 by D-ADR0092** (§17): the review trigger below fired when the Execution Core door moved to
+> Rust (program step S6a). Workflow moves to the crate `packages/workflow/rust`; the text below is kept as the
+> record of the earlier decision.
+
 **Không** cho predicate admission, projection và Playbook proposer trong spec này. **Có** cho những gì đã là Rust bên dưới: mutex `advance` (holder-lock), sống/chết process (Process Facts), custody attempt và lọc env (Run Supervisor); Event Store chỉ nếu F10 được chọn.
 
 - Design Principle 4 nói về nền tảng toàn hệ: sự thật kernel một authority. Admission là quyết định đọc schema guide, chuẩn hoá `writes`, hỏi `bind()`; các cộng tác viên đều Node. Port riêng nó thêm một đường nối khác ngôn ngữ trên mọi lời gọi cửa mà không thêm bảo đảm nào, vì các bảo đảm N1 cần (khoá, holder sống, danh tính, append) chính là sự thật nền Rust đã cung cấp.
@@ -826,6 +830,28 @@ Playbook không có cửa merge thứ hai vào trunk: loại step `kind: integra
 - **Nguồn bản ghi từ domain (hàng "How domains hand records to the keeper" của "Decided here"):** keeper không đọc ledger case. Mỗi domain đăng ký một nguồn trong `watcher.schedulingSources` (cùng khuôn với `watcher.definitions`); Plans là nguồn Rust native trên portfolio reader, workflow case là verb `fgos workflow records --json` trên projection case sẵn có (RUL-WF-42). Questions không là nguồn bản ghi mà trả `waitingOn: person`. Lý do: giữ keeper không phụ thuộc domain (domain-agnostic) và dùng lại cửa đọc của từng domain, không có parser thứ hai của ledger case (nguyên tắc thiết kế 1).
 - **Trần vòng lặp (trần lặp nằm ở `needs.maxRounds`):** domain khai từ khung case (`frame.dispatches`); keeper đếm số lần nó tự start cho (`item`, `step`) và nêu "cần phán đoán" khi chạm trần.
 - **Work projector:** không xây (Work là lịch sử đóng băng, work-data-model).
+
+### D-ADR0092 — Workflow moves to Rust in its own crate; N14 superseded (2026-12-15)
+
+- **Status:** Settled from evidence in plan `261124-1026-harden-next-round` (phase 3a), by the decision record that
+  replaces the HARDEN council (owner instruction 2026-12-14: decide inside the approved zero-Node goal). No owner
+  question: the goal is fixed and N14 names its own trigger.
+- **Decision:** (1) N14 ("admission, projection and the Playbook proposer stay Node", §5.6, §12 "Không đề xuất",
+  §14) is superseded: its review trigger, "the Execution Core door moves to Rust", fired with S6a. (2) Workflow is
+  ported into a new crate `packages/workflow/rust` (`fgos-workflow`), a path of the existing `workflow` component,
+  not a new component. It sits above `fgos-execution` (T5 must not import T6, `packages/execution/rust/src/admission/mod.rs`)
+  and below the host wiring, which injects the native admission port into the engine; the Rust-to-Node admission
+  peer (`src/workflow/admission-peer.mjs`, `engine/src/unit_run/peer.rs`) goes with that port. (3) Human consent in
+  admission and in the projection is ported as it is, into `admission/consent.rs` and the projection fold, for the
+  gate door plan (`261030-1029-harden-gate-door-two-levels`) to edit there; this record moves no consent rule.
+  (4) `fgos workflow operations` is deleted with the start and resume port (no skill or domain calls it). (5) The
+  ledger, bindings, reservations and route-event files stay byte-compatible both ways, and the Node and Rust ledger
+  writers never run side by side across a land (the write side lands as one change).
+- **Evidence:** `plans/261124-1026-harden-next-round/reports/phase-00-inventory-t6.md` §0 (no Rust Workflow code,
+  four bridges, the kernel trio Work still imports), §4 S0, §5.1 Q1–Q2, §5.3 (the gate plan's consent lines);
+  `reports/phase-00-recount.md` §6 D-R5, D-R6, D-R15.
+- **Cost:** about 1,170 Node lines of the definition kernel stay as named T7 debt until Work's lifecycle stops
+  importing them; the crate starts as a skeleton and grows one module per job as the Node files go.
 
 ## 18. Pointers
 

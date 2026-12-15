@@ -1093,6 +1093,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "fgos-workflow"
+version = "0.2.0"
+
+[[package]]
 name = "fgos-write-scope"
 version = "0.2.0"
 

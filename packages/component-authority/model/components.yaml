@@ -536,6 +536,7 @@
   orchestration-ring: driver
   paths:
     - src/workflow/
+    - packages/workflow/
     - docs/platform/workflow/
   exceptions:
     - path: src/workflow/seats.mjs
