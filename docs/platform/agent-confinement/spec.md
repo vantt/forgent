@@ -849,7 +849,7 @@ Resolver thêm resource `head-cargo-target` **không cần grant** (cùng loại
 
 ### 9.7 Chuỗi regenerate trong lồng — `runner.confinement.regenerateChain`
 
-Khi `runner.confinement.regenerateChain` là `true` (mặc định `false`, owner question `q-t4msjydzwk` chọn A), write
+Khi `runner.confinement.regenerateChain` là `true` (mặc định `true` từ 2026-12-15 theo quyết định owner; trước đó mặc định `false`, owner question `q-t4msjydzwk` chọn A), write
 seat của worker unit-run được cấu hình để chạy được **đúng** chuỗi `land.regenerate.run` của effective config và
 không nới thêm lệnh nào khác (read-only seat và head session không bao giờ nhận cấu hình này):
 
@@ -864,11 +864,11 @@ không nới thêm lệnh nào khác (read-only seat và head session không bao
   ngoặc đơn/kép của `land.regenerate.run` và thêm một mục `Bash(<đoạn>)` cho mỗi đoạn vào `--allowedTools` của
   CLI invocation (không thêm `Bash(npm:*)` hay wildcard rộng hơn).
 - Nếu `seatTarget` tắt, resolver vẫn bind `seat-host-binary` (`FGOS_HOST_BIN`) chỉ đọc cho seat ghi để `fgos`
-  trong chuỗi chạy được. Khi `regenerateChain` là `false`, hành vi giữ nguyên như trước.
+  trong chuỗi chạy được. Một project tắt được bằng `regenerateChain: false`; khi đó seat không chạy chuỗi regenerate. Lý do mặc định bật: lớp giữ an toàn là lồng filesystem (seat chỉ ghi vào các path đã bind), còn danh sách lệnh trong lồng là lớp yếu; seat vốn đã chạy được code nó viết qua lệnh test, nên chuỗi regenerate không mở thêm quyền thực chất.
 
 ### 9.8 Ghi theo footprint của plan — `runner.confinement.planFootprintWrites`
 
-Khi `runner.confinement.planFootprintWrites` là `true` (mặc định `false`, owner question `q-t4msjydzwk` chọn A)
+Khi `runner.confinement.planFootprintWrites` là `true` (mặc định `true` từ 2026-12-15 theo quyết định owner; trước đó mặc định `false`, owner question `q-t4msjydzwk` chọn A)
 và unit run mang `--plan <dir>` với `--writes` không rỗng, run door (`packages/execution/engine/src/unit_run/`)
 dùng `effective_footprint` của plan (`fgos_supervision::portfolio::effective_footprint`) làm `writeScope` thay vì
 chỉ `--writes` (không bao giờ cho phép ghi ngoài footprint của plan):

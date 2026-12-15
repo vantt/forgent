@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "A land never lists the whole ignored tree: collision and commit checks read only what they compare, and an output-limit refusal names its Git read"
-status: running
+status: done
 priority: P1
 blockedBy: []
 footprint:
@@ -134,7 +134,7 @@ command, which stream and what bound.
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Bound the ignored reads and name an overflow](phase-01-bound-ignored-reads.md) | - | packages/git/rust/src/refs.rs, packages/git/rust/src/land.rs, packages/git/rust/src/scoped_commit.rs, packages/git/rust/src/driver.rs, packages/write-scope/src/lib.rs, packages/git/rust/tests/support/ignored_tree.rs, packages/git/rust/tests/refs_remote.rs, packages/git/rust/tests/land_crash_matrix.rs, packages/git/rust/tests/scoped_commit_sync.rs, packages/git/rust/tests/publication.rs, packages/git/contracts/mutation-census.v1.json, docs/platform/git/spec.md, changelog.d/261215-1038-land-ignored-collision-bounded.md | 1 | draft |
+| 1 | [Bound the ignored reads and name an overflow](phase-01-bound-ignored-reads.md) | - | packages/git/rust/src/refs.rs, packages/git/rust/src/land.rs, packages/git/rust/src/scoped_commit.rs, packages/git/rust/src/driver.rs, packages/write-scope/src/lib.rs, packages/git/rust/tests/support/ignored_tree.rs, packages/git/rust/tests/refs_remote.rs, packages/git/rust/tests/land_crash_matrix.rs, packages/git/rust/tests/scoped_commit_sync.rs, packages/git/rust/tests/publication.rs, packages/git/contracts/mutation-census.v1.json, docs/platform/git/spec.md, changelog.d/261215-1038-land-ignored-collision-bounded.md | 1 | done |
 
 ## Unattended run
 

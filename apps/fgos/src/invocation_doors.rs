@@ -11,7 +11,6 @@
 //! `fgos_event_store::lifecycle`, the Event Store section in `fgos_config::event_store`. This module only orders
 //! them.
 
-#[cfg(any(unix, test))]
 use crate::legacy_exec::RECURSION_GUARD_VAR;
 use crate::routing::{check_call, declared, Call, CommandRouteDescriptor};
 use fgos_event_store::lifecycle::{self, Policy, Request, Timers};
