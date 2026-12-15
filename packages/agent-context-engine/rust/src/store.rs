@@ -731,6 +731,33 @@ fn mirror_rows(tree: &Path, files: &[(&str, &[u8])]) -> Result<(), StoreError> {
     Ok(())
 }
 
+/// Removes the search view `db` (with its WAL, shared memory and `owner.json`) when pkm recorded it for a vault other
+/// than `vault`. pkm keeps one search DB per vault and its worker refuses a foreign one on every start without ever
+/// reporting the search broken, so a view left by an earlier vault path (the row search searched the project root
+/// before it read its mirror tree) made every row search wait out its whole timeout. The view is rebuilt from the
+/// files.
+fn drop_foreign_search_db(db: &Path, vault: &Path) -> Result<(), StoreError> {
+    let owner = db.with_file_name("owner.json");
+    let recorded = fs::read_to_string(&owner)
+        .ok()
+        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+        .and_then(|v| v.get("vault").and_then(Value::as_str).map(PathBuf::from));
+    if recorded.is_none_or(|recorded| recorded == vault) {
+        return Ok(());
+    }
+    for suffix in ["", "-wal", "-shm"] {
+        let mut file = db.as_os_str().to_owned();
+        file.push(suffix);
+        match fs::remove_file(PathBuf::from(&file)) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(StoreError(format!("{}: cannot be removed: {e}", Path::new(&file).display()))),
+        }
+    }
+    fs::remove_file(&owner)
+        .map_err(|e| StoreError(format!("{}: cannot be removed: {e}", owner.display())))
+}
+
 /// The open backlog rows nearest in meaning to the candidate row, best first, with their cosine scores.
 ///
 /// The candidate is its repository path and the bytes of its file; `open_rows` are the rows whose status is not `done`
@@ -755,6 +782,7 @@ pub fn nearest_rows(
             .map(|r| (r.path.as_str(), r.text.as_slice())),
     );
     mirror_rows(&tree, &files).map_err(unavailable)?;
+    drop_foreign_search_db(&paths.dir.join("rows-search.db"), &tree).map_err(unavailable)?;
     let store = StorePaths {
         repo_root: tree,
         graph_db: paths.dir.join("rows.db"),

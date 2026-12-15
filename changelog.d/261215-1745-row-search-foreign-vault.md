@@ -1,0 +1,1 @@
+- Fixed: `fgos backlog add` no longer answers `verb-timeout` when the near-duplicate search finds a search view left for another vault path: the stale view is removed and rebuilt from the rows instead of waited on until the 180 s search wait runs out.

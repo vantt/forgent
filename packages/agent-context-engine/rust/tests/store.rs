@@ -768,3 +768,22 @@ fn without_the_embedding_model_the_row_search_is_unavailable_with_its_reason() {
     .unwrap_err();
     assert!(err.0.contains("embedding model"), "{}", err.0);
 }
+
+/// No existing test covers a search view left by another vault path: pkm's worker refuses it on every start without
+/// reporting the search broken, so before this the row search waited out its whole timeout (`backlog add` answered
+/// verb-timeout).
+#[test]
+fn a_row_search_view_recorded_for_another_vault_is_rebuilt_not_waited_on() {
+    let (repo, open) = row_repo(&[("P1", "proposed", PIN), ("P2", "proposed", PIN)]);
+    let paths = row_paths(&repo, EmbedderChoice::Fake);
+    std::fs::create_dir_all(&paths.dir).unwrap();
+    std::fs::write(
+        paths.dir.join("owner.json"),
+        br#"{"vault":"/elsewhere","root":{"dev":1,"ino":1},"created":"2026-12-09T03:20:02Z"}"#,
+    )
+    .unwrap();
+    let candidate = row_text("P2", "proposed", PIN);
+    let hits =
+        nearest_rows(&paths, "plans/backlog/P2.md", candidate.as_bytes(), &open[..1]).unwrap();
+    assert_eq!(hits.first().map(|h| h.id.as_str()), Some("P1"));
+}
