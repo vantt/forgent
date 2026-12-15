@@ -1,7 +1,7 @@
 //! `fgos workflow status|records|propose|answer|close|prune|gate`: thin wiring over `fgos-workflow`. `status`, `records`
 //! and `propose` only read; `answer`, `close` and `prune` write a case through its `advance` hold; `gate` runs the
-//! project's declared check under the worktree's custody and settles it through the case port. `start`, `resume` and
-//! `operations` still run on the legacy payload.
+//! project's declared check under the worktree's custody and settles it through the case port. `start` and `resume`
+//! open and advance a case ([`super::workflow_start`]).
 //!
 //! `status` answers a case's run state with its projection (`case`), the process that advances it (`advance`), the
 //! bindings judgment and the seat providers; an id that names no case is refused `case-not-found`. `records` answers
@@ -54,13 +54,14 @@ use serde_json::{json, Value};
 use super::run;
 use super::seat_binding::{HostMachine, HostProbe};
 use super::unit_run_host::machine::{load_runner_config, shipped_catalog};
+use super::workflow_start::{ResumeAsk, StartAsk};
 use crate::routing::Call;
 
 pub const OPERATION_ID: &str = "workflow.read";
 
-/// The sub-commands the host serves; the rest of `workflow` is the legacy payload's.
+/// The sub-commands of `workflow`, all the host's.
 pub const SUBCOMMANDS: &[&str] = &[
-    "answer", "close", "gate", "propose", "prune", "records", "status",
+    "answer", "close", "gate", "propose", "prune", "records", "resume", "start", "status",
 ];
 
 pub const DESCRIPTOR: ProviderDescriptor = ProviderDescriptor {
@@ -102,6 +103,8 @@ pub enum WorkflowRead {
         older_than: Option<String>,
         apply: bool,
     },
+    Start(Box<StartAsk>),
+    Resume(Box<ResumeAsk>),
 }
 
 /// One `workflow answer`: the gate, the answer, and how the case goes on.
@@ -116,6 +119,8 @@ pub struct AnswerAsk {
     pub approved: bool,
     /// Without `--foreground` a playbook case is advanced by a detached process.
     pub detached: bool,
+    /// A bare `--foreground`: a settled run exits with its outcome's code.
+    pub outcome_exit: bool,
     pub worktree: Option<String>,
 }
 
@@ -184,12 +189,6 @@ pub fn project_request(
             json: call.switch("json").map_err(validation)?,
         })));
     }
-    let root = match dir {
-        Some(dir) => {
-            std::path::absolute(&dir).map_err(|e| validation(format!("--dir {dir}: {e}")))?
-        }
-        None => root.map_err(|e| CategorisedRefusal::new("precondition", e))?,
-    };
     // `--foreground <id>`: the parser hands the id to the flag, as Node's did.
     let (detached, swallowed) = match call.flags().flag("foreground") {
         None => (true, None),
@@ -198,6 +197,30 @@ pub fn project_request(
             (false, Some(text.clone()))
         }
         Some(_) => (false, None),
+    };
+    // A bare `--foreground` (never `--foreground <id>`): a foreground run that settles exits with its outcome's code.
+    let outcome_exit = matches!(
+        call.flags().flag("foreground"),
+        Some(FlagValue::One(FlagScalar::Bool))
+    );
+    // A flag that needs a value: absent is `None`, a bare or empty use is refused with `message`.
+    let field = |name: &str, message: &str| -> Result<Option<String>, CategorisedRefusal> {
+        match call.flags().flag(name) {
+            None => Ok(None),
+            Some(FlagValue::One(FlagScalar::Str(text))) if !text.is_empty() => {
+                Ok(Some(text.clone()))
+            }
+            Some(_) => Err(validation(message.to_string())),
+        }
+    };
+    if call.sub_word() == Some("start") {
+        return start_request(&call, dir, (detached, outcome_exit), swallowed, &field);
+    }
+    let root = match dir {
+        Some(dir) => {
+            std::path::absolute(&dir).map_err(|e| validation(format!("--dir {dir}: {e}")))?
+        }
+        None => root.map_err(|e| CategorisedRefusal::new("precondition", e))?,
     };
     let case_id = |usage: &str| -> Result<String, CategorisedRefusal> {
         let given = match call.parsed().positional.get(1) {
@@ -234,6 +257,7 @@ pub fn project_request(
             answer: required("answer", "workflow answer requires --answer <text>")?,
             approved: truly("approve"),
             detached,
+            outcome_exit,
             worktree: call.value("worktree").map_err(validation)?,
             dir: call.value("dir").map_err(validation)?,
             cwd: std::env::current_dir()
@@ -279,6 +303,22 @@ pub fn project_request(
             })))
         }
         Some("records") => Ok(WorkflowRead::Records { root }),
+        Some("resume") => {
+            let case_id = case_id("fgos workflow resume <id>")?;
+            Ok(WorkflowRead::Resume(Box::new(ResumeAsk {
+                case_id,
+                seats: field("seats", "--seats requires pipe-separated lenses")?,
+                timeout_given: call.flags().flag("timeout").is_some(),
+                account_given: call.flags().flag("account").is_some(),
+                worktree: call.value("worktree").map_err(validation)?,
+                detached,
+                outcome_exit,
+                dir: call.value("dir").map_err(validation)?,
+                cwd: std::env::current_dir()
+                    .map_err(|e| CategorisedRefusal::new("precondition", e.to_string()))?,
+                root,
+            })))
+        }
         Some("status") => {
             let id = match call.parsed().positional.get(1) {
                 Some(id) => Some(id.clone()),
@@ -293,15 +333,118 @@ pub fn project_request(
             Ok(WorkflowRead::Status { root, case_id })
         }
         other => Err(validation(format!(
-            "workflow: the host serves {}, not {}",
+            "workflow: the sub-commands are {}, not {}",
             SUBCOMMANDS.join(", "),
             other.unwrap_or("(none)")
         ))),
     }
 }
 
+/// A flag that needs a value: absent is `None`, a bare or empty use is refused with the message given.
+type FieldOf<'a> = dyn Fn(&str, &str) -> Result<Option<String>, CategorisedRefusal> + 'a;
+
+/// `workflow start <workflowId>|--units <file> [flags]`: exactly one definition source; `--seats` rebuilds a
+/// registered panel and never takes a units file.
+fn start_request(
+    call: &Call,
+    dir: Option<String>,
+    (detached, outcome_exit): (bool, bool),
+    swallowed: Option<String>,
+    field: &FieldOf<'_>,
+) -> Result<WorkflowRead, CategorisedRefusal> {
+    let workflow_id = match call.parsed().positional.get(1) {
+        Some(id) => Some(id.clone()),
+        None => call.value("id").map_err(validation)?.or(swallowed),
+    };
+    let units = field(
+        "units",
+        "--units requires a file path (YAML or JSON list of units)",
+    )?;
+    if workflow_id.is_some() == units.is_some() {
+        return Err(validation(
+            "workflow start requires exactly one of <workflowId> or --units <file>",
+        ));
+    }
+    if units.is_some() && call.flags().flag("seats").is_some() {
+        return Err(validation("--seats rebuilds a registered panel pattern; it cannot be used with --units (give each unit its own persona or prefer instead)"));
+    }
+    let raw = |scalar: &FlagScalar| match scalar {
+        FlagScalar::Bool => Value::Bool(true),
+        FlagScalar::Str(text) => Value::String(text.clone()),
+    };
+    let mut plan_flags = serde_json::Map::new();
+    for name in ["plan", "phase"] {
+        if let Some(FlagValue::One(scalar)) = call.flags().flag(name) {
+            plan_flags.insert(name.into(), raw(scalar));
+        }
+    }
+    let context_refs = call.flags().flag("context-ref").map(|v| match v {
+        FlagValue::One(scalar) => json!([raw(scalar)]),
+        FlagValue::Many(list) => Value::Array(list.iter().map(raw).collect()),
+    });
+    let effort = field(
+        "effort",
+        "--effort requires a level (low, medium, high, max)",
+    )?;
+    let timeout = field(
+        "timeout",
+        "--timeout requires a duration, e.g. 90m or 5400s",
+    )?;
+    let account = field("account", "--account requires pool/account (an account of a pool in ~/.fgos/private/accounts.yaml, for example openai/work)")?;
+    let request = match call.flags().flag("request") {
+        Some(FlagValue::One(FlagScalar::Str(text))) => Some(text.clone()),
+        _ => None,
+    };
+    let stance_options = field(
+        "stance-options",
+        "--stance-options requires pipe-separated option labels",
+    )?
+    .map(|s| s.split('|').map(str::to_string).collect());
+    Ok(WorkflowRead::Start(Box::new(StartAsk {
+        cwd: std::env::current_dir()
+            .map_err(|e| CategorisedRefusal::new("precondition", e.to_string()))?,
+        dir,
+        workflow_id,
+        units,
+        effort,
+        timeout,
+        account,
+        request,
+        plan_flags,
+        stance_options,
+        context_refs,
+        frame: field(
+            "frame",
+            "--frame requires key=value pairs, e.g. dispatches=3,rigorFloor=high",
+        )?,
+        seats: field("seats", "--seats requires pipe-separated lenses")?,
+        parent_case: field("case", "--case requires the id of the parent case")?,
+        inherit: field("inherit", "--inherit requires the id of a closed case")?,
+        worktree: call.value("worktree").map_err(validation)?,
+        detached,
+        outcome_exit,
+    })))
+}
+
+/// The exit of a foreground start, resume or answer: a run that settled (not `running`, with an outcome) exits with
+/// its outcome's canonical code, as `fgos run` does; anything else exits 0.
+fn settled_exit(data: &Value, outcome_exit: bool) -> i32 {
+    match data.get("outcome").and_then(Value::as_str) {
+        Some(outcome) if outcome_exit && data["status"] != "running" => {
+            fgos_execution::outcome::exit_code_for_outcome(outcome)
+        }
+        _ => 0,
+    }
+}
+
 /// The answer of one read.
 pub fn answer(read: &WorkflowRead, now_ms: i64) -> Result<VerbAnswer, CategorisedRefusal> {
+    let outcome_exit = match read {
+        WorkflowRead::Answer(ask) => ask.outcome_exit,
+        WorkflowRead::Start(ask) => ask.outcome_exit,
+        WorkflowRead::Resume(ask) => ask.outcome_exit,
+        _ => false,
+    };
     let data = match read {
         WorkflowRead::Status { root, case_id } => {
             fgos_workflow::status::status_workflow(root, case_id, now_ms)
@@ -332,10 +475,12 @@ pub fn answer(read: &WorkflowRead, now_ms: i64) -> Result<VerbAnswer, Categorise
             older_than,
             apply,
         } => prune_cases(root, older_than.as_deref(), *apply, now_ms).map_err(refused_by)?,
+        WorkflowRead::Start(ask) => super::workflow_start::start(ask)?,
+        WorkflowRead::Resume(ask) => super::workflow_start::resume(ask)?,
     };
     Ok(VerbAnswer {
+        exit: settled_exit(&data, outcome_exit),
         data,
-        exit: 0,
         text: None,
     })
 }
@@ -490,7 +635,7 @@ fn propose(ask: &ProposeAsk) -> Result<VerbAnswer, CategorisedRefusal> {
 // ---- the writers: answer, close, prune ------------------------------------------------------------------------
 
 /// The human gate door's `require`, asked in process, as the Workflow's consent port.
-struct HostConsent<'a>(&'a Path);
+pub(crate) struct HostConsent<'a>(pub(crate) &'a Path);
 
 impl ConsentPort for HostConsent<'_> {
     fn require(&self, subject: &Value) -> Result<Value, ConsentRefusal> {
@@ -502,14 +647,25 @@ impl ConsentPort for HostConsent<'_> {
 }
 
 /// A Workflow refusal as the CLI shows it: its sentence and its code, under the code's exit category.
-fn refused_by(e: LedgerError) -> CategorisedRefusal {
+pub(crate) fn refused_by(e: LedgerError) -> CategorisedRefusal {
     let category = match e.code {
         "case-not-found" => "not-found",
-        "case-advance-busy" | "gate-already-answered" | "case-closed" => "conflict",
+        "case-advance-busy"
+        | "gate-already-answered"
+        | "case-closed"
+        | "case-exists"
+        | "case-admission-busy" => "conflict",
         "workflow-ledger-corrupt" | "workflow-ledger-unterminated" => "corrupt-log",
         "close-refused" | "gate-not-parked" | "nested-write-from-confined-worker" => "precondition",
-        "gate-unknown" | "invalid-case-id" | "invalid-step-id" | "invalid-older-than"
-        | "invalid-prune-age" | "consent-missing" => "validation",
+        "gate-unknown"
+        | "invalid-case-id"
+        | "invalid-step-id"
+        | "invalid-older-than"
+        | "invalid-prune-age"
+        | "consent-missing"
+        | "nothing-to-resume"
+        | "frame-exhausted"
+        | "frame-remaining-unknown" => "validation",
         _ => return CategorisedRefusal::unexpected(format!("{} [{}]", e.message, e.code)),
     };
     CategorisedRefusal::new(category, format!("{} [{}]", e.message, e.code))
@@ -534,7 +690,7 @@ pub(crate) fn writable(dir: &Path) -> bool {
 
 /// `(commonDir, ref)` of the checkout `worktree` is: the Git common directory and the branch it has out (`HEAD` when
 /// detached); both null outside a repository.
-fn workflow_checkout(worktree: &Path) -> Result<(Value, Value), String> {
+pub(crate) fn workflow_checkout(worktree: &Path) -> Result<(Value, Value), String> {
     let Some((driver, repo)) = fgos_git::GitDriver::open_at(worktree)
         .map_err(|e| format!("{} cannot be read as a checkout: {e:?}", worktree.display()))?
     else {
@@ -766,7 +922,7 @@ fn refuse_a_worker(root: &Path, case_id: &str) -> Result<(), LedgerError> {
 }
 
 /// A case as an agent reads it; one with no events is no case.
-fn read_case(root: &Path, case_id: &str) -> Result<CaseRead, LedgerError> {
+pub(crate) fn read_case(root: &Path, case_id: &str) -> Result<CaseRead, LedgerError> {
     let read = read_case_projection(root, case_id, false)?;
     if read.events.is_empty() {
         return Err(fgos_workflow::status::case_not_found(case_id));
@@ -867,33 +1023,9 @@ fn record_answer(ask: &AnswerAsk, consent: &HostConsent<'_>) -> Result<(), Ledge
     .map(drop)
 }
 
-/// The host's own `fgos workflow resume <id> --foreground`: the detached advance of a playbook case.
-fn resume_argv(ask: &AnswerAsk) -> Result<Vec<OsString>, LedgerError> {
-    let exe = std::env::current_exe().map_err(|e| {
-        refusal(
-            "advance-unavailable",
-            format!("the host cannot name itself: {e}"),
-        )
-    })?;
-    let mut argv: Vec<OsString> = vec![
-        exe.into_os_string(),
-        "workflow".into(),
-        "resume".into(),
-        ask.case_id.clone().into(),
-        "--dir".into(),
-        ask.root.clone().into_os_string(),
-    ];
-    if let Some(worktree) = &ask.worktree {
-        argv.push("--worktree".into());
-        argv.push(ask.cwd.join(worktree).into_os_string());
-    }
-    argv.push("--foreground".into());
-    Ok(argv)
-}
-
 /// The worktree a case advanced from this call runs in: `--worktree` against the caller's directory, else the
 /// checkout the caller's directory is in.
-fn advance_worktree(cwd: &Path, worktree: Option<&str>) -> PathBuf {
+pub(crate) fn advance_worktree(cwd: &Path, worktree: Option<&str>) -> PathBuf {
     if let Some(given) = worktree.filter(|w| !w.is_empty()) {
         return cwd.join(given);
     }
@@ -904,32 +1036,8 @@ fn advance_worktree(cwd: &Path, worktree: Option<&str>) -> PathBuf {
         .unwrap_or_else(|| cwd.to_path_buf())
 }
 
-/// Hand advancing the answered case to a detached `fgos workflow resume <id> --foreground`; returns at once.
-fn advance_detached(ask: &AnswerAsk) -> Result<Value, LedgerError> {
-    let argv = resume_argv(ask)?;
-    let log = fgos_workflow::ledger::run_dir(&ask.root, &ask.case_id)?.join("advance.log");
-    let env = [(
-        OsString::from("FGOS_WORKFLOW_ADVANCE_DETACHED"),
-        OsString::from("1"),
-    )];
-    let pid = spawn_detached(&argv, &ask.cwd, &env, &log).map_err(|e| {
-        refusal(
-            "advance-unavailable",
-            format!("cannot start the detached advance: {e}"),
-        )
-    })?;
-    let mut state = project_workflow_state(&read_events(&ask.root, &ask.case_id, true)?);
-    state["caseId"] = json!(ask.case_id);
-    state["detached"] = json!({
-        "pid": pid,
-        "logPath": log.to_string_lossy(),
-        "statusCommand": format!("fgos workflow status {}", ask.case_id),
-    });
-    Ok(state)
-}
-
 #[cfg(unix)]
-fn spawn_detached(
+pub(crate) fn spawn_detached(
     argv: &[OsString],
     cwd: &Path,
     env: &[(OsString, OsString)],
@@ -939,7 +1047,7 @@ fn spawn_detached(
 }
 
 #[cfg(not(unix))]
-fn spawn_detached(
+pub(crate) fn spawn_detached(
     argv: &[OsString],
     cwd: &Path,
     env: &[(OsString, OsString)],
@@ -969,7 +1077,7 @@ fn answer_case(ask: &AnswerAsk) -> Result<Value, LedgerError> {
     let consent = HostConsent(&ask.root);
     let hold = try_acquire_advance(&ask.root, &ask.case_id, Some(&consent))?;
     record_answer(ask, &consent)?;
-    let mut answered = match hold {
+    let answered = match hold {
         None => {
             let mut state = project_workflow_state(&read_events(&ask.root, &ask.case_id, true)?);
             state["recorded"] = json!(true);
@@ -981,13 +1089,20 @@ fn answer_case(ask: &AnswerAsk) -> Result<Value, LedgerError> {
             let read = read_case(&ask.root, &ask.case_id)?;
             if read.projection["kind"] == "guide" {
                 hold.release();
-                let mut state = read.state;
-                state["caseId"] = json!(ask.case_id);
-                state["case"] = fgos_workflow::status::case_block(&read.projection);
-                state
+                conductor_result(read, &ask.case_id)
             } else if ask.detached {
                 hold.release();
-                advance_detached(ask)?
+                let worktree = ask
+                    .worktree
+                    .as_deref()
+                    .filter(|w| !w.is_empty())
+                    .map(|w| ask.cwd.join(w));
+                super::workflow_start::spawn_advance(
+                    &ask.root,
+                    &ask.case_id,
+                    &ask.cwd,
+                    worktree.as_deref(),
+                )?
             } else {
                 // The answer's own advance, under the hold it took.
                 let worktree = advance_worktree(&ask.cwd, ask.worktree.as_deref());
@@ -999,18 +1114,31 @@ fn answer_case(ask: &AnswerAsk) -> Result<Value, LedgerError> {
             }
         }
     };
+    Ok(attach_warning(answered, warning))
+}
+
+/// A conductor case has nothing to run: its state with the case block is the answer.
+pub(crate) fn conductor_result(read: CaseRead, case_id: &str) -> Value {
+    let mut state = read.state;
+    state["caseId"] = json!(case_id);
+    state["case"] = fgos_workflow::status::case_block(&read.projection);
+    state
+}
+
+/// `answered` with the `--dir` warning, when there is one, added to its `warnings`.
+pub(crate) fn attach_warning(mut answered: Value, warning: Option<Value>) -> Value {
     if let (Some(warning), Some(object)) = (warning, answered.as_object_mut()) {
         let warnings = object.entry("warnings").or_insert_with(|| json!([]));
         if let Some(list) = warnings.as_array_mut() {
             list.push(warning);
         }
     }
-    Ok(answered)
+    answered
 }
 
 /// Retire finished cases once a case has closed, after its hold is released; an error or a held lock never changes
 /// what closed.
-fn prune_quietly(root: &Path, now_ms: i64) {
+pub(crate) fn prune_quietly(root: &Path, now_ms: i64) {
     let age = DEFAULT_PRUNE_DAYS as i64 * DAY_MS;
     let _ = prune_finished_cases(root, age, true, now_ms, &HostConsent(root));
 }
@@ -1212,6 +1340,32 @@ mod tests {
                 apply: true
             }
         );
+    }
+
+    // Moved from test/cli/verb-exit.test.mjs with the verb (3j): which workflow result asks for which exit.
+    #[test]
+    fn a_settled_foreground_run_exits_with_its_outcome_and_anything_else_exits_0() {
+        let root = Ok(PathBuf::from("/p"));
+        let bare = |args: &[&str]| match project_request(&os(args), root.clone()).unwrap() {
+            WorkflowRead::Start(ask) => ask.outcome_exit,
+            WorkflowRead::Resume(ask) => ask.outcome_exit,
+            WorkflowRead::Answer(ask) => ask.outcome_exit,
+            other => panic!("not a run call: {other:?}"),
+        };
+        assert!(bare(&["workflow", "start", "x", "--foreground"]));
+        assert!(bare(&["workflow", "resume", "wf-1", "--foreground"]));
+        assert!(
+            !bare(&["workflow", "resume", "--foreground", "wf-1"]),
+            "--foreground <id> takes the id"
+        );
+        assert!(!bare(&["workflow", "start", "x"]));
+        assert_eq!(settled_exit(&json!({ "outcome": "findings" }), true), 14);
+        assert_eq!(
+            settled_exit(&json!({ "outcome": "findings", "status": "running" }), true),
+            0
+        );
+        assert_eq!(settled_exit(&json!({ "outcome": "findings" }), false), 0);
+        assert_eq!(settled_exit(&json!({ "outcome": null }), true), 0);
     }
 
     #[test]

@@ -6836,7 +6836,7 @@
     },
     {
       "name": "workflow",
-      "invoke": "fgos workflow <start|status|records|answer|resume|close|prune|gate|propose|operations> [id]",
+      "invoke": "fgos workflow <start|status|records|answer|resume|close|prune|gate|propose> [id]",
       "description": "Door for planned work: a registered Workflow preset or a file of several Units run as steps (DAG ordering, human review gates; merging stays at the approve door). One task with no planning takes the other door, `fgos run \"<prompt>\"`. start/answer/resume advance in a detached process by default; read progress with \"status\", which also shows the case: milestones, routes, frame left, open gates. A guide with its own activities opens a conductor case with no process: the agent reads \"status\" and proposes through the doors.",
       "parameters": {
         "type": "object",
@@ -6853,8 +6853,7 @@
               "resume",
               "close",
               "prune",
-              "gate",
-              "operations"
+              "gate"
             ]
           }
         },
@@ -7235,36 +7234,6 @@
           },
           "examples": [
             "fgos workflow gate wf-run-1234 --worktree ../wt --writes src,test --capability code:implement --timeout 45m"
-          ]
-        },
-        "operations": {
-          "description": "Read-only: the operations a stage step offers, read from the Workflow definition.",
-          "parameters": {
-            "type": "object",
-            "properties": {
-              "step": {
-                "type": "string",
-                "description": "Positional (or --step): the Workflow stage step name."
-              },
-              "domain": {
-                "type": "string",
-                "description": "Domain name (default: the default domain)."
-              },
-              "workflow": {
-                "type": "string",
-                "description": "Workflow name within the domain."
-              }
-            },
-            "positional": [
-              "step"
-            ],
-            "required": [
-              "step"
-            ]
-          },
-          "examples": [
-            "fgos workflow operations planning",
-            "fgos workflow operations --step planning --domain coding"
           ]
         }
       },

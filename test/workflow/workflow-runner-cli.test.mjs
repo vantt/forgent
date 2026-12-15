@@ -30,14 +30,18 @@ const hostArgv = (args) => {
   return [command, ...argv];
 };
 
-test('CLI: fgos workflow start, status, answer, and legacy operations', () => {
+/** `execFileSync` of an fgos call on the entry that answers it. */
+const runFgos = (args, options) => {
+  const [command, ...argv] = hostArgv(args);
+  return execFileSync(command, argv, options);
+};
+
+test('CLI: fgos workflow start, status and answer', () => {
   const tmp = setupTestRepo();
   const workflowId = writeTrivialWorkflow(tmp);
 
   // 1. fgos workflow start <id>
-  const startOut = execFileSync(
-    process.execPath,
-    [BIN_FGOS, 'workflow', 'start', workflowId, '--dir', tmp, '--foreground'],
+  const startOut = runFgos(['workflow', 'start', workflowId, '--dir', tmp, '--foreground'],
     { cwd: tmp, encoding: 'utf8' },
   );
   assert.ok(startOut.includes('wf-run-'));
@@ -50,20 +54,12 @@ test('CLI: fgos workflow start, status, answer, and legacy operations', () => {
   const statusOut = spawnFgos(BIN_FGOS, ['workflow', 'status', wfRunId, '--dir', tmp], { cwd: tmp, encoding: 'utf8' }).stdout;
   assert.ok(statusOut.includes(wfRunId));
 
-  // 3. Legacy operations inspection remains working
-  const opsOut = execFileSync(
-    process.execPath,
-    [BIN_FGOS, 'workflow', 'operations', '--step', 'planning', '--dir', tmp],
-    { cwd: tmp, encoding: 'utf8' },
-  );
-  assert.ok(opsOut.includes('validate-plan') || opsOut.includes('operations'));
-
   // A workflow that parks at a gate: status says parked, and `answer --foreground` completes it in the same call.
   fs.writeFileSync(
     path.join(tmp, 'core', 'workflows', 'gate-cli.yaml'),
     'id: gate-cli\nsteps:\n  - id: step-gate\n    gate: { kind: human, mode: input, question: Ready to proceed? }\n  - id: step-after\n    dependsOn: [step-gate]\n',
   );
-  const parkedOut = execFileSync(process.execPath, [BIN_FGOS, 'workflow', 'start', 'gate-cli', '--dir', tmp, '--foreground'], { cwd: tmp, encoding: 'utf8' });
+  const parkedOut = runFgos(['workflow', 'start', 'gate-cli', '--dir', tmp, '--foreground'], { cwd: tmp, encoding: 'utf8' });
   const parkedId = /"workflowRunId":\s*"([^"]+)"/.exec(parkedOut)?.[1];
   assert.ok(parkedId, 'must print the workflowRunId of the parked run');
   const parkedStatus = spawnFgos(BIN_FGOS, ['workflow', 'status', parkedId, '--dir', tmp], { cwd: tmp, encoding: 'utf8' }).stdout;
@@ -77,9 +73,7 @@ test('CLI: fgos workflow start returns the run id at once and a detached process
   const tmp = setupTestRepo();
   const workflowId = writeTrivialWorkflow(tmp);
 
-  const startOut = execFileSync(
-    process.execPath,
-    [BIN_FGOS, 'workflow', 'start', workflowId, '--dir', tmp],
+  const startOut = runFgos(['workflow', 'start', workflowId, '--dir', tmp],
     { cwd: tmp, encoding: 'utf8' },
   );
   const wfRunId = /"workflowRunId":\s*"([^"]+)"/.exec(startOut)?.[1];
@@ -128,7 +122,7 @@ test('CLI: fgos workflow resume returns at once and a detached process advances 
   const { workflowRunId } = createWorkflowRun({ repoRoot: tmp, workflowId: workflow.id, workflow });
 
   const out = parseCliData(
-    execFileSync(process.execPath, [BIN_FGOS, 'workflow', 'resume', workflowRunId, '--dir', tmp], {
+    runFgos(['workflow', 'resume', workflowRunId, '--dir', tmp], {
       cwd: tmp,
       encoding: 'utf8',
     }),

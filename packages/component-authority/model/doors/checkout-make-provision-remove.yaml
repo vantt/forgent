@@ -24,4 +24,10 @@ allowed:
   - path: packages/execution/rust/src/checks.rs
     count: 2
     reason: names `worktreeSetup` in a check message; it provisions nothing
+  - path: apps/fgos/src/wiring/workflow_advance.rs
+    count: 5
+    reason: "the Playbook proposer's host makes and removes a writing Unit's checkout through fgos-checkout's create and remove"
+  - path: packages/workflow/rust/src/proposer.rs
+    count: 4
+    reason: "the proposer asks its host port to make and remove a Unit's checkout; it calls no Git port"
 reason: "only fgos-checkout makes, provisions and removes a linked checkout: it registers and removes through the Git worktree port under the worktree-admin hold, installs dependencies, runs the project's `worktreeSetup.commands` and keeps the provisioning record. A Node or Rust caller reaches it through the addon namespace `checkout` or the `worktree` verb, never by calling the Git create, remove or prune port beside it. Rust test code and comments are blanked and tests/ dirs are pruned; a call split across lines is not seen"

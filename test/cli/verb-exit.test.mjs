@@ -11,10 +11,4 @@ test('a verb result maps to its exit code and every other verb exits 0', () => {
   assert.equal(exitCodeOf('list', [], { positional: [], flags: {} }), 0);
 });
 
-test('workflow exits with its outcome only for a settled foreground call or a gate settle', () => {
-  const call = (data, positional, flags = {}) => exitCodeOf('workflow', data, { positional, flags });
-  assert.equal(call({ outcome: 'findings' }, ['start'], { foreground: true }), 14);
-  assert.equal(call({ outcome: 'findings', status: 'running' }, ['start'], { foreground: true }), 0);
-  assert.equal(call({ outcome: 'findings' }, ['start']), 0);
-  assert.equal(call({ outcome: 'blocked' }, ['gate']), 13);
-});
+// `workflow` exits are the host's: `settled_exit` in apps/fgos/src/wiring/workflow.rs owns them (its unit test).

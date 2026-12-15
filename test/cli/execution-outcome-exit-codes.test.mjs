@@ -288,7 +288,7 @@ test('fgos workflow start detached exits 0 on successful process spawn', () => {
       { id: 'u-detach', objective: 'Detached unit', capability: 'unserved-capability-pool' },
     ]));
 
-    const res = spawnSync(process.execPath, [BIN_FGOS, 'workflow', 'start', '--units', unitsFile, '--dir', repoDir], {
+    const res = spawnFgos(BIN_FGOS, ['workflow', 'start', '--units', unitsFile, '--dir', repoDir], {
       cwd: repoDir,
       encoding: 'utf8',
       env: { ...process.env, XDG_STATE_HOME: stateDir },
@@ -327,7 +327,7 @@ test('fgos workflow start --foreground exits with non-zero matching the workflow
       { id: 'u-fail', objective: 'Test fail', capability: 'unserved-capability-pool' },
     ]));
 
-    const res = spawnSync(process.execPath, [BIN_FGOS, 'workflow', 'start', '--units', unitsFile, '--foreground', '--dir', repoDir], {
+    const res = spawnFgos(BIN_FGOS, ['workflow', 'start', '--units', unitsFile, '--foreground', '--dir', repoDir], {
       cwd: repoDir,
       encoding: 'utf8',
       env: { ...process.env, XDG_STATE_HOME: stateDir },
@@ -352,7 +352,7 @@ test('fgos workflow status on a failed run always exits 0', () => {
       { id: 'u-fail-read', objective: 'Test fail read', capability: 'unserved-capability-pool' },
     ]));
 
-    const resRun = spawnSync(process.execPath, [BIN_FGOS, 'workflow', 'start', '--units', unitsFile, '--foreground', '--dir', repoDir], {
+    const resRun = spawnFgos(BIN_FGOS, ['workflow', 'start', '--units', unitsFile, '--foreground', '--dir', repoDir], {
       cwd: repoDir,
       encoding: 'utf8',
       env: { ...process.env, XDG_STATE_HOME: stateDir },

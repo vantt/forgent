@@ -831,14 +831,11 @@ fn run_unit_with_recovery<H: ProposerHost>(
 
 fn random_hex() -> String {
     let mut bytes = [0u8; 16];
-    if let Ok(mut f) = std::fs::File::open("/dev/urandom") {
-        use std::io::Read;
-        let _ = f.read_exact(&mut bytes);
-    } else {
+    if fgos_process::random::fill(&mut bytes).is_err() {
         let nanos = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_nanos());
-        bytes[..16].copy_from_slice(&nanos.to_le_bytes());
+        bytes.copy_from_slice(&nanos.to_le_bytes());
     }
     fgos_execution::handoff::hex(&bytes)
 }

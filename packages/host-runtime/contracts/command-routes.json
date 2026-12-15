@@ -2039,22 +2039,13 @@
   },
   "workflow": {
     "selector": "workflow",
-    "route_kind": "legacy-cli",
-    "legacy_payload": "legacy-node",
-    "owner_path": "src/cli/command-registry.mjs",
+    "route_kind": "native",
+    "operation_id": "workflow.read",
+    "owner_path": "packages/workflow/rust",
     "compatibility_tests": [
       "test/rust-host/command-routes.test.mjs"
     ],
     "subcommands": true,
-    "native_subcommands": [
-      "answer",
-      "close",
-      "gate",
-      "propose",
-      "prune",
-      "records",
-      "status"
-    ],
     "subcommand_flags": {
       "answer": [
         "dir",
@@ -2113,6 +2104,40 @@
         "dir",
         "json",
         "help"
+      ],
+      "resume": [
+        "dir",
+        "json",
+        "help",
+        "run-id",
+        "id",
+        "seats",
+        "timeout",
+        "account",
+        "foreground",
+        "worktree"
+      ],
+      "start": [
+        "dir",
+        "json",
+        "help",
+        "workflow-id",
+        "id",
+        "units",
+        "effort",
+        "timeout",
+        "account",
+        "request",
+        "plan",
+        "phase",
+        "stance-options",
+        "context-ref",
+        "seats",
+        "case",
+        "inherit",
+        "frame",
+        "foreground",
+        "worktree"
       ],
       "status": [
         "dir",

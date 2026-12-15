@@ -52,3 +52,17 @@ Pass when every command below succeeds. `run-one <test files>` = `node -e "impor
 ## Rollback
 
 Revert the phase commits on the branch. No state outside the tree changes format. The detached advance log path is unchanged.
+
+## Progress
+
+- Session 1 (552b275f0c, 6a4acd44f1): `start.rs`, `handoff.rs`, `proposer.rs`; `workflow_advance.rs` (the proposer's
+  host); `workflow answer --foreground` advances in process.
+- Session 2, steps 1-2: `apps/fgos/src/wiring/workflow_start.rs` serves `workflow start` and `resume` (one file beside
+  `workflow.rs`, which was already 1,200 lines: a footprint addition like `workflow_advance.rs`); every detached advance
+  (start, answer, resume) spawns the host's own `workflow resume <id> --foreground` (`spawn_advance`). `workflow` is
+  `route_kind: native` (operation `workflow.read`); `workflow operations` and `workflowUseCase` are deleted (D-R15);
+  `discover`/`plan` on a bound item ask the host (`workflow status|resume --json`, Q3 option a). Door rows declare the
+  proposer's checkout, run-unit and ledger-create sites; the recovery branch suffix reads `fgos_process::random`.
+- Left for the next session: steps 3-5 below (Node `src/workflow` deletion, admission peer, test moves). The two spec
+  lines naming `workflow operations` (`docs/platform/workflow/spec.md:446`, `docs/platform/work-state/spec.md:358`) are
+  3k's doc edit.

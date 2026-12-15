@@ -5,65 +5,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import fs from 'node:fs';
 import os from 'node:os';
-import { spawnSync, execFileSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { writeTrivialWorkflow } from '../helpers/trivial-workflow.mjs';
 import { spawnFgos } from '../helpers/cli-entry.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const FGOS = path.resolve(__dirname, '../../bin/fgos.mjs');
-
-function run(args) {
-  return spawnSync(process.execPath, [FGOS, ...args], { encoding: 'utf8' });
-}
-
-test('fgos workflow operations lists declared operations for planning stage', () => {
-  const result = run(['workflow', 'operations', '--step', 'planning']);
-  assert.equal(result.status, 0);
-  const envelope = JSON.parse(result.stdout);
-  assert.equal(envelope.contract, 'fgos.v1');
-  assert.equal(envelope.data.domain, 'coding');
-  assert.equal(envelope.data.step, 'planning');
-  const opIds = envelope.data.operations.map((o) => o.id);
-  assert.deepEqual(opIds, ['shape-plan', 'validate-plan', 'scout-blast-radius', 'resolve-question']);
-});
-
-test('fgos workflow operations lists declared operations for executing stage', () => {
-  const result = run(['workflow', 'operations', '--step', 'executing']);
-  assert.equal(result.status, 0);
-  const envelope = JSON.parse(result.stdout);
-  assert.equal(envelope.contract, 'fgos.v1');
-  const opIds = envelope.data.operations.map((o) => o.id);
-  assert.deepEqual(opIds, [
-    'implement-item',
-    'review-item',
-    'fix-verify-red',
-    'scoped-subtask',
-    'scout-blast-radius',
-    'resolve-question',
-  ]);
-});
-
-test('fgos workflow operations handles positional stage without operations subverb', () => {
-  const result = run(['workflow', 'planning']);
-  assert.equal(result.status, 0);
-  const envelope = JSON.parse(result.stdout);
-  assert.equal(envelope.contract, 'fgos.v1');
-  assert.equal(envelope.data.step, 'planning');
-});
-
-test('fgos workflow operations returns empty operations array for absent stage', () => {
-  const result = run(['workflow', 'operations', '--step', 'nonexistent-stage']);
-  assert.equal(result.status, 0);
-  const envelope = JSON.parse(result.stdout);
-  assert.equal(envelope.contract, 'fgos.v1');
-  assert.deepEqual(envelope.data.operations, []);
-});
-
-test('fgos workflow operations refuses when stage is missing', () => {
-  const result = run(['workflow', 'operations']);
-  assert.notEqual(result.status, 0);
-  assert.match(result.stderr, /workflow operations requires --step/);
-});
 
 test('workflow start repeats context-ref into one persisted field and refuses malformed values', (t) => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-context-cli-'));
@@ -74,7 +21,7 @@ test('workflow start repeats context-ref into one persisted field and refuses ma
   fs.writeFileSync(path.join(tmp, 'core', 'workflows', 'context.json'), JSON.stringify({
     id: 'context', steps: [{ id: 'entry', gate: { kind: 'human', question: 'Start?' } }],
   }));
-  const invoke = (refs) => spawnSync(process.execPath, [FGOS, 'workflow', 'start', 'context', '--foreground', '--dir', tmp, ...refs], { cwd: tmp, encoding: 'utf8' });
+  const invoke = (refs) => spawnFgos(FGOS, ['workflow', 'start', 'context', '--foreground', '--dir', tmp, ...refs], { cwd: tmp, encoding: 'utf8' });
   const result = invoke(['--context-ref', 'owner.txt', '--context-ref', 'unit-run:unit-1/producer']);
   assert.equal(result.status, 0, result.stderr);
   const state = JSON.parse(result.stdout).data;
@@ -95,7 +42,7 @@ test('workflow start --units refuses a second definition source, --seats and a b
   execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '--allow-empty', '-m', 'fixture'], { cwd: tmp, stdio: 'ignore' });
   const units = path.join(tmp, 'units.json');
   fs.writeFileSync(units, JSON.stringify([{ id: 'u', objective: 'Read', capability: 'docs:write' }]));
-  const invoke = (args) => spawnSync(process.execPath, [FGOS, 'workflow', 'start', ...args, '--foreground', '--dir', tmp], { cwd: tmp, encoding: 'utf8' });
+  const invoke = (args) => spawnFgos(FGOS, ['workflow', 'start', ...args, '--foreground', '--dir', tmp], { cwd: tmp, encoding: 'utf8' });
 
   const cases = [
     [['delphi', '--units', units], /exactly one of <workflowId> or --units <file>/],
@@ -143,6 +90,37 @@ test('workflow status carries the case block, a finished Playbook case has close
   const widened = invoke('start', workflowId, '--frame', 'dispatches=1', '--foreground');
   assert.notEqual(widened.status, 0);
   assert.match(widened.stderr, /states none/, 'a guide with no frame defaults has nothing to narrow');
+});
+
+// Recorded from the Node verbs before the port (3j): a resume keeps the run's timeout, account and seats, and a run
+// no step of which failed on infrastructure has nothing to reopen but advances again.
+test('workflow resume refuses --timeout, --account and other --seats, and a finished run resumes to its state', (t) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-wf-resume-'));
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  execFileSync('git', ['init', '-b', 'main'], { cwd: tmp, stdio: 'ignore' });
+  execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '--allow-empty', '-m', 'fixture'], { cwd: tmp, stdio: 'ignore' });
+  const workflowId = writeTrivialWorkflow(tmp);
+  const invoke = (...args) => spawnFgos(FGOS, ['workflow', ...args, '--dir', tmp], { cwd: tmp, encoding: 'utf8' });
+  const started = invoke('start', workflowId, '--foreground');
+  assert.equal(started.status, 0, started.stderr);
+  const id = JSON.parse(started.stdout).data.workflowRunId;
+  assert.match(id, /^wf-run-\d+-[0-9a-f]{8}$/);
+
+  for (const [args, expected] of [
+    [['--timeout', '5m'], /--timeout cannot change a resumed workflow run: it keeps the timeout it was started with/],
+    [['--account', 'openai/x'], /--account cannot change a resumed workflow run: it keeps the account its seats were bound to/],
+    [['--seats', 'skeptic|optimist|realist'], /started with no --seats; resume refuses different --seats \(given "skeptic\|optimist\|realist"\)/],
+  ]) {
+    const refused = invoke('resume', id, ...args);
+    assert.equal(refused.status, 4, `${args.join(' ')}: ${refused.stderr}`);
+    assert.match(refused.stderr, expected);
+  }
+  const missing = invoke('resume');
+  assert.equal(missing.status, 4);
+  assert.match(missing.stderr, /workflow resume requires a workflowRunId: fgos workflow resume <id>/);
+  const resumed = invoke('resume', id, '--foreground');
+  assert.equal(resumed.status, 0, resumed.stderr);
+  assert.equal(JSON.parse(resumed.stdout).data.status, 'completed');
 });
 
 test('workflow prune is a dry run until --apply, refuses a malformed age, and a young case stays at the default age', (t) => {

@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { listWork, graphMetrics, graphWhatIf, staleDoingAdvisory, stalePostDeliveryAdvisory, StoreError } from '../../state/store.mjs';
-import { DEFAULT_DOMAIN, resolveDomainName, operationsForStep, getDomain, effectiveStep } from '../../state/domain-registry.mjs';
+import { getDomain, effectiveStep } from '../../state/domain-registry.mjs';
 import { executionOp } from '../../native/execution-door.mjs';
 import { isResolvedStatus } from '../../state/frontier.mjs';
 import { paginate } from '../../state/cursor.mjs';
@@ -10,19 +10,6 @@ import { gateShow } from '../../native/human-gate-door.mjs';
 export function graphUseCase({ dir }, { whatIfId } = {}) {
   if (whatIfId !== undefined) return graphWhatIf(dir, whatIfId);
   return graphMetrics(dir);
-}
-
-export function workflowUseCase(_ctx, { step, domain = DEFAULT_DOMAIN, workflow } = {}) {
-  if (!step) {
-    throw new StoreError('validation', 'workflow operations requires --step <step>');
-  }
-  const ops = operationsForStep(getDomain(domain), step, workflow);
-  return {
-    domain: resolveDomainName(domain),
-    workflow: workflow || 'feature',
-    step,
-    operations: ops,
-  };
 }
 
 export async function staleUseCase({ dir, repoRoot, cleanupTtlDays }, { reconcile = false } = {}) {

@@ -18,7 +18,13 @@ import { seedFileLocalBwrapRegistry } from '../runner/confinement-registry-fixtu
 import { writeProjectConfig, readProjectConfig } from '../helpers/config-fixture.mjs';
 import { setupTestRepo, BIN_FGOS, STANCE_CLI_CALL_TIMEOUT_MS, memberSeats, useDistinctFamilies } from '../helpers/workflow-runner-fixture.mjs';
 import { answerWorkflowAsOwner } from '../helpers/owner-and-agent-callers.mjs';
-import { spawnFgos } from '../helpers/cli-entry.mjs';
+import { fgosProcess, spawnFgos } from '../helpers/cli-entry.mjs';
+
+/** `execFileSync` of an fgos call on the entry that answers it. */
+const execFgos = (args, options) => {
+  const { command, args: argv, env } = fgosProcess(BIN_FGOS, args, options?.env ?? process.env);
+  return execFileSync(command, argv, { ...options, env });
+};
 
 seedFileLocalBwrapRegistry();
 
@@ -94,7 +100,7 @@ test('workflow start --seats through the real CLI stores the expanded definition
 
   // Resume refuses seats that differ from the stored ones and accepts the same ones.
   assert.throws(
-    () => execFileSync(process.execPath, [BIN_FGOS, 'workflow', 'resume', state.workflowRunId, '--seats', 'other one|other two', '--dir', tmp, '--foreground'], { cwd: tmp, encoding: 'utf8', stdio: 'pipe', timeout: STANCE_CLI_CALL_TIMEOUT_MS }),
+    () => execFgos(['workflow', 'resume', state.workflowRunId, '--seats', 'other one|other two', '--dir', tmp, '--foreground'], { cwd: tmp, encoding: 'utf8', stdio: 'pipe', timeout: STANCE_CLI_CALL_TIMEOUT_MS }),
     (error) => error.status !== 0 && /resume refuses different --seats/.test(`${error.stdout}${error.stderr}`),
   );
   const same = runFgos(['workflow', 'resume', state.workflowRunId, '--seats', lenses.join('|'), '--dir', tmp, '--foreground']);
@@ -286,7 +292,7 @@ test('a persona entry the start cannot take is refused by the preflight and by t
 test('workflow start --seats with an unknown persona through the real CLI exits non-zero, names the tiers searched and creates no run', (t) => {
   const tmp = consumerWorkspace(t);
   assert.throws(
-    () => execFileSync(process.execPath, [BIN_FGOS, 'workflow', 'start', 'two-round', '--seats', 'good lens|@finance-controller', '--dir', tmp, '--foreground'], { cwd: tmp, encoding: 'utf8', stdio: 'pipe', timeout: STANCE_CLI_CALL_TIMEOUT_MS }),
+    () => execFgos(['workflow', 'start', 'two-round', '--seats', 'good lens|@finance-controller', '--dir', tmp, '--foreground'], { cwd: tmp, encoding: 'utf8', stdio: 'pipe', timeout: STANCE_CLI_CALL_TIMEOUT_MS }),
     (error) => error.status !== 0 && /persona "finance-controller" not found; searched fgos\/agents/.test(`${error.stdout}${error.stderr}`),
   );
   assert.ok(!fs.existsSync(path.join(tmp, '.fgos', 'workflow-runs')) || fs.readdirSync(path.join(tmp, '.fgos', 'workflow-runs')).length === 0);

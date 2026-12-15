@@ -1244,7 +1244,6 @@ const ARM_STATIC_IMPORTS = [
   '../src/verbs/state/edit.mjs',
   '../src/verbs/state/move.mjs',
   '../src/verbs/state/read.mjs',
-  '../src/workflow/dir-guard.mjs',
 ];
 
 function staticImportSpecifiers(file) {

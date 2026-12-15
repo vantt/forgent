@@ -49,7 +49,6 @@ import { loadRunnerConfigForDir, parseRunTimeout } from '../src/native/execution
 import { currentDispatchDepth } from '../src/native/dispatch-depth.mjs';
 import { gateGrantPendingOf } from '../src/native/human-gate-door.mjs';
 import { checkDispatchAttestation } from '../src/runner/attestation-guard.mjs';
-import { checkDirDiffersFromCwd, attachDirWarning } from '../src/workflow/dir-guard.mjs';
 import { appendWorkerLog } from '../src/runner/worker-log.mjs';
 
 // This running copy's own package root (bin/fgos.mjs -> two levels up): the source `uninstall` reads the owned skill
@@ -77,7 +76,7 @@ import { editUseCase, parseEditFlags } from '../src/verbs/state/edit.mjs';
 import { unknownFlagMessage } from '../src/cli/flag-check.mjs';
 import { parseArgs, parseListFlag } from '../src/cli/parse-args.mjs';
 import { moveUseCase } from '../src/verbs/state/move.mjs';
-import { listUseCase, graphUseCase, workflowUseCase, staleUseCase, gateStateOfWork } from '../src/verbs/state/read.mjs';
+import { listUseCase, graphUseCase, staleUseCase, gateStateOfWork } from '../src/verbs/state/read.mjs';
 import { branchNameFor, branchExists, detectTrunk, isMainWorktree, admitStoreAccess, currentHead, inspectGit, resolveRefSha, createVerifyCheckout, removeWorktree } from '../src/runner/worktree.mjs';
 import { claimWork, ClaimError } from '../src/runner/claim-port.mjs';
 import { isReclaimEligible } from '../src/runner/claim-liveness.mjs';
@@ -507,6 +506,25 @@ function readPaginationFlags(flags, verbLabel) {
 // (per D35: the four paginated verbs' default output stays byte-identical to
 // before this cell). `order` is this verb's own literal order tag (e.g.
 // 'ready-v1'), named once at the call site.
+/**
+ * An item bound to a Workflow run answers with the run, which the host owns: its state and a pointer to the
+ * workflow verbs, or with `--resume` the run advanced in the host's foreground.
+ */
+async function boundWorkflowRun(id, workflowRunId, repoRoot, flags) {
+  const { invokeHost } = await import('../src/native/host-bin.mjs');
+  if (flags.resume) {
+    const worktree = typeof flags.worktree === 'string' ? ['--worktree', flags.worktree] : [];
+    return invokeHost(['workflow', 'resume', workflowRunId, '--foreground', ...worktree, '--json'], { dir: repoRoot, timeoutMs: 0 });
+  }
+  const runState = invokeHost(['workflow', 'status', workflowRunId, '--json'], { dir: repoRoot, timeoutMs: 30_000 });
+  return {
+    guidance: `Item "${id}" is bound to workflow run "${workflowRunId}". Use "fgos workflow status ${workflowRunId}" or "fgos workflow resume ${workflowRunId}".`,
+    workflowRunId,
+    workflowRun: runState,
+    step: runState.status,
+  };
+}
+
 // Additive-only projection — never mutates `item`, never touches `workflowStep`
 // itself (stays absent when never explicitly set, per the lazy-default contract
 // `test/state/frontier.test.mjs`/`test/state/backward-compat.test.mjs` lock at the
@@ -993,19 +1011,7 @@ async function runVerb(verb, flags, positional, dir, rawArgv = process.argv.slic
       const repoRoot = path.dirname(dir);
       const list = listWork(dir).work;
       const work = list?.[id];
-      if (work?.workflowRunId) {
-        const { statusWorkflow, resumeWorkflow } = await import('../src/workflow/index.mjs');
-        if (flags.resume) {
-          return await resumeWorkflow(work.workflowRunId, { repoRoot, worktree: flags.worktree });
-        }
-        const runState = statusWorkflow(work.workflowRunId, { repoRoot });
-        return {
-          guidance: `Item "${id}" is bound to workflow run "${work.workflowRunId}". Use "fgos workflow status ${work.workflowRunId}" or "fgos workflow resume ${work.workflowRunId}".`,
-          workflowRunId: work.workflowRunId,
-          workflowRun: runState,
-          step: runState.status,
-        };
-      }
+      if (work?.workflowRunId) return boundWorkflowRun(id, work.workflowRunId, repoRoot, flags);
       const { discoverUseCase } = await import('../src/verbs/state/step.mjs');
       return discoverUseCase({ dir, runnerConfig: cfg }, { id, callerVerdict, role: 'session' });
     }
@@ -1029,19 +1035,7 @@ async function runVerb(verb, flags, positional, dir, rawArgv = process.argv.slic
       const repoRoot = path.dirname(dir);
       const list = listWork(dir).work;
       const work = list?.[id];
-      if (work?.workflowRunId) {
-        const { statusWorkflow, resumeWorkflow } = await import('../src/workflow/index.mjs');
-        if (flags.resume) {
-          return await resumeWorkflow(work.workflowRunId, { repoRoot, worktree: flags.worktree });
-        }
-        const runState = statusWorkflow(work.workflowRunId, { repoRoot });
-        return {
-          guidance: `Item "${id}" is bound to workflow run "${work.workflowRunId}". Use "fgos workflow status ${work.workflowRunId}" or "fgos workflow resume ${work.workflowRunId}".`,
-          workflowRunId: work.workflowRunId,
-          workflowRun: runState,
-          step: runState.status,
-        };
-      }
+      if (work?.workflowRunId) return boundWorkflowRun(id, work.workflowRunId, repoRoot, flags);
       const { planUseCase } = await import('../src/verbs/state/step.mjs');
       return planUseCase(
         { dir, repoRoot, runnerConfig: cfg },
@@ -1876,80 +1870,6 @@ async function runVerb(verb, flags, positional, dir, rawArgv = process.argv.slic
     // items stuck in `doing` — classifies stale-by-owner-type (human >> agent)
     // and SUGGESTS; it never moves or reclaims anything (the runner reap is the
     // only role, and it never reclaims a person's claim).
-    case 'workflow': {
-      // `status`, `records`, `propose`, `answer`, `close` and `prune` are the host's (packages/workflow/rust).
-      const sub = positional[0];
-      // start and resume return at once with the run id and where to read progress, handing the
-      // advancing to a detached process; --foreground keeps it in this process. The arg parser hands
-      // `--foreground <id>` the id as the flag's value.
-      const detached = flags.foreground === undefined || flags.foreground === 'false';
-      const swallowedId = typeof flags.foreground === 'string' && flags.foreground !== 'true' ? flags.foreground : undefined;
-      const runIdOf = (usage) => requireField(positional[1] ?? flags.id ?? swallowedId, `workflow ${sub} requires a workflowRunId: ${usage}`);
-      const withDirWarning = async (run) => {
-        const warning = checkDirDiffersFromCwd({ dir: typeof flags.dir === 'string' ? flags.dir : undefined, worktree: flags.worktree });
-        return attachDirWarning(await run(), warning);
-      };
-      const text = (value) => (typeof value === 'string' ? value : undefined);
-      if (sub === 'start') {
-        const { startWorkflow, preflightWorkflowSeats } = await import('../src/workflow/index.mjs');
-        const workflowId = positional[1] ?? flags.id ?? swallowedId;
-        // --units <file>: a list of Units run as a one-off Workflow, one step per Unit.
-        const unitsPath = flags.units === undefined ? undefined : requireField(flags.units, '--units requires a file path (YAML or JSON list of units)');
-        if ([workflowId, unitsPath].filter((value) => value !== undefined).length !== 1) {
-          throw new StoreError('validation', 'workflow start requires exactly one of <workflowId> or --units <file>');
-        }
-        if (unitsPath !== undefined && flags.seats !== undefined) {
-          throw new StoreError('validation', '--seats rebuilds a registered panel pattern; it cannot be used with --units (give each unit its own persona or prefer instead)');
-        }
-        const startParams = {
-          workflowId,
-          unitsPath,
-          // --effort <level>: every unit of the run asks for this reasoning effort (kept for resume).
-          effort: flags.effort === undefined ? undefined : requireField(flags.effort, '--effort requires a level (low, medium, high, max)'),
-          timeout: flags.timeout === undefined ? undefined : requireField(flags.timeout, '--timeout requires a duration, e.g. 90m or 5400s'),
-          account: flags.account === undefined ? undefined : requireField(flags.account, '--account requires pool/account (an account of a pool in ~/.fgos/private/accounts.yaml, for example openai/work)'),
-          request: text(flags.request),
-          // --plan <plans/dir> [--phase <id>]: recorded on every unit that names no plan of its own (checked like fgos run's).
-          plan: flags.plan,
-          phase: flags.phase,
-          stanceOptions: flags['stance-options'] === undefined ? undefined : requireField(flags['stance-options'], '--stance-options requires pipe-separated option labels').split('|'),
-          contextRefs: flags['context-ref'],
-          // --frame k=v,k=v: narrows the guide's frame defaults for this case, never widens them.
-          frame: flags.frame === undefined ? undefined : requireField(flags.frame, '--frame requires key=value pairs, e.g. dispatches=3,rigorFloor=high'),
-          seats: flags.seats === undefined ? undefined : requireField(flags.seats, '--seats requires pipe-separated lenses'),
-          // --case <parentCaseId>: open this case or wave under a conductor case, charged to its frame.
-          parentCase: flags.case === undefined ? undefined : requireField(flags.case, '--case requires the id of the parent case'),
-          // --inherit <closedCaseId>: take over the milestones a closed case of the same request and base commit reached.
-          inheritFrom: flags.inherit === undefined ? undefined : requireField(flags.inherit, '--inherit requires the id of a closed case'),
-          repoRoot: flags.dir,
-          cwd: process.cwd(),
-          worktree: flags.worktree,
-          detached,
-        };
-        // --seats: dry-bind the rebuilt definition first; a refusal creates no run, shared-family notes ride along.
-        const seatsPreflight = startParams.seats === undefined ? undefined : await preflightWorkflowSeats(startParams);
-        return withDirWarning(async () => {
-          const started = await startWorkflow(startParams);
-          // What the start pinned, stated before the first seat spends anything (see src/workflow/ref-digests.mjs).
-          const { seatsEcho } = await import('../src/workflow/ref-digests.mjs');
-          const echoed = started.seats ? { ...started, seatsEcho: seatsEcho(started.seats) } : started;
-          return seatsPreflight?.warnings.length ? { ...echoed, seatsPreflight } : echoed;
-        });
-      }
-      if (sub === 'resume') {
-        const { resumeWorkflow } = await import('../src/workflow/index.mjs');
-        const workflowRunId = runIdOf('fgos workflow resume <id>');
-        // The use case refuses --timeout and --account, and checks --seats against the seats the run started with.
-        const seats = flags.seats === undefined ? undefined : requireField(flags.seats, '--seats requires pipe-separated lenses');
-        return withDirWarning(() => resumeWorkflow(workflowRunId, { repoRoot: flags.dir, cwd: process.cwd(), worktree: flags.worktree, seats, timeout: flags.timeout, account: flags.account, detached }));
-      }
-
-      // Operations a step offers, read from the Workflow definition
-      const step = flags.step || (positional[0] === 'operations' ? positional[1] : positional[0]);
-      if (!step) throw new StoreError('validation', 'workflow operations requires --step <step>');
-      return workflowUseCase({ dir }, { step, domain: flags.domain || DEFAULT_DOMAIN, workflow: flags.workflow || undefined });
-    }
-
     case 'stale': {
       // tsk-1bl (CONTEXT.md D4/D7): `postDelivery` is additive alongside the
       // existing `stale`/`thresholds` fields `staleDoingAdvisory` already

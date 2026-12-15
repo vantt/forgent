@@ -44,5 +44,8 @@ allowed:
   - path: packages/run-supervisor/rust/src/gate.rs
     count: 1
     reason: rewrites an existing gate-exit file in place because a file bind-mounted read-only into the sandbox cannot be renamed; the door installs by rename
+  - path: packages/workflow/rust/src/start.rs
+    count: 2
+    reason: "creates a new run's ledger exclusively (create_new, so a run id is never reused) with its first line and syncs it and the runs directory; the door installs by rename, which cannot refuse an existing ledger"
 debt: []
 reason: fgos-durable-file orders temp, fsync, install and directory fsync; each other file does a different job, named in its reason

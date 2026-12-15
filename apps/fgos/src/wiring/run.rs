@@ -216,7 +216,7 @@ fn request_refusal(refusal: Refusal) -> CategorisedRefusal {
 
 /// A run that ended in an error, as `fgos run` reports it: a `RunnerConfigError` (or a class that extends it)
 /// names its code when its message does not; the class decides the exit.
-fn run_refusal(error: RunUnitError) -> CategorisedRefusal {
+pub(crate) fn run_refusal(error: RunUnitError) -> CategorisedRefusal {
     let message = match &error.code {
         Some(code) if error.tag != ErrorTag::Error && !error.message.contains(code.as_str()) => {
             format!("{code}: {}", error.message)

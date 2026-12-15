@@ -9,6 +9,7 @@ import path from 'node:path';
 import { ensureScriptAddon } from '../../scripts/lib/git-ports.mjs';
 import { activateGitFixture } from '../helpers/git-fixture.mjs';
 import { execFileSync } from 'node:child_process';
+import { fgosProcess } from '../helpers/cli-entry.mjs';
 
 import { startWorkflow, resumeWorkflow, answerWorkflow } from '../../src/workflow/index.mjs';
 import { statusWorkflow } from '../helpers/workflow-status.mjs';
@@ -19,6 +20,12 @@ import { seedFileLocalBwrapRegistry } from '../runner/confinement-registry-fixtu
 import { makeFixtureDir } from '../helpers/fixture-dir.mjs';
 import { answerWorkflowAsOwner } from '../helpers/owner-and-agent-callers.mjs';
 import { moveMachineKeysTo, writeAccountsFile, writeProjectConfig, readProjectConfig } from '../helpers/config-fixture.mjs';
+
+/** `execFileSync` of an fgos call on the entry that answers it. */
+const execFgos = (args, options) => {
+  const { command, args: argv, env } = fgosProcess(path.resolve('bin/fgos.mjs'), args, options?.env ?? process.env);
+  return execFileSync(command, argv, { ...options, env });
+};
 
 ensureScriptAddon();
 seedFileLocalBwrapRegistry();
@@ -435,8 +442,8 @@ test('CLI workflow start --units takes --effort, --timeout and --account and rep
   ]);
   moveMachineKeysTo(tmp, fakeHome);
   const cliEnv = { ...process.env, HOME: fakeHome, USERPROFILE: fakeHome };
-  const out = execFileSync(process.execPath, [
-    path.resolve('bin/fgos.mjs'), 'workflow', 'start',
+  const out = execFgos([
+    'workflow', 'start',
     '--units', file,
     '--effort', 'high',
     '--timeout', '90m',
@@ -453,8 +460,8 @@ test('CLI workflow start --units takes --effort, --timeout and --account and rep
   assert.match(state.steps['w-u'].units['w-u'].results.at(-1).runResult.agentClaim.summary, /Effort: high/);
 
   // resume with --timeout is refused (the refusals themselves are owned by workflow-runner-resume.test.mjs; this is the wiring proof)
-  assert.throws(() => execFileSync(process.execPath, [
-    path.resolve('bin/fgos.mjs'), 'workflow', 'resume', state.workflowRunId,
+  assert.throws(() => execFgos([
+    'workflow', 'resume', state.workflowRunId,
     '--timeout', '2h',
     '--dir', tmp,
   ], { cwd: tmp, env: cliEnv, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }), /--timeout cannot change a resumed workflow run/);
