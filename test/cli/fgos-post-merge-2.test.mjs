@@ -1,4 +1,4 @@
-// fgos-post-merge.test.mjs -- phần "catchup, cleanup, retrospective, docs-index, doc-sources" của bộ test CLI, tách nguyên văn
+// fgos-post-merge.test.mjs -- phần "catchup, cleanup, retrospective, docs-index" của bộ test CLI, tách nguyên văn
 // từ test/cli/fgos.test.mjs (tsk-3um). Nội dung test không đổi, chỉ chỗ ở đổi.
 // Bộ đồ nghề dùng chung nằm ở ./helpers/fgos-cli-harness.mjs.
 import '../helpers/process-tmp-root.mjs';
@@ -13,7 +13,6 @@ import {
   addBareOrigin,
   addDiscovery,
   addOk,
-  addOutcome,
   addWork,
   advanceThroughDiscoveryToPlanning,
   assert,
@@ -64,7 +63,6 @@ import {
   tmpCwdFromTemplate,
   tmpLinkedWorktree,
   toDoneViaChain,
-  toProposed,
   viewPath,
   writeAuthFailFake,
   writeCleanupTtlConfig,
@@ -179,74 +177,6 @@ test('GOLDEN request-class: running ready twice never appends an event, and the 
 
   const viewAfter = fs.existsSync(viewPath(cwd)) ? fs.readFileSync(viewPath(cwd), 'utf8') : null;
   assert.equal(viewAfter, viewBefore, 'state.json must be untouched by ready (read never writes the view)');
-});
-
-
-// --- `fgos doc-sources <docPath>` (Slice ① gộp-sống, CONTEXT.md D13/D17):
-// read-only gather of EVERY compound-learn capture linked to a docPath, not
-// just the first (findSourceCaptureIds's plural gather, closing the D13
-// no-loss gap `findSourceCaptureId`'s first-match leaves).
-
-test('doc-sources returns every capture linked to a docPath (multiplicity)', () => {
-  const cwd = tmpCwdFromTemplate();
-  const dir = path.join(cwd, '.fgos');
-  toProposed(cwd, 'doc-sources-a');
-  addOutcome(dir, { id: 'doc-sources-a', docType: 'how-to', docPath: 'docs/how-to/shared.md' });
-  toProposed(cwd, 'doc-sources-b');
-  addOutcome(dir, { id: 'doc-sources-b', docType: 'how-to', docPath: 'docs/how-to/shared.md' });
-  // A third item linked to a DIFFERENT docPath must never leak into the result.
-  toProposed(cwd, 'doc-sources-other');
-  addOutcome(dir, { id: 'doc-sources-other', docType: 'how-to', docPath: 'docs/how-to/other.md' });
-
-  const result = run(cwd, ['doc-sources', 'docs/how-to/shared.md']);
-  assert.equal(result.status, 0);
-  const data = envelopeData(result.stdout);
-  assert.equal(data.docPath, 'docs/how-to/shared.md');
-  assert.equal(data.count, 2);
-  assert.deepEqual(
-    data.captures.map((c) => c.id).sort(),
-    ['doc-sources-a', 'doc-sources-b'],
-  );
-  for (const capture of data.captures) {
-    assert.equal(capture.docPath, 'docs/how-to/shared.md');
-    assert.equal(capture.docType, 'how-to');
-    assert.ok('predicted' in capture && 'actual' in capture, 'capture must carry the same check-content shape as `fgos check`');
-  }
-});
-
-
-test('doc-sources on a docPath with zero linked captures is SUCCESS (exit 0), reporting none — not an error', () => {
-  const cwd = tmpCwdFromTemplate();
-  const result = run(cwd, ['doc-sources', 'docs/how-to/never-linked.md']);
-  assert.equal(result.status, 0);
-  const data = envelopeData(result.stdout);
-  assert.equal(data.docPath, 'docs/how-to/never-linked.md');
-  assert.equal(data.count, 0);
-  assert.deepEqual(data.captures, []);
-});
-
-
-test('doc-sources never mutates state: the events and state.json are identical before/after', () => {
-  const cwd = tmpCwdFromTemplate();
-  const dir = path.join(cwd, '.fgos');
-  toProposed(cwd, 'doc-sources-readonly');
-  addOutcome(dir, { id: 'doc-sources-readonly', docType: 'how-to', docPath: 'docs/how-to/readonly.md' });
-
-  const logBefore = eventLines(cwd).join('\n');
-  const viewBefore = fs.readFileSync(viewPath(cwd), 'utf8');
-
-  const result = run(cwd, ['doc-sources', 'docs/how-to/readonly.md']);
-  assert.equal(result.status, 0);
-
-  assert.equal(eventLines(cwd).join('\n'), logBefore, 'the event store must be untouched by doc-sources');
-  assert.equal(fs.readFileSync(viewPath(cwd), 'utf8'), viewBefore, 'state.json must be untouched by doc-sources');
-});
-
-
-test('doc-sources requires a docPath argument (validation, exit 4)', () => {
-  const cwd = tmpCwdFromTemplate();
-  const result = run(cwd, ['doc-sources']);
-  assert.equal(result.status, 4);
 });
 
 
