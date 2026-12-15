@@ -46,7 +46,6 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { execFileSync } from 'node:child_process';
 import { getDomain, DOMAINS, skillForStep, domainSteps } from '../../src/state/domain-registry.mjs';
 import { readRawEvents } from '../../src/state/store.mjs';
 import { writeProjectConfig } from '../helpers/config-fixture.mjs';
@@ -268,9 +267,9 @@ test('e2e: work.add/work.edit --domain-fields round-trips for a fixture-marketin
   );
 });
 
-// --- e2e: full lifecycle through take/return/retrospective/compound/cleanup ---
+// --- e2e: full lifecycle through take/return/retrospective/cleanup ---
 
-test('e2e: a fixture-marketing item runs the real take -> return -> delivered -> retrospective -> compound -> cleanup chain, reaching done identically to coding — delivered and done stamp "completed", the retired retrospective and cleanup statuses stamp none', () => {
+test('e2e: a fixture-marketing item runs the real take -> return -> delivered -> retrospective -> cleanup chain, reaching done identically to coding — delivered and done stamp "completed", the retired retrospective and cleanup statuses stamp none', () => {
   const repoRoot = initTempRepo();
   assert.equal(fgos(repoRoot, ['init']).status, 0);
   writeProjectConfig(repoRoot, { cleanup: { ttlDays: 0 } });
@@ -298,31 +297,11 @@ test('e2e: a fixture-marketing item runs the real take -> return -> delivered ->
   assert.ok(swept.swept.some((s) => s.id === 'fx-life'));
   assert.equal(stateView(repoRoot).work['fx-life'].status, 'retrospective');
 
-  // compound verb: tags the retrospective-status item with a Diataxis doc
-  // type — exercised for real, per this item's own instruction to run
-  // through take/return/compound/retrospective/cleanup.
-  //
-  // retrospective-doc-write-path D3: compound now refuses a --doc-path
-  // whose file is not committed at the main checkout's HEAD, so the
-  // document has to actually exist and be committed here first — the same
-  // write-before-tag order fgos-compounding's own SKILL.md now documents.
-  fs.mkdirSync(path.join(repoRoot, 'docs', 'how-to'), { recursive: true });
-  fs.writeFileSync(path.join(repoRoot, 'docs', 'how-to', 'fixture-marketing-example.md'), '# Fixture marketing example\n');
-  execFileSync('git', ['add', 'docs/how-to/fixture-marketing-example.md'], { cwd: repoRoot });
-  execFileSync('git', ['commit', '-q', '-m', 'docs: fixture-marketing example'], { cwd: repoRoot });
-
-  const compounded = ok(fgos(repoRoot, [
-    'compound', 'fx-life',
-    '--doc-type', 'how-to',
-    '--doc-path', 'docs/how-to/fixture-marketing-example.md',
-  ]), 'compound fx-life');
-  assert.equal(compounded.docType, 'how-to');
-
-  // checkRetrospectiveContent (cleanup-harness.mjs) needs an outcome.actual/
-  // predicted OR a decision record — compound's own addOutcome call above
-  // carries neither key (it only writes docType/docPath), so a real
-  // decision record supplies genuine retrospective content, mirroring
-  // synthetic-domain.test.mjs's own cleanup test exactly.
+  // The `compound` verb that tagged the item with a Diataxis doc type was
+  // deleted (dbc3ce06d4, behaviour removed). checkRetrospectiveContent
+  // (cleanup-harness.mjs) needs an outcome.actual/predicted OR a decision
+  // record, so a real decision record supplies genuine retrospective
+  // content, mirroring synthetic-domain.test.mjs's own cleanup test exactly.
   assert.equal(
     fgos(repoRoot, ['decision', '--text', 'fixture-marketing retrospective note', '--rationale', 'proves real retrospective content exists', '--id', 'fx-life', '--relation', 'none']).status,
     0,
