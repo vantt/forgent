@@ -35,9 +35,12 @@ export const DEP_MAP_PATH = '.fgos/runtime/test-deps.json';
 const RUST_SOURCE_PREFIXES = ['packages/', 'apps/', 'components/'];
 const RUST_SOURCE_FILES = new Set(['Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', 'rust-toolchain']);
 // Paths whose bytes are produced by a run, never by a change: not a dependency of any test.
-const RUN_PRODUCED_PREFIXES = ['.fgos/runtime/', 'target/', '.fgos/logs/'];
-// The built artifacts a test starts or loads, by file name, and the cargo package that builds each.
-const ARTIFACT_PACKAGES = { fgos: 'fgos', fgctl: 'fgctl', 'fgos.node': 'fgos-node-addon', 'libfgos_node_addon.so': 'fgos-node-addon' };
+const RUN_OUTPUT_PREFIXES = ['.fgos/runtime/', '.fgos/logs/'];
+// Loadable native libraries under .fgos/runtime/ (fgos.node) are always dependencies when probed or loaded; staged
+// binaries (fgos, fgctl) are only dependencies when started (recorded as rust:bin:<name>), never from fs probes alone.
+const LOADABLE_ARTIFACTS = { 'fgos.node': 'fgos-node-addon', 'libfgos_node_addon.so': 'fgos-node-addon' };
+// The built artifacts under target/ a test starts, copies or loads, by file name, and the cargo package that builds each.
+const ARTIFACT_PACKAGES = { fgos: 'fgos', fgctl: 'fgctl', ...LOADABLE_ARTIFACTS };
 
 /**
  * One recorded path as the map stores it: a stable dep, a `rust:<package>` dep for a built artifact (the cargo package
@@ -46,8 +49,11 @@ const ARTIFACT_PACKAGES = { fgos: 'fgos', fgctl: 'fgctl', 'fgos.node': 'fgos-nod
 export function normalizeDep(dep) {
   if (dep.startsWith('cmd:')) return 'rust:workspace';
   if (dep.startsWith('rust:bin:')) return `rust:${dep.slice('rust:bin:'.length)}`;
-  const runProduced = RUN_PRODUCED_PREFIXES.some((prefix) => dep.startsWith(prefix)) || dep.includes('/target/');
-  if (runProduced) {
+  if (RUN_OUTPUT_PREFIXES.some((prefix) => dep.startsWith(prefix))) {
+    const name = dep.slice(dep.lastIndexOf('/') + 1);
+    return LOADABLE_ARTIFACTS[name] ? `rust:${LOADABLE_ARTIFACTS[name]}` : null;
+  }
+  if (dep.startsWith('target/') || dep.includes('/target/')) {
     const name = dep.slice(dep.lastIndexOf('/') + 1);
     return ARTIFACT_PACKAGES[name] ? `rust:${ARTIFACT_PACKAGES[name]}` : null;
   }

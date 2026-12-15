@@ -54,6 +54,27 @@ function install(logFile, root) {
     deps.add(asDir ? `${rel}/` : rel);
   };
 
+  // Capture unwrapped statSync before wrapping `fs` so checking whether a spawned arg is a directory records no probe.
+  const rawStatSync = fs.statSync;
+  const binName = (value) => path.basename(value).replace(/\.exe$/i, '');
+  const isDirectory = (value, cwd) => {
+    try {
+      const resolved = path.isAbsolute(value) ? value : path.resolve(cwd || process.cwd(), value);
+      return rawStatSync(resolved).isDirectory();
+    } catch {
+      return false;
+    }
+  };
+  // Paths inside a shell command string (e.g. `bash -c` or `execSync`) that point at a workspace binary rather than a JS file or directory.
+  const SHELL_BINARY_PATH = /(?:^|[\s"'=])((?:\/|\.\.?\/|\.fgos\/|target\/)[^\s"';&|()<>]*?[\\/](?:fgos|fgctl)(?:\.exe)?)(?=$|[\s"';&|()<>])/g;
+  const noteShell = (script, cwd) => {
+    for (const match of script.matchAll(SHELL_BINARY_PATH)) {
+      const candidate = match[1];
+      const bin = binName(candidate);
+      if (WORKSPACE_BINARIES.has(bin) && !isDirectory(candidate, cwd)) deps.add(`rust:bin:${bin}`);
+    }
+  };
+
   // `fs` calls whose first argument is a path the process reads, probes or lists.
   const READS = ['readFile', 'readFileSync', 'stat', 'statSync', 'lstat', 'lstatSync', 'access', 'accessSync', 'exists',
     'existsSync', 'open', 'openSync', 'createReadStream', 'readlink', 'readlinkSync', 'realpath', 'realpathSync', 'opendir',
@@ -80,17 +101,26 @@ function install(logFile, root) {
     wrap(fs.promises, name, (p) => note(p, true));
   }
 
-  // A child process: the program when it lives in the repository, and every repository path among its arguments.
-  const noteSpawn = (command, args) => {
+  // A child process: the program when it lives in the repository, and every repository path or workspace binary among its arguments.
+  const noteSpawn = (command, args, cwd) => {
     if (typeof command === 'string') {
-      const program = path.basename(command);
+      const program = binName(command);
       if (TOOL_COMMANDS.has(program)) deps.add(`cmd:${program}`);
       if (WORKSPACE_BINARIES.has(program)) deps.add(`rust:bin:${program}`);
       if (path.isAbsolute(command)) note(command);
     }
     if (Array.isArray(args)) {
       for (const arg of args) {
-        if (typeof arg === 'string' && (path.isAbsolute(arg) || arg.startsWith('./'))) note(arg);
+        if (typeof arg !== 'string') continue;
+        if (path.isAbsolute(arg) || arg.startsWith('./')) note(arg);
+        // A wrapper process (`env`, `setsid`, `bash -c`, `bwrap`) carries the started binary in its args rather than `command`.
+        if (!arg.startsWith('-') && !arg.includes('=') && (path.isAbsolute(arg) || arg.startsWith('./') || arg.startsWith('../') || arg.includes('/') || arg.includes('\\'))) {
+          const bin = binName(arg);
+          if (WORKSPACE_BINARIES.has(bin) && !isDirectory(arg, cwd)) deps.add(`rust:bin:${bin}`);
+        }
+        if (arg.includes('/fgos') || arg.includes('/fgctl') || arg.includes('\\fgos') || arg.includes('\\fgctl')) {
+          noteShell(arg, cwd);
+        }
       }
     }
   };
@@ -98,8 +128,25 @@ function install(logFile, root) {
     const original = childProcess[name];
     if (typeof original !== 'function') continue;
     childProcess[name] = function recordedSpawn(command, args, ...rest) {
-      try { noteSpawn(command, Array.isArray(args) ? args : []); } catch { /* never throws */ }
+      try {
+        const argList = Array.isArray(args) ? args : [];
+        const options = Array.isArray(args) ? rest[0] : args;
+        noteSpawn(command, argList, options?.cwd);
+      } catch { /* never throws */ }
       return original.call(this, command, args, ...rest);
+    };
+  }
+  for (const name of ['exec', 'execSync']) {
+    const original = childProcess[name];
+    if (typeof original !== 'function') continue;
+    childProcess[name] = function recordedExec(command, ...rest) {
+      try {
+        if (typeof command === 'string') {
+          const options = rest[0] && typeof rest[0] === 'object' ? rest[0] : undefined;
+          noteShell(command, options?.cwd);
+        }
+      } catch { /* never throws */ }
+      return original.call(this, command, ...rest);
     };
   }
 

@@ -18,10 +18,12 @@ const change = (p, status = 'M') => ({ path: p, status, source: 'committed' });
 
 test('a run-produced path is no dependency and a built artifact becomes a dependency on the cargo package that builds it', () => {
   assert.equal(normalizeDep('.fgos/runtime/tmp/x'), null);
-  assert.equal(normalizeDep('.fgos/runtime/git-addon/h1/h2/fgos'), 'rust:fgos');
+  assert.equal(normalizeDep('.fgos/runtime/git-addon/h1/h2/fgos'), null, 'probing a staged host binary alone is no dependency');
   assert.equal(normalizeDep('.fgos/runtime/git-addon/h1/h2/fgos.node'), 'rust:fgos-node-addon');
   assert.equal(normalizeDep('.fgos/runtime/git-addon/h1/h2/manifest.json'), null);
+  assert.equal(normalizeDep('target/debug/fgos'), 'rust:fgos');
   assert.equal(normalizeDep('target/debug/libfgos_node_addon.so'), 'rust:fgos-node-addon');
+  assert.equal(normalizeDep('rust:bin:fgos'), 'rust:fgos');
   assert.equal(normalizeDep('rust:bin:fgctl'), 'rust:fgctl');
   assert.equal(normalizeDep('cmd:cargo'), 'rust:workspace');
   assert.equal(normalizeDep('src/a.mjs'), 'src/a.mjs');
@@ -231,10 +233,16 @@ test('the recorder writes the repository files a test process loads, reads, list
   try {
     fs.mkdirSync(path.join(dir, 'lib'));
     fs.mkdirSync(path.join(dir, 'data'));
+    fs.mkdirSync(path.join(dir, '.fgos/runtime/git-addon/h1/h2'), { recursive: true });
+    fs.mkdirSync(path.join(dir, 'apps/fgos'), { recursive: true });
     fs.writeFileSync(path.join(dir, 'lib', 'helper.mjs'), 'export const h = 1;\n');
     fs.writeFileSync(path.join(dir, 'data', 'note.txt'), 'n');
     fs.writeFileSync(path.join(dir, 'data', 'listed.txt'), 'l');
     fs.writeFileSync(path.join(dir, 'tool.mjs'), 'process.exit(0);\n');
+    const stagedHost = path.join(dir, '.fgos/runtime/git-addon/h1/h2/fgos');
+    const stagedAddon = path.join(dir, '.fgos/runtime/git-addon/h1/h2/fgos.node');
+    fs.writeFileSync(stagedHost, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+    fs.writeFileSync(stagedAddon, '');
     fs.writeFileSync(path.join(dir, 'x.test.mjs'), [
       "import fs from 'node:fs';",
       "import { spawnSync } from 'node:child_process';",
@@ -246,13 +254,41 @@ test('the recorder writes the repository files a test process loads, reads, list
       "spawnSync(process.execPath, [new URL('./tool.mjs', import.meta.url).pathname]);",
       '',
     ].join('\n'));
+    fs.writeFileSync(path.join(dir, 'probe.test.mjs'), [
+      "import fs from 'node:fs';",
+      "import { spawnSync } from 'node:child_process';",
+      `const host = ${JSON.stringify(stagedHost)};`,
+      `const addon = ${JSON.stringify(stagedAddon)};`,
+      `const dirArg = ${JSON.stringify(path.join(dir, 'apps/fgos'))};`,
+      'fs.statSync(host);',
+      'fs.accessSync(host);',
+      'fs.realpathSync(host);',
+      'fs.readFileSync(host);',
+      'fs.statSync(addon);',
+      'spawnSync(process.execPath, ["-e", "0", dirArg]);',
+      '',
+    ].join('\n'));
+    fs.writeFileSync(path.join(dir, 'start.test.mjs'), [
+      "import { spawnSync } from 'node:child_process';",
+      `spawnSync(${JSON.stringify(stagedHost)}, []);`,
+      '',
+    ].join('\n'));
+    fs.writeFileSync(path.join(dir, 'arg.test.mjs'), [
+      "import { spawnSync } from 'node:child_process';",
+      `spawnSync(process.execPath, ["-e", "0", ${JSON.stringify(stagedHost)}]);`,
+      '',
+    ].join('\n'));
     const log = path.join(dir, 'deps.jsonl');
-    const run = spawnSync(process.execPath, [`--import=${pathToFileURL(RECORDER).href}`, path.join(dir, 'x.test.mjs')], {
+    const recordFile = (file) => spawnSync(process.execPath, [`--import=${pathToFileURL(RECORDER).href}`, path.join(dir, file)], {
       // Without the outer run's own recorder state: this process is a fresh test file, not a child of the one running here.
       cwd: dir, encoding: 'utf8', env: { ...process.env, NODE_OPTIONS: '', FGOS_TEST_DEP_OWNER: '', FGOS_TEST_DEP_LOG: log, FGOS_TEST_DEP_ROOT: dir },
     });
-    assert.equal(run.status, 0, run.stderr);
-    const deps = readFromMap(buildDepMap(readRecords(log)))['x.test.mjs'];
+    for (const file of ['x.test.mjs', 'probe.test.mjs', 'start.test.mjs', 'arg.test.mjs']) {
+      const run = recordFile(file);
+      assert.equal(run.status, 0, `${file}: ${run.stderr}`);
+    }
+    const mapped = readFromMap(buildDepMap(readRecords(log)));
+    const deps = mapped['x.test.mjs'];
     assert.ok(deps, 'the record is owned by the test file');
     for (const expected of ['lib/helper.mjs', 'data/note.txt', 'data/', 'absent.json', 'tool.mjs', 'x.test.mjs']) {
       assert.ok(deps.includes(expected), `${expected} recorded in ${JSON.stringify(deps)}`);
@@ -260,6 +296,10 @@ test('the recorder writes the repository files a test process loads, reads, list
     assert.ok(deps.every((d) => !d.startsWith('/') && !d.startsWith('..')), 'a path outside the root is never recorded');
     const child = readRecords(log).filter((r) => r.owner === 'x.test.mjs');
     assert.ok(child.length >= 2, 'the child process the test started records under the same test file');
+    assert.ok(!mapped['probe.test.mjs'].includes('rust:fgos'), 'a probed staged host is no dependency');
+    assert.ok(mapped['probe.test.mjs'].includes('rust:fgos-node-addon'), 'the staged addon stays a dependency');
+    assert.ok(mapped['start.test.mjs'].includes('rust:fgos'), 'a started staged host is a dependency');
+    assert.ok(mapped['arg.test.mjs'].includes('rust:fgos'), 'a staged host passed as an argument to a started process is a dependency');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
