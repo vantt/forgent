@@ -6,11 +6,11 @@ import type {
   ListQuestionsData,
   Envelope,
   ErrorEnvelope,
+  GraphData,
   ListReadyData,
   ListWorkData,
   ListWorkParams,
-  PageParams,
-  RunnerTickData,
+  RollupData,
   Session,
   SessionSlotsData,
   WorkDetail,
@@ -126,29 +126,17 @@ export function createApiClient(config: ApiClientConfig) {
     answerQuestion: (id: string, body: AnswerQuestionBody) =>
       request<{ id: string; state: string }>(config, `/questions/${encodeURIComponent(id)}/answer`, jsonBody(body)),
 
-    // POST /work/{id}/take (fgos-gateway-api-v1.yaml:266-289)
-    takeWork: (id: string, role: 'human' | 'session' = 'session') =>
-      request<WorkItem>(config, `/work/${encodeURIComponent(id)}/take`, jsonBody({ role })),
-
-    // POST /work/{id}/return (fgos-gateway-api-v1.yaml:291-300)
-    returnWork: (id: string) => request<WorkItem>(config, `/work/${encodeURIComponent(id)}/return`, { method: 'POST' }),
-
     // POST /work/{id}/approve (fgos-gateway-api-v1.yaml:302-312)
     approveWork: (id: string) => request<WorkItem>(config, `/work/${encodeURIComponent(id)}/approve`, { method: 'POST' }),
 
-    // POST /work/{id}/reject (fgos-gateway-api-v1.yaml:314-332)
-    rejectWork: (id: string, reason: string) =>
-      request<WorkItem>(config, `/work/${encodeURIComponent(id)}/reject`, jsonBody({ reason })),
+    // GET /ready -- `fgos backlog query ready`: the ids of the rows ready to start.
+    listReady: () => request<ListReadyData>(config, '/ready'),
 
-    // GET /ready (fgos-gateway-api-v1.yaml:334-361)
-    listReady: (params?: PageParams) => request<ListReadyData>(config, `/ready${query(params)}`),
+    // GET /rollup/{id} -- `fgos backlog query goal <id>`: the ids in one goal's scope.
+    rollupWork: (id: string) => request<RollupData>(config, `/rollup/${encodeURIComponent(id)}`),
 
-    // GET /rollup/{id} (fgos-gateway-api-v1.yaml:363-382) -- opaque shape
-    // per the contract itself ("Rollup shape, opaque to this contract").
-    rollupWork: (id: string) => request<Record<string, unknown>>(config, `/rollup/${encodeURIComponent(id)}`),
-
-    // GET /graph (fgos-gateway-api-v1.yaml:384-401) -- opaque shape.
-    workGraph: () => request<Record<string, unknown>>(config, '/graph'),
+    // GET /graph -- `fgos backlog query order`: the dependency layers of the open rows.
+    workGraph: () => request<GraphData>(config, '/graph'),
 
     // GET /state/digest (fgos-gateway-api-v1.yaml:403-429) -- no `data`
     // field; see poll.ts for the cheap-poll helper built on this.
@@ -173,11 +161,6 @@ export function createApiClient(config: ApiClientConfig) {
     sessionSlots: (sessionId: string) =>
       request<SessionSlotsData>(config, `/sessions/${encodeURIComponent(sessionId)}/slots`),
 
-    // POST /runner/tick (fgos-gateway-api-v1.yaml:523-558). The 429
-    // "runner busy" case is still an ErrorEnvelope body (category
-    // `busy`), so it already flows through the same GatewayApiError path
-    // as every other non-2xx response -- no special-casing needed here.
-    runnerTick: () => request<RunnerTickData>(config, '/runner/tick', { method: 'POST' }),
   }
 }
 

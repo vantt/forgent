@@ -79,7 +79,8 @@ spec states what an actor expects to be able to do, never how it is drawn.
   three human channels that grant a gate (`docs/platform/human-gate/spec.md`
   section 7). The task detail shows the item's gate state (`gate.pending` with
   each q- id, which opens S04; `gate.granted` with its channel and time);
-  answering stays on S04. Over MCP, `answer_work` takes no approval and
+  answering stays on S04. Over MCP, no bound function answers a question
+  (an owner answer is consent; it is answered over REST with its source), and
   `approve_work` is an agent channel: every verb MCP runs is marked
   `FGOS_CALLER_CHANNEL=mcp`, the door never grants on it, and `approve_work`
   is refused `merge-consent-missing` when no grant covers the diff.

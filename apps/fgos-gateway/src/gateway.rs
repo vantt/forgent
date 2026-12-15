@@ -1056,31 +1056,6 @@ async fn post_question_answer(
     Ok(Json(data))
 }
 
-#[derive(Debug, Deserialize, Default)]
-struct TakeWorkBody {
-    role: Option<String>,
-}
-
-async fn post_work_take(
-    State(state): State<AppState>,
-    AxPath(id): AxPath<String>,
-    body: Option<Json<TakeWorkBody>>,
-) -> Result<Json<Value>, GatewayError> {
-    let role = body.and_then(|Json(b)| b.role).unwrap_or_else(|| "session".to_string());
-    reject_leading_dash(&id, "id")?;
-    reject_leading_dash(&role, "role")?;
-    let args = vec!["take".to_string(), id, "--role".to_string(), role, "--json".to_string()];
-    let data = run_verb_blocking(state.gateway, args).await?;
-    Ok(Json(data))
-}
-
-async fn post_work_return(State(state): State<AppState>, AxPath(id): AxPath<String>) -> Result<Json<Value>, GatewayError> {
-    reject_leading_dash(&id, "id")?;
-    let args = vec!["return".to_string(), id, "--json".to_string()];
-    let data = run_verb_blocking(state.gateway, args).await?;
-    Ok(Json(data))
-}
-
 async fn post_work_approve(State(state): State<AppState>, AxPath(id): AxPath<String>) -> Result<Json<Value>, GatewayError> {
     reject_leading_dash(&id, "id")?;
     let args = vec!["approve".to_string(), id, "--json".to_string()];
@@ -1088,52 +1063,25 @@ async fn post_work_approve(State(state): State<AppState>, AxPath(id): AxPath<Str
     Ok(Json(data))
 }
 
-#[derive(Debug, Deserialize)]
-struct ReasonBody {
-    reason: String,
-}
-
-async fn post_work_reject(
-    State(state): State<AppState>,
-    AxPath(id): AxPath<String>,
-    AppJson(body): AppJson<ReasonBody>,
-) -> Result<Json<Value>, GatewayError> {
-    reject_leading_dash(&id, "id")?;
-    let args = vec!["reject".to_string(), id, "--reason".to_string(), body.reason, "--json".to_string()];
+/// `GET /v1/ready`: the backlog rows ready to start, from the item record's own view
+/// (`fgos backlog query ready`).
+async fn get_ready(State(state): State<AppState>) -> Result<Json<Value>, GatewayError> {
+    let args = vec!["backlog".to_string(), "query".to_string(), "ready".to_string(), "--json".to_string()];
     let data = run_verb_blocking(state.gateway, args).await?;
     Ok(Json(data))
 }
 
-#[derive(Debug, Deserialize, Default)]
-struct PageQuery {
-    cursor: Option<String>,
-    limit: Option<u32>,
-}
-
-async fn get_ready(State(state): State<AppState>, AppQuery(q): AppQuery<PageQuery>) -> Result<Json<Value>, GatewayError> {
-    let mut args = vec!["ready".to_string(), "--json".to_string()];
-    if let Some(cursor) = q.cursor {
-        reject_leading_dash(&cursor, "cursor")?;
-        args.push("--cursor".to_string());
-        args.push(cursor);
-    }
-    if let Some(limit) = q.limit {
-        args.push("--limit".to_string());
-        args.push(limit.to_string());
-    }
-    let data = run_verb_blocking(state.gateway, args).await?;
-    Ok(Json(data))
-}
-
+/// `GET /v1/rollup/{id}`: the rows in a goal's scope (`fgos backlog query goal <id>`).
 async fn get_rollup(State(state): State<AppState>, AxPath(id): AxPath<String>) -> Result<Json<Value>, GatewayError> {
     reject_leading_dash(&id, "id")?;
-    let args = vec!["rollup".to_string(), id, "--json".to_string()];
+    let args = vec!["backlog".to_string(), "query".to_string(), "goal".to_string(), id, "--json".to_string()];
     let data = run_verb_blocking(state.gateway, args).await?;
     Ok(Json(data))
 }
 
+/// `GET /v1/graph`: the dependency layers of the open rows (`fgos backlog query order`).
 async fn get_graph(State(state): State<AppState>) -> Result<Json<Value>, GatewayError> {
-    let args = vec!["graph".to_string(), "--json".to_string()];
+    let args = vec!["backlog".to_string(), "query".to_string(), "order".to_string(), "--json".to_string()];
     let data = run_verb_blocking(state.gateway, args).await?;
     Ok(Json(data))
 }
@@ -1177,51 +1125,6 @@ async fn delete_session(AxPath(_session_id): AxPath<String>) -> Result<Json<Valu
 
 async fn get_session_slots(AxPath(_session_id): AxPath<String>) -> Result<Json<Value>, GatewayError> {
     Err(session_routes_retired())
-}
-
-/// `POST /v1/runner/tick`: one bounded `fgos-runner --once` cycle
-/// (the release's `fgos-runner` shim beside the resolved host, so the runner's lock and
-/// identity calls run on a supported channel), the headless half of 0014's orchestration scope
-/// (D-contract's own `/runner/tick` doc). Deliberately a single one-shot
-/// spawn with no PID persistence or crash-recovery bookkeeping — CONTEXT.md
-/// D6 defers that supervision design, not the ability to trigger one bounded
-/// run. The runner resolves its own repo root from the process's
-/// current working directory (not a `--dir` flag, unlike `fgos`), so
-/// this spawns with `current_dir(root)` instead of appending `--dir`.
-async fn post_runner_tick(State(state): State<AppState>) -> Result<Json<Value>, GatewayError> {
-    let root = state.root.clone();
-    let result = tokio::task::spawn_blocking(move || {
-        let host = herdr_fgos_common::fgos::fgos_command(&root, &[])
-            .map_err(|err| GatewayError::unavailable(err.to_string()))?;
-        let shims = Path::new(host.get_program()).parent().map_or_else(|| root.clone(), Path::to_path_buf);
-        let output = std::process::Command::new(shims.join("fgos-runner"))
-            .arg("--once")
-            .current_dir(&root)
-            .stdin(Stdio::null())
-            .output()
-            .map_err(|err| GatewayError::unexpected(format!("spawning fgos-runner failed: {err}")))?;
-
-        if !output.status.success() {
-            let code = output.status.code().unwrap_or(1);
-            let message = String::from_utf8_lossy(&output.stderr).trim().to_string();
-            return Err(GatewayError {
-                status: None,
-                category: ErrorCategory::from_exit_code(code),
-                message: if message.is_empty() {
-                    format!("fgos-runner exited with code {code}")
-                } else {
-                    message
-                },
-                exit_code: Some(code),
-            });
-        }
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        serde_json::from_str::<Value>(stdout.trim())
-            .map_err(|err| GatewayError::unexpected(format!("fgos-runner returned unparseable JSON: {err}")))
-    })
-    .await
-    .map_err(|err| GatewayError::unexpected(format!("runner task panicked: {err}")))?;
-    Ok(Json(result?))
 }
 
 /// `GET /v1/runtime`: native remote peer invocation for distribution.build.show (R3-P2).
@@ -1317,10 +1220,7 @@ fn build_router_with_cap(gateway: Arc<dyn VerbGateway>, config: GatewayConfig, r
         .route("/questions", get(get_questions))
         .route("/questions/{id}", get(get_question_by_id))
         .route("/questions/{id}/answer", post(post_question_answer))
-        .route("/work/{id}/take", post(post_work_take))
-        .route("/work/{id}/return", post(post_work_return))
         .route("/work/{id}/approve", post(post_work_approve))
-        .route("/work/{id}/reject", post(post_work_reject))
         .route("/ready", get(get_ready))
         .route("/rollup/{id}", get(get_rollup))
         .route("/graph", get(get_graph))
@@ -1328,7 +1228,6 @@ fn build_router_with_cap(gateway: Arc<dyn VerbGateway>, config: GatewayConfig, r
         .route("/sessions", post(post_sessions))
         .route("/sessions/{sessionId}", delete(delete_session))
         .route("/sessions/{sessionId}/slots", get(get_session_slots))
-        .route("/runner/tick", post(post_runner_tick))
         .route("/runtime", get(get_runtime))
         .nest_service("/mcp", mcp_service)
         .route_layer(middleware::from_fn_with_state(Arc::new(Semaphore::new(cap)), limit_in_flight))

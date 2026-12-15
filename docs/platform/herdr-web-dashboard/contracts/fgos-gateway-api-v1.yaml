@@ -400,42 +400,6 @@ paths:
         '200': { $ref: '#/components/responses/QuestionAnswerOk' }
         default: { $ref: '#/components/responses/Error' }
 
-  /work/{id}/take:
-    parameters:
-      - $ref: '#/components/parameters/WorkId'
-    post:
-      operationId: takeWork
-      tags: [work]
-      summary: Claim an item through the pull door (wraps `fgos take`/`fgos pick`)
-      requestBody:
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                role:
-                  type: string
-                  enum: [human, session]
-                  default: session
-                  description: |
-                    take --role's real, deliberately-scoped vocabulary
-                    (bin/fgos.mjs's own S2-pull D1) — the pull door
-                    excludes the runner role by design, not by omission.
-      responses:
-        '200': { $ref: '#/components/responses/WorkOk' }
-        default: { $ref: '#/components/responses/Error' }
-
-  /work/{id}/return:
-    parameters:
-      - $ref: '#/components/parameters/WorkId'
-    post:
-      operationId: returnWork
-      tags: [work]
-      summary: Complete a take — run verify, advance to awaiting-approval (wraps `fgos return`)
-      responses:
-        '200': { $ref: '#/components/responses/WorkOk' }
-        default: { $ref: '#/components/responses/Error' }
-
   /work/{id}/approve:
     parameters:
       - $ref: '#/components/parameters/WorkId'
@@ -448,34 +412,11 @@ paths:
         '200': { $ref: '#/components/responses/WorkOk' }
         default: { $ref: '#/components/responses/Error' }
 
-  /work/{id}/reject:
-    parameters:
-      - $ref: '#/components/parameters/WorkId'
-    post:
-      operationId: rejectWork
-      tags: [work]
-      summary: Reject an awaiting-approval item back to todo (wraps `fgos reject`)
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [reason]
-              properties:
-                reason: { type: string }
-      responses:
-        '200': { $ref: '#/components/responses/WorkOk' }
-        default: { $ref: '#/components/responses/Error' }
-
   /ready:
     get:
       operationId: listReady
       tags: [frontier]
-      summary: The frontier — items ready to be taken right now (wraps `fgos ready`)
-      parameters:
-        - $ref: '#/components/parameters/Cursor'
-        - $ref: '#/components/parameters/Limit'
+      summary: The backlog rows ready to start (wraps `fgos backlog query ready`)
       responses:
         '200':
           description: OK
@@ -487,13 +428,9 @@ paths:
                   - type: object
                     properties:
                       data:
-                        allOf:
-                          - $ref: '#/components/schemas/Page'
-                          - type: object
-                            properties:
-                              items:
-                                type: array
-                                items: { $ref: '#/components/schemas/WorkItem' }
+                        type: object
+                        properties:
+                          ready: { type: array, items: { type: string }, description: Row ids. }
         default:
           $ref: '#/components/responses/Error'
 
@@ -503,7 +440,7 @@ paths:
     get:
       operationId: rollupWork
       tags: [frontier]
-      summary: Progress rollup of one root/goalTier item's children (wraps `fgos rollup`)
+      summary: The rows in one goal's scope (wraps `fgos backlog query goal <id>`)
       responses:
         '200':
           description: OK
@@ -514,7 +451,10 @@ paths:
                   - $ref: '#/components/schemas/Envelope'
                   - type: object
                     properties:
-                      data: { type: object, description: Rollup shape, opaque to this contract — see docs/platform/work-state/spec.md#rollup-verb. }
+                      data:
+                        type: object
+                        properties:
+                          scope: { type: array, items: { type: string }, description: Row ids. }
         default:
           $ref: '#/components/responses/Error'
 
@@ -522,7 +462,7 @@ paths:
     get:
       operationId: workGraph
       tags: [frontier]
-      summary: Work-graph metrics — connected components, critical path (wraps `fgos graph`)
+      summary: Dependency layers of the open rows (wraps `fgos backlog query order`)
       responses:
         '200':
           description: OK
@@ -533,7 +473,12 @@ paths:
                   - $ref: '#/components/schemas/Envelope'
                   - type: object
                     properties:
-                      data: { type: object, description: Graph metrics shape, opaque to this contract. }
+                      data:
+                        type: object
+                        properties:
+                          layers: { type: array, items: { type: array, items: { type: string } }, description: Layer 0 waits on no open row. }
+                          cyclic: { type: boolean }
+                          cycleMembers: { type: array, items: { type: string } }
         default:
           $ref: '#/components/responses/Error'
 
@@ -623,43 +568,6 @@ paths:
       responses:
         '501':
           description: Retired; the route runs no verb
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/ErrorEnvelope' }
-        default:
-          $ref: '#/components/responses/Error'
-
-  /runner/tick:
-    post:
-      operationId: runnerTick
-      tags: [orchestration]
-      summary: Drive one headless-runner cycle (wraps `fgos-runner --once`)
-      description: |
-        Headless half of 0014's orchestration scope: gather-back, find
-        work, dispatch it through its full "One vong --once" lifecycle
-        (docs/platform/runner/spec.md), and return once that cycle's own outcome
-        is settled. A `--watch`-equivalent continuous mode is deliberately
-        NOT exposed here in v1 — a long-lived HTTP request modeling a
-        long-lived poll loop is a scope decision for the daemon
-        implementation item, not something this contract should force by
-        assuming a streaming transport (SSE/WebSocket) that 0014 never
-        locked.
-      responses:
-        '200':
-          description: Cycle completed (including "nothing to do")
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - $ref: '#/components/schemas/Envelope'
-                  - type: object
-                    properties:
-                      data:
-                        type: object
-                        properties:
-                          dispatched: { type: array, items: { type: string }, description: Work item ids touched this cycle. }
-        '429':
-          description: Runner busy (mirrors CLI `EXIT_BUSY`, category `busy`).
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorEnvelope' }

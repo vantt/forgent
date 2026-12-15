@@ -21,11 +21,11 @@ afterEach(() => {
 
 describe('createApiClient auth + base URL', () => {
   it('attaches Authorization: Bearer <token> to every request (D13)', async () => {
-    const fetchSpy = vi.fn().mockResolvedValue(jsonResponse(envelope({ dispatched: [] })))
+    const fetchSpy = vi.fn().mockResolvedValue(jsonResponse(envelope({ ready: [] })))
     vi.stubGlobal('fetch', fetchSpy)
 
     const client = createApiClient({ baseUrl: 'http://localhost:4170/v1', token: 'secret-token' })
-    await client.runnerTick()
+    await client.listReady()
 
     const [, init] = fetchSpy.mock.calls[0] as [string, RequestInit]
     const headers = new Headers(init.headers)
@@ -59,14 +59,13 @@ describe('createApiClient response shapes (fgos-gateway-api-v1.yaml)', () => {
     expect(data.work['tsk-1']).toEqual(workItem)
   })
 
-  it('parses GET /ready as an array (distinct shape from /work)', async () => {
-    const item = { id: 'tsk-2', title: 'y', kind: 'task', status: 'todo' }
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse(envelope({ items: [item] }))))
+  it('parses GET /ready as the ready row ids of the item record', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse(envelope({ ready: ['p-aaaaaaaaaa'] }))))
 
     const client = createApiClient({ baseUrl: 'http://localhost:4170/v1', token: 't' })
     const data = await client.listReady()
 
-    expect(data.items).toEqual([item])
+    expect(data.ready).toEqual(['p-aaaaaaaaaa'])
   })
 
   it('parses GET /state/digest with no `data` field', async () => {

@@ -147,10 +147,21 @@ export interface ListWorkData extends Page {
   work: Record<string, WorkItem>
 }
 
-// GET /ready's own data shape (fgos-gateway-api-v1.yaml:352-359): an
-// array, distinct from /work's map.
-export interface ListReadyData extends Page {
-  items: WorkItem[]
+// GET /ready's data (`fgos backlog query ready`): row ids.
+export interface ListReadyData {
+  ready: string[]
+}
+
+// GET /rollup/{id}'s data (`fgos backlog query goal <id>`): row ids.
+export interface RollupData {
+  scope: string[]
+}
+
+// GET /graph's data (`fgos backlog query order`).
+export interface GraphData {
+  layers: string[][]
+  cyclic: boolean
+  cycleMembers: string[]
 }
 
 // GET /sessions/{sessionId}/slots (fgos-gateway-api-v1.yaml:505-521).
@@ -164,20 +175,10 @@ export interface SessionSlotsData {
   }
 }
 
-// POST /runner/tick (fgos-gateway-api-v1.yaml:549-551).
-export interface RunnerTickData {
-  dispatched: string[]
-}
-
 export interface ListWorkParams {
   status?: string
   step?: string
   all?: boolean
-  cursor?: string
-  limit?: number
-}
-
-export interface PageParams {
   cursor?: string
   limit?: number
 }
