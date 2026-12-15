@@ -1,13 +1,13 @@
 ---
 contract: plan-v1
 title: "A land never lists the whole ignored tree: collision and commit checks read only what they compare, and an output-limit refusal names its Git read"
-status: draft
+status: running
 priority: P1
 blockedBy: []
 footprint:
   - plans/261215-1038-land-ignored-collision-bounded/**
   - packages/git/rust/src/refs.rs
-  - packages/git/rust/src/worktree.rs
+  - packages/git/rust/src/land.rs
   - packages/git/rust/src/scoped_commit.rs
   - packages/git/rust/src/driver.rs
   - packages/write-scope/src/lib.rs
@@ -19,7 +19,9 @@ footprint:
   - packages/git/contracts/mutation-census.v1.json
   - docs/platform/git/spec.md
   - changelog.d/261215-1038-land-ignored-collision-bounded.md
-base: e5b856d24b73dacdf9dedd4fc4559db2388248a8
+lead: head:lead-forgent-261215-1038-land-i-4bf0f
+host: fg-server2-jdp2bv
+base: 26ef4b5a0e69025bc7f5148ad5ba00aa42991d3a
 source:
   - p-w5meuxhkgy
 created: 2026-12-15
@@ -59,16 +61,24 @@ Time to failure differs because the gates run before the slotted prepare, not be
 land fits A: its diff would have failed as a borrowed read. Attribution is by message shape and code path, not by a
 captured command, because the refusal does not name one. This plan fixes that too, so any read left over names itself.
 
+**What the list holds (main checkout, 2026-12-15).** About 463,000 paths of about 105 bytes each. Compiler output is about
+half of the bytes, run records under `.fgos/assignments` about 40%. Over the last 12 merges on main a land changed 3 to
+277 paths. The list answers "what is ignored here?", while the land only needs "is something in the way of the paths I
+am about to write?".
+
+**The list is not needed (revised 2026-12-15 after the owner's objection).** The first version of this plan only
+collapsed the list. `read-tree -m` writes only paths that differ between the old and the new tree, so only those can
+overwrite anything. A prototype that looks those paths up on disk, and asks Git about a path only when something is
+there, gave the same answer as the full listing in 10 of 10 shapes, and took 0.02 s on two real merges of 277 and 135
+paths with no hit.
+
 **Prior art.** Read A came with the dormant Land (`78429d1dda`) and was never bounded. `GitDriver::ignored_entries`
-(`worktree.rs:402`) already runs the collapsed listing for worktree removal: it is reused, not copied. `restore.rs`
+(`worktree.rs:402`) runs a collapsed listing for worktree removal, which does need the whole answer; it stays. `restore.rs`
 already excludes `.fgos` by pathspec. Commit `ba80b4dc7d` covers grouped path reads only. `StepTimes` is the precedent
 for putting facts of a stopped child in `detail`.
 
 **Git behaviour measured with Git 2.53.0, which the fix depends on.**
 
-- `--directory` did not collapse a directory that also held a tracked file or an untracked, not ignored file.
-- `--directory` also prints empty ignored directories.
-- Adding `--no-empty-directory` silently drops an ignored file beside an untracked one (`mixed/a.log`). Never use it.
 - A pathspec inside an ignored directory lists that directory's files, and a pathspec that matches nothing is not an
   error.
 - 20,755 empty files under a 3,377-byte deep ignored path give a 70,255,675-byte list after about 1 s of setup. That
@@ -94,8 +104,8 @@ command, which stream and what bound.
 4. [core] A `git-output-limit` refusal, contained or borrowed, carries `detail.command`, `detail.stream` and
    `detail.limitBytes`, and its `detail.diagnostic` states them in one line with no path, URL or config value. Proof:
    `output_ceiling_and_borrow_gate` in `driver.rs` and one borrowed case in `packages/git/rust/tests/publication.rs`.
-5. [core] `rg -n '"--ignored"' packages/git/rust/src` shows only the collapsed listing in `worktree.rs` and one
-   pathspec-bounded listing in `scoped_commit.rs`.
+5. [core] `rg -n '"--ignored"' packages/git/rust/src` shows only the worktree-removal listing in `worktree.rs`,
+   which this plan does not touch, and pathspec-bounded listings in `refs.rs` and `scoped_commit.rs`.
 6. [core] `cargo test -p fgos-git -p fgos-write-scope` passes, and the closing gate shows no new red against the branch
    point.
 7. [core][live-proof: supervisor] On the first activated release that carries the fix, a branch land and a `--paths`
@@ -104,7 +114,8 @@ command, which stream and what bound.
 ## Non-goals
 
 - Raising `PATH_LIMIT`. It would only move the failure date.
-- Cleaning `.fgos/runtime` or `target/`. The disk sweeps own that.
+- Cleaning compiler output and run records. Their growth is a separate defect with its own backlog row; after this plan
+  it costs disk, and no longer decides whether a land works.
 - Other listings (`ls-tree`, `ls-files --stage`, untracked status): they follow tracked or untracked content, not build
   output. The named refusal covers them if one ever overflows.
 - Naming the command of a `git-timeout`. It already carries its step times.
@@ -113,7 +124,7 @@ command, which stream and what bound.
 
 | New thing | Model row | Note |
 |---|---|---|
-| collision check over the collapsed ignored listing plus an on-disk probe | `git` | survivor: `GitDriver::ignored_entries` (`packages/git/rust/src/worktree.rs`); retired: the full listing in `packages/git/rust/src/refs.rs` |
+| collision check that looks up only the paths the move writes | `git` | survivor: `ignored_checkout_collisions` (`packages/git/rust/src/refs.rs`), same two callers; retired: its full ignored listing and its whole-tree `ls-tree` |
 | one helper that lists ignored files inside a write scope | `git` | replaces the two full listings in `packages/git/rust/src/scoped_commit.rs` |
 | command, stream and bound in the output-limit failure | `git` | extends the existing `child_failure` detail; the code `git-output-limit` does not change |
 
@@ -123,7 +134,7 @@ command, which stream and what bound.
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Bound the ignored reads and name an overflow](phase-01-bound-ignored-reads.md) | - | packages/git/rust/src/refs.rs, packages/git/rust/src/worktree.rs, packages/git/rust/src/scoped_commit.rs, packages/git/rust/src/driver.rs, packages/write-scope/src/lib.rs, packages/git/rust/tests/support/ignored_tree.rs, packages/git/rust/tests/refs_remote.rs, packages/git/rust/tests/land_crash_matrix.rs, packages/git/rust/tests/scoped_commit_sync.rs, packages/git/rust/tests/publication.rs, packages/git/contracts/mutation-census.v1.json, docs/platform/git/spec.md, changelog.d/261215-1038-land-ignored-collision-bounded.md | 1 | draft |
+| 1 | [Bound the ignored reads and name an overflow](phase-01-bound-ignored-reads.md) | - | packages/git/rust/src/refs.rs, packages/git/rust/src/land.rs, packages/git/rust/src/scoped_commit.rs, packages/git/rust/src/driver.rs, packages/write-scope/src/lib.rs, packages/git/rust/tests/support/ignored_tree.rs, packages/git/rust/tests/refs_remote.rs, packages/git/rust/tests/land_crash_matrix.rs, packages/git/rust/tests/scoped_commit_sync.rs, packages/git/rust/tests/publication.rs, packages/git/contracts/mutation-census.v1.json, docs/platform/git/spec.md, changelog.d/261215-1038-land-ignored-collision-bounded.md | 1 | draft |
 
 ## Unattended run
 

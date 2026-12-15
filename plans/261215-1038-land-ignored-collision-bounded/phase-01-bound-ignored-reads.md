@@ -4,8 +4,7 @@
 
 - `plan.md` in this directory: the facts tables and the measured Git behaviour.
 - `packages/git/rust/src/refs.rs`: `ignored_checkout_collisions` and its caller in the checked-out fast-forward.
-- `packages/git/rust/src/land.rs`: `land_gate` (read only).
-- `packages/git/rust/src/worktree.rs`: `ignored_entries`.
+- `packages/git/rust/src/land.rs`: `land_gate` (only its call of the collision check changes).
 - `packages/git/rust/src/scoped_commit.rs`: the two `--ignored` listings, `checkout_bytes`, `is_store_path`.
 - `packages/git/rust/src/driver.rs`: `child_failure`, `StepTimes`, `borrow_failure`, `invoke_input`, `capture`, and the
   test `output_ceiling_and_borrow_gate`.
@@ -23,21 +22,23 @@ The phase's row in `plan.md`. The mutation census is generated: the land rebuild
    directory descriptor (`openat`) so the absolute path limit does not apply. The proven shape is 14 nested names of 240
    bytes and about 20,800 files. Use it in a `prepare_land` test in `land_crash_matrix.rs` and a scoped-commit test in
    `scoped_commit_sync.rs`. Run both on the base code, see `git-output-limit`, and keep that output for the report.
-2. **Read A, `ignored_checkout_collisions`.** Make `ignored_entries` `pub(crate)` and use it in place of the full
-   listing. An entry without a trailing `/` keeps today's comparison. For an entry `D/`:
-   - an incoming path equal to `D` or an ancestor of it collides when `D` holds at least one non-directory;
-   - an incoming path under `D/` is walked component by component with `symlink_metadata`: an absent component means no
-     collision; a non-directory (file, symlink, other) collides; reaching the full path as a directory collides when
-     that directory holds at least one non-directory;
-   - the search for a non-directory stops at the first one, never follows a symlink, and an error other than not-found
-     is a refusal.
+2. **Read A, `ignored_checkout_collisions`: delete the list.** Give the function the old tip beside the new one; both
+   callers have it (`req.target` in `land_gate`, `old` in the checked-out fast-forward). Then:
+   - list the paths the move writes: `diff --name-only --no-renames --diff-filter=d -z <old> <new>`;
+   - walk each one component by component with `symlink_metadata`, never following a symlink. An absent component means
+     the path is free. A non-directory, or anything at the full path, is a hit. An error other than not-found is a
+     refusal;
+   - no hit: no collision, and no further Git call;
+   - otherwise run `ls-files --others --ignored --exclude-standard -z --` with each distinct hit as
+     `:(top,literal)<hit>`. Every path it prints is a collision. Tracked files that the move replaces are not printed.
 
-   Return the path of the existing file, so the `.fgos` classification in `land_gate` still works. Look incoming paths
-   up by range in the sorted set. Do not add `--no-empty-directory`.
+   Pass the hit, never the full incoming path, so no pathspec reaches beyond a symlink. The returned paths keep today's
+   meaning, so the `.fgos` classification in `land_gate` still works. Remove the whole-tree `ls-tree`.
 3. **Prove the shapes in `refs_remote.rs`**, next to `ignored_checkout_collision_refuses_before_target_attempt`: same
    file; incoming file over an ignored directory; incoming file over an ancestor of one; incoming path through an
    ignored file; incoming path through an ignored symlink; a new sibling inside an ignored directory (allowed); an
-   empty ignored directory (allowed); an ignored file beside an untracked one.
+   empty ignored directory (allowed); a tracked directory that becomes a file while an ignored file sits inside; a
+   tracked file that becomes a directory (allowed); an ignored file beside an untracked one.
 4. **Reads B and C, `scoped_commit.rs`.** Add one private helper that takes `writes` and returns the ignored files in
    scope, and call it from both places. Make `fgos_write_scope::prefix` public and pass each distinct prefix as
    `:(top,literal)<prefix>`, skipping a prefix that lies under another, plus `:(top,exclude,literal).fgos`. If any
@@ -52,8 +53,8 @@ The phase's row in `plan.md`. The mutation census is generated: the land rebuild
 6. **Spec and changelog.** In `docs/platform/git/spec.md`, state in sections 8 and 9 how the two checks read ignored
    files, correct the `borrow-output-limit: stderr` sentence in section 7, and add one entry to section 20 (cause,
    decision, what was reused). Add the changelog fragment with one `- Fixed:` bullet.
-7. **Verify, then report** to `reports/` the red run of step 1, the green run, and the full and collapsed listing sizes
-   measured in the main checkout.
+7. **Verify, then report** to `reports/` the red run of step 1, the green run, and the full listing size and the time
+   of the new check, measured in the main checkout.
 
 ## Verify
 
@@ -68,7 +69,7 @@ node scripts/test-affected.mjs run --base <branch point>
 rg -n '"--ignored"' packages/git/rust/src
 ```
 
-Pass: every command exits 0, the last one shows only the two places named in criterion 5, and the two tests of step 1
+Pass: every command exits 0, the last one shows only the places named in criterion 5, and the two tests of step 1
 were seen failing on the base code.
 
 ## Rollback
