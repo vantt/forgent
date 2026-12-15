@@ -102,6 +102,7 @@ pub static NATIVE_SUBCOMMANDS: &[(&str, &[&str])] = &[
     ("session", wiring::supervision::SESSION_SUBCOMMANDS),
     ("migrate", wiring::migrate::AVAILABLE_SUBCOMMANDS),
     ("doc", wiring::doc_locate::SUBCOMMANDS),
+    ("search-space", wiring::search_space::SUBCOMMANDS),
     ("backlog", wiring::portfolio::BACKLOG_SUBCOMMANDS),
 ];
 
@@ -122,6 +123,7 @@ pub fn default_subcommand(selector: &str) -> Option<&'static str> {
 const PARTIAL_VERB_OPERATIONS: &[(&str, &str)] = &[
     ("session", wiring::supervision::SUPERVISOR_READ_OPERATION_ID),
     ("doc", wiring::doc_locate::LOCATE_OPERATION_ID),
+    ("search-space", wiring::search_space::OPERATION_ID),
 ];
 
 /// The `hook` kinds the host runs before the composition root.

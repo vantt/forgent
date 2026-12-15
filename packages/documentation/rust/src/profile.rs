@@ -1,4 +1,4 @@
-//! The pkm profile for a documentation corpus, rendered from the corpus itself (document-identity spec sections 7.1
+//! The search profile for a documentation corpus, rendered from the corpus itself (document-identity spec sections 7.1
 //! and 7.2). `area` values are the directories under `platform/` that carry a `spec.md`, never a hand-kept list, plus
 //! `platform` for every document no area claims. `question` comes from folder names (`history`, `contracts`, ...)
 //! and file names (`spec.md`, `vision.md`, ...). A corpus without that layout gets no `area` value but `platform`,
@@ -209,22 +209,6 @@ pub fn render(docs_root: &Path) -> io::Result<String> {
     Ok(y)
 }
 
-/// Writes the profile for `docs_root` to `file` only when its bytes differ, so pkm's profile digest (and with it the
-/// placement of every document) changes only when the corpus layout does. Returns whether it wrote.
-pub fn write_if_changed(docs_root: &Path, file: &Path) -> io::Result<bool> {
-    let bytes = render(docs_root)?;
-    if fs::read(file).ok().as_deref() == Some(bytes.as_bytes()) {
-        return Ok(false);
-    }
-    if let Some(dir) = file.parent() {
-        fs::create_dir_all(dir)?;
-    }
-    let partial = file.with_extension(format!("yaml.{}.partial", std::process::id()));
-    fs::write(&partial, bytes)?;
-    fs::rename(&partial, file)?;
-    Ok(true)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -315,19 +299,6 @@ mod tests {
         assert!(
             question.contains("unknown question \"opinion\""),
             "{question}"
-        );
-    }
-
-    #[test]
-    fn the_profile_is_written_only_when_its_bytes_change() {
-        let t = corpus();
-        let file = t.path().join("out/profile.yaml");
-        assert!(write_if_changed(t.path(), &file).unwrap());
-        assert!(!write_if_changed(t.path(), &file).unwrap());
-        fs::write(t.path().join("platform/notes/spec.md"), "# notes\n").unwrap();
-        assert!(
-            write_if_changed(t.path(), &file).unwrap(),
-            "a new area changes the profile"
         );
     }
 }

@@ -1,7 +1,7 @@
 $schema: https://json-schema.org/draft/2020-12/schema
-$id: urn:fgos:config-schema:docLocate:v1
-$comment: "owner: documentation"
-description: "Where `fgos doc locate` gets its embedding model."
+$id: urn:fgos:config-schema:semanticSearch:v1
+$comment: "owner: semantic-search"
+description: "Where semantic search (`fgos doc locate`, the rules check, the backlog near-duplicate check) gets its embedding model."
 type: object
 properties:
   modelSource:

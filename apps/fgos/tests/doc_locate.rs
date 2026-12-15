@@ -2,9 +2,11 @@
 //! and no embedding model, the first call answers partial and starts the index worker as a detached process; a later
 //! call finds text candidates; every call leaves one `fgos.doc.locate` record; a bad question is the caller's error.
 //! What locate answers is owned by the `fgos-documentation` crate's tests; this file proves the binary over them.
+//! The same scene proves the lifecycle door `fgos search-space` over the index that call built: what each
+//! lifecycle call does is owned by the `fgos-semantic-search` crate's tests.
 #![cfg(target_os = "linux")]
 
-use fgos_documentation::pkm::{self, LocatePaths};
+use fgos_semantic_search::{catalogue, stop, worker_running, SpaceId, DOC_LOCATE, RULES};
 use serde_json::Value;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -89,16 +91,9 @@ impl Scene {
         self.root.join("project")
     }
 
-    /// The paths the host's wiring derives for this project (the model folder sits in the private state root).
-    fn paths(&self) -> LocatePaths {
-        let runtime = self.project().join(".fgos/runtime/doc-locate");
-        LocatePaths {
-            docs_root: self.project().join("docs"),
-            graph_db: runtime.join("graph.db"),
-            search_db: runtime.join("search/search.db"),
-            model_dir: self.root.join("state/models"),
-            profile: runtime.join("profile.yaml"),
-        }
+    /// Whether an index worker holds the `doc-locate` index of this project.
+    fn worker_running(&self) -> bool {
+        worker_running(&docs_space(), &self.project())
     }
 
     fn run(&self, args: &[&str]) -> Output {
@@ -125,10 +120,14 @@ impl Scene {
     }
 }
 
+fn docs_space() -> SpaceId {
+    SpaceId::parse(DOC_LOCATE).unwrap()
+}
+
 /// Stops the worker the first call started, also when an assertion failed, then removes the scene.
 impl Drop for Scene {
     fn drop(&mut self) {
-        let _ = pkm::stop_worker(&self.paths(), Duration::from_secs(30));
+        let _ = stop(&docs_space(), &self.project(), Duration::from_secs(30));
         let _ = fs::remove_dir_all(&self.root);
     }
 }
@@ -148,7 +147,7 @@ fn locate_answers_partial_starts_the_worker_finds_text_candidates_and_logs_every
         );
     }
     assert!(
-        pkm::worker_running(&scene.paths()),
+        scene.worker_running(),
         "the first call started the index worker"
     );
 
@@ -193,34 +192,89 @@ fn locate_answers_partial_starts_the_worker_finds_text_candidates_and_logs_every
         "{area:?}"
     );
 
-    // The index verbs: status sees the running worker and its state, stop ends it, reset needs it stopped.
-    let status = scene.data(&["doc", "index", "status", "--json"]);
+    // The retired index verb is no host verb any more: it reaches the payload, which this scene has none of.
+    let retired = scene.run(&["doc", "index", "status"]);
+    assert!(!retired.status.success(), "{retired:?}");
+
+    // The lifecycle door. With no space it lists every declared space and the state of its index, and builds none.
+    let listed = scene.data(&["search-space", "status", "--json"]);
+    let ids: Vec<&str> = listed["spaces"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|space| space["id"].as_str().unwrap())
+        .collect();
+    let declared: Vec<&str> = catalogue().iter().map(|space| space.id.as_str()).collect();
+    assert_eq!(ids, declared, "{listed}");
+    let entry = |id: &str| {
+        listed["spaces"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|space| space["id"] == id)
+            .unwrap()
+            .clone()
+    };
+    let docs = entry(DOC_LOCATE);
+    assert_eq!(docs["state"], "model-missing", "{docs}");
+    assert_eq!(docs["workerRunning"], true, "{docs}");
+    assert_eq!(docs["door"], "fgos doc locate", "{docs}");
+    assert!(
+        docs["question"].as_str().is_some_and(|q| !q.is_empty()),
+        "{docs}"
+    );
+    assert_eq!(
+        entry(RULES)["state"],
+        "absent",
+        "a listing builds no index: {listed}"
+    );
+
+    // One space: status sees the running worker and its state, stop ends it, reset needs it stopped.
+    fn call<'a>(words: &[&'a str]) -> Vec<&'a str> {
+        let mut argv = vec!["search-space"];
+        argv.extend(words);
+        argv.extend(["--space", DOC_LOCATE]);
+        argv
+    }
+    let status = scene.data(&call(&["status", "--json"]));
     assert_eq!(status["state"], "model-missing", "{status}");
     assert_eq!(status["workerRunning"], true, "{status}");
-    let busy = scene.run(&["doc", "index", "reset"]);
+    assert_eq!(status["space"], DOC_LOCATE, "{status}");
+    let busy = scene.run(&call(&["reset"]));
     assert_eq!(
         busy.status.code(),
         Some(2),
         "a running worker refuses reset: {busy:?}"
     );
     assert_eq!(
-        scene.data(&["doc", "index", "stop", "--json"]),
+        scene.data(&call(&["stop", "--json"])),
         serde_json::json!({ "stopped": true })
     );
-    let status = scene.data(&["doc", "index", "status", "--json"]);
+    let status = scene.data(&call(&["status", "--json"]));
     assert_eq!(status["workerRunning"], false, "{status}");
-    assert!(!pkm::worker_running(&scene.paths()), "no worker remains");
+    assert!(!scene.worker_running(), "no worker remains");
     assert_eq!(
-        scene.data(&["doc", "index", "stop", "--json"]),
+        scene.data(&call(&["stop", "--json"])),
         serde_json::json!({ "stopped": false })
     );
     // A wait has nothing to wait for without a worker, so it starts one; a bare status above started none.
-    let waited = scene.data(&["doc", "index", "status", "--wait", "3", "--json"]);
+    let waited = scene.data(&call(&["status", "--wait", "3", "--json"]));
     assert_eq!(waited["workerRunning"], true, "{waited}");
     assert_eq!(
-        scene.data(&["doc", "index", "stop", "--json"]),
+        scene.data(&call(&["stop", "--json"])),
         serde_json::json!({ "stopped": true })
     );
-    let reset = scene.data(&["doc", "index", "reset", "--json"]);
+    let reset = scene.data(&call(&["reset", "--json"]));
     assert_eq!(reset["result"], "reset", "{reset}");
+
+    // The worker entry is refused by name for a space whose worker is a thread of its caller, and a word that
+    // acts on one index is refused without a space.
+    let thread = scene.run(&["search-space", "run", "--space", RULES]);
+    assert_eq!(thread.status.code(), Some(2), "{thread:?}");
+    assert!(
+        String::from_utf8_lossy(&thread.stderr).contains("[not-external]"),
+        "{thread:?}"
+    );
+    let unnamed = scene.run(&["search-space", "stop"]);
+    assert_eq!(unnamed.status.code(), Some(4), "{unnamed:?}");
 }
