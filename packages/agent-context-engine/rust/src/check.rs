@@ -1,8 +1,8 @@
 //! The write-time check over a whole corpus of units, and the compile that follows a clean check. Every refusal is
 //! raised when a rule is written (the pre-commit hook, the `check` verb), never at agent start.
 //!
-//! Which rules are in force is pkm's answer (lifecycle classes and dates); the caller passes it in, so this module
-//! holds no copy of that logic and links no pkm.
+//! Which rules are in force is the index's answer (lifecycle classes and dates); the caller passes it in, so this module
+//! holds no copy of that logic and links no search engine.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -159,14 +159,14 @@ pub trait NearestRules {
     fn nearest(&self, unit: &RuleFile) -> Result<Vec<NearestHit>, SearchUnavailable>;
 }
 
-/// The refusal threshold is the pack profile's `audit.implicit.min`. A hit below it is only a candidate: the probe
+/// The refusal threshold is the one the search space `rules` declares. A hit below it is only a candidate: the probe
 /// of the embedding model found 1 of 7 verified paraphrase pairs at 0.93 and 4 of 7 in the top three, so the
 /// semantic part of the check is a recall aid below the threshold and never refuses there.
 pub const ADVISORY_MIN: f32 = 0.84;
 /// How many of the best-ranked hits below the threshold are offered as candidates.
 pub const ADVISORY_TOP: usize = 3;
 /// The doctor fix that fetches the embedding model the search needs.
-pub const MODEL_FIX: &str = "doc-locate-model-fetch";
+pub const MODEL_FIX: &str = "semantic-search-model-fetch";
 
 /// A rule below the refusal threshold that is close enough to be worth a look. Never a refusal.
 #[derive(Debug, Clone, PartialEq)]

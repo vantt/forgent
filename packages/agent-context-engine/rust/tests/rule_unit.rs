@@ -115,7 +115,7 @@ fn a_missing_required_field_names_the_field() {
 }
 
 #[test]
-fn a_rule_without_valid_from_is_refused_because_pkm_would_drop_it_silently() {
+fn a_rule_without_valid_from_is_refused_because_the_index_would_drop_it_silently() {
     assert!(invalid(json!({"valid_from": null})).contains("silently drops out"));
 }
 
@@ -224,7 +224,7 @@ fn a_domain_may_not_claim_the_component_scope_nor_a_component_the_domain_scope()
 }
 
 #[test]
-fn an_edge_must_be_a_wikilink_because_pkm_makes_no_edge_from_a_bare_id() {
+fn an_edge_must_be_a_wikilink_because_the_index_makes_no_edge_from_a_bare_id() {
     for key in ["refines", "depends_on", "conflicts_with", "related"] {
         for bad in ["bare-id", "[[Upper]]", "[[with space]]", "[[]]", "[other]"] {
             let message = invalid(json!({ key: [bad] }));
