@@ -30,12 +30,21 @@ The phase's footprint in `plan.md` (and the files `land.regenerate` rebuilds):
 - `test/suite-baseline.json`
 - `changelog.d/261214-2000-harden-5g.md`
 - `packages/host-runtime/contracts/command-manifest.json`
+- `plugins/fgOS/skills/submit/`
+- `plugins/fgOS/skills/discover/`
+- `plugins/fgOS/skills/discover-loop/`
+- `plugins/fgOS/skills/discover-next/`
+- `plugins/fgOS/skills/plan/`
+- `plugins/fgOS/skills/plan-loop/`
+- `plugins/fgOS/skills/plan-next/`
+- `plugins/fgOS/skills/coding-shape-distill/`
 
 ## Steps
 
 1. Delete `add`, `submit`, `discover`, `plan` with `src/intake/{discovery,plan,plan-verdict-from-plan-md,verify-pattern-check}.mjs` and `src/verbs/state/step.mjs`; `classify.mjs` and `risk-keywords.mjs` go here only if the gate plan left them caller-less.
 2. Drop their rows in `test/rust-host/fixtures/store-declaration-vectors.json`; regenerate `test/rust-host/vectors/envelope/version.json`.
 3. Retire tests (items are owned by `apps/fgos/tests/backlog_door.rs`, `backlog_add.rs`); `changelog.d/` per Q-A default (a).
+4. Delete the hand-written plugin skills that only wrap the verbs this phase deletes (submit, discover, plan): `submit`, `discover`, `discover-loop`, `discover-next`, `plan`, `plan-loop`, `plan-next`, `coding-shape-distill` under `plugins/fgOS/skills/` (recorded by 5a; the plugin mirror never writes or removes them).
 
 ## Verify
 

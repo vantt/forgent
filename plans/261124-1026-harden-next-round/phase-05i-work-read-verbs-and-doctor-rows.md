@@ -38,12 +38,22 @@ The phase's footprint in `plan.md` (and the files `land.regenerate` rebuilds):
 - `changelog.d/261214-2000-harden-5i.md`
 - `packages/host-runtime/contracts/command-manifest.json`
 - `docs/platform/packaging-distribution/contracts/setup-doctor-registry.md`
+- `plugins/fgOS/skills/list/`
+- `plugins/fgOS/skills/show/`
+- `plugins/fgOS/skills/ready/`
+- `plugins/fgOS/skills/graph/`
+- `plugins/fgOS/skills/stale/`
+- `plugins/fgOS/skills/triage/`
+- `plugins/fgOS/skills/rollup/`
+- `plugins/fgOS/skills/conflicts/`
+- `plugins/fgOS/skills/goal/`
 
 ## Steps
 
 1. Delete `list`, `show`, `ready`, `graph`, `stale`, `conflicts`, `recheck-blocked`, `schedule`, `triage`, `rollup`, `read.mjs` and the view computations; `backlog query` owns order, ready, what-if, stale-blocked, top-unblock.
 2. Delete the Work doctor rows `work-classification-vocabulary`, `work-step-vocabulary`, `work-recorded-conflicts`; port `worker-slots-ceiling-usable` to `apps/fgos/src/wiring/doctor/supervision.rs` (`rust:supervision`, reuses `required_capacity`).
 3. Update `footprint-write-scope-overlap-rule.yaml` (overlap owned by `packages/write-scope`) and the doctor how-to.
+4. Delete the hand-written plugin skills that only wrap the verbs this phase deletes (list, show, ready, graph, stale, triage, rollup, conflicts; `fgos goal` is already gone): `list`, `show`, `ready`, `graph`, `stale`, `triage`, `rollup`, `conflicts`, `goal` under `plugins/fgOS/skills/` (recorded by 5a; the plugin mirror never writes or removes them).
 
 ## Verify
 

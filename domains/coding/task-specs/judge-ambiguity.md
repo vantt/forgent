@@ -3,14 +3,19 @@
 domain: coding | stage: discovery | role: implementer | requires-skill: fgos-coding-discovering
 
 ## Input
-- A claimed item at stage `discovery`, `title`/`refs` already committed.
-- Any `judgeDiscovery` history already logged (`view.discovery[id]`).
+- An item at stage `discovery`, `title`/`refs` already committed
+  (`fgos backlog show <id>`).
+- Any earlier discovery verdict already written in the item's artifact
+  (`docs/history/<feature>/`).
 
 ## Output
-- A verdict, `clear` or `unclear`, applied via `fgos discover --verdict`.
-- On `clear`: the item's real `verify` command, resolved and stamped.
-- On `unclear`: the item parked in `awaiting-human` with the specific
-  question that made it unclear, and the stage advanced to `exploring`.
+- A verdict, `clear` or `unclear`, written in the item's artifact and
+  returned to the caller (in a Workflow case, `fgos workflow answer
+  <runId> --step discovery --answer "<verdict>"`). The skill never moves
+  the stage.
+- On `clear`: the item's real `verify` command, written in the artifact.
+- On `unclear`: the specific question that made it unclear, with its
+  evidence, so `exploring` starts from it.
 
 ## Gates
 - None owned at this stage — the verdict itself is the only checkpoint,

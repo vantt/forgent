@@ -6,10 +6,10 @@ when `CONTEXT.md` turns out silent on something material to the plan.
 That re-entry is **not** a fresh exploring pass, and treating it as one is
 the failure this reference exists to prevent.
 
-Recognize it by the `fgos decision` planning is required to write before
-handing back: a `planning->exploring hand-back:` line naming the gap, and
-a rationale naming which scout actions were already tried. Read it from
-`fgos list --id <id> --json`'s `data.decisions`, most recent last.
+Recognize it by the note planning is required to write before handing
+back: a `planning->exploring hand-back:` line under CONTEXT.md's
+`## Outstanding questions` naming the gap, and a rationale naming which scout actions were already
+tried.
 
 When re-entering this way:
 
@@ -35,5 +35,5 @@ When re-entering this way:
   stage move. Hand back to `fgos-coding-planning` when the gap is closed.
 
 Everything in SKILL.md's Flow and Gate sections applies to a normal
-`exploring`-stage entry — an item that arrived here because `fgos
-discover` returned `unclear` — not to this re-entry path.
+`exploring`-stage entry — an item that arrived here because discovery
+returned `unclear` — not to this re-entry path.

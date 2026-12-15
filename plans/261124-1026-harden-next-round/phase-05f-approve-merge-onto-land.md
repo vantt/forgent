@@ -38,6 +38,10 @@ The phase's footprint in `plan.md` (and the files `land.regenerate` rebuilds):
 - `docs/platform/packaging-distribution/contracts/setup-doctor-registry.md`
 - `src/native/human-gate-door.mjs`
 - `packages/host-runtime/contracts/command-manifest.json`
+- `plugins/fgOS/skills/approve/`
+- `plugins/fgOS/skills/merge-list/`
+- `plugins/fgOS/skills/merge-loop/`
+- `plugins/fgOS/skills/merge-next/`
 
 ## Steps
 
@@ -45,6 +49,7 @@ The phase's footprint in `plan.md` (and the files `land.regenerate` rebuilds):
 2. Apply the owner's Q-D answer (a) for where merge consent lives once `approve` goes: `fgos land` calls `fgos-human-gate` `require` in-process for a guarded change, with a test that land refuses without a grant and passes with a policy grant.
 3. Delete `approve`, `sync-root`, `merge` and the Work Land path, `iron-law-gate.mjs` and `iron-law-level.mjs` once caller-less, the callers of `human-gate-door.mjs` among them, and the doctor rows `root-drift`, `delivered-not-on-trunk` (and their catalogue rows in `setup-doctor-registry.md`); delete the gateway `approve_work` endpoint.
 4. Record the runner spec change; one `changelog.d/261214-2000-harden-<phase>.md` fragment.
+5. Delete the hand-written plugin skills that only wrap the verbs this phase deletes (approve, merge): `approve`, `merge-list`, `merge-loop`, `merge-next` under `plugins/fgOS/skills/` (recorded by 5a; the plugin mirror never writes or removes them).
 
 ## Verify
 

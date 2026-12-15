@@ -39,71 +39,43 @@ question is a closed approve/reject.
 
 After each answer, confirm the decision back and assign it a stable,
 incrementing per-item id in the item's own local `D<n>` numbering,
-starting at 1 and counting up by one for each new locked decision. Then
-run:
-
-```bash
-fgos decision --text "<D-ID>: <one-line summary>" --rationale "see CONTEXT.md for the full scout evidence and reasoning" --relation none
-```
-
-(or `--relation supersedes:<old-D-ID>` when this D-ID explicitly revises
-an earlier one already locked in this same CONTEXT.md — every `fgos
-decision` write declares its relation, no default). This additionally
-lands the decision in the item's append-only decision log, surfaced
-through `view.decisions`/`fgos list` for machine readers — `--rationale`
-is required — this call is additive alongside writing CONTEXT.md in Step
-3, never a replacement for it: CONTEXT.md stays the source of truth for
-the full decision, this just makes its existence visible outside the
-prose doc. When an answer settles what a fuzzy term means, pin the term
-the same way. If one answer contains several decisions, lock the one the
+starting at 1 and counting up by one for each new locked decision, and
+add its row to CONTEXT.md's decisions table (Step 3): the D-ID, a
+one-line summary, its rationale, and its relation — `none`, or
+`supersedes:<old-D-ID>` when it explicitly revises an earlier D-ID in
+the same CONTEXT.md. Rows are appended, never rewritten. When an answer
+settles what a fuzzy term means, pin the term the same way. If one answer contains several decisions, lock the one the
 question asked about and surface the rest as separate candidate
 decisions, one at a time. Scope creep — a new feature, adjacent work not
 actually asked for — gets one line marking it deferred, then the current
 question continues.
 
-## The `ask`/`answer` park round trip
+## The questions-door park round trip
 
-Use the item's `ask`/`answer` round trip for any question that cannot be
-settled without a person and the item cannot simply wait in conversation
-for: `fgos ask <id> --text "..."` parks the item and records the
-question; `fgos answer <id> --text "..."` records the answer and resumes
-it. This is the same path whether the answer comes back immediately or
-later — there is no separate synchronous shortcut, and an item is only
-legitimately blocked on a person while it actually sits in that parked
-state.
-
-This is the real `advise` interaction — call `handoff` first, then `ask`:
+Use the questions door for any question that cannot be settled without
+the owner and the item cannot simply wait in conversation for — the real
+`advise` interaction. Ask it (stage `exploring`; the five parts, or only
+what/cause/scope under the discovery exception), then park the item on
+it:
 
 ```bash
-fgos handoff "<id>" --to advisor --reason advise --dir "$root"
+fgos questions ask --input - --ref "case:<runId>#exploring"   # or plan:<dir>
+fgos backlog set "<id>" --status awaiting-human --waiting-on "<q-id>"
 ```
+
+Only the owner answers (`fgos questions answer`; an agent is refused
+`answer-not-owner`). When the answer is in, read it, acknowledge it and
+resume the item, then lock it as a D-ID:
 
 ```bash
-fgos ask "<id>" --text "..." --dir "$root"
+fgos questions show "<q-id>"
+fgos questions ack "<q-id>"
+fgos backlog set "<id>" --status todo
 ```
 
-**When the answer comes back immediately** (same session, `fgos answer`
-called right after `fgos ask` with no real gap between them), reclaim
-before doing anything else: `holder` is `advisor` the moment the
-`handoff` call above lands, and nothing else in this step closes it.
-Continuing straight to a second Socratic round (multiple rounds are
-explicitly allowed) with `holder` still `advisor` means that
-round's own `consult`/`advise` attempt gets refused — `advisor` has
-zero outgoing edges at stage `exploring`:
-
-```bash
-fgos handoff-return "<id>" --note "reclaiming after an immediately-answered ask, same session" --dir "$root"
-```
-
-When the answer does NOT come back immediately — the item genuinely parks
-across sessions — this reclaim is not this session's job to run; it
-happens automatically the next time any stage-skill is entered (either
-this skill's own Step 1, or `fgos-coding-driving`'s per-iteration
-reclaim).
-
-The live conversational questions this step asks the rest of the time
-(the common case) get no `handoff` call at all — nothing parks, there is
-nothing to track.
+An item is only legitimately blocked on a person while it actually sits
+in that parked state. The live conversational questions this step asks
+the rest of the time (the common case) park nothing.
 
 ## Writing CONTEXT.md
 
@@ -111,7 +83,8 @@ Write `docs/history/<feature>/CONTEXT.md` covering: the feature boundary,
 the locked decisions table with D-IDs, pinned terms, the scout paths and
 evidence cited, canonical references, and any outstanding questions
 deferred to planning. Concrete language only — no placeholders, no TODOs,
-no vague preferences.
+no vague preferences. Keep the `## Discovery` section discovery wrote,
+if the file already has one.
 
 Put a heading with this exact text (nothing appended on that line, and
 not translated) directly above the decisions table:
@@ -120,30 +93,13 @@ not translated) directly above the decisions table:
 ## Locked decisions
 ```
 
-**Never hand-type the table itself** — every row already exists in
-`state.decisions` from the `fgos decision --id` calls above. Leave the
-section under the heading empty (or whatever it already holds from an
-earlier render), then run, once, after the last decision for this pass
-has been logged:
+The table under it holds one row per locked decision, as logged above;
+CONTEXT.md is the only record of them.
 
-```bash
-fgos context-render "<item-id>" --dir "$root"
-```
-
-This replaces whatever sits under the heading with a fresh render from
-the log — CONTEXT.md's table becomes a VIEW, never a second, hand-typed
-copy that can drift from what `fgos decision` actually recorded. It
-refuses if the file does not exist yet, so write the rest of the doc
-(this heading included, even with nothing under it yet) before the first
-call. Re-run it again any time a later round adds more decisions —
-idempotent, a no-op re-run reports `changed: false`.
-
-The engine slices this same section with a literal-text match on the
-exact heading above, both to write it and to read a child's cited D-IDs
-and extract footprint paths later. Any other wording — a translated
-heading, a numbered variant — makes both sides miss the section entirely:
-the write refuses (no heading to splice under), and the read silently
-comes back empty, disabling the check instead of erroring.
+Readers find this section with a literal-text match on the exact heading
+above (a child's cited D-IDs, footprint paths). Any other wording — a
+translated heading, a numbered variant — makes them miss the section
+entirely and silently come back empty.
 
 End the doc with a section using this exact heading (nothing appended on
 that line), body `None` when every candidate question was locked or
@@ -162,22 +118,3 @@ person — a missing
 or misworded heading, or a body that doesn't start `None`, fails that
 check closed and forces the question every time, even when nothing is
 actually outstanding.
-
-## Pointing the item at its doc
-
-Point the claimed item at this doc the same way any item points at its
-own decision record: if the item does not yet carry a `docsRef`, record
-one at creation time —
-
-```bash
-fgos add --title "<title>" --kind <kind> --risk <risk> --verify "<real, runnable command>" --description "<full-text description>" --docs-ref "docs/history/<feature>/"
-```
-
-(no positional argument — `fgos add`'s positional/`--id` is the item's
-own id, not its title; omitting `--id` entirely auto-generates a
-collision-free one from `--title`.)
-
-`--docs-ref` is the item's existing pointer field, not a new one; the doc
-itself is what's git-versioned, the field only points at its directory.
-An item created earlier without `docsRef` is unaffected — the field is
-optional, and this skill does not need every item to already carry it.

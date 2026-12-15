@@ -369,8 +369,8 @@ test('discoverCanonicalSkills discovers canonical skills across core/skills and 
   assert.equal(coreSkill.domain, null);
   assert.equal(coreSkill.canonicalDir, 'core/skills/fgos-routing');
 
-  const domainSkill = skills.find((s) => s.name === 'fgos-coding-driving');
-  assert.ok(domainSkill, 'fgos-coding-driving must be discovered');
+  const domainSkill = skills.find((s) => s.name === 'fgos-coding-implement');
+  assert.ok(domainSkill, 'fgos-coding-implement must be discovered');
   assert.equal(domainSkill.authority, 'domain');
   assert.equal(domainSkill.domain, 'coding');
 });

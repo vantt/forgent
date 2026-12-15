@@ -5,23 +5,11 @@ The full detail behind SKILL.md's Steps 1-4.
 
 ## Step 1: Bootstrap
 
-Read the item's `docsRef` to find `docs/history/<feature>/`, then read
+Find the item's feature directory `docs/history/<feature>/`, then read
 CONTEXT.md and plan.md. If plan.md does not exist yet, or its shape was
 never presented at `fgos-coding-planning`'s own gate, stop here and hand
 the item back to `fgos-coding-planning` — an unapproved shape is never
 validated.
-
-If the domain declares a role graph and the item's current
-`data.work[id].holder` (`fgos list --id <id> --json`) is not already
-`implementer`, reclaim it before anything else:
-
-```bash
-fgos handoff-return "<item-id>" --note "reclaiming at Bootstrap -- holder was <role>"
-```
-
-Repeat, re-reading `holder` fresh each time, until it reads `implementer`
-(a nested call can sit two deep). Stop when a call refuses with "no open
-call" — the ordinary end state.
 
 ## Step 2: Reality gate
 
@@ -75,9 +63,8 @@ READY WITH CONSTRAINTS
 NOT READY - RETURN TO PLANNING
 ```
 
-`READY` is a feasibility verdict, not the edge choice itself — the
-session still has to actually pick the edge next, and the engine still
-has to validate and apply it. A `NOT READY` verdict hands the item back
+`READY` is a feasibility verdict, not a stage move — the stage is
+derived, and the verdict goes back to this skill's caller. A `NOT READY` verdict hands the item back
 to `fgos-coding-planning` with the matrix attached; it is never softened
 into a pass because the item has already spent time here.
 

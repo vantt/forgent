@@ -6,8 +6,12 @@ domain: coding | role: reviewer | reason: review | authority: hard-gate | requir
 - An item at `awaiting-approval`, review already rendered by `review-item`.
 
 ## Output
-- `approve` (merges into main, or the parent branch for a non-root leaf)
-  or `reject` (back to `doing`, reason recorded).
+- `approve`: the item's verify re-checked, then `fgos land <branch>
+  --test <path>...` (the land gates run first; merge consent is the human
+  gate's, `fgos gate require`), then `fgos backlog set <id> --status
+  delivered --base <version>`.
+- `reject`: `fgos backlog set <id> --status todo --reason "<why>" --base
+  <version>` (a red verify: `--status blocked --reason "<check>"`).
 
 ## Gates
 - CTR005 — hard, one-way (D5): once approved and merged, this is not

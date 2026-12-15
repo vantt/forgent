@@ -375,7 +375,7 @@ test('the unsure verdict the clarifying skill returns is the one its task spec n
 
   // The candidates that question names are the compiled vocabulary, not a list written into the text.
   for (const [side, text] of [['task spec', spec], ['skill', skill]]) {
-    assert.ok(text.includes('clarifyingDomainVocabulary()'), `${side} does not name the compiled domain vocabulary`);
+    assert.ok(text.includes('`domains/`'), `${side} does not name the domain directories the vocabulary is read from`);
   }
   const vocab = clarifyingDomainVocabulary();
   const named = skill

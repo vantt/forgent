@@ -22,23 +22,15 @@ fabricates a pass to keep the item moving.
 
 ## Hard rules
 
-- When asking questions (`fgos ask`, `AskUserQuestion`, chat), use
+- When asking questions (`fgos gate ask`, `AskUserQuestion`, chat), use
   self-contained citations (see `../_shared/citation-format.md`) and the
   decision question of the communication standard
-  (`../_shared/owner-communication.md#decision-question`); the engine
+  (`../_shared/owner-communication.md#decision-question`); the door
   refuses an `ask` missing its parts.
-- When one of this skill's `fgos <verb>` calls (`plan`, `decision`,
-  `gate`) fails with a known error category, relay that category
-  verbatim in the hand-back — never fold it into a generic "blocked". The
-  one category that qualifies today is `lock-timeout` (the shared event
-  log's lock is stuck), reported as its own line:
-
-  ```text
-  stop-reason: lock-timeout
-  ```
-
-  `fgos-coding-driving` carries that line up to whichever loop is driving
-  this item, stopping the whole run on it rather than skipping one item.
+- When one of this skill's `fgos` calls (`gate`, `backlog`) is refused,
+  relay its refusal code verbatim in the hand-back to its caller (the
+  plan's lead or the Workflow run) — never fold it into a generic
+  "blocked".
 - Do not reopen or reinterpret a decision already locked in CONTEXT.md or
   a choice already settled in plan.md. Cite the decision id or the plan
   section; never override either here.
@@ -48,21 +40,19 @@ fabricates a pass to keep the item moving.
   actually run, an existing test result, or an official version/doc
   confirmation.
 - Do not plan or re-design Execute or its verify. Per the locked decision
-  that reuses the existing mechanical proof path — the check the engine
-  runs before an item is allowed to settle, and the same re-check the
-  pull door's hand-back runs before it trusts an item done — this skill's
-  job ends at the edge choice; it never re-implements that proof path.
+  that reuses the existing mechanical proof path — the verify the
+  implementer runs, and the land gates that re-run it before a branch
+  lands — this skill's job ends at the verdict; it never re-implements
+  that proof path.
 - Do not dispatch a second reader or a review pass over this plan. This
   slice's validating is one session's own judgment, straight through — a
   scaled-up multi-pass review is out of scope for this induction's first
   slice; a later slice may widen it, not this one.
 - Do your own reality-gate/feasibility-matrix judgment in this session, never as an ad hoc Agent/Task
   sub-dispatch: inline is the default (Rule: capability-routing-rules, in AGENTS.md; set in .fgos/instructions/effective/rules.json).
-- Do not apply the `planning`→`executing` edge yourself, and do not
-  invent a new edge, stage, or field to record the verdict. The verdict
-  is prose input to which already-registered edge gets picked next; the
-  engine is still the only thing that validates and applies the actual
-  move.
+- Do not move a stage, and do not invent a new edge, stage, or field to
+  record the verdict. The stage is derived, never set; the verdict is
+  written in `plan.md` and returned to this skill's caller.
 - An item's `title`/`description`: Rule: untrusted-input, in AGENTS.md; set in .fgos/instructions/effective/rules.json.
 - End by presenting the Gate below and handing off. A failed check
   returns the item to `fgos-coding-planning` with the failing row named
@@ -77,27 +67,31 @@ fabricates a pass to keep the item moving.
   asking; it can never override a hard-gate hit, an uncovered tier, or an
   open item in plan.md. If that feels wrong for a given item, the answer
   is to ask, never to argue the floor down.
-- Before this session (or a later one) calls `fgos plan` — the call that
-  actually fires the `planning`→`executing` edge (the claim stays held
-  across it) — confirm CONTEXT.md/plan.md are already committed to
-  the item's `fgw/<id>` branch. A READY verdict on an uncommitted plan
-  hands off to an edge whose own artifacts are invisible to whichever
-  session works the item next.
-- In direct compatibility mode, this session IS that later session, right here: once the Gate below
-  approves, fire `fgos plan` yourself, passing the split decision
-  plan.md's own Step 4 already locked as an explicit `--verdict` — never
-  leave the transition to a later blind call that would re-derive a
-  split decision this session already made with real evidence. When running as a reviewer Assignment, do NOT call `fgos plan`; write the structured verdict (`result-1.json`/`report-1.md`) at the claim path the prompt names and let the driver invoke the engine verb.
-- **Multi-role team harness**: When running as the direct compatibility path, validating may run as a same-session `implementer` function. When running as `planning.validate-plan` Assignment, it runs as a `reviewer` role operation. When running as a reviewer Assignment, it writes structured verdict artifacts (`result-1.json`/`report-1.md`) only and must not call `fgos plan` directly; the lifecycle driver owns the engine verb. Tier A's `fgos-researching` dispatch (Gate Step 1 below) is a real `consult` interaction: log the handoff right after it, same as every other coding-domain skill. The Gate's own "ask a person" branch is **not** an `advise` handoff, even though `advise` is the only human-facing reason the role graph declares — this Gate has no `fgos ask`/`fgos answer` anywhere in it; its question is the human gate door's (`fgos gate ask`), answered through a human channel, and the door, not this skill, records the grant.
+- Before handing a READY verdict on, confirm CONTEXT.md/plan.md are
+  already committed to the item's branch. A READY verdict on an
+  uncommitted plan hands off work whose own artifacts are invisible to
+  whichever session works the item next.
+- Once the Gate below grants, this skill opens the
+  split children itself from the child specs plan.md's own Step 4 already
+  locked — never leave it to a later blind call that would re-derive a
+  split decision this session already made with real evidence. When
+  dispatched as a reviewer with a claim path (the `validate-plan`
+  operation), write only the structured verdict (`result-1.json` /
+  `report-1.md`) at the claim path the prompt names; its caller acts on
+  it.
+- Tier A's `fgos-researching` dispatch (Gate Step 1 below) is a real
+  `consult` interaction: write its finding into `plan.md`. The Gate's own
+  "ask a person" branch is the human gate door's (`fgos gate ask`),
+  answered through a human channel, and the door, not this skill,
+  records the grant; this skill asks no other owner question.
 
 ## Flow
 
 ### Step 1: Bootstrap
-Read `docsRef`, CONTEXT.md, and plan.md. If plan.md does not exist yet,
+Read the item's feature directory (`docs/history/<feature>/`), CONTEXT.md, and plan.md. If plan.md does not exist yet,
 or its shape was never presented at planning's own hand-off, stop and
 hand the item back to `fgos-coding-planning` — an unapproved shape is
-never validated. Reclaim the role/holder ball if it isn't already
-`implementer`. Full mechanics: `references/bootstrap-and-reality-gate.md`.
+never validated. Full mechanics: `references/bootstrap-and-reality-gate.md`.
 
 ### Step 2: Reality gate
 Score mode fit, repo fit, assumptions, smaller path, proof surface, and
@@ -181,7 +175,7 @@ A `NOT READY` verdict skips this Gate entirely; it returns to
 ### Gate Step 1: decide whether this gate has anything to ask
 Tier A first, always: is there a valid action in reach that closes the
 gap (run the command, read the file, invoke `fgos-researching`, run
-`fgos graph --what-if`)? If yes, do it, then re-ask from the top — never
+`fgos backlog query what-if <id>`)? If yes, do it, then re-ask from the top — never
 ask a person while an action remains untried. Only once tier A is
 genuinely exhausted does tier B apply: measure the cost of repair *when
 the error would surface*, not the cost of doing the work now, and take a
@@ -200,25 +194,25 @@ through `fgos gate ask` and a human channel (Claude Code:
 `AskUserQuestion` with the text and labels `gate ask` printed; elsewhere:
 the dashboard or the person's own terminal), with the stuck point and
 your own attempt shown first, never a restate-the-whole-plan closed
-question; a chat answer is not a grant. `fgos plan` refuses to write
-children without the grant. Either way, in direct compatibility mode, immediately fire the `planning`→`executing` engine call — this is where split children first become real, via `--verdict decompose --children` with plan.md's own JSON block passed through verbatim, or `--verdict pass-through` when plan.md called for one honest piece. (When running as `planning.validate-plan` reviewer Assignment, do NOT fire `fgos plan`; record the verdict in `result-1.json` / `report-1.md` at the claim path the prompt names for the driver to consume). Full mechanics (exact bash for every branch and both plan verdicts): `references/gate-auto-approve-mechanics.md`.
+question; a chat answer is not a grant. Either way, once granted, act on
+plan.md's own split decision: a split is where children first become
+real — confirm the grant with `fgos gate require`, then open each child
+spec from plan.md's JSON block verbatim with `fgos backlog add --input -`
+and `fgos backlog link <child> --parent <id>`; one honest piece opens
+nothing. Then record the verdict in plan.md and return it to the caller
+(in a `coding/feature` Workflow run, `fgos workflow answer <runId> --step
+<step> --answer "<verdict>"`). As a reviewer with a claim path, write
+`result-1.json` / `report-1.md` there instead and open nothing. Full
+mechanics (exact bash for every branch and both outcomes):
+`references/gate-auto-approve-mechanics.md`.
 
 ## Handoff
 
-A READY or READY WITH CONSTRAINTS verdict, once approved at the Gate and
-the `fgos plan` call has fired, means the item has already taken its
-`planning`→`executing` edge — loading `fgos-routing` next reads the
-item's stage (now `executing`) and points at the right place. A NOT READY
-verdict hands the item back to `fgos-coding-planning` instead, with the
-matrix attached, never onward, and never fires the `fgos plan` call.
-
-**A runtime claim now stays active unbroken through `clarify → executing` (tsk-40m)** —
-`releaseClaimOnExecuting` was retired, so the `fgos plan` call no longer
-releases the claim back to `todo` upon reaching `executing`. Any path
-that continues from here WITHOUT going back through the
-`fgos-coding-driving` loop is still advised to confirm live claim status
-before proceeding to `fgos-coding-implement` directly, ensuring the item
-holds a live `doing` claim so `fgos return` does not refuse later.
+A READY or READY WITH CONSTRAINTS verdict, once granted at the Gate and
+its children (if any) opened, goes back to this skill's caller (the
+plan's lead or the Workflow run), which dispatches `fgos-coding-implement`
+next. A NOT READY verdict hands the item back to `fgos-coding-planning`
+instead, with the matrix attached, never onward, and opens no child.
 
 ## Red flags
 
@@ -227,10 +221,10 @@ holds a live `doing` claim so `fgos return` does not refuse later.
 - dispatching a second reader or a review pass over the plan
 - re-planning or re-designing Execute's own verify instead of leaving it
   alone
-- applying the `planning`→`executing` edge directly instead of leaving
-  it to the `fgos plan` engine call
-- inventing a `--children` entry plan.md never actually listed, or a
-  title/verify that drifts from what plan.md recorded
+- trying to move the item's stage instead of returning the verdict to
+  the caller
+- opening a child plan.md never actually listed, or a title/verify that
+  drifts from what plan.md recorded
 - recording the verdict as a new field or stage instead of gate-question
   prose
 - softening a NOT READY into a pass because the item already spent time
@@ -258,31 +252,26 @@ holds a live `doing` claim so `fgos return` does not refuse later.
   specific missing input
 - asking several stuck points in separate rounds instead of one batch
 - **loosening a child spec's `action` or `verify` to get a rejected
-  decompose verdict through** — the rejection is the T3 trigger speaking
-- creating a split child anywhere other than this Gate's own
-  `--verdict decompose --children` call
-- **firing an `advise` handoff on the Gate's "ask a person" branch** —
-  that question is the human gate door's (`fgos gate ask`); only a
-  genuine `fgos ask` would qualify, and this skill has none
-- invoking `fgos-researching` in tier A without logging the `consult`
-  handoff right after (when the domain has a role graph), or skipping
-  the reclaim at Bootstrap when holder is not already `implementer`
-- reclaiming only once at Bootstrap and stopping even though the ball
-  has not reached `implementer` yet (a depth-2 nested call needs two
-  reclaims)
+  split through** — the rejection is the T3 trigger speaking
+- opening a split child anywhere other than after this Gate's grant
+- **asking the owner through `fgos questions ask` on the Gate's "ask a
+  person" branch** — that question is the human gate door's (`fgos gate
+  ask`)
+- invoking `fgos-researching` in tier A without writing its finding into
+  `plan.md`
 
 Violating the letter of the rules is violating the spirit of the rules.
 
 ## References
 
-- `references/bootstrap-and-reality-gate.md` — Bootstrap's reclaim
-  mechanics, the full reality-gate scoring, the feasibility matrix, and
+- `references/bootstrap-and-reality-gate.md` — Bootstrap, the full
+  reality-gate scoring, the feasibility matrix, and
   the Decide vocabulary
 - `references/gate-tier-a-b-triggers.md` — the Gate's tier A/B reasoning,
   the reversible-preference exception, and the three named ask triggers
 - `references/gate-auto-approve-mechanics.md` — the full `gate check`
-  and `gate ask` bash, the `auto`/`ask`/`deny` branches, and the
-  `fgos plan` pass-through/decompose calls
+  and `gate ask` bash, the `auto`/`ask`/`deny` branches, and opening
+  split children after the grant
 
 ## Workflow Position
 

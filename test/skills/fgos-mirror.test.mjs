@@ -33,7 +33,7 @@ import { ownedFileSet } from '../../scripts/lib/git-ports.mjs';
 //
 // tsk-32b: a third leg, `plugins/fgOS/skills/`, carries the SAME 14
 // coding-domain dev-skills so a session outside this repo (fgOS installed
-// only as a plugin) can still dispatch into fgos-coding-driving/fgos-routing/
+// only as a plugin) can still dispatch into fgos-routing/fgos-coding-implement/
 // etc. — plugins/fgOS/skills/ also holds the ~35 CLI-wrapper skills
 // (deliver/discover/pick/...), which listFgosSkillDirs's own `fgos-` prefix
 // filter naturally excludes, so the comparison below only ever touches the

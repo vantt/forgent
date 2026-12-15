@@ -33,23 +33,14 @@ through the door).
   ```
 - **This skill creates no work items and records no gate approval.**
   Split children are written as specs in `plan.md` and materialized later,
-  by `fgos-coding-validating` at the single gate. Calling `fgos add
-  --parent` here, or recording a shape-approval gate, re-creates exactly
+  by `fgos-coding-validating` at the single gate. Opening a child with
+  `fgos backlog add` here, or recording a shape-approval gate, re-creates exactly
   the two problems that redesign removed: children that are real before
   the cut was confirmed, and a second question in a stage that should
   only ever have one.
-- When one of this skill's `fgos <verb>` calls (`decision`) fails with a
-  known error category, relay that category verbatim in the hand-back —
-  never fold it into a generic "blocked". The one category that qualifies
-  today is `lock-timeout` (the shared event log's lock is stuck), reported
-  as its own line:
-
-  ```text
-  stop-reason: lock-timeout
-  ```
-
-  `fgos-coding-driving` carries that line up to whichever loop is driving
-  this item, stopping the whole run on it rather than skipping one item.
+- When one of this skill's `fgos` calls is refused, relay its refusal
+  code verbatim in the hand-back to its caller (the plan's lead or the
+  Workflow run) — never fold it into a generic "blocked".
 - Do your own Approach/Shape reasoning in this session, never as an ad hoc Agent/Task
   sub-dispatch: inline is the default (Rule: capability-routing-rules, in AGENTS.md; set in .fgos/instructions/effective/rules.json).
 - Do not reopen or reinterpret a decision already locked in CONTEXT.md.
@@ -69,31 +60,29 @@ through the door).
 - End by handing off to `fgos-coding-validating`. Never perform its
   reality check yourself, and never stand in for the single gate it owns.
 - Commit `plan.md` (and `CONTEXT.md` if not already committed) to the
-  item's `fgw/<id>` branch before validating's `fgos plan` call fires the
-  `planning`→`executing` edge: an uncommitted `plan.md` at that point is
+  item's branch before handing to validating: an uncommitted `plan.md` is
   invisible to whichever session works the item next.
 - **Multi-role team harness: this skill has no `advise` interaction of
   its own.** Step 6's hand-back to `fgos-coding-exploring` is a skill
   DISPATCH, not a park — that skill's own already-wired Socratic step
-  decides, for real, whether the gap needs an async `fgos ask` (rare) or
-  resolves live. The one real interaction this skill can fire directly is
-  the rare `consult` escape hatch (Step 2).
+  decides, for real, whether the gap needs an async owner question
+  (`fgos questions ask`, rare) or resolves live. The one real interaction
+  this skill can fire directly is the rare `consult` escape hatch (Step 2).
 
 ## Flow
 
 ### Step 1: Bootstrap
-Read `docsRef`/CONTEXT.md; register a freshly-created feature dir's
-`docsRef` immediately when empty; reclaim the role/holder ball if it
-isn't already `implementer`; read (or, on direct entry with no lane
+Read the item's feature directory and its CONTEXT.md (`docs/history/<item-id>/`
+when the item names none yet); read (or, on direct entry with no lane
 handed off, derive) the lane and record it into `plan.md` as `Mode:
-<lane>` — never renamed to `Lane:`, a literal token the engine's own
-skip-and-advance short-circuit parses. Full mechanics:
+<lane>` — never renamed to `Lane:`, a literal token later readers
+look for. Full mechanics:
 `references/bootstrap-and-lane.md`.
 
 ### Step 2: Approach
 Write the chosen path, alternatives rejected, a risk map, the files
-likely touched, and their order — informed by `fgos graph --json`'s
-`criticalPath`/`topUnblock`, never guessed. Cite the CONTEXT.md decision
+likely touched, and their order — informed by `fgos backlog query order`
+and `fgos backlog query top-unblock`, never guessed. Cite the CONTEXT.md decision
 each choice honors. A medium/high risk needs a proof point at validating,
 not a guess here. Full mechanics (impact-analysis posture, the `consult`
 escape hatch): `references/approach-and-shape.md`.
@@ -124,8 +113,8 @@ independently workable ones. Each independently executable piece described in `p
 `../_shared/capability-catalog.md` (vocabulary) — for coding implementation execution, use `code:implement`; a piece that is independently reviewable, testable, or debuggable in its own right uses `code:review`/`code:test`/`code:debug` instead. Capability boundaries serve as a decomposition signal (units needing different capabilities should be split), not a forced over-splitting rule. Never pin executor, provider, or model names in `plan.md` — execution-time `decide` is the sole authority for dispatch selection. If a split is right, write each piece's spec
 into `plan.md` as a validated JSON array and **create nothing** — no work
 item exists until `fgos-coding-validating` materializes them at the
-single gate. For a split root item, sync a still-placeholder `verify`
-field onto the root item once the split is decided. Full field-by-field
+single gate. For a split root item, name its own verify (the affected-test
+command over the merged children) in `plan.md`. Full field-by-field
 spec shape and the "why nothing is created here" rationale:
 `references/split-and-child-specs.md` (and full root-verify mechanics:
 `references/verify-sync-and-gap.md`).
@@ -133,18 +122,18 @@ spec shape and the "why nothing is created here" rationale:
 ### Step 5: Leave execution alone
 This skill only names, for each piece it describes, the one command that
 proves it done — it never designs or re-plans Execute's own mechanical
-path. For a pass-through (non-split) item, sync a still-placeholder
-`verify` field onto the item once the real command is named, and sync its
-`action` and `footprint` fields (pointing to `plan.md` and touched files)
-if unpopulated. Full mechanics: `references/verify-sync-and-gap.md`.
+path. For a pass-through (non-split) item, `plan.md` names in one place
+its verify command, its directive (`action`) and its footprint (`plan.md`
+plus the touched files): these are not item facts, and the implementer
+reads them from `plan.md`. Full mechanics: `references/verify-sync-and-gap.md`.
 
 ### Step 6: Mid-planning CONTEXT.md gap
 If CONTEXT.md turns out silent on something this plan actually needs,
 apply the material/grounded/answerable filter: not material → pin as a
-labeled assumption; material → record the gap via `fgos decision` first,
+labeled assumption; material → record the gap in CONTEXT.md first,
 then hand back to `fgos-coding-exploring` directly, in this same session,
-with `item.workflowStep` staying `planning` throughout (there is no `planning ->
-exploring` edge). Full mechanics: `references/verify-sync-and-gap.md`.
+with the item staying in `planning` throughout (the stage is derived,
+never set). Full mechanics: `references/verify-sync-and-gap.md`.
 
 A real problem the plan must not absorb (outside its frame, and not a CONTEXT.md
 gap) is a backlog row you open yourself with `fgos backlog add --input -`: one JSON
@@ -202,13 +191,17 @@ three ask triggers the merged gate itself carries — both route through
 somewhere else, never through a gate here.
 
 The lane `fgos-routing` decided before this skill was even loaded does
-not, by itself, move the item anywhere. It only informs which of the
-item's own already-registered edges the session picks next — the engine
-is still the only thing that validates and applies that move.
+not, by itself, move the item anywhere. It only sizes the plan; the
+stage is derived, never set.
 
 ## Handoff
 
-Once `plan.md` is written, hand off for validation. Before Step 05 adoption, load `fgos-coding-validating` directly as the compatibility path. After Step 05 adoption, the driver should represent this as `planning.validate-plan` reviewer Assignment and the driver owns the eventual `fgos plan` call. This skill's own job ends at a written plan; it never proves the plan against reality itself, and it never approves it.
+Once `plan.md` is written, hand off for validation: return the written
+plan to its caller (the plan's lead or the Workflow run), which runs
+`fgos-coding-validating` next (in a `coding/feature` Workflow run, its
+`validate-plan` step), or load `fgos-coding-validating` directly in this session when no caller
+dispatched it. This skill's own job ends at a written plan; it never
+proves the plan against reality itself, and it never approves it.
 
 ## Red flags
 
@@ -229,27 +222,23 @@ Once `plan.md` is written, hand off for validation. Before Step 05 adoption, loa
   gate** — this skill has no gate
 - recording the mode decision as a new field or stage instead of
   `plan.md` prose
-- applying a stage move directly instead of leaving it to the engine
+- trying to move the item's stage instead of returning the plan to the caller
 - running `fgos-coding-validating`'s reality check here
 - classifying the item's domain — not this skill's job
 - guessing a product assumption for a material CONTEXT.md gap instead of
   handing back to `fgos-coding-exploring`, or asking a question that
   fails the material/grounded/answerable filter instead of pinning it as
   an assumption
-- firing an `advise` handoff from this skill on a material gap — that
-  hand-back is a dispatch to `fgos-coding-exploring`, not a park; only
-  that skill's own re-entry decides whether a real `advise` fires
-- consulting a researcher for a real, resolvable unknown without logging
-  the `consult` handoff right after (when the domain has a role graph),
-  or reclaiming holder at Bootstrap when it is not already `implementer`
-- reclaiming only once at Bootstrap and stopping even though the ball has
-  not reached `implementer` yet (a depth-2 nested call needs two
-  reclaims)
+- asking the owner from this skill on a material gap — that hand-back is
+  a dispatch to `fgos-coding-exploring`, not a park; only that skill's own
+  re-entry decides whether a real owner question is asked
+- consulting a researcher for a real, resolvable unknown without writing
+  its finding into `plan.md` (or the feature's `RESEARCH.md`)
 - handing back to `fgos-coding-exploring` without first recording the gap
-  via `fgos decision` — the hand-back is invisible to any later session
+  in CONTEXT.md — the hand-back is invisible to any later session
   otherwise
-- moving `item.workflowStep` back to `exploring` for a mid-planning gap — no
-  such edge exists; hand back via direct invocation instead
+- trying to move the item back to `exploring` for a mid-planning gap —
+  the stage is derived; hand back via direct invocation instead
 - opening a backlog row with `fgos session write`, or editing `plans/backlog.md`
   by hand, instead of `fgos backlog add --input -`
 - flipping the plan's `status` by editing `plan.md` instead of
@@ -263,15 +252,15 @@ Friction met while planning (a workaround, conflicting rules, a missing tool, a 
 
 ## References
 
-- `references/bootstrap-and-lane.md` — docsRef registration, the reclaim
-  loop, the `Mode:` lane mechanics, and the direct-entry fallback
+- `references/bootstrap-and-lane.md` — the feature directory, the `Mode:`
+  lane mechanics, and the direct-entry fallback
 - `references/approach-and-shape.md` — the Approach/Shape steps' full
   mechanics, the impact-analysis posture check, and the consult escape
   hatch
 - `references/split-and-child-specs.md` — the child-spec JSON shape,
   field-by-field requirements, and why nothing is created at this stage
-- `references/verify-sync-and-gap.md` — the pass-through action/footprint/verify
-  sync mechanics, split-root verify-sync mechanics, and the mid-planning CONTEXT.md
+- `references/verify-sync-and-gap.md` — where the pass-through and split-root
+  verify, action and footprint are written, and the mid-planning CONTEXT.md
   gap hand-back
 
 ## Workflow Position

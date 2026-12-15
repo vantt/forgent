@@ -10,12 +10,11 @@ domain: coding | stage: planning | role: implementer | requires-skill: fgos-codi
 
 ## Output
 - `docs/history/<feature>/plan.md`: the literal token `Mode: <lane>` —
-  `src/intake/plan.mjs`'s `passThroughModeMatch` regexes this exact string
-  to skip a real model call on a tiny/small item, so it must never be
-  renamed in prose without updating the engine that reads it. Approach,
-  risk map, concrete cases worth proving, and — if the item needs a
-  split — child specs as a fenced JSON array in `normalizeChild`'s exact
-  shape (`title`, `verify`, `action` citing a real D-ID, `footprint`).
+  later readers look for this exact string, so it is never renamed to
+  `Lane:`. Approach, risk map, concrete cases worth proving, and — if the
+  item needs a split — child specs as a fenced JSON array (`title`,
+  `verify`, `action` citing a real D-ID, `footprint`); for one honest
+  piece, its verify, action and footprint in one place.
 - The doc MUST end with a literal `## Outstanding questions` heading, same
   contract as `lock-decisions`' own CONTEXT.md.
 
@@ -25,7 +24,7 @@ domain: coding | stage: planning | role: implementer | requires-skill: fgos-codi
 
 ## Verify-template
 - Each child spec's own `verify` is a real, runnable command — never a
-  placeholder; `normalizeChild` rejects the whole verdict over one missing
+  placeholder; validate-plan rejects the whole split over one missing
   verify.
 
 ## Collaboration
@@ -38,6 +37,6 @@ domain: coding | stage: planning | role: implementer | requires-skill: fgos-codi
 **No direct `advise` call from this task.** A material `CONTEXT.md` gap
 hands back to `lock-decisions` (a skill dispatch, not a park) — THAT
 task's own `advise` row is what fires, only if its own Socratic re-entry
-genuinely needs to park via `fgos ask`. Firing `advise` here, before
+genuinely needs to park on an owner question (`fgos questions ask`). Firing `advise` here, before
 knowing that, would be wrong on every gap that resolves live (tsk-2t9c
 D14 correction — found wiring this skill for real).

@@ -62,3 +62,52 @@ Pass when every command below succeeds. `run-one <test files>` = `node -e "impor
 ## Rollback
 
 Revert the phase commits on the branch. No state outside the tree changes format.
+
+## Hand-written plugin skills (recorded 2026-12-15)
+
+`plugins/fgOS/skills/` holds hand-written wrappers next to the mirrored `fgos-*` dev-skills; the mirror (`npm run
+build:skills`) never writes or removes them. Each only wraps Work verbs, so each is deleted by the phase that deletes
+its verbs, not here (the phase files and `plan.md` footprints now name them):
+
+| Plugin skills | Verbs they wrap | Deleted in |
+|---|---|---|
+| `deliver`, `pick`, `return`, `terminal`, `terminal-close` | `pick`, `take`, `return` (and `review`, `reject`, `approve`) | 5d |
+| `approve`, `merge-list`, `merge-loop`, `merge-next` | `approve`, `sync-root`, `merge` | 5f |
+| `submit`, `discover`, `discover-loop`, `discover-next`, `plan`, `plan-loop`, `plan-next`, `coding-shape-distill` | `submit`, `discover`, `plan` (and `decision`) | 5g |
+| `ask`, `answer`, `move`, `cleanup-loop`, `cleanup-next`, `retro-loop`, `retro-next` | `ask`, `answer`, `move`, `cleanup`, `retrospective` | 5h |
+| `list`, `show`, `ready`, `graph`, `stale`, `triage`, `rollup`, `conflicts`, `goal` | the read verbs; `fgos goal` is already gone | 5i |
+
+Kept: `coding-shape` (wraps `fgos-coding-shaping`, no Work verb) and `metrics` (`fgos metrics`, native).
+
+## Close (2026-12-15)
+
+Status: done.
+
+- Step 1 and 3: commits `8f21b7efe7`, `c7a056add5`. Step 2 and 4: the closing commit of this phase.
+- Remaining lines of the verify grep, all owned by a later phase: `core/skills/fgos-fanout/` and
+  `core/task-specs/fgos-fanout.md` (5d); `core/skills/_shared/catchup-self-recovery.md` (`fgos decision`, `fgos move`;
+  goes with `catchup`, 5e) and `core/skills/_shared/write-door.md` (`fgos submit`; 5g), kept as session 1 decided;
+  `docs/how-to/install-fgos-in-a-project-and-use-doctor.md` rows `work-recorded-conflicts` and `root-drift` (the doctor
+  how-to and those rows go in 5i).
+- Mapping used for every rewrite: an item has no claim of its own (the claim is `fgos backlog claim plan:<dir>` or
+  `discussion:<ds-id>`); a stage skill never moves a stage, it writes its verdict into the artifact it owns
+  (`CONTEXT.md`, `plan.md`) and returns it, through `fgos workflow answer <runId> --step <step>` when the item runs as a
+  Workflow case; a park is `fgos questions ask` plus `fgos backlog set <id> --status awaiting-human --waiting-on <q-id>`;
+  a hand-back is `fgos land <branch> --test ...` then `fgos backlog set <id> --status delivered`; children are
+  `fgos backlog add` plus `fgos backlog link --parent`; size, rigor, kind, risk, verify and footprint are written in the
+  artifact, no longer item facts; role-graph handoffs are gone (a helper is a subagent or `fgos run`).
+- `fgos-coding-driving` retired (its source, the `.agents`, `.claude` and plugin renders); `fgos-routing` and
+  `fgos-clarifying` read the domain's workflow and `domains/` instead of `src/state/domain-registry.mjs`.
+- Tests: `test/skills/fgos-coding-exploring-root-fix.test.mjs` retired (it pinned the removed `fgos add` example; the
+  row input it now shows is owned by `apps/fgos/tests/backlog_add.rs`); `test/setup/skill-wrappers.test.mjs` discovers
+  `fgos-coding-implement` as its domain skill instead of the retired one (same behaviour); the clarifying vocabulary
+  test in `test/state/domain-registry.test.mjs` checks that both texts name `domains/` instead of the Node function
+  (its check that every named domain is in the vocabulary is unchanged).
+- Outside the listed footprint, each a direct consequence of the retirement: `core/agents/fgos-placeholder.yaml`, its
+  render `.claude/agents/fgos-placeholder.md` and golden `packages/agent-start-context/goldens/agent-file/fgos-placeholder.md`
+  drop the retired skill; `domains/coding/observe/README.md` says `fgos.plan.scope.checked` has no producer now;
+  `test/setup/skill-wrappers.test.mjs`, `test/state/domain-registry.test.mjs` and `test/suite-baseline.json` as above.
+- Not 5a's red, left as found: `node scripts/doc-health.mjs` has 12 dead-reference findings in `docs/platform/`
+  (distillery, event-store, workflow, runner contract, session-host specs) from the earlier branch commits
+  `9322342ad6`, `b06caf4938` and `39e0dc3db9`; `test/e2e/fixture-marketing-domain.test.mjs` fails on the already-deleted
+  `compound` verb.

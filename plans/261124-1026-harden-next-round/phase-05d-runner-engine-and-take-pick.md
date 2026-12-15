@@ -35,6 +35,11 @@ The phase's footprint in `plan.md` (and the files `land.regenerate` rebuilds):
 - `changelog.d/261214-2000-harden-5d.md`
 - `core/task-specs/fgos-fanout.md`
 - `packages/host-runtime/contracts/command-manifest.json`
+- `plugins/fgOS/skills/deliver/`
+- `plugins/fgOS/skills/pick/`
+- `plugins/fgOS/skills/return/`
+- `plugins/fgOS/skills/terminal/`
+- `plugins/fgOS/skills/terminal-close/`
 
 ## Steps
 
@@ -42,6 +47,7 @@ The phase's footprint in `plan.md` (and the files `land.regenerate` rebuilds):
 2. Drop `fgos-runner` from `package.json` `bin`.
 3. Retire tests whose behaviour is removed; name the native owners (`apps/fgos/tests/backlog_door.rs`, worktree tests).
 4. One `changelog.d/` fragment naming each removed verb and its native door.
+5. Delete the hand-written plugin skills that only wrap the verbs this phase deletes (pick, take, return): `deliver`, `pick`, `return`, `terminal`, `terminal-close` under `plugins/fgOS/skills/` (recorded by 5a; the plugin mirror never writes or removes them).
 
 ## Verify
 

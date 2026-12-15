@@ -379,7 +379,6 @@
     "test/setup/skill-wrappers.test.mjs": 10.4,
     "test/setup/terminal-config.test.mjs": 0.6,
     "test/setup/yaml-parse-failures.test.mjs": 9,
-    "test/skills/fgos-coding-exploring-root-fix.test.mjs": 0.1,
     "test/skills/fgos-coding-knowledge.test.mjs": 2.8,
     "test/skills/fgos-mirror.test.mjs": 1.1,
     "test/skills/fgos-supervisor-idle-lead.test.mjs": 0,

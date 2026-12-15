@@ -7,10 +7,10 @@ The full detail behind SKILL.md's Step 2 (Approach) and Step 3 (Shape).
 Write the chosen path and the alternatives rejected along the way, a risk
 map (component / how risky / what would prove it), the files likely
 touched, and the order they need to happen in. Before fixing that order,
-run `fgos graph --json` and read its `criticalPath` and `topUnblock`
-fields — let those inform which piece goes first instead of ordering by
+run `fgos backlog query order` and `fgos backlog query top-unblock` —
+let those inform which piece goes first instead of ordering by
 judgment alone. To check that the planned pieces' footprints do not collide,
-run `fgos resource-check --units <file.json>` (or `--plan <dir>`); `fgos graph` reads Work, not a draft. Cite the CONTEXT.md decision each choice honors. A medium
+run `fgos resource-check --units <file.json>` (or `--plan <dir>`); `fgos backlog query` reads items, not a draft. Cite the CONTEXT.md decision each choice honors. A medium
 or high risk in the map needs a proof point at `fgos-coding-validating`,
 not a guess here.
 
@@ -20,11 +20,8 @@ resulting posture (`impact-analysis: inactive|degraded|full`) in `plan.md` next 
 
 If a named library/precedent surfaces that neither CONTEXT.md nor a
 direct read resolves, dispatch to `fgos-researching` — the rare
-`consult` interaction, not the default path:
-
-```bash
-fgos handoff "<id>" --to researcher --reason consult --outcome "<finding, one line>" --dir "$root"
-```
+`consult` interaction, not the default path — and write its finding, in
+one line with its evidence, into `plan.md` (or the feature's `RESEARCH.md`).
 
 ## Shape
 

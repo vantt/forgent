@@ -9,7 +9,6 @@ skills:
   - fgos-coding-planning
   - fgos-coding-validating
   - fgos-coding-knowledge
-  - fgos-coding-driving
   - fgos-coding-shaping
   - fgos-researching
   - fgos-routing

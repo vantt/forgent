@@ -4,7 +4,7 @@ user-invocable: false
 description: >-
   Own the machine-only stage `discovery`: soi ambiguity còn lại từ những gì
   đã clarify, gọi helper `fgos-researching` bao nhiêu lần tuỳ nhu cầu, rồi
-  tự phán clear/unclear và tự gọi engine verb để kết thúc stage. Use when
+  tự phán clear/unclear rồi ghi verdict và trả về caller. Use when
   a claimed item's stage is `discovery` and needs the machine-alone pass
   before either skipping straight to `planning` or falling to `exploring`
   for a person. Examples: "item vừa qua clarify, còn gì mơ hồ không", "chạy

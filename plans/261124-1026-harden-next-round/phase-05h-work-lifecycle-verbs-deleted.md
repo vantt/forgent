@@ -30,11 +30,19 @@ The phase's footprint in `plan.md` (and the files `land.regenerate` rebuilds):
 - `test/suite-baseline.json`
 - `changelog.d/261214-2000-harden-5h.md`
 - `packages/host-runtime/contracts/command-manifest.json`
+- `plugins/fgOS/skills/ask/`
+- `plugins/fgOS/skills/answer/`
+- `plugins/fgOS/skills/move/`
+- `plugins/fgOS/skills/cleanup-loop/`
+- `plugins/fgOS/skills/cleanup-next/`
+- `plugins/fgOS/skills/retro-loop/`
+- `plugins/fgOS/skills/retro-next/`
 
 ## Steps
 
 1. Delete `move`, `edit`, `resolve-park-reason`, `ask`, `answer`, `handoff`, `handoff-return`, `decision`, `report`, `retrospective`, `cleanup` and the files of T7A-5 (`step-fsm`, `handoff`, pools, `retrospective-doors`, `awaiting-context`).
 2. Status edits are owned by `fgos-work-item` transitions tests; ask/answer by `packages/questions/rust/tests/store_usecases.rs`; name them in the commit.
+3. Delete the hand-written plugin skills that only wrap the verbs this phase deletes (ask, answer, move, cleanup, retrospective): `ask`, `answer`, `move`, `cleanup-loop`, `cleanup-next`, `retro-loop`, `retro-next` under `plugins/fgOS/skills/` (recorded by 5a; the plugin mirror never writes or removes them).
 
 ## Verify
 

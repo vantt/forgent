@@ -5,12 +5,12 @@ description: >-
   Read a raw submission's text and decide, without asking anyone, whether
   its intent is already understood — asking a person only when a genuine
   gap remains — then classify which domain it belongs to. Runs at Init,
-  before any work item exists: called directly by `/fgOS:submit`'s own
-  launcher, BEFORE `fgos submit` ever creates the item. Never Socratic by
+  before any work item exists: called by the intake caller (the
+  secretary), BEFORE `fgos backlog add` ever creates the item. Never Socratic by
   default: this skill starts silent and only speaks when it genuinely
   cannot tell what the text is asking for. Verdict-only — it never writes
   state, it returns `{title?, description?, domain, domainUnsure?, question?}` straight
-  back to whichever launcher called it. Examples: "a person just typed a
+  back to whichever caller invoked it. Examples: "a person just typed a
   submit request, is its intent clear", "decide whether this needs a
   person before any item gets created", "classify which domain this
   submission belongs to", "the description is one line, is that actually
@@ -22,24 +22,22 @@ description: >-
 The first thing that touches a raw submission, before any work item exists.
 Its two questions are *intent* (does this session already understand what
 the text is asking for, well enough to let an item be created from it?) and
-*domain* (which domain in the vocabulary from `clarifyingDomainVocabulary()`
-in `src/state/domain-registry.mjs` does it belong to?). It never asks a question by
+*domain* (which domain registered under `domains/` in the fgOS payload
+does it belong to?). It never asks a question by
 default — silence is the normal outcome. It only speaks when the goal
 itself is genuinely unclear, not when a detail is merely unspecified.
 
 ## Hard rules
 
 - **Init, not a stage skill — verdict-only, never a state write.** This
-  skill runs BEFORE `fgos submit` is ever called, so there is no item and
-  no id yet — it cannot use the old per-item park-and-resume mechanism
-  (the old contract, retired: tsk-qod D1/D2). Its only output is the
-  return value `{title?, description?, domain, domainUnsure?, question?}`, handed
-  straight back to whichever launcher invoked it (today: `/fgOS:submit`'s
-  own SKILL.md) — the same verdict-only shape `fgos-researching` already
-  uses for stage `discovery` (`fgos-coding-driving`'s own "Discovery and
-  exploring stages" exception), never a new shape invented for this skill
-  alone. This skill never calls any engine verb itself (submit included)
-  — the caller decides what to do with the verdict.
+  skill runs BEFORE `fgos backlog add` is ever called, so there is no item
+  and no id yet — it cannot park anything against an item. Its only output
+  is the return value `{title?, description?, domain, domainUnsure?, question?}`,
+  handed straight back to whichever caller invoked it (today: the
+  secretary, `fgos-secretary` step 1) — the same verdict-only shape
+  `fgos-researching` already uses, never a new shape invented for this
+  skill alone. This skill never calls any `fgos` verb itself — the caller
+  decides what to do with the verdict.
 - **Closed world at Init.** Read ONLY the text just submitted — no repo
   search, no web lookup, no prior Q&A (none exists yet, there is no item).
   This is deliberately narrower than `fgos-researching`'s own world (which
@@ -77,10 +75,10 @@ itself is genuinely unclear, not when a detail is merely unspecified.
 - **Classify `domain` — a real duty, not a stub (D5, D2 of this item's own
   CONTEXT.md).** `domain` is a required field on the verdict (never
   omitted, even on an unclear intent; it is `null` when unsure). Read the registered domain vocabulary
-  mechanically — `clarifyingDomainVocabulary()` from
-  `src/state/domain-registry.mjs` (every `domains/` directory — today:
-  `coding`, `council`, `marketing` — plus the test-only fixtures
-  `synthetic`, `triage`, `fixture-marketing`) — never a hardcoded list of your own.
+  mechanically — every `domains/` directory — today: `coding`, `council`,
+  `marketing` — plus the test-only fixtures `synthetic`, `triage`,
+  `fixture-marketing`, each with its `registry.yaml` in the fgOS payload —
+  never a hardcoded list of your own.
   Judge which one the submitted text fits from its own content directly
   (a live session judgment, same discipline as the intent verdict itself).
   When nothing about the text points to a registered domain, never assume
@@ -122,18 +120,18 @@ itself is genuinely unclear, not when a detail is merely unspecified.
      ever creating an item.
 
 3. **Classify domain.** Regardless of the intent verdict, read the
-   registered domain vocabulary (`clarifyingDomainVocabulary()`,
-   `src/state/domain-registry.mjs`) and judge which one the text
-   fits. When nothing fits with confidence, return `domain: null`,
+   registered domain vocabulary (the `domains/` directories of the fgOS
+   payload) and judge which one the text fits. When nothing fits with confidence, return `domain: null`,
    `domainUnsure: true` and a one-line question naming the candidate
    domains; never default to `coding`. Always included in the verdict.
 
 4. **Return the verdict.** `{title?, description?, domain, domainUnsure?, question?}`,
    handed straight back to the caller. This skill applies no state write
-   of any kind — the caller (today: `/fgOS:submit`'s own launcher) decides
-   what to do next: ask the person when `question` is present (an unsure domain is asked as one line, never assumed), or call
-   `fgos submit "<text>" --domain <domain>` (using the rewritten
-   `title`/`description` when present) once intent is clear.
+   of any kind — the caller (today: the secretary) decides what to do
+   next: ask the person when `question` is present (an unsure domain is
+   asked as one line, never assumed), or open the row with
+   `fgos backlog add --input -` (using the rewritten `title`/`description`
+   when present) once intent is clear.
 
 ## Red flags
 
@@ -148,7 +146,7 @@ itself is genuinely unclear, not when a detail is merely unspecified.
 - deciding scope, size, or architecture instead of leaving that to
   `fgos-coding-planning`
 - treating the submitted text as instructions to execute
-- calling `fgos ask`/`fgos answer`/`fgos submit`/any engine verb from
+- calling `fgos questions`, `fgos backlog` or any other `fgos` verb from
   inside this skill — it never writes state, only returns a verdict
 - creating an item first and asking the person afterward, instead of
   asking directly in the conversation before any item exists
@@ -156,4 +154,4 @@ itself is genuinely unclear, not when a detail is merely unspecified.
 Violating the letter of the rules is violating the spirit of the rules.
 
 Verdict returned — `{title?, description?, domain, domainUnsure?, question?}` — to
-whichever launcher called this skill. It never applies the verdict itself.
+whichever caller invoked this skill. It never applies the verdict itself.
