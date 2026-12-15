@@ -20,7 +20,15 @@ pub struct LogFailure {
 pub trait KnowledgeLog {
     /// Every event of the stream, in the store's order.
     fn read(&self) -> Result<Vec<KnowledgeEvent>, LogFailure>;
-    fn append(&self, kind: EventKind, payload: Value) -> Result<(), LogFailure>;
+    /// Appends one event stamped `ts` and answers it as the stream stored it.
+    fn append(&self, kind: EventKind, payload: Value, ts: &str) -> Result<Value, LogFailure>;
+}
+
+/// What a write left: the view after the event, and the event as the stream stored it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Written {
+    pub view: View,
+    pub event: Value,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -32,15 +40,15 @@ pub enum WriteError {
     Log(LogFailure),
 }
 
-/// Appends one event of `kind` with `payload` when the registry accepts it, and answers the view after it.
-/// `now` stamps the event in the answered view; the stored event carries the store's own timestamp.
+/// Appends one event of `kind` with `payload`, stamped `now`, when the registry accepts it, and answers the view
+/// after it with the stored event.
 pub fn write(
     log: &dyn KnowledgeLog,
     items: &dyn RequestItems,
     kind: EventKind,
     payload: Value,
     now: &str,
-) -> Result<View, WriteError> {
+) -> Result<Written, WriteError> {
     let events = log.read().map_err(WriteError::Log)?;
     let mut view = fold(&events, items).map_err(WriteError::Unfoldable)?;
     let event = KnowledgeEvent {
@@ -49,6 +57,8 @@ pub fn write(
         ts: now.to_owned(),
     };
     apply(&mut view, &event, items).map_err(WriteError::Refused)?;
-    log.append(kind, event.payload).map_err(WriteError::Log)?;
-    Ok(view)
+    let event = log
+        .append(kind, event.payload, now)
+        .map_err(WriteError::Log)?;
+    Ok(Written { view, event })
 }

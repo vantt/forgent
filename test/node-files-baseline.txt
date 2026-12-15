@@ -28,7 +28,6 @@ scripts/herdr-cockpit-notify.mjs
 scripts/identity-ids-unique.mjs
 scripts/install-git-hooks.mjs
 scripts/knowledge-bootstrap.mjs
-scripts/knowledge-canary.mjs
 scripts/lib/dev-host-manifest.mjs
 scripts/lib/doc-links.mjs
 scripts/lib/fgos-write-witness.mjs

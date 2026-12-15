@@ -24,7 +24,7 @@ Canonical for: Framework/role vocabulary, durable document identity, lifecycle a
 
 The source clauses below are conserved verbatim from `docs/architect/knowledge-registry-redesign.md` at `947dc310396071a4d530216d5c06d05993d63bf5`. Section numbering remains stable so the existing §5.5/§7.2/§7.3/§7.4/§8/§13.5/§14.1/§14.3 citations can resolve without guessing an alias write path. §13.5 describes the migration rule, not permission to run a migration. The original design's open questions, planned work and implementation sequencing are not promoted. Existing end-user Diataxis paths remain registry-managed and unchanged.
 
-Owning proof: `test/state/knowledge-registry.test.mjs` (registry/schema semantics), `test/state/knowledge-bootstrap.test.mjs` (bootstrap role vocabulary), `test/cli/knowledge-verbs.test.mjs` and `test/cli/knowledge-attest-gate.test.mjs` (CLI producer wiring). No new registry mechanism or test-only bypass is introduced.
+Owning proof: `test/state/knowledge-registry.test.mjs` (registry/schema semantics), `test/state/knowledge-bootstrap.test.mjs` (bootstrap role vocabulary), `packages/documentation/rust/tests/knowledge.rs` (the host's fold, writer and path resolver over vectors recorded from the Node registry), `apps/fgos/tests/knowledge_verbs.rs` (CLI producer wiring: the `topic`, `doc` lifecycle and `knowledge attest|handoff` verbs, served by the host since 2026-12-15). No new registry mechanism or test-only bypass is introduced.
 
 ## 5. Vocabulary
 

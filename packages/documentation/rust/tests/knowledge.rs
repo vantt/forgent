@@ -87,14 +87,14 @@ impl KnowledgeLog for MemLog {
     fn read(&self) -> Result<Vec<KnowledgeEvent>, LogFailure> {
         Ok(self.0.borrow().clone())
     }
-    fn append(&self, kind: EventKind, payload: Value) -> Result<(), LogFailure> {
-        let ts = format!("t{}", self.0.borrow().len());
+    fn append(&self, kind: EventKind, payload: Value, ts: &str) -> Result<Value, LogFailure> {
+        let stored = serde_json::json!({"type": kind.as_str(), "payload": payload, "ts": ts});
         self.0.borrow_mut().push(KnowledgeEvent {
             event_type: kind.as_str().to_owned(),
             payload,
-            ts,
+            ts: ts.to_owned(),
         });
-        Ok(())
+        Ok(stored)
     }
 }
 
@@ -170,5 +170,45 @@ fn every_registry_event_is_a_registered_type_of_the_project_stream() {
             "{} is not a registered type of the {STREAM} stream",
             kind.as_str()
         );
+    }
+}
+
+/// The resolver over the cases recorded from the Node resolver (`contracts/knowledge-resolver-vectors.v1.json`).
+#[test]
+fn every_recorded_path_resolves_to_the_docs_the_node_resolver_named() {
+    use fgos_documentation::knowledge::resolve::resolve_doc_path;
+    use fgos_documentation::knowledge::view::{Doc, Topic, View};
+    use indexmap::IndexMap;
+
+    #[derive(serde::Deserialize)]
+    struct Registry {
+        #[serde(default)]
+        topics: IndexMap<String, Topic>,
+        #[serde(default)]
+        docs: IndexMap<String, Doc>,
+    }
+    let cases = contract("knowledge-resolver-vectors.v1.json")["cases"]
+        .as_array()
+        .unwrap()
+        .clone();
+    assert!(cases.len() >= 17);
+    for case in cases {
+        let registry: Registry = serde_json::from_value(case["view"].clone()).unwrap();
+        let view = View {
+            topics: registry.topics,
+            docs: registry.docs,
+            ..View::default()
+        };
+        let got = case["path"]
+            .as_str()
+            .and_then(|path| resolve_doc_path(&view, path))
+            .map(|resolved| resolved.ids());
+        let want = match &case["expect"] {
+            Value::Null => None,
+            Value::String(id) => Some(vec![id.as_str()]),
+            Value::Array(ids) => Some(ids.iter().map(|id| id.as_str().unwrap()).collect()),
+            other => panic!("expect {other}"),
+        };
+        assert_eq!(got, want, "{}", case["name"]);
     }
 }

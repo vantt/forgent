@@ -34,8 +34,6 @@ use std::time::{Duration, Instant};
 pub const LOCATE_OPERATION_ID: &str = "doc.locate";
 pub const INDEX_OPERATION_ID: &str = "doc.index";
 
-/// The sub-verbs of `fgos doc` the host serves; the lifecycle sub-verbs (`reserve`, `register`, ...) stay in the payload.
-pub const SUBCOMMANDS: &[&str] = &["index", "locate"];
 /// The words `fgos doc index` takes. `run` is the detached worker's entry; `status`, `stop` and `reset` are how a
 /// person sees and repairs the index.
 pub const INDEX_SUBCOMMANDS: &[&str] = &["reset", "run", "status", "stop"];

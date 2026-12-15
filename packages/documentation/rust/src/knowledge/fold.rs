@@ -766,22 +766,8 @@ fn resolve_doc_id(view: &View, p: &Payload) -> Option<String> {
     if !p.truthy("topicId") || !p.truthy("role") {
         return None;
     }
-    let (topic, role) = (p.get("topicId")?.as_str(), p.get("role")?.as_str());
-    let mut matches = view
-        .docs
-        .values()
-        .filter(|d| Some(d.topic_id.as_str()) == topic && Some(d.role.as_str()) == role);
-    let first = matches.next()?;
-    if first.doc_lifecycle.is_live() {
-        return Some(first.doc_id.clone());
-    }
-    Some(
-        matches
-            .find(|d| d.doc_lifecycle.is_live())
-            .unwrap_or(first)
-            .doc_id
-            .clone(),
-    )
+    let (topic, role) = (p.get("topicId")?.as_str()?, p.get("role")?.as_str()?);
+    view.slot_doc(topic, role).map(|d| d.doc_id.clone())
 }
 
 fn doc_id_of(p: &Payload, s: &Slot) -> String {

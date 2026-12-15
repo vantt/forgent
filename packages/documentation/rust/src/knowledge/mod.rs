@@ -4,6 +4,7 @@
 //! stream of its own and the event payloads keep the shape they have always had.
 
 pub mod fold;
+pub mod resolve;
 pub mod view;
 pub mod writer;
 

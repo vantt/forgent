@@ -29,12 +29,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, execSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { addWork, moveWork, settleClaim, editWork, resolveParkReason, addDecision, addOutcome, recordFriction, listWork, readyWork, isDepsAndLineageReady, footprintConflicts, computedSchedule, readRawEvents, putInAwaiting, answerAwaiting, assertAcceptanceEvidence, assertPlanEvidence, recordCall, recordCallReturn, parseDecisionRelation, parseDecisionValidFrom, decisionTextLooksLikeSupersession, registerTopicStore, renameTopicStore, reserveDocStore, registerDocStore, promoteDocStore, supersedeDocStore, retireDocStore, attestDocStore, handoffCaptureStore } from '../src/state/store.mjs';
+import { addWork, moveWork, settleClaim, editWork, resolveParkReason, addDecision, addOutcome, recordFriction, listWork, readyWork, isDepsAndLineageReady, footprintConflicts, computedSchedule, readRawEvents, putInAwaiting, answerAwaiting, assertAcceptanceEvidence, assertPlanEvidence, recordCall, recordCallReturn, parseDecisionRelation, parseDecisionValidFrom, decisionTextLooksLikeSupersession } from '../src/state/store.mjs';
 import { StoreError, categoryOf, withFaultClass } from '../src/util/store-error.mjs';
 import { EXIT_CODES } from '../src/cli/exit-codes.mjs';
 import { exitCodeOf } from '../src/cli/verb-exit.mjs';
-import { resolveDocPath } from '../src/report/knowledge-resolver.mjs';
-import { resolveDocId } from '../src/state/knowledge-registry.mjs';
 import { knowledgeFindings } from '../src/report/knowledge-lints.mjs';
 import { computeDecisionIndex, generateDecisionIndex, staleRoleFieldHolders } from '../src/report/decision-index.mjs';
 import { renderLockedDecisionsTable } from '../src/report/context-render.mjs';
@@ -80,7 +78,7 @@ import { listUseCase, graphUseCase, staleUseCase, gateStateOfWork } from '../src
 import { branchNameFor, branchExists, detectTrunk, isMainWorktree, admitStoreAccess, currentHead, inspectGit, resolveRefSha, createVerifyCheckout, removeWorktree } from '../src/runner/worktree.mjs';
 import { claimWork, ClaimError } from '../src/runner/claim-port.mjs';
 import { isReclaimEligible } from '../src/runner/claim-liveness.mjs';
-import { commitAt, pathExistsAt, readRepoFacts } from '../src/git/inspect.mjs';
+import { readRepoFacts } from '../src/git/inspect.mjs';
 import { formatLockDurationMs } from '../src/holder-lock/format-lock-duration.mjs';
 import { clearBeaconIfOwn } from '../src/runner/main-checkout-activity.mjs';
 import { resolveWriterIdentity } from '../src/identity/session-identity.mjs';
@@ -148,12 +146,6 @@ function changedFilesSince(cwd, from, to) {
   const inspect = inspectGit(cwd);
   const sides = { before: resolveRefSha(cwd, from), after: resolveRefSha(cwd, to) };
   return inspectEntries((page) => inspect.diff({ ...page, ...sides })).map((entry) => inspectPath(entry.path));
-}
-
-// Whether HEAD of `repoRoot` holds `relativePath` (a blob or a tree); false outside a repository or
-// before the first commit.
-function existsAtHead(repoRoot, relativePath) {
-  try { return pathExistsAt(repoRoot, commitAt(repoRoot, 'HEAD'), relativePath); } catch { return false; }
 }
 
 // tsk-4hl: an item's own docs/history/<id>/iron-law-evidence.md is a
@@ -1193,155 +1185,26 @@ async function runVerb(verb, flags, positional, dir, rawArgv = process.argv.slic
     }
 
     case 'topic': {
+      // register and rename are served by the native host (apps/fgos/src/wiring/knowledge.rs).
       const sub = positional[0];
       if (!sub) {
         throw new StoreError('validation', 'topic requires a subcommand (register, rename).');
       }
-      if (sub === 'register') {
-        const topicId = requireField(positional[1] ?? flags['topic-id'], 'topic register requires topicId positional or --topic-id');
-        const purposeSlug = requireField(flags['purpose-slug'], 'topic register requires --purpose-slug');
-        const purposeTitle = flags['purpose-title'] ?? purposeSlug;
-        const entities = parseListFlag(flags.entities);
-        return registerTopicStore(dir, { topicId, purposeSlug, purposeTitle, entities });
-      } else if (sub === 'rename') {
-        const topicId = requireField(positional[1] ?? flags['topic-id'], 'topic rename requires topicId positional or --topic-id');
-        const newPurposeSlug = flags['new-purpose-slug'];
-        const newPurposeTitle = flags['new-purpose-title'];
-        return renameTopicStore(dir, { topicId, newPurposeSlug, newPurposeTitle });
-      } else {
-        throw new StoreError('validation', `topic: unknown subcommand "${sub}" (supported: register, rename).`);
-      }
+      throw new StoreError('validation', `topic: unknown subcommand "${sub}" (supported: register, rename).`);
     }
 
     case 'doc': {
+      // locate, index and the lifecycle sub-verbs (reserve, register, promote, supersede, retire) are served by
+      // the native host (apps/fgos/src/wiring/doc_locate.rs, knowledge.rs).
       const sub = positional[0];
       if (!sub) {
         throw new StoreError('validation', 'doc requires a subcommand (reserve, register, promote, supersede, retire).');
       }
-      if (sub === 'reserve') {
-        const topicId = requireField(positional[1] ?? flags['topic-id'], 'doc reserve requires topicId');
-        const role = requireField(positional[2] ?? flags.role, 'doc reserve requires role');
-        const currentPath = requireField(positional[3] ?? flags['doc-path'], 'doc reserve requires currentPath');
-        return reserveDocStore(dir, {
-          topicId,
-          role,
-          currentPath,
-          framework: flags.framework ?? 'diataxis',
-          mode: flags.mode ?? 'explanation',
-          docId: flags['doc-id'],
-        });
-      } else if (sub === 'register') {
-        const topicId = requireField(positional[1] ?? flags['topic-id'], 'doc register requires topicId');
-        const role = requireField(positional[2] ?? flags.role, 'doc register requires role');
-        const currentPath = requireField(positional[3] ?? flags['doc-path'], 'doc register requires currentPath');
-        return registerDocStore(dir, {
-          topicId,
-          role,
-          currentPath,
-          framework: flags.framework ?? 'diataxis',
-          mode: flags.mode ?? 'explanation',
-          docLifecycle: flags.lifecycle ?? 'provisional',
-          aliases: parseListFlag(flags.aliases),
-          sourceCaptureIds: parseListFlag(flags['source-captures']),
-          docId: flags['doc-id'],
-        });
-      } else if (sub === 'promote') {
-        const topicId = positional[1] ?? flags['topic-id'];
-        const role = positional[2] ?? flags.role;
-        const docPath = flags['doc-path'];
-
-        const view = listWork(dir);
-
-        let targetDoc = null;
-        if (topicId && role) {
-          const docId = resolveDocId(view, { topicId, role });
-          targetDoc = docId ? (view.docs?.[docId] ?? null) : null;
-        } else if (docPath) {
-          const resolved = resolveDocPath(view, docPath);
-          if (Array.isArray(resolved)) {
-            throw new StoreError('validation', `doc promote: --doc-path "${docPath}" resolves ambiguously to ${resolved.length} docs (${resolved.map((d) => d.docId).join(', ')}) — use --topic-id/--role to name the exact doc instead.`);
-          }
-          targetDoc = resolved ?? null;
-        }
-
-        if (!targetDoc) {
-          throw new StoreError(
-            'validation',
-            `doc promote: no reserved or provisional doc found for given parameters. Remedy: use 'fgos doc reserve' or 'fgos doc register' to register doc slot first.`
-          );
-        }
-
-        if (targetDoc.docLifecycle === 'reserved') {
-          throw new StoreError(
-            'validation',
-            `doc promote: cannot promote doc '${targetDoc.docId}' from 'reserved' state. Remedy: register it as provisional first ('fgos doc register').`
-          );
-        }
-
-        if (targetDoc.docLifecycle !== 'provisional') {
-          throw new StoreError(
-            'validation',
-            `doc promote: doc '${targetDoc.docId}' is in '${targetDoc.docLifecycle}' state, must be 'provisional'. Remedy: check doc lifecycle state via 'fgos knowledge status'.`
-          );
-        }
-
-        if (docPath && targetDoc.currentPath !== docPath && Array.isArray(targetDoc.aliases) && targetDoc.aliases.includes(docPath)) {
-          throw new StoreError(
-            'validation',
-            `doc promote: path '${docPath}' is an alias for currentPath '${targetDoc.currentPath}'. Remedy: pass official currentPath '${targetDoc.currentPath}' to promote.`
-          );
-        }
-
-        const activeDocs = Object.values(view.docs || {}).filter(
-          (d) => d.topicId === targetDoc.topicId && d.role === targetDoc.role && d.docLifecycle === 'active' && d.docId !== targetDoc.docId
-        );
-        if (activeDocs.length > 0) {
-          throw new StoreError(
-            'validation',
-            `doc promote: activeDoc(${targetDoc.topicId}, ${targetDoc.role}) already exists: '${activeDocs[0].currentPath}'. Remedy: supersede the existing active doc.`
-          );
-        }
-
-        const repoRoot = path.dirname(dir);
-        if (!(existsAtHead(repoRoot, targetDoc.currentPath))) {
-          throw new StoreError(
-            'validation',
-            `doc promote: file '${targetDoc.currentPath}' is not committed at git HEAD. Remedy: commit file '${targetDoc.currentPath}' to git HEAD before promoting.`
-          );
-        }
-
-        return promoteDocStore(dir, { docId: targetDoc.docId, topicId: targetDoc.topicId, role: targetDoc.role });
-      } else if (sub === 'supersede') {
-        const topicId = positional[1] ?? flags['topic-id'];
-        const role = positional[2] ?? flags.role;
-        return supersedeDocStore(dir, { docId: flags['doc-id'], topicId, role, supersededBy: flags['superseded-by'] });
-      } else if (sub === 'retire') {
-        const topicId = positional[1] ?? flags['topic-id'];
-        const role = positional[2] ?? flags.role;
-        return retireDocStore(dir, { docId: flags['doc-id'], topicId, role });
-      } else {
-        throw new StoreError('validation', `doc: unknown subcommand "${sub}".`);
-      }
+      throw new StoreError('validation', `doc: unknown subcommand "${sub}".`);
     }
 
     case 'knowledge': {
       const sub = positional[0];
-      // --locate-file: the writer's locate decision, read from a file so no
-      // drafted text is spliced into a shell command; the reducer owns every
-      // payload check.
-      const readLocateFile = (verb, file) => {
-        let text;
-        try {
-          text = fs.readFileSync(path.resolve(file), 'utf8');
-        } catch (error) {
-          throw new StoreError('validation', `knowledge ${verb}: cannot read --locate-file '${file}': ${error.code ?? error.message}`);
-        }
-        try {
-          return JSON.parse(text);
-        } catch (error) {
-          throw new StoreError('validation', `knowledge ${verb}: --locate-file '${file}' is not valid JSON: ${error.message}`);
-        }
-      };
       if (!sub) {
         throw new StoreError('validation', 'knowledge requires a subcommand (status, attest, handoff).');
       }
@@ -1373,79 +1236,6 @@ async function runVerb(verb, flags, positional, dir, rawArgv = process.argv.slic
           totalDocs: Object.keys(docs).length,
           findings: knowledgeFindings(view, { root, topicMaxDocs }),
         };
-      } else if (sub === 'attest') {
-        const docPath = requireField(flags['doc-path'] ?? positional[1], 'knowledge attest requires --doc-path');
-        const view = listWork(dir);
-        const resolved = resolveDocPath(view, docPath);
-
-        const repoRoot = path.dirname(dir);
-        if (!(existsAtHead(repoRoot, docPath))) {
-          throw new StoreError('validation', `knowledge attest: path '${docPath}' is not committed at git HEAD. Remedy: commit file '${docPath}' to git HEAD first.`);
-        }
-
-        // docs/history/compound-learn-artifact-registry/ phase-06-attest-gate.md
-        // requirement 1: attest's registry-membership gate (conditions 2-4 --
-        // enforcement on, path is a live currentPath, path is not an alias)
-        // is itself gated by docRegistry.enforce, default false, so
-        // retrospective items are never deadlocked before bootstrap/migration
-        // finishes (see that file's own "Risks & rollback"). Only the git-HEAD
-        // check above (condition 1, pre-existing before this gate was added)
-        // always applies regardless of the flag.
-        const enforceRegistry = readConfig({ projectRoot: repoRoot, sections: ['docRegistry'] }).value.docRegistry.enforce === true;
-
-        const captureId = requireField(flags['capture-id'], 'knowledge attest requires --capture-id');
-
-        if (enforceRegistry) {
-          if (Array.isArray(resolved)) {
-            throw new StoreError('validation', `knowledge attest: path '${docPath}' resolves ambiguously to ${resolved.length} docs (${resolved.map((d) => d.docId).join(', ')}) — fail-closed rather than guess which one to attest.`);
-          }
-          if (!resolved) {
-            throw new StoreError('validation', `knowledge attest: path '${docPath}' is not registered in knowledge registry. Remedy: run 'fgos doc reserve' or 'fgos doc register' first.`);
-          }
-          if (resolved.currentPath !== docPath) {
-            throw new StoreError('validation', `knowledge attest: path '${docPath}' is an ALIAS, not currentPath '${resolved.currentPath}'. Remedy: use official currentPath '${resolved.currentPath}'.`);
-          }
-        } else if (Array.isArray(resolved) || !resolved || resolved.currentPath !== docPath) {
-          // Enforcement is off: don't block the caller, but there is no
-          // single live registry doc to attach this capture to either --
-          // report that plainly instead of a misleading "attested: true".
-          return { attested: false, reason: 'docRegistry.enforce is off and this path does not resolve to a single registered currentPath', docPath, captureId };
-        }
-
-        // docs/platform/work-state/contracts/knowledge-registry.md §7.4: an
-        // attestation links a real capture (a work item id) to this doc
-        // slot -- "the precise replacement for the old 'compound stores
-        // docType/docPath' meaning". --capture-id is required: this verb's
-        // own name promises the linkage gets recorded, so a caller passing
-        // only --doc-path must not get back "attested: true" while nothing
-        // was actually written -- the fgos-coding-knowledge skill always
-        // passes the item id it is retrospecting.
-        const match = resolved;
-        const locate = flags['locate-file'] === undefined ? undefined : readLocateFile('attest', requireField(flags['locate-file'], 'knowledge attest requires a path after --locate-file'));
-        attestDocStore(dir, { docId: match.docId, topicId: match.topicId, role: match.role, captureId, locate });
-
-        return { attested: true, docId: match.docId, currentPath: match.currentPath, captureId };
-      } else if (sub === 'handoff') {
-        // docs/platform/work-state/contracts/knowledge-registry.md §7.5: the
-        // retrospective writer hands a claim no unit carries, with its
-        // material, to an admission request item. The long fields come from
-        // files so no drafted text is ever spliced into a shell command; the
-        // reducer owns every payload check.
-        const captureId = requireField(flags['capture-id'], 'knowledge handoff requires --capture-id');
-        const requestId = requireField(flags.request, 'knowledge handoff requires --request');
-        const claim = requireField(flags.claim, 'knowledge handoff requires --claim');
-        const materialFile = requireField(flags['material-file'], 'knowledge handoff requires --material-file');
-        const locateFile = requireField(flags['locate-file'], 'knowledge handoff requires --locate-file');
-        let material;
-        try {
-          material = fs.readFileSync(path.resolve(materialFile), 'utf8');
-        } catch (error) {
-          throw new StoreError('validation', `knowledge handoff: cannot read --material-file '${materialFile}': ${error.code ?? error.message}`);
-        }
-        const locate = readLocateFile('handoff', locateFile);
-        const decision = flags.decision === undefined ? undefined : requireField(flags.decision, 'knowledge handoff requires create or no-place after --decision');
-        handoffCaptureStore(dir, { captureId, requestId, claim, material, locate, decision });
-        return { handedOff: true, captureId, requestId };
       } else {
         throw new StoreError('validation', `knowledge: unknown subcommand "${sub}".`);
       }

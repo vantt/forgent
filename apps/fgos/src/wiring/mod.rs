@@ -31,6 +31,7 @@ pub mod head_session;
 pub mod human_gate;
 pub mod identity_log;
 pub mod init;
+pub mod knowledge;
 pub mod lock_fence;
 pub mod lock_status;
 #[cfg(unix)]

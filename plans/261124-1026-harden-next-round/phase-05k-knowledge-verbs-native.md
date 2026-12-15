@@ -49,6 +49,45 @@ Pass when every command below succeeds. `run-one <test files>` = `node -e "impor
 - `cargo test -p fgos-documentation -p fgos`
 - `npm test`
 
+## Done ahead on `plan/harden-next-round-side` (2026-12-15)
+
+- The 5j writer writes through the Event Store: `apps/fgos/src/wiring/knowledge.rs` implements `KnowledgeLog` over the
+  clone's `project` stream (legacy history, then the sequence; append after the cover it read, judged again from a
+  fresh read when the stream moved) and `RequestItems` as the `work.add` ids of the same stream. The append door is
+  `EventStoreClone::append_after` (`event_store_clone.rs`), which `append_after_read` now calls too.
+- The path resolver is ported: `packages/documentation/rust/src/knowledge/resolve.rs` (`resolve_doc_path`), with
+  `View::slot_doc` as the one slot rule the fold and `doc promote` share;
+  `packages/documentation/contracts/knowledge-resolver-vectors.v1.json` records the 17 calls of the Node resolver test.
+- Native: `topic register|rename`, `doc reserve|register|promote|supersede|retire`, `knowledge attest|handoff`
+  (operation `knowledge.write`, catalog entry, `native_subcommands` and flag lists in `command-routes.json`; `topic` and
+  `knowledge` are partial verbs in `PARTIAL_VERB_OPERATIONS`, the `doc` lifecycle subs are told from `locate|index` in
+  `native_operation_id`). `packages/documentation/contracts/knowledge-verbs-vectors.v1.json` records 3 scenarios (70
+  calls) from the Node CLI; `apps/fgos/tests/knowledge_verbs.rs` replays them as a process over a real repository and
+  store. Two answers changed on purpose (changelog): a write answers the stored event and the knowledge view, and a
+  non-JSON `--locate-file` names the host parser's error.
+- Deleted the Node arms (`bin/fgos.mjs` keeps only the no-sub and unknown-sub refusals and `knowledge status`), its
+  imports and `existsAtHead`; retired `test/cli/knowledge-verbs.test.mjs`, `test/cli/knowledge-attest-gate.test.mjs`
+  (owned now by `apps/fgos/tests/knowledge_verbs.rs`), `scripts/knowledge-canary.mjs` and its test (the same flow:
+  register, commit, attest, promote). `test/skills/fgos-coding-knowledge.test.mjs` calls the host through
+  `spawnFgos` and is the wiring proof that the Node work view reads what the host wrote.
+- Outside the footprint: `apps/fgos/src/{routing,cli_projector}.rs`, `wiring/{event_store_clone,doc_locate}.rs`,
+  `packages/host-runtime/rust/src/catalog.rs`, the contract's owning-proof line in
+  `docs/platform/work-state/contracts/knowledge-registry.md`, `test/skills/`, `scripts/knowledge-canary.mjs`.
+- Verify: `cargo test -p fgos-documentation -p fgos-host-runtime` green; `cargo test -p fgos --test knowledge_verbs`
+  1/1 (70 calls); `cargo test -p fgos --bin fgos` 777/779 (`mailbox_body` read-from-mirror passes alone, a load flake;
+  `session_rotation_hook` hand-opened rules reads the checkout's own `.fgos`, red before this change too); clippy
+  `-D warnings` clean; run-one of the skill, routes, manifest, architecture, knowledge registry/lint/resolver tests
+  green except `test/rust-host/help-routes.test.mjs`, which needs a release host this worktree has not produced;
+  census 0 undeclared; authority check 0 new; doc-health 0 findings.
+
+**Remaining after 5i:** `knowledge status` (its lints read `view.outcomes`), `docs-index` (reads `view.outcomes`),
+`decision-index` (Work decisions, D-R16) and `context-render` (Work items and decisions, Q-B) read the Work view, so they
+move when 5h/5i retire it; then delete `src/state/knowledge-registry.mjs`, the rest of `src/report/` (with
+`knowledge-resolver.mjs` and its test, which the Rust resolver vectors replace), `scripts/knowledge-bootstrap.mjs`, and
+the knowledge writers in `src/state/store.mjs` (`registerTopicStore` … `handoffCaptureStore`, `appendKnowledgeEvent`;
+their remaining callers are the bootstrap script and the registry/lint tests). After 5g, `knowledge handoff --request`
+names a backlog row: switch `RequestItems` from `work.add` ids to row ids. Then mark 5k done.
+
 ## Rollback
 
 Revert the phase commits on the branch. No state outside the tree changes format.

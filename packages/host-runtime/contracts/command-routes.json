@@ -549,7 +549,12 @@
     "subcommands": true,
     "native_subcommands": [
       "index",
-      "locate"
+      "locate",
+      "promote",
+      "register",
+      "reserve",
+      "retire",
+      "supersede"
     ],
     "subcommand_flags": {
       "index": [
@@ -569,6 +574,56 @@
         "area",
         "question",
         "eval"
+      ],
+      "promote": [
+        "dir",
+        "json",
+        "help",
+        "role",
+        "topic-id",
+        "doc-path"
+      ],
+      "register": [
+        "dir",
+        "json",
+        "help",
+        "role",
+        "framework",
+        "mode",
+        "lifecycle",
+        "aliases",
+        "topic-id",
+        "doc-path",
+        "doc-id",
+        "source-captures"
+      ],
+      "reserve": [
+        "dir",
+        "json",
+        "help",
+        "role",
+        "framework",
+        "mode",
+        "topic-id",
+        "doc-path",
+        "doc-id"
+      ],
+      "retire": [
+        "dir",
+        "json",
+        "help",
+        "role",
+        "topic-id",
+        "doc-id"
+      ],
+      "supersede": [
+        "dir",
+        "json",
+        "help",
+        "role",
+        "topic-id",
+        "doc-id",
+        "superseded-by"
       ]
     },
     "store": "require",
@@ -1044,6 +1099,22 @@
     "owner_path": "src/cli/command-registry.mjs",
     "compatibility_tests": [
       "test/rust-host/command-routes.test.mjs"
+    ],
+    "native_subcommands": [
+      "attest",
+      "handoff"
+    ],
+    "accepted_flags": [
+      "dir",
+      "json",
+      "help",
+      "doc-path",
+      "capture-id",
+      "request",
+      "claim",
+      "material-file",
+      "locate-file",
+      "decision"
     ],
     "store": "require",
     "mutates_store": [
@@ -1934,6 +2005,21 @@
     "owner_path": "src/cli/command-registry.mjs",
     "compatibility_tests": [
       "test/rust-host/command-routes.test.mjs"
+    ],
+    "native_subcommands": [
+      "register",
+      "rename"
+    ],
+    "accepted_flags": [
+      "dir",
+      "json",
+      "help",
+      "entities",
+      "topic-id",
+      "purpose-slug",
+      "purpose-title",
+      "new-purpose-slug",
+      "new-purpose-title"
     ],
     "store": "require",
     "mutates_store": true

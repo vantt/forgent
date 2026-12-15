@@ -6,6 +6,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { execSync } from 'node:child_process';
 import { initializeWorkRepository } from '../helpers/work-store-release.mjs';
+import { spawnFgos } from '../helpers/cli-entry.mjs';
 import { initStore, rebuild } from '../../src/state/store.mjs';
 
 function setupGitRepoWithStore() {
@@ -24,16 +25,22 @@ function setupGitRepoWithStore() {
 
 // The skill's default path: a unit that already carries the claim gains one
 // evidence line and an attestation; the writer opens no topic and reserves no
-// slot. Reserve, register and promote keep their own proofs in
-// test/cli/knowledge-verbs.test.mjs; here they only build the existing unit.
+// slot. The verbs keep their own proofs in apps/fgos/tests/knowledge_verbs.rs;
+// here they only build the existing unit, and the Node Work view reads what the
+// host wrote.
 test('fgos-coding-knowledge grows an existing unit with an evidence line and attests it, without opening a topic or slot', async () => {
   const { tmpDir, fgosDir } = setupGitRepoWithStore();
   const fgosBin = path.resolve('bin/fgos.mjs');
 
   // The existing unit that already carries the claim.
   const docPath = 'docs/worktree-reclaim/guide.md';
-  execSync(`node "${fgosBin}" topic register t1 --purpose-slug worktree-reclaim`, { cwd: tmpDir });
-  execSync(`node "${fgosBin}" doc reserve t1 guide ${docPath}`, { cwd: tmpDir });
+  const fgos = (...args) => {
+    const out = spawnFgos(fgosBin, [...args, '--json'], { cwd: tmpDir, encoding: 'utf8' });
+    assert.equal(out.status, 0, `fgos ${args.join(' ')}: ${out.stderr}`);
+    return JSON.parse(out.stdout).data;
+  };
+  fgos('topic', 'register', 't1', '--purpose-slug', 'worktree-reclaim');
+  fgos('doc', 'reserve', 't1', 'guide', docPath);
   const fullPath = path.join(tmpDir, docPath);
   fs.mkdirSync(path.dirname(fullPath), { recursive: true });
   fs.writeFileSync(fullPath, '---\nframework: diataxis\nmode: how-to\n---\n# Guide\n\nReclaim a worktree only after its run has exited.\n', 'utf8');
@@ -45,8 +52,8 @@ test('fgos-coding-knowledge grows an existing unit with an evidence line and att
   // grow: append the evidence section, commit by pathspec, then attest.
   fs.appendFileSync(fullPath, '\n## Evidence\n\n- 2026-11-13 tsk-skill-flow: reclaim refused while the run was still alive.\n', 'utf8');
   execSync(`git commit -m "docs(knowledge): guide gains evidence" -- ${docPath}`, { cwd: tmpDir, stdio: 'ignore' });
-  const attestResult = execSync(`node "${fgosBin}" knowledge attest --doc-path ${docPath} --capture-id tsk-skill-flow`, { cwd: tmpDir, encoding: 'utf8' });
-  assert.ok(attestResult.includes('attested'));
+  const attestResult = fgos('knowledge', 'attest', '--doc-path', docPath, '--capture-id', 'tsk-skill-flow');
+  assert.equal(attestResult.attested, true);
 
   const view = rebuild(fgosDir);
   assert.ok(view.docs['t1:guide'].sourceCaptureIds.includes('tsk-skill-flow'));

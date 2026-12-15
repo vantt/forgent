@@ -5,9 +5,9 @@
 //! mailbox's cross-machine path both start here.
 
 use fgos_event_store::{
-    append::{append, AppendRequest, EventInput},
+    append::{append, AppendRequest, AppendResult, EventInput},
     cursor::Cursor,
-    errors::ErrorCode,
+    errors::{Error, ErrorCode},
     identity::{machine_id, StoreIdentity},
     layout::{Layout, StreamId},
     read::{read, ReadRequest, ReadResult},
@@ -101,6 +101,29 @@ impl EventStoreClone {
         .map_err(|e| e.to_string())
     }
 
+    /// Appends `event` to `stream` after the `cover` its writer read; a store that moved since refuses it with
+    /// [`ErrorCode::StaleCursor`].
+    pub fn append_after(
+        &self,
+        stream: &StreamId,
+        writer: &str,
+        cover: &std::collections::BTreeMap<String, u64>,
+        event: EventInput,
+    ) -> Result<AppendResult, Error> {
+        append(
+            &self.layout,
+            &self.registry,
+            AppendRequest {
+                stream,
+                events: &[event],
+                cursor: cover,
+                writer,
+                machine: &self.machine,
+                held_ranks: &[],
+            },
+        )
+    }
+
     /// Appends one event to `stream` after what `next` read, trying again with a fresh read when the store
     /// moved. `next` reads the stream and answers the cover it read, the event to append and a value to
     /// return on success.
@@ -114,19 +137,7 @@ impl EventStoreClone {
     ) -> Result<T, AppendFault> {
         for _ in 0..attempts {
             let (cover, event, value) = next().map_err(AppendFault::Refused)?;
-            let result = append(
-                &self.layout,
-                &self.registry,
-                AppendRequest {
-                    stream,
-                    events: &[event],
-                    cursor: &cover,
-                    writer,
-                    machine: &self.machine,
-                    held_ranks: &[],
-                },
-            );
-            match result {
+            match self.append_after(stream, writer, &cover, event) {
                 Ok(_) => return Ok(value),
                 Err(e) if e.code == ErrorCode::StaleCursor => continue,
                 Err(e) => return Err(AppendFault::Refused(e.to_string())),

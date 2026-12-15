@@ -259,6 +259,10 @@ pub fn project_cli_invocation(
             ContractRef::new(format!("{operation_id_str}.request"), "1.0.0"),
             Box::new(crate::wiring::doc_locate::project_request(args, root?)?),
         ),
+        crate::wiring::knowledge::OPERATION_ID => (
+            ContractRef::from_static("knowledge.write.request", "1.0.0"),
+            Box::new(crate::wiring::knowledge::project_request(args, root?)),
+        ),
         crate::wiring::workflow::OPERATION_ID => (
             ContractRef::from_static("workflow.read.request", "1.0.0"),
             Box::new(crate::wiring::workflow::project_request(args, root)?),
@@ -379,6 +383,13 @@ pub fn native_operation_id(
             std::path::PathBuf::new(),
         )?;
         return Ok(request.operation_id().to_string());
+    }
+    if route_operation == crate::wiring::doc_locate::LOCATE_OPERATION_ID
+        && crate::routing::Call::new(args)
+            .sub_word()
+            .is_some_and(|sub| crate::wiring::knowledge::DOC_SUBCOMMANDS.contains(&sub))
+    {
+        return Ok(crate::wiring::knowledge::OPERATION_ID.to_string());
     }
     if route_operation == crate::wiring::doc_locate::LOCATE_OPERATION_ID {
         let request = crate::wiring::doc_locate::project_request(args, std::path::PathBuf::new())?;

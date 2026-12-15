@@ -2,19 +2,20 @@
 //! recorded per capture. It serializes to the view shape the readers already know (camelCase keys, `lineage: null`).
 
 use indexmap::IndexMap;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum TopicStatus {
+    #[default]
     Active,
     Retired,
 }
 
 /// Where a topic came from. Each field is set by the event that names it and kept after.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
 pub struct Lineage {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub renamed_from: Option<String>,
@@ -24,8 +25,8 @@ pub struct Lineage {
     pub merged_from: Option<Vec<String>>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
 pub struct Topic {
     pub topic_id: String,
     pub purpose_slug: String,
@@ -39,9 +40,10 @@ pub struct Topic {
 }
 
 /// A doc's lifecycle. A doc is live while it is neither retired nor superseded.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Lifecycle {
+    #[default]
     Reserved,
     Provisional,
     Active,
@@ -78,8 +80,8 @@ impl Lifecycle {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
 pub struct Doc {
     pub doc_id: String,
     pub topic_id: String,
@@ -203,5 +205,18 @@ impl View {
         self.docs.values().filter(move |d| {
             d.topic_id == topic_id && d.role == role && d.doc_lifecycle == Lifecycle::Active
         })
+    }
+
+    /// The doc of a slot as the lifecycle verbs name it: the slot's first live doc, else its first doc.
+    pub fn slot_doc(&self, topic_id: &str, role: &str) -> Option<&Doc> {
+        let mut slot = self
+            .docs
+            .values()
+            .filter(move |d| d.topic_id == topic_id && d.role == role);
+        let first = slot.next()?;
+        if first.doc_lifecycle.is_live() {
+            return Some(first);
+        }
+        Some(slot.find(|d| d.doc_lifecycle.is_live()).unwrap_or(first))
     }
 }
