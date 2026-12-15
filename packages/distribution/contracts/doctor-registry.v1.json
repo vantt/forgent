@@ -192,7 +192,6 @@
   },
   "layers": {
     "src/state/drift-status.mjs": "S7",
-    "src/state/frontier.mjs": "S7",
     "src/state/replay.mjs": "S7",
     "src/state/store.mjs": "S7",
     "src/state/domain-compile.mjs": "S7"
@@ -357,38 +356,6 @@
       "description": "bwrap binary resolves on PATH and minimal smoke test (bwrap --ro-bind / / -- true) exits 0",
       "owner": "rust:packaging",
       "scope": "machine"
-    },
-    {
-      "id": "work-classification-vocabulary",
-      "description": "every open item's risk/kind matches its domain's declared classification vocabulary",
-      "owner": "bridge:S7",
-      "scope": "project",
-      "judge": [
-        "src/state/store.mjs",
-        "src/state/replay.mjs",
-        "src/state/frontier.mjs"
-      ]
-    },
-    {
-      "id": "work-step-vocabulary",
-      "description": "every open item sits at a step its own domain's Workflow still registers — no item stranded on a retired step",
-      "owner": "bridge:S7",
-      "scope": "project",
-      "judge": [
-        "src/state/store.mjs",
-        "src/state/replay.mjs",
-        "src/state/frontier.mjs"
-      ]
-    },
-    {
-      "id": "work-recorded-conflicts",
-      "description": "the Work view holds no recorded cross-machine conflicts: acknowledged changes a concurrent change from another machine kept from applying (warns, never fails)",
-      "owner": "bridge:S7",
-      "scope": "project",
-      "judge": [
-        "src/state/store.mjs",
-        "src/state/replay.mjs"
-      ]
     },
     {
       "id": "root-drift",

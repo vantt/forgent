@@ -26,8 +26,6 @@ import { resolveMainCheckoutRoot } from '../runner/paths.mjs';
 import { detectTrunk } from '../runner/worktree.mjs';
 import { listWork } from '../state/store.mjs';
 import { driftStatus, inspectRepo, unmergedDeliveries } from '../state/drift-status.mjs';
-import { isResolvedStatus } from '../state/frontier.mjs';
-import { getDomain, resolveDomainName, effectiveStep, domainSteps } from '../state/domain-registry.mjs';
 import { readConfig } from '../config/facade.mjs';
 import { foldEvents } from '../state/replay.mjs';
 // Live, mutated-in-place arrays (never reassigned) so a registration added
@@ -347,116 +345,6 @@ function checkRootDrift(cwd, run) {
     message: `${parts.join('; ')} — run fgos sync-root <root-id>`,
   };
 }
-
-// tsk-6ax: tsk-5wz declared the coding domain's risk/kind vocabulary
-// (DOMAINS.coding.classification) and enforced it at the write door
-// (validateWorkShape's touchedFields grandfathering), but that only blocks
-// NEW writes — 68 items already on disk kept a pre-vocabulary risk value
-// (low/medium/high), silently degrading decompose.mjs's heavy-risk gate and
-// priority-formula.mjs's risk discount. This check makes that class of
-// drift visible to `fgos doctor` going forward, same as root-drift above.
-// Scoped to OPEN items only (`!isResolvedStatus`, the one shared open/
-// closed definition frontier.mjs already exports) — a resolved item's
-// stale classification no longer feeds any live gate or formula, so
-// flagging it here would just be noise.
-function checkWorkClassificationVocabulary(cwd, run) {
-  const mainCheckout = resolveMainCheckout(cwd);
-  if (mainCheckout === null) {
-    return { passed: true, message: 'not inside a git checkout — nothing to check' };
-  }
-  const view = doctorWorkView(mainCheckout, run) ?? foldEvents([]);
-  const violations = [];
-  for (const item of Object.values(view.work)) {
-    if (isResolvedStatus(item)) continue;
-    const classification = getDomain(item.domain).classification;
-    if (!classification) continue;
-    if (classification.kind && !classification.kind.includes(item.kind)) {
-      violations.push(`${item.id} (kind: "${item.kind}")`);
-    }
-    if (classification.risk && !classification.risk.includes(item.risk)) {
-      violations.push(`${item.id} (risk: "${item.risk}")`);
-    }
-  }
-  if (violations.length === 0) {
-    return { passed: true, message: "every open item's risk/kind matches its domain's classification vocabulary" };
-  }
-  return {
-    passed: false,
-    message: `${violations.length} open item(s) outside their domain's classification vocabulary: ${violations.join(', ')} — run fgos edit <id> --risk/--kind <value>`,
-  };
-}
-
-registerCheck({
-  id: 'work-classification-vocabulary',
-  check: (cwd, run) => checkWorkClassificationVocabulary(cwd, run),
-});
-
-// tsk-64h: the step-axis sibling of the risk/kind check above, and the
-// same class of drift — a domain may retire a step (coding dropped
-// `clarify` outright, tsk-qod D1/D2) while items still sit on it. Unlike
-// risk/kind, there is no write door to grandfather against: `workflowStep` is
-// not in `EDITABLE_FIELDS` (store.mjs) and only `moveStep` may change it, so
-// a stranded item cannot be corrected by an edit at all — it has to be
-// drained forward through a registered transition or migrated. That makes
-// the drift quieter, not rarer.
-//
-// `effectiveStep`, not a bare `item.workflowStep`, so the lazy default
-// (an item that never had a step written) reads as the step every
-// other consumer already treats it as, instead of being flagged as
-// out-of-vocabulary for being absent. OPEN items only (`!isResolvedStatus`,
-// the one shared open/closed definition), same reasoning as the check
-// above: a resolved item's step no longer routes anything.
-function checkWorkStepVocabulary(cwd, run) {
-  const mainCheckout = resolveMainCheckout(cwd);
-  if (mainCheckout === null) {
-    return { passed: true, message: 'not inside a git checkout — nothing to check' };
-  }
-  const view = doctorWorkView(mainCheckout, run) ?? foldEvents([]);
-  const violations = [];
-  for (const item of Object.values(view.work)) {
-    if (isResolvedStatus(item)) continue;
-    const domainName = resolveDomainName(item.domain, { onUnrecognized: () => {} });
-    const domain = getDomain(domainName);
-    const step = effectiveStep(item, domain);
-    if (!domainSteps(domain, item.kind).includes(step)) {
-      violations.push(`${item.id} (step: "${step}", domain: "${domainName}")`);
-    }
-  }
-  if (violations.length === 0) {
-    return { passed: true, message: 'every open item sits at a step still registered by its domain' };
-  }
-  return {
-    passed: false,
-    message: `${violations.length} open item(s) at a step their domain no longer registers: ${violations.join(', ')} — no verb can relabel a live item's step; drain each one forward through a registered transition or migrate it`,
-  };
-}
-
-registerCheck({
-  id: 'work-step-vocabulary',
-  check: (cwd, run) => checkWorkStepVocabulary(cwd, run),
-});
-
-// Events acknowledged on one machine whose precondition a concurrent event from another machine made false are
-// recorded as conflicts and never applied. Nothing resolves them yet, so this row is how a person finds out; it
-// warns and never fails, because a recorded conflict is a finished fold and not a broken store.
-function checkWorkRecordedConflicts(cwd, run) {
-  const mainCheckout = resolveMainCheckout(cwd);
-  if (mainCheckout === null) {
-    return { passed: true, message: 'not inside a git checkout — nothing to check' };
-  }
-  const conflicts = (doctorWorkView(mainCheckout, run) ?? foldEvents([])).conflicts ?? [];
-  if (conflicts.length === 0) return { passed: true, message: 'no recorded cross-machine conflicts in the Work view' };
-  const ids = [...new Set(conflicts.map((conflict) => conflict.id))].sort();
-  return {
-    passed: true,
-    message: `warning: ${conflicts.length} recorded cross-machine conflict(s) on ${ids.length} item(s): ${ids.join(', ')} — each is an acknowledged change that another machine's concurrent change kept from applying; \`fgos show <id>\` lists them`,
-  };
-}
-
-registerCheck({
-  id: 'work-recorded-conflicts',
-  check: (cwd, run) => checkWorkRecordedConflicts(cwd, run),
-});
 
 
 registerCheck({

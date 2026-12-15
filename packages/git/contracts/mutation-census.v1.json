@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "f7645e8aa71992179218bdf3d5cc6e7ce2e33e766a3b477d2d79ba21be78af43",
+  "payloadDigest": "fe5d345ce545a40414b056c350d5baa02add2d95078ecd92847449718aa127cb",
   "files": {
     ".githooks/pre-commit": "cf75c533d00cbf6e443e4cb56376d7c98fc57683d2cdcdb671fd88bb8e0e5283",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -64,7 +64,7 @@
     "apps/fgos/src/wiring/doctor/holder_lock.rs": "2a6d8f4513a042d4178cad1942782b63b4445ae558b6018dcdc8c93c80dfaff6",
     "apps/fgos/src/wiring/doctor/identity.rs": "77f88bf893eb546f74ff0c544a60d82acec43c89f512c99c45b8cf2e26b1e3e8",
     "apps/fgos/src/wiring/doctor/mailbox.rs": "328e3009703fa440c8878b8e39240efef4b6a0403b1b447c27d2a8ddc1bacbe8",
-    "apps/fgos/src/wiring/doctor/mod.rs": "8931b55445469a873bfa99b26aa7be2e9e313aa2ad79f3741c906a3258e75e93",
+    "apps/fgos/src/wiring/doctor/mod.rs": "2ff47e271c916030cbe3fa3633a4e24ddb8bf23c64db052c6513ec3e1490c920",
     "apps/fgos/src/wiring/doctor/observe.rs": "a91f721e558e5378a5bc305c8aaf617b2859fe3234088e66bcc20df06ae0741c",
     "apps/fgos/src/wiring/doctor/packaging.rs": "6775fccf899e4bb747593698399e717158d1d7a8c0ace516d3a40f7bab3c9750",
     "apps/fgos/src/wiring/doctor/run_supervisor.rs": "49dba8ea71e151dd4d795e4226bf0a41e332252570be8223c3f453070930c7c4",
@@ -1771,7 +1771,7 @@
     "src/seat-binding/client.mjs": "e9c10bfa72cb393ddcabc94aa1bb7fcb03f114239fa8c28b5272027f97124cb3",
     "src/setup/bin-discovery.mjs": "a74a97c8b3ff1d32e9a684f0815a16f2d6c8f4ee07a2788c55a94c949e67dd3f",
     "src/setup/doctor-bridge.mjs": "f8e8504e19393c5efd5587fabf69c48a86bb105f7a3b6dd440d5382cfa76651a",
-    "src/setup/registrations.mjs": "c90f3d7ce4f18c215473b831cac8a7f067ed7ce01a83923034b7aebba815547a",
+    "src/setup/registrations.mjs": "fc591b29d58f4c8e8b6b855b05074e8969d929d210b0af7b42613ce3d7616b92",
     "src/state/consumer-event-gate.mjs": "a968d0f247c77e3c35f62ba31754c9ac3214827a220c1afd4f1c2eb2fd099221",
     "src/state/decision-question.mjs": "c289127afeabee2e52824c5762d9b16487a2002c645e33395037d1288e8bdba2",
     "src/state/dep-graph.mjs": "75f51cf42ac18bd405651145ee188ea5abee47f6161e72f3a75475f9694fa2fb",
