@@ -99,6 +99,15 @@ When running side-by-side or comparative bake-offs between harnesses (e.g., `fgo
 
 ## 5. Staging & Verifying the Host Runtime
 
+A release is built once, by CI, when a tag is pushed (`.github/workflows/release.yml` calls `release-assets.yml`). Any other machine takes that artifact instead of compiling: set `FGCTL_VERSION` to the tag (pre-releases are never "latest") and run `fgctl upgrade` without `--from`. `fgctl` downloads the release asset and refuses it unless it matches its `SHA256SUMS` entry:
+
+```bash
+FGCTL_VERSION=v0.2.0-rc.21 fgctl upgrade
+fgctl status && fgctl verify
+```
+
+Use the local build below only for code that has no tag yet.
+
 Before measuring a real case, ensure the workspace is running the current release binary:
 1. Build release binaries:
    ```bash
