@@ -14,9 +14,6 @@ allowed:
   - path: src/runner/work-dispatch.mjs
     count: 1
     reason: "S7: a Work dispatch runs through runUnitInHost"
-  - path: src/verbs/state/read.mjs
-    count: 1
-    reason: "S7: the Work read verb asks executionOp"
   - path: src/git/inspect.mjs
     count: 1
     reason: "S7: a Node verb that names the runner config error class"

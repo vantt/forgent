@@ -8,7 +8,6 @@
     {"verb":"doc","argv":["locate","--draft","x"],"mutates":false,"landsWork":false,"eventStoreChild":false},
     {"verb":"doc","argv":["index","run"],"mutates":false,"landsWork":false,"eventStoreChild":true},
     {"verb":"approve","argv":["tsk-1"],"mutates":false,"landsWork":true,"eventStoreChild":false},
-    {"verb":"list","argv":[],"mutates":false,"landsWork":false,"eventStoreChild":false},
     {"verb":"merge","argv":["next"],"mutates":true,"landsWork":true,"eventStoreChild":false},
     {"verb":"merge","argv":["list"],"mutates":false,"landsWork":false,"eventStoreChild":false},
     {"verb":"merge","argv":[],"mutates":false,"landsWork":false,"eventStoreChild":false},

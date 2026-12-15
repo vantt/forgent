@@ -5,8 +5,8 @@ import '../helpers/process-tmp-root.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ensureGitAddon } from '../helpers/git-addon.mjs';
-import { collidingFootprints, packWaves, GraphAdapterError } from '../../src/state/graph-adapter.mjs';
-import { footprintOverlapAmong, computeSchedule } from '../../src/state/graph-metrics.mjs';
+import { collidingFootprints, GraphAdapterError } from '../../src/state/graph-adapter.mjs';
+import { footprintOverlapAmong } from '../../src/state/graph-metrics.mjs';
 
 ensureGitAddon();
 
@@ -47,12 +47,4 @@ test('an entry or a footprint the package drops as too long or too large conflic
 test('a pair scan that stops at its cap throws a named error and never answers a partial list', () => {
   const many = Array.from({ length: 460 }, (_, n) => cand(`i${n}`, ['src']));
   assert.throws(() => footprintOverlapAmong(many), (error) => error instanceof GraphAdapterError && error.code === 'footprint-scan-truncated');
-  const view = { work: Object.fromEntries(many.map((c) => [c.id, { id: c.id, title: c.id, kind: 'task', status: 'todo', deps: [], footprint: c.footprint, risk: 'light', refs: [], verify: 'true' }])) };
-  assert.throws(() => computeSchedule(view), (error) => error.code === 'footprint-scan-truncated');
-});
-
-test('packWaves defers a conflicting candidate to a later wave and keeps candidate order within a wave', () => {
-  const candidates = [cand('a'), cand('b'), cand('c'), cand('d')];
-  assert.deepEqual(packWaves(candidates, [{ a: 'a', b: 'b' }, { a: 'b', b: 'c' }]), [['a', 'c', 'd'], ['b']]);
-  assert.deepEqual(packWaves([], []), []);
 });

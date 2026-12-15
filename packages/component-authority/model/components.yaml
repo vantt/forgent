@@ -130,9 +130,6 @@
     - path: src/verbs/merge/sync-root.mjs
       hexagon: use-case
       reason: "the merge sync-root verb: merges a root's branch tip into its real target without touching the root item's status"
-    - path: src/verbs/state/read.mjs
-      hexagon: infra
-      reason: "the state read verbs: list, graph metrics, what-if and stale advisories read from the state store and the native execution door; it calls the human-gate door adapter src/native/human-gate-door.mjs directly, so it reaches an infra adapter; removed by p-wqd7c2tfii"
   owns:
     - CLI/API/plugin/gateway/Herdr/webhook/chat entrypoints
     - "auth, envelopes, visibility"
@@ -544,12 +541,6 @@
       hexagon: infra
     - path: src/state/store.mjs
       reason: "Work's single mutation door: it catches up its consumer gate, locks, folds the stream tail and acknowledges staged writes through the event-store and lock adapters"
-      hexagon: infra
-    - path: src/state/cursor.mjs
-      reason: opaque pagination cursor for the CLI verb surface, an application helper on top of the store error type; pure, with no filesystem or git import
-      hexagon: use-case
-    - path: src/state/cleanup-harness.mjs
-      reason: reads whether a delivered item's merge still resolves on its target; it inspects git directly, so it reaches an infra adapter
       hexagon: infra
     - path: src/state/event-log.mjs
       reason: the error type the state layer raises; zero-dependency, Node builtins only, no I/O of its own

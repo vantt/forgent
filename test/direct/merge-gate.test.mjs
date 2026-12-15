@@ -602,7 +602,7 @@ test('a Land command releases the candidates Work already recorded as it ends, a
   moveWork(landed.fgosDir, { id: 'tsk-sweep-bin', to: 'delivered', expectedStatus: 'awaiting-approval', role: 'human', mergedSha: landed.result.receipt.localEffect.publishedOid, mergedInto: 'main', landSettlement: landed.result.landSettlement });
   const bin = path.resolve(import.meta.dirname, '../../bin/fgos.mjs');
   const run = (...args) => execFileSync(process.execPath, [bin, ...args], { cwd: landed.cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
-  run('list');
+  run('merge', 'list');
   assert.equal(fs.readdirSync(landed.candidates).length, 1, 'a read-only command leaves the sweep to the commands that can land');
   assert.throws(() => run('approve', 'tsk-missing'), /tsk-missing/);
   assertNoLandCandidate(landed.cwd);

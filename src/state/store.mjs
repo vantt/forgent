@@ -10,14 +10,13 @@ import { viewRevision, foldEvents, appliedEvents } from './replay.mjs';
 import { prepareWorkStore, readWorkState } from './work-event-store.mjs';
 import { hotLockDepth } from './hot-lock.mjs';
 import { readEventStoreConfig } from '../event-store/index.mjs';
-import { graphMetrics as computeGraphMetrics, whatIf as computeWhatIf, classifyStaleDoing, classifyStalePostDelivery, footprintOverlapAmong, computeSchedule, detectCycles } from './graph-metrics.mjs';
 import { transitionWork, FsmError } from './status-fsm.mjs';
 import { transitionStep } from './step-fsm.mjs';
 import { validateWork, validateDomainFields, checkAcceptanceEvidenceTraceable, WorkValidationError, DEFAULTS, truncateTitle } from './work.mjs';
 import { getDomain, statusCategoryFor, parkReasonForStatus, roleGraphFor, effectiveStep, stepForPhase } from './domain-registry.mjs';
 import { evaluateHandoff } from './handoff.mjs';
 import { EventLogError } from './event-log.mjs';
-import { frontier, frontierAcrossSteps, isDepsAndLineageReady as depsAndLineageReadyView } from './frontier.mjs';
+import { isDepsAndLineageReady as depsAndLineageReadyView } from './frontier.mjs';
 import { assertNoCycle, assertNoUnifiedCycle } from './dep-graph.mjs';
 import { resolveWriterIdentity } from '../identity/session-identity.mjs';
 import { KnowledgeValidationError, applyKnowledgeEvent } from './knowledge-registry.mjs';
@@ -1612,23 +1611,6 @@ export function listWork(dir) {
 }
 
 /**
- * Read-only (per D1 request-class: a read never writes): the work items
- * ready to start right now — `todo` with every dep `done` (per D5, R5 —
- * frontier is always derived, never a stored list). Same read shape as
- * `listWork` above: rebuild the view fresh from the log, then derive.
- * A missing log rebuilds to an empty view (`{ work: {}, decisions: [] }`),
- * so `frontier` on it returns `[]` — never an error, exit 0, exactly like
- * `listWork` on an uninitialized dir. A corrupt log throws the same
- * `EventLogError('corrupt-log')` `listWork` already throws.
- * `phase` (optional): which Workflow phase counts as "ready to start" — passed
- * straight through to `frontier`'s own `phase` option (`'clarify'`/`'plan'`/
- * `'execute'`); omitted, `frontier`'s own default (`'execute'`) applies.
- */
-export function readyWork(dir, { phase } = {}) {
-  return frontier(currentEffectiveView(dir), phase ? { phase } : undefined);
-}
-
-/**
  * Read-only stage-independent readiness check (choke-point-take-vs-pick-
  * claim-eligibility): true when `id` has every dep done and no open
  * decomposed child, regardless of its `workflowStep` — see frontier.mjs's
@@ -1638,127 +1620,6 @@ export function readyWork(dir, { phase } = {}) {
  */
 export function isDepsAndLineageReady(dir, id) {
   return depsAndLineageReadyView(currentEffectiveView(dir), id);
-}
-
-/**
- * Read-only (work-graph-intelligence S5): the mechanical graph-metrics surface
- * the `fgos graph` verb emits. Same read contract as `readyWork`/`listWork` —
- * rebuild the view fresh from the log, then hand it to the Domain compute core
- * (`graph-metrics.mjs`). Entry (`bin/fgos.mjs`) reads through this facade and
- * never imports the Domain graph module directly, exactly as the `ready` verb
- * reaches `frontier` only through `readyWork`.
- */
-export function graphMetrics(dir) {
-  return computeGraphMetrics(currentEffectiveView(dir));
-}
-
-/**
- * Read-only (work-graph-intelligence S7): the what-if answer for a single item
- * — "if I complete `id`, what does it unblock?". Same read contract/facade
- * shape as graphMetrics; the Domain compute core decides the answer.
- */
-export function graphWhatIf(dir, id) {
-  // tsk-40m code-review finding (high, D4): effective view, not durable-only
-  // -- an actively-claimed dependent (durable status still 'todo' post-
-  // migration) must not read as newly-ready idle work.
-  return computeWhatIf(currentEffectiveView(dir), id);
-}
-
-/**
- * Read-only (work-graph-intelligence S8): the stale-doing advisory. Extracts
- * each `doing` item's latest claim timestamp from the raw log (the ts of its
- * most recent `work.move` to `doing`) and its `claimRole` from the view, then
- * hands them to the pure classifier. Advisory only — it reads, classifies, and
- * suggests; it never moves or reclaims anything.
- */
-export function staleDoingAdvisory(dir, opts = {}) {
-  // tsk-40m code-review finding (high, D4): claim-time no longer writes a
-  // durable work.move(->doing) event for an active runtime claim (only
-  // settle-time does, retroactively) -- an item still under an active claim
-  // has NO such event yet, so the raw-event-derived `claimedAt` this used to
-  // rely on is blind to every post-migration claim (this advisory would
-  // always report zero of them, no matter how stale). An active claim's own
-  // `acquiredAt` is the real "claimed at" timestamp; the raw-event scan
-  // stays as the fallback for a legacy pre-migration item (durable status
-  // still 'doing', no active runtime claim record at all).
-  const claims = readClaims(dir);
-  const view = buildEffectiveView(currentView(dir), claims);
-  const claimedAt = new Map();
-  for (const event of readAllEvents(dir)) {
-    if (event.type === 'work.move' && event.payload?.to === 'doing' && typeof event.payload?.id === 'string') {
-      const ts = Date.parse(event.ts);
-      if (!Number.isNaN(ts)) claimedAt.set(event.payload.id, ts); // in-order iteration -> latest claim wins
-    }
-  }
-  const entries = [];
-  for (const id of Object.keys(view.work)) {
-    if (view.work[id].status !== 'doing') continue;
-    const claim = claims[id];
-    const claimTs = claim ? Date.parse(claim.acquiredAt) : claimedAt.get(id);
-    entries.push({
-      id,
-      claimRole: claim ? (claim.claimRole || claim.actor) : view.work[id].claimRole,
-      claimedAt: Number.isNaN(claimTs) ? undefined : claimTs,
-    });
-  }
-  return classifyStaleDoing(entries, opts);
-}
-
-/**
- * Read-only (work-graph-intelligence S10, tsk-1bl CONTEXT.md D4/D7): the
- * post-delivery staleness advisory — closes the observability gap
- * `staleDoingAdvisory` above leaves for `delivered`/`retrospective`/
- * `cleanup`. Rebuilds the view and raw event log the same way
- * `staleDoingAdvisory` does, then hands both straight to the pure
- * classifier (which reads its own entry-into-status events directly, no
- * intermediate `entries` extraction needed here since `classifyStalePost
- * Delivery` takes `rawEvents` itself). `opts.ttlDays` must be supplied by
- * the caller — same requirement `checkCleanupTTLElapsed`/
- * `pickNextCleanupItem` already have, since the real TTL is a per-repo
- * shared-config value this read-only facade never guesses.
- */
-export function stalePostDeliveryAdvisory(dir, opts = {}) {
-  const view = currentView(dir);
-  const rawEvents = readAllEvents(dir);
-  return classifyStalePostDelivery(view, rawEvents, opts);
-}
-
-/**
- * Read-only (work-graph-intelligence S9): the footprint-intersection advisory —
- * pairs of ready items whose declared file footprints overlap, so a parallel
- * dispatch would risk a file conflict. Same read-facade shape as graphMetrics;
- * the Domain core finds the overlaps and suggests resolutions.
- * Candidates come from `frontierAcrossSteps` (tsk-4so D1, docs/history/
- * execution-fanout/CONTEXT-tsk-4so.md), not the single-step `frontier` —
- * two items at DIFFERENT steps (e.g. one at `decompose`, one at
- * `executing`) sharing a footprint is a real risk this advisory must catch,
- * not just two items both currently at `executing`. `footprintOverlap`
- * (the Execute-only single-step wrapper other decision docs already cite
- * by name as its contract) is intentionally left untouched — this reuses
- * the underlying `footprintOverlapAmong` pairwise comparison directly
- * instead.
- */
-export function footprintConflicts(dir) {
-  // tsk-40m code-review finding (high, D4): effective view -- an actively-
-  // claimed item is not an idle-and-ready candidate for a parallel-dispatch
-  // collision.
-  return footprintOverlapAmong(frontierAcrossSteps(currentEffectiveView(dir)));
-}
-
-/**
- * Read-only (tsk-3c7): computed-parallel-wave-schedule — which frontier
- * items can dispatch in parallel right now, packed into waves by
- * declared-footprint conflict, plus a dep-graph cycle check over the
- * whole work map (never just the frontier — a cycle anywhere is a
- * graph-integrity defect regardless of which items in it are ready).
- * Same read-facade shape as `footprintConflicts`; the Domain core
- * (`graph-metrics.mjs`) computes both, this just rebuilds the view.
- */
-export function computedSchedule(dir, candidateIds) {
-  // tsk-40m code-review finding (high, D4): effective view -- an actively-
-  // claimed item must not be scheduled into a new dispatch wave.
-  const view = currentEffectiveView(dir);
-  return { ...computeSchedule(view, candidateIds), cycles: detectCycles(view) };
 }
 
 /**

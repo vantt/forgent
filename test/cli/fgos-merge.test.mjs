@@ -37,7 +37,7 @@ test('P06 fixture pilot: in-process initialized cwd preserves the CLI-ready stor
   assert.deepEqual(eventLines(cwd), [], 'fresh fixture event store starts empty');
   assert.deepEqual(Object.keys(stateView(cwd).work), [], 'fresh fixture view has no work');
 
-  const result = run(cwd, ['list']);
+  const result = run(cwd, ['merge', 'list']);
   assert.equal(result.status, 0, result.stderr);
 });
 

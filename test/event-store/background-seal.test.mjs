@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
-import { initGitCwd, addOk, moveOk, run } from '../cli/helpers/fgos-cli-harness.mjs';
+import { initGitCwd, addOk, moveOk, run, stateView } from '../cli/helpers/fgos-cli-harness.mjs';
 import { holdLockInChild } from '../helpers/hold-lock-in-child.mjs';
 import { prepareWorkStore } from '../../src/state/work-event-store.mjs';
 import { scan, judge, signalByIdentity } from '../../src/native/process-identity.mjs';
@@ -104,7 +104,7 @@ test('a seal child killed before it seals loses nothing and the next command sea
   await waitFor('the child to die', () => gone([child]));
   await stopHolder(holder);
   assert.ok(w.total() - w.receipt() >= 1, 'the killed child sealed nothing');
-  assert.equal(JSON.parse(run(w.cwd, ['show', w.lastId()]).stdout).data.work.status, 'delivered', 'the event is not lost');
+  assert.equal(stateView(w.cwd).work[w.lastId()].status, 'delivered', 'the event is not lost');
   assert.equal(w.write().status, 0);
   await waitFor('the next command to seal both', () => w.receipt() === w.total());
 });

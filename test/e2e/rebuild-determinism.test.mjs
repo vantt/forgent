@@ -45,13 +45,6 @@ function stateView(cwd) {
   return JSON.parse(fs.readFileSync(viewPath(cwd), 'utf8'));
 }
 
-// Every verb's success path prints a single fgos.v1 envelope
-// {contract, generated_at, data_hash, data} — this unwraps it to the verb's
-// own structured data.
-function envelopeData(stdout) {
-  return JSON.parse(stdout).data;
-}
-
 // A Work item seeded through the store door.
 function add(cwd, id, extra = {}) {
   return addOk(cwd, id, { description: `Title ${id}`, ...extra });
@@ -99,19 +92,6 @@ test('rebuild-determinism: init, add work with deps + unicode title, move throug
   assert.equal(move(cwd, 'c', 'todo', 'blocked').status, 0);
 
   addDecision(path.join(cwd, '.fgos'), { text: 'locked D3: event log is truth, view is rebuilt', rationale: 'keeps the log the single source of truth', relation: 'none' });
-
-  // `ready` (per phase-2-routing-5): a pure read, exercised mid-journey —
-  // it must reflect the frontier at this exact point (only `a` is `done`;
-  // `b` and `c` are both `blocked`, neither is ready) and must never
-  // perturb the log the determinism check below depends on.
-  const historyBeforeReady = history(cwd);
-  const readyResult = run(cwd, ['ready']);
-  assert.equal(readyResult.status, 0);
-  const ready = envelopeData(readyResult.stdout);
-  assert.ok(!ready.some((item) => item.id === 'a'), 'a is done, not todo — never in the frontier');
-  assert.ok(!ready.some((item) => item.id === 'b'), 'b is blocked, not ready');
-  assert.ok(!ready.some((item) => item.id === 'c'), 'c is blocked, not ready');
-  assert.deepEqual(history(cwd), historyBeforeReady, 'ready must not append any event');
 
   const before = stateView(cwd);
   assert.equal(before.work.a.status, 'done');

@@ -927,7 +927,7 @@ export function generateCoverageFloorCases() {
   // - stdout zero
   cases.push({
     id: "coverage-exit-category-stdout-zero",
-    args: ["ready"],
+    args: ["merge", "list"],
     cwd: readRepo,
     modes: ["semantic-json"],
     expectedExitCode: 0,
@@ -948,17 +948,17 @@ export function generateCoverageFloorCases() {
   // HARDEN 3e, so the prepared read repository is the one read both still answer)
   cases.push({
     id: "coverage-read-version",
-    args: ["ready"],
+    args: ["merge", "list"],
     cwd: readRepo,
     modes: ["semantic-json"],
     expectedExitCode: 0,
     ignoreChildren: true,
   });
 
-  // 4. Reads of ready
+  // 4. Reads of the merge list
   cases.push({
     id: "coverage-read-ready",
-    args: ["ready"],
+    args: ["merge", "list"],
     cwd: readRepo,
     modes: ["semantic-json"],
     expectedExitCode: 0,
@@ -968,7 +968,7 @@ export function generateCoverageFloorCases() {
   // 5. One validation failure
   cases.push({
     id: "coverage-validation-failure",
-    args: ["show", "non-existent-work-item-id-xyz"],
+    args: ["approve"],
     cwd: os.tmpdir(),
     modes: ["exact-bytes"],
     expectedExitCode: 4,
@@ -996,7 +996,7 @@ export function generateCoverageFloorCases() {
   // 8. --dir flag override
   cases.push({
     id: "coverage-dir-flag-override",
-    args: ["ready", "--dir", readRepo],
+    args: ["merge", "list", "--dir", readRepo],
     modes: ["semantic-json"],
     expectedExitCode: 0,
     ignoreChildren: true,
@@ -1005,7 +1005,7 @@ export function generateCoverageFloorCases() {
   // 9. Caller cwd distinct from product root
   cases.push({
     id: "coverage-distinct-caller-cwd",
-    args: ["ready", "--dir", readRepo],
+    args: ["merge", "list", "--dir", readRepo],
     cwd: os.tmpdir(),
     modes: ["semantic-json"],
     expectedExitCode: 0,
@@ -1015,7 +1015,7 @@ export function generateCoverageFloorCases() {
   // 10. Stdin-consuming case
   cases.push({
     id: "coverage-stdin-consuming-case",
-    args: ["ready"],
+    args: ["merge", "list"],
     cwd: readRepo,
     stdin: "synthetic stdin payload\n",
     modes: ["semantic-json"],

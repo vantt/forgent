@@ -1307,102 +1307,6 @@
       "deprecated": null
     },
     {
-      "name": "list",
-      "invoke": "fgos list",
-      "description": "List the work/decisions view. Defaults to open-only (status not \"done\"/\"wontfix\"); pass --all to include resolved items too. --cursor/--limit paginate the \"work\" map (opaque cursor, per D5/D35): omit both to get the flat id->item map unchanged; pass either to get {items, nextCursor} instead.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "description": "Work item id to list."
-          },
-          "fields": {
-            "type": "string",
-            "description": "Comma-separated fields to project."
-          },
-          "all": {
-            "type": "boolean",
-            "description": "Include done/wontfix items too (default: open-only, status not \"done\"/\"wontfix\")."
-          },
-          "cursor": {
-            "type": "string",
-            "description": "Opaque pagination cursor from a prior call's nextCursor; omit to start from the beginning."
-          },
-          "limit": {
-            "type": "integer",
-            "description": "Max items per page (default 50 when cursor/limit is used); omit both flags to get the unpaginated full map."
-          }
-        },
-        "required": []
-      },
-      "examples": [
-        "fgos list",
-        "fgos list --all",
-        "fgos list --limit 20",
-        "fgos list --limit 20 --cursor <token>"
-      ],
-      "touchesState": false,
-      "externalEffect": false,
-      "paginated": true,
-      "deprecated": null
-    },
-    {
-      "name": "ready",
-      "invoke": "fgos ready",
-      "description": "List the frontier: open work items ready to be taken/dispatched right now. --cursor/--limit paginate the result (opaque cursor, per D5/D35): omit both to get the full array unchanged; pass either to get {items, nextCursor} instead.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "phase": {
-            "type": "string",
-            "description": "Restrict to one phase."
-          },
-          "cursor": {
-            "type": "string",
-            "description": "Opaque pagination cursor from a prior call's nextCursor; omit to start from the beginning."
-          },
-          "limit": {
-            "type": "integer",
-            "description": "Max items per page (default 50 when cursor/limit is used); omit both flags to get the unpaginated full array."
-          }
-        },
-        "required": []
-      },
-      "examples": [
-        "fgos ready",
-        "fgos ready --limit 20",
-        "fgos ready --limit 20 --cursor <token>"
-      ],
-      "touchesState": false,
-      "externalEffect": false,
-      "paginated": true,
-      "deprecated": null
-    },
-    {
-      "name": "graph",
-      "invoke": "fgos graph",
-      "description": "Read-only mechanical work-graph metrics: connected components, critical path, stale-blocked, greedy top-k-unblock, folded from the dependency + lineage graph. With --what-if <id>, reports only what completing that item unblocks.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "what-if": {
-            "type": "string",
-            "description": "A work id: report what completing it unblocks (transitive count + newly dep-satisfied items) instead of the full metrics umbrella."
-          }
-        },
-        "required": []
-      },
-      "examples": [
-        "fgos graph",
-        "fgos graph --what-if auth-3"
-      ],
-      "touchesState": false,
-      "externalEffect": false,
-      "paginated": false,
-      "deprecated": null
-    },
-    {
       "name": "gate-bypass",
       "invoke": "fgos gate-bypass",
       "description": "Read-only status: the project's gate-bypass level (off/light/standard/heavy), the effective config's gateBypass.level, \"off\" when the config is refused. Determines whether skill-embedded confirmation gates may auto-approve instead of asking (docs/platform/human-gate/spec.md) — never the awaiting-human park. Set it with fgos config set gateBypass.level <value>.",
@@ -2271,29 +2175,6 @@
       "deprecated": null
     },
     {
-      "name": "stale",
-      "invoke": "fgos stale",
-      "description": "Advisory on work and runs that have stopped moving. Items stuck in \"doing\", classified by owner type (a person's claim gets far longer grace than an agent's); items forgotten after merge; and runs whose run.json still says \"running\" though nothing is finishing them. Read-only by default — it classifies and suggests, and never reclaims a claim. Liveness is never probed, so an orphaned run reads as \"settled\" when the worker's own result file is on disk and \"unknown\" otherwise, never \"died\": that would assert something about a process nobody looked at. Passing --reconcile writes each orphaned run's real outcome back into its run.json, which is the one thing this verb does that is not read-only, and it has to be asked for.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "reconcile": {
-            "type": "boolean",
-            "description": "Write each orphaned run's real outcome back into its run.json instead of only reporting it. Off by default: this verb is read-only unless asked otherwise."
-          }
-        },
-        "required": []
-      },
-      "examples": [
-        "fgos stale",
-        "fgos stale --reconcile"
-      ],
-      "touchesState": false,
-      "externalEffect": false,
-      "paginated": false,
-      "deprecated": null
-    },
-    {
       "name": "slots",
       "invoke": "fgos slots",
       "description": "Read-only lane view, served natively by the Rust host: how many plan lanes hold a seat right now, the configured ceiling and how many are free. Answers {lanes: {ceiling, live, free, seats: [{k, held}]}} (one seat per live lead, `held` is the role that holds it). `ceiling` and `free` are null while workerSlots.ceiling is unset, which is what a project has until a person arms it. launchers (herdr-dashboard) reach the engine only through the CLI, per decision 0014, and pre-check this before standing a worker up. Not paginated: the seat rows grow with the live leads, never a row set to page through.",
@@ -2768,62 +2649,6 @@
           ]
         }
       },
-      "touchesState": false,
-      "externalEffect": false,
-      "paginated": false,
-      "deprecated": null
-    },
-    {
-      "name": "conflicts",
-      "invoke": "fgos conflicts",
-      "description": "Read-only advisory: pairs of ready work items whose declared file footprints overlap (a parallel-dispatch conflict risk), with the shared paths and resolution options (sequence/hoist/re-slice). Suggests only — never re-slices. Not paginated (per D5/D35): each row is a (a,b) pair with no single per-row id to build a cursor from, so it is excluded from the paginated-verb set rather than growing a synthetic per-pair key.",
-      "parameters": {
-        "type": "object",
-        "properties": {},
-        "required": []
-      },
-      "examples": [
-        "fgos conflicts"
-      ],
-      "touchesState": false,
-      "externalEffect": false,
-      "paginated": false,
-      "deprecated": null
-    },
-    {
-      "name": "recheck-blocked",
-      "invoke": "fgos recheck-blocked",
-      "description": "Read-only, report-only advisory: re-runs the merge-still-resolves ancestry check LIVE against every current status:blocked item, instead of trusting its stored reason/detail text. Reports which blocked items would now pass that check (resolvable), which are still genuinely blocked (stillBlocked), and which the check does not apply to at all — a non-worktree-backed domain, or an item with no recorded merge commit (notApplicable). Never transitions anything.",
-      "parameters": {
-        "type": "object",
-        "properties": {},
-        "required": []
-      },
-      "examples": [
-        "fgos recheck-blocked"
-      ],
-      "touchesState": false,
-      "externalEffect": false,
-      "paginated": false,
-      "deprecated": null
-    },
-    {
-      "name": "schedule",
-      "invoke": "fgos schedule",
-      "description": "Read-only computed-parallel-wave-schedule (tsk-3c7): which frontier items can dispatch in parallel right now, packed into waves by declared-footprint conflict (a conflicting item is deferred to a later wave, never refused — same advisory stance `fgos conflicts` already has), plus `cycles` — a dep-graph cycle check over the whole work map regardless of status. Derived-never-stored, same discipline `fgos graph`/`fgos conflicts` already use.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "candidates": {
-            "type": "string",
-            "description": "Comma-separated candidate item ids."
-          }
-        },
-        "required": []
-      },
-      "examples": [
-        "fgos schedule"
-      ],
       "touchesState": false,
       "externalEffect": false,
       "paginated": false,
@@ -4227,61 +4052,6 @@
       "deprecated": null
     },
     {
-      "name": "rollup",
-      "invoke": "fgos rollup",
-      "description": "Rollup view of a root item's direct children and an item's targets: a done/total count and each member's status, counted separately per relationship.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "description": "Root work item id (positional or --id)."
-          }
-        },
-        "positional": [
-          "id"
-        ],
-        "required": [
-          "id"
-        ]
-      },
-      "examples": [
-        "fgos rollup build-cli"
-      ],
-      "touchesState": false,
-      "externalEffect": false,
-      "paginated": false,
-      "deprecated": null
-    },
-    {
-      "name": "show",
-      "invoke": "fgos show",
-      "description": "Full detail of one work item, scoped to its own id: the work record plus every per-item log (discovery, decisions, gates, outcome, friction, settlement, learning) and the conflicts recorded against it (acknowledged on one machine, never applied here). Unlike \"list --id\", which only scopes the work map and leaves those logs global, \"show\" filters all of them to just this item. Output is always JSON.stringify(data, null, 2) -- --json is accepted but a no-op, since only \"doctor\" --pretty ever renders differently.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "description": "Work item id (positional or --id)."
-          }
-        },
-        "positional": [
-          "id"
-        ],
-        "required": [
-          "id"
-        ]
-      },
-      "examples": [
-        "fgos show build-cli",
-        "fgos show build-cli --json"
-      ],
-      "touchesState": false,
-      "externalEffect": false,
-      "paginated": false,
-      "deprecated": null
-    },
-    {
       "name": "approve",
       "invoke": "fgos approve",
       "description": "Merge a runner item into main (or re-verify a pull/legacy item on main) and move it to delivered, or park it blocked on conflict/verify failure. done is reached later via retrospective/cleanup.",
@@ -4407,39 +4177,6 @@
       "touchesState": true,
       "externalEffect": true,
       "paginated": false,
-      "deprecated": null
-    },
-    {
-      "name": "triage",
-      "invoke": "fgos triage",
-      "description": "Rank open work by blocking fan-out over the unified deps+parent graph (how many other open items it unblocks), one flat row per item with stage and its dependency/lineage component (componentId, componentSize, isIsolated). Done/wontfix items are excluded by default; pass --all to append them after the ranked rows (each with blocks: 0, componentSize: 0 — a resolved item can never block anything). --cursor/--limit paginate the result (opaque cursor, per D5/D35): omit both to get the full array unchanged; pass either to get {items, nextCursor} instead.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "all": {
-            "type": "boolean",
-            "description": "Also include done/wontfix items, appended after the ranked open rows (default: excluded)."
-          },
-          "cursor": {
-            "type": "string",
-            "description": "Opaque pagination cursor from a prior call's nextCursor; omit to start from the beginning."
-          },
-          "limit": {
-            "type": "integer",
-            "description": "Max items per page (default 50 when cursor/limit is used); omit both flags to get the unpaginated full array."
-          }
-        },
-        "required": []
-      },
-      "examples": [
-        "fgos triage",
-        "fgos triage --all",
-        "fgos triage --limit 20",
-        "fgos triage --limit 20 --cursor <token>"
-      ],
-      "touchesState": false,
-      "externalEffect": false,
-      "paginated": true,
       "deprecated": null
     },
     {

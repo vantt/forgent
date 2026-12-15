@@ -16,10 +16,8 @@ allowed:
     count: 1
     reason: asks the package which landed paths fall inside a footprint
   - path: src/state/graph-metrics.mjs
-    count: 3
+    count: 1
   - path: src/state/graph-harness.mjs
-    count: 2
-  - path: src/state/store.mjs
     count: 2
   - path: scripts/verify-fanout-overlap.mjs
     count: 2

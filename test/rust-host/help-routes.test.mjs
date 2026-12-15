@@ -135,7 +135,7 @@ test('fgos --help --json through the host is the whole manifest, byte-identical 
     const short = host(args, cwd);
     assert.equal(short.stdout, host(args.map((a) => (a === '-h' ? '--help' : a)), cwd).stdout, `${args.join(' ')} differs from its --help form`);
   }
-  assert.equal(host(['list', '-h'], cwd).stdout, host(['list', '--help'], cwd).stdout, 'a verb answers -h as --help');
+  assert.equal(host(['rebuild', '-h'], cwd).stdout, host(['rebuild', '--help'], cwd).stdout, 'a verb answers -h as --help');
   assert.deepEqual(fs.readdirSync(cwd), [], 'help wrote into the working directory');
 });
 
@@ -153,7 +153,7 @@ test('an unlisted leading option still fails closed in the host (R3), and refuse
     ['--help', 'foo', '--json'],
     ['--help', '--bogus'],
     ['-h', '--json', '--bogus'],
-    ['--help', 'list', 'show'],
+    ['--help', 'rebuild', 'show'],
     ['--help', 'dispatch', 'bogus', '--json'],
   ]) {
     const result = host(args, cwd);
@@ -190,7 +190,7 @@ test('fgos <verb> --help --json through the host returns the manifest entry for 
     // an exact help token is help even where it would be a flag's value
     { args: ['metrics', 'coverage', '--by', '-h', '--json'], expected: { ...entryOf('metrics'), subcommands: { coverage: entryOf('metrics').subcommands.coverage } } },
     { args: ['version', '--x', '-h', '--json'], expected: entryOf('version') },
-    { args: ['list', '--fields', '--help', '--json'], expected: entryOf('list') },
+    { args: ['approve', '--timeout', '--help', '--json'], expected: entryOf('approve') },
   ];
   for (const { args, expected } of cases) {
     assert.ok(expected, `no manifest entry for ${args[0]}`);
@@ -230,10 +230,10 @@ test('help never runs the verb: write and spawn forms, and a help token after a 
 test('help accepts the --dir the shell function appends, through the real shell function', { skip: process.platform === 'win32' }, () => {
   const cwd = emptyCwd('shell-function');
   const entryOf = (name) => MANIFEST.commands.find((c) => c.name === name);
-  for (const args of [['--help', '--json', '--dir', cwd], ['--help', 'list', '--json', '--dir', cwd]]) {
+  for (const args of [['--help', '--json', '--dir', cwd], ['--help', 'rebuild', '--json', '--dir', cwd]]) {
     const result = host(args, cwd);
     assert.equal(result.status, 0, `${args.join(' ')}: ${result.stderr}`);
-    assert.deepEqual(JSON.parse(result.stdout), args.includes('list') ? entryOf('list') : MANIFEST, args.join(' '));
+    assert.deepEqual(JSON.parse(result.stdout), args.includes('rebuild') ? entryOf('rebuild') : MANIFEST, args.join(' '));
   }
   spawnSync('git', ['init', '-q'], { cwd });
   fs.mkdirSync(path.join(cwd, 'bin'));
@@ -260,7 +260,7 @@ test('a native verb with sub-verbs refuses an unknown sub-verb the same way with
 test('the direct-node channel hands every help form to the host unchanged, and says where to look when there is none', { skip: process.platform === 'win32' }, () => {
   const cwd = emptyCwd('forwarder');
   // Same bytes and exit code as the host for the forms a person or script types.
-  for (const args of [['--help', '--json'], ['-h'], ['dispatch', 'decide', '--help', '--json'], ['list', '-h'], ['--help', 'foo'], ['hook', 'mailbox', '--help']]) {
+  for (const args of [['--help', '--json'], ['-h'], ['dispatch', 'decide', '--help', '--json'], ['rebuild', '-h'], ['--help', 'foo'], ['hook', 'mailbox', '--help']]) {
     const viaNode = node(args, cwd, installedHost(), { FGOS_RUST_HOST_RECURSION_GUARD: '1' });
     const direct = host(args, cwd);
     assert.equal(viaNode.stdout, direct.stdout, args.join(' '));

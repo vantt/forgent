@@ -855,7 +855,7 @@ mod tests {
     fn the_verbs_of_the_usage_line_are_the_route_table_verbs_in_registry_order() {
         let mut named: Vec<&str> = verb_names();
         assert!(
-            named.iter().position(|v| *v == "init") < named.iter().position(|v| *v == "list")
+            named.iter().position(|v| *v == "init") < named.iter().position(|v| *v == "rebuild")
         );
         named.sort_unstable();
         let mut routes: Vec<&str> = crate::routing::command_routes()
@@ -982,7 +982,7 @@ mod tests {
                 .unwrap_or_else(|| panic!("no {name} block"))
                 .to_string()
         };
-        let show = block_of("show");
+        let show = block_of("approve");
         assert!(
             show.contains("positional: id") && !show.contains("required: --id"),
             "{show}"

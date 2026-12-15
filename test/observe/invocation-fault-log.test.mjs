@@ -94,7 +94,7 @@ test('an unknown verb is recorded with its argv, cwd and writer identity', () =>
 
 test('a bare --dir (nothing to resolve a store from) is recorded as an input fault', () => {
   const cwd = tmpGitCwd();
-  const result = run(cwd, ['list', '--dir']);
+  const result = run(cwd, ['rebuild', '--dir']);
 
   assert.equal(result.status, 4);
   const records = faultRecords(cwd);
@@ -104,7 +104,7 @@ test('a bare --dir (nothing to resolve a store from) is recorded as an input fau
 
 test('an unknown flag is recorded as an unknown-flag fault', () => {
   const cwd = tmpGitCwd();
-  const result = run(cwd, ['list', '--no-such-flag']);
+  const result = run(cwd, ['rebuild', '--no-such-flag']);
 
   assert.equal(result.status, 4);
   const records = faultRecords(cwd);
@@ -126,7 +126,7 @@ test('withFaultClass marks an error that names no class, keeps one that has it, 
 
 test("a verb's own refusal is not a malformed call and is never recorded", () => {
   const cwd = tmpGitCwd();
-  const result = run(cwd, ['rollup', 'no-such-item']);
+  const result = run(cwd, ['approve', 'no-such-item']);
 
   assert.equal(result.status, 4, `expected the refusal to still be a refusal: ${result.stderr}`);
   assert.deepEqual(faultRecords(cwd), [], 'a correct refusal must leave no fault record');

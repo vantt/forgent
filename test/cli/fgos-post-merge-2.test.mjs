@@ -75,7 +75,7 @@ test('a corrupt trailing line in the event log is reported as corrupt-log, exit 
   addOk(cwd, 'before-corruption');
   corruptEventStore(cwd);
 
-  const result = run(cwd, ['list']);
+  const result = run(cwd, ['merge', 'list']);
   assert.equal(result.status, 5);
 });
 
@@ -102,32 +102,5 @@ test('the retired preflight verb is an unknown verb: exit 4 and no stdout envelo
   assert.equal(result.status, 4);
   assert.equal(result.stdout, '');
   assert.match(result.stderr, /unknown verb "preflight"/);
-});
-
-
-test('GOLDEN request-class: running ready twice never appends an event, and the view file is untouched too', () => {
-  const cwd = tmpCwdFromTemplate();
-  addOk(cwd, 'golden-a');
-  addOk(cwd, 'golden-b');
-  moveOk(cwd, 'golden-b', 'blocked');
-
-  const logBefore = eventLines(cwd).join('\n');
-  const viewExistedBefore = fs.existsSync(viewPath(cwd));
-  const viewBefore = viewExistedBefore ? fs.readFileSync(viewPath(cwd), 'utf8') : null;
-
-  const first = run(cwd, ['ready']);
-  assert.equal(first.status, 0);
-  const second = run(cwd, ['ready']);
-  assert.equal(second.status, 0);
-  // generated_at legitimately differs between the two envelopes (each is
-  // stamped at call time) — the golden byte-identical claim belongs to the
-  // underlying data, not the envelope wrapper.
-  assert.deepEqual(envelopeData(first.stdout), envelopeData(second.stdout));
-
-  const logAfter = eventLines(cwd).join('\n');
-  assert.equal(logAfter, logBefore, 'the event store must be identical before/after ready x2');
-
-  const viewAfter = fs.existsSync(viewPath(cwd)) ? fs.readFileSync(viewPath(cwd), 'utf8') : null;
-  assert.equal(viewAfter, viewBefore, 'state.json must be untouched by ready (read never writes the view)');
 });
 

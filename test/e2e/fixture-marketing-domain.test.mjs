@@ -47,7 +47,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { getDomain, DOMAINS, skillForStep, domainSteps } from '../../src/state/domain-registry.mjs';
 import { spawnFgos } from '../helpers/cli-entry.mjs';
-import { putInAwaiting, answerAwaiting, moveWork, editWork } from '../../src/state/store.mjs';
+import { putInAwaiting, answerAwaiting, moveWork, editWork, listWork } from '../../src/state/store.mjs';
+import { frontier } from '../../src/state/frontier.mjs';
 import { addOk } from '../cli/helpers/fgos-cli-harness.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -84,12 +85,8 @@ function move(cwd, id, to) {
   moveWork(path.join(cwd, '.fgos'), { id, to, role: 'human' });
 }
 
-function envelopeData(stdout) {
-  return JSON.parse(stdout).data;
-}
-
 function stateView(cwd) {
-  return envelopeData(fgos(cwd, ['list', '--all', '--json']).stdout);
+  return listWork(path.join(cwd, '.fgos'));
 }
 
 // --- Direct registry proof (no CLI needed): the DOMAINS entry itself ---
@@ -189,7 +186,7 @@ test('e2e: a dependent item unblocks when its fixture-marketing dep enters "wont
   add(repoRoot, 'fx-dep', { domain: DOMAIN });
   add(repoRoot, 'dependent-item', { deps: ['fx-dep'] });
 
-  const before = ok(fgos(repoRoot, ['ready']), 'ready (before)');
+  const before = frontier(stateView(repoRoot));
   const beforeIds = before.map((item) => item.id);
   assert.ok(!beforeIds.includes('dependent-item'), 'dependent-item is not ready yet — its dep is still unresolved todo');
 
@@ -199,7 +196,7 @@ test('e2e: a dependent item unblocks when its fixture-marketing dep enters "wont
   assert.equal(viewAfterBlock.work['fx-dep'].status, 'wontfix');
   assert.equal(viewAfterBlock.work['fx-dep'].statusCategory, 'canceled');
 
-  const after = ok(fgos(repoRoot, ['ready']), 'ready (after)');
+  const after = frontier(stateView(repoRoot));
   const afterIds = after.map((item) => item.id);
   assert.ok(afterIds.includes('dependent-item'), 'dependent-item is ready now — its fixture-marketing dep resolved via category, not literal wontfix');
 });

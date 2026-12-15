@@ -573,8 +573,8 @@ test("a CLI test call goes to the host for a help token, a native verb or a nati
   assert.equal(cliEntryFor([legacy, "--help"]), "host");
   assert.equal(cliEntryFor(["-h", legacy, "--json"]), "host");
   assert.equal(cliEntryFor(["--help"]), "host");
-  assert.equal(cliEntryFor([native, "list"]), "host");
-  assert.equal(cliEntryFor([legacy, "list"]), "node");
+  assert.equal(cliEntryFor([native, "rebuild"]), "host");
+  assert.equal(cliEntryFor([legacy, "rebuild"]), "node");
   assert.equal(cliEntryFor([]), "node");
 
   const partlyNative = { ...routes, [legacy]: { ...routes[legacy], native_subcommands: ["fast"] } };

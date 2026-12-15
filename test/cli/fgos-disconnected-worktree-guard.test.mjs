@@ -101,14 +101,14 @@ test('disconnected-worktree guard: --dir <mainRoot> bypasses the guard and the w
 
 // --- Invocation root: a subdirectory of the project acts on the project --
 
-test('invocation root: list from a subdirectory reads the real store, and no store appears under the subdirectory', () => {
+test('invocation root: rebuild from a subdirectory acts on the real store, and no store appears under the subdirectory', () => {
   const cwd = initGitCwdMainWithCommittedFgos();
   assert.equal(addOk(cwd, 'seen-from-docs', { title: 'a task seen from docs' }).status, 0);
   const docs = path.join(cwd, 'docs');
   fs.mkdirSync(docs);
-  const result = run(docs, ['list', '--json']);
+  const result = run(docs, ['rebuild']);
   assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stdout, /a task seen from docs/);
+  assert.match(fs.readFileSync(viewPath(cwd), 'utf8'), /a task seen from docs/);
   assert.equal(fs.existsSync(path.join(docs, '.fgos')), false, 'no phantom store under the subdirectory');
 });
 

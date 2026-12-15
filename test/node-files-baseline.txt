@@ -128,7 +128,6 @@ src/report/context-render.mjs
 src/report/decision-index.mjs
 src/report/enduser-index-generate.mjs
 src/report/enduser-index.mjs
-src/report/item-trace.mjs
 src/report/knowledge-lints.mjs
 src/report/knowledge-resolver.mjs
 src/runner/agent-definitions.mjs
@@ -161,10 +160,7 @@ src/seat-binding/client.mjs
 src/setup/bin-discovery.mjs
 src/setup/doctor-bridge.mjs
 src/setup/registrations.mjs
-src/state/awaiting-context.mjs
-src/state/cleanup-harness.mjs
 src/state/consumer-event-gate.mjs
-src/state/cursor.mjs
 src/state/decision-question.mjs
 src/state/dep-graph.mjs
 src/state/domain-registry.mjs
@@ -179,7 +175,6 @@ src/state/handoff.mjs
 src/state/hot-lock.mjs
 src/state/impact.mjs
 src/state/knowledge-registry.mjs
-src/state/priority-formula.mjs
 src/state/replay.mjs
 src/state/runtime-coordination.mjs
 src/state/status-fsm.mjs
@@ -210,7 +205,6 @@ src/verbs/merge/approve.mjs
 src/verbs/merge/iron-law-level.mjs
 src/verbs/merge/merge.mjs
 src/verbs/merge/sync-root.mjs
-src/verbs/state/read.mjs
 src/workflow/definition.mjs
 src/workflow/guide-schema.mjs
 src/workflow/steps.mjs

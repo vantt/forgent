@@ -1194,7 +1194,6 @@ const ENTRY_LEAF_IMPORTS = [
 ];
 const ARM_STATIC_IMPORTS = [
   '../src/cli/flag-check.mjs',
-  '../src/config/facade.mjs',
   '../src/convention/fgos-file-registry.mjs',
   '../src/event-store/maintenance.mjs',
   '../src/native/execution-door.mjs',
@@ -1202,19 +1201,11 @@ const ARM_STATIC_IMPORTS = [
   '../src/report/context-render.mjs',
   '../src/report/decision-index.mjs',
   '../src/report/enduser-index-generate.mjs',
-  '../src/report/item-trace.mjs',
   '../src/report/knowledge-lints.mjs',
   '../src/runner/goal-check.mjs',
   '../src/runner/merge.mjs',
   '../src/runner/paths.mjs',
   '../src/runner/worktree.mjs',
-  '../src/state/cleanup-harness.mjs',
-  '../src/state/cursor.mjs',
-  '../src/state/domain-registry.mjs',
-  '../src/state/impact.mjs',
-  '../src/state/replay.mjs',
-  '../src/state/store.mjs',
-  '../src/verbs/state/read.mjs',
 ];
 
 function staticImportSpecifiers(file) {
