@@ -66,7 +66,7 @@ libc = { workspace = true }
 [dev-dependencies]
 fgos-process = { path = "../../packages/process/rust", features = ["test-support"] }
 # pkm's deterministic embedder, so the near-duplicate test needs no 130 MB model; production always selects the real one.
-pkm-core = { git = "https://github.com/vantt/pkm", tag = "v0.7.1", features = ["search", "test-embedder"] }
+pkm-core = { git = "https://github.com/vantt/pkm", tag = "v0.9.0", features = ["search", "test-embedder"] }
 
 [target.'cfg(unix)'.dev-dependencies]
 libc = { workspace = true }
