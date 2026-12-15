@@ -41,6 +41,9 @@ allowed:
   - path: scripts/ci-external-consumer.ps1
     count: 4
     reason: the external-consumer proof asserts the record is absent after a refused install, outside any Node module
+  - path: scripts/herdr-cockpit-notify.mjs
+    count: 2
+    reason: the cockpit pane runs the project's installed shim the way a consumer's shell does, so it works with no Node payload; it never reads the activation record
   - path: scripts/fgos-shell-integration.sh
     count: 1
     reason: "a shell script the user sources: it reads the project's activation record to find the activated release"
