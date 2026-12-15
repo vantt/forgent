@@ -13,5 +13,5 @@ allowed:
     count: 2
     reason: the release builder's one function asks the host for the list (fgos internal source-payload); it selects nothing itself
 debt: []
-retiredBy: "S7: the release builder moves to Rust and its Node half goes"
+retiredBy: "lasting: the build script asks the host's source payload route and holds no selection of its own"
 reason: "which files of a checkout are the Node payload of a release is one rule in Rust: the builder packs it and the doctor row active-release-matches-checkout compares against it, so the two can never disagree. A second walker must be declared here"

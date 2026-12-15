@@ -18,5 +18,4 @@ allowed:
     count: 2
     reason: the fgos-config crate lists the machine files it reads
 debt: []
-retiredBy: "S7: the Node facade retires with the Node payload"
 reason: only fgos-config and its Node facade read config; other files only name the file in text

@@ -224,7 +224,7 @@ pub fn stage_release(store_root: &Path, from_path: &Path) -> Result<StageOutcome
     match verify_result {
         Ok(()) => {
             // Success: atomically rename into releases/<digest>
-            std::fs::create_dir_all(store_root.join("releases"))?;
+            std::fs::create_dir_all(store_root.join(StoreEntryKind::Release.dir()))?;
             std::fs::rename(&temp_sibling, &release_dir)?;
             Ok(StageOutcome::Staged {
                 artifact_digest: digest,
@@ -233,7 +233,7 @@ pub fn stage_release(store_root: &Path, from_path: &Path) -> Result<StageOutcome
         Err(verify_err) => {
             // Mismatch: move temp directory to quarantine/<digest>-<timestamp>/
             let quarantine_dir = quarantine_dir_path(store_root, &digest, timestamp);
-            std::fs::create_dir_all(store_root.join("quarantine"))?;
+            std::fs::create_dir_all(store_root.join(StoreEntryKind::Quarantine.dir()))?;
             let _ = std::fs::rename(&temp_sibling, &quarantine_dir);
             Err(StageError::Quarantined {
                 digest,
@@ -241,6 +241,55 @@ pub fn stage_release(store_root: &Path, from_path: &Path) -> Result<StageOutcome
                 error: Box::new(verify_err),
             })
         }
+    }
+}
+
+/// The three directories of the release store, each holding entries of one kind.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StoreEntryKind {
+    Release,
+    Quarantine,
+    Install,
+}
+
+impl StoreEntryKind {
+    pub const ALL: [StoreEntryKind; 3] = [
+        StoreEntryKind::Release,
+        StoreEntryKind::Quarantine,
+        StoreEntryKind::Install,
+    ];
+
+    /// The directory under the store root that holds this kind.
+    pub fn dir(self) -> &'static str {
+        match self {
+            StoreEntryKind::Release => "releases",
+            StoreEntryKind::Quarantine => "quarantine",
+            StoreEntryKind::Install => "installs",
+        }
+    }
+}
+
+fn is_digest_name(name: &str) -> bool {
+    let hex = name
+        .strip_prefix("sha256:")
+        .or_else(|| name.strip_prefix("sha256-"));
+    hex.is_some_and(|h| h.len() == 64 && h.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')))
+}
+
+/// Whether `name` has the shape the store gives an entry of `kind`: a release is its digest
+/// ([`release_dir_name`]), a quarantine record the digest and a millisecond stamp
+/// ([`quarantine_dir_name`]), an install record `act_<hex>.json`. Anything else in those
+/// directories is not fgOS's.
+pub fn is_store_entry_name(kind: StoreEntryKind, name: &str) -> bool {
+    match kind {
+        StoreEntryKind::Release => is_digest_name(name),
+        StoreEntryKind::Quarantine => name.rsplit_once('-').is_some_and(|(digest, stamp)| {
+            is_digest_name(digest) && !stamp.is_empty() && stamp.bytes().all(|b| b.is_ascii_digit())
+        }),
+        StoreEntryKind::Install => name
+            .strip_prefix("act_")
+            .and_then(|rest| rest.strip_suffix(".json"))
+            .is_some_and(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_hexdigit())),
     }
 }
 
@@ -262,7 +311,7 @@ pub fn quarantine_dir_name(digest: &str, timestamp: u128) -> String {
 
 /// Resolves the filesystem path for a release under `store_root/releases/`.
 pub fn release_dir_path(store_root: &Path, digest: &str) -> PathBuf {
-    let releases = store_root.join("releases");
+    let releases = store_root.join(StoreEntryKind::Release.dir());
     if cfg!(windows) {
         releases.join(digest.replace(':', "-"))
     } else if releases.join(digest).exists() {
@@ -277,7 +326,7 @@ pub fn release_dir_path(store_root: &Path, digest: &str) -> PathBuf {
 /// Resolves the filesystem path for a quarantine directory under `store_root/quarantine/`.
 pub fn quarantine_dir_path(store_root: &Path, digest: &str, timestamp: u128) -> PathBuf {
     store_root
-        .join("quarantine")
+        .join(StoreEntryKind::Quarantine.dir())
         .join(quarantine_dir_name(digest, timestamp))
 }
 
@@ -294,7 +343,7 @@ pub struct ReleaseStatusEntry {
 /// read from each release's own `manifest.json`, sorted by `createdAt` descending.
 /// An empty store reports an empty array, not an error.
 pub fn list_releases(store_root: &Path) -> Result<Vec<ReleaseStatusEntry>, std::io::Error> {
-    let releases_dir = store_root.join("releases");
+    let releases_dir = store_root.join(StoreEntryKind::Release.dir());
     if !releases_dir.exists() {
         return Ok(Vec::new());
     }

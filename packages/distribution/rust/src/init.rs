@@ -896,7 +896,7 @@ pub fn run_tail(
     outcome: TailOutcome,
 ) -> Result<(), InitError> {
     let tx_path = store_root
-        .join("installs")
+        .join(crate::store::StoreEntryKind::Install.dir())
         .join(format!("{}.json", activation_id));
 
     let init = run_tail_step(workspace_root, shim_path, &tx_path, &["init"])?;
@@ -1712,7 +1712,9 @@ pub fn publish_and_tail(args: PublishArgs<'_>) -> Result<(), InitError> {
     }
 
     // Write <store>/installs/<activationId>.json
-    let installs_dir = args.store_root.join("installs");
+    let installs_dir = args
+        .store_root
+        .join(crate::store::StoreEntryKind::Install.dir());
     std::fs::create_dir_all(&installs_dir)?;
     let tx_record = InstallTransactionRecord {
         schema_version: 1,
@@ -2166,7 +2168,9 @@ pub fn repair_workspace(start_dir: &Path) -> Result<(), InitError> {
         Err(err_msg) if is_self_verify => {
             let timestamp = now_millis();
             let quarantine_dir = quarantine_dir_path(&store_root, &target_digest, timestamp);
-            std::fs::create_dir_all(store_root.join("quarantine"))?;
+            std::fs::create_dir_all(
+                store_root.join(crate::store::StoreEntryKind::Quarantine.dir()),
+            )?;
             if candidate_dir.exists() {
                 let _ = std::fs::rename(&candidate_dir, &quarantine_dir);
             }
@@ -2327,7 +2331,9 @@ pub fn verify_workspace(start_dir: &Path) -> Result<(), InitError> {
             // Mismatch: move release directory to quarantine/<digest>-<timestamp>/
             let timestamp = now_millis();
             let quarantine_dir = quarantine_dir_path(&store_root, &active_digest, timestamp);
-            std::fs::create_dir_all(store_root.join("quarantine"))?;
+            std::fs::create_dir_all(
+                store_root.join(crate::store::StoreEntryKind::Quarantine.dir()),
+            )?;
             if release_dir.exists() {
                 let _ = std::fs::rename(&release_dir, &quarantine_dir);
             }
