@@ -2,7 +2,7 @@
 contract: plan-v1
 title: "A plan that closes leaves its source backlog rows proposed: neither the closing land nor backlog set can bring a row to done"
 lane: fast
-status: running
+status: withdrawn
 priority: P1
 blockedBy: []
 base: 2e882e7999149ce196d710ef8b2a0e7653b81106
