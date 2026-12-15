@@ -1429,12 +1429,7 @@ impl wake::StartSession for HostStart<'_> {
         if out.status.success() {
             return Ok(());
         }
-        let line = String::from_utf8_lossy(&out.stdout);
-        let code = serde_json::from_str::<Value>(line.trim())
-            .ok()
-            .and_then(|v| v["code"].as_str().map(str::to_owned))
-            .unwrap_or_else(|| format!("session-start-exit-{}", out.status.code().unwrap_or(-1)));
-        Err(code)
+        Err(refusal_code_of(&out, "session-start"))
     }
 }
 
@@ -1755,10 +1750,31 @@ impl HostStop {
                 None => Err("session-stop-unreadable".to_owned()),
             };
         }
-        Err(answer
-            .and_then(|v| v["code"].as_str().map(str::to_owned))
-            .unwrap_or_else(|| format!("session-stop-exit-{}", out.status.code().unwrap_or(-1))))
+        Err(refusal_code_of(&out, "session-stop"))
     }
+}
+
+/// The refusal code of a failed host verb run as a child: the `code` of a JSON answer on stdout, else the code the
+/// native host prints first on stderr (`fgos: <code>: <detail>`), else `<verb>-exit-<status>`.
+fn refusal_code_of(out: &std::process::Output, verb: &str) -> String {
+    let answered = serde_json::from_str::<Value>(String::from_utf8_lossy(&out.stdout).trim())
+        .ok()
+        .and_then(|v| v["code"].as_str().map(str::to_owned));
+    let printed = || {
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        let (code, _) = stderr
+            .lines()
+            .find_map(|l| l.strip_prefix("fgos: "))?
+            .split_once(": ")?;
+        let well_formed = !code.is_empty()
+            && code
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | ':'));
+        well_formed.then(|| code.to_owned())
+    };
+    answered
+        .or_else(printed)
+        .unwrap_or_else(|| format!("{verb}-exit-{}", out.status.code().unwrap_or(-1)))
 }
 
 struct WakeLogFile {
@@ -6700,6 +6716,42 @@ impl OperationProvider for SupervisionProvider {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // No other test proves it: the session verbs became native in 1f, and the native host prints its refusal code
+    // on stderr only, so a child start or stop read only from stdout reported `<verb>-exit-<n>`.
+    #[cfg(unix)]
+    #[test]
+    fn a_child_host_verb_refusal_is_named_by_its_json_code_else_its_printed_code_else_its_exit_status(
+    ) {
+        use std::os::unix::process::ExitStatusExt;
+        let out = |stdout: &str, stderr: &str| std::process::Output {
+            status: std::process::ExitStatus::from_raw(2 << 8),
+            stdout: stdout.as_bytes().to_vec(),
+            stderr: stderr.as_bytes().to_vec(),
+        };
+        let printed = "fgos: persona-not-found: no agent definition for \"lead\"\n";
+        let cases = [
+            (
+                r#"{"ok":false,"code":"grant-invalid"}"#,
+                printed,
+                "grant-invalid",
+            ),
+            ("", printed, "persona-not-found"),
+            (
+                "",
+                "fgos: the host cannot be named\n",
+                "session-start-exit-2",
+            ),
+            ("", "", "session-start-exit-2"),
+        ];
+        for (stdout, stderr, code) in cases {
+            assert_eq!(
+                refusal_code_of(&out(stdout, stderr), "session-start"),
+                code,
+                "{stderr}"
+            );
+        }
+    }
 
     struct Raised(RefCell<Vec<String>>, RefCell<Vec<String>>);
     impl keeper::Raise for Raised {
