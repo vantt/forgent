@@ -19,6 +19,7 @@ pub mod run_supervisor;
 pub mod session_host;
 pub mod supervision;
 pub mod terminal;
+pub mod workflow;
 
 use crate::routing::Call;
 use fgos_distribution::doctor::{
@@ -238,6 +239,7 @@ const GROUPS: &[&Rows] = &[
     &session_host::GROUP,
     &supervision::GROUP,
     &terminal::GROUP,
+    &workflow::GROUP,
 ];
 
 /// The rows and fixes a Rust component judges in process, by id. The registry's `inRust` lists must equal
@@ -741,9 +743,9 @@ mod tests {
         assert_eq!(registry.rows.len(), 126);
         assert_eq!(
             (count("S5"), count("S6a"), count("S6b"), count("S7")),
-            (0, 0, 6, 7)
+            (0, 0, 2, 7)
         );
-        assert_eq!(registry.row_ids(OwnerKind::Native).len(), 113);
+        assert_eq!(registry.row_ids(OwnerKind::Native).len(), 117);
         assert_eq!(registry.fixes.len(), 33);
         assert_eq!(registry.fix_ids(OwnerKind::Bridge).len(), 1);
     }

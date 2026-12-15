@@ -25,31 +25,7 @@ import {
   spawnSync,
   withHome,
 } from './helpers/setup-checks-harness.mjs';
-import { writeGlobalConfig, writeProjectConfig, writeRawGlobalConfig, writeRawProjectConfig, readProjectConfig, statGatewayToken, gatewayTokenPath } from '../helpers/config-fixture.mjs';
-
-// tsk-in1-1 D1: a tool provider is declared directly in
-// `runner.executors.<id>` (`.fgos/config.json`), config-edited like every
-// other executor, never through a `fgos tool register` event.
-function declareExecutor(cwd, id, fields) {
-  const cfg = readProjectConfig(cwd);
-  cfg.runner ??= {};
-  cfg.runner.executors ??= {};
-  cfg.runner.executors[id] = fields;
-  // A project config in the seat-binding schema: the loader refuses one that has no marker.
-  cfg.runner.patterns = { ...cfg.runner.patterns, seatBinding: { schema: 1 } };
-  // tsk-45f D11 (tsk-34n retired the "capability" singular fallback --
-  // "for" is the only field read now): "for" is catalog-validated against
-  // cfg.runner.capabilities -- declare each entry here so this raw fixture
-  // writer keeps producing a loadable config, same as a real executor
-  // would need.
-  if (Array.isArray(fields.for)) {
-    cfg.runner.capabilities ??= {};
-    for (const purpose of fields.for) {
-      cfg.runner.capabilities[purpose] ??= {};
-    }
-  }
-  writeProjectConfig(cwd, cfg);
-}
+import { writeGlobalConfig, statGatewayToken, gatewayTokenPath } from '../helpers/config-fixture.mjs';
 
 // `workerSlots.ceiling` is a machine setting (global file only), so each case reads it from a throwaway HOME.
 function ceilingCheck(cwd, home) {
@@ -93,39 +69,6 @@ test('worker-slots-ceiling-usable does not pass a ceiling that is not a positive
     fs.rmSync(cwd, { recursive: true, force: true });
     fs.rmSync(home, { recursive: true, force: true });
   }
-});
-
-// A project Workflow of the project's own, naming the capabilities given.
-function writeProjectWorkflow(cwd, capabilities) {
-  fs.mkdirSync(path.join(cwd, 'core', 'workflows'), { recursive: true });
-  const units = capabilities.map((capability, i) => `      - id: u${i}\n        template:\n          capability: ${capability}\n`).join('');
-  fs.writeFileSync(path.join(cwd, 'core', 'workflows', 'mine.yaml'), `id: mine\nsteps:\n  - id: s\n    units:\n${units}`);
-}
-
-test('workflow-capabilities-configured passes on the standard alone, and a capability with no row is a label that passes', async () => {
-  const cwd = mkTemp('doctor-workflow-caps-label-');
-  assert.equal((await checkById('workflow-capabilities-configured').check(cwd)).passed, true);
-  writeProjectWorkflow(cwd, ['mine:frame']);
-  const { passed, message } = await checkById('workflow-capabilities-configured').check(cwd);
-  assert.equal(passed, true, message);
-  assert.doesNotMatch(message, /warning|mine:frame/);
-  fs.rmSync(cwd, { recursive: true, force: true });
-});
-
-test('workflow-capabilities-configured fails only for a tool ability whose tool is not present, naming it and the Workflow', async () => {
-  const cwd = mkTemp('doctor-workflow-caps-tool-');
-  fs.mkdirSync(path.join(cwd, '.fgos'), { recursive: true });
-  writeProjectWorkflow(cwd, ['impact-analysis', 'mine:frame']);
-  assert.equal((await checkById('workflow-capabilities-configured').check(cwd)).passed, true, 'no tool executor names it: a label');
-  declareExecutor(cwd, 'gone-graph', { kind: 'tool', for: ['impact-analysis'], invocations: [{ via: 'cli', command: 'fgos-no-such-tool-binary', args: [] }] });
-  const failed = await checkById('workflow-capabilities-configured').check(cwd);
-  assert.equal(failed.passed, false);
-  assert.match(failed.message, /impact-analysis \(mine from project\)/);
-  assert.doesNotMatch(failed.message, /mine:frame/);
-  declareExecutor(cwd, 'graph', { kind: 'tool', for: ['impact-analysis'], invocations: [{ via: 'cli', command: process.execPath, args: [] }] });
-  const served = await checkById('workflow-capabilities-configured').check(cwd);
-  assert.equal(served.passed, true, served.message);
-  fs.rmSync(cwd, { recursive: true, force: true });
 });
 
 test('fgos doctor --fix (CLI e2e) creates the gateway token file through the real fix, then finds nothing left to repair', () => {

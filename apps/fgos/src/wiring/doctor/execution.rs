@@ -62,6 +62,7 @@ pub const ROWS: &[&str] = &[
     "operation-prompt-templates-valid",
     "seat-binding-route",
     "models-served-by-cli",
+    "runner-patterns-config",
 ];
 
 pub const FIXES: &[&str] = &[];
@@ -104,13 +105,13 @@ fn read_runner(root: &Path) -> Result<LoadedRunner, String> {
 
 /// The runner section read once; the runner's own checks run on top of it for the rows that need a loadable
 /// config.
-struct Config<'a> {
+pub(super) struct Config<'a> {
     root: &'a Path,
     read: OnceCell<Result<LoadedRunner, String>>,
 }
 
 impl<'a> Config<'a> {
-    fn new(root: &'a Path) -> Self {
+    pub(super) fn new(root: &'a Path) -> Self {
         Config {
             root,
             read: OnceCell::new(),
@@ -121,12 +122,12 @@ impl<'a> Config<'a> {
         self.read.get_or_init(|| read_runner(self.root))
     }
 
-    fn raw(&self) -> Result<&Value, &String> {
+    pub(super) fn raw(&self) -> Result<&Value, &String> {
         self.read().as_ref().map(|loaded| &loaded.runner)
     }
 
     /// The runner config as the loader returns it, or what it refused with.
-    fn loaded(&self) -> Result<Value, String> {
+    pub(super) fn loaded(&self) -> Result<Value, String> {
         let loaded = self.read().clone()?;
         check_loaded_runner(loaded, &self.root.to_string_lossy())
             .map(|(runner, _)| runner)
@@ -407,6 +408,7 @@ fn judge(root: &Path, ids: &[&str]) -> Vec<RowOutcome> {
                 )),
                 "seat-binding-route" => row(seat_binding_route()),
                 "models-served-by-cli" => models_served_row(&config, &env),
+                "runner-patterns-config" => patterns::row(root),
                 other => unreachable!("execution group asked for row {other}"),
             })
         })
@@ -674,5 +676,771 @@ mod row_tests {
             "{}",
             result.message
         );
+    }
+}
+
+// ---- runner-patterns-config --------------------------------------------------------------------------------------
+
+/// `runner-patterns-config`: the pattern catalog (`runner.patterns`) and the loop tuning (`runner.loops`) are well
+/// formed and cumulative, no retired key remains, and what a project tunes is said back as warnings, information and
+/// hints. It reads the config through the config door with the origins of its values, so a refusal names the file
+/// and line it came from.
+pub(crate) mod patterns {
+    use super::super::judged;
+    use fgos_config::files::{select_source, Source, JSON_NAME};
+    use fgos_config::snapshot::{Context, SnapshotError, SnapshotRequest};
+    use fgos_distribution::doctor::RowOutcome;
+    use fgos_execution::hosts::CrateTables;
+    use fgos_execution::patterns::{
+        check_catalog, deep_equal, detect_retired_pattern_keys, format_retired_key_sentence,
+        RESERVED_PATTERN_NAMES, SEAT_BINDING_MARKER_PATH,
+    };
+    use fgos_execution::runner_check::validate_runner_loops_shape;
+    use fgos_execution::runner_config::attributed_message;
+    use fgos_execution::seat_resolver::own_min_checkers_of;
+    use serde_json::{json, Value};
+    use std::path::{Path, PathBuf};
+    use std::time::Duration;
+
+    const LEGACY_ROW: &str = "config-format-legacy-json";
+
+    /// How long `fgctl status` may take before the warning says compatibility was not established.
+    const FGCTL_TIMEOUT: Duration = Duration::from_secs(3);
+
+    /// The row for the project at `root`, over the machine's config door and the running payload's definitions.
+    pub fn row(root: &Path) -> RowOutcome {
+        #[cfg(unix)]
+        {
+            let payload = crate::active_payload_root().unwrap_or_else(|_| root.to_path_buf());
+            let (passed, message) =
+                match super::super::config::door::with_roots(root, |ctx, req| {
+                    judge(root, ctx, req, &payload)
+                }) {
+                    Ok(verdict) => verdict,
+                    Err(message) => (false, message),
+                };
+            judged(passed, message)
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = root;
+            judged(false, "config-platform-unsupported (write)")
+        }
+    }
+
+    /// A refusal of the config door as one sentence.
+    fn snapshot_text(error: SnapshotError) -> String {
+        match error {
+            SnapshotError::Refused(list) => list
+                .iter()
+                .map(super::super::config_refusal_text)
+                .collect::<Vec<_>>()
+                .join("; "),
+            SnapshotError::Io(io) => format!("config-io ({:?})", io.kind()),
+        }
+    }
+
+    /// A JSON number or other value as JavaScript prints it in a message.
+    fn js(value: &Value) -> String {
+        match value {
+            Value::String(text) => text.clone(),
+            other => other.to_string(),
+        }
+    }
+
+    fn bound_text(bound: Option<&Value>, none: &str) -> String {
+        bound.map_or_else(|| none.to_owned(), js)
+    }
+
+    /// Whether `val` lies outside `[min, max]`, each side only when declared.
+    fn beyond(val: f64, min: Option<&Value>, max: Option<&Value>) -> bool {
+        min.and_then(Value::as_f64).is_some_and(|min| val < min)
+            || max.and_then(Value::as_f64).is_some_and(|max| val > max)
+    }
+
+    /// The retired-key advice a legacy JSON file at `scope_dir/.fgos` carries, or why it cannot be read.
+    fn legacy_advice(scope_dir: &Path, target: &str) -> Result<Option<String>, String> {
+        let root =
+            std::fs::canonicalize(scope_dir).map_err(|e| format!("config-io ({:?})", e.kind()))?;
+        let max = fgos_yaml_doc::Profile::StrictConfig.limits().input_bytes;
+        let source = select_source(&root, Path::new(".fgos"), max)
+            .map_err(|error| snapshot_text(SnapshotError::from(error)))?;
+        let Source::LegacyJson(file) = source else {
+            return Err(format!("{target}: cannot read the legacy JSON config file"));
+        };
+        let named = scope_dir
+            .join(".fgos")
+            .join(JSON_NAME)
+            .display()
+            .to_string();
+        let parsed = fgos_yaml_doc::parse(&file.bytes, fgos_yaml_doc::Profile::Tool, &named)
+            .map_err(|refusal| {
+                let place = match (refusal.line, refusal.column) {
+                    (Some(line), Some(column)) => format!(" (line {line}, column {column})"),
+                    _ => String::new(),
+                };
+                format!("{named}: {}{place}", refusal.rule)
+            })?
+            .value()
+            .to_json();
+        let runner = parsed
+            .get("runner")
+            .filter(|r| !r.is_null())
+            .unwrap_or(&parsed);
+        let empty = json!({});
+        let patterns = runner
+            .get("patterns")
+            .filter(|p| !p.is_null())
+            .unwrap_or(&empty);
+        let retired = detect_retired_pattern_keys(Some(patterns));
+        if retired.is_empty() {
+            return Ok(None);
+        }
+        let edits: Vec<String> = retired
+            .iter()
+            .map(|item| format_retired_key_sentence(Some(&item.to_json()), None))
+            .collect();
+        Ok(Some(format!(
+            "{target}: {LEGACY_ROW}: {}; edit {target}, then run `fgos config migrate`",
+            edits.join("; ")
+        )))
+    }
+
+    /// What `fgctl` says of the releases installed here, as the note of the global-catalog warning.
+    fn older_releases_note(root: &Path) -> &'static str {
+        const UNKNOWN: &str =
+            "older releases may refuse that file (compatibility with older releases was not established)";
+        let mut command = std::process::Command::new("fgctl");
+        command.args(["status", "--json"]).current_dir(root);
+        let Ok(fgos_process::spawn::Outcome::Exited(output)) =
+            fgos_process::spawn::run_bounded_command(command, None, FGCTL_TIMEOUT, |_| ())
+        else {
+            return UNKNOWN;
+        };
+        if !output.status.success() {
+            return UNKNOWN;
+        }
+        let Ok(parsed) = serde_json::from_slice::<Value>(&output.stdout) else {
+            return UNKNOWN;
+        };
+        let releases = parsed
+            .as_array()
+            .or_else(|| parsed.get("releases").and_then(Value::as_array));
+        match releases {
+            Some(list) if list.len() > 1 => "older releases installed here may refuse that file (compatibility with older releases was not established)",
+            Some(_) => "older releases may refuse that file if installed (compatibility with older releases was not established)",
+            None => UNKNOWN,
+        }
+    }
+
+    /// The row over one read of the config door (`ctx`, `req`) for the project at `root`, with the Workflow
+    /// definitions of `root` over `payload_root`.
+    pub(crate) fn judge(
+        root: &Path,
+        ctx: &Context,
+        req: &SnapshotRequest,
+        payload_root: &Path,
+    ) -> (bool, String) {
+        let global_dir = &req.global_dir;
+        let display = |file: Option<&str>| match file {
+            Some(file) if file.starts_with("global:") => global_dir
+                .join(&file["global:".len()..])
+                .display()
+                .to_string(),
+            Some(file) if file.starts_with("project:") => root
+                .join(".fgos")
+                .join(&file["project:".len()..])
+                .display()
+                .to_string(),
+            Some(file) => file.to_owned(),
+            None => "<file>".to_owned(),
+        };
+        let scope =
+            |file: Option<&str>| file.map(|f| f.split(':').next().unwrap_or_default().to_owned());
+
+        // The legacy JSON format itself is the config row's finding; this row adds which retired pattern key to
+        // change and what replaces it, in a YAML or a legacy JSON file alike.
+        let findings = super::super::config::door::findings(ctx, req);
+        let legacy: Vec<_> = findings.iter().filter(|f| f.row == LEGACY_ROW).collect();
+        let legacy_scopes: Vec<Option<String>> =
+            legacy.iter().map(|f| scope(f.file.as_deref())).collect();
+        let mut problems: Vec<String> = Vec::new();
+        let mut note = |message: String| {
+            if !problems.contains(&message) {
+                problems.push(message);
+            }
+        };
+        for finding in &legacy {
+            let target = display(finding.file.as_deref());
+            let scope_dir: PathBuf = match finding.file.as_deref() {
+                Some(file) if file.starts_with("global:") => global_dir
+                    .parent()
+                    .map_or_else(|| global_dir.clone(), Path::to_path_buf),
+                _ => root.to_path_buf(),
+            };
+            match legacy_advice(&scope_dir, &target) {
+                Ok(Some(advice)) => note(advice),
+                Ok(None) => {}
+                Err(message) if message.starts_with(&target) => note(message),
+                Err(message) => note(format!("{target}: {message}")),
+            }
+        }
+        for finding in &findings {
+            if finding.row == LEGACY_ROW || legacy_scopes.contains(&scope(finding.file.as_deref()))
+            {
+                continue;
+            }
+            let Some(path) = &finding.path else { continue };
+            for item in detect_retired_pattern_keys(Some(&json!(path))) {
+                let line = finding
+                    .line
+                    .map(|line| format!(":{line}"))
+                    .unwrap_or_default();
+                note(format!(
+                    "{}{line}: {}.",
+                    display(finding.file.as_deref()),
+                    format_retired_key_sentence(Some(&item.to_json()), None)
+                ));
+            }
+        }
+        if !problems.is_empty() {
+            return (false, problems.join("; "));
+        }
+        if !legacy.is_empty() {
+            return (
+                true,
+                "not evaluated: a legacy JSON config file is reported by config-format-legacy-json"
+                    .to_owned(),
+            );
+        }
+
+        let snapshot = match fgos_config::snapshot::snapshot(ctx, req) {
+            Ok(snapshot) => snapshot,
+            Err(error) => return (false, snapshot_text(error)),
+        };
+        let loaded = crate::wiring::dispatch_decide::loaded_runner(&snapshot);
+        let runner = &loaded.runner;
+        let origins: Vec<Value> = loaded.origins.iter().map(|o| o.to_json()).collect();
+        let project_dir = root.to_string_lossy();
+        let empty = json!({});
+        let effective_patterns = runner
+            .get("patterns")
+            .filter(|p| !p.is_null())
+            .unwrap_or(&empty);
+        let effective_loops = runner
+            .get("loops")
+            .filter(|l| !l.is_null())
+            .unwrap_or(&empty);
+
+        if let Err(failure) = validate_runner_loops_shape(effective_loops, "runner.loops") {
+            let paths: Vec<String> = if failure.paths.is_empty() {
+                failure.path.iter().cloned().collect()
+            } else {
+                failure.paths.clone()
+            };
+            let detail = failure.detail.as_deref().unwrap_or(&failure.error.message);
+            let attributed = (failure.error.name == "RunnerConfigError" && !paths.is_empty())
+                .then(|| attributed_message(&paths, detail, &origins, &project_dir))
+                .flatten();
+            return (false, attributed.unwrap_or(failure.error.message));
+        }
+
+        let shipped = fgos_config::standard::shipped_runner_catalog();
+        let shipped_patterns = shipped.get("patterns");
+        let checked = match check_catalog(
+            shipped_patterns,
+            Some(effective_patterns),
+            Some(&Value::Array(origins.clone())),
+            false,
+            &CrateTables,
+        ) {
+            Ok(checked) => checked,
+            Err(error) => return (false, error.message),
+        };
+        if !checked.problems.is_empty() {
+            let formatted: Vec<String> = checked
+                .problems
+                .iter()
+                .map(|p| {
+                    p.path
+                        .as_ref()
+                        .and_then(|path| {
+                            attributed_message(
+                                std::slice::from_ref(path),
+                                &p.detail,
+                                &origins,
+                                &project_dir,
+                            )
+                        })
+                        .unwrap_or_else(|| p.message.clone())
+                })
+                .collect();
+            return (false, formatted.join("; "));
+        }
+        let entries = &checked.entries;
+
+        let (mut warnings, mut info, mut hints) = (Vec::new(), Vec::new(), Vec::new());
+
+        // A project that tunes runner.loops sets the seat-binding marker, so older releases refuse its file.
+        let has_project_loops = loaded
+            .origins
+            .iter()
+            .any(|o| o.layer == "project" && o.path.starts_with("runner.loops"));
+        if has_project_loops {
+            let marker = loaded
+                .origins
+                .iter()
+                .any(|o| o.path == SEAT_BINDING_MARKER_PATH && o.layer == "project");
+            let value = runner
+                .pointer("/patterns/seatBinding/schema")
+                .and_then(Value::as_f64);
+            if !marker || value.is_none_or(|v| v < 2.0) {
+                warnings.push(format!(
+                    "set `{SEAT_BINDING_MARKER_PATH}` to 2 so older releases refuse this file"
+                ));
+            }
+        }
+
+        // 1. Warnings: defaults beyond the bounds of their loop.
+        let mut catalog: Option<Vec<fgos_workflow::definition::CatalogEntry>> = None;
+        for (loop_name, loop_cfg) in effective_loops.as_object().into_iter().flatten() {
+            let Some(bounds) = loop_cfg.get("bounds").and_then(Value::as_object) else {
+                continue;
+            };
+            for (param, bound) in bounds {
+                let Some(bound) = bound.as_object() else {
+                    continue;
+                };
+                let (min, max) = (bound.get("min"), bound.get("max"));
+                let range = format!("[{}, {}]", bound_text(min, "-inf"), bound_text(max, "+inf"));
+                for (name, entry) in entries {
+                    if entry.get("loop").and_then(Value::as_str) != Some(loop_name.as_str()) {
+                        continue;
+                    }
+                    let Some(val) = entry
+                        .pointer(&format!("/defaults/{param}"))
+                        .filter(|v| v.is_number())
+                    else {
+                        continue;
+                    };
+                    if beyond(val.as_f64().unwrap_or_default(), min, max) {
+                        warnings.push(format!(
+                            "pattern \"{name}\" default {param}={} is beyond loop \"{loop_name}\" bounds {range} (runs unclamped)",
+                            js(val)
+                        ));
+                    }
+                }
+                let catalog = catalog.get_or_insert_with(|| {
+                    super::super::workflow::read_catalog(root, payload_root)
+                        .map(|c| c.entries)
+                        .unwrap_or_default()
+                });
+                for wf in catalog.iter() {
+                    for activity in super::super::workflow::declared_activities(&wf.raw) {
+                        let Some(unit) = activity.get("unit").filter(|u| u.is_object()) else {
+                            continue;
+                        };
+                        let Some(pattern) = unit
+                            .get("pattern")
+                            .and_then(Value::as_str)
+                            .filter(|p| !p.is_empty())
+                        else {
+                            continue;
+                        };
+                        let pattern_entry = entries
+                            .get(pattern)
+                            .or_else(|| shipped_patterns.and_then(|p| p.get(pattern)));
+                        let act_loop = pattern_entry
+                            .and_then(|e| e.get("loop"))
+                            .and_then(Value::as_str)
+                            .unwrap_or("solo");
+                        if act_loop != loop_name {
+                            continue;
+                        }
+                        let Some(val) = unit
+                            .get("params")
+                            .and_then(|p| p.get(param))
+                            .filter(|v| v.is_number())
+                        else {
+                            continue;
+                        };
+                        if beyond(val.as_f64().unwrap_or_default(), min, max) {
+                            warnings.push(format!(
+                                "workflow \"{}\" activity \"{}\" default {param}={} is beyond loop \"{loop_name}\" bounds {range} (runs unclamped)",
+                                wf.workflow.get("id").map(js).unwrap_or_default(),
+                                activity.get("id").map(js).unwrap_or_else(|| "undefined".to_owned()),
+                                js(val)
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+
+        // 2. Warnings: catalog entries or runner.loops in the global file.
+        if let Ok(machine) = fgos_config::machine::snapshot(ctx, global_dir, req.class) {
+            let has_global = machine.origins.iter().any(|origin| {
+                let path = fgos_yaml_doc::path::format_path(&origin.path);
+                origin.provenance.layer == "global"
+                    && (path.starts_with("runner.loops.")
+                        || path.strip_prefix("runner.patterns.").is_some_and(|rest| {
+                            !RESERVED_PATTERN_NAMES.contains(&rest)
+                                && path != SEAT_BINDING_MARKER_PATH
+                        }))
+            });
+            if has_global {
+                warnings.push(format!(
+                    "global config declares pattern catalog entries or runner.loops; {}",
+                    older_releases_note(root)
+                ));
+            }
+        }
+
+        // 3. Information: a code capability whose own minCheckers leaves out red-team.
+        for name in runner
+            .get("capabilities")
+            .and_then(Value::as_object)
+            .into_iter()
+            .flat_map(|section| section.keys())
+        {
+            if name != "code" && !name.starts_with("code:") {
+                continue;
+            }
+            if let Some(Value::Array(checkers)) = own_min_checkers_of(runner, Some(name)) {
+                if !checkers.contains(&json!("red-team")) {
+                    info.push(format!(
+                        "capability \"{name}\" minCheckers explicitly omits red-team"
+                    ));
+                }
+            }
+        }
+
+        // 4. Hints: two patterns with the same loop, parameters and invariants.
+        let names: Vec<&String> = entries
+            .keys()
+            .filter(|name| !RESERVED_PATTERN_NAMES.contains(&name.as_str()))
+            .collect();
+        for (i, a_name) in names.iter().enumerate() {
+            for b_name in &names[i + 1..] {
+                let (a, b) = (&entries[a_name.as_str()], &entries[b_name.as_str()]);
+                let field =
+                    |entry: &Value, key: &str| entry.get(key).cloned().unwrap_or_else(|| json!({}));
+                if a.get("loop") == b.get("loop")
+                    && deep_equal(&field(a, "defaults"), &field(b, "defaults"))
+                    && deep_equal(&field(a, "invariants"), &field(b, "invariants"))
+                {
+                    hints.push(format!(
+                        "patterns \"{a_name}\" and \"{b_name}\" have identical loop, params, and invariants"
+                    ));
+                }
+            }
+        }
+
+        let mut notes = Vec::new();
+        for (label, list) in [("warning", &warnings), ("info", &info), ("hint", &hints)] {
+            if !list.is_empty() {
+                notes.push(format!("{label}: {}", list.join("; ")));
+            }
+        }
+        let notes = notes.join("; ");
+        if !warnings.is_empty() || !info.is_empty() {
+            (true, notes)
+        } else if !hints.is_empty() {
+            (
+                true,
+                format!("runner patterns configuration is valid; {notes}"),
+            )
+        } else {
+            (
+                true,
+                "runner patterns configuration is valid and cumulative".to_owned(),
+            )
+        }
+    }
+
+    #[cfg(all(test, unix))]
+    mod tests {
+        use super::super::super::workflow::tests::Scratch;
+        use super::*;
+        use fgos_config::snapshot::SessionClass;
+
+        /// A project and a home of its own: the row reads the machine's files from the home, never the account's.
+        struct World {
+            repo: Scratch,
+            home: Scratch,
+            payload: Scratch,
+        }
+
+        const HEADER: &str = "# @fgos:v1\n\n";
+
+        impl World {
+            fn new() -> Self {
+                World {
+                    repo: Scratch::new("patterns-repo"),
+                    home: Scratch::new("patterns-home"),
+                    payload: Scratch::new("patterns-payload"),
+                }
+            }
+
+            fn project(&self, value: Value) -> &Self {
+                self.repo.write(
+                    ".fgos/config.yaml",
+                    &format!(
+                        "{HEADER}{}\n",
+                        serde_json::to_string_pretty(&value).unwrap()
+                    ),
+                );
+                self
+            }
+
+            fn legacy(&self, text: &str) -> &Self {
+                let _ = std::fs::remove_file(self.repo.0.join(".fgos/config.yaml"));
+                self.repo.write(".fgos/config.json", text);
+                self
+            }
+
+            fn global(&self, value: Value) -> &Self {
+                use std::os::unix::fs::PermissionsExt;
+                let dir = self.home.0.join(".fgos");
+                self.home.write(
+                    ".fgos/config.yaml",
+                    &format!(
+                        "{HEADER}{}\n",
+                        serde_json::to_string_pretty(&value).unwrap()
+                    ),
+                );
+                std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+                std::fs::set_permissions(
+                    dir.join("config.yaml"),
+                    std::fs::Permissions::from_mode(0o600),
+                )
+                .unwrap();
+                self
+            }
+
+            fn judge(&self) -> (bool, String) {
+                let ctx = fgos_config::machine::context(&fgos_config::detect::NoDetectors).unwrap();
+                let req = SnapshotRequest {
+                    project_root: self.repo.0.clone(),
+                    trusted_root: self.repo.0.clone(),
+                    global_dir: self.home.0.join(".fgos"),
+                    class: SessionClass::Unconfined,
+                };
+                judge(&self.repo.0, &ctx, &req, &self.payload.0)
+            }
+        }
+
+        #[test]
+        fn the_standard_alone_is_valid_and_cumulative_and_a_valid_override_passes() {
+            let world = World::new();
+            assert_eq!(
+                world.judge(),
+                (
+                    true,
+                    "runner patterns configuration is valid and cumulative".to_owned()
+                )
+            );
+            world.project(json!({ "runner": { "patterns": { "reviewed": { "defaults": { "maxRounds": 3 } } } } }));
+            let (passed, message) = world.judge();
+            assert!(passed && message.contains("valid"), "{message}");
+        }
+
+        #[test]
+        fn a_custom_pattern_with_no_promise_names_the_line_of_its_entry_once() {
+            let world = World::new();
+            world
+                .global(json!({ "runner": {} }))
+                .project(json!({ "runner": { "patterns": { "mine": { "loop": "solo" } } } }));
+            let (passed, message) = world.judge();
+            assert!(!passed);
+            assert!(
+                message.starts_with("runner config (") && message.contains("config.yaml:"),
+                "{message}"
+            );
+            assert!(
+                message.contains("custom pattern \"mine\" must declare a non-empty \"promise\""),
+                "{message}"
+            );
+            assert!(!message.contains("source layer"), "{message}");
+        }
+
+        #[test]
+        fn a_retired_key_fails_naming_the_file_the_line_and_its_replacement() {
+            let world = World::new();
+            world.project(json!({ "runner": { "patterns": { "reviewed": { "maxRounds": 3 } } } }));
+            let (passed, message) = world.judge();
+            assert!(!passed);
+            let file = world.repo.0.join(".fgos/config.yaml").display().to_string();
+            assert!(message.contains(&format!("{file}:")), "{message}");
+            assert!(message.contains("runner.loops.reviewed"), "{message}");
+            // The same key in the global file names the global file.
+            let world = World::new();
+            world.global(json!({ "runner": { "patterns": { "reviewed": { "maxRounds": 3 } } } }));
+            let (passed, message) = world.judge();
+            assert!(!passed);
+            assert!(
+                message.contains(&world.home.0.join(".fgos/config.yaml").display().to_string()),
+                "{message}"
+            );
+            assert!(message.contains("runner.loops.reviewed"), "{message}");
+            // A retired catalog name is refused; custom patterns named loop and loops are not.
+            let world = World::new();
+            world.project(json!({ "runner": { "patterns": { "research-fan-out-gated": { "loop": "panel", "promise": "old gated" } } } }));
+            let (passed, message) = world.judge();
+            assert!(!passed);
+            assert!(
+                message.contains("runner.patterns.research-fan-out"),
+                "{message}"
+            );
+            world.project(json!({ "runner": { "patterns": { "loop": { "loop": "solo", "promise": "pattern named loop" }, "loops": { "loop": "solo", "promise": "pattern named loops" } } } }));
+            assert!(world.judge().0);
+        }
+
+        #[test]
+        fn a_legacy_json_file_keeps_the_retired_key_advice_and_leaves_its_format_to_the_config_row()
+        {
+            let world = World::new();
+            world.legacy(r#"{"runner":{"patterns":{"reviewed":{"maxRounds":3}}}}"#);
+            let (passed, message) = world.judge();
+            assert!(!passed);
+            let file = world.repo.0.join(".fgos/config.json").display().to_string();
+            assert!(message.contains(&file), "{message}");
+            assert!(
+                message.contains("runner.loops.reviewed.maxRounds"),
+                "{message}"
+            );
+            assert!(
+                message.contains(&format!("edit {file}, then run `fgos config migrate`")),
+                "{message}"
+            );
+            assert!(!message.contains("config.yaml"), "{message}");
+            world.legacy(r#"{"runner":{}}"#);
+            assert_eq!(
+                world.judge(),
+                (true, "not evaluated: a legacy JSON config file is reported by config-format-legacy-json".to_owned())
+            );
+        }
+
+        #[test]
+        fn a_legacy_json_file_that_does_not_parse_fails_naming_the_file_and_where() {
+            // The config check names a file that does not parse as a parse finding, not as a legacy one, so the row
+            // fails with the door's refusal of the read.
+            let world = World::new();
+            world.legacy("{ invalid json:");
+            assert_eq!(
+                world.judge(),
+                (
+                    false,
+                    "config-parse project:config.json:2:1 (syntax-error)".to_owned()
+                )
+            );
+        }
+
+        #[test]
+        fn a_clean_legacy_file_in_a_directory_whose_name_holds_the_retired_wording_passes() {
+            let world = World {
+                repo: Scratch::new(" was retired; -base"),
+                home: Scratch::new("patterns-home"),
+                payload: Scratch::new("patterns-payload"),
+            };
+            world.legacy(r#"{"runner":{}}"#);
+            let (passed, message) = world.judge();
+            assert!(passed, "{message}");
+            assert!(message.contains("config-format-legacy-json"), "{message}");
+        }
+
+        #[test]
+        fn a_catalog_problem_is_attributed_to_the_file_and_line_its_value_came_from() {
+            let world = World::new();
+            world.global(json!({ "runner": {} })).project(
+                json!({ "runner": { "patterns": { "solo": { "defaults": { "maxRounds": 1 } } } } }),
+            );
+            let (passed, message) = world.judge();
+            assert!(!passed);
+            assert!(message.starts_with("runner config ("), "{message}");
+            assert!(
+                message.contains(&world.repo.0.join(".fgos/config.yaml").display().to_string()),
+                "{message}"
+            );
+            assert!(
+                message.contains(
+                    "pattern \"solo\" default parameter \"maxRounds\" is not read by loop \"solo\""
+                ),
+                "{message}"
+            );
+            let world = World::new();
+            world.global(json!({ "runner": { "patterns": { "solo": { "defaults": { "maxRounds": 1 } } } } })).project(json!({ "runner": {} }));
+            let (passed, message) = world.judge();
+            assert!(!passed);
+            assert!(
+                message.starts_with("runner config (") && message.contains("~/.fgos/config.yaml:"),
+                "{message}"
+            );
+            assert!(
+                !message.contains(&world.repo.0.display().to_string()),
+                "{message}"
+            );
+        }
+
+        #[test]
+        fn what_a_project_tunes_is_said_back_as_warnings_information_and_hints() {
+            let world = World::new();
+            world.project(json!({ "runner": {
+                "loops": { "reviewed": { "bounds": { "maxRounds": { "min": 1, "max": 2 } } } },
+                "patterns": { "seatBinding": { "schema": 2 }, "heavy-review": { "loop": "reviewed", "promise": "a heavy review", "defaults": { "maxRounds": 5 } } },
+            } }));
+            let (passed, message) = world.judge();
+            assert!(passed);
+            assert!(message.starts_with("warning: ") && message.contains("pattern \"heavy-review\" default maxRounds=5 is beyond loop \"reviewed\" bounds [1, 2] (runs unclamped)"), "{message}");
+            for runner in [
+                json!({ "loops": { "reviewed": { "maxRounds": 3 } }, "patterns": { "seatBinding": { "schema": 1 } } }),
+                json!({ "loops": { "reviewed": { "maxRounds": 3 } } }),
+            ] {
+                let world = World::new();
+                world.project(json!({ "runner": runner }));
+                let (passed, message) = world.judge();
+                assert!(passed);
+                assert!(message.starts_with("warning: ") && message.contains("set `runner.patterns.seatBinding.schema` to 2 so older releases refuse this file"), "{message}");
+            }
+            let world = World::new();
+            world.project(json!({ "runner": { "loops": { "reviewed": { "maxRounds": 3 } }, "patterns": { "seatBinding": { "schema": 2 } } } }));
+            assert!(!world.judge().1.contains("seatBinding.schema"));
+            // Loops in the global file alone ask no project marker; a global catalog entry warns about older releases.
+            let world = World::new();
+            world
+                .global(json!({ "runner": { "loops": { "reviewed": { "maxRounds": 3 } } } }))
+                .project(json!({ "runner": {} }));
+            assert!(!world.judge().1.contains("to 2 so older releases"));
+            let world = World::new();
+            world.global(json!({ "runner": { "patterns": { "global-solo": { "loop": "solo", "promise": "global promise" } } } }));
+            let (passed, message) = world.judge();
+            assert!(passed);
+            assert!(message.starts_with("warning: global config declares pattern catalog entries or runner.loops; older releases"), "{message}");
+            let world = World::new();
+            world.project(json!({ "runner": { "capabilities": { "code:implement": { "minCheckers": ["reviewer"] } } } }));
+            assert_eq!(
+                world.judge(),
+                (
+                    true,
+                    "info: capability \"code:implement\" minCheckers explicitly omits red-team"
+                        .to_owned()
+                )
+            );
+            let world = World::new();
+            world.project(json!({ "runner": { "patterns": { "pat-one": { "loop": "solo", "promise": "first promise" }, "pat-two": { "loop": "solo", "promise": "second promise" } } } }));
+            let (passed, message) = world.judge();
+            assert!(passed);
+            assert!(message.starts_with("runner patterns configuration is valid; hint: ") && message.contains("patterns \"pat-one\" and \"pat-two\" have identical loop, params, and invariants"), "{message}");
+        }
+
+        #[test]
+        fn an_activity_default_beyond_its_loop_bounds_warns_naming_the_workflow() {
+            let world = World::new();
+            world.payload.write("core/workflows/guide.yaml", "id: guide\nsteps:\n  - id: s\n    units:\n      - id: u\n        template: { capability: fixture:draft, objective: o }\nactivities:\n  - id: act\n    effects: none\n    unit:\n      pattern: reviewed\n      params:\n        maxRounds: 9\n");
+            world.project(json!({ "runner": { "loops": { "reviewed": { "bounds": { "maxRounds": { "max": 4 } } } }, "patterns": { "seatBinding": { "schema": 2 } } } }));
+            let (passed, message) = world.judge();
+            assert!(passed);
+            assert!(message.contains("workflow \"guide\" activity \"act\" default maxRounds=9 is beyond loop \"reviewed\" bounds [-inf, 4] (runs unclamped)"), "{message}");
+        }
     }
 }

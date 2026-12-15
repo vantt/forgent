@@ -18,5 +18,4 @@ export {
   resolveMainCheckout,
   integrationScriptPath,
   mainCheckoutHookWired,
-  checkRunnerPatternsConfig,
 } from './registrations.mjs';

@@ -19,9 +19,7 @@ import { checkWorkflowCaseBindingSentinel, checkWorkflowCaseBindings, fixWorkflo
 // below; `doctor` without `--fix` writes nothing.
 
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 import { domainCatalog } from '../convention/domain-dirs.mjs';
@@ -29,30 +27,15 @@ import { fgosDirFromRoot } from '../convention/fgos-file-registry.mjs';
 import { checkCompiledDomains } from '../state/domain-compile.mjs';
 import { readAgentDefinition, scanAgentTiers } from '../runner/agent-definitions.mjs';
 import { ownedSkillNames } from './skill-wrappers.mjs';
-import { declaredActivities, readWorkflowCatalog, withUnreadableDefinitions } from './workflow-catalog-reader.mjs';
-import { checkBlindStepsUseProvenPools } from './blind-steps-proven-pools.mjs';
-
-import { RunnerConfigError, checkCatalog, deepEqual, loadRunnerConfigForDir, validateRunnerLoopsShape, attributeRunnerConfigError, detectRetiredPatternKeys, formatRetiredKeySentence, executionVocabulary, shippedCatalog, unservedToolAbilitiesOf } from '../native/execution-door.mjs';
-import { isCommandAvailable, resolveMainCheckoutRoot } from '../runner/paths.mjs';
-import {
-  capabilityNamesOf,
-  ownMinCheckersOf,
-} from '../runner/capability-config.mjs';
+import { resolveMainCheckoutRoot } from '../runner/paths.mjs';
 import { detectTrunk } from '../runner/worktree.mjs';
 import { listWork } from '../state/store.mjs';
 import { driftStatus, inspectRepo, unmergedDeliveries } from '../state/drift-status.mjs';
 import { isResolvedStatus } from '../state/frontier.mjs';
 import { getDomain, resolveDomainName, effectiveStep, domainSteps } from '../state/domain-registry.mjs';
-import { checkConfig, globalFgosDir, readConfig, readMachineConfig, readProjectConfigSource } from '../config/facade.mjs';
-import { parseYaml } from '../config/yaml.mjs';
+import { readConfig } from '../config/facade.mjs';
 import { foldEvents } from '../state/replay.mjs';
-import { checkSeatBindingDryBind } from './seat-binding-checks.mjs';
 export { mainCheckoutHookWired } from './git-hooks.mjs';
-
-/** The door's findings for a project: one read per doctor run, shared by every bridged row that asks. A row called without a run reads for itself. */
-const checkConfigOnce = (cwd, run) => (run
-  ? run.once(`config-check:${cwd}`, () => checkConfig({ projectRoot: cwd }))
-  : checkConfig({ projectRoot: cwd }));
 
 // Live, mutated-in-place arrays (never reassigned) so a registration added
 // after this module first evaluates — e.g. from a test, or from another
@@ -71,11 +54,6 @@ export const FIX_REGISTRATIONS = [];
 export function effectiveSection(cwd, section) {
   const value = readConfig({ projectRoot: cwd, sections: [section] }).value[section];
   return value === undefined ? undefined : JSON.parse(JSON.stringify(value));
-}
-
-/** The effective `runner` section of the machine alone (global file, accounts, standard). */
-function machineRunner() {
-  return JSON.parse(JSON.stringify(readMachineConfig({ sections: ['runner'] }).value.runner ?? {}));
 }
 
 /**
@@ -273,247 +251,6 @@ export function integrationScriptPath() {
   return fs.existsSync(canonical) ? canonical : executingCopy;
 }
 
-// The retired runner.patterns keys a legacy JSON config document still holds, as data (empty when none).
-function retiredJsonAdvice(parsed) {
-  const runner = parsed?.runner ?? parsed;
-  const patterns = runner?.patterns ?? {};
-  return parsed ? detectRetiredPatternKeys(patterns) : [];
-}
-
-export function checkRunnerPatternsConfig(cwd, run) {
-  const globalDir = globalFgosDir();
-  const display = (file) => {
-    if (file?.startsWith('global:')) return path.join(globalDir, file.slice('global:'.length));
-    if (file?.startsWith('project:')) return path.join(fgosDirFromRoot(cwd), file.slice('project:'.length));
-    return file ?? '<file>';
-  };
-
-  // The legacy JSON format itself is the door row's finding (config-format-legacy-json); this row adds what that row
-  // cannot say: which retired pattern key to change and what replaces it, in a YAML or a legacy JSON file alike.
-  const findings = checkConfigOnce(cwd, run).findings ?? [];
-  const legacy = findings.filter((f) => f.row === 'config-format-legacy-json');
-  const legacyScopes = new Set(legacy.map((f) => f.file?.split(':')[0]));
-  const problems = [];
-  const note = (msg) => { if (!problems.includes(msg)) problems.push(msg); };
-  for (const f of legacy) {
-    const targetPath = display(f.file);
-    try {
-      // The facade's one raw source read, for the scope the finding names (the global directory's parent holds `.fgos`).
-      // readProjectConfigSource reads `<dir>/.fgos/`, so the global scope passes the parent of the global directory;
-      // this holds because globalFgosDir() always ends in `.fgos`.
-      const scopeDir = f.file?.startsWith('global:') ? path.dirname(globalDir) : cwd;
-      const source = readProjectConfigSource(scopeDir);
-      if (source?.format !== 'json') throw new Error(`${targetPath}: cannot read the legacy JSON config file`);
-      const retired = retiredJsonAdvice(parseYaml(source.text, { filename: source.path }));
-      if (retired.length > 0) {
-        const editsText = retired.map((r) => formatRetiredKeySentence(r)).join('; ');
-        note(`${targetPath}: config-format-legacy-json: ${editsText}; edit ${targetPath}, then run \`fgos config migrate\``);
-      }
-    } catch (err) {
-      note(err.message.startsWith(targetPath) ? err.message : `${targetPath}: ${err.message}`);
-    }
-  }
-  for (const f of findings) {
-    if (f.row === 'config-format-legacy-json' || legacyScopes.has(f.file?.split(':')[0])) continue;
-    for (const item of f.path ? detectRetiredPatternKeys(f.path) : []) {
-      note(`${display(f.file)}${f.line ? `:${f.line}` : ''}: ${formatRetiredKeySentence(item)}.`);
-    }
-  }
-  if (problems.length > 0) {
-    return { passed: false, message: problems.join('; ') };
-  }
-  if (legacy.length > 0) {
-    return { passed: true, message: 'not evaluated: a legacy JSON config file is reported by config-format-legacy-json' };
-  }
-
-  let cfg;
-  try {
-    cfg = readConfig({
-      projectRoot: cwd,
-      sections: ['runner'],
-      origins: ['runner.patterns', 'runner.loops'],
-    });
-  } catch (err) {
-    return { passed: false, message: err.message };
-  }
-
-  const { RESERVED_PATTERN_NAMES, SEAT_BINDING_MARKER_PATH } = executionVocabulary();
-  const runner = cfg?.value?.runner ?? {};
-  const effectivePatterns = runner.patterns ?? {};
-  const effectiveLoops = runner.loops ?? {};
-
-  try {
-    validateRunnerLoopsShape(effectiveLoops, 'runner.loops');
-  } catch (err) {
-    const attributed = attributeRunnerConfigError(err, cfg?.origins ?? [], cwd);
-    return { passed: false, message: attributed ? attributed.message : err.message };
-  }
-
-  const shipped = shippedCatalog();
-  const origins = cfg?.origins ?? [];
-  const { entries, problems: catalogProblems } = checkCatalog({
-    shipped: shipped.patterns,
-    effective: effectivePatterns,
-    origins,
-  });
-  if (catalogProblems.length > 0) {
-    const formatted = catalogProblems.map((p) => {
-      const adapter = new RunnerConfigError(p.message, { code: p.code, path: p.path, detail: p.detail });
-      const attributed = attributeRunnerConfigError(adapter, origins, cwd);
-      return attributed ? attributed.message : p.message;
-    });
-    return { passed: false, message: formatted.join('; ') };
-  }
-
-  const warnings = [];
-  const info = [];
-  const hints = [];
-
-  // Warn if project defines runner.loops.* but marker runner.patterns.seatBinding.schema is below 2 or absent
-  const hasProjectLoops = (cfg?.origins ?? []).some((o) => o.layer === 'project' && o.path.startsWith('runner.loops'));
-  if (hasProjectLoops) {
-    const markerOrigin = (cfg?.origins ?? []).find((o) => o.path === SEAT_BINDING_MARKER_PATH && o.layer === 'project');
-    const markerValue = markerOrigin ? cfg?.value?.runner?.patterns?.seatBinding?.schema : undefined;
-    if (!markerOrigin || typeof markerValue !== 'number' || markerValue < 2) {
-      warnings.push(`set \`${SEAT_BINDING_MARKER_PATH}\` to 2 so older releases refuse this file`);
-    }
-  }
-  // 1. Warnings: defaults beyond bounds
-  for (const [loopName, loopCfg] of Object.entries(effectiveLoops)) {
-    const bounds = loopCfg?.bounds;
-    if (!bounds || typeof bounds !== 'object') continue;
-    for (const [paramName, bound] of Object.entries(bounds)) {
-      if (!bound || typeof bound !== 'object') continue;
-      const { min, max } = bound;
-      for (const [patName, patEntry] of Object.entries(entries)) {
-        if (patEntry.loop === loopName && patEntry.defaults) {
-          const val = patEntry.defaults[paramName];
-          if (typeof val === 'number') {
-            if ((min !== undefined && val < min) || (max !== undefined && val > max)) {
-              warnings.push(`pattern "${patName}" default ${paramName}=${val} is beyond loop "${loopName}" bounds [${min ?? '-inf'}, ${max ?? '+inf'}] (runs unclamped)`);
-            }
-          }
-        }
-      }
-      try {
-        for (const entry of readWorkflowCatalog(cwd).catalog.values()) {
-          const wf = entry.workflow;
-          for (const activity of declaredActivities(entry)) {
-            const u = activity?.unit;
-            if (!u || typeof u !== 'object') continue;
-            const patName = typeof u.pattern === 'string' ? u.pattern : null;
-            if (!patName) continue;
-            const patEntry = entries[patName] ?? shipped.patterns?.[patName];
-            const actLoop = patEntry?.loop ?? 'solo';
-            if (actLoop === loopName && u.params) {
-              const val = u.params[paramName];
-              if (typeof val === 'number') {
-                if ((min !== undefined && val < min) || (max !== undefined && val > max)) {
-                  warnings.push(`workflow "${wf.id}" activity "${activity.id}" default ${paramName}=${val} is beyond loop "${loopName}" bounds [${min ?? '-inf'}, ${max ?? '+inf'}] (runs unclamped)`);
-                }
-              }
-            }
-          }
-        }
-      } catch {
-        // workflow loading skipped if not present
-      }
-    }
-  }
-
-  // 2. Warnings: catalog entries or runner.loops in global file
-  try {
-    const machine = readMachineConfig({ origins: ['runner.patterns', 'runner.loops'] });
-    const hasGlobal = (machine.origins ?? []).some(
-      (o) => o.layer === 'global' && (
-        o.path.startsWith('runner.loops.') ||
-        (o.path.startsWith('runner.patterns.') &&
-          !RESERVED_PATTERN_NAMES.has(o.path.slice('runner.patterns.'.length)) &&
-          o.path !== SEAT_BINDING_MARKER_PATH)
-      )
-    );
-    if (hasGlobal) {
-      let olderNote;
-      try {
-        if (!isCommandAvailable('fgctl')) {
-          olderNote = 'older releases may refuse that file (compatibility with older releases was not established)';
-        } else {
-          const out = execFileSync('fgctl', ['status', '--json'], {
-            cwd,
-            encoding: 'utf8',
-            timeout: 3000,
-            stdio: ['ignore', 'pipe', 'ignore'],
-          });
-          const parsed = JSON.parse(out);
-          const releases = Array.isArray(parsed)
-            ? parsed
-            : (Array.isArray(parsed?.releases) ? parsed.releases : null);
-          if (releases && releases.length > 1) {
-            olderNote = 'older releases installed here may refuse that file (compatibility with older releases was not established)';
-          } else if (releases && releases.length <= 1) {
-            olderNote = 'older releases may refuse that file if installed (compatibility with older releases was not established)';
-          } else {
-            olderNote = 'older releases may refuse that file (compatibility with older releases was not established)';
-          }
-        }
-      } catch {
-        olderNote = 'older releases may refuse that file (compatibility with older releases was not established)';
-      }
-      warnings.push(`global config declares pattern catalog entries or runner.loops; ${olderNote}`);
-    }
-  } catch {
-    // ignore machine read failures if any
-  }
-
-  // 3. Information: capability minCheckers omitting red-team for code/code:*
-  for (const capName of capabilityNamesOf(runner)) {
-    if (capName === 'code' || capName.startsWith('code:')) {
-      const minCheckers = ownMinCheckersOf(runner, capName);
-      if (Array.isArray(minCheckers) && !minCheckers.includes('red-team')) {
-        info.push(`capability "${capName}" minCheckers explicitly omits red-team`);
-      }
-    }
-  }
-
-  // 4. Hints: two patterns with identical loop, params and invariants
-  const patternNames = Object.keys(entries).filter((n) => !RESERVED_PATTERN_NAMES.has(n));
-  for (let i = 0; i < patternNames.length; i++) {
-    for (let j = i + 1; j < patternNames.length; j++) {
-      const a = entries[patternNames[i]];
-      const b = entries[patternNames[j]];
-      if (
-        a.loop === b.loop &&
-        deepEqual(a.defaults ?? {}, b.defaults ?? {}) &&
-        deepEqual(a.invariants ?? {}, b.invariants ?? {})
-      ) {
-        hints.push(`patterns "${patternNames[i]}" and "${patternNames[j]}" have identical loop, params, and invariants`);
-      }
-    }
-  }
-
-  const notes = [];
-  if (warnings.length > 0) {
-    notes.push(`warning: ${warnings.join('; ')}`);
-  }
-  if (info.length > 0) {
-    notes.push(`info: ${info.join('; ')}`);
-  }
-  if (hints.length > 0) {
-    notes.push(`hint: ${hints.join('; ')}`);
-  }
-
-  if (warnings.length > 0) {
-    return { passed: true, message: notes.join('; ') };
-  }
-  if (info.length > 0) {
-    return { passed: true, message: notes.join('; ') };
-  }
-  if (hints.length > 0) {
-    return { passed: true, message: `runner patterns configuration is valid; ${notes.join('; ')}` };
-  }
-  return { passed: true, message: 'runner patterns configuration is valid and cumulative' };
-}
-
 function allTaskSpecs(cwd) {
   const specs = [];
   for (const { name: domain, taskSpecsDir } of domainCatalog({ payloadRoot: cwd }).domains) {
@@ -653,11 +390,6 @@ export function checkAgentClaimsResolve(cwd) {
   }
   return { passed: true, message: 'every task-spec\'s requires-skill/agent eligibility declaration resolves to real agent skills' };
 }
-
-registerCheck({
-  id: 'runner-patterns-config',
-  check: (cwd, run) => checkRunnerPatternsConfig(cwd, run),
-});
 
 // The definition tiers of a shipped release cannot change after build, so `npm test` judges them
 // (test/setup/packaged-definitions.test.mjs, test/setup/registrations.test.mjs). No doctor row judges task-spec
@@ -950,65 +682,6 @@ registerCheck({
 // run in, the runtime socket directory, attempts nobody holds (and the units awaiting resume) and the
 // gate's kill grace with the cancel wait.
 // `dispatch.gateKillGraceMs` and `dispatch.cancelWaitMs` take their values from the dispatch section of the standard and are never written by setup.
-// A capability a core/domain Workflow unit names is a label unless a kind: tool executor declares it in `for`: a
-// label's seats bind through the role, persona and tier tables. A tool ability whose tool is not present is
-// refused at run time with no earlier signal, so this row names it.
-// Definitions come from the Workflow loader's one catalog (readWorkflowCatalog): the one that runs for each
-// id, project before shipped. Every string under a key named `capability`, at any depth, is a use. A file
-// that cannot be read, parsed or validated is reported by name, never skipped.
-function workflowCapabilityUses(catalog) {
-  const uses = new Map();
-  for (const [id, { raw, source }] of catalog) {
-    for (const capability of capabilityValues(raw)) {
-      if (!uses.has(capability)) uses.set(capability, new Set());
-      uses.get(capability).add(`${id} from ${source.root}`);
-    }
-  }
-  return uses;
-}
-
-// Every string stored under a key named `capability`, at any depth. Iterative with a visited set:
-// a YAML alias can make a document reference itself, and a recursive walk would never end.
-function capabilityValues(root) {
-  const found = [];
-  const visited = new Set();
-  const queue = [root];
-  for (let next = 0; next < queue.length; next += 1) {
-    const node = queue[next];
-    if (node === null || typeof node !== 'object' || visited.has(node)) continue;
-    visited.add(node);
-    for (const [key, value] of Array.isArray(node) ? node.entries() : Object.entries(node)) {
-      if (key === 'capability' && typeof value === 'string' && value.trim() !== '') found.push(value.trim());
-      else queue.push(value);
-    }
-  }
-  return found;
-}
-
-async function checkWorkflowCapabilitiesConfigured(cwd) {
-  const { catalog, unreadable } = readWorkflowCatalog(cwd);
-  return withUnreadableDefinitions(await evaluateWorkflowCapabilities(cwd, workflowCapabilityUses(catalog)), unreadable);
-}
-
-async function evaluateWorkflowCapabilities(cwd, uses) {
-  const runner = effectiveSection(cwd, 'runner');
-  const absent = await unservedToolAbilitiesOf(runner, [...uses.keys()], { repoRoot: cwd });
-  const unserved = [...uses].filter(([capability]) => Object.hasOwn(absent, capability));
-  if (unserved.length > 0) {
-    const list = unserved.map(([cap, ids]) => `${cap} (${[...ids].join(', ')})`).join('; ');
-    return {
-      passed: false,
-      message: `Workflow units name tool abilities whose tool is not present: ${list} -- install the tool its kind: tool executor names, or fix that executor's invocation`,
-    };
-  }
-  return { passed: true, message: `every capability a Workflow unit names (${uses.size}) is a label or a tool ability whose tool is present` };
-}
-
-registerCheck({
-  id: 'workflow-capabilities-configured',
-  check: (cwd) => checkWorkflowCapabilitiesConfigured(cwd),
-});
-
 // `workerSlots.ceiling` counts worker seats per machine and is enforced where a
 // top-level seat starts. A value that is not a positive integer (null, 0, -1)
 // would leave the seat pool without a usable size, so it fails here. The schema
@@ -1035,36 +708,6 @@ registerCheck({
 export const IRON_LAW_LEVELS = Object.freeze(['ask', 'warn']);
 export const DEFAULT_IRON_LAW_LEVEL = 'ask';
 
-
-// Phase 01 group D (plans/260906-1831-dispatch-visibility-v0): the three things
-// that must hold before an interactive dispatch can work at all, each turned from
-// a runtime surprise into a doctor line.
-//
-// The confinement check is the odd one of the three, and the most important. The
-// config door already refuses `permissionMode: "bypass"` without full
-// confinement, so in principle this can never fire — but "in principle" is how a
-// permission posture ends up decided by something nobody can see, which is
-// exactly what was measured on 2026-09-06: the bypass flag reached agents through
-// a shell alias and its acceptance screen was suppressed by a settings key,
-// neither of them visible to any executor profile. A second, independent reading
-// of the same invariant is cheap, and it catches a config that arrived by some
-// route the loader never saw.
-
-// Async: the check drives the runner's own pattern code, which is promise-based. `fgos doctor`
-// awaits every check, so a check may return its result directly or as a promise.
-registerCheck({
-  id: 'seat-binding-dry-bind',
-  check: (cwd) => checkSeatBindingDryBind(cwd, {
-    loadRunnerConfig: loadRunnerConfigForDir,
-  }),
-});
-
-registerCheck({
-  id: 'blind-steps-use-proven-pools',
-  check: (cwd) => checkBlindStepsUseProvenPools(cwd, {
-    loadRunnerConfig: loadRunnerConfigForDir,
-  }),
-});
 
 // Workflow case bindings (docs/platform/workflow/spec.md#6-business-rules RUL-WF-27): the binding records are a view of each
 // case's ledger. Bodies live in workflow-case-checks.mjs.

@@ -202,7 +202,6 @@ src/runner/worktree.mjs
 src/runner/write-queue.mjs
 src/seat-binding/client.mjs
 src/setup/bin-discovery.mjs
-src/setup/blind-steps-proven-pools.mjs
 src/setup/checks.mjs
 src/setup/doctor-bridge.mjs
 src/setup/git-hooks.mjs
@@ -210,10 +209,8 @@ src/setup/instruction-projections.mjs
 src/setup/mailbox-limits.mjs
 src/setup/outside-labels.mjs  # reason: relabels held outside units through the review run door; reads the held store and calls the host, no Rust caller exists yet
 src/setup/registrations.mjs
-src/setup/seat-binding-checks.mjs
 src/setup/skill-wrappers.mjs
 src/setup/workflow-case-checks.mjs
-src/setup/workflow-catalog-reader.mjs
 src/state/awaiting-context.mjs
 src/state/cleanup-harness.mjs
 src/state/cleanup-pool.mjs

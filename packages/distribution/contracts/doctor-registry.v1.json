@@ -145,7 +145,11 @@
       "seat-binding-route",
       "models-served-by-cli",
       "doc-locate-model",
-      "doc-locate-index"
+      "doc-locate-index",
+      "runner-patterns-config",
+      "workflow-capabilities-configured",
+      "seat-binding-dry-bind",
+      "blind-steps-use-proven-pools"
     ],
     "fixes": [
       "lock-dirs",
@@ -183,18 +187,13 @@
     ]
   },
   "layers": {
-    "src/runner/execution/bind.mjs": "S6b",
-    "src/runner/capability-config.mjs": "S6b",
-    "src/seat-binding/client.mjs": "S6b",
     "src/setup/registrations.mjs": "S7",
     "src/state/drift-status.mjs": "S7",
     "src/state/frontier.mjs": "S7",
     "src/state/replay.mjs": "S7",
     "src/state/store.mjs": "S7",
     "src/state/domain-compile.mjs": "S7",
-    "src/workflow/case-bindings.mjs": "S6b",
-    "src/workflow/loader.mjs": "S6b",
-    "src/workflow/steps.mjs": "S6b"
+    "src/workflow/case-bindings.mjs": "S6b"
   },
   "rows": [
     {
@@ -224,9 +223,8 @@
     {
       "id": "runner-patterns-config",
       "description": "project and global runner patterns configuration is present, well-formed, and cumulative",
-      "owner": "bridge:S6b",
-      "scope": "project",
-      "note": "reads the retired pattern keys and the shipped catalog of fgos-execution through the addon (src/native/execution-door.mjs) and the config through src/config/facade.mjs; no Node Execution layer is left, the body moves to Rust with the Workflow rows"
+      "owner": "rust:execution",
+      "scope": "project"
     },
     {
       "id": "executor-family-unique",
@@ -534,13 +532,8 @@
     {
       "id": "workflow-capabilities-configured",
       "description": "no core/domain Workflow unit names a tool ability (a capability a kind: tool executor lists in for) whose tool is not present; any other capability is a label and passes",
-      "owner": "bridge:S6b",
-      "scope": "release",
-      "judge": [
-        "src/runner/capability-config.mjs",
-        "src/workflow/loader.mjs",
-        "src/workflow/steps.mjs"
-      ]
+      "owner": "rust:workflow",
+      "scope": "release"
     },
     {
       "id": "capability-serves-valid",
@@ -637,23 +630,14 @@
     {
       "id": "seat-binding-dry-bind",
       "description": "every seat of every Workflow unit, and every core capability (execute, code:implement, any capability declaring an agent pool) as a writing producer, binds under the committed config in a fixed headless session (no lease, nothing started); a policy refusal or a pool with no executor able to carry the confinement posture fails, no pool, account state, tier caps and shared families are information",
-      "owner": "bridge:S6b",
-      "scope": "release",
-      "judge": [
-        "src/runner/execution/bind.mjs",
-        "src/seat-binding/client.mjs",
-        "src/runner/capability-config.mjs"
-      ]
+      "owner": "rust:workflow",
+      "scope": "release"
     },
     {
       "id": "blind-steps-use-proven-pools",
       "description": "every blind Workflow unit can only bind executors whose provider family and transport were proven to keep a worker blind (read-only, no model call)",
-      "owner": "bridge:S6b",
-      "scope": "release",
-      "judge": [
-        "src/runner/execution/bind.mjs",
-        "src/seat-binding/client.mjs"
-      ]
+      "owner": "rust:workflow",
+      "scope": "release"
     },
     {
       "id": "executor-confinement",

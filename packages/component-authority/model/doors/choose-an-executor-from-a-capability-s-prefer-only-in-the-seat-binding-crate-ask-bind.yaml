@@ -5,7 +5,5 @@ patterns:
   - \bpreferOf\(
   - \bnormalizePreferCandidates\(
   - \bbindingTasteOf\(
-allowed:
-  - path: src/setup/seat-binding-checks.mjs
-    count: 1
-reason: "reading prefer here never picks an executor: the load validator checks the named executors exist, and the seat-binding checks decide which capabilities to dry-bind and then ask bind(). The chooser is the seat-binding crate's ranking, composed by packages/execution/rust/src/bind.rs; the Node seat-policy module is gone"
+allowed: []
+reason: "no Node file reads prefer: the doctor's seat-binding rows judge in Rust (apps/fgos/src/wiring/doctor/workflow.rs) and ask the bind in process. The chooser is the seat-binding crate's ranking, composed by packages/execution/rust/src/bind.rs; the Node seat-policy module is gone"

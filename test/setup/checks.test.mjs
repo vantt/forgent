@@ -53,19 +53,9 @@ test('DOCTOR_CHECKS has exactly the registered setup/doctor checks, with no repo
       'work-recorded-conflicts',
       'delivered-not-on-trunk',
       'worker-slots-ceiling-usable',
-      'workflow-capabilities-configured',
       'workflow-case-binding-sentinel',
       'workflow-case-bindings',
       'domain-registry-compiled',
-      // Phase 01 group D: the three preconditions for an interactive dispatch.
-      // Phase 07 (herdr-trust-supervisor R3): codex-toml/agy trust stores had
-      // no doctor coverage at all -- only claude-json's default path did.
-      'seat-binding-dry-bind',
-      'blind-steps-use-proven-pools',
-      // Phase 06 (executor-policy-dispatch-seams): legacy policy-shaped
-      // executor/capability warnings, named with their migration target.
-      // Phase 09: rust-host-r1-kernel release tree builder and doctor.
-      'runner-patterns-config',
     ].sort(),
   );
 });

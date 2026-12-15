@@ -1,5 +1,5 @@
-// test/setup/yaml-parse-failures.test.mjs — a YAML file doctor reads that cannot be parsed is named
-// as a problem with its line and column; it is never skipped silently and never crashes doctor.
+// test/setup/yaml-parse-failures.test.mjs — a Workflow file that cannot be parsed never stops `fgos doctor`: every row
+// still runs. What each row says of the file is the Rust doctor's own test (apps/fgos/src/wiring/doctor/workflow.rs).
 
 import '../helpers/process-tmp-root.mjs';
 import test from 'node:test';
@@ -7,15 +7,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 
-import { DOCTOR_CHECKS } from '../../src/setup/checks.mjs';
 import { registryEntries, runHostDoctor } from './helpers/setup-checks-harness.mjs';
-import { checkBlindStepsUseProvenPools } from '../../src/setup/blind-steps-proven-pools.mjs';
-import { checkSeatBindingDryBind } from '../../src/setup/seat-binding-checks.mjs';
-import { writeProjectConfig } from '../helpers/config-fixture.mjs';
-
-const PARSE_PROBLEM = /cannot be parsed: .* \(line \d+, column \d+\)/;
 
 function makeProject(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-yaml-failures-'));
@@ -30,84 +24,7 @@ function makeProject(t) {
   };
 }
 
-const checkById = (id) => DOCTOR_CHECKS.find((check) => check.id === id).check;
 const MALFORMED_WORKFLOW = 'id: broken\nsteps:\n  - id: a\n   units: [\n';
-
-test('a malformed project workflow is a named problem in each check that reads workflows', async (t) => {
-  const { root, write } = makeProject(t);
-  write('core/workflows/broken.yaml', MALFORMED_WORKFLOW);
-  const capabilities = await checkById('workflow-capabilities-configured')(root);
-  assert.equal(capabilities.passed, false);
-  assert.match(capabilities.message, new RegExp(`core/workflows/broken\\.yaml: ${PARSE_PROBLEM.source}`));
-
-  const options = { payloadRoot: path.join(root, 'elsewhere'), loadRunnerConfig: () => ({ executors: {}, capabilities: {} }) };
-  for (const check of [checkSeatBindingDryBind, checkBlindStepsUseProvenPools]) {
-    const result = await check(root, options);
-    assert.equal(result.passed, false, check.name);
-    assert.match(result.message, new RegExp(`core/workflows/broken\\.yaml: ${PARSE_PROBLEM.source}`), check.name);
-  }
-});
-
-const REVIEWED_WORKFLOW = [
-  'id: reviewed-fixture',
-  'steps:',
-  '  - id: build',
-  '    units:',
-  '      - id: draft',
-  '        template: { capability: fixture:draft, pattern: reviewed, objective: Draft }',
-  '',
-].join('\n');
-// One family only: a reviewed unit cannot get an independent checker from it.
-const ONE_FAMILY_CONFIG = () => ({
-  executors: { alpha: { agentType: 'alpha', providerModel: 'claude' } },
-  capabilities: { 'fixture:draft': { prefer: [{ executor: 'alpha' }] } },
-});
-
-test('a project definition of a shipped id is the one the dry-bind row checks, and the message names it', async (t) => {
-  const { root, write } = makeProject(t);
-  const payload = makeProject(t);
-  payload.write('core/workflows/reviewed.yaml', REVIEWED_WORKFLOW.replace('pattern: reviewed', 'pattern: solo'));
-  write('core/workflows/reviewed.yaml', REVIEWED_WORKFLOW);
-  const options = { payloadRoot: payload.root, loadRunnerConfig: ONE_FAMILY_CONFIG };
-
-  const result = await checkSeatBindingDryBind(root, options);
-  assert.equal(result.passed, false, 'the shipped solo definition passes; the project reviewed one is what runs and fails');
-  assert.match(result.message, /reviewed-fixture\/build\/draft/);
-  assert.ok(result.message.includes(`project definition ${path.join(root, 'core/workflows/reviewed.yaml')}`), result.message);
-  assert.match(result.message, /reviewed-fixture: project definition .* replaces the shipped definition/);
-});
-
-test('one unparsable workflow does not stop the others from being evaluated, and fails the check', async (t) => {
-  const { root, write } = makeProject(t);
-  write('core/workflows/reviewed.yaml', REVIEWED_WORKFLOW);
-  write('core/workflows/broken.yaml', MALFORMED_WORKFLOW);
-  const options = { payloadRoot: path.join(root, 'elsewhere'), loadRunnerConfig: ONE_FAMILY_CONFIG };
-
-  const pools = await checkSeatBindingDryBind(root, options);
-  assert.equal(pools.passed, false);
-  assert.match(pools.message, /reviewed-fixture\/build\/draft/, 'the parsable workflow was evaluated');
-  assert.match(pools.message, new RegExp(`core/workflows/broken\\.yaml: ${PARSE_PROBLEM.source}`));
-
-  const blind = await checkBlindStepsUseProvenPools(root, options);
-  assert.equal(blind.passed, false);
-  assert.match(blind.message, /not applicable: no Workflow unit is blind/, 'the normal verdict is kept');
-  assert.match(blind.message, new RegExp(`core/workflows/broken\\.yaml: ${PARSE_PROBLEM.source}`));
-
-  write('core/workflows/uses-capability.yaml', 'id: uses\nsteps:\n  - id: a\n    units:\n      - id: u\n        template: { capability: impact-analysis }\n');
-  writeProjectConfig(root, { runner: { patterns: { seatBinding: { schema: 1 } }, executors: { 'gone-tool': { kind: 'tool', for: ['impact-analysis'], invocations: [{ via: 'cli', command: 'fgos-no-such-tool-binary', args: [] }] } } } });
-  const capabilities = await checkById('workflow-capabilities-configured')(root);
-  assert.equal(capabilities.passed, false);
-  assert.match(capabilities.message, /tool abilities whose tool is not present: impact-analysis/, 'the parsable workflow was evaluated');
-  assert.match(capabilities.message, new RegExp(`core/workflows/broken\\.yaml: ${PARSE_PROBLEM.source}`));
-});
-
-test('a self-referencing workflow document is a named problem and does not hang the capability walk', async (t) => {
-  const { root, write } = makeProject(t);
-  write('core/workflows/loop.yaml', 'id: loop\nsteps: &s\n  - id: a\n    capability: demo:loop\n    again: *s\n');
-  const result = await checkById('workflow-capabilities-configured')(root);
-  assert.equal(result.passed, false);
-  assert.match(result.message, /core\/workflows\/loop\.yaml: cannot be parsed: node limit \(line 3, column \d+\)/);
-});
 
 test('fgos doctor still runs and lists every check when a workflow file is malformed', (t) => {
   const { root, write } = makeProject(t);

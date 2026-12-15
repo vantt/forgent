@@ -4,12 +4,6 @@ severity: low
 patterns:
   - (?:from\s+|import\(\s*)['"](?:[^'"]*(?:runner/(?:dispatch|execution)|run-supervisor)/|\./(?:dispatch|execution)/)[^'"]*['"]
 allowed:
-  - path: src/setup/seat-binding-checks.mjs
-    count: 1
-    reason: "doctor row seat-binding-dry-bind, bridge:S6b: binds through the bind facade"
-  - path: src/setup/blind-steps-proven-pools.mjs
-    count: 1
-    reason: "doctor row blind-steps-use-proven-pools, bridge:S6b: explains a seat through the bind facade"
   - path: src/runner/loop.mjs
     count: 1
     reason: "S7: the Work runner loop binds each Work item's seat through the bind facade"

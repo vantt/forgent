@@ -558,6 +558,7 @@ dependencies = [
  "fgos-terminal-control",
  "fgos-work-item",
  "fgos-work-state",
+ "fgos-workflow",
  "fgos-write-scope",
  "fgos-yaml-doc",
  "libc",

@@ -53,15 +53,6 @@
     - scripts/fgos-shell-integration.sh
     - docs/platform/packaging-distribution/
   exceptions:
-    - path: src/setup/blind-steps-proven-pools.mjs
-      reason: doctor check that explains the seat binding of every blind workflow unit against the proven provider pairs; it sequences the Seat Binding door and the workflow catalog, so it is a use case
-      hexagon: use-case
-    - path: src/setup/workflow-catalog-reader.mjs
-      reason: doctor-side reader of the workflow catalog; it sequences the Workflow loader and main-checkout path resolution for the checks, so it is a use case
-      hexagon: use-case
-    - path: src/setup/seat-binding-checks.mjs
-      reason: doctor row seat-binding-dry-bind; it drives the Seat Binding client and the workflow catalog to dry-bind every unit, so it is a use case
-      hexagon: use-case
     - path: src/setup/checks.mjs
       reason: thin re-export shim of the doctor check registry kept for existing importers; it does no adapter work and stands with registrations.mjs as a use case
       hexagon: use-case
