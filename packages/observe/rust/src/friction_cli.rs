@@ -1,6 +1,6 @@
 //! CLI dispatch for `fgos friction <sub>`.
 
-use crate::contract::{ObserveRequest, Subject};
+use crate::contract::ObserveRequest;
 use crate::flags::Flags;
 use crate::friction::{self, invalid_input, FrictionInput, ResolveTarget};
 use crate::record::types::SubjectRef;
@@ -21,26 +21,8 @@ fn required<'a>(flags: &'a Flags, flag: &str) -> Result<&'a str, String> {
         .ok_or_else(|| invalid_input(format!("missing required flag {flag}")))
 }
 
-fn subject_of(flags: &Flags) -> Result<Subject, String> {
-    let subject = required(flags, "--subject")?;
-    Subject::parse(subject).ok_or_else(|| {
-        invalid_input(format!(
-            "invalid subject \"{subject}\". Expected format kind:id"
-        ))
-    })
-}
-
-/// `--ref <kind>:<id>`.
-fn ref_of(text: &str) -> Result<SubjectRef, String> {
-    match text.split_once(':') {
-        Some((kind, id)) if !kind.is_empty() && !id.is_empty() => Ok(SubjectRef {
-            kind: kind.to_string(),
-            id: id.to_string(),
-        }),
-        _ => Err(invalid_input(format!(
-            "invalid ref \"{text}\". Expected format kind:id"
-        ))),
-    }
+fn subject_of(flags: &Flags) -> Result<SubjectRef, String> {
+    friction::parse_subject("subject", required(flags, "--subject")?)
 }
 
 pub fn dispatch(req: &ObserveRequest) -> Result<serde_json::Value, String> {
@@ -81,7 +63,7 @@ pub fn dispatch(req: &ObserveRequest) -> Result<serde_json::Value, String> {
             let refs = flags
                 .values("--ref")
                 .into_iter()
-                .map(ref_of)
+                .map(|text| friction::parse_subject("ref", text))
                 .collect::<Result<Vec<_>, _>>()?;
             let input = FrictionInput {
                 subject,

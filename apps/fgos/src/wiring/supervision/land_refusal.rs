@@ -3,7 +3,6 @@
 //! A side channel: it takes the answer by reference and returns nothing, so a lost record changes nothing.
 
 use super::{record_door, refused_code, span_record, CategorisedRefusal, LandCommand, PayloadRoot};
-use fgos_observe::contract::{Subject, SubjectKind};
 use fgos_observe::friction::{record_unless_recent, FrictionInput};
 use fgos_observe::record::types::SubjectRef;
 use serde_json::Value;
@@ -74,8 +73,8 @@ pub(super) fn record(
     let _ = record_door(root, payload_root).write(metric);
     // Only the code, the step, the time and the branch: the ticket holds the message, which is untrusted text.
     let input = FrictionInput {
-        subject: Subject {
-            kind: SubjectKind::Run,
+        subject: SubjectRef {
+            kind: "run".to_owned(),
             id: ticket,
         },
         kind: Some("instability".to_owned()),

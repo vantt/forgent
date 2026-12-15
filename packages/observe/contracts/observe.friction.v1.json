@@ -43,7 +43,7 @@
           "properties": {
             "kind": {
               "type": "string",
-              "enum": ["run", "session", "executor", "case", "work"]
+              "enum": ["run", "session", "executor", "case", "work", "plan", "phase", "backlog"]
             },
             "id": {
               "type": "string",
@@ -132,7 +132,7 @@
           "properties": {
             "kind": {
               "type": "string",
-              "enum": ["run", "session", "executor", "case", "work"]
+              "enum": ["run", "session", "executor", "case", "work", "plan", "phase", "backlog"]
             },
             "id": {
               "type": "string",

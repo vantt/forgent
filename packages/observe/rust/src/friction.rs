@@ -5,7 +5,7 @@
 //! that is not migrated still shows every record. A friction is settled by a later resolve of its subject (or, for a
 //! resolve by signature, of its class); the settle rule is the same for both stores.
 
-use crate::contract::{RecordSource, SourceError, Subject, Window};
+use crate::contract::{RecordSource, SourceError, Window};
 use crate::query::{bucket_start, run, Agg, AggValue, Bucket, Query, QueryContext};
 use crate::record::registry::{EmbeddedDeclaration, Registry};
 use crate::record::store::{new_record_id, RecordDoor, WriteOutcome, RECORDS_STORE};
@@ -78,11 +78,6 @@ pub const VALID_REASONS: &[&str] = &["answer", "done", "wontfix", "clarify-pass"
 /// A resolve reason may also be `filed:<backlog-id>`: the friction became that backlog row.
 const FILED_PREFIX: &str = "filed:";
 
-/// What a friction may point at besides its subject.
-pub const REF_KINDS: &[&str] = &[
-    "run", "session", "plan", "phase", "backlog", "executor", "case", "work",
-];
-
 const STORE: &str = "friction";
 const DETAIL_REDACTION_REV: &str = "friction-detail-redact.v1";
 const RECORD_ORIGIN: &str = "fgos friction record";
@@ -115,7 +110,7 @@ pub fn current_caller() -> CallerInfo {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FrictionInput {
-    pub subject: Subject,
+    pub subject: SubjectRef,
     /// The friction kind (bug, instability, missing, awkward, doc); older callers leave it out.
     pub kind: Option<String>,
     /// Further subjects the friction points at.
@@ -135,10 +130,36 @@ fn one_of(value: &str, allowed: &[&str]) -> bool {
     allowed.contains(&value)
 }
 
-pub fn validate_record_input(input: &FrictionInput) -> Result<(), String> {
-    if input.subject.id.trim().is_empty() {
-        return Err(invalid_input("subject id must not be empty"));
+/// The subject kinds a friction may name, as subject or ref: the `subjects` of `fgos.friction.recorded` in
+/// `friction-kinds.json`, so the CLI, the validation and the record door read one list.
+fn subject_kinds() -> Result<&'static BTreeSet<String>, String> {
+    registry()?
+        .kind(RECORDED_KIND)
+        .map(|def| &def.subjects)
+        .ok_or_else(|| format!("the friction declaration does not declare {RECORDED_KIND}"))
+}
+
+/// Parses `<kind>:<id>` into a friction subject or ref; `what` names the flag in the refusal.
+pub fn parse_subject(what: &str, text: &str) -> Result<SubjectRef, String> {
+    let kinds = subject_kinds()?;
+    match text.split_once(':') {
+        Some((kind, id)) if kinds.contains(kind) && !id.trim().is_empty() => Ok(SubjectRef {
+            kind: kind.to_owned(),
+            id: id.to_owned(),
+        }),
+        _ => Err(invalid_input(format!(
+            "invalid {what} \"{text}\". Expected <kind>:<id>, kind one of {}",
+            listed(kinds)
+        ))),
     }
+}
+
+fn check_subject(what: &str, subject: &SubjectRef) -> Result<(), String> {
+    parse_subject(what, &format!("{}:{}", subject.kind, subject.id)).map(|_| ())
+}
+
+pub fn validate_record_input(input: &FrictionInput) -> Result<(), String> {
+    check_subject("subject", &input.subject)?;
     let layers = published_values(LAYER_ATTR)?;
     if !layers.contains(&input.layer) {
         return Err(invalid_input(format!(
@@ -157,14 +178,7 @@ pub fn validate_record_input(input: &FrictionInput) -> Result<(), String> {
         }
     }
     for reference in &input.refs {
-        if !one_of(&reference.kind, REF_KINDS) || reference.id.trim().is_empty() {
-            return Err(invalid_input(format!(
-                "invalid ref \"{}:{}\". Expected <kind>:<id>, kind one of {}",
-                reference.kind,
-                reference.id,
-                REF_KINDS.join(", ")
-            )));
-        }
+        check_subject("ref", reference)?;
     }
     let dispositions = published_values(DISPOSITION_ATTR)?;
     if !dispositions.contains(&input.disposition) {
@@ -217,7 +231,7 @@ pub fn validate_resolve_input(reason: &str, by: &str) -> Result<(), String> {
 /// What a resolve settles: every unsettled friction of one subject, or of one signature.
 #[derive(Debug, Clone)]
 pub enum ResolveTarget {
-    Subject(Subject),
+    Subject(SubjectRef),
     Class(String),
 }
 
@@ -810,10 +824,7 @@ fn record_in_env(
         kind: RECORDED_KIND.to_owned(),
         ts: ts.clone(),
         end_ts: None,
-        subject: SubjectRef {
-            kind: input.subject.kind.as_str().to_owned(),
-            id: input.subject.id.clone(),
-        },
+        subject: input.subject.clone(),
         refs: input.refs,
         attrs,
         measures,
@@ -828,7 +839,7 @@ fn record_in_env(
         "ok": landed(&outcome),
         "id": id,
         "ts": ts,
-        "subject": input.subject.to_string_repr(),
+        "subject": format!("{}:{}", input.subject.kind, input.subject.id),
         "outcome": name,
         "warnings": warnings,
     });
@@ -1118,13 +1129,7 @@ pub fn resolve(
     validate_resolve_input(reason, by)?;
 
     let (class, subjects) = match &target {
-        ResolveTarget::Subject(subject) => (
-            None,
-            vec![SubjectRef {
-                kind: subject.kind.as_str().to_owned(),
-                id: subject.id.clone(),
-            }],
-        ),
+        ResolveTarget::Subject(subject) => (None, vec![subject.clone()]),
         ResolveTarget::Class(class) => {
             if class.trim().is_empty() {
                 return Err(invalid_input("class must not be empty"));
@@ -1194,7 +1199,9 @@ pub fn resolve(
         "outcomes": outcomes.into_iter().map(|(_, entry)| entry).collect::<Vec<_>>(),
     });
     match &target {
-        ResolveTarget::Subject(subject) => answer["subject"] = json!(subject.to_string_repr()),
+        ResolveTarget::Subject(subject) => {
+            answer["subject"] = json!(format!("{}:{}", subject.kind, subject.id))
+        }
         ResolveTarget::Class(class) => answer["class"] = json!(class),
     }
     if let Some(ts) = last_ts {
@@ -1232,13 +1239,8 @@ pub fn list(
 
 /// Shows friction history and current status for a single subject.
 pub fn show(root: &Path, subject_str: &str) -> Result<Value, String> {
-    let subject = Subject::parse(subject_str).ok_or_else(|| {
-        invalid_input(format!(
-            "invalid subject \"{}\". Expected format kind:id",
-            subject_str
-        ))
-    })?;
-    let key = (subject.kind.as_str().to_string(), subject.id.clone());
+    let subject = parse_subject("subject", subject_str)?;
+    let key = (subject.kind.clone(), subject.id.clone());
 
     let events: Vec<Event> = read_events(root)?
         .into_iter()
@@ -1258,7 +1260,7 @@ pub fn show(root: &Path, subject_str: &str) -> Result<Value, String> {
         .count();
 
     Ok(json!({
-        "subject": subject.to_string_repr(),
+        "subject": format!("{}:{}", subject.kind, subject.id),
         "unsettled": unsettled_count,
         "totalRecorded": recorded.len(),
         "totalResolved": resolves.len(),
@@ -1571,7 +1573,7 @@ mod tests {
         let _ = fs::remove_dir_all(&tmp);
         fs::create_dir_all(&tmp).unwrap();
 
-        let subj = Subject::parse("work:tsk-abc").unwrap();
+        let subj = parse_subject("subject", "work:tsk-abc").unwrap();
         let input = FrictionInput {
             subject: subj.clone(),
             layer: "verification".to_string(),
@@ -1628,7 +1630,7 @@ mod tests {
 
         // Invalid layer
         let input = FrictionInput {
-            subject: Subject::parse("work:tsk-bad").unwrap(),
+            subject: parse_subject("subject", "work:tsk-bad").unwrap(),
             layer: "invalid-layer".to_string(),
             error_class: "err".to_string(),
             disposition: "advisory".to_string(),
@@ -1647,7 +1649,7 @@ mod tests {
 
         // A layer the declaration publishes is accepted: the check reads the declaration, not a copy of it
         let input_owner = FrictionInput {
-            subject: Subject::parse("work:tsk-owner").unwrap(),
+            subject: parse_subject("subject", "work:tsk-owner").unwrap(),
             layer: "owner-communication".to_string(),
             error_class: "permission-asking".to_string(),
             disposition: "advisory".to_string(),
@@ -1663,7 +1665,7 @@ mod tests {
 
         // Invalid docType
         let input_doctype = FrictionInput {
-            subject: Subject::parse("work:tsk-bad").unwrap(),
+            subject: parse_subject("subject", "work:tsk-bad").unwrap(),
             layer: "verification".to_string(),
             error_class: "err".to_string(),
             disposition: "advisory".to_string(),
@@ -1679,7 +1681,7 @@ mod tests {
         // Invalid resolve reason
         assert!(resolve(
             &tmp,
-            ResolveTarget::Subject(Subject::parse("work:tsk-bad").unwrap()),
+            ResolveTarget::Subject(parse_subject("subject", "work:tsk-bad").unwrap()),
             "bad-reason",
             "user"
         )
@@ -1722,7 +1724,7 @@ mod tests {
 
     fn fresh_input(id: &str) -> FrictionInput {
         FrictionInput {
-            subject: Subject::parse(&format!("work:{id}")).unwrap(),
+            subject: parse_subject("subject", &format!("work:{id}")).unwrap(),
             layer: "verification".to_string(),
             error_class: "verify-miss".to_string(),
             disposition: "advisory".to_string(),
@@ -2016,6 +2018,22 @@ mod tests {
             id: "1".into(),
         }];
         assert!(record(&tmp, bad_ref).unwrap_err().contains("invalid ref"));
+
+        // A subject takes every kind a ref takes: a plan directory or a backlog row is what an agent meets most.
+        for text in [
+            "plan:261210-1810-semantic-search-space",
+            "backlog:p-qszir5m3y4",
+            "phase:3",
+        ] {
+            let mut input = input_of("unused", "subject-kinds");
+            input.subject = parse_subject("subject", text).unwrap();
+            assert_eq!(record(&tmp, input).unwrap()["subject"], text);
+        }
+        let refused = parse_subject("subject", "item:p-1").unwrap_err();
+        assert!(
+            refused.contains("kind one of") && refused.contains("backlog"),
+            "{refused}"
+        );
         let _ = fs::remove_dir_all(&tmp);
     }
 
