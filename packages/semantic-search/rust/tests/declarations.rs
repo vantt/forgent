@@ -1,22 +1,22 @@
-//! The declaration file and the shape of the API over it: the three spaces, where their numbers come from, the
+//! The declaration file and the shape of the API over it: the four spaces, where their numbers come from, the
 //! refusal of an undeclared id, and the rule that a call names exactly one space.
 
 use std::fs;
 use std::path::Path;
 
 use fgos_semantic_search::{
-    catalogue, index_options, CorpusKind, ProfileKind, SearchScope, SpaceId, ThresholdSource,
-    WorkerKind, DOC_LOCATE, ROWS, RULES, SPACES_CONTRACT, SPACES_FILE,
+    catalogue, index_options, CorpusKind, Granularity, ProfileKind, SearchScope, SpaceId,
+    ThresholdSource, WorkerKind, AUTHORITY, DOC_LOCATE, ROWS, RULES, SPACES_CONTRACT, SPACES_FILE,
 };
 use serde_json::Value;
 
 use crate::support::space;
 
 #[test]
-fn the_declaration_file_declares_doc_locate_rules_and_rows_with_their_corpus_worker_and_idle_time()
-{
+fn the_declaration_file_declares_doc_locate_rules_rows_and_authority_with_their_corpus_worker_idle_time_and_granularity(
+) {
     let ids: Vec<&str> = catalogue().iter().map(|s| s.id.as_str()).collect();
-    assert_eq!(ids, [DOC_LOCATE, RULES, ROWS]);
+    assert_eq!(ids, [DOC_LOCATE, RULES, ROWS, AUTHORITY]);
 
     let docs = space(DOC_LOCATE).space();
     assert_eq!(docs.owner, "document-identity");
@@ -49,8 +49,31 @@ fn the_declaration_file_declares_doc_locate_rules_and_rows_with_their_corpus_wor
         (rows.worker, rows.worker_idle.as_secs()),
         (WorkerKind::Thread, 0)
     );
+
+    // The model's component list is one file the host hands in, wherever the model directory lies; it is the
+    // only space that answers units instead of whole notes.
+    let authority = space(AUTHORITY).space();
+    assert_eq!(authority.owner, "component-authority");
+    assert_eq!(authority.door, "fgos authority locate");
+    assert_eq!(authority.corpus.kind, CorpusKind::Mirror);
+    assert_eq!(authority.corpus.profile, ProfileKind::Fixed);
+    assert_eq!(authority.corpus.scope, SearchScope::Profile);
+    assert_eq!(
+        (authority.worker, authority.worker_idle.as_secs()),
+        (WorkerKind::Thread, 0)
+    );
     for declared in catalogue() {
         assert!(!declared.question.is_empty() && !declared.corpus.root.is_empty());
+        assert_eq!(
+            declared.granularity,
+            if declared.id.as_str() == AUTHORITY {
+                Granularity::Unit
+            } else {
+                Granularity::Note
+            },
+            "{}",
+            declared.id
+        );
     }
 }
 
@@ -90,6 +113,8 @@ fn every_threshold_and_its_source_come_from_the_declaration_file() {
     );
     assert_eq!(source(ROWS).value, 0.93);
     assert_eq!(source(ROWS).source, ThresholdSource::Provisional);
+    assert_eq!(source(AUTHORITY).value, 0.93);
+    assert_eq!(source(AUTHORITY).source, ThresholdSource::Provisional);
 }
 
 #[test]
@@ -99,7 +124,7 @@ fn the_index_of_a_space_runs_with_the_worker_scope_and_freshness_its_declaration
     assert_eq!(docs.worker_idle_s, 600);
     assert_eq!(docs.scope, SearchScope::Tree);
     assert!(!docs.check_before_each_question);
-    for id in [RULES, ROWS] {
+    for id in [RULES, ROWS, AUTHORITY] {
         let options = index_options(&space(id));
         assert_eq!(options.worker, WorkerKind::Thread, "{id}");
         assert_eq!(options.worker_idle_s, 0, "{id}");
@@ -110,12 +135,15 @@ fn the_index_of_a_space_runs_with_the_worker_scope_and_freshness_its_declaration
 
 #[test]
 fn an_unknown_space_id_is_refused_by_name_and_lists_the_declared_ones() {
-    for asked in ["authority", "", "Rules", "../rules", "rules/..", "rules "] {
+    for asked in ["backlog", "", "Rules", "../rules", "rules/..", "rules "] {
         let refused = SpaceId::parse(asked).unwrap_err();
         assert_eq!(refused.asked, asked);
         let words = refused.to_string();
         assert!(words.contains("[unknown-space]"), "{words}");
-        assert!(words.contains("doc-locate, rules, rows"), "{words}");
+        assert!(
+            words.contains("doc-locate, rules, rows, authority"),
+            "{words}"
+        );
     }
     assert_eq!(space(RULES).to_string(), "rules");
 }

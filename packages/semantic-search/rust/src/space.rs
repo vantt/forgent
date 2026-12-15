@@ -19,6 +19,8 @@ pub const DOC_LOCATE: &str = "doc-locate";
 pub const RULES: &str = "rules";
 /// The space the backlog write door asks: the open backlog rows.
 pub const ROWS: &str = "rows";
+/// The space `fgos authority locate` asks: the component rows of the component authority model.
+pub const AUTHORITY: &str = "authority";
 
 /// The id of one declared search space.
 ///
@@ -105,6 +107,37 @@ pub struct Space {
     /// How long an idle worker stays alive; zero means it lives exactly as long as its caller.
     #[serde(serialize_with = "seconds")]
     pub worker_idle: Duration,
+    /// What one hit of a query is: a whole note, or one unit inside a note.
+    #[serde(skip_serializing_if = "Granularity::is_note")]
+    pub granularity: Granularity,
+}
+
+/// What one hit of a query on a space is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Granularity {
+    /// A whole note (one file of the corpus). The default: a declaration that does not name a granularity has
+    /// this one.
+    #[default]
+    Note,
+    /// One unit inside a note, as the owner's pack declares units (for example each entry of a YAML list, named
+    /// by its `id`). One note gives several hits, each with its unit id; a match outside every unit comes back as
+    /// a hit on the whole note, with no unit id.
+    Unit,
+}
+
+impl Granularity {
+    /// The granularity as the declaration file writes it.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Granularity::Note => "note",
+            Granularity::Unit => "unit",
+        }
+    }
+
+    fn is_note(&self) -> bool {
+        *self == Granularity::Note
+    }
 }
 
 fn seconds<S: serde::Serializer>(d: &Duration, s: S) -> Result<S::Ok, S::Error> {
@@ -227,6 +260,8 @@ struct SpaceShape {
     threshold: Option<ThresholdShape>,
     worker: WorkerKind,
     worker_idle: u64,
+    #[serde(default)]
+    granularity: Granularity,
 }
 
 #[derive(Deserialize)]
@@ -305,6 +340,7 @@ fn parse_file(text: &str) -> Result<Vec<Space>, String> {
             threshold,
             worker: shape.worker,
             worker_idle: Duration::from_secs(shape.worker_idle),
+            granularity: shape.granularity,
         });
     }
     Ok(spaces)
@@ -339,7 +375,18 @@ mod tests {
     #[test]
     fn a_declaration_with_a_bad_id_a_repeated_id_an_unknown_field_or_a_bad_threshold_does_not_read()
     {
-        assert_eq!(parse_file(&file(ROW)).unwrap().len(), 1);
+        let read = parse_file(&file(ROW)).unwrap();
+        assert_eq!(read.len(), 1);
+        assert_eq!(
+            read[0].granularity,
+            Granularity::Note,
+            "a declaration that names no granularity answers with whole notes"
+        );
+        let unit = ROW.replace("\"worker\"", "\"granularity\": \"unit\", \"worker\"");
+        assert_eq!(
+            parse_file(&file(&unit)).unwrap()[0].granularity,
+            Granularity::Unit
+        );
         for (broken, why) in [
             (ROW.replace("a-1", "../x"), "may hold only"),
             (ROW.replace("a-1", "A"), "may hold only"),
@@ -351,6 +398,10 @@ mod tests {
             (ROW.replace("0.5", "1.5"), "not in (0, 1]"),
             (ROW.replace("provisional", " "), "threshold source is empty"),
             (ROW.replace("\"q\"", "\"\""), "question is empty"),
+            (
+                ROW.replace("\"worker\"", "\"granularity\": \"line\", \"worker\""),
+                "unknown variant",
+            ),
         ] {
             let error = parse_file(&file(&broken)).unwrap_err();
             assert!(error.contains(why), "{why}: {error}");

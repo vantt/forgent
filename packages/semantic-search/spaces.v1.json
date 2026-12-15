@@ -51,6 +51,25 @@
       },
       "worker": "thread",
       "worker_idle": 0
+    },
+    {
+      "id": "authority",
+      "owner": "component-authority",
+      "question": "Which component of the authority model owns the work this sentence describes?",
+      "door": "fgos authority locate",
+      "corpus": {
+        "kind": "mirror",
+        "root": "the one file components.yaml of the project's authority model directory, handed in by the host and copied under the space directory; contracts and doors are not indexed",
+        "profile": "fixed",
+        "scope": "profile"
+      },
+      "threshold": {
+        "value": 0.93,
+        "source": "provisional"
+      },
+      "worker": "thread",
+      "worker_idle": 0,
+      "granularity": "unit"
     }
   ]
 }

@@ -15,7 +15,7 @@ use crate::inputs::{SpaceInputs, WorkerRequest, WorkerStart};
 use crate::lifecycle::holds_worker;
 use crate::options::{index_options, search_options, Role};
 use crate::prepare::{prepare, Prepared};
-use crate::space::{SpaceId, Threshold, WorkerKind};
+use crate::space::{Granularity, SpaceId, Threshold, WorkerKind};
 use crate::status::{wait_for, IndexState, IndexStatus};
 
 /// How long a worker process that was just started gets to take the index before the session opens anyway: a
@@ -47,6 +47,11 @@ pub struct Hit {
     pub path: String,
     /// The score; what it means depends on how the question was asked, see [`Ask`].
     pub score: f32,
+    /// On a space that declares `granularity: unit`: the id of the unit inside the note that this hit is, as the
+    /// owner's pack names it (the `id` of a list entry). `None` there marks a hit on the whole note: the match
+    /// lies outside every unit (for example in a comment above the list), so it names no unit. Always `None` on a
+    /// space that answers whole notes.
+    pub unit: Option<String>,
 }
 
 /// An open search space. It names exactly one space for its whole life; dropping it releases the index (and, for
@@ -214,7 +219,8 @@ impl Session {
         }
     }
 
-    /// The notes nearest to `ask`, best first, at most `limit`.
+    /// The notes nearest to `ask`, best first, at most `limit`. On a space that declares `granularity: unit` a hit
+    /// is one unit of a note instead ([`Hit::unit`]), so one note gives several hits.
     ///
     /// Answers only from a ready index (a partial index would answer from text alone, and a threshold would not
     /// mean the same): otherwise [`SearchError::NotReady`], without waiting; call [`Session::ensure_ready`] first
@@ -233,6 +239,10 @@ impl Session {
             Ask::Note(path) => args.insert("path".into(), json!(path)),
         };
         args.insert("limit".into(), json!(limit));
+        let granularity = self.space.space().granularity;
+        if granularity == Granularity::Unit {
+            args.insert("granularity".into(), json!(granularity.as_str()));
+        }
         let reply = self
             .index
             .query("search", args)
@@ -249,6 +259,10 @@ impl Session {
                 Some(Hit {
                     path: item.get("id")?.as_str()?.to_owned(),
                     score: item.get("score")?.as_f64()? as f32,
+                    unit: item
+                        .pointer("/span/unit")
+                        .and_then(Value::as_str)
+                        .map(str::to_owned),
                 })
             })
             .collect())

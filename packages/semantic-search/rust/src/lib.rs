@@ -69,6 +69,16 @@
 //! | `row_thresholds(rule_profile)` | the refusal threshold is the `rows` space's own: [`Session::threshold`]; the advise floor stays the owner's |
 //! | `nearest_rows(..)` | [`open`], [`Session::ensure_ready`], [`Session::query`]`(Ask::Note(candidate_path), limit)`; drop the candidate from the hits |
 //!
+//! ## Owner of `authority` (`apps/fgos/src/wiring/authority.rs`, for crate `fgos-component-authority`)
+//!
+//! The space declares `granularity: unit`: [`Session::query`] answers one hit per entry of the model's component
+//! list, and [`Hit::unit`] is the entry's `id`. Hand in `corpus: Corpus::Mirror(&[MirrorFile { path:`
+//! [`packs::AUTHORITY_CORPUS_FILE`]`, bytes }])` with the bytes of the model's `components.yaml`, `profile:`
+//! [`packs::AUTHORITY_PROFILE`] and `packs: &[Pack { file_name: `[`packs::AUTHORITY_PACK_FILE`]`, text:
+//! `[`packs::AUTHORITY_PACK`]` }]`; wait with [`Session::ensure_ready`], ask [`Ask::Text`], and drop every hit
+//! whose `unit` is `None` (a match outside every entry). `fgos-component-authority` itself links neither this
+//! crate nor the engine: the host hands it the unit ids in rank order.
+//!
 //! ## A later space
 //!
 //! Add one object to `spaces.v1.json` (the file is checked on first use: unique ids, no unknown field, a threshold
@@ -79,19 +89,24 @@
 //! - A `thread` space indexes only while a session is open; its caller waits with [`Session::ensure_ready`]. An
 //!   `external` space indexes in a worker process that outlives the call; a first index of a large corpus takes
 //!   minutes.
-//! - A threshold applies to [`Ask::Note`] scores only. [`Ask::Text`] scores are rescored for ranking.
+//! - A threshold applies to [`Ask::Note`] scores only. [`Ask::Text`] scores are rescored for ranking. The one
+//!   exception is `authority`, whose owner cuts the list of a text ask at the declared number: there it bounds how
+//!   many rows count as found by meaning and says nothing about whether a row is right.
+//! - A space that declares `granularity: unit` answers units ([`Hit::unit`]); every other space answers whole
+//!   notes.
 //! - The index starts over (the crate deletes its own two databases) when a pack changes, or when the profile of a
 //!   space declared `fixed` changes. A `rendered` profile changes with the corpus and never starts the index over.
 //! - Opening the same space from two processes at once is safe for reading; one worker holds the index at a time.
 
 mod embedder;
+pub mod packs;
 mod space;
 
 pub use embedder::EmbedderChoice;
 pub use space::{
-    catalogue, CorpusDecl, CorpusKind, ProfileKind, SearchScope, Space, SpaceId, Threshold,
-    ThresholdSource, UnknownSpace, WorkerKind, DOC_LOCATE, ROWS, RULES, SPACES_CONTRACT,
-    SPACES_FILE,
+    catalogue, CorpusDecl, CorpusKind, Granularity, ProfileKind, SearchScope, Space, SpaceId,
+    Threshold, ThresholdSource, UnknownSpace, WorkerKind, AUTHORITY, DOC_LOCATE, ROWS, RULES,
+    SPACES_CONTRACT, SPACES_FILE,
 };
 
 #[cfg(feature = "index")]
