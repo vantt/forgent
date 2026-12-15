@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "A plan that closes brings its source backlog rows to done, or the land says which row it could not close"
-status: draft
+status: running
 priority: P1
 blockedBy: []
 footprint:
@@ -42,7 +42,9 @@ footprint:
   - plans/261208-1813-no-waiting-on-people/plan.md
   - plans/261213-0816-stop-self-congestion/plan.md
   - plans/261215-1038-land-ignored-collision-bounded/plan.md
-base: 113132fc5bbeb7a0eaed563c024d416e2244e3c9
+lead: head:lead-forgent-261215-2006-plan-c-c405b
+host: fg-server2-jdp2bv
+base: 8afcb2feacfd246d649b9fd114178f6ec1f541c7
 source:
   - p-5lz7q2w5ub
 created: 2026-12-15

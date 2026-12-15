@@ -6,6 +6,9 @@ status: done
 base: e8146331d755282b7ca4fb21eccda257ebd12852
 priority: P1
 blockedBy: []
+keepOpen:
+  - p-lkankv25yz
+  - p-gjurdvd6a7
 source:
   - plans/discussions/ds-mqxkeqf44j-stabilize-fgos-bottom-up-scan/DISCUSSION.md
   - plans/reports/supervisor-261205-1545-open-backlog-sweep.md

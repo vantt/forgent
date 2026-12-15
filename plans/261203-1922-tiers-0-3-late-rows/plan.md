@@ -7,6 +7,8 @@ priority: P2
 blockedBy:
   - 261203-0930-tier-3-event-store-observe-session-host-protocol
 base: 6ce29596dd4bc95b1a8dedff4853e9f799c5a26e
+keepOpen:
+  - p-ychq22hffn
 source:
   - plans/discussions/ds-mqxkeqf44j-stabilize-fgos-bottom-up-scan/DISCUSSION.md
   - plans/standing-orders.md

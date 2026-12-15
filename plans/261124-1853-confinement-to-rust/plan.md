@@ -45,6 +45,8 @@ footprint:
   - src/native/execution-door.mjs
   - test/golden-recorders/confinement-policy.recorder.mjs
   - .fgos/config.yaml
+keepOpen:
+  - p-oqs75qwyco
 source:
   - plans/discussions/ds-4qpcunq7n7-confinement-to-rust/DISCUSSION.md
   - p-oqs75qwyco

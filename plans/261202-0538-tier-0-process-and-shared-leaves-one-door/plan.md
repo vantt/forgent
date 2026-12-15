@@ -6,6 +6,8 @@ status: done
 priority: P2
 blockedBy: []
 base: 0524a6500255203deb2c673e28fe1f97366cd671
+keepOpen:
+  - p-pjc36yau3r
 source:
   - plans/discussions/ds-mqxkeqf44j-stabilize-fgos-bottom-up-scan/DISCUSSION.md
   - plans/discussions/ds-mqxkeqf44j-stabilize-fgos-bottom-up-scan/scan-tier-0.md
