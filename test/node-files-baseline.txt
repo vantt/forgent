@@ -40,6 +40,7 @@ scripts/lib/git-addon-stage.mjs
 scripts/lib/git-dir-layout.mjs
 scripts/lib/git-ports.mjs
 scripts/lib/git-spawn-match.mjs
+scripts/lib/instruction-projections.mjs # reason: moved from src/setup, not new code; repository tooling of npm run build:skills, shipped to no project
 scripts/lib/is-main-module.mjs
 scripts/lib/js-source-lexer.mjs
 scripts/lib/mailbox-behaviour-ack.mjs
@@ -56,9 +57,14 @@ scripts/lib/mailbox-live-cli.mjs
 scripts/lib/mailbox-live-confined.mjs
 scripts/lib/mailbox-role-recorder.mjs
 scripts/lib/mailbox-wake-probe.mjs
+scripts/lib/outside-labels.mjs # reason: moved from src/setup, not new code; repository tooling of npm run build:skills that relabels held outside units
 scripts/lib/release-artifact.mjs # reason: moved out of scripts/build-rust-distribution.mjs, not new code; the release-artifact helpers as a leaf so their users stop importing the whole builder and its test reach
+scripts/lib/release-binary-path.mjs # reason: moved from src/setup, not new code; release build tooling
+scripts/lib/release-targets.mjs # reason: moved from src/setup, not new code; release build tooling
 scripts/lib/rust-source.mjs
 scripts/lib/sandbox-git.mjs
+scripts/lib/skill-wrappers.mjs # reason: moved from src/setup, not new code; the skill render of npm run build:skills
+scripts/lib/start-context.mjs # reason: moved from src/session-host, not new code; the start-context host call of the repository projection scripts
 scripts/lib/test-dep-recorder.mjs # reason: preloaded into the Node test processes it records, so it must hook their fs, child_process and module loader; the same class as the other preloads of scripts/run-tests.mjs
 scripts/lib/test-deps.mjs # reason: reads the recorder output and the JavaScript import graph for scripts/run-tests.mjs; it goes with the Node test runner it serves
 scripts/lib/test-file-cpu.mjs
@@ -198,11 +204,7 @@ src/runner/write-queue.mjs
 src/seat-binding/client.mjs
 src/setup/bin-discovery.mjs
 src/setup/doctor-bridge.mjs
-src/setup/git-hooks.mjs
-src/setup/instruction-projections.mjs
-src/setup/outside-labels.mjs  # reason: relabels held outside units through the review run door; reads the held store and calls the host, no Rust caller exists yet
 src/setup/registrations.mjs
-src/setup/skill-wrappers.mjs
 src/setup/workflow-case-checks.mjs
 src/state/awaiting-context.mjs
 src/state/cleanup-harness.mjs
@@ -251,12 +253,9 @@ src/identity/identity-mint.mjs
 src/util/normalize-path.mjs
 src/native/payload-root.mjs
 src/util/refuse-symlink.mjs
-src/setup/release-binary-path.mjs
-src/setup/release-targets.mjs
 src/identity/session-identity.mjs
 src/util/slug.mjs
 src/native/spawn-detached-fgos.mjs
-src/session-host/start-context.mjs
 src/util/store-error.mjs
 src/util/unique-tmp-tag.mjs
 src/config/yaml.mjs

@@ -59,12 +59,6 @@
     - path: src/setup/registrations.mjs
       reason: the doctor check and fix registry; it sequences the registered check and fix bodies for doctor, so it is a use case
       hexagon: use-case
-    - path: src/setup/release-binary-path.mjs
-      hexagon: kernel
-      reason: "pure rule for the host binary file name per platform, no file access; kernel inside the infra packaging component (placement: p-3kjg52xfaa)"
-    - path: src/setup/release-targets.mjs
-      hexagon: kernel
-      reason: "the table of release platforms and the host-to-target lookup, pure data; kernel inside the infra packaging component (placement: p-3kjg52xfaa)"
   owns:
     - "packaging, release artifacts, and distribution"
     - doctor readiness registry and check execution

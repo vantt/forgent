@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "78484f0dfed44add13bc5c706a33fb6bd59b0c2afbc6e421e9cd92c4a0b8b428",
+  "payloadDigest": "e2fed7e597ae8a2101fed4012dbfa7d4df34328ec74d6f4f88d87198314d2b62",
   "files": {
     ".githooks/pre-commit": "cf75c533d00cbf6e443e4cb56376d7c98fc57683d2cdcdb671fd88bb8e0e5283",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -436,7 +436,7 @@
     "packages/distribution/rust/src/rc_lines.rs": "90691bb1e40228dffebad003b5a046f55ad87e3c658dffde29b0809c5fa2c569",
     "packages/distribution/rust/src/release_rows.rs": "c9198b9c7c1a7b3d1f634562d5bcd6993afa7187979f3cf7895fe9fb44d2266a",
     "packages/distribution/rust/src/shim.rs": "c48f1af55d86aa94fc373041b5ed9b79703035b8905b0dd960c3af63fd063ec9",
-    "packages/distribution/rust/src/skill_stamp.rs": "1c6ecbdcf92b2580de61179605426ad6acc3b500e8420ed47c16b9ede951bd24",
+    "packages/distribution/rust/src/skill_stamp.rs": "194a9b13b53001140a3c658a5323bf62033c57c6e88c2bb14fe3ac73c746ce93",
     "packages/distribution/rust/src/source_payload.rs": "0609d8eba6ae83153acd510419c16e9b917e26de59be755e5d3a1fa9b5eef4cd",
     "packages/distribution/rust/src/store.rs": "1f0a53e0db73ae7bf77b57f1e1fc5e490d2728253901f304a6d7d95c663338ab",
     "packages/distribution/rust/src/suggest.rs": "a815408ea2f3a156a8be885cea7f6f1267433f4c586f0cb071abfc4dcf037c69",
@@ -1514,8 +1514,8 @@
     "packages/yaml-doc/third-party/saphyr-parser-0.2.2/tools/run_bench.rs": "7c99d04da135fe307e478caf7326f0b85975c56e3707451ebfc402af4042ede0",
     "packages/yaml-doc/third-party/saphyr-parser-0.2.2/tools/time_parse.rs": "670e368656d0d860059d31288991be29fdc2484e4fa3069da9155ae745e99c32",
     "scripts/build-domain-registry.mjs": "48216a8dbd28953fcbfec092db8bb9122702ce16bda0dcd6af4fb20f1b00e04f",
-    "scripts/build-rust-distribution.mjs": "39f5df4ed6d52148c743945b629dff8ff4e04ed65085fc2be7c95404c071f700",
-    "scripts/build-skill-wrappers.mjs": "8b12a9e8b2c2ab2f6757f795b5370561389d727437a5b1bdc7ba8ab450e3b943",
+    "scripts/build-rust-distribution.mjs": "6c384fd96d41bee6e57994d8286685ce91cbd0a4987b4490029c9238ea686fcf",
+    "scripts/build-skill-wrappers.mjs": "1def3b99cff6c96e1fac9e1914870a1ea79b1be26f45c6fc6129460fd2eef5b9",
     "scripts/check-backlog-reconciliation.mjs": "090f2a2a937be351159558866403c0e62db3c1b038887e7016aafb30fd0ba330",
     "scripts/check-decision-citation-drift.mjs": "c04137a0be5c4f61928f1528804868f33d312cebc564037f3044f64983e53dd9",
     "scripts/check-decision-codes.mjs": "c9f0ae0dbb6f6368eec818de11a785428d4517736f180359a344c73ad789571c",
@@ -1524,7 +1524,7 @@
     "scripts/check-hook-registrations-guarded.mjs": "a1e096999674b75b07f6d539997f7e471288a556dc0dbf597d27a9dfb9d804e5",
     "scripts/check-locked-decisions-heading-drift.mjs": "fa87a9f833b12c43cf60322aac482a8bd5e5e7cb889868ed4592816efc80b7f8",
     "scripts/check-undefined-names.mjs": "245c88e83a247f7c83e53bc71d5fe59a9848e8c919fee3e95acfa6edda8b100a",
-    "scripts/ci-asset-server.mjs": "84fe933cd3961ad7c3303d44041e26d9f07152bb186ace4fba62008cfe421f31",
+    "scripts/ci-asset-server.mjs": "db479c949a224effe5b48dbd373da1819c697abb82769df2b7bc47b2b6b780af",
     "scripts/ci-external-consumer.sh": "718d4fddb9b5391634dcafc806e9259099ba59276c4a8baa945949f2cb6f1826",
     "scripts/ci-setup-bwrap.sh": "04e07490fff85c7e2116f4fe8b9b78f300a4ee488c6475e37aadbaf1c15de9ce",
     "scripts/convention-conformance.mjs": "c9a84e23165ca0bd1e47230b321ab1dda33fffb9a5f65a465e11dcd7ce34754d",
@@ -1550,7 +1550,7 @@
     "scripts/herdr-cockpit-notify.mjs": "f3e1cd7e31438e75a113b2cc2481ca6472c1fadaf94a16ed781204d50ed2ac0e",
     "scripts/herdr-cockpit.sh": "4f5b3176b3aab743d5a8bab7199361474cddae81bb9a074261a034cb07b78c16",
     "scripts/identity-ids-unique.mjs": "754d8e0fec565b49c5a223104208016c89be7cea909c1ca0cd8ee9bf58cb713a",
-    "scripts/install-git-hooks.mjs": "b6848878720251759f5cb80bb5b4e3c8389b684c1aaae9c894b7ed913d91422f",
+    "scripts/install-git-hooks.mjs": "8fbc772b19093dc36c0b911992380021efef0dee4122ceeed71677bbbbc41715",
     "scripts/knowledge-bootstrap.mjs": "393fc64c25e571006fe31d03c00ea85a741271a1e56bf4465d60f2ba231bc803",
     "scripts/knowledge-canary.mjs": "fab0638bb9c85d6e215075e26ce9083d0ff7278aa85623e88e7c093917ca8f8d",
     "scripts/lib/codex-auth-guard.mjs": "e7d0ec136014ece7375a545789734203f6c3840cb64aec76a80ecd9f1af198ee",
@@ -1562,6 +1562,7 @@
     "scripts/lib/git-dir-layout.mjs": "20ca3557d024f47fcf2eec4ce0c7aadc684fa5e234cbcb232265d1352bdd4849",
     "scripts/lib/git-ports.mjs": "92437a918786d9d5bc902c557ae2993e36167ab2e866afca0395d107e247a0b2",
     "scripts/lib/git-spawn-match.mjs": "834dc68ff9b71ad14ff80f06db472944b228fe4976536bb6c3dc9ccd823acc23",
+    "scripts/lib/instruction-projections.mjs": "186f310228b2d1615e2788a10b2a3c1baba106b4a4ed08f52a10d4a55c08ec36",
     "scripts/lib/is-main-module.mjs": "e39f98fb73a497be73b7d92f0335d9f0c88eb627a77f2ab964f9c7034f711a45",
     "scripts/lib/js-source-lexer.mjs": "3effa44590fde482bbc593d49fa46fac7f5519198232fe56c704f09508a071a4",
     "scripts/lib/mailbox-behaviour-ack.mjs": "f3c6f43cc9fb8244bd53128d246a169807775aa04428e57f18282a72577fef8d",
@@ -1578,9 +1579,14 @@
     "scripts/lib/mailbox-live-confined.mjs": "7fa9bff359251c129ee0a84314f11addbdc4c8429cb25e745ea192a7c90a6adc",
     "scripts/lib/mailbox-role-recorder.mjs": "b45702d191ab0ce223c9be0795fd9b573d73ff5a88a89007457de1da24f4c8ae",
     "scripts/lib/mailbox-wake-probe.mjs": "bdba8f043335de5c70149d48ed656e3c359531426b2f98c1c4037cc0b6970085",
-    "scripts/lib/release-artifact.mjs": "aa0647c8569d5403bcec8cc19a7fc86367e779b0e2b298e933fbde41b2c89e4f",
+    "scripts/lib/outside-labels.mjs": "a725d8c3a35c75cfbd922aae2513ddcd60b951965060306e6ff50e06cd6924bc",
+    "scripts/lib/release-artifact.mjs": "b8f0c1911fc67c135cd886e5fd963a1e8475d133ae8b21f2357c42519d84fdce",
+    "scripts/lib/release-binary-path.mjs": "f74aefea9a51b750049a9d32b62c2dbd9fb9782f944535b293e9cc352b466f76",
+    "scripts/lib/release-targets.mjs": "70506033b228e93512b336a5b793c1531d858abc580531c94be4785a0ce410b2",
     "scripts/lib/rust-source.mjs": "c4b3e57b99f377e182742d1540c9f88e3a028863e005485d0485fdf830edb7bf",
     "scripts/lib/sandbox-git.mjs": "c45bc75afc8e5666e13d70f9ea65c6ff4e79243aeca7bae5046d4ea3e914088f",
+    "scripts/lib/skill-wrappers.mjs": "32fca57789f0d67600780157fe0956bf5df3c7c794947cc3d2132c7ee25e36da",
+    "scripts/lib/start-context.mjs": "7002c5ba0360a0a1b0e690d3ae42c46f072195b241c3a35fbcf5f17ed6104ce4",
     "scripts/lib/test-dep-recorder.mjs": "63bd94e4c784a894e48bd018db4a0733b5db0d7dc4a096a6469ae9cde22cf425",
     "scripts/lib/test-deps.mjs": "f6940173b62ef045b0241aac7da754bc1e2199f7234fd7f38906049bb964b2ce",
     "scripts/lib/test-file-cpu.mjs": "f54eb34a6f6f01607c123fbeb04d1a8be61805c7fe687f7887a0adac2068e4a7",
@@ -1592,12 +1598,12 @@
     "scripts/measure-verify-cost.mjs": "97768198548908742f0687b069fbe77dfc35839a88e4906f3813afbdd5918abc",
     "scripts/merge-test-shards.mjs": "bd5868bb24fd51a042ddabca60d8a3d5bca12c33b4837e54fb19fbfe10001c77",
     "scripts/ort-static.mjs": "306426ce23822f5187c447fd07f30fc150181e7c1539b7f5a38d5d6645b0d4b2",
-    "scripts/package-release-assets.mjs": "e9f0827d48dea2bdc954965628d702de5e92289e641aae819751a307638c921f",
+    "scripts/package-release-assets.mjs": "be7148035d1e75bc9294d29d5f085152a7d181a8969f41336408ca9ad1c886f1",
     "scripts/plan-contract-check.mjs": "afe2cb12e3eeb4cacd1aa6464bcddc2a49132f3ff20245f9b4316fd817eb2739",
     "scripts/prepare-release.mjs": "9bfc454f0a5c90f4ad121c107fbe16f16d7e60a5f03e7c1b35641ce3bc561c69",
     "scripts/previous-release-tag.mjs": "d79809904f630061da723099f65817f18367462d1d9d64982426c58eb05d6a0f",
     "scripts/probe-storytelling-material.mjs": "b2991c1c14879193953d901e9122a9e511136a91907949643b7f1af008590df4",
-    "scripts/project-agents.mjs": "554f7b7782adc78b6716c41114ecb61ac58f4b6a35bd6acd0d4881e2eece5a09",
+    "scripts/project-agents.mjs": "a74add38556f6ff0ee9b46fb442de3621acf3cb2e7070fbad8be1358a2419251",
     "scripts/record-mailbox-hook-fixtures.mjs": "33912217c27e232e8c0d4bf93e5b0ce42b5b79e9d8eefb12afe66438b202d100",
     "scripts/regenerate-observe-fixtures.mjs": "582d85470927ceb64440c2cbb8da86c837ef942b8eba035a0c1039ae5d516e7d",
     "scripts/render-doctor-howto-tables.mjs": "242fc6e77cf5824e4d52cb003b19f67f35fb1cdc4f0f6d63cfb58090cf9a0456",
@@ -1609,7 +1615,7 @@
     "scripts/test-proof-inventory.mjs": "44a86070b999abb32fb68690a47ecf06b6575e99ab8580376e6a9ed67c29d13f",
     "scripts/test-timing.mjs": "9b9dd13f78f4aaeaf60d43909e3224c465a4e34270032bf9845c23529bc243c1",
     "scripts/verify-fanout-overlap.mjs": "b74a0ac9f350c5d62a47f3e3bf0896e9d142e5cbba15284527383d1b529ea435",
-    "scripts/write-test-marker.mjs": "c5c41aa3db2be343347cfc148fafe62b262833b42a732f312c4c6e799f330fb2",
+    "scripts/write-test-marker.mjs": "1445d9ed19f0fb35ddf6e94ecfc936423e97ac8f1cfe2a81da714535cf05867b",
     "scripts/write-wrapper-script.mjs": "e9e76f2b72329bb4dee9ec980db7a5df7515da3ff339e232466049de259d5c50",
     "src/cli/command-registry.mjs": "f4c7b50fff12362fd0fd985198bc9ab6dcefa4ee244a1504d5158fd727657a45",
     "src/cli/exit-codes.mjs": "55a68e5a0b03a38adced7ddc9bcfb60964db94b3b868e2c854b6a6a78fdb4964",
@@ -1730,16 +1736,9 @@
     "src/runner/worktree.mjs": "496316a86cd975ec53c8ff1f082a0d7254cba520afd9cff592684f93ac507841",
     "src/runner/write-queue.mjs": "a816a82d6c4499cca921f2b105eaaafe646f1413ff202ce3f132c4b84ed7a2b3",
     "src/seat-binding/client.mjs": "e9c10bfa72cb393ddcabc94aa1bb7fcb03f114239fa8c28b5272027f97124cb3",
-    "src/session-host/start-context.mjs": "1c61ec2816aeee6b745c1338bd95dd4b0168281136886168d5d5fb9b32b5c431",
     "src/setup/bin-discovery.mjs": "a74a97c8b3ff1d32e9a684f0815a16f2d6c8f4ee07a2788c55a94c949e67dd3f",
     "src/setup/doctor-bridge.mjs": "a04d5b0127daab5a6dfccf99b3c353e1846b830ac4eeb0f34fdb83a7bebf9652",
-    "src/setup/git-hooks.mjs": "4a85ffcf4b6a9da44e620bf4cf340a37642f74701f300c5840546958b6525195",
-    "src/setup/instruction-projections.mjs": "c4c8eb418585a82589007494097222533e675952a9c254a08a342bba9e4a467b",
-    "src/setup/outside-labels.mjs": "ac22ad5cfc77a464b454b42e88e5c363050bcd85c4248a7f28b6270d1b9f80e3",
-    "src/setup/registrations.mjs": "93a0a7f2e4fe7b81fbc907cd8ae54b47279e332b13762b1c09fc7ce53def52db",
-    "src/setup/release-binary-path.mjs": "f74aefea9a51b750049a9d32b62c2dbd9fb9782f944535b293e9cc352b466f76",
-    "src/setup/release-targets.mjs": "70506033b228e93512b336a5b793c1531d858abc580531c94be4785a0ce410b2",
-    "src/setup/skill-wrappers.mjs": "e47171a2ce5035335496f210473383a92aa18bf4cf8df2a3f829aaf21ac8308e",
+    "src/setup/registrations.mjs": "eee7e2ed39c340f3836cc37d0fc55bb0a3205cac5ca67c6fd1c907f921fa11ec",
     "src/setup/workflow-case-checks.mjs": "9b187678986f33683b456a75565026e0d86be858cc8281feb86e8b660a6e4ba1",
     "src/state/awaiting-context.mjs": "656e9ba97160ea31b09160cccb7ba07d50072860b1ce908629ea382119fa4da9",
     "src/state/cleanup-harness.mjs": "f9c326b6d1929a9cbe721af4d9d75a46922007797055067fc87f2fb6e6b5271d",
@@ -4995,12 +4994,33 @@
       "class": "configured-binary"
     },
     {
+      "path": "scripts/lib/instruction-projections.mjs",
+      "line": 156,
+      "spawn": "spawnSync",
+      "binary": "(env FGOS_HOST_BIN)",
+      "class": "configured-binary"
+    },
+    {
       "path": "scripts/lib/mailbox-behaviour-run.mjs",
       "line": 856,
       "spawn": "runOne -> scripts/lib/mailbox-behaviour-run.mjs:465",
       "binary": "param ctx",
       "class": "uncalled-wrapper",
       "function": "runStage"
+    },
+    {
+      "path": "scripts/lib/outside-labels.mjs",
+      "line": 174,
+      "spawn": "spawnHost -> scripts/lib/outside-labels.mjs:57",
+      "binary": "(env FGOS_HOST_BIN)",
+      "class": "configured-binary"
+    },
+    {
+      "path": "scripts/lib/outside-labels.mjs",
+      "line": 182,
+      "spawn": "labelOne -> scripts/lib/outside-labels.mjs:138",
+      "binary": "(env FGOS_HOST_BIN)",
+      "class": "configured-binary"
     },
     {
       "path": "scripts/lib/sandbox-git.mjs",
@@ -5020,6 +5040,13 @@
         "scripts/git/e3-bench.mjs:464"
       ],
       "class": "sandbox-door"
+    },
+    {
+      "path": "scripts/lib/start-context.mjs",
+      "line": 31,
+      "spawn": "spawnSync",
+      "binary": "(env FGOS_HOST_BIN)",
+      "class": "configured-binary"
     },
     {
       "path": "scripts/plan-contract-check.mjs",
@@ -5269,34 +5296,6 @@
       "path": "src/seat-binding/client.mjs",
       "line": 160,
       "spawn": "run -> src/seat-binding/client.mjs:144",
-      "binary": "(env FGOS_HOST_BIN)",
-      "class": "configured-binary"
-    },
-    {
-      "path": "src/session-host/start-context.mjs",
-      "line": 31,
-      "spawn": "spawnSync",
-      "binary": "(env FGOS_HOST_BIN)",
-      "class": "configured-binary"
-    },
-    {
-      "path": "src/setup/instruction-projections.mjs",
-      "line": 156,
-      "spawn": "spawnSync",
-      "binary": "(env FGOS_HOST_BIN)",
-      "class": "configured-binary"
-    },
-    {
-      "path": "src/setup/outside-labels.mjs",
-      "line": 174,
-      "spawn": "spawnHost -> src/setup/outside-labels.mjs:57",
-      "binary": "(env FGOS_HOST_BIN)",
-      "class": "configured-binary"
-    },
-    {
-      "path": "src/setup/outside-labels.mjs",
-      "line": 182,
-      "spawn": "labelOne -> src/setup/outside-labels.mjs:138",
       "binary": "(env FGOS_HOST_BIN)",
       "class": "configured-binary"
     },

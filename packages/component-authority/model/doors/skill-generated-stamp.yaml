@@ -14,12 +14,12 @@ names:
 allowed:
   - path: packages/distribution/rust/src/skill_stamp.rs
     count: 2
-  - path: src/setup/skill-wrappers.mjs
+  - path: scripts/lib/skill-wrappers.mjs
     count: 4
     reason: "writer and reader: the render is repository tooling that stamps every file it assembles and prunes only stamped entries; the owned-name rule it holds is a declared twin of skill_stamp.rs, tied by the vectors of skill-stamp.v1.json"
   - path: apps/fgos/src/wiring/uninstall.rs
     count: 4
     reason: calls the door
 debt: []
-retiredBy: "p-6ectcp6jyg: the skill assembly render moves to Rust over skill_stamp.rs, and src/setup/skill-wrappers.mjs goes"
+retiredBy: "p-6ectcp6jyg: the skill assembly render moves to Rust over skill_stamp.rs, and scripts/lib/skill-wrappers.mjs goes"
 reason: which skill directories fgOS generated is read in Rust by skill_stamp.rs; the stamp forms, the owned-name rule and their vectors are one contract (packages/distribution/contracts/skill-stamp.v1.json) read by the Rust reader and the render's own test

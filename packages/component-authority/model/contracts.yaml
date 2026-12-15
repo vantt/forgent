@@ -1880,7 +1880,6 @@
   consumers:
     - agent-start-context
     - host-surface
-    - packaging-distribution
   path: packages/agent-context-engine/contracts/outside-unit.v1.json
   evidence: []
   status: live

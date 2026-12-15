@@ -536,7 +536,7 @@ The repository already has part of this foundation:
 - `src/setup/instruction-registry.mjs` discovers canonical instruction units;
 - `src/setup/instruction-composition.mjs` composes laws, boundaries, procedures,
   preferences, host adapters, refinement, override, conflict, and supersession;
-- `src/setup/instruction-projections.mjs` materializes an effective-set JSON and
+- `scripts/lib/instruction-projections.mjs` materializes an effective-set JSON and
   a managed `AGENTS.md` block with a projection ledger;
 - setup/doctor detects and repairs stale instruction projections;
 - `fgos decision-index` generates a deterministic decision history projection;

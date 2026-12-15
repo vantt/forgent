@@ -24,7 +24,7 @@ manual `cp` to fix it.
 ## What shipped
 
 `mirrorDevSkillsIntoPlugin(agentsSkillsRoot, pluginSkillsRoot)`
-(`src/setup/skill-wrappers.mjs`) reuses the same `copyDirRecursive`
+(`scripts/lib/skill-wrappers.mjs`) reuses the same `copyDirRecursive`
 helper `materializeSkillsIntoProject` already used for a different sync
 job. It scans `.agents/skills/` for every `fgos-*` directory (the 14
 dev-skills) plus `_shared/`, and mirrors each one into `plugins/fgOS/

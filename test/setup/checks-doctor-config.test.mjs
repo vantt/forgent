@@ -17,7 +17,6 @@ import {
   fs,
   initRepo,
   integrationScriptPath,
-  mainCheckoutHookWired,
   mkTemp,
   path,
   resolveMainCheckout,
@@ -116,63 +115,6 @@ test('fgos doctor --fix --pretty (CLI e2e) prints plain text, not JSON, and mark
   assert.ok(!second.stdout.includes('\x1b['), 'piped --pretty output must carry no ANSI escape codes');
   fs.rmSync(cwd, { recursive: true, force: true });
   fs.rmSync(homeDir, { recursive: true, force: true });
-});
-
-test('mainCheckoutHookWired is false in a cwd with no .git at all, and never throws', () => {
-  const cwd = mkTemp('doctor-hook-no-git-');
-  assert.equal(mainCheckoutHookWired(cwd), false);
-  fs.rmSync(cwd, { recursive: true, force: true });
-});
-
-test('mainCheckoutHookWired is false in a real git repo whose core.hooksPath is unset', () => {
-  const cwd = mkTemp('doctor-hook-unset-');
-  execFileSync('git', ['init', '-q'], { cwd });
-  assert.equal(mainCheckoutHookWired(cwd), false);
-  fs.rmSync(cwd, { recursive: true, force: true });
-});
-
-test('mainCheckoutHookWired is false when core.hooksPath points somewhere other than .githooks', () => {
-  const cwd = mkTemp('doctor-hook-other-');
-  execFileSync('git', ['init', '-q'], { cwd });
-  execFileSync('git', ['config', 'core.hooksPath', 'some-other-dir'], { cwd });
-  assert.equal(mainCheckoutHookWired(cwd), false);
-  fs.rmSync(cwd, { recursive: true, force: true });
-});
-
-test('mainCheckoutHookWired is true once core.hooksPath is set to .githooks', () => {
-  const cwd = mkTemp('doctor-hook-wired-');
-  execFileSync('git', ['init', '-q'], { cwd });
-  execFileSync('git', ['config', 'core.hooksPath', '.githooks'], { cwd });
-  assert.equal(mainCheckoutHookWired(cwd), true);
-  fs.rmSync(cwd, { recursive: true, force: true });
-});
-
-test('mainCheckoutHookWired is true when core.hooksPath is an absolute path resolving to repoRoot/.githooks', () => {
-  const cwd = mkTemp('doctor-hook-absolute-');
-  execFileSync('git', ['init', '-q'], { cwd });
-  execFileSync('git', ['config', 'core.hooksPath', path.join(cwd, '.githooks')], { cwd });
-  assert.equal(mainCheckoutHookWired(cwd), true);
-  fs.rmSync(cwd, { recursive: true, force: true });
-});
-
-test('mainCheckoutHookWired is true from inside a linked worktree when the main checkout has an absolute core.hooksPath, not just from the main checkout itself', () => {
-  const mainCheckout = mkTemp('doctor-hook-absolute-worktree-main-');
-  execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: mainCheckout });
-  execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: mainCheckout });
-  execFileSync('git', ['config', 'user.name', 'Test'], { cwd: mainCheckout });
-  fs.writeFileSync(path.join(mainCheckout, 'file.txt'), 'x');
-  execFileSync('git', ['add', 'file.txt'], { cwd: mainCheckout });
-  execFileSync('git', ['commit', '-q', '-m', 'init'], { cwd: mainCheckout });
-  execFileSync('git', ['config', 'core.hooksPath', path.join(mainCheckout, '.githooks')], { cwd: mainCheckout });
-
-  const worktreeDir = mkTemp('doctor-hook-absolute-worktree-linked-');
-  fs.rmdirSync(worktreeDir);
-  execFileSync('git', ['worktree', 'add', '-q', '-b', 'wt-branch', worktreeDir], { cwd: mainCheckout });
-
-  assert.equal(mainCheckoutHookWired(worktreeDir), true, 'must resolve against the main checkout root, not the worktree cwd it was called from');
-
-  execFileSync('git', ['worktree', 'remove', '--force', worktreeDir], { cwd: mainCheckout });
-  fs.rmSync(mainCheckout, { recursive: true, force: true });
 });
 
 test('fgos doctor (no flags) on a fresh cwd prints the envelope JSON with every check, and never creates the shared config file (read-only proof)', () => {

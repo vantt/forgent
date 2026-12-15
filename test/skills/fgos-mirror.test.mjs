@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { generateWrapperContent, ownedSkillNames } from '../../src/setup/skill-wrappers.mjs';
+import { generateWrapperContent, ownedSkillNames } from '../../scripts/lib/skill-wrappers.mjs';
 import { readFrontmatter } from '../../src/config/yaml.mjs';
 import { ownedFileSet } from '../../scripts/lib/git-ports.mjs';
 
@@ -13,7 +13,7 @@ import { ownedFileSet } from '../../scripts/lib/git-ports.mjs';
 // CONTEXT.md): `.agents/skills` is the assembled, orchestrator-neutral
 // projection of `core/skills` and `domains/*/skills`; `.claude/skills/<name>/SKILL.md` is a GENERATED thin
 // wrapper (a short read-and-follow redirect, never a full copy) produced
-// by `src/setup/skill-wrappers.mjs`'s shared generator, run via
+// by `scripts/lib/skill-wrappers.mjs`'s shared generator, run via
 // `npm run build:skills`. This file used to assert `.claude/skills` and
 // `.agents/skills` were byte-identical (the OLD hand-mirrored contract) --
 // that assertion is retired along with the hand-mirroring it proved.

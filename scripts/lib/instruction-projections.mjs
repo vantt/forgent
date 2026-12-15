@@ -7,9 +7,9 @@ import path from 'node:path';
 
 import { spawnSync } from 'node:child_process';
 
-import { canonicalJson, replaceDurably } from '../native/door.mjs';
-import { resolveHostBin } from '../native/host-bin.mjs';
-import { composeStart } from '../session-host/start-context.mjs';
+import { canonicalJson, replaceDurably } from '../../src/native/door.mjs';
+import { resolveHostBin } from '../../src/native/host-bin.mjs';
+import { composeStart } from './start-context.mjs';
 import { relabelPending } from './outside-labels.mjs';
 
 export const INSTRUCTION_PROJECTION_SCHEMA_VERSION = 1;

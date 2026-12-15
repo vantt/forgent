@@ -11,7 +11,7 @@ allowed:
   - path: src/native/host-bin-path.mjs
     count: 2
     reason: "bootstrap: finds the activation before any door can load; the Git one-door scan needs the literal shim path"
-  - path: src/setup/outside-labels.mjs
+  - path: scripts/lib/outside-labels.mjs
     count: 1
     reason: names the held-store folder under the project root the setup step was given; the root is decided by the caller
   - path: scripts/**

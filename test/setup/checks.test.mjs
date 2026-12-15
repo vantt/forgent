@@ -24,7 +24,6 @@ import {
   fs,
   initRepo,
   initStore,
-  mainCheckoutHookWired,
   mkTemp,
   path,
   spawnSync,

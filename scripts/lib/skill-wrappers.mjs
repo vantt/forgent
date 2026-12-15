@@ -17,10 +17,10 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { domainCatalog } from '../convention/domain-dirs.mjs';
-import { cutFrontmatter } from '../config/yaml.mjs';
-import { refuseSymlink } from '../util/refuse-symlink.mjs';
-import { uniqueTmpTag } from '../util/unique-tmp-tag.mjs';
+import { domainCatalog } from '../../src/convention/domain-dirs.mjs';
+import { cutFrontmatter } from '../../src/config/yaml.mjs';
+import { refuseSymlink } from '../../src/util/refuse-symlink.mjs';
+import { uniqueTmpTag } from '../../src/util/unique-tmp-tag.mjs';
 import { computeInstructionProjection, materializeInstructionProjection } from './instruction-projections.mjs';
 
 // A copy goes through tmp-then-rename (`atomicCopyFileSync`) so a concurrent reader of the same

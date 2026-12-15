@@ -756,7 +756,7 @@ Thin transition adapters do input/output/error translation only: no Git subproce
 | `src/runner/repo-locks.mjs` | Reuse holder delegation; **remove** `runWorktreeAdd` spawn into Git |
 | the retired session runner (removed 2026-11-18) | Detached Worktree/restore/remove/prune through the Git ports; consumer registry atomic, no event-file workaround |
 | `src/runner/loop.mjs` | Orphan delete CAS; retry reset/clean→SafeRestore; continuous custody |
-| `src/setup/git-hooks.mjs` | RepositoryConfig ensure/remove-owned; preserve custom path/tracked files |
+| `scripts/install-git-hooks.mjs` | RepositoryConfig ensure/remove-owned; preserve custom path/tracked files |
 | `bin/fgos.mjs` return | Detached create/remove through admin/custody, no finally-force-delete |
 | `apps/fgos/src/wiring/main_checkout_reset.rs` (was the `bin/fgos.mjs` main-checkout-reset arm and its Node guard module, native since 2026-12-14) | SafeRestore apply under the main-checkout mutex taken once (another holder is `lock-timeout`), main door and snapshot |
 | `src/state/events-jsonl-truncation-guard.mjs` (deleted in 9f23f7438) and `src/runner/main-fgos-checkpoint.mjs` (deleted in 9f23f7438) | Removed at the Work cutover (2026-10-22): the files, their callers in `claim-port.mjs` and `merge.mjs`, and the typed event declaration they used are gone; Work no longer commits event files (behaviour removed: legacy tracked event files, D-ADR0055) |

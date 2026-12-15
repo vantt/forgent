@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 import { ensureScriptAddon } from '../../scripts/lib/git-ports.mjs';
 import { effectiveSection } from '../../src/setup/registrations.mjs';
-import { ownedSkillNames } from '../../src/setup/skill-wrappers.mjs';
+import { ownedSkillNames } from '../../scripts/lib/skill-wrappers.mjs';
 import { domainCatalog } from '../../src/convention/domain-dirs.mjs';
 import { INSTALL_ROOT, readAgentDefinition, scanAgentTiers } from '../../src/runner/agent-definitions.mjs';
 import { RIGOR_VALUES } from '../../src/runner/rigor.mjs';

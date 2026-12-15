@@ -31,8 +31,6 @@ import { isResolvedStatus } from '../state/frontier.mjs';
 import { getDomain, resolveDomainName, effectiveStep, domainSteps } from '../state/domain-registry.mjs';
 import { readConfig } from '../config/facade.mjs';
 import { foldEvents } from '../state/replay.mjs';
-export { mainCheckoutHookWired } from './git-hooks.mjs';
-
 // Live, mutated-in-place arrays (never reassigned) so a registration added
 // after this module first evaluates — e.g. from a test, or from another
 // module imported later in the same process — is visible through every

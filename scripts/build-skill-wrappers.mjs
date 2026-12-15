@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // build-skill-wrappers.mjs — forgentX's own dogfood/CI entry point for the
-// shared render in src/setup/skill-wrappers.mjs (`renderSkillSurfaces`): assembles
+// shared render in scripts/lib/skill-wrappers.mjs (`renderSkillSurfaces`): assembles
 // canonical skills from `core/skills/` and `domains/*/skills/` into `.agents/skills/`,
 // regenerates `.claude/skills/<name>/SKILL.md` thin wrappers, mirrors
 // dev-skills into `plugins/fgOS/skills/`, then regenerates the instruction
@@ -11,7 +11,7 @@
 
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { renderSkillSurfaces } from '../src/setup/skill-wrappers.mjs';
+import { renderSkillSurfaces } from './lib/skill-wrappers.mjs';
 import { ensureAddonForScript } from './lib/git-addon-stage.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');

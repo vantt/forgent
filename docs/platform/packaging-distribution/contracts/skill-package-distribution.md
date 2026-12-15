@@ -14,7 +14,7 @@ Related:
 - docs/platform/packaging-distribution/spec.md
 - docs/platform/packaging-distribution/contracts/projection-ledger.md
 - docs/platform/domainization/architecture/domainization.md
-- src/setup/skill-wrappers.mjs
+- scripts/lib/skill-wrappers.mjs
 - scripts/build-skill-wrappers.mjs
 - test/setup/skill-wrappers.test.mjs
 - test/skills/fgos-mirror.test.mjs
@@ -69,8 +69,8 @@ Current build/proof surfaces:
 
 | Surface | Status | Evidence |
 | --- | --- | --- |
-| Assemble canonical skills from `core/skills` and `domains/*/skills` into `.agents/skills` | implemented | `src/setup/skill-wrappers.mjs`, `scripts/build-skill-wrappers.mjs`, `test/setup/skill-wrappers.test.mjs` |
-| Generate Claude wrapper skills from `.agents/skills`; the render and the plugin mirror write only skill names assembled from fgOS sources (`ownedSkillNames`), never another kit's directory | implemented | `src/setup/skill-wrappers.mjs`, `test/setup/skill-wrappers.test.mjs` |
+| Assemble canonical skills from `core/skills` and `domains/*/skills` into `.agents/skills` | implemented | `scripts/lib/skill-wrappers.mjs`, `scripts/build-skill-wrappers.mjs`, `test/setup/skill-wrappers.test.mjs` |
+| Generate Claude wrapper skills from `.agents/skills`; the render and the plugin mirror write only skill names assembled from fgOS sources (`ownedSkillNames`), never another kit's directory | implemented | `scripts/lib/skill-wrappers.mjs`, `test/setup/skill-wrappers.test.mjs` |
 | Mirror `fgos-*` dev skills into the fgOS plugin for plugin-only consumers | implemented | `plugins/fgOS/skills/`, `test/skills/fgos-mirror.test.mjs` |
 | Detect missing/stale plugin skill packaging through doctor/fix registry | implemented | `src/setup/registrations.mjs`, `test/skills/fgos-mirror.test.mjs`  **Status note (2026-10-14):** The retained implementation claim overstates doctor/fix coverage: `plugin-dev-skills-packaged` detects missing files only (`src/setup/registrations.mjs:3251-3276`); byte drift is checked by `test/skills/fgos-mirror.test.mjs:137`, and this check has no registered repair. |
 | Generate a Gemini CLI extension package | not provided | removed; add it through the common render (`renderSkillSurfaces`) if a Gemini consumer appears |
@@ -81,7 +81,7 @@ Run `npm run build:skills` in the fgOS source repo after editing canonical skill
 
 ### 3.1 Render rules
 
-Settled by owner decision 79 (2026-11-09; target shapes in the [T8 arbitration](../../../../plans/reports/council-261109-1000-harden-t8-arbitration.md#1-part-a-target-shapes-for-owner-approval), narrative in the [packaging-distribution decision history](../spec.md#lịch-sử-quyết-định)). All of it is Node in `src/setup/skill-wrappers.mjs`; `npm run build:skills` is `ensureAddonForScript()` plus one call to the render.
+Settled by owner decision 79 (2026-11-09; target shapes in the [T8 arbitration](../../../../plans/reports/council-261109-1000-harden-t8-arbitration.md#1-part-a-target-shapes-for-owner-approval), narrative in the [packaging-distribution decision history](../spec.md#lịch-sử-quyết-định)). All of it is Node in `scripts/lib/skill-wrappers.mjs`; `npm run build:skills` is `ensureAddonForScript()` plus one call to the render.
 
 | Rule | What holds | Owning proof |
 | --- | --- | --- |

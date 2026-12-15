@@ -21,7 +21,7 @@ import {
   ownedSkillNames,
   discoverCanonicalSkills,
   discoverSharedFragments,
-} from '../../src/setup/skill-wrappers.mjs';
+} from '../../scripts/lib/skill-wrappers.mjs';
 import { ownedFileSet } from '../../scripts/lib/git-ports.mjs';
 
 function mkTempDir(prefix) {

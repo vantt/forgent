@@ -20,7 +20,7 @@ import {
   EFFECTIVE_RULES_RELATIVE_PATH,
   readEffectiveRules,
   spliceManagedProjection,
-} from '../../src/setup/instruction-projections.mjs';
+} from '../../scripts/lib/instruction-projections.mjs';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const PACK_DIR = 'packages/agent-context-engine/pkm';
