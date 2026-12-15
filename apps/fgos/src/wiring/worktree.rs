@@ -258,12 +258,20 @@ fn refusal_of(error: Error) -> CategorisedRefusal {
     match error.kind {
         ErrorKind::LockHeld => CategorisedRefusal::new("lock-timeout", error.message),
         _ => {
+            let left = error.worktree_path.clone();
             let refusal = CategorisedRefusal::unexpected(error.message);
             let code = super::supervision::worktree_removal_refusal_code(&refusal);
             if code != "unexpected" && refusal.message == code {
-                CategorisedRefusal::unexpected(format!(
-                    "{code}: the worktree operation was refused; no checkout state changed"
-                ))
+                // A failure that names a checkout path came after Git made it (provisioning): it is left in place.
+                CategorisedRefusal::unexpected(match left {
+                    Some(path) => format!(
+                        "{code}: the checkout {} was created and left in place, but provisioning it failed",
+                        path.display()
+                    ),
+                    None => format!(
+                        "{code}: the worktree operation was refused; no checkout state changed"
+                    ),
+                })
             } else {
                 refusal
             }
@@ -678,6 +686,20 @@ mod tests {
         assert_eq!(
             super::super::supervision::worktree_removal_refusal_code(&refusal),
             "worktree-dirty-preserved"
+        );
+    }
+
+    // A provisioning step that ran out of time after Git made the checkout used to print "no checkout state
+    // changed" while the checkout stood on disk; no other test reads the message of a failure that names a path.
+    #[test]
+    fn a_coded_refusal_after_the_checkout_exists_says_the_checkout_was_left_in_place() {
+        let refusal = refusal_of(Error {
+            worktree_path: Some(PathBuf::from("/w/probe")),
+            ..git_refusal("git-timeout")
+        });
+        assert_eq!(
+            refusal.message,
+            "git-timeout: the checkout /w/probe was created and left in place, but provisioning it failed"
         );
     }
 
