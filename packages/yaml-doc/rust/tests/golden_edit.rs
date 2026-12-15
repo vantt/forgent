@@ -1,9 +1,8 @@
 //! Owning proof of edits, comments on a document, the re-parse check and `comment-would-be-lost`,
 //! over `fixtures/edit.v1.json`. Every case runs under each profile it lists; after a refusal the
 //! document must still be the bytes it was before the refused operation.
-mod common;
 
-use common::*;
+use crate::common::*;
 use fgos_yaml_doc::edit::emit;
 use fgos_yaml_doc::{parse, Document, Value};
 use serde_json::Value as Json;

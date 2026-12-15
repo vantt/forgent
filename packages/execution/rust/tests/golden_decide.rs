@@ -2,9 +2,7 @@
 //! config root it reads, the `--repo-root` guard, and the dispatch hook's payload, verdict and answer. The vectors
 //! are read, never copied. A vector with `nativeExpect` states the native answer where it differs on purpose.
 
-mod common;
-
-use common::{VectorMachine, VectorProbe};
+use crate::common::{VectorMachine, VectorProbe};
 use fgos_execution::decide::{
     config_root_for, decide_over, guard_cwd_repo_root, run_door_hint, CheckoutFacts, CrateBinder,
     DecideAnswer, DecideFailure, DecideRequest, LoadedRunner, Workspace,

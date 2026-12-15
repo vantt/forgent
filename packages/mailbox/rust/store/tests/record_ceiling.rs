@@ -6,9 +6,9 @@
 //! refused at the write cap and the record keeps draining. The header count itself is
 //! owned by the core's `one_saturated_sender_stops_growing_at_the_derived_header_ceiling`.
 #![cfg(unix)]
-mod common;
+use crate::common;
 
-use common::record::{self as rec, TempFgos, T0};
+use crate::common::record::{self as rec, TempFgos, T0};
 use fgos_mailbox::record::{snapshot_read_cap, snapshot_write_cap, Reported, Wait};
 use fgos_mailbox_core::{Checkpoint, Generation};
 

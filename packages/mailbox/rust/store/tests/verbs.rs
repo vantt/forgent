@@ -1,9 +1,9 @@
 //! The `send` and read-only `inbox` verbs over a real record.
 #![cfg(unix)]
-mod common;
+use crate::common;
 
-use common::limits;
-use common::record::{key, name_of, register, send_req, TempFgos, T0};
+use crate::common::limits;
+use crate::common::record::{key, name_of, register, send_req, TempFgos, T0};
 use fgos_mailbox::adapters::version::VersionSources;
 use fgos_mailbox::adapters::NudgeChannel;
 use fgos_mailbox::nudge::Nudge;

@@ -1,5 +1,4 @@
-mod common;
-use common::state_dir;
+use crate::common::state_dir;
 use fgos_terminal_control::port::*;
 use fgos_terminal_control::record::*;
 use fgos_terminal_control::store::{valid_key, Store};

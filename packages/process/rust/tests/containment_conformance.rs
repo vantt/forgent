@@ -1,5 +1,7 @@
 //! Conformance suite for containment drivers across platforms.
 
+// This file is a test binary of its own (`[[test]]` in Cargo.toml, so `helper_role` re-executes by its bare
+// name); the shared helpers sit next to it.
 mod common;
 
 use std::fs;
@@ -13,7 +15,7 @@ use fgos_process::facts::{self, Observed};
 use fgos_process::ProcId;
 use fgos_process::{domain_is_empty, domain_kill_all, DomainState, KillOutcome};
 
-use common::{scratch, wait_for};
+use crate::common::{scratch, wait_for};
 
 struct Props {
     name: &'static str,

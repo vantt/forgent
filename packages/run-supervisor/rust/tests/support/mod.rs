@@ -114,17 +114,38 @@ pub struct Attempt {
     pub stderr: PathBuf,
 }
 
+/// The test file that owns a fixture directory. The aggregate `all` binary runs every file in one process with
+/// one pid, so a directory named after the pid and a caller-chosen `name` is not unique: two files that pick the
+/// same name would delete each other's fixture. `#[track_caller]` carries the calling file into the directory,
+/// so every file has its own names.
+#[track_caller]
+pub fn owner_tag() -> String {
+    let file = std::panic::Location::caller().file();
+    let stem = file.rsplit(['/', '\\']).next().unwrap_or(file);
+    stem.trim_end_matches(".rs")
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+        .collect()
+}
+
 /// The directory `Attempt::new(name, ..)` uses, for options built before it.
+#[track_caller]
 pub fn attempt_dir(name: &str) -> PathBuf {
-    std::env::temp_dir().join(format!("fgos-gate-attempt-{name}-{}", std::process::id()))
+    std::env::temp_dir().join(format!(
+        "fgos-gate-attempt-{}-{name}-{}",
+        owner_tag(),
+        std::process::id()
+    ))
 }
 
 impl Attempt {
+    #[track_caller]
     pub fn new(name: &str, options: &Options) -> Self {
         Self::new_with(name, options, |_| {})
     }
 
     /// Like [`Attempt::new`], with `patch` applied to the envelope before its digest is taken.
+    #[track_caller]
     pub fn new_with(name: &str, options: &Options, patch: impl FnOnce(&mut Value)) -> Self {
         let dir = attempt_dir(name);
         let _ = fs::remove_dir_all(&dir);

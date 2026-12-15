@@ -8,7 +8,7 @@ mod common;
 use std::fs;
 use std::time::{Duration, Instant};
 
-use common::*;
+use crate::common::*;
 #[cfg(target_os = "linux")]
 use fgos_holder_lock::predecessor::declare;
 use fgos_holder_lock::predecessor::record_path;

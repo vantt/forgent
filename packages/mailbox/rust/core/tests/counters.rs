@@ -1,6 +1,4 @@
-mod common;
-
-use common::{spec_limits, t};
+use crate::common::{spec_limits, t};
 use fgos_mailbox_core::{BoundedCounters, CounterReason};
 
 #[test]

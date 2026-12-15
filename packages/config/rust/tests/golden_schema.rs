@@ -1,8 +1,7 @@
 //! Owning proof of schema loading: path resolution with annotation inheritance, `$ref`, the bundle
 //! digest, undescribed paths, and that the bundle lists match the files under `core/`.
-mod common;
 
-use common::{cases, files, refs};
+use crate::common::{cases, files, refs};
 use fgos_config::bundle;
 use fgos_config::schema::Schemas;
 use fgos_yaml_doc::path::parse_path;

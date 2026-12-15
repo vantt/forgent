@@ -5,13 +5,11 @@
 //! Unix runs the gate as a plain process in a process group (or the macOS
 //! tree); Windows runs it inside the attempt's job.
 
-mod portable;
-
 use std::fs;
 use std::time::Duration;
 
-use portable::supervisor::*;
-use portable::{agent_exe, pid_in, wait_dead, wait_for};
+use crate::portable::supervisor::*;
+use crate::portable::{agent_exe, pid_in, wait_dead, wait_for};
 use serde_json::json;
 
 const LIMIT: Duration = Duration::from_secs(90);
@@ -50,7 +48,7 @@ fn a_full_lifecycle_binds_receipts_runs_the_steps_in_order_and_frees_the_lock() 
 
     let binding = run.json("supervisor-binding.json").expect("binding");
     assert_eq!(binding["attemptId"], run.attempt_id.as_str());
-    assert_eq!(binding["domain"]["kind"], portable::driver_name());
+    assert_eq!(binding["domain"]["kind"], crate::portable::driver_name());
     assert!(
         run.json("attempt.lock.predecessor.json").is_some(),
         "the domain was declared on the lock"

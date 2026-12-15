@@ -1,7 +1,6 @@
 //! Typed-channel selection and send-path reporting, not terminal classification (typed_wake owns it).
 #![cfg(target_os = "linux")]
-mod common;
-use common::{
+use crate::common::{
     limits,
     record::{key, name_of, send_req, TempFgos, T0},
 };

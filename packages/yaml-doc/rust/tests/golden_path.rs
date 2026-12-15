@@ -1,7 +1,6 @@
 //! Owning proof of the path text form, over `fixtures/path.v1.json`.
-mod common;
 
-use common::*;
+use crate::common::*;
 use fgos_yaml_doc::path::{format_path, parse_path};
 
 #[test]

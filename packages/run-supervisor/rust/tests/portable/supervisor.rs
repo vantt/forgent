@@ -20,7 +20,7 @@ use serde_json::{json, Value};
 use super::{agent_exe, boot_id, driver_name, example};
 
 #[allow(unused_imports)] // each test binary uses a subset of the shared helpers
-pub use super::wait::wait_until;
+pub use super::wait_until;
 
 /// The handle of a started supervisor: a mapped child where descriptors are mapped, a plain child elsewhere.
 #[cfg(unix)]
@@ -77,12 +77,20 @@ pub fn step(dir: &Path, step_id: &str, args: &[&str], timeout_ms: u64) -> Value 
 }
 
 /// The run directory of the test `name`: known before the run exists, so the
-/// agent's and the steps' arguments can name files in it.
+/// agent's and the steps' arguments can name files in it. The calling file is in
+/// the name, because the aggregate `all` binary runs every file in one process:
+/// two files that pick the same name must not delete each other's run.
+#[track_caller]
 pub fn dir_of(name: &str) -> PathBuf {
-    std::env::temp_dir().join(format!("fgos-sup-portable-{name}-{}", std::process::id()))
+    std::env::temp_dir().join(format!(
+        "fgos-sup-portable-{}-{name}-{}",
+        crate::support::owner_tag(),
+        std::process::id()
+    ))
 }
 
 /// A path in the run directory of `name`, as the text an argument carries.
+#[track_caller]
 pub fn arg_path(name: &str, file: &str) -> String {
     dir_of(name).join(file).to_string_lossy().into_owned()
 }
@@ -100,6 +108,7 @@ pub struct Run {
 }
 
 impl Run {
+    #[track_caller]
     pub fn new(name: &str, opts: &Opts) -> Self {
         let dir = dir_of(name);
         let _ = fs::remove_dir_all(&dir);

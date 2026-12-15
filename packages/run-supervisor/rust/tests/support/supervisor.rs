@@ -120,14 +120,28 @@ pub fn lock_is_free_ex(path: &Path) -> bool {
     flock(&file, libc::LOCK_EX | libc::LOCK_NB)
 }
 
+/// The run directory of the test `name`: known before the run exists, so a test that names files in it (a brief,
+/// the agent's arguments) and the fixture agree. It carries the calling file, because the aggregate `all`
+/// binary runs every file in one process: two files that pick the same name would delete each other's run.
+#[track_caller]
+pub fn sup_dir(name: &str) -> PathBuf {
+    std::env::temp_dir().join(format!(
+        "fgos-sup-{}-{name}-{}",
+        super::owner_tag(),
+        std::process::id()
+    ))
+}
+
 impl SupRun {
+    #[track_caller]
     pub fn new(name: &str, opts: &RunOpts) -> Self {
         Self::new_with(name, opts, |_| {})
     }
 
     /// Like [`SupRun::new`], with `patch` applied to the envelope before its digest is taken.
+    #[track_caller]
     pub fn new_with(name: &str, opts: &RunOpts, patch: impl FnOnce(&mut Value)) -> Self {
-        let dir = std::env::temp_dir().join(format!("fgos-sup-{name}-{}", std::process::id()));
+        let dir = sup_dir(name);
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(dir.join("protected")).unwrap();
         let attempt_id = format!("att-sup-{name}");

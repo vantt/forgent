@@ -3,6 +3,10 @@ name = "fgos-identity"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+# Test targets are declared by hand below: every file under `tests/` is its own target, because each one is
+# either named by `--test` in a workflow, is `#[ignore]`d live, or builds with a feature set this crate's
+# default does not. `test/scripts/rust-test-targets.test.mjs` guards that no test file falls outside them.
+autotests = false
 
 [features]
 # The host provider (`fgos identity`) is the only part that needs the host
@@ -36,34 +40,60 @@ fgos-convention = { path = "../../convention/rust" }
 
 # These test targets exercise the directory feature, so each builds only with it; every shipped feature set
 # builds the rest.
+
+# named by `.github/workflows/release-assets-check.yml` on Windows, which runs
+# `--test attempt_writer_id --test golden --test machine`
+[[test]]
+name = "attempt_writer_id"
+
+# named by `.github/workflows/process-containment.yml` (`--test confined_from_os`); re-executes itself
+[[test]]
+name = "confined_from_os"
+
+# `required-features = ["directory"]`, which the crate's default feature set does not enable
 [[test]]
 name = "directory"
 required-features = ["directory"]
 
+# named by `.github/workflows/release-assets-check.yml` on Windows (with `attempt_writer_id` above)
+[[test]]
+name = "golden"
+
+# named by `.github/workflows/release-assets-check.yml` on Windows (with `attempt_writer_id` above)
+[[test]]
+name = "machine"
+
+# named by its own doc comment (`--test mint`); `#[ignore]`d live test, `required-features = ["directory"]`
 [[test]]
 name = "mint"
 required-features = ["directory"]
 
+# `required-features = ["directory"]`, which the crate's default feature set does not enable
 [[test]]
 name = "project"
 required-features = ["directory"]
 
+# sets process-global env; `required-features = ["directory"]`
 [[test]]
 name = "register_current"
 required-features = ["directory"]
 
+# `required-features = ["directory"]`, which the crate's default feature set does not enable
 [[test]]
 name = "session"
 required-features = ["directory"]
 
+# `required-features = ["directory"]`, which the crate's default feature set does not enable
 [[test]]
 name = "shared"
 required-features = ["directory"]
 
+# `required-features = ["directory"]`, which the crate's default feature set does not enable
 [[test]]
 name = "signing"
 required-features = ["directory"]
 
+# sets process-global env; `required-features = ["directory"]`
 [[test]]
 name = "signing_fingerprint_once"
 required-features = ["directory"]

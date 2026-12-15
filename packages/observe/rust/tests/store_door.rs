@@ -113,7 +113,7 @@ fn child(role: &str, root: &Path) -> Command {
     command
         .args([
             "--exact",
-            "child_entry",
+            "store_door::child_entry",
             "--nocapture",
             "--test-threads",
             "1",

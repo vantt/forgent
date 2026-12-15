@@ -1,6 +1,6 @@
 //! Owning proof of the machine view: the global file, the accounts file when unconfined and the
 //! standard, never a project file. Real files in temp directories, the bundled schemas and standard.
-mod common;
+use crate::common;
 
 use std::fs;
 

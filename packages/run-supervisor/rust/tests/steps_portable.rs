@@ -2,13 +2,14 @@
 //! environment the envelope names and nothing else.
 
 mod portable;
+mod support;
 
 use std::fs;
 use std::time::{Duration, Instant};
 
+use crate::portable::supervisor::step;
+use crate::portable::{pid_in, wait_dead};
 use fgos_run_supervisor::steps::{run_steps, StepsOutcome};
-use portable::supervisor::step;
-use portable::{pid_in, wait_dead};
 use serde_json::{json, Value};
 
 fn attempt(name: &str) -> (std::path::PathBuf, Value) {

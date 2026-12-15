@@ -1,8 +1,7 @@
 //! Owning proof of the lint rules that need more than one node or file, and that the bundled set
 //! is clean (the standing gate for every schema and standard file added later).
-mod common;
 
-use common::{cases, files, refs};
+use crate::common::{cases, files, refs};
 use fgos_config::lint::{cross_node, lint};
 use fgos_config::schema::Schemas;
 use fgos_config::standard::Standard;

@@ -1,4 +1,4 @@
-mod common;
+use crate::common;
 
 use fgos_mailbox::hook::HookLimits;
 

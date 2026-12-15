@@ -4,7 +4,7 @@
 //! (pinned in `authoring-source.config.json`) on the bundled schemas and standard. The file-system
 //! behaviour (backup, tombstone, crash, concurrency) is owned by `migrate_files.rs`.
 #![cfg(unix)]
-mod common;
+use crate::common;
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -19,7 +19,7 @@ use fgos_config::standard::Standard;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
-use common::text;
+use crate::common::text;
 
 fn tree(dir: &Path) -> BTreeMap<String, Vec<u8>> {
     let mut out = BTreeMap::new();

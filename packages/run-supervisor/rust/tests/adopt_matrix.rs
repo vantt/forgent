@@ -2,19 +2,19 @@
 //! with a real kernel lock, driven through the route as the host runs it.
 #![cfg(target_os = "linux")]
 
-mod support;
+use crate::support;
 
 use std::fs;
 use std::process::{Command, Stdio};
 
+use crate::support::adopt_fixture::{
+    adopt, adopt_with, attempt, dead_tuple, hold_lock, live_process, lock_is_free, not_started,
+};
+use crate::support::herdr::FakeHerdr;
+use crate::support::supervisor::internal_harness;
 use fgos_holder_lock::predecessor;
 use fgos_process::Domain;
 use serde_json::json;
-use support::adopt_fixture::{
-    adopt, adopt_with, attempt, dead_tuple, hold_lock, live_process, lock_is_free, not_started,
-};
-use support::herdr::FakeHerdr;
-use support::supervisor::internal_harness;
 
 const STEPS: [&str; 2] = ["settle-attempt", "finalize-home"];
 

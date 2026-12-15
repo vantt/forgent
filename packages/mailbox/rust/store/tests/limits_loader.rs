@@ -1,7 +1,7 @@
 //! The limits loader: the embedded contract's defaults overlaid by the
 //! effective `mailbox` section the host hands it.
 #![cfg(unix)]
-mod common;
+use crate::common;
 
 use fgos_mailbox::limits::{load, LimitsError};
 use serde_json::{json, Value};

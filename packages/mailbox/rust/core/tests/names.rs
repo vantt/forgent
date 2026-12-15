@@ -1,6 +1,4 @@
-mod common;
-
-use common::{key, plain, register_new, request, spec_limits, t, SeqIds};
+use crate::common::{key, plain, register_new, request, spec_limits, t, SeqIds};
 use fgos_mailbox_core::{MailboxState, Refusal, ResolveRefusal};
 
 fn names(list: &[&str]) -> Vec<String> {

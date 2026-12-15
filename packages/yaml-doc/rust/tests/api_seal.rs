@@ -2,14 +2,13 @@
 //! a caught panic prints nothing, no refusal carries a value of the input, and adversarial input
 //! returns in bounded time. The stable-toolchain stand-in for the permanent fuzz targets under
 //! `fuzz/`; it reuses the golden fixture inputs as seeds and adds no case of its own to them.
-mod common;
 
 use std::collections::HashSet;
 use std::panic::catch_unwind;
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use common::*;
+use crate::common::*;
 use fgos_yaml_doc::comment::sanitize;
 use fgos_yaml_doc::guard::guard;
 use fgos_yaml_doc::merge::{merge, NoRules};
@@ -57,7 +56,12 @@ fn stderr_child() {
 #[test]
 fn a_caught_panic_prints_nothing_while_a_panic_outside_a_guard_still_does() {
     let output = Command::new(std::env::current_exe().expect("test binary"))
-        .args(["--exact", "stderr_child", "--nocapture", "--test-threads=1"])
+        .args([
+            "--exact",
+            "api_seal::stderr_child",
+            "--nocapture",
+            "--test-threads=1",
+        ])
         .env("API_SEAL_CHILD", "1")
         .output()
         .expect("run the child test");

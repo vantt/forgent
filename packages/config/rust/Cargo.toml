@@ -3,6 +3,9 @@ name = "fgos-config"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+# Test targets are declared by hand below (one aggregate per crate plus the files that keep their own process);
+# `test/scripts/rust-test-targets.test.mjs` guards that no test file falls outside them.
+autotests = false
 
 [dependencies]
 fgos-process = { path = "../../process/rust" }
@@ -32,3 +35,29 @@ host-provider = ["dep:fgos-git", "fgos-identity/provider"]
 # The feature set a product build has (apps/fgos, work-state and distribution turn these on and Cargo
 # unifies them), so the acceptance tests exercise the validator crate as the product runs it.
 serde_json = { workspace = true, features = ["preserve_order", "arbitrary_precision"] }
+
+# One integration-test binary per crate (tests/all.rs, loaded from the files next to it) instead of one binary
+# per file. `autotests = false` turns off discovery, so every file is declared here or named by `#[path]` in
+# tests/all.rs; `test/scripts/rust-test-targets.test.mjs` fails when a file is in neither place.
+[[test]]
+name = "all"
+path = "tests/all.rs"
+
+# Each of these keeps its own target: it changes process-global state or re-executes itself as a child process.
+[[test]]
+name = "golden_scope"
+
+[[test]]
+name = "machine_files"
+
+[[test]]
+name = "relocate"
+
+[[test]]
+name = "show_state_root"
+
+[[test]]
+name = "stripped_project_file"
+
+[[test]]
+name = "write_concurrency"

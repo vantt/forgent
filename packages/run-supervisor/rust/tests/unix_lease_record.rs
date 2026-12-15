@@ -1,11 +1,10 @@
 //! The Unix supervisor declares the producer domain on the inherited cwd
 //! lease, while the controller retains its own copy through handoff.
 #![cfg(unix)]
-mod portable;
 
+use crate::portable::supervisor::{arg_path, Opts, Run};
+use crate::portable::wait_for;
 use fgos_holder_lock::{probe, Probe, Resource};
-use portable::supervisor::{arg_path, Opts, Run};
-use portable::wait_for;
 use std::fs;
 use std::time::Duration;
 
@@ -30,7 +29,7 @@ fn the_domain_is_recorded_before_the_agent_runs_and_the_controller_keeps_custody
         .json("cwd.lease.predecessor.json")
         .expect("cwd domain declared before GO");
     assert_eq!(attempt, lease);
-    assert_eq!(lease["domainKind"], portable::driver_name());
+    assert_eq!(lease["domainKind"], crate::portable::driver_name());
     assert!(supervisor.wait().unwrap().success(), "{}", run.log());
     let resource = Resource::new("dispatch-cwd", &run.lease_path);
     assert_eq!(

@@ -2,11 +2,10 @@
 //! seeds today except the named differences, that every `@fgos:doc` line in a bundled standard file
 //! is the render of its schema node, and that the first-slice `global-only` paths are global-only.
 //! The registry itself is proven by `test/setup/registrations.test.mjs`, not here.
-mod common;
 
 use std::collections::BTreeMap;
 
-use common::contracts;
+use crate::common::contracts;
 use fgos_config::bundle;
 use fgos_config::grammar::doc_lines;
 use fgos_config::schema::Schemas;

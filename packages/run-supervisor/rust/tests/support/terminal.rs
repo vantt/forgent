@@ -17,16 +17,25 @@ use serde_json::{json, Value};
 
 use super::{harness, Attempt, Options};
 
-/// A short directory for the GO socket (`sun_path` holds about 107 bytes), mode 0700.
+/// A short directory for the GO socket (`sun_path` holds about 107 bytes), mode 0700, owned by the
+/// calling test file, because the aggregate `all` binary runs every file in one process.
+#[track_caller]
 pub fn socket_dir(name: &str) -> PathBuf {
-    let dir = PathBuf::from(format!("/tmp/fgos-gt-{}-{name}", std::process::id()));
+    let dir = PathBuf::from(format!(
+        "/tmp/fgos-gt-{}-{name}-{}",
+        super::owner_tag(),
+        std::process::id()
+    ));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
     fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
     dir
 }
 
-/// A terminal-mode envelope: the direct one with the terminal-only fields added.
+/// A terminal-mode envelope: the direct one with the terminal-only fields added. `#[track_caller]`
+/// keeps the calling file in the attempt's directory: this is not the caller of `Attempt::new_with`,
+/// so without it every file sharing this helper would share one directory.
+#[track_caller]
 pub fn terminal_attempt(
     name: &str,
     options: &Options,

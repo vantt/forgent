@@ -2,11 +2,11 @@
 //! which keys have missing or drifted doc lines, what the refresh writes, that `@fgos:why` lines and
 //! free notes keep their text and order, and that a second refresh changes nothing.
 #![cfg(unix)]
-mod common;
+use crate::common;
 
 use std::fs;
 
-use common::text;
+use crate::common::text;
 use fgos_config::detect::NoDetectors;
 use fgos_config::docs::{scan, DocKind};
 use fgos_config::snapshot::{Context, SnapshotError};

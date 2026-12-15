@@ -1,6 +1,5 @@
 #![cfg(target_os = "linux")]
-mod sync_support;
-use sync_support::*;
+use crate::sync_support::*;
 #[test]
 fn shared_machine_diverges_merges_two_parents_and_can_append_after_merge() {
     let w = World::new();

@@ -32,7 +32,7 @@ fn vectors(name: &str) -> Value {
     .unwrap()
 }
 
-mod common;
+use crate::common;
 
 fn scratch(tag: &str) -> common::Scratch {
     common::scratch("assignment-runner", tag)

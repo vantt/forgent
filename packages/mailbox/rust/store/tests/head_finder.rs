@@ -2,10 +2,9 @@
 //! files and the adapters contract's facts. A head is a child the test
 //! spawns (or, under a real one-shell hop, the test process itself).
 #![cfg(unix)]
-mod common;
 
-use common::hook_limits;
-use common::record::{mkfifo, TempFgos};
+use crate::common::hook_limits;
+use crate::common::record::{mkfifo, TempFgos};
 use fgos_mailbox::adapters::claude_head::find_head;
 use fgos_mailbox::adapters::{payload_head, AdapterFacts, TestedClis};
 use fgos_mailbox::ancestry::ancestry_of;

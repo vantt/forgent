@@ -2,19 +2,19 @@
 //! supervisor; a session, an envelope without `lanes` and an unarmed pool take none.
 #![cfg(target_os = "linux")]
 
-mod support;
+use crate::support;
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use crate::support::supervisor::*;
+use crate::support::*;
 use fgos_holder_lock::{acquire, Acquire, Handle, Mode, Resource, Wait};
 use fgos_process::control::{signal_by_identity, Signal};
 use fgos_process::facts;
 use fgos_process::ProcId;
 use fgos_run_supervisor::lanes::{self, Lane, TakeError};
 use serde_json::{json, Value};
-use support::supervisor::*;
-use support::*;
 
 /// A state root of its own; the supervisor and this test both resolve the lane directory under it.
 fn state_root(name: &str) -> PathBuf {
@@ -302,7 +302,7 @@ fn adopt_with_state_root(root: &Path, dir: &Path) -> Value {
 
 #[test]
 fn the_adopt_door_takes_a_lane_for_a_live_worker_and_a_full_pool_reports_lane_pool_over() {
-    use support::adopt_fixture::{attempt, dead_tuple, live_process};
+    use crate::support::adopt_fixture::{attempt, dead_tuple, live_process};
     let root = state_root("adopt-door");
     let seat = hold(&root, 0);
     let a = attempt("lane-adopt-door", &["settle-attempt"]);
@@ -333,7 +333,7 @@ fn the_adopt_door_takes_a_lane_for_a_live_worker_and_a_full_pool_reports_lane_po
 #[test]
 fn the_adopt_door_takes_no_lane_for_a_worker_the_lock_admission_ended_and_a_full_pool_does_not_refuse_it(
 ) {
-    use support::adopt_fixture::{attempt, dead_tuple, live_process};
+    use crate::support::adopt_fixture::{attempt, dead_tuple, live_process};
     let root = state_root("adopt-door-orphan");
     let seat = hold(&root, 0);
     let a = attempt("lane-adopt-door-orphan", &["settle-attempt"]);

@@ -31,11 +31,20 @@ fn private_dir(path: &Path) {
 }
 
 impl FakeHerdr {
+    /// A fake herdr for the test `name`, its directories owned by the calling test file: the
+    /// aggregate `all` binary runs every file in one process, so two files that pick the same name
+    /// must not delete each other's fixture.
+    #[track_caller]
     pub fn new(name: &str) -> FakeHerdr {
-        let base = std::env::temp_dir().join(format!("fgos-fh-{}-{name}", std::process::id()));
+        let owner = super::owner_tag();
+        let base =
+            std::env::temp_dir().join(format!("fgos-fh-{owner}-{name}-{}", std::process::id()));
         private_dir(&base);
         let dir = base.join("herdr");
-        let socket_dir = PathBuf::from(format!("/tmp/fgos-fs-{}-{name}", std::process::id()));
+        let socket_dir = PathBuf::from(format!(
+            "/tmp/fgos-fs-{owner}-{name}-{}",
+            std::process::id()
+        ));
         private_dir(&socket_dir);
         fs::create_dir_all(&dir).unwrap();
         let state_root = base.join("state");

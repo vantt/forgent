@@ -1,7 +1,7 @@
 //! Owning proof of `PathDetectors` (spec section 8): the executor found on the `PATH` the caller
 //! passes. Real directories with real files as the `PATH`.
 #![cfg(unix)]
-mod common;
+use crate::common;
 
 use std::ffi::OsString;
 use std::fs;

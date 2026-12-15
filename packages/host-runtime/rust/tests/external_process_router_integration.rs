@@ -11,10 +11,7 @@
 //! (e) External provider claims to reserved namespaces (distribution.build.show, work.example.show)
 //!     are refused by ExternalProcessLinker with LinkerError::ReservedNamespace.
 
-#[path = "support/echo_operation.rs"]
-mod echo_operation;
-
-use echo_operation::{echo_catalog, EchoAction, EchoProvider, ECHO_PROVIDER_DESCRIPTOR};
+use crate::echo_operation::{echo_catalog, EchoAction, EchoProvider, ECHO_PROVIDER_DESCRIPTOR};
 use fgos_host_runtime::contracts::{
     ContractRef, HostInvocation, OperationCatalog, OperationDescriptor, OperationEffect,
     OperationId, OperationIdempotency, OperationRequest, ProviderDescriptor, ProviderOutcome,

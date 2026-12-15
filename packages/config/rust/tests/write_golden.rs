@@ -2,14 +2,14 @@
 //! byte fidelity, comment blocks, redundancy, refusals and their order, and that a refusal leaves
 //! every file byte-identical. Cases write real files under a temp directory.
 #![cfg(unix)]
-mod common;
+use crate::common;
 
 use std::collections::BTreeMap;
 use std::fs;
 use std::os::unix::fs::{symlink, PermissionsExt};
 use std::path::Path;
 
-use common::text;
+use crate::common::text;
 use fgos_config::detect::NoDetectors;
 use fgos_config::scope::SourceKind;
 use fgos_config::snapshot::{Context, SnapshotError};
