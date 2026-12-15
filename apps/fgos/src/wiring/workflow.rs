@@ -867,7 +867,7 @@ fn record_answer(ask: &AnswerAsk, consent: &HostConsent<'_>) -> Result<(), Ledge
     .map(drop)
 }
 
-/// The host's own `fgos workflow resume <id>`, which advances a playbook case until 3j makes it native.
+/// The host's own `fgos workflow resume <id> --foreground`: the detached advance of a playbook case.
 fn resume_argv(ask: &AnswerAsk) -> Result<Vec<OsString>, LedgerError> {
     let exe = std::env::current_exe().map_err(|e| {
         refusal(
@@ -891,32 +891,17 @@ fn resume_argv(ask: &AnswerAsk) -> Result<Vec<OsString>, LedgerError> {
     Ok(argv)
 }
 
-/// Advance the answered playbook case in this call: the resume's own answer.
-fn advance_in_foreground(ask: &AnswerAsk) -> Result<Value, LedgerError> {
-    let argv = resume_argv(ask)?;
-    let out = std::process::Command::new(&argv[0])
-        .args(&argv[1..])
-        .current_dir(&ask.cwd)
-        .stdin(std::process::Stdio::null())
-        .stderr(std::process::Stdio::inherit())
-        .output()
-        .map_err(|e| {
-            refusal(
-                "advance-unavailable",
-                format!("the advance could not start: {e}"),
-            )
-        })?;
-    let envelope: Value = serde_json::from_slice(&out.stdout).unwrap_or(Value::Null);
-    match envelope.get("data") {
-        Some(data) if out.status.success() => Ok(data.clone()),
-        _ => Err(refusal(
-            "advance-failed",
-            format!(
-                "the answer is recorded, but advancing the case ended with {}; continue it with: fgos workflow resume {}",
-                out.status, ask.case_id
-            ),
-        )),
+/// The worktree a case advanced from this call runs in: `--worktree` against the caller's directory, else the
+/// checkout the caller's directory is in.
+fn advance_worktree(cwd: &Path, worktree: Option<&str>) -> PathBuf {
+    if let Some(given) = worktree.filter(|w| !w.is_empty()) {
+        return cwd.join(given);
     }
+    fgos_git::GitDriver::open_at(cwd)
+        .ok()
+        .flatten()
+        .and_then(|(_, repo)| repo.work_tree().map(Path::to_path_buf))
+        .unwrap_or_else(|| cwd.to_path_buf())
 }
 
 /// Hand advancing the answered case to a detached `fgos workflow resume <id> --foreground`; returns at once.
@@ -994,16 +979,23 @@ fn answer_case(ask: &AnswerAsk) -> Result<Value, LedgerError> {
         Some(hold) => {
             drain_case_inbox(&ask.root, &hold, &consent)?;
             let read = read_case(&ask.root, &ask.case_id)?;
-            hold.release();
             if read.projection["kind"] == "guide" {
+                hold.release();
                 let mut state = read.state;
                 state["caseId"] = json!(ask.case_id);
                 state["case"] = fgos_workflow::status::case_block(&read.projection);
                 state
             } else if ask.detached {
+                hold.release();
                 advance_detached(ask)?
             } else {
-                advance_in_foreground(ask)?
+                // The answer's own advance, under the hold it took.
+                let worktree = advance_worktree(&ask.cwd, ask.worktree.as_deref());
+                let state = super::workflow_advance::advance_case(&ask.root, &worktree, hold)?;
+                if state["status"] == "completed" {
+                    prune_quietly(&ask.root, super::supervision::now_ms());
+                }
+                state
             }
         }
     };
