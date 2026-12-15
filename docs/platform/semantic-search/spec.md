@@ -186,6 +186,12 @@ no standing watcher, and no warming of an index after a land.
 **One query names exactly one space** (decision 4 of section 13). A caller that needs several spaces asks them one after another. No
 function takes several spaces, and scores of two spaces are never merged or ranked together.
 
+**A question by note is answered whole or refused.** The index answers a note it does not hold, and a body of
+text with notes that failed to embed, with fewer hits or none, which an owner's check would read as "nothing is the
+same". So a question by note first hands that note to the index and waits for its meaning vector, and it is refused
+by name (`index-incomplete`) when the note is not held or any note failed. An index recorded for another corpus
+directory (a project that moved) is started over when the space is opened, never waited on.
+
 - A query asks **by text** or **by an entry of the corpus** (a note the space already holds), with a limit. Asking by
   entry keeps the score in the measure the threshold was taken in; a text query is rescored for language and does not.
 - **The asking side keeps the order** (decision 5 of section 13). A skill or workflow that looks in several places decides which space
@@ -270,6 +276,10 @@ All spaces share one embedding model. It is the only thing they share.
   wrong answer scored as high as the best row of a right one. Its threshold is therefore a cut on the length of the
   list (section 3), and it stays `provisional`.
 - Each checkout builds its own index of a space; only the model folder is shared across a machine.
+- A question by note never returns a note that the asked note links to: the engine leaves linked notes out. A row
+  or a rule unit that links to its original is therefore not compared with it.
+- Two processes that open the same space at the same moment, right after its pack or fixed profile changed, can both
+  start the index over; the second stops the first one's worker. The next call rebuilds. No lock guards this.
 - Search by meaning is a recall aid. The owning component's spec says what its check promises; this component
   promises a ranked answer inside one space, nothing across spaces.
 - The model source key is project-scoped but steers a machine-wide download. That is unchanged from the earlier key
