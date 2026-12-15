@@ -167,7 +167,6 @@ src/state/consumer-event-gate.mjs
 src/state/cursor.mjs
 src/state/decision-question.mjs
 src/state/dep-graph.mjs
-src/state/discover-pool.mjs
 src/state/domain-registry.mjs
 src/state/drift-status.mjs
 src/state/envelope.mjs
@@ -180,7 +179,6 @@ src/state/handoff.mjs
 src/state/hot-lock.mjs
 src/state/impact.mjs
 src/state/knowledge-registry.mjs
-src/state/plan-pool.mjs
 src/state/priority-formula.mjs
 src/state/replay.mjs
 src/state/runtime-coordination.mjs

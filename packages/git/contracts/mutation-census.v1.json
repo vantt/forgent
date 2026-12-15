@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "10bc329498a28e1ced9cf741301fdb2ffbed229a220b1545d70a8dd3acafef3e",
+  "payloadDigest": "e69cb4f7747d77362220c36a1bf8bc891025ae2c7723565fbe028e9319e37592",
   "files": {
     ".githooks/pre-commit": "cf75c533d00cbf6e443e4cb56376d7c98fc57683d2cdcdb671fd88bb8e0e5283",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -28,7 +28,7 @@
     "apps/fgos/src/invocation_doors.rs": "1658eb657cae586fb1932e2557aeb916a09bb5592565ff4495eb2517f4b1c30f",
     "apps/fgos/src/legacy_exec.rs": "862a009de3e1173be8bc55d29df5f9f1c98ebf1886c7a8f9913d98d524296a05",
     "apps/fgos/src/main.rs": "8bb65c98d4a6d69ba70691d88586d59f272a0c2682a61461e93f84a11cdf3a09",
-    "apps/fgos/src/routing.rs": "1448ec5f687ba7db03f5d2226f0b209011a59f64ab52f9244ab3708e40e3b379",
+    "apps/fgos/src/routing.rs": "e31009bed012559239723a29ea076a1bb449c468ea3d0863ecadc9ae3232dc8e",
     "apps/fgos/src/wiring/agents.rs": "d40cd43facea6c5d1e5a7b3363b8e69567f3ad7aa33b628eb269c935a88f06e4",
     "apps/fgos/src/wiring/attempt_step.rs": "5dade9079e7e99ca3f9bc2cf18d226583f96be2bf6cc590398ac93fded4b141f",
     "apps/fgos/src/wiring/authority.rs": "366d86f87ed7bd6b7a19b86c6e075cbba3ec100bc6d3b2025d8000ebd6c6dd3a",
@@ -189,7 +189,7 @@
     "apps/fgos/tests/plan_lint.rs": "15ab1bf040c619a6d0d27ef6c8c6d12d530e04dab5d29de98cdd9a183497ad74",
     "apps/fgos/tests/portfolio.rs": "5c349bb15ec1451079aa1368bdc46155968686e96ff2a4b7d9c92ef925375af2",
     "apps/fgos/tests/portfolio_check.rs": "584ba83812b7fcf1dc5a4aec04816c9525c1fcc78ad11e7d51fd4913a80c7ee2",
-    "apps/fgos/tests/questions_head.rs": "992579c778375b439cdecdf473bb97c2fb3bbaeca95d5a25ea583d0a71cb44ba",
+    "apps/fgos/tests/questions_head.rs": "3fa35eef55eff6a07868c59dc28a6be9824e345a55593fc90d38557b6a2c313f",
     "apps/fgos/tests/questions_hook.rs": "a742534b9ed1f04825bc8f960415213911bba292d9c174fa3e3c97c408474337",
     "apps/fgos/tests/questions_verb.rs": "e37c8e8373895657db4332bc325abfa3b7f50709cd15f0e3edd147d4a5a19db7",
     "apps/fgos/tests/session_write_publish.rs": "7efbc9d0b797e51a3b4993c0e4c9f5a295f809dfee842a782ca9490bc8c570d4",
@@ -1779,7 +1779,6 @@
     "src/state/cursor.mjs": "c6b015bad57c66dd7e5654ab4753b0d87c9ff653328dc2c6be59beedd6e37c50",
     "src/state/decision-question.mjs": "c289127afeabee2e52824c5762d9b16487a2002c645e33395037d1288e8bdba2",
     "src/state/dep-graph.mjs": "75f51cf42ac18bd405651145ee188ea5abee47f6161e72f3a75475f9694fa2fb",
-    "src/state/discover-pool.mjs": "c19e8e7ac889a873d0a065a254abebbf1e1ad29a70e068d9219e7bf5b1bb517b",
     "src/state/domain-compile.mjs": "a688d41e2838350b1d21745e43f72c7fd246943898fa10bed2cc6b907bc72a5b",
     "src/state/domain-registry.mjs": "07c89fc7d18988f66bb83b9e49ad7f8e8779f60b75fe299da553b6d8c707604d",
     "src/state/drift-status.mjs": "5f22a777686b0532d69e19d12bc956b2e6a20899bf13841a42abe7e3f66bfe8b",
@@ -1793,7 +1792,6 @@
     "src/state/hot-lock.mjs": "8131e56bcfed917b5ca600842a1b82777fa4fadd9a6b597b967a65b7437c5603",
     "src/state/impact.mjs": "2356859206b6173b4df8239dff0394f4c1188d8cccd5571199896714b59d9386",
     "src/state/knowledge-registry.mjs": "e53e39b61a5375fba5877054ec65f5ab03e7651e1dd06d9fe48b189b58157279",
-    "src/state/plan-pool.mjs": "20c667909048853fa2dddf239b27467c29dbe8551cd7c90fef88c241143483ad",
     "src/state/priority-formula.mjs": "5ad341b4675045cf7872c796da7ba2b5fc8b3fa68382d7c021509c29619c38b7",
     "src/state/replay.mjs": "25dac6b61d4c8959ea0d7a9b4ae8e98f14390e34f01bdafd0475983049f157e1",
     "src/state/runtime-coordination.mjs": "adc00725165185c3a2e9c54844f8885c36e244c24f2103807d43e3f2bfb63bab",
@@ -2899,7 +2897,7 @@
     },
     {
       "path": "apps/fgos/tests/questions_head.rs",
-      "line": 865,
+      "line": 862,
       "spawn": "Command::new",
       "binary": "? command",
       "class": "rust-test"

@@ -799,11 +799,6 @@ fn not_forwarded(flag: &str) -> String {
 }
 
 #[cfg(any(unix, test))]
-/// Verbs that never run locally inside a head's cage even though no persona has a row for them: with a request
-/// socket they go to it in the window frame, where the server asks or denies them.
-const NEVER_LOCAL_VERBS: &[&str] = &["answer"];
-
-#[cfg(any(unix, test))]
 /// Where a confined worker's call goes: the doors a worker without a request socket keeps, as it always had them.
 enum WorkerDoor {
     Window,
@@ -873,9 +868,6 @@ pub(crate) fn confined_head_call_with_reader<R: std::io::Read>(
     let verb: &'static str = if head_socket {
         if selector == CAN_I_SELECTOR {
             return Some(window_call(&cli_args[1..], CAN_I_FRAME, stdin));
-        }
-        if NEVER_LOCAL_VERBS.contains(&selector.as_str()) {
-            return Some(window_call(cli_args, FGOS_FRAME, stdin));
         }
         // The table denies a flag before the verb words; the client keeps such a call local, as it always did.
         if permissions::is_long_flag(&selector) {
@@ -2160,11 +2152,6 @@ mod confined_tests {
         for sub in ["ask", "ack", "cancel", "answer"] {
             assert!(confined(&["questions", sub, "q1"]).is_none(), "{sub}");
         }
-        // `answer` has no row, yet never runs in a head's cage: it goes to the socket; a worker without one keeps its route.
-        let words = &["answer", "q1", "text"][..];
-        assert_eq!(built(words).args, json!({ "argv": words }));
-        let os: Vec<OsString> = words.iter().map(OsString::from).collect();
-        assert!(confined_head_call_with_reader(&os, false, &mut std::io::empty()).is_none());
     }
 
     #[test]

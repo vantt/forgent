@@ -534,14 +534,13 @@ fn a_confined_answer_the_supervisor_parks_on_a_ticket_prints_the_ticket_and_how_
 }
 
 #[test]
-fn a_heads_plain_answer_session_list_and_questions_show_reach_the_request_socket_and_write_nothing_locally(
+fn a_heads_session_list_and_questions_show_reach_the_request_socket_and_write_nothing_locally(
 ) {
     let scene = Scene::new("plain-socket");
     let socket = scene.root.join("req.sock");
     let server = stub_socket(
         &socket,
         vec![
-            json!({ "result": "asked", "data": { "question": "q-owner" } }),
             json!({ "result": "done", "data": { "sessions": [] } }),
             json!({ "result": "done", "data": { "question": { "id": "q-1" } } }),
         ],
@@ -568,16 +567,14 @@ fn a_heads_plain_answer_session_list_and_questions_show_reach_the_request_socket
         out
     };
     let before = tree();
-    let answer = scene.fgos_with(&["answer", "wk-1", "--text", "go ahead"], b"", &env);
     let list = scene.fgos_with(&["session", "list", "--json"], b"", &env);
     let show = scene.fgos_with(&["questions", "show", "q-1", "--json"], b"", &env);
     let seen = server.join().unwrap();
-    assert_eq!(seen.len(), 3);
+    assert_eq!(seen.len(), 2);
     assert_eq!(seen[0]["verb"], json!("fgos"));
-    assert_eq!(seen[0]["args"]["argv"][0], json!("answer"));
-    assert_eq!(seen[1]["args"]["argv"], json!(["session", "list"]));
-    assert_eq!(seen[2]["args"]["argv"], json!(["questions", "show", "q-1"]));
-    for (name, out) in [("answer", &answer), ("list", &list), ("show", &show)] {
+    assert_eq!(seen[0]["args"]["argv"], json!(["session", "list"]));
+    assert_eq!(seen[1]["args"]["argv"], json!(["questions", "show", "q-1"]));
+    for (name, out) in [("list", &list), ("show", &show)] {
         assert!(
             !String::from_utf8_lossy(&out.stderr).contains("Permission denied"),
             "{name}: {out:?}"

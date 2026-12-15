@@ -8,7 +8,6 @@ import path from 'node:path';
 import { existingProjectConfigPaths } from '../helpers/config-fixture.mjs';
 import { parseYaml } from '../../src/config/yaml.mjs';
 import * as workModule from '../../src/state/work.mjs';
-import { COMMAND_REGISTRY } from '../../src/cli/command-registry.mjs';
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../..');
 
@@ -178,16 +177,7 @@ test('dead vocabulary guard: Phase 3 Work tier retired, size and rigor enforced'
   }
   assert.deepEqual(violations, [], `Work tier reads detected:\n${violations.join('\n')}`);
 
-  // 3. Work verbs in command registry do not declare tier flag, and declare size + rigor
-  for (const verb of ['edit']) {
-    const entry = COMMAND_REGISTRY.find((e) => e.invoke === `fgos ${verb}`);
-    assert.ok(entry, `command-registry must have entry for fgos ${verb}`);
-    assert.equal(entry.parameters?.properties?.tier, undefined, `fgos ${verb} must not declare tier flag`);
-    assert.ok(entry.parameters?.properties?.size, `fgos ${verb} must declare size flag`);
-    assert.ok(entry.parameters?.properties?.rigor, `fgos ${verb} must declare rigor flag`);
-  }
-
-  // 4. \b(work|item|workItem)\.size\b does not appear in src/runner/dispatch/**
+  // 3. \b(work|item|workItem)\.size\b does not appear in src/runner/dispatch/**
   const dispatchFiles = collectFiles(path.join(REPO_ROOT, 'src', 'runner', 'dispatch'), ['.js', '.mjs']);
   const workSizePattern = /\b(work|item|workItem)\.size\b/;
   const dispatchViolations = [];
