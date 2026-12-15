@@ -20,7 +20,7 @@ const ROLE: &str = "head:planner-probe";
 
 /// A head attempt of `ROLE`, generation `gen`, over `herdr`; the agent only waits.
 fn head_run(name: &str, herdr: &FakeHerdr, role: &str, gen: u64) -> SupRun {
-    let dir = std::env::temp_dir().join(format!("fgos-sup-{name}-{}", std::process::id()));
+    let dir = sup_dir(name);
     let mut opts = RunOpts::agent(0);
     opts.preferred = "linux-pgroup".into();
     opts.grace_ms = 500;

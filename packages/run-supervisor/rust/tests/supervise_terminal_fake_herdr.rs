@@ -46,7 +46,7 @@ fn terminal_run_shaped(
     shape_terminal: impl FnOnce(&mut Value),
     shape_envelope: impl FnOnce(&mut Value),
 ) -> SupRun {
-    let dir = std::env::temp_dir().join(format!("fgos-sup-{name}-{}", std::process::id()));
+    let dir = sup_dir(name);
     let mut opts = RunOpts::agent(0);
     opts.preferred = "linux-pgroup".into();
     opts.grace_ms = grace_ms;
