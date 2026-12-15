@@ -3401,6 +3401,30 @@ fn fresh_dir(prefix: &str) -> PathBuf {
     dir.canonicalize().unwrap()
 }
 
+/// A fresh, empty directory with no project (`.fgos`) and no checkout (`.git`) above it: under the temp dir, or
+/// under `/tmp` when the temp dir itself lies inside one.
+#[cfg(unix)]
+fn fresh_dir_outside_projects(prefix: &str) -> PathBuf {
+    let inside = |dir: &Path| {
+        dir.ancestors()
+            .any(|up| up.join(".fgos").exists() || up.join(".git").exists())
+    };
+    let dir = fresh_dir(prefix);
+    if !inside(&dir) {
+        return dir;
+    }
+    let _ = fs::remove_dir(&dir);
+    let name = dir.file_name().unwrap().to_owned();
+    let dir = Path::new("/tmp").join(name);
+    fs::create_dir_all(&dir).unwrap();
+    assert!(
+        !inside(&dir),
+        "no directory outside every project: {}",
+        dir.display()
+    );
+    dir.canonicalize().unwrap()
+}
+
 /// `PATH` without any directory that holds a `node`, so the host finds no Node at all.
 #[cfg(unix)]
 fn path_without_node() -> String {
@@ -3943,7 +3967,10 @@ fn wire_agents_runs_in_the_host_without_node_and_a_failing_step_exits_1() {
 #[test]
 fn uninstall_plans_and_applies_with_no_node_on_the_machine_and_exits_zero() {
     let manifest_path = ensure_dev_manifest();
-    let project = fresh_dir("fgos_uninstall_nonode");
+    // `uninstall` acts on the nearest project above where it runs, so its fixture must have none above it: the
+    // release check points TMPDIR into the linked worktree it checks, and there `--yes` once reversed the real
+    // main checkout (2026-12-14).
+    let project = fresh_dir_outside_projects("fgos_uninstall_nonode");
     let home = fresh_dir("fgos_uninstall_home");
     let state = fresh_dir("fgos_uninstall_state");
     let path = path_without_node();
