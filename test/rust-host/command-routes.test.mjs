@@ -27,12 +27,12 @@ test('explain-command-route explains native and legacy selectors and rejects unk
   assert.equal(gateBypassInfo.owner_path, 'packages/human-gate/rust');
   assert.deepEqual(gateBypassInfo.compatibility_tests, ['test/rust-host/command-routes.test.mjs']);
 
-  const addInfo = explainCommandRoute('add');
-  assert.equal(addInfo.selector, 'add');
-  assert.equal(addInfo.route_kind, 'legacy-cli');
-  assert.equal(addInfo.legacy_payload, 'legacy-node');
-  assert.equal(addInfo.owner_path, 'src/cli/command-registry.mjs');
-  assert.deepEqual(addInfo.compatibility_tests, ['test/rust-host/command-routes.test.mjs']);
+  const listInfo = explainCommandRoute('list');
+  assert.equal(listInfo.selector, 'list');
+  assert.equal(listInfo.route_kind, 'legacy-cli');
+  assert.equal(listInfo.legacy_payload, 'legacy-node');
+  assert.equal(listInfo.owner_path, 'src/cli/command-registry.mjs');
+  assert.deepEqual(listInfo.compatibility_tests, ['test/rust-host/command-routes.test.mjs']);
 
   assert.throws(
     () => {

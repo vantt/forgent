@@ -24,7 +24,7 @@ Canonical for: Framework/role vocabulary, durable document identity, lifecycle a
 
 The source clauses below are conserved verbatim from `docs/architect/knowledge-registry-redesign.md` at `947dc310396071a4d530216d5c06d05993d63bf5`. Section numbering remains stable so the existing §5.5/§7.2/§7.3/§7.4/§8/§13.5/§14.1/§14.3 citations can resolve without guessing an alias write path. §13.5 describes the migration rule, not permission to run a migration. The original design's open questions, planned work and implementation sequencing are not promoted. Existing end-user Diataxis paths remain registry-managed and unchanged.
 
-Owning proof: `test/state/knowledge-registry.test.mjs` (registry/schema semantics), `test/state/knowledge-bootstrap.test.mjs` (bootstrap role vocabulary), `packages/documentation/rust/tests/knowledge.rs` (the host's fold, writer and path resolver over vectors recorded from the Node registry), `apps/fgos/tests/knowledge_verbs.rs` (CLI producer wiring: the `topic`, `doc` lifecycle and `knowledge attest|handoff` verbs, served by the host since 2026-12-15). No new registry mechanism or test-only bypass is introduced.
+Owning proof: `test/state/knowledge-registry.test.mjs` (registry/schema semantics), `test/state/knowledge-bootstrap.test.mjs` (bootstrap role vocabulary), `packages/documentation/rust/tests/knowledge.rs` (the host's fold, writer and path resolver over vectors recorded from the Node registry), `apps/fgos/tests/knowledge_verbs.rs` (CLI producer wiring: the `topic`, `doc` lifecycle and `knowledge attest|handoff` verbs, served by the host since 2026-12-15, and a handoff's request item resolved as a backlog row). No new registry mechanism or test-only bypass is introduced.
 
 ## 5. Vocabulary
 
@@ -233,13 +233,13 @@ mode: explanation
 
 ### 7.5 Handoff
 
-A handoff records that a retrospective item stated a claim no existing unit carries, and that the claim's material went to an admission request work item instead of a new document. It is the completion path [write door §6.4](../../documentation/subcomponents/write-door/spec.md#64-the-retrospective-writer) names. The event is `capture.handoff`, written by `fgos knowledge handoff --capture-id <id> --request <requestId> --claim <text> --material-file <path> --locate-file <path> [--decision create|no-place]`; the material and the locate result come from files, so no drafted text is spliced into a shell command.
+A handoff records that a retrospective item stated a claim no existing unit carries, and that the claim's material went to an admission request item instead of a new document. The request item is a backlog row opened with `fgos backlog add`; a work item an older log added on the project stream (`work.add`) still counts, so recorded handoffs fold as before. It is the completion path [write door §6.4](../../documentation/subcomponents/write-door/spec.md#64-the-retrospective-writer) names. The event is `capture.handoff`, written by `fgos knowledge handoff --capture-id <id> --request <requestId> --claim <text> --material-file <path> --locate-file <path> [--decision create|no-place]`; the material and the locate result come from files, so no drafted text is spliced into a shell command.
 
 A handoff records:
 
 ```yaml
 captureId: tsk-123          # the retrospective item
-requestId: tsk-456          # the admission request work item
+requestId: p-ab12cd34ef     # the admission request item: a backlog row (or a work item of an older log)
 claim: Reclaim keeps the branch of a merged worktree.
 decision: create            # create (default; an older event reads as create) or no-place
 material: <the drafted text the writer would have written>
@@ -260,11 +260,11 @@ locate:
 
 Rules:
 
-1. The reducer refuses a missing or empty `captureId`, `requestId`, `claim`, `material` or `locate.query`, a candidate without `path` or `why_not`, and a `requestId` that is not an existing work item.
+1. The reducer refuses a missing or empty `captureId`, `requestId`, `claim`, `material` or `locate.query`, a candidate without `path` or `why_not`, and a `requestId` that is not an existing work item. The reducer does not know what an item is: the host answers it, resolving the id against the work items the project stream added and then against the rows of the work-item record, read through the host's adapter of the work-item door (`apps/fgos/src/wiring/backlog_host.rs`). An unknown id is refused by name; a work-item record that cannot be read is reported as that, never as an unknown id. The Node fold of the same stream keeps every recorded handoff without judging its request, because it cannot see the rows.
 2. An empty candidate list is valid: the query is the record that the search found nothing.
 3. The material lives once, in this event; the request item's text links to it.
 4. One item may hand off several claims. The view keeps every handoff per capture under `handoffsByCapture`.
-5. The cleanup gate accepts a handoff as retrospective content while its request item still exists. A handoff whose request item is gone is not accepted.
+5. The cleanup gate accepts a handoff as retrospective content while its request item still exists. A handoff whose request item is gone is not accepted. The gate is the Work store's and sees only that store's items: it does not accept a handoff whose request is a backlog row.
 6. `decision` is `create` or `no-place`; any other value is refused. These fields, and `locate` on `doc.attest`, are the writer's locate decision of document identity 8.1 step 6. Replay of older events is unchanged.
 7. `locate.mentions` is optional on both `capture.handoff` and `doc.attest`. A mention needs `path`, a boolean `missedBySearch` and a `handling` of `updated`, `unaffected` or `too-common`; `too-common` needs a `note`. A mention without a valid `handling` is refused, naming its path. The verbs cannot check the list against the locate answer: that the list is complete is the writer's claim, not a checked fact.
 

@@ -7,16 +7,13 @@ import {
   ADD_BAD_FLAG_CASES,
   FGOS,
   REAL_REPO_ROOT,
-  SUBMIT_BAD_FLAG_CASES,
   StoreError,
   addAdHocWorktree,
   addBareOrigin,
   addDiscovery,
   addOk,
-  addViaCli,
   addOutcome,
   addWork,
-  advanceThroughDiscoveryToPlanning,
   assert,
   coexistPath,
   commitFile,
@@ -67,18 +64,7 @@ import {
   writeHangScript,
   writeMarkerFake,
   writeMergeSuccessFake,
-  writeRunnerConfig,
   writeShortRunnerConfig,
   writeViewFake,
 } from './helpers/fgos-cli-harness.mjs';
 
-
-test('an item added with no --acceptance flag has work.acceptance absent (undefined), not an empty array', () => {
-  const cwd = tmpCwd();
-  const result = addViaCli(cwd, 'no-acceptance-item');
-  assert.equal(result.status, 0);
-  const view = stateView(cwd);
-  assert.equal('acceptance' in view.work['no-acceptance-item'], false, 'an omitted --acceptance leaves the field absent, not []');
-  const listed = envelopeData(run(cwd, ['list']).stdout);
-  assert.equal('acceptance' in listed.work['no-acceptance-item'], false);
-});

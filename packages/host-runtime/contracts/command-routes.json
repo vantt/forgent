@@ -1,18 +1,4 @@
 {
-  "add": {
-    "selector": "add",
-    "route_kind": "legacy-cli",
-    "legacy_payload": "legacy-node",
-    "owner_path": "src/cli/command-registry.mjs",
-    "compatibility_tests": [
-      "test/rust-host/command-routes.test.mjs"
-    ],
-    "retired_flags": [
-      "tier"
-    ],
-    "store": "require",
-    "mutates_store": true
-  },
   "agents": {
     "selector": "agents",
     "route_kind": "native",
@@ -346,20 +332,6 @@
       "check"
     ],
     "store": "open"
-  },
-  "discover": {
-    "selector": "discover",
-    "route_kind": "legacy-cli",
-    "legacy_payload": "legacy-node",
-    "owner_path": "src/cli/command-registry.mjs",
-    "compatibility_tests": [
-      "test/rust-host/command-routes.test.mjs"
-    ],
-    "retired_flags": [
-      "tier"
-    ],
-    "store": "require",
-    "mutates_store": true
   },
   "dispatch": {
     "selector": "dispatch",
@@ -1334,17 +1306,6 @@
     },
     "store": "none"
   },
-  "plan": {
-    "selector": "plan",
-    "route_kind": "legacy-cli",
-    "legacy_payload": "legacy-node",
-    "owner_path": "src/cli/command-registry.mjs",
-    "compatibility_tests": [
-      "test/rust-host/command-routes.test.mjs"
-    ],
-    "store": "require",
-    "mutates_store": true
-  },
   "plan-lint": {
     "selector": "plan-lint",
     "route_kind": "native",
@@ -1700,20 +1661,6 @@
       "test/rust-host/command-routes.test.mjs"
     ],
     "store": "read"
-  },
-  "submit": {
-    "selector": "submit",
-    "route_kind": "legacy-cli",
-    "legacy_payload": "legacy-node",
-    "owner_path": "src/cli/command-registry.mjs",
-    "compatibility_tests": [
-      "test/rust-host/command-routes.test.mjs"
-    ],
-    "retired_flags": [
-      "tier"
-    ],
-    "store": "require",
-    "mutates_store": true
   },
   "supervisor": {
     "selector": "supervisor",

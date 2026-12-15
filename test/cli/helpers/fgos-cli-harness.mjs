@@ -251,20 +251,22 @@ function inProcess(write) {
   }
 }
 
-// The item `add` would write for these flags, written in this process: no CLI child (and its detached seal child)
-// for a fixture step. A test that proves the `add` verb itself uses addViaCli below.
+// A Work item written in this process through the store door: no CLI child (and its detached seal child) for a
+// fixture step.
 function addOk(cwd, id, extra = {}) {
   return inProcess(() => addWork(path.join(cwd, '.fgos'), {
     id,
     title: extra.title ?? `Title ${id}`,
     kind: extra.kind ?? 'task',
     status: 'todo',
-    deps: [],
+    deps: extra.deps ?? [],
     risk: extra.risk ?? 'light',
     refs: [],
     verify: extra.verify ?? 'npm test',
-    description: 'tsk-535 fixture description.',
+    description: extra.description ?? 'tsk-535 fixture description.',
     workflowStep: extra.workflowStep ?? 'executing',
+    ...(extra.domain !== undefined ? { domain: extra.domain } : {}),
+    ...(extra.domainFields !== undefined ? { domainFields: extra.domainFields } : {}),
     ...(extra.footprint !== undefined ? { footprint: extra.footprint.split(',').map((entry) => entry.trim()).filter(Boolean) } : {}),
     ...(extra.docsRef !== undefined ? { docsRef: extra.docsRef } : {}),
   }));
@@ -292,29 +294,6 @@ async function claimAs(session, claim) {
 // A take a fixture needs, through the claim `fgos take` makes for an explicit id on the main checkout.
 function takeOk(cwd, id, { session } = {}) {
   return claimAs(session, () => claimWork(path.join(cwd, '.fgos'), { id, actor: 'human', isolate: false, repoRoot: cwd }));
-}
-
-// The same item through the real `fgos add` child, for the tests that prove that verb's flags and defaults.
-function addViaCli(cwd, id, extra = {}) {
-  // add-stage-default-gap D1/D2: add now stamps an entry stage by default
-  // (same door submit has always had — 'discovery' as of tsk-qod D1/D2,
-  // 'clarify' before it), instead of the old implicit 'executing'. Every
-  // pre-existing call site of this helper (ready/take/
-  // pick/conflicts/triage/ask-answer tests, none of which are testing add's
-  // own stage semantics) relied on that old implicit default to get an
-  // immediately frontier-ready item — default this helper's own --stage to
-  // 'executing' so those call sites stay byte-identical without touching
-  // each one; a caller testing add's own stage behavior passes extra.workflowStep
-  // (or bypasses this helper entirely, same as the dedicated --stage tests
-  // near "add stamps stage" above do).
-  const flags = ['--title', extra.title ?? `Title ${id}`, '--kind', extra.kind ?? 'task', '--risk', extra.risk ?? 'light', '--verify', extra.verify ?? 'npm test', '--step', extra.workflowStep ?? 'executing'];
-  // --footprint stays omitted unless a caller actually passes one (tsk-598
-  // own-file-set tests): matches the CLI's own present-or-absent optional
-  // shape, so every existing call site (no extra.footprint) is unaffected.
-  if (extra.footprint !== undefined) {
-    flags.push('--footprint', extra.footprint);
-  }
-  return run(cwd, ['add', id, ...flags, '--description', 'tsk-535 fixture description.']);
 }
 
 // Git-backed cwd (stage-decompose S2-pull): `take`/`return` operate on the
@@ -488,70 +467,6 @@ function toDoneViaChain(cwd, id) {
   moveOk(cwd, id, 'retrospective');
   moveOk(cwd, id, 'cleanup');
   return moveOk(cwd, id, 'done');
-}
-
-// --- stage `clarify` wiring (stage-clarify-3): submit tags the stage, add
-// does not, and the `discover` verb runs the sync branch's context-discovery
-// (D5/D8/D10). A scripted verdict-executor (a node script this test writes)
-// stands in for the real model — no agent CLI is ever invoked.
-
-// tsk-5q5-1: a clear verdict carrying a real `verify` now triggers ONE more
-// call to the same configured executor — judgeVerifySemanticCorrectness's
-// own second-pass prompt (judge-executor.mjs). The prompt text is
-// substituted into argv (resolveExecutorCommand), so this script sniffs
-// argv[2] for the marker unique to that second prompt and answers it with
-// agreement, separately from the first-pass verdict — one script covers
-// both calls, mirroring test/intake/discovery.test.mjs's
-// writeVerdictWithVerifyCheckExecutor.
-function writeRunnerConfig(cwd, verdict) {
-  const scriptPath = path.join(cwd, 'verdict-executor.mjs');
-  fs.writeFileSync(
-    scriptPath,
-    `
-    const prompt = process.argv[2] ?? '';
-    if (prompt.includes('Kiểm tra độc lập một lệnh verify')) {
-      process.stdout.write(${JSON.stringify(JSON.stringify({ agrees: true }))});
-    } else {
-      process.stdout.write(${JSON.stringify(JSON.stringify(verdict))});
-    }
-    process.exit(0);
-    `,
-  );
-  const cfg = {
-    executor: { command: process.execPath, args: [scriptPath, '{prompt}'] },
-    modelPolicies: { claude: { nano: 'haiku', standard: 'sonnet', frontier: 'opus' } },
-    defaults: { tier: 'standard' }, patterns: { seatBinding: { schema: 1 } },
-    timeoutMs: 5000,
-  };
-  fs.mkdirSync(path.join(cwd, '.fgos'), { recursive: true });
-  writeProjectConfig(cwd, { runner: cfg });
-}
-
-// tsk-34y: these `submit` flag-value rejections shared one invariant -- an
-// otherwise-valid `submit` invocation with one flag given a bad, bare, or
-// empty value is rejected as validation (exit 4) and appends no event.
-// Each row below used to be its own hand-written test (see D1, docs/
-// history/test-suite-dry-consolidation/CONTEXT.md); merging keeps every
-// edge case while dropping the repeated shape.
-const SUBMIT_BAD_FLAG_CASES = [
-  ['an unrecognized --domain value', ['--domain', 'bogus']],
-  ['a bare --domain (no value)', ['--domain']],
-  ['an empty --discovered-from ""', ['--discovered-from', '']],
-  ['a bare --discovered-from (no value)', ['--discovered-from']],
-  ['a nonexistent --deps id', ['--deps', 'ghost-dep']],
-  ['a bare --size (no value)', ['--size']],
-  ['a retired --tier flag', ['--tier', 'heavy']],
-  ['an empty --docs-ref ""', ['--docs-ref', '']],
-  ['an empty --kind ""', ['--kind', '']],
-];
-
-// tsk-30v D2/D6: a clear verdict at `discovery` now skips `exploring` and
-// lands directly on `planning` in ONE `discover` call (previously two
-// explicit calls walked discovery->exploring->planning). Shared by every
-// test below that needs an item actually AT `planning` for its own setup.
-function advanceThroughDiscoveryToPlanning(cwd, id, verify = 'npm test -- proven') {
-  const step1 = run(cwd, ['discover', id, '--verdict', 'clear', '--verify', verify]);
-  assert.equal(step1.status, 0, `expected discovery->planning to succeed: ${step1.stderr}`);
 }
 
 // tsk-3vo D2/D3/D5: omitting --timeout on return/approve/catchup used to
@@ -1010,19 +925,16 @@ export {
   DEFAULT_CLI_SESSION_ID as CLI_SESSION_ID,
   FGOS,
   REAL_REPO_ROOT,
-  SUBMIT_BAD_FLAG_CASES,
   StoreError,
   addAdHocWorktree,
   addBareOrigin,
   addDiscovery,
   recordFriction,
   addOk,
-  addViaCli,
   takeOk,
   moveOk,
   addOutcome,
   addWork,
-  advanceThroughDiscoveryToPlanning,
   assert,
   coexistPath,
   commitFile,
@@ -1082,7 +994,6 @@ export {
   writeHangScript,
   writeMarkerFake,
   writeMergeSuccessFake,
-  writeRunnerConfig,
   writeShortRunnerConfig,
   writeViewFake,
 };

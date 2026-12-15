@@ -1,9 +1,7 @@
 // test/report/context-render.test.mjs — tsk-1lv-3 (D3): CONTEXT.md's
 // "## Locked decisions" table becomes a RENDER from state.decisions,
-// closing the gap tsk-1ud left. Split across the pure transform
-// (decisionDIdAndText/renderLockedDecisionsTable), the pure splice
-// (replaceLockedDecisionsSection, src/intake/plan.mjs), and the CLI verb
-// wiring (`fgos context-render <id>`) that ties them to a real file.
+// closing the gap tsk-1ud left. Covers the pure transform
+// (decisionDIdAndText/renderLockedDecisionsTable).
 
 import '../helpers/process-tmp-root.mjs';
 import { initializeWorkRepository } from '../helpers/work-store-release.mjs';
@@ -15,7 +13,6 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { decisionDIdAndText, renderLockedDecisionsTable } from '../../src/report/context-render.mjs';
-import { replaceLockedDecisionsSection } from '../../src/intake/plan.mjs';
 import { spawnFgos } from '../helpers/cli-entry.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -81,57 +78,6 @@ test('renderLockedDecisionsTable: escapes a pipe in decision text', () => {
   assert.match(md, /uses a \\\| pipe/);
 });
 
-// --- replaceLockedDecisionsSection (pure, src/intake/plan.mjs) ---
-
-test('replaceLockedDecisionsSection: replaces the table content, preserves every other section byte-for-byte', () => {
-  const context = [
-    '# CONTEXT: Foo',
-    '',
-    '## Feature boundary',
-    '',
-    'blah blah',
-    '',
-    '## Locked decisions',
-    '',
-    '| D-ID | Quyết định |',
-    '|---|---|',
-    '| D1 | old hand-typed row |',
-    '',
-    '## Pinned terms',
-    '',
-    '- term',
-    '',
-  ].join('\n');
-  const table = '| D-ID | Quyết định |\n|---|---|\n| D1 | new rendered row |\n';
-  const out = replaceLockedDecisionsSection(context, table);
-  assert.match(out, /## Feature boundary\n\nblah blah/);
-  assert.match(out, /new rendered row/);
-  assert.doesNotMatch(out, /old hand-typed row/);
-  assert.match(out, /## Pinned terms\n\n- term/);
-});
-
-test('replaceLockedDecisionsSection: idempotent -- re-rendering the same table twice produces byte-identical output', () => {
-  const context = ['# CONTEXT: Foo', '', '## Locked decisions', '', '| D-ID | Quyết định |', '|---|---|', '| D1 | x |', '', '## Pinned terms', '', '- term', ''].join('\n');
-  const table = '| D-ID | Quyết định |\n|---|---|\n| D1 | x |\n';
-  const once = replaceLockedDecisionsSection(context, table);
-  const twice = replaceLockedDecisionsSection(once, table);
-  assert.equal(once, twice);
-});
-
-test('replaceLockedDecisionsSection: works when "## Locked decisions" is the last section (no trailing heading)', () => {
-  const context = ['# CONTEXT: Foo', '', '## Locked decisions', '', '| D-ID | Quyết định |', '|---|---|', '| D1 | old |', ''].join('\n');
-  const table = '| D-ID | Quyết định |\n|---|---|\n| D1 | new |\n';
-  const out = replaceLockedDecisionsSection(context, table);
-  assert.match(out, /new/);
-  assert.doesNotMatch(out, /\| D1 \| old \|/);
-});
-
-test('replaceLockedDecisionsSection: throws a clear error when the heading is missing', () => {
-  assert.throws(
-    () => replaceLockedDecisionsSection('# CONTEXT: Foo\n\nno such heading here\n', 'table'),
-    /no "## Locked decisions" heading found/,
-  );
-});
 
 // --- CLI: `fgos context-render <id>` ---
 

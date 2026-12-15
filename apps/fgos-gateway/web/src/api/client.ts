@@ -79,9 +79,6 @@ function jsonBody(body: unknown): RequestInit {
  */
 export function createApiClient(config: ApiClientConfig) {
   return {
-    // POST /work (fgos-gateway-api-v1.yaml:150-181)
-    submitWork: (text: string) => request<WorkItem>(config, '/work', jsonBody({ text })),
-
     // GET /questions (fgos-gateway-api-v1.yaml)
     listQuestions: () => request<ListQuestionsData>(config, '/questions'),
 

@@ -591,8 +591,7 @@ where
 
 /// tsk-1ah: `bin/fgos.mjs`'s `parseArgs` reinterprets ANY argv element
 /// starting with `--` as a flag, regardless of position -- a value like
-/// `POST /v1/work {"text": "--force"}` would silently become a boolean
-/// `force` flag instead of `submit`'s own positional text. Every field
+/// `--force` would silently become a boolean `force` flag. Every field
 /// this guards (`id`, `role`, `to`, `expect`, `status`, `step`, `cursor`)
 /// is enum/id-shaped: no legitimate value in any of them ever begins with
 /// `-`, so rejecting one here has zero false positives. Free-text fields
@@ -606,19 +605,6 @@ pub(crate) fn reject_leading_dash(value: &str, field: &str) -> Result<(), Gatewa
     Ok(())
 }
 
-#[derive(Debug, Deserialize)]
-struct SubmitWorkBody {
-    text: String,
-}
-
-async fn post_work(State(state): State<AppState>, AppJson(body): AppJson<SubmitWorkBody>) -> Result<Json<Value>, GatewayError> {
-    if body.text.trim().is_empty() {
-        return Err(GatewayError::validation("submitWork requires a non-empty \"text\" field"));
-    }
-    let args = vec!["submit".to_string(), body.text, "--json".to_string()];
-    let data = run_verb_blocking(state.gateway, args).await?;
-    Ok(Json(data))
-}
 /// `GET /questions`: the owner-question store's open questions plus the Work layer's `fgos ask` items
 /// and gates, exactly as `fgos questions --json` lists them (the verb owns the set, the order and the
 /// count; the gateway adds nothing).
@@ -817,7 +803,6 @@ fn build_router_with_cap(gateway: Arc<dyn VerbGateway>, config: GatewayConfig, r
     let mcp_service = crate::mcp::build_mcp_service(state.gateway.clone(), state.root.clone());
 
     let authenticated = Router::new()
-        .route("/work", post(post_work))
         .route("/questions", get(get_questions))
         .route("/questions/{id}", get(get_question_by_id))
         .route("/questions/{id}/answer", post(post_question_answer))
@@ -1325,7 +1310,7 @@ mod tests {
             .oneshot(
                 Request::builder()
                     .method("POST")
-                    .uri("/v1/work")
+                    .uri("/v1/questions/q-1/answer")
                     .header(axum::http::header::AUTHORIZATION, "Bearer test-token")
                     .header(axum::http::header::CONTENT_TYPE, "application/json")
                     .body(Body::from("{not valid json"))

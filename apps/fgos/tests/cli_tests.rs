@@ -303,7 +303,7 @@ fn a_verb_with_no_near_miss_gets_no_suggestion() {
 #[test]
 fn test_recursion_trap_fails_closed() {
     let output = host_command()
-        .arg("add")
+        .arg("list")
         .env("FGOS_RUST_HOST_RECURSION_GUARD", "1")
         .output()
         .expect("failed to execute fgos");
@@ -365,8 +365,8 @@ fn test_every_help_form_starts_no_node() {
         &["--help", "--json"],
         &["-h", "--json"],
         &["--help", "dispatch", "decide", "--json"],
-        &["add", "--help"],
-        &["add", "-h", "--json"],
+        &["list", "--help"],
+        &["list", "-h", "--json"],
         &["dispatch", "decide", "--help", "--json"],
         &["config", "--help"],
         &["config", "show", "-h", "--json"],
@@ -1014,7 +1014,7 @@ fn test_absolute_manifest_entry_is_rejected() {
     .unwrap();
 
     let output = host_command()
-        .arg("add")
+        .arg("list")
         .env("FGOS_ACTIVE_RELEASE_PATH", &release_root)
         .env("FGOS_ACTIVE_MANIFEST_PATH", &manifest_path)
         .output()
@@ -1062,7 +1062,7 @@ fn test_manifest_without_components_legacy_node_is_rejected() {
     .unwrap();
 
     let output = host_command()
-        .arg("add")
+        .arg("list")
         .env("FGOS_ACTIVE_RELEASE_PATH", &release_root)
         .env("FGOS_ACTIVE_MANIFEST_PATH", &manifest_path)
         .output()
@@ -1120,7 +1120,7 @@ fn test_host_manifest_v1_invariants_are_rejected() {
         .unwrap();
 
         let output = host_command()
-            .arg("add")
+            .arg("list")
             .env("FGOS_ACTIVE_RELEASE_PATH", &release_root)
             .env("FGOS_ACTIVE_MANIFEST_PATH", &manifest_path)
             .output()
@@ -1153,7 +1153,7 @@ fn test_host_rejects_partial_manifest_missing_required_v1_fields() {
     .unwrap();
 
     let output = host_command()
-        .arg("add")
+        .arg("list")
         .env("FGOS_ACTIVE_RELEASE_PATH", &release_root)
         .env("FGOS_ACTIVE_MANIFEST_PATH", &manifest_path)
         .output()

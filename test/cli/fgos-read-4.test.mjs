@@ -7,7 +7,6 @@ import {
   ADD_BAD_FLAG_CASES,
   FGOS,
   REAL_REPO_ROOT,
-  SUBMIT_BAD_FLAG_CASES,
   StoreError,
   addAdHocWorktree,
   addBareOrigin,
@@ -15,7 +14,6 @@ import {
   addOk,
   addOutcome,
   addWork,
-  advanceThroughDiscoveryToPlanning,
   assert,
   coexistPath,
   commitFile,
@@ -67,7 +65,6 @@ import {
   writeHangScript,
   writeMarkerFake,
   writeMergeSuccessFake,
-  writeRunnerConfig,
   writeShortRunnerConfig,
   writeViewFake,
 } from './helpers/fgos-cli-harness.mjs';
@@ -99,8 +96,8 @@ test('triage on an empty backlog returns an empty ranked list, exit 0', () => {
 test('triage ranks a base item above the items that depend on it', () => {
   const cwd = tmpCwdFromTemplate();
   addOk(cwd, 'base');
-  run(cwd, ['add', 'dep1', '--title', 'Dep1', '--kind', 'task', '--risk', 'light', '--verify', 'npm test', '--deps', 'base', '--description', 'tsk-535 fixture description.']);
-  run(cwd, ['add', 'dep2', '--title', 'Dep2', '--kind', 'task', '--risk', 'light', '--verify', 'npm test', '--deps', 'base', '--description', 'tsk-535 fixture description.']);
+  addOk(cwd, 'dep1', { title: 'Dep1', verify: 'npm test', deps: ['base'], workflowStep: 'discovery' });
+  addOk(cwd, 'dep2', { title: 'Dep2', verify: 'npm test', deps: ['base'], workflowStep: 'discovery' });
 
   const result = run(cwd, ['triage']);
   assert.equal(result.status, 0);
@@ -164,7 +161,7 @@ test('triage never mutates state: no event is appended', () => {
 test('triage rows carry stage and component membership, ordered by blocking fan-out then id', () => {
   const cwd = tmpCwdFromTemplate();
   addOk(cwd, 'plain');
-  run(cwd, ['add', 'goal-item', '--title', 'Goal Item', '--kind', 'task', '--risk', 'light', '--verify', 'npm test', '--description', 'tsk-535 fixture description.']);
+  addOk(cwd, 'goal-item', { title: 'Goal Item', verify: 'npm test', workflowStep: 'discovery' });
 
   const result = run(cwd, ['triage']);
   assert.equal(result.status, 0);

@@ -111,11 +111,6 @@ src/holder-lock/native-handover.mjs
 src/holder-lock/protocol.mjs
 src/holder-lock/registry.mjs
 src/holder-lock/state-root.mjs
-src/intake/classify.mjs
-src/intake/discovery.mjs
-src/intake/plan.mjs
-src/intake/plan-verdict-from-plan-md.mjs
-src/intake/verify-pattern-check.mjs
 src/native/dispatch-depth.mjs
 src/native/dispatch-error.mjs
 src/native/door.mjs
@@ -153,7 +148,6 @@ src/runner/iron-law-gate.mjs
 src/runner/main-checkout-activity.mjs
 src/runner/merge.mjs
 src/runner/operation-capability.mjs
-src/runner/operation-choice.mjs
 src/runner/paths.mjs
 src/runner/prompt-templates.mjs
 src/runner/repo-locks.mjs
@@ -219,7 +213,6 @@ src/verbs/merge/iron-law-level.mjs
 src/verbs/merge/merge.mjs
 src/verbs/merge/sync-root.mjs
 src/verbs/state/read.mjs
-src/verbs/state/step.mjs
 src/workflow/definition.mjs
 src/workflow/guide-schema.mjs
 src/workflow/steps.mjs

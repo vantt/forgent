@@ -27,7 +27,8 @@ import {
   path,
   run,
   tmpCwd,
-  eventLines,
+  addOk,
+  viewPath,
 } from './helpers/fgos-cli-harness.mjs';
 import { activateGitFixture } from '../helpers/git-fixture.mjs';
 
@@ -70,7 +71,7 @@ test('disconnected-worktree guard: refuses a mutatesStore: true verb from an ad-
     assert.ok(fs.existsSync(path.join(wt, '.fgos', 'coexistence.json')), 'ad-hoc worktree really carries a checked-out .fgos copy');
     assert.equal(fs.lstatSync(path.join(wt, '.fgos')).isSymbolicLink(), false, 'not a session symlink either');
 
-    const result = run(wt, ['submit', 'a task from a disconnected worktree', '--async']);
+    const result = run(wt, ['rebuild']);
     assert.equal(result.status, 4, result.stderr); // EXIT_CODES.validation
     assert.match(result.stderr, /disconnected snapshot/);
     assert.match(result.stderr, /--dir/);
@@ -81,14 +82,18 @@ test('disconnected-worktree guard: refuses a mutatesStore: true verb from an ad-
 
 // --- Explicit --dir bypasses the guard -----------------------------------
 
-test('disconnected-worktree guard: --dir <mainRoot> bypasses the guard and the event lands in the real main store, not the worktree copy', () => {
+test('disconnected-worktree guard: --dir <mainRoot> bypasses the guard and the write lands in the real main store, not the worktree copy', () => {
   const main = initGitCwdMainWithCommittedFgos();
   const wt = addDisconnectedAdHocWorktree(main, 'adhoc-disconnected-branch-dir');
   try {
-    const before = eventLines(main).length;
-    const result = run(wt, ['submit', 'a task via --dir', '--async', '--dir', main]);
+    const mainView = viewPath(main);
+    const worktreeView = viewPath(wt);
+    fs.rmSync(mainView, { force: true });
+    fs.rmSync(worktreeView, { force: true });
+    const result = run(wt, ['rebuild', '--dir', main]);
     assert.equal(result.status, 0, result.stderr);
-    assert.ok(eventLines(main).length > before, 'the event landed in the real main store via --dir');
+    assert.ok(fs.existsSync(mainView), 'the rebuilt view landed in the real main store via --dir');
+    assert.equal(fs.existsSync(worktreeView), false, 'nothing was written into the worktree copy');
   } finally {
     execFileSync('git', ['worktree', 'remove', '--force', wt], { cwd: main });
   }
@@ -98,7 +103,7 @@ test('disconnected-worktree guard: --dir <mainRoot> bypasses the guard and the e
 
 test('invocation root: list from a subdirectory reads the real store, and no store appears under the subdirectory', () => {
   const cwd = initGitCwdMainWithCommittedFgos();
-  assert.equal(run(cwd, ['submit', 'a task seen from docs', '--async']).status, 0);
+  assert.equal(addOk(cwd, 'seen-from-docs', { title: 'a task seen from docs' }).status, 0);
   const docs = path.join(cwd, 'docs');
   fs.mkdirSync(docs);
   const result = run(docs, ['list', '--json']);

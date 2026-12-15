@@ -314,7 +314,7 @@ test("R5: Coverage floor covers every exit category and input channel, and leave
   assert.ok(cases.some((c) => c.id === "coverage-read-ready"));
   assert.ok(cases.some((c) => c.id === "coverage-validation-failure"));
   assert.ok(cases.some((c) => c.id === "coverage-unknown-verb"));
-  assert.ok(cases.some((c) => c.id === "coverage-isolated-write-init-then-add"));
+  assert.ok(cases.some((c) => c.id === "coverage-isolated-write-init-then-rebuild"));
   assert.ok(cases.some((c) => c.id === "coverage-dir-flag-override"));
   assert.ok(cases.some((c) => c.id === "coverage-distinct-caller-cwd"));
   assert.ok(cases.some((c) => c.id === "coverage-stdin-consuming-case"));

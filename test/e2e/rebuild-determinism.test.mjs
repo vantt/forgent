@@ -9,6 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnFgos } from '../helpers/cli-entry.mjs';
+import { addOk } from '../cli/helpers/fgos-cli-harness.mjs';
 
 // Demo mốc C (per plan.md Shape/C) as an automated e2e test, exercised
 // through the real CLI binary via child_process — never through the
@@ -51,17 +52,9 @@ function envelopeData(stdout) {
   return JSON.parse(stdout).data;
 }
 
+// A Work item seeded through the store door.
 function add(cwd, id, extra = {}) {
-  const flags = [
-    '--title', extra.title ?? `Title ${id}`,
-    '--kind', extra.kind ?? 'task',
-    '--risk', extra.risk ?? 'light',
-    '--verify', extra.verify ?? 'npm test',
-    // tsk-535: --description is required at add's CLI layer.
-    '--description', extra.description ?? `Title ${id}`,
-  ];
-  if (extra.deps && extra.deps.length) flags.push('--deps', extra.deps.join(','));
-  return run(cwd, ['add', id, ...flags]);
+  return addOk(cwd, id, { description: `Title ${id}`, ...extra });
 }
 
 // A status change through the store, as a run result: the status verbs are not part of this test.

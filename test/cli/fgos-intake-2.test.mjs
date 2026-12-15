@@ -7,16 +7,13 @@ import {
   ADD_BAD_FLAG_CASES,
   FGOS,
   REAL_REPO_ROOT,
-  SUBMIT_BAD_FLAG_CASES,
   StoreError,
   addAdHocWorktree,
   addBareOrigin,
   addDiscovery,
   addOk,
-  addViaCli,
   addOutcome,
   addWork,
-  advanceThroughDiscoveryToPlanning,
   assert,
   coexistPath,
   commitFile,
@@ -67,7 +64,6 @@ import {
   writeHangScript,
   writeMarkerFake,
   writeMergeSuccessFake,
-  writeRunnerConfig,
   writeShortRunnerConfig,
   writeViewFake,
 } from './helpers/fgos-cli-harness.mjs';
@@ -104,104 +100,3 @@ The chosen mechanism determines security requirements and user authentication fl
 ## Phạm vi của câu trả lời
 
 Đồng ý chỉ cho phép làm đúng thay đổi này, không gì thêm.`;
-
-
-test('add --parent "" (bare, no value) is rejected as a valueless flag, same as add --discovered-from', () => {
-  const cwd = tmpCwd();
-  const result = run(cwd, ['add', 'parent-bad', '--title', 'T', '--kind', 'task', '--risk', 'light', '--verify', 'x', '--parent', '--description', 'tsk-535 fixture description.']);
-  assert.notEqual(result.status, 0);
-  assert.match(result.stderr, /--parent requires a non-empty id/);
-});
-
-
-test('add with no --priority/--intent leaves both fields absent (undefined), not null and not zero', () => {
-  const cwd = tmpCwd();
-  addViaCli(cwd, 'add-no-priority-intent');
-  const item = stateView(cwd).work['add-no-priority-intent'];
-  assert.equal(item.priority, undefined);
-  assert.equal(item.intent, undefined);
-});
-
-
-// --- work-item-priority-matrix D2/D3/D5: --urgent (add + edit),
-// --impact/--effort (edit only) ---
-//
-// --urgent exists on BOTH `add` and `edit` (D2, human-entered at intake or
-// later); --impact/--effort exist ONLY on `edit` (D3/D5, computed fields --
-// no --impact/--effort equivalent on `add`'s parser wiring, same
-// established shape --priority/--intent already use above).
-
-test('add --urgent sets the item urgent field, exit 0', () => {
-  const cwd = tmpCwd();
-  const result = run(cwd, ['add', 'add-urgent', '--title', 'Add urgent', '--kind', 'task', '--risk', 'light', '--verify', 'npm test', '--urgent', 'high', '--description', 'tsk-535 fixture description.']);
-  assert.equal(result.status, 0);
-  assert.equal(stateView(cwd).work['add-urgent'].urgent, 'high');
-});
-
-
-test('add with no --urgent leaves the field absent (undefined), not a default of medium', () => {
-  const cwd = tmpCwd();
-  addViaCli(cwd, 'add-no-urgent');
-  assert.equal(stateView(cwd).work['add-no-urgent'].urgent, undefined);
-});
-
-
-
-
-
-
-test('add with no flags at all is rejected as validation (missing --title), exit 4', () => {
-  const cwd = tmpCwd();
-  const result = run(cwd, ['add', '--description', 'tsk-535 fixture description.']);
-  assert.equal(result.status, 4);
-});
-
-
-test('add omitting --id mints a tsk-<10 base32> id, exit 0', () => {
-  const cwd = tmpCwd();
-  const result = run(cwd, ['add', '--title', 'Auto id from title', '--kind', 'task', '--risk', 'light', '--verify', 'x', '--description', 'tsk-535 fixture description.']);
-  assert.equal(result.status, 0);
-  const generatedId = envelopeData(result.stdout).id;
-  assert.match(generatedId, /^tsk-[a-z2-7]{10}$/, `generated id "${generatedId}" should be a minted tsk-<10 base32> id`);
-  assert.equal(stateView(cwd).work[generatedId].title, 'Auto id from title');
-});
-
-
-test('add with --title but no --id is rejected the same as a fully bare call (missing --title still checked first)', () => {
-  const cwd = tmpCwd();
-  const result = run(cwd, ['add', '--kind', 'task', '--risk', 'light', '--verify', 'x', '--description', 'tsk-535 fixture description.']);
-  assert.equal(result.status, 4);
-});
-
-
-// --- size: --size on `add` (Phase 3) ---
-
-test('add with --size records the given size explicitly in the view, exit 0', () => {
-  const cwd = tmpCwd();
-  const result = run(cwd, ['add', 'heavy-item', '--title', 'T', '--kind', 'task', '--risk', 'light', '--verify', 'x', '--size', 'heavy', '--description', 'tsk-535 fixture description.']);
-  assert.equal(result.status, 0);
-  assert.equal(stateView(cwd).work['heavy-item'].size, 'heavy');
-});
-
-test('add with retired --tier is rejected as validation with guidance, exit 4', () => {
-  const cwd = tmpCwd();
-  const result = run(cwd, ['add', 'bad-tier', '--title', 'T', '--kind', 'task', '--risk', 'light', '--verify', 'x', '--tier', 'heavy', '--description', 'desc']);
-  assert.equal(result.status, 4);
-  assert.match(result.stderr, /--tier is retired/);
-});
-
-test('add without --size defaults to work.mjs DEFAULTS.size ("standard"), exit 0', () => {
-  const cwd = tmpCwd();
-  const result = addViaCli(cwd, 'default-tier-item');
-  assert.equal(result.status, 0);
-  assert.equal(stateView(cwd).work['default-tier-item'].size, 'standard');
-});
-
-test('add explicitly writes the size into the work.add event payload itself, not only the folded view', () => {
-  const cwd = tmpCwd();
-  addViaCli(cwd, 'explicit-tier-item');
-  const lines = eventLines(cwd);
-  const addEvent = JSON.parse(lines[lines.length - 1]);
-  assert.equal(addEvent.type, 'work.add');
-  assert.equal(addEvent.payload.size, 'standard');
-});

@@ -74,7 +74,7 @@ tags:
   - name: questions
     description: The owner-question store and the Work layer's waiting items, one-to-one with `fgos questions list/show/answer`. REST only; the gateway's MCP surface has no binding for any of these routes.
   - name: work
-    description: Work-item lifecycle (read + write), one-to-one with `fgos list/show/submit` etc.
+    description: Work-item lifecycle writes that still wrap a legacy verb (`fgos approve`).
   - name: frontier
     description: Read-only frontier/rollup/graph views used for dashboards.
   - name: orchestration
@@ -105,40 +105,6 @@ paths:
               schema:
                 type: string
                 description: This same OpenAPI document, byte-for-byte.
-
-  /work:
-    post:
-      operationId: submitWork
-      tags: [work]
-      summary: Intake free-text work (wraps `fgos submit`)
-      description: |
-        Derives title/tier/kind/risk and auto-classifies domain. This is
-        the one gateway-side write that creates state that did not exist
-        before — every other write endpoint below acts on an existing id.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [text]
-              properties:
-                text:
-                  type: string
-                  description: Untrusted free text (RUL45) — passed through as a single argv element, never spliced into a shell command.
-      responses:
-        '200':
-          description: Created
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - $ref: '#/components/schemas/Envelope'
-                  - type: object
-                    properties:
-                      data: { $ref: '#/components/schemas/WorkItem' }
-        default:
-          $ref: '#/components/responses/Error'
 
   /questions:
     get:

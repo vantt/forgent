@@ -21,8 +21,6 @@ allowed:
     count: 2
   - path: src/state/store.mjs
     count: 2
-  - path: src/intake/plan.mjs
-    count: 2
   - path: scripts/verify-fanout-overlap.mjs
     count: 2
     reason: "importer of the Work adapter surface: the verifier excludes children whose footprints conflict"
@@ -30,5 +28,5 @@ allowed:
     count: 1
     reason: binds the write-scope package's overlap and glob answers to Node (the writeScope namespace); it matches nothing itself
 debt: []
-retiredBy: "S7: the Node callers of the rule under src/state and src/intake (allowed above, each a consumer of the rule, not a second definition) retire with the Node payload; no twin is left"
+retiredBy: "S7: the Node callers of the rule under src/state (allowed above, each a consumer of the rule, not a second definition) retire with the Node payload; no twin is left"
 reason: whether two footprints or write scopes may touch the same path is the write-scope package's rule (packages/write-scope); a second definition cannot disagree about a pair

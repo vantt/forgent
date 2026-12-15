@@ -9,7 +9,6 @@ import {
   ADD_BAD_FLAG_CASES,
   FGOS,
   REAL_REPO_ROOT,
-  SUBMIT_BAD_FLAG_CASES,
   StoreError,
   addAdHocWorktree,
   addBareOrigin,
@@ -17,7 +16,6 @@ import {
   addOk,
   addOutcome,
   addWork,
-  advanceThroughDiscoveryToPlanning,
   assert,
   coexistPath,
   commitFile,
@@ -71,7 +69,6 @@ import {
   writeHangScript,
   writeMarkerFake,
   writeMergeSuccessFake,
-  writeRunnerConfig,
   writeShortRunnerConfig,
   writeViewFake,
 } from './helpers/fgos-cli-harness.mjs';
@@ -80,17 +77,17 @@ import {
 test('a state verb given --dir succeeds from a .fgos/-less worktree cwd, against the real store at --dir', () => {
   const { main, wt } = tmpLinkedWorktree();
   assert.ok(!fs.existsSync(path.join(wt, '.fgos')));
-  const before = eventLines(main).length;
-  const result = run(wt, ['submit', 'reached via --dir', '--dir', main]);
-  assert.equal(result.status, 0, `submit --dir unexpectedly failed: ${result.stderr}`);
-  assert.equal(eventLines(main).length, before + 1, '--dir must write into the given root, not the worktree cwd');
+  fs.rmSync(viewPath(main), { force: true });
+  const result = run(wt, ['rebuild', '--dir', main]);
+  assert.equal(result.status, 0, `rebuild --dir unexpectedly failed: ${result.stderr}`);
+  assert.ok(fs.existsSync(viewPath(main)), '--dir must write into the given root, not the worktree cwd');
   assert.ok(!fs.existsSync(path.join(wt, '.fgos')), '--dir must never create a .fgos/ at the worktree cwd itself');
 });
 
 
 test('the same state verb with no --dir, from the same .fgos/-less worktree cwd, still refuses exactly as before (tsk-4fu-2 regression guard)', () => {
   const { wt } = tmpLinkedWorktree();
-  const result = run(wt, ['submit', 'should never land']);
+  const result = run(wt, ['rebuild']);
   assert.equal(result.status, 4);
   assert.match(result.stderr, /\.fgos\/ not found/);
   assert.ok(!fs.existsSync(path.join(wt, '.fgos')));
@@ -127,7 +124,7 @@ test('docs-index from a .fgos/-less linked worktree with no --dir gives the SAME
 
 test('--dir with no value (a bare trailing flag) is a clean validation error, exit 4, not a crash', () => {
   const { wt } = tmpLinkedWorktree();
-  const result = run(wt, ['submit', 'title', '--dir']);
+  const result = run(wt, ['rebuild', '--dir']);
   assert.equal(result.status, 4);
   assert.match(result.stderr, /--dir requires a non-empty path value/);
 });
@@ -136,7 +133,7 @@ test('--dir with no value (a bare trailing flag) is a clean validation error, ex
 test('--dir pointed at a path with no .fgos/ at all gives the same clean refusal as omitting it, not a crash', () => {
   const { wt } = tmpLinkedWorktree();
   const garbage = rawTmpCwd();
-  const result = run(wt, ['submit', 'title', '--dir', garbage]);
+  const result = run(wt, ['rebuild', '--dir', garbage]);
   assert.equal(result.status, 4);
   assert.match(result.stderr, /\.fgos\/ not found/);
 });
@@ -144,10 +141,10 @@ test('--dir pointed at a path with no .fgos/ at all gives the same clean refusal
 
 test('--dir pointed at the main checkout itself (from main\'s own cwd) is a no-op, identical to omitting it', () => {
   const main = tmpCwdFast();
-  const before = eventLines(main).length;
-  const result = run(main, ['submit', 'reached with redundant --dir', '--dir', main]);
+  fs.rmSync(viewPath(main), { force: true });
+  const result = run(main, ['rebuild', '--dir', main]);
   assert.equal(result.status, 0);
-  assert.equal(eventLines(main).length, before + 1);
+  assert.ok(fs.existsSync(viewPath(main)));
 });
 
 

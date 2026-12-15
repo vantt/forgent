@@ -7,7 +7,6 @@ import {
   ADD_BAD_FLAG_CASES,
   FGOS,
   REAL_REPO_ROOT,
-  SUBMIT_BAD_FLAG_CASES,
   StoreError,
   addAdHocWorktree,
   addBareOrigin,
@@ -15,7 +14,6 @@ import {
   addOk,
   addOutcome,
   addWork,
-  advanceThroughDiscoveryToPlanning,
   assert,
   coexistPath,
   commitFile,
@@ -66,7 +64,6 @@ import {
   writeHangScript,
   writeMarkerFake,
   writeMergeSuccessFake,
-  writeRunnerConfig,
   writeShortRunnerConfig,
   writeViewFake,
 } from './helpers/fgos-cli-harness.mjs';
@@ -101,7 +98,7 @@ test('ready (array-shaped, unpaginated) from the same linked worktree cwd: exit 
 
 test('list with --dir pointed at the real store from the same worktree cwd: no warning, real data', () => {
   const { main, wt } = tmpLinkedWorktree();
-  run(main, ['add', 'seen-via-dir', '--title', 'Seen via --dir', '--kind', 'task', '--risk', 'light', '--verify', 'npm test', '--description', 'tsk-535 fixture description.']);
+  addOk(main, 'seen-via-dir', { title: 'Seen via --dir', verify: 'npm test', workflowStep: 'discovery' });
   const result = run(wt, ['list', '--dir', main]);
   assert.equal(result.status, 0);
   assert.ok(envelopeData(result.stdout).work['seen-via-dir']);
