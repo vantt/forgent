@@ -47,13 +47,13 @@ where the area spec has an Open Gap, so does this spec.
 | ID | Name | Type | Source in the area spec |
 |---|---|---|---|
 | S01 | Sign in | screen | §Sign in |
-| S02 | Taskboard (retired, d59cfa87d6) | screen | §View the taskboard |
-| S03 | Task detail (retired, d59cfa87d6) | screen | §View a task's detail |
+| S02 | Taskboard (retired, f050d2bef2) | screen | §View the taskboard |
+| S03 | Task detail (retired, f050d2bef2) | screen | §View a task's detail |
 | S04 | Questions needing answer | screen | §Entry Points, Data Dictionary #4 |
 | M01 | Answer a parked question | modal | §Answer a parked question |
 | M02 | Approve a merge | modal | §Approve a merge |
 | M03 | Add or edit a work item | modal | §Add a work item, §Edit a work item |
-| C01 | Item card with status pill and quick actions (retired, d59cfa87d6) | component | §View the taskboard |
+| C01 | Item card with status pill and quick actions (retired, f050d2bef2) | component | §View the taskboard |
 | F01 | Answer a parked question, end to end | flow | commissioning item's required userflow |
 | F02 | Approve a merge, end to end | flow | commissioning item's required userflow |
 

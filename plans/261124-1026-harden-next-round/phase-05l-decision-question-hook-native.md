@@ -59,7 +59,7 @@ Pass when every command below succeeds. `run-one <test files>` = `node -e "impor
   (owned now by `packages/questions/rust/tests/free_text.rs` for the check and `apps/fgos/tests/decision_question_hook.rs`
   for every recorded hook answer as a process; panic per format: unit test in the wiring module).
 - Outside the footprint: `changelog.d/261214-2000-harden-5l.md`; the questions spec §8 names the hook; reading-map,
-  executor-model and vision drop the deleted file; the packaging spec decision row pins it (`78869105f`); census rewritten.
+  executor-model and vision drop the deleted file; the packaging spec decision row pins it (`227aec0be`); census rewritten.
 - Verify: `cargo test -p fgos-questions free_text` 3/3; `cargo test -p fgos --test decision_question_hook` 1/1;
   clippy `-D warnings` clean on both crates; run-one `test/cli/hook-native-kinds.test.mjs test/setup/agent-hooks.test.mjs
   test/rust-host/command-routes.test.mjs test/architecture.test.mjs test/cli/fgos-manifest.test.mjs` 119/119;

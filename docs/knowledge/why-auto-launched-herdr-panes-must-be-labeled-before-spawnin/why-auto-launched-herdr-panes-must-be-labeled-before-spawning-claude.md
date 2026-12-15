@@ -8,7 +8,7 @@ mode: explanation
 ---
 # Why auto-launched herdr panes must be labeled before spawning `claude`, unlike person-triggered ones
 
-> **Status (2026-12-15): retired mechanism.** The herdr dashboard's launchers (person-triggered and auto-launched) and the `herdrOrchestrator` toggles were deleted (`d59cfa87d6`, `76b9aa276b`). The ordering lesson below still holds for any unattended pane launch, but no herdr dashboard code applies it now.
+> **Status (2026-12-15): retired mechanism.** The herdr dashboard's launchers (person-triggered and auto-launched) and the `herdrOrchestrator` toggles were deleted (`f050d2bef2`, `42fc134633`). The ordering lesson below still holds for any unattended pane launch, but no herdr dashboard code applies it now.
 
 (These worker tabs carried an earlier name when the work below landed;
 the worker-slot item renamed them to `fg:workers-N`, the name used

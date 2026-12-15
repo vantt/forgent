@@ -298,7 +298,7 @@ test('e2e: a fixture-marketing item runs the real take -> return -> delivered ->
   assert.equal(stateView(repoRoot).work['fx-life'].status, 'retrospective');
 
   // The `compound` verb that tagged the item with a Diataxis doc type was
-  // deleted (dbc3ce06d4, behaviour removed). checkRetrospectiveContent
+  // deleted (94c51ba511, behaviour removed). checkRetrospectiveContent
   // (cleanup-harness.mjs) needs an outcome.actual/predicted OR a decision
   // record, so a real decision record supplies genuine retrospective
   // content, mirroring synthetic-domain.test.mjs's own cleanup test exactly.

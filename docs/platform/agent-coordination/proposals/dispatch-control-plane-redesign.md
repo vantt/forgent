@@ -631,8 +631,8 @@ citation elsewhere in the repo as evidence fgOS's own dispatch layer is
 being described.
 
 Update (2026-12-15): these Herdr types no longer exist. The dashboard's Work
-panels, pane scanning and launchers were deleted in `d59cfa87d6` and the
-`herdrOrchestrator` section with its reader in `76b9aa276b`; the rule above
+panels, pane scanning and launchers were deleted in `f050d2bef2` and the
+`herdrOrchestrator` section with its reader in `42fc134633`; the rule above
 now only guards old citations.
 
 ### 12.2 Near-Term Herdr Adapter

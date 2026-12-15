@@ -47,7 +47,7 @@ Revert the phase commits on the branch. No state outside the tree changes format
 Status: done. The blocked question (`reports/phase-05b-blocked.md`) was **decided A (owner, 2026-12-15, chat)**: retire
 the Work panels and screens, keep the question screens.
 
-- Session 1 (`3e784ff4b7`): runner endpoints and MCP question answer deleted; ready, rollup and graph read the item record.
+- Session 1 (`1992c0cc54`): runner endpoints and MCP question answer deleted; ready, rollup and graph read the item record.
 - Decision A: gateway `GET /v1/work`, `GET /v1/work/{id}`, `GET /v1/work/{id}/docs`, `GET /v1/state/digest` and the
   MCP `list_work`/`get_work` functions deleted (with the now unused query extractor); the web taskboard and task-detail
   screens, `lib/status.ts`, `api/poll.ts` and the client's `listWork`, `getWork`, `getWorkDocs`, `stateDigest` deleted;

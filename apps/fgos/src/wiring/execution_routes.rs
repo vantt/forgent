@@ -342,9 +342,7 @@ pub fn run_unit_over(options: &Value, peer: PeerChannel, admission: &Value) -> V
                     .to_json()
             }
         },
-        _ => {
-            return RunUnitError::other("error", "admission must be { root } or false").to_json()
-        }
+        _ => return RunUnitError::other("error", "admission must be { root } or false").to_json(),
     };
     let mut host = match unit_run_host(options, port) {
         Ok(host) => host,

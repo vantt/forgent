@@ -151,7 +151,7 @@
    "standard": {
     "absent": true
    },
-   "reason": "retired section: nothing reads the herdr auto-launch toggles since d59cfa87d6, so the standard and schema no longer carry it"
+   "reason": "retired section: nothing reads the herdr auto-launch toggles since f050d2bef2, so the standard and schema no longer carry it"
   },
   {
    "path": "herdrOrchestrator.autoMerge",
@@ -161,7 +161,7 @@
    "standard": {
     "absent": true
    },
-   "reason": "retired section: nothing reads the herdr auto-launch toggles since d59cfa87d6, so the standard and schema no longer carry it"
+   "reason": "retired section: nothing reads the herdr auto-launch toggles since f050d2bef2, so the standard and schema no longer carry it"
   },
   {
    "path": "herdrOrchestrator.autoRetro",
@@ -171,7 +171,7 @@
    "standard": {
     "absent": true
    },
-   "reason": "retired section: nothing reads the herdr auto-launch toggles since d59cfa87d6, so the standard and schema no longer carry it"
+   "reason": "retired section: nothing reads the herdr auto-launch toggles since f050d2bef2, so the standard and schema no longer carry it"
   },
   {
    "path": "herdrOrchestrator.autoCleanup",
@@ -181,7 +181,7 @@
    "standard": {
     "absent": true
    },
-   "reason": "retired section: nothing reads the herdr auto-launch toggles since d59cfa87d6, so the standard and schema no longer carry it"
+   "reason": "retired section: nothing reads the herdr auto-launch toggles since f050d2bef2, so the standard and schema no longer carry it"
   }
  ],
  "schema-only": [

@@ -8,7 +8,7 @@ Runs as 2 sessions on one branch: each session ends at a green checkpoint commit
 
 Retires: 10 routes; bridged doctor rows −3 (the fourth, `worker-slots-ceiling-usable`, went native on the side branch); Node ~2,860 lines.
 
-Vectors recorded on side branch `plan/harden-next-round-side` at 5b7f89e5bc, for the one port of this phase (step 2,
+Vectors recorded on side branch `plan/harden-next-round-side` at abdb57f75d, for the one port of this phase (step 2,
 `worker-slots-ceiling-usable`). The phase names no contract path, so they stay here; the Rust row and its test
 reproduce them. Node row `checkWorkerSlotsCeiling` (`src/setup/registrations.mjs`), run through the test runner with
 `workerSlots.ceiling` set in a throwaway machine (global) file:

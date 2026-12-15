@@ -102,7 +102,7 @@ everything. Two scopes may overlap when any entry of one may overlap any entry o
 
 This is the rule `fgos_write_scope::overlaps` applies to the prefixes of two entries
 (`packages/write-scope/src/lib.rs:149`) and `scopes_overlap` applies to two scopes. It is the meaning dispatch admission already uses
-(`src/workflow/case-admission.mjs:171` (retired; last at `6bd17b69f4`)). It is chosen because it is the only one of the meanings found in
+(`src/workflow/case-admission.mjs:171` (retired; last at `68bf1a0b5c`)). It is chosen because it is the only one of the meanings found in
 the repository (section 5.3) that is both sound and cheap enough to hold on a set.
 
 ### 5.2 The soundness contract

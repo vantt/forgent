@@ -24,7 +24,7 @@
    "path": [
     "herdrOrchestrator"
    ],
-   "reason": "retired section with no schema (no reader since d59cfa87d6): kept and reported as a key with no schema node, dropped by migration"
+   "reason": "retired section with no schema (no reader since f050d2bef2): kept and reported as a key with no schema node, dropped by migration"
   },
   {
    "path": [

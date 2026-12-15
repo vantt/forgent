@@ -6,6 +6,8 @@
 
 mod common;
 
+#[path = "beacon.rs"]
+mod beacon;
 #[path = "borrow_io.rs"]
 mod borrow_io;
 

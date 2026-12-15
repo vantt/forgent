@@ -1,7 +1,7 @@
 # Phase 3k: Execution seam shrink and T6 layer close
 
 Measured on branch `plan/harden-next-round` on 2026-12-15, against the branch point `b7c0fa4f77` (v0.2.0-rc.29).
-T6 commits: `9026dd3712` (3a, D-ADR0092 and the crate skeleton) through `ecae3285f9` (3j) and the 3k commit.
+T6 commits: `2108eb1e49` (3a, D-ADR0092 and the crate skeleton) through `2f148cd955` (3j) and the 3k commit.
 
 ## 1. The seam shrink (this phase)
 
@@ -9,7 +9,7 @@ The exports of `src/native/execution-door.mjs` were recomputed with the §0 scri
 `reports/phase-00-inventory-t6.md` (every named import from the seam across `src`, `bin`, `test`, `scripts`,
 `core`, `packages`).
 
-| Measure | Before 3k (`ecae3285f9`) | After 3k |
+| Measure | Before 3k (`2f148cd955`) | After 3k |
 |---|---|---|
 | `src/native/execution-door.mjs` | 703 lines, 87 export statements | 590 lines, 36 export statements |
 | `packages/execution/node-addon/src/execution.rs` | 1,171 lines, 66 napi functions | 439 lines, 21 napi functions |

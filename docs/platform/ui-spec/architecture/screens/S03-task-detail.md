@@ -31,7 +31,7 @@ Supersedes: The mapped source location at atomic cutover
 Superseded by: None
 ```
 
-> **Status (2026-12-15): retired.** The task-detail screen and its read routes (`GET /v1/work/{id}`, `GET /v1/work/{id}/docs`) were deleted in `d59cfa87d6`. Kept as the record of the retired screen.
+> **Status (2026-12-15): retired.** The task-detail screen and its read routes (`GET /v1/work/{id}`, `GET /v1/work/{id}/docs`) were deleted in `f050d2bef2`. Kept as the record of the retired screen.
 
 > Retained source: `docs/ui-spec/screens/S03-task-detail.md` at `947dc310396071a4d530216d5c06d05993d63bf5`; source assertions retain their recorded limits.
 

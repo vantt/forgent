@@ -29,6 +29,8 @@ mod golden_decide;
 
 #[path = "golden_executor_model.rs"]
 mod golden_executor_model;
+#[path = "plan_lint.rs"]
+mod plan_lint;
 
 #[path = "record_facts.rs"]
 mod record_facts;

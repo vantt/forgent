@@ -161,7 +161,7 @@ Tên tier sai trong config là lỗi load. Việc hạ tier duy nhất từng x�
 ### 5.5 Quyền nâng tier
 
 - Cửa (ranh admission hoặc invocation) tính một `raiseAuthorized` đáng tin; crate không bao giờ đọc `override.origin`. Quyền mặc định là agent. Cùng cổng này điều khiển `acceptDependence` (trước đợt `bind.mjs:385` tin `origin === 'human-cli'`).
-- Trước đợt `human-cli` là chuỗi tự khai: `bin/fgos.mjs:2851` gán cho mọi override không có origin; `:2862/:2878/:2889` tổng hợp cho `--effort`, `--timeout`, `--account`; `src/workflow/unit-handoff.mjs:198` (retired; last at `6bd17b69f4`) tổng hợp trong handoff workflow.
+- Trước đợt `human-cli` là chuỗi tự khai: `bin/fgos.mjs:2851` gán cho mọi override không có origin; `:2862/:2878/:2889` tổng hợp cho `--effort`, `--timeout`, `--account`; `src/workflow/unit-handoff.mjs:198` (retired; last at `68bf1a0b5c`) tổng hợp trong handoff workflow.
 - **Đợt đầu:** không cửa nào chứng thực được con người cho `fgos run` trực tiếp (mục 13), nên `raiseAuthorized` là false ở mọi cửa. Tier chỉ tăng qua config project đã commit (khoá tier, `maxTier`) hoặc khuyến nghị workflow. `fgos run --tier`/`--override` nâng tier bị từ chối `tier-escalation-unauthorized`; `--effort`, `--timeout`, `--account` vẫn chạy vì không phải nâng tier.
 - `--capability` và `--persona` trên `fgos run "<prompt>"` là khai báo của chính unit (như cùng khoá trong file `--unit`), không phải nâng tier: tier của capability hay persona đó đã nằm trong config project đã commit nên được nhận. Chỉ `--tier`/`--override` nâng tier bị từ chối.
 - **Mục sau:** nâng qua consent gate của workflow, trả lời bằng `fgos workflow answer --approve`, digest subject của nó phủ ghế và tier xin.
@@ -222,7 +222,7 @@ Luật:
 
 ### 6.4 Persona
 
-- Workflow loader khám phá workflow đóng gói (`<wf>/wf.<wf>.yaml`) bên cạnh file phẳng và gắn `{sourcePath, workflowDir, owningDomain|null}`; `owningDomain` đến từ vị trí file, không bao giờ từ prefix capability. Hôm nay `src/workflow/loader.mjs:72-98` (retired; last at `6bd17b69f4`) chỉ quét file phẳng.
+- Workflow loader khám phá workflow đóng gói (`<wf>/wf.<wf>.yaml`) bên cạnh file phẳng và gắn `{sourcePath, workflowDir, owningDomain|null}`; `owningDomain` đến từ vị trí file, không bao giờ từ prefix capability. Hôm nay `src/workflow/loader.mjs:72-98` (retired; last at `68bf1a0b5c`) chỉ quét file phẳng.
 - Thứ tự tìm persona: workspace `fgos/agents` → thư mục workflow (`wf.<name>.yaml`, `agent.<name>.yaml`) → domain sở hữu → core. `agent-definitions` giải thứ tự này, nhận `agent.<name>.yaml` cạnh workflow; persona của một domain chỉ thấy trong domain đó. Hôm nay `agentTierDirs` (`agent-definitions.mjs:36-54`) gộp mọi domain vào một tầng và chờ `<name>.yaml`.
 - Convention sở hữu luật tên và đường dẫn; đọc, thứ tự lớp và ghim ở lại `agent-definitions`.
 - Persona được giải trước `bindSeat`; binding lưu identity đủ (`<layer>:<source>/<name>`) và digest. Khẩu vị tra theo tên persona trần trong `runner.personas`.

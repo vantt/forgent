@@ -31,7 +31,7 @@ Supersedes: The mapped source location at atomic cutover
 Superseded by: None
 ```
 
-> **Status (2026-12-15):** the taskboard (S02) was retired in `d59cfa87d6`; after sign-in the app lands on the questions screen (S04), so step 1 below now lands there.
+> **Status (2026-12-15):** the taskboard (S02) was retired in `f050d2bef2`; after sign-in the app lands on the questions screen (S04), so step 1 below now lands there.
 
 > Retained source: `docs/ui-spec/flows/F02-approve-a-merge.md` at `947dc310396071a4d530216d5c06d05993d63bf5`; source assertions retain their recorded limits.
 

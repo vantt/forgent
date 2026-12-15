@@ -83,7 +83,7 @@ Kept: `coding-shape` (wraps `fgos-coding-shaping`, no Work verb) and `metrics` (
 
 Status: done.
 
-- Step 1 and 3: commits `8f21b7efe7`, `c7a056add5`. Step 2 and 4: the closing commit of this phase.
+- Step 1 and 3: commits `5c748af68b`, `c974aeef5e`. Step 2 and 4: the closing commit of this phase.
 - Remaining lines of the verify grep, all owned by a later phase: `core/skills/fgos-fanout/` and
   `core/task-specs/fgos-fanout.md` (5d); `core/skills/_shared/catchup-self-recovery.md` (`fgos decision`, `fgos move`;
   goes with `catchup`, 5e) and `core/skills/_shared/write-door.md` (`fgos submit`; 5g), kept as session 1 decided;
@@ -109,5 +109,5 @@ Status: done.
   `test/setup/skill-wrappers.test.mjs`, `test/state/domain-registry.test.mjs` and `test/suite-baseline.json` as above.
 - Not 5a's red, left as found: `node scripts/doc-health.mjs` has 12 dead-reference findings in `docs/platform/`
   (distillery, event-store, workflow, runner contract, session-host specs) from the earlier branch commits
-  `9322342ad6`, `b06caf4938` and `39e0dc3db9`; `test/e2e/fixture-marketing-domain.test.mjs` fails on the already-deleted
+  `504f57e768`, `ffc333ce3b` and `aca0323971`; `test/e2e/fixture-marketing-domain.test.mjs` fails on the already-deleted
   `compound` verb.

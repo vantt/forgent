@@ -1,14 +1,14 @@
 # Phase 4h: T9 layer close (host, surface, packaging, report)
 
-Measured on branch `plan/harden-next-round-side` at `9322342ad6` (2026-12-15), against `74d843425c` (the 2026-12-14
-column of `phase-00-recount.md` §1). Layer commits, in branch order: `dbc3ce06d4` (4b), `72b58d8f0b` (census regen
-after the rebase onto the gate door), `52df1aebf9` (4c), `9d9d1f501b` (4d), `39e0dc3db9` (4e), `f3a022657e` (4f),
-`8f4d0b52df` (4g), `c99adf9820` (a 4g test follow-up), `2a167d7ad7` (4a). Per-phase deltas are measured parent → commit,
+Measured on branch `plan/harden-next-round-side` at `504f57e768` (2026-12-15), against `74d843425c` (the 2026-12-14
+column of `phase-00-recount.md` §1). Layer commits, in branch order: `94c51ba511` (4b), `ac8b283a59` (census regen
+after the rebase onto the gate door), `d1d02294cb` (4c), `a5eec719e0` (4d), `aca0323971` (4e), `5f2d28181e` (4f),
+`1c5667e44e` (4g), `7599eb09ca` (a 4g test follow-up), `7e14ea9237` (4a). Per-phase deltas are measured parent → commit,
 so the table separates this layer from the T2–T3, T6 and T8 commits interleaved with it.
 
 ## 1. Before and after
 
-| Measure | `74d843425c` | before 4b (`dbc3ce06d4^`) | `9322342ad6` | T9's own share | Phases |
+| Measure | `74d843425c` | before 4b (`94c51ba511^`) | `504f57e768` | T9's own share | Phases |
 |---|---|---|---|---|---|
 | `git ls-files 'src/*.mjs' 'bin/*.mjs'` | 249 files, 62,071 lines | 227 files, 55,997 lines | 197 files, 44,086 lines | −26 files, −11,451 lines | 4b −1/−436, 4c −1/−941, 4d −5/−303, 4e −7/−1,495, 4g −12/−4,869, 4a 0/−3,407 (registry became a loader) |
 | `"legacy-cli"` routes | 55 | 50 | 45 | −5 | 4b −4 (`compound`, `doc-sources`, `authoritative-match`, `doc-registry`), 4c −1 (`plan-lint` native) |
@@ -20,7 +20,7 @@ so the table separates this layer from the T2–T3, T6 and T8 commits interleave
 
 ## 2. One-door rows of the layer (`phase-00-recount.md` §3, refreshed)
 
-| Door row (job) | Kept door | Node door removed | State at `9322342ad6` |
+| Door row (job) | Kept door | Node door removed | State at `504f57e768` |
 |---|---|---|---|
 | verb-manifest-projection | `command-{manifest,routes}.json` | `command-registry.mjs` projection, `scripts/export-command-selectors.mjs` | retired (row deleted, 4a) |
 | render-cli-help-from-the-manifest | `apps/fgos/src/help.rs` over the manifest JSON | the generator entry | generator gone (4a); one Node entry left, the legacy payload's loader; `retiredBy` "S7: the legacy payload's loader retires with the payload" — the phase-0 "keep, no `retiredBy`" verdict lands when the loader goes (5p) |
@@ -49,7 +49,7 @@ the layer is left unreproduced or unowned (acceptance 2).
 | H2 H9c tautological admission gate | declined (Rust-only; owner deferred 2026-11-18; Q-F default (a) stands) | `p-ltwb2h3k6s` |
 | H2 first-run text in three places | declined (intended copies pinned by a test; Q-F (a)) | `apps/fgos/src/main.rs` first-run comment |
 | H2 H11 canonical-JSON producer twin | declined (repo tooling stays a script; Q-F (a)) | `scripts/lib/release-artifact.mjs`, row `canonical-json-bytes` |
-| H3 `is_store_entry_name` | closed (4f): one rule, `packages/distribution/rust/src/store.rs` `is_store_entry_name`, used by `uninstall.rs` | `f3a022657e`, `packages/distribution/rust/tests/store_entry_names.rs` |
+| H3 `is_store_entry_name` | closed (4f): one rule, `packages/distribution/rust/src/store.rs` `is_store_entry_name`, used by `uninstall.rs` | `5f2d28181e`, `packages/distribution/rust/tests/store_entry_names.rs` |
 | H3 MUST fails UX-01, RS-03 | declined (Q-F (a)); CMD-08, DOC-02, INS-04 closed; the feature ideas stay in the owner-ideas list | inventory T9 §5 H3 |
 | H3 `setup` pieces of D2 | closed (already fixed) | inventory T9 §5 H3 |
 | H3 `doctor-bridge.mjs` with the last bridged row | T7 (5p) | §2 above |

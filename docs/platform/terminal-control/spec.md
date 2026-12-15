@@ -5,7 +5,7 @@ Document type: BA-grade area specification
 Audience: Human reviewer, maintainer, implementation agent
 Purpose: Define the single authority for "which pane does this key run in" on a terminal multiplexer
 Design status: Accepted
-Implementation: Built (Rust core, herdr driver, internal route, Node client and dispatch migration, setup and doctor); `/fgOS:terminal` migrated; tmux deferred; herdr-dashboard opens no panes since its launchers were deleted (d59cfa87d6)
+Implementation: Built (Rust core, herdr driver, internal route, Node client and dispatch migration, setup and doctor); `/fgOS:terminal` migrated; tmux deferred; herdr-dashboard opens no panes since its launchers were deleted (f050d2bef2)
 Canonical: Yes
 Owner: Terminal Control component
 Source: packages/terminal-control/rust

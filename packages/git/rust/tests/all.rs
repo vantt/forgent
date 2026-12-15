@@ -6,6 +6,8 @@
 
 #[path = "contracts.rs"]
 mod contracts;
+#[path = "delete_guard.rs"]
+mod delete_guard;
 #[path = "head_in_listing.rs"]
 mod head_in_listing;
 #[path = "head_switch.rs"]

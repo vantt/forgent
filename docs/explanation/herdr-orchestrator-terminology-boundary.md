@@ -19,8 +19,8 @@ for unrelated reasons.
   launching). These were Rust port terms about **process visibility and
   control** — Herdr never held task truth. All of them are gone: the
   dashboard's Work panels, pane scanning and launchers were deleted in
-  commit `d59cfa87d6`, and the `herdrOrchestrator` config section and its
-  reader in `76b9aa276b`. The herdr dashboard now shows only owner
+  commit `f050d2bef2`, and the `herdrOrchestrator` config section and its
+  reader in `42fc134633`. The herdr dashboard now shows only owner
   questions, so no Herdr type uses the word any more.
 - **fgOS's "orchestrator"** (per `docs/platform/agent-coordination/proposals/dispatch-control-plane-redesign.md#51-dispatch-roles`
   §5.1, and the current-vocabulary table added by `tsk-4he` — see

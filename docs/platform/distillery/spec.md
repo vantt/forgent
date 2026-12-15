@@ -44,7 +44,7 @@ the area's pointer and its decision history.
   transition table and the record move into the skill's scripts
   (`core/skills/distill/scripts/porting.mjs`); the record is an append-only JSONL file in the
   learning area, and `porting-log.md`'s Status column is rendered from it. The
-  platform deletes (9322342ad6) `src/state/porting.mjs`, `src/state/porting-store.mjs`, the
+  platform deletes (504f57e768) `src/state/porting.mjs`, `src/state/porting-store.mjs`, the
   `forgent/state/porting-store` package export, the `porting` event-store
   consumer and its contract `porting-event-streams.v1.json`. Events already in
   the `project:porting` stream stay readable through `fgos events export` and

@@ -807,10 +807,15 @@ mod tests {
         let root = std::env::temp_dir().join(format!("fgos-ref-digests-{}", std::process::id()));
         std::fs::create_dir_all(&root).unwrap();
         std::fs::write(root.join("policy.md"), "close in 6 days").unwrap();
-        let refs: Vec<String> = ["policy.md", "unit-run:abc/producer", "gate-answer:wf/close", "gone.md"]
-            .iter()
-            .map(|r| r.to_string())
-            .collect();
+        let refs: Vec<String> = [
+            "policy.md",
+            "unit-run:abc/producer",
+            "gate-answer:wf/close",
+            "gone.md",
+        ]
+        .iter()
+        .map(|r| r.to_string())
+        .collect();
         let digests = digest_context_refs(&refs, &root);
         std::fs::remove_dir_all(&root).unwrap();
         assert_eq!(
@@ -832,7 +837,10 @@ mod tests {
             echo["personas"],
             json!([{ "seat": "panelist-1", "name": "x", "tier": "domain", "source": "domains/d/agents/x.yaml" }])
         );
-        assert_eq!(echo["refs"], json!({ "count": 2, "totalBytes": 10, "unreadable": ["b.md"] }));
+        assert_eq!(
+            echo["refs"],
+            json!({ "count": 2, "totalBytes": 10, "unreadable": ["b.md"] })
+        );
         assert!(!echo.to_string().contains("SECRET TEXT"));
         assert!(echo["note"].as_str().unwrap().contains("read them live"));
     }

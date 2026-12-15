@@ -413,7 +413,11 @@ impl CaseAdmission for RecheckPort {
     fn activity_unit_of(&self, _: &str, _: &str, _: &str) -> Result<Option<Value>, PeerError> {
         unreachable!()
     }
-    fn confined_write_refusal(&self, _: &str, _: Option<&str>) -> Result<Option<String>, PeerError> {
+    fn confined_write_refusal(
+        &self,
+        _: &str,
+        _: Option<&str>,
+    ) -> Result<Option<String>, PeerError> {
         unreachable!()
     }
 }
@@ -452,12 +456,18 @@ impl CaseAdmission for DyingPort {
         })
     }
     fn settle(&self, _: &str, _: &Value) -> Result<(), PeerError> {
-        Err(PeerError::Closed { op: "settle".into() })
+        Err(PeerError::Closed {
+            op: "settle".into(),
+        })
     }
     fn activity_unit_of(&self, _: &str, _: &str, _: &str) -> Result<Option<Value>, PeerError> {
         unreachable!()
     }
-    fn confined_write_refusal(&self, _: &str, _: Option<&str>) -> Result<Option<String>, PeerError> {
+    fn confined_write_refusal(
+        &self,
+        _: &str,
+        _: Option<&str>,
+    ) -> Result<Option<String>, PeerError> {
         unreachable!()
     }
 }

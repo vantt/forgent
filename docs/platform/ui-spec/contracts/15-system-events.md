@@ -26,7 +26,7 @@ Supersedes: The mapped source location at atomic cutover
 Superseded by: None
 ```
 
-> **Status (2026-12-15):** `GET /v1/state/digest` and the client's digest poll were deleted in `d59cfa87d6`; the events below that were raised from that poll are no longer raised.
+> **Status (2026-12-15):** `GET /v1/state/digest` and the client's digest poll were deleted in `f050d2bef2`; the events below that were raised from that poll are no longer raised.
 
 > Retained source: `docs/ui-spec/15-system-events.md` at `947dc310396071a4d530216d5c06d05993d63bf5`; source assertions retain their recorded limits.
 

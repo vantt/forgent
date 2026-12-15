@@ -55,7 +55,7 @@ Revert the phase commits on the branch. No state outside the tree changes format
 
 ## Progress
 
-- Session 1 (552b275f0c, 6a4acd44f1): `start.rs`, `handoff.rs`, `proposer.rs`; `workflow_advance.rs` (the proposer's
+- Session 1 (4671f96850, 42f288f12c): `start.rs`, `handoff.rs`, `proposer.rs`; `workflow_advance.rs` (the proposer's
   host); `workflow answer --foreground` advances in process.
 - Session 2, steps 1-2: `apps/fgos/src/wiring/workflow_start.rs` serves `workflow start` and `resume` (one file beside
   `workflow.rs`, which was already 1,200 lines: a footprint addition like `workflow_advance.rs`); every detached advance

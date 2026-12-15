@@ -5,8 +5,9 @@
 //! [`TAIL_CAP`] bytes, as `measure` reads it.
 //!
 //! A Codex head's session folder holds `YYYY/MM/DD/rollout-*.jsonl` instead. No fixture in this repository proves
-//! the record shape of a Codex assistant message or of its turn end (the Codex fixtures under
-//! `test/fixtures/mailbox-behaviour/` hold user messages and tool calls only), so a Codex transcript is named and
+//! the record shape of a Codex assistant message or of its turn end (the Codex fixture
+//! `packages/session-host/rust/tests/fixtures/codex-st.jsonl`, kept from the retired mailbox-behaviour set, holds
+//! user messages and tool calls only), so a Codex transcript is named and
 //! refused (`CodexNotRead`) rather than guessed at.
 
 use super::measure::{main_assistant, scan_back, TAIL_CAP};
@@ -376,7 +377,7 @@ mod tests {
         let rollout = day.join(format!("rollout-2026-10-22T10-02-35-{ID_B}.jsonl"));
         std::fs::write(
             &rollout,
-            include_str!("../../../../../test/fixtures/mailbox-behaviour/codex-st.jsonl"),
+            include_str!("../../tests/fixtures/codex-st.jsonl"),
         )
         .unwrap();
         assert_eq!(
