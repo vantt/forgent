@@ -54,7 +54,7 @@ that case — this skill never moves it. See
   question that must wait for the owner goes through the questions door
   (`advise`), and the occasional narrow research need goes to the
   `fgos-researching` helper (`consult`). See
-  `references/scope-and-reclaim.md` and
+  `references/scope-the-gray-areas.md` and
   `references/lock-decisions-and-write-context.md` for the exact calls.
 
 ## Flow
@@ -64,7 +64,7 @@ Read the item's prior discovery verdicts, scout the repo for the item's
 own terms, check the impact-analysis capability posture, and generate 2-4
 unstated product decisions that would otherwise make planning guess. Full
 mechanics (capability-gate query, scout bash, skill-prose-specific verify
-guidance): `references/scope-and-reclaim.md`.
+guidance): `references/scope-the-gray-areas.md`.
 
 ### Step 2: Lock decisions Socratically
 Ask the fewest rounds the dependencies allow. Every question must be
@@ -145,7 +145,7 @@ Violating the letter of the rules is violating the spirit of the rules.
 
 ## References
 
-- `references/scope-and-reclaim.md` — the impact-analysis capability
+- `references/scope-the-gray-areas.md` — the impact-analysis capability
   query and the repo scout mechanics for Step 1
 - `references/lock-decisions-and-write-context.md` — the Socratic
   locking mechanics, the questions-door round trip, D-IDs, and the
