@@ -473,6 +473,27 @@ pub(crate) fn byte_path(bytes: &[u8]) -> Result<PathBuf> {
         Ok(PathBuf::from(std::str::from_utf8(bytes).map_err(failure)?))
     }
 }
+/// The shortest leading part of `path` where something on disk stands in the way of writing it: a
+/// component that is not a directory, or anything at the full path. A symlink is never followed, and
+/// only an absent component means the path is free.
+fn standing_in_the_way<'a>(root: &Path, path: &'a [u8]) -> Result<Option<&'a [u8]>> {
+    let ends = path
+        .iter()
+        .enumerate()
+        .filter(|(_, b)| **b == b'/')
+        .map(|(i, _)| i)
+        .chain([path.len()]);
+    for end in ends {
+        let part = &path[..end];
+        match fs::symlink_metadata(root.join(byte_path(part)?)) {
+            Ok(meta) if meta.is_dir() && end < path.len() => (),
+            Ok(_) => return Ok(Some(part)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(failure(e)),
+        }
+    }
+    Ok(None)
+}
 pub(crate) fn install_pin(
     driver: &GitDriver,
     repo: &RepoHandle,
@@ -565,47 +586,65 @@ pub(crate) fn release_pin<F: wal::FileSystem>(
     Ok(())
 }
 impl GitDriver {
+    /// The ignored files the move from `old` to `next` would overwrite. A two-tree `read-tree -m -u`
+    /// writes only paths that differ between the trees, so only those are looked up on disk, and Git is
+    /// asked about a path only when something stands in its way: the cost follows the move, never the
+    /// amount of ignored content in the checkout.
     pub(crate) fn ignored_checkout_collisions(
         &self,
         repo: &RepoHandle,
-        candidate: &str,
+        old: &str,
+        next: &str,
     ) -> Result<Vec<Vec<u8>>> {
-        let ignored = self.checked(
+        let root = repo
+            .work_tree()
+            .ok_or_else(|| failure("checkout-work-tree-required"))?;
+        let written = self.checked(
             repo,
             &[
+                "diff",
+                "--name-only",
+                "--no-renames",
+                "--no-relative",
+                "--diff-filter=d",
+                "-z",
+                old,
+                next,
+            ],
+            Policy::Inspect,
+        )?;
+        let mut hits = std::collections::BTreeSet::new();
+        for path in written.split(|b| *b == 0).filter(|p| !p.is_empty()) {
+            if let Some(hit) = standing_in_the_way(root, path)? {
+                hits.insert(format!(
+                    ":(top,literal){}",
+                    fgos_write_scope::path_text(hit).map_err(failure)?
+                ));
+            }
+        }
+        let hits: Vec<&str> = hits.iter().map(String::as_str).collect();
+        let mut collisions = std::collections::BTreeSet::new();
+        // Bounded groups keep the argument list under the system limit.
+        for group in hits.chunks(256) {
+            let mut args = vec![
                 "ls-files",
                 "--full-name",
                 "--others",
                 "--ignored",
                 "--exclude-standard",
                 "-z",
-            ],
-            Policy::Inspect,
-        )?;
-        let incoming = self.checked(
-            repo,
-            &["ls-tree", "-r", "--name-only", "-z", candidate],
-            Policy::Inspect,
-        )?;
-        let incoming: std::collections::BTreeSet<&[u8]> = incoming
-            .split(|b| *b == 0)
-            .filter(|p| !p.is_empty())
-            .collect();
-        Ok(ignored
-            .split(|b| *b == 0)
-            .filter(|p| !p.is_empty())
-            .filter(|p| {
-                incoming.contains(*p)
-                    || p.iter()
-                        .enumerate()
-                        .any(|(i, b)| *b == b'/' && incoming.contains(&p[..i]))
-                    || incoming.range(*p..).next().is_some_and(|q| {
-                        q.strip_prefix(*p)
-                            .is_some_and(|rest| rest.starts_with(b"/"))
-                    })
-            })
-            .map(<[u8]>::to_vec)
-            .collect())
+                "--",
+            ];
+            args.extend(group);
+            let listed = self.checked(repo, &args, Policy::Inspect)?;
+            collisions.extend(
+                listed
+                    .split(|b| *b == 0)
+                    .filter(|p| !p.is_empty())
+                    .map(<[u8]>::to_vec),
+            );
+        }
+        Ok(collisions.into_iter().collect())
     }
 
     /// The topology of a registered checkout, `None` for a bare one. A registration that is
@@ -993,9 +1032,9 @@ impl GitDriver {
             };
             // read-tree's dry-run does not consistently reject ignored-file
             // replacement. Preserve ignored content by checking its byte paths
-            // against the incoming tree, including file/directory collisions.
+            // against the paths the move writes, including file/directory collisions.
             let collision = !self
-                .ignored_checkout_collisions(target, next.as_str())?
+                .ignored_checkout_collisions(target, old.as_str(), next.as_str())?
                 .is_empty();
             if collision {
                 let terminal =

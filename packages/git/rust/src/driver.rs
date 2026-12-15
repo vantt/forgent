@@ -215,6 +215,73 @@ fn child_failure(cause: &'static str, path: &'static str) -> OperationError {
         ..failure(cause)
     }
 }
+/// The Git read behind a capture ceiling: the subcommand and its flags, ending at the first argument. The
+/// program, the driver's own config flags and every value after `=` are left out, so a path, a URL and a
+/// config value never reach a report. `program` says whether `argv` still carries the program first.
+fn command_label<'a>(argv: impl IntoIterator<Item = &'a str>, program: bool) -> String {
+    let mut parts: Vec<&'a str> = Vec::new();
+    let mut tokens = argv.into_iter();
+    let mut seen_program = !program;
+    while let Some(arg) = tokens.next() {
+        if arg == "--" {
+            break;
+        }
+        if arg == "-c" {
+            // A config value can carry anything; it is never part of the name.
+            tokens.next();
+            continue;
+        }
+        if arg.starts_with('-') {
+            if !parts.is_empty() {
+                parts.push(arg.split_once('=').map_or(arg, |(flag, _)| flag));
+            }
+            continue;
+        }
+        if !seen_program {
+            seen_program = true;
+            continue;
+        }
+        if !parts.is_empty() {
+            break;
+        }
+        parts.push(arg);
+    }
+    parts.join(" ")
+}
+/// The stream that passed its capture ceiling and the ceiling it passed, if either did.
+fn overflowed(
+    stdout: &AtomicBool,
+    stderr: &AtomicBool,
+    limit: usize,
+) -> Option<(&'static str, usize)> {
+    if stdout.load(Ordering::Relaxed) {
+        Some(("stdout", limit))
+    } else if stderr.load(Ordering::Relaxed) {
+        Some(("stderr", STDERR_LIMIT))
+    } else {
+        None
+    }
+}
+/// A captured stream past its ceiling ends the same way whichever route ran the child: the cause says a
+/// read was too large, `detail` names the read, the stream and the ceiling, and the diagnostic is one line
+/// a person can act on without the calling process's own log.
+fn output_limit_failure(
+    command: &str,
+    path: &'static str,
+    stream: &'static str,
+    limit: usize,
+) -> OperationError {
+    OperationError {
+        detail: Some(Box::new(serde_json::json!({
+            "path": path,
+            "command": command,
+            "stream": stream,
+            "limitBytes": limit,
+        }))),
+        ..failure("git-output-limit")
+    }
+    .with_diagnostic(format!("git {command} passed {limit} bytes on {stream}"))
+}
 /// Where one invocation's time went. A `git-timeout` carries it so the step that ran out of time reads from one
 /// failure: `prepare` (hook and policy checks before any spawn), `spawn` (containment create and child start) and
 /// `run` (the child, from start until it exited or was stopped). A borrowed run has no separate spawn step: the
@@ -248,6 +315,30 @@ fn borrow_failure(e: fgos_holder_lock::BorrowError) -> OperationError {
         Deadline { .. } => child_failure("git-timeout", "borrowed").with_diagnostic(e),
         OutputLimit(_) => child_failure("git-output-limit", "borrowed").with_diagnostic(e),
         e => failure(e.to_string()),
+    }
+}
+/// A borrowed run's failure, which knows what it ran: a capture ceiling names the borrowed read the way a
+/// contained one is named, and every other borrow failure maps as it always has.
+fn borrow_io_failure(
+    e: fgos_holder_lock::BorrowError,
+    spec: &fgos_holder_lock::BorrowSpec,
+    io: &fgos_holder_lock::BorrowIo,
+) -> OperationError {
+    match e {
+        fgos_holder_lock::BorrowError::OutputLimit(stream) => {
+            let limit = if stream == "stderr" {
+                io.stderr_limit
+            } else {
+                io.stdout_limit
+            };
+            output_limit_failure(
+                &command_label(spec.argv.iter().map(String::as_str), true),
+                "borrowed",
+                stream,
+                limit,
+            )
+        }
+        e => borrow_failure(e),
     }
 }
 
@@ -284,7 +375,7 @@ impl BorrowedSpawn for fgos_holder_lock::Handle {
         } else {
             fgos_holder_lock::run_borrowed_io
         };
-        run(self, spec, io, helper).map_err(borrow_failure)
+        run(self, spec, io, helper).map_err(|e| borrow_io_failure(e, spec, io))
     }
 }
 
@@ -1559,24 +1650,24 @@ impl GitDriver {
             use std::io::Write;
             let _ = stdin_w.write_all(&input);
         });
-        let overflow = Arc::new(AtomicBool::new(false));
-        let out = capture(stdout_r, limit, overflow.clone());
-        let err = capture(stderr_r, STDERR_LIMIT, overflow.clone());
+        // Each captured stream carries its own ceiling, so a refusal can name the one that was passed.
+        let overflow_out = Arc::new(AtomicBool::new(false));
+        let overflow_err = Arc::new(AtomicBool::new(false));
+        let out = capture(stdout_r, limit, overflow_out.clone());
+        let err = capture(stderr_r, STDERR_LIMIT, overflow_err.clone());
         #[cfg(unix)]
         let exit_fd = fgos_process::control::exit_descriptor(spawned.child.id());
         let spawn_took = spawn_began.elapsed();
         let start = Instant::now();
-        let mut stopped = None;
+        let mut limited = None;
+        let mut timed_out = false;
         let status = loop {
             if let Some(status) = spawned.child.try_wait().map_err(io)? {
                 break status;
             }
-            if overflow.load(Ordering::Relaxed) || start.elapsed() >= timeout {
-                stopped = Some(if overflow.load(Ordering::Relaxed) {
-                    "git-output-limit"
-                } else {
-                    "git-timeout"
-                });
+            limited = overflowed(&overflow_out, &overflow_err, limit);
+            timed_out = limited.is_none() && start.elapsed() >= timeout;
+            if limited.is_some() || timed_out {
                 if self.containment.kill_all(&mut domain, 3000) != KillOutcome::Ok {
                     std::thread::spawn(move || {
                         let _ = spawned.child.wait();
@@ -1623,21 +1714,30 @@ impl GitDriver {
                 .map_err(|_| failure("containment-unproven"))?
                 .map_err(io)?,
         );
-        if let Some(cause) = stopped {
-            let err = child_failure(cause, "contained");
-            return Err(if cause == "git-timeout" {
-                StepTimes {
-                    prepare: prepared,
-                    spawn: spawn_took,
-                    run: start.elapsed(),
-                }
-                .stamp(err, "run")
-            } else {
-                err
-            });
+        if let Some((stream, ceiling)) = limited {
+            return Err(output_limit_failure(
+                &command_label(args.iter().copied(), false),
+                "contained",
+                stream,
+                ceiling,
+            ));
         }
-        if overflow.load(Ordering::Relaxed) {
-            return Err(child_failure("git-output-limit", "contained"));
+        if timed_out {
+            return Err(StepTimes {
+                prepare: prepared,
+                spawn: spawn_took,
+                run: start.elapsed(),
+            }
+            .stamp(child_failure("git-timeout", "contained"), "run"));
+        }
+        // The child may have passed a ceiling between the last check and its exit.
+        if let Some((stream, ceiling)) = overflowed(&overflow_out, &overflow_err, limit) {
+            return Err(output_limit_failure(
+                &command_label(args.iter().copied(), false),
+                "contained",
+                stream,
+                ceiling,
+            ));
         }
         if status.success() {
             if let Some(token) = &watch_token {
@@ -4824,6 +4924,16 @@ mod tests {
             .err()
             .unwrap();
         assert_eq!(err.cause, "git-output-limit");
+        // The refusal names the read, the stream and the ceiling, so the caller never reads the cause alone.
+        let detail = err.detail.clone().unwrap();
+        assert_eq!(detail["path"], "contained");
+        assert_eq!(detail["command"], "cat-file");
+        assert_eq!(detail["stream"], "stdout");
+        assert_eq!(detail["limitBytes"], 100);
+        assert_eq!(
+            detail["diagnostic"],
+            "git cat-file passed 100 bytes on stdout"
+        );
         let err = driver
             .invoke(
                 Some(&repo),
@@ -4874,6 +4984,48 @@ mod tests {
         assert!(cause.contains(&driver.hooks.display().to_string()));
         assert!(cause.contains("remove foreign files"));
         assert!(cause.contains("fgos doctor --fix"));
+    }
+    /// A stream that passes its own ceiling is named on both sides: the read, the stream and the ceiling it
+    /// passed. Every Git read shares one ceiling for stdout and one for stderr, so a read that floods stderr
+    /// refuses exactly as one that floods stdout does.
+    #[test]
+    fn a_stderr_flood_refuses_with_the_stream_that_passed_its_ceiling() {
+        let state = temp();
+        let dir = temp();
+        let driver = GitDriver::new(&state.0).unwrap();
+        git(&dir.0, &["init", "-q"]);
+        let repo = resolve(&driver, &dir.0);
+        // Loose objects that cannot be inflated make fsck report each one on stderr: past a thousand
+        // reports, the stream passes the ceiling the driver keeps for every Git read's stderr.
+        for i in 0..1200u32 {
+            let name = format!("{:038x}", i + 1);
+            let bucket = dir.0.join(".git/objects").join(&name[..2]);
+            fs::create_dir_all(&bucket).unwrap();
+            fs::write(bucket.join(&name[2..]), format!("garbage{i}")).unwrap();
+        }
+        let err = driver
+            .invoke(
+                Some(&repo),
+                &dir.0,
+                &["fsck", "--no-progress"],
+                Policy::Inspect,
+                None,
+                true,
+                1 << 20,
+                Duration::from_secs(60),
+            )
+            .err()
+            .unwrap();
+        assert_eq!(err.cause, "git-output-limit");
+        let detail = err.detail.unwrap();
+        assert_eq!(detail["path"], "contained");
+        assert_eq!(detail["command"], "fsck --no-progress");
+        assert_eq!(detail["stream"], "stderr");
+        assert_eq!(detail["limitBytes"], STDERR_LIMIT);
+        assert_eq!(
+            detail["diagnostic"],
+            format!("git fsck --no-progress passed {STDERR_LIMIT} bytes on stderr")
+        );
     }
     #[test]
     fn scrubbed_environment_cannot_supply_git_authority() {

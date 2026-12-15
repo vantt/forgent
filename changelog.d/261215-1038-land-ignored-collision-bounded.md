@@ -1,0 +1,1 @@
+- Fixed: landing a branch, landing paths and catching up main no longer fail with `git-output-limit` when the checkout holds a lot of ignored build output. A land now checks only the paths it writes, and an output-limit refusal names the Git command, the stream and the bound.

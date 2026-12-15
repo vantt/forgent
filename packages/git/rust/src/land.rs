@@ -656,7 +656,7 @@ impl GitDriver {
             return Err(dirty_overlap(&path));
         }
         let mut store_collision = false;
-        for p in self.ignored_checkout_collisions(repo, candidate)? {
+        for p in self.ignored_checkout_collisions(repo, &req.target, candidate)? {
             let path = fgos_write_scope::path_text(&p).map_err(failure)?;
             if is_store_path(path) {
                 store_collision = true;

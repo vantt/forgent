@@ -9,6 +9,7 @@ use std::{
     sync::atomic::{AtomicU64, Ordering},
 };
 include!("support/signing.rs");
+include!("support/ignored_tree.rs");
 static SERIAL: AtomicU64 = AtomicU64::new(0);
 fn git(root: &Path, args: &[&str]) -> String {
     let out = Command::new("git")
@@ -2323,4 +2324,45 @@ fn a_sync_settles_a_dead_writers_pending_chain_on_meet_and_still_refuses_a_live_
     record_writer_process(&f, "interrupted", true);
     assert_eq!(sync("dead").unwrap().state, "done");
     assert!(is_settled(&f, "interrupted"));
+}
+
+#[test]
+fn a_scoped_commit_ignores_a_tree_past_the_listing_bound() {
+    for refused in [false, true] {
+        let f = Fixture::new();
+        deep_ignored_tree(&f.tree, "deep");
+        if refused {
+            use std::os::unix::fs::PermissionsExt;
+            let hooks = f.main.join("hooks");
+            fs::create_dir(&hooks).unwrap();
+            let hook = hooks.join("pre-commit");
+            fs::write(&hook, "#!/bin/sh\nprintf hook > a\nexit 1\n").unwrap();
+            fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+            git(&f.main, &["config", "core.hooksPath", "hooks"]);
+        }
+        let baseline = f.driver.preflight_commit(&f.repo, f.held(), None).unwrap();
+        fs::write(f.tree.join("a"), "producer").unwrap();
+        let request = CommitRequest {
+            writes: vec!["a".into()],
+            message: "commit".into(),
+        };
+        let result = f.driver.scoped_commit(
+            &f.repo,
+            f.held(),
+            &baseline,
+            &request,
+            "fixture",
+            "over-bound",
+            &wal::OsFileSystem,
+        );
+        if refused {
+            let error = result.unwrap_err();
+            assert_ne!(error.cause, "git-output-limit", "{error:?}");
+            assert_eq!(fs::read(f.tree.join("a")).unwrap(), b"producer");
+            assert_eq!(git(&f.tree, &["rev-parse", "HEAD"]), baseline.head);
+        } else {
+            assert_eq!(result.unwrap().status, ResultCode::Committed);
+            assert_eq!(git(&f.tree, &["show", "HEAD:a"]), "producer");
+        }
+    }
 }

@@ -1448,6 +1448,46 @@ impl GitDriver {
             repo, &scope, baseline, request, writer, id, filesystem, pinned,
         )
     }
+    /// The ignored paths Git names under the declared writes. Each write's literal prefix bounds the
+    /// read, and the store is excluded, because a checkout's whole ignored tree can be larger than one
+    /// command's output.
+    fn written_ignored_paths(
+        &self,
+        repo: &RepoHandle,
+        scope: &LockScope<'_>,
+        writes: &[String],
+    ) -> Result<Vec<String>> {
+        let roots: BTreeSet<String> = writes
+            .iter()
+            .map(|write| fgos_write_scope::prefix(write))
+            .collect();
+        if roots.is_empty() {
+            return Ok(vec![]);
+        }
+        // No write scope entry accepts a store path, so leaving the store out loses nothing.
+        let mut pathspecs = vec![":(top,exclude,literal).fgos".to_owned()];
+        if !roots.contains("") {
+            for root in &roots {
+                // A prefix that lies under another is already named by it.
+                if !roots
+                    .iter()
+                    .any(|outer| outer != root && root.starts_with(&format!("{outer}/")))
+                {
+                    pathspecs.push(format!(":(top,literal){root}"));
+                }
+            }
+        }
+        let mut args = vec![
+            "ls-files",
+            "--others",
+            "--ignored",
+            "--exclude-standard",
+            "-z",
+            "--",
+        ];
+        args.extend(pathspecs.iter().map(String::as_str));
+        paths(&self.checkout_bytes(repo, scope, &args)?)
+    }
     #[allow(clippy::too_many_arguments)]
     fn commit_scoped(
         &self,
@@ -1654,17 +1694,7 @@ impl GitDriver {
             .iter()
             .cloned()
             .chain(tracked.iter().cloned())
-            .chain(paths(&self.checkout_bytes(
-                repo,
-                scope,
-                &[
-                    "ls-files",
-                    "--others",
-                    "--ignored",
-                    "--exclude-standard",
-                    "-z",
-                ],
-            )?)?)
+            .chain(self.written_ignored_paths(repo, scope, &writes)?)
         {
             if fgos_write_scope::matches(p.as_bytes(), &writes).map_err(failure)? {
                 saved_paths.insert(p);
@@ -1872,20 +1902,10 @@ impl GitDriver {
             // A hook may create another declared file that was absent from the
             // pre-commit inventory. Restore absence as well as content/mode.
             let mut restore = snapshot;
-            for p in
-                self.dirty_paths(repo, scope)?
-                    .into_iter()
-                    .chain(paths(&self.checkout_bytes(
-                        repo,
-                        scope,
-                        &[
-                            "ls-files",
-                            "--others",
-                            "--ignored",
-                            "--exclude-standard",
-                            "-z",
-                        ],
-                    )?)?)
+            for p in self
+                .dirty_paths(repo, scope)?
+                .into_iter()
+                .chain(self.written_ignored_paths(repo, scope, &writes)?)
             {
                 let p = p.strip_suffix('/').unwrap_or(&p).to_owned();
                 if !gitlinks.contains(&p)

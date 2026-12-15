@@ -1,6 +1,7 @@
 // Linux only: it kills children at exact syscalls with ptrace and forks fixture processes, and its children run through a borrowed lock that a library test harness cannot serve on Windows.
 #![cfg(target_os = "linux")]
 include!("support/land.rs");
+include!("support/ignored_tree.rs");
 use std::io::{Read, Write};
 use std::sync::Mutex;
 
@@ -1207,6 +1208,29 @@ fn descendant_recovery_preserves_checkout_and_allows_next_land() {
         assert_eq!(fs::read(f.main.join("a")).unwrap(), a);
         assert_eq!(fs::read(f.main.join("b")).unwrap(), b"second\n");
     }
+}
+
+#[test]
+fn a_land_succeeds_when_the_ignored_tree_passes_the_listing_bound() {
+    let f = Fixture::new();
+    deep_ignored_tree(&f.main, "deep");
+    let mut s = f
+        .driver
+        .prepare_land(
+            &f.repo,
+            vec![],
+            &f.request,
+            "fixture",
+            "over-bound",
+            &wal::OsFileSystem,
+            0,
+        )
+        .unwrap();
+    let e = evidence(&s);
+    f.driver
+        .publish_land(&f.repo, &mut s, &e, &wal::OsFileSystem, 0)
+        .unwrap();
+    assert_eq!(fs::read(f.main.join("a")).unwrap(), b"incoming\n");
 }
 
 #[test]
