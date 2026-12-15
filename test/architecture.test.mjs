@@ -1554,14 +1554,6 @@ test('neither the Node addon nor fgctl links the documentation crate, so pkm and
 
 const SEMANTIC_SEARCH_DIR = 'packages/semantic-search/';
 const SEMANTIC_SEARCH_MANIFEST = 'packages/semantic-search/rust/Cargo.toml';
-// Manifests that still name a pkm crate while their glue moves onto fgos-semantic-search
-// (plans/261210-1810-semantic-search-space: phases 3 and 4 move the glue, phase 6 deletes these dependencies and
-// this list).
-const PKM_DEPENDENCY_ALLOWED = [
-  'packages/documentation/rust/Cargo.toml',
-  'packages/agent-context-engine/rust/Cargo.toml',
-  'apps/fgos/Cargo.toml',
-];
 
 let appAndPackageFiles = null;
 
@@ -1573,11 +1565,11 @@ function repoFiles(suffix) {
   return appAndPackageFiles.filter((file) => file.endsWith(suffix) && fs.existsSync(path.join(root, file)));
 }
 
-/** Every dependency on a `pkm-*` crate, in any dependency table, of a manifest that may not have one. */
-export function pkmDependencyFailures(manifests, allowed = PKM_DEPENDENCY_ALLOWED) {
+/** Every dependency on a `pkm-*` crate, in any dependency table, of a manifest other than fgos-semantic-search's. */
+export function pkmDependencyFailures(manifests) {
   const failures = [];
   for (const [file, toml] of manifests) {
-    if (file === SEMANTIC_SEARCH_MANIFEST || allowed.includes(file)) continue;
+    if (file === SEMANTIC_SEARCH_MANIFEST) continue;
     toml.split('\n').forEach((line, index) => {
       if (/^\s*pkm-[\w-]+\s*=/.test(line) || /^\s*\[[^\]]*dependencies\.pkm-[\w-]+\]/.test(line)) {
         failures.push(`${file}:${index + 1} depends on a pkm crate; only fgos-semantic-search links pkm: ${line.trim()}`);
@@ -1616,7 +1608,7 @@ export function storeLinkFailures(manifests) {
   return failures;
 }
 
-test('no manifest but fgos-semantic-search depends on a pkm crate, apart from the consumers still moving', () => {
+test('no manifest but fgos-semantic-search depends on a pkm crate', () => {
   const manifests = new Map(repoFiles('/Cargo.toml').map((file) => [file, fs.readFileSync(path.join(root, file), 'utf8')]));
   assert.ok(manifests.has(SEMANTIC_SEARCH_MANIFEST) && manifests.size > 20, 'the manifests were found');
   assert.match(manifests.get(SEMANTIC_SEARCH_MANIFEST), /^pkm-core\s*=/m, 'fgos-semantic-search links pkm');
@@ -1634,11 +1626,11 @@ test('pkm dependency check: a pkm crate in any dependency table of another manif
     ['packages/config/rust/Cargo.toml', '[dependencies]\nnot-pkm-core = "1"\n# pkm-core = "1"\n'],
   ]);
   const failures = pkmDependencyFailures(seeded);
-  assert.equal(failures.length, 3, failures.join('\n'));
-  assert.match(failures[0], /^packages\/graph\/rust\/Cargo\.toml:3 /);
-  assert.match(failures[1], /^apps\/fgctl\/Cargo\.toml:2 /);
-  assert.match(failures[2], /^packages\/git\/rust\/Cargo\.toml:1 /);
-  assert.equal(pkmDependencyFailures(seeded, []).length, 4, 'with no allow-list the consumer manifest fails too');
+  assert.equal(failures.length, 4, failures.join('\n'));
+  assert.match(failures[0], /^packages\/documentation\/rust\/Cargo\.toml:2 /);
+  assert.match(failures[1], /^packages\/graph\/rust\/Cargo\.toml:3 /);
+  assert.match(failures[2], /^apps\/fgctl\/Cargo\.toml:2 /);
+  assert.match(failures[3], /^packages\/git\/rust\/Cargo\.toml:1 /);
 });
 
 test('no Rust source outside fgos-semantic-search names the search-spaces directory', () => {

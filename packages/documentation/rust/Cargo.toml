@@ -6,15 +6,9 @@ rust-version.workspace = true
 # Test targets are declared by hand below; `test/scripts/rust-test-targets.test.mjs` guards that no top-level
 # test file falls outside them.
 autotests = false
-description = "Document identity: the locate port, its use case and the pkm adapter that answers it."
+description = "Document identity: the locate port, its use case and the adapter that answers it from the search space doc-locate."
 
 [dependencies]
-# pkm is linked as a library behind the Locator port; `search` pulls its ONNX Runtime embedder. On Linux x64 the build
-# entry points name a static ONNX Runtime archive (scripts/ort-static.mjs), so the binary stays under the glibc ceiling.
-pkm-core = { git = "https://github.com/vantt/pkm", tag = "v0.9.0", features = ["search"] }
-pkm-lifecycle = { git = "https://github.com/vantt/pkm", tag = "v0.9.0", features = ["search"] }
-# The embedding model's manifest (files, sizes, sha256), which the model row and the fetch read.
-pkm-embed = { git = "https://github.com/vantt/pkm", tag = "v0.9.0" }
 # The search spaces: the one crate that links the search engine. `index` gives the open, query and lifecycle calls.
 fgos-semantic-search = { path = "../../semantic-search/rust", features = ["index"] }
 serde = { workspace = true }
@@ -22,8 +16,6 @@ serde_json = { workspace = true, features = ["preserve_order"] }
 indexmap = "2"
 
 [dev-dependencies]
-# pkm's deterministic embedder, so the adapter test needs no 130 MB model; production always selects the real one.
-pkm-core = { git = "https://github.com/vantt/pkm", tag = "v0.9.0", features = ["search", "test-embedder"] }
 # The deterministic embedder through the search-space crate, so the tests need no 130 MB model.
 fgos-semantic-search = { path = "../../semantic-search/rust", features = ["index", "test-embedder"] }
 tempfile = "3"

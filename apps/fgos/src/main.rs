@@ -589,7 +589,6 @@ fn main() {
                         wiring::backlog_host::record_row(root, active_payload_root, row, caller)
                     }),
                     near: wiring::portfolio::model_search(wiring::portfolio::RowSearch {
-                        payload_root: active_payload_root,
                         model_dir: fgos_distribution::store::machine_model_root(),
                         embedder: fgos_agent_context_engine::store::EmbedderChoice::Model,
                     }),

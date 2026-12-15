@@ -23,9 +23,8 @@ use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::time::Duration;
 
-/// The operation the verb runs under. The operation catalog (`packages/host-runtime/rust/src/catalog.rs`) still
-/// lists it under the name of the verb this door replaced; the catalog row and this id are renamed together.
-pub const OPERATION_ID: &str = "doc.index";
+/// The operation the verb runs under, as the operation catalog (`packages/host-runtime/rust/src/catalog.rs`) lists it.
+pub const OPERATION_ID: &str = "search-space.lifecycle";
 
 /// The words `fgos search-space` takes. `run` is the detached worker's entry; `status`, `stop` and `reset` are how
 /// a person sees and repairs an index.
@@ -37,11 +36,11 @@ const WORKER_STOP_WAIT: Duration = Duration::from_secs(10);
 pub const DESCRIPTOR: ProviderDescriptor = ProviderDescriptor {
     provider_id: Cow::Borrowed(OPERATION_ID),
     operation_id: OperationId::from_static(OPERATION_ID),
-    component_class: Cow::Borrowed("documentation"),
+    component_class: Cow::Borrowed("semantic-search"),
     mechanism: Cow::Borrowed("builtin"),
     lifecycle: ProviderLifecycle::Singleton,
-    request_contract: ContractRef::from_static("doc.index.request", "1.0.0"),
-    outcome_contract: ContractRef::from_static("doc.index.outcome", "1.0.0"),
+    request_contract: ContractRef::from_static("search-space.lifecycle.request", "1.0.0"),
+    outcome_contract: ContractRef::from_static("search-space.lifecycle.outcome", "1.0.0"),
     allowed_hosts: &["cli"],
     allowed_modes: &["sync"],
     capabilities: &[],

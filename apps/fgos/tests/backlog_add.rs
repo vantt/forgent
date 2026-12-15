@@ -139,7 +139,6 @@ impl Scene {
                     backlog_host::record_row(root, shipped_payload, row, caller)
                 }),
                 near: portfolio::model_search(RowSearch {
-                    payload_root: shipped_payload,
                     model_dir: base.join("models"),
                     embedder: EmbedderChoice::Model,
                 }),
@@ -527,7 +526,6 @@ fn a_second_near_duplicate_of_a_pending_row_is_refused_and_no_row_file_ever_appe
     // search runs through it).
     fs::write(scene.project.join(".gitignore"), ".fgos/\n").unwrap();
     scene.env.near = portfolio::model_search(RowSearch {
-        payload_root: shipped_payload,
         model_dir: scene.project.parent().unwrap().join("models"),
         embedder: EmbedderChoice::Fake,
     });
@@ -565,7 +563,6 @@ fn two_adds_of_one_idea_at_once_record_one_row_and_refuse_the_other_as_a_near_du
     // pending, both pass, and the search's own index rebuild deletes the other's working files.
     let mut scene = Scene::new("concurrent-near-duplicate");
     scene.env.near = portfolio::model_search(RowSearch {
-        payload_root: shipped_payload,
         model_dir: scene.project.parent().unwrap().join("models"),
         embedder: EmbedderChoice::Fake,
     });

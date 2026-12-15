@@ -23,16 +23,10 @@ import {
 } from '../../src/setup/instruction-projections.mjs';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const PACK_DIR = 'packages/agent-context-engine/pkm';
-
-// A project the host door can compile: the rule type's pack files and a workspace directory.
+// A project the host door can compile: a workspace directory (the rule type's pack is compiled into the host).
 function mkTempDir(prefix) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
   fs.mkdirSync(path.join(root, '.fgos'), { recursive: true });
-  fs.mkdirSync(path.join(root, PACK_DIR), { recursive: true });
-  for (const file of ['profile.yaml', 'ace.yaml']) {
-    fs.copyFileSync(path.join(REPO_ROOT, PACK_DIR, file), path.join(root, PACK_DIR, file));
-  }
   return root;
 }
 

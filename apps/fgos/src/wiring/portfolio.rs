@@ -1505,12 +1505,8 @@ pub fn held_persona(named: Option<&str>, head_roles: &[&String]) -> Result<Strin
 }
 
 /// What the near-duplicate search needs beyond the repository: the embedding model folder and the embedder.
-/// `payload_root` is no longer read (the search space `rows` carries its own threshold and profile); the field goes
-/// with its literals in `main.rs` when the plan is integrated.
 #[derive(Clone)]
 pub struct RowSearch {
-    #[allow(dead_code)]
-    pub payload_root: fn() -> Result<PathBuf, String>,
     pub model_dir: PathBuf,
     pub embedder: EmbedderChoice,
 }
