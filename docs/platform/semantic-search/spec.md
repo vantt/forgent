@@ -292,12 +292,12 @@ never zero.
 
 | Measure | Value | Measured on | Source |
 |---|---|---|---|
-| First-query time, `doc-locate` (index absent, until the first complete answer) | _empty_ | _empty_ | _empty_ |
+| First-query time, `doc-locate` (index absent, until the first complete answer) | about 5 minutes (11,676 chunks) | 2026-12-15, the 692 maintained documents of commit `977e3f9e`, one 24-thread machine, CPU embedding | `plans/261210-1810-semantic-search-space/reports/integration.md` |
 | First-query time, `rules` | _empty_ | _empty_ | _empty_ |
-| First-query time, `rows` | _empty_ | _empty_ | _empty_ |
-| Index size on disk, per space | _empty_ | _empty_ | _empty_ |
-| Per-worktree index: does each linked worktree build its own index of a space? | _empty_ | _empty_ | _empty_ |
-| `rows` threshold measured on the real backlog (replaces `provisional`) | _empty_ | _empty_ | _empty_ |
+| First-query time, `rows` | about 4 to 5 s; 3.8 s for a later process on a built index | 2026-12-15, 60 real backlog rows plus the candidate, debug build | `plans/261210-1810-semantic-search-space/reports/integration.md` |
+| Index size on disk, per space | `doc-locate` 99 MB; `authority` 2.6 MB plus 0.5 MB graph index | 2026-12-15, the corpora named in the rows above and the 52-component model | `plans/261210-1810-semantic-search-space/reports/integration.md`, `plans/261210-1810-semantic-search-space/reports/measure-authority-recall.md` |
+| Per-worktree index: does each linked worktree build its own index of a space? | Yes. The index lives under the checkout the call stands in; only the model folder is shared | 2026-12-15 | `plans/261210-1810-semantic-search-space/reports/measure-authority-recall.md` |
+| `rows` threshold measured on the real backlog (replaces `provisional`) | no separating value found; 0.93 stays `provisional` | 2026-12-15, 72 labelled pairs over 110 rows | `plans/261210-1810-semantic-search-space/reports/measure-rows-threshold.md` |
 
 ## 13. Lịch sử quyết định
 
