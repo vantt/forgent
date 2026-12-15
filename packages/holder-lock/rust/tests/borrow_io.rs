@@ -1109,6 +1109,7 @@ fn release_waits_or_reports_stuck_without_killing_pre_exec_child_and_shared_plai
 #[cfg(target_os = "linux")]
 #[test]
 fn adopted_direct_child_is_drained_on_borrow_and_release() {
+    let _serial = serial();
     // Isolate PR_SET_CHILD_SUBREAPER from the test harness's other processes.
     const ROLE: &str = "FGOS_TEST_ADOPTED_HOLDER";
     if std::env::var_os(ROLE).is_none() {

@@ -1,9 +1,9 @@
 //! Shared helpers of the holder-lock integration tests. The test binary
-//! re-executes itself as a child process with `HL_TEST_ROLE` set; each test
-//! file declares `#[test] fn child_entry() { common::child_entry() }` and
-//! passes its `--exact` entry name (`"child_entry"` when standalone, or
-//! `"<module>::child_entry"` when joined), which does nothing in an ordinary
-//! run.
+//! re-executes itself as a child process with `HL_TEST_ROLE` set. Each test
+//! file declares `#[test] fn child_entry() { common::child_entry() }`, which
+//! does nothing in an ordinary run. Spawning a child passes that function's
+//! `--exact` entry name (`"child_entry"` when standalone, or
+//! `"<module>::child_entry"` when joined).
 #![allow(dead_code)]
 
 use std::fs;

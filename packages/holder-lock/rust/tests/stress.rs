@@ -19,6 +19,7 @@ const KILLS: usize = 10;
 
 #[test]
 fn eight_processes_with_sigkills_never_overlap_and_never_stick() {
+    let _serial = serial();
     let dir = temp_dir("stress");
     let res = resource(&dir, "stress");
     let marker = res.path.with_extension("marker");
