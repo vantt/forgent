@@ -2792,27 +2792,24 @@ async function forwardHelp() {
 // `uninstall` and `git` (they resolve the main checkout themselves), `tool` (writes only the local status overlay),
 // and the verbs with a worktree guard of their own (`init`, `approve`, `sync-root`, `promote-to-component`,
 // `catchup`, `unclaim`, `return`, whose own registered-session check is deliberately more permissive).
+// Every hook kind is served by the native host; this channel only names them.
 async function handleHook(rest) {
-  const [kind, ...flags] = rest;
-  const { IN_PROCESS_HOOK_KINDS, serveHook } = await import('../src/runner/hook.mjs');
+  const [kind] = rest;
+  const kinds = COMMAND_REGISTRY.find((e) => e.name === 'hook').native;
   if (!kind) {
     process.stdout.write(
-      `Usage: fgos hook <${IN_PROCESS_HOOK_KINDS.join('|')}> [--format=standard|agy]\n\n` +
+      `Usage: fgos hook <${kinds.join('|')}> [--format=standard|agy]\n\n` +
         'Execute managed hook guards for supported coding agents (Claude, Codex, AGY, OMP, Pi).\n',
     );
     process.exit(0);
   }
 
-  if (isNativeInvocation(COMMAND_REGISTRY.find((e) => e.name === 'hook'), [kind])) {
+  if (kinds.includes(kind)) {
     process.stderr.write(`Error: hook kind "${kind}" is served by the native fgos host; this direct-node channel does not run it. Run it through the project shim (.fgos/installation/bin/fgos hook ${kind}).\n`);
     process.exit(1);
   }
-  if (!IN_PROCESS_HOOK_KINDS.includes(kind)) {
-    process.stderr.write(`Error: Unknown hook kind "${kind}". Allowed kinds: ${IN_PROCESS_HOOK_KINDS.join(', ')}\n`);
-    process.exit(1);
-  }
-
-  await serveHook(kind, flags);
+  process.stderr.write(`Error: Unknown hook kind "${kind}". Allowed kinds: ${kinds.join(', ')}\n`);
+  process.exit(1);
 }
 
 async function main() {

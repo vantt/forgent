@@ -221,6 +221,15 @@ bounded per-machine view reader. That fallback may deliver a stale notice; an un
 - "This session" means the session id or the same `head:` role. The session writes the answer (or applied default) back to the origin, then
   runs `ack`. Doctor rows `*-hook-wired` judge the wiring.
 
+`fgos hook decision-question [--format=agy]` is the PreToolUse guard on question tool calls (`AskUserQuestion`, `ask`,
+`ask_question`); the host answers it natively. It refuses a question whose text and options, with the analysis written
+in this turn (the last 256 KiB of the standard payload's transcript, back to the owner's last real message), lack a
+part of the decision-question template (`core/skills/_shared/owner-communication.md#decision-question`): exit 2 and
+`BLOCKED: <reason>` on stderr, or a deny answer on stdout for agy. An empty or unparseable payload and a failed verdict
+allow the call. The template check is this component's (`packages/questions/rust/src/free_text.rs`, vectors
+`packages/questions/contracts/decision-question-vectors.v1.json`); the Node copy in `src/state/decision-question.mjs`
+serves only the Work layer's `fgos ask` validator and is deleted with it.
+
 ## 9. Boundaries
 
 | With | Boundary |

@@ -31,7 +31,7 @@ function mkStore() {
 
 test('the legacy payload refuses the native hook kinds by name instead of answering them', () => {
   const { root } = mkStore();
-  for (const kind of ['mailbox', 'mailbox-sync', 'dispatch-decide']) {
+  for (const kind of ['mailbox', 'mailbox-sync', 'dispatch-decide', 'decision-question']) {
     // boundary: the refusal is the legacy payload's own exit status and streams, seen by the CLI that runs the hook line
     const out = spawnSync(process.execPath, [FGOS, 'hook', kind, '--cli', 'claude', '--event', 'stop'], {
       cwd: root,

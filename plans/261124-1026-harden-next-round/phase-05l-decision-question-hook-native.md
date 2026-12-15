@@ -46,6 +46,30 @@ Pass when every command below succeeds. `run-one <test files>` = `node -e "impor
 - `cargo test -p fgos-questions free_text`
 - run-one `test/cli/hook-native-kinds.test.mjs test/setup/agent-hooks.test.mjs`
 
+## Done ahead on `plan/harden-next-round-side` (2026-12-15)
+
+- `packages/questions/rust/src/free_text.rs` holds the template check (part labels, NFC, letter boundary, per-stage
+  required parts, the template text) and the AskUserQuestion verdict over the turn's text; reading the transcript tail
+  is the wiring's. `packages/questions/contracts/decision-question-vectors.v1.json` records 96 check cases and 30 hook
+  answers from the Node check and hook before deletion (generator kept out of the tree).
+- `fgos hook decision-question` is a native hook kind (`apps/fgos/src/wiring/decision_question_hook.rs`,
+  `HookKind::DecisionQuestion`, `native_subcommands` of `hook`); argv and protocols unchanged. `bin/fgos.mjs`
+  `handleHook` now only names the native kinds.
+- Deleted: `src/runner/hook.mjs`, `scripts/decision-question-hook.mjs`, `test/scripts/decision-question-hook.test.mjs`
+  (owned now by `packages/questions/rust/tests/free_text.rs` for the check and `apps/fgos/tests/decision_question_hook.rs`
+  for every recorded hook answer as a process; panic per format: unit test in the wiring module).
+- Outside the footprint: `changelog.d/261214-2000-harden-5l.md`; the questions spec §8 names the hook; reading-map,
+  executor-model and vision drop the deleted file; the packaging spec decision row pins it (`78869105f`); census rewritten.
+- Verify: `cargo test -p fgos-questions free_text` 3/3; `cargo test -p fgos --test decision_question_hook` 1/1;
+  clippy `-D warnings` clean on both crates; run-one `test/cli/hook-native-kinds.test.mjs test/setup/agent-hooks.test.mjs
+  test/rust-host/command-routes.test.mjs test/architecture.test.mjs test/cli/fgos-manifest.test.mjs` 119/119;
+  authority check 0 new.
+
+**Remaining after 5h and 5m:** delete `src/state/decision-question.mjs`. Its callers are Work files: the `ask` validator
+in `src/state/status-fsm.mjs` and `src/state/store.mjs` (5h deletes `ask`, 5m the store), and
+`src/intake/discovery.mjs`, `src/intake/plan.mjs` (5g). When the last goes, delete the module and drop it from
+`test/node-files-baseline.txt`; the questions spec §8 sentence naming the Node copy goes with it. Then mark 5l done.
+
 ## Rollback
 
 Revert the phase commits on the branch. No state outside the tree changes format.

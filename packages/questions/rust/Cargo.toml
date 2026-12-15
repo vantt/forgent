@@ -9,6 +9,10 @@ fgos-convention = { path = "../../convention/rust" }
 fgos-host-runtime = { path = "../../host-runtime/rust" }
 serde = { workspace = true }
 serde_json = { workspace = true }
+# The decision-question template check (free_text): labels compare after NFC, and the letter-boundary check reads
+# the general category.
+unicode-normalization = "0.1"
+unicode-general-category = "1"
 
 [dev-dependencies]
 fgos-holder-lock = { path = "../../holder-lock/rust" }

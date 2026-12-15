@@ -447,6 +447,7 @@ fn main() {
             HookKind::DispatchDecide => wiring::dispatch_decide::hook_main(&cli_args[2..]),
             HookKind::Questions => wiring::questions_hook::main(&cli_args[2..]),
             HookKind::MainCheckoutDeleteGuard => wiring::delete_guard_hook::main(&cli_args[2..]),
+            HookKind::DecisionQuestion => wiring::decision_question_hook::main(&cli_args[2..]),
         }
     }
 

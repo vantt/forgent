@@ -12,7 +12,6 @@ scripts/check-locked-decisions-heading-drift.mjs
 scripts/check-undefined-names.mjs
 scripts/ci-asset-server.mjs
 scripts/convention-conformance.mjs
-scripts/decision-question-hook.mjs
 scripts/doc-health.mjs
 scripts/event-store/power-loss-driver.mjs
 scripts/event-store/settle-host-proof.mjs
@@ -153,7 +152,6 @@ src/runner/fanout-batch.mjs
 src/runner/frozen-judge.mjs
 src/runner/github-adapter.mjs
 src/runner/goal-check.mjs
-src/runner/hook.mjs
 src/runner/iron-law-gate.mjs
 src/runner/loop.mjs
 src/runner/main-checkout-activity.mjs

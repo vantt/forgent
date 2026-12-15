@@ -313,7 +313,6 @@
     "test/scripts/check-undefined-names.test.mjs": 1.4,
     "test/scripts/codex-auth-guard.test.mjs": 0.1,
     "test/scripts/convention-conformance.test.mjs": 7.7,
-    "test/scripts/decision-question-hook.test.mjs": 0.1,
     "test/scripts/doc-health.test.mjs": 13.3,
     "test/scripts/fgos-shell-integration.test.mjs": 1.8,
     "test/scripts/full-suite-queue.test.mjs": 1.7,

@@ -136,11 +136,12 @@ pub enum HookKind {
     DispatchDecide,
     Questions,
     MainCheckoutDeleteGuard,
+    DecisionQuestion,
 }
 
 impl HookKind {
     /// Every kind with a handler in the host: the entries of `native_subcommands` of `hook` must all be here.
-    pub const ALL: [(&'static str, HookKind); 6] = [
+    pub const ALL: [(&'static str, HookKind); 7] = [
         ("mailbox", HookKind::Mailbox),
         ("mailbox-sync", HookKind::MailboxSync),
         ("session-rotation", HookKind::SessionRotation),
@@ -150,6 +151,7 @@ impl HookKind {
             "main-checkout-delete-guard",
             HookKind::MainCheckoutDeleteGuard,
         ),
+        ("decision-question", HookKind::DecisionQuestion),
     ];
 
     fn named(name: &str) -> Option<Self> {
@@ -1483,8 +1485,14 @@ mod tests {
             ),
             Lane::HookProtocol(HookKind::DispatchDecide)
         );
+        assert_eq!(
+            decide(
+                route("hook"),
+                &call("hook", &["decision-question", "--format=agy"])
+            ),
+            Lane::HookProtocol(HookKind::DecisionQuestion)
+        );
         for other in [
-            call("hook", &["decision-question"]),
             call("hook", &["--cli", "claude", "mailbox"]),
             call("hook", &[]),
         ] {
