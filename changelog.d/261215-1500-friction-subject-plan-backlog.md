@@ -1,1 +1,0 @@
-- Fixed: `fgos friction record --subject` and `friction resolve|show --subject` now take `plan:<dir>`, `phase:<id>` and `backlog:<id>`, the same kinds `--ref` takes; before, every such subject was refused with "Expected format kind:id". A refused subject now lists the kinds it accepts.
