@@ -1236,6 +1236,91 @@ fn forward_linked(f: &Fixture, linked: &Path, old: &Oid, next: &Oid, id: &str) -
     )
 }
 
+// Ordinary ignored directories do not prove safety when Git collapses a nested repository to v/.
+#[test]
+fn ignored_nested_repository_preserves_its_file() {
+    let f = Fixture::new("files");
+    let old = current_tip(&f);
+    fs::create_dir(f.path.join("v")).unwrap();
+    fs::write(f.path.join("v/f"), b"incoming").unwrap();
+    git(&f.path, &["add", "."]);
+    git(&f.path, &["commit", "-qm", "incoming nested file"]);
+    let next = current_tip(&f);
+    let linked = linked_at(&f, &old);
+    fs::write(f.path.join(".git/info/exclude"), b"v/\n").unwrap();
+    fs::create_dir(linked.join("v")).unwrap();
+    git(&linked.join("v"), &["init", "-q"]);
+    fs::write(linked.join("v/f"), b"precious nested bytes").unwrap();
+    let result = forward_linked(&f, &linked, &old, &next, "nested-repository");
+    let error = result.unwrap_err();
+    assert_eq!(error.cause, "checkout-preflight-failed", "{error:?}");
+    assert_eq!(
+        fs::read(linked.join("v/f")).unwrap(),
+        b"precious nested bytes"
+    );
+    assert_eq!(git(&f.path, &["rev-parse", "topic"]), old.as_str());
+}
+
+// A root-level collision alone does not prove deeper prefixes refuse the whole move.
+#[test]
+fn ignored_nested_repository_preserves_deep_file_and_tracked_sibling() {
+    let f = Fixture::new("files");
+    let old = current_tip(&f);
+    fs::create_dir_all(f.path.join("o/v/d")).unwrap();
+    fs::write(f.path.join("o/v/d/f"), b"incoming").unwrap();
+    fs::write(f.path.join("file"), b"incoming tracked bytes").unwrap();
+    git(&f.path, &["add", "."]);
+    git(
+        &f.path,
+        &["commit", "-qm", "incoming deep file and tracked change"],
+    );
+    let next = current_tip(&f);
+    let linked = linked_at(&f, &old);
+    fs::write(f.path.join(".git/info/exclude"), b"o/v/\n").unwrap();
+    fs::create_dir_all(linked.join("o/v/d")).unwrap();
+    git(&linked.join("o/v"), &["init", "-q"]);
+    fs::write(linked.join("o/v/d/f"), b"precious deep bytes").unwrap();
+    let result = forward_linked(&f, &linked, &old, &next, "deep-nested-repository");
+    let error = result.unwrap_err();
+    assert_eq!(error.cause, "checkout-preflight-failed", "{error:?}");
+    assert_eq!(
+        fs::read(linked.join("o/v/d/f")).unwrap(),
+        b"precious deep bytes"
+    );
+    assert_eq!(fs::read(linked.join("file")).unwrap(), b"two");
+    assert_eq!(git(&f.path, &["rev-parse", "topic"]), old.as_str());
+}
+
+// UTF-8 names do not exercise collapsed repository prefixes returned for byte globs.
+#[test]
+fn ignored_nested_repository_with_non_utf8_name_preserves_its_file() {
+    use std::os::unix::ffi::OsStrExt;
+    let name = std::ffi::OsStr::from_bytes(b"v\xff");
+    let f = Fixture::new("files");
+    let old = current_tip(&f);
+    fs::create_dir(f.path.join(name)).unwrap();
+    fs::write(f.path.join(name).join("f"), b"incoming").unwrap();
+    git(&f.path, &["add", "."]);
+    git(
+        &f.path,
+        &["commit", "-qm", "incoming byte named nested file"],
+    );
+    let next = current_tip(&f);
+    let linked = linked_at(&f, &old);
+    fs::write(f.path.join(".git/info/exclude"), b"v\xff/\n").unwrap();
+    fs::create_dir(linked.join(name)).unwrap();
+    git(&linked.join(name), &["init", "-q"]);
+    fs::write(linked.join(name).join("f"), b"precious byte name bytes").unwrap();
+    let result = forward_linked(&f, &linked, &old, &next, "byte-nested-repository");
+    let error = result.unwrap_err();
+    assert_eq!(error.cause, "checkout-preflight-failed", "{error:?}");
+    assert_eq!(
+        fs::read(linked.join(name).join("f")).unwrap(),
+        b"precious byte name bytes"
+    );
+    assert_eq!(git(&f.path, &["rev-parse", "topic"]), old.as_str());
+}
+
 // The ordinary file shapes cannot observe a diff hidden by submodule configuration.
 #[test]
 fn incoming_gitlink_preserves_ignored_file_despite_submodule_ignore_configuration() {

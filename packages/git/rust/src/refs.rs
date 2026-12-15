@@ -675,6 +675,15 @@ impl GitDriver {
                     .split(|b| *b == 0)
                     .filter(|p| !p.is_empty())
                     .filter(|p| {
+                        // Git collapses nested repositories to dir/, even for a hit inside them.
+                        if p.ends_with(b"/")
+                            && hits
+                                .range(p.to_vec()..)
+                                .next()
+                                .is_some_and(|hit| hit.starts_with(p))
+                        {
+                            return true;
+                        }
                         let mut ancestor = *p;
                         loop {
                             if hits.contains(ancestor) {
