@@ -1365,6 +1365,40 @@ fn publication_config_cache_invalidates_and_transport_budget_is_caller_owned() {
     port.fetch_refs(&repo, "origin", &[mapping]).unwrap();
 }
 
+// Existing driver tests cover contained reads, not output-limit details through the borrowed Publication port.
+#[test]
+fn a_borrowed_read_past_its_output_bound_names_the_read_the_stream_and_the_bound() {
+    let t = Temp::new();
+    let root = t.0.join("repo");
+    init(&root, "sha1", "files");
+    let driver = GitDriver::new(&t.0).unwrap();
+    let repo = resolve(&driver, &root);
+    let mut h = handle(&t.0.join("seal.lock"));
+    let port = PublicationPort::new(&driver, authority(&repo, &mut h));
+    let bound = 64 * 1024 * 1024;
+    let blob = port.write_blob(&repo, &vec![b'x'; bound + 1]).unwrap();
+    let err = port
+        .read_object(&repo, &blob, ObjectType::Blob)
+        .unwrap_err();
+    assert_eq!(err.cause, "git-output-limit");
+    let detail = err.detail.unwrap();
+    assert_eq!(detail["path"], "borrowed");
+    assert_eq!(detail["command"], "cat-file --batch");
+    assert_eq!(detail["stream"], "stdout");
+    assert_eq!(detail["limitBytes"], bound);
+    assert_eq!(
+        detail["diagnostic"],
+        format!("git cat-file --batch passed {bound} bytes on stdout")
+    );
+    for field in ["command", "diagnostic"] {
+        let text = detail[field].as_str().unwrap();
+        assert!(
+            !text.contains('/') && !text.contains('=') && !text.contains(":"),
+            "detail.{field} names more than the read: {text}"
+        );
+    }
+}
+
 #[test]
 fn a_fetch_left_at_its_attempt_is_settled_by_an_explicit_recovery_and_the_next_fetch_is_admitted() {
     struct Seed;

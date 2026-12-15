@@ -310,15 +310,15 @@ impl StepTimes {
     }
 }
 fn borrow_failure(e: fgos_holder_lock::BorrowError) -> OperationError {
-    use fgos_holder_lock::BorrowError::{Deadline, OutputLimit};
+    use fgos_holder_lock::BorrowError::Deadline;
     match e {
         Deadline { .. } => child_failure("git-timeout", "borrowed").with_diagnostic(e),
-        OutputLimit(_) => child_failure("git-output-limit", "borrowed").with_diagnostic(e),
         e => failure(e.to_string()),
     }
 }
 /// A borrowed run's failure, which knows what it ran: a capture ceiling names the borrowed read the way a
-/// contained one is named, and every other borrow failure maps as it always has.
+/// contained one is named, and every other borrow failure maps as it always has. Only the run of a borrowed
+/// child answers `OutputLimit`, so every other caller of `borrow_failure` has no such arm.
 fn borrow_io_failure(
     e: fgos_holder_lock::BorrowError,
     spec: &fgos_holder_lock::BorrowSpec,
