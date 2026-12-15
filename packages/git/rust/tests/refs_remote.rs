@@ -944,6 +944,253 @@ fn unchanged_ref_lock_failure_is_not_cas_loss() {
     assert!(!matches!(chain.outcome(), Some(wal::Outcome::Loss { .. })));
 }
 
+/// The bytes one shape leaves in the linked worktree before it is fast-forwarded.
+enum OnDisk {
+    File(&'static str),
+    Dir,
+    Link(&'static str),
+}
+/// One ignored shape: the checkout's exclude patterns, the tree the linked worktree is fast-forwarded
+/// to, the ignored bytes standing in it, the bytes that must survive whatever the answer is, and the
+/// cause the preflight must answer.
+struct Shape {
+    name: &'static str,
+    id: &'static str,
+    exclude: &'static str,
+    tracked: &'static [(&'static str, &'static str)],
+    on_disk: &'static [(&'static str, OnDisk)],
+    incoming: &'static [(&'static str, &'static str)],
+    alive: &'static [(&'static str, &'static str)],
+    refused: Option<&'static str>,
+}
+const SHAPES: &[Shape] = &[
+    Shape {
+        name: "file at an ancestor of an ignored directory",
+        id: "ancestor",
+        exclude: "outer/inner\n",
+        tracked: &[],
+        on_disk: &[(
+            "outer/inner/precious",
+            OnDisk::File("precious ignored data"),
+        )],
+        incoming: &[("outer", "incoming")],
+        alive: &[("outer/inner/precious", "precious ignored data")],
+        refused: Some("checkout-preflight-failed"),
+    },
+    Shape {
+        name: "path through an ignored file",
+        id: "through-file",
+        exclude: "blocked\n",
+        tracked: &[],
+        on_disk: &[("blocked", OnDisk::File("ignored bytes"))],
+        incoming: &[("blocked/inside", "incoming")],
+        alive: &[("blocked", "ignored bytes")],
+        refused: Some("checkout-preflight-failed"),
+    },
+    Shape {
+        name: "path through an ignored symlink",
+        id: "through-link",
+        exclude: "linked/\n",
+        tracked: &[],
+        on_disk: &[
+            ("linked/target.txt", OnDisk::File("ignored bytes")),
+            ("linked/link", OnDisk::Link("target.txt")),
+        ],
+        incoming: &[("linked/link/inside", "incoming")],
+        alive: &[("linked/link", "ignored bytes")],
+        refused: Some("checkout-preflight-failed"),
+    },
+    Shape {
+        name: "ignored file beside a tracked sibling",
+        id: "tracked-sibling",
+        exclude: "mixed/a.log\n",
+        tracked: &[("mixed/b.txt", "tracked")],
+        on_disk: &[("mixed/a.log", OnDisk::File("ignored bytes"))],
+        incoming: &[("mixed/a.log", "incoming")],
+        alive: &[("mixed/a.log", "ignored bytes")],
+        refused: Some("checkout-preflight-failed"),
+    },
+    // Untracked work is refused as dirty before the preflight looks for ignored files.
+    Shape {
+        name: "ignored file beside an untracked sibling",
+        id: "untracked-sibling",
+        exclude: "mixed/a.log\n",
+        tracked: &[],
+        on_disk: &[
+            ("mixed/a.log", OnDisk::File("ignored bytes")),
+            ("mixed/b.txt", OnDisk::File("untracked bytes")),
+        ],
+        incoming: &[("mixed/a.log", "incoming")],
+        alive: &[("mixed/a.log", "ignored bytes")],
+        refused: Some("checkout-dirty"),
+    },
+    Shape {
+        name: "new file inside an ignored directory",
+        id: "inside-ignored",
+        exclude: "keep/\n",
+        tracked: &[],
+        on_disk: &[("keep/old", OnDisk::File("ignored bytes"))],
+        incoming: &[("keep/new", "incoming")],
+        alive: &[("keep/old", "ignored bytes"), ("keep/new", "incoming")],
+        refused: None,
+    },
+    Shape {
+        name: "file over an empty ignored directory",
+        id: "over-empty",
+        exclude: "empty/\n",
+        tracked: &[],
+        on_disk: &[("empty", OnDisk::Dir)],
+        incoming: &[("empty", "incoming")],
+        alive: &[("empty", "incoming")],
+        refused: None,
+    },
+    Shape {
+        name: "file over an ignored directory",
+        id: "over-directory",
+        exclude: "cache/\n",
+        tracked: &[],
+        on_disk: &[("cache/precious", OnDisk::File("ignored bytes"))],
+        incoming: &[("cache", "incoming")],
+        alive: &[("cache/precious", "ignored bytes")],
+        refused: Some("checkout-preflight-failed"),
+    },
+    Shape {
+        name: "tracked directory that becomes a file around an ignored file",
+        id: "directory-to-file",
+        exclude: "pack/a.log\n",
+        tracked: &[("pack/b.txt", "tracked")],
+        on_disk: &[("pack/a.log", OnDisk::File("ignored bytes"))],
+        incoming: &[("pack", "incoming")],
+        alive: &[("pack/a.log", "ignored bytes"), ("pack/b.txt", "tracked")],
+        refused: Some("checkout-preflight-failed"),
+    },
+    Shape {
+        name: "tracked file that becomes a directory",
+        id: "file-to-directory",
+        exclude: "unrelated/\n",
+        tracked: &[("node", "tracked")],
+        on_disk: &[("unrelated/x", OnDisk::File("ignored bytes"))],
+        incoming: &[("node/inside", "incoming")],
+        alive: &[
+            ("node/inside", "incoming"),
+            ("unrelated/x", "ignored bytes"),
+        ],
+        refused: None,
+    },
+];
+/// A linked `topic` worktree at `old` whose ignored bytes `shape` names stand, fast-forwarded to the
+/// commit `shape.incoming` builds on top of it.
+fn fast_forward_shape(f: &Fixture, shape: &Shape) -> (PathBuf, Oid, Result<Receipt>) {
+    for (path, text) in shape.tracked {
+        let target = f.path.join(path);
+        fs::create_dir_all(target.parent().unwrap()).unwrap();
+        fs::write(target, text).unwrap();
+    }
+    if !shape.tracked.is_empty() {
+        let mut args = vec!["add", "-f", "--"];
+        args.extend(shape.tracked.iter().map(|(path, _)| *path));
+        git(&f.path, &args);
+        git(&f.path, &["commit", "-qm", "tracked"]);
+    }
+    for (path, text) in shape.incoming {
+        let target = f.path.join(path);
+        if target.is_dir() {
+            fs::remove_dir_all(&target).unwrap();
+        }
+        let parent = target.parent().unwrap();
+        if parent.is_file() {
+            fs::remove_file(parent).unwrap();
+        }
+        fs::create_dir_all(target.parent().unwrap()).unwrap();
+        fs::write(target, text).unwrap();
+    }
+    let mut args = vec!["add", "-f", "--"];
+    args.extend(shape.incoming.iter().map(|(path, _)| *path));
+    git(&f.path, &args);
+    git(&f.path, &["commit", "-qm", "incoming"]);
+    let next = Oid::parse(
+        &git(&f.path, &["rev-parse", "HEAD"]),
+        f.repo.object_format(),
+    )
+    .unwrap();
+    let old = Oid::parse(
+        &git(&f.path, &["rev-parse", "HEAD^"]),
+        f.repo.object_format(),
+    )
+    .unwrap();
+    let linked = f.root.join("linked");
+    git(
+        &f.path,
+        &[
+            "worktree",
+            "add",
+            "-qb",
+            "topic",
+            linked.to_str().unwrap(),
+            old.as_str(),
+        ],
+    );
+    fs::write(f.path.join(".git/info/exclude"), shape.exclude).unwrap();
+    for (path, kind) in shape.on_disk {
+        let target = linked.join(path);
+        fs::create_dir_all(target.parent().unwrap()).unwrap();
+        match kind {
+            OnDisk::File(bytes) => fs::write(&target, bytes).unwrap(),
+            OnDisk::Dir => fs::create_dir_all(&target).unwrap(),
+            OnDisk::Link(to) => std::os::unix::fs::symlink(to, &target).unwrap(),
+        }
+    }
+    let lease = match acquire(
+        &Resource::new("dispatch-cwd", f.path.join(dispatch_cwd_lock_name(&linked))),
+        Mode::Ex,
+        Wait::Try,
+        1000,
+    ) {
+        Acquire::Acquired(h) => h,
+        other => panic!("{other:?}"),
+    };
+    let result = f.driver.fast_forward_checked_out(
+        &f.repo,
+        vec![BorrowedHandle::new(&lease).unwrap()],
+        &RefName::parse("refs/heads/topic").unwrap(),
+        &old,
+        &next,
+        "fixture",
+        shape.id,
+    );
+    (linked, old, result)
+}
+#[test]
+fn ignored_checkout_collisions_cover_every_ignored_shape() {
+    for shape in SHAPES {
+        let f = Fixture::new("files");
+        let (linked, old, result) = fast_forward_shape(&f, shape);
+        match shape.refused {
+            Some(cause) => {
+                let error = result.expect_err(shape.name);
+                assert_eq!(error.cause, cause, "{}", shape.name);
+                assert_eq!(git(&f.path, &["rev-parse", "topic"]), old.as_str());
+            }
+            None => {
+                result.expect(shape.name);
+                assert_eq!(
+                    git(&f.path, &["rev-parse", "topic"]),
+                    git(&f.path, &["rev-parse", "HEAD"])
+                );
+                assert_eq!(git(&linked, &["status", "--porcelain"]), "");
+            }
+        }
+        for (path, bytes) in shape.alive {
+            assert_eq!(
+                fs::read(linked.join(path)).unwrap(),
+                bytes.as_bytes(),
+                "{} {path}",
+                shape.name
+            );
+        }
+    }
+}
+
 #[test]
 fn ignored_checkout_collision_refuses_before_target_attempt() {
     let f = Fixture::new("files");

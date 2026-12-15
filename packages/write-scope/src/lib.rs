@@ -195,7 +195,9 @@ pub fn matches(path: &[u8], scope: &[String]) -> Result<bool> {
 pub fn matches_including_store(path: &[u8], scope: &[String]) -> Result<bool> {
     matches_with(path, scope, true)
 }
-fn prefix(entry: &str) -> String {
+/// The literal path prefix an entry can match under: its leading segments up to the first one with a
+/// wildcard, and empty when the first segment has one.
+pub fn prefix(entry: &str) -> String {
     entry
         .split('/')
         .take_while(|s| !s.contains('*'))
