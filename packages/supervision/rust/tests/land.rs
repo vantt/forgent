@@ -5680,6 +5680,10 @@ mod checkpoint {
         asks: RefCell<Vec<Vec<PlanRows>>>,
         /// The `closing` rows and `judged` plans of each load the land made.
         loads: RefCell<Vec<(Vec<ClosingRow>, Vec<String>)>>,
+        /// What every load keeps as the store has it, for the land's warning.
+        notes: Vec<String>,
+        /// The files a load renders while it has a judged plan, as the checkpoint renders the plan's `done`.
+        judged_render: Vec<CheckpointFile>,
     }
 
     impl<'a> Store<'a> {
@@ -5690,6 +5694,8 @@ mod checkpoint {
                 asked_done: std::cell::Cell::new(0),
                 asks: RefCell::default(),
                 loads: RefCell::default(),
+                notes: Vec::new(),
+                judged_render: Vec::new(),
             }
         }
     }
@@ -5716,6 +5722,15 @@ mod checkpoint {
         command: &LandCommand,
         store: &Store<'_>,
     ) -> Result<LandOutcome, LandRefusal> {
+        land_with_store_config(f, command, store, &config(vec![gate("true")]))
+    }
+
+    fn land_with_store_config(
+        f: &Fixture,
+        command: &LandCommand,
+        store: &Store<'_>,
+        land_config: &LandConfig,
+    ) -> Result<LandOutcome, LandRefusal> {
         let next = || format!("ckpt-{}", f.ids.fetch_add(1, Ordering::Relaxed));
         let mut with_port = ports(&f.env, &next, 30_000);
         let caller = fixture_caller();
@@ -5729,7 +5744,15 @@ mod checkpoint {
                 .loads
                 .borrow_mut()
                 .push((request.closing.to_vec(), request.judged.to_vec()));
-            Ok(Checkpoint::default())
+            Ok(Checkpoint {
+                files: if request.judged.is_empty() {
+                    Vec::new()
+                } else {
+                    store.judged_render.clone()
+                },
+                notes: store.notes.clone(),
+                ..Checkpoint::default()
+            })
         };
         let close = |plans: &[PlanRows]| {
             store.asks.borrow_mut().push(plans.to_vec());
@@ -5748,7 +5771,7 @@ mod checkpoint {
                 settle: &settle,
             }),
         });
-        land(command, &config(vec![gate("true")]), &with_port)
+        land(command, land_config, &with_port)
     }
 
     /// A trunk holding the demo plan `running` over two rows, and one new row file ready to land beside it.
@@ -5971,6 +5994,171 @@ mod checkpoint {
     }
 
     #[test]
+    fn a_note_the_checkpoint_keeps_reaches_the_warning_of_a_paths_land_and_of_a_branch_land() {
+        let note = "plan demo closes row p-aaaaaaaaaa but the store keeps it at blocked";
+        let f = Fixture::new();
+        demo_with_a_new_row(&f);
+        let mut store = Store::new(&[], &knows_every_row);
+        store.notes = vec![note.to_owned()];
+        let out = land_with_store(&f, &paths(&[OTHER_ROW]), &store).unwrap();
+        assert_eq!(out.checkpoint_warning.as_deref(), Some(note));
+
+        let f = Fixture::new();
+        running_plan_with_items(&f);
+        f.topic(
+            "topic-note",
+            &[(OTHER_ROW, &item_text("p-hhhhhhhhhh", "proposed"))],
+        );
+        let mut store = Store::new(&[], &knows_every_row);
+        store.notes = vec![note.to_owned()];
+        let out = land_with_store(&f, &branch("topic-note"), &store).unwrap();
+        assert_eq!(out.checkpoint_warning.as_deref(), Some(note));
+    }
+
+    #[test]
+    fn another_plans_row_that_turns_blocked_during_the_gates_holds_that_plan_without_refusing_a_branch_land(
+    ) {
+        let f = Fixture::new();
+        running_plan_with_items(&f);
+        f.topic(
+            "topic-blocked-in-gates",
+            &[(OTHER_ROW, &item_text("p-hhhhhhhhhh", "proposed"))],
+        );
+        // The first question finds the row closable; every later one finds it blocked.
+        let asked = std::cell::Cell::new(0u32);
+        let refuse_b = refuses_row(ID_B);
+        let answer = |plan: &PlanRows| {
+            asked.set(asked.get() + 1);
+            if asked.get() == 1 {
+                PlanClose::default()
+            } else {
+                refuse_b(plan)
+            }
+        };
+        let done_text = plan_with_sources("done", &CITED);
+        let mut store = Store::new(&[DEMO], &answer);
+        // The checkpoint renders the plan's `done` while it holds it judged, and that render rides into the candidate.
+        store.judged_render = vec![CheckpointFile {
+            path: PLAN_PATH.into(),
+            bytes: Some(done_text.into_bytes()),
+        }];
+        let out = land_with_store(&f, &branch("topic-blocked-in-gates"), &store)
+            .expect("another plan's row never stops the land");
+        let warning = out.checkpoint_warning.expect("the held plan is reported");
+        assert!(
+            warning.contains(DEMO) && warning.contains(ID_B),
+            "{warning}"
+        );
+        assert!(
+            committed(&f, PLAN_PATH).contains("status: running"),
+            "the held plan is not rendered done"
+        );
+        assert!(committed(&f, OTHER_ROW).contains("p-hhhhhhhhhh"));
+    }
+
+    #[test]
+    fn a_row_cited_by_two_accepted_plans_closes_once_under_the_first_plan_by_name() {
+        let f = Fixture::new();
+        demo_with_a_new_row(&f);
+        let second = "260101-0001-second";
+        fs::create_dir_all(f.main.join(format!("plans/{second}"))).unwrap();
+        fs::write(
+            f.main.join(format!("plans/{second}/plan.md")),
+            plan_with_sources("running", &[ID_A]),
+        )
+        .unwrap();
+        git(&f.main, &["add", "."]);
+        git(&f.main, &["commit", "-qm", "second plan"]);
+        git(&f.main, &["push", "-q", "origin", "trunk"]);
+        fs::write(
+            f.main.join(OTHER_ROW),
+            item_text("p-hhhhhhhhhh", "proposed"),
+        )
+        .unwrap();
+        let store = Store::new(&[second, DEMO], &knows_every_row);
+        land_with_store(&f, &paths(&[OTHER_ROW]), &store).unwrap();
+        let loads = store.loads.borrow();
+        let (closing_rows, judged) = loads.last().unwrap();
+        assert_eq!(
+            closing_rows,
+            &vec![closing(ID_A), closing(ID_B)],
+            "the row both plans cite closes once, under the plan that sorts first"
+        );
+        assert_eq!(judged, &vec![DEMO.to_owned(), second.to_owned()]);
+    }
+
+    #[test]
+    fn a_plan_held_in_one_attempt_is_judged_afresh_when_the_land_retries() {
+        let f = Fixture::new();
+        demo_with_a_new_row(&f);
+        // The first attempt finds the row blocked and moves the remote under the land; the retry finds it closable.
+        let asked = std::cell::Cell::new(0u32);
+        let refuse_b = refuses_row(ID_B);
+        let answer = |plan: &PlanRows| {
+            asked.set(asked.get() + 1);
+            if asked.get() == 1 {
+                f.move_remote("moved.txt", "from elsewhere\n");
+                refuse_b(plan)
+            } else {
+                PlanClose::default()
+            }
+        };
+        let store = Store::new(&[DEMO], &answer);
+        let out = land_with_store(&f, &paths(&[OTHER_ROW]), &store).unwrap();
+        assert_eq!(out.retries, 1);
+        assert_eq!(
+            out.checkpoint_warning, None,
+            "the hold of the first attempt does not outlive it"
+        );
+        assert_eq!(
+            store.loads.borrow().last().unwrap(),
+            &(vec![closing(ID_A), closing(ID_B)], vec![DEMO.to_owned()])
+        );
+    }
+
+    #[test]
+    fn a_branch_land_commits_the_pending_widen_and_the_checkpoint_render_of_one_plan_file() {
+        let f = Fixture::new();
+        running_plan_with_items(&f);
+        fs::create_dir_all(f.main.join("plans/p")).unwrap();
+        fs::write(f.main.join("plans/p/plan.md"), WIDEN_PLAN).unwrap();
+        git(&f.main, &["add", "."]);
+        git(&f.main, &["commit", "-qm", "add plan p"]);
+        git(&f.main, &["push", "-q", "origin", "trunk"]);
+        f.topic(
+            "topic-widen-render",
+            &[
+                (OTHER_ROW, &item_text("p-hhhhhhhhhh", "proposed")),
+                ("plans/p/reports/r.md", "report\n"),
+            ],
+        );
+        let store = fgos_supervision::pending::PendingStore::under(&f.main);
+        store.record("p", &widen("1", "lib/one.rs", 1)).unwrap();
+        let mut command = branch("topic-widen-render");
+        command.pending_widens = store.read_all().unwrap();
+        // The render reads the plan file the land holds and keeps it, as the checkpoint renders over its text.
+        let load = |request: &CheckpointRequest<'_>| {
+            let plan = fs::read_to_string(request.root.join("plans/p/plan.md")).unwrap();
+            Ok(Checkpoint {
+                files: vec![CheckpointFile {
+                    path: "plans/p/plan.md".into(),
+                    bytes: Some(format!("{plan}\nrendered by the checkpoint\n").into_bytes()),
+                }],
+                ..Checkpoint::default()
+            })
+        };
+        let list = || Ok(Vec::new());
+        let out = land_settling(&f, &command, &list, &load, &Settled::default(), None).unwrap();
+        let plan = committed(&f, "plans/p/plan.md");
+        assert!(plan.contains("- lib/one.rs"), "the widen is lost: {plan}");
+        assert!(
+            plan.contains("rendered by the checkpoint"),
+            "the render is lost: {plan}"
+        );
+        assert_eq!(out.widens_settled.len(), 1);
+    }
+
+    #[test]
     fn a_pending_row_is_counted_by_the_index_in_the_land_that_carries_it() {
         let f = Fixture::new();
         running_plan_with_items(&f);
@@ -6057,6 +6245,7 @@ mod checkpoint {
                 }],
                 rendered: vec![blob(ID_A, ITEM_A, &rendered)],
                 after_publish: Vec::new(),
+                notes: Vec::new(),
             })
         };
         let out = land_through(&f, &paths(&[ITEM_A]), &[], &load).unwrap();
@@ -6118,6 +6307,7 @@ mod checkpoint {
                 }],
                 rendered: vec![blob(ID_A, ITEM_A, &store)],
                 after_publish: Vec::new(),
+                notes: Vec::new(),
             })
         };
         land_through(&f, &paths(&[ITEM_A]), &[], &load).unwrap();
@@ -6150,6 +6340,7 @@ mod checkpoint {
                 }],
                 rendered: vec![blob(ID_B, ITEM_B, &rendered)],
                 after_publish: Vec::new(),
+                notes: Vec::new(),
             })
         };
         land_through(&f, &lead_paths(&[PLAN_PATH]), &[], &load).unwrap();
@@ -6177,6 +6368,7 @@ mod checkpoint {
                 }],
                 rendered: vec![blob("plan:260101-0000-demo", PLAN_PATH, &ready)],
                 after_publish: Vec::new(),
+                notes: Vec::new(),
             })
         };
         let out = land_through(&f, &paths(&[PLAN_PATH]), &[], &load).unwrap();
@@ -6296,6 +6488,7 @@ mod checkpoint {
                     }],
                     rendered: vec![blob(ID_A, ITEM_A, &v1)],
                     after_publish: Vec::new(),
+                    notes: Vec::new(),
                 })
             } else {
                 Ok(Checkpoint::default())
