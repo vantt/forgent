@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.2.0-rc.31] - 2026-12-15
+
+- Fixed: `fgos friction record --subject` and `friction resolve|show --subject` now take `plan:<dir>`, `phase:<id>` and `backlog:<id>`, the same kinds `--ref` takes; before, every such subject was refused with "Expected format kind:id". A refused subject now lists the kinds it accepts.
+
 ## [v0.2.0-rc.30] - 2026-12-15
 
 - Fixed: landing a branch, landing paths and catching up main no longer fail with `git-output-limit` when the checkout holds a lot of ignored build output. A land now checks only the paths it writes, and an output-limit refusal names the Git command, the stream and the bound.

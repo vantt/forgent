@@ -22,7 +22,7 @@
   },
   "kinds": {
     "fgos.friction.recorded": {
-      "subjects": ["run", "session", "executor", "case", "work"],
+      "subjects": ["run", "session", "executor", "case", "work", "plan", "phase", "backlog"],
       "attrs": [
         "fgos.friction.kind",
         "fgos.friction.layer",
@@ -34,7 +34,7 @@
       "measures": ["fgos.friction.attempts"]
     },
     "fgos.friction.resolved": {
-      "subjects": ["run", "session", "executor", "case", "work"],
+      "subjects": ["run", "session", "executor", "case", "work", "plan", "phase", "backlog"],
       "attrs": ["fgos.friction.class", "fgos.friction.producer", "fgos.friction.reason"],
       "measures": []
     }

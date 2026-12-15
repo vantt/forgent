@@ -1,7 +1,8 @@
 ---
 id: p-d6wynl7pgu
 title: "The land's reverse load judges only the rendered files its own branch writes: a both-sides field in another plan's file never refuses an unrelated land"
-status: proposed
+status: dropped
+statusC: dropped
 priority: P1
 area: supervision
 workType: task

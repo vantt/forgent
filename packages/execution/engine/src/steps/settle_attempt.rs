@@ -438,8 +438,7 @@ struct FrictionContext<'a> {
 /// is warned and skipped, entries past the deadline are dropped with a warning; settlement has already cut the
 /// list to the claim limit.
 fn record_claim_frictions(sink: &dyn FrictionSink, ctx: &FrictionContext<'_>) {
-    use fgos_observe::contract::Subject;
-    use fgos_observe::friction::FrictionInput;
+    use fgos_observe::friction::{parse_subject, FrictionInput};
     use fgos_observe::record::types::SubjectRef;
 
     let entries = ctx
@@ -472,7 +471,7 @@ fn record_claim_frictions(sink: &dyn FrictionSink, ctx: &FrictionContext<'_>) {
                 .unwrap_or(ctx.run_id)
         ),
     };
-    let Some(subject) = Subject::parse(&subject_text) else {
+    let Ok(subject) = parse_subject("subject", &subject_text) else {
         warn(format!("subject {subject_text} refused"));
         return;
     };

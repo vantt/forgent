@@ -1,0 +1,1454 @@
+diff --git a/apps/fgos/Cargo.toml b/apps/fgos/Cargo.toml
+index 27dd45eb42..cc2d1e6859 100644
+--- a/apps/fgos/Cargo.toml
++++ b/apps/fgos/Cargo.toml
+@@ -82,35 +82,35 @@ windows-sys = { workspace = true }
+ name = "all"
+ path = "tests/all.rs"
+ 
+-# Each of these keeps its own target: it changes process-global state (environment, cwd), re-executes itself as
+-# a child process, is named by `--test` in a workflow or a doc comment, or is in another running plan's footprint.
++# in the footprint of a running plan (`261213-0816-fast-lane-and-unblocking`)
+ [[test]]
+ name = "authority"
+ 
++# sets process-global env (`std::env::set_var`)
+ [[test]]
+ name = "backlog_add"
+ 
++# sets process-global env (`std::env::set_var`) and re-executes itself as a child process by a bare `--exact` name
+ [[test]]
+ name = "backlog_door"
+ 
+-[[test]]
+-name = "cli_tests"
+-
+-[[test]]
+-name = "internal_lock_routes"
+-
++# sets process-global env (`std::env::set_var`) and re-executes itself as a child process by a bare `--exact` name
+ [[test]]
+ name = "portfolio"
+ 
++# in the footprint of a running plan (`261213-0816-fast-lane-and-unblocking`)
+ [[test]]
+ name = "questions_head"
+ 
++# in the footprint of a running plan (`261213-0816-fast-lane-and-unblocking`)
+ [[test]]
+ name = "questions_hook"
+ 
++# in the footprint of a running plan (`261213-0816-fast-lane-and-unblocking`)
+ [[test]]
+ name = "questions_verb"
+ 
++# sets process-global env (`std::env::set_var`)
+ [[test]]
+ name = "session_write_publish"
+ 
+@@ -120,17 +120,22 @@ name = "session_write_publish"
+ [[test]]
+ name = "sleeping_lead_worktree"
+ 
++# in the footprint of a running plan (`261213-0816-fast-lane-and-unblocking`)
+ [[test]]
+ name = "supervision_verbs"
+ 
++# Windows-only
+ [[test]]
+ name = "windows_borrow"
+ 
++# Windows-only
+ [[test]]
+ name = "windows_cwd_lease_owner"
+ 
++# Windows-only
+ [[test]]
+ name = "windows_git_custody"
+ 
++# Windows-only
+ [[test]]
+ name = "windows_predecessor_stress"
+diff --git a/apps/fgos/src/wiring/gateway_control.rs b/apps/fgos/src/wiring/gateway_control.rs
+index 7096428210..2e1bb1c790 100644
+--- a/apps/fgos/src/wiring/gateway_control.rs
++++ b/apps/fgos/src/wiring/gateway_control.rs
+@@ -1278,12 +1278,10 @@ mod tests {
+     /// A fixture crate directory whose release binary is the shell script `body`.
+     #[cfg(unix)]
+     fn stub_gateway(root: &Path, body: &str) -> PathBuf {
+-        use std::os::unix::fs::PermissionsExt;
+         let release = gateway_crate_dir(root).join("target").join("release");
+         std::fs::create_dir_all(&release).unwrap();
+         let binary = release.join("fgos-gateway");
+-        std::fs::write(&binary, format!("#!/bin/sh\n{body}\n")).unwrap();
+-        std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o755)).unwrap();
++        write_script(&binary, body);
+         binary
+     }
+ 
+diff --git a/apps/fgos/tests/all.rs b/apps/fgos/tests/all.rs
+index 13ac79153f..65b19f4613 100644
+--- a/apps/fgos/tests/all.rs
++++ b/apps/fgos/tests/all.rs
+@@ -18,6 +18,8 @@ mod attention_definitions;
+ mod authority_check;
+ #[path = "backlog_door_schema.rs"]
+ mod backlog_door_schema;
++#[path = "cli_tests.rs"]
++mod cli_tests;
+ #[path = "context_engine.rs"]
+ mod context_engine;
+ #[path = "doc_locate.rs"]
+@@ -28,6 +30,8 @@ mod driving_definitions;
+ mod git_recover_confirm_dead;
+ #[path = "human_gate_verb.rs"]
+ mod human_gate_verb;
++#[path = "internal_lock_routes.rs"]
++mod internal_lock_routes;
+ #[path = "mailbox_routes.rs"]
+ mod mailbox_routes;
+ #[path = "mailbox_sync_child.rs"]
+diff --git a/apps/fgos/tests/cli_tests.rs b/apps/fgos/tests/cli_tests.rs
+index 0934d6b3aa..1abcbd9d70 100644
+--- a/apps/fgos/tests/cli_tests.rs
++++ b/apps/fgos/tests/cli_tests.rs
+@@ -3467,8 +3467,14 @@ fn lock_fence_refuses_without_yes_then_ends_the_holder_and_starts_no_node() {
+     fs::create_dir_all(project.join(".fgos/locks")).unwrap();
+     let lock_file = project.join(".fgos/locks/main-checkout.lock");
+     let ready = base.join("ready");
++    // A joined file's test is named by its module in the aggregate binary (`tests/all.rs`), unlike the bare name a
++    // file that keeps a target of its own answers to.
+     let mut holder = Command::new(std::env::current_exe().unwrap())
+-        .args(["--exact", "lock_fence_holder_child_body", "--nocapture"])
++        .args([
++            "--exact",
++            "cli_tests::lock_fence_holder_child_body",
++            "--nocapture",
++        ])
+         .env("FGOS_TEST_FENCE_HOLD", &lock_file)
+         .env("FGOS_TEST_FENCE_READY", &ready)
+         .stdout(std::process::Stdio::null())
+diff --git a/packages/agent-context-engine/rust/Cargo.toml b/packages/agent-context-engine/rust/Cargo.toml
+index a14cc18641..e14d84709e 100644
+--- a/packages/agent-context-engine/rust/Cargo.toml
++++ b/packages/agent-context-engine/rust/Cargo.toml
+@@ -4,6 +4,10 @@ version.workspace = true
+ edition.workspace = true
+ rust-version.workspace = true
+ description = "Rule units: the schema, the when: key registry, composition, the compiled effective set with its digest, and the pkm store that checks them."
++# One integration-test binary per crate (tests/all.rs, loaded from the files next to it) instead of one binary
++# per file: 8 targets became 1. `autotests = false` turns off discovery, so every file is named by `#[path]` in
++# tests/all.rs; `test/scripts/rust-test-targets.test.mjs` fails when a file is in neither place.
++autotests = false
+ 
+ [features]
+ # The store adapter (index, in force, validate) is the only code that links pkm. A reader of the compiled set builds
+@@ -25,3 +29,7 @@ fgos-yaml-doc = { path = "../../yaml-doc/rust", optional = true }
+ # pkm's deterministic embedder, so the search tests need no 130 MB model; production always selects the real one.
+ pkm-core = { git = "https://github.com/vantt/pkm", tag = "v0.7.1", features = ["search", "test-embedder"] }
+ tempfile = "3"
++
++[[test]]
++name = "all"
++path = "tests/all.rs"
+diff --git a/packages/agent-context-engine/rust/tests/check.rs b/packages/agent-context-engine/rust/tests/check.rs
+index 89ffa59735..60df70e224 100644
+--- a/packages/agent-context-engine/rust/tests/check.rs
++++ b/packages/agent-context-engine/rust/tests/check.rs
+@@ -1,10 +1,8 @@
+ //! The write-time check over a corpus, the `when:` key check, and the compile that follows a clean check.
+ 
+-mod common;
+-
+ use std::collections::BTreeSet;
+ 
+-use common::*;
++use crate::common::*;
+ use fgos_agent_context_engine::check::{check, compile, OwnerList};
+ use fgos_agent_context_engine::refusal::RefusalCode;
+ use fgos_agent_context_engine::rule::{Kind, Lifecycle};
+diff --git a/packages/agent-context-engine/rust/tests/compose.rs b/packages/agent-context-engine/rust/tests/compose.rs
+index d26847e33c..9d293f2a83 100644
+--- a/packages/agent-context-engine/rust/tests/compose.rs
++++ b/packages/agent-context-engine/rust/tests/compose.rs
+@@ -1,8 +1,6 @@
+ //! Composition of the rules in force: order, relationships, law protection, conflict and dependency checks.
+ 
+-mod common;
+-
+-use common::*;
++use crate::common::*;
+ use fgos_agent_context_engine::compose::{compose, ConflictCode};
+ use fgos_agent_context_engine::refusal::RefusalCode;
+ use fgos_agent_context_engine::rule::{Kind, Lifecycle, Mode, Scope};
+diff --git a/packages/config/rust/Cargo.toml b/packages/config/rust/Cargo.toml
+index 294eb56afb..700b509ba5 100644
+--- a/packages/config/rust/Cargo.toml
++++ b/packages/config/rust/Cargo.toml
+@@ -37,27 +37,19 @@ host-provider = ["dep:fgos-git", "fgos-identity/provider"]
+ serde_json = { workspace = true, features = ["preserve_order", "arbitrary_precision"] }
+ 
+ # One integration-test binary per crate (tests/all.rs, loaded from the files next to it) instead of one binary
+-# per file. `autotests = false` turns off discovery, so every file is declared here or named by `#[path]` in
+-# tests/all.rs; `test/scripts/rust-test-targets.test.mjs` fails when a file is in neither place.
++# per file: 34 targets became 1 aggregate plus the files that must keep their own process. `autotests = false`
++# turns off discovery, so every file is declared here or named by `#[path]` in tests/all.rs;
++# `test/scripts/rust-test-targets.test.mjs` fails when a file is in neither place.
+ [[test]]
+ name = "all"
+ path = "tests/all.rs"
+ 
+-# Each of these keeps its own target: it changes process-global state or re-executes itself as a child process.
+-[[test]]
+-name = "golden_scope"
+-
+-[[test]]
+-name = "machine_files"
+-
+-[[test]]
+-name = "relocate"
+-
++# Each of these sets `HOME`, `FGOS_CONFINED` or the pinned state root with `std::env::set_var`, which is
++# process-global: joined into `tests/all.rs` those writes would reach every other test in that binary, so each
++# keeps a target of its own.
+ [[test]]
+ name = "show_state_root"
+ 
+ [[test]]
+ name = "stripped_project_file"
+ 
+-[[test]]
+-name = "write_concurrency"
+diff --git a/packages/config/rust/tests/all.rs b/packages/config/rust/tests/all.rs
+index 4b6c46ebea..ffb7e5c800 100644
+--- a/packages/config/rust/tests/all.rs
++++ b/packages/config/rust/tests/all.rs
+@@ -6,6 +6,11 @@
+ 
+ mod common;
+ 
++// The lock child of `machine_files`, `relocate` and `write_concurrency`; declared once so the aggregate
++// compiles it once.
++#[path = "common/machine_fs.rs"]
++mod machine_fs;
++
+ #[path = "authoring_equivalence.rs"]
+ mod authoring_equivalence;
+ #[path = "cache.rs"]
+@@ -40,6 +45,8 @@ mod golden_migrate;
+ mod golden_no_echo;
+ #[path = "golden_schema.rs"]
+ mod golden_schema;
++#[path = "golden_scope.rs"]
++mod golden_scope;
+ #[path = "golden_snapshot.rs"]
+ mod golden_snapshot;
+ #[path = "golden_standard.rs"]
+@@ -50,15 +57,21 @@ mod golden_validate;
+ mod inspect_verbs;
+ #[path = "lock_rows.rs"]
+ mod lock_rows;
++#[path = "machine_files.rs"]
++mod machine_files;
+ #[path = "machine_view.rs"]
+ mod machine_view;
+ #[path = "migrate_files.rs"]
+ mod migrate_files;
+ #[path = "registry_defaults.rs"]
+ mod registry_defaults;
++#[path = "relocate.rs"]
++mod relocate;
+ #[path = "session.rs"]
+ mod session;
+ #[path = "validator_acceptance.rs"]
+ mod validator_acceptance;
++#[path = "write_concurrency.rs"]
++mod write_concurrency;
+ #[path = "write_golden.rs"]
+ mod write_golden;
+diff --git a/packages/config/rust/tests/common/machine_fs.rs b/packages/config/rust/tests/common/machine_fs.rs
+index be8609328a..2b9218c41e 100644
+--- a/packages/config/rust/tests/common/machine_fs.rs
++++ b/packages/config/rust/tests/common/machine_fs.rs
+@@ -15,6 +15,23 @@ const ROLE: &str = "MACHINE_TEST_LOCK";
+ const NAME: &str = "MACHINE_TEST_LOCK_NAME";
+ const READY: &str = "MACHINE_TEST_READY";
+ 
++/// The `--exact` name of the `child_entry` test of the module that calls it, from that module's
++/// `module_path!()`. libtest names a test by its path from the crate root, so a file joined into
++/// `tests/all.rs` answers to `machine_files::child_entry` while `module_path!()` there is
++/// `all::machine_files` (the binary's own name comes first); a file that keeps a target of its own
++/// answers to the bare `child_entry`.
++pub fn test_name(in_module: &str, name: &str) -> String {
++    match in_module.split_once("::") {
++        Some((_binary, path)) => format!("{path}::{name}"),
++        None => name.to_owned(),
++    }
++}
++
++/// The same for the `child_entry` test that shares this file.
++pub fn child_entry(in_module: &str) -> String {
++    test_name(in_module, "child_entry")
++}
++
+ /// The body of the child test `child_entry`: take the lock named by the environment, say so, keep
+ /// it until killed. Does nothing without the environment.
+ pub fn child_body() {
+@@ -42,21 +59,21 @@ impl Drop for Holder {
+ }
+ 
+ /// Starts a child of this test binary that holds `global-config` under `dir/locks`.
+-pub fn hold(dir: &Path) -> Holder {
+-    hold_lock(dir, "global-config", &dir.join("locks/global-config.lock"))
++pub fn hold(dir: &Path, entry: &str) -> Holder {
++    hold_lock(
++        dir,
++        "global-config",
++        &dir.join("locks/global-config.lock"),
++        entry,
++    )
+ }
+ 
+ /// Starts a child of this test binary that holds the lock `name` at `lock`, and returns once it does.
+-pub fn hold_lock(dir: &Path, name: &str, lock: &Path) -> Holder {
++/// `entry` is the `--exact` name of the calling module's `child_entry` test ([`child_entry`]).
++pub fn hold_lock(dir: &Path, name: &str, lock: &Path, entry: &str) -> Holder {
+     let ready = dir.join("ready");
+     fs::create_dir_all(lock.parent().unwrap()).unwrap();
+-    let args = [
+-        "--exact",
+-        "child_entry",
+-        "--nocapture",
+-        "--test-threads",
+-        "1",
+-    ];
++    let args = ["--exact", entry, "--nocapture", "--test-threads", "1"];
+     let child = Command::new(std::env::current_exe().unwrap())
+         .args(args)
+         .env(ROLE, lock)
+diff --git a/packages/config/rust/tests/golden_scope.rs b/packages/config/rust/tests/golden_scope.rs
+index de2dd3b39e..e884e12423 100644
+--- a/packages/config/rust/tests/golden_scope.rs
++++ b/packages/config/rust/tests/golden_scope.rs
+@@ -1,8 +1,7 @@
+ //! Owning proof of which file may hold which key (scope, ancestors, wildcards, file placement),
+ //! over small schemas that inline the shape the real sections ship.
+-mod common;
+ 
+-use common::{cases, files, refs, text};
++use crate::common::{cases, files, refs, text};
+ use fgos_config::schema::Schemas;
+ use fgos_config::scope::{judge, SourceKind};
+ use fgos_yaml_doc::{parse, Profile};
+@@ -160,15 +159,18 @@ fn project_only_patch_checks_real_targets_before_writing() {
+         return;
+     }
+ 
+-    let fixture = common::fixture("scope.v1.json");
++    let fixture = crate::common::fixture("scope.v1.json");
+     for row in fixture["patch-project-only"].as_array().unwrap() {
+-        let dir = common::temp("patch-scope", row["id"].as_str().unwrap());
++        let dir = crate::common::temp("patch-scope", row["id"].as_str().unwrap());
+         fs::create_dir_all(dir.join("home")).unwrap();
+         // Isolate HOME and confinement in a child instead of racing the test process's env.
+         let output = Command::new(std::env::current_exe().unwrap())
+             .args([
+                 "--exact",
+-                "project_only_patch_checks_real_targets_before_writing",
++                &crate::machine_fs::test_name(
++                    module_path!(),
++                    "project_only_patch_checks_real_targets_before_writing",
++                ),
+                 "--nocapture",
+             ])
+             .current_dir(&dir)
+diff --git a/packages/config/rust/tests/machine_files.rs b/packages/config/rust/tests/machine_files.rs
+index e1f4fecf23..ad9477c5b4 100644
+--- a/packages/config/rust/tests/machine_files.rs
++++ b/packages/config/rust/tests/machine_files.rs
+@@ -2,7 +2,6 @@
+ //! accounts-only read and the mode findings. Real files in temp directories, a real child process
+ //! for the held lock; the sentinels of a case never appear in any shown form of a refusal.
+ #![cfg(unix)]
+-mod common;
+ 
+ use std::fs;
+ use std::time::{Duration, Instant};
+@@ -13,8 +12,8 @@ use fgos_config::snapshot::{snapshot, AccountsState, Context, SnapshotError};
+ use fgos_durable_file::Installed;
+ use serde_json::{json, Value};
+ 
+-#[path = "common/machine_fs.rs"]
+-mod machine_fs;
++use crate::common;
++use crate::machine_fs;
+ use machine_fs::{check_refusal, hold, lay, mode_of};
+ 
+ /// The child process of the held-lock case runs this test of the same binary.
+@@ -66,7 +65,8 @@ fn machine_file_cases() {
+                 Ok(())
+             }),
+             "token_ensure" => {
+-                let _holder = (input["holdLock"] == true).then(|| hold(&dir));
++                let _holder = (input["holdLock"] == true)
++                    .then(|| hold(&dir, &machine_fs::child_entry(module_path!())));
+                 let text = input["text"].as_str().unwrap_or_default().to_string();
+                 let made = match input["generate"] == true {
+                     true => token::ensure(&global, &locks, wait, token::generate),
+diff --git a/packages/config/rust/tests/relocate.rs b/packages/config/rust/tests/relocate.rs
+index a6765c68cd..ae0dedf129 100644
+--- a/packages/config/rust/tests/relocate.rs
++++ b/packages/config/rust/tests/relocate.rs
+@@ -2,7 +2,6 @@
+ //! JSON: destination first, the observer seam for the crash windows, destination wins, the JSON
+ //! bytes kept, the lock. Real files in temp directories and a real child process for the lock.
+ #![cfg(unix)]
+-mod common;
+ 
+ use std::fs;
+ use std::io;
+@@ -16,8 +15,8 @@ use fgos_yaml_doc::{parse, Profile};
+ use serde_json::{json, Value};
+ use sha2::{Digest, Sha256};
+ 
+-#[path = "common/machine_fs.rs"]
+-mod machine_fs;
++use crate::common;
++use crate::machine_fs;
+ use machine_fs::{check_refusal, hold, lay, mode_of};
+ 
+ /// The child process of the held-lock case runs this test of the same binary.
+@@ -227,7 +226,7 @@ fn relocate_cases() {
+                 lay(&dir, &json!({"files": extra["files"]}));
+             }
+             if step["holdLock"] == true {
+-                holders.push(hold(&dir));
++                holders.push(hold(&dir, &machine_fs::child_entry(module_path!())));
+             }
+             let mut roots = req.clone();
+             if step["confined"] == true {
+diff --git a/packages/config/rust/tests/write_concurrency.rs b/packages/config/rust/tests/write_concurrency.rs
+index 1d350e11ed..229ad537be 100644
+--- a/packages/config/rust/tests/write_concurrency.rs
++++ b/packages/config/rust/tests/write_concurrency.rs
+@@ -2,14 +2,13 @@
+ //! lock, the second revision check and an observer that aborts. Real threads, real child processes,
+ //! real lock files; nothing is switched off for a test.
+ #![cfg(unix)]
+-mod common;
+ 
+ use std::fs;
+ use std::path::{Path, PathBuf};
+ use std::process::Command;
+ use std::sync::Mutex;
+ 
+-use common::{files, refs};
++use crate::common::{self, files, refs};
+ use fgos_config::detect::NoDetectors;
+ use fgos_config::scope::SourceKind;
+ use fgos_config::snapshot::{Context, SessionClass, SnapshotError, SnapshotRequest};
+@@ -19,8 +18,7 @@ use fgos_yaml_doc::path::parse_path;
+ use serde_json::json;
+ use sha2::{Digest, Sha256};
+ 
+-#[path = "common/machine_fs.rs"]
+-mod machine_fs;
++use crate::machine_fs;
+ use machine_fs::hold_lock;
+ 
+ /// The child process of the held-lock case runs this test of the same binary.
+@@ -43,6 +41,7 @@ fn hold(dir: &Path) -> machine_fs::Holder {
+         dir,
+         "project-config",
+         &dir.join("project/.fgos/locks/project-config.lock"),
++        &machine_fs::child_entry(module_path!()),
+     )
+ }
+ 
+diff --git a/packages/distribution/rust/Cargo.toml b/packages/distribution/rust/Cargo.toml
+index 642bce0c7b..e5cca0518e 100644
+--- a/packages/distribution/rust/Cargo.toml
++++ b/packages/distribution/rust/Cargo.toml
+@@ -46,10 +46,6 @@ name = "activation_lock_multiprocess"
+ [[test]]
+ name = "install_lock_multiprocess"
+ 
+-# in the footprint of a running plan (`261213-0816-fast-lane-and-unblocking`)
+-[[test]]
+-name = "native_addon"
+-
+ # sets process-global env (`std::env::set_var`)
+ [[test]]
+ name = "pin_drift"
+diff --git a/packages/distribution/rust/tests/all.rs b/packages/distribution/rust/tests/all.rs
+index 5752b5cadd..6e24ef65bd 100644
+--- a/packages/distribution/rust/tests/all.rs
++++ b/packages/distribution/rust/tests/all.rs
+@@ -7,6 +7,9 @@
+ #[path = "fetch_download.rs"]
+ mod fetch_download;
+ 
++#[path = "native_addon.rs"]
++mod native_addon;
++
+ #[path = "outside_text.rs"]
+ mod outside_text;
+ 
+diff --git a/packages/event-store/rust/Cargo.toml b/packages/event-store/rust/Cargo.toml
+index ec1be64bb0..980aab8883 100644
+--- a/packages/event-store/rust/Cargo.toml
++++ b/packages/event-store/rust/Cargo.toml
+@@ -43,13 +43,12 @@ bench = false
+ name = "all"
+ path = "tests/all.rs"
+ 
+-# Each of these keeps its own target: it changes process-global state, or is in another running plan's footprint.
++# Each of these keeps its own target: it sets `PATH` with `std::env::set_var` (process-global, so joined into
++# `tests/all.rs` it would reach every other test in that binary), or, for `v_event`, is named by
++# `cargo test -p fgos-event-store --test v_event` in `docs/platform/git/spec.md`.
+ [[test]]
+ name = "git_children"
+ 
+-[[test]]
+-name = "lifecycle"
+-
+ [[test]]
+ name = "read_head_children"
+ 
+diff --git a/packages/event-store/rust/tests/all.rs b/packages/event-store/rust/tests/all.rs
+index 28e59e2b9d..a2ac76b389 100644
+--- a/packages/event-store/rust/tests/all.rs
++++ b/packages/event-store/rust/tests/all.rs
+@@ -26,6 +26,8 @@ mod kill_append;
+ mod legacy_import;
+ #[path = "legacy_reader.rs"]
+ mod legacy_reader;
++#[path = "lifecycle.rs"]
++mod lifecycle;
+ #[path = "offline_sync.rs"]
+ mod offline_sync;
+ #[path = "order_kahn.rs"]
+diff --git a/packages/event-store/rust/tests/lifecycle.rs b/packages/event-store/rust/tests/lifecycle.rs
+index 68b41341ff..7f74d98c0f 100644
+--- a/packages/event-store/rust/tests/lifecycle.rs
++++ b/packages/event-store/rust/tests/lifecycle.rs
+@@ -1,8 +1,7 @@
+ #![cfg(target_os = "linux")]
+ //! Owning proof of the maintain policy of the lifecycle triggers: what a trigger seals, when a publish is due,
+ //! and that one failing step does not stop the next.
+-mod common;
+-use common::Repo;
++use crate::common::Repo;
+ use fgos_event_store::{
+     append::{append, AppendRequest, EventInput, Positions},
+     lifecycle::{maintain, sync_due, Outcome, Policy, Request, Timers},
+diff --git a/packages/git/rust/Cargo.toml b/packages/git/rust/Cargo.toml
+index b143e15a17..2f7274b0ae 100644
+--- a/packages/git/rust/Cargo.toml
++++ b/packages/git/rust/Cargo.toml
+@@ -29,37 +29,20 @@ windows-sys.workspace = true
+ name = "all"
+ path = "tests/all.rs"
+ 
+-# Each of these keeps its own target: it re-executes itself as child processes, changes process-global state, is
+-# named by `--test` in a workflow, or is in another running plan's footprint.
+-[[test]]
+-name = "borrow_deadline"
+-
++# `cargo test -p fgos-git --test land` in `261213-0816-land-and-run-fail-early-visible`, and it sets `HOME` and
++# `GIT_CONFIG_*` with `std::env::set_var` (process-global).
+ [[test]]
+ name = "land"
+ 
+-[[test]]
+-name = "land_crash_matrix"
+-
++# The floor verdict a repository resolution reads is cached for the whole process: in the probe child it is empty and
++# `git` on `PATH` is a recording script, so the file needs a test process of its own.
+ [[test]]
+ name = "non_repository_spawns_no_git"
+ 
+-[[test]]
+-name = "pending_op_liveness"
+-
++# It changes the umask with `libc::umask` to prove the mode a created file gets, and that is process-global.
+ [[test]]
+ name = "publication"
+ 
+-[[test]]
+-name = "recovery_matrix"
+-
+-[[test]]
+-name = "refs_remote"
+-
+-[[test]]
+-name = "repository_config"
+-
+-[[test]]
+-name = "safe_restore"
+-
++# `cargo test -p fgos-git --test worktree` in `.github/workflows/release-assets-check.yml`.
+ [[test]]
+ name = "worktree"
+diff --git a/packages/git/rust/tests/all.rs b/packages/git/rust/tests/all.rs
+index 7047c90a51..0a0795e833 100644
+--- a/packages/git/rust/tests/all.rs
++++ b/packages/git/rust/tests/all.rs
+@@ -4,6 +4,8 @@
+ //!
+ //! Module names are the file names, so `cargo test -p <crate> <file name>` still selects one file's tests.
+ 
++#[path = "borrow_deadline.rs"]
++mod borrow_deadline;
+ #[path = "contracts.rs"]
+ mod contracts;
+ #[path = "head_in_listing.rs"]
+@@ -16,12 +18,24 @@ mod head_tree;
+ mod incidents;
+ #[path = "inspect.rs"]
+ mod inspect;
++#[path = "land_crash_matrix.rs"]
++mod land_crash_matrix;
+ #[path = "land_push_catch_up.rs"]
+ mod land_push_catch_up;
++#[path = "pending_op_liveness.rs"]
++mod pending_op_liveness;
+ #[path = "publication_children.rs"]
+ mod publication_children;
++#[path = "recovery_matrix.rs"]
++mod recovery_matrix;
++#[path = "refs_remote.rs"]
++mod refs_remote;
++#[path = "repository_config.rs"]
++mod repository_config;
+ #[path = "repository_facts.rs"]
+ mod repository_facts;
++#[path = "safe_restore.rs"]
++mod safe_restore;
+ #[path = "scoped_commit_sync.rs"]
+ mod scoped_commit_sync;
+ #[path = "sequence.rs"]
+diff --git a/packages/git/rust/tests/land_crash_matrix.rs b/packages/git/rust/tests/land_crash_matrix.rs
+index f7f6fec9d2..438ec0aab5 100644
+--- a/packages/git/rust/tests/land_crash_matrix.rs
++++ b/packages/git/rust/tests/land_crash_matrix.rs
+@@ -1,5 +1,6 @@
+ // Linux only: it kills children at exact syscalls with ptrace and forks fixture processes, and its children run through a borrowed lock that a library test harness cannot serve on Windows.
+ #![cfg(target_os = "linux")]
++include!("support/child.rs");
+ include!("support/land.rs");
+ use std::io::{Read, Write};
+ use std::sync::Mutex;
+@@ -91,7 +92,12 @@ fn child(
+ ) -> (PathBuf, LandRequest, Vec<String>, std::process::ExitStatus) {
+     use std::process::Stdio;
+     let mut c = Command::new(std::env::current_exe().unwrap())
+-        .args(["--exact", "crash_child", "--ignored", "--nocapture"])
++        .args([
++            "--exact",
++            &child_name("crash_child"),
++            "--ignored",
++            "--nocapture",
++        ])
+         .stdin(Stdio::piped())
+         .stdout(Stdio::piped())
+         .stderr(Stdio::piped())
+@@ -602,7 +608,12 @@ fn native_trace_controller() {
+     std::io::stdin().read_to_string(&mut boundary).unwrap();
+     let mut command = Command::new(std::env::current_exe().unwrap());
+     command
+-        .args(["--exact", "crash_child", "--ignored", "--nocapture"])
++        .args([
++            "--exact",
++            &child_name("crash_child"),
++            "--ignored",
++            "--nocapture",
++        ])
+         .stdin(Stdio::piped())
+         .stdout(Stdio::piped())
+         .stderr(Stdio::piped());
+@@ -868,7 +879,7 @@ fn native_read_tree_syscall_crashes() {
+         let mut child = Command::new(std::env::current_exe().unwrap())
+             .args([
+                 "--exact",
+-                "native_trace_controller",
++                &child_name("native_trace_controller"),
+                 "--ignored",
+                 "--nocapture",
+             ])
+diff --git a/packages/git/rust/tests/pending_op_liveness.rs b/packages/git/rust/tests/pending_op_liveness.rs
+index 6144f24150..19ba6501d7 100644
+--- a/packages/git/rust/tests/pending_op_liveness.rs
++++ b/packages/git/rust/tests/pending_op_liveness.rs
+@@ -3,6 +3,7 @@
+ //! per-operation `git-operation` lock: admission answers `resource-busy`
+ //! while a live process holds it and `resource-recovery-required` once the
+ //! kernel has freed it.
++include!("support/child.rs");
+ include!("support/land.rs");
+ use std::io::{BufRead, BufReader, Read, Write};
+ use std::process::{Child, Stdio};
+@@ -74,7 +75,12 @@ fn parked_child() {
+ #[allow(clippy::zombie_processes)] // the caller kills and waits for the child
+ fn spawn_parked() -> (Child, BufReader<std::process::ChildStdout>, PathBuf) {
+     let mut c = Command::new(std::env::current_exe().unwrap())
+-        .args(["--exact", "parked_child", "--ignored", "--nocapture"])
++        .args([
++            "--exact",
++            &child_name("parked_child"),
++            "--ignored",
++            "--nocapture",
++        ])
+         .stdin(Stdio::piped())
+         .stdout(Stdio::piped())
+         .stderr(Stdio::null())
+diff --git a/packages/git/rust/tests/recovery_matrix.rs b/packages/git/rust/tests/recovery_matrix.rs
+index 266a4b4351..647a664ee7 100644
+--- a/packages/git/rust/tests/recovery_matrix.rs
++++ b/packages/git/rust/tests/recovery_matrix.rs
+@@ -2,6 +2,7 @@
+ #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
+ // Reuse Land/SafeRestore's real repository fixture. The syscall crash harness
+ // follows land_crash_matrix/worktree: no production fault flag or synthetic WAL.
++include!("support/child.rs");
+ include!("support/land.rs");
+ use fgos_holder_lock::{acquire, Acquire, BorrowedHandle, Handle, Mode, Resource, Wait};
+ use serde_json::{json, Value};
+@@ -278,7 +279,7 @@ fn interrupt_at(f: &Fixture, kind: &str, boundary: &str) {
+     let mut controller = Command::new(std::env::current_exe().unwrap())
+         .args([
+             "--exact",
+-            "recovery_trace_controller",
++            &child_name("recovery_trace_controller"),
+             "--ignored",
+             "--nocapture",
+         ])
+@@ -308,7 +309,7 @@ fn recovery_trace_controller() {
+     command
+         .args([
+             "--exact",
+-            "recovery_matrix_child",
++            &child_name("recovery_matrix_child"),
+             "--ignored",
+             "--nocapture",
+         ])
+diff --git a/packages/git/rust/tests/refs_remote.rs b/packages/git/rust/tests/refs_remote.rs
+index 0189ab88a5..556153b5fa 100644
+--- a/packages/git/rust/tests/refs_remote.rs
++++ b/packages/git/rust/tests/refs_remote.rs
+@@ -1,5 +1,6 @@
+ // Linux only: its Git children run through a borrowed lock, which on Windows needs a helper executable that a library test harness is not; the Windows proof of this port runs from apps/fgos/tests/windows_git_custody.rs.
+ #![cfg(target_os = "linux")]
++include!("support/child.rs");
+ use fgos_git::{
+     wal::{self, FileSystem, Phase},
+     *,
+@@ -392,7 +393,11 @@ fn worktree_add_queued_on_admin_cannot_attach_after_delete() {
+         fn checkpoint(&self, step: &'static str) -> std::io::Result<()> {
+             if step == "before-target-cas" {
+                 let child = Command::new(std::env::current_exe()?)
+-                    .args(["--exact", "queued_worktree_add_child", "--nocapture"])
++                    .args([
++                        "--exact",
++                        &child_name("queued_worktree_add_child"),
++                        "--nocapture",
++                    ])
+                     .current_dir(&self.root)
+                     .spawn()?;
+                 *self.child.lock().unwrap() = Some(child);
+diff --git a/packages/git/rust/tests/repository_config.rs b/packages/git/rust/tests/repository_config.rs
+index 3cd4c73419..ee33ee5484 100644
+--- a/packages/git/rust/tests/repository_config.rs
++++ b/packages/git/rust/tests/repository_config.rs
+@@ -1,6 +1,7 @@
+ // Unix only: its shared fixture sets Unix permissions, and its Git children run through a borrowed lock, which on Windows needs
+ // a helper executable that a library test harness is not; the Windows proof of the config write is apps/fgos/tests/windows_git_custody.rs.
+ #![cfg(unix)]
++include!("support/child.rs");
+ include!("support/land.rs");
+ use fgos_git::wal::{FileSystem, Outcome, Wal};
+ use std::io::{Read, Write};
+@@ -180,7 +181,12 @@ fn dead_config_writer_recovers_wal_before_and_after_effect_without_replay() {
+     ] {
+         let f = Fixture::new();
+         let mut child = Command::new(std::env::current_exe().unwrap())
+-            .args(["--exact", "config_crash_child", "--ignored", "--nocapture"])
++            .args([
++                "--exact",
++                &child_name("config_crash_child"),
++                "--ignored",
++                "--nocapture",
++            ])
+             .stdin(Stdio::piped())
+             .stdout(Stdio::piped())
+             .stderr(Stdio::piped())
+@@ -427,7 +433,12 @@ fn inherited_global_hooks_preserved_and_owned_local_removal_reveals_global() {
+     let home = f.temp.join("isolated-home");
+     fs::create_dir(&home).unwrap();
+     let out = Command::new(std::env::current_exe().unwrap())
+-        .args(["--exact", "global_hooks_child", "--ignored", "--nocapture"])
++        .args([
++            "--exact",
++            &child_name("global_hooks_child"),
++            "--ignored",
++            "--nocapture",
++        ])
+         .env("HOME", &home)
+         .env("XDG_CONFIG_HOME", home.join("xdg"))
+         .output()
+diff --git a/packages/git/rust/tests/safe_restore.rs b/packages/git/rust/tests/safe_restore.rs
+index 7fcf4e4926..928a2ebb53 100644
+--- a/packages/git/rust/tests/safe_restore.rs
++++ b/packages/git/rust/tests/safe_restore.rs
+@@ -1,6 +1,7 @@
+ // Unix only: its Git children run through a borrowed lock, which on Windows needs a helper executable that a library test harness is not; the Windows proof of this port runs from apps/fgos/tests/windows_git_custody.rs, and it asserts Unix file modes and symlinks.
+ #![cfg(unix)]
+ // Keep the existing real-repository fixture and its platform-safe driver setup.
++include!("support/child.rs");
+ include!("support/land.rs");
+ use fgos_git::wal::{FileSystem, Outcome, Wal};
+ use fgos_holder_lock::{acquire, Acquire, BorrowedHandle, Mode, Resource, Wait};
+@@ -166,7 +167,12 @@ fn restore_crash_child() {
+ fn run_child(at: usize) -> (Fixture, Vec<String>, std::process::ExitStatus) {
+     use std::{io::Write, process::Stdio};
+     let mut child = Command::new(std::env::current_exe().unwrap())
+-        .args(["--exact", "restore_crash_child", "--ignored", "--nocapture"])
++        .args([
++            "--exact",
++            &child_name("restore_crash_child"),
++            "--ignored",
++            "--nocapture",
++        ])
+         .stdin(Stdio::piped())
+         .stdout(Stdio::piped())
+         .stderr(Stdio::piped())
+diff --git a/packages/holder-lock/rust/Cargo.toml b/packages/holder-lock/rust/Cargo.toml
+index 8cf9e0f4ce..bde6dbd980 100644
+--- a/packages/holder-lock/rust/Cargo.toml
++++ b/packages/holder-lock/rust/Cargo.toml
+@@ -32,18 +32,6 @@ path = "tests/all.rs"
+ [[test]]
+ name = "borrow_git"
+ 
+-# Windows-only: named by a workflow (`--test windows_lockfileex`) and re-executes itself with an unqualified `--exact` name
++# Windows-only, and named by `.github/workflows/release-assets-check.yml` (`--test windows_lockfileex`)
+ [[test]]
+ name = "windows_lockfileex"
+-
+-# re-executes itself through `common::spawn_role`, whose `--exact child_entry` filter a joined module cannot match
+-[[test]]
+-name = "borrow_io"
+-
+-# re-executes itself through `common::spawn_role`, whose `--exact child_entry` filter a joined module cannot match
+-[[test]]
+-name = "multiprocess"
+-
+-# re-executes itself through `common::spawn_role`, whose `--exact child_entry` filter a joined module cannot match
+-[[test]]
+-name = "stress"
+diff --git a/packages/holder-lock/rust/tests/all.rs b/packages/holder-lock/rust/tests/all.rs
+index 3d3730488c..05faa636c3 100644
+--- a/packages/holder-lock/rust/tests/all.rs
++++ b/packages/holder-lock/rust/tests/all.rs
+@@ -6,9 +6,15 @@
+ 
+ mod common;
+ 
++#[path = "borrow_io.rs"]
++mod borrow_io;
++
+ #[path = "handle_file.rs"]
+ mod handle_file;
+ 
++#[path = "multiprocess.rs"]
++mod multiprocess;
++
+ #[path = "predecessor_record_shape.rs"]
+ mod predecessor_record_shape;
+ 
+@@ -18,5 +24,8 @@ mod scope_rank;
+ #[path = "state_root_vectors.rs"]
+ mod state_root_vectors;
+ 
++#[path = "stress.rs"]
++mod stress;
++
+ #[path = "windows_lock_path.rs"]
+ mod windows_lock_path;
+diff --git a/packages/holder-lock/rust/tests/borrow_io.rs b/packages/holder-lock/rust/tests/borrow_io.rs
+index 7d55fea6c2..cd6af17feb 100644
+--- a/packages/holder-lock/rust/tests/borrow_io.rs
++++ b/packages/holder-lock/rust/tests/borrow_io.rs
+@@ -73,7 +73,7 @@ fn contender_blocks_during_borrow_and_acquires_after_return_and_release() {
+     let res = resource(&dir, "io");
+     let handle = held(&res);
+     let ready = dir.join("contender-ready");
+-    let mut contender = spawn_role("holder", &res.path, &ready, "");
++    let mut contender = spawn_role(module_path!(), "holder", &res.path, &ready, "");
+     let start = dir.join("started");
+     std::thread::scope(|scope| {
+         let worker = scope.spawn(|| {
+@@ -779,7 +779,11 @@ fn recipient_release_in_table(drop_only: bool, replace: bool, nested: bool, larg
+         Command::new(&exe)
+     };
+     let mut process = command
+-        .args(["--exact", "child_entry", "--nocapture"])
++        .args([
++            "--exact",
++            &common::child_entry_name(module_path!()),
++            "--nocapture",
++        ])
+         .env("SCM_ROLE", "parent")
+         .current_dir(&dir)
+         .stdin(std::process::Stdio::null())
+@@ -818,7 +822,7 @@ fn recipient_release_in_table(drop_only: bool, replace: bool, nested: bool, larg
+             argv: vec![
+                 std::env::current_exe().unwrap().to_str().unwrap().into(),
+                 "--exact".into(),
+-                "child_entry".into(),
++                common::child_entry_name(module_path!()),
+                 "--nocapture".into(),
+             ],
+             env: [("SCM_ROLE".into(), "sender".into())].into(),
+@@ -874,7 +878,11 @@ fn scm_role() -> bool {
+     };
+     if role == "parent" {
+         let mut child = Command::new(std::env::current_exe().unwrap())
+-            .args(["--exact", "child_entry", "--nocapture"])
++            .args([
++                "--exact",
++                &common::child_entry_name(module_path!()),
++                "--nocapture",
++            ])
+             .env("SCM_ROLE", "receiver")
+             .spawn()
+             .unwrap();
+@@ -978,7 +986,11 @@ fn thousand_legitimate_contenders_are_never_signalled_at_release() {
+     // Read protocol markers past the test harness preamble.
+     let mut child = Guard(
+         Command::new(std::env::current_exe().unwrap())
+-            .args(["--exact", "child_entry", "--nocapture"])
++            .args([
++                "--exact",
++                &common::child_entry_name(module_path!()),
++                "--nocapture",
++            ])
+             .env("RELEASE_RACE", &res.path)
+             .stdin(std::process::Stdio::piped())
+             .stdout(std::process::Stdio::piped())
+@@ -1116,8 +1128,11 @@ fn adopted_direct_child_is_drained_on_borrow_and_release() {
+         assert!(Command::new(std::env::current_exe().unwrap())
+             .args([
+                 "--exact",
+-                "adopted_direct_child_is_drained_on_borrow_and_release",
+-                "--nocapture"
++                &common::test_name(
++                    module_path!(),
++                    "adopted_direct_child_is_drained_on_borrow_and_release",
++                ),
++                "--nocapture",
+             ])
+             .env(ROLE, "1")
+             .status()
+diff --git a/packages/holder-lock/rust/tests/common/mod.rs b/packages/holder-lock/rust/tests/common/mod.rs
+index 33f0033db9..46ebc35137 100644
+--- a/packages/holder-lock/rust/tests/common/mod.rs
++++ b/packages/holder-lock/rust/tests/common/mod.rs
+@@ -70,12 +70,28 @@ impl Drop for Guard {
+ 
+ /// Spawn this test binary as a child running `role` (through the test named
+ /// `child_entry`).
+-pub fn spawn_role(role: &str, lock: &Path, ready: &Path, arg: &str) -> Guard {
++/// The `--exact` name of the test `name` declared in the module that starts the child, from that module's
++/// `module_path!()`. libtest names a test by its path from the crate root, so a file joined into `tests/all.rs`
++/// answers to `stress::child_entry` while `module_path!()` there is `all::stress` (the binary's own name first).
++pub fn test_name(in_module: &str, name: &str) -> String {
++    match in_module.split_once("::") {
++        Some((_binary, path)) => format!("{path}::{name}"),
++        None => name.to_owned(),
++    }
++}
++
++/// The `--exact` name of the `child_entry` test of that module.
++pub fn child_entry_name(in_module: &str) -> String {
++    test_name(in_module, "child_entry")
++}
++
++pub fn spawn_role(in_module: &str, role: &str, lock: &Path, ready: &Path, arg: &str) -> Guard {
++    let entry = child_entry_name(in_module);
+     Guard(
+         Command::new(std::env::current_exe().expect("test binary"))
+             .args([
+                 "--exact",
+-                "child_entry",
++                entry.as_str(),
+                 "--nocapture",
+                 "--test-threads",
+                 "1",
+diff --git a/packages/holder-lock/rust/tests/multiprocess.rs b/packages/holder-lock/rust/tests/multiprocess.rs
+index 172179ae80..118377a14f 100644
+--- a/packages/holder-lock/rust/tests/multiprocess.rs
++++ b/packages/holder-lock/rust/tests/multiprocess.rs
+@@ -61,7 +61,7 @@ fn a_sigkilled_holder_frees_the_lock_at_once() {
+     let dir = temp_dir("sigkill");
+     let res = resource(&dir, "k");
+     let ready = dir.join("ready");
+-    let mut holder = spawn_role("holder", &res.path, &ready, "");
++    let mut holder = spawn_role(module_path!(), "holder", &res.path, &ready, "");
+     wait_ready(&ready, &mut holder);
+     assert_eq!(probe(&res).unwrap(), Probe::Held);
+     assert!(matches!(
+@@ -86,7 +86,7 @@ fn wait_ms_times_out_and_nothing_is_kept() {
+     let dir = temp_dir("timeout");
+     let res = resource(&dir, "t");
+     let ready = dir.join("ready");
+-    let mut holder = spawn_role("holder", &res.path, &ready, "");
++    let mut holder = spawn_role(module_path!(), "holder", &res.path, &ready, "");
+     wait_ready(&ready, &mut holder);
+     let started = Instant::now();
+     match acquire(&res, Mode::Ex, Wait::Ms(300), 2000) {
+@@ -130,7 +130,7 @@ fn probes_are_shared_and_never_obstruct_each_other() {
+     drop(in_progress);
+     // An exclusive holder in another process: held.
+     let ready = dir.join("ready");
+-    let mut holder = spawn_role("holder", &res.path, &ready, "");
++    let mut holder = spawn_role(module_path!(), "holder", &res.path, &ready, "");
+     wait_ready(&ready, &mut holder);
+     assert_eq!(probe(&res).unwrap(), Probe::Held);
+     kill_and_reap(&mut holder);
+@@ -163,7 +163,7 @@ fn predecessor_gate_is_killed_before_the_next_holder_proceeds() {
+     let mut extra = Vec::new();
+     for round in 0..50 {
+         let ready = dir.join(format!("ready-{round}"));
+-        let mut holder = spawn_role("gate-holder", &res.path, &ready, "");
++        let mut holder = spawn_role(module_path!(), "gate-holder", &res.path, &ready, "");
+         let gate: u32 = wait_ready(&ready, &mut holder).parse().unwrap();
+         let gate_started = identity_of(ProcId(gate))
+             .expect("gate must be running before the holder dies")
+diff --git a/packages/holder-lock/rust/tests/stress.rs b/packages/holder-lock/rust/tests/stress.rs
+index fb4cb27ac3..52a3468459 100644
+--- a/packages/holder-lock/rust/tests/stress.rs
++++ b/packages/holder-lock/rust/tests/stress.rs
+@@ -30,7 +30,7 @@ fn eight_processes_with_sigkills_never_overlap_and_never_stick() {
+     let mut spawn = |dir: &std::path::Path| -> Guard {
+         spawned += 1;
+         let ready = dir.join(format!("ready-{spawned}"));
+-        let mut child = spawn_role("stress", &res.path, &ready, ROUNDS);
++        let mut child = spawn_role(module_path!(), "stress", &res.path, &ready, ROUNDS);
+         wait_ready(&ready, &mut child);
+         child
+     };
+diff --git a/packages/holder-lock/rust/tests/windows_lockfileex.rs b/packages/holder-lock/rust/tests/windows_lockfileex.rs
+index 518f528ada..da4e1a2264 100644
+--- a/packages/holder-lock/rust/tests/windows_lockfileex.rs
++++ b/packages/holder-lock/rust/tests/windows_lockfileex.rs
+@@ -37,7 +37,7 @@ fn a_killed_holder_frees_the_lock_at_once() {
+     let dir = temp_dir("wlfx-kill");
+     let res = resource(&dir, "kill");
+     let ready = dir.join("ready");
+-    let mut child = spawn_role("holder", &res.path, &ready, "");
++    let mut child = spawn_role(module_path!(), "holder", &res.path, &ready, "");
+     wait_ready(&ready, &mut child);
+     assert!(matches!(
+         acquire(&res, Mode::Ex, Wait::Try, 2000),
+@@ -111,7 +111,7 @@ fn dropping_the_handle_releases_to_another_process() {
+     let res = resource(&dir, "drop");
+     let ready = dir.join("ready");
+     let handle = acquired(acquire(&res, Mode::Ex, Wait::Try, 2000));
+-    let mut child = spawn_role("holder", &res.path, &ready, "");
++    let mut child = spawn_role(module_path!(), "holder", &res.path, &ready, "");
+     // The child is polling for the lock by now.
+     std::thread::sleep(Duration::from_millis(1500));
+     assert!(!ready.exists(), "the child must still be waiting");
+diff --git a/packages/human-gate/rust/Cargo.toml b/packages/human-gate/rust/Cargo.toml
+index 10a0717f75..ac38ff11a2 100644
+--- a/packages/human-gate/rust/Cargo.toml
++++ b/packages/human-gate/rust/Cargo.toml
+@@ -3,6 +3,9 @@ name = "fgos-human-gate"
+ version.workspace = true
+ edition.workspace = true
+ rust-version.workspace = true
++# Test targets are declared by hand below (one aggregate per crate plus the files that keep their own process);
++# `test/scripts/rust-test-targets.test.mjs` guards that no test file falls outside them.
++autotests = false
+ 
+ [dependencies]
+ fgos-host-runtime = { path = "../../host-runtime/rust" }
+@@ -19,3 +22,14 @@ fgos-event-store = { path = "../../event-store/rust" }
+ fgos-git = { path = "../../git/rust" }
+ fgos-questions = { path = "../../questions/rust" }
+ tokio = { workspace = true }
++
++# One integration-test binary instead of one per file (six targets became one aggregate plus the file below).
++[[test]]
++name = "all"
++path = "tests/all.rs"
++
++# It seeds a real Event Store and questions store under `HOME`, `FGOS_STATE_ROOT` and the pinned identity variables
++# with `std::env::set_var`, which is process-global: joined into `tests/all.rs` those writes would reach every other
++# test in that binary.
++[[test]]
++name = "cross_store"
+diff --git a/packages/mailbox/rust/store/Cargo.toml b/packages/mailbox/rust/store/Cargo.toml
+index 0e3aaef408..d98ff2fd46 100644
+--- a/packages/mailbox/rust/store/Cargo.toml
++++ b/packages/mailbox/rust/store/Cargo.toml
+@@ -28,22 +28,6 @@ libc = { workspace = true }
+ name = "all"
+ path = "tests/all.rs"
+ 
+-# named by `scripts/record-mailbox-hook-fixtures.mjs` (`--test fixtures_contract`); re-executes itself
++# named by `scripts/record-mailbox-hook-fixtures.mjs` (`--test fixtures_contract`)
+ [[test]]
+ name = "fixtures_contract"
+-
+-# re-executes itself; the shared `common::record::spawn` helper filters on the unqualified `child_entry`
+-[[test]]
+-name = "hook_shell"
+-
+-# re-executes itself; the shared `common::record::spawn` helper filters on the unqualified `child_entry`
+-[[test]]
+-name = "record_contention"
+-
+-# re-executes itself; the shared `common::record::spawn` helper filters on the unqualified `child_entry`
+-[[test]]
+-name = "record_crash"
+-
+-# re-executes itself; the shared `common::record::spawn` helper filters on the unqualified `child_entry`
+-[[test]]
+-name = "record_snapshot"
+diff --git a/packages/mailbox/rust/store/tests/all.rs b/packages/mailbox/rust/store/tests/all.rs
+index 4e469e6561..d185fd0076 100644
+--- a/packages/mailbox/rust/store/tests/all.rs
++++ b/packages/mailbox/rust/store/tests/all.rs
+@@ -18,6 +18,9 @@ mod head;
+ #[path = "head_finder.rs"]
+ mod head_finder;
+ 
++#[path = "hook_shell.rs"]
++mod hook_shell;
++
+ #[path = "hook_payloads.rs"]
+ mod hook_payloads;
+ 
+@@ -39,11 +42,20 @@ mod record_bodies;
+ #[path = "record_ceiling.rs"]
+ mod record_ceiling;
+ 
++#[path = "record_contention.rs"]
++mod record_contention;
++
++#[path = "record_crash.rs"]
++mod record_crash;
++
+ #[path = "record_ingest.rs"]
+ mod record_ingest;
+ 
+ #[path = "record_prune.rs"]
+ mod record_prune;
+ 
++#[path = "record_snapshot.rs"]
++mod record_snapshot;
++
+ #[path = "verbs.rs"]
+ mod verbs;
+diff --git a/packages/mailbox/rust/store/tests/common/record.rs b/packages/mailbox/rust/store/tests/common/record.rs
+index a4cb87e653..92893485ef 100644
+--- a/packages/mailbox/rust/store/tests/common/record.rs
++++ b/packages/mailbox/rust/store/tests/common/record.rs
+@@ -184,14 +184,27 @@ pub fn child_arg() -> String {
+     std::env::var(ARG).unwrap_or_default()
+ }
+ 
++/// The `--exact` name of the `child_entry` test of the module that starts the child, from that module's
++/// `module_path!()`. libtest names a test by its path from the crate root, so a file joined into `tests/all.rs`
++/// answers to `record_crash::child_entry` while `module_path!()` there is `all::record_crash` (the binary's own
++/// name comes first).
++pub fn child_entry_name(in_module: &str) -> String {
++    match in_module.split_once("::") {
++        Some((_binary, path)) => format!("{path}::child_entry"),
++        None => "child_entry".to_owned(),
++    }
++}
++
+ /// Starts this test binary as a child running `role`. Its stdin is a pipe
+ /// the parent keeps: a child blocked on [`child_await_byte`] goes on only
+-/// when the parent calls [`release`].
+-pub fn spawn(role: &str, fgos: &TempFgos, arg: &str) -> Child {
++/// when the parent calls [`release`]. `in_module` is the caller's
++/// `module_path!()`, which names this module's `child_entry` test.
++pub fn spawn(in_module: &str, role: &str, fgos: &TempFgos, arg: &str) -> Child {
++    let entry = child_entry_name(in_module);
+     Command::new(std::env::current_exe().unwrap())
+         .args([
+             "--exact",
+-            "child_entry",
++            entry.as_str(),
+             "--nocapture",
+             "--test-threads",
+             "1",
+diff --git a/packages/mailbox/rust/store/tests/hook_shell.rs b/packages/mailbox/rust/store/tests/hook_shell.rs
+index f28f2d1ab1..e4bf30a9db 100644
+--- a/packages/mailbox/rust/store/tests/hook_shell.rs
++++ b/packages/mailbox/rust/store/tests/hook_shell.rs
+@@ -440,7 +440,7 @@ fn child_entry() {
+ fn the_budget_watchdog_waits_for_a_started_write_and_exits_otherwise() {
+     let blocked = TempFgos::new("budget-blocked");
+     let scratch = blocked.scratch();
+-    let mut child = rec::spawn("blocked", &blocked, "");
++    let mut child = rec::spawn(module_path!(), "blocked", &blocked, "");
+     let status = wait_exit(&mut child);
+     drop(child);
+     assert!(status.success(), "the watchdog exits 0: {status}");
+@@ -449,7 +449,7 @@ fn the_budget_watchdog_waits_for_a_started_write_and_exits_otherwise() {
+ 
+     let writing = TempFgos::new("budget-writing");
+     let scratch = writing.scratch();
+-    let mut child = rec::spawn("writing", &writing, "");
++    let mut child = rec::spawn(module_path!(), "writing", &writing, "");
+     let status = wait_exit(&mut child);
+     assert!(status.success(), "{status}");
+     assert!(
+diff --git a/packages/mailbox/rust/store/tests/record_contention.rs b/packages/mailbox/rust/store/tests/record_contention.rs
+index 38970397bc..2858e2c0d0 100644
+--- a/packages/mailbox/rust/store/tests/record_contention.rs
++++ b/packages/mailbox/rust/store/tests/record_contention.rs
+@@ -144,7 +144,7 @@ fn child_entry() {
+ fn start_together(fgos: &TempFgos, role: &str, children: &[(&str, String)]) -> Vec<Child> {
+     let mut started: Vec<Child> = children
+         .iter()
+-        .map(|(name, arg)| rec::spawn(role, fgos, &format!("{name}|{arg}")))
++        .map(|(name, arg)| rec::spawn(module_path!(), role, fgos, &format!("{name}|{arg}")))
+         .collect();
+     for (child, (name, _)) in started.iter_mut().zip(children) {
+         rec::wait_for(child, &fgos.scratch().join(format!("{name}.ready")));
+@@ -369,7 +369,7 @@ fn a_hold_that_cannot_get_the_lock_within_the_wait_cap_changes_nothing() {
+     let wait_ms = common::hook_limits().hook.lock_wait_ms;
+     heads(&record, &["head-a"]);
+     let before = std::fs::read(fgos.paths().snapshot()).unwrap();
+-    let mut holder = rec::spawn("hold-at-locked", &fgos, "holder");
++    let mut holder = rec::spawn(module_path!(), "hold-at-locked", &fgos, "holder");
+     rec::wait_for(&mut holder, &fgos.scratch().join("holder.ready"));
+ 
+     let err = record
+@@ -462,7 +462,7 @@ fn an_unbound_heads_hook_call_waits_past_the_hook_wait_for_the_lock_and_still_re
+     let fgos = TempFgos::new("register-waits");
+     let record = fgos.record();
+     let hook_wait = common::hook_limits().hook.lock_wait_ms;
+-    let mut holder = rec::spawn("hold-at-locked", &fgos, "holder");
++    let mut holder = rec::spawn(module_path!(), "hold-at-locked", &fgos, "holder");
+     rec::wait_for(&mut holder, &fgos.scratch().join("holder.ready"));
+ 
+     let fgos_dir = record.paths().fgos_dir().to_path_buf();
+diff --git a/packages/mailbox/rust/store/tests/record_crash.rs b/packages/mailbox/rust/store/tests/record_crash.rs
+index eda282775b..72de1a9299 100644
+--- a/packages/mailbox/rust/store/tests/record_crash.rs
++++ b/packages/mailbox/rust/store/tests/record_crash.rs
+@@ -231,7 +231,7 @@ fn assert_next_send_leaves_no_orphan(fgos: &TempFgos, record: &Record, to: &str)
+ 
+ /// Starts the child at `step`, waits until it stands there, kills it.
+ fn kill_at(fgos: &TempFgos, role: &str, step: Step, to: &str) {
+-    let mut child = rec::spawn(role, fgos, &format!("{step:?}|{to}"));
++    let mut child = rec::spawn(module_path!(), role, fgos, &format!("{step:?}|{to}"));
+     rec::wait_for(&mut child, &fgos.scratch().join(READY));
+     child.kill().unwrap();
+     child.wait().unwrap();
+diff --git a/packages/mailbox/rust/store/tests/record_snapshot.rs b/packages/mailbox/rust/store/tests/record_snapshot.rs
+index cfc94b10ad..2158acf6a2 100644
+--- a/packages/mailbox/rust/store/tests/record_snapshot.rs
++++ b/packages/mailbox/rust/store/tests/record_snapshot.rs
+@@ -547,7 +547,7 @@ fn ids_drawn_by_two_processes_do_not_collide() {
+     let fgos = TempFgos::new("ids");
+     let mut children: Vec<_> = ["one", "two"]
+         .iter()
+-        .map(|name| rec::spawn("draw-ids", &fgos, name))
++        .map(|name| rec::spawn(module_path!(), "draw-ids", &fgos, name))
+         .collect();
+     for child in &mut children {
+         assert!(rec::wait_exit(child).success());
+diff --git a/packages/questions/rust/Cargo.toml b/packages/questions/rust/Cargo.toml
+index ed65b6aac1..410c1a60d3 100644
+--- a/packages/questions/rust/Cargo.toml
++++ b/packages/questions/rust/Cargo.toml
+@@ -3,6 +3,10 @@ name = "fgos-questions"
+ version.workspace = true
+ edition.workspace = true
+ rust-version.workspace = true
++# One integration-test binary per crate (tests/all.rs, loaded from the files next to it) instead of one binary
++# per file: 5 targets became 1. `autotests = false` turns off discovery, so every file is named by `#[path]` in
++# tests/all.rs; `test/scripts/rust-test-targets.test.mjs` fails when a file is in neither place.
++autotests = false
+ 
+ [dependencies]
+ fgos-convention = { path = "../../convention/rust" }
+@@ -16,3 +20,7 @@ fgos-holder-lock = { path = "../../holder-lock/rust" }
+ # through the QuestionLog port.
+ fgos-event-store = { path = "../../event-store/rust" }
+ fgos-git = { path = "../../git/rust" }
++
++[[test]]
++name = "all"
++path = "tests/all.rs"
+diff --git a/packages/questions/rust/tests/recipients.rs b/packages/questions/rust/tests/recipients.rs
+index 21ec49ca00..68a0e32b6b 100644
+--- a/packages/questions/rust/tests/recipients.rs
++++ b/packages/questions/rust/tests/recipients.rs
+@@ -1,6 +1,6 @@
+ //! Recipient and channel behavior is owned here; store_usecases owns unchanged owner verbs.
+-mod store_support;
+ 
++use crate::store_support::*;
+ use fgos_questions::notifier::{DeliveryRef, Notifier, OwnerMailbox};
+ use fgos_questions::record::{AnswerPayload, Asked, Recipient, ANSWERED, DELIVERY_PENDING};
+ use fgos_questions::store::{fold, LoggedEvent, State};
+@@ -8,7 +8,6 @@ use fgos_questions::usecase::Which;
+ use fgos_questions::{shape, Refusal};
+ use serde_json::{json, Value};
+ use std::cell::RefCell;
+-use store_support::*;
+ 
+ fn recipient(kind: &str, reference: &str) -> Recipient {
+     shape::recipient(&FACTS, &json!({"kind": kind, "ref": reference})).unwrap()
+diff --git a/packages/questions/rust/tests/store_real_event_store.rs b/packages/questions/rust/tests/store_real_event_store.rs
+index 6d34a75188..a5b14c9da0 100644
+--- a/packages/questions/rust/tests/store_real_event_store.rs
++++ b/packages/questions/rust/tests/store_real_event_store.rs
+@@ -3,7 +3,7 @@
+ //! validation, and a second writer's answer folds as a conflict behind the first.
+ #![cfg(target_os = "linux")]
+ 
+-mod store_support;
++use crate::store_support::*;
+ use fgos_event_store::{
+     append::{append, AppendRequest, EventInput},
+     identity::{machine_id, StoreIdentity},
+@@ -19,7 +19,6 @@ use fgos_questions::usecase::Which;
+ use fgos_questions::Refusal;
+ use serde_json::Value;
+ use std::path::Path;
+-use store_support::*;
+ 
+ struct StoreLog {
+     driver: GitDriver,
+diff --git a/packages/questions/rust/tests/store_usecases.rs b/packages/questions/rust/tests/store_usecases.rs
+index bd0735e70e..b21f1d0a17 100644
+--- a/packages/questions/rust/tests/store_usecases.rs
++++ b/packages/questions/rust/tests/store_usecases.rs
+@@ -1,12 +1,11 @@
+ //! The verbs over an in-memory log: every ask refusal, each shape rule, answer-once, the owner rule, the
+ //! authority to ack and cancel, supersede, the view after a write, and the events with their attrs.
+ 
+-mod store_support;
++use crate::store_support::*;
+ use fgos_questions::record::Boundary;
+ use fgos_questions::store::{LoggedEvent, State};
+ use fgos_questions::usecase::{apply_due_defaults, shown_label, shown_options, Which};
+ use serde_json::{json, Value};
+-use store_support::*;
+ 
+ fn refused(
+     result: Result<impl std::fmt::Debug, fgos_questions::Refusal>,
+diff --git a/packages/agent-context-engine/rust/tests/all.rs b/packages/agent-context-engine/rust/tests/all.rs
+new file mode 100644
+index 0000000000..817359f30f
+--- /dev/null
++++ b/packages/agent-context-engine/rust/tests/all.rs
+@@ -0,0 +1,31 @@
++//! One integration-test binary for this crate: every file under `tests/` is loaded here as a module
++//! (`autotests = false`; no file of this crate shares process-global state, so none keeps a target of its own).
++//! `test/scripts/rust-test-targets.test.mjs` fails when a new file is in neither place.
++//!
++//! Module names are the file names, so `cargo test -p <crate> <file name>` still selects one file's tests.
++
++mod common;
++
++#[path = "check.rs"]
++mod check;
++
++#[path = "compose.rs"]
++mod compose;
++
++#[path = "outside.rs"]
++mod outside;
++
++#[path = "repository_units.rs"]
++mod repository_units;
++
++#[path = "rule_unit.rs"]
++mod rule_unit;
++
++#[path = "set.rs"]
++mod set;
++
++#[path = "store.rs"]
++mod store;
++
++#[path = "vectors.rs"]
++mod vectors;
+diff --git a/packages/git/rust/tests/support/child.rs b/packages/git/rust/tests/support/child.rs
+new file mode 100644
+index 0000000000..d993abfd58
+--- /dev/null
++++ b/packages/git/rust/tests/support/child.rs
+@@ -0,0 +1,12 @@
++// The `--exact` name of a child test declared in the module that includes this fragment.
++//
++// `include!` expands these bytes in the including module, so `module_path!()` here names that module. libtest
++// filters on the path from the crate root, so the binary's own name (`all::` in the aggregate binary, the file's
++// own target name in a file that keeps one) comes off the front: a joined `land_crash_matrix` answers to
++// `land_crash_matrix::crash_child`.
++fn child_name(test: &str) -> String {
++    match module_path!().split_once("::") {
++        Some((_binary, path)) => format!("{path}::{test}"),
++        None => test.to_owned(),
++    }
++}
+diff --git a/packages/human-gate/rust/tests/all.rs b/packages/human-gate/rust/tests/all.rs
+new file mode 100644
+index 0000000000..4e0fb2dd99
+--- /dev/null
++++ b/packages/human-gate/rust/tests/all.rs
+@@ -0,0 +1,16 @@
++//! One integration-test binary for this crate: every file under `tests/` that shares no process-global state
++//! is loaded here as a module (`autotests = false`; the files that keep their own target are declared in
++//! `Cargo.toml`). `test/scripts/rust-test-targets.test.mjs` fails when a new file is in neither place.
++//!
++//! Module names are the file names, so `cargo test -p fgos-human-gate <file name>` still selects one file's tests.
++
++#[path = "decide.rs"]
++mod decide;
++#[path = "facts.rs"]
++mod facts;
++#[path = "frame.rs"]
++mod frame;
++#[path = "require.rs"]
++mod require;
++#[path = "risk.rs"]
++mod risk;
+diff --git a/packages/questions/rust/tests/all.rs b/packages/questions/rust/tests/all.rs
+new file mode 100644
+index 0000000000..2f9a0e4514
+--- /dev/null
++++ b/packages/questions/rust/tests/all.rs
+@@ -0,0 +1,20 @@
++//! One integration-test binary for this crate: every file under `tests/` is loaded here as a module
++//! (`autotests = false`; no file of this crate keeps a target of its own).
++//! `test/scripts/rust-test-targets.test.mjs` fails when a new file is in neither place.
++//!
++//! Module names are the file names, so `cargo test -p <crate> <file name>` still selects one file's tests.
++
++#[path = "store_support.rs"]
++mod store_support;
++
++#[path = "recipients.rs"]
++mod recipients;
++
++#[path = "store_fold_source.rs"]
++mod store_fold_source;
++
++#[path = "store_real_event_store.rs"]
++mod store_real_event_store;
++
++#[path = "store_usecases.rs"]
++mod store_usecases;

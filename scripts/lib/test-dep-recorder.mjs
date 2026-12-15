@@ -9,8 +9,9 @@
 // The test file a process belongs to is `process.argv[1]` when it ends in `.test.mjs`; a child process started with
 // the inherited env belongs to the same test file through FGOS_TEST_DEP_OWNER, and carries this preload through
 // NODE_OPTIONS (the same way the write witness spreads). It sees Node `fs`, module loads and `child_process` only:
-// a path a Rust binary or a shell reads is not seen, so a test that depends on those through a binary is mapped by
-// the binary it starts (a `target/` path), never by what the binary opens.
+// a path a Rust binary or a shell reads is not seen, nor is a host started by a shell through a variable or PATH,
+// by a generated non-Node script, or by native code, or a child killed by SIGKILL. A test that depends on files
+// opened by a binary is mapped by the binary it starts, never by what the binary opens.
 
 import childProcess from 'node:child_process';
 import fs from 'node:fs';
@@ -54,6 +55,18 @@ function install(logFile, root) {
     deps.add(asDir ? `${rel}/` : rel);
   };
 
+  // Capture unwrapped statSync before wrapping `fs` so checking whether a spawned arg is a directory records no probe.
+  const rawStatSync = fs.statSync;
+  const isDir = (value, cwd) => {
+    try { return rawStatSync(path.resolve(cwd || process.cwd(), value)).isDirectory(); } catch { return false; }
+  };
+  const SHELLS = new Set(['sh', 'bash', 'dash', 'zsh']);
+  // Paths inside a shell string (`bash -c`, `options.shell`, `execSync`) that point at a workspace binary, not a dir.
+  const SHELL_BINARY_PATH = /(?:^|[\s"'=])((?:\/|\.\.?\/|\.fgos\/|target\/)(?:[^\s"';&|()<>]*\/)?(?:fgos|fgctl))(?=$|[\s"';&|()<>])/g;
+  const noteShell = (script, cwd) => {
+    for (const [, p] of script.matchAll(SHELL_BINARY_PATH)) if (!isDir(p, cwd)) deps.add(`rust:bin:${path.basename(p)}`);
+  };
+
   // `fs` calls whose first argument is a path the process reads, probes or lists.
   const READS = ['readFile', 'readFileSync', 'stat', 'statSync', 'lstat', 'lstatSync', 'access', 'accessSync', 'exists',
     'existsSync', 'open', 'openSync', 'createReadStream', 'readlink', 'readlinkSync', 'realpath', 'realpathSync', 'opendir',
@@ -63,7 +76,7 @@ function install(logFile, root) {
     const original = target[name];
     if (typeof original !== 'function') return;
     target[name] = function recorded(...args) {
-      try { record(args[0]); } catch { /* never throws */ }
+      try { record(...args); } catch { /* never throws */ }
       return original.apply(this, args);
     };
     for (const key of Reflect.ownKeys(original)) {
@@ -80,28 +93,33 @@ function install(logFile, root) {
     wrap(fs.promises, name, (p) => note(p, true));
   }
 
-  // A child process: the program when it lives in the repository, and every repository path among its arguments.
-  const noteSpawn = (command, args) => {
+  // A child process: the program, shell strings where a shell runs them, and repo paths or wrapper-passed binaries in args.
+  const noteSpawn = (command, args, options) => {
+    const cwd = options?.cwd;
     if (typeof command === 'string') {
       const program = path.basename(command);
       if (TOOL_COMMANDS.has(program)) deps.add(`cmd:${program}`);
       if (WORKSPACE_BINARIES.has(program)) deps.add(`rust:bin:${program}`);
       if (path.isAbsolute(command)) note(command);
+      if (options?.shell) noteShell(command, cwd);
+      const c = SHELLS.has(program) ? args.findIndex((a) => typeof a === 'string' && /^-[^-]*c/.test(a)) : -1;
+      if (c !== -1 && typeof args[c + 1] === 'string') noteShell(args[c + 1], cwd);
     }
-    if (Array.isArray(args)) {
-      for (const arg of args) {
-        if (typeof arg === 'string' && (path.isAbsolute(arg) || arg.startsWith('./'))) note(arg);
+    for (const arg of args) {
+      if (typeof arg !== 'string') continue;
+      if (path.isAbsolute(arg) || arg.startsWith('./')) note(arg);
+      // A wrapper process (`env`, `setsid`, `bwrap`) carries the started binary in its args rather than `command`.
+      if (!arg.startsWith('-') && !arg.includes('=') && arg.includes('/')) {
+        const bin = path.basename(arg);
+        if (WORKSPACE_BINARIES.has(bin) && !isDir(arg, cwd)) deps.add(`rust:bin:${bin}`);
       }
     }
   };
   for (const name of ['spawn', 'spawnSync', 'execFile', 'execFileSync', 'fork']) {
-    const original = childProcess[name];
-    if (typeof original !== 'function') continue;
-    childProcess[name] = function recordedSpawn(command, args, ...rest) {
-      try { noteSpawn(command, Array.isArray(args) ? args : []); } catch { /* never throws */ }
-      return original.call(this, command, args, ...rest);
-    };
+    wrap(childProcess, name, (cmd, args, ...rest) => noteSpawn(cmd, Array.isArray(args) ? args : [], Array.isArray(args) ? rest[0] : args));
   }
+  // `exec` forwards to `execFile` with `options.shell` set (staying unwrapped preserves `util.promisify.custom`); `execSync` does not.
+  wrap(childProcess, 'execSync', (cmd, opts) => { if (typeof cmd === 'string') noteShell(cmd, opts?.cwd); });
 
   // Modules: the load hook sees every ES and CommonJS module from this point on.
   try {
