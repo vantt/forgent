@@ -11,11 +11,11 @@
 //!
 //! Golden vectors: `packages/execution/contracts/execution-contract/{templates,render}.json`.
 
-use std::cmp::Ordering;
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use fgos_execution::handoff::sha256_hex;
+use fgos_execution::js::locale_compare;
 use fgos_execution::runner_config::fgos_dir_from_root;
 use serde_json::{json, Map, Value};
 
@@ -200,50 +200,6 @@ pub fn is_template_id(id: &str) -> bool {
         && id
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
-}
-
-/// The primary collation weight of one character in the root locale: spaces, then punctuation in the order
-/// `_ - , ; : ! ? . ' " ( ) [ ] { } @ * / \ & # % ` ^ + < = > | ~ $`, digits, letters (case folded), the rest by
-/// code point.
-fn primary_weight(c: char) -> (u8, u32) {
-    const PUNCTUATION: &str = "_-,;:!?.'\"()[]{}@*/\\&#%`^+<=>|~$";
-    if c.is_whitespace() {
-        return (0, c as u32);
-    }
-    if let Some(at) = PUNCTUATION.find(c) {
-        return (1, at as u32);
-    }
-    if c.is_ascii_digit() {
-        return (2, c as u32);
-    }
-    if c.is_alphabetic() {
-        let lower = c.to_lowercase().next().unwrap_or(c);
-        return (3, lower as u32);
-    }
-    (4, c as u32)
-}
-
-/// `a.localeCompare(b)` for the names a template directory holds: compared without regard to case first, a
-/// lower-case letter before its upper-case twin on a tie.
-pub fn locale_compare(a: &str, b: &str) -> Ordering {
-    let primary = a
-        .chars()
-        .map(primary_weight)
-        .cmp(b.chars().map(primary_weight));
-    primary
-        .then_with(|| {
-            a.chars()
-                .zip(b.chars())
-                .find(|(x, y)| x != y)
-                .map_or(Ordering::Equal, |(x, y)| {
-                    match (x.is_lowercase(), y.is_lowercase()) {
-                        (true, false) => Ordering::Less,
-                        (false, true) => Ordering::Greater,
-                        _ => x.cmp(&y),
-                    }
-                })
-        })
-        .then_with(|| a.cmp(b))
 }
 
 // ---- validation --------------------------------------------------------------------------------------------------

@@ -5,3 +5,17 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+# Unit and seat checks, the tier ladder, the run timeout rule and the verdict outcomes are Execution's answers.
+fgos-execution = { path = "../../execution/rust" }
+# A definition's declared writes are canonicalised by the one write-scope door.
+fgos-write-scope = { path = "../../write-scope" }
+# Workflow files are read through the one YAML door.
+fgos-yaml-doc = { path = "../../yaml-doc/rust" }
+# The packaged workflow file name (`wf.<name>.yaml`) is Convention's rule.
+fgos-convention = { path = "../../convention/rust" }
+sha2 = { workspace = true }
+# preserve_order: a normalized definition keeps the key order Node writes, which its digests read.
+serde_json = { workspace = true, features = ["preserve_order"] }
+
+[dev-dependencies]
+tempfile = "3"

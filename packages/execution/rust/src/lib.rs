@@ -32,7 +32,7 @@ pub mod handoff;
 pub mod handoff_reports;
 pub mod hook;
 pub mod hosts;
-mod js;
+pub mod js;
 pub mod loops;
 pub mod machine_reads;
 pub mod outcome;

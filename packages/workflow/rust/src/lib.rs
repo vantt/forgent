@@ -6,3 +6,5 @@
 //! The modules arrive one per job as the Node files they replace go: the definition kernel first, then the ledger
 //! read side and projection, `workflow propose`, the ledger write side with the `advance` lock, the native admission
 //! port and consent, and the case start, resume and unit hand-off.
+
+pub mod definition;

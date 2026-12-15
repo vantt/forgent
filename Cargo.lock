@@ -1095,6 +1095,15 @@ dependencies = [
 [[package]]
 name = "fgos-workflow"
 version = "0.2.0"
+dependencies = [
+ "fgos-convention",
+ "fgos-execution",
+ "fgos-write-scope",
+ "fgos-yaml-doc",
+ "serde_json",
+ "sha2",
+ "tempfile",
+]
 
 [[package]]
 name = "fgos-write-scope"
