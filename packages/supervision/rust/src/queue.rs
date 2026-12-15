@@ -22,6 +22,7 @@ use std::{
 
 const RAISED: &str = "supervision.event-raised";
 const HANDLED: &str = "supervision.event-handled";
+const CHECK_GREEN: &str = "supervision.release-check-green";
 const STREAM: &str = "project";
 /// The fold's checkpoint file, in the main checkout's `.fgos/cache/`. It is also the file the Node
 /// work-state read keeps: both ask the same query (the `project` stream, project order, this store
@@ -183,10 +184,51 @@ pub fn valid_id(id: &str) -> bool {
             .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
 }
 
+/// A green `release check` some machine recorded for one commit: the committed tip, the exact `release.checks`
+/// argv lists (as one JSON text), the environment fingerprint they ran under, the machine that ran them and when.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CheckGreen {
+    pub tip: String,
+    pub checks: String,
+    pub env: String,
+    pub machine: String,
+    pub at: String,
+}
+
+impl CheckGreen {
+    fn payload(&self) -> Value {
+        json!({"tip": self.tip, "checks": self.checks, "env": self.env, "machine": self.machine})
+    }
+
+    /// `None` when a field is missing, not text or empty: such a record is ignored, never half-trusted.
+    fn from_payload(payload: &Value, at: &str) -> Option<Self> {
+        let text = |key: &str| {
+            payload
+                .get(key)
+                .and_then(Value::as_str)
+                .filter(|v| !v.is_empty())
+                .map(str::to_owned)
+        };
+        Some(CheckGreen {
+            tip: text("tip")?,
+            checks: text("checks")?,
+            env: text("env")?,
+            machine: text("machine")?,
+            at: at.to_owned(),
+        })
+    }
+
+    fn answers(&self, tip: &str, checks: &str, env: &str) -> bool {
+        self.tip == tip && self.checks == checks && self.env == env
+    }
+}
+
 /// The folded stream: raised events (the first one wins its body) and the handled ids.
 struct Folded {
     raised: BTreeMap<String, RaisedEvent>,
     handled: BTreeSet<String>,
+    /// Green check records, oldest first.
+    check_greens: Vec<CheckGreen>,
     /// Positions already covered, this store's own included, for the append's stale check.
     cover: BTreeMap<String, u64>,
 }
@@ -252,6 +294,31 @@ impl Queue {
             }
             Ok(answers)
         })
+    }
+
+    /// Records that `green.checks` passed on `green.tip` under `green.env`, for every machine that syncs this store.
+    pub fn record_check_green(&self, green: &CheckGreen) -> Result<(), QueueError> {
+        self.retrying(|| {
+            let (folded, origin) = self.fold()?;
+            self.append(&[(CHECK_GREEN, green.payload())], folded.cover, &origin)?;
+            Ok(())
+        })
+    }
+
+    /// The newest recorded green run of exactly this tip, check list and environment, from any machine whose
+    /// store reached this one; a store that cannot be read completely answers an error, never a guess.
+    pub fn check_green(
+        &self,
+        tip: &str,
+        checks: &str,
+        env: &str,
+    ) -> Result<Option<CheckGreen>, QueueError> {
+        let (folded, _) = self.fold()?;
+        Ok(folded
+            .check_greens
+            .into_iter()
+            .rev()
+            .find(|green| green.answers(tip, checks, env)))
     }
 
     /// Run `attempt` again, refolding, while the append refuses a stale own-stream position.
@@ -424,6 +491,7 @@ impl Queue {
         }
         let mut raised = BTreeMap::new();
         let mut handled = BTreeSet::new();
+        let mut check_greens = Vec::new();
         for envelope in result.sequence.iter().filter(|e| e.stream == STREAM) {
             match envelope.event_type.as_str() {
                 RAISED => {
@@ -436,6 +504,11 @@ impl Queue {
                         handled.insert(id.to_owned());
                     }
                 }
+                CHECK_GREEN => {
+                    if let Some(green) = CheckGreen::from_payload(&envelope.payload, &envelope.ts) {
+                        check_greens.push(green);
+                    }
+                }
                 _ => {}
             }
         }
@@ -444,6 +517,7 @@ impl Queue {
             Folded {
                 raised,
                 handled,
+                check_greens,
                 cover,
             },
             origin,

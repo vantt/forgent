@@ -79,6 +79,42 @@ pub fn publisher_waiting(catch_up_slot_wait_ms: u64) -> WritePublisher {
         path_oid: std::sync::Arc::new(path_oid),
         publish: std::sync::Arc::new(publish),
         save: std::sync::Arc::new(save),
+        check_records: std::sync::Arc::new(StoreCheckRecords),
+    }
+}
+
+/// The green `release check` records of this project, kept in its Event Store so a peer machine that synced it
+/// finds them. A store that cannot be opened or read answers no record, so the check simply runs.
+struct StoreCheckRecords;
+
+impl StoreCheckRecords {
+    fn queue(root: &Path) -> Option<(fgos_supervision::queue::Queue, String)> {
+        let clone = super::event_store_clone::open(root).ok()??;
+        let writer = fgos_identity::resolve::resolve_current().id.to_string();
+        let queue =
+            fgos_supervision::queue::Queue::open(&clone.layout, &clone.machine, &writer).ok()?;
+        Some((queue, clone.machine))
+    }
+}
+
+impl fgos_run_supervisor::route::CheckRecords for StoreCheckRecords {
+    fn find(&self, root: &Path, tip: &str, checks: &str, env: &str) -> Option<(String, String)> {
+        let (queue, _) = Self::queue(root)?;
+        let green = queue.check_green(tip, checks, env).ok()??;
+        Some((green.machine, green.at))
+    }
+
+    fn record(&self, root: &Path, tip: &str, checks: &str, env: &str) {
+        let Some((queue, machine)) = Self::queue(root) else {
+            return;
+        };
+        let _ = queue.record_check_green(&fgos_supervision::queue::CheckGreen {
+            tip: tip.to_owned(),
+            checks: checks.to_owned(),
+            env: env.to_owned(),
+            machine,
+            at: String::new(),
+        });
     }
 }
 

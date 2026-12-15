@@ -388,6 +388,9 @@ fn line_of(argv: &[String]) -> String {
 pub struct RunOptions {
     /// Keep the check checkout on disk after checks end instead of removing it.
     pub keep_checkout: bool,
+    /// Run the checks of a checks-only run even when a green run of the same key is recorded. A kept checkout
+    /// is a request for a run too, so it never reuses a record.
+    pub no_reuse: bool,
 }
 
 /// Outcome of a release run together with any check checkout kept for debugging.
@@ -829,6 +832,54 @@ pub trait CheckPorts: CheckoutPorts {
     fn run_side_by_side(&self, checks: &[Vec<String>], dir: &Path) -> Vec<Result<i32, String>> {
         checks.iter().map(|argv| self.run(argv, dir)).collect()
     }
+    /// The fingerprint of the machine the checks run on (`None`: it cannot be read, so no record is used or
+    /// written). The default has none, so a port that keeps no records never reuses.
+    fn environment(&self) -> Option<String> {
+        None
+    }
+    /// The recorded green run of exactly `key`, from this machine or any peer whose records reached it.
+    fn recorded_green(&self, _key: &CheckKey) -> Option<Reused> {
+        None
+    }
+    /// Records that every check of `key` passed. Best effort: a record that cannot be written costs only a later rerun.
+    fn record_green(&self, _key: &CheckKey) {}
+}
+
+/// What a green check run is recorded and found by: the committed tip, the project's `release.checks` (as the JSON
+/// text of the argv lists) and the environment fingerprint. A run of any other tip, list or environment never matches.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CheckKey {
+    pub tip: String,
+    pub checks: String,
+    pub env: String,
+}
+
+/// The original run a reused result stands for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Reused {
+    pub machine: String,
+    pub at: String,
+}
+
+/// The machine fingerprint a check result is only valid under: operating system, architecture and the compiler and
+/// runtime versions the checks build and test with. `None` when a version cannot be read.
+pub fn environment_fingerprint() -> Option<String> {
+    let version = |program: &str| -> Option<String> {
+        let out = std::process::Command::new(program)
+            .arg("--version")
+            .output()
+            .ok()
+            .filter(|out| out.status.success())?;
+        let text = String::from_utf8(out.stdout).ok()?.trim().to_string();
+        (!text.is_empty()).then_some(text)
+    };
+    Some(format!(
+        "{} {} | {} | node {}",
+        std::env::consts::OS,
+        std::env::consts::ARCH,
+        version("rustc")?,
+        version("node")?
+    ))
 }
 
 /// The most failing test names a red check carries.
@@ -917,6 +968,9 @@ pub struct CheckReport {
     pub note: Option<String>,
     /// The kept check checkout path when `RunOptions::keep_checkout` kept one (`None` otherwise).
     pub checkout: Option<PathBuf>,
+    /// Set when no check ran here: the report is a recorded green run of the same tip, checks and environment,
+    /// and this names the machine and instant of the run it stands for.
+    pub reused: Option<Reused>,
 }
 
 impl CheckReport {
@@ -948,6 +1002,9 @@ impl CheckReport {
         if let Some(checkout) = &self.checkout {
             value["checkout"] = json!(checkout);
         }
+        if let Some(reused) = &self.reused {
+            value["reused"] = json!({"machine": reused.machine, "at": reused.at});
+        }
         value
     }
 }
@@ -974,11 +1031,45 @@ pub fn run_checks_in(
             checks: vec![],
             note: Some("the project declares no checks".to_string()),
             checkout: None,
+            reused: None,
         });
     }
     let tip = ports
         .head_tip(worktree)
         .map_err(|why| format!("check-checkout-failed: {why}"))?;
+    let key = ports.environment().map(|env| CheckKey {
+        tip: tip.clone(),
+        checks: json!(recipe.checks).to_string(),
+        env,
+    });
+    if let Some(reused) = key
+        .as_ref()
+        .filter(|_| !options.no_reuse && !options.keep_checkout)
+        .and_then(|key| ports.recorded_green(key))
+    {
+        return Ok(CheckReport {
+            green: true,
+            tip: Some(tip),
+            checks: recipe
+                .checks
+                .iter()
+                .map(|argv| CheckResult {
+                    argv: argv.clone(),
+                    exit: Some(0),
+                    error: None,
+                    log: None,
+                    failing: Vec::new(),
+                })
+                .collect(),
+            note: Some(format!(
+                "reused: these checks passed on machine {} at {} for this tip, these checks and this environment; \
+                 nothing ran here (--no-reuse runs them again)",
+                reused.machine, reused.at
+            )),
+            checkout: None,
+            reused: Some(reused),
+        });
+    }
     let checkout = ports
         .make_check_checkout(&tip)
         .map_err(|why| format!("check-checkout-failed: {why}"))?;
@@ -1021,8 +1112,12 @@ pub fn run_checks_in(
         })
         .collect();
     let removal_err = guard.finish();
+    let green = checks.iter().all(|check| check.exit == Some(0));
+    if let (true, Some(key)) = (green, &key) {
+        ports.record_green(key);
+    }
     Ok(CheckReport {
-        green: checks.iter().all(|check| check.exit == Some(0)),
+        green,
         tip: Some(tip),
         checks,
         note: removal_err.map(|why| {
@@ -1032,5 +1127,6 @@ pub fn run_checks_in(
             )
         }),
         checkout: options.keep_checkout.then_some(checkout),
+        reused: None,
     })
 }

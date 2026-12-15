@@ -749,7 +749,7 @@ fn frame_flags(verb: &str) -> &'static [&'static str] {
         "request result" => &["wait"],
         "session stop" => &["name", "reason", "wake-at", "plan", "phase"],
         "release run" => &["rollback", "keep-checkout"],
-        "release check" => &["worktree", "keep-checkout"],
+        "release check" => &["worktree", "keep-checkout", "no-reuse"],
         "supervisor widen" => &["phase", "path", "criterion"],
         _ => &[],
     }
@@ -1052,7 +1052,7 @@ pub(crate) fn confined_head_call_with_reader<R: std::io::Read>(
             "release check" => {
                 if !words.is_empty() {
                     return Err(
-                        "bad-args: release check takes no argument besides --worktree and --keep-checkout"
+                        "bad-args: release check takes no argument besides --worktree, --keep-checkout and --no-reuse"
                             .to_owned(),
                     );
                 }
@@ -1065,6 +1065,12 @@ pub(crate) fn confined_head_call_with_reader<R: std::io::Read>(
                     .map_err(|e| format!("bad-args: {e}"))?
                 {
                     args.insert("keepCheckout".to_owned(), json!(true));
+                }
+                if call
+                    .switch("no-reuse")
+                    .map_err(|e| format!("bad-args: {e}"))?
+                {
+                    args.insert("noReuse".to_owned(), json!(true));
                 }
             }
             // The caller names the plan, the phase, the paths (`--path` repeats or is comma-separated) and the
@@ -2184,6 +2190,13 @@ mod confined_tests {
         )
         .unwrap()
         .is_err());
+        let forced = call(
+            &["release", "check", "--worktree", "/w", "--no-reuse"],
+            true,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(forced.args, json!({"worktree": "/w", "noReuse": true}));
         assert!(call(&["release", "check"], true).unwrap().is_err());
         assert!(call(&["release", "check", "/w"], true).unwrap().is_err());
         assert!(call(
