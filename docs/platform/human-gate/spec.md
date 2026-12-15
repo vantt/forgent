@@ -217,7 +217,7 @@ until its question is answered.
 
 **Work and Workflow callers.** `fgos answer <id> --approve` grants each pending ask of the item through the door
 (`gateGrantPendingOf`) and answers `granted: [q-...]`, or warns `no-pending-gate`; it no longer writes an `approved`
-flag. `fgos move --approve` and `fgos gate-approve` are removed (`6fc5f3bff2`). `fgos workflow answer --approve` cites a grant that
+flag. `fgos move --approve` and `fgos gate-approve` are removed (`7c71fc5633`). `fgos workflow answer --approve` cites a grant that
 already covers the step at the current digest, or grants (owner channels only); the round keeps `approved` as the
 record of a grant and adds `grant` (the `q-` id); only the door's grant is the authority.
 

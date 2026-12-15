@@ -301,7 +301,7 @@ lại G3/G4 mới, GHI ĐÈ ảnh cũ (không gộp hai ảnh). Nhật ký khôn
 không sinh bản ghi cổng nào (tương thích ngược, cùng khuôn RUL11 (tiến hóa schema)/RUL13 (bản ghi outcome, cộng thêm không đè)).
 
 **Bản ghi cổng chỉ là câu hỏi và câu trả lời của chỗ đậu, không phải consent (2026-12-15).** G1-G4 giữ nguyên nghĩa. Work
-không còn ghi hay đọc một cờ duyệt nào: cờ `approved` trên `work.move`, verb `fgos gate-approve` (xoá ở `6fc5f3bff2`; sự kiện
+không còn ghi hay đọc một cờ duyệt nào: cờ `approved` trên `work.move`, verb `fgos gate-approve` (xoá ở `7c71fc5633`; sự kiện
 `work.gate-approve`) và `fgos move --approve` đã bỏ; sự kiện cũ mang `approved: true` replay như một câu trả lời thường,
 sự kiện `work.gate-approve` cũ bị bỏ qua khi replay (loại vẫn đăng ký để Event Store đọc được lịch sử). Grant và
 quyết định "bước này có cần người không" thuộc human gate door (`docs/platform/human-gate/spec.md`); Work chỉ hiển thị:
