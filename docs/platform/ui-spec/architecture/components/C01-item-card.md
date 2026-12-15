@@ -31,6 +31,8 @@ Supersedes: The mapped source location at atomic cutover
 Superseded by: None
 ```
 
+> **Status (2026-12-15): retired** with the taskboard it belonged to (`d59cfa87d6`).
+
 > Retained source: `docs/ui-spec/components/C01-item-card.md` at `947dc310396071a4d530216d5c06d05993d63bf5`; source assertions retain their recorded limits.
 
 ## Purpose

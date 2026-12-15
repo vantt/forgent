@@ -4,6 +4,8 @@ mode: reference
 ---
 # herdr web dashboard: layout, userflow and visual language
 
+> **Status (2026-12-15): partly retired.** The taskboard and task-detail screens (and `GET /v1/work`, `/v1/work/{id}`, `/v1/work/{id}/docs`, `/v1/state/digest`) were deleted in `d59cfa87d6`; the web app opens on the questions screen and signs in with `GET /v1/questions`. Read the taskboard and task-detail sections below as history; the area spec holds the current surface.
+
 The read-in-one-pass layout document for the herdr web dashboard. This is
 what `tsk-5jr` (taskboard) and `tsk-4id` (task detail) open while building.
 

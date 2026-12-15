@@ -202,6 +202,8 @@ no remaining reason to close it proactively.
 
 ## The herdr-plugin adapter: reuse by polling the engine, never a pane label
 
+> **Status (2026-12-15):** this adapter was deleted with the herdr dashboard's launchers in `d59cfa87d6`; the section stays as the record of how it applied the slot rule.
+
 `tsk-1zq`, a child of this design (D5/D10 above put into practice on the
 Rust side), switched `herdr-plugin` from counting worker panes for itself
 to asking the engine for a slot via the `fgos slots` read verb before
