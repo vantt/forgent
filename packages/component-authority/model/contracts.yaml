@@ -640,6 +640,15 @@
   path: docs/platform/work-state/contracts/non-transitioning-records.md
   evidence: []
   status: live
+- id: documentation/knowledge-vectors.v1
+  canonical: documentation/knowledge-vectors.v1
+  aliases: []
+  meaning: Recorded cases of the knowledge registry fold (packages/documentation/rust/src/knowledge/), taken from the Node reducer before it was deleted; the crate's knowledge tests replay them.
+  provider: document-identity
+  consumers: []
+  path: packages/documentation/contracts/knowledge-vectors.v1.json
+  evidence: []
+  status: live
 - id: event-store/batch-commit.v1.schema
   canonical: event-store/batch-commit.v1.schema
   aliases: []

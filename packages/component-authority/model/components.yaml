@@ -486,7 +486,6 @@
   stack: T3-event
   orchestration-ring: none
   paths:
-    - src/session-host/
     - packages/session-host/
     - docs/platform/session-host/
   owns:
@@ -757,9 +756,6 @@
     - path: src/report/decision-index.mjs
       hexagon: infra
       reason: "generates the decisions index, a projection of platform decisions; it reads Work items, writes the file and calls the host binary"
-    - path: src/report/capability-plan-lint.mjs
-      hexagon: infra
-      reason: "static read-only lint that checks a plan's own text against the declared capabilities; it imports fs and the native door directly, so it reaches infra adapters"
     - path: src/report/knowledge-resolver.mjs
       stack: T8-delivery
       orchestration-ring: none
@@ -902,9 +898,6 @@
       hexagon: kernel
       orchestration-ring: none
       reason: "run timeout constants read by the workflow definition; they play no orchestration role, so they sit at none and every ring may read them"
-    - path: src/runner/dispatch/runner-config-error.mjs
-      orchestration-ring: none
-      reason: "error class for runner configuration refusals; it plays no orchestration role, so it sits at none and every ring may use it"
   owns:
     - dispatch planning and launch
     - executor adapter invocation
