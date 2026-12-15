@@ -1,7 +1,9 @@
 //! Shared helpers of the holder-lock integration tests. The test binary
-//! re-executes itself as a child process with `HL_TEST_ROLE` set; each test
+//! re-executes itself as a child process with `HL_TEST_ROLE` set. Each test
 //! file declares `#[test] fn child_entry() { common::child_entry() }`, which
-//! does nothing in an ordinary run.
+//! does nothing in an ordinary run. Spawning a child passes that function's
+//! `--exact` entry name (`"child_entry"` when standalone, or
+//! `"<module>::child_entry"` when joined).
 #![allow(dead_code)]
 
 use std::fs;
@@ -68,18 +70,12 @@ impl Drop for Guard {
     }
 }
 
-/// Spawn this test binary as a child running `role` (through the test named
-/// `child_entry`).
-pub fn spawn_role(role: &str, lock: &Path, ready: &Path, arg: &str) -> Guard {
+/// Spawn this test binary as a child running `role` (through the named test
+/// `entry`, e.g. `"child_entry"` or `"multiprocess::child_entry"`).
+pub fn spawn_role(entry: &str, role: &str, lock: &Path, ready: &Path, arg: &str) -> Guard {
     Guard(
         Command::new(std::env::current_exe().expect("test binary"))
-            .args([
-                "--exact",
-                "child_entry",
-                "--nocapture",
-                "--test-threads",
-                "1",
-            ])
+            .args(["--exact", entry, "--nocapture", "--test-threads", "1"])
             .env(ROLE, role)
             .env(LOCK, lock)
             .env(READY, ready)

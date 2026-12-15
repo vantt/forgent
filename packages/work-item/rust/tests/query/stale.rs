@@ -1,6 +1,6 @@
 use fgos_work_item::query::stale_blocked;
 
-use crate::support::{item, view};
+use crate::query::support::{item, view};
 
 #[test]
 fn stale_blocked_lists_old_blocked_and_awaiting_human_items_only() {

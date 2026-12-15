@@ -20,6 +20,8 @@ use windows_sys::Win32::System::JobObjects::{
 };
 
 use crate::common::{scratch, wait_for, win_spec};
+
+const HELPER_ENTRY: &str = "helper_role";
 use fgos_process::containment::{ContainmentDriver, GuaranteeLevel, WindowsJobDriver};
 use fgos_process::control::{signal_by_identity, Signal};
 use fgos_process::facts::{self, Observed};
@@ -70,7 +72,7 @@ fn limit_flags(name: &str) -> u32 {
 /// Not a test: the body of every helper process.
 #[test]
 fn helper_role() {
-    common::run_helper_role();
+    common::run_helper_role(HELPER_ENTRY);
 }
 #[test]
 fn containment_windows_job_close_ends_child_grandchild_and_detached_child() {
@@ -78,7 +80,7 @@ fn containment_windows_job_close_ends_child_grandchild_and_detached_child() {
     let driver = WindowsJobDriver;
     let mut domain = driver.create("attempt-close").unwrap();
     let spawned = driver
-        .spawn_in(&mut domain, win_spec("tree", &dir, &[]))
+        .spawn_in(&mut domain, win_spec(HELPER_ENTRY, "tree", &dir, &[]))
         .unwrap();
     let record = domain.domain().unwrap().clone();
     assert!(matches!(record, Domain::WindowsJob(_)));
@@ -117,7 +119,7 @@ fn containment_windows_job_refuses_breakaway() {
     let driver = WindowsJobDriver;
     let mut domain = driver.create("attempt-breakaway").unwrap();
     let _spawned = driver
-        .spawn_in(&mut domain, win_spec("breakaway", &dir, &[]))
+        .spawn_in(&mut domain, win_spec(HELPER_ENTRY, "breakaway", &dir, &[]))
         .unwrap();
     assert_eq!(wait_for(&dir.join("breakaway.txt")).trim(), "denied");
     // The runner's own job may also deny breakaway: read the flags of this job itself.
@@ -139,7 +141,7 @@ fn containment_windows_job_refuses_breakaway() {
 #[test]
 fn containment_windows_job_outlives_its_supervisor_while_the_gate_holds_a_handle() {
     let dir = scratch("supervisor");
-    let mut supervisor = common::helper_command()
+    let mut supervisor = common::helper_command(HELPER_ENTRY)
         .env("FGOS_TEST_ROLE", "supervisor")
         .env("FGOS_TEST_DIR", &dir)
         .spawn()

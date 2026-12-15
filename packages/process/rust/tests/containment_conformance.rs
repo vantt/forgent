@@ -1,9 +1,5 @@
 //! Conformance suite for containment drivers across platforms.
 
-// This file is a test binary of its own (`[[test]]` in Cargo.toml, so `helper_role` re-executes by its bare
-// name); the shared helpers sit next to it.
-mod common;
-
 use std::fs;
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -15,7 +11,10 @@ use fgos_process::facts::{self, Observed};
 use fgos_process::ProcId;
 use fgos_process::{domain_is_empty, domain_kill_all, DomainState, KillOutcome};
 
-use crate::common::{scratch, wait_for};
+use crate::common::{self, scratch, wait_for};
+
+#[cfg(windows)]
+const HELPER_ENTRY: &str = "containment_conformance::helper_role";
 
 struct Props {
     name: &'static str,
@@ -128,16 +127,18 @@ fn workload(w: Workload) -> SpawnSpec {
 #[cfg(windows)]
 fn workload(w: Workload) -> SpawnSpec {
     match w {
-        Workload::Tree(dir) => common::win_spec("tree", dir, &[]),
-        Workload::Sleeper => common::win_spec("sleep", &std::env::temp_dir(), &[]),
+        Workload::Tree(dir) => common::win_spec(HELPER_ENTRY, "tree", dir, &[]),
+        Workload::Sleeper => common::win_spec(HELPER_ENTRY, "sleep", &std::env::temp_dir(), &[]),
         Workload::Exit(code) => common::win_spec(
+            HELPER_ENTRY,
             "exit",
             &std::env::temp_dir(),
             &[("FGOS_TEST_EXIT_CODE", &code.to_string())],
         ),
-        Workload::Lingering(dir) => common::win_spec("lingering", dir, &[]),
+        Workload::Lingering(dir) => common::win_spec(HELPER_ENTRY, "lingering", dir, &[]),
         Workload::Echo(dir) => attach_stdio(
             common::win_spec(
+                HELPER_ENTRY,
                 "echo",
                 dir,
                 &[("FGOS_CONF_A", "alpha"), ("FGOS_CONF_B", "beta")],
@@ -147,7 +148,7 @@ fn workload(w: Workload) -> SpawnSpec {
         Workload::TermProbe(dir, handler) => {
             let _ = handler;
             let _ = fs::write(dir.join("ready.txt"), "ready\n");
-            common::win_spec("sleep", dir, &[])
+            common::win_spec(HELPER_ENTRY, "sleep", dir, &[])
         }
     }
 }
@@ -420,5 +421,5 @@ conformance_suite!(
 #[cfg(windows)]
 #[test]
 fn helper_role() {
-    common::run_helper_role();
+    common::run_helper_role(HELPER_ENTRY);
 }

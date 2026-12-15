@@ -1,6 +1,6 @@
 use fgos_work_item::query::{ready, what_if};
 
-use crate::support::{depends, item, view};
+use crate::query::support::{depends, item, view};
 
 const NOW: &str = "2026-12-10T00:00:00Z";
 

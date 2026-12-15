@@ -37,7 +37,7 @@ fn a_killed_holder_frees_the_lock_at_once() {
     let dir = temp_dir("wlfx-kill");
     let res = resource(&dir, "kill");
     let ready = dir.join("ready");
-    let mut child = spawn_role("holder", &res.path, &ready, "");
+    let mut child = spawn_role("child_entry", "holder", &res.path, &ready, "");
     wait_ready(&ready, &mut child);
     assert!(matches!(
         acquire(&res, Mode::Ex, Wait::Try, 2000),
@@ -111,7 +111,7 @@ fn dropping_the_handle_releases_to_another_process() {
     let res = resource(&dir, "drop");
     let ready = dir.join("ready");
     let handle = acquired(acquire(&res, Mode::Ex, Wait::Try, 2000));
-    let mut child = spawn_role("holder", &res.path, &ready, "");
+    let mut child = spawn_role("child_entry", "holder", &res.path, &ready, "");
     // The child is polling for the lock by now.
     std::thread::sleep(Duration::from_millis(1500));
     assert!(!ready.exists(), "the child must still be waiting");

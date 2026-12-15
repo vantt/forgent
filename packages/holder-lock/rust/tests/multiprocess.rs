@@ -3,8 +3,6 @@
 //! rule with a real SIGTERM-ignoring gate.
 #![cfg(unix)]
 
-mod common;
-
 use std::fs;
 use std::time::{Duration, Instant};
 
@@ -20,7 +18,7 @@ use fgos_process::{Domain, ProcId};
 
 #[test]
 fn child_entry() {
-    common::child_entry()
+    crate::common::child_entry()
 }
 
 fn acquired(a: Acquire) -> fgos_holder_lock::Handle {
@@ -61,7 +59,7 @@ fn a_sigkilled_holder_frees_the_lock_at_once() {
     let dir = temp_dir("sigkill");
     let res = resource(&dir, "k");
     let ready = dir.join("ready");
-    let mut holder = spawn_role("holder", &res.path, &ready, "");
+    let mut holder = spawn_role("multiprocess::child_entry", "holder", &res.path, &ready, "");
     wait_ready(&ready, &mut holder);
     assert_eq!(probe(&res).unwrap(), Probe::Held);
     assert!(matches!(
@@ -86,7 +84,7 @@ fn wait_ms_times_out_and_nothing_is_kept() {
     let dir = temp_dir("timeout");
     let res = resource(&dir, "t");
     let ready = dir.join("ready");
-    let mut holder = spawn_role("holder", &res.path, &ready, "");
+    let mut holder = spawn_role("multiprocess::child_entry", "holder", &res.path, &ready, "");
     wait_ready(&ready, &mut holder);
     let started = Instant::now();
     match acquire(&res, Mode::Ex, Wait::Ms(300), 2000) {
@@ -130,7 +128,7 @@ fn probes_are_shared_and_never_obstruct_each_other() {
     drop(in_progress);
     // An exclusive holder in another process: held.
     let ready = dir.join("ready");
-    let mut holder = spawn_role("holder", &res.path, &ready, "");
+    let mut holder = spawn_role("multiprocess::child_entry", "holder", &res.path, &ready, "");
     wait_ready(&ready, &mut holder);
     assert_eq!(probe(&res).unwrap(), Probe::Held);
     kill_and_reap(&mut holder);
@@ -163,7 +161,13 @@ fn predecessor_gate_is_killed_before_the_next_holder_proceeds() {
     let mut extra = Vec::new();
     for round in 0..50 {
         let ready = dir.join(format!("ready-{round}"));
-        let mut holder = spawn_role("gate-holder", &res.path, &ready, "");
+        let mut holder = spawn_role(
+            "multiprocess::child_entry",
+            "gate-holder",
+            &res.path,
+            &ready,
+            "",
+        );
         let gate: u32 = wait_ready(&ready, &mut holder).parse().unwrap();
         let gate_started = identity_of(ProcId(gate))
             .expect("gate must be running before the holder dies")

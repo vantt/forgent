@@ -3,7 +3,7 @@
 use fgos_work_item::model::refusal::code;
 use fgos_work_item::render::{artifact_fields_of_text, phase_rows, render_artifact, Field, Scope};
 
-use crate::support::*;
+use crate::render::support::*;
 
 const PLAN: &str = "---\ncontract: plan-v1\ntitle: \"A plan\"\nstatus: draft\nfootprint:\n  - a/**\n---\n\n# Plan\n\nstatus: draft in prose stays\n\n| id | title | status |\n|---|---|---|\n| 1 | [One](phase-01.md) | ready |\n| 2 | Two | draft   |\n| 3 | Three | done |\n\n| other | status |\n|---|---|\n| x | draft |\n";
 

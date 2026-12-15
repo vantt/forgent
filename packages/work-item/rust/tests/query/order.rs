@@ -1,6 +1,6 @@
 use fgos_work_item::query::order;
 
-use crate::support::{depends, item, view};
+use crate::query::support::{depends, item, view};
 
 #[test]
 fn order_layers_open_items_and_ignores_resolved_ones() {

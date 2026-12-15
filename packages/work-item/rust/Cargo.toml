@@ -3,6 +3,9 @@ name = "fgos-work-item"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+# Test targets are declared by hand below; `test/scripts/rust-test-targets.test.mjs` guards that no top-level
+# test file falls outside them.
+autotests = false
 
 [dependencies]
 fgos-graph = { path = "../../graph/rust" }
@@ -10,6 +13,12 @@ fgos-yaml-doc = { path = "../../yaml-doc/rust" }
 regex = { version = "=1.13.1", default-features = false, features = ["std"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
+
+# One integration-test binary per crate (tests/all.rs, loaded from model/query/render) instead of three separate
+# targets: 3 targets became 1 aggregate.
+[[test]]
+name = "all"
+path = "tests/all.rs"
 
 [[bench]]
 name = "query"

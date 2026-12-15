@@ -3,6 +3,9 @@ name = "fgos-documentation"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+# Test targets are declared by hand below; `test/scripts/rust-test-targets.test.mjs` guards that no top-level
+# test file falls outside them.
+autotests = false
 description = "Document identity: the locate port, its use case and the pkm adapter that answers it."
 
 [dependencies]
@@ -23,3 +26,9 @@ pkm-core = { git = "https://github.com/vantt/pkm", tag = "v0.7.1", features = ["
 pkm-cli = { git = "https://github.com/vantt/pkm", tag = "v0.7.1", default-features = false }
 tempfile = "3"
 sha2 = { workspace = true }
+
+# One integration-test binary per crate (tests/all.rs, loaded from the files next to it) instead of one binary
+# per file: 2 targets became 1 aggregate.
+[[test]]
+name = "all"
+path = "tests/all.rs"

@@ -3,6 +3,9 @@ name = "fgos-checkout"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+# Test targets are declared by hand below; `test/scripts/rust-test-targets.test.mjs` guards that no top-level
+# test file falls outside them.
+autotests = false
 description = "Make, provision, remove and resync one linked checkout: the Execution door over the Git worktree port."
 
 [dependencies]
@@ -19,3 +22,9 @@ serde_json = { workspace = true, features = ["preserve_order", "raw_value"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys.workspace = true
+
+# One integration-test binary per crate (tests/all.rs, loaded from the files next to it) instead of one binary
+# per file: 3 targets became 1 aggregate.
+[[test]]
+name = "all"
+path = "tests/all.rs"

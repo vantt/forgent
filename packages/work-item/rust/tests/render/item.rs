@@ -3,7 +3,7 @@
 use fgos_work_item::model::refusal::code;
 use fgos_work_item::render::{diff, prose_of, render_item, render_item_over, Field, Scope};
 
-use crate::support::*;
+use crate::render::support::*;
 
 const PROSE: &str = "\n# Why\n\nbecause\n\n# Done when\n\nit works\n\n# Notes\n\n...\n";
 

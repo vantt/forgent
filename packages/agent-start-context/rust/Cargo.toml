@@ -3,6 +3,9 @@ name = "fgos-agent-start-context"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+# Test targets are declared by hand below; `test/scripts/rust-test-targets.test.mjs` guards that no top-level
+# test file falls outside them.
+autotests = false
 description = "Agent Start Context: the one composer of the text every fgOS-started agent receives (compose: facts, payloads, delivery -> ordered blocks or a named refusal). Pure: no I/O; the host wires the ports."
 
 [dependencies]
@@ -12,3 +15,9 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 # The emitter of an agent file's frontmatter (pure: no I/O). The golden test also reads definitions with it.
 fgos-yaml-doc = { path = "../../yaml-doc/rust" }
+
+# One integration-test binary per crate (tests/all.rs, loaded from the files next to it) instead of one binary
+# per file: 3 targets became 1 aggregate.
+[[test]]
+name = "all"
+path = "tests/all.rs"

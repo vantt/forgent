@@ -65,10 +65,10 @@ fn every_refusal_the_crate_builds_carries_exactly_the_fields_its_contract_row_li
             })
         }
     }
-    let view = View::fold(crate::support::sequenced(vec![
-        crate::support::created("p-aaaaaaaa", "todo"),
-        crate::support::created("p-bbbbbbbb", "todo"),
-        crate::support::link("p-aaaaaaaa", "dependsOn", "p-bbbbbbbb", "", "k1"),
+    let view = View::fold(crate::model::support::sequenced(vec![
+        crate::model::support::created("p-aaaaaaaa", "todo"),
+        crate::model::support::created("p-bbbbbbbb", "todo"),
+        crate::model::support::link("p-aaaaaaaa", "dependsOn", "p-bbbbbbbb", "", "k1"),
     ]));
     let layer = DomainSpec {
         work_types: vec!["feature".into()],

@@ -6,8 +6,14 @@
 
 mod common;
 
+#[path = "borrow_io.rs"]
+mod borrow_io;
+
 #[path = "handle_file.rs"]
 mod handle_file;
+
+#[path = "multiprocess.rs"]
+mod multiprocess;
 
 #[path = "predecessor_record_shape.rs"]
 mod predecessor_record_shape;
@@ -17,6 +23,9 @@ mod scope_rank;
 
 #[path = "state_root_vectors.rs"]
 mod state_root_vectors;
+
+#[path = "stress.rs"]
+mod stress;
 
 #[path = "windows_lock_path.rs"]
 mod windows_lock_path;
