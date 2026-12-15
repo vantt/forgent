@@ -27,13 +27,13 @@ fgos metrics case open <case-name> --harness fgos --task "Implement feature X or
 
 ### Step 2: Work on the Task
 Operate normally using standard commands and tooling:
-- Run work item lifecycles (`fgos submit`, `fgos cook`, etc.).
+- Run the work through its plan and its doors (`fgos backlog add`, a plan's lead, `fgos land`).
 - Coordinate multi-agent sessions or direct agent tasks.
 - Keep track of manual touches and interventions.
 
 ### Step 3: Count Interventions
 Track any human intervention required during the case window:
-- **Questions answered:** Prompting or clarifying ambiguities (`fgos answer`, human prompts).
+- **Questions answered:** Prompting or clarifying ambiguities (`fgos questions answer`, human prompts).
 - **Manual reviews / gates approved:** A human answering a gate question of the human gate door (`fgos gate grant`, the dashboard, or the Claude `AskUserQuestion` answer); a relayed answer does not count.
 - **Manual git resolutions:** Resolving git conflicts or fixing test breaks manually.
 

@@ -53,7 +53,7 @@ help queue has nothing past the threshold; then the supervisor owns the queue ag
 
 ## Procedure for each owner request
 
-1. **Clarify the domain.** Call `fgos-clarifying` (verdict only, no Work item, never `fgos submit`). If the verdict is
+1. **Clarify the domain.** Call `fgos-clarifying` (verdict only; it creates no item). If the verdict is
    unsure (`domainUnsure`), ask the owner one line and wait; park nothing else behind it.
 2. **Backlog row.** For an actionable request, open one row with `fgos backlog add --input -` (supervision spec §4.3):
    put one JSON object on stdin carrying `title` (one line, at most 200 characters), `why`, `doneWhen`, `notes`,

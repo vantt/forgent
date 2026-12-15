@@ -47,7 +47,7 @@ PANE3_ID=$(echo "$PANE3_JSON" | json_get "['result']['pane']['pane_id']")
 herdr pane rename "$PANE3_ID" "human-door"
 
 # Pane 4: dashboard + attention (poll status line + native notification on a
-# NEW awaiting-human item — see scripts/herdr-cockpit-notify.mjs).
+# NEW question waiting on a person — see scripts/herdr-cockpit-notify.mjs).
 PANE4_JSON=$(herdr pane split "$PANE2_ID" --direction right --ratio 0.5 --no-focus)
 PANE4_ID=$(echo "$PANE4_JSON" | json_get "['result']['pane']['pane_id']")
 herdr pane rename "$PANE4_ID" "fgos-dashboard"

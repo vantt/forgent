@@ -1,81 +1,75 @@
 import '../helpers/process-tmp-root.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { detectNewAwaitingHuman, formatStatusLine } from '../../scripts/herdr-cockpit-notify.mjs';
+import { detectNewPending, formatStatusLine, pendingQuestions } from '../../scripts/herdr-cockpit-notify.mjs';
 
-function item(id, status, overrides = {}) {
-  return { id, status, title: `Title ${id}`, ...overrides };
+function q(id, title = `Title ${id}`) {
+  return { id, title };
 }
 
-// --- detectNewAwaitingHuman: dedup, re-entry, multi-item -----------------
+// --- pendingQuestions: one list from the question door's answer ------------
 
-test('an item newly at awaiting-human with an empty previously-seen set is returned in newlyAwaiting', () => {
-  const items = [item('a', 'awaiting-human')];
-  const { newlyAwaiting, currentAwaitingHumanIds } = detectNewAwaitingHuman(new Set(), items);
-  assert.deepEqual(newlyAwaiting, ['a']);
-  assert.deepEqual([...currentAwaitingHumanIds], ['a']);
+test('pendingQuestions lists store questions by id, then Workflow gates and parked asks by ref', () => {
+  const data = {
+    needsYou: 3,
+    questions: [{ id: 'q-aaaaaaaaaa', headline: 'Pick a lane', state: 'open' }],
+    work: {
+      gates: [{ ref: 'workflow:wf-run-1#close', question: 'Bring in that expertise?', answerDoor: 'fgos workflow answer' }],
+      asks: [{ ref: 'work:tsk-1', title: 'Old item', question: 'Which file?', answerDoor: 'fgos answer' }],
+    },
+  };
+  assert.deepEqual(pendingQuestions(data), [
+    { id: 'q-aaaaaaaaaa', title: 'Pick a lane' },
+    { id: 'workflow:wf-run-1#close', title: 'Bring in that expertise?' },
+    { id: 'work:tsk-1', title: 'Old item' },
+  ]);
 });
 
-test('an item already in previously-seen and still awaiting-human is not re-fired, but stays in currentAwaitingHumanIds', () => {
-  const items = [item('a', 'awaiting-human')];
-  const { newlyAwaiting, currentAwaitingHumanIds } = detectNewAwaitingHuman(new Set(['a']), items);
-  assert.deepEqual(newlyAwaiting, []);
-  assert.deepEqual([...currentAwaitingHumanIds], ['a']);
+test('pendingQuestions reads an answer without a work part, or no data, as nothing pending', () => {
+  assert.deepEqual(pendingQuestions({ questions: [] }), []);
+  assert.deepEqual(pendingQuestions(undefined), []);
 });
 
-test('an item that leaves awaiting-human and later re-enters notifies again (seen-set is "currently awaiting", not "ever seen")', () => {
-  // Cycle 1: item enters awaiting-human.
-  const cycle1 = detectNewAwaitingHuman(new Set(), [item('a', 'awaiting-human')]);
-  assert.deepEqual(cycle1.newlyAwaiting, ['a']);
+// --- detectNewPending: dedup, re-entry, multi-question ----------------------
 
-  // Cycle 2: item resumed to todo — seen-set becomes empty.
-  const cycle2 = detectNewAwaitingHuman(cycle1.currentAwaitingHumanIds, [item('a', 'todo')]);
-  assert.deepEqual(cycle2.newlyAwaiting, []);
-  assert.deepEqual([...cycle2.currentAwaitingHumanIds], []);
-
-  // Cycle 3: item re-enters awaiting-human — must notify again.
-  const cycle3 = detectNewAwaitingHuman(cycle2.currentAwaitingHumanIds, [item('a', 'awaiting-human')]);
-  assert.deepEqual(cycle3.newlyAwaiting, ['a']);
+test('a question newly pending with an empty previously-seen set is returned in newlyPending', () => {
+  const { newlyPending, currentPendingIds } = detectNewPending(new Set(), [q('a')]);
+  assert.deepEqual(newlyPending, ['a']);
+  assert.deepEqual([...currentPendingIds], ['a']);
 });
 
-test('multiple simultaneous new awaiting-human items are all returned', () => {
-  const items = [item('a', 'awaiting-human'), item('b', 'awaiting-human'), item('c', 'doing')];
-  const { newlyAwaiting } = detectNewAwaitingHuman(new Set(), items);
-  assert.deepEqual(newlyAwaiting.sort(), ['a', 'b']);
+test('a question already seen and still pending is not re-fired, but stays in currentPendingIds', () => {
+  const { newlyPending, currentPendingIds } = detectNewPending(new Set(['a']), [q('a')]);
+  assert.deepEqual(newlyPending, []);
+  assert.deepEqual([...currentPendingIds], ['a']);
 });
 
-test('zero awaiting-human items returns empty newlyAwaiting and empty currentAwaitingHumanIds', () => {
-  const items = [item('a', 'todo'), item('b', 'done')];
-  const { newlyAwaiting, currentAwaitingHumanIds } = detectNewAwaitingHuman(new Set(), items);
-  assert.deepEqual(newlyAwaiting, []);
-  assert.equal(currentAwaitingHumanIds.size, 0);
+test('a question that stops pending and later pends again notifies again (seen-set is "currently pending")', () => {
+  const cycle1 = detectNewPending(new Set(), [q('a')]);
+  assert.deepEqual(cycle1.newlyPending, ['a']);
+  const cycle2 = detectNewPending(cycle1.currentPendingIds, []);
+  assert.deepEqual(cycle2.newlyPending, []);
+  assert.deepEqual([...cycle2.currentPendingIds], []);
+  const cycle3 = detectNewPending(cycle2.currentPendingIds, [q('a')]);
+  assert.deepEqual(cycle3.newlyPending, ['a']);
 });
 
-test('detectNewAwaitingHuman accepts a plain array for previouslySeenIds, not only a Set', () => {
-  const items = [item('a', 'awaiting-human')];
-  const { newlyAwaiting } = detectNewAwaitingHuman(['a'], items);
-  assert.deepEqual(newlyAwaiting, []);
+test('multiple simultaneous new questions are all returned', () => {
+  const { newlyPending } = detectNewPending(new Set(), [q('a'), q('b')]);
+  assert.deepEqual(newlyPending.sort(), ['a', 'b']);
 });
 
-// --- formatStatusLine: compact per-status counts --------------------------
-
-test('formatStatusLine counts each status correctly from a mixed array', () => {
-  const items = [item('a', 'ready'), item('b', 'ready'), item('c', 'doing'), item('d', 'awaiting-human')];
-  const line = formatStatusLine(items);
-  assert.match(line, /ready=2/);
-  assert.match(line, /doing=1/);
-  assert.match(line, /awaiting-human=1/);
+test('detectNewPending accepts a plain array for previouslySeenIds, not only a Set', () => {
+  const { newlyPending } = detectNewPending(['a'], [q('a')]);
+  assert.deepEqual(newlyPending, []);
 });
 
-test('formatStatusLine omits a status with zero items', () => {
-  const items = [item('a', 'ready')];
-  const line = formatStatusLine(items);
-  assert.doesNotMatch(line, /done=/);
-  assert.doesNotMatch(line, /awaiting-human=/);
+// --- formatStatusLine: how many wait on a person ----------------------------
+
+test('formatStatusLine counts the pending questions behind a timestamp prefix', () => {
+  assert.match(formatStatusLine([q('a'), q('b')]), /^\[.+\] needs you: 2$/);
 });
 
-test('formatStatusLine on an empty items array does not throw and still includes a timestamp prefix', () => {
-  const line = formatStatusLine([]);
-  assert.match(line, /^\[.+\]/);
-  assert.match(line, /no items/);
+test('formatStatusLine with nothing pending says so and still carries the timestamp prefix', () => {
+  assert.match(formatStatusLine([]), /^\[.+\] \(nothing waits on you\)$/);
 });

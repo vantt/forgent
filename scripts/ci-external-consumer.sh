@@ -258,12 +258,12 @@ node -e '
   exit 1
 }
 
-# fgos ready --json
+# fgos backlog query ready --json
 (
   cd "$TEMP_PROJECT" &&
-  .fgos/installation/bin/fgos ready --json >/dev/null
+  .fgos/installation/bin/fgos backlog query ready --json >/dev/null
 ) || {
-  echo "Step failed: .fgos/installation/bin/fgos ready --json" >&2
+  echo "Step failed: .fgos/installation/bin/fgos backlog query ready --json" >&2
   exit 1
 }
 

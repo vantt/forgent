@@ -334,7 +334,7 @@ function main() {
   // không tồn tại riêng trong worktree — ADR0020). Nhưng GHI báo cáo (sản
   // phẩm của item này) vào `process.cwd()` — đây là checkout của CHÍNH
   // branch `fgw/<id>` (worktree hiện tại, hoặc ephemeral checkout mà
-  // `fgos return` dựng lên khi verify chạy lại) — để file báo cáo nằm
+  // dựng lên khi verify của item chạy lại) — để file báo cáo nằm
   // trong diff/commit của item, không lặng lẽ rớt vào main checkout dùng
   // chung của mọi session khác. Main checkout lấy qua Inspect
   // `trustedMainRoot` (CONTEXT.md D10), từ bất kỳ checkout nào.
