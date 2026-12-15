@@ -256,8 +256,7 @@ record of a grant and adds `grant` (the `q-` id); only the door's grant is the a
 
 ## 11. A gated Workflow outside a repository
 
-**Decided by default A per q-dwutzjmlz6 (pending an explicit owner answer; a later B or C answer opens its own
-change).** Owner decision 2026-10-18 (Git plan Q1, `docs/platform/git/spec.md` section 18 item 8) lets a read-only
+**Option A, confirmed by the owner (q-dwutzjmlz6, 2026-12-15).** Owner decision 2026-10-18 (Git plan Q1, `docs/platform/git/spec.md` section 18 item 8) lets a read-only
 Workflow run in a directory that is not a repository. The door's stream and the questions store both need a
 repository, and no store outside a repository exists (the Event Store refuses one with `event-store-no-repository`
 and adds no second storage form), so a gate there could never be approved.
