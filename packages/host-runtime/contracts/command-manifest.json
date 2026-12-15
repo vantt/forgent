@@ -4162,7 +4162,7 @@
           ]
         },
         "set": {
-          "description": "Change facts of one item, or of a plan or discussion by its plan:<dir>, plan:<dir>#phase-<id> or discussion:<ds-id> address (there only --status, --reason and --lifts apply): one event per fact changed, in a fixed order. The stage is derived, never set. Refused with nothing-to-set when no fact is given.",
+          "description": "Change facts of one item, or of a plan or discussion by its plan:<dir>, plan:<dir>#phase-<id> or discussion:<ds-id> address (there only --status, --reason and --lifts apply): one event per fact changed, in a fixed order. The stage is derived, never set. Status done is accepted for a delivered item that has reached its last stage, and for a backlog or todo item that a plan whose status is done cites under source without listing it under keepOpen (the plan is read from the plan files of the main checkout, and is named in the reason only when the caller gives none). A backlog or todo item that no such plan closes is refused with transition-not-allowed and condition plan-closed; every other status with no way to done is refused with transition-not-allowed and no condition. Refused with nothing-to-set when no fact is given.",
           "parameters": {
             "type": "object",
             "properties": {
@@ -4176,7 +4176,7 @@
               },
               "status": {
                 "type": "string",
-                "description": "The new status."
+                "description": "The new status. done needs the item delivered, or a done plan that closes it (backlog or todo item)."
               },
               "reason": {
                 "type": "string",
