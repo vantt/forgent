@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "cb0289de583f41b15f4eabae62612f8f7875ddea89d7e3d37fd51b6bf77a29b7",
+  "payloadDigest": "3f37fdd9c8ce78e64950bdd7bf297dcd26596564e4e0da5356eb64c4bbf4ccf2",
   "files": {
     ".githooks/pre-commit": "cf75c533d00cbf6e443e4cb56376d7c98fc57683d2cdcdb671fd88bb8e0e5283",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -1577,8 +1577,8 @@
     "scripts/lib/release-artifact.mjs": "aa0647c8569d5403bcec8cc19a7fc86367e779b0e2b298e933fbde41b2c89e4f",
     "scripts/lib/rust-source.mjs": "c4b3e57b99f377e182742d1540c9f88e3a028863e005485d0485fdf830edb7bf",
     "scripts/lib/sandbox-git.mjs": "c45bc75afc8e5666e13d70f9ea65c6ff4e79243aeca7bae5046d4ea3e914088f",
-    "scripts/lib/test-dep-recorder.mjs": "63bd94e4c784a894e48bd018db4a0733b5db0d7dc4a096a6469ae9cde22cf425",
-    "scripts/lib/test-deps.mjs": "f6940173b62ef045b0241aac7da754bc1e2199f7234fd7f38906049bb964b2ce",
+    "scripts/lib/test-dep-recorder.mjs": "d9858813fbc3a4afd08060bb3b32de8607c28636b2c0c87d1b348572b58296d6",
+    "scripts/lib/test-deps.mjs": "3f81c582860cc3b26c73bb91d04e561987ee25b9e2f67ddd094c7a2eaae0fc7b",
     "scripts/lib/test-file-cpu.mjs": "f54eb34a6f6f01607c123fbeb04d1a8be61805c7fe687f7887a0adac2068e4a7",
     "scripts/lib/test-file-watchdog.mjs": "29f19bc81672f7165cbba3edb8d907f267705aa1754d652953178268a44613e4",
     "scripts/lib/test-git-config-guard.mjs": "6a00f9c92c54eb11fb35ca67250e3cf05a199376e86e9b7fa160caed5be506e2",

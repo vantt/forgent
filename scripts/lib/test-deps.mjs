@@ -35,9 +35,11 @@ export const DEP_MAP_PATH = '.fgos/runtime/test-deps.json';
 const RUST_SOURCE_PREFIXES = ['packages/', 'apps/', 'components/'];
 const RUST_SOURCE_FILES = new Set(['Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', 'rust-toolchain']);
 // Paths whose bytes are produced by a run, never by a change: not a dependency of any test.
-const RUN_PRODUCED_PREFIXES = ['.fgos/runtime/', 'target/', '.fgos/logs/'];
-// The built artifacts a test starts or loads, by file name, and the cargo package that builds each.
-const ARTIFACT_PACKAGES = { fgos: 'fgos', fgctl: 'fgctl', 'fgos.node': 'fgos-node-addon', 'libfgos_node_addon.so': 'fgos-node-addon' };
+const RUN_OUTPUT_PREFIXES = ['.fgos/runtime/', '.fgos/logs/'];
+// Native addons under `.fgos/runtime/` count when probed; staged binaries (`fgos`, `fgctl`) only when started (`rust:bin:`).
+const LOADABLE_ARTIFACTS = { 'fgos.node': 'fgos-node-addon', 'libfgos_node_addon.so': 'fgos-node-addon' };
+// Built artifacts under `target/` a test starts, copies or loads, and the cargo package that builds each.
+const ARTIFACT_PACKAGES = { fgos: 'fgos', fgctl: 'fgctl', ...LOADABLE_ARTIFACTS };
 
 /**
  * One recorded path as the map stores it: a stable dep, a `rust:<package>` dep for a built artifact (the cargo package
@@ -46,10 +48,10 @@ const ARTIFACT_PACKAGES = { fgos: 'fgos', fgctl: 'fgctl', 'fgos.node': 'fgos-nod
 export function normalizeDep(dep) {
   if (dep.startsWith('cmd:')) return 'rust:workspace';
   if (dep.startsWith('rust:bin:')) return `rust:${dep.slice('rust:bin:'.length)}`;
-  const runProduced = RUN_PRODUCED_PREFIXES.some((prefix) => dep.startsWith(prefix)) || dep.includes('/target/');
-  if (runProduced) {
-    const name = dep.slice(dep.lastIndexOf('/') + 1);
-    return ARTIFACT_PACKAGES[name] ? `rust:${ARTIFACT_PACKAGES[name]}` : null;
+  const isTarget = dep.startsWith('target/') || dep.includes('/target/');
+  if (isTarget || RUN_OUTPUT_PREFIXES.some((prefix) => dep.startsWith(prefix))) {
+    const pkg = (isTarget ? ARTIFACT_PACKAGES : LOADABLE_ARTIFACTS)[dep.slice(dep.lastIndexOf('/') + 1)];
+    return pkg ? `rust:${pkg}` : null;
   }
   return dep;
 }
