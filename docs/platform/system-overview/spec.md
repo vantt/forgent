@@ -70,6 +70,7 @@ Area rows from the model: one row per area listing its top-level components. Spe
 | `runner` | `dispatch-transport`, `execution-core`, `run-result`, `runner` | Supervised attempt dispatch, execution planning, isolation request, and executor adapters.; Single authority for how a Unit runs (mechanism, posture, gates) through run door. In agent-harness terms it is the execution engine around the agent CLI: the one door to run an agent unit, drive its attempt and settle its result.; Evidence and confidence boundary for assignment run results.; Top-level runner orchestration, paths, locks, rigor, and agent definitions. | `docs/platform/runner/spec.md` |
 | `seat-binding` | `seat-binding` | Authority for which executor, invocation, model, effort, tier and account runs an agent seat. In agent-harness terms it is the model interface fgOS holds: which language model provider, model and account an agent calls; the model call itself stays inside the agent CLI. | `docs/platform/seat-binding/spec.md` |
 | `secrets` | `secrets` | Secrets vault and safe token management. | `docs/platform/secrets/spec.md` |
+| `semantic-search` | `semantic-search` | The one door to search by meaning: the only crate that links pkm and opens an index database. Each search space is declared once (id, owner, question, door, corpus, threshold, worker) and a query names exactly one space. | `docs/platform/semantic-search/spec.md` |
 | `session-host` | `session-host`, `session-rotation` | Authority for placing an agent session, worker or head: start, alive, front, retire.; Session handoff and rotation mechanics across session boundaries. | `docs/platform/session-host/spec.md` |
 | `supervision` | `supervision` | Coordinates the plans of a project with no person sitting by. In agent-harness terms it is the top of the orchestration layer: it lets fgOS coordinate many agents, choose the next work and hand off between agents, with runner, work-state, workflow and the agent mailbox beneath it. | `docs/platform/supervision/spec.md` |
 | `terminal-control` | `terminal-control` | Foundation component for terminal multiplexer pane allocation and key addressing. | `docs/platform/terminal-control/spec.md` |
@@ -141,12 +142,9 @@ Ownership rows across every area: each thing a component declares it owns, with 
 | governance/egress | `dispatch-transport` | `docs/platform/runner/spec.md` |
 | launch, timeout, cancellation, retry attempt metadata | `dispatch-transport` | `docs/platform/runner/spec.md` |
 | document axis model, locate before write, and claim units | `document-identity` | `docs/platform/documentation/subcomponents/document-identity/spec.md` |
-| locate port and its pkm adapter (packages/documentation/rust, third-party/pkm) | `document-identity` | `docs/platform/documentation/subcomponents/document-identity/spec.md` |
-| fgos doc locate and fgos doc index sub-verbs (wiring apps/fgos/src/wiring/doc_locate.rs, doctor rows apps/fgos/src/wiring/doctor/documentation.rs) | `document-identity` | `docs/platform/documentation/subcomponents/document-identity/spec.md` |
-| index worker process (fgos doc index run), started only through the process door, so the parent's code execution boundary stays with that door | `document-identity` | `docs/platform/documentation/subcomponents/document-identity/spec.md` |
-| rebuildable locate cache .fgos/runtime/doc-locate/ and the machine embedding model folder; derived views rebuilt from the docs, never source state, so the parent's runtime state mutation boundary holds | `document-identity` | `docs/platform/documentation/subcomponents/document-identity/spec.md` |
+| locate port (packages/documentation/rust); its search runs through semantic-search, space doc-locate | `document-identity` | `docs/platform/documentation/subcomponents/document-identity/spec.md` |
+| fgos doc locate sub-verb (wiring apps/fgos/src/wiring/doc_locate.rs) | `document-identity` | `docs/platform/documentation/subcomponents/document-identity/spec.md` |
 | Observe kind fgos.doc.locate (packages/documentation/rust/observe-kinds.json) | `document-identity` | `docs/platform/documentation/subcomponents/document-identity/spec.md` |
-| docLocate config namespace (core/config-standard/docLocate.yaml, core/config-schema/docLocate.schema.yaml) | `document-identity` | `docs/platform/documentation/subcomponents/document-identity/spec.md` |
 | documentation architecture and maintained corpus | `documentation` | `docs/platform/documentation/spec.md` |
 | domain-specific workflows, skills, task specs, and doctrine | `domain-components` | `docs/platform/component-boundary.md` |
 | runtime definition registry, domain and workflow loader, workflow definition validation | `domain-registry-loader` | `docs/platform/component-boundary.md` |
@@ -248,6 +246,12 @@ Ownership rows across every area: each thing a component declares it owns, with 
 | executor/provider/model/tier/mechanism selection | `seat-binding` | `docs/platform/seat-binding/spec.md` |
 | exactly two routing identities (capability, executor-id); purpose/--for is capability compatibility syntax; job is not a routing identity (ADR-004 (reserved unused job routing identity)) | `seat-binding` | `docs/platform/seat-binding/spec.md` |
 | secrets storage and credential retrieval | `secrets` | `docs/platform/secrets/spec.md` |
+| pkm linking: the only crate whose manifest names a pkm-* dependency, and the one pkm pin (packages/semantic-search/rust) | `semantic-search` | `docs/platform/semantic-search/spec.md` |
+| search space declarations (packages/semantic-search/spaces.v1.json): id, owner, question, door, corpus, threshold, worker and worker idle time of every space | `semantic-search` | `docs/platform/semantic-search/spec.md` |
+| index databases, derived from the space id under .fgos/runtime/search-spaces/<id>/; rebuildable views, never source state | `semantic-search` | `docs/platform/semantic-search/spec.md` |
+| index lifecycle of every space: status, stop, reset and run (fgos search-space), and the worker entry a space runs in | `semantic-search` | `docs/platform/semantic-search/spec.md` |
+| the embedding model check and fetch, the machine model folder, and the semanticSearch config namespace (semanticSearch.modelSource) | `semantic-search` | `docs/platform/semantic-search/spec.md` |
+| pkm's licence copies (packages/semantic-search/third-party/pkm) | `semantic-search` | `docs/platform/semantic-search/spec.md` |
 | agent session placement port | `session-host` | `docs/platform/session-host/spec.md` |
 | direct and terminal adapters | `session-host` | `docs/platform/session-host/spec.md` |
 | session rotation mechanics | `session-rotation` | `docs/platform/session-host/spec.md` |
