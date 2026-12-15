@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "e99e3eff11c27698138bdffc97ca4d18e6999a90261f5e32d7a0d47a56032e49",
+  "payloadDigest": "c5768b55a945d5f46d779f648fb4a18703db9d0148f0f3a755084ed62e752d53",
   "files": {
     ".githooks/pre-commit": "cf75c533d00cbf6e443e4cb56376d7c98fc57683d2cdcdb671fd88bb8e0e5283",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -272,7 +272,7 @@
     "packages/agent-context-engine/rust/src/refusal.rs": "04fee3ca4bdd59dda35fc66d008b6334e663a2de1a8b299b7fb578310e7ffe1b",
     "packages/agent-context-engine/rust/src/rule.rs": "ecc13affcc2218cf92f75d56bc7a5e5950088b44be6e41dcd03b55e00e75d863",
     "packages/agent-context-engine/rust/src/set.rs": "5973a33eb9decf2426c826cd62352d1fc63ec8ba6456e421a7de52bef4666d74",
-    "packages/agent-context-engine/rust/src/store.rs": "2b78169fea10eb64ee6029c289d3c02221a95deb608f0e238a01bc569f4def40",
+    "packages/agent-context-engine/rust/src/store.rs": "451f5bc34ac50c8e7dea2354eb0a78bcd5a2cffa691631c89e384adfa5b640cf",
     "packages/agent-context-engine/rust/src/when_keys.rs": "58830c58d1da954076616e952cc3e9317d3ca96a1c98fdcd2edde9ffbebe2c3c",
     "packages/agent-context-engine/rust/tests/all.rs": "f7f2dfcdae2b0b3d38f971e6dd699aabd3c4730a4c7b45df00fa92395a2bf666",
     "packages/agent-context-engine/rust/tests/check.rs": "eac93bbefa8fdf164617280c66bc2aa0fa0338f51e760ca101871752f9ac445e",
@@ -282,7 +282,7 @@
     "packages/agent-context-engine/rust/tests/repository_units.rs": "87ca88859faf1ba70e689a9f90720faaac6ad01abab5bccf4633f0c72153e229",
     "packages/agent-context-engine/rust/tests/rule_unit.rs": "69729dfd4c0aaff218d9b9ad20fec5222dfb1eaa895395a832d79a011cbd2bff",
     "packages/agent-context-engine/rust/tests/set.rs": "0de1f881e3a97600737d7e70ad723e67a034d9488855a12f2d4dc13c84711108",
-    "packages/agent-context-engine/rust/tests/store.rs": "d4140d3ce4e5a15f3da0643e1d226187f81edc89d25afb5c0f52de621e99352c",
+    "packages/agent-context-engine/rust/tests/store.rs": "839afcc3cdbc00c47df3939557be31081069c2a019b2d8f5e8a58426084329f3",
     "packages/agent-context-engine/rust/tests/vectors.rs": "e7b3d2c5eb568913d2a2d2f5070bebdd527de2dd5204b0bcd3df004d36b3f076",
     "packages/agent-protocol/rust/src/direct/mod.rs": "4cfdfc8bad7e08f9e70f7e5129212a6b1d5052ce9ff3a71c2c431bf26dbdb5ed",
     "packages/agent-protocol/rust/src/lib.rs": "dd9d8764d9af4b9a503c2f1c5768b5b32829062d060767a64d19fff9faa21077",

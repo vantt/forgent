@@ -783,7 +783,12 @@ fn a_row_search_view_recorded_for_another_vault_is_rebuilt_not_waited_on() {
     )
     .unwrap();
     let candidate = row_text("P2", "proposed", PIN);
-    let hits =
-        nearest_rows(&paths, "plans/backlog/P2.md", candidate.as_bytes(), &open[..1]).unwrap();
+    let hits = nearest_rows(
+        &paths,
+        "plans/backlog/P2.md",
+        candidate.as_bytes(),
+        &open[..1],
+    )
+    .unwrap();
     assert_eq!(hits.first().map(|h| h.id.as_str()), Some("P1"));
 }
