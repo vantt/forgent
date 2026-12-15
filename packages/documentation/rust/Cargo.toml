@@ -17,7 +17,7 @@ pkm-lifecycle = { git = "https://github.com/vantt/pkm", tag = "v0.7.1", features
 pkm-embed = { git = "https://github.com/vantt/pkm", tag = "v0.7.1" }
 serde = { workspace = true }
 serde_json = { workspace = true, features = ["preserve_order"] }
-indexmap = "2"
+indexmap = { version = "2", features = ["serde"] }
 
 [dev-dependencies]
 # pkm's deterministic embedder, so the adapter test needs no 130 MB model; production always selects the real one.
