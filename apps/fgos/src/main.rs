@@ -281,6 +281,15 @@ fn main() {
                 .collect();
             std::process::exit(wiring::head_questions::main(&rest));
         }
+        // `session-rotate --request <file>`: the detached executor of one head rotation (see
+        // `wiring::head_session::rotate`).
+        if args.get(2).is_some_and(|a| a == "session-rotate") {
+            let rest: Vec<String> = args[3..]
+                .iter()
+                .map(|a| a.to_string_lossy().into_owned())
+                .collect();
+            std::process::exit(wiring::head_session::rotate::executor_main(&rest));
+        }
         // `head-relay --protocol 1 --run-dir <dir>`: a confined head's relay verbs (`land`, `run`, ...), and
         // `head-ticket --ticket <file>`: the detached runner of their tickets (see `wiring::head_relay`).
         if args

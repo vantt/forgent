@@ -3,8 +3,8 @@
 //! A head's sandbox masks herdr and the user runtime directory, so it cannot start another session itself. Its own
 //! run supervisor listens on one socket (`envelope.session.requestSocketPath`), the sandbox gets it read-only, and
 //! each request is checked and performed outside. This module is only transport and enforcement: it decides
-//! nothing about who holds a role (Identity does) or what a policy verb means (the Node payload behind
-//! `fgos internal head-request` does). What a persona may ask for is the permission table of the session-host crate
+//! nothing about who holds a role (Identity does) or what a policy verb means (the host routes `fgos internal
+//! head-relay` and `head-questions` do; the session lineage verbs' argument rules are [`session`] here). What a persona may ask for is the permission table of the session-host crate
 //! (`fgos_session_host::permissions`), read with the persona of the digest-protected envelope; what it may write comes
 //! from the envelope. An `fgos` argv ([`FGOS_VERB`]) is screened and decided by that table: `allow` runs the host
 //! `fgos` from here, `ask` files an owner question, `deny` refuses. Verbs it performs itself: `session write`, the
@@ -34,15 +34,10 @@ use serde_json::{json, Value};
 
 use fgos_durable_file::{open_dir_beneath, BeneathError, BeneathRefusal, Dir};
 
-use crate::attempt_step::exec_payload;
 use crate::go_channel::{peer_pid, peer_uid, write_frame, MAX_FRAME_BYTES};
 pub use crate::head_request_names::{
     HEAD_CWD_ENV, HEAD_ROLE_ENV, HEAD_TICKET_ENV, MAX_ID_LEN, RELEASE_CARGO_TARGET,
 };
-use crate::route::{refuse, Flags};
-
-/// The Node payload entry the route child runs.
-pub(crate) const ENTRY: &str = "src/session-host/head-request.mjs";
 
 /// How long one request may run before its child is killed (the head's own launch waits up to 45 s).
 pub const VERB_TIMEOUT: Duration = Duration::from_millis(60_000);
@@ -875,7 +870,7 @@ fn names_grant(granted: &str, rel: &str) -> bool {
 }
 
 /// Whether `rel` lies inside the grant entry `granted`: the entry itself or beneath it (a directory entry covers every
-/// depth), as the Node head-request door's `inGrant` reads it. `session save` commits by this; `session write` keeps
+/// depth). `session save` commits by this; `session write` keeps
 /// `names_grant`.
 fn within_grant(granted: &str, rel: &str) -> bool {
     let entry = granted.trim_end_matches('/');
@@ -5102,17 +5097,17 @@ fn run_verb(
         }
         None => PathBuf::from(&cfg.host_bin),
     };
-    // Like the Node route, use the envelope's project authority, not Git's top level:
+    // Use the envelope's project authority, not Git's top level:
     // a project may live below it. Save and release checks retain cfg.cwd worktree semantics.
     // `questions` checks a ref against the files of the caller's own checkout, so it keeps the recorded root; every
     // other verb works on the project's shared store.
-    // A `questions` policy verb (`questions ask`) arrives as its own request verb through the head-request route,
+    // A `questions` policy verb (`questions ask`) arrives as its own request verb through the head-questions route,
     // so the request names it; a forwarded argv names it after any leading global flags.
     let verb = words.iter().find(|w| !w.to_string_lossy().starts_with('-'));
     let routed_policy = words.first().is_some_and(|w| w == "internal")
         && words
             .get(1)
-            .is_some_and(|w| w == "head-request" || w == "head-relay" || w == "head-questions");
+            .is_some_and(|w| w == "head-relay" || w == "head-questions");
     let questions = if routed_policy {
         request.verb.split(' ').next() == Some("questions")
     } else {
@@ -5148,15 +5143,13 @@ fn run_verb(
     run_bounded_command(cmd, body, cfg.verb_timeout, |_| ())
 }
 
-/// The host route that answers a policy verb: `head-relay` for the relay verbs ([`crate::head_relay::RELAY_VERBS`]),
-/// `head-questions` for `questions *`, and `head-request` (the Node payload) for the session lineage verbs.
+/// The host route that answers a policy verb: `head-questions` for `questions *`, `head-relay` for every other one
+/// (the relay verbs of [`crate::head_relay::RELAY_VERBS`] and the session lineage verbs of [`SESSION_VERBS`]).
 fn policy_route(verb: &str) -> &'static str {
-    if crate::head_relay::RELAY_VERBS.contains(&verb) {
-        "head-relay"
-    } else if verb.split(' ').next() == Some("questions") {
+    if verb.split(' ').next() == Some("questions") {
         "head-questions"
     } else {
-        "head-request"
+        "head-relay"
     }
 }
 
@@ -5221,24 +5214,175 @@ fn route_request(cfg: &Config, request: &Request) -> Outcome {
     }
 }
 
-/// `fgos internal head-request --protocol 1 --run-dir <attemptDir>`: the host half of one request: the envelope
-/// checks `attempt-step` makes (one helper), then the hand-over to the Node payload that runs the verb.
-pub fn run(args: &[String]) -> i32 {
-    let flags = match Flags::parse(args, &["run-dir"], 0) {
-        Ok(flags) => flags,
-        Err(err) => return refuse("head-request", err),
+// ---- the session lineage verbs ----------------------------------------------------------------------
+
+/// The session lineage verbs the head-relay route answers through [`session`]: a head's start, rotation, the
+/// successor's answer, the role given back, and a stop.
+pub const SESSION_VERBS: [&str; 5] = [
+    "session start",
+    "session rotate",
+    ANSWERED_VERB,
+    RESTORE_VERB,
+    "session stop",
+];
+
+/// The two coordinators may stop any head.
+const COORDINATORS: [&str; 2] = ["secretary", "supervisor"];
+
+/// What the session lineage verbs ask of the host (the start, rotation and stop use cases).
+pub trait SessionPorts {
+    /// The persona and name, checked as the use cases check them (`bad-persona`, `bad-name`).
+    fn check_names(&self, persona: &str, name: &str) -> Result<(), crate::head_relay::Refusal>;
+    /// A planner start that claims a discussion or a backlog row before launch (it waits on the merge slot).
+    fn claims_item(&self, persona: &str, name: &str) -> bool;
+    /// Writes the ticket of a long verb and starts its detached runner: `{ ticket, state }`.
+    fn start_ticket(
+        &self,
+        verb: &str,
+        argv: Vec<String>,
+    ) -> Result<Value, crate::head_relay::Refusal>;
+    fn start(
+        &self,
+        persona: &str,
+        name: &str,
+        beside: Option<&str>,
+        for_question: Option<&str>,
+    ) -> Result<Value, crate::head_relay::Refusal>;
+    fn rotate(&self, args: &Value) -> Result<Value, crate::head_relay::Refusal>;
+    /// Records the successor's answer under the attempt's own key.
+    fn answered(&self, args: &Value) -> Result<Value, crate::head_relay::Refusal>;
+    fn stop(&self, args: &Value) -> Result<Value, crate::head_relay::Refusal>;
+    /// The persona and name are a lead or planner head of this project (its handle prefix and a plan part).
+    fn is_plan_head(&self, persona: &str, name: &str) -> bool;
+    /// The asker of an answered owner question holds `role`; a host failure surfaces with its own code.
+    fn asker_answered(&self, role: &str) -> Result<bool, crate::head_relay::Refusal>;
+}
+
+fn head_role_of(persona: &str, name: &str) -> String {
+    format!("head:{persona}-{name}")
+}
+
+/// A lineage verb names `persona` and `name`; they must spell the caller's own role, so a head acts on its lineage only.
+fn own_lineage(
+    args: &serde_json::Map<String, Value>,
+    role: &str,
+) -> Result<(), crate::head_relay::Refusal> {
+    let text = |k: &str| args.get(k).and_then(Value::as_str).unwrap_or_default();
+    if head_role_of(text("persona"), text("name")) == role {
+        return Ok(());
+    }
+    Err(crate::head_relay::Refusal::new(
+        "role-mismatch",
+        format!("persona and name do not name this session's role {role}"),
+    ))
+}
+
+/// Runs one session lineage verb for `caller` (the envelope's session, never the request). Who may ask and for what
+/// was decided by the supervisor before; the arguments are checked again here because they come from the sandbox.
+/// `session start` of a planner that claims an item answers a ticket; `session rotate` returns at once (the rotation
+/// runs detached); `session answered` is the one verb of a successor that does not hold the role yet; `session
+/// restore role` only checks its arguments (the supervisor registers the role); `session stop` ends a head the caller
+/// may stop: a coordinator any head persona, anyone else its own role, a plan head of the project, or the asker of an
+/// answered question.
+pub fn session(
+    verb: &str,
+    args: &Value,
+    caller: &crate::head_relay::Caller,
+    ports: &dyn SessionPorts,
+) -> Result<Value, crate::head_relay::Refusal> {
+    use crate::head_relay::{bad_args, exact_keys, Refusal};
+    let Some(args) = args.as_object() else {
+        return Err(bad_args("args must be an object"));
     };
-    let run_dir = match flags.require("run-dir") {
-        Ok(dir) => PathBuf::from(dir),
-        Err(err) => return refuse("head-request", err),
-    };
-    exec_payload("head-request", &run_dir, ENTRY, &[], |envelope| {
-        if envelope["session"]["requestSocketPath"].is_string() {
-            Ok(())
-        } else {
-            Err("the envelope has no request socket")
+    let text = |k: &str| args.get(k).and_then(Value::as_str);
+    match verb {
+        "session start" => {
+            exact_keys(args, &["persona", "name", "beside", "forQuestion"])?;
+            for key in ["beside", "forQuestion"] {
+                if args.get(key).is_some_and(|v| !v.is_string()) {
+                    return Err(bad_args(format!("{key} must be a string")));
+                }
+            }
+            let (persona, name) = (
+                text("persona").unwrap_or_default(),
+                text("name").unwrap_or_default(),
+            );
+            if text("beside").is_none() && ports.claims_item(persona, name) {
+                // The claim waits for the merge slot as long as a land does, which no request route lives: a ticket.
+                let mut argv: Vec<String> = ["session", "start", persona, "--name", name]
+                    .map(String::from)
+                    .to_vec();
+                if let Some(q) = text("forQuestion") {
+                    argv.extend(["--for-question".into(), q.into()]);
+                }
+                argv.push("--json".into());
+                return ports.start_ticket(verb, argv);
+            }
+            ports.start(persona, name, text("beside"), text("forQuestion"))
         }
-    })
+        "session rotate" => {
+            exact_keys(args, &["persona", "name", "reason", "stopFacts", "measure"])?;
+            own_lineage(args, caller.role)?;
+            ports.rotate(&Value::Object(args.clone()))
+        }
+        ANSWERED_VERB => {
+            exact_keys(
+                args,
+                &["persona", "name", "sessionId", "rotationId", "message"],
+            )?;
+            own_lineage(args, caller.role)?;
+            ports.answered(&Value::Object(args.clone()))
+        }
+        RESTORE_VERB => {
+            exact_keys(args, &["persona", "name"])?;
+            own_lineage(args, caller.role)?;
+            Ok(json!({}))
+        }
+        "session stop" => {
+            exact_keys(
+                args,
+                &["persona", "name", "reason", "wakeAt", "plan", "phase"],
+            )?;
+            if args
+                .get("reason")
+                .is_some_and(|r| !r.as_str().is_some_and(|r| r.encode_utf16().count() <= 200))
+            {
+                return Err(bad_args(
+                    "reason must be a string of at most 200 characters",
+                ));
+            }
+            let (persona, name) = (
+                text("persona").unwrap_or_default(),
+                text("name").unwrap_or_default(),
+            );
+            ports.check_names(persona, name)?;
+            let role = head_role_of(persona, name);
+            // The coordinators may end any head; this door ends heads only, so a persona with no head grant is not theirs.
+            let coordinator = COORDINATORS.contains(&caller.persona);
+            let heads = fgos_session_host::permissions::personas();
+            if coordinator && !heads.contains(&persona) {
+                return Err(Refusal::new(
+                    "stop-target-not-head",
+                    format!("{role} is not a head: {} is no head persona ({}), so this door cannot stop it", Value::from(persona), heads.join(", ")),
+                ));
+            }
+            let allowed = coordinator
+                || role == caller.role
+                || ports.is_plan_head(persona, name)
+                || ports.asker_answered(&role)?;
+            if !allowed {
+                return Err(Refusal::new(
+                    "role-mismatch",
+                    format!("{role} is not a lead or planner of this project, the asker of an answered question, or this session's own role"),
+                ));
+            }
+            ports.stop(&Value::Object(args.clone()))
+        }
+        other => Err(Refusal::new(
+            "unknown-verb",
+            format!("unknown verb {}", Value::from(other)),
+        )),
+    }
 }
 
 #[cfg(test)]
@@ -5314,5 +5458,114 @@ mod tests {
             "session start?forged line"
         );
         assert_eq!(loggable(&"v".repeat(100)).len(), 32);
+    }
+
+    /// The relayed session lineage verbs answer every code the retired Node route gave them
+    /// (`packages/session-host/contracts/head-session-refusals.v1.json`, its `relay` vectors).
+    #[test]
+    fn every_recorded_refusal_of_a_relayed_session_verb_is_given_under_its_code() {
+        use crate::head_relay::{Caller, Refusal};
+        struct World(Value);
+        impl SessionPorts for World {
+            fn check_names(&self, persona: &str, _: &str) -> Result<(), Refusal> {
+                if persona.chars().all(|c| c.is_ascii_lowercase() || c == '-') {
+                    Ok(())
+                } else {
+                    Err(Refusal::new("bad-persona", "not an agent name"))
+                }
+            }
+            fn claims_item(&self, _: &str, _: &str) -> bool {
+                self.0["claims"] == json!(true)
+            }
+            fn start_ticket(&self, _: &str, argv: Vec<String>) -> Result<Value, Refusal> {
+                Ok(json!({ "ticket": argv }))
+            }
+            fn start(
+                &self,
+                _: &str,
+                _: &str,
+                _: Option<&str>,
+                _: Option<&str>,
+            ) -> Result<Value, Refusal> {
+                Ok(json!({ "already": false }))
+            }
+            fn rotate(&self, _: &Value) -> Result<Value, Refusal> {
+                Ok(json!({ "started": true }))
+            }
+            fn answered(&self, _: &Value) -> Result<Value, Refusal> {
+                Ok(json!({ "accepted": true }))
+            }
+            fn stop(&self, _: &Value) -> Result<Value, Refusal> {
+                Ok(json!({ "stopped": true }))
+            }
+            fn is_plan_head(&self, _: &str, _: &str) -> bool {
+                self.0["planHead"] == json!(true)
+            }
+            fn asker_answered(&self, _: &str) -> Result<bool, Refusal> {
+                match &self.0["asker"] {
+                    Value::String(code) => Err(Refusal::new(code, "the host failed")),
+                    other => Ok(other == &json!(true)),
+                }
+            }
+        }
+        let file: Value = serde_json::from_str(include_str!(
+            "../../../session-host/contracts/head-session-refusals.v1.json"
+        ))
+        .unwrap();
+        let mut walked = 0;
+        for v in file["vectors"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|v| v["verb"] == "relay")
+        {
+            let name = v["name"].as_str().unwrap();
+            let writes: Vec<String> = Vec::new();
+            let root = Path::new("/p");
+            let caller = Caller {
+                persona: v["caller"][0].as_str().unwrap(),
+                role: v["caller"][1].as_str().unwrap(),
+                writes: &writes,
+                project_root: root,
+                id: "r1",
+            };
+            let answer = session(
+                v["relay"].as_str().unwrap(),
+                &v["args"],
+                &caller,
+                &World(v["world"].clone()),
+            );
+            match (v.get("code"), answer) {
+                (Some(code), Err(r)) => {
+                    assert_eq!(r.code, code.as_str().unwrap(), "{name}: {}", r.message)
+                }
+                (Some(code), Ok(a)) => panic!("{name}: answered {a}, wanted {code}"),
+                (None, Err(r)) => panic!("{name}: refused {} {}", r.code, r.message),
+                (None, Ok(a)) => assert_eq!(&a, &v["answer"], "{name}"),
+            }
+            walked += 1;
+        }
+        assert!(walked >= 16, "every relay vector is walked");
+    }
+
+    /// No row of the head permission table is left to a payload: every policy verb has a host route that answers it.
+    #[test]
+    fn every_policy_row_of_the_permission_table_has_a_native_arm() {
+        use fgos_session_host::permissions::{rows, Policy};
+        for (persona, rule) in rows() {
+            if rule.policy != Policy::Node {
+                continue;
+            }
+            let verb = rule.prefix.join(" ");
+            let native = match policy_route(&verb) {
+                "head-questions" => verb.starts_with("questions "),
+                "head-relay" => {
+                    crate::head_relay::RELAY_VERBS.contains(&verb.as_str())
+                        || SESSION_VERBS.contains(&verb.as_str())
+                }
+                _ => false,
+            };
+            assert!(native, "{persona}: the policy row {verb} has no native arm");
+        }
     }
 }

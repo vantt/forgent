@@ -2,7 +2,7 @@
 //! the successor `read` flag, and that the table reproduces what the persona grants held before it.
 
 use fgos_session_host::permissions::{
-    allowed_verbs, cage_of, decide, head_cage, persona_of_role, Decision, Policy,
+    allowed_verbs, decide, head_cage, persona_of_role, Decision, Policy,
 };
 
 fn argv(line: &str) -> Vec<String> {
@@ -217,7 +217,6 @@ fn a_flag_before_a_verb_word_cannot_hide_the_verb_from_its_deny_row() {
 #[test]
 fn a_persona_the_table_does_not_name_has_no_verdict() {
     assert!(decide("stranger", &argv("slots")).is_none());
-    assert!(cage_of("stranger").is_none());
 }
 
 #[test]
@@ -302,7 +301,7 @@ fn only_the_shaper_holds_session_save() {
 
 #[test]
 fn the_cage_sizes_are_the_grants_the_personas_held_before() {
-    let cage = |persona| cage_of(persona).unwrap();
+    let cage = |persona| head_cage(persona, None).unwrap();
     let coordinator = ["plans", "plans/backlog/*"].map(String::from).to_vec();
     for persona in ["secretary", "supervisor"] {
         assert!(
@@ -343,13 +342,10 @@ fn the_cage_sizes_are_the_grants_the_personas_held_before() {
         (vec!["plans".to_string()], false, false)
     );
     // A lead's writes are its plan directory, which the launch fills in.
+    let lead = head_cage("lead", Some("d")).unwrap();
     assert_eq!(
-        (
-            cage("lead").writes,
-            cage("lead").mailbox,
-            cage("lead").peers
-        ),
-        (vec![], false, false)
+        (lead.writes, lead.mailbox, lead.peers),
+        (vec!["plans/d".to_owned()], false, false)
     );
 }
 
@@ -627,9 +623,11 @@ fn a_lead_writes_exactly_its_plan_directory_and_without_one_it_is_refused_plan_n
     // The launch's cage: the table gives a lead no writes because the table reads no files; the plan directory the
     // start resolved is its whole write cage. Every other persona keeps its table cage, and a stranger holds nothing.
     let lead = head_cage("lead", Some("261122-0118-test")).unwrap();
-    let table = cage_of("lead").unwrap();
     assert_eq!(lead.writes, vec!["plans/261122-0118-test".to_owned()]);
-    assert_eq!((lead.mailbox, lead.peers), (table.mailbox, table.peers));
+    assert!(
+        !lead.mailbox && !lead.peers,
+        "a lead keeps the table's mailbox and peers"
+    );
     for missing in [
         None,
         Some(""),
@@ -644,10 +642,45 @@ fn a_lead_writes_exactly_its_plan_directory_and_without_one_it_is_refused_plan_n
     for persona in ["secretary", "supervisor", "planner", "shaper"] {
         assert_eq!(
             head_cage(persona, Some("ignored")).unwrap(),
-            cage_of(persona).unwrap(),
+            head_cage(persona, None).unwrap(),
             "{persona}"
         );
     }
     let stranger = head_cage("stranger", None).unwrap();
     assert!(stranger.writes.is_empty() && !stranger.mailbox && !stranger.peers);
+}
+
+/// Every cage entry of the table names a plain project path that exists in this repository: a directory or a file,
+/// or a `<dir>/*` tree over a directory, each named once (moved from the retired
+/// test/session-host/head-permission-mode.test.mjs).
+#[test]
+fn every_cage_entry_names_an_existing_directory_or_file_of_the_repository_once() {
+    let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+    for persona in ["secretary", "supervisor", "shaper", "planner"] {
+        let writes = head_cage(persona, None).unwrap().writes;
+        let unique: std::collections::BTreeSet<_> = writes.iter().collect();
+        assert_eq!(unique.len(), writes.len(), "{persona} lists no path twice");
+        for entry in &writes {
+            let tree = entry.ends_with("/*");
+            let target = entry.strip_suffix("/*").unwrap_or(entry);
+            assert!(
+                !target.contains('*')
+                    && !target.starts_with('/')
+                    && !target.split('/').any(|p| p == ".."),
+                "{persona} entry {entry} is a plain project path or <dir>/*"
+            );
+            let meta = std::fs::metadata(repo.join(target));
+            let ok = meta.is_ok_and(|m| {
+                if tree {
+                    m.is_dir()
+                } else {
+                    m.is_dir() || m.is_file()
+                }
+            });
+            assert!(
+                ok,
+                "{persona} entry {entry} names an existing path under the repository root"
+            );
+        }
+    }
 }

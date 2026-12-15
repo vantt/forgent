@@ -136,6 +136,8 @@
     "owner_path": "apps/fgos"
   },
   "session": {
+    "operation_id": "supervisor.read",
+    "owner_path": "apps/fgos",
     "subcommands": true
   },
   "slots": {

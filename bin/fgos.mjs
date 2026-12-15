@@ -250,7 +250,6 @@ function requireField(value, message) {
 }
 
 // Codes of a malformed head or rotation argument: refused as validation, never as a failed start.
-const HEAD_ARGUMENT_CODES = new Set(['bad-persona', 'bad-name', 'bad-project-root', 'bad-generation', 'bad-args', 'bad-reason', 'bad-stop-facts']);
 
 // The sub-verb of `verb`, checked against the registry's `subcommands`: the one list of what the verb accepts.
 function requireSubVerb(verb, positional) {
@@ -3164,36 +3163,6 @@ async function runVerb(verb, flags, positional, dir, rawArgv = process.argv.slic
     // (how many other open items it unblocks), not by how risky it is.
     case 'triage': {
       return paginateVerbResult(rankImpact(listWork(dir), { includeDone: Boolean(flags.all) }), flags, 'triage-v1', 'triage');
-    }
-
-    // `session rotate`: the one head verb still served here (phase 1g of plan 261124-1026 moves it); every other
-    // session sub-verb is answered natively by the Rust host. Exit codes: a malformed argument is validation (4), a
-    // refusal or a request that did not start anything is precondition (2), a rotation already running is conflict (3).
-    case 'session': {
-      const sub = requireSubVerb('session', positional);
-      if (sub !== 'rotate') throw new StoreError('validation', `session ${sub} is served by the fgos host, not this payload`);
-      const persona = requireField(positional[1], 'session rotate requires a persona: fgos session rotate <persona> --name <name>');
-      const name = requireField(flags.name, 'session rotate requires --name <name>');
-      const { rotateHead } = await import('../src/session-host/head-request.mjs');
-      const { ROTATION_REASONS } = await import('../src/session-rotation/rotate.mjs');
-      const { resolveGitRoots } = await import('../src/git/inspect.mjs');
-      const projectRoot = () => resolveGitRoots(process.cwd()).worktreeRoot;
-      const refused = (err) => {
-        const category = HEAD_ARGUMENT_CODES.has(err.code) ? 'validation' : err.code === 'rotation-in-progress' ? 'conflict' : 'precondition';
-        return new StoreError(category, `${err.code ?? 'head-refused'}: ${err.message}`);
-      };
-      const reason = optionalField(flags.reason, 'session rotate --reason requires a rotation reason') ?? 'manual';
-      if (!ROTATION_REASONS.includes(reason)) {
-        throw new StoreError('validation', `bad-reason: session rotate --reason must be one of ${ROTATION_REASONS.join(', ')}, got ${JSON.stringify(reason)}`);
-      }
-      let result;
-      try {
-        result = await rotateHead({ persona, name, reason, projectRoot });
-      } catch (err) {
-        throw refused(err);
-      }
-      if (result?.started === false) throw refused({ code: result.reason, message: `rotation of head:${persona}-${name} was not started` });
-      return result;
     }
 
     case 'unclaim': {

@@ -36,7 +36,7 @@ impl Decision {
 pub enum Policy {
     /// The run supervisor execs the host `fgos` with the argv (the forwarder).
     Forward,
-    /// The policy branch of `fgos internal head-request`.
+    /// A policy verb: the supervisor runs it as a host route child (`internal head-relay` or `internal head-questions`).
     Node,
     /// The run supervisor answers itself (`session bind session`, `session write`, `session save`).
     Native,
@@ -202,8 +202,8 @@ pub fn personas() -> Vec<&'static str> {
         .collect()
 }
 
-/// The cage size of `persona`; `None` for a persona the table does not name (it holds nothing).
-pub fn cage_of(persona: &str) -> Option<Cage> {
+/// The table's cage of `persona`; `None` for a persona the table does not name (it holds nothing).
+fn cage_of(persona: &str) -> Option<Cage> {
     table().personas.get(persona).map(|p| p.cage.clone())
 }
 

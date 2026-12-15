@@ -58,8 +58,10 @@ pub const SUPERVISOR_SUBCOMMANDS: &[&str] = &[
     "footprint",
     "fast-lane",
 ];
-/// The sub-commands of `fgos session` the host serves itself; `start`, `rotate`, `stop` and `write` stay in the payload.
-pub const SESSION_SUBCOMMANDS: &[&str] = &["start", "stop", "list", "write", "save", "read", "type"];
+/// The sub-commands of `fgos session`, every one served by the host itself.
+pub const SESSION_SUBCOMMANDS: &[&str] = &[
+    "start", "rotate", "stop", "list", "write", "save", "read", "type",
+];
 
 /// The pace definition: any row means the project has live work (`core/watcher/pace`).
 pub const PACE_DEFINITION: &str = "core/watcher/pace/watcher-active.query.json";
@@ -144,6 +146,8 @@ pub enum Verb {
     SessionStart(super::head_session::start::StartArgs),
     /// `session stop`: end a head on purpose (`head_session::stop`).
     SessionStop(super::head_session::stop::StopArgs),
+    /// `session rotate`: ask for a head's replacement (`head_session::rotate`): `{ persona, name, reason }`.
+    SessionRotate(Value),
     SessionRead {
         target: String,
         lines: u32,
@@ -196,6 +200,7 @@ impl SupervisionRequest {
             | Verb::FastLane(_)
             | Verb::SessionType { .. }
             | Verb::SessionStart(_)
+            | Verb::SessionRotate(_)
             | Verb::SessionStop(_) => SUPERVISOR_WRITE_OPERATION_ID,
             Verb::Plans
             | Verb::Queue
@@ -434,7 +439,7 @@ fn session_verb(call: &Call) -> Result<Verb, CategorisedRefusal> {
         }
         return Ok(Verb::SessionList);
     }
-    if let Some(verb @ ("start" | "stop" | "write" | "save")) = sub {
+    if let Some(verb @ ("start" | "rotate" | "stop" | "write" | "save")) = sub {
         return head_session_verb(call, verb, &words);
     }
     let [target] = words.as_slice() else {
@@ -480,7 +485,11 @@ fn session_verb(call: &Call) -> Result<Verb, CategorisedRefusal> {
 
 /// `session start|stop|write|save`. `write` and `save` exist only inside a confined head, whose call goes to its
 /// request socket before it gets here; so does a confined `start` or `stop` with a socket.
-fn head_session_verb(call: &Call, verb: &str, words: &[String]) -> Result<Verb, CategorisedRefusal> {
+fn head_session_verb(
+    call: &Call,
+    verb: &str,
+    words: &[String],
+) -> Result<Verb, CategorisedRefusal> {
     let no_socket = || {
         CategorisedRefusal::new(
             "precondition",
@@ -489,11 +498,13 @@ fn head_session_verb(call: &Call, verb: &str, words: &[String]) -> Result<Verb, 
     };
     match verb {
         "write" if words.is_empty() => {
-            return Err(validation("session write requires a path: fgos session write <path> < new-content"))
+            return Err(validation(
+                "session write requires a path: fgos session write <path> < new-content",
+            ))
         }
-        "save" if words.is_empty() => {
-            return Err(validation("session save requires at least one path: fgos session save <path>... --message <text>"))
-        }
+        "save" if words.is_empty() => return Err(validation(
+            "session save requires at least one path: fgos session save <path>... --message <text>",
+        )),
         "save" if call.value("message").map_err(validation)?.is_none() => {
             return Err(validation("session save requires --message <text>"))
         }
@@ -502,13 +513,21 @@ fn head_session_verb(call: &Call, verb: &str, words: &[String]) -> Result<Verb, 
     }
     let optional = |name: &str| -> Result<Option<String>, CategorisedRefusal> {
         match call.value(name).map_err(validation)? {
-            Some(v) if v.is_empty() => Err(validation(format!("session {verb} --{name} requires a non-empty value"))),
+            Some(v) if v.is_empty() => Err(validation(format!(
+                "session {verb} --{name} requires a non-empty value"
+            ))),
             other => Ok(other),
         }
     };
-    let role = if verb == "stop" { optional("role")? } else { None };
+    let role = if verb == "stop" {
+        optional("role")?
+    } else {
+        None
+    };
     if role.is_some() && (!words.is_empty() || call.value("name").map_err(validation)?.is_some()) {
-        return Err(validation("session stop --role <lead:LANE> takes no persona and no --name"));
+        return Err(validation(
+            "session stop --role <lead:LANE> takes no persona and no --name",
+        ));
     }
     let (persona, name) = if role.is_some() {
         (None, None)
@@ -528,6 +547,22 @@ fn head_session_verb(call: &Call, verb: &str, words: &[String]) -> Result<Verb, 
     let refused = |r: super::head_session::HeadRefusal| {
         CategorisedRefusal::new(r.category(), format!("{}: {}", r.code, r.message))
     };
+    if verb == "rotate" {
+        let reason = optional("reason")?.unwrap_or_else(|| "manual".to_owned());
+        let reasons = fgos_session_host::rotation::request::rotation_reasons();
+        if !reasons.contains(&reason.as_str()) {
+            return Err(validation(format!(
+                "bad-reason: session rotate --reason must be one of {}, got {}",
+                reasons.join(", "),
+                Value::from(reason)
+            )));
+        }
+        let (persona, name) = (persona.unwrap_or_default(), name.unwrap_or_default());
+        super::head_session::check_head_args(&persona, &name, None).map_err(refused)?;
+        return Ok(Verb::SessionRotate(
+            json!({ "persona": persona, "name": name, "reason": reason }),
+        ));
+    }
     if verb == "start" {
         let args = super::head_session::start::StartArgs {
             persona: persona.unwrap_or_default(),
@@ -535,8 +570,12 @@ fn head_session_verb(call: &Call, verb: &str, words: &[String]) -> Result<Verb, 
             for_question: optional("for-question")?,
             beside: None,
         };
-        super::head_session::check_head_args(&args.persona, &args.name, args.for_question.as_deref())
-            .map_err(refused)?;
+        super::head_session::check_head_args(
+            &args.persona,
+            &args.name,
+            args.for_question.as_deref(),
+        )
+        .map_err(refused)?;
         return Ok(Verb::SessionStart(args));
     }
     let args = super::head_session::stop::StopArgs {
@@ -6081,6 +6120,13 @@ pub fn send_confined(call: Result<crate::routing::ConfinedCall, String>) -> i32 
     // `session write` and `save` publish a commit (fetch, gates, push), which waits on the merge slot and the network.
     let session = call.verb.starts_with("session ");
     let commits = matches!(call.verb, "session write" | "session save");
+    // A rotation that started nothing is the caller's refusal, by the reason the request answered.
+    let rotates = call.verb == "session rotate";
+    let rotated = format!(
+        "head:{}-{}",
+        call.args["persona"].as_str().unwrap_or_default(),
+        call.args["name"].as_str().unwrap_or_default()
+    );
     let json_out = std::env::args().any(|a| a == "--json");
     let mut failed: Option<(String, String)> = None;
     let sent = send_confined_with(
@@ -6097,11 +6143,21 @@ pub fn send_confined(call: Result<crate::routing::ConfinedCall, String>) -> i32 
         |line| eprintln!("{line}"),
         |data| {
             // A file written but not published stays written and uncommitted: the caller learns it by its code.
-            if let Some(publish) = data.get("publish").filter(|p| commits && !p.is_null()) {
+            if rotates && data["started"] == json!(false) {
+                let code = data["reason"].as_str().unwrap_or("rotation-not-started");
+                failed = Some((
+                    code.to_owned(),
+                    format!("rotation of {rotated} was not started"),
+                ));
+            } else if let Some(publish) = data.get("publish").filter(|p| commits && !p.is_null()) {
                 let said = |k: &str| publish[k].as_str().unwrap_or_default().to_owned();
                 failed = Some((
                     "write-not-published".to_owned(),
-                    format!("written, not published: {} {}", said("refusal"), said("detail")),
+                    format!(
+                        "written, not published: {} {}",
+                        said("refusal"),
+                        said("detail")
+                    ),
                 ));
             } else if commits && !json_out {
                 println!("committed {}", data["commit"].as_str().unwrap_or_default());
@@ -6119,8 +6175,8 @@ pub fn send_confined(call: Result<crate::routing::ConfinedCall, String>) -> i32 
     if session && code != "bad-args" {
         eprintln!("fgos: {code}: {detail}");
         println!("{}", json!({"ok": false, "code": code, "detail": detail}));
-        let argument = super::head_session::ARGUMENT_CODES.contains(&code.as_str());
-        return fgos_host_runtime::exit_codes::code_of(if argument { "validation" } else { "precondition" });
+        let category = super::head_session::HeadRefusal::new(code.as_str(), "").category();
+        return fgos_host_runtime::exit_codes::code_of(category);
     }
     refuse(&code, &detail)
 }
@@ -6138,7 +6194,12 @@ pub fn confined_request(
     args: &Value,
     id_prefix: &str,
 ) -> Result<Value, fgos_run_supervisor::head_client::ClientError> {
-    confined_request_within(verb, args, id_prefix, fgos_run_supervisor::head_client::REPLY_TIMEOUT)
+    confined_request_within(
+        verb,
+        args,
+        id_prefix,
+        fgos_run_supervisor::head_client::REPLY_TIMEOUT,
+    )
 }
 
 /// [`confined_request`] waiting at most `timeout` for the reply.
@@ -6412,10 +6473,40 @@ pub fn answer(
                 CategorisedRefusal::new(r.category(), format!("{}: {}", r.code, r.message))
             })?;
             let text = if answer["already"] == json!(true) {
-                format!("{} is live: fronted {}", answer["role"].as_str().unwrap_or_default(), answer["key"].as_str().unwrap_or_default())
+                format!(
+                    "{} is live: fronted {}",
+                    answer["role"].as_str().unwrap_or_default(),
+                    answer["key"].as_str().unwrap_or_default()
+                )
             } else {
-                format!("started {} in {}", answer["role"].as_str().unwrap_or_default(), answer["key"].as_str().unwrap_or_default())
+                format!(
+                    "started {} in {}",
+                    answer["role"].as_str().unwrap_or_default(),
+                    answer["key"].as_str().unwrap_or_default()
+                )
             };
+            Ok(done(answer, text))
+        }
+        Verb::SessionRotate(request) => {
+            let host = super::head_session::rotate::HostRotate { root };
+            let refused = |r: super::head_session::HeadRefusal| {
+                CategorisedRefusal::new(r.category(), format!("{}: {}", r.code, r.message))
+            };
+            let answer = super::head_session::rotate::request_rotation(root, request, &host)
+                .map_err(refused)?;
+            let role = format!(
+                "head:{}-{}",
+                request["persona"].as_str().unwrap_or_default(),
+                request["name"].as_str().unwrap_or_default()
+            );
+            if answer["started"] != json!(true) {
+                let code = answer["reason"].as_str().unwrap_or("rotation-not-started");
+                return Err(refused(super::head_session::HeadRefusal::new(
+                    code,
+                    format!("rotation of {role} was not started"),
+                )));
+            }
+            let text = format!("rotation of {role} started (pid {})", answer["pid"]);
             Ok(done(answer, text))
         }
         Verb::SessionStop(args) => {

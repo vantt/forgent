@@ -588,8 +588,7 @@ fn a_heads_plain_answer_session_list_and_questions_show_reach_the_request_socket
 
 /// The supervisor's side of a head's socket for real: its request server over the attempt's envelope (Identity
 /// asked unstubbed) and the real host for the host verbs and the host routes (`head-questions`, `head-relay`). The
-/// host binary the envelope names is a one-line forwarder because the session lineage verbs are still started as
-/// `<hostBin> internal head-request`, which the Node payload entry, not the host, serves in a checkout.
+/// host binary the envelope names is a forwarder that logs each argv before it runs the host.
 struct ServedSupervisor {
     stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
     pump: Option<std::thread::JoinHandle<()>>,
@@ -613,15 +612,13 @@ impl ServedSupervisor {
         let init = scene.fgos(&["identity", "project", "--init", "--json"], b"");
         assert!(init.status.success(), "identity project --init: {init:?}");
         let run_dir = scene.head(role, persona);
-        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let forwarder = scene.root.join("host.sh");
         let host_log = scene.root.join("host-argv.log");
         fs::write(
             &forwarder,
             format!(
-                "#!/bin/sh\necho \"$@\" >> {}\nif [ \"$1\" = internal ] && [ \"$2\" = head-request ]; then\n  shift 2\n  [ \"$1\" = --protocol ] && shift 2\n  exec node {} \"$@\"\nfi\nexec {} \"$@\"\n",
+                "#!/bin/sh\necho \"$@\" >> {}\nexec {} \"$@\"\n",
                 host_log.display(),
-                repo.join("src/session-host/head-request.mjs").display(),
                 fgos_bin().display()
             ),
         )

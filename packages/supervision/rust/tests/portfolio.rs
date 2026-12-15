@@ -454,7 +454,6 @@ fn head_names_of_plans_sharing_their_first_24_characters_differ_and_the_tag_is_p
     let long = "261118-0947-session-verb-for-agent-sessions";
     let twin = format!("{long}-2");
     assert_ne!(head_name("forgent", long), head_name("forgent", &twin));
-    // The Node resolver computes the same tag; test/session-host/head-name-labels.test.mjs pins the same values.
     assert_eq!(name_tag(long, 5), "f24d0");
     assert_eq!(name_tag(&twin, 5), "1062f");
     let plans = vec![

@@ -511,27 +511,6 @@
     - src/session-host/
     - packages/session-host/
     - docs/platform/session-host/
-  exceptions:
-    - path: src/session-host/head-start.mjs
-      hexagon: use-case
-      stack: T5-execution
-      orchestration-ring: launcher
-      reason: "the use case behind a head session's start; it starts one chosen head session, so it stands at launcher and the execution tier; the same component also holds files that only read or only store, which are different roles"
-    - path: src/session-host/head-request.mjs
-      hexagon: use-case
-      stack: T5-execution
-      orchestration-ring: launcher
-      reason: "a head session's request for one host verb through its single request socket; it asks for head starts and rotations through head-start and rotate, so it stands at launcher; the same component also holds files that only read or only store, which are different roles"
-    - path: src/session-host/head-list.mjs
-      hexagon: use-case
-      stack: T5-execution
-      orchestration-ring: launcher
-      reason: "read-only head listing is a use case joining Identity sessions with lineage placements through head-start; it lists heads through head-start, which is a launcher, so it stands at launcher; the same component also holds files that only read or only store, which are different roles"
-    - path: src/session-host/head-stop.mjs
-      hexagon: use-case
-      stack: T5-execution
-      orchestration-ring: launcher
-      reason: "ends a head session on purpose, a use case; it stops and restarts heads through head-start and rotate, so it stands at launcher; the same component also holds files that only read or only store, which are different roles"
   owns:
     - agent session placement port
     - direct and terminal adapters
@@ -777,7 +756,7 @@
   stack: T2-workspace
   orchestration-ring: none
   paths:
-    - src/session-rotation/
+    - packages/session-host/rust/src/rotation/
   owns:
     - session rotation mechanics
     - session handoff contract

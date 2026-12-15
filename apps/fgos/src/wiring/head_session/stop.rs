@@ -154,7 +154,9 @@ pub fn valid_wake_at(value: &str) -> bool {
     }
     let offset_ok = match rest.as_bytes() {
         [b'Z' | b'z'] => true,
-        [b'+' | b'-', h1, h2, b':', m1, m2] if [h1, h2, m1, m2].iter().all(|c| c.is_ascii_digit()) => {
+        [b'+' | b'-', h1, h2, b':', m1, m2]
+            if [h1, h2, m1, m2].iter().all(|c| c.is_ascii_digit()) =>
+        {
             let n = |a: u8, b: u8| (a - b'0') * 10 + (b - b'0');
             n(*h1, *h2) < 24 && n(*m1, *m2) < 60
         }
@@ -223,7 +225,10 @@ pub fn check(args: &StopArgs) -> Result<(), HeadRefusal> {
         .as_deref()
         .is_some_and(|p| p.len() != 2 || !p.bytes().all(|b| b.is_ascii_digit()))
     {
-        return Err(HeadRefusal::new("bad-args", "phase must be two digits (NN)"));
+        return Err(HeadRefusal::new(
+            "bad-args",
+            "phase must be two digits (NN)",
+        ));
     }
     match (&args.role, &args.persona, &args.name) {
         (Some(role), None, None) if is_short_lead_role(role) => Ok(()),
@@ -283,7 +288,9 @@ pub fn stop(root: &Path, args: &StopArgs, ports: &dyn StopPorts) -> Result<Value
         None => None,
     };
     let record = match &lineage {
-        Some(dir) => placement::read(dir).map_err(|e| HeadRefusal::new("stop-not-ended", e.to_string()))?,
+        Some(dir) => {
+            placement::read(dir).map_err(|e| HeadRefusal::new("stop-not-ended", e.to_string()))?
+        }
         None => None,
     };
     let run_dir = record
@@ -292,15 +299,24 @@ pub fn stop(root: &Path, args: &StopArgs, ports: &dyn StopPorts) -> Result<Value
         .filter(|d| !d.is_empty())
         .map(std::path::PathBuf::from);
     let (Some(lineage), Some(record)) = (lineage, record) else {
-        let reason = if args.role.is_some() { "no-supervisor" } else { "not-live" };
+        let reason = if args.role.is_some() {
+            "no-supervisor"
+        } else {
+            "not-live"
+        };
         return Ok(json!({ "stopped": false, "reason": reason }));
     };
     if args.role.is_some() && run_dir.is_none() {
         return Ok(json!({ "stopped": false, "reason": "no-supervisor" }));
     }
-    let key = record["placement"]["key"].as_str().unwrap_or_default().to_owned();
+    let key = record["placement"]["key"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
     let now = ports.now_ms();
-    let cli_session = holder["ids"]["cliSession"]["id"].as_str().map(str::to_owned);
+    let cli_session = holder["ids"]["cliSession"]["id"]
+        .as_str()
+        .map(str::to_owned);
     let mut stamped = record.clone();
     stamped["retiredAt"] = json!(super::iso(now));
     if let Some(reason) = &args.reason {
@@ -322,19 +338,30 @@ pub fn stop(root: &Path, args: &StopArgs, ports: &dyn StopPorts) -> Result<Value
     let outcome = (|| -> Result<(), HeadRefusal> {
         if sleeping {
             let (persona, name) = head.clone().unwrap_or_default();
-            write_sleep_handoff(root, &persona, &name, cli_session.as_deref().unwrap_or(&key), now, args, ports)
-                .map_err(|why| {
-                    HeadRefusal::new(
-                        "handoff-not-written",
-                        format!("{role} cannot sleep without its handoff: {why}"),
-                    )
-                })?;
+            write_sleep_handoff(
+                root,
+                &persona,
+                &name,
+                cli_session.as_deref().unwrap_or(&key),
+                now,
+                args,
+                ports,
+            )
+            .map_err(|why| {
+                HeadRefusal::new(
+                    "handoff-not-written",
+                    format!("{role} cannot sleep without its handoff: {why}"),
+                )
+            })?;
         }
         if let Some(run_dir) = &run_dir {
             end_head(&role, run_dir, ports, &mut requested)?;
         }
         ports.retire(&key, run_dir.as_deref()).map_err(|why| {
-            HeadRefusal::new("retire-refused", format!("{role} could not be closed: {why}"))
+            HeadRefusal::new(
+                "retire-refused",
+                format!("{role} could not be closed: {why}"),
+            )
         })
     })();
     if let Err(refusal) = outcome {
@@ -396,8 +423,15 @@ fn end_head(
     }
     // A live supervisor whose request socket is gone can never answer a stop request; the door reads the kernel's
     // bound-socket table (never a connect) and ends the attempt only when it proves the socket unbound.
-    if end_through(role, run_dir, ports, requested, Some("request-socket-unbound"), SOCKET_NOT_LOST)?
-        .is_none()
+    if end_through(
+        role,
+        run_dir,
+        ports,
+        requested,
+        Some("request-socket-unbound"),
+        SOCKET_NOT_LOST,
+    )?
+    .is_none()
     {
         return Ok(());
     }
@@ -418,7 +452,14 @@ fn end_head(
     }
     if !ports.closed(run_dir) {
         // The wait ran out: the door ends the attempt once the request has stood past the stop wait.
-        end_through(role, run_dir, ports, requested, Some("stop-wait-expired"), &[])?;
+        end_through(
+            role,
+            run_dir,
+            ports,
+            requested,
+            Some("stop-wait-expired"),
+            &[],
+        )?;
     }
     Ok(())
 }
@@ -597,18 +638,32 @@ mod tests {
         fake.answers
             .borrow_mut()
             .push(json!({"refused": {"code": "request-socket-bound", "message": "bound"}}));
-        let answer = stop(&root, &StopArgs { reason: Some("done".into()), ..args("shaper", "a") }, &fake).unwrap();
+        let answer = stop(
+            &root,
+            &StopArgs {
+                reason: Some("done".into()),
+                ..args("shaper", "a")
+            },
+            &fake,
+        )
+        .unwrap();
         assert_eq!(answer, json!({"stopped": true}));
         assert!(*fake.asked.borrow());
-        assert_eq!(*fake.causes.borrow(), vec![Some("request-socket-unbound".to_owned())]);
+        assert_eq!(
+            *fake.causes.borrow(),
+            vec![Some("request-socket-unbound".to_owned())]
+        );
         assert_eq!(*fake.retired.borrow(), vec!["head-shaper-a-1".to_owned()]);
-        let record = placement::read(&lineage_of(&root, "shaper", "a").unwrap()).unwrap().unwrap();
+        let record = placement::read(&lineage_of(&root, "shaper", "a").unwrap())
+            .unwrap()
+            .unwrap();
         assert_eq!(record["retiredAt"], json!("2026-12-15T01:02:03.004Z"));
         assert_eq!(record["retiredReason"], json!("done"));
     }
 
     #[test]
-    fn a_gone_supervisor_is_ended_through_the_door_and_a_refusal_that_signalled_nothing_puts_the_record_back() {
+    fn a_gone_supervisor_is_ended_through_the_door_and_a_refusal_that_signalled_nothing_puts_the_record_back(
+    ) {
         let root = root("dead");
         let before = placed(&root, "shaper", "b", Some("/runs/02"));
         let mut fake = Fake::new(Some(json!({"id": "s1"})));
@@ -619,13 +674,23 @@ mod tests {
         let refused = stop(&root, &args("shaper", "b"), &fake).unwrap_err();
         assert_eq!(refused.code, "stop-not-ended");
         assert_eq!(*fake.causes.borrow(), vec![None]);
-        assert_eq!(placement::read(&lineage_of(&root, "shaper", "b").unwrap()).unwrap(), Some(before));
-        fake.answers.borrow_mut().push(json!({"adopt": {"state": "closed"}}));
+        assert_eq!(
+            placement::read(&lineage_of(&root, "shaper", "b").unwrap()).unwrap(),
+            Some(before)
+        );
+        fake.answers
+            .borrow_mut()
+            .push(json!({"adopt": {"state": "closed"}}));
         fake.retire_fails = true;
         let refused = stop(&root, &args("shaper", "b"), &fake).unwrap_err();
         assert_eq!(refused.code, "retire-refused");
-        let kept = placement::read(&lineage_of(&root, "shaper", "b").unwrap()).unwrap().unwrap();
-        assert!(kept.get("retiredAt").is_some(), "the attempt was ended, so the stamp stays");
+        let kept = placement::read(&lineage_of(&root, "shaper", "b").unwrap())
+            .unwrap()
+            .unwrap();
+        assert!(
+            kept.get("retiredAt").is_some(),
+            "the attempt was ended, so the stamp stays"
+        );
     }
 
     #[test]
@@ -633,8 +698,14 @@ mod tests {
         let root = root("sleep");
         let lineage = lineage_of(&root, "lead", "p").unwrap();
         placed(&root, "lead", "p", None);
-        std::fs::write(lineage.join("stop-trace.jsonl"), "{\"fraction\":0.3}\n{\"fraction\":0.42}\nnot json\n").unwrap();
-        let fake = Fake::new(Some(json!({"id": "s1", "ids": {"cliSession": {"id": "cli-123"}}})));
+        std::fs::write(
+            lineage.join("stop-trace.jsonl"),
+            "{\"fraction\":0.3}\n{\"fraction\":0.42}\nnot json\n",
+        )
+        .unwrap();
+        let fake = Fake::new(Some(
+            json!({"id": "s1", "ids": {"cliSession": {"id": "cli-123"}}}),
+        ));
         let sleep = StopArgs {
             reason: Some("sleep".into()),
             wake_at: Some("2026-12-16T00:00:00Z".into()),
@@ -642,26 +713,49 @@ mod tests {
             phase: Some("03".into()),
             ..args("lead", "p")
         };
-        assert_eq!(stop(&root, &sleep, &fake).unwrap(), json!({"stopped": true}));
+        assert_eq!(
+            stop(&root, &sleep, &fake).unwrap(),
+            json!({"stopped": true})
+        );
         let record = placement::read(&lineage).unwrap().unwrap();
-        for (key, want) in [("retiredReason", json!("sleep")), ("wakeAt", json!("2026-12-16T00:00:00Z")),
-            ("plan", json!("plans/p")), ("phase", json!("03")), ("contextFraction", json!(0.42)), ("cliSessionId", json!("cli-123"))] {
+        for (key, want) in [
+            ("retiredReason", json!("sleep")),
+            ("wakeAt", json!("2026-12-16T00:00:00Z")),
+            ("plan", json!("plans/p")),
+            ("phase", json!("03")),
+            ("contextFraction", json!(0.42)),
+            ("cliSessionId", json!("cli-123")),
+        ] {
             assert_eq!(record[key], want, "{key}");
         }
-        let handoff = fgos_session_host::rotation::handoff::read_latest(&lineage).unwrap().unwrap();
+        let handoff = fgos_session_host::rotation::handoff::read_latest(&lineage)
+            .unwrap()
+            .unwrap();
         assert_eq!(handoff.file, "261215-0102-cli123.md");
         assert!(handoff.text.contains("- wake at: 2026-12-16T00:00:00Z\n"));
         assert!(handoff.text.contains("- plans/p/plan.md\n"));
     }
 
     #[test]
-    fn a_short_lead_role_stops_the_head_its_record_names_and_one_with_no_run_directory_is_no_supervisor() {
+    fn a_short_lead_role_stops_the_head_its_record_names_and_one_with_no_run_directory_is_no_supervisor(
+    ) {
         let root = root("short");
         placed(&root, "lead", "q", None);
-        let fake = Fake::new(Some(json!({"id": "s1", "ids": {"head": {"persona": "lead", "name": "q"}}})));
-        let by_role = StopArgs { role: Some("lead:Q1".into()), ..Default::default() };
-        assert_eq!(stop(&root, &by_role, &fake).unwrap(), json!({"stopped": false, "reason": "no-supervisor"}));
+        let fake = Fake::new(Some(
+            json!({"id": "s1", "ids": {"head": {"persona": "lead", "name": "q"}}}),
+        ));
+        let by_role = StopArgs {
+            role: Some("lead:Q1".into()),
+            ..Default::default()
+        };
+        assert_eq!(
+            stop(&root, &by_role, &fake).unwrap(),
+            json!({"stopped": false, "reason": "no-supervisor"})
+        );
         let fake = Fake::new(Some(json!({"id": "s1"})));
-        assert_eq!(stop(&root, &by_role, &fake).unwrap(), json!({"stopped": false, "reason": "no-supervisor"}));
+        assert_eq!(
+            stop(&root, &by_role, &fake).unwrap(),
+            json!({"stopped": false, "reason": "no-supervisor"})
+        );
     }
 }

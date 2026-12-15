@@ -474,8 +474,6 @@ const ownerOf = (fgosDir, unitRunId, { caseId, unless = new Set() } = {}) => ({ 
 export const judgeUnitRun = (fgosDir, unitRunId, owner) => addon('judgeUnitRun', ownerOf(fgosDir, unitRunId, owner));
 /** Delete a Unit run that judges removable, judged again now: `{ removed: true }`, `{ gone: true }` or `{ keep, blocks }`. */
 export const removeUnitRun = (fgosDir, unitRunId, owner) => addon('removeUnitRun', ownerOf(fgosDir, unitRunId, owner));
-/** The stored summary text of a unit run directory, or null when there is none. */
-export const readStoredUnitSummary = (unitDir) => addon('readStoredUnitSummary', { unitDir });
 /** The settle of a reservation whose Unit run can no longer run and never reported: no seat was given a brief. */
 export const releasedUnitRunSettle = (caseId) => addon('releasedUnitRunSettle', { caseId });
 

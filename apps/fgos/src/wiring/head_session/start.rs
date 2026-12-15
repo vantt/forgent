@@ -141,7 +141,8 @@ pub fn head_start_request(
 
 /// The invocation a binding launches, under its executor in `runner`.
 fn invocation_of<'a>(binding: &Value, runner: &'a Value) -> Option<&'a Value> {
-    let invocations = runner["executors"][binding["executor"].as_str()?]["invocations"].as_array()?;
+    let invocations =
+        runner["executors"][binding["executor"].as_str()?]["invocations"].as_array()?;
     match binding["invocation"].as_str() {
         Some(id) => invocations.iter().find(|i| i["id"].as_str() == Some(id)),
         None => invocations.first(),
@@ -175,7 +176,11 @@ pub fn decide_wake(
     soft: f64,
     kept: &dyn Fn(&str) -> Option<String>,
 ) -> Wake {
-    let fresh = |reason| Wake { mode: "fresh", reason, seed: None };
+    let fresh = |reason| Wake {
+        mode: "fresh",
+        reason,
+        seed: None,
+    };
     if old["resumeRefused"].as_bool() == Some(true) {
         return fresh("resume-refused");
     }
@@ -194,13 +199,19 @@ pub fn decide_wake(
     if was != now {
         return fresh("provider-changed");
     }
-    if !invocation_of(binding, runner).is_some_and(|i| i["credentialStore"]["resumeArgs"].is_array()) {
+    if !invocation_of(binding, runner)
+        .is_some_and(|i| i["credentialStore"]["resumeArgs"].is_array())
+    {
         return fresh("resume-unsupported");
     }
     let Some(session) = old["cliSessionId"].as_str().filter(|s| !s.is_empty()) else {
         return fresh("no-cli-session");
     };
-    let Some(from) = old["runDir"].as_str().filter(|d| !d.is_empty()).and_then(kept) else {
+    let Some(from) = old["runDir"]
+        .as_str()
+        .filter(|d| !d.is_empty())
+        .and_then(kept)
+    else {
         return fresh("transcript-not-kept");
     };
     Wake {
@@ -270,9 +281,12 @@ pub fn is_claude_binding(binding: &Value, runner: &Value) -> bool {
                     .unwrap_or_default()
             })
         };
-        for command in [base(&exec["command"]), invocation_of(binding, runner).and_then(|i| base(&i["command"]))]
-            .into_iter()
-            .flatten()
+        for command in [
+            base(&exec["command"]),
+            invocation_of(binding, runner).and_then(|i| base(&i["command"])),
+        ]
+        .into_iter()
+        .flatten()
         {
             if command == "claude" {
                 return true;
@@ -288,16 +302,24 @@ pub fn is_claude_binding(binding: &Value, runner: &Value) -> bool {
 /// `args` with the head's status line set and prompt suggestions off in its `--settings` JSON (added when absent).
 pub fn merge_claude_settings(args: &[Value]) -> Vec<Value> {
     let set = |mut settings: Map<String, Value>| {
-        settings.insert("statusLine".into(), json!({ "type": "command", "command": STATUS_LINE_COMMAND }));
+        settings.insert(
+            "statusLine".into(),
+            json!({ "type": "command", "command": STATUS_LINE_COMMAND }),
+        );
         settings.insert("promptSuggestionEnabled".into(), json!(false));
         Value::Object(settings).to_string()
     };
     let mut out = args.to_vec();
-    let at = out
-        .iter()
-        .position(|a| a.as_str().is_some_and(|s| s == "--settings" || s.starts_with("--settings=")));
+    let at = out.iter().position(|a| {
+        a.as_str()
+            .is_some_and(|s| s == "--settings" || s.starts_with("--settings="))
+    });
     match at {
-        Some(i) if out[i].as_str().is_some_and(|s| s.starts_with("--settings=")) => {
+        Some(i)
+            if out[i]
+                .as_str()
+                .is_some_and(|s| s.starts_with("--settings=")) =>
+        {
             let raw = &out[i].as_str().unwrap_or_default()["--settings=".len()..];
             if let Ok(Value::Object(map)) = serde_json::from_str::<Value>(raw) {
                 out[i] = json!(format!("--settings={}", set(map)));
@@ -426,11 +448,16 @@ pub fn place_head(
             r
         }
     })?;
-    let lead_dir = (persona == "lead").then(|| task.as_ref().map(|t| t.dir.as_str())).flatten();
+    let lead_dir = (persona == "lead")
+        .then(|| task.as_ref().map(|t| t.dir.as_str()))
+        .flatten();
     let cage = permissions::head_cage(persona, lead_dir)
         .map_err(|r| HeadRefusal::new("grant-invalid", r.to_string()))?;
     if persona == "planner" {
-        if let Some(task) = task.as_ref().filter(|t| t.kind == "discussion" || t.kind == "backlog") {
+        if let Some(task) = task
+            .as_ref()
+            .filter(|t| t.kind == "discussion" || t.kind == "backlog")
+        {
             ports.claim_planner(task, &role)?;
         }
     }
@@ -463,7 +490,13 @@ pub fn place_head(
         task.as_ref(),
     );
     let wake = match wake_from {
-        Some(old) => Some(decide_wake(old, &binding, &runner, ports.soft(persona)?, &|d| ports.kept_transcript(d))),
+        Some(old) => Some(decide_wake(
+            old,
+            &binding,
+            &runner,
+            ports.soft(persona)?,
+            &|d| ports.kept_transcript(d),
+        )),
         None => None,
     };
     let resuming = wake.as_ref().is_some_and(|w| w.mode == "resume");
@@ -496,7 +529,11 @@ pub fn place_head(
     if let Some(dir) = &workdir {
         request["workdir"] = json!(dir.display().to_string());
     }
-    if let Some((from, session)) = wake.as_ref().and_then(|w| w.seed.clone()).filter(|_| resuming) {
+    if let Some((from, session)) = wake
+        .as_ref()
+        .and_then(|w| w.seed.clone())
+        .filter(|_| resuming)
+    {
         request["seedSession"] = json!({ "from": from, "sessionId": session });
     }
     // A resume is tried once; when it cannot start, the same call starts fresh with the handoff (next generation).
@@ -514,7 +551,10 @@ pub fn place_head(
                 return fall_back();
             }
             if let Some((code, why)) = ports.role_refusal(&key) {
-                return Err(HeadRefusal::new(code, format!("{role} was not started: {why}")));
+                return Err(HeadRefusal::new(
+                    code,
+                    format!("{role} was not started: {why}"),
+                ));
             }
             return Err(HeadRefusal::new(
                 "start-refused",
@@ -553,19 +593,26 @@ pub fn start(root: &Path, args: &StartArgs, ports: &dyn StartPorts) -> Result<Va
     if let Some(holder) = ports.holder(&role)? {
         // One live head per persona-name: its slot key is in its Identity record (the `terminal` group its
         // supervisor wrote), so the head that holds the role is the one fronted.
-        let Some(key) = holder["ids"]["terminal"]["key"].as_str().filter(|k| !k.is_empty()) else {
+        let Some(key) = holder["ids"]["terminal"]["key"]
+            .as_str()
+            .filter(|k| !k.is_empty())
+        else {
             return Err(HeadRefusal::new(
                 "placement-unknown",
                 format!("{role} is live but its Identity record names no terminal slot (a head started before its supervisor recorded one); front it by hand"),
             ));
         };
         ports.front(key).map_err(|why| {
-            HeadRefusal::new("front-refused", format!("{role} is live but could not be fronted: {why}"))
+            HeadRefusal::new(
+                "front-refused",
+                format!("{role} is live but could not be fronted: {why}"),
+            )
         })?;
         return Ok(json!({ "already": true, "role": role, "key": key, "fronted": true }));
     }
     // A head that went to sleep is woken: its record is read before the new one replaces it.
-    let old = placement::read(&lineage).map_err(|e| HeadRefusal::new("start-refused", e.to_string()))?;
+    let old =
+        placement::read(&lineage).map_err(|e| HeadRefusal::new("start-refused", e.to_string()))?;
     let wake_from = old.filter(|o| o["retiredReason"].as_str() == Some("sleep"));
     let placed = place_head(root, args, None, wake_from.as_ref(), ports)?;
     let mut record = json!({
@@ -578,11 +625,15 @@ pub fn start(root: &Path, args: &StartArgs, ports: &dyn StartPorts) -> Result<Va
     if let Some(provider) = &placed.provider {
         record["provider"] = json!(provider);
     }
-    let wake = placed.wake.as_ref().map(|w| json!({ "mode": w.mode, "reason": w.reason }));
+    let wake = placed
+        .wake
+        .as_ref()
+        .map(|w| json!({ "mode": w.mode, "reason": w.reason }));
     if let Some(wake) = &wake {
         record["wake"] = wake.clone();
     }
-    placement::write(&lineage, &record).map_err(|e| HeadRefusal::new("start-refused", e.to_string()))?;
+    placement::write(&lineage, &record)
+        .map_err(|e| HeadRefusal::new("start-refused", e.to_string()))?;
     let mut answer = json!({
         "already": false, "role": role, "key": placed.placement["key"], "placement": placed.placement,
         "runDir": placed.run_dir, "cli": placed.cli,
@@ -616,9 +667,13 @@ impl HostStart<'_> {
 
     /// Runs this host binary with `args` in the project, bounded by `timeout`: `(exit code, stdout, stderr)`.
     fn host(&self, args: &[&str], timeout: Duration) -> Result<(i32, String, String), String> {
-        let exe = std::env::current_exe().map_err(|e| format!("the host binary cannot be named: {e}"))?;
+        let exe =
+            std::env::current_exe().map_err(|e| format!("the host binary cannot be named: {e}"))?;
         let mut command = std::process::Command::new(exe);
-        command.args(args).current_dir(self.root).stdin(std::process::Stdio::null());
+        command
+            .args(args)
+            .current_dir(self.root)
+            .stdin(std::process::Stdio::null());
         match fgos_process::spawn::run_bounded_command(command, None, timeout, |_| ()) {
             Ok(fgos_process::spawn::Outcome::Exited(output)) => Ok((
                 output.status.code().unwrap_or(-1),
@@ -643,19 +698,30 @@ impl HostStart<'_> {
         let link = installation_root(worktree);
         let canonical = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
         match std::fs::symlink_metadata(&link) {
-            Ok(meta) if meta.file_type().is_symlink() && canonical(&link) == canonical(&target) => Ok(()),
+            Ok(meta) if meta.file_type().is_symlink() && canonical(&link) == canonical(&target) => {
+                Ok(())
+            }
             Ok(_) => Err(HeadRefusal::new(
                 "shaper-worktree-installation-conflict",
-                format!("{} exists and is not a link to {}; it was not replaced", link.display(), target.display()),
+                format!(
+                    "{} exists and is not a link to {}; it was not replaced",
+                    link.display(),
+                    target.display()
+                ),
             )),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 let made = link
                     .parent()
                     .map_or(Ok(()), std::fs::create_dir_all)
                     .and_then(|()| std::os::unix::fs::symlink(&target, &link));
-                made.map_err(|e| HeadRefusal::new("shaper-worktree-failed", format!("{}: {e}", link.display())))
+                made.map_err(|e| {
+                    HeadRefusal::new("shaper-worktree-failed", format!("{}: {e}", link.display()))
+                })
             }
-            Err(e) => Err(HeadRefusal::new("shaper-worktree-failed", format!("{}: {e}", link.display()))),
+            Err(e) => Err(HeadRefusal::new(
+                "shaper-worktree-failed",
+                format!("{}: {e}", link.display()),
+            )),
         }
     }
 }
@@ -677,7 +743,8 @@ impl StartPorts for HostStart<'_> {
     }
     fn front(&self, key: &str) -> Result<(), String> {
         let placement: fgos_session_host::Placement =
-            serde_json::from_value(json!({ "host": "terminal", "key": key })).map_err(|e| e.to_string())?;
+            serde_json::from_value(json!({ "host": "terminal", "key": key }))
+                .map_err(|e| e.to_string())?;
         let backend = fgos_run_supervisor::terminal_slot::Backend::from_env(Path::new(""));
         let core = backend.core();
         match (fgos_session_host::SessionHost { panes: &core }).front(&placement) {
@@ -690,12 +757,30 @@ impl StartPorts for HostStart<'_> {
             .map_err(|r| HeadRefusal::new(r.code, r.message))
     }
     fn claim_planner(&self, task: &Task, planner: &str) -> Result<(), HeadRefusal> {
-        let flag = if task.kind == "backlog" { "--row" } else { "--discussion" };
+        let flag = if task.kind == "backlog" {
+            "--row"
+        } else {
+            "--discussion"
+        };
         let unavailable = |why: String| {
-            HeadRefusal::new("planner-claim-unavailable", format!("the planner claim did not run: {why}"))
+            HeadRefusal::new(
+                "planner-claim-unavailable",
+                format!("the planner claim did not run: {why}"),
+            )
         };
         let (status, stdout, _) = self
-            .host(&["internal", "claim-planner", flag, &task.dir, "--planner", planner, "--json"], CLAIM_PLANNER_TIMEOUT)
+            .host(
+                &[
+                    "internal",
+                    "claim-planner",
+                    flag,
+                    &task.dir,
+                    "--planner",
+                    planner,
+                    "--json",
+                ],
+                CLAIM_PLANNER_TIMEOUT,
+            )
             .map_err(unavailable)?;
         let answer: Value = stdout
             .trim()
@@ -706,11 +791,21 @@ impl StartPorts for HostStart<'_> {
         if status == 0 && matches!(answer["claim"].as_str(), Some("claimed" | "ours")) {
             return Ok(());
         }
-        let code = answer["code"].as_str().filter(|c| !c.is_empty()).unwrap_or("planner-claim-failed");
-        let what = if task.kind == "backlog" { "row" } else { "discussion" };
+        let code = answer["code"]
+            .as_str()
+            .filter(|c| !c.is_empty())
+            .unwrap_or("planner-claim-failed");
+        let what = if task.kind == "backlog" {
+            "row"
+        } else {
+            "discussion"
+        };
         Err(HeadRefusal::new(
             code,
-            format!("{planner} was not started: the {what} {} was not claimed ({code})", task.dir),
+            format!(
+                "{planner} was not started: the {what} {} was not claimed ({code})",
+                task.dir
+            ),
         ))
     }
     fn origin_plan(&self, dir: &str) -> Result<Option<String>, String> {
@@ -738,11 +833,18 @@ impl StartPorts for HostStart<'_> {
                 .map_err(|e| failed(format!("the worktrees cannot be listed: {e:?}")))?;
             for row in page.entries.into_iter().filter(|r| !r.bare) {
                 if canonical(&PathBuf::from(std::ffi::OsString::from_vec(row.path))) == want {
-                    let have = row.branch.as_ref().and_then(|b| b.as_str().strip_prefix("refs/heads/").map(str::to_owned));
+                    let have = row
+                        .branch
+                        .as_ref()
+                        .and_then(|b| b.as_str().strip_prefix("refs/heads/").map(str::to_owned));
                     if have.as_deref() != Some(branch) {
                         return Err(HeadRefusal::new(
                             "shaper-worktree-mismatch",
-                            format!("{} is a worktree on {}, not on {branch}", path.display(), have.unwrap_or_else(|| "a detached head".into())),
+                            format!(
+                                "{} is a worktree on {}, not on {branch}",
+                                path.display(),
+                                have.unwrap_or_else(|| "a detached head".into())
+                            ),
                         ));
                     }
                     return self.link_installation(path);
@@ -755,24 +857,40 @@ impl StartPorts for HostStart<'_> {
         }
         let trunk = match driver.resolve_trunk(&repo, None) {
             Ok(fgos_git::TrunkFact::Known { trunk, .. }) => trunk.as_str().to_owned(),
-            _ => return Err(failed("the trunk of this project is not known, so the discussion worktree has no base".into())),
+            _ => return Err(failed(
+                "the trunk of this project is not known, so the discussion worktree has no base"
+                    .into(),
+            )),
         };
         // The worktree door canonicalizes the destination's parent, so it must exist; only that directory is made.
         if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent).map_err(|e| failed(format!("{}: {e}", parent.display())))?;
+            std::fs::create_dir_all(parent)
+                .map_err(|e| failed(format!("{}: {e}", parent.display())))?;
         }
         let shown = path.display().to_string();
         let (status, stdout, stderr) = self
-            .host(&["worktree", "create", &shown, "--branch", branch, "--base", &trunk, "--json"], Duration::from_secs(120))
+            .host(
+                &[
+                    "worktree", "create", &shown, "--branch", branch, "--base", &trunk, "--json",
+                ],
+                Duration::from_secs(120),
+            )
             .map_err(|why| failed(format!("the worktree {shown} was not created: {why}")))?;
         if status != 0 {
-            let said: String = format!("{stdout}{stderr}").trim().chars().take(300).collect();
-            return Err(failed(format!("the worktree {shown} was not created: {said}")));
+            let said: String = format!("{stdout}{stderr}")
+                .trim()
+                .chars()
+                .take(300)
+                .collect();
+            return Err(failed(format!(
+                "the worktree {shown} was not created: {said}"
+            )));
         }
         self.link_installation(path)
     }
     fn pin(&self, persona: &str) -> Result<(), HeadRefusal> {
-        let install = crate::active_payload_root().map_err(|why| HeadRefusal::new("persona-not-found", why))?;
+        let install = crate::active_payload_root()
+            .map_err(|why| HeadRefusal::new("persona-not-found", why))?;
         crate::wiring::unit_run_host::persona::check_agent_definition(persona, self.root, &install)
             .map_err(|why| HeadRefusal::new("persona-not-found", why))
     }
@@ -784,8 +902,14 @@ impl StartPorts for HostStart<'_> {
             .map(|latest| latest.path.display().to_string())
     }
     fn runner_config(&self) -> Result<Value, HeadRefusal> {
-        crate::wiring::unit_run_host::machine::load_runner_config(self.root)
-            .map_err(|e| HeadRefusal::new(e.code.clone().unwrap_or_else(|| "runner-config-invalid".into()), e.message))
+        crate::wiring::unit_run_host::machine::load_runner_config(self.root).map_err(|e| {
+            HeadRefusal::new(
+                e.code
+                    .clone()
+                    .unwrap_or_else(|| "runner-config-invalid".into()),
+                e.message,
+            )
+        })
     }
     fn bind(&self, persona: &str, key: &str, runner: &Value) -> Result<Value, HeadRefusal> {
         let ask = json!({
@@ -794,14 +918,24 @@ impl StartPorts for HostStart<'_> {
         });
         // A head lives in a pane: the seat is asked for with herdr present, its pane invocation, never its headless one.
         let session = json!({ "headless": false, "herdrPresent": true, "postureAtLaunch": true });
-        let binding = crate::wiring::unit_run_host::accounts::bind_head(&ask, runner, &session, None)
-            .map_err(|e| HeadRefusal::new(e.code.unwrap_or_else(|| "head-refused".into()), e.message))?;
+        let binding =
+            crate::wiring::unit_run_host::accounts::bind_head(&ask, runner, &session, None)
+                .map_err(|e| {
+                    HeadRefusal::new(e.code.unwrap_or_else(|| "head-refused".into()), e.message)
+                })?;
         if let Some(refused) = binding.get("refused").filter(|r| !r.is_null()) {
             let text = |k: &str| refused[k].as_str().unwrap_or_default().to_owned();
-            let fix = refused["fix"].as_str().map(|f| format!("; {f}")).unwrap_or_default();
+            let fix = refused["fix"]
+                .as_str()
+                .map(|f| format!("; {f}"))
+                .unwrap_or_default();
             return Err(HeadRefusal::new(
                 "bind-refused",
-                format!("no seat can serve persona \"{persona}\": {}: {}{fix}", text("reason"), text("detail")),
+                format!(
+                    "no seat can serve persona \"{persona}\": {}: {}{fix}",
+                    text("reason"),
+                    text("detail")
+                ),
             ));
         }
         Ok(binding)
@@ -821,18 +955,28 @@ impl StartPorts for HostStart<'_> {
     }
     fn opening(&self, request: &Value) -> Result<String, HeadRefusal> {
         let root = self.root.display().to_string();
-        let args: Vec<String> = ["compose", "--protocol", "1", "--root", &root].iter().map(|s| (*s).to_owned()).collect();
+        let args: Vec<String> = ["compose", "--protocol", "1", "--root", &root]
+            .iter()
+            .map(|s| (*s).to_owned())
+            .collect();
         let (_, line) = crate::wiring::start_context::run(&args, &format!("{request}\n"));
         if let Some(refusal) = line.get("refusal").filter(|r| !r.is_null()) {
             return Err(HeadRefusal::new(
                 "START_CONTEXT_REFUSED",
-                format!("The start is refused: {}: {}", refusal["code"].as_str().unwrap_or_default(), refusal["message"].as_str().unwrap_or_default()),
+                format!(
+                    "The start is refused: {}: {}",
+                    refusal["code"].as_str().unwrap_or_default(),
+                    refusal["message"].as_str().unwrap_or_default()
+                ),
             ));
         }
         let Some(blocks) = line["result"]["blocks"].as_array() else {
             return Err(HeadRefusal::new(
                 "START_CONTEXT_FAILED",
-                format!("The start-context composer failed: {}", line.get("error").unwrap_or(&line)),
+                format!(
+                    "The start-context composer failed: {}",
+                    line.get("error").unwrap_or(&line)
+                ),
             ));
         };
         Ok(blocks
@@ -843,8 +987,10 @@ impl StartPorts for HostStart<'_> {
     }
     fn launch(&self, request: &Value) -> Result<Value, SessionLaunchError> {
         use crate::wiring::unit_run_host::session_attempt::{launch_session, SessionRequest};
-        let request = SessionRequest::from_json(request).map_err(|why| SessionLaunchError::new("error", why))?;
-        let host = crate::wiring::execution_routes::attempt_host().map_err(|why| SessionLaunchError::new("error", why))?;
+        let request = SessionRequest::from_json(request)
+            .map_err(|why| SessionLaunchError::new("error", why))?;
+        let host = crate::wiring::execution_routes::attempt_host()
+            .map_err(|why| SessionLaunchError::new("error", why))?;
         launch_session(&request, host, None).map(|placed| {
             json!({ "placement": { "host": placed.host, "key": placed.key }, "runDir": placed.run_dir })
         })
@@ -870,14 +1016,24 @@ impl StartPorts for HostStart<'_> {
             .collect();
         attempts.sort();
         // Only the newest run is read: it is the launch that just failed.
-        let note: Value = serde_json::from_str(&std::fs::read_to_string(runs.join(attempts.last()?).join("start-refused.json")).ok()?).ok()?;
+        let note: Value = serde_json::from_str(
+            &std::fs::read_to_string(runs.join(attempts.last()?).join("start-refused.json"))
+                .ok()?,
+        )
+        .ok()?;
         let code = note["code"].as_str()?;
-        matches!(code, "head-role-not-bound" | "head-role-held")
-            .then(|| (code.to_owned(), note["why"].as_str().unwrap_or_default().to_owned()))
+        matches!(code, "head-role-not-bound" | "head-role-held").then(|| {
+            (
+                code.to_owned(),
+                note["why"].as_str().unwrap_or_default().to_owned(),
+            )
+        })
     }
     fn next_gen(&self, persona: &str, name: &str) -> u64 {
         let assignments = self.fgos_dir().join("assignments");
-        (1..).find(|gen| !assignments.join(head_key(persona, name, *gen)).exists()).unwrap_or(1)
+        (1..)
+            .find(|gen| !assignments.join(head_key(persona, name, *gen)).exists())
+            .unwrap_or(1)
     }
     fn activation_id(&self) -> Option<String> {
         fgos_host_runtime::activation::ready_activation(self.root)?["activationId"]
@@ -910,24 +1066,70 @@ mod tests {
         let old = json!({ "contextFraction": 0.2, "provider": "anthropic", "cliSessionId": "s1", "runDir": "/r/01" });
         let kept = |_: &str| Some("/r/01/session".to_owned());
         let none = |_: &str| None;
-        let wake = |old: &Value, resume: bool, kept: &dyn Fn(&str) -> Option<String>| decide_wake(old, &binding, &runner(resume), 0.5, kept);
-        assert_eq!(wake(&old, true, &kept), Wake { mode: "resume", reason: "below-soft-same-provider", seed: Some(("/r/01/session".into(), "s1".into())) });
+        let wake = |old: &Value, resume: bool, kept: &dyn Fn(&str) -> Option<String>| {
+            decide_wake(old, &binding, &runner(resume), 0.5, kept)
+        };
+        assert_eq!(
+            wake(&old, true, &kept),
+            Wake {
+                mode: "resume",
+                reason: "below-soft-same-provider",
+                seed: Some(("/r/01/session".into(), "s1".into()))
+            }
+        );
         let with = |key: &str, value: Value| {
             let mut o = old.clone();
             o[key] = value;
             o
         };
         for (old, resume, kept, reason) in [
-            (with("resumeRefused", json!(true)), true, &kept as &dyn Fn(&str) -> Option<String>, "resume-refused"),
-            (with("contextFraction", Value::Null), true, &kept, "context-unmeasured"),
-            (with("contextFraction", json!(0.5)), true, &kept, "context-above-soft"),
-            (with("provider", Value::Null), true, &kept, "provider-unknown"),
-            (with("provider", json!("openai")), true, &kept, "provider-changed"),
+            (
+                with("resumeRefused", json!(true)),
+                true,
+                &kept as &dyn Fn(&str) -> Option<String>,
+                "resume-refused",
+            ),
+            (
+                with("contextFraction", Value::Null),
+                true,
+                &kept,
+                "context-unmeasured",
+            ),
+            (
+                with("contextFraction", json!(0.5)),
+                true,
+                &kept,
+                "context-above-soft",
+            ),
+            (
+                with("provider", Value::Null),
+                true,
+                &kept,
+                "provider-unknown",
+            ),
+            (
+                with("provider", json!("openai")),
+                true,
+                &kept,
+                "provider-changed",
+            ),
             (old.clone(), false, &kept, "resume-unsupported"),
-            (with("cliSessionId", json!("")), true, &kept, "no-cli-session"),
+            (
+                with("cliSessionId", json!("")),
+                true,
+                &kept,
+                "no-cli-session",
+            ),
             (old.clone(), true, &none, "transcript-not-kept"),
         ] {
-            assert_eq!(wake(&old, resume, kept), Wake { mode: "fresh", reason, seed: None });
+            assert_eq!(
+                wake(&old, resume, kept),
+                Wake {
+                    mode: "fresh",
+                    reason,
+                    seed: None
+                }
+            );
         }
     }
 
@@ -941,43 +1143,84 @@ mod tests {
     }
 
     #[test]
-    fn a_claude_head_gets_the_status_line_and_no_prompt_suggestions_and_another_cli_is_left_alone() {
+    fn a_claude_head_gets_the_status_line_and_no_prompt_suggestions_and_another_cli_is_left_alone()
+    {
         let merged = merge_claude_settings(&[json!("--settings"), json!("{\"a\":1}")]);
         let settings: Value = serde_json::from_str(merged[1].as_str().unwrap()).unwrap();
-        assert_eq!(settings, json!({ "a": 1, "statusLine": { "type": "command", "command": STATUS_LINE_COMMAND }, "promptSuggestionEnabled": false }));
+        assert_eq!(
+            settings,
+            json!({ "a": 1, "statusLine": { "type": "command", "command": STATUS_LINE_COMMAND }, "promptSuggestionEnabled": false })
+        );
         let appended = merge_claude_settings(&[json!("--x")]);
         assert_eq!(appended.len(), 3);
         let inline = merge_claude_settings(&[json!("--settings={\"b\":2}")]);
-        assert!(inline[0].as_str().unwrap().starts_with("--settings={\"b\":2,\"statusLine\""));
+        assert!(inline[0]
+            .as_str()
+            .unwrap()
+            .starts_with("--settings={\"b\":2,\"statusLine\""));
         let binding = json!({ "executor": "claude", "invocation": "pane" });
         let out = with_head_settings(&runner(true), &binding);
-        assert_eq!(out["executors"]["claude"]["invocations"][0]["args"].as_array().unwrap().len(), 3);
+        assert_eq!(
+            out["executors"]["claude"]["invocations"][0]["args"]
+                .as_array()
+                .unwrap()
+                .len(),
+            3
+        );
         let codex = json!({ "executor": "claude", "invocation": "pane", "cli": "codex" });
         assert_eq!(with_head_settings(&runner(true), &codex), runner(true));
     }
 
     #[test]
-    fn the_tab_subject_drops_the_date_of_a_dated_directory_and_a_head_without_a_task_shows_its_name() {
-        let task = |dir: &str| Task { kind: "plan", dir: dir.into(), path: String::new(), domain: None };
+    fn the_tab_subject_drops_the_date_of_a_dated_directory_and_a_head_without_a_task_shows_its_name(
+    ) {
+        let task = |dir: &str| Task {
+            kind: "plan",
+            dir: dir.into(),
+            path: String::new(),
+            domain: None,
+        };
         assert_eq!(subject_of("n", Some(&task("261124-1026-harden"))), "harden");
-        assert_eq!(subject_of("n", Some(&task("ds-aaaaaaaaaa-x"))), "ds-aaaaaaaaaa-x");
+        assert_eq!(
+            subject_of("n", Some(&task("ds-aaaaaaaaaa-x"))),
+            "ds-aaaaaaaaaa-x"
+        );
         assert_eq!(subject_of("miu", None), "miu");
-        assert_eq!(discussion_worktree_of(Path::new("/w/proj"), "d"), PathBuf::from("/w/proj-worktrees/d"));
+        assert_eq!(
+            discussion_worktree_of(Path::new("/w/proj"), "d"),
+            PathBuf::from("/w/proj-worktrees/d")
+        );
     }
 
     #[test]
     fn the_start_request_names_the_task_handoff_question_and_domain() {
-        let task = Task { kind: "discussion", dir: "d".into(), path: "plans/discussions/d/DISCUSSION.md".into(), domain: Some("coding".into()) };
-        let request = head_start_request("shaper", "a", Path::new("/w/proj"), "claude", Some("/h.md"), Some("q1"), Some(&task));
-        assert_eq!(request, json!({
-            "facts": { "sessionType": "head", "persona": "shaper", "project": "proj", "agentCli": "claude", "agentLifecycle": "rotate", "domain": "coding" },
-            "payloads": [
-                { "kind": "session", "name": "a" },
-                { "kind": "task", "path": "plans/discussions/d/DISCUSSION.md", "itemKind": "discussion" },
-                { "kind": "handoff", "path": "/h.md" },
-                { "kind": "for-question", "questionId": "q1" },
-            ],
-            "delivery": "opening",
-        }));
+        let task = Task {
+            kind: "discussion",
+            dir: "d".into(),
+            path: "plans/discussions/d/DISCUSSION.md".into(),
+            domain: Some("coding".into()),
+        };
+        let request = head_start_request(
+            "shaper",
+            "a",
+            Path::new("/w/proj"),
+            "claude",
+            Some("/h.md"),
+            Some("q1"),
+            Some(&task),
+        );
+        assert_eq!(
+            request,
+            json!({
+                "facts": { "sessionType": "head", "persona": "shaper", "project": "proj", "agentCli": "claude", "agentLifecycle": "rotate", "domain": "coding" },
+                "payloads": [
+                    { "kind": "session", "name": "a" },
+                    { "kind": "task", "path": "plans/discussions/d/DISCUSSION.md", "itemKind": "discussion" },
+                    { "kind": "handoff", "path": "/h.md" },
+                    { "kind": "for-question", "questionId": "q1" },
+                ],
+                "delivery": "opening",
+            })
+        );
     }
 }

@@ -205,16 +205,6 @@ src/runner/worker-log.mjs
 src/runner/worktree.mjs
 src/runner/write-queue.mjs
 src/seat-binding/client.mjs
-src/session-host/client.mjs
-src/session-host/head-grants.mjs
-src/session-host/head-list.mjs
-src/session-host/head-plan.mjs
-src/session-host/head-request-client.mjs
-src/session-host/head-request.mjs
-src/session-host/head-start.mjs
-src/session-host/head-stop.mjs
-src/session-rotation/handoff-store.mjs
-src/session-rotation/rotate.mjs
 src/setup/bin-discovery.mjs
 src/setup/blind-steps-proven-pools.mjs
 src/setup/checks.mjs

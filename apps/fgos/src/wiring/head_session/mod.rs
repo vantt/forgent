@@ -1,10 +1,11 @@
-//! The head verbs the host answers itself: `session list`, `start` and `stop` (session-host spec, D-ADR0090 (target
+//! The head verbs the host answers itself: `session list`, `start`, `stop`, `rotate` and a successor's `answered` (session-host spec, D-ADR0090 (target
 //! shape of the session layer once its Node goes)). The rules live in the crates (the placement record, the lineage
 //! folder and the handoff writer in `fgos_session_host`, the cage in its permission table); this module is the wiring
 //! over them. Every refusal carries the code the Node use cases used (vectors:
 //! `packages/session-host/contracts/head-session-refusals.v1.json`).
 
 pub mod list;
+pub mod rotate;
 pub mod start;
 pub mod stop;
 #[cfg(test)]
@@ -158,11 +159,17 @@ pub fn identity_holder(role: &str) -> Result<Option<Value>, HeadRefusal> {
         // Identity already rescans an ambiguous answer under its own lock, so this one is real or a take in flight.
         Err(r) if r.reason == "ambiguous" => Err(HeadRefusal::new(
             "identity-ambiguous",
-            format!("Identity found more than one holder of {role}: {}", r.detail),
+            format!(
+                "Identity found more than one holder of {role}: {}",
+                r.detail
+            ),
         )),
         Err(r) => Err(HeadRefusal::new(
             "identity-unavailable",
-            format!("Identity refused the lookup of {role}: {}: {}", r.reason, r.detail),
+            format!(
+                "Identity refused the lookup of {role}: {}: {}",
+                r.reason, r.detail
+            ),
         )),
     }
 }

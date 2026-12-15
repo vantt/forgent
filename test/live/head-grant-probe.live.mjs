@@ -42,7 +42,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { HEAD_REQUEST_SOCKET_ENV } from '../../src/session-host/head-grants.mjs';
+// The request socket a confined head reads (`HEAD_REQUEST_SOCKET_ENV` in packages/execution/engine/src/transport_round/session_attempt.rs).
+const HEAD_REQUEST_SOCKET_ENV = 'FGOS_HEAD_REQUEST_SOCKET';
 
 const SCRIPT = fileURLToPath(import.meta.url);
 const REPO_ROOT = path.resolve(path.dirname(SCRIPT), '..', '..');

@@ -120,10 +120,8 @@ pub fn default_subcommand(selector: &str) -> Option<&'static str> {
 
 /// The operation a `legacy-cli` selector runs for the first positionals it serves natively. The route table gives
 /// one only to a verb that is native whole, so a verb served in part names its operation here.
-const PARTIAL_VERB_OPERATIONS: &[(&str, &str)] = &[
-    ("session", wiring::supervision::SUPERVISOR_READ_OPERATION_ID),
-    ("doc", wiring::doc_locate::LOCATE_OPERATION_ID),
-];
+const PARTIAL_VERB_OPERATIONS: &[(&str, &str)] =
+    &[("doc", wiring::doc_locate::LOCATE_OPERATION_ID)];
 
 /// The `hook` kinds the host runs before the composition root.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -722,6 +720,7 @@ const BUILT_FRAMES: &[&str] = &[
     "worktree create",
     "request result",
     "session start",
+    "session rotate",
     "session stop",
     "session write",
     "session save",
@@ -761,6 +760,7 @@ fn frame_flags(verb: &str) -> &'static [&'static str] {
         "worktree create" => &["branch", "base"],
         "request result" => &["wait"],
         "session start" => &["name", "for-question"],
+        "session rotate" => &["name", "reason"],
         "session stop" => &["name", "reason", "wake-at", "plan", "phase"],
         "session write" => &["base"],
         "session save" => &["message"],
@@ -836,7 +836,11 @@ pub fn confined_head_call(
     // A terminal on stdin is never read: `--detail-stdin` then sees empty input instead of waiting on the keyboard.
     if std::io::stdin().is_terminal() {
         // `session write` replaces a file with stdin: an empty read from a terminal would empty the file.
-        let words: Vec<String> = cli_args.iter().take(2).map(|w| w.to_string_lossy().into_owned()).collect();
+        let words: Vec<String> = cli_args
+            .iter()
+            .take(2)
+            .map(|w| w.to_string_lossy().into_owned())
+            .collect();
         if head_socket && words == ["session", "write"] {
             return Some(Err("bad-args: session write reads the new content from stdin: fgos session write <path> < new-content".to_owned()));
         }
@@ -1048,6 +1052,16 @@ pub(crate) fn confined_head_call_with_reader<R: std::io::Read>(
                 text(&mut args, "name", "name")?;
                 text(&mut args, "forQuestion", "for-question")?;
             }
+            // A rotation asked by hand is `manual` unless the caller names its reason.
+            "session rotate" => {
+                let [persona] = words.as_slice() else {
+                    return Err("bad-args: session rotate takes one persona".to_owned());
+                };
+                args.insert("persona".to_owned(), json!(persona));
+                text(&mut args, "name", "name")?;
+                let reason = call.value("reason")?.unwrap_or_else(|| "manual".to_owned());
+                args.insert("reason".to_owned(), json!(reason));
+            }
             // The new content is the caller's stdin, read in its own cage and sent whole (at most 4 MiB).
             "session write" => {
                 let [path] = words.as_slice() else {
@@ -1059,9 +1073,13 @@ pub(crate) fn confined_head_call_with_reader<R: std::io::Read>(
                 stdin
                     .take(MAX_WRITE_INPUT_BYTES + 1)
                     .read_to_end(&mut bytes)
-                    .map_err(|e| format!("bad-args: the new content cannot be read from stdin: {e}"))?;
+                    .map_err(|e| {
+                        format!("bad-args: the new content cannot be read from stdin: {e}")
+                    })?;
                 if bytes.len() as u64 > MAX_WRITE_INPUT_BYTES {
-                    return Err(format!("request-too-large: the new content is over {MAX_WRITE_INPUT_BYTES} bytes"));
+                    return Err(format!(
+                        "request-too-large: the new content is over {MAX_WRITE_INPUT_BYTES} bytes"
+                    ));
                 }
                 let content = String::from_utf8(bytes)
                     .map_err(|e| format!("bad-args: the new content is not UTF-8: {e}"))?;
@@ -1643,10 +1661,9 @@ mod confined_tests {
         }
     }
 
-    /// Prefixes whose socket frame another client serves (the Node payload for `session rotate|answered|restore
+    /// Prefixes whose socket frame another client serves (the rotation hook and executor for `session answered|restore
     /// role`, the session hooks, the questions route): they keep their local route here.
     const OTHER_CLIENT_DOORS: &[&str] = &[
-        "session rotate",
         "session answered",
         "session restore role",
         "session bind session",
@@ -1671,6 +1688,7 @@ mod confined_tests {
             "worktree create" => &["../w"],
             "session stop" => &["lead"],
             "session start" => &["lead"],
+            "session rotate" => &["lead"],
             "session write" => &["plans/x.md"],
             "session save" => &["plans/x.md", "--message", "m"],
             "backlog add" => &["--input", "-"],
@@ -2170,9 +2188,42 @@ mod confined_tests {
     }
 
     #[test]
-    fn a_heads_session_start_write_and_save_go_to_its_socket_as_frames_with_the_content_read_in_its_cage() {
-        let start = built(&["session", "start", "shaper", "--name", "d", "--for-question", "q1"]);
-        assert_eq!((start.verb, start.args), ("session start", json!({"persona": "shaper", "name": "d", "forQuestion": "q1"})));
+    fn a_heads_session_start_rotate_write_and_save_go_to_its_socket_as_frames_with_the_content_read_in_its_cage(
+    ) {
+        let start = built(&[
+            "session",
+            "start",
+            "shaper",
+            "--name",
+            "d",
+            "--for-question",
+            "q1",
+        ]);
+        assert_eq!(
+            (start.verb, start.args),
+            (
+                "session start",
+                json!({"persona": "shaper", "name": "d", "forQuestion": "q1"})
+            )
+        );
+        let rotate = built(&["session", "rotate", "secretary", "--name", "miu"]);
+        assert_eq!(
+            (rotate.verb, rotate.args),
+            (
+                "session rotate",
+                json!({"persona": "secretary", "name": "miu", "reason": "manual"})
+            )
+        );
+        let release = built(&[
+            "session",
+            "rotate",
+            "secretary",
+            "--name",
+            "miu",
+            "--reason",
+            "release",
+        ]);
+        assert_eq!(release.args["reason"], "release");
         let os = |words: &[&str]| -> Vec<OsString> { words.iter().map(OsString::from).collect() };
         let write = confined_head_call_with_reader(
             &os(&["session", "write", "plans/backlog/p.md", "--base", "abc"]),
@@ -2181,16 +2232,37 @@ mod confined_tests {
         )
         .unwrap()
         .unwrap();
-        assert_eq!((write.verb, write.args), ("session write", json!({"path": "plans/backlog/p.md", "content": "new\n", "base": "abc"})));
+        assert_eq!(
+            (write.verb, write.args),
+            (
+                "session write",
+                json!({"path": "plans/backlog/p.md", "content": "new\n", "base": "abc"})
+            )
+        );
         let plain = built(&["session", "write", "plans/backlog/p.md"]);
-        assert!(plain.args.get("base").is_none(), "no base is sent unless --base names one");
+        assert!(
+            plain.args.get("base").is_none(),
+            "no base is sent unless --base names one"
+        );
         let save = built(&["session", "save", "a.md", "b.md", "--message", "m"]);
-        assert_eq!((save.verb, save.args), ("session save", json!({"paths": ["a.md", "b.md"], "message": "m"})));
+        assert_eq!(
+            (save.verb, save.args),
+            (
+                "session save",
+                json!({"paths": ["a.md", "b.md"], "message": "m"})
+            )
+        );
         for (argv, why) in [
             (&["session", "save", "a.md"][..], "--message"),
-            (&["session", "save", "--message", "m"][..], "at least one path"),
+            (
+                &["session", "save", "--message", "m"][..],
+                "at least one path",
+            ),
             (&["session", "write"][..], "one path"),
-            (&["session", "start", "shaper", "--name", "d", "--reason", "x"][..], "flag-not-forwarded:--reason"),
+            (
+                &["session", "start", "shaper", "--name", "d", "--reason", "x"][..],
+                "flag-not-forwarded:--reason",
+            ),
         ] {
             let refused = confined(argv).unwrap().unwrap_err();
             assert!(refused.contains(why), "{argv:?}: {refused}");
@@ -2200,7 +2272,6 @@ mod confined_tests {
     #[test]
     fn a_verb_the_contract_does_not_name_takes_its_own_route() {
         assert!(confined(&["worktree", "remove", "../w"]).is_none());
-        assert!(confined(&["session", "rotate", "lead"]).is_none());
         assert!(confined(&["questions", "ask"]).is_none());
         assert!(confined(&["supervisor", "tick"]).is_none());
         assert!(confined(&["config", "show"]).is_none());

@@ -1,5 +1,6 @@
-//! Walks `packages/session-host/contracts/head-session-refusals.v1.json`: every refusal the Node `session start` and
-//! `session stop` use cases gave is given by the native ones, under the same code and exit category.
+//! Walks `packages/session-host/contracts/head-session-refusals.v1.json`: every refusal the Node `session start`,
+//! `stop` and `rotate` use cases and the successor's `session answered` gave is given by the native ones, under the
+//! same code and exit category (the `relay` vectors are walked by the run supervisor's `head_request` tests).
 
 use std::cell::RefCell;
 use std::path::Path;
@@ -9,6 +10,7 @@ use serde_json::{json, Value};
 
 use fgos_execution_engine::transport_round::session_attempt::SessionLaunchError;
 
+use super::rotate::{self, Answer, LastRead, RotateConfig, RotatePorts};
 use super::start::{self, StartArgs, StartPorts};
 use super::stop::{self, StopArgs, StopPorts};
 use super::{head_role, lineage_of, HeadRefusal};
@@ -53,7 +55,14 @@ impl StartPorts for World {
             Some("plan") => "plan",
             Some("discussion") => "discussion",
             Some("backlog") => "backlog",
-            _ => return Ok(Some(Task { kind: "plan", dir: name.into(), path: format!("plans/{name}/plan.md"), domain: None })),
+            _ => {
+                return Ok(Some(Task {
+                    kind: "plan",
+                    dir: name.into(),
+                    path: format!("plans/{name}/plan.md"),
+                    domain: None,
+                }))
+            }
         };
         Ok(Some(Task {
             kind,
@@ -69,15 +78,23 @@ impl StartPorts for World {
         match &self.w["origin"] {
             Value::String(_) => Err("unreadable".into()),
             Value::Object(front) => {
-                let meta = front.iter().map(|(k, v)| (k.clone(), fgos_yaml_doc::Value::from_json(v))).collect();
-                Ok(Some(fgos_yaml_doc::write_frontmatter(meta, "# plan\n", "plan.md").unwrap()))
+                let meta = front
+                    .iter()
+                    .map(|(k, v)| (k.clone(), fgos_yaml_doc::Value::from_json(v)))
+                    .collect();
+                Ok(Some(
+                    fgos_yaml_doc::write_frontmatter(meta, "# plan\n", "plan.md").unwrap(),
+                ))
             }
             _ => Ok(None),
         }
     }
     fn this_machine(&self) -> Result<(String, String), String> {
         let m = &self.w["machine"];
-        Ok((m[0].as_str().unwrap_or("m1").into(), m[1].as_str().unwrap_or("box1").into()))
+        Ok((
+            m[0].as_str().unwrap_or("m1").into(),
+            m[1].as_str().unwrap_or("box1").into(),
+        ))
     }
     fn ensure_worktree(&self, _: &Path, _: &str) -> Result<(), HeadRefusal> {
         self.refuse("worktree")
@@ -92,7 +109,8 @@ impl StartPorts for World {
         Ok(json!({}))
     }
     fn bind(&self, _: &str, _: &str, _: &Value) -> Result<Value, HeadRefusal> {
-        self.refuse("bind").map(|()| json!({ "executor": "claude", "cli": "claude" }))
+        self.refuse("bind")
+            .map(|()| json!({ "executor": "claude", "cli": "claude" }))
     }
     fn soft(&self, _: &str) -> Result<f64, HeadRefusal> {
         Ok(0.5)
@@ -106,14 +124,17 @@ impl StartPorts for World {
     fn launch(&self, _: &Value) -> Result<Value, SessionLaunchError> {
         match self.text("launch") {
             Some(code) => Err(SessionLaunchError::new(code, "no launch")),
-            None => Ok(json!({ "placement": { "host": "terminal", "key": "k9" }, "runDir": "/r/01" })),
+            None => {
+                Ok(json!({ "placement": { "host": "terminal", "key": "k9" }, "runDir": "/r/01" }))
+            }
         }
     }
     fn resume_held(&self, _: &str) -> bool {
         true
     }
     fn role_refusal(&self, _: &str) -> Option<(String, String)> {
-        self.text("roleRefusal").map(|c| (c.to_owned(), "the role".to_owned()))
+        self.text("roleRefusal")
+            .map(|c| (c.to_owned(), "the role".to_owned()))
     }
     fn next_gen(&self, _: &str, _: &str) -> u64 {
         1
@@ -161,16 +182,103 @@ impl StopPorts for World {
     }
 }
 
+impl RotatePorts for World {
+    fn now_ms(&self) -> i64 {
+        0
+    }
+    fn sleep(&self, _: Duration) {}
+    fn poll(&self) -> Duration {
+        Duration::ZERO
+    }
+    fn holder(&self, _: &str) -> Result<Option<Value>, HeadRefusal> {
+        Ok(self.w.get("holder").cloned())
+    }
+    fn lock(&self, _: &str, _: &str) -> Option<Box<dyn std::any::Any>> {
+        (self.w["lockBusy"] != json!(true)).then(|| Box::new(()) as Box<dyn std::any::Any>)
+    }
+    fn holds(&self, _: &str, _: &str) -> bool {
+        self.w["rotationHolds"] == json!(true)
+    }
+    fn judge(&self, _: &Value) -> &'static str {
+        match self.text("executor") {
+            Some("dead") => "dead",
+            Some("alive") => "alive",
+            _ => "unknown",
+        }
+    }
+    fn self_record(&self) -> Value {
+        Value::Null
+    }
+    fn end(&self, _: &str) -> bool {
+        true
+    }
+    fn closed(&self, _: &str) -> bool {
+        true
+    }
+    fn stopped(&self, _: &str) -> bool {
+        false
+    }
+    fn logged_out(&self, _: &str) -> bool {
+        false
+    }
+    fn last_message(&self, _: &str, _: Option<&str>) -> LastRead {
+        LastRead::NoFolder
+    }
+    fn final_turn_wait_ms(&self) -> i64 {
+        0
+    }
+    fn task_path(&self, _: &str, _: &str) -> Result<Option<String>, HeadRefusal> {
+        Ok(None)
+    }
+    fn config(&self, _: &str) -> Result<RotateConfig, HeadRefusal> {
+        Ok(RotateConfig {
+            keep: 10,
+            ..Default::default()
+        })
+    }
+    fn exists(&self, _: &str) -> bool {
+        true
+    }
+    fn next_gen(&self, _: &str, _: &str) -> u64 {
+        2
+    }
+    fn place(&self, _: &str, _: &str, _: Option<&str>, _: u64) -> Result<Value, HeadRefusal> {
+        Err(HeadRefusal::new("start-refused", "no place"))
+    }
+    fn restore_role(&self, _: &str, _: &str, _: &str) -> Result<(), String> {
+        Ok(())
+    }
+    fn lease(&self, _: &str, _: &str, _: Option<u64>) -> Option<(String, String)> {
+        None
+    }
+    fn quarantine(&self, _: &str, _: &str, _: &str) -> Result<(), String> {
+        Ok(())
+    }
+    fn orphan_successor(&self, _: &str, _: &str) -> Option<Value> {
+        None
+    }
+    fn activation_id(&self) -> Option<String> {
+        None
+    }
+    fn spawn_executor(&self, _: &Path, _: &Path) -> Result<u32, String> {
+        self.text("spawn").map_or(Ok(42), |why| Err(why.to_owned()))
+    }
+    fn random_hex(&self, bytes: usize) -> String {
+        "a".repeat(bytes * 2)
+    }
+}
+
 fn text(args: &Value, key: &str) -> Option<String> {
     args[key].as_str().map(str::to_owned)
 }
 
 #[test]
-fn every_recorded_refusal_of_session_start_and_stop_is_given_under_its_code() {
+fn every_recorded_refusal_of_session_start_stop_rotate_and_answered_is_given_under_its_code() {
     let file: Value = serde_json::from_str(VECTORS).unwrap();
     let mut codes = std::collections::BTreeSet::new();
     for (i, v) in file["vectors"].as_array().unwrap().iter().enumerate() {
-        let root = std::env::temp_dir().join(format!("head-session-vec-{}-{i}", std::process::id()));
+        let root =
+            std::env::temp_dir().join(format!("head-session-vec-{}-{i}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
         let world = World {
@@ -179,6 +287,32 @@ fn every_recorded_refusal_of_session_start_and_stop_is_given_under_its_code() {
         };
         let a = &v["args"];
         let answered = match v["verb"].as_str().unwrap() {
+            "relay" => {
+                let _ = std::fs::remove_dir_all(&root);
+                continue;
+            }
+            "rotate" => rotate::request_rotation(&root, a, &world),
+            "answered" => {
+                let lineage = lineage_of(&root, "secretary", "miu").unwrap();
+                if let Some(pending) = v["world"].get("pending") {
+                    fgos_session_host::rotation::request::write_json(
+                        &lineage,
+                        "rotation.json",
+                        pending,
+                    )
+                    .unwrap();
+                }
+                let t = |k: &str| text(a, k).unwrap_or_default();
+                let answer = Answer {
+                    persona: t("persona"),
+                    name: t("name"),
+                    key: t("key"),
+                    session_id: t("sessionId"),
+                    rotation_id: t("rotationId"),
+                    message: t("message"),
+                };
+                rotate::mark_answered(&root, &answer, &world)
+            }
             "start" => start::start(
                 &root,
                 &StartArgs {
@@ -199,11 +333,14 @@ fn every_recorded_refusal_of_session_start_and_stop_is_given_under_its_code() {
                     plan: text(a, "plan"),
                     phase: text(a, "phase"),
                 };
-                if let (Some(record), Some(p), Some(n)) = (v["world"].get("record"), &args.persona, &args.name) {
+                if let (Some(record), Some(p), Some(n)) =
+                    (v["world"].get("record"), &args.persona, &args.name)
+                {
                     let mut record = record.clone();
                     record["role"] = json!(head_role(p, n));
                     record["placement"] = json!({ "host": "terminal", "key": "k1" });
-                    fgos_session_host::placement::write(&lineage_of(&root, p, n).unwrap(), &record).unwrap();
+                    fgos_session_host::placement::write(&lineage_of(&root, p, n).unwrap(), &record)
+                        .unwrap();
                 }
                 stop::stop(&root, &args, &world)
             }
@@ -211,7 +348,12 @@ fn every_recorded_refusal_of_session_start_and_stop_is_given_under_its_code() {
         let name = v["name"].as_str().unwrap();
         match (v.get("code"), answered) {
             (Some(code), Err(refused)) => {
-                assert_eq!(refused.code, code.as_str().unwrap(), "{name}: {}", refused.message);
+                assert_eq!(
+                    refused.code,
+                    code.as_str().unwrap(),
+                    "{name}: {}",
+                    refused.message
+                );
                 codes.insert(refused.code);
             }
             (Some(code), Ok(answer)) => panic!("{name}: answered {answer}, wanted {code}"),
@@ -220,7 +362,11 @@ fn every_recorded_refusal_of_session_start_and_stop_is_given_under_its_code() {
                 for (key, want) in v["answer"].as_object().unwrap() {
                     match (key.as_str(), want) {
                         ("warnings", Value::Number(n)) => {
-                            assert_eq!(answer["warnings"].as_array().map(Vec::len), n.as_u64().map(|n| n as usize), "{name}")
+                            assert_eq!(
+                                answer["warnings"].as_array().map(Vec::len),
+                                n.as_u64().map(|n| n as usize),
+                                "{name}"
+                            )
                         }
                         _ => assert_eq!(&answer[key], want, "{name}: {key} of {answer}"),
                     }
@@ -229,13 +375,25 @@ fn every_recorded_refusal_of_session_start_and_stop_is_given_under_its_code() {
         }
         let _ = std::fs::remove_dir_all(&root);
     }
-    assert!(codes.len() >= 28, "every recorded code is walked: {codes:?}");
+    assert!(
+        codes.len() >= 32,
+        "every recorded code is walked: {codes:?}"
+    );
 }
 
 #[test]
 fn an_argument_code_is_validation_a_rotation_conflict_and_any_other_refusal_precondition() {
     assert_eq!(HeadRefusal::new("bad-name", "").category(), "validation");
-    assert_eq!(HeadRefusal::new("wake-at-invalid", "").category(), "validation");
-    assert_eq!(HeadRefusal::new("rotation-in-progress", "").category(), "conflict");
-    assert_eq!(HeadRefusal::new("held-other-machine:m2", "").category(), "precondition");
+    assert_eq!(
+        HeadRefusal::new("wake-at-invalid", "").category(),
+        "validation"
+    );
+    assert_eq!(
+        HeadRefusal::new("rotation-in-progress", "").category(),
+        "conflict"
+    );
+    assert_eq!(
+        HeadRefusal::new("held-other-machine:m2", "").category(),
+        "precondition"
+    );
 }

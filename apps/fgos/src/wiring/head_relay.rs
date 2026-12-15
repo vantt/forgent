@@ -63,6 +63,8 @@ struct Envelope {
     name: String,
     writes: Vec<String>,
     project_root: PathBuf,
+    /// The attempt's own unit run id: the key a rotation successor answers under.
+    unit_run_id: String,
 }
 
 fn read_envelope(run_dir: &Path) -> Result<Envelope, Refusal> {
@@ -93,6 +95,10 @@ fn read_envelope(run_dir: &Path) -> Result<Envelope, Refusal> {
         writes: serde_json::from_value(session["writes"].clone()).unwrap_or_default(),
         persona,
         project_root: PathBuf::from(project_root),
+        unit_run_id: envelope["unitRunId"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string(),
     })
 }
 
@@ -600,7 +606,9 @@ pub fn task_of_head(root: &Path, persona: &str, name: &str) -> Result<Option<Tas
         dir,
     };
     match persona {
-        "lead" => plan_text_of_head(root, persona, name).map(plan_task).map(Some),
+        "lead" => plan_text_of_head(root, persona, name)
+            .map(plan_task)
+            .map(Some),
         "planner" | "shaper" => {
             let prefix = handle_prefix(root).map(|(_, p)| p);
             let key = prefix
@@ -614,12 +622,22 @@ pub fn task_of_head(root: &Path, persona: &str, name: &str) -> Result<Option<Tas
             match discussion_of_head(root, persona, name, "") {
                 Ok(dir) => {
                     let path = format!("{DISCUSSION_ROOT}/{dir}/DISCUSSION.md");
-                    let domain = std::fs::read_to_string(root.join(&path)).ok().as_deref().and_then(domain_of);
-                    Ok(Some(Task { kind: "discussion", dir, path, domain }))
+                    let domain = std::fs::read_to_string(root.join(&path))
+                        .ok()
+                        .as_deref()
+                        .and_then(domain_of);
+                    Ok(Some(Task {
+                        kind: "discussion",
+                        dir,
+                        path,
+                        domain,
+                    }))
                 }
                 Err(e) if persona == "planner" && e.code == "discussion-not-found" => {
                     match plan_text_of_head(root, persona, name) {
-                        Ok(found) if frontmatter_status(&found.1) == "draft" => Ok(Some(plan_task(found))),
+                        Ok(found) if frontmatter_status(&found.1) == "draft" => {
+                            Ok(Some(plan_task(found)))
+                        }
                         Ok(_) => Err(e),
                         Err(p) if p.code == "plan-ambiguous" => Err(p),
                         Err(_) => Err(e),
@@ -653,18 +671,32 @@ fn backlog_row_task(root: &Path, id: &str) -> Result<Task, Refusal> {
         .collect();
     files.sort();
     match files.as_slice() {
-        [] => Err(refusal("row-not-found", format!("no backlog row plans/backlog/{id}-*.md"))),
+        [] => Err(refusal(
+            "row-not-found",
+            format!("no backlog row plans/backlog/{id}-*.md"),
+        )),
         [one] => {
             let path = format!("plans/backlog/{one}");
-            let domain = std::fs::read_to_string(root.join(&path)).ok().as_deref().and_then(domain_of);
-            Ok(Task { kind: "backlog", dir: id.to_owned(), path, domain })
+            let domain = std::fs::read_to_string(root.join(&path))
+                .ok()
+                .as_deref()
+                .and_then(domain_of);
+            Ok(Task {
+                kind: "backlog",
+                dir: id.to_owned(),
+                path,
+                domain,
+            })
         }
         many => Err(refusal(
             "task-ambiguous",
             format!(
                 "{} backlog rows start with {id}: {}",
                 many.len(),
-                many.iter().map(|f| format!("plans/backlog/{f}")).collect::<Vec<_>>().join(", ")
+                many.iter()
+                    .map(|f| format!("plans/backlog/{f}"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
             ),
         )),
     }
@@ -691,7 +723,9 @@ pub fn origin_plan_text(root: &Path, dir: &str) -> Result<Option<String>, String
     match read.into_iter().next().map(|r| r.value) {
         Some(PathValue::Blob(bytes)) => Ok(Some(String::from_utf8_lossy(&bytes).into_owned())),
         Some(PathValue::Absent) | None => Ok(None),
-        Some(other) => Err(format!("{path} at the origin tip could not be read: {other:?}")),
+        Some(other) => Err(format!(
+            "{path} at the origin tip could not be read: {other:?}"
+        )),
     }
 }
 
@@ -883,6 +917,99 @@ fn refused_line(r: &Refusal) -> i32 {
     EXIT_ERROR
 }
 
+/// The session lineage verbs of a head, run by the use cases of `head_session` in the project of the envelope.
+impl fgos_run_supervisor::head_request::SessionPorts for HostPorts<'_> {
+    fn check_names(&self, persona: &str, name: &str) -> Result<(), Refusal> {
+        super::head_session::check_head_args(persona, name, None)
+            .map_err(|r| refusal(&r.code, r.message))
+    }
+    fn claims_item(&self, persona: &str, name: &str) -> bool {
+        persona == "planner"
+            && task_of_head(self.root(), persona, name)
+                .ok()
+                .flatten()
+                .is_some_and(|t| t.kind == "discussion" || t.kind == "backlog")
+    }
+    fn start_ticket(&self, verb: &str, argv: Vec<String>) -> Result<Value, Refusal> {
+        RelayPorts::start_ticket(self, verb, argv)
+    }
+    fn start(
+        &self,
+        persona: &str,
+        name: &str,
+        beside: Option<&str>,
+        for_question: Option<&str>,
+    ) -> Result<Value, Refusal> {
+        use super::head_session::start::{start, HostStart, StartArgs};
+        let args = StartArgs {
+            persona: persona.into(),
+            name: name.into(),
+            for_question: for_question.map(str::to_owned),
+            beside: beside.map(str::to_owned),
+        };
+        start(self.root(), &args, &HostStart { root: self.root() })
+            .map_err(|r| refusal(&r.code, r.message))
+    }
+    fn rotate(&self, args: &Value) -> Result<Value, Refusal> {
+        use super::head_session::rotate::{request_rotation, HostRotate};
+        request_rotation(self.root(), args, &HostRotate { root: self.root() })
+            .map_err(|r| refusal(&r.code, r.message))
+    }
+    fn answered(&self, args: &Value) -> Result<Value, Refusal> {
+        use super::head_session::rotate::{mark_answered, Answer, HostRotate};
+        let text = |k: &str| args[k].as_str().unwrap_or_default().to_owned();
+        let answer = Answer {
+            persona: text("persona"),
+            name: text("name"),
+            key: self.envelope.unit_run_id.clone(),
+            session_id: text("sessionId"),
+            rotation_id: text("rotationId"),
+            message: text("message"),
+        };
+        mark_answered(self.root(), &answer, &HostRotate { root: self.root() })
+            .map_err(|r| refusal(&r.code, r.message))
+    }
+    fn stop(&self, args: &Value) -> Result<Value, Refusal> {
+        use super::head_session::stop::{check, stop, HostStop, StopArgs};
+        let text = |k: &str| args[k].as_str().map(str::to_owned);
+        let args = StopArgs {
+            persona: text("persona"),
+            name: text("name"),
+            role: None,
+            reason: text("reason"),
+            wake_at: text("wakeAt"),
+            plan: text("plan"),
+            phase: text("phase"),
+        };
+        let refused = |r: super::head_session::HeadRefusal| refusal(&r.code, r.message);
+        check(&args).map_err(refused)?;
+        stop(self.root(), &args, &HostStop { root: self.root() }).map_err(refused)
+    }
+    fn is_plan_head(&self, persona: &str, name: &str) -> bool {
+        // A project without a handle has no plan heads; the other rules still apply.
+        (persona == "lead" || persona == "planner")
+            && handle_prefix(self.root()).is_some_and(|(_, prefix)| {
+                name.len() > prefix.len() + 1 && name.starts_with(&format!("{prefix}-"))
+            })
+    }
+    fn asker_answered(&self, role: &str) -> Result<bool, Refusal> {
+        let rows = self.host_call(
+            &["questions".into(), "--answered".into(), "--json".into()],
+            None,
+        )?;
+        let list = rows
+            .as_array()
+            .cloned()
+            .or_else(|| rows["questions"].as_array().cloned())
+            .unwrap_or_default();
+        Ok(list.iter().any(|q| {
+            q["asker"]["roles"]
+                .as_array()
+                .is_some_and(|r| r.iter().any(|x| x == role))
+        }))
+    }
+}
+
 /// `internal head-relay [--protocol 1] --run-dir <dir>`.
 pub fn main(args: &[String]) -> i32 {
     let run_dir = match args {
@@ -929,12 +1056,13 @@ pub fn main(args: &[String]) -> i32 {
         project_root: &envelope.project_root,
         id: &id,
     };
-    match relay(
-        request["verb"].as_str().unwrap_or_default(),
-        &request["args"],
-        &caller,
-        &ports,
-    ) {
+    let verb = request["verb"].as_str().unwrap_or_default();
+    let answer = if fgos_run_supervisor::head_request::SESSION_VERBS.contains(&verb) {
+        fgos_run_supervisor::head_request::session(verb, &request["args"], &caller, &ports)
+    } else {
+        relay(verb, &request["args"], &caller, &ports)
+    };
+    match answer {
         Ok(data) => {
             emit(json!({ "result": "done", "data": data }));
             EXIT_DONE

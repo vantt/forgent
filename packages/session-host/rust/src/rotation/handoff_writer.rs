@@ -122,11 +122,7 @@ pub fn redact_text(text: &str) -> String {
 /// `text` in a code fence its content cannot close: backticks one longer than its longest backtick run (at least
 /// three), so a heading quoted in it stays text and is never read as a section.
 pub fn fenced(text: &str) -> String {
-    let longest = text
-        .split(|c| c != '`')
-        .map(str::len)
-        .max()
-        .unwrap_or(0);
+    let longest = text.split(|c| c != '`').map(str::len).max().unwrap_or(0);
     let fence = "`".repeat(3.max(longest + 1));
     format!("{fence}text\n{text}\n{fence}")
 }
@@ -138,7 +134,10 @@ pub fn escape_single_line(text: &str) -> String {
 }
 
 fn field<'a>(object: &'a Value, key: &str) -> Option<&'a str> {
-    object.get(key).and_then(Value::as_str).filter(|s| !s.is_empty())
+    object
+        .get(key)
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
 }
 
 /// The text of a JS `String(value ?? '')`, for a cron prompt.
@@ -152,7 +151,13 @@ fn js_string(value: Option<&Value>) -> String {
 
 /// The Markdown body: pointers, delta, optional crons and tasks, and on `hard` or `manual` the last assistant
 /// message (fenced) and the pending question verbatim.
-pub fn build_handoff(persona: &str, name: &str, session_id: &str, rotate: &str, c: &HandoffContent) -> String {
+pub fn build_handoff(
+    persona: &str,
+    name: &str,
+    session_id: &str,
+    rotate: &str,
+    c: &HandoffContent,
+) -> String {
     let mut lines: Vec<String> = vec![
         VERIFY_LINE.into(),
         String::new(),
@@ -163,9 +168,18 @@ pub fn build_handoff(persona: &str, name: &str, session_id: &str, rotate: &str, 
         String::new(),
     ];
     if rotate == "sleep" {
-        lines.push(format!("- plan: {}", escape_single_line(c.plan.as_deref().unwrap_or("(none)"))));
-        lines.push(format!("- phase: {}", escape_single_line(c.phase.as_deref().unwrap_or("(none)"))));
-        lines.push(format!("- wake at: {}", escape_single_line(c.wake_at.as_deref().unwrap_or(""))));
+        lines.push(format!(
+            "- plan: {}",
+            escape_single_line(c.plan.as_deref().unwrap_or("(none)"))
+        ));
+        lines.push(format!(
+            "- phase: {}",
+            escape_single_line(c.phase.as_deref().unwrap_or("(none)"))
+        ));
+        lines.push(format!(
+            "- wake at: {}",
+            escape_single_line(c.wake_at.as_deref().unwrap_or(""))
+        ));
         lines.push(String::new());
     }
     lines.push("## Portfolio files to reread".into());
@@ -179,7 +193,11 @@ pub fn build_handoff(persona: &str, name: &str, session_id: &str, rotate: &str, 
     lines.push("## Delta since the last handoff".into());
     lines.push(String::new());
     let delta = c.delta.trim();
-    lines.push(if delta.is_empty() { "(none recorded)".into() } else { delta.to_owned() });
+    lines.push(if delta.is_empty() {
+        "(none recorded)".into()
+    } else {
+        delta.to_owned()
+    });
     lines.push(String::new());
     if !c.session_crons.is_empty() {
         lines.push("## Crons to recreate".into());
@@ -189,7 +207,11 @@ pub fn build_handoff(persona: &str, name: &str, session_id: &str, rotate: &str, 
                 .map(|s| escape_single_line(s).replace('\'', "\\'"))
                 .unwrap_or_else(|| "(no schedule)".into());
             let prompt = Value::from(js_string(cron.get("prompt"))).to_string();
-            let recurring = if cron.get("recurring") == Some(&Value::Bool(false)) { " (one-shot)" } else { "" };
+            let recurring = if cron.get("recurring") == Some(&Value::Bool(false)) {
+                " (one-shot)"
+            } else {
+                ""
+            };
             lines.push(format!("- Recreate with the session's cron tool before the first task: schedule '{schedule}', prompt {prompt}{recurring}."));
         }
         lines.push(String::new());
@@ -198,25 +220,37 @@ pub fn build_handoff(persona: &str, name: &str, session_id: &str, rotate: &str, 
         lines.push("## Background tasks that were running".into());
         lines.push(String::new());
         for task in &c.background_tasks {
-            let id = field(task, "id").map_or("task".to_owned(), |id| format!("task {}", escape_single_line(id)));
+            let id = field(task, "id").map_or("task".to_owned(), |id| {
+                format!("task {}", escape_single_line(id))
+            });
             let cmd = field(task, "command")
                 .map(|c| format!(": `{}`", escape_single_line(c).replace('`', "\\`")))
                 .unwrap_or_default();
             let desc = field(task, "description")
                 .map(|d| format!(" ({})", escape_single_line(d)))
                 .unwrap_or_default();
-            lines.push(format!("- {id}{cmd}{desc}: rerun only if its result still matters."));
+            lines.push(format!(
+                "- {id}{cmd}{desc}: rerun only if its result still matters."
+            ));
         }
         lines.push(String::new());
     }
     if rotate == "hard" || rotate == "manual" {
         lines.push("## Last assistant message (verbatim)".into());
         lines.push(String::new());
-        lines.push(c.last_assistant_message.as_deref().map_or("(none)".into(), fenced));
+        lines.push(
+            c.last_assistant_message
+                .as_deref()
+                .map_or("(none)".into(), fenced),
+        );
         lines.push(String::new());
         lines.push("## Pending question (verbatim)".into());
         lines.push(String::new());
-        lines.push(c.pending_question.clone().unwrap_or_else(|| "(none)".into()));
+        lines.push(
+            c.pending_question
+                .clone()
+                .unwrap_or_else(|| "(none)".into()),
+        );
         lines.push(String::new());
     }
     lines.join("\n")
@@ -224,9 +258,17 @@ pub fn build_handoff(persona: &str, name: &str, session_id: &str, rotate: &str, 
 
 /// `yymmdd-hhmm` of `now_ms`, in UTC.
 pub fn stamp_of(now_ms: i64) -> String {
-    let iso = fgos_host_runtime::civil_time::format_unix_millis_rfc3339(now_ms, 0).unwrap_or_default();
+    let iso =
+        fgos_host_runtime::civil_time::format_unix_millis_rfc3339(now_ms, 0).unwrap_or_default();
     // `YYYY-MM-DDTHH:MM:...`
-    format!("{}{}{}-{}{}", &iso[2..4], &iso[5..7], &iso[8..10], &iso[11..13], &iso[14..16])
+    format!(
+        "{}{}{}-{}{}",
+        &iso[2..4],
+        &iso[5..7],
+        &iso[8..10],
+        &iso[11..13],
+        &iso[14..16]
+    )
 }
 
 /// Writes one handoff under `<fgos_dir>/runtime/session-rotation/<persona>-<name>/`. Refuses to overwrite an
@@ -236,7 +278,12 @@ pub fn write_handoff(fgos_dir: &Path, w: &HandoffWrite<'_>) -> Result<PathBuf, W
         return Err(WriteError::BadReason(w.rotate.to_owned()));
     }
     let dir = lineage_dir(fgos_dir, w.persona, w.name)?;
-    let sid8: String = w.session_id.chars().filter(char::is_ascii_alphanumeric).take(8).collect();
+    let sid8: String = w
+        .session_id
+        .chars()
+        .filter(char::is_ascii_alphanumeric)
+        .take(8)
+        .collect();
     if sid8.is_empty() {
         return Err(WriteError::BadSession);
     }
@@ -247,7 +294,13 @@ pub fn write_handoff(fgos_dir: &Path, w: &HandoffWrite<'_>) -> Result<PathBuf, W
         .create(&dir)
         .map_err(|e| io(&dir, e))?;
     let file = format!("{}-{sid8}.md", stamp_of(w.now_ms));
-    let body = redact_text(&build_handoff(w.persona, w.name, w.session_id, w.rotate, &w.content));
+    let body = redact_text(&build_handoff(
+        w.persona,
+        w.name,
+        w.session_id,
+        w.rotate,
+        &w.content,
+    ));
     match fgos_durable_file::install_once_with_mode(&dir, &file, body.as_bytes(), FILE_MODE) {
         Ok(fgos_durable_file::Installed::AlreadyExists) => {
             return Err(WriteError::Exists {
@@ -258,7 +311,8 @@ pub fn write_handoff(fgos_dir: &Path, w: &HandoffWrite<'_>) -> Result<PathBuf, W
         Ok(_) => {}
         Err(e) => return Err(io(&dir.join(&file), e)),
     }
-    let written_at = fgos_host_runtime::civil_time::format_unix_millis_rfc3339(w.now_ms, 0).unwrap_or_default();
+    let written_at =
+        fgos_host_runtime::civil_time::format_unix_millis_rfc3339(w.now_ms, 0).unwrap_or_default();
     let pointer = json!({ "file": file, "session": w.session_id, "rotate": w.rotate, "writtenAt": written_at });
     let mut bytes = pointer.to_string().into_bytes();
     bytes.push(b'\n');
@@ -316,12 +370,20 @@ mod tests {
             build_handoff("lead", "x", "sid", "sleep", &c),
             format!("{VERIFY_LINE}\n\n# Handoff: lead-x\n\n- session: sid\n- rotation: sleep\n\n- plan: plans/p\n- phase: 03\n- wake at: 2026-12-16T00:00:00Z\n\n## Portfolio files to reread\n\n- plans/p/plan.md\n\n## Delta since the last handoff\n\n(none recorded)\n")
         );
-        let manual = build_handoff("lead", "x", "sid", "manual", &HandoffContent {
-            last_assistant_message: Some("bye".into()),
-            session_crons: vec![json!({"schedule": "*/5 * * * *", "prompt": "go", "recurring": false})],
-            background_tasks: vec![json!({"id": "t1", "command": "npm test"})],
-            ..Default::default()
-        });
+        let manual = build_handoff(
+            "lead",
+            "x",
+            "sid",
+            "manual",
+            &HandoffContent {
+                last_assistant_message: Some("bye".into()),
+                session_crons: vec![
+                    json!({"schedule": "*/5 * * * *", "prompt": "go", "recurring": false}),
+                ],
+                background_tasks: vec![json!({"id": "t1", "command": "npm test"})],
+                ..Default::default()
+            },
+        );
         assert!(manual.contains("- (none listed)"));
         assert!(manual.contains("- Recreate with the session's cron tool before the first task: schedule '*/5 * * * *', prompt \"go\" (one-shot)."));
         assert!(manual.contains("- task t1: `npm test`: rerun only if its result still matters."));
@@ -345,8 +407,13 @@ mod tests {
         let first = write_handoff(&d, &at(t, "ab-cd")).unwrap();
         assert_eq!(first.file_name().unwrap(), "261215-0102-abcd.md");
         let lineage = first.parent().unwrap().to_path_buf();
-        let pointer: Value = serde_json::from_str(&std::fs::read_to_string(lineage.join("latest.json")).unwrap()).unwrap();
-        assert_eq!(pointer, json!({"file": "261215-0102-abcd.md", "session": "ab-cd", "rotate": "sleep", "writtenAt": "2026-12-15T01:02:03.004Z"}));
+        let pointer: Value =
+            serde_json::from_str(&std::fs::read_to_string(lineage.join("latest.json")).unwrap())
+                .unwrap();
+        assert_eq!(
+            pointer,
+            json!({"file": "261215-0102-abcd.md", "session": "ab-cd", "rotate": "sleep", "writtenAt": "2026-12-15T01:02:03.004Z"})
+        );
         let again = write_handoff(&d, &at(t, "ab-cd")).unwrap_err();
         assert_eq!(again.code(), "handoff-exists");
         write_handoff(&d, &at(t + 60_000, "s2")).unwrap();
@@ -358,10 +425,16 @@ mod tests {
             .collect();
         left.sort();
         assert_eq!(left, ["261215-0103-s2.md", "261215-0104-s3.md"]);
-        assert_eq!(write_handoff(&d, &at(t + 60_000, "s2")).unwrap_err().code(), "handoff-exists");
+        assert_eq!(
+            write_handoff(&d, &at(t + 60_000, "s2")).unwrap_err().code(),
+            "handoff-exists"
+        );
         let mut bad = at(t, "s");
         bad.rotate = "nope";
         assert_eq!(write_handoff(&d, &bad).unwrap_err().code(), "bad-reason");
-        assert!(matches!(write_handoff(&d, &at(t, "--")), Err(WriteError::BadSession)));
+        assert!(matches!(
+            write_handoff(&d, &at(t, "--")),
+            Err(WriteError::BadSession)
+        ));
     }
 }

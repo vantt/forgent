@@ -256,15 +256,6 @@ pub fn remove_unit_run(request: Value) -> Result<Value> {
     }
 }
 
-/// `readStoredUnitSummary(unitDir)`: the stored summary text, or null when there is none.
-#[napi(namespace = "execution", js_name = "readStoredUnitSummary")]
-pub fn read_stored_unit_summary(request: Value) -> Result<Value> {
-    check()?;
-    record_facts::read_stored_unit_summary(&path_of(&request, "unitDir")?)
-        .map(|text| json!(text))
-        .map_err(|e| refused(RunUnitError::other("error", e.to_string())))
-}
-
 /// `releasedUnitRunSettle(caseId)`: the settle of a reservation whose unit run can no longer run and never reported.
 #[napi(namespace = "execution", js_name = "releasedUnitRunSettle")]
 pub fn released_unit_run_settle(request: Value) -> Result<Value> {

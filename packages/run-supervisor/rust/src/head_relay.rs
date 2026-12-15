@@ -87,7 +87,7 @@ const RUN_PASSTHROUGH_KEYS: [&str; 5] = ["sync", "plan", "phase", "timeout", "ef
 const COORDINATION_KIND_PREFIX: &str = "fgos.coordination.";
 const RECORDS_MAX: usize = 10;
 
-fn bad_args(message: impl Into<String>) -> Refusal {
+pub(crate) fn bad_args(message: impl Into<String>) -> Refusal {
     Refusal::new("bad-args", message)
 }
 
@@ -95,7 +95,7 @@ fn quoted(text: &str) -> String {
     Value::from(text).to_string()
 }
 
-fn exact_keys(args: &Map<String, Value>, allowed: &[&str]) -> Result<(), Refusal> {
+pub(crate) fn exact_keys(args: &Map<String, Value>, allowed: &[&str]) -> Result<(), Refusal> {
     match args.keys().find(|k| !allowed.contains(&k.as_str())) {
         Some(key) => Err(bad_args(format!("unknown argument {}", quoted(key)))),
         None => Ok(()),

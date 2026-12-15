@@ -25,7 +25,13 @@ fn fgos(project: &Path, state: &Path, args: &[&str]) -> Output {
 }
 
 /// `fgos <args>` in `project` with `env` set and `stdin` piped in (none: an empty stdin).
-fn fgos_with(project: &Path, state: &Path, args: &[&str], env: &[(&str, &str)], stdin: Option<&str>) -> Output {
+fn fgos_with(
+    project: &Path,
+    state: &Path,
+    args: &[&str],
+    env: &[(&str, &str)],
+    stdin: Option<&str>,
+) -> Output {
     use std::io::Write;
     let mut command = Command::new(fgos_bin());
     command
@@ -43,7 +49,9 @@ fn fgos_with(project: &Path, state: &Path, args: &[&str], env: &[(&str, &str)], 
     }
     let mut child = command.spawn().unwrap();
     let mut input = child.stdin.take().unwrap();
-    input.write_all(stdin.unwrap_or_default().as_bytes()).unwrap();
+    input
+        .write_all(stdin.unwrap_or_default().as_bytes())
+        .unwrap();
     drop(input);
     child.wait_with_output().unwrap()
 }
@@ -151,17 +159,64 @@ fn session_list_is_answered_by_the_host_and_shows_a_slept_head_as_sleeping_with_
 }
 
 #[test]
-fn a_malformed_session_call_is_refused_as_validation_naming_the_cause_and_a_head_no_one_holds_is_not_stopped() {
+fn a_malformed_session_call_is_refused_as_validation_naming_the_cause_and_a_head_no_one_holds_is_not_stopped(
+) {
     let root = scratch("args");
     let (project, state) = project(&root);
     for (args, why) in [
         (&["session", "start", "secretary"][..], "--name"),
-        (&["session", "start", "secretary", "--name", "Bad_Name"][..], "bad-name"),
-        (&["session", "start", "secretary", "--name", "miu", "--for-question"][..], "--for-question"),
+        (
+            &["session", "start", "secretary", "--name", "Bad_Name"][..],
+            "bad-name",
+        ),
+        (
+            &[
+                "session",
+                "start",
+                "secretary",
+                "--name",
+                "miu",
+                "--for-question",
+            ][..],
+            "--for-question",
+        ),
         (&["session", "stop", "secretary"][..], "--name"),
-        (&["session", "stop", "Bad_Persona", "--name", "miu"][..], "bad-persona"),
-        (&["session", "stop", "--role", "lead:L1", "--name", "x"][..], "takes no persona"),
-        (&["session", "stop", "lead", "--name", "x", "--reason", "sleep"][..], "wake-at-invalid"),
+        (
+            &["session", "stop", "Bad_Persona", "--name", "miu"][..],
+            "bad-persona",
+        ),
+        (
+            &["session", "stop", "--role", "lead:L1", "--name", "x"][..],
+            "takes no persona",
+        ),
+        (
+            &[
+                "session", "stop", "lead", "--name", "x", "--reason", "sleep",
+            ][..],
+            "wake-at-invalid",
+        ),
+        (&["session", "rotate", "--name", "miu"][..], "persona"),
+        (&["session", "rotate", "secretary"][..], "--name"),
+        (
+            &["session", "rotate", "Bad_Persona", "--name", "miu"][..],
+            "bad-persona",
+        ),
+        (
+            &[
+                "session",
+                "rotate",
+                "secretary",
+                "--name",
+                "miu",
+                "--reason",
+                "nope",
+            ][..],
+            "bad-reason",
+        ),
+        (
+            &["session", "bogus", "secretary", "--name", "miu"][..],
+            "unknown session subcommand",
+        ),
         (&["session", "write"][..], "requires a path"),
         (&["session", "save"][..], "at least one path"),
         (&["session", "save", "docs/backlog.md"][..], "--message"),
@@ -171,24 +226,42 @@ fn a_malformed_session_call_is_refused_as_validation_naming_the_cause_and_a_head
         assert_eq!(out.status.code(), Some(4), "{args:?}: {stderr}");
         assert!(stderr.contains(why), "{args:?}: {stderr}");
     }
-    let out = fgos(&project, &state, &["session", "stop", "secretary", "--name", "miu", "--json"]);
+    let out = fgos(
+        &project,
+        &state,
+        &["session", "stop", "secretary", "--name", "miu", "--json"],
+    );
     let stdout = String::from_utf8_lossy(&out.stdout);
-    assert!(out.status.success(), "{stdout}{}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{stdout}{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     let answer: Value = serde_json::from_str(stdout.trim()).unwrap();
-    assert_eq!(answer.get("data").unwrap_or(&answer), &json!({"stopped": false, "reason": "not-live"}));
+    assert_eq!(
+        answer.get("data").unwrap_or(&answer),
+        &json!({"stopped": false, "reason": "not-live"})
+    );
     let _ = fs::remove_dir_all(&root);
 }
 
 #[test]
-fn a_confined_caller_without_a_request_socket_starts_and_writes_nothing() {
+fn a_confined_caller_without_a_request_socket_starts_rotates_and_writes_nothing() {
     let root = scratch("nosocket");
     let (project, state) = project(&root);
     for args in [
         &["session", "start", "secretary", "--name", "miu"][..],
+        &["session", "rotate", "secretary", "--name", "miu"][..],
         &["session", "write", "docs/backlog.md"][..],
         &["session", "save", "docs/backlog.md", "--message", "m"][..],
     ] {
-        let out = fgos_with(&project, &state, args, &[("FGOS_CONFINED", "1")], Some("new\n"));
+        let out = fgos_with(
+            &project,
+            &state,
+            args,
+            &[("FGOS_CONFINED", "1")],
+            Some("new\n"),
+        );
         let stderr = String::from_utf8_lossy(&out.stderr);
         assert_eq!(out.status.code(), Some(2), "{args:?}: {stderr}");
         assert!(stderr.contains("no-request-socket"), "{args:?}: {stderr}");
@@ -198,12 +271,16 @@ fn a_confined_caller_without_a_request_socket_starts_and_writes_nothing() {
 }
 
 #[test]
-fn a_heads_write_and_save_go_to_its_socket_print_the_commit_and_a_write_not_published_is_refused_by_its_code() {
+fn a_heads_write_and_save_go_to_its_socket_print_the_commit_and_a_write_not_published_is_refused_by_its_code(
+) {
     let root = scratch("socket");
     let (project, state) = project(&root);
     let socket = root.join("req.sock");
     let shown = socket.display().to_string();
-    let env = [("FGOS_CONFINED", "1"), ("FGOS_HEAD_REQUEST_SOCKET", shown.as_str())];
+    let env = [
+        ("FGOS_CONFINED", "1"),
+        ("FGOS_HEAD_REQUEST_SOCKET", shown.as_str()),
+    ];
     let done = |data: Value| json!({"result": "done", "data": data});
     let server = stub_socket(
         &socket,
@@ -211,22 +288,80 @@ fn a_heads_write_and_save_go_to_its_socket_print_the_commit_and_a_write_not_publ
             done(json!({"path": "docs/backlog.md", "bytes": 4, "commit": "c0ffee"})),
             done(json!({"path": "docs/backlog.md", "bytes": 4, "commit": "c0ffee"})),
             done(json!({"commit": "c0ffee", "paths": ["docs/a.md", "docs/b.md"]})),
-            done(json!({"path": "docs/backlog.md", "bytes": 4, "publish": {"refusal": "land-busy", "detail": "merge slot"}})),
+            done(
+                json!({"path": "docs/backlog.md", "bytes": 4, "publish": {"refusal": "land-busy", "detail": "merge slot"}}),
+            ),
         ],
     );
-    let write = fgos_with(&project, &state, &["session", "write", "docs/backlog.md"], &env, Some("new\n"));
-    assert!(write.status.success(), "{}", String::from_utf8_lossy(&write.stderr));
+    let write = fgos_with(
+        &project,
+        &state,
+        &["session", "write", "docs/backlog.md"],
+        &env,
+        Some("new\n"),
+    );
+    assert!(
+        write.status.success(),
+        "{}",
+        String::from_utf8_lossy(&write.stderr)
+    );
     assert_eq!(String::from_utf8_lossy(&write.stdout), "committed c0ffee\n");
-    let based = fgos_with(&project, &state, &["session", "write", "docs/backlog.md", "--base", "abc123"], &env, Some("new\n"));
-    assert!(based.status.success(), "{}", String::from_utf8_lossy(&based.stderr));
-    let save = fgos_with(&project, &state, &["session", "save", "docs/a.md", "docs/b.md", "--message", "docs: save both"], &env, None);
-    assert_eq!(String::from_utf8_lossy(&save.stdout), "committed c0ffee\n", "{}", String::from_utf8_lossy(&save.stderr));
-    let unpublished = fgos_with(&project, &state, &["session", "write", "docs/backlog.md"], &env, Some("new\n"));
+    let based = fgos_with(
+        &project,
+        &state,
+        &["session", "write", "docs/backlog.md", "--base", "abc123"],
+        &env,
+        Some("new\n"),
+    );
+    assert!(
+        based.status.success(),
+        "{}",
+        String::from_utf8_lossy(&based.stderr)
+    );
+    let save = fgos_with(
+        &project,
+        &state,
+        &[
+            "session",
+            "save",
+            "docs/a.md",
+            "docs/b.md",
+            "--message",
+            "docs: save both",
+        ],
+        &env,
+        None,
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&save.stdout),
+        "committed c0ffee\n",
+        "{}",
+        String::from_utf8_lossy(&save.stderr)
+    );
+    let unpublished = fgos_with(
+        &project,
+        &state,
+        &["session", "write", "docs/backlog.md"],
+        &env,
+        Some("new\n"),
+    );
     assert_eq!(unpublished.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&unpublished.stderr).contains("write-not-published"));
     let seen = server.join().unwrap();
-    assert_eq!((seen[0]["verb"].as_str(), &seen[0]["args"]), (Some("session write"), &json!({"path": "docs/backlog.md", "content": "new\n"})));
+    assert_eq!(
+        (seen[0]["verb"].as_str(), &seen[0]["args"]),
+        (
+            Some("session write"),
+            &json!({"path": "docs/backlog.md", "content": "new\n"})
+        )
+    );
     assert_eq!(seen[1]["args"]["base"], json!("abc123"));
-    assert_eq!((seen[2]["verb"].as_str(), &seen[2]["args"]), (Some("session save"), &json!({"paths": ["docs/a.md", "docs/b.md"], "message": "docs: save both"})));
+    assert_eq!(
+        (seen[2]["verb"].as_str(), &seen[2]["args"]),
+        (
+            Some("session save"),
+            &json!({"paths": ["docs/a.md", "docs/b.md"], "message": "docs: save both"})
+        )
+    );
     let _ = fs::remove_dir_all(&root);
 }

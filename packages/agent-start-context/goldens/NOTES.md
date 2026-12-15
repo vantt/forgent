@@ -2,7 +2,7 @@
 
 What heads and agent files received at start before the producers moved to the composer
 (`docs/platform/agent-start-context/spec.md`). They were recorded from the Node producers of that time (the head
-opening in `src/session-host/head-start.mjs`, the persona and on-wake renderers in `src/runner/agent-definitions.mjs`,
+opening in `apps/fgos/src/wiring/head_session/start.rs`, the persona and on-wake renderers in `src/runner/agent-definitions.mjs`,
 `projectAgentMarkdown` in `scripts/project-agents.mjs`), which are deleted; `cases.json` lists the inputs and the base
 commit. The owning proof is now `packages/agent-start-context/rust/tests/goldens.rs`: it composes every case through
 `compose` and compares it byte for byte. A golden changes only by hand, for one of the changes below, named here.

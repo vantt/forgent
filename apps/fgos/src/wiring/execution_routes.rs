@@ -705,7 +705,7 @@ fn prepare_confinement(request: &Value) -> Result<Value, String> {
 }
 
 /// Where the lease state lives (`providerCapacityStatePaths`): the state file and the audit log beside it.
-fn provider_capacity_paths(request: &Value) -> Result<Value, String> {
+pub(crate) fn provider_capacity_paths(request: &Value) -> Result<Value, String> {
     with_accounts(request, fgos_holder_lock::lock_root(), |accounts| {
         let (state, audit) =
             fgos_execution_engine::accounts::state::state_paths(&accounts.runtime_dir);
@@ -718,7 +718,7 @@ fn provider_capacity_paths(request: &Value) -> Result<Value, String> {
 }
 
 /// Quarantine an account in the lease state (`quarantineProviderAccount`), under the state lock.
-fn quarantine_account(request: &Value) -> Result<Value, String> {
+pub(crate) fn quarantine_account(request: &Value) -> Result<Value, String> {
     quarantine_account_under(request, fgos_holder_lock::lock_root())
 }
 

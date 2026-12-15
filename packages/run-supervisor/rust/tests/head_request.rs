@@ -463,75 +463,6 @@ fn live_requests_pick_up_activation_but_dev_hosts_stay_pinned_and_bad_activation
     }
 }
 
-#[test]
-fn only_the_head_request_handover_uses_the_active_payload_and_still_verifies_the_envelope() {
-    let project = state_root("release-handover", false);
-    let release = project.join("state/releases").join(digest_of("4"));
-    fs::create_dir_all(release.join("bin")).unwrap();
-    let host = release.join("bin/fgos");
-    fgos_process::test_support::install_executable(&support::supervisor::internal_harness(), &host);
-    let payload = release.join("libexec/legacy-node");
-    fs::create_dir_all(payload.join("src/session-host")).unwrap();
-    fs::write(payload.join("src/session-host/head-request.mjs"), "console.log(JSON.stringify({result:'done',data:{release:'new',host:process.env.FGOS_HEAD_REQUEST_HOST_BIN}}));").unwrap();
-    let manifest = release.join("manifest.json");
-    fs::write(
-        &manifest,
-        json!({"components":{"legacyNode":{"root":"libexec/legacy-node"}}}).to_string(),
-    )
-    .unwrap();
-    let installation = project.join(".fgos/installation");
-    fs::create_dir_all(&installation).unwrap();
-    fs::write(
-        installation.join("activation.json"),
-        json!({"status":"ready","artifactDigest":digest_of("4"),"releasePath":release}).to_string(),
-    )
-    .unwrap();
-    let mut envelope = json!({"v":3,"protocolId":1,"cwd":project,"hostBin":"/old-release/bin/fgos","payloadRoot":"/old-release/payload","session":{"requestSocketPath":"/unused"},"steps":[{"stepId":"finalize-home"}]});
-    envelope["digest"] = json!(fgos_run_supervisor::envelope::digest(&envelope).unwrap());
-    let file = project.join("envelope.json");
-    let before = envelope.to_string();
-    fs::write(&file, &before).unwrap();
-    let run = |route: &str| {
-        let mut cmd = std::process::Command::new(&host);
-        cmd.env("FGOS_STATE_ROOT", project.join("state"));
-        cmd.args(["internal", route]);
-        if route == "attempt-step" {
-            cmd.arg("finalize-home");
-        }
-        cmd.args(["--protocol", "1", "--run-dir"]).arg(&project);
-        cmd.output().unwrap()
-    };
-    let request = run("head-request");
-    assert!(
-        request.status.success(),
-        "{}",
-        String::from_utf8_lossy(&request.stderr)
-    );
-    let answer: Value = serde_json::from_slice(&request.stdout).unwrap();
-    assert_eq!(answer["data"]["release"], "new");
-    assert_eq!(answer["data"]["host"], host.to_str().unwrap());
-    assert_eq!(
-        run("attempt-step").status.code(),
-        Some(3),
-        "attempt steps never switch hosts"
-    );
-    assert_eq!(fs::read_to_string(&file).unwrap(), before);
-    fs::write(
-        &manifest,
-        json!({"components":{"legacyNode":{"root":"../outside"}}}).to_string(),
-    )
-    .unwrap();
-    assert_eq!(run("head-request").status.code(), Some(3));
-    envelope["cwd"] = json!("/tampered");
-    fs::write(&file, envelope.to_string()).unwrap();
-    assert_eq!(
-        run("head-request").status.code(),
-        Some(65),
-        "digest verification still applies"
-    );
-    fs::remove_dir_all(project).unwrap();
-}
-
 const DONE_LINE: &str = r#"cat > "$OUT/stdin.json"; echo "$@" > "$OUT/argv"; echo '{"v":1,"protocol":1,"result":"done","data":{"key":"head-planner-x-1"}}'"#;
 
 fn granted(name: &str, body: &str) -> Served {
@@ -597,7 +528,7 @@ fn a_granted_request_runs_the_route_child_and_returns_its_line() {
     assert_eq!(reply["data"]["key"], "head-planner-x-1");
     let argv = fs::read_to_string(served.dir.join("argv")).unwrap();
     assert!(
-        argv.starts_with("internal head-request --protocol 1 --run-dir "),
+        argv.starts_with("internal head-relay --protocol 1 --run-dir "),
         "{argv}"
     );
     let stdin: Value =
