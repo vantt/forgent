@@ -1598,10 +1598,6 @@
           "answer": {
             "type": "string",
             "description": "Optional answer text when resuming or closing an item out of awaiting-human."
-          },
-          "approve": {
-            "type": "boolean",
-            "description": "The owner explicitly approves what the question proposed; only this releases a consent gate. Without it the answer is a clarification and the item is asked again."
           }
         },
         "positional": [
@@ -1614,7 +1610,7 @@
       },
       "examples": [
         "fgos move build-cli --to doing",
-        "fgos move build-cli --to todo --answer \"Approved\" --approve"
+        "fgos move build-cli --to wontfix --answer \"Dropped.\""
       ],
       "touchesState": true,
       "externalEffect": false,
@@ -1930,7 +1926,7 @@
           },
           "source": {
             "type": "string",
-            "description": "Where the answer came from."
+            "description": "Where the answer came from. With --approve it is the grant's route, and only gateway:<caller> (the dashboard) is taken."
           },
           "id": {
             "type": "string",
@@ -1942,7 +1938,7 @@
           },
           "approve": {
             "type": "boolean",
-            "description": "The owner explicitly approves what the question proposed; only this releases a consent gate. Without it the answer is a clarification and the item is asked again."
+            "description": "The owner grants the item's pending human gate questions first (fgos gate grant; refused answer-not-owner from an agent session, and then nothing moves), then the item resumes as with a plain answer. With no pending gate question the answer is a clarification and the answer carries warnings: [\"no-pending-gate\"]."
           },
           "expect": {
             "type": "string",
@@ -2049,7 +2045,7 @@
     {
       "name": "hook",
       "invoke": "fgos hook <kind>",
-      "description": "Execute managed hook guards for supported coding agents (Claude, Codex, AGY, OMP, Pi). Bypasses CLI envelope and store admission to preserve hook exit codes and stdio protocols. `dispatch-decide` is the PreToolUse guard of Agent/Task calls, also served natively by the Rust host: it asks `fgos dispatch decide` for the call's subagent type and blocks (exit 2, or a deny answer with `--format=agy`) unless the answer is `in-process`; a payload that does not parse, a failed decision and any other error allow the call, an unusable config blocks it. `mailbox` is the agent mailbox's checkpoint (docs/platform/agent-mailbox/spec.md §6.1), served natively by the Rust host: it registers the calling head, prints pending mail in the shape the CLI injects, and always exits 0, printing nothing on any failure. `session-rotation --event stop|session-start` is a head session's rotation hook (docs/platform/session-host/spec.md section 8.8), also native: it does nothing outside a head session, asks its own supervisor for `session answered` or `session rotate`, prints only the session start's handoff context, and always exits 0. `questions --event user-prompt-submit|stop` is the receipt hook of a session whose owner question was answered, also native: it reads the question stream from a machine-state checkpoint and falls back to the per-machine view `.fgos/cache/questions.json`, writes no project state, prints one line per answered question that has no ack (a stop blocks once, and only for a notice not yet in the transcript), and always exits 0. `main-checkout-delete-guard` refuses a shell command that would mass-delete inside the main checkout of a fgOS project (git clean -x/-X, xargs rm, rm -r of the checkout or a top-level runtime directory, find -delete).",
+      "description": "Execute managed hook guards for supported coding agents (Claude, Codex, AGY, OMP, Pi). Bypasses CLI envelope and store admission to preserve hook exit codes and stdio protocols. `dispatch-decide` is the PreToolUse guard of Agent/Task calls, also served natively by the Rust host: it asks `fgos dispatch decide` for the call's subagent type and blocks (exit 2, or a deny answer with `--format=agy`) unless the answer is `in-process`; a payload that does not parse, a failed decision and any other error allow the call, an unusable config blocks it. `mailbox` is the agent mailbox's checkpoint (docs/platform/agent-mailbox/spec.md §6.1), served natively by the Rust host: it registers the calling head, prints pending mail in the shape the CLI injects, and always exits 0, printing nothing on any failure. `session-rotation --event stop|session-start` is a head session's rotation hook (docs/platform/session-host/spec.md section 8.8), also native: it does nothing outside a head session, asks its own supervisor for `session answered` or `session rotate`, prints only the session start's handoff context, and always exits 0. `questions --event user-prompt-submit|stop` is the receipt hook of a session whose owner question was answered, also native: it reads the question stream from a machine-state checkpoint and falls back to the per-machine view `.fgos/cache/questions.json`, writes no project state, prints one line per answered question that has no ack (a stop blocks once, and only for a notice not yet in the transcript), and always exits 0; `questions --event post-tool-use` (Claude Code, matcher AskUserQuestion) records the option picked for each `[q-<id>]` question of the session's own AskUserQuestion result as that question's answer (route hook:claude) and prints one context line per answer recorded. `main-checkout-delete-guard` refuses a shell command that would mass-delete inside the main checkout of a fgOS project (git clean -x/-X, xargs rm, rm -r of the checkout or a top-level runtime directory, find -delete).",
       "parameters": {
         "type": "object",
         "properties": {
@@ -2089,7 +2085,7 @@
               "session-start",
               "user-prompt-submit"
             ],
-            "description": "mailbox: stop or post-tool-use; session-rotation: stop or session-start; questions: user-prompt-submit or stop."
+            "description": "mailbox: stop or post-tool-use; session-rotation: stop or session-start; questions: user-prompt-submit, stop or post-tool-use."
           }
         },
         "positional": [
@@ -2226,48 +2222,6 @@
       "deprecated": null
     },
     {
-      "name": "gate-approve",
-      "invoke": "fgos gate-approve",
-      "description": "Record a structured approve for one of the 2 live skill-embedded Gates (contextApprove/validateApprove, tsk-19j D1/D11, gate count reduced by coding-planning-validating-gate-redesign) — separate from the awaiting-human ask/answer mechanism. \"planApprove\" is still an accepted value for replaying pre-redesign historical records; no live skill writes a new one.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "description": "Work item id the Gate belongs to."
-          },
-          "gate": {
-            "type": "string",
-            "description": "Which Gate was approved: \"contextApprove\" (fgos-coding-exploring) or \"validateApprove\" (fgos-coding-validating, the single merged plan/proof gate — fgos-coding-planning has no gate of its own). \"planApprove\" is accepted only for replaying pre-redesign historical records."
-          },
-          "actor": {
-            "type": "string",
-            "description": "Who approved it: \"human\" (a person answered the Gate question) or \"bypass\" (gate-bypass level auto-approved it)."
-          },
-          "verify": {
-            "type": "string",
-            "description": "The real verify command this Gate's artifact carries (never a placeholder)."
-          }
-        },
-        "positional": [
-          "id"
-        ],
-        "required": [
-          "id",
-          "gate",
-          "actor",
-          "verify"
-        ]
-      },
-      "examples": [
-        "fgos gate-approve tsk-19j --gate contextApprove --actor bypass --verify \"node --test test/intake/discovery.test.mjs\""
-      ],
-      "touchesState": true,
-      "externalEffect": false,
-      "paginated": false,
-      "deprecated": null
-    },
-    {
       "name": "list",
       "invoke": "fgos list",
       "description": "List the work/decisions view. Defaults to open-only (status not \"done\"/\"wontfix\"); pass --all to include resolved items too. --cursor/--limit paginate the \"work\" map (opaque cursor, per D5/D35): omit both to get the flat id->item map unchanged; pass either to get {items, nextCursor} instead.",
@@ -2366,7 +2320,7 @@
     {
       "name": "gate-bypass",
       "invoke": "fgos gate-bypass",
-      "description": "Read-only status: the configured gate-bypass level (off/light/standard/heavy) from .fgos/gate-bypass.json, defaulting to \"off\" when the file is missing or malformed. Determines whether skill-embedded confirmation gates may auto-approve instead of asking (docs/history/gate-bypass/CONTEXT.md D1-D5) — never the awaiting-human park. No CLI setter: edit the file by hand, mirroring .fgos/config.json's own no-CLI-setter pattern.",
+      "description": "Read-only status: the project's gate-bypass level (off/light/standard/heavy), the effective config's gateBypass.level, \"off\" when the config is refused. Determines whether skill-embedded confirmation gates may auto-approve instead of asking (docs/platform/human-gate/spec.md) — never the awaiting-human park. Set it with fgos config set gateBypass.level <value>.",
       "parameters": {
         "type": "object",
         "properties": {},
@@ -3036,50 +2990,197 @@
       "deprecated": null
     },
     {
-      "name": "gate-check",
-      "invoke": "fgos gate-check",
-      "description": "Read-only: computes whether one of the 2 live skill-embedded Gates (contextApprove/validateApprove) can auto-approve, via canAutoApprove/canAutoApproveMergedGate (src/state/gate-bypass.mjs). Exists so fgos-coding-exploring/fgos-coding-validating resolve this through the CLI's own static imports — which already resolve correctly under any install shape (global, dev-checkout, npx), unlike the ad hoc cwd-relative resolver those skills used to embed inline (tsk-65q, docs/history/tsk-65q-gate-bypass-global-install-resolution/).",
+      "name": "gate",
+      "invoke": "fgos gate [check|ask|grant|require|show|risk]",
+      "description": "The human gate door (docs/platform/human-gate/spec.md): the one authority that decides whether a guarded step needs a human, asks the owner through the owner-question store, turns a human answer into a grant and refuses a guarded step without one. Its events (human-gate.asked, human-gate.auto) ride the Event Store. Native Rust host command.",
       "parameters": {
         "type": "object",
         "properties": {
-          "id": {
+          "sub": {
             "type": "string",
-            "description": "Work item id the Gate belongs to."
-          },
-          "gate": {
-            "type": "string",
-            "description": "Which Gate to check: \"contextApprove\" (fgos-coding-exploring) or \"validateApprove\" (fgos-coding-validating)."
-          },
-          "artifact": {
-            "type": "string",
-            "description": "--gate contextApprove only: path to the CONTEXT.md artifact to check."
-          },
-          "plan": {
-            "type": "string",
-            "description": "--gate validateApprove only: path to the plan.md artifact to check."
-          },
-          "children": {
-            "type": "string",
-            "description": "--gate validateApprove only: JSON array of child specs from plan.md step 4 (default \"[]\")."
-          },
-          "cost": {
-            "type": "string",
-            "description": "--gate validateApprove only: the cost verdict from this skill's own Step 1 (\"REVERSIBLE\" or anything else meaning a trigger fired)."
+            "description": "Sub-verb (positional); its own flags are under subcommands.<sub>.parameters.",
+            "enum": [
+              "check",
+              "ask",
+              "grant",
+              "require",
+              "show",
+              "risk"
+            ]
           }
         },
         "positional": [
-          "id"
+          "sub"
         ],
         "required": [
-          "id",
-          "gate"
+          "sub"
         ]
       },
       "examples": [
-        "fgos gate-check tsk-19j --gate contextApprove --artifact docs/history/tsk-19j/CONTEXT.md",
-        "fgos gate-check tsk-19j --gate validateApprove --plan docs/history/tsk-19j/plan.md --children \"[]\" --cost REVERSIBLE"
+        "fgos gate check tsk-19j --gate contextApprove --artifact docs/history/tsk-19j/CONTEXT.md",
+        "fgos gate show --pending"
       ],
-      "touchesState": false,
+      "subcommands": {
+        "check": {
+          "description": "Whether one of the 2 skill-embedded Gates (contextApprove/validateApprove) may auto-approve at the project's gate-bypass level. Asks on a written path of a riskPaths class above low, a size the level does not cover, an open item in the gated artifact, and (validateApprove) any cost verdict but REVERSIBLE; denies when the item's facts cannot be read. Never reads the item's words. An auto answer is recorded as a policy grant (human-gate.auto). Answers {decision: auto|ask|deny, reasons}; an unknown item is refused work-item-unknown. With --subject instead of <id> --gate: the consent of a merge about to run, on the facts of its real diff and its digest (git patch-id --stable). It runs when the policy lets it (only high facts ask), when a grant for the same digest exists, or when the caller is the owner on a terminal (the call is the consent, recorded as a grant); otherwise the door asks once and refuses merge-consent-missing naming the q- id. Answers {consent: {by: policy|grant|caller, ...}}.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "Work item id the Gate belongs to (positional)."
+              },
+              "gate": {
+                "type": "string",
+                "description": "Which Gate to check: \"contextApprove\" (fgos-coding-exploring) or \"validateApprove\" (fgos-coding-validating)."
+              },
+              "artifact": {
+                "type": "string",
+                "description": "--gate contextApprove only: path to the CONTEXT.md artifact to check."
+              },
+              "plan": {
+                "type": "string",
+                "description": "--gate validateApprove only: path to the plan.md artifact to check."
+              },
+              "children": {
+                "type": "string",
+                "description": "--gate validateApprove only: JSON array of child specs from plan.md step 4 (default \"[]\")."
+              },
+              "cost": {
+                "type": "string",
+                "description": "--gate validateApprove only: the cost verdict from this skill's own Step 1 (\"REVERSIBLE\" or anything else meaning a trigger fired)."
+              },
+              "subject": {
+                "type": "string",
+                "description": "Instead of <id> --gate: path to a merge subject JSON ({kind: merge, ref: work:<id>, facts, digest}), or - for stdin."
+              }
+            },
+            "positional": [
+              "id"
+            ],
+            "required": []
+          },
+          "examples": [
+            "fgos gate check tsk-19j --gate contextApprove --artifact docs/history/tsk-19j/CONTEXT.md",
+            "fgos gate check --subject merge-subject.json",
+            "fgos gate check tsk-19j --gate validateApprove --plan docs/history/tsk-19j/plan.md --children \"[]\" --cost REVERSIBLE"
+          ]
+        },
+        "ask": {
+          "description": "Asks the owner about a subject through the owner-question store and records the ask (human-gate.asked). The subject is {kind: context|plan|merge|workflow-step, ref: work:<id>[#<gate>]|case:<run>#<step>, facts, digest?, raise?}; the input is a questions-input.v1.json question whose first option is the approving one. With both --subject - and --input -, stdin is {\"subject\": ..., \"input\": ...}. Refuses ask-pending when the same subject already waits with the same frame. Prints the q- id and where to answer.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "subject": {
+                "type": "string",
+                "description": "Path to the subject JSON, or - for stdin."
+              },
+              "input": {
+                "type": "string",
+                "description": "Path to the question JSON, or - for stdin."
+              }
+            },
+            "required": [
+              "subject",
+              "input"
+            ]
+          },
+          "examples": [
+            "fgos gate ask --subject subject.json --input question.json"
+          ]
+        },
+        "grant": {
+          "description": "Answers an ask of the door as the owner (the questions door's owner check runs: an agent CLI among the caller's ancestors is refused answer-not-owner). With --subject and no pending ask, asks and answers at once. --source takes only gateway:<caller>. A verb run for the MCP channel is refused agent-channel-cannot-grant.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "ask": {
+                "type": "string",
+                "description": "The q- id of the door's ask."
+              },
+              "subject": {
+                "type": "string",
+                "description": "Path to the subject JSON, or - for stdin (instead of --ask)."
+              },
+              "option": {
+                "type": "string",
+                "description": "The option to answer (default: the ask's approving option)."
+              },
+              "source": {
+                "type": "string",
+                "description": "The route recorded as the answer's via: only gateway:<caller>."
+              }
+            },
+            "required": []
+          },
+          "examples": [
+            "fgos gate grant --ask q-abc123",
+            "fgos gate grant --subject subject.json"
+          ]
+        },
+        "require": {
+          "description": "The grant that covers a subject, or a refusal by name (exit category conflict): consent-missing (names the pending q- id), consent-stale, consent-subject-unknown, grant-outside-frame.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "subject": {
+                "type": "string",
+                "description": "Path to the subject JSON, or - for stdin."
+              }
+            },
+            "required": [
+              "subject"
+            ]
+          },
+          "examples": [
+            "fgos gate require --subject subject.json"
+          ]
+        },
+        "show": {
+          "description": "Display only: the gate state (pending asks, grants, declines) of every subject, of one Work item or of one Workflow case.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "work": {
+                "type": "string",
+                "description": "Only the subjects of this Work item id."
+              },
+              "case": {
+                "type": "string",
+                "description": "Only the subjects of this Workflow run id."
+              },
+              "pending": {
+                "type": "boolean",
+                "description": "Only the subjects with a pending ask."
+              }
+            },
+            "required": []
+          },
+          "examples": [
+            "fgos gate show --pending --json",
+            "fgos gate show --work tsk-19j"
+          ]
+        },
+        "risk": {
+          "description": "The risk class of a list of paths under the project's riskPaths classes: {riskClass: high|medium|low, matched: [{class, path}], ironLaw}.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "paths": {
+                "type": "string",
+                "description": "Path to a JSON array of repo-relative paths, or - for stdin."
+              }
+            },
+            "required": [
+              "paths"
+            ]
+          },
+          "examples": [
+            "fgos gate risk --paths changed.json"
+          ]
+        }
+      },
+      "touchesState": true,
       "externalEffect": false,
       "paginated": false,
       "deprecated": null

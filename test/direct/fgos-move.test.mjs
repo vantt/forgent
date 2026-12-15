@@ -1,5 +1,5 @@
 // The cases of move, called in this process through moveUseCase. test/cli/fgos-move.test.mjs keeps what only
-// bin/fgos.mjs decides: the empty-value refusals of its reason flags, the forwarding of --answer and --approve, and
+// bin/fgos.mjs decides: the empty-value refusals of its reason flags, the forwarding of --answer, and
 // the envelope.
 import '../helpers/process-tmp-root.mjs';
 import test from 'node:test';
@@ -124,19 +124,4 @@ test('move --to wontfix from awaiting-human closes a moot question when an answe
   assert.equal(stateView(cwd).work['move-wontfix-from-ask'].status, 'awaiting-human');
 
   assert.equal(move(cwd, 'move-wontfix-from-ask', 'wontfix', { answer: 'refuted by later evidence, closing' }).to, 'wontfix');
-});
-
-test('move --to todo from awaiting-human records approved: true on the gate only when approved is passed with the answer', async () => {
-  const cwd = initGitCwdMainFast();
-  await parkedForAnswer(cwd, 'move-approve-item');
-  await parkedForAnswer(cwd, 'move-no-approve-item');
-
-  move(cwd, 'move-approve-item', 'todo', { answer: 'approved plan', approved: true });
-  move(cwd, 'move-no-approve-item', 'todo', { answer: 'clarification only' });
-
-  const view = stateView(cwd);
-  assert.equal(view.work['move-approve-item'].status, 'todo');
-  assert.equal(view.gates['move-approve-item'].approved, true);
-  assert.equal(view.work['move-no-approve-item'].status, 'todo');
-  assert.ok(!('approved' in view.gates['move-no-approve-item']));
 });

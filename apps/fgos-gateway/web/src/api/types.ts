@@ -58,16 +58,7 @@ export interface WorkItem {
 
 // components.schemas.WorkDetail (fgos-gateway-api-v1.yaml) -- GET
 // /work/{id}'s real `data` shape (tsk-4id).
-export interface GateApproveRecord {
-  actor: string
-  at: string
-  verify: string
-}
-
 export interface GatesInfo {
-  contextApprove?: GateApproveRecord
-  planApprove?: GateApproveRecord
-  validateApprove?: GateApproveRecord
   ask?: string
   askHistory?: string[]
   answer?: string
@@ -96,11 +87,33 @@ export interface Settlement {
   recent: SettlementEntry[]
 }
 
+// The human gate door's state of the item (`fgos show`'s `gate`), display only:
+// each pending gate names the owner question that asks it, each grant its
+// source (`policy` or `answer`), the answer's route and when.
+export interface GatePending {
+  ref: string
+  askId: string
+}
+
+export interface GateGrant {
+  ref: string
+  source: string
+  askId?: string
+  via?: string
+  at: string
+}
+
+export interface GateState {
+  pending: GatePending[]
+  granted: GateGrant[]
+}
+
 export interface WorkDetail {
   work: WorkItem
   discovery?: unknown[]
   decisions?: Decision[]
   gates?: GatesInfo
+  gate?: GateState
   outcome?: unknown
   friction?: unknown
   settlement?: Settlement

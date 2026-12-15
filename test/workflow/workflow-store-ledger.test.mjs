@@ -14,6 +14,7 @@ import { acquireAdvanceLock } from '../../src/workflow/case-lock.mjs';
 import { makeFixtureDir } from '../helpers/fixture-dir.mjs';
 import { setupWorkflowFixtureRepo } from '../helpers/workflow-fixture-repo.mjs';
 import { seedFileLocalBwrapRegistry } from '../runner/confinement-registry-fixture.helper.mjs';
+import { grantWorkflowGateAsOwner } from '../helpers/owner-and-agent-callers.mjs';
 
 seedFileLocalBwrapRegistry();
 
@@ -165,6 +166,8 @@ test('the next advance of a run whose ledger ends in an unfinished line repairs 
   const parked = await startWorkflow({ workflow, repoRoot, cwd: repoRoot });
   assert.equal(parked.status, 'parked');
   const id = parked.workflowRunId;
+  // The owner granted the gate through the door before the ledger tail was torn; the answer records under that grant.
+  grantWorkflowGateAsOwner(repoRoot, id, 'gate');
   fs.appendFileSync(path.join(repoRoot, '.fgos', 'workflow-runs', id, 'events.jsonl'), '{"seq":99,"ty');
 
   assert.throws(() => statusWorkflow(id, { repoRoot, cwd: repoRoot }), /without its newline/);

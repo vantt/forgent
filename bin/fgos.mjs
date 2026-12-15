@@ -29,7 +29,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, execSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { addWork, moveWork, settleClaim, editWork, resolveParkReason, addDecision, addOutcome, recordFriction, listWork, readyWork, isDepsAndLineageReady, footprintConflicts, computedSchedule, readRawEvents, putInAwaiting, answerAwaiting, assertAcceptanceEvidence, assertPlanEvidence, assertValidDocType, recordGateApprove, recordCall, recordCallReturn,      parseDecisionRelation, parseDecisionValidFrom, decisionTextLooksLikeSupersession, registerTopicStore, renameTopicStore, splitTopicStore, mergeTopicStore, retireTopicStore, reserveDocStore, registerDocStore, markDocRenderedStore, promoteDocStore, demoteDocStore, supersedeDocStore, retireDocStore, moveDocPathStore, attestDocStore, handoffCaptureStore } from '../src/state/store.mjs';
+import { addWork, moveWork, settleClaim, editWork, resolveParkReason, addDecision, addOutcome, recordFriction, listWork, readyWork, isDepsAndLineageReady, footprintConflicts, computedSchedule, readRawEvents, putInAwaiting, answerAwaiting, assertAcceptanceEvidence, assertPlanEvidence, assertValidDocType, recordCall, recordCallReturn,      parseDecisionRelation, parseDecisionValidFrom, decisionTextLooksLikeSupersession, registerTopicStore, renameTopicStore, splitTopicStore, mergeTopicStore, retireTopicStore, reserveDocStore, registerDocStore, markDocRenderedStore, promoteDocStore, demoteDocStore, supersedeDocStore, retireDocStore, moveDocPathStore, attestDocStore, handoffCaptureStore } from '../src/state/store.mjs';
 import { StoreError, categoryOf, withFaultClass } from '../src/util/store-error.mjs';
 import { EXIT_CODES } from '../src/cli/exit-codes.mjs';
 import { exitCodeOf } from '../src/cli/verb-exit.mjs';
@@ -50,6 +50,7 @@ import { mintWorkId } from '../src/identity/identity-mint.mjs';
 import { wrapEnvelope } from '../src/state/envelope.mjs';
 import { loadRunnerConfigForDir, RunnerConfigError, parseRunTimeout } from '../src/native/execution-door.mjs';
 import { currentDispatchDepth } from '../src/native/dispatch-depth.mjs';
+import { gateGrantPendingOf } from '../src/native/human-gate-door.mjs';
 import { checkDispatchAttestation } from '../src/runner/attestation-guard.mjs';
 import { checkDirDiffersFromCwd, attachDirWarning } from '../src/workflow/dir-guard.mjs';
 import { lintPlanCapabilityAnnotations, lintPhaseUnits } from '../src/report/capability-plan-lint.mjs';
@@ -82,7 +83,7 @@ import { editUseCase, parseEditFlags } from '../src/verbs/state/edit.mjs';
 import { unknownFlagMessage } from '../src/cli/flag-check.mjs';
 import { parseArgs, parseListFlag } from '../src/cli/parse-args.mjs';
 import { moveUseCase } from '../src/verbs/state/move.mjs';
-import { listUseCase, graphUseCase, workflowUseCase, gateCheckUseCase, staleUseCase } from '../src/verbs/state/read.mjs';
+import { listUseCase, graphUseCase, workflowUseCase, staleUseCase, gateStateOfWork } from '../src/verbs/state/read.mjs';
 import { branchNameFor, branchExists, detectTrunk, isMainWorktree, admitStoreAccess, currentHead, inspectGit, resolveRefSha, createVerifyCheckout, removeWorktree } from '../src/runner/worktree.mjs';
 import { claimWork, ClaimError } from '../src/runner/claim-port.mjs';
 import { isReclaimEligible } from '../src/runner/claim-liveness.mjs';
@@ -197,11 +198,11 @@ function excludeIronLawEvidence(files, id) {
 //
 // tsk-5iv D2 (round-3 review, MEDIUM): the original exemption was a blanket
 // `.fgos/**` match, which also swallowed hand-edited policy files
-// (`.fgos/config.json`, `.fgos/gate-bypass.json`, `.fgos/coexistence.json`)
+// (`.fgos/config.json`, `.fgos/coexistence.json`)
 // that real items DO deliberately edit as their own work product (`git log
 // -- .fgos/config.json` carries real feature commits) -- an item whose
 // declared footprint excludes `.fgos/` but that quietly edits
-// `gate-bypass.json` produced zero `footprintDiffHits`, the opposite of
+// `config.json` produced zero `footprintDiffHits`, the opposite of
 // this advisory's purpose. Narrowed to only the append-only lifecycle
 // streams the concurrent-session noise above actually comes from --
 // `events.jsonl` (plus its own timestamped backups) and
@@ -1091,10 +1092,9 @@ async function runVerb(verb, flags, positional, dir, rawArgv = process.argv.slic
       const skipReturnGuard = to === 'awaiting-approval'
         ? optionalField(flags['skip-return-guard'], 'move --to awaiting-approval --skip-return-guard requires a non-empty reason value (omit --skip-return-guard entirely when the item is not "doing", or use "fgos return" to prove real progress for real)')
         : undefined;
-      const approved = flags.approve === true || flags.approve === 'true';
       return moveUseCase(
         { dir, repoRoot: process.cwd() },
-        { id, to, expectedStatus, reason, answer, overrideReason, skipReturnGuard, role: 'human', approved },
+        { id, to, expectedStatus, reason, answer, overrideReason, skipReturnGuard, role: 'human' },
       );
     }
 
@@ -1684,11 +1684,18 @@ async function runVerb(verb, flags, positional, dir, rawArgv = process.argv.slic
       const rationale = optionalField(flags.rationale, 'answer --rationale requires a non-empty value (omit --rationale entirely to skip it)');
       const alternatives = optionalField(flags.alternatives, 'answer --alternatives requires a non-empty value (omit --alternatives entirely to skip it)');
       const source = optionalField(flags.source, 'answer --source requires a non-empty value (omit --source entirely to skip it)');
-      // --approve is the owner's explicit yes; only it releases a consent
-      // gate. An answer without it is a clarification, and the gate asks again.
-      const approved = flags.approve === true || flags.approve === 'true';
-      const { event } = answerAwaiting(dir, { id, answer: text, expectedStatus, role: 'human', rationale, alternatives, source, approved });
-      return { id, from: event.payload.from, to: event.payload.to, seq: event.seq };
+      // --approve grants the item's pending gate questions through the human
+      // gate door first (its owner check applies: from an agent session it
+      // refuses and nothing moves), then answers as a plain answer. With no
+      // pending gate question it is a clarification, and says so.
+      const approve = flags.approve === true || flags.approve === 'true';
+      const granted = approve ? gateGrantPendingOf(id, source, { dir }) : [];
+      const { event } = answerAwaiting(dir, { id, answer: text, expectedStatus, role: 'human', rationale, alternatives, source });
+      return {
+        id, from: event.payload.from, to: event.payload.to, seq: event.seq,
+        ...(granted.length ? { granted } : {}),
+        ...(approve && !granted.length ? { warnings: ['no-pending-gate'] } : {}),
+      };
     }
 
     // Multi-role team harness (tsk-2t9c D1/D4/D5/D8/D9): a role/holder call
@@ -1944,32 +1951,6 @@ async function runVerb(verb, flags, positional, dir, rawArgv = process.argv.slic
       };
     }
 
-    case 'gate-approve': {
-      const id = requireField(positional[0] ?? flags.id, 'gate-approve requires an id: fgos gate-approve <id> --gate <name> --actor <human|bypass> --verify "..."');
-      const gate = requireField(flags.gate, 'gate-approve requires --gate <contextApprove|validateApprove>');
-      // "planApprove" retired (coding-planning-validating-gate-redesign
-      // D9-D11): fgos-coding-planning no longer owns a gate, so no live
-      // skill writes this value. recordGateApprove/GATE_APPROVE_GATES
-      // (src/state/store.mjs) deliberately still ACCEPT it at the storage
-      // layer -- test/intake/plan.test.mjs uses recordGateApprove as a
-      // fixture helper to simulate pre-redesign items that already carry
-      // a historical planApprove record, and replay.mjs's own fold is
-      // unconditionally generic (no gate-name check at all), so neither
-      // needs or wants this restriction. This CLI verb is the actual
-      // user-facing surface a confused live session would hit, so the
-      // refusal belongs here, not in the storage layer (tsk-4vz).
-      if (gate === 'planApprove') {
-        throw new StoreError(
-          'validation',
-          'gate-approve: "planApprove" is retired (coding-planning-validating-gate-redesign D9-D11) -- fgos-coding-planning no longer owns a gate. Use "validateApprove" for the single merged gate (fgos-coding-validating), or "contextApprove" for fgos-coding-exploring\'s gate. Records already carrying a historical "planApprove" value still replay correctly; this only blocks creating a NEW one.',
-        );
-      }
-      const actor = requireField(flags.actor, 'gate-approve requires --actor <human|bypass>');
-      const verify = requireField(flags.verify, 'gate-approve requires --verify "..."');
-      const { event } = recordGateApprove(dir, { id, gate, actor, verify });
-      return { id, gate, actor, seq: event.seq };
-    }
-
     case 'list': {
       const id = flags.id !== undefined
         ? requireField(flags.id, 'list --id requires a non-empty work id')
@@ -2007,6 +1988,8 @@ async function runVerb(verb, flags, positional, dir, rawArgv = process.argv.slic
         discovery: rawView.discovery?.[id] ?? [],
         decisions: rawView.decisionsById?.[id] ?? [],
         gates: rawView.gates?.[id] ?? null,
+        // The human gate door's state of the item; display only.
+        gate: gateStateOfWork(dir, id)?.get(id) ?? { pending: [], granted: [] },
         outcome: collectOutcomeEntry(id, rawView.outcomes?.[id]),
         friction: null,
         settlement: collectSettlementData(rawView, id),
@@ -2165,24 +2148,6 @@ async function runVerb(verb, flags, positional, dir, rawArgv = process.argv.slic
       const step = flags.step || (positional[0] === 'operations' ? positional[1] : positional[0]);
       if (!step) throw new StoreError('validation', 'workflow operations requires --step <step>');
       return workflowUseCase({ dir }, { step, domain: flags.domain || DEFAULT_DOMAIN, workflow: flags.workflow || undefined });
-    }
-
-    case 'gate-check': {
-      const id = requireField(positional[0] ?? flags.id, 'gate-check requires an id: fgos gate-check <id> --gate <contextApprove|validateApprove> ...');
-      const gate = requireField(flags.gate, 'gate-check requires --gate <contextApprove|validateApprove>');
-      if (gate === 'contextApprove') {
-        const artifactPath = requireField(flags.artifact, 'gate-check --gate contextApprove requires --artifact <path>');
-        const artifactText = fs.readFileSync(artifactPath, 'utf8');
-        return gateCheckUseCase({ dir }, { id, gate, artifactText });
-      }
-      if (gate === 'validateApprove') {
-        const planPath = requireField(flags.plan, 'gate-check --gate validateApprove requires --plan <path>');
-        const planText = fs.readFileSync(planPath, 'utf8');
-        const childSpecs = flags.children !== undefined ? JSON.parse(flags.children) : [];
-        const cost = requireField(flags.cost, 'gate-check --gate validateApprove requires --cost <REVERSIBLE|EXPENSIVE>');
-        return gateCheckUseCase({ dir }, { id, gate, planText, childSpecs, cost });
-      }
-      return gateCheckUseCase({ dir }, { id, gate });
     }
 
     case 'stale': {

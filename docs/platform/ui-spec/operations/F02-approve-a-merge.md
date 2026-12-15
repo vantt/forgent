@@ -41,8 +41,8 @@ shape is downstream of that one fact.
 ## Steps
 
 1. **Land on the taskboard** (S02) — the item sits in the `NEEDS ANSWER`
-   group tagged as a gate, because D4 makes a gate-approve question the
-   same category to a person as an `ask`.
+   group tagged as a gate, because a gate question of the human gate door
+   is the same category to a person as an `ask`.
 2. **Open the item** (S03) — the person reads what the agent did, the
    narrative first, machine log collapsed.
 3. **Trigger approve** — `Approve merge` in the ACTIONS region, visually
@@ -52,7 +52,11 @@ shape is downstream of that one fact.
    honestly, before the person invests any attention.
 4. **Confirm** (M02) — what lands, into which branch, which verb runs on
    which machine, and what happens if the re-run verify fails.
-5. **Wait** — approve is not instant; the verify re-runs before anything
+5. **Wait** — approve is not instant. The gateway runs `fgos approve` as the
+   owner (the detached gateway passes the owner check), so at the trunk
+   boundary the person's confirm is the merge consent on the real diff,
+   recorded as a grant of the human gate door; MCP `approve_work` is
+   not (`merge-consent-missing`). Then the verify re-runs before anything
    merges. ST-SUBMITTING keeps the modal alive rather than looking frozen.
 6. **Outcome** — `merge.settled` arrives. Delivered, or parked blocked
    with the engine's own reason. Both are shown; neither is summarized

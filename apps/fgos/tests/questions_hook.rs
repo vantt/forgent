@@ -4,6 +4,9 @@
 //! told (the session or one of its `head:` roles, rotation included) and the stop cases (`stop_hook_active`, notices
 //! already shown) are owned by the module's unit tests; this file proves the wiring of the binary over the view
 //! `.fgos/cache/questions.json`, and over the question stream itself (checkpointed, with the view as the fallback).
+//! The `post-tool-use` event's wiring is proved here too: an `AskUserQuestion` result answers the asking session's
+//! own question once, and one for another session's question writes nothing (the route's rule is the questions
+//! crate's `answer_from_tool_result` proof).
 #![cfg(target_os = "linux")]
 
 use serde_json::{json, Value};
@@ -488,6 +491,68 @@ mod real_stream {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.root);
         }
+    }
+
+    /// The recorded `AskUserQuestion` result of `session`, answering the question whose text carries `[id]`.
+    fn tool_result(session: &str, id: &str) -> Vec<u8> {
+        include_str!("fixtures/ask-user-question-post-tool-use.json")
+            .replace("SESSION", session)
+            .replace("QID", id)
+            .into_bytes()
+    }
+
+    #[test]
+    fn an_ask_user_question_result_answers_the_asking_sessions_own_question_once() {
+        let scene = Scene::new("tool-result");
+        let shaper = scene.head("head:shaper-bob", "shaper");
+        let _secretary = scene.head("head:secretary-miu", "secretary");
+        let (exit, asked) = scene.ask(&shaper, json!({}));
+        assert_eq!(exit, 0, "{asked}");
+        let id = asked["data"]["id"].as_str().unwrap().to_owned();
+        let hook = |as_session: &str, payload_session: &str| {
+            scene.fgos_with(
+                &["hook", "questions", "--event", "post-tool-use"],
+                &tool_result(payload_session, &id),
+                &[("FGOS_SESSION_ID", Path::new(as_session))],
+            )
+        };
+        let state = || {
+            let out = scene.fgos(&["questions", "show", &id, "--json"], b"");
+            let doc: Value =
+                serde_json::from_slice(&out.stdout).unwrap_or_else(|e| panic!("{e}: {out:?}"));
+            doc["data"]["question"].clone()
+        };
+
+        // Another session's result, and a payload naming another session than the hook process's own, write
+        // nothing.
+        for (process, payload) in [
+            ("att-secretary", "att-secretary"),
+            ("att-shaper", "att-secretary"),
+        ] {
+            let out = hook(process, payload);
+            assert!(out.status.success() && out.stdout.is_empty(), "{out:?}");
+            assert_eq!(state()["state"], "open");
+        }
+
+        let out = hook("att-shaper", "att-shaper");
+        assert!(out.status.success(), "{out:?}");
+        let context: Value =
+            serde_json::from_slice(&out.stdout).unwrap_or_else(|e| panic!("{e}: {out:?}"));
+        assert_eq!(
+            context["hookSpecificOutput"]["additionalContext"],
+            format!("{id} answered: B")
+        );
+        let question = state();
+        assert_eq!(question["state"], "answered");
+        assert_eq!(question["answer"]["option"], "B");
+        assert_eq!(question["answer"]["via"], "hook:claude");
+
+        // A second delivery of the same result writes nothing.
+        let again = hook("att-shaper", "att-shaper");
+        assert!(
+            again.status.success() && again.stdout.is_empty(),
+            "{again:?}"
+        );
     }
 
     /// The hook's fold freshness rule is owned by the crate's remote-event proof; this proves the real hook

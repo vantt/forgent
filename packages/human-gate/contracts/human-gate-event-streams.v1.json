@@ -1,0 +1,19 @@
+{
+  "v": 1,
+  "types": [
+    {
+      "type": "human-gate.asked",
+      "domain": "human-gate",
+      "schemaVersion": 1,
+      "scope": "project",
+      "sealOnWrite": true
+    },
+    {
+      "type": "human-gate.auto",
+      "domain": "human-gate",
+      "schemaVersion": 1,
+      "scope": "project",
+      "sealOnWrite": true
+    }
+  ]
+}

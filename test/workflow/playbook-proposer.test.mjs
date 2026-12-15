@@ -17,6 +17,7 @@ import { projectCase } from '../../src/workflow/case-projection.mjs';
 import { handoffRef } from '../../src/native/execution-door.mjs';
 import { seedFileLocalBwrapRegistry } from '../runner/confinement-registry-fixture.helper.mjs';
 import { setupWorkflowFixtureRepo } from '../helpers/workflow-fixture-repo.mjs';
+import { answerWorkflowAsOwner } from '../helpers/owner-and-agent-callers.mjs';
 
 seedFileLocalBwrapRegistry();
 
@@ -124,7 +125,7 @@ test('an answer that arrives while a proposer holds advance reaches the ledger b
 
   // A live holder stands in for the proposer: the answer is only kept.
   const held = acquireAdvanceLock(tmp, id);
-  const kept = await answerWorkflow(id, { stepId: 'approval', answer: 'looks right', approved: true, ...opts(tmp) });
+  const kept = await answerWorkflowAsOwner(id, { stepId: 'approval', answer: 'looks right', approved: true, ...opts(tmp) });
   assert.deepEqual([kept.recorded, kept.appliedBy], [true, 'live proposer']);
   assert.equal(eventsOf(tmp, id).length, before, 'answer appends nothing while a proposer lives');
   held.release();
@@ -147,7 +148,7 @@ test('an answer that arrives while a proposer holds advance reaches the ledger b
 
   // A new answer is a new occurrence, given for the version that is there now: the publish Unit is admitted
   // this time (the Execution Core still refuses to hand a changed report on, which is its own check).
-  await answerWorkflow(id, { stepId: 'approval', answer: 'the edited copy is fine', approved: true, ...opts(tmp) });
+  await answerWorkflowAsOwner(id, { stepId: 'approval', answer: 'the edited copy is fine', approved: true, ...opts(tmp) });
   const answers = eventsOf(tmp, id).filter((e) => e.type === 'gate.answer');
   assert.deepEqual(answers.map((e) => e.payload.occurrence), [1, 2]);
   assert.notEqual(answers[0].payload.subjectDigest, answers[1].payload.subjectDigest, 'each approval carries the digest of what it approved');
@@ -157,7 +158,7 @@ test('an answer that arrives while a proposer holds advance reaches the ledger b
 test('the same approval stands while its artifact is untouched, and the publish Unit is admitted', async () => {
   const tmp = setupRepo();
   const parked = await startWorkflow({ workflow: validateWorkflow(APPROVAL_GUIDE), ...opts(tmp) });
-  const state = await answerWorkflow(parked.workflowRunId, { stepId: 'approval', answer: 'yes', approved: true, ...opts(tmp) });
+  const state = await answerWorkflowAsOwner(parked.workflowRunId, { stepId: 'approval', answer: 'yes', approved: true, ...opts(tmp) });
   assert.equal(state.status, 'completed', JSON.stringify(state.steps));
   const projection = projectCase(eventsOf(tmp, state.workflowRunId));
   assert.equal(projection.milestones['copy-approved'].consent, true);
@@ -186,7 +187,7 @@ ${extra}`;
   assert.equal(parked.status, 'parked');
 
   fs.writeFileSync(file, yaml('FIN-CHANGED', '  - id: extra\n    dependsOn: [fin]\n'));
-  const state = await answerWorkflow(parked.workflowRunId, { stepId: 'ok', answer: 'go', approved: true, ...opts(tmp) });
+  const state = await answerWorkflowAsOwner(parked.workflowRunId, { stepId: 'ok', answer: 'go', approved: true, ...opts(tmp) });
   assert.equal(state.status, 'completed', JSON.stringify(state.steps));
   assert.equal(state.steps.extra, undefined, 'a step added to the file is not part of the run');
   const assignment = JSON.parse(fs.readFileSync(path.join(tmp, '.fgos', 'assignments', state.steps.fin.units['u-fin'].unitRunId, 'producer', '1', 'assignment.json'), 'utf8'));
@@ -405,7 +406,7 @@ test('a Playbook case that ran to a pass closes itself by the rules of close; fa
   const parked = await startWorkflow({ workflow: validateWorkflow(APPROVAL_GUIDE), ...opts(tmp) });
   assert.equal(parked.status, 'parked');
   assert.equal(projectCase(eventsOf(tmp, parked.workflowRunId)).open, true);
-  const finished = await answerWorkflow(parked.workflowRunId, { stepId: 'approval', answer: 'yes', approved: true, ...opts(tmp) });
+  const finished = await answerWorkflowAsOwner(parked.workflowRunId, { stepId: 'approval', answer: 'yes', approved: true, ...opts(tmp) });
   assert.equal(finished.status, 'completed');
   assert.equal(projectCase(eventsOf(tmp, parked.workflowRunId)).open, false, 'the answer that finishes the case closes it');
 

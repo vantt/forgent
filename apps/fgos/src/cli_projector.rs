@@ -54,9 +54,9 @@ pub fn project_cli_invocation(
                 Box::new(fgos_distribution::BuildShowRequest { include_runtime }),
             )
         }
-        "work.gate-bypass.show" => (
-            ContractRef::from_static("work.gate-bypass.show.request", "1.0.0"),
-            Box::new(fgos_work_state::GateBypassShowRequest::default()),
+        "gate.level.show" => (
+            ContractRef::from_static("gate.level.show.request", "1.0.0"),
+            Box::new(crate::wiring::gate_level::LevelShowRequest::default()),
         ),
         "observe.metrics" | "observe.friction" => {
             let call = crate::routing::Call::new(args);
@@ -245,6 +245,13 @@ pub fn project_cli_invocation(
             ContractRef::new(format!("{operation_id_str}.request"), "1.0.0"),
             Box::new(crate::wiring::doc_locate::project_request(args, root?)?),
         ),
+        crate::wiring::human_gate::READ_OPERATION_ID
+        | crate::wiring::human_gate::WRITE_OPERATION_ID => (
+            ContractRef::new(format!("{operation_id_str}.request"), "1.0.0"),
+            Box::new(crate::wiring::human_gate::project_request(
+                args, root, stdin,
+            )),
+        ),
         crate::wiring::can_i::OPERATION_ID => (
             ContractRef::from_static("can-i.decide.request", "1.0.0"),
             Box::new(crate::wiring::can_i::project_request(args)),
@@ -328,6 +335,12 @@ pub fn native_operation_id(
     if route_operation == crate::wiring::events::STATUS_OPERATION_ID {
         let request = project_events_request(args, std::path::PathBuf::new())?;
         return Ok(request.operation_id().to_string());
+    }
+    if route_operation == crate::wiring::human_gate::READ_OPERATION_ID {
+        let call = crate::routing::Call::new(args);
+        return Ok(
+            crate::wiring::human_gate::operation_for(call.sub_word().unwrap_or("")).to_owned(),
+        );
     }
     if route_operation == crate::wiring::questions::READ_OPERATION_ID {
         let request = project_questions_request(args, std::path::PathBuf::new(), None)?;
@@ -1086,19 +1099,19 @@ mod tests {
     #[test]
     fn test_project_cli_invocation_for_gate_bypass() {
         let (invocation, request) = project_cli_invocation(
-            "work.gate-bypass.show",
+            "gate.level.show",
             &[],
             Ok(std::path::PathBuf::from(".")),
             None,
         )
         .unwrap();
         assert_eq!(invocation.host_kind, "cli");
-        assert_eq!(request.operation.as_str(), "work.gate-bypass.show");
-        assert_eq!(request.contract.id(), "work.gate-bypass.show.request");
+        assert_eq!(request.operation.as_str(), "gate.level.show");
+        assert_eq!(request.contract.id(), "gate.level.show.request");
         assert_eq!(request.contract.version(), "1.0.0");
         assert!(request
             .input
-            .downcast_ref::<fgos_work_state::GateBypassShowRequest>()
+            .downcast_ref::<crate::wiring::gate_level::LevelShowRequest>()
             .is_some());
     }
 

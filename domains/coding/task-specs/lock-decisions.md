@@ -10,17 +10,20 @@ domain: coding | stage: exploring | role: implementer | requires-skill: fgos-cod
 - `docs/history/<feature>/CONTEXT.md`: feature boundary, a D-ID decisions
   table, pinned terms, scout evidence and citations, canonical references.
 - The doc MUST end with a literal `## Outstanding questions` heading —
-  `hasOpenItems` (`src/state/gate-bypass.mjs`) regexes this exact heading
-  to decide whether the `contextApprove` gate below can auto-approve.
+  the human gate door's open-items check (`fgos gate check`) reads this
+  exact heading to decide whether the `contextApprove` gate below can auto-approve.
 - Each locked decision also lands as a real `fgos decision --id <item>`
   call the moment it stabilizes — CONTEXT.md stays the source of truth,
   the decision call only makes its existence visible to machine readers.
 
 ## Gates
-- `contextApprove` — auto-approves per `gate-bypass` level when the hard
-  keyword floor is clear, the item's tier is covered, and
-  `## Outstanding questions` reads `None`; otherwise asks the person once,
-  batched, showing the locked decisions and the specific open question.
+- `contextApprove` — decided by the human gate door (`fgos gate check`)
+  from facts: no written path in a `riskPaths` class above low, a size the
+  gate-bypass level covers, and `## Outstanding questions` reading `None`
+  record a policy grant; otherwise the door asks the person once
+  (`fgos gate ask`), batched, showing the locked decisions and the
+  specific open question. `fgos discover` refuses the advance without the
+  grant.
 
 ## Verify-template
 - N/A — this stage produces a decision doc, not a code artifact.

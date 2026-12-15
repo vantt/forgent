@@ -1368,3 +1368,95 @@ fn skip_worktree_paths_lists_only_tracked_paths_whose_index_entry_is_skip_worktr
     assert_eq!(page.entries, vec![b"dir/projected".to_vec()]);
     let _ = fs::remove_dir_all(&root);
 }
+
+#[test]
+fn a_patch_id_survives_a_clean_rebase_and_changes_with_the_content() {
+    let root = std::env::temp_dir().join(format!("fgos-inspect-patch-id-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir(&root).unwrap();
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    git(&root, &["init", "-q", "-b", "main", "repo"]);
+    let repo_path = root.join("repo");
+    let commit = |message: &str| {
+        git(&repo_path, &["add", "-A"]);
+        git(
+            &repo_path,
+            &[
+                "-c",
+                "user.name=F",
+                "-c",
+                "user.email=f@example.invalid",
+                "commit",
+                "-qm",
+                message,
+            ],
+        );
+        git(&repo_path, &["rev-parse", "HEAD"])
+    };
+    fs::write(repo_path.join("a.txt"), "one\ntwo\nthree\n").unwrap();
+    let base = commit("base");
+    git(&repo_path, &["checkout", "-q", "-b", "work"]);
+    fs::write(repo_path.join("a.txt"), "one\nTWO\nthree\nfour\n").unwrap();
+    let work = commit("work");
+    // The trunk moves on an unrelated path; the work is rebased onto it cleanly.
+    git(&repo_path, &["checkout", "-q", "main"]);
+    fs::write(repo_path.join("b.txt"), "unrelated\n").unwrap();
+    let moved = commit("trunk moves");
+    git(&repo_path, &["checkout", "-q", "work"]);
+    git(
+        &repo_path,
+        &[
+            "-c",
+            "user.name=F",
+            "-c",
+            "user.email=f@example.invalid",
+            "rebase",
+            "-q",
+            "main",
+        ],
+    );
+    let rebased = git(&repo_path, &["rev-parse", "HEAD"]);
+    // One more line of content.
+    fs::write(repo_path.join("a.txt"), "one\nTWO\nthree\nfour\nfive\n").unwrap();
+    let changed = commit("more work");
+
+    let driver = GitDriver::new(&root).unwrap();
+    let repo = match driver.resolve_repo(&repo_path, &repo_path).unwrap() {
+        ResolveRepo::Repository(r) => r,
+        _ => panic!(),
+    };
+    let parse = |t: &str| Oid::parse(t, repo.object_format()).unwrap();
+    let patch = |before: &str, after: &str| {
+        driver
+            .patch_id(&repo, &parse(before), &parse(after))
+            .unwrap()
+    };
+
+    let first = patch(&base, &work);
+    assert!(first.patch_id.is_some());
+    assert_eq!(
+        first.changed_lines, 3,
+        "TWO replaces two (2 lines), four is added (1)"
+    );
+    assert_eq!(
+        patch(&moved, &rebased),
+        first,
+        "a clean rebase keeps the id"
+    );
+    assert_ne!(
+        patch(&moved, &changed).patch_id,
+        first.patch_id,
+        "new content changes it"
+    );
+    assert_eq!(
+        patch(&base, &base),
+        DiffPatch {
+            patch_id: None,
+            changed_lines: 0
+        }
+    );
+    let _ = fs::remove_dir_all(&root);
+}

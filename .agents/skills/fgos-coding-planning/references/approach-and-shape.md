@@ -54,7 +54,7 @@ None
 ```
 
 Same convention `fgos-coding-exploring` already writes into CONTEXT.md,
-read by the same gate-bypass `hasOpenItems` check at
+read by the same open-items check of `fgos gate check` at
 `fgos-coding-validating`'s own Gate (this skill has no gate of its own —
 see SKILL.md's "No gate here"). In the common case this reads `None`:
 Step 6 already routes any newly-discovered *material* question back into

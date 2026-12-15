@@ -622,6 +622,29 @@ pub fn read_work_section(root: &Path) -> WorkSection {
         .map_err(|fault| one_line(&fault.message()))
 }
 
+/// The Work items with an open gate question of the human gate door in the store (ref `work:<id>[#<gate>]`).
+fn gated_items(questions: &[Question]) -> Vec<&str> {
+    questions
+        .iter()
+        .filter(|q| q.state == State::Open)
+        .filter_map(|q| q.asked.origin.value.strip_prefix("work:"))
+        .map(|rest| rest.split('#').next().unwrap_or(rest))
+        .collect()
+}
+
+/// The Work section without the `fgos ask` item of each item in `gated`: a gate park is listed once, as its question.
+fn without_gated_asks(mut section: Value, gated: &[&str]) -> Value {
+    if let Some(asks) = section["asks"].as_array_mut() {
+        asks.retain(|ask| {
+            ask["ref"]
+                .as_str()
+                .and_then(|r| r.strip_prefix("work:"))
+                .is_none_or(|id| !gated.contains(&id))
+        });
+    }
+    section
+}
+
 /// How many items of the Work section wait for the owner: the `fgos ask` items and the open gates of a case. A case
 /// whose ledger cannot be read comes as a gate with no step (`workflow:<runId>`, no `#`): it is listed for the owner to
 /// look at, but is no question to answer, so it does not count.
@@ -759,7 +782,8 @@ pub fn answer(
             let work = if *which == WhichList::Answered {
                 None
             } else {
-                Some((env.work)(checkout))
+                let gated = gated_items(&value.questions);
+                Some((env.work)(checkout).map(|section| without_gated_asks(section, &gated)))
             };
             let rows = ordered(value.questions, |reference| {
                 plan_priority(checkout, reference)

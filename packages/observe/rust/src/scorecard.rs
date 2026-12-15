@@ -14,6 +14,14 @@ use std::collections::{BTreeMap, HashMap};
 /// The record source whose runs the runs section counts, and the kind it projects them as.
 pub const RUN_RESULT_SOURCE: &str = "run-result";
 pub const RUN_SETTLED_KIND: &str = "fgos.run.settled";
+/// The record kind of an answered owner question; the gate answers among them count as interventions.
+pub const QUESTION_ANSWERED_KIND: &str = "fgos.question.answered";
+/// The attr the question source sets on an answer given through a human channel, as the human gate door judges it.
+pub const QUESTION_HUMAN_CHANNEL_ATTR: &str = "fgos.question.human_channel";
+/// Where the work section's intervention count comes from, said once in its output.
+pub const INTERVENTIONS_SOURCE: &str = "asked + answered (Work) + gate answers on a human channel (answered owner \
+questions joined to the item by their work ref); since the human gate door release, self-declared work.gate-approve \
+events are not counted";
 
 fn run_attr<'a>(run: &'a Record, name: &str) -> Option<&'a str> {
     match run.attrs.get(name) {
@@ -107,6 +115,7 @@ pub struct WorkSection {
     pub add_to_delivered_hours: PercentileStats,
     pub doing_to_awaiting_approval_hours: PercentileStats,
     pub interventions_per_item: MeanP90Stats,
+    pub interventions_source: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -293,9 +302,28 @@ pub fn compute_faults(observations: &[Observation]) -> FaultsSection {
     FaultsSection { total, by_class }
 }
 
+/// The Work item a gate answer counts for: an answered owner question that joins to a Work item (the question
+/// source projects a gate's `work:<id>[#<gate>]` ref as a `work` ref) and was given through a human channel. A
+/// Workflow step's gate (`case:<run>#<step>`) names no Work item and counts for none.
+fn gate_answer_item(record: &Record) -> Option<&str> {
+    let human = matches!(
+        record.attrs.get(QUESTION_HUMAN_CHANNEL_ATTR),
+        Some(AttrValue::Bool(true))
+    );
+    if record.kind != QUESTION_ANSWERED_KIND || !human {
+        return None;
+    }
+    record
+        .refs
+        .iter()
+        .find(|r| r.kind == "work")
+        .map(|r| r.id.as_str())
+}
+
 /// Compute work section (#1 and #2)
 pub fn compute_work(
     observations: &[Observation],
+    question_answers: &[Record],
     case_items: Option<&[String]>,
     window: &crate::contract::Window,
 ) -> WorkSection {
@@ -314,6 +342,10 @@ pub fn compute_work(
     let mut doing_to_approval_hours = Vec::new();
     let mut interventions_list = Vec::new();
     let mut evaluated_count = 0u64;
+    let mut gate_answers: HashMap<&str, u64> = HashMap::new();
+    for item in question_answers.iter().filter_map(gate_answer_item) {
+        *gate_answers.entry(item).or_default() += 1;
+    }
 
     let filter_items = case_items.map(|items| {
         items
@@ -327,7 +359,6 @@ pub fn compute_work(
         let mut added_ts: Option<&str> = None;
         let mut asked_count = 0u64;
         let mut answered_count = 0u64;
-        let mut gate_approved_count = 0u64;
 
         for obs in obs_list {
             match obs.kind.as_str() {
@@ -344,9 +375,6 @@ pub fn compute_work(
                 }
                 "work.answered" => {
                     answered_count += 1;
-                }
-                "work.gate-approved" => {
-                    gate_approved_count += 1;
                 }
                 _ => {}
             }
@@ -395,7 +423,8 @@ pub fn compute_work(
             }
 
             // #2: interventions count
-            let total_interventions = asked_count + answered_count + gate_approved_count;
+            let gate_answer_count = gate_answers.get(id.as_str()).copied().unwrap_or(0);
+            let total_interventions = asked_count + answered_count + gate_answer_count;
             interventions_list.push(total_interventions as f64);
         }
 
@@ -466,6 +495,7 @@ pub fn compute_work(
             mean: (mean_interventions * 100.0).round() / 100.0,
             p90: (p90_interventions * 100.0).round() / 100.0,
         },
+        interventions_source: INTERVENTIONS_SOURCE.to_owned(),
     }
 }
 
@@ -552,15 +582,26 @@ mod tests {
 
     /// A `fgos.run.settled` record carrying the given string attrs and token measures.
     fn run_record(id: &str, attrs: &[(&str, &str)], measures: &[(&str, u64)]) -> Record {
+        record(RUN_SETTLED_KIND, "run", id, attrs, measures)
+    }
+
+    /// A record of `kind` about `subject_kind` `id`, carrying the given string attrs and measures.
+    fn record(
+        kind: &str,
+        subject_kind: &str,
+        id: &str,
+        attrs: &[(&str, &str)],
+        measures: &[(&str, u64)],
+    ) -> Record {
         use crate::record::types::{Basis, Origin, SubjectRef, RECORD_VERSION};
         Record {
             v: RECORD_VERSION,
-            id: format!("run-settled:{id}"),
-            kind: RUN_SETTLED_KIND.to_string(),
+            id: format!("{kind}:{id}"),
+            kind: kind.to_string(),
             ts: "2026-09-01T00:00:00Z".to_string(),
             end_ts: None,
             subject: SubjectRef {
-                kind: "run".to_string(),
+                kind: subject_kind.to_string(),
                 id: id.to_string(),
             },
             refs: Vec::new(),
@@ -773,16 +814,6 @@ mod tests {
                 source: "work",
             },
             Observation {
-                ts: "2026-09-01T10:20:00Z".to_string(),
-                subject: Subject {
-                    kind: SubjectKind::Work,
-                    id: "tsk-1".to_string(),
-                },
-                kind: "work.gate-approved".to_string(),
-                attrs: serde_json::from_value(json!({ "gate": "validateApprove" })).unwrap(),
-                source: "work",
-            },
-            Observation {
                 ts: "2026-09-01T10:30:00Z".to_string(),
                 subject: Subject {
                     kind: SubjectKind::Work,
@@ -815,14 +846,39 @@ mod tests {
             until: Some("2026-09-01T23:59:59Z".to_string()),
         };
 
-        let work = compute_work(&obs, None, &win);
+        // A gate answer counts when its question joins to the item and came through a human channel; a relayed
+        // answer, a question of another item and a question that names no Work item (a Workflow step's gate, an
+        // ordinary question) do not.
+        let answered = |id: &str, work: Option<&str>, human: bool| {
+            let mut answer = record(QUESTION_ANSWERED_KIND, "question", id, &[], &[]);
+            answer
+                .refs
+                .extend(work.map(|w| crate::record::types::SubjectRef {
+                    kind: "work".to_string(),
+                    id: w.to_string(),
+                }));
+            answer.attrs.insert(
+                QUESTION_HUMAN_CHANNEL_ATTR.to_string(),
+                AttrValue::Bool(human),
+            );
+            answer
+        };
+        let answers = vec![
+            answered("q-1", Some("tsk-1"), true),
+            answered("q-2", Some("tsk-1"), false),
+            answered("q-3", Some("tsk-2"), true),
+            answered("q-4", None, true),
+        ];
+
+        let work = compute_work(&obs, &answers, None, &win);
         assert_eq!(work.total_evaluated, 1);
         // add (10:00) -> delivered (11:00) = 1.0 hr
         assert_eq!(work.add_to_delivered_hours.p50, 1.0);
         // doing (10:10) -> awaiting-approval (10:30) = 20 mins = 0.33 hr
         assert_eq!(work.doing_to_awaiting_approval_hours.p50, 0.33);
-        // interventions: asked(1) + answered(1) + gate-approved(1) = 3
+        // interventions: asked(1) + answered(1) + gate answer on a human channel(1) = 3
         assert_eq!(work.interventions_per_item.mean, 3.0);
         assert_eq!(work.interventions_per_item.p90, 3.0);
+        assert_eq!(work.interventions_source, INTERVENTIONS_SOURCE);
     }
 }

@@ -5,6 +5,7 @@ import path from 'node:path';
 import {
   tmpCwdFast,
   tmpCwdFromTemplate,
+  initGitCwdFast,
   advanceThroughDiscoveryToPlanning,
   run,
   envelopeData,
@@ -17,6 +18,8 @@ import {
   discoverUseCase,
   planUseCase,
 } from '../../src/verbs/state/step.mjs';
+import { grantAsOwner } from '../helpers/owner-and-agent-callers.mjs';
+import { planGateSubject } from '../../src/intake/plan.mjs';
 
 function addTestWork(dir, id, extra = {}) {
   const defaultVerify = extra.workflowStep === 'discovery'
@@ -175,7 +178,7 @@ test('parity: plan need-human verdict direct in-process vs CLI', async () => {
   const reason = 'Which database engine to use?';
 
   // 1. Direct in-process
-  const cwdDirect = tmpCwdFast();
+  const cwdDirect = initGitCwdFast();
   const dirDirect = path.join(cwdDirect, '.fgos');
   addTestWork(dirDirect, 'item-plan-human', { workflowStep: 'planning' });
   const directRes = await planUseCase(
@@ -189,7 +192,7 @@ test('parity: plan need-human verdict direct in-process vs CLI', async () => {
   const directView = listWork(dirDirect);
 
   // 2. CLI subprocess
-  const cwdCli = tmpCwdFromTemplate();
+  const cwdCli = initGitCwdFast();
   const cliSubmit = JSON.parse(run(cwdCli, ['submit', 'Parity plan human']).stdout);
   const cliId = cliSubmit.data.id;
   advanceThroughDiscoveryToPlanning(cwdCli, cliId);
@@ -220,9 +223,10 @@ test('parity: plan decompose verdict direct in-process vs CLI', async () => {
   ];
 
   // 1. Direct in-process
-  const cwdDirect = tmpCwdFast();
+  const cwdDirect = initGitCwdFast();
   const dirDirect = path.join(cwdDirect, '.fgos');
   addTestWork(dirDirect, 'item-plan-decomp', { workflowStep: 'planning' });
+  grantAsOwner(cwdDirect, planGateSubject(listWork(dirDirect).work['item-plan-decomp'], children));
   const directRes = await planUseCase(
     { dir: dirDirect },
     {
@@ -238,11 +242,12 @@ test('parity: plan decompose verdict direct in-process vs CLI', async () => {
   const directView = listWork(dirDirect);
 
   // 2. CLI subprocess
-  const cwdCli = tmpCwdFromTemplate();
+  const cwdCli = initGitCwdFast();
   const cliSubmit = JSON.parse(run(cwdCli, ['submit', 'Parity plan decomp']).stdout);
   const cliId = cliSubmit.data.id;
   advanceThroughDiscoveryToPlanning(cwdCli, cliId);
 
+  grantAsOwner(cwdCli, planGateSubject(listWork(path.join(cwdCli, '.fgos')).work[cliId], children));
   const cliRes = run(cwdCli, [
     'plan',
     cliId,

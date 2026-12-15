@@ -38,10 +38,9 @@ overwrite a value already set deliberately. Split children need no such
 step: the normalizer already forces a real verify onto each one at
 creation time. Without this sync, nothing in the standard flow ever
 promotes this step's own designed command into `work.verify` —
-`fgos-coding-validating`'s own gate-approve call only re-records whatever
-`work.verify` already says, and the plan-approve fallback falls straight
-through to that same still-placeholder value, which later gets executed
-literally as a shell command by `fgos return`.
+`fgos-coding-validating` proves whatever `work.verify` already says, and
+the engine keeps that same still-placeholder value through `fgos plan`,
+which later gets executed literally as a shell command by `fgos return`.
 
 Whenever the verify command you are about to write with `fgos add
 --verify`/`fgos edit --verify` (including the sync step immediately

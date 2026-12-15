@@ -262,6 +262,29 @@ fn the_list_puts_the_needs_you_count_first_then_the_store_rows_then_the_work_sec
         "workflow:case-1#approve"
     );
     assert_eq!(doc["data"]["work"]["asks"][0]["ref"], "work:tsk-1");
+
+    // A gate park is listed once, as its question: once the human gate door asks about tsk-1, its `fgos ask` item
+    // leaves the Work section and the count.
+    let gate = scene.run(
+        &[
+            "questions",
+            "ask",
+            "--ref",
+            "work:tsk-1#validateApprove",
+            "--input",
+            "-",
+        ],
+        QUESTION.as_bytes(),
+    );
+    assert!(gate.status.success(), "gate ask: {gate:?}");
+    let out = scene.run(&["questions"], b"");
+    let listed = text(&out);
+    assert!(listed.starts_with("needs you: 3\n"), "{listed}");
+    assert!(listed.contains("work (1):"), "{listed}");
+    assert!(!listed.contains("work:tsk-1  "), "{listed}");
+    let json = scene.run(&["questions", "--json"], b"");
+    let doc: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
+    assert_eq!(doc["data"]["work"]["asks"], serde_json::json!([]));
 }
 
 #[test]

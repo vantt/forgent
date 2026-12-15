@@ -7,6 +7,8 @@ mode: explanation
 ---
 # Why `HEAVY_KEYWORDS` matching moved from substring to word-boundary
 
+> **Current state (2026-12-15).** `HEAVY_KEYWORDS` no longer gates anything: `src/intake/risk-keywords.mjs` is deleted, the Iron Law and the human gates decide from facts of the action (D-ADR0091 (keywords leave every gate; risk from facts)), and the word list lives only in `src/intake/classify.mjs` as a size hint at `fgos submit`. The word-boundary history below explains that hint's matching only.
+
 `HEAVY_KEYWORDS` (`src/intake/risk-keywords.mjs`) is matched against free
 text in two places, both previously via a plain case-insensitive
 substring scan (`text.includes(keyword)`):
@@ -132,3 +134,7 @@ complete as the consumer inventory it was checked against.
   false-positive was first observed, on `tsk-69g`.
 - `docs/history/tsk-1gj-gate-bypass-word-boundary-match/CONTEXT.md` —
   the missed third consumer's own fix.
+
+## Evidence
+
+- 2026-12-15 plan:261030-1029-harden-gate-door-two-levels: the heavy-keyword list left every gate; only the `classify.mjs` size hint keeps it.

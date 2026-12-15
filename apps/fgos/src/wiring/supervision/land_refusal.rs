@@ -34,7 +34,7 @@ fn step_of(code: &str) -> &'static str {
 
 /// The head folder and ticket id the ticket runner named (`<folder>/<id>`), when this land runs under one.
 fn ticket_of_env() -> Option<(String, String)> {
-    let named = std::env::var(fgos_run_supervisor::head_request::HEAD_TICKET_ENV).ok()?;
+    let named = std::env::var(fgos_run_supervisor::head_request_names::HEAD_TICKET_ENV).ok()?;
     let (head, id) = named.split_once('/')?;
     (!head.is_empty() && !id.is_empty()).then(|| (head.to_owned(), id.to_owned()))
 }

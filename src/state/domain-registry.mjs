@@ -12,7 +12,7 @@
 
 import fs from 'node:fs';
 import { ROOT_STAGES, validateWorkflow } from '../workflow/definition.mjs';
-import { domainCatalog, readCompiledDomain } from '../convention/domain-dirs.mjs';
+import { DEFAULT_DOMAIN, domainCatalog, readCompiledDomain } from '../convention/domain-dirs.mjs';
 import {
   walkableSteps,
   stepForPhase as workflowStepForPhase,
@@ -24,8 +24,7 @@ import {
   operationsForStep as workflowOperationsForStep,
 } from '../workflow/steps.mjs';
 
-/** The domain every item without an explicit `domain` field belongs to. */
-export const DEFAULT_DOMAIN = 'coding';
+export { DEFAULT_DOMAIN };
 
 function deepFreezeEdges(roleGraph) {
   if (!roleGraph || typeof roleGraph !== 'object') return;

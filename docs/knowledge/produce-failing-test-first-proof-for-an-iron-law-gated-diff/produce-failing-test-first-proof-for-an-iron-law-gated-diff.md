@@ -4,6 +4,8 @@ mode: how-to
 ---
 # Produce failing-test-first proof for an Iron Law-gated diff
 
+> **Current state (2026-12-15).** `classifyIronLaw` and `src/evolve/iron-law.mjs` are gone. The Iron Law applies when a changed path is in a `riskPaths` class with `ironLaw: true` (`ironLawForItem` in `src/runner/iron-law-gate.mjs`, through `fgos gate risk`); descriptions are never read. The recipe for producing the red-then-green proof still holds; to check whether a diff is gated, run `fgos gate risk --paths -` on its changed paths, after committing (the same false-negative caveat applies to an uncommitted diff).
+
 `tsk-62v` touched `src/runner/dispatch.mjs` and `src/runner/loop.mjs` —
 both on the Iron Law's self-modifying-capable module list
 (`src/evolve/iron-law.mjs`'s `MODULE_RULES`) — so `fgos approve` refused
@@ -187,3 +189,7 @@ That specificity is itself evidence the failure was really observed, not
 guessed at: a fabricated "before" transcript is expensive to fake
 convincingly at that level of detail, and cheap to write once you've
 actually run the command.
+
+## Evidence
+
+- 2026-12-15 plan:261030-1029-harden-gate-door-two-levels: the Iron Law reads `riskPaths` classes with `ironLaw: true`; `classifyIronLaw` is retired.

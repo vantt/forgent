@@ -20,7 +20,6 @@ import { fileURLToPath } from 'node:url';
 import { execFileSync, spawnSync } from 'node:child_process';
 
 import { DOCTOR_CHECKS, FIX_REGISTRATIONS, integrationScriptPath, mainCheckoutHookWired, resolveMainCheckout } from '../../../src/setup/checks.mjs';
-import { DEFAULT_LEVEL } from '../../../src/state/gate-bypass.mjs';
 import { initStore, addWork } from '../../../src/state/store.mjs';
 import { appendEvent } from '../../helpers/legacy-event-fixture.mjs';
 import { initFixtureRepo } from '../../helpers/git-fixture.mjs';
@@ -100,7 +99,6 @@ function initRepo(prefix) {
   return initFixtureRepo(mkTemp(prefix), { branch: 'main' });
 }
 export {
-  DEFAULT_LEVEL,
   DOCTOR_CHECKS,
   FGOS,
   FIX_REGISTRATIONS,

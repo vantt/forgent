@@ -779,6 +779,8 @@ pub fn hook_rows(root: &Path, mailbox_timeout: u64) -> Vec<HookRow> {
         ),
         claude_questions("--event user-prompt-submit", "UserPromptSubmit"),
         claude_questions("--event stop", "Stop"),
+        // The owner's pick in the session's own AskUserQuestion prompt answers the `[q-<id>]` question it names.
+        claude_questions("--event post-tool-use", "PostToolUse").matcher("AskUserQuestion"),
         HookRow::new(
             "codex",
             KIND_SESSION,
@@ -3308,9 +3310,9 @@ mod tests {
         assert!(check(&fx).passed, "{}", check(&fx).message);
         let path = fx.root.join(".claude").join("settings.json");
         let text = std::fs::read_to_string(&path).unwrap();
-        assert_eq!(text.matches("hook questions --event").count(), 2);
+        assert_eq!(text.matches("hook questions --event").count(), 3);
         let mut config: Value = serde_json::from_str(&text).unwrap();
-        for event in ["UserPromptSubmit", "Stop"] {
+        for event in ["UserPromptSubmit", "Stop", "PostToolUse"] {
             let entries = config["hooks"][event].as_array_mut().unwrap();
             entries.retain(|e| !e.to_string().contains("hook questions"));
         }

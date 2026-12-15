@@ -21,12 +21,11 @@ use super::backlog_door::{
 };
 use super::identity_log::{StoreLog, StoreLogDoor};
 use super::portfolio::{AddCaller, AddRefusal, DoorCall, NewBacklogRow};
-use fgos_work_item::render::render_item_over;
+use fgos_work_item::render::{render_item_over, DEFAULT_DOMAIN};
 
 /// The registered Event Store stream of the work-item record.
 pub const STREAM: &str = "project:work-item";
-/// Rows opened through `backlog add` belong to the coding domain's `task` work type until the row names its own.
-const ADD_DOMAIN: &str = "coding";
+/// Rows opened through `backlog add` belong to the default domain's `task` work type until the row names its own.
 const ADD_WORK_TYPE: &str = "task";
 
 fn passed(refusal: fgos_identity::Refusal) -> Refusal {
@@ -175,7 +174,7 @@ pub fn record_row(
                 title: row.title.clone(),
                 priority: row.priority.clone(),
                 area: row.area.clone(),
-                domain: ADD_DOMAIN.to_owned(),
+                domain: DEFAULT_DOMAIN.to_owned(),
                 work_type: ADD_WORK_TYPE.to_owned(),
                 path: row.path.clone(),
                 prose: row.prose.clone(),

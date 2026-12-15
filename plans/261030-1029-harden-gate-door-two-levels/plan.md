@@ -1,152 +1,386 @@
 ---
+contract: plan-v1
 title: "Human gates in two levels: one Rust gate door decides, Work only shows"
-description: "Move gate-bypass and gate-check to Rust, then build one gate door (decide, ask, grant, require) on the Event Store, decide risk from facts, and retire self-declared approvals and the risk-keyword gates."
+description: "Move gate-bypass and gate-check into a Rust human-gate component, give it an Event Store log, ask and answer through the owner-question store, enforce grants at every guarded step, decide risk from facts, and retire self-declared approvals and the risk-keyword gates."
 status: draft
 priority: P2
-effort: 12d
-branch: main
-tags: [harden, gate, work, workflow, rust, event-store, iron-law]
 created: 2026-10-30
+revised: 2026-12-14
+blockedBy: []
+lead: head:supervisor-forgent
+host: fg-server2-jdp2bv
+base: 74d843425c42e9e361b11d35f8459b65debba8d1
+source:
+  - plans/261021-1118-harden-low-layers-bottom-up/plan.md (owner decisions 55 and 56)
+  - plans/reports/brainstorm-261029-1743-harden-gate-two-levels-shape.md
+  - plans/reports/research-261029-1740-harden-gate-two-levels-facts.md
+  - plans/261030-1029-harden-gate-door-two-levels/plan.md (draft of 2026-10-30, before the 2026-12-14 revision)
+footprint:
+  - plans/261030-1029-harden-gate-door-two-levels/**
+  - Cargo.toml
+  - Cargo.lock
+  - packages/human-gate/**
+  - packages/work-state/rust/src/lib.rs
+  - packages/work-state/rust/src/work_source.rs
+  - packages/work-state/rust/Cargo.toml
+  - packages/observe/rust/src/scorecard.rs
+  - packages/questions/rust/src/refcheck.rs
+  - packages/questions/rust/src/usecase.rs
+  - packages/questions/rust/tests/**
+  - packages/questions/contracts/refusals.v1.json
+  - packages/event-store/contracts/consumers.v1.json
+  - packages/host-runtime/rust/src/catalog.rs
+  - packages/host-runtime/contracts/command-route-annotations.json
+  - packages/host-runtime/contracts/command-routes.json
+  - packages/host-runtime/contracts/command-manifest.json
+  - packages/config/rust/src/bundle.rs
+  - packages/config/rust/tests/**
+  - packages/config/contracts/fixtures/**
+  - packages/distribution/rust/src/agent_hooks.rs
+  - packages/distribution/rust/tests/goldens/agent-hooks-vectors.json
+  - packages/distribution/contracts/agent-hooks.v1.json
+  - packages/distribution/contracts/doctor-registry.v1.json
+  - packages/component-authority/model/components.yaml
+  - apps/fgos/Cargo.toml
+  - apps/fgos/src/main.rs
+  - apps/fgos/src/cli_projector.rs
+  - apps/fgos/src/invocation_doors.rs
+  - apps/fgos/src/routing.rs
+  - apps/fgos/src/wiring/mod.rs
+  - apps/fgos/src/wiring/human_gate.rs
+  - apps/fgos/src/wiring/gate_level.rs
+  - apps/fgos/src/cli_presenter.rs
+  - apps/fgos/src/wiring/questions.rs
+  - apps/fgos/src/wiring/questions_hook.rs
+  - apps/fgos/tests/cli_tests.rs
+  - apps/fgos/tests/human_gate_verb.rs
+  - apps/fgos/tests/questions_hook.rs
+  - apps/fgos/tests/questions_verb.rs
+  - apps/fgctl/tests/goldens/uninstall-answer-failed.json
+  - apps/fgctl/tests/goldens/uninstall-answer-plan.json
+  - apps/fgos-gateway/src/remote_invocation.rs
+  - apps/fgos-gateway/src/mcp.rs
+  - apps/fgos-gateway/src/gateway.rs
+  - apps/fgos-gateway/web/src/screens/TaskDetail.tsx
+  - apps/fgos-gateway/web/src/screens/TaskDetail.test.tsx
+  - .claude/settings.json
+  - .fgos/gate-bypass.json
+  - .fgos/config.yaml
+  - core/config-standard/riskPaths.yaml
+  - core/config-schema/riskPaths.schema.yaml
+  - bin/fgos.mjs
+  - src/cli/command-registry.mjs
+  - src/native/human-gate-door.mjs
+  - src/state/gate-bypass.mjs
+  - src/state/store.mjs
+  - src/state/replay.mjs
+  - src/verbs/state/read.mjs
+  - src/intake/discovery.mjs
+  - src/intake/plan.mjs
+  - src/intake/classify.mjs
+  - src/intake/risk-keywords.mjs
+  - src/evolve/iron-law.mjs
+  - src/runner/iron-law-gate.mjs
+  - src/runner/prompt-templates/worker-prompt-skill-pointer.txt
+  - src/verbs/merge/approve.mjs
+  - src/verbs/merge/sync-root.mjs
+  - src/verbs/merge/iron-law-level.mjs
+  - src/workflow/case-admission.mjs
+  - src/workflow/case-projection.mjs
+  - src/workflow/case-runtime.mjs
+  - src/workflow/case-verbs.mjs
+  - core/skills/fgos-fanout/SKILL.md
+  - core/skills/fgos-routing/SKILL.md
+  - core/task-specs/fgos-fanout.md
+  - domains/coding/skills/**
+  - domains/coding/task-specs/**
+  - domains/coding/workflows/bugfix.yaml
+  - domains/coding/workflows/feature.yaml
+  - .agents/skills/**
+  - plugins/fgOS/skills/**
+  - test/**
+  - docs/**
+  - changelog.d/261214-human-gate-door.md
+  - scripts/check-decision-codes.baseline.json
+  - scripts/check-decision-citation-drift.baseline.json
+  - apps/fgos/tests/fixtures/**
 ---
 
 # Human gates in two levels
 
-Owner decision 55 (`plans/261021-1118-harden-low-layers-bottom-up/plan.md:257`), shape
-[brainstorm-261029-1743](../reports/brainstorm-261029-1743-harden-gate-two-levels-shape.md)
-(its section "Owner answer and HARDEN's challenge" overrides earlier sections), facts
-[research-261029-1740](../reports/research-261029-1740-harden-gate-two-levels-facts.md).
-Nothing is built by this plan. It is written now and built with the Work batch after T5 (3a).
+Owner decision 55 (`plans/261021-1118-harden-low-layers-bottom-up/plan.md`, list item 55) and its owner answers,
+decision 56 (Q1-Q4 all (a)). Shape:
+[brainstorm-261029-1743](../reports/brainstorm-261029-1743-harden-gate-two-levels-shape.md) (its section "Owner
+answer and HARDEN's challenge" overrides earlier sections). Facts of 2026-10-29:
+[research-261029-1740](../reports/research-261029-1740-harden-gate-two-levels-facts.md). Revision record:
+[reports/validate-redteam-261214.md](reports/validate-redteam-261214.md).
+
+## Why this plan was revised (2026-12-14)
+
+The 2026-10-30 draft deferred the build to a later Work batch. It is now built at once, on branch
+`plan/gate-door-two-levels`, phases in order, and pushed for fg-server2 to land. Re-measured on main `74d843425c`:
+
+| Draft assumption | What main holds now | Change in this plan |
+|---|---|---|
+| Hook table in `src/setup/agent-hooks.mjs` | Deleted in `4259868c5b`; the table is `hook_rows()` in `packages/distribution/rust/src/agent_hooks.rs` with `packages/distribution/contracts/agent-hooks.v1.json` and golden vectors | Phase 5 edits the Rust table; the precedent is the questions receipt hook (`203d4746ae`) |
+| No pending-question store; the gate door owns `ask`, `grant`, a CLI channel check and new dashboard routes | The owner-question component exists (`packages/questions`, `docs/platform/questions/spec.md`): Event Store stream, owner-only `answer` by process ancestry (`answer-not-owner`), dashboard S04 lists and answers questions (`POST /v1/questions/{id}/answer`), receipt hook. Its spec's non-goals defer "folding gates and the `AskUserQuestion` hook" to the Work layer, which is this plan | The gate door asks and reads answers through the questions door (design principle 1, L10). No new gateway route, no new CLI channel check, no gate copy of the question. The door's own log holds only the subject and frame of each ask and the policy grants |
+| Crate `packages/gate`, `fgos-gate` | `gate` already names the agent launch gate (`launch-gate` component, `packages/run-supervisor/rust/src/gate/`) and the Workflow ledger's `gate.answer` | Component `human-gate`, package `packages/human-gate`, crate `fgos-human-gate`, Event Store domain `human-gate` |
+| Node reaches the door through a new addon module | The combined addon moved to `packages/execution/node-addon`; Node reaches native verbs through `invokeHost` (`src/native/host-bin.mjs`); `test/node-files-baseline.txt` lets Node only shrink | One thin Node adapter `src/native/human-gate-door.mjs` over `invokeHost` (one baseline line with its reason), called outside the Work state lock. No addon ABI change |
+| `docs/architecture-manifest.json` | Replaced by the component authority model (`packages/component-authority/model/components.yaml`) | Model rows instead of manifest entries; a new component is declared with `fgos authority declare` |
+| Specs under `docs/specs/*` | Moved to `docs/platform/*` (RUL34/35/37/64 in `docs/platform/runner/subcomponents/h-6979005beaf7/spec.md`) | Phase 12 paths updated |
+| Focused tests through a lane runner `fr.mjs` | `node scripts/run-tests.mjs <file>...` runs chosen files and sets `FGOS_HOST_BIN` | Every phase names its exact commands |
+| Iron Law used by `approve`, `sync-root` only | Also `src/verbs/merge/merge.mjs` and the worker prompt `src/runner/prompt-templates/worker-prompt-skill-pointer.txt` (passes the description) | Phase 7 moves both |
+| `gate-check`, `gate-approve` routes `legacy-cli`; `gate-bypass` native (`work.gate-bypass.show`) | Unchanged | As planned |
 
 ## Outcome
 
-- One Rust component, the **gate door** (`packages/gate/rust`, crate `fgos-gate`), is the only authority that decides whether a guarded step needs a human, records the question, accepts a human answer and refuses a guarded step that has no matching grant.
-- The gate door is the only writer of gate events. They ride the Event Store, so a grant made on one machine reaches an agent on another and outlives the asking session.
-- Work and the dashboard only show gate events. No code decides from the Work view.
-- Risk comes from facts of the action (written paths against one path-class table, deletions, reach outside the worktree, size), never from words. `src/intake/risk-keywords.mjs` leaves every gate, Iron Law included (RUL35 superseded).
+- One Rust component, the **human gate door** (`packages/human-gate/rust`, crate `fgos-human-gate`), is the only
+  authority that decides whether a guarded step needs a human (`decide`), records a question (`ask`), turns a human
+  answer into a grant (`grant`) and refuses a guarded step without a grant (`require`).
+- The door is the only writer of its events (`human-gate.asked`, `human-gate.auto`). They ride the Event Store, so a
+  grant made on one machine reaches an agent on another and outlives the asking session. The question and its
+  answer live once, in the owner-question store; the door never copies them.
+- A grant is a policy grant (`human-gate.auto`) or an approving answer to the door's question given through a human
+  channel: the Claude Code hook on the real `AskUserQuestion` result, the dashboard, or a terminal with no agent CLI
+  among its process ancestors. An answer relayed by the secretary or a shaper is not a grant.
+- Work and the dashboard only show gate state. No code decides from the Work view.
+- Risk comes from facts of the action (written paths against one path-class table `riskPaths`, deletions, reach
+  outside the worktree, size), never from words. `src/intake/risk-keywords.mjs` leaves every gate, the Iron Law
+  included (RUL35 superseded).
 - An agent can no longer approve itself by typing a flag.
-
-## Non-goals
-
-- No new human channel beyond the three of decision 55 (hook on the real `AskUserQuestion` result, dashboard, CLI from a non-agent session).
-- No change to `ironLaw.level` semantics (RUL64) or to the test-first proof the Iron Law asks for; only its risk input changes.
-- No change to the Work `awaiting-human` status machine (FSM edges stay); only what releases a consent park changes.
-- No Workflow ledger cutover to the Event Store (RUL-WF-24 / F10 stays as is). Gate events live in the gate door's own stream, not in the case ledger.
-
-## Phases
-
-| # | Phase | Depends on | Parallel with | Owner/lane that must agree | Status |
-|---|---|---|---|---|---|
-| 01 | [Rust gate crate: level reader and native `gate-check`](phase-01-rust-gate-crate-level-and-check.md) | T5 closed (Work batch opens), or WORK agrees earlier | none | WORK (files under `src/state/`, `packages/work-state`) | pending |
-| 02 | [Gate log on the Event Store, frames, `require`, CLI channel; Workflow consent moves onto it](phase-02-gate-log-frames-and-workflow-consent.md) | 01 | none | WORK; AGENT-WF (Workflow files); lead:ES (consumer registration); Git/OPC (addon module); IDENT (non-agent session check, CLI channel) | pending |
-| 03 | [Human channels: Claude hook, dashboard, Work `answer --approve`; MCP approve removed](phase-03-human-channels.md) | 02 | 04 | WORK; MAIL told (hook table, possible move of the caller check) | pending |
-| 04 | [Risk from facts; Iron Law on the same facts; keyword list retired](phase-04-risk-from-facts.md) | 02 | 03 | WORK; runner owner for Iron Law; Config owner for the new key | pending |
-| 05 | [Guarded Work doors call `require`; Work drops its approval fields](phase-05-work-intake-doors-require.md) | 03, 04 | 06 | WORK (Work batch) | pending |
-| 06 | [Merge consent at `fgos approve` on the real diff](phase-06-merge-consent-at-approve.md) | 03, 04 | 05 | WORK; Git/OPC reviews (land path); `fgos-fanout` skill owner | pending |
-| 07 | [Skills, dashboard display, `gate-approve` removal](phase-07-skills-dashboard-and-gate-approve-removal.md) | 05, 06 | 08 (docs only) | WORK; coding-domain skills owner; dashboard owner | pending |
-| 08 | [Specs, decision supersede, CHANGELOG](phase-08-docs-specs-changelog.md) | 05, 06 (final behaviour) | 07 | DOC (if `docs/` freeze still holds) | pending |
-
-Parallel pairs have disjoint file sets (listed per phase): 03 owns the gate crate's `lib.rs` and `channel.rs`, the host hook wiring, the hook table, the gateway and the `answer` verb; 04 owns `decide.rs`, the config section, the Iron Law files and `classify.mjs`; 05 owns `src/intake/`, `src/state/` and `src/verbs/state/read.mjs`; 06 owns `src/verbs/merge/`, `src/runner/iron-law-gate.mjs` and the fanout skill with its renders; 08 owns `docs/` and `CHANGELOG.md`. Every other pair runs in order.
-Phase 01 can land alone (drop A). Phases 02 to 08 land together (drop B), because 02 adds the door and only 05 to 07 delete the paths it replaces (L10 across the drop, see "Landing").
-
-## Prior art (what existed, what is reused, what is missing)
-
-Searched with `git log -S` on `gate-bypass`, `gateApprove`, `human-consent`, `HEAVY_KEYWORDS`, `canAutoApproveMergedGate`, `readGateBypassLevel`, `read_gate_bypass_level`, `gateCheckUseCase`.
-
-| Prior art | Where | Reused how |
-|---|---|---|
-| Workflow consent guard, digest-bound (`human-consent`, refusals `consent-missing`, `consent-stale`, `consent-subject-unknown`) | `src/workflow/case-admission.mjs:153-162`, milestone fold `src/workflow/case-projection.mjs:109-117,158-163`, added in `5b2b91044` | The model of `require`. Phase 02 moves it into the gate door and keeps its three refusal names. Its subject digest (`stepSubjectDigest`, `src/workflow/unit-handoff.mjs`) is the exact-digest binding. |
-| Workflow approved frame (scope, effects, consent points, countable budget, RUL-WF-12) | `docs/specs/workflow.md:104,259`; `src/workflow/case-start.mjs:44` `resolveFrame`; `src/workflow/case-frame.mjs` | The grant's frame uses the same vocabulary as `core/skills/_shared/decision-question.md:17-21` and RUL-WF-12. No second frame notion. |
-| Rust level reader with config-then-legacy fallback | `packages/work-state/rust/src/lib.rs:66-114` (`28de422a3`, native route `05b6bf861`) | Moved, not rewritten, into `fgos-gate` in phase 01. |
-| `gate-check` CLI wrapper (tsk-65q) | `bin/fgos.mjs:2379-2394`, `src/verbs/state/read.mjs:28-41` (`71b50a2f2`) | Same flags, now native. |
-| Iron Law module list (hardcoded path classes) | `src/evolve/iron-law.mjs` `MODULE_RULES` | Becomes the fgOS project's own rows of the path-class table (phase 04). |
-| Event Store consumer with no Node cache (mailbox) and `project:<name>` streams | `packages/event-store/contracts/consumers.v1.json`; `docs/platform/event-store/spec.md:158,188-193` | Gate consumer registered the same way (phase 02). |
-| Hook caller check and its same-user limit | `packages/mailbox/rust/store/src/head.rs:164` `caller_is_head`; `docs/platform/agent-mailbox/spec.md:448` | Reused by the hook channel (phase 03); the same limit is stated, not hidden. |
-| Session identity, CLI of a session | `packages/identity/rust/src/current.rs:148`, `resolve.rs:210` `ancestry_cli`, `session.rs:50` | The non-agent check of the CLI channel (phase 03). |
-| `decision-question` PreToolUse hook | `src/setup/agent-hooks.mjs:121`; `bin/fgos.mjs:5049` | The question form check stays; the new PostToolUse row sits beside it. |
-| gate-bypass history D1-D11, tsk-224 keyword measurement (83.6% false trigger) | `docs/history/gate-bypass/CONTEXT.md`, `docs/history/coding-planning-validating-gate-redesign/CONTEXT.md` | D2 (mechanical open-items check) and D11 (monotone toward asking) are kept. D1 ("never the awaiting-human park") and D4 (keyword floor non-negotiable) are superseded by decision 55. |
-
-Missing today, built here: a writer of gate events that only the door owns; a grant that crosses machines; a refusal at the guarded verb for the two skill gates and at merge; facts-based risk; a channel check on human answers.
-
-## Data flow (end state)
-
-1. A guarded caller (skill via `fgos gate-check`, discovery advance, decompose, `fgos approve`, Workflow admission) builds a **subject**: kind, work or case id, facts (declared writes and capability before work; real diff at merge), optional digest, hint text.
-2. `decide(subject)` reads policy once (bypass level, path-class table, open items, self-reported cost) and returns `auto`, `ask` or `deny` with reasons. `auto` appends `gate.auto` (a policy grant).
-3. `ask(subject, question, approve option)` appends `gate.asked`. The Work item may also park (`awaiting-human`, display and frontier only).
-4. A human answers through one of three channels. The door checks the channel and appends `gate.granted` (frame or digest) or `gate.declined`.
-5. The guarded step calls `require(subject)`. The door folds its stream and refuses with a named reason unless a grant covers the subject (inside the frame, or the same digest at merge).
-6. Dashboard, `fgos show`, observe and the scorecard read the door's projection. Nothing decides from it except `require`.
 
 ## Acceptance criteria
 
-- `rg -n "readGateBypassLevel|canAutoApprove|gateCheckUseCase|recordGateApprove|risk-keywords" src bin core domains` returns no production hit, and `HEAVY_KEYWORDS` appears only in `src/intake/classify.mjs` as a non-gating size hint (Q2 a) or nowhere (Q2 b).
-- `fgos gate-check` and `fgos gate-bypass` are native routes; `test/rust-host/command-routes.test.mjs` shows no `legacy-node` route for either; `gate-approve` has no route.
-- A guarded step with no grant is refused by the verb, by name (proof per door in phases 02, 05, 06).
-- `fgos answer --approve` from an agent session writes no grant and says why; the same command from a plain terminal writes one (phase 03 proof).
-- A grant written on machine A is honoured by `require` on machine B after one Event Store sync (phase 02 two-store proof).
-- A rebase or typo fix inside the approved frame does not ask again; a write to a path outside the frame or in a higher risk class does (phase 02 and 04 proofs).
-- `npm test` and `cargo test --workspace` green on the drop-B merge; net Node size of the plan below zero (sum of phase net lines).
+1. [core] No production path keeps the old deciders: `rg -n "readGateBypassLevel|canAutoApprove|gateCheckUseCase|recordGateApprove|risk-keywords|classifyIronLaw" src bin core domains`
+   prints nothing, and `rg -n "HEAVY_KEYWORDS" src` prints only `src/intake/classify.mjs` (Q2 (a)).
+2. [core] Routes: `node -e` over `packages/host-runtime/contracts/command-routes.json` shows `gate-bypass` native
+   with operation `gate.level.show`, `gate` native with subcommands `check`, `ask`, `grant`, `require`, `show`,
+   `risk`, and no `gate-check` or `gate-approve` key; `node scripts/export-command-selectors.mjs --check` passes.
+3. [core] A guarded step with no grant is refused by its verb, by name: `cargo test -p fgos-human-gate --test require`;
+   the wiring proofs in `test/workflow/case-admission.test.mjs`, `test/intake/plan.test.mjs`,
+   `test/intake/discovery.test.mjs` and `test/verbs/merge/approve.test.mjs`.
+4. [core] An agent cannot grant: `fgos gate grant`, `fgos answer <id> --approve` and `fgos workflow answer --approve`
+   from a caller with an agent CLI among its ancestors write nothing and refuse `answer-not-owner`; from a plain
+   terminal they grant (`apps/fgos/tests/human_gate_verb.rs`, `test/workflow/case-admission.test.mjs`).
+5. [core] A grant written on store A is honoured by `require` on store B after one sync:
+   `cargo test -p fgos-human-gate --test cross_store`.
+6. [core] A change inside the approved frame does not ask again; a write outside the frame or in a higher risk class
+   does: `cargo test -p fgos-human-gate --test frame --test facts`.
+7. [core] The Iron Law reads `riskPaths` classes with `ironLaw: true` and no description:
+   `cargo test -p fgos-human-gate --test risk` passes, including the case that every former `MODULE_RULES` path still
+   matches under this repository's `.fgos/config.yaml`; `node scripts/run-tests.mjs test/cli/fgos-iron-law-gate.test.mjs`
+   passes; `test/evolve/iron-law.test.mjs` is retired with `src/evolve/iron-law.mjs`.
+8. [core] The hook turns a recorded `AskUserQuestion` result into an answer of the asking session's own question and
+   refuses another session's: `cargo test -p fgos --test questions_hook`.
+9. [core][live-proof: fg-server2] Live: in a Claude Code session `fgos gate ask`, answer the question, and
+   `fgos gate show --json` shows the grant with channel `hook:claude`; a dashboard answer on the second machine is
+   seen by `require` on the first after `fgos events sync`.
+10. [core] MCP cannot approve: `answer_work` takes no approve argument and `approve_work` with no grant is refused
+    `merge-consent-missing` (`cargo test -p fgos-gateway mcp`).
+11. [core] `npm test` and `cargo test --workspace` show no new red against the branch point (closing gate,
+    `fgos release check --worktree <path>`).
+12. [core][live-proof: fg-server2] Rollback rehearsal on a full clone: after events of the new release, the previous
+    release runs `fgos events status`, `fgos doctor` and `fgos list` without refusing the `human-gate` stream.
+13. [core] Specs, the RUL35 supersede (minted `D-ADR` id) and `changelog.d/261214-human-gate-door.md` describe the
+    final behaviour: `node scripts/check-decision-codes.mjs`, `node scripts/check-decision-citation-drift.mjs` and
+    `node scripts/doc-health.mjs` pass.
+14. [debt-ok] Net Node size of the plan is below zero:
+    `git diff --shortstat 74d843425c -- src bin` shows more deletions than insertions.
 
-## Net size (estimate, sum of phase lines)
+## Non-goals
 
-Node (`src/`, `bin/`): about -650. Rust (`packages/`, `apps/`): about +1,360 (the new component, approved by decision 55; Node pays for part of it). Tests: about -130. Skill and task prose: about -165. Docs: about +370. The plan grows Rust and shrinks Node, prose and tests, which is the direction of the HARDEN size rule when authority moves to Rust (Node deciding copy deleted in the same drop).
+- No new human channel beyond the three of decision 55, and no new dashboard route or screen: S04 already lists and
+  answers store questions.
+- No change to `ironLaw.level` semantics (RUL64) or to the test-first proof the Iron Law asks for; only its risk input
+  changes.
+- No change to the Work `awaiting-human` status machine (FSM edges stay); only what releases a consent park changes.
+- No Workflow ledger cutover to the Event Store (RUL-WF-24 stays). The Workflow round keeps the answer text; consent
+  comes from the door.
+- No port of Work or Workflow to Rust (plan `261124-1026-harden-next-round` does that later; this plan owns the
+  gate-related code first, and its Node edits are the minimum that moves authority to the door).
+- No questions-component change beyond two: a `work:<id>[#<gate>]` ref form and the `AskUserQuestion` result route
+  of the receipt hook.
+- No land, release or activation on this branch; fg-server2 does them.
+
+## Authority map
+
+| New thing | Model row | Note |
+|---|---|---|
+| Component `human-gate`: decide, ask, grant, require, show, risk; level reader | declare: component human-gate | New Rust component approved by owner decision 55. Layering `stack=T3-event, hexagon=domain, orchestration-ring=none, domain-scope=core`; `uses: packages/write-scope`; no infra exception: the level reader (config on disk, project root through `fgos-git`) is the host adapter `apps/fgos/src/wiring/gate_level.rs`, and the crate takes the level as an input (Option A, 2026-12-14). Owns: gate decision, gate grant, enforcement at guarded steps. mustNotOwn: the question record (questions), Work item status (work-item). Phase 1 runs the declare (Host steps) |
+| Level reader and `gate-bypass` provider moved | `work-item` | survivor: human-gate; retired: `packages/work-state/rust/src/lib.rs` level reader and provider, `src/state/gate-bypass.mjs` |
+| `fgos gate check` (native) | `work-item` | survivor: human-gate; retired: `gateCheckUseCase` in `src/verbs/state/read.mjs`, `case 'gate-check'` in `bin/fgos.mjs`, route `gate-check` |
+| Event Store consumer `human-gate` and its contract | `event-store` | Registered in `packages/event-store/contracts/consumers.v1.json` like `questions`; no Node cache |
+| Gate questions through the questions door; `work:` ref form | `questions` | Reuses `ask`, `answer`, the owner check and S04; extends `refcheck.rs` with one form. survivor: questions; retired: none |
+| `AskUserQuestion` result answers the asker's own question | `agent-hook-table` | One Claude PostToolUse row of kind `questions`; survivor: `questions` receipt hook; retired: none |
+| Self-declared approval records | `work-item` | survivor: human-gate; retired: `gate-approve` verb, `recordGateApprove`, the `approved` flag on `work.move`, `move --approve`; the Workflow round's `approved` stops being an authority (kept as the record of a grant) |
+| Risk from facts and `riskPaths` config section | `config` | Section registered through the config door (standard, schema, bundle); survivor: human-gate `risk`; retired: `src/intake/risk-keywords.mjs` as a gate input, `MODULE_RULES` in `src/evolve/iron-law.mjs` |
+| Iron Law on `riskPaths` classes | `runner` | survivor: `src/runner/iron-law-gate.mjs` over `fgos gate risk`; retired: `src/evolve/iron-law.mjs` |
+| Merge consent at `fgos approve` and `sync-root` | `runner` | Calls the door; no new flag |
+| Node adapter to the door | `work-item` | `src/native/human-gate-door.mjs`, the one Node caller of `fgos gate`, until plan `261124-1026` moves its callers to Rust |
+
+## Prior art (what existed, what is reused, what is missing)
+
+Searched with `git log -S` on `gate-bypass`, `gateApprove`, `human-consent`, `HEAVY_KEYWORDS`, `canAutoApproveMergedGate`,
+`read_gate_bypass_level`, `gateCheckUseCase`, `agent-hooks.mjs`, `AskUserQuestion`, `answer-not-owner`.
+
+| Prior art | Where | Reused how |
+|---|---|---|
+| Owner-question store: ask, owner-only answer by process ancestry, dashboard answer, receipt hook | `packages/questions/rust`, `apps/fgos/src/wiring/questions.rs`, `questions_hook.rs`; spec `docs/platform/questions/spec.md` sections 4, 5, 8, 10 | The door's `ask` is a store question and a grant is an approving answer. The hook gains the `AskUserQuestion` result route |
+| Workflow consent guard, digest-bound (`consent-missing`, `consent-stale`, `consent-subject-unknown`) | `src/workflow/case-admission.mjs` `guardMustRows`, fold `src/workflow/case-projection.mjs` `CASE_FOLD['gate.answer']`, digest `stepSubjectDigest` (`src/workflow/ref-digests.mjs`) | The model of `require`; its three refusal names are the door's. Phase 6 moves the consent source onto the door |
+| Rust level reader with config-then-legacy fallback | `packages/work-state/rust/src/lib.rs` `read_gate_bypass_level` | Moved, not rewritten, into `fgos-human-gate` (phase 1), legacy fallback dropped (Q1 (a)) |
+| Event Store consumer with no Node cache, store log adapter | `packages/event-store/contracts/consumers.v1.json` (`questions`, `mailbox`); `apps/fgos/src/wiring/identity_log.rs` `StoreLogDoor` | The door's log port is wired to the same adapter |
+| Agent-ancestry check | `packages/identity/rust/src/resolve.rs` `agent_in_ancestry`, used by the questions caller | Reached only through the questions owner check; the door adds no second check |
+| Native hook wiring of a questions event | `203d4746ae` (questions receipt hook) | Same file set for the PostToolUse row |
+| Path-glob matcher | `packages/write-scope` (`globsMeet`, `matchesIncludingStore`) | `risk` matches `riskPaths` patterns with it; no second glob matcher |
+| Iron Law module list | `src/evolve/iron-law.mjs` `MODULE_RULES` | Becomes this repository's `riskPaths` rows with `ironLaw: true` |
+| Node to native verbs | `src/native/host-bin.mjs` `invokeHost` | The adapter's only transport |
+| gate-bypass history D1-D11, tsk-224 measurement (83.6% false trigger) | `docs/history/gate-bypass/CONTEXT.md`, `docs/knowledge/why-gate-bypass-is-shaped-the-way-it-is/gate-bypass-design.md` | D2 (mechanical open-items check) and D11 (monotone toward asking) kept; D1 and D4 superseded by decision 55 |
+
+Missing today, built here: a writer of gate events only the door owns; a grant that crosses machines; a refusal at
+the guarded verb for the two skill gates and at merge; facts-based risk; human channels that exclude relayed
+answers; the `AskUserQuestion` result route.
+
+## Data flow (end state)
+
+1. A guarded caller (skill via `fgos gate check`, discovery advance, materialize, `fgos approve` and `sync-root`,
+   Workflow admission) builds a **subject**: kind (`context`, `plan`, `merge`, `workflow-step`), ref (`work:<id>` or
+   `case:<run>#<step>`), facts (declared writes and capabilities before work; the real diff at merge), optional
+   digest, hint text, raise reasons.
+2. `decide(subject)` reads policy once (bypass level, `riskPaths`, open items, self-reported cost) and returns `auto`,
+   `ask` or `deny` with reasons. `auto` appends `human-gate.auto` (a policy grant).
+3. `ask(subject, question)` asks an owner question through the questions door (id `q-...`, ref names the subject) and
+   appends `human-gate.asked {askId, subject, frame, approveOption}`. A Work item may also park (`awaiting-human`,
+   display and frontier only).
+4. A human answers the question: dashboard S04, `fgos questions answer` or `fgos gate grant` from a terminal with no
+   agent ancestor, or the Claude hook on the real `AskUserQuestion` result. The questions door records the answer and
+   its route (`via`), the writer (`src`) and machine (`origin`).
+5. The guarded step calls `require(subject)`. The door folds its stream and the answers of its own questions and
+   refuses with a named reason unless a grant covers the subject (inside the frame, or the same digest at merge).
+6. `fgos gate show`, `fgos show`, `fgos questions`, the dashboard and the scorecard read state; only `require`
+   decides.
+
+## Phases
+
+| id | title | depends-on | footprint | wave | status |
+|---|---|---|---|---|---|
+| 1 | [Human-gate crate, level reader and `gate-bypass` (move)](phase-01-crate-and-level-reader.md) | - | Cargo.toml, Cargo.lock, packages/human-gate/rust/Cargo.toml, packages/human-gate/rust/src/lib.rs, packages/human-gate/rust/src/level.rs, packages/human-gate/rust/tests/level.rs, packages/work-state/rust/src/lib.rs, packages/work-state/rust/Cargo.toml, packages/host-runtime/rust/src/catalog.rs, packages/host-runtime/contracts/command-route-annotations.json, apps/fgos/Cargo.toml, apps/fgos/src/main.rs, apps/fgos/src/cli_projector.rs, apps/fgos/src/invocation_doors.rs, apps/fgos-gateway/src/remote_invocation.rs, apps/fgos/tests/cli_tests.rs, packages/component-authority/model/components.yaml, .fgos/gate-bypass.json, docs/platform/human-gate/spec.md | 1 | draft |
+| 2 | [Native `fgos gate check`; Node gate-bypass deciders deleted](phase-02-native-gate-check.md) | 1 | packages/human-gate/rust/Cargo.toml, packages/human-gate/rust/src/lib.rs, packages/human-gate/rust/src/decide.rs, packages/human-gate/rust/src/subject.rs, packages/human-gate/rust/tests/decide.rs, apps/fgos/src/wiring/human_gate.rs, apps/fgos/src/wiring/mod.rs, apps/fgos/src/main.rs, apps/fgos/tests/cli_tests.rs, bin/fgos.mjs, src/state/gate-bypass.mjs, src/verbs/state/read.mjs, src/cli/command-registry.mjs, packages/host-runtime/contracts/command-route-annotations.json, packages/host-runtime/contracts/command-routes.json, packages/host-runtime/contracts/command-manifest.json, test/rust-host/command-routes.test.mjs, test/state/gate-bypass.test.mjs, test/node-files-baseline.txt, packages/component-authority/model/components.yaml, domains/coding/skills/fgos-coding-exploring/references/gate-mechanics.md, domains/coding/skills/fgos-coding-validating/references/gate-auto-approve-mechanics.md, domains/coding/skills/fgos-coding-exploring/SKILL.md, domains/coding/skills/fgos-coding-validating/SKILL.md, .agents/skills/fgos-coding-exploring/, .agents/skills/fgos-coding-validating/, plugins/fgOS/skills/fgos-coding-exploring/, plugins/fgOS/skills/fgos-coding-validating/ | 2 | draft |
+| 3 | [Gate log, frame, projection and ops in the crate](phase-03-gate-log-and-ops.md) | 2 | packages/human-gate/rust/Cargo.toml, packages/human-gate/rust/src/lib.rs, packages/human-gate/rust/src/subject.rs, packages/human-gate/rust/src/log.rs, packages/human-gate/rust/src/frame.rs, packages/human-gate/rust/src/project.rs, packages/human-gate/rust/src/ops.rs, packages/human-gate/rust/src/channel.rs, packages/human-gate/rust/tests/frame.rs, packages/human-gate/rust/tests/require.rs, packages/human-gate/rust/tests/cross_store.rs, packages/human-gate/contracts/, packages/event-store/contracts/consumers.v1.json, Cargo.lock | 3 | draft |
+| 4 | [`fgos gate` verb wiring, `work:` ref, `risk`, Node adapter](phase-04-gate-verb-and-node-adapter.md) | 3 | packages/human-gate/rust/Cargo.toml, packages/human-gate/rust/src/lib.rs, packages/human-gate/rust/src/risk.rs, packages/human-gate/rust/src/frame.rs, Cargo.lock, packages/human-gate/rust/tests/risk.rs, packages/questions/rust/src/refcheck.rs, apps/fgos/Cargo.toml, apps/fgos/src/main.rs, apps/fgos/src/wiring/human_gate.rs, apps/fgos/tests/human_gate_verb.rs, src/cli/command-registry.mjs, packages/host-runtime/contracts/command-routes.json, packages/host-runtime/contracts/command-manifest.json, src/native/human-gate-door.mjs, test/node-files-baseline.txt | 4 | draft |
+| 5 | [Claude `AskUserQuestion` answer hook; MCP cannot approve](phase-05-hook-and-mcp.md) | 4 | packages/questions/rust/src/usecase.rs, packages/questions/contracts/refusals.v1.json, apps/fgos/src/wiring/questions_hook.rs, apps/fgos/tests/questions_hook.rs, packages/distribution/rust/src/agent_hooks.rs, packages/distribution/rust/tests/goldens/agent-hooks-vectors.json, packages/distribution/contracts/agent-hooks.v1.json, packages/distribution/contracts/doctor-registry.v1.json, apps/fgctl/tests/goldens/, .claude/settings.json, apps/fgos-gateway/src/mcp.rs, apps/fgos-gateway/src/gateway.rs, test/setup/agent-hooks.test.mjs, src/cli/command-registry.mjs, packages/host-runtime/contracts/command-manifest.json | 5 | draft |
+| 6 | [Workflow consent onto the door](phase-06-workflow-consent.md) | 4 | src/workflow/case-admission.mjs, src/workflow/case-projection.mjs, src/workflow/case-runtime.mjs, src/workflow/case-verbs.mjs, test/workflow/, test/helpers/owner-and-agent-callers.mjs | 5 | draft |
+| 7 | [Risk from facts, `riskPaths`, Iron Law on the same facts, keyword list out of the gates](phase-07-risk-from-facts.md) | 4 | packages/human-gate/rust/src/decide.rs, packages/human-gate/rust/tests/decide.rs, packages/human-gate/rust/tests/facts.rs, packages/human-gate/rust/tests/risk.rs, core/config-standard/riskPaths.yaml, core/config-schema/riskPaths.schema.yaml, packages/config/rust/src/bundle.rs, packages/config/rust/tests/, packages/config/contracts/fixtures/, .fgos/config.yaml, src/evolve/iron-law.mjs, src/runner/iron-law-gate.mjs, src/runner/prompt-templates/worker-prompt-skill-pointer.txt, src/verbs/merge/iron-law-level.mjs, src/verbs/merge/approve.mjs, src/verbs/merge/sync-root.mjs, src/intake/classify.mjs, src/intake/risk-keywords.mjs, packages/component-authority/model/components.yaml, test/node-files-baseline.txt, test/evolve/, test/runner/prompt-templates.test.mjs, test/intake/classify.test.mjs, test/cli/fgos-iron-law-gate.test.mjs, test/direct/fgos-merge.test.mjs, test/direct/merge-gate.test.mjs, test/cli/fgos-approve.test.mjs, test/e2e/self-improve-loop.test.mjs | 5 | draft |
+| 8 | [Work doors call `require`; Work drops its approval flag](phase-08-work-doors.md) | 6, 7 | src/intake/discovery.mjs, src/intake/plan.mjs, src/state/store.mjs, src/state/replay.mjs, bin/fgos.mjs, src/verbs/state/read.mjs, src/cli/command-registry.mjs, packages/host-runtime/contracts/command-manifest.json, apps/fgos/src/wiring/questions.rs, apps/fgos/tests/questions_verb.rs, test/intake/, test/state/, test/cli/fgos-move.test.mjs, test/cli/fgos-intake-4.test.mjs, test/cli/fgos-return.test.mjs | 6 | draft |
+| 9 | [Merge consent at `fgos approve` and `sync-root` on the real diff](phase-09-merge-consent.md) | 5, 7 | src/verbs/merge/approve.mjs, src/verbs/merge/sync-root.mjs, src/runner/iron-law-gate.mjs, test/verbs/merge/, test/cli/fgos-approve.test.mjs, test/direct/merge-gate.test.mjs, core/skills/fgos-fanout/SKILL.md, core/task-specs/fgos-fanout.md, .agents/skills/fgos-fanout/, plugins/fgOS/skills/fgos-fanout/ | 6 | draft |
+| 10 | [Skills ask through the door; `gate-approve` removed](phase-10-skills-and-gate-approve-removal.md) | 8, 9 | domains/coding/skills/, domains/coding/task-specs/, domains/coding/workflows/bugfix.yaml, domains/coding/workflows/feature.yaml, core/skills/fgos-routing/SKILL.md, .agents/skills/fgos-coding-discovering/, .agents/skills/fgos-coding-exploring/, .agents/skills/fgos-coding-planning/, .agents/skills/fgos-coding-validating/, .agents/skills/fgos-routing/, plugins/fgOS/skills/fgos-coding-discovering/, plugins/fgOS/skills/fgos-coding-exploring/, plugins/fgOS/skills/fgos-coding-planning/, plugins/fgOS/skills/fgos-coding-validating/, plugins/fgOS/skills/fgos-routing/, bin/fgos.mjs, src/state/store.mjs, src/state/replay.mjs, src/cli/command-registry.mjs, packages/host-runtime/contracts/command-routes.json, packages/host-runtime/contracts/command-manifest.json, test/cli/fgos-gate-approve.test.mjs, test/cli/command-registry.test.mjs, test/cli/subcommand-flag-drift.test.mjs, test/cli/fgos-decision-kind.test.mjs, test/rust-host/command-routes.test.mjs, test/event-store/staging-returns.test.mjs, test/state/store.test.mjs, test/state/runtime-coordination.test.mjs | 7 | draft |
+| 11 | [Observe and dashboard read the door, not `work.gate-approve`](phase-11-observe-and-dashboard.md) | 8 | packages/work-state/rust/src/work_source.rs, packages/observe/rust/src/scorecard.rs, apps/fgos-gateway/web/src/screens/TaskDetail.tsx, apps/fgos-gateway/web/src/screens/TaskDetail.test.tsx | 7 | draft |
+| 12 | [Specs, the RUL35 supersede, knowledge units, changelog fragment](phase-12-docs-and-changelog.md) | 8, 9 | docs/, changelog.d/261214-human-gate-door.md, scripts/check-decision-codes.baseline.json, scripts/check-decision-citation-drift.baseline.json | 7 | draft |
+| 13 | [Integration: combined tree, closing gate, closing report](phase-13-integration.md) | 10, 11, 12 | plans/261030-1029-harden-gate-door-two-levels/reports/ | 8 | draft |
+
+Waves and hot files (checked with `fgos resource-check --plan` and `node scripts/plan-contract-check.mjs`):
+
+- One writer per hot file per wave. `src/cli/command-registry.mjs` with the regenerated `command-routes.json` and
+  `command-manifest.json` is written by phases 2 (`gate check`), 4 (the other `gate` subcommands, through the
+  registry entry phase 2 made), 5 (hook help line), 8 (`answer`, `move` flags) and 10 (`gate-approve`), each in a
+  different wave. Phase 4 also writes `apps/fgos/src/wiring/human_gate.rs` and `packages/human-gate/rust/src/lib.rs`
+  after phase 3; phase 7 adds no module to `lib.rs` (its policy lives in `decide.rs`, which phase 2 created, and
+  `risk.rs`, which phase 4 created).
+- Each phase's footprint names every file it may write, generated files included (`command-routes.json`,
+  `command-manifest.json` from `node scripts/export-command-selectors.mjs`, `Cargo.lock`, the skill renders from
+  `npm run build:skills`). Wave-mates never regenerate the same file (`fgos resource-check --plan` shows no
+  collision inside a wave).
+- `bin/fgos.mjs`: phase 2 (wave 2), phase 8 (wave 6), phase 10 (wave 7). `src/state/store.mjs` and `replay.mjs`:
+  phases 8 and 10. `packages/component-authority/model/components.yaml`: phases 1 (through `fgos authority
+  declare`), 2 and 7. `test/node-files-baseline.txt`: phases 2, 4 and 7. All in different waves.
+- `.claude/settings.json` (phase 5) is the repository's rendered hook file, edited the way `203d4746ae` did, by
+  re-rendering from `hook_rows()`; never hand-written beyond that render.
+- Phase 13 is the integration phase: it re-runs the full gate on the combined tree.
+
+Phase size: every phase fits one agent session with focused tests. Phases 3, 7 and 8 are the largest (about one day
+each); each was split by file boundary from the 2026-10-30 draft (phase 02 became 3 and 4; phase 07 became 10 and 11).
+
+## Unattended run
+
+### Host steps
+
+| step | argv | executor |
+|---|---|---|
+| declare the new component before its first code lands (phase 1 step 1) | fgos authority declare --kind component --row plans/261030-1029-harden-gate-door-two-levels/reports/human-gate-component-row.json --approved-by q-3fdusgenyz | done 2026-12-14 after phase 3 (`npm run fgos:dev -- authority declare ...`), once the store showed q-3fdusgenyz answered; phase 13 re-runs `fgos authority check` only |
+| mint the RUL35 supersede id (phase 12 step 1, needs the network) | fgos identity mint d-adr --json | implementing agent of phase 12 |
+| closing gate on the plan's change against the branch point | fgos release check --worktree /home/vantt/projects/forgent-worktrees/261030-1029-harden-gate-door-two-levels | fg-server2 land machine (lead), before land |
+| land the branch | fgos land --branch plan/gate-door-two-levels | fg-server2 land machine (lead) |
+| doctor on the activated release after activation | fgos doctor | fg-server2 land machine (supervisor) |
+
+### Cleanup
+
+Standing rule. The implementing agents work only in this worktree; the land door removes it after land.
+
+### Beyond the rule
+
+| item | question |
+|---|---|
+| New component `human-gate` (`fgos authority declare`) | q-3fdusgenyz, answer (a) "G-a" (owner, 2026-12-14 21:46): approve declaring the component. Declared 2026-12-14 after phase 3, citing it |
+
+### Split
+
+Waves of disjoint phases on one branch, then one land. Splitting into staged releases would add twins (an old and a
+new approval path side by side) that this plan deletes anyway; the reverse path is one revert of the merge plus
+re-activating the previous release, and the state the plan touches outside the worktree (new Event Store events, one
+new config section, new questions) is ignored or warned about by the previous release (acceptance 12 rehearses it).
+The keyword floor is still ported in phase 2 and removed in phase 7 so that the first two phases stay a pure move
+proven by the old case set.
+
+## Owner answers (2026-10-30 17:26, decision 56)
+
+The owner chose «1a 2a 3a 4a». Q1 (a): delete the legacy `.fgos/gate-bypass.json` fallback in phase 1. Q2 (a): the
+heavy list moves into `classify.mjs` as a non-gating size hint; `src/intake/risk-keywords.mjs` is deleted. Q3 (a):
+accept the same-OS-user limit; every grant records its channel and session (in this revision: the answer's `via`,
+the event's writer `src` and machine `origin`), and the gate spec states the limit. Q4 (a): ship the small generic
+`riskPaths` set (migrations, `*.sql`, CI workflows, `.env*`, secrets and keys). The full five-part questions are in
+the 2026-10-30 draft (`git show 74d843425c:plans/261030-1029-harden-gate-door-two-levels/plan.md`).
+
+## Owner questions
+
+Answered: q-3fdusgenyz (approve declaring the `human-gate` component), answer (a) "G-a", owner, 2026-12-14 21:46.
+The declare ran on 2026-12-14 after phase 3, citing q-3fdusgenyz. `fgos authority check --diff 74d843425c` then
+refused the phase 1 layout (the domain crate declared and used the infra module `level.rs`, depended on `fgos-git`,
+and its exception named no backlog row). Resolved 2026-12-14 with option A: the level reader and the
+`gate.level.show` provider moved to the host adapter `apps/fgos/src/wiring/gate_level.rs` with their tests, `LEVELS`
+and `DEFAULT_LEVEL` moved into `decide.rs`, the crate dropped `fgos-config` and `fgos-git` (the latter stays a
+dev-dependency of the cross-store test), and the `level.rs` exception left the component row. The check is clean
+(0 new violations, 0 problems). Everything else was settled from code evidence and is recorded in
+`reports/validate-redteam-261214.md`.
 
 ## Landing
 
-- **Drop A (phase 01)** and **drop B (phases 02-08)** each land on fg-server2 by self-land after a full gate: `npm test` and `cargo test --workspace` green on the merge result, plus clippy `-D warnings`, the msvc and `aarch64-apple-darwin` compile checks and the one-door census scan (land-gate checks). Then build, stage and activate the release; run `fgos doctor` through the installed shim.
-- **Owner machine:** a Vietnamese guide per drop under `plans/reports/` (path from `fgos convention path`), linked on the board, listing pull, build, activate, doctor, the one smoke per drop (drop A: `fgos gate-bypass`, `fgos gate-check`; drop B: ask from an agent, answer from the dashboard on the other machine, `require` passes) and the rollback below.
-- **Board:** at build start, the lane row and one log line in the program board (only then, per AGENTS.md).
-- **On-disk format changes (drop B only):**
-  - new Event Store stream `project:gate` with types `gate.asked`, `gate.auto`, `gate.granted`, `gate.declined` (sealed and pushed; the previous release never reads that stream, Work reads only its own);
-  - Workflow `gate-answers/<step>.rounds/*.json` files keep the answer text but no longer carry the approval; new rounds omit `approved`, old rounds with it are read as text only;
-  - Work stops appending `work.gate-approve` and the `approved` flag on `work.move`; old events stay in history and replay unchanged;
-  - new config key `riskPaths` (schema-checked; the previous release's config door refuses an unknown key only if strict — checked in phase 04 step 1);
-  - if the owner picks Q1(a), `.fgos/gate-bypass.json` is no longer read.
-  Drop A changes no on-disk format.
-- **Rollback:** revert the drop's merge commit and re-activate the previous release on every workspace and both machines; record the revert SHA. Before drop B lands, rehearse on a full clone: write gate events with the new release, activate the previous release, run `fgos events status`, `fgos doctor` and one `fgos list` (memory "rehearse the real write"). A previous release must ignore `project:gate`; if it refuses, drop B ships a fence first.
+- The branch is pushed once all phases are done; fg-server2 lands it (Host steps). It may land in one drop. If it
+  must be cut, phases 1-2 can land alone (drop A: a language move, no on-disk format change, skills renamed to
+  `fgos gate check`); phases 3-12 land together (drop B), because the door added in 3-4 and the paths it replaces are
+  deleted only in 6-10 (L10 across the drop).
+- fg-server2 after land: build, stage and activate the release; `fgos doctor` through the installed shim; the
+  rollback rehearsal (acceptance 12); the live proofs (acceptance 9); an owner-machine guide in Vietnamese under
+  `plans/reports/` (path from `fgos convention path`) naming pull, build, activate, doctor, the one smoke per drop
+  and the rollback below.
+- **On-disk format changes (drop B only):** new Event Store consumer `human-gate` with types `human-gate.asked` and
+  `human-gate.auto` (project scope, sealed); new owner questions with refs `work:<id>#<gate>`; answers with `via`
+  `hook:claude`; Workflow rounds and their `gate.answer` ledger events carry `grant` (a `q-` id) beside `approved`; Work stops writing `approved` on
+  `work.move` and `work.gate-approve` (old events replay as plain answers or are ignored); new config section
+  `riskPaths`; `.fgos/gate-bypass.json` is no longer read (drop A).
 
-## Risks (plan level)
+## Risks and rollback
 
 | Risk | L x I | Mitigation |
 |---|---|---|
-| Same-user limit: an agent can deliberately fake a hook payload or run `fgos answer` from a detached terminal | M x H | Channel checks raise the bar from a flag to a deliberate forge; grants record channel and session; Q3 asks whether that is enough |
-| Cross-machine grant arrives late (sync cadence) | M x M | `require` refusal names `grant-not-synced-yet` hint when a pending ask exists; `fgos events sync` is the fix; sealOnWrite for `gate.granted` |
-| Frame matching too loose (risky change slips inside a frame) | L x H | Risk class is part of the frame; merge-time check on the real diff is mandatory and digest-exact (phase 06) |
-| Drop B is large and crosses five lanes | H x M | Phases land on one branch in order; each phase has its own focused proof; parallel only where files are disjoint |
-| Previous release breaks on the new stream | L x H | Rollback rehearsal above before landing |
-| Owner-machine workspaces with only `.fgos/gate-bypass.json` drop to `off` | M x L | Q1; fail direction is toward asking |
+| Same-user limit: an agent can deliberately fake a hook payload, answer from a detached terminal, or call the dashboard with the gateway token | M x H | Channel checks raise the bar from a flag to a deliberate forge; the answer records `via`, writer and machine; Q3 (a); the spec says it |
+| Cross-machine grant arrives late (sync cadence) | M x M | `require` names the pending question id in its refusal; `fgos events sync` is the fix; question events are sealed on write |
+| Frame matching too loose | L x H | Risk class is part of the frame; the merge check on the real diff is mandatory and digest-exact (phase 9, `git patch-id --stable`, so a clean rebase does not re-ask) |
+| A Node call site spawns the host under the Work state lock | M x H | Every door call is placed before the lock is taken; the hot guard refuses `exec-under-hot-lock` loudly, and the phase tests run the real paths |
+| Open Workflow cases and Work parks approved under the old flag ask again after upgrade | M x M | Fails toward asking; the owner guide lists `fgos workflow status` and `fgos list --status awaiting-human` before activation |
+| The previous release refuses the new stream or config section on rollback | L x H | Acceptance 12 rehearsal before the land is announced; config readers of the old release warn `config-unknown-key` (config spec section 7), they do not refuse |
+| Claude Code changes the PostToolUse payload | M x M | Parser keyed on the shape measured from real transcripts (`toolUseResult.answers`, question text to selected label); an unknown shape is a quiet no-op, so the owner answers on the dashboard |
+| A large branch crosses five components | H x M | Small phases with focused proofs, waves only where files are disjoint, integration phase on the combined tree |
 
-## Owner answers (2026-10-30 17:26)
-
-The owner chose «1a 2a 3a 4a» (HARDEN plan decision 56). Every recommendation below stands as written: Q1 (a) delete the legacy file fallback in phase 01; Q2 (a) the heavy list moves into `classify.mjs` as a non-gating hint; Q3 (a) accept the same-user limit and record channel and session on every grant; Q4 (a) ship the small generic `riskPaths` set. No question is open.
-
-## Questions put to the owner (answered above)
-
-Only questions decision 55 does not answer. Each follows `core/skills/_shared/decision-question.md`.
-
-**Q1. The legacy `.fgos/gate-bypass.json` file**
-- **What is happening:** the bypass level is read from shared config, and when nothing set it there, from a standalone legacy file `.fgos/gate-bypass.json` (`packages/work-state/rust/src/lib.rs:88-98`, `src/state/gate-bypass.mjs:74-93`). Phase 01 moves that reader into one Rust function.
-- **Cause:** the file predates shared config; `fgos config migrate` moves `config.json` to YAML but does not fold this file in (`packages/config/rust/src/migrate.rs`, no hit for it). The shape report left its fate to you because it changes how a user sets the level.
-- **Options:** (a) delete the fallback in phase 01; a project that only has the file falls back to `off` (more questions, never fewer) until someone runs `fgos config set gateBypass.level <v>`; cost: one line in the owner-machine guide and the CHANGELOG, about 30 Rust lines and 2 tests less. (b) keep it inside the one Rust reader; cost: a second place a user's setting can hide, kept forever.
-- **Recommendation:** (a). It fails toward asking, and the guide tells each workspace the one command.
-- **Scope of the answer:** phase 01 only; nothing else reads the file.
-
-**Q2. The intake size hint after the keyword list leaves the gates**
-- **What is happening:** `classify.mjs` uses the heavy keyword list to set a temporary size `heavy` at submission (`src/intake/classify.mjs:66-70`). That `risk: heavy` raises review rigor (`src/state/replay.mjs:161,458`, `src/runner/loop.mjs:1597`) and the dispatch tier (`src/runner/work-dispatch.mjs:370`), and today it also triggers the heavy-risk park in `plan.mjs:737`. Phase 05 removes the park's use of it; rigor and dispatch tier are not gates.
-- **Cause:** decision 55 retires the list from every gate. Rigor and tier are not gates, so the decision does not say whether the list survives as a hint.
-- **Options:** (a) move the list into `classify.mjs` beside its `LIGHT_KEYWORDS` and `KIND_KEYWORDS` (one consumer, one file), delete `src/intake/risk-keywords.mjs`; cost: about zero lines net, rigor behaviour unchanged. (b) delete the heavy list entirely; submissions never start `heavy`, rigor and dispatch tier rise only from the discovery judgment; cost: a behaviour change in rigor for early items, about 40 lines less.
-- **Recommendation:** (a). It keeps rigor as it is and still leaves no keyword in any gate; (b) changes rigor, which is outside this plan's frame.
-- **Scope of the answer:** phase 04 and the RUL35 supersede text in phase 08.
-
-**Q3. How strong "unforgeable" must be inside one OS user**
-- **What is happening:** the three channels of decision 55 check who answers: the hook verifies it was called by the agent CLI host for a real `AskUserQuestion` result; the CLI verifies the session has no agent CLI in its environment or process ancestry; the dashboard is authenticated by the gateway.
-- **Cause:** every process of the same OS user can, with deliberate effort, start a detached terminal (`tmux new -d`, `setsid`) or feed a made-up hook payload. The mailbox spec records the same limit for its hook (`docs/platform/agent-mailbox/spec.md:448`). Only the dashboard path needs a secret the agent does not hold (the gateway token in `~/.fgos/private/`, readable by the same user, though).
-- **Options:** (a) accept the same-user limit, record channel and session on every grant, and say so in the gate spec; cost: none beyond phase 03. (b) for grants in the highest risk class, accept only the dashboard channel; cost: one more rule in `decide`, and on Codex and agy you must open the dashboard for every risky approval. (c) sign grants with a key held outside the user's reach (OS keyring prompt); cost: a new mechanism and a prompt on every approval.
-- **Recommendation:** (a). The goal of decision 55 is to stop habitual self-approval, which a flag made trivial; a deliberate forge is visible in the grant record.
-- **Scope of the answer:** phase 03 and the gate spec text in phase 08.
-
-**Q4. The path-class rows shipped to every project**
-- **What is happening:** phase 04 adds one config table `riskPaths` (project over global). fgOS's own rows (today's Iron Law `MODULE_RULES`, the Git and lock cores) go into this repository's `.fgos/config.yaml`. The bundled standard is what every other project gets.
-- **Cause:** decision 55 names the classes (migrations, schema, CI, credentials, public contracts, Git and lock cores) but not which patterns fgOS ships to projects that set nothing.
-- **Options:** (a) ship a small generic set: `**/migrations/**`, `**/*.sql`, `.github/workflows/**`, `**/.env*`, `**/*secret*`, `**/*.pem`, lockfiles excluded; projects add their own; cost: some risky paths of a project go unnoticed until it adds rows. (b) ship an empty standard; every project must write its own; cost: no fact-based risk at all on projects that never configure it. (c) ship a large list covering many stacks; cost: false asks, the problem the keyword list had.
-- **Recommendation:** (a), plus the merge-time diff check, which still asks on deletions, size and reach outside the worktree even with no path rows.
-- **Scope of the answer:** `core/config-standard/riskPaths.yaml` in phase 04 only.
+**Rollback:** revert the land merge commit and re-activate the previous release on every workspace and both
+machines; record the revert SHA. Events of the `human-gate` stream and gate questions stay in the store; the previous
+release ignores the unknown consumer's types (rehearsed, acceptance 12). If the rehearsal shows a refusal, fg-server2
+does not land until a fix ships.

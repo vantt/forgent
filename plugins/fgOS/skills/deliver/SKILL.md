@@ -34,16 +34,14 @@ frozen, the same words `fgos-coding-driving` uses; Work itself carries no
   `fgos-coding-exploring`'s CONTEXT.md gate and `fgos-coding-validating`'s
   single merged plan/proof gate (the one gate at position `planning`, per
   `docs/history/coding-planning-validating-gate-redesign/CONTEXT.md` D1 —
-  `fgos-coding-planning` itself has no gate) each check the repo's
-  configured gate-bypass level themselves (`canAutoApprove`/
-  `canAutoApproveMergedGate`, `docs/history/gate-bypass/CONTEXT.md` D1-D6,
-  superseded by `coding-planning-validating-gate-redesign/CONTEXT.md`
-  D9-D11) and only skip their own question when that check returns true —
-  this skill's driver invokes those dev-skills unchanged either way (see
-  step 2 below) and never second-guesses, forces, or fakes an
-  auto-approve/human-approve record on its own authority. When a gate's
-  own check does NOT clear it, that gate asks a real question — answer it
-  for real, wait for it, and never skip it because the answer "seems
+  `fgos-coding-planning` itself has no gate) each ask the human gate door
+  (`fgos gate check`, `docs/platform/human-gate/spec.md`) themselves and
+  only skip their own question when the door answers `auto` — this
+  skill's driver invokes those dev-skills unchanged either way (see step 2
+  below) and never second-guesses, forces, or fakes a grant on its own
+  authority; the guarded verbs refuse without one. When a gate's
+  own check does NOT clear it, that gate asks a real question — a person
+  answers it through a human channel; wait for it, and never skip it because the answer "seems
   obvious."
 - **Stop at `awaiting-approval`, never merge.** Once `fgos return <id>` succeeds the
   id is `awaiting-approval`. That is the finish line for this skill — never call

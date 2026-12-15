@@ -4,6 +4,8 @@ authoritative_for: gate-bypass auto-approve keyword false positives, stripCitati
 
 # Three real false positives in the auto-approve keyword gate, and their fixes
 
+> **Current state (2026-12-15): the keyword floor these fixes tuned is retired.** `src/state/gate-bypass.mjs` and `src/intake/risk-keywords.mjs` are deleted, and no gate reads words (D-ADR0091 (keywords leave every gate; risk from facts)); the open-items check survives in the human gate door's `decide` (`docs/platform/human-gate/spec.md` section 5).
+
 `tsk-4gr` fixed three confirmed false positives in `canAutoApprove`/
 `canAutoApproveMergedGate` (`src/state/gate-bypass.mjs`), each verified
 directly against the real functions before being fixed, and each
@@ -71,3 +73,7 @@ touching the shared floor mechanism itself or its other two consumers.
   already-locked one-shared-list design.
 - Negation-aware matching (e.g. distinguishing "no security risk here"
   from a genuine security concern) — rejected, out of scope by design.
+
+## Evidence
+
+- 2026-12-15 plan:261030-1029-harden-gate-door-two-levels: the keyword floor was retired with the human gate door.

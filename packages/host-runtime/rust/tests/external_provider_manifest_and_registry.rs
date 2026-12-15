@@ -333,11 +333,11 @@ fn linker_refusal_reserved_namespace() {
     // Test other core namespaces: work, fgos, core
     let mut manifest_work =
         ExternalManifest::load_from_file(fixture_path("manifest.yaml")).unwrap();
-    manifest_work.provides.operations[0].id = "work.gate-bypass.show".to_string();
+    manifest_work.provides.operations[0].id = "work.example.show".to_string();
     manifest_work.provides.operations[0].request_contract =
-        "work.gate-bypass.show.request@1.0.0".to_string();
+        "work.example.show.request@1.0.0".to_string();
     manifest_work.provides.operations[0].outcome_contract =
-        "work.gate-bypass.show.outcome@1.0.0".to_string();
+        "work.example.show.outcome@1.0.0".to_string();
 
     let result_work = linker.link(&[manifest_work]);
     assert!(

@@ -50,8 +50,8 @@ import {
   currentHead,
   resolveRefSha,
 } from '../../runner/worktree.mjs';
-import { ironLawForItem, ironLawRefusal } from '../../runner/iron-law-gate.mjs';
-import { readIronLawLevel, recordIronLawSkip, recordIronLawAcknowledge } from './iron-law-level.mjs';
+import { ironLawForItem, mergeConsent } from '../../runner/iron-law-gate.mjs';
+import { ironLawMatches, ironLawRefusal, readIronLawLevel, recordIronLawSkip, recordIronLawAcknowledge } from './iron-law-level.mjs';
 import { runGoalCheck } from '../../runner/goal-check.mjs';
 import { mergeGitHubPR } from '../../runner/github-adapter.mjs';
 import { recordApprovePostSuccessFault } from '../../observe/approve-fault-log.mjs';
@@ -343,12 +343,18 @@ export async function approveUseCase(
           recordIronLawSkip(dir, { verb: 'approve', id, ironLaw });
           process.stderr.write(
             `fgos: approve: "${id}" trips the Iron Law, proceeding at ironLaw.level = "warn". `
-              + `Matched flags: [${ironLaw.matchedFlags.join(', ') || 'none'}]; matched modules: [${ironLaw.matchedModules.join(', ') || 'none'}].\n`,
+              + `${ironLawMatches(ironLaw)}\n`,
           );
         } else {
           throw new StoreError('validation', ironLawRefusal('approve', id, ironLaw));
         }
       }
+      // Merge consent on the real diff, at the same trunk boundary: the human
+      // gate door decides from its facts and its digest, and an agent's merge
+      // it asks about waits for the owner's answer (`merge-consent-missing`,
+      // naming the question). The item stays `awaiting-approval`. Running
+      // approve from the owner's own terminal is the consent.
+      mergeConsent(repoRoot, item, ironLaw);
     }
   }
 

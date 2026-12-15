@@ -117,7 +117,8 @@ const CASE_FOLD = {
   'gate.answer'(ctx, _event, p) {
     const mode = ctx.legacy.steps[p.stepId]?.gate?.mode ?? p.mode ?? 'consent';
     if (!(mode === 'input' || p.approved === true)) return;
-    const receipt = { kind: 'gate-answer', evaluator: 'gate-answer', passed: true, approved: p.approved === true, answeredAt: p.answeredAt ?? null };
+    // `grant` is the human gate door's q- id the approval was recorded under; admission asks the door about the step.
+    const receipt = { kind: 'gate-answer', evaluator: 'gate-answer', passed: true, approved: p.approved === true, answeredAt: p.answeredAt ?? null, stepId: p.stepId, grant: p.grant ?? null };
     for (const id of p.milestones ?? activityOf(ctx, p.stepId)?.produces ?? []) {
       // A milestone that needs a verify receipt is reached only by the settle that carries one.
       if (isDeliveryMilestone(ctx.guide, id)) continue;

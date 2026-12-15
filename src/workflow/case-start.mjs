@@ -171,6 +171,12 @@ function withPlan(workflow, runPlan, mainRoot) {
  * (the registered one, or that one rebuilt with `params.seats`), and the shared context refs.
  * A refused request throws here, so it creates no run.
  */
+/** Whether a run of `workflow` can stop at a human gate: a step gated `human`, or a guide row guarded `human-consent`. */
+function hasHumanGate(workflow) {
+  return workflow.steps.some((step) => step.gate?.kind === 'human')
+    || (workflow.guide?.must ?? []).some((row) => row.guard === 'human-consent');
+}
+
 function resolveStart(params) {
   const cwd = params.cwd ?? process.cwd();
   const roots = resolveGitRoots(cwd, { allowNoRepository: true });
@@ -198,6 +204,14 @@ function resolveStart(params) {
   }
   // Only a read-only workflow runs outside a repository: a unit that declares writes still needs one.
   assertRepositoryForWrites(roots, cwd, { writes: workflow.steps.some((step) => step.units.some((unit) => unit.template.writes?.length)) });
+  // A human gate's consent lives in the repository's event store (the human gate door): no store, no consent, so a
+  // gated Workflow is refused here rather than parking at a gate nobody can approve (q-dwutzjmlz6, default A).
+  if (roots.notARepository && hasHumanGate(workflow)) {
+    throw new RunnerConfigError(
+      `workflow ${workflowId} has a human gate, and its approval is recorded in the repository's event store: run "git init" in ${cwd} first (a Workflow with no human gate runs outside a repository)`,
+      { code: 'event-store-no-repository' },
+    );
+  }
   const effort = params.effort === undefined || params.effort === null ? null : assertReasoningEffort(params.effort);
 
   let timeoutMs = null;

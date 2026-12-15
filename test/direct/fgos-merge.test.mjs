@@ -34,6 +34,7 @@ import {
   makeLegacyProposedItem,
   makeRunnerProposedItem,
   makeRunnerProposedItemTouching,
+  declareIronLawPaths,
   makeRunnerProposedLeafItem,
   moveOk,
   registerFlatMember,
@@ -430,6 +431,7 @@ test('sync-root refuses a linked worktree as its repo root (it must land on the 
 
 test('sync-root of a root whose diff touches a self-modifying-capable module REFUSES without acknowledging the Iron Law: root status untouched, no merge', async () => {
   const cwd = initGitCwdMainFast();
+  declareIronLawPaths(cwd);
   addWork(fgosDir(cwd), { id: 'sync-root-iron-refuse', title: 'Title sync-root-iron-refuse', kind: 'task', status: 'todo', deps: [], risk: 'light', refs: [], verify: 'test -f src/runner/probe.mjs' });
   commitPending(cwd, 'state: add sync-root-iron-refuse');
   // `take` writes no durable move, but claimWork still durably appends a
@@ -859,8 +861,8 @@ test('merge next merges the single ready item through approve, and the item reac
 });
 
 // The picker SKIPS a provably Iron-Law-required candidate instead of
-// returning it as "picked" and merging nothing -- classifyIronLaw is pure,
-// so this is decided before any merge is attempted. A SOLE ready item that
+// returning it as "picked" and merging nothing -- the Iron Law reads only the
+// item's own diff against the project's riskPaths classes, so this is decided before any merge is attempted. A SOLE ready item that
 // trips the Iron Law is never attempted ("every ready item is blocked"), and
 // when a second, non-blocked ready item also exists, THAT one gets picked.
 
@@ -892,6 +894,27 @@ test('merge next with one Iron-Law-required ready item AND one ordinary ready it
 
   assert.equal(stateView(cwd).work['ordinary-next-item'].status, 'delivered');
   assert.equal(stateView(cwd).work['iron-next-item'].status, 'awaiting-approval', 'the skipped item is untouched -- still there for a human to acknowledge, next call');
+});
+
+test('merge next on a ready item whose merge waits for the owner\'s consent reports it blocked on merge-consent, naming the question, and merges nothing', async () => {
+  const cwd = initGitCwdMainFast();
+  await makeRunnerProposedItemTouching(cwd, 'consent-next-item', 'db/migrations/next.sql', { verify: 'test -f db/migrations/next.sql' });
+
+  const headBefore = gitHead(cwd);
+  // The MCP channel never consents, whoever this test process runs under.
+  process.env.FGOS_CALLER_CHANNEL = 'mcp';
+  let data;
+  try {
+    data = await next(cwd);
+  } finally {
+    delete process.env.FGOS_CALLER_CHANNEL;
+  }
+  assert.equal(data.picked, 'consent-next-item');
+  assert.equal(data.blocked, 'merge-consent');
+  assert.match(data.message, /\[merge-consent-missing\]/);
+  assert.match(data.message, /q-[a-z0-9]+/, 'the report names the owner\'s question');
+  assert.equal(stateView(cwd).work['consent-next-item'].status, 'awaiting-approval');
+  assert.equal(gitHead(cwd), headBefore, 'nothing was merged');
 });
 
 // Before giving up, merge next tries the single top-ranked blockedOnSync root

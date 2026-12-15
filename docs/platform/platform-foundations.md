@@ -681,7 +681,7 @@ nhận đều chỉ là văn bản mô tả, chưa từng là luật always-load
 agent.
 
 Bằng chứng thiệt hại cụ thể của lẫn lộn này: `tsk-1js` — Iron Law's
-`MODULE_RULES` (`src/evolve/iron-law.mjs`) tự mô tả là "self-modifying-
+`MODULE_RULES` (src/evolve/iron-law.mjs, đã xoá 2026-12-15; nay là lớp `riskPaths` `ironLaw: true` do từng project tự khai) tự mô tả là "self-modifying-
 capable module list" nhưng hard-code chỉ nhận diện path của chính fgOS
 (`src/runner/`, `bin/fgos.mjs`, ...) và bị áp UNIVERSAL cho mọi repo fgOS
 vận hành — 4 ca thực nghiệm (Next.js/Python/Go/Rails) đều `required: false`

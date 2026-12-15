@@ -16,6 +16,7 @@ import { readWorkflowEvents } from '../../src/workflow/store.mjs';
 import { resolveLock } from '../../src/holder-lock/index.mjs';
 import { seedFileLocalBwrapRegistry } from '../runner/confinement-registry-fixture.helper.mjs';
 import { makeFixtureDir } from '../helpers/fixture-dir.mjs';
+import { answerWorkflowAsOwner } from '../helpers/owner-and-agent-callers.mjs';
 import { moveMachineKeysTo, writeAccountsFile, writeProjectConfig, readProjectConfig } from '../helpers/config-fixture.mjs';
 
 ensureScriptAddon();
@@ -304,7 +305,7 @@ test('a writer whose base writer has no branch fails instead of starting from HE
   const branchA = parked.steps.a.units['w-a'].branch;
   execFileSync('git', ['worktree', 'remove', '--force', parked.steps.a.units['w-a'].worktreePath], { cwd: tmp });
   execFileSync('git', ['branch', '-D', branchA], { cwd: tmp });
-  const state = await answerWorkflow(parked.workflowRunId, { stepId: 'gate', answer: 'yes', approved: true, ...opts(tmp) });
+  const state = await answerWorkflowAsOwner(parked.workflowRunId, { stepId: 'gate', answer: 'yes', approved: true, ...opts(tmp) });
   assert.equal(state.status, 'failed');
   assert.match(state.steps.b.reason, new RegExp(`base branch "${branchA}"`));
 });
@@ -610,7 +611,7 @@ test('--effort, --timeout and --account reach the Unit of every step, a unit\'s 
     const parked = await startWorkflow({ workflow, effort: 'high', timeout: '90m', account: 'node/acct-test', ...opts(tmp) });
     assert.equal(parked.status, 'parked');
 
-    const answered = await answerWorkflow(parked.workflowRunId, { stepId: 'gate', answer: 'yes', approved: true, ...opts(tmp) });
+    const answered = await answerWorkflowAsOwner(parked.workflowRunId, { stepId: 'gate', answer: 'yes', approved: true, ...opts(tmp) });
     assert.equal(answered.status, 'completed', JSON.stringify(answered.steps));
     const kept = (state) => [state.effort, state.timeoutMs, state.account];
     assert.deepEqual(kept(answered), ['high', 5400000, 'node/acct-test'], 'the answer runs the units with what the run started with');

@@ -4,6 +4,7 @@ title: Move Work's unrelated stores out of src/state before work-state becomes t
 status: proposed
 priority: P2
 area: component-authority
+parent: p-3ulx4375vx
 created: 2026-12-04
 createdBy: shaper:fgos-zy3l@fg-server2
 ---

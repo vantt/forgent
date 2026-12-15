@@ -7,9 +7,14 @@ import { resolveFgosFile, FGOS_FILE } from '../../../src/convention/fgos-file-re
 import { addWork, StoreError } from '../../../src/state/store.mjs';
 import { EXIT_CODES } from '../../../src/cli/exit-codes.mjs';
 import { approveUseCase } from '../../../src/verbs/merge/approve.mjs';
+import { ironLawForItem, mergeSubject } from '../../../src/runner/iron-law-gate.mjs';
+import { gateShow } from '../../../src/native/human-gate-door.mjs';
+import { gateVerb, runAsOwner } from '../../helpers/owner-and-agent-callers.mjs';
 import {
+  CLI_SESSION_ID,
   REAL_REPO_ROOT,
   addOk,
+  stateView,
   commitFile,
   commitPending,
   commitPendingBeforeApprove,
@@ -143,3 +148,29 @@ export function approveFaultRecord(cwd, id) {
   assert.ok(fs.existsSync(logPath), 'diagnostic log file must exist');
   return fs.readFileSync(logPath, 'utf8').trim().split('\n').map((line) => JSON.parse(line)).find((record) => record.id === id);
 }
+
+/** `fgos approve <id> --json` as a CLI process, by `run` (`runAsOwner` or `runUnderAgent`). */
+export function approveAs(run, cwd, id, env = {}) {
+  return run([process.execPath, path.join(REAL_REPO_ROOT, 'bin', 'fgos.mjs'), 'approve', id, '--json'], {
+    cwd,
+    env: { ...process.env, FGOS_SESSION_ID: CLI_SESSION_ID, ...env },
+  });
+}
+
+/** The merge subject approve builds for root item `id` now: its own diff against the trunk, and its digest. */
+export function mergeSubjectNow(cwd, id) {
+  const item = stateView(cwd).work[id];
+  return mergeSubject(cwd, item, ironLawForItem(cwd, item));
+}
+
+/** The owner grants the merge of `id`'s diff as it stands now, through the human gate door; returns the subject. */
+export function grantMergeAsOwner(cwd, id) {
+  const subject = mergeSubjectNow(cwd, id);
+  const answer = gateVerb(runAsOwner, cwd, ['grant', '--subject', '-'], JSON.stringify(subject));
+  assert.equal(answer.status, 0, `the owner's merge grant was refused: ${answer.stderr}${answer.stdout}`);
+  return subject;
+}
+
+/** The human gate door's state of the merge of work item `id`. */
+export const mergeGateOf = (cwd, id) =>
+  gateShow({ work: id }, { dir: cwd }).subjects.find((s) => s.kind === 'merge' && s.ref === `work:${id}`);

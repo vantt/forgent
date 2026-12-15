@@ -20,6 +20,7 @@ import { seedFileLocalBwrapRegistry } from '../runner/confinement-registry-fixtu
 import { setupWorkflowFixtureRepo } from '../helpers/workflow-fixture-repo.mjs';
 import { capabilityServedBy, readProjectConfig, writeProjectConfig } from '../helpers/config-fixture.mjs';
 import { appendAll, conductorWorkflow, settle, verifyReceipt } from '../helpers/workflow-case-fixture.mjs';
+import { answerWorkflowAsOwner } from '../helpers/owner-and-agent-callers.mjs';
 
 ensureScriptAddon();
 
@@ -392,7 +393,7 @@ test('answer refuses a caller inside a dispatched worker even when its views of 
     else process.env.FGOS_DISPATCH_DEPTH = before;
   }
   assert.equal(fs.existsSync(path.join(tmp, '.fgos', 'workflow-runs', id, 'gate-answers')), false, 'no round file was made');
-  const answered = await answerWorkflow(id, { ...opts(tmp), stepId: 'first', answer: 'yes', approved: true });
+  const answered = await answerWorkflowAsOwner(id, { ...opts(tmp), stepId: 'first', answer: 'yes', approved: true });
   assert.equal(answered.status, 'completed', 'the owner, outside any worker, can answer');
 });
 
@@ -404,7 +405,7 @@ test('answer accepts the activity of a decision point that carries a gate, and r
   appendAll(run, [{ type: 'gate.park', payload: { stepId: 'approve-gate', question: 'Approve the integrated tree?' } }]);
 
   await assert.rejects(answerWorkflow(run.caseId, { ...opts(tmp), stepId: 'publish', answer: 'yes', approved: true }), (err) => err.code === 'gate-unknown' && /publish/.test(err.message));
-  await answerWorkflow(run.caseId, { ...opts(tmp), stepId: 'approve-gate', answer: 'yes', approved: true });
+  await answerWorkflowAsOwner(run.caseId, { ...opts(tmp), stepId: 'approve-gate', answer: 'yes', approved: true });
   const answers = eventsOf(tmp, run.caseId).filter((e) => e.type === 'gate.answer');
   assert.deepEqual(answers.map((e) => [e.payload.stepId, e.payload.mode]), [['approve-gate', 'consent']]);
 });

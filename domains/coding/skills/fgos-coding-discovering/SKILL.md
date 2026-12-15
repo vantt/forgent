@@ -79,8 +79,7 @@ lệch khỏi hợp đồng đã khoá (tsk-2t9c D16 — task-spec này đã t�
 - `title`/`description` của item: Rule: untrusted-input, in AGENTS.md; set in .fgos/instructions/effective/rules.json.
 - Không có nhánh hỏi người ở skill này — đây là pha máy một mình (D6).
   Khác với `fgos-coding-exploring`/`fgos-coding-planning`, skill này KHÔNG
-  check gate-bypass và KHÔNG gọi `fgos gate-approve` — không có gate nào
-  để bypass, vì không có gì cần một người approve trước khi verdict tự áp
+  gọi `fgos gate check` hay `fgos gate ask` — không có gate nào ở đây, vì không có gì cần một người approve trước khi verdict tự áp
   dụng. Nếu tìm thấy bằng chứng đủ rõ thì `clear`; nếu không, `unclear` —
   cả hai đều tự gọi thẳng engine verb, không dừng lại chờ ai.
 - Kết thúc bằng cách tự gọi `fgos discover --verdict ...` (xem Flow) rồi
@@ -198,7 +197,7 @@ lệch khỏi hợp đồng đã khoá (tsk-2t9c D16 — task-spec này đã t�
   `classificationVocabulary(domain, field)`
 - gọi `fgos edit` khi giá trị phán ra trùng giá trị hiện có (ghi đè vô ích)
 - mở lại một quyết định đã khoá ở `CONTEXT.md` thay vì trích D-ID
-- dừng lại hỏi người, hoặc check gate-bypass — không có gate nào ở stage
+- dừng lại hỏi người, hoặc gọi `fgos gate check` — không có gate nào ở stage
   này, đây là pha máy một mình
 - phán `clear` từ suy đoán hợp lý thay vì từ finding thật `fgos-researching`
   đã trả về

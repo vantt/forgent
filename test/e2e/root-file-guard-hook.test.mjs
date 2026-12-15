@@ -9,7 +9,12 @@ import { fileURLToPath } from 'node:url';
 
 const sourceRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const hookSource = fs.readFileSync(path.join(sourceRoot, '.githooks/pre-commit'), 'utf8');
-const env = { ...process.env };
+// The root guard asks the real Convention host, so the fixture's default host is the built one
+// (FGOS_HOST_BIN as `npm test` stages it, else this checkout's debug build); a case that needs another
+// answer names its own host.
+const builtHost = process.env.FGOS_HOST_BIN || path.join(sourceRoot, 'target', 'debug', 'fgos');
+const rulesPath = 'packages/convention/contracts/convention.rules.v1.json';
+const env = { ...process.env, FGOS_HOST_BIN: builtHost };
 delete env.CLAUDE_CODE_SESSION_ID;
 delete env.FGOS_SESSION_ID;
 
@@ -51,6 +56,21 @@ function fixture(t, { marker = true } = {}) {
   return { temp, repo, host, git, put, commit };
 }
 
+/** A host answering `convention classify`: kind `root-file` for `admitted` names, `otherwise` for the rest; it logs its argv. */
+function classifyHost(f, name, { admitted = [], otherwise = { kind: 'unplaced-root' } } = {}) {
+  const log = path.join(f.temp, `${name}.jsonl`);
+  const host = path.join(f.temp, `${name}.mjs`);
+  fs.writeFileSync(host, `#!/usr/bin/env node
+import fs from 'node:fs';
+fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify(process.argv.slice(2)) + '\\n');
+const admitted = ${JSON.stringify(admitted)};
+const paths = process.argv.slice(process.argv.indexOf('--') + 1);
+const classifications = paths.map((path) => ({ path, ...(admitted.includes(path) ? { kind: 'root-file' } : ${JSON.stringify(otherwise)}) }));
+process.stdout.write(JSON.stringify({ contract: 'fgos.v1', data: { classifications } }));
+`, { mode: 0o755 });
+  return { host, calls: () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n').map((line) => JSON.parse(line)) : []) };
+}
+
 function refused(result, file) {
   assert.equal(result.error, undefined);
   assert.notEqual(result.status, 0, result.stderr);
@@ -62,11 +82,13 @@ function passed(result) {
   assert.equal(result.status, 0, result.stderr);
 }
 
-test('source checkout refuses newly staged root additions, copies and renames but accepts nested files', (t) => {
+test('source checkout refuses newly staged root additions, copies and renames the Convention rules do not admit, but accepts nested files', (t) => {
   const f = fixture(t);
   f.put('scratch.cjs', 'scratch\n');
   f.git(['add', 'scratch.cjs']);
-  refused(f.commit(), 'scratch.cjs');
+  const scratch = f.commit();
+  refused(scratch, 'scratch.cjs');
+  assert.match(scratch.stderr, /scratch\.cjs \(unplaced-root\)/);
   assert.equal(f.git(['show', 'HEAD:existing.txt']), 'existing');
   f.git(['reset', '-q']);
   f.put('copied.txt', 'existing\n');
@@ -82,7 +104,7 @@ test('source checkout refuses newly staged root additions, copies and renames bu
   assert.equal(f.git(['show', 'HEAD:src/new.mjs']), 'export const value = 1;');
 });
 
-test('existing non-allowlisted root modifications and deletions remain permitted', (t) => {
+test('existing root modifications and deletions remain permitted whatever the rules say of the name', (t) => {
   const f = fixture(t);
   f.put('existing.txt', 'modified\n');
   f.git(['add', 'existing.txt']);
@@ -93,7 +115,7 @@ test('existing non-allowlisted root modifications and deletions remain permitted
   assert.equal(f.git(['ls-tree', '--name-only', 'HEAD', 'existing.txt']), '');
 });
 
-test('allowlisted new root file is accepted', (t) => {
+test('a new root file the Convention rules admit is accepted', (t) => {
   const f = fixture(t);
   f.put('README.md', '# Fixture\n');
   f.git(['add', 'README.md']);
@@ -119,21 +141,68 @@ test('linked fgw branch is guarded before the hook-home early exit', (t) => {
   assert.equal(f.git(['log', '-1', '--format=%s'], worktree), 'fixture baseline');
 });
 
-test('allowlist changes cannot authorize root additions in the same commit and work after separately landing', (t) => {
+test('root rule changes cannot authorize root additions in the same commit and work once a host carries the landed rule', (t) => {
   const f = fixture(t);
-  const expanded = hookSource.replace("'rustfmt.toml',", "'rustfmt.toml', 'approved.cjs',");
-  f.put('.githooks/pre-commit', expanded);
-  f.put('README.md', '# Allowed but cannot accompany allowlist edit\n');
-  f.git(['add', '.githooks/pre-commit', 'README.md']);
-  refused(f.commit(), 'README.md');
+  const rules = fs.readFileSync(path.join(sourceRoot, rulesPath), 'utf8');
+  f.git(['config', '--unset', 'core.hooksPath']);
+  f.put(rulesPath, rules);
+  f.git(['add', rulesPath]);
+  f.git(['commit', '-qm', 'seed rules']);
+  f.git(['config', 'core.hooksPath', path.join(f.host, '.githooks')]);
+  const approvedRule = '    {"id":"root-approved-cjs","kind":"root-file","shape":"placement-glob","glob":"approved.cjs","cardinality":"singleton","roots":[],"scope":[],"posture":"block"},\n';
+  const anchor = '    {"id":"unplaced-root",';
+  assert.ok(rules.includes(anchor), 'the packaged rules carry the root catch-all');
+  f.put(rulesPath, rules.replace(anchor, `${approvedRule}${anchor}`));
+  f.put('README.md', '# Admitted but cannot accompany a root rule edit\n');
+  f.git(['add', rulesPath, 'README.md']);
+  const together = f.commit();
+  refused(together, 'README.md');
+  assert.match(together.stderr, /root rule changes .* cannot accompany new root files/);
   f.git(['reset', '-q', '--', 'README.md']);
   passed(f.commit());
-  // Simulate the absolute main hook advancing only after the separate commit.
-  fs.writeFileSync(path.join(f.host, '.githooks/pre-commit'), expanded, { mode: 0o755 });
+  // The host judges with its own release's rules: one carrying the landed rule admits the file.
+  const landed = classifyHost(f, 'landed-host', { admitted: ['approved.cjs'] });
   f.put('approved.cjs', 'legitimate new root entry\n');
   f.git(['add', 'approved.cjs']);
-  passed(f.commit());
+  passed(f.commit(f.repo, { FGOS_HOST_BIN: landed.host }));
   assert.equal(f.git(['show', 'HEAD:approved.cjs']), 'legitimate new root entry');
+});
+
+test('an edit of nested rules may accompany an admitted root addition', (t) => {
+  const f = fixture(t);
+  const rules = fs.readFileSync(path.join(sourceRoot, rulesPath), 'utf8');
+  f.git(['config', '--unset', 'core.hooksPath']);
+  f.put(rulesPath, rules);
+  f.git(['add', rulesPath]);
+  f.git(['commit', '-qm', 'seed rules']);
+  f.git(['config', 'core.hooksPath', path.join(f.host, '.githooks')]);
+  const anchor = '    {"id":"unplaced-root",';
+  f.put(rulesPath, rules.replace(anchor, `    {"id":"nested-sample","kind":"nested-sample","shape":"placement-glob","glob":"samples/<file>","cardinality":"collection","roots":["samples/"],"scope":[],"posture":"warn"},\n${anchor}`));
+  f.put('README.md', '# Legitimate addition\n');
+  f.git(['add', rulesPath, 'README.md']);
+  passed(f.commit());
+  assert.equal(f.git(['show', 'HEAD:README.md']), '# Legitimate addition');
+});
+
+test('the root guard fails closed: no host, or a host that predates the root rules, refuses a new root file', (t) => {
+  const f = fixture(t);
+  f.put('README.md', '# Would be admitted\n');
+  f.put('notes.txt', 'notes\n');
+  f.put('src/nested.mjs', 'export {};\n');
+  f.git(['add', 'README.md', 'notes.txt', 'src/nested.mjs']);
+  const hostless = f.commit(f.repo, { FGOS_HOST_BIN: path.join(f.temp, 'no-such-host') });
+  refused(hostless, 'README.md');
+  assert.match(hostless.stderr, /could not be judged by the Convention rules \(no fgos host binary found\)/);
+
+  const old = classifyHost(f, 'old-host', { otherwise: { error: 'unknown-kind', message: 'path does not match a placement rule' } });
+  const stale = f.commit(f.repo, { FGOS_HOST_BIN: old.host });
+  refused(stale, 'README.md (unknown-kind)');
+  assert.match(stale.stderr, /notes\.txt \(unknown-kind\)/);
+  const calls = old.calls();
+  assert.equal(calls.length, 1, 'the root guard asks the host once for every new root path');
+  assert.deepEqual(calls[0].slice(0, 3), ['convention', 'classify', '--json']);
+  assert.deepEqual(calls[0].slice(calls[0].indexOf('--') + 1), ['README.md', 'notes.txt']);
+  assert.equal(f.git(['log', '-1', '--format=%s']), 'fixture baseline');
 });
 
 test('merge commits skip only root guarding and continue to reject staged fgOS deletions', (t) => {
@@ -152,26 +221,6 @@ test('merge commits skip only root guarding and continue to reject staged fgOS d
   passed(f.commit());
   assert.equal(f.git(['show', 'HEAD:incoming.cjs']), 'already integrated incoming root');
   assert.equal(f.git(['rev-list', '--parents', '-1', 'HEAD']).split(' ').length, 3);
-});
-
-test('comment decoys cannot hide a real allowlist edit accompanying an allowed root addition', (t) => {
-  const f = fixture(t);
-  const declaration = hookSource.match(/^const ROOT_FILE_ALLOWLIST = new Set\(\[\n[\s\S]*?^\]\);/m)[0];
-  const expanded = hookSource.replace("'rustfmt.toml',", "'rustfmt.toml', 'approved.cjs',");
-  f.put('.githooks/pre-commit', expanded.replace('\n', `\n/*\n${declaration}\n*/\n`));
-  f.put('README.md', '# Allowed root cannot authorize an allowlist edit\n');
-  f.git(['add', '.githooks/pre-commit', 'README.md']);
-  refused(f.commit(), 'README.md');
-  assert.equal(f.git(['log', '-1', '--format=%s']), 'fixture baseline');
-});
-
-test('unrelated hook edits may accompany an already allowlisted root addition', (t) => {
-  const f = fixture(t);
-  f.put('.githooks/pre-commit', `${hookSource}\n// unrelated contributor comment\n`);
-  f.put('README.md', '# Legitimate addition\n');
-  f.git(['add', '.githooks/pre-commit', 'README.md']);
-  passed(f.commit());
-  assert.equal(f.git(['show', 'HEAD:README.md']), '# Legitimate addition');
 });
 
 test('Documentation hook warns on a non-blocking placement verdict and asks placement once for the scoped staged paths that exist', (t) => {

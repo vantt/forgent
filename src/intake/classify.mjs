@@ -4,7 +4,6 @@
 // submits. Side-effecting work (persisting the resulting work item) is the
 // CLI verb's job, not this module's.
 
-import { HEAVY_KEYWORDS, matchesKeyword } from './risk-keywords.mjs';
 // work.mjs is a pure, dependency-free module (it imports only the equally pure
 // domain-registry.mjs), so taking the shared title bound from it keeps
 // this file's own "deterministic, synchronous transform" promise intact. The
@@ -39,8 +38,22 @@ export function deriveTitle(text) {
 // D1/D5 keyword tables — mechanical, deterministic, always overridable by the
 // caller. No match in any table is not an error: tier falls back to
 // 'standard' (work.mjs TIERS default) and kind falls back to 'task'.
-// HEAVY_KEYWORDS lives in the kernel-layer risk-keywords.mjs (D13) so the
-// domain-layer iron-law.mjs can share the same list without an upward import.
+//
+// The heavy list is this module's own size hint and nothing else: no gate
+// reads words (the human gate and the Iron Law decide from the paths an
+// action touches, `riskPaths`). EN+VI, order not significant. The first 21
+// entries are the original list; the trailing block covers external systems,
+// validation removal and audit (D14).
+const HEAVY_KEYWORDS = [
+  'security', 'bảo mật', 'auth', 'authentication', 'payment', 'thanh toán',
+  'migration', 'schema', 'data loss', 'mất dữ liệu', 'breaking change',
+  'production incident', 'sự cố', 'irreversible', 'không thể hoàn tác',
+  'credentials', 'secret', 'encryption', 'mã hóa', 'delete', 'xóa dữ liệu',
+  'external system', 'external api', 'third-party', 'webhook', 'hệ thống ngoài',
+  'bên thứ ba', 'remove validation', 'skip validation', 'bypass validation',
+  'bỏ kiểm tra', 'bỏ qua kiểm tra', 'audit', 'kiểm toán',
+];
+
 const LIGHT_KEYWORDS = [
   'typo', 'docs', 'documentation', 'tài liệu', 'readme', 'comment',
   'chú thích', 'rename', 'đổi tên', 'formatting', 'định dạng', 'log message',
@@ -53,9 +66,23 @@ const KIND_KEYWORDS = {
   docs: ['docs', 'documentation', 'tài liệu', 'readme'],
 };
 
-// Word-boundary-aware (tsk-2as D1) -- text is passed through unmodified;
-// matchesKeyword does its own case-insensitive, Unicode-aware boundary
-// check, so this no longer needs a pre-lowercased string.
+function escapeRegExp(text) {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/**
+ * Case-insensitive, word-boundary-aware check for whether `keyword` appears
+ * as a standalone word (or phrase) in `text` (tsk-2as D1) -- never merely as
+ * a substring inside a longer word ('auth' must not match inside
+ * 'authoring'). Unicode letter/number property escapes, not JS's ASCII-only
+ * `\b`, because several keywords carry Vietnamese diacritics that `\b` would
+ * bound incorrectly.
+ */
+function matchesKeyword(text, keyword) {
+  const pattern = new RegExp(`(?<![\\p{L}\\p{N}_])${escapeRegExp(keyword)}(?![\\p{L}\\p{N}_])`, 'iu');
+  return pattern.test(text);
+}
+
 function countMatches(text, keywords) {
   let count = 0;
   for (const keyword of keywords) {

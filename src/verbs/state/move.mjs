@@ -13,7 +13,7 @@ function isBranchReachableFromTrunk(cwd, branch, trunk) {
   }
 }
 
-export function moveUseCase({ dir, repoRoot }, { id, to, expectedStatus, reason, answer, overrideReason, skipReturnGuard, role = 'human', approved }) {
+export function moveUseCase({ dir, repoRoot }, { id, to, expectedStatus, reason, answer, overrideReason, skipReturnGuard, role = 'human' }) {
   // Each override is recorded as an engine decision in the move's own transaction.
   let engineDecision;
   if (to === 'delivered') {
@@ -51,6 +51,6 @@ export function moveUseCase({ dir, repoRoot }, { id, to, expectedStatus, reason,
       };
     };
   }
-  const { event } = moveWork(dir, { id, to, expectedStatus, reason, answer, role, approved, engineDecision });
+  const { event } = moveWork(dir, { id, to, expectedStatus, reason, answer, role, engineDecision });
   return { id, from: event.payload.from, to: event.payload.to, seq: event.seq };
 }

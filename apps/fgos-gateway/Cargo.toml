@@ -47,6 +47,9 @@ rhai = { version = "1", features = ["serde"] }
 # instead of serving it as an opaque string the way `/contract` already does.
 fgos-yaml-doc = { path = "../../packages/yaml-doc/rust" }
 fgos-config = { path = "../../packages/config/rust" }
+# The caller-channel marker the human gate door reads (`channel::CHANNEL_ENV`, `channel::MCP`): every verb run for
+# MCP carries it, so an MCP script can never grant a human gate.
+fgos-human-gate = { path = "../../packages/human-gate/rust" }
 # tsk-54y: CORS layer for `build_router` -- the web client (a separate
 # static bundle, D2 of docs/history/herdr-web-dashboard-plan-realignment/
 # CONTEXT.md) is not guaranteed to share origin with the gateway. Version

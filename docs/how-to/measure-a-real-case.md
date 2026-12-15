@@ -34,7 +34,7 @@ Operate normally using standard commands and tooling:
 ### Step 3: Count Interventions
 Track any human intervention required during the case window:
 - **Questions answered:** Prompting or clarifying ambiguities (`fgos answer`, human prompts).
-- **Manual reviews / gates approved:** Approving plans or gate reviews (`fgos gate-approve`).
+- **Manual reviews / gates approved:** A human answering a gate question of the human gate door (`fgos gate grant`, the dashboard, or the Claude `AskUserQuestion` answer); a relayed answer does not count.
 - **Manual git resolutions:** Resolving git conflicts or fixing test breaks manually.
 
 ### Step 4: Close the Case
@@ -92,7 +92,7 @@ When running side-by-side or comparative bake-offs between harnesses (e.g., `fgo
 | `commits.count` | Number of git commits made between `headAtOpen` and `headAtClose`. |
 | `work.add_to_delivered_hours.p50` / `p90` | Median and p90 hours from item creation (`work.add`) to delivery (`delivered`). |
 | `work.doing_to_awaiting_approval_hours` | Median and p90 active development hours from `doing` to `awaiting-approval`. |
-| `work.interventions_per_item.mean` / `p90` | Mean and p90 manual/automated interventions (`asked` + `answered` + `gate-approved`) per item. |
+| `work.interventions_per_item.mean` / `p90` | Mean and p90 manual/automated interventions (`asked` + `answered` + gate answers given through a human channel) per item. `work.interventions_source` names the source of the count (gate answers come from the question records, no longer from `work.gate-approve`). |
 | `faults.total` / `by_class` | Count of system or CLI host-level invocation faults encountered during the case. |
 
 ---

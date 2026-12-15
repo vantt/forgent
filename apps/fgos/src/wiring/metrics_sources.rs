@@ -140,10 +140,21 @@ pub mod question_source {
         attrs.insert("fgos.question.asker.machine".into(), text(&asker.machine));
     }
 
-    /// The plan a question's own `ref` names, as the `plan` ref every other record uses (`plans/<dir>`), so a
-    /// question joins to its plan in `fgos metrics query` with no lookup. A ref of another kind (a case, a
+    /// The plan or Work item a question's own `ref` names, so a question joins to it with no lookup: a plan as the
+    /// `plan` ref every other record uses (`plans/<dir>`), a human gate door ref `work:<id>[#<gate>]` as the `work`
+    /// ref of its item (the scorecard counts gate answers per item through it). A ref of another kind (a case, a
     /// discussion) and a plan ref that names no directory carry none.
-    fn plan_refs(origin_value: &str) -> Vec<SubjectRef> {
+    fn origin_refs(origin_value: &str) -> Vec<SubjectRef> {
+        if let Some(rest) = origin_value.strip_prefix("work:") {
+            if !fgos_human_gate::subject::ref_form(origin_value) {
+                return Vec::new();
+            }
+            let id = rest.split('#').next().unwrap_or_default();
+            return vec![SubjectRef {
+                kind: "work".into(),
+                id: id.to_owned(),
+            }];
+        }
         let Some(rest) = origin_value.strip_prefix("plan:") else {
             return Vec::new();
         };
@@ -213,12 +224,21 @@ pub mod question_source {
         if let Some(via) = &answered.via {
             attrs.insert("fgos.question.via".into(), text(via));
         }
+        // Whether the answer came through a human channel, by the human gate door's own rule (an attested
+        // answerer never is), so a reader counts human answers without a second copy of that rule.
+        attrs.insert(
+            "fgos.question.human_channel".into(),
+            AttrValue::Bool(fgos_human_gate::channel::is_human_route(
+                answered.via.as_deref(),
+                answered.answerer.is_some(),
+            )),
+        );
         let mut record = record(
             &answered.id,
             "fgos.question.answered",
             &answered.answered_at,
             attrs,
-            plan_refs(&asked.origin.value),
+            origin_refs(&asked.origin.value),
         );
         if let Some(ms) = wait_ms(asked, answered) {
             record
@@ -252,7 +272,7 @@ pub mod question_source {
                         "fgos.question.asked",
                         &asked.asked_at,
                         attrs,
-                        plan_refs(&asked.origin.value),
+                        origin_refs(&asked.origin.value),
                     ));
                     asked_by_id.entry(asked.id.clone()).or_insert(*asked);
                 }
@@ -266,7 +286,7 @@ pub mod question_source {
                     attrs.insert("fgos.question.by".into(), text(&acked.by));
                     let refs = asked_by_id
                         .get(&acked.id)
-                        .map_or_else(Vec::new, |a| plan_refs(&a.origin.value));
+                        .map_or_else(Vec::new, |a| origin_refs(&a.origin.value));
                     out.push(record(
                         &acked.id,
                         "fgos.question.acked",
@@ -288,7 +308,7 @@ pub mod question_source {
                             "fgos.question.defaulted",
                             &defaulted.at,
                             attrs,
-                            plan_refs(&asked.origin.value),
+                            origin_refs(&asked.origin.value),
                         ));
                     }
                 }
@@ -298,7 +318,7 @@ pub mod question_source {
                     attrs.insert("fgos.question.reason".into(), text(&cancelled.reason));
                     let refs = asked_by_id
                         .get(&cancelled.id)
-                        .map_or_else(Vec::new, |a| plan_refs(&a.origin.value));
+                        .map_or_else(Vec::new, |a| origin_refs(&a.origin.value));
                     out.push(record(
                         &cancelled.id,
                         "fgos.question.cancelled",
@@ -446,7 +466,8 @@ pub mod question_source {
         }
 
         #[test]
-        fn a_question_joins_to_its_plan_by_ref_and_its_answer_carries_how_long_the_owner_took() {
+        fn a_question_joins_to_its_plan_or_work_item_by_ref_and_its_answer_carries_how_long_the_owner_took_and_its_channel(
+        ) {
             let events = vec![
                 asked_for(
                     "q-plan",
@@ -459,11 +480,20 @@ pub mod question_source {
                     "2026-12-09T04:00:00.000Z",
                 ),
                 asked_for("q-case", "case:head-window-c-1", "2026-12-09T04:00:00.000Z"),
+                asked_for(
+                    "q-gate",
+                    "work:tsk-1#validateApprove",
+                    "2026-12-09T04:00:00.000Z",
+                ),
                 answered("q-plan", "yes", "2026-12-09T04:30:00.500Z"),
                 answered("q-case", "yes", "2026-12-09T05:00:00.000Z"),
                 ev(
                     ACKED,
                     json!({ "id": "q-plan", "by": "a-handle", "at": "2026-12-09T04:31:00.000Z" }),
+                ),
+                ev(
+                    ANSWERED,
+                    json!({ "id": "q-gate", "option": "approve", "by": "owner", "via": "hook:claude", "answeredAt": "2026-12-09T04:40:00.000Z" }),
                 ),
             ];
             let records = project(&events);
@@ -505,6 +535,29 @@ pub mod question_source {
                 .find(|r| r.subject.id == "q-case" && r.kind == "fgos.question.answered")
                 .unwrap();
             assert!(case_answer.refs.is_empty());
+            assert_eq!(
+                plan_ref("q-gate", "fgos.question.answered"),
+                ["work:tsk-1"],
+                "a gate question joins to its Work item"
+            );
+            let human = |id: &str| {
+                records
+                    .iter()
+                    .find(|r| r.subject.id == id && r.kind == "fgos.question.answered")
+                    .unwrap()
+                    .attrs["fgos.question.human_channel"]
+                    .clone()
+            };
+            assert_eq!(
+                human("q-gate"),
+                AttrValue::Bool(true),
+                "the Claude hook is a human channel"
+            );
+            assert_eq!(
+                human("q-plan"),
+                AttrValue::Bool(false),
+                "a relayed answer is not"
+            );
         }
 
         #[test]

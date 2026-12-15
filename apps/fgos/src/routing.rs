@@ -96,6 +96,7 @@ pub static NATIVE_SUBCOMMANDS: &[(&str, &[&str])] = &[
     ("agents", wiring::agents::AVAILABLE_SUBCOMMANDS),
     ("worktree", wiring::worktree::AVAILABLE_SUBCOMMANDS),
     ("questions", wiring::questions::AVAILABLE_SUBCOMMANDS),
+    ("gate", wiring::human_gate::AVAILABLE_SUBCOMMANDS),
     ("watcher", wiring::supervision::WATCHER_SUBCOMMANDS),
     ("supervisor", wiring::supervision::SUPERVISOR_SUBCOMMANDS),
     ("session", wiring::supervision::SESSION_SUBCOMMANDS),

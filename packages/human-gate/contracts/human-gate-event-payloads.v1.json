@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fgos.invalid/human-gate/human-gate-event-payloads.v1.json",
+  "title": "Human gate event payloads v1",
+  "description": "The payload of each type declared in human-gate-event-streams.v1.json. Only the human gate door (crate fgos-human-gate) writes these payloads; its projection reads them with the answers of its own questions from the owner-question store. Timestamps are ISO-8601 UTC instants.",
+  "$defs": {
+    "text": { "type": "string", "minLength": 1 },
+    "instant": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$" },
+    "riskClass": { "enum": ["low", "medium", "high"] },
+    "paths": { "type": "array", "items": { "$ref": "#/$defs/text" } },
+    "subject": {
+      "description": "What a gate is about. The policy's text hint is never recorded.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "ref", "facts"],
+      "properties": {
+        "kind": { "enum": ["context", "plan", "merge", "workflow-step"] },
+        "ref": { "type": "string", "pattern": "^(work:[A-Za-z0-9._-]+(#[A-Za-z0-9._-]+)?|case:[A-Za-z0-9._-]+#[A-Za-z0-9._-]+)$" },
+        "facts": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "writes": { "$ref": "#/$defs/paths" },
+            "deletes": { "$ref": "#/$defs/paths" },
+            "capabilities": { "$ref": "#/$defs/paths" },
+            "outsideReach": { "$ref": "#/$defs/paths" },
+            "sizeLines": { "type": "integer", "minimum": 0 }
+          }
+        },
+        "digest": { "$ref": "#/$defs/text" },
+        "raise": { "type": "array", "items": { "$ref": "#/$defs/text" } }
+      }
+    },
+    "frame": {
+      "description": "What a grant allows: the paths and capabilities a covered subject may touch, the highest risk class it may carry, and for a digest-bound subject the exact digest.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["paths", "capabilities", "riskClass"],
+      "properties": {
+        "paths": { "$ref": "#/$defs/paths" },
+        "capabilities": { "$ref": "#/$defs/paths" },
+        "riskClass": { "$ref": "#/$defs/riskClass" },
+        "budget": { "$ref": "#/$defs/text" },
+        "digest": { "$ref": "#/$defs/text" }
+      }
+    }
+  },
+  "oneOf": [
+    {
+      "title": "human-gate.asked",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["askId", "subject", "frame", "approveOption", "askedAt"],
+      "properties": {
+        "askId": { "type": "string", "pattern": "^q-[a-z0-9]+$" },
+        "subject": { "$ref": "#/$defs/subject" },
+        "frame": { "$ref": "#/$defs/frame" },
+        "approveOption": { "$ref": "#/$defs/text" },
+        "askedAt": { "$ref": "#/$defs/instant" }
+      }
+    },
+    {
+      "title": "human-gate.auto",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["subject", "frame", "reasons", "at"],
+      "properties": {
+        "subject": { "$ref": "#/$defs/subject" },
+        "frame": { "$ref": "#/$defs/frame" },
+        "reasons": { "type": "array", "items": { "$ref": "#/$defs/text" } },
+        "at": { "$ref": "#/$defs/instant" }
+      }
+    }
+  ]
+}

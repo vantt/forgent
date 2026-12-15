@@ -72,8 +72,17 @@ spec states what an actor expects to be able to do, never how it is drawn.
   glance.
 - **Open one task's detail.** From the taskboard, or directly by address.
 - **Open "questions needing answer".** The list of everything currently
-  waiting on a person — covering **both** channels, `ask` questions and
-  `gate-approve` questions (question-needing-answer covers both channels), not just the `ask` channel.
+  waiting on a person — `fgos ask` items and the owner-question store's
+  questions, which include the human gate door's gate questions (refs
+  `work:<id>#<gate>` and `case:<run>#<step>`). An answer here is recorded with
+  `via` `gateway:<caller>`, the writer and the machine, and it is one of the
+  three human channels that grant a gate (`docs/platform/human-gate/spec.md`
+  section 7). The task detail shows the item's gate state (`gate.pending` with
+  each q- id, which opens S04; `gate.granted` with its channel and time);
+  answering stays on S04. Over MCP, `answer_work` takes no approval and
+  `approve_work` is an agent channel: every verb MCP runs is marked
+  `FGOS_CALLER_CHANNEL=mcp`, the door never grants on it, and `approve_work`
+  is refused `merge-consent-missing` when no grant covers the diff.
 - **Availability trigger (not a person's action).** The dashboard is reachable
   whenever the gateway process is running. Start and stop it with
   `fgos gateway start` and `fgos gateway stop`; it is detached from the CLI
@@ -91,7 +100,7 @@ spec states what an actor expects to be able to do, never how it is drawn.
 | 1 | Work item | One unit of tracked work, as fgOS defines it | see `docs/platform/work-state/spec.md#3-work-item-data-dictionary` — this surface introduces no new item shape | — | — |
 | 2 | Status | Where the item sits in its lifecycle | fgOS's own status set (`todo`, `doing`, `awaiting-human`, `awaiting-approval`, `blocked`, `delivered`, `retrospective`, `cleanup`, `done`, `wontfix`) | yes | — |
 | 3 | Stage | Where the item sits within the front of its lifecycle | the item's own domain's stage list | no (frozen from `awaiting-approval` on) | — |
-| 4 | Question needing an answer | One thing waiting on a person; the union of the two channels | an `ask` question, or a `gate-approve` question (`contextApprove`/`planApprove`/`validateApprove`) | — | — |
+| 4 | Question needing an answer | One thing waiting on a person; the union of the two channels | an `ask` question, or an owner-question store question, gate questions of the human gate door included (`work:<id>#contextApprove`, `work:<id>#validateApprove`, a merge's `work:<id>`, `case:<run>#<step>`) | — | — |
 | 5 | Answer | The person's reply that releases a waiting item | free text | yes, to answer | — |
 | 6 | Agent work history | What the agent actually did on this item | narrative from the item's own `CONTEXT.md`/`plan.md` is the primary source; the machine-side decision log is expandable detail, not shown by default | — | narrative shown, machine log collapsed |
 | 7 | Question/answer timeline | Questions paired with their answers across repeated park rounds | pairing is positional — the i-th recorded question pairs with the i-th recorded answer, ordered by sequence number | — | — |

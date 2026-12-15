@@ -16,9 +16,6 @@ allowed:
   - path: src/workflow/definition.mjs
     count: 2
     reason: "S6b: the Workflow twins of run-timeout and outcome"
-  - path: domains/coding/harness/enrich-and-validate-contract.mjs
-    count: 1
-    reason: "S6b: names the runner config error class through its live re-export"
   - path: scripts/lib/mailbox-live-confined.mjs
     count: 1
     reason: frozen mailbox live measurement module; reaches the Rust confinement driver through the seam, not the Node closure

@@ -1,0 +1,36 @@
+{
+  "session_id": "SESSION",
+  "transcript_path": "/redacted/transcript.jsonl",
+  "cwd": "/redacted/project",
+  "permission_mode": "default",
+  "hook_event_name": "PostToolUse",
+  "tool_name": "AskUserQuestion",
+  "tool_input": {
+    "questions": [
+      {
+        "question": "Which store do we use? [QID]",
+        "header": "Store",
+        "options": [
+          { "label": "A", "description": "keep store A" },
+          { "label": "B", "description": "move to store B" }
+        ],
+        "multiSelect": false
+      }
+    ]
+  },
+  "tool_response": {
+    "questions": [
+      {
+        "question": "Which store do we use? [QID]",
+        "header": "Store",
+        "options": [
+          { "label": "A", "description": "keep store A" },
+          { "label": "B", "description": "move to store B" }
+        ],
+        "multiSelect": false
+      }
+    ],
+    "answers": { "Which store do we use? [QID]": "B" },
+    "annotations": {}
+  }
+}

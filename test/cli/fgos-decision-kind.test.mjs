@@ -12,7 +12,9 @@
 // bookkeeping (resolveDiscovery/resolvePlan, move's override branches, the
 // Iron Law warn-skip record, sync-root/promote-to-component) already passes
 // `kind: 'engine'` directly to `addDecision` and is unaffected here -- this
-// only wires the same field through the general-purpose CLI verb.
+// only wires the same field through the general-purpose CLI verb. The skill
+// gates no longer write that audit line (the human gate door records its own
+// policy grant), but any session's engine record still needs the flag.
 
 import '../helpers/process-tmp-root.mjs';
 import { test } from 'node:test';
@@ -31,8 +33,8 @@ test('decision --kind engine tags the stored record kind "engine", exit 0', () =
   const before = eventLines(cwd).length;
   const result = run(cwd, [
     'decision',
-    '--text', 'auto-approved validateApprove gate for some-item at level standard',
-    '--rationale', 'gate-bypass level standard permits auto-approval per the gate-bypass feature\'s own locked decisions',
+    '--text', 'engine bookkeeping for some-item',
+    '--rationale', 'a machine record of its own step, not a person\'s design decision',
     '--relation', 'none',
     '--kind', 'engine',
   ]);
@@ -61,8 +63,8 @@ test('decision --kind folds into the per-item decisionsById view too, not just t
   addOk(cwd, 'item-kind-flag');
   const result = run(cwd, [
     'decision',
-    '--text', 'auto-approved validateApprove gate for item-kind-flag at level standard',
-    '--rationale', 'gate-bypass level standard permits auto-approval',
+    '--text', 'engine bookkeeping for item-kind-flag',
+    '--rationale', 'a machine record of its own step',
     '--id', 'item-kind-flag',
     '--relation', 'none',
     '--kind', 'engine',

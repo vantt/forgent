@@ -3,12 +3,38 @@
 //
 // The agent (or the Playbook proposer) proposes; this decides whether the proposal is allowed against
 // the projection of the case, the binding answers of the worktrees it would write, and the live
-// reservations. Nothing here reads a file, a lock or the clock. A refusal is an answer for the proposer
-// that names every hard rule the proposal breaks; it is not a question for the owner.
+// reservations. Nothing here reads a file, a lock or the clock; the one question asked outside is the
+// human gate door's `require`, through the `requireConsent` port the caller passes (`doorConsent`). A
+// refusal is an answer for the proposer that names every hard rule the proposal breaks; it is not a
+// question for the owner.
 
 import crypto from 'node:crypto';
 import { RIGOR_ORDER } from './guide-schema.mjs';
 import { nativeDoor } from '../native/door.mjs';
+import { gateRequire } from '../native/human-gate-door.mjs';
+
+/** The human gate door's subject of a Workflow gate step, bound to the digest of what its question shows. */
+export const workflowStepSubject = (caseId, stepId, digest) => ({ kind: 'workflow-step', ref: `case:${caseId}#${stepId}`, digest: digest ?? undefined });
+
+/**
+ * The `requireConsent` port over the human gate door of the project at `mainRoot`: `{ grant }` when a grant
+ * covers the subject, else `{ refused: { code, detail } }` with the door's refusal code. Anything the door
+ * cannot answer (no host, a timeout) refuses too, under its own code, so consent fails toward asking.
+ */
+export function doorConsent(mainRoot) {
+  return (subject) => {
+    try {
+      return { grant: gateRequire(subject, { dir: mainRoot }).grant };
+    } catch (err) {
+      return { refused: { code: err.code ?? 'gate-refused', detail: err.message } };
+    }
+  };
+}
+
+/** Until a caller passes the door, no consent is held: consent fails toward asking. */
+const NO_DOOR = () => ({ refused: { code: 'consent-missing', detail: 'no human gate door was asked' } });
+// The door's refusal names admission passes through; every other door answer reads as a missing approval.
+const DOOR_CONSENT_CODES = new Set(['consent-stale', 'consent-subject-unknown']);
 
 // The refusals that mean "what this admission stood on is no longer true". Frame, route and overlap
 // answers belong to the moment of admission and are not asked again.
@@ -28,7 +54,7 @@ const RECHECK_CODES = new Set([
  * @param {object} input.reservation the live reservation
  * @returns {object[] | null} the violations that no longer hold, or null when all still do
  */
-export function recheckReservation({ projection, reservation }) {
+export function recheckReservation({ projection, reservation, requireConsent }) {
   const others = projection.liveReservations.filter((r) => r.reservationId !== reservation.reservationId);
   const verdict = admitProposal({
     projection: { ...projection, frame: null, liveReservations: others },
@@ -41,6 +67,7 @@ export function recheckReservation({ projection, reservation }) {
     },
     bindingAnswers: reservation.worktree ? { [reservation.worktree]: { answer: 'bound' } } : {},
     reservationId: reservation.reservationId,
+    requireConsent,
   });
   if (!verdict.refused) return null;
   const broken = verdict.refused.violations.filter((v) => RECHECK_CODES.has(v.code));
@@ -117,8 +144,20 @@ function guardEntry({ projection, activity, writes, writing }) {
   return violations;
 }
 
+/**
+ * Why the door refuses the approval a consent milestone stands on, or null when a grant covers it. The subject is
+ * the gate step of the last gate answer that reached the milestone, at the milestone's digest.
+ */
+function doorRefusal({ projection, milestone, requireConsent }) {
+  const answered = (milestone.receipts ?? []).findLast((r) => r.kind === 'gate-answer' && r.stepId);
+  if (!answered) return { code: 'consent-missing', detail: 'no gate answer names the step it approved' };
+  const { refused } = requireConsent(workflowStepSubject(projection.caseId, answered.stepId, milestone.digest));
+  if (!refused) return null;
+  return { code: DOOR_CONSENT_CODES.has(refused.code) ? refused.code : 'consent-missing', detail: refused.detail };
+}
+
 /** Guard 2, the guide's MUST rows, each by the one check it names. */
-function guardMustRows({ projection, proposal, guide, activity, writing }) {
+function guardMustRows({ projection, proposal, guide, activity, writing, requireConsent }) {
   const violations = [];
   const add = (...args) => violations.push(violation(...args));
   for (const row of guide.must) {
@@ -137,6 +176,10 @@ function guardMustRows({ projection, proposal, guide, activity, writing }) {
             add('consent-stale', row.id, `rule "${row.id}": the approval of "${row.subject}" was for another version (approved ${milestone.prior}, now ${milestone.current}); it needs a new approval`, row.subject);
           } else if (milestone?.state !== 'achieved' || milestone.consent !== true) {
             add('consent-missing', row.id, `rule "${row.id}": "${row.subject}" has no approval from a gate answer; nothing a worker wrote counts`, row.subject);
+          } else {
+            // The milestone says a gate was approved; the door decides whether a human granted it.
+            const answer = doorRefusal({ projection, milestone, requireConsent });
+            if (answer) add(answer.code, row.id, `rule "${row.id}": the human gate door holds no grant for "${row.subject}": ${answer.detail}`, row.subject);
           }
         }
         break;
@@ -248,9 +291,11 @@ function guardRoute({ projection, proposal, activity, routeKind, governing, swap
  * @param {Record<string, { answer: string, record?: object }>} [input.bindingAnswers] by worktree path
  * @param {string} input.reservationId
  * @param {string} [input.now] ISO time recorded on the events
+ * @param {(subject: object) => { grant?: object, refused?: { code: string, detail: string } }} [input.requireConsent] the
+ *   human gate door's `require` (`doorConsent(mainRoot)`); without it no consent is held
  * @returns {{ reservation: object, events: object[] } | { refused: object }}
  */
-export function admitProposal({ projection, proposal, bindingAnswers = {}, reservationId, now = new Date().toISOString() }) {
+export function admitProposal({ projection, proposal, bindingAnswers = {}, reservationId, now = new Date().toISOString(), requireConsent = NO_DOOR }) {
   const guide = projection.guide;
   const refuse = (violations) => ({ refused: { code: violations[0].code, condition: violations[0].condition, violations } });
   if (!guide) return refuse([violation('no-guide', 'guide', 'the case has no guide to admit against')]);
@@ -260,7 +305,7 @@ export function admitProposal({ projection, proposal, bindingAnswers = {}, reser
 
   const writes = nativeDoor().writeScope('canonicalizeAll', { scope: proposal.writes ?? [] });
   const { kind: routeKind, governing, swappedFrom } = routeKindOf({ guide, projection, activity, proposal });
-  const ctx = { projection, proposal, guide, activity, writes, writing: writes.length > 0, bindingAnswers, routeKind, governing, swappedFrom };
+  const ctx = { projection, proposal, guide, activity, writes, writing: writes.length > 0, bindingAnswers, routeKind, governing, swappedFrom, requireConsent };
   const violations = [guardEntry, guardMustRows, guardWriteScope, guardBinding, guardFrame, guardRoute].flatMap((guard) => guard(ctx));
   if (violations.length > 0) return refuse(violations);
 

@@ -50,6 +50,30 @@ pub struct StatusEntry {
     pub ignored: bool,
     pub unmerged: bool,
 }
+/// The identity of a change that survives a clean rebase, and its size.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiffPatch {
+    /// `git patch-id --stable` of the diff; none when the diff is empty.
+    pub patch_id: Option<String>,
+    /// How many lines the diff adds or removes.
+    pub changed_lines: u64,
+}
+/// The lines a unified diff adds or removes: `+`/`-` lines inside a hunk, never a file header.
+fn changed_lines(patch: &[u8]) -> u64 {
+    let mut in_hunk = false;
+    let mut changed = 0;
+    for line in patch.split(|b| *b == b'\n') {
+        if line.starts_with(b"diff --git ") {
+            in_hunk = false;
+        } else if line.starts_with(b"@@") {
+            in_hunk = true;
+        } else if in_hunk && matches!(line.first(), Some(b'+' | b'-')) {
+            changed += 1;
+        }
+    }
+    changed
+}
 #[derive(Debug, Serialize)]
 pub struct DiffEntry {
     pub path: Vec<u8>,
@@ -518,6 +542,57 @@ impl GitDriver {
             return Err(output.error("diff-read-failed"));
         }
         Ok(output.stdout)
+    }
+    /// The change from commit `before` to commit `after` as `git patch-id --stable` names it, with its size. The diff
+    /// carries binary content (`--binary`), so a binary edit changes the id too. A clean rebase of `after` onto a
+    /// moved `before` keeps the id; any change to the content changes it.
+    pub fn patch_id(&self, repo: &RepoHandle, before: &Oid, after: &Oid) -> Result<DiffPatch> {
+        let mut args = vec!["diff", "--binary"];
+        args.extend(self.diff_sides(repo, DiffSides::Objects(before, after), true)?);
+        args.push("--");
+        let diff = self.invoke(
+            Some(repo),
+            repo.trusted_main_root(),
+            &args,
+            Policy::Inspect,
+            None,
+            true,
+            50 * 1024 * 1024,
+            Duration::from_secs(30),
+        )?;
+        if !diff.success {
+            return Err(diff.error("diff-read-failed"));
+        }
+        let changed_lines = changed_lines(&diff.stdout);
+        if diff.stdout.is_empty() {
+            return Ok(DiffPatch {
+                patch_id: None,
+                changed_lines,
+            });
+        }
+        let out = self.invoke_input(
+            Some(repo),
+            repo.trusted_main_root(),
+            &["patch-id", "--stable"],
+            Policy::Inspect,
+            None,
+            true,
+            LIMIT,
+            Duration::from_secs(30),
+            &diff.stdout,
+        )?;
+        if !out.success {
+            return Err(out.error("git-command-failed"));
+        }
+        let id = std::str::from_utf8(&out.stdout)
+            .ok()
+            .and_then(|text| text.split_ascii_whitespace().next())
+            .filter(|id| matches!(id.len(), 40 | 64) && id.bytes().all(|b| b.is_ascii_hexdigit()))
+            .ok_or_else(|| failure("invalid-patch-id-protocol"))?;
+        Ok(DiffPatch {
+            patch_id: Some(id.to_owned()),
+            changed_lines,
+        })
     }
     fn require_tree_ish(&self, repo: &RepoHandle, value: &Oid) -> Result<()> {
         Oid::parse(value.as_str(), repo.object_format())

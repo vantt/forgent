@@ -8,6 +8,8 @@ mode: explanation
 ---
 # Why cook's "never auto-approve" prose lost to gate-bypass
 
+> **Current state (2026-12-15).** Prose no longer decides an approval at all: `fgos gate check` decides, the guarded verb refuses without a grant of the human gate door, and only a human channel grants (`docs/platform/human-gate/spec.md`).
+
 **Superseded (tsk-2tk):** at the time this capture was written,
 `fgos-coding-planning` still owned its own `planApprove` gate and
 `canAutoApproveValidate` was the function driving `fgos-coding-validating`'s
@@ -84,3 +86,7 @@ policy.
   D2: only the top of the file needed to change; D3: no `.agents/skills`
   mirror needed).
 - `docs/history/gate-bypass/CONTEXT.md` — gate-bypass's own design (D1-D6).
+
+## Evidence
+
+- 2026-12-15 plan:261030-1029-harden-gate-door-two-levels: approval moved from skill prose to the human gate door's `require`.

@@ -1,5 +1,7 @@
 # Phase 7: One test binary per crate, other crates
 
+Parked: the land of branch narrow-test-evidence/p07 (phases 6 and 7) fails in prepare with git-output-limit, row p-w5meuxhkgy; lifts: supervisor
+
 The same change as [phase 6](phase-06-rust-binaries-large-crates.md), for every other workspace crate with at least
 three integration test files. Plan: [plan.md](plan.md), criterion 8.
 

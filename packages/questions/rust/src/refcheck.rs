@@ -38,10 +38,12 @@ enum Target<'a> {
     Case {
         run_id: &'a str,
     },
+    /// A work item, asked about by the human gate door, which checks the item exists before it asks.
+    Work,
 }
 
 fn parse(value: &str) -> Result<Target<'_>, Refusal> {
-    let form = "discussion:<topic>#Q<n>, plan:<dir>[#phase-<nn>] or case:<runId>[#<gate>]";
+    let form = "discussion:<topic>#Q<n>, plan:<dir>[#phase-<nn>], case:<runId>[#<gate>] or work:<id>[#<gate>]";
     let (kind, rest) = value
         .split_once(':')
         .ok_or_else(|| invalid(value, format!("not one of {form}")))?;
@@ -73,6 +75,10 @@ fn parse(value: &str) -> Result<Target<'_>, Refusal> {
         "case" => match anchor {
             Some(gate) if !segment(gate) => Err(invalid(value, "the gate is not one path segment")),
             _ => Ok(Target::Case { run_id: name }),
+        },
+        "work" => match anchor {
+            Some(gate) if !segment(gate) => Err(invalid(value, "the gate is not one path segment")),
+            _ => Ok(Target::Work),
         },
         _ => Err(invalid(value, format!("not one of {form}"))),
     }
@@ -134,9 +140,10 @@ pub fn is_own_discussion(facts: &dyn Facts, root: &Path, origin: &Ref) -> bool {
             .is_some_and(|dir| topic_of_dir(dir) == topic)
 }
 
-/// Checks `value` against the three forms and against the files of the checkout `root`:
+/// Checks `value` against the four forms and against the files of the checkout `root`:
 /// `plans/discussions/ds-<id>-<topic>/`, `plans/<dir>/plan.md` (and its `phase-<nn>-*.md`), or the case run directory
-/// `.fgos/workflow-runs/<runId>`.
+/// `.fgos/workflow-runs/<runId>`. A `work:` ref is checked on form only: the Work view is not a file of the checkout,
+/// and the human gate door, its only asker, checks the item before it asks.
 pub fn check(facts: &dyn Facts, root: &Path, value: &str) -> Result<Ref, Refusal> {
     let found = match parse(value)? {
         Target::Discussion { topic } => discussion_exists(root, topic),
@@ -149,6 +156,7 @@ pub fn check(facts: &dyn Facts, root: &Path, value: &str) -> Result<Ref, Refusal
         // head's request files, so no run directory exists to check it against.
         Target::Case { run_id } if run_id.starts_with(HEAD_WINDOW_PREFIX) => true,
         Target::Case { run_id } => exists(root, &format!(".fgos/workflow-runs/{run_id}")),
+        Target::Work => true,
     };
     if !found {
         return Err(invalid(
@@ -164,4 +172,33 @@ pub fn check(facts: &dyn Facts, root: &Path, value: &str) -> Result<Ref, Refusal
         branch,
         commit,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{parse, Target};
+
+    #[test]
+    fn a_work_ref_is_an_id_with_an_optional_gate_each_one_path_segment() {
+        for good in [
+            "work:tsk-1",
+            "work:tsk-1#contextApprove",
+            "work:p-abc.2#merge",
+        ] {
+            assert_eq!(parse(good).map_err(|r| r.code), Ok(Target::Work), "{good}");
+        }
+        for bad in [
+            "work:",
+            "work:a/b",
+            "work:..",
+            "work:tsk-1#",
+            "work:tsk-1#a/b",
+        ] {
+            assert_eq!(
+                parse(bad).map_err(|r| r.code),
+                Err("ref-invalid".to_owned()),
+                "{bad}"
+            );
+        }
+    }
 }

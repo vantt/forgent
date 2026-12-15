@@ -79,8 +79,8 @@ The `fgos` shell function automatically resolves the main checkout root and appe
 fgos <verb> ...
 ```
 
-(the same `root` resolution `fgos-coding-exploring`'s and `fgos-coding-planning`'s own
-gate-bypass checks already rely on).
+(the same `root` resolution `fgos-coding-exploring`'s and `fgos-coding-validating`'s own
+`fgos gate check` calls already rely on).
 
 ## Claim
 
@@ -222,6 +222,18 @@ same conversation or comes back to it later — there is no separate
 person when it is sitting in `awaiting-human`; anything else claiming to
 be "waiting on someone" while still `todo` or `doing` is a state that is
 lying about what's actually happening.
+
+A human gate (accepting CONTEXT.md, writing a plan, merging to trunk, a
+Workflow gate step) is not this round trip: the human gate door
+(`fgos gate`) decides, asks through the owner-question store, and the
+guarded verb itself refuses without a grant, by name (`consent-missing`
+naming the pending `q-` id, `consent-stale`, `consent-subject-unknown`,
+`grant-outside-frame`, `merge-consent-missing`). A grant comes only from a
+human channel: the Claude Code `AskUserQuestion` hook on the real answer,
+the dashboard, or a terminal with no agent CLI among its ancestors
+(`fgos gate grant`, `fgos answer <id> --approve`). An agent session that
+tries to grant is refused `answer-not-owner`; an answer relayed through
+chat grants nothing.
 
 ## Summary
 

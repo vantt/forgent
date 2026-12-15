@@ -29,6 +29,7 @@
       "commitTime",
       "countCommits",
       "unmatchedCommitCount",
+      "patchId",
       "trackedPaths",
       "remoteUrl"
     ],
