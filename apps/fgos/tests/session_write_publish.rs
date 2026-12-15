@@ -1968,6 +1968,64 @@ mod checkpoint {
     }
 
     #[test]
+    fn a_judged_plan_answers_for_a_blocked_row_before_a_plan_already_done_at_the_tip_that_sorts_first(
+    ) {
+        let scene = rendered_row("judged-plan-before-tip-done");
+        set_status(&scene, "todo");
+        set_status(&scene, "blocked");
+        scene.write(
+            "plans/demo/plan.md",
+            "---\nstatus: running\nsource:\n  - p-aaaaaaaaaa\n---\n\n# Demo\n",
+        );
+        scene
+            .committed
+            .borrow_mut()
+            .insert("plans/aaa-first/plan.md".to_owned(), DONE_DEMO.to_owned());
+        scene.write("plans/aaa-first/plan.md", DONE_DEMO);
+        scene.write(
+            PATH,
+            &scene.read(PATH).replace("status: backlog", "status: done"),
+        );
+        let pending = scene.pending.list().unwrap();
+        let committing = vec![PATH.to_owned(), "plans/demo/plan.md".to_owned()];
+        let caller = fixture_caller();
+        let tip = scene.committed.borrow().clone();
+        let base = |path: &str| Ok(tip.get(path).cloned());
+        let load = |judged: &[String]| {
+            scene.with_door(|_, env| {
+                checkpoint_load(
+                    env,
+                    &CheckpointRequest {
+                        root: &scene.main,
+                        committing: &committing,
+                        pending: &pending,
+                        closing: &[],
+                        judged,
+                        caller: &caller,
+                        base: &base,
+                    },
+                )
+            })
+        };
+        let answer = load(&["demo".to_owned()]).expect("the load answers; the land decides");
+        let unclosed = answer
+            .unclosed
+            .as_ref()
+            .expect("the judged plan cannot close a blocked row");
+        assert_eq!(unclosed.plan, "demo");
+        assert_eq!(unclosed.row, ID);
+        assert_eq!(scene.item().status, "blocked");
+        let kept = load(&[]).expect("with no judged plan the store keeps its value");
+        assert!(kept.unclosed.is_none(), "{kept:?}");
+        assert!(
+            kept.notes.iter().any(|note| note.contains("aaa-first")),
+            "the note names the plan done at the tip: {:?}",
+            kept.notes
+        );
+        assert_eq!(scene.item().status, "blocked");
+    }
+
+    #[test]
     fn a_left_over_done_in_a_plan_file_nobody_judged_is_neither_rendered_nor_shown_in_the_index() {
         let scene = rendered_row("left-over-done");
         let plan = "plans/demo/plan.md";

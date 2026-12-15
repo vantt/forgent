@@ -1282,10 +1282,15 @@ fn checkpoint_load_with_edit(
                 evidence.push(tip);
             }
         }
-        Ok(
-            fgos_work_item::render::index::closing_plan(&evidence, target)
-                .map(|dir| (dir.to_owned(), request.judged.iter().any(|j| j == dir))),
-        )
+        // A plan this land judged answers before one already done at the tip: the tip's plan cannot hide it.
+        let judged_only: Vec<_> = evidence
+            .iter()
+            .filter(|plan| request.judged.contains(&plan.dir))
+            .cloned()
+            .collect();
+        let pick = fgos_work_item::render::index::closing_plan(&judged_only, target)
+            .or_else(|| fgos_work_item::render::index::closing_plan(&evidence, target));
+        Ok(pick.map(|dir| (dir.to_owned(), request.judged.iter().any(|j| j == dir))))
     };
 
     // 1. Reverse load: every portfolio file this land commits (plus any store-known portfolio file on the target

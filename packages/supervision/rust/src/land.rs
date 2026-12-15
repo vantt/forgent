@@ -4307,7 +4307,7 @@ impl Lander<'_> {
                         return Err(door.restore_into(refusal));
                     }
                     if let Some(note) = door.rollback(mark) {
-                        return Err(refuse("land-backlog-restore-failed", note));
+                        return Err(door.restore_into(refuse("land-backlog-restore-failed", note)));
                     }
                 }
                 Err(refusal) => return Err(door.restore_into(refusal)),
