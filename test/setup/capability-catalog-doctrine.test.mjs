@@ -10,7 +10,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 
-import { readStandardValue } from '../../src/config/facade.mjs';
+import os from 'node:os';
+import { readEffectiveConfig } from '../helpers/config-fixture.mjs';
 import { seedStubAgentClis } from '../helpers/agent-clis.mjs';
 
 
@@ -23,7 +24,11 @@ const PLANNING_PATH = path.join(SHARED_DIR, 'planning-capability-awareness.md');
 const DISPATCH_PATH = path.join(SHARED_DIR, 'executor-dispatch-fallback.md');
 
 // The standard's capability rows, the one catalog a fresh project starts from.
-const STANDARD_CAPABILITIES = JSON.parse(JSON.stringify(readStandardValue('runner.capabilities').value));
+const STANDARD_CAPABILITIES = readEffectiveConfig(
+  fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-standard-only-')),
+  'runner.capabilities',
+  { home: fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-no-machine-config-')) },
+);
 
 // ─── The standard holds jobs and tool abilities; business names are labels ───
 

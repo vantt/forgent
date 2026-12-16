@@ -9,9 +9,5 @@ patterns:
 allowed:
   - path: packages/git/rust/src/store_admission.rs
     count: 3
-  - path: src/runner/worktree.mjs
-    count: 1
-    reason: "the adapter names one class itself: with no Git door loaded nothing can tell a linked worktree from the main checkout, so it refuses by `worktree-identity-unreadable` without asking the addon that carries the decision"
 debt: []
-retiredBy: "S7: the Node adapter retires with the Node payload"
 reason: whether a verb may touch the store from where it was called, and the fault class of each refusal, are decided once, in fgos-git

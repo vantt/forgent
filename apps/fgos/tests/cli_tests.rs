@@ -766,7 +766,12 @@ fn gate_check_project(base: &Path) -> PathBuf {
     )
     .unwrap();
     let row = gate_check_command(base)
-        .args(["backlog", "import", base.join("row.md").to_str().unwrap(), "--json"])
+        .args([
+            "backlog",
+            "import",
+            base.join("row.md").to_str().unwrap(),
+            "--json",
+        ])
         .current_dir(&project)
         .output()
         .unwrap();
@@ -812,7 +817,10 @@ fn gate_check_answers_natively_with_no_node_child() {
     // A backlog row carries no size, so no level covers it and the context gate asks a person.
     let parsed: serde_json::Value = serde_json::from_slice(&context.stdout).unwrap();
     assert_eq!(parsed["data"]["decision"], "ask");
-    assert_eq!(parsed["data"]["reasons"], serde_json::json!(["size-not-covered"]));
+    assert_eq!(
+        parsed["data"]["reasons"],
+        serde_json::json!(["size-not-covered"])
+    );
 
     let plan = check(&[
         "--gate",
@@ -4436,10 +4444,7 @@ fn init_moves_an_older_releases_json_config_in_order_keeps_the_token_and_a_secon
         return;
     }
     let world = InitWorld::new("fgos_init_legacy");
-    let (node_dir, path) = scripted_node(
-        "fgos_init_legacy_node",
-        "cat >/dev/null",
-    );
+    let (node_dir, path) = scripted_node("fgos_init_legacy_node", "cat >/dev/null");
     write_legacy_config(&world);
 
     let output = world.init(&path, &["--json"]);
@@ -4485,10 +4490,7 @@ fn init_moves_an_older_releases_json_config_in_order_keeps_the_token_and_a_secon
 #[test]
 fn init_never_replaces_a_private_token_that_differs_and_stops_before_the_later_steps() {
     let world = InitWorld::new("fgos_init_differs");
-    let (node_dir, path) = scripted_node(
-        "fgos_init_differs_node",
-        "cat >/dev/null",
-    );
+    let (node_dir, path) = scripted_node("fgos_init_differs_node", "cat >/dev/null");
     write_legacy_config(&world);
     let private = world.home.join(".fgos/private");
     fs::create_dir_all(&private).unwrap();
@@ -4535,10 +4537,7 @@ fn a_legacy_global_file_init_may_not_move_leaves_it_and_the_event_store_config_r
 {
     use std::os::unix::fs::PermissionsExt;
     let world = InitWorld::new("fgos_init_readonly");
-    let (node_dir, path) = scripted_node(
-        "fgos_init_readonly_node",
-        "cat >/dev/null",
-    );
+    let (node_dir, path) = scripted_node("fgos_init_readonly_node", "cat >/dev/null");
     write_legacy_config(&world);
     let global = world.home.join(".fgos");
     fs::set_permissions(&global, fs::Permissions::from_mode(0o500)).unwrap();
@@ -4592,61 +4591,6 @@ fn init_without_a_home_is_a_missing_precondition_and_writes_nothing() {
     assert!(!world.state.join("machine-id").exists());
     assert!(!world.fgos_file("coexistence.json").exists());
     let _ = fs::remove_dir_all(&world.base);
-}
-
-/// Runs `fgos internal seat-binding <args>` with `stdin` and returns the exit code and the one JSON answer line.
-fn seat_binding_route(args: &[&str], stdin: &str) -> (Option<i32>, serde_json::Value) {
-    use std::io::Write;
-    use std::process::Stdio;
-    let mut child = host_command()
-        .args(["internal", "seat-binding"])
-        .args(args)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("failed to execute fgos");
-    child
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(stdin.as_bytes())
-        .unwrap();
-    let output = child.wait_with_output().unwrap();
-    let text = String::from_utf8_lossy(&output.stdout);
-    let line = text.trim().lines().last().unwrap_or_default();
-    let answer = serde_json::from_str(line)
-        .unwrap_or_else(|err| panic!("the route answers one JSON line, got {text:?}: {err}"));
-    (output.status.code(), answer)
-}
-
-#[test]
-fn the_seat_binding_route_refuses_an_old_protocol_by_name_before_it_reads_the_operation() {
-    for args in [
-        &["bind", "--protocol", "1"][..],
-        &["nosuchop", "--protocol", "1"][..],
-    ] {
-        let (code, line) = seat_binding_route(args, r#"{"v":1,"input":{"protocol":1}}"#);
-        assert_eq!(code, Some(3), "{args:?}");
-        assert_eq!(line["result"], "error");
-        assert_eq!(line["code"], "host-version-mismatch");
-        assert_eq!(line["protocol"], 2);
-    }
-}
-
-#[test]
-fn the_seat_binding_route_answers_protocol_two_through_the_host_wiring() {
-    let (code, line) = seat_binding_route(&["digest", "--protocol", "2"], r#"{"v":2,"runner":{}}"#);
-    assert_eq!(code, Some(0));
-    assert_eq!(line["op"], "digest");
-    assert_eq!(line["result"], "ok");
-    assert_eq!(
-        line["digest"],
-        "sha256:405336c7ec05446658dd47649864dc7c4cf220d98732218da30efdbbad744d1c"
-    );
-    let (code, line) = seat_binding_route(&["ladder", "--protocol", "2"], r#"{"v":2}"#);
-    assert_eq!(code, Some(0));
-    assert_eq!(line["ladder"]["vocabulary"].as_array().unwrap().len(), 6);
 }
 
 // ---- fgos dispatch decide, dispatch explain, hook dispatch-decide and agents list ----------------------------------

@@ -115,6 +115,6 @@ Kênh agent-tới-agent thứ hai: **Agent Mailbox** (`docs/platform/agent-mailb
 
 ## Tham chiếu
 
-`src/runner/work-compat.mjs` (deleted in c59e306753) (prompt) · `src/runner/dispatch/` (trust invariant) · `src/runner/worktree.mjs`
+`src/runner/work-compat.mjs` (deleted in c59e306753) (prompt) · `src/runner/dispatch/` (trust invariant) · `src/runner/worktree.mjs` (deleted after b9912669cd)
 (same-user trust invariant) · `docs/platform/platform-foundations.md` L4 (`14ebeea9`)
 · `docs/platform/runner/decisions/h-36d872fbb0e5.md#d-adr0005-runner-cô-lập-worker` (ADR-0005 Runner & cô lập worker, D3/D4).

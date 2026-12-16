@@ -6,9 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 
-import { INSTALL_ROOT } from '../../src/runner/agent-definitions.mjs';
-
-import { checkAgentClaimsResolve, checkTaskSpecsResolve } from '../helpers/packaged-definitions.mjs';
+import { INSTALL_ROOT, checkAgentClaimsResolve, checkTaskSpecsResolve } from '../helpers/packaged-definitions.mjs';
 
 test('every task-spec file a packaged domain operation or core skill names exists in the release source', () => {
   const result = checkTaskSpecsResolve();

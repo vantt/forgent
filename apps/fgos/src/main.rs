@@ -259,15 +259,6 @@ fn main() {
                 .collect();
             std::process::exit(fgos_session_host::route::main(&rest));
         }
-        // `seat-binding <op>`: the seat binding decision the Node payload must
-        // not copy (see `wiring::seat_binding`).
-        if args.get(2).is_some_and(|a| a == "seat-binding") {
-            let rest: Vec<String> = args[3..]
-                .iter()
-                .map(|a| a.to_string_lossy().into_owned())
-                .collect();
-            std::process::exit(wiring::seat_binding::main(&rest));
-        }
         // `claim-planner (--discussion <dir> | --row <id>) --planner <head name> --json`: takes the planner claim through the
         // work-item door before a planner head is placed (see `wiring::supervision::claim_planner`).
         if args.get(2).is_some_and(|a| a == "claim-planner") {

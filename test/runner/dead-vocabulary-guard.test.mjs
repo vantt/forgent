@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { existingProjectConfigPaths } from '../helpers/config-fixture.mjs';
-import { parseYaml } from '../../src/config/yaml.mjs';
+import { parseYaml } from '../../scripts/lib/yaml.mjs';
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../..');
 

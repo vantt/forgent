@@ -61,7 +61,7 @@ and which checkout is allowed to become dirty?
 
 Observed code:
 
-- `src/runner/paths.mjs` has `resolveRepoRoot(cwd, { strict: true })`, which
+- `src/runner/paths.mjs` (deleted after b9912669cd) has `resolveRepoRoot(cwd, { strict: true })`, which
   returns `cwd` as-is. `bin/fgos.mjs` uses this for cwd-strict CLI behavior.
 - `resolveRepoRoot(cwd)` shells out to `git rev-parse --show-toplevel`, meaning
   the current checkout/worktree.
@@ -122,7 +122,7 @@ Architecture implication:
 
 Observed code:
 
-- `src/runner/worktree.mjs` creates `fgw/<id>` branches in fresh worktrees.
+- `src/runner/worktree.mjs` (deleted after b9912669cd) creates `fgw/<id>` branches in fresh worktrees.
 - Worker worktrees remove checked-out `.fgos` because stale copied state is
   wrong and live symlinked state was rejected for worker execution.
 - The per-session worktree runner (retired 2026-11-18) did the opposite: it removed checked-out `.fgos` and

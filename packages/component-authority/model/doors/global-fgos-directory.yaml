@@ -15,11 +15,8 @@ allowed:
   - path: packages/holder-lock/rust/src/state_root.rs
     count: 1
     reason: the one home rule (HOME first, USERPROFILE as the fallback, on every platform); machine.rs delegates to it
-  - path: src/config/facade.mjs
-    count: 1
   - path: packages/execution/engine/src/transport_round/round.rs
     count: 2
     reason: reads the attempt environment's HOME (the agent's source home for its private home and agy trust store, the Node twin's `fullEnv.HOME ?? os.homedir()`); it never joins .fgos, and machine::global_dir answers the machine's ~/.fgos, not an agent's home
 debt: []
-retiredBy: "261124-1026-harden-next-round#T7: the Node facade retires with the Node payload"
-reason: where the machine-wide ~/.fgos is is decided once, by fgos-config (machine::global_dir); the Node facade asks the addon. The extra patterns find the places that still join .fgos onto a home themselves
+reason: where the machine-wide ~/.fgos is is decided once, by fgos-config (machine::global_dir); the extra patterns find the places that still join .fgos onto a home themselves

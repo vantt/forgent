@@ -10,8 +10,9 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 
-import { readMachineConfig } from '../../src/config/facade.mjs';
+import { resolveActiveHostBin } from '../../scripts/lib/host-bin.mjs';
 import { parseYaml } from '../../scripts/lib/yaml.mjs';
 
 const CONFIG_FILE = 'config.yaml';
@@ -220,10 +221,33 @@ export function plainConfig(value) {
   return JSON.parse(JSON.stringify(value));
 }
 
+/**
+ * The effective config value at `configPath` (dotted, e.g. `runner.timeoutMs`) for the project at `dir`, as
+ * `fgos config show` answers it: the project file over the global file of `home` over the standard. A `dir` with no
+ * project file reads the machine config; a `home` with no `.fgos` reads the standard alone.
+ */
+export function readEffectiveConfig(dir, configPath, { home = process.env.HOME } = {}) {
+  const { bin, tried } = resolveActiveHostBin();
+  if (!bin) throw new Error(`no fgos host to read the config through (tried ${tried.join(', ')})`);
+  const stdout = execFileSync(bin, ['config', 'show', '--json', '--path', configPath, '--dir', dir], {
+    cwd: dir,
+    env: { ...process.env, HOME: home },
+    encoding: 'utf8',
+    maxBuffer: 10 * 1024 * 1024,
+  });
+  return JSON.parse(stdout).data.value;
+}
+
 let standardRunner;
 /** The standard's runner section (no machine or project file), read once. */
 function standardRunnerConfig() {
-  standardRunner ??= plainConfig(readMachineConfig({ globalDir: path.join(os.tmpdir(), 'fgos-no-machine-config') }).value.runner);
+  if (standardRunner) return standardRunner;
+  const [dir, home] = ['fgos-no-project-config-', 'fgos-no-machine-config-'].map((prefix) => fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
+  try {
+    standardRunner = plainConfig(readEffectiveConfig(dir, 'runner', { home }));
+  } finally {
+    for (const scratch of [dir, home]) fs.rmSync(scratch, { recursive: true, force: true });
+  }
   return standardRunner;
 }
 

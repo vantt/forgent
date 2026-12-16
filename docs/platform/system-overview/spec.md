@@ -50,7 +50,7 @@ Area rows from the model: one row per area listing its top-level components. Spe
 | `agent-protocol` | `agent-protocol` | Pure per-CLI adapters (claude, codex, agy, pi, omp) translating CLI output to status. | `docs/platform/agent-protocol/spec.md` |
 | `agent-start-context` | `agent-start-context` | The one composer of the text every fgOS-started agent receives: it fills start facts from live data, selects the agent context engine's rules by when:, places payloads and contributor blocks, applies the delivery budget and writes one record per start. In agent-harness terms it is the context manager at start: it decides what goes into the prompt context of an agent; the context window inside one session stays with the agent CLI. | `docs/platform/agent-start-context/spec.md` |
 | `component-authority` | `component-authority` | Defines the single structural model of layers, components, doors, contracts, and file-to-component mappings, and runs the architecture gate: its layering check can check and rate the foundation architecture against the layering rules at plan review, land and release. | `docs/platform/component-authority/spec.md` |
-| `config` | `config` | Configuration authority: project and global config, schema and facade. | `docs/platform/config/spec.md` |
+| `config` | `config` | Configuration authority: project and global config and schema. | `docs/platform/config/spec.md` |
 | `convention` | `convention` | Deterministic artifact names, repository-relative placement, path classification, and conformance checking. | `docs/platform/convention/spec.md` |
 | `documentation` | `documentation` | Platform documentation umbrella, architecture docs, and maintained doc tree. | `docs/platform/documentation/spec.md` |
 | `event-store` | `event-store` | Authority for how an fgOS event becomes durable, is sealed into git objects on refs/fgos/*, and is read back. | `docs/platform/event-store/spec.md` |
@@ -130,7 +130,6 @@ Ownership rows across every area: each thing a component declares it owns, with 
 | single structural model at packages/component-authority/model/ | `component-authority` | `docs/platform/component-authority/spec.md` |
 | locate and declare doors for structural registration | `component-authority` | `docs/platform/component-authority/spec.md` |
 | configuration files, schemas, and effective config snapshot | `config` | `docs/platform/config/spec.md` |
-| config facade src/config/facade.mjs | `config` | `docs/platform/config/spec.md` |
 | containment port contract and process domain guarantees | `containment-port` | `docs/platform/process/spec.md` |
 | artifact placement rules | `convention` | `docs/platform/convention/spec.md` |
 | path conventions and slugs | `convention` | `docs/platform/convention/spec.md` |
@@ -404,7 +403,7 @@ quả đối chiếu, không phải chỉ lập kế hoạch.
 #### Hệ quả
 
 - Testbed và hạ tầng dùng để chứng minh MVP2 (`repo/dogfood-fixture/`,
-  `repo/.fgos-runner.json`, `src/runner/worktree.mjs`) đã có sẵn từ trước —
+  `repo/.fgos-runner.json`, `src/runner/worktree.mjs` (deleted after b9912669cd)) đã có sẵn từ trước —
   quyết định này không kéo theo việc dựng hạ tầng mới, chỉ ghi nhận phát
   biểu mốc và kết quả đối chiếu hai ca chạy thật.
 - Bất kỳ khoảng cách nào giữa ca tương tác và ca headless được đối chiếu ra

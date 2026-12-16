@@ -842,8 +842,8 @@ function scriptFilesUnder(dir) {
 }
 
 
-// Config has one door. Production code (src, bin, scripts, core) never opens a config file: `src/config/facade.mjs` is
-// the one module that reaches the config component, and it reads no file itself. Tests put a config file on disk and read
+// Config has one door. Production code (src, bin, scripts, core) never opens a config file: the host's config component
+// reads it (`fgos config show`, the addon's config namespace). Tests put a config file on disk and read
 // one back only through test/helpers/config-fixture.mjs, so a change of the file format or name is one edit.
 // An access is any call named like a file write (write*/append*) or a file read (readFile*, existsSync, stat*, open*, access*,
 // createReadStream) whose first arguments (two for a write, the first for a read) name one of the files (a literal, or a name
@@ -851,7 +851,6 @@ function scriptFilesUnder(dir) {
 // A string that merely mentions a name is not a call; a write inside a script held in a string (run by a child process) is
 // invisible here by design.
 const CONFIG_FIXTURE = 'test/helpers/config-fixture.mjs';
-const CONFIG_FACADE = 'src/config/facade.mjs';
 const CONFIG_FILE_NAME = String.raw`(?<![\w.-])(?:config\.json|config\.yaml|accounts\.yaml|gateway-token)(?![\w-]|\.\w)`;
 const CONFIG_CALLS = {
   write: { call: /(?<![\w$])(?:[\w$]+\.)*(?:write|append)[\w$]*\s*\(/gi, leading: 2, skipsReadsInBinding: true },
@@ -935,9 +934,9 @@ test('config has one test door: no test file writes or reads a config file outsi
 });
 
 test('config has one production door: no source, bin, script or core file reads or writes a config file outside the facade', () => {
-  const files = ['src', 'bin', 'scripts', 'core'].flatMap(scriptFilesUnder).filter((file) => file !== CONFIG_FACADE);
+  const files = ['src', 'bin', 'scripts', 'core'].flatMap(scriptFilesUnder);
   const violations = accessViolations(files, ['write', 'read']);
-  assert.deepEqual(violations, [], `Expected every config read in production code to go through ${CONFIG_FACADE}, found:\n${violations.join('\n')}`);
+  assert.deepEqual(violations, [], `Expected every config read in production code to go through the host's config door, found:\n${violations.join('\n')}`);
 });
 
 test('config access guard catches each way to touch the file by hand and ignores other file names, mentions and the helper calls', () => {
@@ -1780,7 +1779,7 @@ test('door check: a new importer of the Execution seam or a second spawn of its 
   for (const text of ["import { runUnitInHost } from '../native/execution-door.mjs';\n", "const door = await import('../../native/execution-door.mjs');\n", "spawn(bin, ['internal', 'execution', op]);\n"]) {
     assert.equal(doorHits(row, 'src/verbs/seeded.mjs', text).length, 1, text);
   }
-  assert.deepEqual(doorHits(row, 'src/runner/agent-definitions.mjs', "import { RunnerConfigError } from '../native/execution-door.mjs';\n"), [], 'a named caller passes');
+  assert.deepEqual(doorHits(row, 'src/git/inspect.mjs', "import { RunnerConfigError } from '../native/execution-door.mjs';\n"), [], 'a named caller passes');
   assert.deepEqual(doorHits(row, 'src/verbs/seeded.mjs', "// see src/native/execution-door.mjs\n"), []);
 });
 

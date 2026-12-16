@@ -20,7 +20,9 @@ pub mod terminal;
 pub mod workflow;
 
 use crate::routing::Call;
-use fgos_distribution::doctor::{self, FixResult, Options, Palette, Registry, RowOutcome, RowOwner};
+use fgos_distribution::doctor::{
+    self, FixResult, Options, Palette, Registry, RowOutcome, RowOwner,
+};
 use fgos_host_runtime::cli_args::{parse_args_repeating, FlagScalar, FlagValue};
 use fgos_host_runtime::{
     ContractRef, EventSink, HostInvocation, InvocationControl, OperationId, OperationProvider,
@@ -65,7 +67,11 @@ pub fn registry() -> Result<Registry, String> {
     for (kind, listed, adapters) in [
         (
             "row",
-            registry.rows.iter().map(|row| row.id.as_str()).collect::<Vec<_>>(),
+            registry
+                .rows
+                .iter()
+                .map(|row| row.id.as_str())
+                .collect::<Vec<_>>(),
             NativeOwner::row_ids(),
         ),
         (
@@ -610,7 +616,7 @@ mod tests {
     #[test]
     fn the_registry_the_host_embeds_parses_and_lists_exactly_the_adapters_the_host_has() {
         let registry = registry().unwrap();
-        assert_eq!(registry.rows.len(), 120);
+        assert_eq!(registry.rows.len(), 119);
         assert_eq!(registry.fixes.len(), 33);
     }
 

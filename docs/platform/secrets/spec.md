@@ -20,7 +20,6 @@ Supersedes: nothing. It replaces the hand-made practice recorded in section 2.
 Related:
 - docs/platform/agent-confinement/spec.md (hostRead, "secret, not blind" limit)
 - docs/history/glm-openrouter-executor/plan.md (decision that the key lives in an untracked file)
-- src/config/facade.mjs (global and project config merge)
 - packages/distribution/contracts/doctor-registry.v1.json (doctor rows and fixes)
 - .claude/settings.json (PreToolUse registration of the privacy hook; the hook scripts are untracked per-machine files)
 - docs/platform/component-boundary.md
@@ -120,7 +119,7 @@ Rules, checked by `test/architecture.test.mjs` against `packages/component-autho
 
 ### 4.1 Layering relative to config loading
 
-Credentials and config loading are two components. `secrets` is lower. Config loading will depend on it to resolve `${VAR}` references and must not carry a copy of the resolver. The loaders are consolidated in the Config component (`docs/platform/config/spec.md`; Node through `src/config/facade.mjs`). This spec records only the direction: one config loader above one secrets component, neither knowing the other's internals beyond the expansion function.
+Credentials and config loading are two components. `secrets` is lower. Config loading will depend on it to resolve `${VAR}` references and must not carry a copy of the resolver. The loaders are consolidated in the Config component (`docs/platform/config/spec.md`; Node through `src/config/facade.mjs` (deleted after b9912669cd)). This spec records only the direction: one config loader above one secrets component, neither knowing the other's internals beyond the expansion function.
 
 The seam where Config feeds Secrets lives in the Config crate (`fgos_config::secrets_seam`), the upper layer; the
 Secrets crate never imports Config. `Registry::from_config_map` (Secrets) turns the `secrets.declarations` map into

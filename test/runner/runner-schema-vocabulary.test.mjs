@@ -7,8 +7,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { parseYaml } from '../../src/config/yaml.mjs';
-import { RIGOR_VALUES } from '../../src/runner/rigor.mjs';
+import { parseYaml } from '../../scripts/lib/yaml.mjs';
 
 const schemaFile = path.resolve(import.meta.dirname, '../../core/config-schema/runner.schema.yaml');
 const schema = JSON.parse(JSON.stringify(parseYaml(fs.readFileSync(schemaFile, 'utf8'), { filename: schemaFile })));
@@ -22,7 +21,16 @@ function bindRunTimeoutMaxMs() {
   return declared[1].split('*').map((factor) => Number(factor.trim().replaceAll('_', ''))).reduce((a, b) => a * b, 1);
 }
 
+/** The rigor scale, read from its one declaration in the Rust source. */
+function rustRigorValues() {
+  const source = fs.readFileSync(path.resolve(import.meta.dirname, '../../packages/execution/rust/src/unit/mod.rs'), 'utf8');
+  const declared = /^pub const RIGOR_VALUES: \[&str; \d+\] = \[([^\]]*)\];$/m.exec(source);
+  assert.ok(declared, 'packages/execution/rust/src/unit/mod.rs no longer declares RIGOR_VALUES -- this guard needs updating');
+  return [...declared[1].matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+}
+
 test('the schema lists the rigors the code holds', () => {
+  const RIGOR_VALUES = rustRigorValues();
   assert.deepEqual(defs.capability.properties.rigor.enum, [...RIGOR_VALUES]);
   assert.deepEqual(Object.keys(schema.properties.loops.properties.reviewed.properties.checkersByRigor.properties), [...RIGOR_VALUES]);
 });
