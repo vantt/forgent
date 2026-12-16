@@ -23,6 +23,8 @@ reader moves; the new reader is the workflow kernel.
 ## Steps
 1. Shape: `workflowFor: { <workType | "*">: { "<artifact>:<status>": { should, mayInstead?, reason,
    listedRoutesOnly? } } }`, routes naming workflow ids or `none`. Rows for coding:
+   Harvest rows 13 and 32 (the old discovery edges and verdict) are the first three rows below, and row 39 (the old
+   retro pool) is the `plan:done` row (`reports/harvest-work-layer.md`).
    - `*` / `item:init` → `should: coding/discover`;
    - `*` / `discussion:open` → `should: coding/shape`;
    - `*` / `discussion:settled` → `should: coding/plan`;

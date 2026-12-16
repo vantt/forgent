@@ -1,5 +1,9 @@
 # Phase 2: Harvest the deleted Work layer from history
 
+**Done 2026-12-16** (planner, owner chose A in chat): `reports/harvest-work-layer.md` has 51 behaviour rows, each
+with one disposition: 29 present, 7 carry, 3 carry + idea, 1 idea, 11 dropped. Its "Carry-as-data rows, by phase"
+table is now written into phases 1, 3, 4 and 5. Its 3 ideas for the owner are not built (RUL104).
+
 Honors DB8 (every behaviour of the old Work modules gets a disposition: present, moved or dropped) and row B9's first
 pass, read together with D-ADR0093 (`docs/platform/work-state/spec.md`, 2026-12-15: Work is deleted, not ported; the
 harvest "can read git history after deletion", HNR inventory `reports/phase-00-inventory-t7-work-state.md` Q2).

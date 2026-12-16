@@ -74,7 +74,12 @@ Recheck it when the plan goes for `ready`. DB1-DB8 are not reopened.
 | `261215-1220-land-trunk-transaction-only` | `draft` | `wake.rs` (mechanical rebase only, per its plan) and supervision `lib.rs` (moves `land.rs` out) | Rebase only. |
 | `261124-1026-harden-next-round` (LP2) | landing | The whole tree | This plan is `blockedBy` HNR. The final base is main after LP2 lands. |
 
-## 6. Owner question (five-part form, to be asked with `fgos questions ask` before `ready`)
+## 6. Owner question (five-part form)
+
+**Answered: the owner chose A, 2026-12-16 (in chat).** There is no `q-` id: the installed host refuses
+`fgos questions answer` when an agent CLI is in the caller's process tree, and an asked-but-unanswered question would
+stay open in the store. The harvest is written: `reports/harvest-work-layer.md`, with 51 rows (29 present, 7 carry,
+3 carry + idea, 1 idea, 11 dropped).
 
 **Q1. How should the DB8 harvest work now that Work is already deleted?**
 

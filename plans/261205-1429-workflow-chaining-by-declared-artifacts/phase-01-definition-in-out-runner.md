@@ -33,6 +33,9 @@ Re-planned 2026-12-16: the Node kernel (`src/workflow/definition.mjs`, `guide-sc
    - `runner: { kind: role | case, ref }`: a head persona role (`shaper`, `planner`, `lead`) or `case` for a
      workflow whose steps run as units on the case engine (DB1). A role runner never names an executor, provider or
      model: `reject_infra_fields` applies inside `runner`.
+   `runner` also takes an optional `maxRounds` (non-negative integer): how many times the keeper may start this
+   runner for one item before it needs judgement. This is harvest row 14 (the old visit cap of
+   `src/runner/anti-loop.mjs`), carried as data (`reports/harvest-work-layer.md`).
    A workflow with a `role` runner carries a single step naming the head's skill, so the steps requirement holds
    without a second schema.
 2. Add a `workType`-keyed variant to a decision row: `variants: { <workType>: { should, mayInstead, reason } }`, a
@@ -42,7 +45,7 @@ Re-planned 2026-12-16: the Node kernel (`src/workflow/definition.mjs`, `guide-sc
    in the two values; a variant key is a non-empty `workType`; every route named in a variant is a declared activity
    (the check the base row already gets).
 4. Tests in `packages/workflow/rust/tests/definition.rs` (owning proof of normalisation and of decision rows): accepts
-   a well-formed head; refuses a bad runner kind; refuses an infra field inside `runner`; refuses a variant naming an
+   a well-formed head; refuses a bad runner kind; refuses a negative or non-integer `runner.maxRounds`; refuses an infra field inside `runner`; refuses a variant naming an
    undeclared activity; still refuses an expression key; a definition without the keys normalises byte-equal to
    before (the recorded vectors replay).
 

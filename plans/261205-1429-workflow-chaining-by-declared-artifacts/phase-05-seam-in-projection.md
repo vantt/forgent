@@ -32,7 +32,9 @@ process by the keeper (`apps/fgos/src/wiring/supervision.rs` l.4101) and by `fgo
    The stage a workflow enters is the root stage named by its `input` (discover → `discover`, shape → `exploring`,
    plan → `plan`, deliver → `execute`, retro → `retrospective`, cleanup → `cleanup`), declared in the workflow file
    (phase 3) rather than inferred.
-4. One `should`, no `mayInstead`, runner `role` → `{ item, step: <workflow id>, needs: { kind: "role", ref: <role> } }`;
+4. One `should`, no `mayInstead`, runner `role` → `{ item, step: <workflow id>, needs: { kind: "role", ref: <role>,
+   maxRounds: <runner.maxRounds when set> } }`. The keeper already stops starting at the cap (`keeper.rs:228`); this
+   is harvest row 14 (the old visit cap) carried as data;
    runner `case` → `needs: { kind: "capability", ref }` as case records do today.
 5. Several routes, `mayInstead`, or no row → `{ item, step: "next-workflow" }` with no `needs` (judgement); the
    supervisor reads the listed routes from the table. Never guess.
@@ -43,7 +45,7 @@ process by the keeper (`apps/fgos/src/wiring/supervision.rs` l.4101) and by `fgo
    start). The engine still knows no portfolio: it decides one item from that item's facts.
 7. "Stopped at ceiling": the item display shows it when the derived stage is clamped. Reuse `Derived.clamped`; if
    `render/item.rs` does not render it, add the one line there with its test in `packages/work-item/rust/tests/`.
-8. Tests in `packages/workflow/rust/tests/projection.rs` (owning proof of the projection): one-route role record;
+8. Tests in `packages/workflow/rust/tests/projection.rs` (owning proof of the projection): one-route role record, with `needs.maxRounds` copied from `runner.maxRounds`;
    one-route case record; several routes → judgement; no row → judgement; past ceiling → no record; DB7 new items
    (`discoveredFrom`) yield no chained record; `bug` row wins over `*`.
 

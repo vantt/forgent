@@ -119,8 +119,8 @@ work-item door and passes in. The engine still decides; the wiring only reads (D
    `fanout-batch.mjs`, `anti-loop.mjs`, the four pools, the Work branches of `fgos step` and `fgos discover`) has one
    disposition in `reports/harvest-work-layer.md`: present (owning Rust code and test), carried by one of the six
    workflows (the file and key that carries it), or dropped (why, with D-ADR0093 as the ground where it applies).
-   Check: every harvest row has a disposition and an evidence path (DB8, read against D-ADR0093; see owner question
-   1).
+   Check: every harvest row has a disposition and an evidence path, and each carry row is
+   named in the phase that writes it (DB8 read against D-ADR0093; owner chose A, 2026-12-16).
 6. [core] The plan's own change shows no new red against its branch point: its own tests plus the affected tests and
    `fgos release check --worktree <integration-worktree>` (D-ADR0086).
 
@@ -143,7 +143,7 @@ work-item door and passes in. The engine still decides; the wiring only reads (D
 
 | New thing | Model row | Note |
 |---|---|---|
-| Workflow definition head keys `input`, `output`, `runner`, and a `workType`-keyed decision and purpose variant | `workflow` | Extends the Rust kernel (`packages/workflow/rust/src/definition/validate.rs`, `guide.rs`); no side mechanism (DB1, DB2). |
+| Workflow definition head keys `input`, `output`, `runner` (with optional `maxRounds`, harvest row 14), and a `workType`-keyed decision and purpose variant | `workflow` | Extends the Rust kernel (`packages/workflow/rust/src/definition/validate.rs`, `guide.rs`); no side mechanism (DB1, DB2). |
 | Six short coding workflow definitions | `workflow` | survivor: `domains/coding/workflows/{discover,shape,plan,deliver,retro,cleanup}.yaml`; retired: `domains/coding/workflows/feature.yaml`, `domains/coding/workflows/bugfix.yaml` (DB4). `propose`'s default guide moves to `coding/deliver` in the same change (L10). |
 | `workflowFor` route rows keyed by `workType` and input artifact in status, read and validated by the workflow kernel | `domain-registry/definition-load` | Fills the existing empty table. No reader exists today (the Node `resolveWorkflow` went with `src/state/domain-registry.mjs`, HNR 5n), so nothing old moves. |
 | Next-workflow selector with the ceiling check, in the scheduling projection | `workflow` | Extends `packages/workflow/rust/src/records.rs`; pure over item facts passed in by the wiring (T6 never imports T8). Record shape unchanged: `supervision/scheduling-record.v1` (`needs.kind: role` for one route, no `needs` for judgement) (DB3, DB5). |
@@ -156,7 +156,7 @@ work-item door and passes in. The engine still decides; the wiring only reads (D
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
 | 1 | [Definition format declares input, output, runner and a workType variant](phase-01-definition-in-out-runner.md) | - | packages/workflow/rust/src/definition/validate.rs, packages/workflow/rust/src/definition/guide.rs, packages/workflow/rust/tests/definition.rs | 1 | draft |
-| 2 | [Harvest the deleted Work layer from history](phase-02-harvest-work-layer.md) | - | plans/261205-1429-workflow-chaining-by-declared-artifacts/reports/harvest-work-layer.md | 1 | draft |
+| 2 | [Harvest the deleted Work layer from history](phase-02-harvest-work-layer.md) | - | plans/261205-1429-workflow-chaining-by-declared-artifacts/reports/harvest-work-layer.md | 1 | done |
 | 3 | [Six short coding workflows; feature and bugfix retired](phase-03-six-short-coding-workflows.md) | 1, 2 | domains/coding/workflows/**, domains/coding/registry.yaml, domains/coding/compiled.json, packages/workflow/rust/tests/definition.rs, packages/workflow/rust/tests/proposer.rs, packages/workflow/rust/src/propose/mod.rs, apps/fgos/src/wiring/workflow.rs, apps/fgos/tests/workflow_verbs.rs, packages/host-runtime/contracts/command-manifest.json, domains/coding/skills/**, core/skills/fgos-cook/**, plugins/fgOS/skills/**, .agents/skills/**, .claude/skills/**, changelog.d/261216-coding-short-workflows.md | 2 | draft |
 | 4 | [Route table in workflowFor](phase-04-route-table.md) | 3 | domains/coding/registry.yaml, domains/coding/compiled.json, packages/workflow/rust/src/definition/catalog.rs, packages/workflow/rust/tests/definition.rs | 3 | draft |
 | 5 | [Seam in the scheduling projection](phase-05-seam-in-projection.md) | 4 | packages/workflow/rust/src/records.rs, packages/workflow/rust/tests/projection.rs, apps/fgos/src/wiring/workflow.rs, apps/fgos/tests/workflow_verbs.rs, apps/fgos/src/wiring/supervision.rs, packages/work-item/rust/src/render/item.rs, packages/work-item/rust/tests/** | 4 | draft |
@@ -195,9 +195,12 @@ final base before `ready`.
 Standing rule.
 
 ### Beyond the rule
-One item, asked once before `ready` (owner question 1): DB8 settled "harvest before deleting", and D-ADR0093
-(owner default (a), 2026-12-15) then deleted the Work engine with "port none". Whether the harvest now carries
-behaviours into the six workflows, or only records dispositions, is the owner's. No new component, door, grant or
+One item: DB8 settled "harvest before deleting", and D-ADR0093 (owner default (a), 2026-12-15) then deleted the
+Work engine with "port none". Owner question 1 asked whether the harvest only records dispositions or also carries
+behaviours into the six workflows. **The owner chose A, 2026-12-16 (in chat):** harvest from history, carry what
+fits as data, and list anything that needs new code as an idea. No `q-` id: `fgos questions answer` is refused when
+an agent CLI is among the caller's ancestors, so the question was not put in the store, where it would stay open.
+The harvest is done (`reports/harvest-work-layer.md`). No new component, door, grant or
 trust boundary; no locked law changes. The workType variant of the planning decision is an owner-OK'd relay
 (help event `f51222431450d34f`), inside DB4's frame.
 
@@ -209,12 +212,11 @@ beyond the shipped `watcher.yaml`).
 
 ## Owner questions
 
-To be asked through `fgos questions ask` (five-part form) when the plan goes for `ready`; the text is in
-`reports/replan-261216-post-hnr.md` §6.
+1. DB8 harvest after D-ADR0093: answered **A** by the owner, 2026-12-16 (in chat). There is no `q-` id; see
+   Beyond the rule. The five-part text is in `reports/replan-261216-post-hnr.md` §6.
 
-1. (pending id) DB8 harvest after D-ADR0093: record-only harvest, or carry the worthwhile behaviours into the six
-   workflow definitions? Default (A): record dispositions, carry only what fits as data in the six definitions
-   (`must` rows naming existing checks, activity notes), and list anything that needs new code as an owner idea.
+The harvest's 3 ideas for the owner (`reports/harvest-work-layer.md`) are RUL104 additions, not plan questions. The
+closing report repeats them under owner ideas.
 
 ## Risks and rollback
 
@@ -231,4 +233,4 @@ phase touches state outside the worktree before land.
 
 ## Outstanding questions
 
-Owner question 1 above.
+None.
