@@ -5158,12 +5158,18 @@ mod tests {
         let other_state = temp();
         let other_dir = temp();
         let real = first.git_program().unwrap().clone();
-        let copy = other_dir.0.join("git-copy");
-        fs::write(
-            &copy,
+        // A second Git program that runs the real one: a shell script on Unix, a batch file on Windows.
+        #[cfg(unix)]
+        let (copy, script) = (
+            other_dir.0.join("git-copy"),
             format!("#!/bin/sh\nexec '{}' \"$@\"\n", real.display()),
-        )
-        .unwrap();
+        );
+        #[cfg(windows)]
+        let (copy, script) = (
+            other_dir.0.join("git-copy.cmd"),
+            format!("@echo off\r\n\"{}\" %*\r\n", real.display()),
+        );
+        fs::write(&copy, script).unwrap();
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;

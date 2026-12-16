@@ -2962,11 +2962,20 @@ mod tests {
             for (rel, text) in files {
                 let file = self.root.join(rel);
                 std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+                // A path spliced into a JSON file is escaped, so a Windows root with backslashes stays valid JSON.
+                let spell = |path: &Path| {
+                    let plain = path.to_string_lossy().into_owned();
+                    if rel.ends_with(".json") {
+                        plain.replace('\\', "\\\\")
+                    } else {
+                        plain
+                    }
+                };
                 let text = text
                     .as_str()
                     .unwrap()
-                    .replace("<ROOT>", &self.root.to_string_lossy())
-                    .replace("<BASE>", &self.base.to_string_lossy());
+                    .replace("<ROOT>", &spell(&self.root))
+                    .replace("<BASE>", &spell(&self.base));
                 std::fs::write(file, text).unwrap();
             }
         }
@@ -3017,6 +3026,12 @@ mod tests {
                 let shim = project_shim_path(&self.root);
                 std::fs::create_dir_all(shim.parent().unwrap()).unwrap();
                 fgos_process::test_support::install_script(&shim, b"#!/bin/sh\nexit 0\n");
+            }
+            #[cfg(windows)]
+            {
+                let shim = project_shim_path(&self.root);
+                std::fs::create_dir_all(shim.parent().unwrap()).unwrap();
+                std::fs::write(&shim, b"@exit /b 0\r\n").unwrap();
             }
         }
 
