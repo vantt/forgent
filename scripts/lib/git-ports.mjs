@@ -4,15 +4,18 @@
 // Under a host (`fgos`, `npm run fgos:dev`, the test launcher) the payload's own addon loads. A script
 // run as plain `node scripts/<name>.mjs` from a source checkout has no activated payload, so it stages
 // this checkout's addon the same way the test launcher does before it opens the port.
+//
+// The Git benches and the tests drive every port (`openGitPort`) and lend a kernel lock this process holds
+// (`holdLock`) to a port call. Every Git effect, authority check and recovery decision is fgos-git's; the lock
+// is the holder-lock crate's.
 
 import fs from 'node:fs';
-import { loadNativeAddon, nativeDoor } from './native-door.mjs';
+import path from 'node:path';
+import { loadNativeAddon, nativeDoor, nativeHelperExe } from './native-door.mjs';
 import { ensureGitAddon } from '../git-addon.mjs';
 import { repositoryDirs, repositoryFiles } from './git-dir-layout.mjs';
 
 export { nativeError } from './native-door.mjs';
-
-const INSPECT_METHODS = ['lastPathCommitTime', 'mergeTree', 'listTree', 'attributes', 'firstAncestryMerge', 'compareCommits', 'listBranches', 'checkoutFacts', 'remoteTracking', 'resolveCommit', 'resolveRepo', 'resolveRef', 'resolveLiteralRef', 'resolveTrunk', 'status', 'diff', 'diffText', 'ancestry', 'readObjects', 'pathsAtRevision', 'listWorktrees', 'compareContent', 'snapshotWrites', 'commitTime', 'countCommits', 'unmatchedCommitCount', 'patchId', 'trackedPaths', 'remoteUrl'];
 
 /** The addon a port opens on: the one `loaderOptions` names (a descriptor the caller built), else this process's. */
 const addonOf = (loaderOptions) => (loaderOptions ? loadNativeAddon(loaderOptions) : nativeDoor());
@@ -28,17 +31,14 @@ export function gitPortOptions(repoPath, loaderOptions) {
   return { stateRoot: stateRoot(loaderOptions), repoPath, trustedMain: repoPath };
 }
 
-/** The Inspect port (read-only) of the Git crate, one method per entry of the port. */
-export function createGitInspect(options, loaderOptions) {
-  const port = new (addonOf(loaderOptions).GitInspect)(options.stateRoot, options.repoPath, options.trustedMain, false);
-  return Object.freeze(Object.fromEntries(INSPECT_METHODS.map((method) => [method, (args = {}) => port.call(method, args)])));
-}
+/** Git port `name` on `options` (see `openGitPort`), on the addon `loaderOptions` names or this process's. */
+export const createGitPort = (name, options, loaderOptions) => openGitPort(addonOf(loaderOptions), name, options);
+
+/** The Inspect port (read-only) of the Git crate, one method per operation of the port. */
+export const createGitInspect = (options, loaderOptions) => openGitPort(addonOf(loaderOptions), 'Inspect', { ...options, detached: false });
 
 /** The RepositoryConfig port of the repository `options` names (`inspectHooks`, `ensureHooks`). */
-export function createGitRepositoryConfig(options) {
-  const port = new (nativeDoor().GitRepositoryConfig)(options.stateRoot, options.repoPath, options.trustedMain);
-  return Object.freeze(Object.fromEntries(['inspectHooks', 'ensureHooks'].map((method) => [method, (args) => port.call(method, args)])));
-}
+export const createGitRepositoryConfig = (options) => openGitPort(nativeDoor(), 'RepositoryConfig', options);
 
 /** Every entry of a paged Git Inspect read (`status`, `diff`, `listWorktrees`), page after page. */
 export function inspectEntries(read) {
@@ -145,4 +145,103 @@ export function statusEntries(port, untracked = 'all') {
     cursor = page.nextCursor;
   } while (cursor);
   return entries;
+}
+
+/** The constructor arguments of each Git port after `(stateRoot, repoPath, trustedMain)`. */
+const TAIL = {
+  Inspect: (o) => [o.detached ?? false],
+  Publication: (o, addon) => [o.reference, o.writer, nativeHelperExe(addon)],
+  RepositoryConfig: () => [],
+};
+
+/**
+ * Port `name` (`Inspect`, `Publication`, `Refs`, `Worktree`, `ScopedCommit`, `Sync`, `SafeRestore`, `Remote`,
+ * `Recovery`, `RepositoryConfig`, `Land`) of `addon` on `{ stateRoot, repoPath, trustedMain, writer, reference?,
+ * detached? }`. Every operation is a method, `port.<operation>(args, held)`, that lends each lock in `held` (from
+ * `holdLock`) for that one call; `Land` answers `prepare`, `publish` and `recover` as its own methods; `close` closes.
+ */
+export function openGitPort(addon, name, options) {
+  const tail = (TAIL[name] ?? ((o) => [o.writer]))(options, addon);
+  const port = new addon[`Git${name}`](options.stateRoot, options.repoPath, options.trustedMain, ...tail);
+  const own = {
+    close: () => port.close(),
+    ...(name === 'Land' ? {
+      prepare: ({ waitMs = 0, ...args }, held = []) => lend(addon, held, (loans) => port.prepare({ ...args, waitMs }, loans)),
+      recover: (args, held = []) => lend(addon, held, (loans) => port.recover(args, loans)),
+      publish: (evidence, { waitMs = 0 } = {}) => port.publish(evidence, waitMs),
+    } : {}),
+  };
+  return new Proxy(own, {
+    // `then` stays absent, so a port returned from an async function is a value, not a thenable.
+    get: (target, method) => target[method] ?? (typeof method === 'string' && method !== 'then'
+      ? (args = {}, held = []) => lend(addon, held, (loans) => port.call(method, args, loans))
+      : undefined),
+  });
+}
+
+const REGISTRY = JSON.parse(fs.readFileSync(new URL('../../packages/holder-lock/contracts/lock-registry.v1.json', import.meta.url), 'utf8'));
+
+/** `<dev>-<ino>-<birthtimeNs>` of `cwd` after realpath: the registry's `<cwdDevIno>` key, one for every spelling. */
+function cwdDevIno(cwd) {
+  const stat = fs.statSync(fs.realpathSync(path.resolve(cwd)), { bigint: true });
+  return `${stat.dev}-${stat.ino}-${stat.birthtimeNs}`;
+}
+
+/** The lock file of registry row `name` (packages/holder-lock/contracts/lock-registry.v1.json) with its placeholders
+ * filled from `params`; an unknown row or a missing placeholder throws. */
+export function lockPath(name, params = {}) {
+  const row = REGISTRY.locks.find((lock) => lock.name === name);
+  if (!row?.v3Path) throw new Error(`lock-unknown: no registry lock named ${name}`);
+  return row.v3Path.replace(/<([^<>]+)>/g, (_, key) => {
+    const value = key === 'cwdDevIno' ? cwdDevIno(params.cwd) : params[key];
+    if (typeof value !== 'string' || !value) throw new Error(`lock-param-missing: lock ${name} needs ${key}`);
+    return value;
+  });
+}
+
+let lockCapability = null; // the holder-lock capability: one per process
+let handover = null; // the Git loan capability: one per process
+
+/**
+ * Take an exclusive kernel lock on `lockFile` (registry lock `name`) in this process: `{ fd, release }`, or throws
+ * naming the answer when the lock is not acquired. The description is the one lent to a port call.
+ */
+export function holdLock(lockFile, name) {
+  const { holderLock } = nativeDoor();
+  lockCapability ??= holderLock.take();
+  fs.mkdirSync(path.dirname(lockFile), { recursive: true });
+  const fd = fs.openSync(lockFile, fs.constants.O_RDWR | fs.constants.O_CREAT, 0o644);
+  const killWaitMs = holderLock.killWaitMs();
+  const answer = holderLock.lockFd(lockCapability, fd, 'ex', { kind: 'try' }, killWaitMs, []);
+  if (answer.result !== 'acquired') {
+    fs.closeSync(fd);
+    throw Object.assign(new Error(`lock-not-acquired: ${name} at ${lockFile}: ${answer.result}`), { code: 'lock-not-acquired', answer });
+  }
+  let released = false;
+  return {
+    fd, name, path: lockFile, killWaitMs, lock: answer.lock,
+    get released() { return released; },
+    release() {
+      if (released) return;
+      released = true;
+      fs.closeSync(fd);
+      holderLock.releaseFd(lockCapability, answer.lock);
+    },
+  };
+}
+
+/** Run `call(loans)` with one Git loan per held lock; every loan is closed when the call returns or throws. */
+function lend(addon, held, call) {
+  if (held.length === 0) return call([]);
+  handover ??= addon.takeGitHandover();
+  const loans = [];
+  try {
+    for (const lock of held) {
+      if (lock.released) throw Object.assign(new Error(`lock-handle-released: ${lock.name}`), { code: 'lock-handle-released' });
+      loans.push(addon.mintGitLoan(handover, lock.fd, lock.name, lock.path, lock.killWaitMs, lock.lock, []));
+    }
+    return call(loans);
+  } finally {
+    for (const loan of loans) addon.closeGitLoan(loan);
+  }
 }

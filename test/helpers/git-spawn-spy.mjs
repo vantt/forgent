@@ -55,15 +55,9 @@ export function spawnTarget(file, args = [], options = {}, { shell = false } = {
 }
 
 // The spawn belongs to the code that called child_process: the first frame after the spy's own,
-// past Node internals and past a module that wrapped child_process after the spy (the hot-lock guard
-// does; its wrapper frame is the patch, not the caller). A product function a test drives counts;
-// a test's own spawn function that product code was handed does not. holder-lock's runBorrowed runs
-// the command its caller names, so, as in the static scan, the caller of runBorrowed owns the spawn.
-const BORROW_DOOR = path.join(ROOT, 'src', 'holder-lock', 'index.mjs');
-export function productFrame(stack, wrappers = new Set()) {
-  return productSite(stack, wrappers)?.frame ?? null;
-}
-
+// past Node internals and past a module that wrapped child_process after the spy (its wrapper frame is
+// the patch, not the caller). A product function a test drives counts;
+// a test's own spawn function that product code was handed does not.
 /** The product frame of a spawn and the function that holds it, or null when the caller is not product code. */
 export function productSite(stack, wrappers = new Set()) {
   for (const line of String(stack).split('\n').slice(1)) {
@@ -73,7 +67,6 @@ export function productSite(stack, wrappers = new Set()) {
     if (!m || m[1].startsWith('node:')) continue;
     const file = m[1].startsWith('file://') ? fileURLToPath(m[1]) : m[1];
     if (file === SELF) continue;
-    if (file === BORROW_DOOR && fn === 'runBorrowed') continue;
     return PRODUCT.some((dir) => file.startsWith(dir)) ? { frame: `${path.relative(ROOT, file)}:${/:(\d+):\d+\)?$/.exec(line.trim())[1]}`, fn: fn?.split('.').pop() ?? null } : null;
   }
   return null;

@@ -6,6 +6,9 @@ patterns:
 allowed:
   - path: src/holder-lock/driver.mjs
     count: 1
+  - path: scripts/lib/git-ports.mjs
+    count: 1
+    reason: the repository's Git benches and tests hold a lock in their own process to lend it to an addon Git port call
   - path: scripts/lib/full-suite-queue.mjs
     count: 1
     reason: the repository's own full-suite queue takes one exclusive try on its own lock file; a test run never loads the src facade beside it

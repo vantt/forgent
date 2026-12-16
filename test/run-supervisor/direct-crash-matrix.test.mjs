@@ -8,7 +8,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { seedFileLocalBwrapRegistry } from '../runner/confinement-registry-fixture.helper.mjs';
 import { execFileSync } from 'node:child_process';
-import { lockHolders, probe } from '../../src/holder-lock/index.mjs';
+import { lockHolders, lockIsFree } from '../helpers/hold-lock-in-child.mjs';
 import { bwrapUsable, createProject, killToken, pidsWithToken, readJson, sleep, startRun, waitUntil } from './support/direct-harness.mjs';
 
 /** First holder of the dispatch-cwd lease, or null when free (holder-lock door). */
@@ -17,7 +17,7 @@ function dispatchCwdHolder(fgosDir, cwd) {
   const params = { fgosDir, cwd };
   const listed = lockHolders('dispatch-cwd', params);
   if (listed.kind === 'list') return listed.holders.length > 0 ? { pid: listed.holders[0].pid } : null;
-  return probe('dispatch-cwd', params).result === 'free' ? null : { pid: null };
+  return lockIsFree('dispatch-cwd', params) ? null : { pid: null };
 }
 
 seedFileLocalBwrapRegistry();
@@ -30,7 +30,7 @@ const tokens = [];
 after(() => { for (const t of tokens) killToken(t); });
 
 function attemptLockState(project, dir) {
-  return probe('attempt', { fgosDir: path.join(project.repoDir, '.fgos'), runDir: path.dirname(path.dirname(dir)), NN: path.basename(dir) }).result;
+  return lockIsFree('attempt', { fgosDir: path.join(project.repoDir, '.fgos'), runDir: path.dirname(path.dirname(dir)), NN: path.basename(dir) }) ? 'free' : 'held';
 }
 
 /** The first attempt directory that satisfies `where`, waited for at a 5 ms poll. */

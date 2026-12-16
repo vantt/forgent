@@ -4,12 +4,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fixture } from './land-fixture.mjs';
-import { createGitRepositoryConfig } from '../../src/git/index.mjs';
+import { createGitPort } from '../../scripts/lib/git-ports.mjs';
 
 test('RepositoryConfig fills empty hooks, reports missing enforcement and keeps a custom value', () => {
   const f = fixture();
   try {
-    const port = createGitRepositoryConfig(f.options, f.loader);
+    const port = createGitPort('RepositoryConfig', f.options, f.loader);
     const ownedPath = path.join(f.repo, '.githooks');
     assert.equal(port.inspectHooks({ ownedPath }).status, 'empty');
     const installed = port.ensureHooks({ ownedPath, operationId: 'hooks' });

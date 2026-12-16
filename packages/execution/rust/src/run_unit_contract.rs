@@ -47,7 +47,7 @@ pub const REQUEST_OPTIONS: [&str; 27] = [
 pub enum ErrorTag {
     CaseAdmissionRefusedError,
     RunnerConfigError,
-    /// A failure of the holder-lock driver (`src/holder-lock/protocol.mjs`): `code` is the facade's code
+    /// A failure of the holder-lock driver ((retired Node module `src/holder-lock/protocol.mjs`; last at `b9912669c`)): `code` is the facade's code
     /// (`lock-driver-unavailable`, `lock-order-violation`, ...).
     HolderLockError,
     /// Any other error: the caller reads `errorClass` and the message only.

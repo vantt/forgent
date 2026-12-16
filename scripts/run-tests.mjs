@@ -1073,7 +1073,7 @@ export function runSelectedTests(files, {
   if (gitSpawns.length) {
     log('run-tests: ERROR: product code started git or a hook outside the fgos-git driver (Git spec §12, one door):');
     for (const s of gitSpawns) log(`  ${s.frame}: ${s.target} ${s.file} ${(s.args ?? []).join(' ')} (${s.count}x)`);
-    log('  Route the call through a typed Git port (src/git/*); a sandbox repository goes through scripts/lib/sandbox-git.mjs.');
+    log('  Route the call through the typed Git ports of fgos-git; a sandbox repository goes through scripts/lib/sandbox-git.mjs.');
     result.status = result.status !== 0 ? result.status : 1;
   }
 

@@ -6,8 +6,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { ensureGitAddon, root } from '../../scripts/git-addon.mjs';
-import { createGitSync, createGitScopedCommit } from '../../src/git/index.mjs';
-import { acquireSync, createLockScope } from '../../src/holder-lock/index.mjs';
+import { createGitPort } from '../../scripts/lib/git-ports.mjs';
+import { acquireHere } from '../helpers/hold-lock-in-child.mjs';
 const built=ensureGitAddon();const loader={descriptor:{manifest:JSON.parse(fs.readFileSync(built.manifest)),releaseRoot:root}};
 function fixture(conflict=false) {
  const temp=fs.mkdtempSync(path.join(os.tmpdir(),'fgos-sync-'));const repo=path.join(temp,'repo');fs.mkdirSync(repo);
@@ -17,8 +17,8 @@ function fixture(conflict=false) {
  fs.writeFileSync(path.join(repo,conflict?'a':'incoming'),'target\n');if(conflict)fs.writeFileSync(path.join(repo,'incoming'),'clean merged target\n');git('add','.');git('commit','-qm','target');const target=git('rev-parse','HEAD');
  if(conflict){fs.writeFileSync(path.join(linked,'a'),'producer\n');execFileSync('git',['-C',linked,'commit','-qam','producer']);}
  const fence=path.join(repo,'.fgos/locks/activation.lock');fs.mkdirSync(fence,{recursive:true});fs.writeFileSync(path.join(fence,'TOMBSTONE'),JSON.stringify({lock:'activation',by:'fgos git',at:'fixture'}));
- const h=acquireSync(createLockScope(),'dispatch-cwd',{fgosDir:path.join(repo,'.fgos'),cwd:linked});assert.equal(h.result,'acquired');
- const port=createGitSync({stateRoot:temp,repoPath:linked,trustedMain:repo,writer:'fixture'},loader);
+ const h=acquireHere('dispatch-cwd',{fgosDir:path.join(repo,'.fgos'),cwd:linked});assert.equal(h.result,'acquired');
+ const port=createGitPort('Sync', {stateRoot:temp,repoPath:linked,trustedMain:repo,writer:'fixture'},loader);
  return {temp,repo,linked,git,target,port,held:[h.handle],close(){h.handle.release();fs.rmSync(temp,{recursive:true,force:true});}};
 }
 test('Sync creates a clean exact two-parent merge and no resolver grant',()=>{
@@ -38,7 +38,7 @@ test('Sync abort preserves resolver bytes and only closes its own merge',()=>{
  assert.equal(f.port.abort({operationId:'abort'},f.held).state,'conflict-aborted');assert.equal(f.port.inspect({operationId:'abort'},f.held).state,'conflict-aborted');assert.equal(fs.readFileSync(path.join(f.linked,'a'),'utf8'),'keep resolver edits\n');assert.equal(fs.existsSync(path.join(f.linked,'incoming')),false);
  assert.equal(execFileSync('git',['-C',f.linked,'diff','--cached','--name-only'],{encoding:'utf8'}),'');
  assert.equal(f.git('rev-parse','trunk'),f.target);
- const commit=createGitScopedCommit({stateRoot:f.temp,repoPath:f.linked,trustedMain:f.repo,writer:'fixture'},loader);
+ const commit=createGitPort('ScopedCommit', {stateRoot:f.temp,repoPath:f.linked,trustedMain:f.repo,writer:'fixture'},loader);
  const baseline=commit.preflight({},f.held);fs.writeFileSync(path.join(f.linked,'fresh'),'fresh');
  assert.equal(commit.commit({operationId:'after-abort',baseline,request:{writes:['fresh'],message:'fresh after abort'}},f.held).status,'committed');
  }finally{f.close();}
@@ -64,7 +64,7 @@ test('Sync preserves a rejecting hook cause and never reports its open merge as 
  assert.equal(f.port.abort({operationId:'rejected'},f.held).state,'conflict-aborted');
  assert.equal(fs.existsSync(path.join(f.linked,'incoming')),false);
  f.git('config','core.hooksPath','/dev/null');
- const commit=createGitScopedCommit({stateRoot:f.temp,repoPath:f.linked,trustedMain:f.repo,writer:'fixture'},loader);
+ const commit=createGitPort('ScopedCommit', {stateRoot:f.temp,repoPath:f.linked,trustedMain:f.repo,writer:'fixture'},loader);
  const baseline=commit.preflight({},f.held);fs.writeFileSync(path.join(f.linked,'a'),'fresh');
  assert.equal(commit.commit({operationId:'after-rejection',baseline,request:{writes:['a'],message:'fresh'}},f.held).status,'committed');
  }finally{f.close();}
@@ -78,10 +78,10 @@ test('a recreated worktree does not inherit a rejected Sync from the dead checko
   assert.match(old.phase.data.resourceSet[0],/:custody:/);
   f.held[0].release();f.git('worktree','remove','--force',f.linked);f.git('worktree','add',f.linked,'producer');
   f.git('config','core.hooksPath','/dev/null');
-  const taken=acquireSync(createLockScope(),'dispatch-cwd',{fgosDir:path.join(f.repo,'.fgos'),cwd:f.linked});assert.equal(taken.result,'acquired');
+  const taken=acquireHere('dispatch-cwd',{fgosDir:path.join(f.repo,'.fgos'),cwd:f.linked});assert.equal(taken.result,'acquired');
   f.held[0]=taken.handle;
   try {
-   const commit=createGitScopedCommit({stateRoot:f.temp,repoPath:f.linked,trustedMain:f.repo,writer:'fixture'},loader);
+   const commit=createGitPort('ScopedCommit', {stateRoot:f.temp,repoPath:f.linked,trustedMain:f.repo,writer:'fixture'},loader);
    const baseline=commit.preflight({},f.held);fs.writeFileSync(path.join(f.linked,'fresh'),'fresh');
    assert.equal(commit.commit({operationId:'recreated-commit',baseline,request:{writes:['fresh'],message:'fresh'}},f.held).status,'committed');
    assert.equal(f.port.start({operationId:'recreated-sync',target:f.target,message:'fresh sync'},f.held).state,'done');

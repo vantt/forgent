@@ -13,7 +13,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fgosProcess } from '../helpers/cli-entry.mjs';
 import { seedFileLocalBwrapRegistry } from '../runner/confinement-registry-fixture.helper.mjs';
-import { probe } from '../../src/holder-lock/index.mjs';
+import { lockIsFree } from '../helpers/hold-lock-in-child.mjs';
 import { BIN_FGOS, bwrapUsable, createProject, readJson, startRun, waitUntil } from './support/direct-harness.mjs';
 import { createTerminalProject, noHost, sleep } from './support/terminal-harness.mjs';
 import { bindingPids, stepProcess, supervisorProcess } from './helpers/envelope-fixture.mjs';
@@ -46,7 +46,7 @@ function startResume(project, unitRunId) {
 }
 
 /** The gate publishes its exit record a moment before it lets go of the attempt lock; an adopter that looks in between sees a live attempt. */
-const attemptLockFree = (repoDir, dir) => probe('attempt', { fgosDir: path.join(repoDir, '.fgos'), runDir: path.dirname(path.dirname(dir)), NN: path.basename(dir) }).result === 'free';
+const attemptLockFree = (repoDir, dir) => lockIsFree('attempt', { fgosDir: path.join(repoDir, '.fgos'), runDir: path.dirname(path.dirname(dir)), NN: path.basename(dir) });
 
 const unitRunIdOf = (project) => fs.readdirSync(path.join(project.repoDir, '.fgos', 'assignments')).find((n) => n.startsWith('unit-run-'));
 const unitDirOf = (project) => path.join(project.repoDir, '.fgos', 'assignments', unitRunIdOf(project));

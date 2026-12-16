@@ -259,20 +259,6 @@ fn busy_predecessor_domain_is_compact_json_not_rust_debug() {
     ));
 }
 
-// Reads the registry through `node` on PATH, which only the Unix test jobs provide.
-#[cfg(unix)]
-#[test]
-fn registry_matches_node_for_every_row() {
-    let output = std::process::Command::new("node").args(["--input-type=module", "-e", "import {loadLockRegistry,lockEntry} from './src/holder-lock/registry.mjs'; console.log(JSON.stringify(loadLockRegistry().locks.map(l => [l.name,lockEntry(l.name).rank])))"])
-        .current_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.."))
-        .output().unwrap();
-    assert!(output.status.success(), "{:?}", output);
-    let rows: Vec<(String, u64)> = serde_json::from_slice(&output.stdout).unwrap();
-    for (name, rank) in rows {
-        assert_eq!(fgos_holder_lock::scope::rank(&name).unwrap(), rank);
-    }
-}
-
 #[test]
 fn borrowed_copy_never_unlocks_owner_and_replaced_authority_is_refused() {
     let _serial = common::serial();

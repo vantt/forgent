@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fixture, evidence } from './land-fixture.mjs';
-import { acquireSync, createLockScope } from '../../src/holder-lock/index.mjs';
+import { acquireHere } from '../helpers/hold-lock-in-child.mjs';
 
 test('recovery abandons an unattempted Land and a fresh identity can land', async () => {
   const f = fixture(); try {
@@ -47,7 +47,7 @@ test('live session and higher held rank exclude recovery', async () => {
   const f = fixture(); try {
     const p = f.port(); await p.prepare({ operationId: 'live', request: f.request });
     await assert.rejects(async () => f.port().recover({ operationId: 'live' }), /lock-busy: lock=merge-slot/); p.close();
-    const lease = acquireSync(createLockScope(), 'dispatch-cwd', { fgosDir: path.join(f.repo, '.fgos'), cwd: f.repo });
+    const lease = acquireHere('dispatch-cwd', { fgosDir: path.join(f.repo, '.fgos'), cwd: f.repo });
     try { await assert.rejects(async () => f.port().recover({ operationId: 'live' }, [lease.handle]), /lock-order-violation/); }
     finally { lease.handle.release(); }
   } finally { f.close(); }
@@ -57,11 +57,11 @@ test('a SIGKILL during consumer verification releases authority; Node recovery a
   const { spawn } = await import('node:child_process');
   const { once } = await import('node:events');
   const f = fixture();
-  const moduleUrl = new URL('../../src/git/index.mjs', import.meta.url).href;
+  const moduleUrl = new URL('../../scripts/lib/git-ports.mjs', import.meta.url).href;
   const child = spawn(process.execPath, ['--input-type=module', '-e', `
-    import { createGitLand } from ${JSON.stringify(moduleUrl)};
+    import { createGitPort } from ${JSON.stringify(moduleUrl)};
     process.on('message', async ({ options, loader, request }) => {
-      try { const port = createGitLand(options, loader); globalThis.session = port;
+      try { const port = createGitPort('Land', options, loader); globalThis.session = port;
         process.send(await port.prepare({ operationId: 'killed-verifier', request }));
       } catch (error) { process.send({ error: String(error) }); }
     });

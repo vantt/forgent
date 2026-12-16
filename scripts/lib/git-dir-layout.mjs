@@ -73,7 +73,7 @@ export function configEntries(file, pattern) {
 }
 
 /** Tracked and untracked non-ignored paths under `repoRoot`, relative to it, read through the Inspect
- * port `inspect` (src/git/inspect.mjs); null outside a repository. A failed read throws: the source
+ * port `inspect` (an addon Git port, scripts/lib/git-ports.mjs); null outside a repository. A failed read throws: the source
  * set is never guessed. */
 export function repositoryFiles(repoRoot, inspect) {
   const facts = inspect.resolveRepo();
