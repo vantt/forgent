@@ -5814,8 +5814,8 @@
     },
     {
       "name": "doc",
-      "invoke": "fgos doc <locate|index|reserve|register|mark-rendered|move-path|promote|demote|supersede|retire>",
-      "description": "Documents: \"locate\" lists the documents most likely to already hold a draft (served by the Rust host over pkm), \"index run\" is the detached index worker it starts; reserve, register, mark-rendered, move-path, promote, demote, supersede and retire manage knowledge doc slots and lifecycles.",
+      "invoke": "fgos doc <locate|reserve|register|mark-rendered|move-path|promote|demote|supersede|retire>",
+      "description": "Documents: \"locate\" lists the documents most likely to already hold a draft (served by the Rust host from the search space doc-locate; its index is seen and repaired with fgos search-space); reserve, register, mark-rendered, move-path, promote, demote, supersede and retire manage knowledge doc slots and lifecycles.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -5824,7 +5824,6 @@
             "description": "Sub-verb (positional); its own flags are under subcommands.<sub>.parameters.",
             "enum": [
               "locate",
-              "index",
               "reserve",
               "register",
               "mark-rendered",
@@ -5876,7 +5875,7 @@
               },
               "eval": {
                 "type": "string",
-                "description": "Measure locate over a gold set in pkm's gold format (repository paths) instead of answering a draft: recall@3, recall@10, right section first and the misses. Refused unless the index is ready."
+                "description": "Measure locate over a gold set (YAML \"cases:\", repository paths) instead of answering a draft: recall@3, recall@10, right section first and the misses. Refused unless the index is ready."
               }
             },
             "required": []
@@ -5886,46 +5885,6 @@
             "fgos doc locate --draft-file draft.md --area git --question current-truth",
             "fgos doc locate --draft \"A worktree with live uncommitted work must not be reclaimed.\" --exact worktree-reclaim",
             "fgos doc locate --eval docs/platform/documentation/subcomponents/document-identity/verification/recall/locate-gold-short.yaml --json"
-          ]
-        },
-        "index": {
-          "description": "The search index of the corpus under .fgos/runtime/doc-locate/. \"status\" shows its state, the worker and how far embedding is; \"stop\" asks the worker to stop; \"reset\" clears the worker's crash history (refused while a worker runs); \"run\" is the worker's entry, which locate starts detached and which exits after a quiet spell.",
-          "parameters": {
-            "type": "object",
-            "properties": {
-              "action": {
-                "type": "string",
-                "description": "Positional: status, stop, reset or run.",
-                "enum": [
-                  "status",
-                  "stop",
-                  "reset",
-                  "run"
-                ]
-              },
-              "wait": {
-                "type": "integer",
-                "minimum": 0,
-                "description": "status only: seconds to wait for the index to be ready or broken before answering."
-              },
-              "json": {
-                "type": "boolean",
-                "description": "Answer as the fgos.v1 envelope."
-              }
-            },
-            "positional": [
-              "action"
-            ],
-            "required": [
-              "action"
-            ]
-          },
-          "examples": [
-            "fgos doc index status",
-            "fgos doc index status --wait 60 --json",
-            "fgos doc index stop",
-            "fgos doc index reset",
-            "fgos doc index run"
           ]
         },
         "reserve": {
@@ -6162,6 +6121,132 @@
           },
           "examples": [
             "fgos doc retire worktree-reclaim guide"
+          ]
+        }
+      },
+      "touchesState": true,
+      "externalEffect": false,
+      "paginated": false,
+      "deprecated": null
+    },
+    {
+      "name": "search-space",
+      "invoke": "fgos search-space <status|stop|reset|run> [--space <id>]",
+      "description": "The search indexes of this project, one per declared search space (a corpus with one question, one owner and one index; `fgos doc locate` asks the space doc-locate). \"status\" with no --space lists every space with its question, its door and the state of its index; with --space it shows one index, its worker and how far embedding is. \"stop\" asks the index worker of a space to stop; \"reset\" clears the worker's crash history and deletes nothing; \"run\" is the worker's entry, which the owning door starts detached and which exits after a quiet spell. An index is built on first use by its owner, never by this verb alone.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "sub": {
+            "type": "string",
+            "description": "Sub-verb (positional); its own flags are under subcommands.<sub>.parameters.",
+            "enum": [
+              "status",
+              "stop",
+              "reset",
+              "run"
+            ]
+          }
+        },
+        "positional": [
+          "sub"
+        ],
+        "required": [
+          "sub"
+        ]
+      },
+      "examples": [
+        "fgos search-space status",
+        "fgos search-space status --space doc-locate --wait 900",
+        "fgos search-space stop --space doc-locate"
+      ],
+      "subcommands": {
+        "status": {
+          "description": "With no --space: every declared space (id, question, door, owner, index state). With --space: the index of that space (state, worker, chunks embedded, pending and failed) and what to run about it. Reads only, unless --wait is given.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "space": {
+                "type": "string",
+                "description": "The id of one declared search space; leave it out to list them all."
+              },
+              "wait": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "With --space: seconds to wait for the index to be ready or broken before answering. Starts the index worker when the space has a worker process and none runs."
+              },
+              "json": {
+                "type": "boolean",
+                "description": "Answer as the fgos.v1 envelope."
+              }
+            },
+            "required": []
+          },
+          "examples": [
+            "fgos search-space status",
+            "fgos search-space status --space doc-locate",
+            "fgos search-space status --space doc-locate --wait 900 --json"
+          ]
+        },
+        "stop": {
+          "description": "Ask the index worker of one space to stop and wait for it to release the index. Deletes nothing.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "space": {
+                "type": "string",
+                "description": "The id of the search space."
+              },
+              "json": {
+                "type": "boolean",
+                "description": "Answer as the fgos.v1 envelope."
+              }
+            },
+            "required": [
+              "space"
+            ]
+          },
+          "examples": [
+            "fgos search-space stop --space doc-locate"
+          ]
+        },
+        "reset": {
+          "description": "Clear the crash history of the index worker of one space (the broken state after repeated crashes) and queue the documents that crashed it again. Deletes nothing; refused while a worker runs.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "space": {
+                "type": "string",
+                "description": "The id of the search space."
+              },
+              "json": {
+                "type": "boolean",
+                "description": "Answer as the fgos.v1 envelope."
+              }
+            },
+            "required": [
+              "space"
+            ]
+          },
+          "examples": [
+            "fgos search-space reset --space doc-locate"
+          ]
+        },
+        "run": {
+          "description": "The index worker's entry: runs the worker of one space in this process until it goes idle or is stopped. Refused by name for a space whose worker is a thread of its caller, and for a space never opened in this project.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "space": {
+                "type": "string",
+                "description": "The id of the search space."
+              }
+            },
+            "required": [
+              "space"
+            ]
+          },
+          "examples": [
+            "fgos search-space run --space doc-locate"
           ]
         }
       },

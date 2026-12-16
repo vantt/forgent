@@ -1,12 +1,12 @@
 //! The release carries pkm's third-party licence list and pkm's licence with its grant to fgOS
-//! (`packages/documentation/third-party/pkm/`). Both are byte copies of the pinned pkm tag: the list must equal what
+//! (`packages/semantic-search/third-party/pkm/`). Both are byte copies of the pinned pkm tag: the list must equal what
 //! the linked pkm-cli embeds, and the licence must be the one recorded here. Raising the pkm pin fails this test until
 //! both copies and the hash are refreshed.
 
 use sha2::{Digest, Sha256};
 use std::path::PathBuf;
 
-/// sha256 of pkm's root `LICENSE` at tag v0.7.0.
+/// sha256 of pkm's root `LICENSE` at tag v0.9.0 (unchanged since v0.7.0).
 const PKM_LICENSE_SHA256: &str = "ba86d89cfac41193b210ec60b2dd0abbfb7281880490611ab32dc24b97a7501a";
 
 fn copy(name: &str) -> Vec<u8> {
@@ -20,7 +20,7 @@ fn copy(name: &str) -> Vec<u8> {
 fn the_committed_licence_list_is_the_one_the_linked_pkm_embeds() {
     assert!(
         copy("third-party.json") == pkm_cli::third_party_json().as_bytes(),
-        "packages/documentation/third-party/pkm/third-party.json differs from pkm-cli's; copy it again"
+        "packages/semantic-search/third-party/pkm/third-party.json differs from pkm-cli's; copy it again"
     );
 }
 

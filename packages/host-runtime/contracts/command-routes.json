@@ -563,17 +563,9 @@
     ],
     "subcommands": true,
     "native_subcommands": [
-      "index",
       "locate"
     ],
     "subcommand_flags": {
-      "index": [
-        "dir",
-        "json",
-        "help",
-        "action",
-        "wait"
-      ],
       "locate": [
         "dir",
         "json",
@@ -596,9 +588,6 @@
       "demote",
       "supersede",
       "retire"
-    ],
-    "event_store_child": [
-      "index"
     ]
   },
   "doc-registry": {
@@ -1711,6 +1700,52 @@
       "test/rust-host/command-routes.test.mjs"
     ],
     "store": "read"
+  },
+  "search-space": {
+    "selector": "search-space",
+    "route_kind": "legacy-cli",
+    "legacy_payload": "legacy-node",
+    "owner_path": "src/cli/command-registry.mjs",
+    "compatibility_tests": [
+      "test/rust-host/command-routes.test.mjs"
+    ],
+    "native_subcommands": [
+      "reset",
+      "run",
+      "status",
+      "stop"
+    ],
+    "subcommand_flags": {
+      "reset": [
+        "dir",
+        "json",
+        "help",
+        "space"
+      ],
+      "run": [
+        "dir",
+        "json",
+        "help",
+        "space"
+      ],
+      "status": [
+        "dir",
+        "json",
+        "help",
+        "space",
+        "wait"
+      ],
+      "stop": [
+        "dir",
+        "json",
+        "help",
+        "space"
+      ]
+    },
+    "store": "require",
+    "event_store_child": [
+      "run"
+    ]
   },
   "session": {
     "selector": "session",

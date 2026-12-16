@@ -93,13 +93,13 @@ export function injectTailFailure(stateHome) {
  * its exit code have their own proofs (the closing_block unit tests and `closing-block.test.mjs`). Every other
  * failure keeps its real status.
  */
-// `fgctl init` runs `fgos doctor --fix`, whose doc-locate-model fix fetches the embedding model into
+// `fgctl init` runs `fgos doctor --fix`, whose semantic-search-model-fetch fix fetches the embedding model into
 // `<stateHome>/models/` when it is missing. Every test's state home is new, so a run that found nothing seeded
 // downloaded the model from huggingface.co, and the files hit the 600 s watchdog whenever the network was slow.
 // Two layers keep these runs off the network:
 //  1. the machine's own verified copy is hard-linked into the state home (a copy when linking fails), which makes
 //     the fix a no-op; the fix still checks every file's size and sha256;
-//  2. the run's global config names a local folder as `docLocate.modelSource`, so a missing or corrupt seed is
+//  2. the run's global config names a local folder as `semanticSearch.modelSource`, so a missing or corrupt seed is
 //     imported from that folder or reported missing, and is never fetched from a remote host. A folder source is
 //     read as `<folder>/<file.path>`, so it names the model's own subdirectory under the machine copy.
 // The test process's HOME is a temporary directory (process-tmp-root.mjs), so the machine copy is found from
@@ -150,7 +150,7 @@ function pinGlobalConfig(home) {
   if (current === null) return;
   const pinned = {
     ...current,
-    docLocate: { modelSource: modelSource(), ...current.docLocate },
+    semanticSearch: { modelSource: modelSource(), ...current.semanticSearch },
     watcher: { enabled: false, ...current.watcher },
   };
   writeGlobalConfig(home, pinned);

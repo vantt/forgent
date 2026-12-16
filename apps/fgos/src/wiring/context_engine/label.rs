@@ -38,7 +38,7 @@ pub(super) fn run(
     let project = open_project(root).map_err(Failure::Failed)?;
     // The rules in force are the clash targets; a refusal about another unit never stops a label.
     let checked = match check_repository(
-        &project.paths,
+        &project.home,
         as_of,
         &project.owners,
         &project.live,
@@ -47,14 +47,14 @@ pub(super) fn run(
         Ok(checked) => checked,
         Err(refusals) => return Ok(refused(&refusals)),
     };
-    let repo = &project.paths.repo_root;
+    let repo = &project.home.project_root;
     if let Some(unit_ref) = prompt {
         let unit = match find_unit(repo, unit_ref) {
             Ok(unit) => unit,
             Err(refusal) => return Ok(refused(&[refusal])),
         };
         let found = label_candidates(
-            &project.paths,
+            &project.home,
             &checked.corpus,
             &checked.in_force,
             &unit.text,

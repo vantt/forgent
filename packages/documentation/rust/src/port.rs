@@ -1,8 +1,7 @@
 //! The locate port: fgOS's own types for a locate question and its answer, and the two things the use case needs
-//! from outside, a locator and a way to start the index worker. Nothing here names pkm.
+//! from outside, a locator and a mention scanner. Nothing here names the search engine or the search-space crate.
 
 use std::collections::BTreeMap;
-use std::io;
 
 use serde::Serialize;
 
@@ -163,6 +162,8 @@ impl std::error::Error for LocateError {}
 pub trait Locator {
     fn locate(&self, query: &Query) -> Result<Answer, LocateError>;
     fn state(&self) -> IndexState;
+    /// Why the index worker did not start when the locator opened; `None` when it runs or none was needed.
+    fn worker_failure(&self) -> Option<String>;
 }
 
 impl<T: Locator + ?Sized> Locator for &T {
@@ -172,16 +173,13 @@ impl<T: Locator + ?Sized> Locator for &T {
     fn state(&self) -> IndexState {
         (**self).state()
     }
+    fn worker_failure(&self) -> Option<String> {
+        (**self).worker_failure()
+    }
 }
 
 /// Finds where the corpus holds literal terms, independent of any index.
 pub trait MentionScanner {
     /// One `Mention` per term, in the order given; `missed_by_search` is left false for the caller to set.
     fn scan(&self, terms: &[String]) -> Result<Vec<Mention>, LocateError>;
-}
-
-/// The index worker as a process: is one running for this corpus, and start one.
-pub trait WorkerLauncher {
-    fn running(&self) -> bool;
-    fn start(&self) -> io::Result<()>;
 }

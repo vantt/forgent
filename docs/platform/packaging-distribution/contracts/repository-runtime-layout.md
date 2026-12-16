@@ -94,7 +94,7 @@ The workspace activation lock is the kernel lock `.fgos/locks/activation.lock` (
 - Workspace `.fgos/installation/projections/ledger.json` records host-visible projections for that workspace only.
 - `workHistoryRoot(workStateId)` owns durable workflow history, not packaging.
 - `runtimeCoordinationRoot(workStateId)` owns claims, sessions, leases, and locks, and must not share a namespace with release or activation records.
-- `machineReleaseStore/models/` is a machine cache, not release payload: it holds the embedding model `fgos doc locate` uses (about 130 MB), shared by every project and linked worktree on the machine, fetched by the doctor fix `doc-locate-model-fetch` and checked by the row `doc-locate-model`. Its resolver is `machine_model_root` in `packages/distribution/rust/src/store.rs`. Deleting it loses nothing; the project's locate index is a separate rebuildable cache under the workspace's `.fgos/runtime/doc-locate/`.
+- `machineReleaseStore/models/` is a machine cache, not release payload: it holds the embedding model semantic search uses (`fgos doc locate` and every other search space; about 130 MB), shared by every project and linked worktree on the machine, fetched by the doctor fix `semantic-search-model-fetch` and checked by the row `semantic-search-model`. Its resolver is `machine_model_root` in `packages/distribution/rust/src/store.rs`. Deleting it loses nothing; each search index of the project is a separate rebuildable cache, one directory per search space under the workspace's `.fgos/runtime/search-spaces/` (`fgos search-space status` lists them).
 - Config, event history, coordination, cache, activation, release payload, and projections are distinct state classes.
 
 ## 4. Worker Workspace Capsule

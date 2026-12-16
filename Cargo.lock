@@ -553,6 +553,7 @@ dependencies = [
  "fgos-run-result",
  "fgos-run-supervisor",
  "fgos-seat-binding",
+ "fgos-semantic-search",
  "fgos-session-host",
  "fgos-supervision",
  "fgos-terminal-control",
@@ -561,7 +562,6 @@ dependencies = [
  "fgos-write-scope",
  "fgos-yaml-doc",
  "libc",
- "pkm-core",
  "serde",
  "serde_json",
  "sha2",
@@ -576,8 +576,8 @@ version = "0.2.0"
 dependencies = [
  "fgos-canonical-json",
  "fgos-durable-file",
+ "fgos-semantic-search",
  "fgos-yaml-doc",
- "pkm-core",
  "serde",
  "serde_json",
  "sha2",
@@ -692,14 +692,10 @@ dependencies = [
 name = "fgos-documentation"
 version = "0.2.0"
 dependencies = [
+ "fgos-semantic-search",
  "indexmap",
- "pkm-cli",
- "pkm-core",
- "pkm-embed",
- "pkm-lifecycle",
  "serde",
  "serde_json",
- "sha2",
  "tempfile",
 ]
 
@@ -1015,6 +1011,21 @@ dependencies = [
  "libc",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "fgos-semantic-search"
+version = "0.2.0"
+dependencies = [
+ "indexmap",
+ "pkm-cli",
+ "pkm-core",
+ "pkm-embed",
+ "pkm-lifecycle",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
 ]
 
 [[package]]
@@ -1930,8 +1941,8 @@ checksum = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548"
 
 [[package]]
 name = "pkm-cli"
-version = "0.7.1"
-source = "git+https://github.com/vantt/pkm?tag=v0.7.1#e4ff89bbff3f7ae460cc6ba438f9c26bf9f51265"
+version = "0.9.0"
+source = "git+https://github.com/vantt/pkm?tag=v0.9.0#8a4cefd18a6cdcdf75db0d297ed5aff53d2786ac"
 dependencies = [
  "clap",
  "indexmap",
@@ -1941,8 +1952,8 @@ dependencies = [
 
 [[package]]
 name = "pkm-core"
-version = "0.7.1"
-source = "git+https://github.com/vantt/pkm?tag=v0.7.1#e4ff89bbff3f7ae460cc6ba438f9c26bf9f51265"
+version = "0.9.0"
+source = "git+https://github.com/vantt/pkm?tag=v0.9.0#8a4cefd18a6cdcdf75db0d297ed5aff53d2786ac"
 dependencies = [
  "caseless",
  "indexmap",
@@ -1961,8 +1972,8 @@ dependencies = [
 
 [[package]]
 name = "pkm-embed"
-version = "0.7.1"
-source = "git+https://github.com/vantt/pkm?tag=v0.7.1#e4ff89bbff3f7ae460cc6ba438f9c26bf9f51265"
+version = "0.9.0"
+source = "git+https://github.com/vantt/pkm?tag=v0.9.0#8a4cefd18a6cdcdf75db0d297ed5aff53d2786ac"
 dependencies = [
  "ort",
  "sha2",
@@ -1972,8 +1983,8 @@ dependencies = [
 
 [[package]]
 name = "pkm-lang"
-version = "0.7.1"
-source = "git+https://github.com/vantt/pkm?tag=v0.7.1#e4ff89bbff3f7ae460cc6ba438f9c26bf9f51265"
+version = "0.9.0"
+source = "git+https://github.com/vantt/pkm?tag=v0.9.0#8a4cefd18a6cdcdf75db0d297ed5aff53d2786ac"
 dependencies = [
  "libm",
  "regex",
@@ -1984,8 +1995,8 @@ dependencies = [
 
 [[package]]
 name = "pkm-lifecycle"
-version = "0.7.1"
-source = "git+https://github.com/vantt/pkm?tag=v0.7.1#e4ff89bbff3f7ae460cc6ba438f9c26bf9f51265"
+version = "0.9.0"
+source = "git+https://github.com/vantt/pkm?tag=v0.9.0#8a4cefd18a6cdcdf75db0d297ed5aff53d2786ac"
 dependencies = [
  "clap",
  "pkm-core",
@@ -1997,8 +2008,8 @@ dependencies = [
 
 [[package]]
 name = "pkm-search"
-version = "0.7.1"
-source = "git+https://github.com/vantt/pkm?tag=v0.7.1#e4ff89bbff3f7ae460cc6ba438f9c26bf9f51265"
+version = "0.9.0"
+source = "git+https://github.com/vantt/pkm?tag=v0.9.0#8a4cefd18a6cdcdf75db0d297ed5aff53d2786ac"
 dependencies = [
  "libc",
  "pkm-embed",
@@ -2014,14 +2025,15 @@ dependencies = [
 
 [[package]]
 name = "pkm-vault"
-version = "0.7.1"
-source = "git+https://github.com/vantt/pkm?tag=v0.7.1#e4ff89bbff3f7ae460cc6ba438f9c26bf9f51265"
+version = "0.9.0"
+source = "git+https://github.com/vantt/pkm?tag=v0.9.0#8a4cefd18a6cdcdf75db0d297ed5aff53d2786ac"
 dependencies = [
  "caseless",
  "ignore",
  "notify",
  "pulldown-cmark",
  "regex",
+ "serde_json",
  "sha1_smol",
  "unicode-normalization",
  "unsafe-libyaml",

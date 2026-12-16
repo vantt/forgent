@@ -1404,6 +1404,11 @@ async function runVerb(verb, flags, positional, dir, rawArgv = process.argv.slic
       }
     }
 
+    case 'search-space': {
+      // The native host serves every sub-verb; only a call that names none of them reaches this payload.
+      throw new StoreError('validation', `search-space requires a subcommand (status, stop, reset, run); got "${positional[0] ?? ''}".`);
+    }
+
     case 'knowledge': {
       const sub = positional[0];
       // --locate-file: the writer's locate decision, read from a file so no

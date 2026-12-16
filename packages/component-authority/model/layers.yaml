@@ -145,7 +145,7 @@ coverage:
     - apps/fgos-gateway/web/vite.config.ts # build config of the browser UI, imports only npm packages
     - apps/fgos-gateway/web/vitest.config.ts # test config of the browser UI, imports only npm packages
     - packages/distribution/rust/src/launcher.sh # shell text embedded by launcher.rs (include_str!), sources no other file
-    - packages/documentation/third-party/ # vendored third-party pkm crate
+    - packages/semantic-search/third-party/ # pkm licence and third-party licence list shipped with the release
     - packages/yaml-doc/third-party/ # vendored third-party arraydeque and saphyr-parser crates
     - apps/fgctl/tests/fixtures/ # test fixture data
     - apps/fgctl/tests/goldens/ # golden test snapshots

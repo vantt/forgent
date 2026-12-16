@@ -42,13 +42,15 @@ fgos-graph = { path = "../../packages/graph/rust" }
 # The work-item record: the rules, the fold, the queries and the render the `fgos backlog` door wires.
 fgos-work-item = { path = "../../packages/work-item/rust" }
 fgos-resource-referee = { path = "../../packages/resource-referee/rust" }
-# `fgos doc locate|index`: the locate use case and its pkm adapter (pkm and ONNX Runtime are linked into the host).
+# `fgos doc locate`: the locate use case, answered from the search space doc-locate.
 fgos-documentation = { path = "../../packages/documentation/rust" }
 # The YAML door: the skill guard reads a skill file's frontmatter version through it.
 fgos-yaml-doc = { path = "../../packages/yaml-doc/rust" }
-# `fgos internal context-engine`: the rule units checked and compiled (the store links pkm, already linked by the doc door).
+# `fgos internal context-engine`: the rule units checked and compiled (the store asks the search spaces rules and rows).
 fgos-agent-context-engine = { path = "../../packages/agent-context-engine/rust" }
 fgos-agent-start-context = { path = "../../packages/agent-start-context/rust" }
+# The search spaces: the host implements the worker launcher port and serves the lifecycle door.
+fgos-semantic-search = { path = "../../packages/semantic-search/rust", features = ["index"] }
 fgos-agent-protocol = { path = "../../packages/agent-protocol/rust" }
 tokio = { workspace = true }
 serde = { workspace = true }
@@ -65,8 +67,8 @@ libc = { workspace = true }
 
 [dev-dependencies]
 fgos-process = { path = "../../packages/process/rust", features = ["test-support"] }
-# pkm's deterministic embedder, so the near-duplicate test needs no 130 MB model; production always selects the real one.
-pkm-core = { git = "https://github.com/vantt/pkm", tag = "v0.7.1", features = ["search", "test-embedder"] }
+# The deterministic embedder through the search-space crate, so the tests need no 130 MB model.
+fgos-semantic-search = { path = "../../packages/semantic-search/rust", features = ["index", "test-embedder"] }
 
 [target.'cfg(unix)'.dev-dependencies]
 libc = { workspace = true }

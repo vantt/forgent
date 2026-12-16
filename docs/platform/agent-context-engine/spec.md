@@ -41,21 +41,31 @@ Three roles, dependency order ACE ← ASC ← packaging-distribution:
 | ASC (agent start context) | taking start facts, selecting rules from ACE, gathering contributor context, ordering blocks | write a host file, own the keys |
 | packaging-distribution | which file for which CLI, block markers, the scan and cut of other tools' blocks, doctor drift rows | select a rule |
 
-ACE never depends on ASC or on the documentation component. ACE links pkm directly and keeps its own rule
-schema, apart from document identity.
+ACE never depends on ASC or on the documentation component. ACE reaches the search engine only through the
+`semantic-search` component ([spec](../semantic-search/spec.md)): it owns the search spaces `rules` and `rows`, their
+profile, pack and wording, and keeps its own rule schema, apart from document identity. It links no pkm crate and
+holds no index path.
 
 ## 2. Owner and tier
 
-Owner: the agent-context-engine component, tier 3. Allowed dependencies: tier 3 or below, plus pkm. Its
+Owner: the agent-context-engine component, tier 3. Allowed dependencies: tier 3 or below, plus
+`semantic-search` (not pkm: `semantic-search` is the only crate that links it). Its
 component row and the four contract rows are declared in the authority model when the crate lands; the id
-`agent-context-engine` is free today. The pkm store adapter sits behind a cargo feature so a reader links without it.
+`agent-context-engine` is free today. The store adapter (the only code that calls `semantic-search` with its index)
+sits behind a cargo feature, so a reader links no search engine.
+
+The two indexes are views that `semantic-search` keeps under the project's
+`.fgos/runtime/search-spaces/rules/` and `.fgos/runtime/search-spaces/rows/`; the path is derived from the space id
+and no ACE code or host wiring names it. The rule profile and its pack
+(`packages/agent-context-engine/pkm/profile.yaml`, `ace.yaml`) are compiled into the crate, so a release and its
+profile cannot disagree; the rows profile and pack are constants of the store. Neither profile carries a threshold.
 
 ## 3. Ports
 
 | Port | Does | Adapter |
 |---|---|---|
-| `RuleStore` | index the three roots, list rules in force, validate the graph | pkm (lifecycle classes, effective set, typed edges, rules R12, R14, R15, R16) |
-| `NearestRules` | find the in-force rules nearest in meaning to a unit; write time only | pkm semantic search over the unit's own note (needs the embedding model) |
+| `RuleStore` | index the three roots, list rules in force, validate the graph | search space `rules` of `semantic-search`, graph questions only (lifecycle classes, effective set, typed edges, rules R12, R14, R15, R16); no model |
+| `NearestRules` | find the in-force rules nearest in meaning to a unit; write time only | search space `rules`, asked by the unit's own note (needs the embedding model) |
 | `OwnerRegistry` | say whether an owner is a component or domain | component authority model |
 | `ValueSource` | live allowed values for a `when:` key | supplied by the caller (ASC or host); ACE declares the source, never owns the data |
 
@@ -115,13 +125,14 @@ owning test there:
 
 ### 6.1 Nearest-rule check
 
-For each unit it is asked about, the check asks pkm which in-force rules are nearest in meaning to that unit (the
+For each unit it is asked about, the check asks the search space `rules` which in-force rules are nearest in meaning to that unit (the
 unit's own note, so the score is the note-to-note cosine the threshold was measured in; a text query is rescored by the
 language pack and does not keep the cosine). The unit itself and rules not in force are dropped from the answer.
 
-- `rule-near-duplicate` refuses the unit when the nearest rule scores at or above the pack profile's
-  `audit.implicit.min` (0.93, pkm's default, declared in `packages/agent-context-engine/pkm/profile.yaml`, not a new
-  config key) and neither rule declares a relation to the other. The message names the unit, the nearest rule with its
+- `rule-near-duplicate` refuses the unit when the nearest rule scores at or above the threshold of the search space
+  `rules` (0.93, declared once in `packages/semantic-search/spaces.v1.json` with its measure source; not a config
+  key and not in the rule profile: `semantic-search` writes the number into the profile it hands the index, and
+  refuses a profile that declares it) and neither rule declares a relation to the other. The message names the unit, the nearest rule with its
   score, and the fix. A relation is `superseded_by` (written on the old rule), `refines`, `depends_on`,
   `conflicts_with` (which then fails structurally until one side is retired) or `related`, meaning "checked,
   distinct"; it may be written on either rule. No new edge type exists for this.
@@ -131,8 +142,15 @@ language pack and does not keep the cosine). The unit itself and rules not in fo
   candidates in the same output (`advisories` of the door) and never refuse. A paraphrase that scores under 0.93 and
   sits outside the top three is not caught; review is the backstop.
 - `rule-search-unavailable` refuses when the search cannot run (no embedding model, no index). The message names the
-  doctor fix `doc-locate-model-fetch`, the row that fetches the model `fgos doc locate` also uses. The check never
+  doctor fix `semantic-search-model-fetch`, the row that fetches the one model every search space uses. The check never
   skips the search silently. `compile` and the structural checks need no model.
+
+The backlog write door's near-duplicate search (`fgos backlog add`) is the same adapter over the search space `rows`:
+the open rows are handed in as the space's whole corpus (a mirror the space keeps; no row file is written into the
+project tree), the new row is asked by its note, and the best hit at or above the threshold of the space `rows`
+refuses the row. That threshold is the `rows` declaration's own (0.93, `provisional` until measured on a real
+backlog); the row search never reads the `rules` threshold, because a score is only comparable inside the space that
+measured it. A search that cannot run is a warning of the door, never a refusal.
 
 `check` takes the units to search: `fgos internal context-engine check --paths <unit paths>` (repository paths, newline
 separated in one value; an empty value names none), so a hook searches only the staged units. Without `--paths` every
@@ -230,6 +248,7 @@ ASC applies the placement rules (its spec, section 3.1); ACE only compiles.
 | Checked effective set and key registry | ACE hands ASC one checked effective set with a digest; refuses bad rules when written; owns the `when:` key registry. | 2026-11-25 | same; the start-door decision in [ds-2d55ty37zz](../../../plans/discussions/ds-2d55ty37zz-agent-start-door-and-context-seam/DISCUSSION.md) |
 | pkm as rule-store engine | pkm is the engine of the rule store (typed graph, lifecycle classes, effective set, search); ACE links it directly and keeps its own schema; readers need no pkm. | 2026-11-25 | same |
 | Semantic part of the write-time check is advisory below the threshold | `rule-near-duplicate` refuses at 0.93 and above (pkm's default); between 0.84 and the threshold the top three hits are printed as candidates and never refuse; without the embedding model the check refuses with `rule-search-unavailable` and the model-fetch fix, never skipping silently. The probe found paraphrase recall weak (one of seven pairs at 0.93, four of seven in the top three), so the contract does not promise paraphrase detection. | 2026-11-26 | `plans/261125-1631-agent-context-engine/reports/pkm-fit.md` |
+| Search through `semantic-search` spaces | ACE no longer links pkm. The rule check asks the search space `rules` and the backlog near-duplicate search asks the space `rows`, both through `semantic-search`, which owns the index paths, the waits and the engine. Each space has its own threshold in `packages/semantic-search/spaces.v1.json` (the rows search no longer borrows the rules profile's number, and the rule profile declares none); the rule profile and pack are compiled into the crate; the model fix is `semantic-search-model-fetch`. Succeeds "ACE links it directly" of the row above; pkm stays the engine underneath. | 2026-12-15 | [ds-gp3bqjquhs](../../../plans/discussions/ds-gp3bqjquhs-semantic-search-space/DISCUSSION.md) (decisions 4, 8 and 9 of section 13 of `docs/platform/semantic-search/spec.md`); `plans/261210-1810-semantic-search-space/phase-04-context-engine-spaces.md` |
 | Hook gate for rule units | The pre-commit hook checks staged rule units through the host door and fails closed when the host lacks it. | 2026-11-26 | same |
 | RUL102 (composition belongs to ACE, delivery stays in packaging-distribution) | Composition belongs to ACE, delivery stays in packaging-distribution, with a weight guard: the seed moves to its own module when the first budget or tiering slice lands. The own-component decision of 2026-11-25 is that move; a successor decision is recorded when the component is registered. | 2026-10-17 | [packaging-distribution spec](../packaging-distribution/spec.md) |
 | fgOS-owned text only (2026-11-22, owner 17:15; kept in the ASC history) | Scope was fgOS-owned rule text only; AgentKit, GitNexus and MDView text was outside it. **Superseded by the next row.** | 2026-11-22 | [ds-2d55ty37zz](../../../plans/discussions/ds-2d55ty37zz-agent-start-door-and-context-seam/DISCUSSION.md) |

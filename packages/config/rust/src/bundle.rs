@@ -15,13 +15,13 @@ macro_rules! sections {
 
 /// `(section, YAML text)` in schema-set order.
 pub const SCHEMAS: &[(&str, &str)] = sections!("config-schema", ".schema.yaml";
-    authority, checkpoint, cleanup, dispatch, docLocate, docRegistry, eventStore, gateBypass, gateway, herdrOrchestrator,
-    herdrWebDashboard, invariantChecks, ironLaw, land, mailbox, release, riskPaths, runner, secretary, secrets, sessionRotation, startContext, supervisor, terminal,
+    authority, checkpoint, cleanup, dispatch, docRegistry, eventStore, gateBypass, gateway, herdrOrchestrator,
+    herdrWebDashboard, invariantChecks, ironLaw, land, mailbox, release, riskPaths, runner, secretary, secrets, semanticSearch, sessionRotation, startContext, supervisor, terminal,
     watcher, workerSlots, worktreeSetup);
 /// `(section, YAML text)` in schema-set order.
 pub const STANDARD: &[(&str, &str)] = sections!("config-standard", ".yaml";
-    authority, checkpoint, cleanup, dispatch, docLocate, docRegistry, eventStore, gateBypass, gateway, herdrOrchestrator,
-    herdrWebDashboard, invariantChecks, ironLaw, land, mailbox, release, riskPaths, runner, secretary, secrets, sessionRotation, startContext, supervisor, terminal,
+    authority, checkpoint, cleanup, dispatch, docRegistry, eventStore, gateBypass, gateway, herdrOrchestrator,
+    herdrWebDashboard, invariantChecks, ironLaw, land, mailbox, release, riskPaths, runner, secretary, secrets, semanticSearch, sessionRotation, startContext, supervisor, terminal,
     watcher, workerSlots, worktreeSetup);
 
 /// sha256 over the sorted `(kind, name, bytes)` triples of both sets, as lowercase hex; the key of

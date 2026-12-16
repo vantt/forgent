@@ -1,0 +1,18 @@
+{
+  "slug": "search-space-lifecycle",
+  "job": "search space index lifecycle",
+  "kind": "door",
+  "severity": "low",
+  "patterns": [
+    "search-spaces"
+  ],
+  "allowed": [
+    {
+      "path": "packages/semantic-search/rust/src/**",
+      "reason": "the crate derives every index path from the space id and is the only code that builds, opens, stops or resets an index"
+    }
+  ],
+  "debt": [],
+  "reason": "every index lives under .fgos/runtime/search-spaces/<id>/ and only semantic-search names that directory; a consumer hands in a space id, never a path, and an index is inspected, stopped, reset or run only through fgos search-space status|stop|reset|run [--space <id>], which replaced fgos doc index",
+  "owner": "semantic-search"
+}

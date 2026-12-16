@@ -1550,6 +1550,140 @@ test('neither the Node addon nor fgctl links the documentation crate, so pkm and
   }
 });
 
+// --- The search engine (pkm) is linked by one crate, fgos-semantic-search, which also owns every index path.
+
+const SEMANTIC_SEARCH_DIR = 'packages/semantic-search/';
+const SEMANTIC_SEARCH_MANIFEST = 'packages/semantic-search/rust/Cargo.toml';
+
+let appAndPackageFiles = null;
+
+/** Tracked and new files under `apps/` and `packages/` whose name ends with `suffix`. */
+function repoFiles(suffix) {
+  appAndPackageFiles ??= execFileSync('git', ['ls-files', '-co', '--exclude-standard', '--', 'apps', 'packages'], { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
+    .split('\n')
+    .filter(Boolean);
+  return appAndPackageFiles.filter((file) => file.endsWith(suffix) && fs.existsSync(path.join(root, file)));
+}
+
+/** Every dependency on a `pkm-*` crate, in any dependency table, of a manifest other than fgos-semantic-search's. */
+export function pkmDependencyFailures(manifests) {
+  const failures = [];
+  for (const [file, toml] of manifests) {
+    if (file === SEMANTIC_SEARCH_MANIFEST) continue;
+    toml.split('\n').forEach((line, index) => {
+      if (/^\s*pkm-[\w-]+\s*[.=]/.test(line) || /^\s*\[[^\]]*dependencies\.pkm-[\w-]+\]/.test(line) || /\bpackage\s*=\s*"pkm-/.test(line)) {
+        failures.push(`${file}:${index + 1} depends on a pkm crate; only fgos-semantic-search links pkm: ${line.trim()}`);
+      }
+    });
+  }
+  return failures;
+}
+
+/** Every Rust source outside the semantic-search package that names the directory the search indexes live in. */
+export function searchSpacePathFailures(sources) {
+  const failures = [];
+  for (const [file, text] of sources) {
+    if (file.startsWith(SEMANTIC_SEARCH_DIR)) continue;
+    text.split('\n').forEach((line, index) => {
+      if (line.includes('search-spaces')) failures.push(`${file}:${index + 1} names the search-spaces directory; only fgos-semantic-search derives an index path`);
+    });
+  }
+  return failures;
+}
+
+/**
+ * Every dependency line on the rule-unit crate, among `manifests`, that could link its store (and with it the search
+ * engine): the store is that crate's default feature, so a line must turn default features off and name no `store`.
+ * The dependency walker above follows optional dependencies and knows no features, so the proof is on these lines.
+ */
+export function storeLinkFailures(manifests) {
+  const failures = [];
+  for (const [file, toml] of manifests) {
+    toml.split('\n').forEach((line, index) => {
+      if (!/^\s*fgos-agent-context-engine\s*=/.test(line)) return;
+      if (!/\bdefault-features\s*=\s*false\b/.test(line)) failures.push(`${file}:${index + 1} links fgos-agent-context-engine with its default features (the store, and pkm)`);
+      if (/"store"/.test(line)) failures.push(`${file}:${index + 1} names the store feature of fgos-agent-context-engine`);
+    });
+  }
+  return failures;
+}
+
+test('no manifest but fgos-semantic-search depends on a pkm crate', () => {
+  const manifests = new Map(['Cargo.toml', ...repoFiles('/Cargo.toml')].map((file) => [file, fs.readFileSync(path.join(root, file), 'utf8')]));
+  assert.ok(manifests.has(SEMANTIC_SEARCH_MANIFEST) && manifests.size > 20, 'the manifests were found');
+  assert.match(manifests.get(SEMANTIC_SEARCH_MANIFEST), /^pkm-core\s*=/m, 'fgos-semantic-search links pkm');
+  assert.deepEqual(pkmDependencyFailures(manifests), []);
+});
+
+test('pkm dependency check: a pkm crate in any dependency table of another manifest fails, and the owning crate passes', () => {
+  const line = 'pkm-core = { git = "https://github.com/vantt/pkm", tag = "v0.9.0" }\n';
+  const seeded = new Map([
+    [SEMANTIC_SEARCH_MANIFEST, `[dependencies]\n${line}`],
+    ['packages/documentation/rust/Cargo.toml', `[dependencies]\n${line}`],
+    ['packages/graph/rust/Cargo.toml', `[dependencies]\nserde = "1"\n${line}`],
+    ['apps/fgctl/Cargo.toml', `[dev-dependencies]\n pkm-lifecycle = { git = "x" }\n`],
+    ['packages/git/rust/Cargo.toml', '[target.x.dependencies.pkm-embed]\ngit = "x"\n'],
+    ['packages/config/rust/Cargo.toml', '[dependencies]\nnot-pkm-core = "1"\n# pkm-core = "1"\n'],
+    ['packages/lock/rust/Cargo.toml', '[dependencies]\npkm-core.workspace = true\nengine = { package = "pkm-core", git = "x" }\n'],
+  ]);
+  const failures = pkmDependencyFailures(seeded);
+  assert.equal(failures.length, 6, failures.join('\n'));
+  assert.match(failures[4], /^packages\/lock\/rust\/Cargo\.toml:2 /);
+  assert.match(failures[5], /^packages\/lock\/rust\/Cargo\.toml:3 /);
+  assert.match(failures[0], /^packages\/documentation\/rust\/Cargo\.toml:2 /);
+  assert.match(failures[1], /^packages\/graph\/rust\/Cargo\.toml:3 /);
+  assert.match(failures[2], /^apps\/fgctl\/Cargo\.toml:2 /);
+  assert.match(failures[3], /^packages\/git\/rust\/Cargo\.toml:1 /);
+});
+
+test('no Rust source outside fgos-semantic-search names the search-spaces directory', () => {
+  const sources = new Map(repoFiles('.rs').map((file) => [file, fs.readFileSync(path.join(root, file), 'utf8')]));
+  assert.ok([...sources.keys()].some((file) => file.startsWith(`${SEMANTIC_SEARCH_DIR}rust/src/`)) && sources.size > 500, 'the Rust sources were found');
+  assert.ok([...sources].some(([file, text]) => file.startsWith(SEMANTIC_SEARCH_DIR) && text.includes('"search-spaces"')), 'the owning crate names the directory');
+  assert.deepEqual(searchSpacePathFailures(sources), []);
+});
+
+test('search-spaces path check: the directory name in a source outside the owning crate fails with its line', () => {
+  const failures = searchSpacePathFailures(new Map([
+    ['packages/semantic-search/rust/src/layout.rs', 'const SPACES_DIR: &str = "search-spaces";\n'],
+    ['apps/fgos/src/wiring/doc_locate.rs', 'fn f() {}\nlet dir = root.join(".fgos/runtime/search-spaces/doc-locate");\n'],
+    ['packages/documentation/rust/src/lib.rs', '// the search-space door\n'],
+  ]));
+  assert.equal(failures.length, 1, failures.join('\n'));
+  assert.match(failures[0], /^apps\/fgos\/src\/wiring\/doc_locate\.rs:2 /);
+});
+
+test('every manifest on the way from the Node addon and from fgctl to the rule units links them without the store, so pkm stays out of both', () => {
+  for (const crate of ['packages/execution/node-addon', 'apps/fgctl']) {
+    const closure = pathDependencyClosure(crate);
+    assert.ok(closure.size > 1, `the walk reaches the crates ${crate} links`);
+    assert.ok(!closure.has('packages/semantic-search/rust') || closure.has('packages/agent-context-engine/rust'), `${crate} reaches fgos-semantic-search only through the rule units' optional store`);
+    const manifests = new Map([...closure]
+      .filter((dir) => dir !== 'packages/agent-context-engine/rust')
+      .map((dir) => [`${dir}/Cargo.toml`, fs.readFileSync(path.join(root, dir, 'Cargo.toml'), 'utf8')]));
+    assert.deepEqual(storeLinkFailures(manifests), [], crate);
+    for (const [file, toml] of manifests) {
+      assert.doesNotMatch(toml, /^\s*fgos-semantic-search\s*=/m, `${file} links fgos-semantic-search on the way from ${crate}`);
+    }
+  }
+  const startContext = fs.readFileSync(path.join(root, 'packages/agent-start-context/rust/Cargo.toml'), 'utf8');
+  assert.match(startContext, /^fgos-agent-context-engine = \{[^}]*default-features = false[^}]*\}$/m, 'the proof has a line to hold: the start context links the rule units');
+  const engine = fs.readFileSync(path.join(root, 'packages/agent-context-engine/rust/Cargo.toml'), 'utf8');
+  assert.match(engine, /^fgos-semantic-search = \{[^}]*optional = true[^}]*\}$/m, 'the rule units link fgos-semantic-search only as an optional dependency');
+  assert.match(engine, /^store = \[[^\]]*"dep:fgos-semantic-search"[^\]]*\]$/m, 'and only their store feature turns it on');
+});
+
+test('store link check: a line with default features on, or naming the store, fails; default features off passes', () => {
+  const failures = storeLinkFailures(new Map([
+    ['packages/a/Cargo.toml', '[dependencies]\nfgos-agent-context-engine = { path = "../x", default-features = false }\n'],
+    ['packages/b/Cargo.toml', '[dependencies]\nfgos-agent-context-engine = { path = "../x" }\n'],
+    ['packages/c/Cargo.toml', '[dependencies]\nfgos-agent-context-engine = { path = "../x", default-features = false, features = ["store"] }\n'],
+  ]));
+  assert.equal(failures.length, 2, failures.join('\n'));
+  assert.match(failures[0], /^packages\/b\/Cargo\.toml:2 .*default features/);
+  assert.match(failures[1], /^packages\/c\/Cargo\.toml:2 .*store feature/);
+});
+
 test('every door row holds: patterns appear only in allowed or debt files, and no entry is stale', () => {
   const files = new Map(doorFiles().map((file) => [file, fs.readFileSync(path.join(root, file), 'utf8')]));
   assert.deepEqual(checkDoors(doors, files), []);
