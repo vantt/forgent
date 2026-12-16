@@ -17,7 +17,6 @@ pub const HANDOFF_REASONS: &[&str] = &["soft", "hard", "manual", "sleep", "relea
 pub const VERIFY_LINE: &str = "Verify against the repo before acting: this handoff describes state as it was, not what is true now.";
 const REDACTION: &str = "[redacted]";
 const FILE_MODE: u32 = 0o600;
-const DIR_MODE: u32 = 0o700;
 
 /// What a handoff says besides who wrote it and why.
 #[derive(Debug, Clone, Default)]
@@ -287,11 +286,7 @@ pub fn write_handoff(fgos_dir: &Path, w: &HandoffWrite<'_>) -> Result<PathBuf, W
     if sid8.is_empty() {
         return Err(WriteError::BadSession);
     }
-    use std::os::unix::fs::DirBuilderExt;
-    std::fs::DirBuilder::new()
-        .recursive(true)
-        .mode(DIR_MODE)
-        .create(&dir)
+    crate::private_fs::create_dir_all(&dir)
         .map_err(|e| io(&dir, e))?;
     let file = format!("{}-{sid8}.md", stamp_of(w.now_ms));
     let body = redact_text(&build_handoff(

@@ -6,7 +6,6 @@
 //! one-line JSON records (`rotation.json`, `answered.json`, `request-<id>.json`) replaced atomically.
 
 use std::io::Write;
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::Path;
 
 use serde_json::{json, Map, Value};
@@ -32,7 +31,6 @@ pub const STOP_TRACE_FILE: &str = "stop-trace.jsonl";
 const TRACE_MAX_BYTES: u64 = 256 * 1024;
 const TRACE_KEEP_LINES: usize = 500;
 const FILE_MODE: u32 = 0o600;
-const DIR_MODE: u32 = 0o700;
 const STOP_FACT_KEYS: &[&str] = &[
     "sessionId",
     "portfolio",
@@ -251,18 +249,11 @@ pub fn rotation_id_line(id: &str) -> String {
 // ---- lineage files ----------------------------------------------------------------------------------
 
 fn make_dir(dir: &Path) -> std::io::Result<()> {
-    std::fs::DirBuilder::new()
-        .recursive(true)
-        .mode(DIR_MODE)
-        .create(dir)
+    crate::private_fs::create_dir_all(dir)
 }
 
 fn append(file: &Path, line: &str) -> std::io::Result<()> {
-    std::fs::OpenOptions::new()
-        .append(true)
-        .create(true)
-        .mode(FILE_MODE)
-        .open(file)?
+    crate::private_fs::open_append(file)?
         .write_all(line.as_bytes())
 }
 

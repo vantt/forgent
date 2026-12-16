@@ -6,15 +6,13 @@
 //! stamp, and writes the file the way the Node writer did (one JSON line, mode 0600, folder 0700, atomic replace).
 
 use std::io::ErrorKind;
-use std::os::unix::fs::DirBuilderExt;
 use std::path::Path;
 
 use serde_json::Value;
 
 /// The file name of the record inside the lineage folder.
 pub const PLACEMENT_FILE: &str = "placement.json";
-const FILE_MODE: u32 = 0o600;
-const DIR_MODE: u32 = 0o700;
+const FILE_MODE: u32 = crate::private_fs::FILE_MODE;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("{path}: {why}")]
@@ -54,10 +52,7 @@ fn has_key(key: &Value) -> bool {
 /// Replaces the record of `lineage` with `record` atomically, creating the lineage folder (mode 0700) when it is
 /// missing; the file is one JSON line, mode 0600.
 pub fn write(lineage: &Path, record: &Value) -> Result<(), PlacementError> {
-    std::fs::DirBuilder::new()
-        .recursive(true)
-        .mode(DIR_MODE)
-        .create(lineage)
+    crate::private_fs::create_dir_all(lineage)
         .map_err(|error| failed(lineage, error))?;
     let mut bytes = serde_json::to_vec(record).map_err(|error| failed(lineage, error))?;
     bytes.push(b'\n');
