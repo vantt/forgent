@@ -320,6 +320,24 @@ fn hold_land_slot(main: &Path) -> Result<impl Sized, String> {
         .map_err(|_| "kept: land in progress".to_owned())
 }
 
+/// Takes the `land-target` lock of the pool slot at `slot` (`<land target>/pool/<k>`) once, without waiting, through
+/// the registry row a branch land takes. `None` when the slot is held, the name is not a slot number or the lock
+/// cannot be taken: the slot is then kept whole. The scope releases the lock when dropped.
+fn take_pool_slot_lock(main: &Path, slot: &Path) -> Option<fgos_holder_lock::LockScope<'static>> {
+    use fgos_holder_lock::{LockScope, Wait};
+    let k = slot.file_name()?.to_str()?.parse::<u64>().ok()?;
+    let params = std::collections::BTreeMap::from([
+        (
+            "fgosDir".to_owned(),
+            main.join(".fgos").to_string_lossy().into_owned(),
+        ),
+        ("k".to_owned(), k.to_string()),
+    ]);
+    let mut scope = LockScope::seeded(Vec::new()).ok()?;
+    scope.acquire("land-target", &params, Wait::Try).ok()?;
+    Some(scope)
+}
+
 fn trim_json(trim: fgos_distribution::targets::Trim) -> Value {
     use fgos_distribution::targets::Trim;
     match trim {
@@ -330,7 +348,11 @@ fn trim_json(trim: fgos_distribution::targets::Trim) -> Value {
             before,
             after,
             removed,
-        } => json!({"state": "trimmed", "before": before, "after": after, "removed": removed}),
+            kept_slots,
+        } => json!({
+            "state": "trimmed", "before": before, "after": after, "removed": removed,
+            "keptSlots": kept_slots.iter().map(|slot| slot.file_name().map(|n| n.to_string_lossy().into_owned())).collect::<Vec<_>>(),
+        }),
         Trim::Failed(error) => json!({"state": format!("failed: {error}")}),
     }
 }
@@ -359,7 +381,8 @@ pub(crate) fn trim_land_target(main: &Path) -> Value {
     // The slot protects a paths land: its gates still build into the land build root while the branch's merge slot
     // is held, so holding the slot here (without waiting) keeps the trim from removing an output such a gate in
     // flight uses. Branch-land gates run outside the slot and build into the target pool's slot directories
-    // (`<root>/pool/<k>`), below the level the trim lists (`<root>/<profile>/<kind>`), so the trim never reaches them.
+    // (`<root>/pool/<k>`); the trim reaches those too, but only a slot whose `land-target` lock it takes here
+    // (without waiting) and that no process uses; a held or busy slot is kept whole.
     let _slot = match hold_land_slot(main) {
         Ok(slot) => slot,
         Err(state) => return json!({"state": state}),
@@ -392,12 +415,22 @@ pub(crate) fn trim_land_target(main: &Path) -> Value {
             (dirs[*i].as_path(), budget)
         })
         .collect();
-    let trims = trim_shared_to_budget_and_floor(
-        &shared,
-        disk.map(|d| d.free_bytes),
-        floor,
-        &in_use_by_process,
-    );
+    // A pool slot's `land-target` lock is taken without waiting and kept until the trim ends; a slot that is held
+    // (a branch gate builds into it) or that a process uses reads as in use and is kept whole.
+    let pool = land.join("pool");
+    let slot_locks = std::cell::RefCell::new(Vec::new());
+    let in_use = |path: &Path| {
+        if path.parent() == Some(pool.as_path()) {
+            match take_pool_slot_lock(main, path) {
+                Some(scope) => slot_locks.borrow_mut().push(scope),
+                None => return true,
+            }
+        }
+        in_use_by_process(path)
+    };
+    let trims =
+        trim_shared_to_budget_and_floor(&shared, disk.map(|d| d.free_bytes), floor, &in_use);
+    drop(slot_locks);
     let mut states = vec![Value::Null; dirs.len()];
     for (i, trim) in present.into_iter().zip(trims) {
         states[i] = trim_json(trim);
