@@ -38,6 +38,8 @@ fgos-durable-file = { path = "../../packages/durable-file/rust" }
 fgos-questions = { path = "../../packages/questions/rust" }
 # The paths land a head's `session write` is published through.
 fgos-supervision = { path = "../../packages/supervision/rust" }
+# The land door: `fgos backlog checkpoint` and a head's `session write` land their files through it.
+fgos-land = { path = "../../packages/land/rust" }
 # The planner door `fgos resource-check`: the path-collision rule, the graph facts and the judge over them.
 fgos-write-scope = { path = "../../packages/write-scope" }
 fgos-graph = { path = "../../packages/graph/rust" }
@@ -91,6 +93,10 @@ name = "authority"
 # sets process-global env (`std::env::set_var`)
 [[test]]
 name = "backlog_add"
+
+# sets process-global env (`std::env::set_var`) and re-executes itself as a child process by a bare `--exact` name
+[[test]]
+name = "backlog_checkpoint"
 
 # sets process-global env (`std::env::set_var`) and re-executes itself as a child process by a bare `--exact` name
 [[test]]

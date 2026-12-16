@@ -183,7 +183,7 @@ pub struct PortfolioReport {
     pub ok: bool,
     pub errors: Vec<String>,
     /// The backlog items among `errors` that name one, each with the rule it broke.
-    pub refused_items: Vec<fgos_supervision::land::RefusedItem>,
+    pub refused_items: Vec<fgos_supervision::portfolio::RefusedItem>,
     pub warnings: Vec<String>,
     pub items: Vec<BacklogItem>,
     pub discussions: Vec<Discussion>,
@@ -743,7 +743,7 @@ pub enum CommitIndexError {
     /// one with the rule each broke.
     Invalid {
         detail: String,
-        items: Vec<fgos_supervision::land::RefusedItem>,
+        items: Vec<fgos_supervision::portfolio::RefusedItem>,
     },
 }
 
@@ -804,7 +804,7 @@ pub fn generate_backlog_index_for_commit(
     let mut seen = std::collections::HashSet::new();
     for it in &items {
         if !seen.insert(it.id.as_str()) {
-            refused.push(fgos_supervision::land::RefusedItem {
+            refused.push(fgos_supervision::portfolio::RefusedItem {
                 item: it.id.clone(),
                 rule: "duplicate-id".to_owned(),
             });
@@ -829,8 +829,8 @@ pub fn generate_backlog_index_for_commit(
 }
 
 /// How a plan `source` entry reads to the land door: the one place the id shapes are decided.
-pub fn classify_backlog_ref(src: &str) -> fgos_supervision::land::BacklogRef {
-    use fgos_supervision::land::BacklogRef;
+pub fn classify_backlog_ref(src: &str) -> fgos_supervision::portfolio::BacklogRef {
+    use fgos_supervision::portfolio::BacklogRef;
     if is_valid_backlog_id(src) {
         BacklogRef::Minted
     } else if is_legacy_backlog_id(src) {
@@ -893,8 +893,8 @@ pub(super) fn backlog_index(
     repo: &fgos_git::RepoHandle,
     root: &Path,
     committing: &[String],
-) -> Result<String, fgos_supervision::land::IndexError> {
-    use fgos_supervision::land::IndexError;
+) -> Result<String, fgos_supervision::portfolio::IndexError> {
+    use fgos_supervision::portfolio::IndexError;
     let tracked = tracked_item_paths(driver, repo)
         .map_err(|cause| IndexError::from(format!("write-status-unreadable: {cause}")))?;
     generate_backlog_index_for_commit(root, &tracked, committing).map_err(|why| match why {
@@ -1226,7 +1226,7 @@ pub fn check_portfolio(
                 if it.area == UNPLACED_AREA {
                     unplaced.push(it.id.as_str());
                 } else if !area_names_component(&model, &it.area) {
-                    refused_items.push(fgos_supervision::land::RefusedItem {
+                    refused_items.push(fgos_supervision::portfolio::RefusedItem {
                         item: it.id.clone(),
                         rule: "area-not-a-component".to_owned(),
                     });
@@ -1263,7 +1263,7 @@ pub fn check_portfolio(
         for src in &d.source {
             if names_backlog_item(src) {
                 if !item_ids.contains(src.as_str()) {
-                    refused_items.push(fgos_supervision::land::RefusedItem {
+                    refused_items.push(fgos_supervision::portfolio::RefusedItem {
                         item: src.clone(),
                         rule: "unknown-source".to_owned(),
                     });
@@ -1285,7 +1285,7 @@ pub fn check_portfolio(
         for src in &p.source {
             if names_backlog_item(src) {
                 if !item_ids.contains(src.as_str()) {
-                    refused_items.push(fgos_supervision::land::RefusedItem {
+                    refused_items.push(fgos_supervision::portfolio::RefusedItem {
                         item: src.clone(),
                         rule: "unknown-source".to_owned(),
                     });
@@ -1309,7 +1309,7 @@ pub fn check_portfolio(
             let citing_d = discussions.iter().any(|d| d.source.contains(&it.id));
             let citing_p = plans.iter().any(|p| p.source.contains(&it.id));
             if !citing_d && !citing_p {
-                refused_items.push(fgos_supervision::land::RefusedItem {
+                refused_items.push(fgos_supervision::portfolio::RefusedItem {
                     item: it.id.clone(),
                     rule: "in-flight-uncited".to_owned(),
                 });
@@ -1366,7 +1366,7 @@ pub fn check_portfolio(
         if it.status == "done" {
             for p in &citing_plans {
                 if p.status == "running" {
-                    refused_items.push(fgos_supervision::land::RefusedItem {
+                    refused_items.push(fgos_supervision::portfolio::RefusedItem {
                         item: it.id.clone(),
                         rule: "drift-done-item-plan-running".to_owned(),
                     });
@@ -1388,7 +1388,7 @@ pub fn check_portfolio(
                 .iter()
                 .any(|d| d.status == "open" || d.status == "paused");
             if !has_active_disc {
-                refused_items.push(fgos_supervision::land::RefusedItem {
+                refused_items.push(fgos_supervision::portfolio::RefusedItem {
                     item: it.id.clone(),
                     rule: "drift-in-flight-plans-ended".to_owned(),
                 });
@@ -1444,8 +1444,16 @@ pub const WRITE_OPERATION_ID: &str = "backlog.write";
 pub const READ_OPERATION_ID: &str = "backlog.read";
 
 /// The sub-commands `backlog` serves.
-pub const BACKLOG_SUBCOMMANDS: &[&str] =
-    &["add", "set", "link", "show", "query", "import", "claim"];
+pub const BACKLOG_SUBCOMMANDS: &[&str] = &[
+    "add",
+    "set",
+    "link",
+    "show",
+    "query",
+    "import",
+    "claim",
+    "checkpoint",
+];
 
 /// The sub-commands that only read; the others write, and only a write needs write authority.
 const READ_SUBCOMMANDS: &[&str] = &["show", "query"];
@@ -2155,6 +2163,23 @@ pub fn project_backlog_request(
         }
     };
     let positional: Vec<String> = parsed.positional[1..].to_vec();
+    // `checkpoint` takes nothing: it renders and lands the whole portfolio of the clone.
+    if sub == "checkpoint" {
+        if !positional.is_empty() {
+            return Err(refuse(
+                "bad-args: backlog checkpoint takes no argument".to_owned(),
+            ));
+        }
+        return Ok(BacklogRequest {
+            root,
+            input: None,
+            stdin,
+            door: Some(DoorCall {
+                sub,
+                ..DoorCall::default()
+            }),
+        });
+    }
     let most = if sub == "query" { 2 } else { 1 };
     if positional.is_empty() || positional.len() > most {
         let what = match sub.as_str() {

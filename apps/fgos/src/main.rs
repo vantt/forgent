@@ -650,6 +650,10 @@ fn main() {
                 },
             )
             .with_door(Arc::new(|root, call, caller| {
+                // The checkpoint takes the merge slot before the record lock, so it is not a door call.
+                if call.sub == "checkpoint" {
+                    return wiring::backlog_checkpoint::run(root, caller);
+                }
                 wiring::backlog_host::run_call(root, active_payload_root, call, caller)
             })),
         ));
