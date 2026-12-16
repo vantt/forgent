@@ -39,11 +39,22 @@ pub fn verify(
 
 fn borrowed(command: &str, cwd: &Path, timeout: Duration, custody: &Handle) -> Ran {
     use fgos_holder_lock::{run_borrowed_io, BorrowError, BorrowIo, BorrowSpec, BorrowStdio};
-    // The platform shell the engine's bounded shell uses for the same command.
+    // The platform shell the engine's bounded shell uses for the same command. The borrow keeps the whole
+    // environment and cannot drop a variable, so the shell drops the parent ticket's progress path itself: a nested
+    // `fgos` verb the command runs must not write the progress of the ticket that started this run.
+    let progress = fgos_run_supervisor::head_request_names::HEAD_TICKET_PROGRESS_ENV;
     #[cfg(windows)]
-    let argv = vec!["cmd".into(), "/C".into(), command.into()];
+    let argv = vec![
+        "cmd".into(),
+        "/C".into(),
+        format!("set {progress}=& {command}"),
+    ];
     #[cfg(not(windows))]
-    let argv = vec!["sh".into(), "-c".into(), command.into()];
+    let argv = vec![
+        "sh".into(),
+        "-c".into(),
+        format!("unset {progress}; {command}"),
+    ];
     let spec = BorrowSpec {
         argv,
         cwd: Some(cwd.to_path_buf()),

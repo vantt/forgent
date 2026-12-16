@@ -37,6 +37,13 @@
     "fgos.land.retries": { "unit": "1", "aggs": ["sum", "max"] },
     "fgos.land.slot_wait": { "unit": "ms", "aggs": ["sum", "max", "p50"] },
     "fgos.land.tail": { "unit": "ms", "aggs": ["sum", "max", "p50"] },
+    "fgos.land.outside.sync": { "unit": "ms", "aggs": ["sum", "max", "p50"] },
+    "fgos.land.outside.target_wait": { "unit": "ms", "aggs": ["sum", "max", "p50"] },
+    "fgos.land.outside.candidate": { "unit": "ms", "aggs": ["sum", "max", "p50"] },
+    "fgos.land.outside.door_files": { "unit": "ms", "aggs": ["sum", "max", "p50"] },
+    "fgos.land.outside.regenerate": { "unit": "ms", "aggs": ["sum", "max", "p50"] },
+    "fgos.land.outside.gate": { "unit": "ms", "aggs": ["sum", "max", "p50"] },
+    "fgos.land.outside.slot_wait": { "unit": "ms", "aggs": ["sum", "max", "p50"] },
     "fgos.git.chains_compacted": { "unit": "1", "aggs": ["sum", "max"] },
     "fgos.git.chains_kept": { "unit": "1", "aggs": ["sum", "max"] },
     "fgos.git.chains_refused": { "unit": "1", "aggs": ["sum", "max"] },
@@ -56,7 +63,10 @@
       "subjects": ["branch"],
       "attrs": ["fgos.land.outcome"],
       "measures": [
-        "fgos.duration", "fgos.land.slot_held", "fgos.land.retries", "fgos.land.slot_wait", "fgos.land.tail"
+        "fgos.duration", "fgos.land.slot_held", "fgos.land.retries", "fgos.land.slot_wait", "fgos.land.tail",
+        "fgos.land.outside.sync", "fgos.land.outside.target_wait", "fgos.land.outside.candidate",
+        "fgos.land.outside.door_files", "fgos.land.outside.regenerate", "fgos.land.outside.gate",
+        "fgos.land.outside.slot_wait"
       ]
     },
     "fgos.land.gate": {
