@@ -309,7 +309,6 @@ pub(crate) fn admit(
     manifest: &ReleaseManifest,
     lock: &ActivationLockGuard,
 ) -> Result<(), InitError> {
-    crate::verify::require_git_addon(manifest).map_err(|e| refusal("git-addon-missing", e))?;
     if has_wal(manifest) && !cfg!(any(target_os = "linux", windows)) {
         return Err(refusal(
             "git-wal-unsupported-platform",
@@ -631,18 +630,6 @@ mod windows_tests {
         std::fs::create_dir_all(root.join(".git")).unwrap();
         let lock = ActivationLockGuard::acquire(&root).unwrap();
         admit(&root, &root.join("state"), &manifest, &lock).unwrap();
-        drop(lock);
-        std::fs::remove_dir_all(root).unwrap();
-    }
-
-    #[test]
-    fn windows_wal_claim_without_the_addon_capability_is_refused_before_any_scan() {
-        let root = scratch("no-addon");
-        let lock = ActivationLockGuard::acquire(&root).unwrap();
-        let error = admit(&root, &root.join("state"), &claiming_manifest(), &lock)
-            .unwrap_err()
-            .to_string();
-        assert!(error.starts_with("git-addon-missing"), "{error}");
         drop(lock);
         std::fs::remove_dir_all(root).unwrap();
     }

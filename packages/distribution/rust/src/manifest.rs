@@ -6,10 +6,11 @@
 //!
 //! # Schema versions
 //! - Version 1 carries its payload as `components.legacyNode` (`root`, `entry`, `digest`): the
-//!   staged Node package, whose `root` and `entry` are the ONLY legacy Node locator across the
-//!   platform. It may also carry `components.nativeAddon` and `requires.node`.
+//!   staged Node package of an older release. It may also carry `components.nativeAddon` and
+//!   `requires.node`. Releases are no longer built in this shape; it is read so `fgctl repair` and a
+//!   rollback can still verify and reactivate an older release.
 //! - Version 2 carries its payload as `components.payload` (`root`, `digest`): shipped content
-//!   with no Node entry. It carries no `components.legacyNode`, no `components.nativeAddon` and
+//!   with no Node entry. The release builder writes this version. It carries no `components.legacyNode`, no `components.nativeAddon` and
 //!   no `requires.node`.
 //! - Every manifest carries exactly one payload entry, the one its version names. Callers reach
 //!   it through [`ReleaseManifest::payload`], never through the version-specific fields.
@@ -152,68 +153,6 @@ impl ReleaseManifest {
         Ok(())
     }
 
-    /// Additive admission: old releases may omit the addon until Git phase 05 (M10).
-    pub fn validate_native_addon_invariant(&self) -> Result<(), &'static str> {
-        let Some(addon) = &self.components.native_addon else {
-            return Ok(());
-        };
-        let expected_target = match (self.target.os.as_str(), self.target.arch.as_str()) {
-            ("linux", "x64" | "x86_64") => "linux-x64",
-            ("windows" | "win32", "x64" | "x86_64") => "win32-x64",
-            _ => return Err("nativeAddon release target unsupported"),
-        };
-        if addon.target != expected_target || addon.napi_version != 8 {
-            return Err("nativeAddon target or Node-API mismatch");
-        }
-        if addon.path.contains('\\')
-            || addon.path.contains(':')
-            || !addon.path.ends_with(".node")
-            || addon
-                .path
-                .split('/')
-                .any(|part| part.is_empty() || part == "." || part == "..")
-        {
-            return Err("nativeAddon path must be a canonical relative .node path");
-        }
-        if addon.digest.len() != 64
-            || !addon
-                .digest
-                .bytes()
-                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-        {
-            return Err("nativeAddon digest must be lowercase SHA-256 hex");
-        }
-        let checksums = &addon.crate_checksums;
-        if checksums.len() != 3
-            || ["napi", "napi-derive", "napi-build"].iter().any(|name| {
-                checksums
-                    .iter()
-                    .filter(|(key, value)| {
-                        let Some(version) = key.strip_prefix(&format!("{name}@")) else {
-                            return false;
-                        };
-                        semver::Version::parse(version).is_ok()
-                            && value.len() == 64
-                            && value.bytes().all(|b| b.is_ascii_hexdigit())
-                    })
-                    .count()
-                    != 1
-            })
-        {
-            return Err(
-                "nativeAddon crate checksums must attest three named versioned SHA-256 inputs",
-            );
-        }
-        if !self.files.iter().any(|file| {
-            file.path == addon.path
-                && file.kind == "file"
-                && file.digest == format!("sha256:{}", addon.digest)
-        }) {
-            return Err("nativeAddon must have a matching files entry");
-        }
-        Ok(())
-    }
-
     /// The `files[]` entry of the shipped `fgctl`, which carries its digest, or
     /// `None` when the release ships none. A named `fgctl` must be a canonical
     /// release-relative path with a matching regular-file entry.
@@ -246,7 +185,6 @@ impl ReleaseManifest {
             return Err(UNSUPPORTED_SCHEMA_VERSION);
         }
         self.validate_payload_invariant()?;
-        self.validate_native_addon_invariant()?;
         self.fgctl_file()?;
         if self
             .state_schemas
@@ -313,8 +251,11 @@ pub struct EntriesInfo {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct ComponentsInfo {
+    /// Version 1's native addon entry, read as it stands and never judged: the addon was what the Node payload
+    /// loaded, and its bytes are proved like any other `files[]` row. Kept so an older release still reads and
+    /// round-trips; version 2 refuses it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub native_addon: Option<NativeAddonComponent>,
+    pub native_addon: Option<serde_json::Value>,
     /// Version 1's payload entry. Read it through [`ReleaseManifest::payload`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub legacy_node: Option<LegacyNodeComponent>,
@@ -441,40 +382,4 @@ pub fn read_manifest_from_path(manifest_path: &Path) -> Result<ReleaseManifest, 
 
 pub fn read_manifest_from_dir(release_dir: &Path) -> Result<ReleaseManifest, ManifestReadError> {
     read_manifest_from_path(&release_dir.join("manifest.json"))
-}
-
-/// Node-API 8 combined Git/Event Store payload; digests here are raw lowercase hex.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub struct NativeAddonComponent {
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub capabilities: Vec<String>,
-    pub path: String,
-    pub digest: String,
-    pub target: String,
-    pub napi_version: u32,
-    pub crate_checksums: std::collections::BTreeMap<String, String>,
-}
-
-/// Build-time provenance for fixtures and staging; never a cross-release trust constraint.
-pub fn native_addon_crate_checksums() -> std::collections::BTreeMap<String, String> {
-    include_str!("../../../../Cargo.lock")
-        .split("[[package]]")
-        .filter_map(|package| {
-            let field = |name: &str| {
-                package.lines().find_map(|line| {
-                    line.strip_prefix(&format!("{name} = \""))
-                        .and_then(|value| value.strip_suffix('"'))
-                })
-            };
-            let name = field("name")?;
-            if !["napi", "napi-derive", "napi-build"].contains(&name) {
-                return None;
-            }
-            Some((
-                format!("{}@{}", name, field("version")?),
-                field("checksum")?.to_string(),
-            ))
-        })
-        .collect()
 }

@@ -380,23 +380,8 @@ pub fn resolve_node_path() -> String {
         .map_or_else(|| "node".to_string(), |p| p.to_string_lossy().to_string())
 }
 
-/// Checks if current `node --version` satisfies the manifest's requires.node specification.
-pub fn check_node_requirement(req: &str) -> Result<String, String> {
-    let output = Command::new("node")
-        .arg("--version")
-        .output()
-        .map_err(|e| format!("runtime-dependency-missing: failed to run node: {}", e))?;
-
-    if !output.status.success() {
-        return Err("runtime-dependency-missing: node --version failed".to_string());
-    }
-
-    node_version_satisfies(&String::from_utf8_lossy(&output.stdout), req)
-}
-
 /// Judges the text `node --version` printed against a release's `requires.node` (`>=<major>`): the trimmed
-/// version when it meets it. The one reading of that rule: `fgctl init`'s preflight and the host's doctor row
-/// both use it.
+/// version when it meets it. Only the host's doctor bridge reads it, and it goes with that bridge.
 pub fn node_version_satisfies(printed: &str, req: &str) -> Result<String, String> {
     let version_str = printed.trim().to_string();
     let version_core = version_str.strip_prefix('v').unwrap_or(&version_str);
@@ -445,9 +430,7 @@ const SHIM_FGOS_ENTRY: &str = "bin/fgos";
 /// digest is proven post-publish, through the shim, with writer authority
 /// already granted (`test/rust-host/fgctl-init.test.mjs`).
 ///
-/// The only child process preflight spawns is the trusted host dependency
-/// `node --version` (`check_node_requirement`), never anything under
-/// `candidate_dir`.
+/// Preflight spawns no child process: nothing under `candidate_dir` runs, and a release needs no Node.
 ///
 /// The only thing preflight writes is the activation stamp, into the candidate release directory and nowhere else
 /// (no workspace-visible write happens before publish): it records what this verification saw, so the host process
@@ -470,18 +453,13 @@ pub fn preflight_candidate(
     let verified = verify_payload(candidate_dir, manifest, files)
         .map_err(|e| InitError::Preflight(format!("verify payload failed: {}", e)))?;
 
-    // 3. Confirm requires.node
-    if let Some(req) = &manifest.requires.node {
-        check_node_requirement(req).map_err(InitError::Preflight)?;
-    }
-
-    // 4. Host entry identity: the entry the shim will exec must be the one
+    // 3. Host entry identity: the entry the shim will exec must be the one
     //    the manifest declares, must be covered by a digest-verified
     //    `files[]` row (so its bytes are part of `artifactDigest`, checked
     //    in step 2), and must be a regular executable file on disk.
     verify_candidate_host_entry(candidate_dir, manifest)?;
 
-    // 5. The stamp every later host call reads, written last so only a candidate that passed every check is stamped.
+    // 4. The stamp every later host call reads, written last so only a candidate that passed every check is stamped.
     //    A platform that keeps no change time a user cannot set back keeps no stamp, and a release directory that
     //    cannot be written is still a release: both leave the host hashing the whole release on every call, exactly
     //    as before, so neither is a reason to refuse an activation that has already verified this tree.
@@ -1646,7 +1624,12 @@ pub fn publish_and_tail(args: PublishArgs<'_>) -> Result<(), InitError> {
     )?;
 
     // Publish activation.json
-    let node_path = resolve_node_path();
+    // Only a version 1 release, whose payload is the Node package, has a runtime dependency to record.
+    let resolved_dependencies = if args.manifest.requires.node.is_some() {
+        serde_json::json!({ "node": resolve_node_path() })
+    } else {
+        serde_json::json!({})
+    };
     let pin_snapshot = if let Some(pin) = args.tracked_pin {
         serde_json::to_value(pin).unwrap_or(serde_json::json!({}))
     } else {
@@ -1677,7 +1660,7 @@ pub fn publish_and_tail(args: PublishArgs<'_>) -> Result<(), InitError> {
         release_path: args.candidate_dir.to_string_lossy().to_string(),
         previous_artifact_digest: args.previous_artifact_digest,
         shim_version: "1".to_string(),
-        resolved_dependencies: serde_json::json!({ "node": node_path }),
+        resolved_dependencies,
         pin_snapshot,
         pin_override_reason: args.pin_override_reason.map(str::to_string),
         activated_at: now_str.clone(),
@@ -2151,7 +2134,7 @@ pub fn repair_workspace(start_dir: &Path) -> Result<(), InitError> {
         let files = verify_release_files(&candidate_dir, &manifest)
             .map_err(|e| format!("verify release files failed: {}", e))?;
         verify_payload(&candidate_dir, &manifest, files)
-            .map_err(|e| format!("verify candidate legacy node failed: {}", e))?;
+            .map_err(|e| format!("verify candidate payload failed: {}", e))?;
         if manifest.artifact_digest != target_digest {
             return Err(format!(
                 "staged release manifest digest mismatch: {} declares {}, expected {}",
@@ -2310,7 +2293,7 @@ pub fn verify_workspace(start_dir: &Path) -> Result<(), InitError> {
         let files = verify_release_files(&release_dir, &manifest)
             .map_err(|e| format!("file digest mismatch: {}", e))?;
         verify_payload(&release_dir, &manifest, files)
-            .map_err(|e| format!("legacy node verification failed: {}", e))?;
+            .map_err(|e| format!("payload verification failed: {}", e))?;
         Ok(())
     })();
 

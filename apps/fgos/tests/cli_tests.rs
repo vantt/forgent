@@ -1286,7 +1286,7 @@ fn test_host_rejects_tampered_native_addon_byte() {
         "digest": declared,
         "target": "linux-x64",
         "napiVersion": 8,
-        "crateChecksums": fgos_distribution::manifest::native_addon_crate_checksums(),
+        "crateChecksums": {},
     });
     manifest["files"]
         .as_array_mut()
@@ -6418,7 +6418,7 @@ fn addon_dev_manifest() -> PathBuf {
                 "digest": digest,
                 "target": format!("{platform}-{arch}"),
                 "napiVersion": 8,
-                "crateChecksums": fgos_distribution::manifest::native_addon_crate_checksums(),
+                "crateChecksums": {},
             });
             manifest["files"]
                 .as_array_mut()
