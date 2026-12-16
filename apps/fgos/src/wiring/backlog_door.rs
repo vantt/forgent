@@ -57,6 +57,9 @@ pub struct WriteOpts {
 /// The facts `set` may change on an item; an absent field is left alone.
 #[derive(Debug, Clone, Default)]
 pub struct SetItem {
+    /// The directory of a plan whose status is `done` and that cites the row under `source` without listing it
+    /// under `keepOpen`: the evidence for the `plan-closed` condition. The caller reads it from the plan files.
+    pub closed_by_plan: Option<String>,
     pub status: Option<String>,
     pub reason: Option<String>,
     pub status_c: Option<String>,
@@ -348,6 +351,13 @@ impl Door<'_> {
                 .stage
                 .as_deref()
                 .is_some_and(|s| is_last_stage(workflow, s));
+            // A row a done plan closes names that plan when the caller gave no reason of their own.
+            let closed_reason = what
+                .closed_by_plan
+                .as_ref()
+                .filter(|_| to == "done" && item.status != "delivered")
+                .map(|dir| format!("closed by plan:{dir}"));
+            let reason = what.reason.clone().or(closed_reason);
             check_status_transition(
                 &item.status,
                 &to,
@@ -356,6 +366,7 @@ impl Door<'_> {
                     reason: what.reason.as_deref(),
                     caller_is_person: !who.is_agent,
                     after_last_stage: after_last,
+                    plan_closed: what.closed_by_plan.is_some(),
                 },
             )?;
             let status_c = match &what.status_c {
@@ -377,12 +388,7 @@ impl Door<'_> {
                     ..StageInput::default()
                 },
             )?;
-            let (id, wanted, to_s, reason) = (
-                id_s.clone(),
-                wanted.clone(),
-                to.clone(),
-                what.reason.clone(),
-            );
+            let (id, wanted, to_s, reason) = (id_s.clone(), wanted.clone(), to.clone(), reason);
             let (not_before, waiting_on) = (what.not_before.clone(), what.waiting_on.clone());
             build.push(Box::new(move |envelope| {
                 Event::StatusSet(StatusSet {

@@ -747,9 +747,13 @@ pub struct CheckpointRequest<'a> {
     pub root: &'a Path,
     pub committing: &'a [String],
     pub pending: &'a [PendingFile],
-    /// The backlog items the plan this land turns `done` cites and the store knows: the checkpoint closes them in its
-    /// own view, and the store write waits for the publish.
-    pub closing: &'a [String],
+    /// The backlog items the plans this land turns `done` cite and the store knows, each with the plan that closes
+    /// it: the checkpoint closes them in its own view, and the store write waits for the publish.
+    pub closing: &'a [ClosingRow],
+    /// The plans this land turns `done` whose rows the land judged and accepted. A plan the store calls `done` whose
+    /// file would turn `done` in this land's render is written only when it is listed here or the target tip already
+    /// says `done`; any other plan keeps its file and its render record as they are.
+    pub judged: &'a [String],
     /// The land's resolved caller: the store writes of the checkpoint are attributed to it.
     pub caller: &'a CheckpointCaller,
     /// A file's text as the target tip holds it (`None`: absent): the last landed render of a portfolio
@@ -766,6 +770,21 @@ pub struct Checkpoint {
     /// The store writes the land's files imply (imports, artifact facts, item closes, owner questions), opaque to the
     /// door: the port's `settle` replays them only after the land is published, so a refused land writes none.
     pub after_publish: Vec<String>,
+    /// What the checkpoint kept as the store has it instead of refusing, one sentence each naming the plan and the
+    /// row; the land joins them into its `checkpoint_warning`.
+    pub notes: Vec<String>,
+    /// A row a plan this land judged could not close, and why. The checkpoint stops there and answers no files: the
+    /// land refuses when the plan is its own, and otherwise judges again without that plan.
+    pub unclosed: Option<UnclosedRow>,
+}
+
+/// The row of a plan the checkpoint could not close, with the refusal it met.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnclosedRow {
+    pub plan: String,
+    pub row: String,
+    pub code: String,
+    pub detail: String,
 }
 
 /// What a published land hands its checkpoint to settle: the resolved caller, the pending files it carried,
@@ -787,10 +806,44 @@ pub struct CheckpointRefusal {
 pub type CheckpointFn<'a> =
     dyn Fn(&CheckpointRequest<'_>) -> Result<Checkpoint, CheckpointRefusal> + 'a;
 
-/// Answers, for the backlog items a plan turning done cites, the ids the store does not know (those close through
-/// their file); the others close in the store after the publish. Writes nothing; refuses an item the status table
-/// will not close.
-pub type CloseItemsFn<'a> = dyn Fn(&[String]) -> Result<Vec<String>, CheckpointRefusal> + 'a;
+/// A backlog row a land closes and the plan that closes it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClosingRow {
+    pub id: String,
+    pub plan: String,
+}
+
+/// The backlog rows one plan turning done cites.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlanRows {
+    pub plan: String,
+    pub rows: Vec<String>,
+}
+
+/// A row the status table will not close, with the table's refusal.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RowRefusal {
+    pub row: String,
+    pub refusal: CheckpointRefusal,
+}
+
+/// What the store answers for one plan's rows: the ids it does not know (those close through their file; the others
+/// close in the store after the publish), or the first row the table will not close.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PlanClose {
+    pub unknown: Vec<String>,
+    pub refused: Option<RowRefusal>,
+}
+
+/// The plans the store calls `done` that have a `plans/<dir>/plan.md` under the given checkout. Whether the target
+/// tip already says `done` is the land's to judge, never the working file's. Reads the store once and keeps what it
+/// read for the `close_items` call of the same attempt.
+pub type DonePlansFn<'a> = dyn Fn(&Path) -> Result<Vec<String>, CheckpointRefusal> + 'a;
+
+/// Answers, for every plan turning done at once, what the store says of its rows (one answer per plan, in the order
+/// given). Writes nothing: each plan's rows are tried on a dry-run overlay of their own, so a plan whose row the table
+/// will not close leaves no trace in the others.
+pub type CloseItemsFn<'a> = dyn Fn(&[PlanRows]) -> Result<Vec<PlanClose>, CheckpointRefusal> + 'a;
 
 /// Replays what a published land deferred and records its renders; an error is reported as the land's warning.
 pub type SettleFn<'a> = dyn Fn(&Settlement<'_>) -> Result<(), String> + 'a;
@@ -807,6 +860,8 @@ pub struct CheckpointPort<'a> {
     /// Every pending portfolio file waiting for a land, read when the land asks (under the merge slot); the land
     /// carries them when it touches the portfolio.
     pub pending: &'a dyn Fn() -> Result<Vec<PendingFile>, CheckpointRefusal>,
+    /// Asked first in every attempt that runs the checkpoint: which plans the store calls `done`.
+    pub done_plans: &'a DonePlansFn<'a>,
     pub load: &'a CheckpointFn<'a>,
     pub close_items: &'a CloseItemsFn<'a>,
     pub settle: &'a SettleFn<'a>,
@@ -869,7 +924,7 @@ pub fn land_with(
         ports,
         config,
         checkpoint,
-        closing: RefCell::default(),
+        judged: RefCell::default(),
         regen_files,
         hold: SlotClock::default(),
         hooks,
@@ -919,7 +974,7 @@ pub fn delete_merged_branch(
         ports,
         config,
         checkpoint: None,
-        closing: RefCell::default(),
+        judged: RefCell::default(),
         regen_files: Vec::new(),
         hold: SlotClock::default(),
         hooks: LandHooks::default(),
@@ -1086,7 +1141,7 @@ pub fn catch_up(command: &LandCommand, ports: &LandPorts<'_>) -> Result<(), Land
         ports,
         config: &config,
         checkpoint: None,
-        closing: RefCell::default(),
+        judged: RefCell::default(),
         regen_files: Vec::new(),
         hold: SlotClock::default(),
         hooks: LandHooks::default(),
@@ -1227,12 +1282,54 @@ struct ModifiedPlan {
     committed: Vec<u8>,
 }
 
+/// A plan whose `done` this land does not render, because one of its rows could not be closed, and why.
+#[derive(Clone)]
+struct HeldPlan {
+    plan: String,
+    row: Option<String>,
+    reason: String,
+}
+
+/// The files a checkpoint adds to a land and the paths among them it emitted.
+type CheckpointFiles = (Vec<LandFile>, Vec<String>);
+
+/// What the checkpoint of an attempt answered: its files, or the row of a plan it could not close.
+enum Step<T> {
+    Done(T),
+    Unclosed(UnclosedRow),
+}
+
+/// What one attempt judged of the plans turning `done`: the rows the store closes after the publish (each with its
+/// plan), the plans accepted, and the plans held back with the reason.
+#[derive(Default)]
+struct Judgement {
+    closing: Vec<ClosingRow>,
+    accepted: Vec<String>,
+    held: Vec<HeldPlan>,
+    /// What the checkpoint kept as the store has it, for the land's warning.
+    notes: Vec<String>,
+}
+
+/// One cited row, resolved to its file: the id, the file's path and the bytes it has once `done`.
+struct ResolvedRow {
+    id: String,
+    item: String,
+    desired: Vec<u8>,
+}
+
+/// A plan turning `done`: its directory, its file and the text the land commits.
+struct TurningPlan {
+    dir: String,
+    file: String,
+    bytes: Vec<u8>,
+}
+
 struct Lander<'a> {
     ports: &'a LandPorts<'a>,
     config: &'a LandConfig,
     checkpoint: Option<CheckpointPort<'a>>,
-    /// The cited backlog items the store knows, set by the last close step and handed to the checkpoint.
-    closing: RefCell<Vec<String>>,
+    /// What the attempt in progress judged of the plans turning `done`; cleared at the start of every attempt.
+    judged: RefCell<Judgement>,
     regen_files: Vec<String>,
     /// How long the current branch attempt has held the merge slot.
     hold: SlotClock,
@@ -1467,8 +1564,18 @@ impl<'r> DoorWrites<'r> {
     /// Put every written file back; the bytes are the door's own. A file that could not be put back is
     /// named in the returned note.
     fn restore(&mut self) -> Option<String> {
+        self.rollback(0)
+    }
+
+    /// How many files the door has written so far, to give back what follows with [`Self::rollback`].
+    fn mark(&self) -> usize {
+        self.before.len()
+    }
+
+    /// Puts back every file written after `mark`; the earlier writes stay.
+    fn rollback(&mut self, mark: usize) -> Option<String> {
         let mut failed = Vec::new();
-        for (path, was) in self.before.drain(..).rev() {
+        for (path, was) in self.before.drain(mark..).rev() {
             let full = self.root.join(&path);
             let done = match was {
                 Some(bytes) => {
@@ -2938,17 +3045,14 @@ impl Lander<'_> {
             self.progress("door-files", None);
             let (door_files, checkpoint_paths) = self.hold.outside_step("door-files", || {
                 let (door_files, checkpoint_paths) =
-                    self.candidate_door_files(&candidate, target, &mut ledger)?;
-                if door_files.is_none() && self.ports.backlog_index.is_some() {
-                    self.judge_unwritten_index(command, (source, target), &files)?;
-                }
-                let mut door_files = door_files.unwrap_or_default();
-                door_files.extend(self.candidate_widen_files(
+                    self.candidate_door_files(command, &candidate, (source, target), &mut ledger)?;
+                let door_files = self.door_or_widen_files(
                     command,
                     &candidate,
-                    target,
+                    (source, target),
+                    (door_files, &files),
                     &mut ledger,
-                )?);
+                )?;
                 Ok::<_, LandRefusal>((door_files, checkpoint_paths))
             })?;
             let mut raw_door = Vec::with_capacity(door_files.len());
@@ -3124,17 +3228,14 @@ impl Lander<'_> {
                     .map_err(|why| refuse("land-checkpoint-unwritable", why))?;
                 }
                 let (door_files, under_checkpoint) =
-                    self.candidate_door_files(&candidate, target, &mut ledger)?;
-                if door_files.is_none() && self.ports.backlog_index.is_some() {
-                    self.judge_unwritten_index(command, (source, target), &files)?;
-                }
-                let mut door_files = door_files.unwrap_or_default();
-                door_files.extend(self.candidate_widen_files(
+                    self.candidate_door_files(command, &candidate, (source, target), &mut ledger)?;
+                let door_files = self.door_or_widen_files(
                     command,
                     &candidate,
-                    target,
+                    (source, target),
+                    (door_files, &files),
                     &mut ledger,
-                )?);
+                )?;
                 Ok((door_files, under_checkpoint))
             })();
             match out {
@@ -3286,8 +3387,9 @@ impl Lander<'_> {
                 // drops `main-checkout`/`worktree-admin` first, then runs this hook before releasing
                 // `session.slot`) so no concurrent land can render from a store that still lacks this
                 // land's deferred writes or pending clears.
-                checkpoint_warning =
+                let settled =
                     self.settle_checkpoint_data(&ledger.files, &ledger.rendered, &ledger.deferred);
+                checkpoint_warning = self.with_held_plans(settled);
             },
         );
         let receipt = match published {
@@ -4168,22 +4270,40 @@ impl Lander<'_> {
             Vec::new()
         };
         let mut door = DoorWrites::new(p.repo.trusted_main_root());
-        self.closing.borrow_mut().clear();
-        let extra = match self.close_cited_items(paths, &tip, &mut door) {
-            Ok(extra) => extra,
-            Err(refusal) => return Err(door.restore_into(refusal)),
-        };
+        *self.judged.borrow_mut() = Judgement::default();
+        // The widens go in first, so the judge of the plans turning done reads the same plan.md this land commits.
         let mut ledger = WidenLedger::default();
-        let extra = match self.write_pending_widens(command, paths, &mut door, &mut ledger) {
-            Ok(widened) => extra.into_iter().chain(widened).collect::<Vec<_>>(),
+        let widened = match self.write_pending_widens(command, paths, &mut door, &mut ledger) {
+            Ok(widened) => widened,
             Err(refusal) => return Err(door.restore_into(refusal)),
         };
-        // The checkpoint goes before the index: the pending rows and rendered files it writes are part of what this
-        // land commits, so the generator counts them.
-        let (mut extra, checkpoint_index) = {
-            let committing: Vec<String> = committed.iter().chain(extra.iter()).cloned().collect();
-            match self.write_checkpoint(&tip, &committing, &mut door, &mut ledger) {
-                Ok(rendered) => {
+        // The store is asked about its done plans whenever the checkpoint will run for this commit.
+        let committing: Vec<String> = committed.iter().chain(widened.iter()).cloned().collect();
+        let ask_store = self.checkpoint.is_some()
+            && p.backlog_index.is_some()
+            && Self::any_feeds_index(&committing)?;
+        // A plan the checkpoint cannot close a row of is held back and the land judges again without it, so the rows
+        // and files come out as if that plan had never turned `done`.
+        let mut held_plans: Vec<HeldPlan> = Vec::new();
+        let (mut extra, checkpoint_index) = loop {
+            let mark = door.mark();
+            let extra = match self.close_cited_items(
+                paths,
+                (&committing, ask_store),
+                (&tip, &held_plans),
+                &mut door,
+            ) {
+                Ok(closed) => closed
+                    .into_iter()
+                    .chain(widened.iter().cloned())
+                    .collect::<Vec<_>>(),
+                Err(refusal) => return Err(door.restore_into(refusal)),
+            };
+            // The checkpoint goes before the index: the pending rows and rendered files it writes are part of what
+            // this land commits, so the generator counts them.
+            let carried: Vec<String> = committed.iter().chain(extra.iter()).cloned().collect();
+            match self.write_checkpoint(&tip, &carried, &mut door, &mut ledger) {
+                Ok(Step::Done(rendered)) => {
                     let mut all = extra;
                     let index = rendered.iter().any(|p| p == BACKLOG_INDEX);
                     for path in rendered {
@@ -4191,7 +4311,16 @@ impl Lander<'_> {
                             all.push(path);
                         }
                     }
-                    (all, index)
+                    break (all, index);
+                }
+                Ok(Step::Unclosed(unclosed)) => {
+                    if let Err(refusal) = self.hold_unclosed(unclosed, &committing, &mut held_plans)
+                    {
+                        return Err(door.restore_into(refusal));
+                    }
+                    if let Some(note) = door.rollback(mark) {
+                        return Err(door.restore_into(refuse("land-backlog-restore-failed", note)));
+                    }
                 }
                 Err(refusal) => return Err(door.restore_into(refusal)),
             }
@@ -4290,29 +4419,36 @@ impl Lander<'_> {
         Ok(written)
     }
 
-    /// A branch land: the `plan.md` of every plan with pending widens whose directory the merged change touches,
-    /// with those widens written in, as files to force into the merge result.
+    /// A branch land: the `plan.md` of every plan with pending widens whose directory the branch itself changed
+    /// (`changed`: merge base to source), with those widens written in, as files to force into the merge result.
     fn candidate_widen_files(
         &self,
         command: &LandCommand,
         candidate: &LandCandidate,
-        target: &Oid,
+        changed: &[String],
         ledger: &mut WidenLedger,
     ) -> Result<Vec<LandFile>, LandRefusal> {
         let mut out = Vec::new();
         if command.pending_widens.is_empty() {
             return Ok(out);
         }
-        let changed =
-            self.changed_paths(target, &oid_of(self.ports.repo, &candidate.candidate)?)?;
         for plan in &command.pending_widens {
             let prefix = format!("plans/{}/", plan.dir);
             if !changed.iter().any(|path| path.starts_with(&prefix)) {
                 continue;
             }
             let file = format!("{prefix}plan.md");
-            let Some(bytes) = self.blob_at(&candidate.candidate, &file)? else {
-                continue;
+            // The file as the candidate worktree holds it now: on the slotted re-check that is the raw merge the
+            // outside pass's door bytes were taken off, which the committed candidate (carrying them) is not.
+            let bytes = match std::fs::read(candidate.worktree.join(&file)) {
+                Ok(bytes) => bytes,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    match self.blob_at(&candidate.candidate, &file)? {
+                        Some(bytes) => bytes,
+                        None => continue,
+                    }
+                }
+                Err(e) => return Err(refuse("land-plan-unreadable", format!("{file}: {e}"))),
             };
             let Ok(text) = String::from_utf8(bytes) else {
                 continue;
@@ -4347,11 +4483,34 @@ impl Lander<'_> {
     }
 
     fn settle_checkpoint(&self, outcome: &mut LandOutcome) {
-        outcome.checkpoint_warning = self.settle_checkpoint_data(
+        let settled = self.settle_checkpoint_data(
             &outcome.files_settled,
             &outcome.checkpoint_rendered,
             &outcome.checkpoint_deferred,
         );
+        outcome.checkpoint_warning = self.with_held_plans(settled);
+    }
+
+    /// `warning` (a settle failure) joined with the plans this land held back and why: the land goes on without
+    /// them, so the warning is the only place that says which row kept a plan from reading `done`.
+    fn with_held_plans(&self, warning: Option<String>) -> Option<String> {
+        let judged = self.judged.borrow();
+        let held = judged.held.iter().map(|held| match &held.row {
+            Some(row) => format!(
+                "plan {} was held back, its done is not rendered: row {row} could not be closed ({})",
+                held.plan, held.reason
+            ),
+            None => format!(
+                "plan {} was held back, its done is not rendered: {}",
+                held.plan, held.reason
+            ),
+        });
+        let all: Vec<String> = warning
+            .into_iter()
+            .chain(held)
+            .chain(judged.notes.iter().cloned())
+            .collect();
+        (!all.is_empty()).then(|| all.join("; "))
     }
 
     /// The checkpoint of a land that commits `committing` (concrete repo-relative files) from the checkout at
@@ -4365,12 +4524,12 @@ impl Lander<'_> {
         base: &str,
         committing: &[String],
         ledger: &mut WidenLedger,
-    ) -> Result<(Vec<LandFile>, Vec<String>), LandRefusal> {
+    ) -> Result<Step<CheckpointFiles>, LandRefusal> {
         let (Some(port), Some(_)) = (self.checkpoint, self.ports.backlog_index) else {
-            return Ok((Vec::new(), Vec::new()));
+            return Ok(Step::Done((Vec::new(), Vec::new())));
         };
         if !Self::any_feeds_index(committing)? {
-            return Ok((Vec::new(), Vec::new()));
+            return Ok(Step::Done((Vec::new(), Vec::new())));
         }
         // Read now, under the merge slot (a branch land's outside attempt re-reads under it): a file another land
         // carried and cleared in between is not carried again from a stale snapshot.
@@ -4381,7 +4540,10 @@ impl Lander<'_> {
                 all.push(file.path.clone());
             }
         }
-        let closing = self.closing.borrow().clone();
+        let (closing, judged) = {
+            let judged = self.judged.borrow();
+            (judged.closing.clone(), judged.accepted.clone())
+        };
         // Read the tip's `plans/` tree once lazily (via `list_tree`) and cache decoded blobs by path so
         // checking changed/unledgered files avoids walking commit -> trees on every file.
         let tree_blobs: RefCell<Option<std::collections::BTreeMap<String, Oid>>> =
@@ -4487,10 +4649,15 @@ impl Lander<'_> {
             committing: &all,
             pending: &pending,
             closing: &closing,
+            judged: &judged,
             caller: port.caller,
             base: &base_text,
         };
         let answer = (port.load)(&request).map_err(|why| refuse(&why.code, why.detail))?;
+        if let Some(unclosed) = answer.unclosed {
+            return Ok(Step::Unclosed(unclosed));
+        }
+        self.judged.borrow_mut().notes = answer.notes;
         // A pending file the checkpoint did not answer is one the store does not know yet (before the initial load):
         // its own bytes are the only truth. One the store knows always comes back rendered from the store.
         let mut out: Vec<LandFile> = pending
@@ -4512,7 +4679,43 @@ impl Lander<'_> {
         ledger.files = pending;
         ledger.rendered = answer.rendered;
         ledger.deferred = answer.after_publish;
-        Ok((out, emitted))
+        Ok(Step::Done((out, emitted)))
+    }
+
+    /// The checkpoint answered a row of a plan it could not close. The land's own plan (it commits a file under
+    /// `plans/<dir>/`) refuses with the plan and the row named; any other plan joins `held`, and the caller judges
+    /// and loads again without it. Every repeat adds one plan, so the loop ends.
+    fn hold_unclosed(
+        &self,
+        unclosed: UnclosedRow,
+        committing: &[String],
+        held: &mut Vec<HeldPlan>,
+    ) -> Result<(), LandRefusal> {
+        let prefix = format!("plans/{}/", unclosed.plan);
+        if committing.iter().any(|file| file.starts_with(&prefix)) {
+            return Err(refuse(
+                &unclosed.code,
+                format!(
+                    "plan {}, row {}: {}",
+                    unclosed.plan, unclosed.row, unclosed.detail
+                ),
+            ));
+        }
+        if held.iter().any(|h| h.plan == unclosed.plan) {
+            return Err(refuse(
+                "land-checkpoint-answer-invalid",
+                format!(
+                    "the checkpoint named plan {} again after it was held back",
+                    unclosed.plan
+                ),
+            ));
+        }
+        held.push(HeldPlan {
+            plan: unclosed.plan,
+            reason: format!("{}: {}", unclosed.code, unclosed.detail),
+            row: Some(unclosed.row),
+        });
+        Ok(())
     }
 
     /// A paths land: the checkpoint over the main checkout, its files written through `door`; the paths written.
@@ -4522,13 +4725,14 @@ impl Lander<'_> {
         committing: &[String],
         door: &mut DoorWrites<'_>,
         ledger: &mut WidenLedger,
-    ) -> Result<Vec<String>, LandRefusal> {
+    ) -> Result<Step<Vec<String>>, LandRefusal> {
         let root = self.ports.repo.trusted_main_root();
         let mut written = Vec::new();
-        for file in self
-            .checkpoint_files(root, tip.as_str(), committing, ledger)?
-            .0
-        {
+        let files = match self.checkpoint_files(root, tip.as_str(), committing, ledger)? {
+            Step::Done((files, _)) => files,
+            Step::Unclosed(unclosed) => return Ok(Step::Unclosed(unclosed)),
+        };
+        for file in files {
             match &file.bytes {
                 Some(bytes) => door.put(&file.path, bytes),
                 None => door.remove(&file.path),
@@ -4536,7 +4740,7 @@ impl Lander<'_> {
             .map_err(|why| refuse("land-checkpoint-unwritable", why))?;
             written.push(file.path);
         }
-        Ok(written)
+        Ok(Step::Done(written))
     }
 
     /// Whether this land can feed the index: a backlog port is wired and the caller's scope can reach a
@@ -4574,8 +4778,9 @@ impl Lander<'_> {
     /// index bytes are the door's and the branch's own are never judged.
     fn candidate_door_files(
         &self,
+        command: &LandCommand,
         candidate: &LandCandidate,
-        target: &Oid,
+        (source, target): (&Oid, &Oid),
         ledger: &mut WidenLedger,
     ) -> Result<(Option<Vec<LandFile>>, Vec<String>), LandRefusal> {
         let Some(port) = self.ports.backlog_index else {
@@ -4592,7 +4797,17 @@ impl Lander<'_> {
         // The door's item writes only feed the generator and the bytes read back below; the candidate
         // worktree goes back as it was so abandoning the session finds it clean.
         let mut door = DoorWrites::new(&candidate.worktree);
-        let out = self.door_files_in(port, candidate, &changed, target, &mut door, ledger);
+        // The land's own plan is the one the source branch itself changes (merge base to source), never what the
+        // candidate carries beyond it: the outside pass's renders already sit in the candidate.
+        let own = self.changed_paths(&self.merge_base(target, source)?, source)?;
+        let out = self.door_files_in(
+            (command, port),
+            candidate,
+            (&changed, &own),
+            target,
+            &mut door,
+            ledger,
+        );
         match out {
             Err(refusal) => Err(door.restore_into(refusal)),
             Ok((files, checkpoint_paths)) => match door.restore() {
@@ -4602,29 +4817,81 @@ impl Lander<'_> {
         }
     }
 
+    /// The door's files of a branch land: those `candidate_door_files` built (the widens already in them), or,
+    /// when the door owns no index in this land, the pending widens alone after the unwritten-index judge.
+    fn door_or_widen_files(
+        &self,
+        command: &LandCommand,
+        candidate: &LandCandidate,
+        (source, target): (&Oid, &Oid),
+        (door_files, files): (Option<Vec<LandFile>>, &[LandFile]),
+        ledger: &mut WidenLedger,
+    ) -> Result<Vec<LandFile>, LandRefusal> {
+        if let Some(door_files) = door_files {
+            return Ok(door_files);
+        }
+        if self.ports.backlog_index.is_some() {
+            self.judge_unwritten_index(command, (source, target), files)?;
+        }
+        // The widens follow what the branch itself changed (merge base to source), the same list both passes see.
+        let own = self.changed_paths(&self.merge_base(target, source)?, source)?;
+        self.candidate_widen_files(command, candidate, &own, ledger)
+    }
+
     fn door_files_in(
         &self,
-        port: BacklogPort<'_>,
+        (command, port): (&LandCommand, BacklogPort<'_>),
         candidate: &LandCandidate,
-        changed: &[String],
+        (changed, own): (&[String], &[String]),
         target: &Oid,
         door: &mut DoorWrites,
         ledger: &mut WidenLedger,
     ) -> Result<(Vec<LandFile>, Vec<String>), LandRefusal> {
         let mut out = Vec::new();
-        self.closing.borrow_mut().clear();
-        for item in self.close_cited_items_in(&candidate.worktree, changed, target, door)? {
-            let bytes = std::fs::read(candidate.worktree.join(&item))
-                .map_err(|e| refuse("land-backlog-item-unreadable", format!("{item}: {e}")))?;
-            out.push(LandFile {
-                path: item,
-                bytes: Some(bytes),
-            });
+        *self.judged.borrow_mut() = Judgement::default();
+        // The pending widens go into the candidate first, so the judge of the plans turning done, the render and
+        // the commit all read the one plan file that carries them.
+        for widened in self.candidate_widen_files(command, candidate, own, ledger)? {
+            if let Some(bytes) = &widened.bytes {
+                door.put(&widened.path, bytes)
+                    .map_err(|why| refuse("land-plan-widen-failed", why))?;
+            }
+            out.push(widened);
         }
-        // The checkpoint over the candidate: the pending rows and rendered files are laid into the worktree (restored
-        // with the door's other writes) so the generator below counts them, and ride in the merge result.
-        let (carried, checkpoint_paths) =
-            self.checkpoint_files(&candidate.worktree, target.as_str(), changed, ledger)?;
+        // A plan the checkpoint cannot close a row of is held back and the land judges again without it.
+        let widened_len = out.len();
+        let mut held: Vec<HeldPlan> = Vec::new();
+        let (carried, checkpoint_paths) = loop {
+            let mark = door.mark();
+            let closed = self.close_cited_items_in(
+                &candidate.worktree,
+                (changed, own),
+                self.checkpoint.is_some(),
+                (target, &held),
+                door,
+            )?;
+            for item in closed {
+                let bytes = std::fs::read(candidate.worktree.join(&item))
+                    .map_err(|e| refuse("land-backlog-item-unreadable", format!("{item}: {e}")))?;
+                out.push(LandFile {
+                    path: item,
+                    bytes: Some(bytes),
+                });
+            }
+            // The checkpoint over the candidate: the pending rows and rendered files are laid into the worktree
+            // (restored with the door's other writes) so the generator below counts them, and ride in the merge
+            // result.
+            match self.checkpoint_files(&candidate.worktree, target.as_str(), changed, ledger)? {
+                Step::Done(answer) => break answer,
+                Step::Unclosed(unclosed) => {
+                    self.hold_unclosed(unclosed, own, &mut held)?;
+                    if let Some(note) = door.rollback(mark) {
+                        return Err(refuse("land-backlog-restore-failed", note));
+                    }
+                    out.truncate(widened_len);
+                }
+            }
+        };
         for file in &carried {
             match &file.bytes {
                 Some(bytes) => door.put(&file.path, bytes),
@@ -4807,225 +5074,392 @@ impl Lander<'_> {
         Ok(files)
     }
 
-    /// For every plan the land commits whose frontmatter `status` turns `done` (it was not done at the
-    /// target tip): set each cited backlog item that is not done to done, through `door`. The index is
-    /// not written here; `write_index` regenerates it for every land that feeds it. An item the door adds
-    /// itself is read at the tip, never from the working tree, so its own uncommitted edits cannot ride
-    /// into the commit and a repeat after a crash writes the same bytes; an item inside the caller's own
-    /// `paths` is the caller's bytes, set to done.
+    /// For every plan this land turns `done`, set each cited backlog item that is not done to done, through `door`
+    /// or, when the store knows the item, through the checkpoint after the publish. A plan turns `done` when the
+    /// file the land commits says so and the target tip does not, or (when the checkpoint will run) when the store
+    /// says so and the file does not. Every plan's rows are judged before any row file is written. A plan that
+    /// cannot be judged or whose row the table will not close refuses the land when it is the land's own (the land
+    /// commits a file under `plans/<dir>/`) and is held back otherwise: its `done` is not rendered and none of its
+    /// rows close. The index is not written here; `write_index` regenerates it for every land that feeds it. An item
+    /// the door adds itself is read at the tip, never from the working tree, so its own uncommitted edits cannot ride
+    /// into the commit and a repeat after a crash writes the same bytes; an item inside the caller's own `paths` is
+    /// the caller's bytes, set to done.
     /// Returns the item paths the door put in place or found already in place: the commit's extra writes.
     /// The caller restores `door` on a refusal.
     fn close_cited_items(
         &self,
         paths: &[String],
-        tip: &Oid,
+        (committing, ask_store): (&[String], bool),
+        judging: (&Oid, &[HeldPlan]),
         door: &mut DoorWrites,
     ) -> Result<Vec<String>, LandRefusal> {
-        self.close_cited_items_in(self.ports.repo.trusted_main_root(), paths, tip, door)
+        self.close_cited_items_in(
+            self.ports.repo.trusted_main_root(),
+            (paths, committing),
+            ask_store,
+            judging,
+            door,
+        )
     }
 
     /// `close_cited_items` over the checkout at `root`: the main checkout for a paths land, the candidate
-    /// worktree for a branch land (where `paths` are the concrete files the merge changes).
+    /// worktree for a branch land (where `paths` and `committing` are the concrete files the merge changes).
     fn close_cited_items_in(
         &self,
         root: &Path,
-        paths: &[String],
-        tip: &Oid,
+        (paths, committing): (&[String], &[String]),
+        ask_store: bool,
+        (tip, held_before): (&Oid, &[HeldPlan]),
         door: &mut DoorWrites,
     ) -> Result<Vec<String>, LandRefusal> {
         let Some(port) = self.ports.backlog_index else {
             return Ok(Vec::new());
         };
-        let backlog = root.join(BACKLOG_ROOT);
-        if !backlog.is_dir() {
-            return Ok(Vec::new());
-        }
         let scope = fgos_write_scope::canonicalize_all(paths)
             .map_err(|e| refuse("land-request-invalid", e.to_string()))?;
         let plan_files = ["plans/*/plan.md".to_owned()];
-        if !fgos_write_scope::scopes_overlap(&scope, &plan_files)
-            .map_err(|e| refuse("land-request-invalid", e.to_string()))?
-        {
+        let reaches_plans = fgos_write_scope::scopes_overlap(&scope, &plan_files)
+            .map_err(|e| refuse("land-request-invalid", e.to_string()))?;
+        let store = ask_store.then_some(self.checkpoint).flatten();
+        if !reaches_plans && store.is_none() {
             return Ok(Vec::new());
         }
-        let mut ids = Vec::new();
-        let unreadable = |e: std::io::Error| refuse("land-plan-unreadable", e.to_string());
-        for entry in std::fs::read_dir(root.join("plans")).map_err(unreadable)? {
-            let entry = entry.map_err(unreadable)?;
-            let file = format!("plans/{}/plan.md", entry.file_name().to_string_lossy());
-            if !entry.path().join("plan.md").is_file()
-                || !fgos_write_scope::matches(file.as_bytes(), &scope)
-                    .map_err(|e| refuse("land-request-invalid", e.to_string()))?
-            {
-                continue;
-            }
-            let bytes = std::fs::read(root.join(&file))
-                .map_err(|e| refuse("land-plan-unreadable", format!("{file}: {e}")))?;
-            if status_in(&file, &bytes).as_deref() != Some("done") {
-                continue;
-            }
-            if self
-                .blob_at(tip.as_str(), &file)?
-                .is_some_and(|before| status_in(&file, &before).as_deref() == Some("done"))
-            {
-                continue;
-            }
-            let invalid =
-                |why: String| refuse("land-plan-source-invalid", format!("{file}: {why}"));
-            let front = frontmatter_entries(&file, &bytes).map_err(invalid)?;
-            let entries = string_list(&front, "source").map_err(invalid)?;
-            // A row the plan lists under `keepOpen` stays as it is: the plan says it is not done.
-            // The list is this plan's own: it must name backlog ids this plan cites as source.
-            let keep_open = string_list(&front, "keepOpen").map_err(invalid)?;
-            for kept in &keep_open {
-                if matches!(
-                    (port.classify)(kept),
-                    BacklogRef::Invalid | BacklogRef::NotBacklog
-                ) {
-                    return Err(refuse(
-                        "land-plan-keep-open-invalid",
-                        format!("{file}: keepOpen entry '{kept}' is not a backlog id"),
-                    ));
-                }
-                if !entries.contains(kept) {
-                    return Err(refuse(
-                        "land-plan-keep-open-invalid",
-                        format!("{file}: keepOpen entry '{kept}' is not in this plan's source"),
-                    ));
-                }
-            }
-            // A `p-` entry that is neither minted nor a legacy shape is a typo, not a source to skip.
-            // Entries that are not backlog references (discussion paths, other ids) stay as they are.
-            for entry in entries {
-                if keep_open.contains(&entry) {
-                    continue;
-                }
-                match (port.classify)(&entry) {
-                    BacklogRef::Invalid => {
-                        return Err(refuse(
-                            "land-plan-source-invalid",
-                            format!("{file}: source '{entry}' is not a backlog id"),
-                        ))
-                    }
-                    BacklogRef::Minted => ids.push((entry, true)),
-                    BacklogRef::Legacy => ids.push((entry, false)),
-                    BacklogRef::NotBacklog => {}
-                }
-            }
+        // A plan held back by an earlier judging of this attempt stays out: its rows are not asked about or closed.
+        let mut turning = self.plans_turning_done(root, &scope, reaches_plans, store, tip)?;
+        turning.retain(|plan| !held_before.iter().any(|h| h.plan == plan.dir));
+        if !root.join(BACKLOG_ROOT).is_dir() {
+            let mut judged = self.judged.borrow_mut();
+            judged.accepted = turning.into_iter().map(|p| p.dir).collect();
+            judged.held = held_before.to_vec();
+            return Ok(Vec::new());
         }
-        ids.sort();
-        ids.dedup();
-        let mut closed = Vec::new();
-        for (id, minted) in &ids {
-            let prefix = format!("{id}-");
-            // An item lives under the backlog directory or, once archived, under the archive's.
-            let mut found: Vec<String> = Vec::new();
-            for dir in [BACKLOG_ROOT, BACKLOG_ARCHIVE_ROOT] {
-                let Ok(listing) = std::fs::read_dir(root.join(dir)) else {
-                    continue;
-                };
-                found.extend(
-                    listing
-                        .filter_map(|e| e.ok())
-                        .map(|e| e.file_name().to_string_lossy().into_owned())
-                        .filter(|n| n.starts_with(&prefix) && n.ends_with(".md"))
-                        .map(|n| format!("{dir}/{n}"))
-                        // A legacy id with dashes also prefixes longer ids' files: the frontmatter id decides.
-                        .filter(|item| {
-                            std::fs::read(root.join(item))
-                                .ok()
-                                .and_then(|b| string_key_in(item, &b, "id"))
-                                .as_deref()
-                                == Some(id.as_str())
-                        }),
-                );
-            }
-            found.sort();
-            let item = match found.as_slice() {
-                [one] => one.clone(),
-                // A legacy id may name no item file at all: it is then not an item the door closes.
-                [] if !minted => continue,
-                [] => {
-                    return Err(refuse(
-                        "land-backlog-item-missing",
-                        format!(
-                            "the plan cites {id} but neither {BACKLOG_ROOT}/{id}-*.md nor {BACKLOG_ARCHIVE_ROOT}/{id}-*.md exists"
-                        ),
-                    ))
-                }
-                _ => {
-                    return Err(refuse(
-                        "land-backlog-item-ambiguous",
-                        format!("{id}-*.md matches {} files: {}", found.len(), found.join(", ")),
-                    ))
-                }
-            };
-            let invalid = |why: &str| refuse("land-backlog-item-invalid", format!("{item}: {why}"));
-            let working = std::fs::read(root.join(&item))
-                .map_err(|e| refuse("land-backlog-item-unreadable", format!("{item}: {e}")))?;
-            let in_scope = fgos_write_scope::matches(item.as_bytes(), &scope)
-                .map_err(|e| refuse("land-request-invalid", e.to_string()))?;
-            let base = if in_scope {
-                // The caller named this item: its bytes are the caller's, set to done.
-                working.clone()
-            } else {
-                match self.blob_at(tip.as_str(), &item)? {
-                    Some(at_tip) => at_tip,
-                    None => {
-                        return Err(refuse(
-                            "land-backlog-item-missing",
-                            format!("the plan cites {id} but {item} is not at the target tip"),
-                        ))
-                    }
-                }
-            };
-            frontmatter_entries(&item, &base).map_err(|why| invalid(&why))?;
-            let status = status_in(&item, &base).ok_or_else(|| invalid("no string status"))?;
-            // Done stays done; a dropped item was closed on purpose and is not flipped.
-            if status == "done" || status == "dropped" {
-                continue;
-            }
-            let desired = with_status_done(&base).ok_or_else(|| invalid("no status line"))?;
-            // The tip bytes (the normal case) or the desired bytes (a repeat after a crash) are the
-            // door's to replace; anything else is someone's uncommitted edit.
-            if !in_scope && working != base && working != desired {
-                return Err(refuse(
-                    "land-backlog-item-dirty",
-                    format!("{item} has uncommitted edits; commit or revert them, then land again"),
-                ));
-            }
-            closed.push((id.clone(), item, desired));
-        }
-        // With the checkpoint the store closes the items it knows after the publish (the checkpoint is handed them in
-        // `closing` and renders their `done` into the file); only an item the store does not know still closes through
-        // its file.
-        let closed: Vec<(String, Vec<u8>)> = match self.checkpoint {
-            Some(checkpoint) if !closed.is_empty() => {
-                let cited: Vec<String> = closed.iter().map(|(id, _, _)| id.clone()).collect();
-                let unknown = (checkpoint.close_items)(&cited)
-                    .map_err(|why| refuse(&why.code, why.detail))?;
-                *self.closing.borrow_mut() = cited
-                    .into_iter()
-                    .filter(|id| !unknown.contains(id))
-                    .collect();
-                closed
-                    .into_iter()
-                    .filter(|(id, _, _)| unknown.contains(id))
-                    .map(|(_, item, bytes)| (item, bytes))
-                    .collect()
-            }
-            _ => closed
-                .into_iter()
-                .map(|(_, item, bytes)| (item, bytes))
-                .collect(),
+        let own = |dir: &str| {
+            let prefix = format!("plans/{dir}/");
+            committing.iter().any(|file| file.starts_with(&prefix))
         };
-        let mut writes = Vec::with_capacity(closed.len());
-        for (item, bytes) in closed {
+        let mut held: Vec<HeldPlan> = held_before.to_vec();
+        let mut resolved: Vec<(String, Vec<ResolvedRow>)> = Vec::new();
+        for plan in &turning {
+            match self.resolve_plan_rows(root, port, &scope, tip, plan) {
+                Ok(rows) => resolved.push((plan.dir.clone(), rows)),
+                Err((_, refusal)) if own(&plan.dir) => return Err(refusal),
+                Err((row, refusal)) => held.push(HeldPlan {
+                    plan: plan.dir.clone(),
+                    row,
+                    reason: format!("{}: {}", refusal.code, refusal.detail),
+                }),
+            }
+        }
+        // One question to the store for every plan at once; without a checkpoint every row closes through its file.
+        let asks: Vec<PlanRows> = resolved
+            .iter()
+            .map(|(dir, rows)| PlanRows {
+                plan: dir.clone(),
+                rows: rows.iter().map(|row| row.id.clone()).collect(),
+            })
+            .collect();
+        let answers: Option<Vec<PlanClose>> = match self.checkpoint {
+            Some(checkpoint) if asks.iter().any(|ask| !ask.rows.is_empty()) => {
+                let answers =
+                    (checkpoint.close_items)(&asks).map_err(|why| refuse(&why.code, why.detail))?;
+                if answers.len() != asks.len() {
+                    return Err(refuse(
+                        "land-checkpoint-answer-invalid",
+                        format!(
+                            "the checkpoint answered {} plans for {} asked",
+                            answers.len(),
+                            asks.len()
+                        ),
+                    ));
+                }
+                Some(answers)
+            }
+            Some(_) => Some(vec![PlanClose::default(); asks.len()]),
+            None => None,
+        };
+        let mut judged = Judgement::default();
+        let mut by_file: Vec<(String, Vec<u8>)> = Vec::new();
+        let mut seen: Vec<String> = Vec::new();
+        for (at, (dir, rows)) in resolved.into_iter().enumerate() {
+            let verdict = answers.as_ref().map(|all| &all[at]);
+            if let Some(refused) = verdict.and_then(|v| v.refused.as_ref()) {
+                let detail = format!(
+                    "plan {dir}, row {}: {}",
+                    refused.row, refused.refusal.detail
+                );
+                if own(&dir) {
+                    return Err(refuse(&refused.refusal.code, detail));
+                }
+                held.push(HeldPlan {
+                    plan: dir,
+                    row: Some(refused.row.clone()),
+                    reason: format!("{}: {}", refused.refusal.code, refused.refusal.detail),
+                });
+                continue;
+            }
+            for row in rows {
+                if seen.contains(&row.id) {
+                    continue;
+                }
+                seen.push(row.id.clone());
+                // With the checkpoint the store closes the rows it knows after the publish (the checkpoint is handed
+                // them in `closing` and renders their `done` into the file); only a row the store does not know still
+                // closes through its file.
+                let unknown = verdict.is_none_or(|v| v.unknown.contains(&row.id));
+                if unknown {
+                    by_file.push((row.item, row.desired));
+                } else {
+                    judged.closing.push(ClosingRow {
+                        id: row.id,
+                        plan: dir.clone(),
+                    });
+                }
+            }
+            judged.accepted.push(dir);
+        }
+        judged.held = held;
+        let mut writes = Vec::with_capacity(by_file.len());
+        for (item, bytes) in by_file {
             door.put(&item, &bytes)
                 .map_err(|e| refuse("land-backlog-item-unwritable", e))?;
             writes.push(item);
         }
+        *self.judged.borrow_mut() = judged;
         Ok(writes)
+    }
+
+    /// The plans this land turns `done`, in name order: those under the land's scope whose committed file says
+    /// `done` and the target tip's does not, plus those the store calls `done`, when the checkpoint will run
+    /// (`store`). Only the target tip counts as already done: a working file that says `done` and is not committed
+    /// here is judged like any other. A plan the target tip already says `done` is never listed.
+    fn plans_turning_done(
+        &self,
+        root: &Path,
+        scope: &[String],
+        reaches_plans: bool,
+        store: Option<CheckpointPort<'_>>,
+        tip: &Oid,
+    ) -> Result<Vec<TurningPlan>, LandRefusal> {
+        let mut turning: std::collections::BTreeMap<String, TurningPlan> = Default::default();
+        let tip_done = |file: &str| -> Result<bool, LandRefusal> {
+            Ok(self
+                .blob_at(tip.as_str(), file)?
+                .is_some_and(|before| status_in(file, &before).as_deref() == Some("done")))
+        };
+        if reaches_plans {
+            let unreadable = |e: std::io::Error| refuse("land-plan-unreadable", e.to_string());
+            for entry in std::fs::read_dir(root.join("plans")).map_err(unreadable)? {
+                let entry = entry.map_err(unreadable)?;
+                let dir = entry.file_name().to_string_lossy().into_owned();
+                let file = format!("plans/{dir}/plan.md");
+                if !entry.path().join("plan.md").is_file()
+                    || !fgos_write_scope::matches(file.as_bytes(), scope)
+                        .map_err(|e| refuse("land-request-invalid", e.to_string()))?
+                {
+                    continue;
+                }
+                let bytes = std::fs::read(root.join(&file))
+                    .map_err(|e| refuse("land-plan-unreadable", format!("{file}: {e}")))?;
+                if status_in(&file, &bytes).as_deref() != Some("done") || tip_done(&file)? {
+                    continue;
+                }
+                turning.insert(dir.clone(), TurningPlan { dir, file, bytes });
+            }
+        }
+        if let Some(port) = store {
+            let dirs = (port.done_plans)(root).map_err(|why| refuse(&why.code, why.detail))?;
+            for dir in dirs {
+                if dir.contains('/') || turning.contains_key(&dir) {
+                    continue;
+                }
+                let file = format!("plans/{dir}/plan.md");
+                let Ok(bytes) = std::fs::read(root.join(&file)) else {
+                    continue;
+                };
+                if tip_done(&file)? {
+                    continue;
+                }
+                turning.insert(dir.clone(), TurningPlan { dir, file, bytes });
+            }
+        }
+        Ok(turning.into_values().collect())
+    }
+
+    /// The rows one plan turning `done` closes, resolved to their files: the backlog ids it cites under `source`
+    /// and does not list under `keepOpen`, read from the text the land commits. A failure names the plan and, once
+    /// a row is the cause, the row, and keeps the refusal code the row's failure always had.
+    fn resolve_plan_rows(
+        &self,
+        root: &Path,
+        port: BacklogPort<'_>,
+        scope: &[String],
+        tip: &Oid,
+        plan: &TurningPlan,
+    ) -> Result<Vec<ResolvedRow>, (Option<String>, LandRefusal)> {
+        let (file, bytes) = (&plan.file, &plan.bytes);
+        let whole = |refusal: LandRefusal| (None, refusal);
+        let invalid = |why: String| refuse("land-plan-source-invalid", format!("{file}: {why}"));
+        let front = frontmatter_entries(file, bytes)
+            .map_err(invalid)
+            .map_err(whole)?;
+        let entries = string_list(&front, "source")
+            .map_err(invalid)
+            .map_err(whole)?;
+        // A row the plan lists under `keepOpen` stays as it is: the plan says it is not done.
+        // The list is this plan's own: it must name backlog ids this plan cites as source.
+        let keep_open = string_list(&front, "keepOpen")
+            .map_err(invalid)
+            .map_err(whole)?;
+        for kept in &keep_open {
+            if matches!(
+                (port.classify)(kept),
+                BacklogRef::Invalid | BacklogRef::NotBacklog
+            ) {
+                return Err(whole(refuse(
+                    "land-plan-keep-open-invalid",
+                    format!("{file}: keepOpen entry '{kept}' is not a backlog id"),
+                )));
+            }
+            if !entries.contains(kept) {
+                return Err(whole(refuse(
+                    "land-plan-keep-open-invalid",
+                    format!("{file}: keepOpen entry '{kept}' is not in this plan's source"),
+                )));
+            }
+        }
+        // A `p-` entry that is neither minted nor a legacy shape is a typo, not a source to skip.
+        // Entries that are not backlog references (discussion paths, other ids) stay as they are.
+        let mut ids: Vec<(String, bool)> = Vec::new();
+        for entry in entries {
+            if keep_open.contains(&entry) {
+                continue;
+            }
+            match (port.classify)(&entry) {
+                BacklogRef::Invalid => {
+                    return Err(whole(refuse(
+                        "land-plan-source-invalid",
+                        format!("{file}: source '{entry}' is not a backlog id"),
+                    )))
+                }
+                BacklogRef::Minted => ids.push((entry, true)),
+                BacklogRef::Legacy => ids.push((entry, false)),
+                BacklogRef::NotBacklog => {}
+            }
+        }
+        ids.sort();
+        ids.dedup();
+        let mut rows = Vec::new();
+        for (id, minted) in &ids {
+            let on_row = |refusal: LandRefusal| {
+                (
+                    Some(id.clone()),
+                    LandRefusal {
+                        detail: format!("plan {}, row {id}: {}", plan.dir, refusal.detail),
+                        ..refusal
+                    },
+                )
+            };
+            if let Some(row) = self
+                .resolve_row(root, scope, tip, (id, *minted))
+                .map_err(on_row)?
+            {
+                rows.push(row);
+            }
+        }
+        Ok(rows)
+    }
+
+    /// One cited row's file and the bytes it has once done; `None` when the row needs no closing (a legacy id with
+    /// no file, or a row already `done` or `dropped`).
+    fn resolve_row(
+        &self,
+        root: &Path,
+        scope: &[String],
+        tip: &Oid,
+        (id, minted): (&str, bool),
+    ) -> Result<Option<ResolvedRow>, LandRefusal> {
+        let prefix = format!("{id}-");
+        // An item lives under the backlog directory or, once archived, under the archive's.
+        let mut found: Vec<String> = Vec::new();
+        for dir in [BACKLOG_ROOT, BACKLOG_ARCHIVE_ROOT] {
+            let Ok(listing) = std::fs::read_dir(root.join(dir)) else {
+                continue;
+            };
+            found.extend(
+                listing
+                    .filter_map(|e| e.ok())
+                    .map(|e| e.file_name().to_string_lossy().into_owned())
+                    .filter(|n| n.starts_with(&prefix) && n.ends_with(".md"))
+                    .map(|n| format!("{dir}/{n}"))
+                    // A legacy id with dashes also prefixes longer ids' files: the frontmatter id decides.
+                    .filter(|item| {
+                        std::fs::read(root.join(item))
+                            .ok()
+                            .and_then(|b| string_key_in(item, &b, "id"))
+                            .as_deref()
+                            == Some(id)
+                    }),
+            );
+        }
+        found.sort();
+        let item = match found.as_slice() {
+            [one] => one.clone(),
+            // A legacy id may name no item file at all: it is then not an item the door closes.
+            [] if !minted => return Ok(None),
+            [] => {
+                return Err(refuse(
+                    "land-backlog-item-missing",
+                    format!(
+                        "the plan cites {id} but neither {BACKLOG_ROOT}/{id}-*.md nor {BACKLOG_ARCHIVE_ROOT}/{id}-*.md exists"
+                    ),
+                ))
+            }
+            _ => {
+                return Err(refuse(
+                    "land-backlog-item-ambiguous",
+                    format!("{id}-*.md matches {} files: {}", found.len(), found.join(", ")),
+                ))
+            }
+        };
+        let invalid = |why: &str| refuse("land-backlog-item-invalid", format!("{item}: {why}"));
+        let working = std::fs::read(root.join(&item))
+            .map_err(|e| refuse("land-backlog-item-unreadable", format!("{item}: {e}")))?;
+        let in_scope = fgos_write_scope::matches(item.as_bytes(), scope)
+            .map_err(|e| refuse("land-request-invalid", e.to_string()))?;
+        let base = if in_scope {
+            // The caller named this item: its bytes are the caller's, set to done.
+            working.clone()
+        } else {
+            match self.blob_at(tip.as_str(), &item)? {
+                Some(at_tip) => at_tip,
+                None => {
+                    return Err(refuse(
+                        "land-backlog-item-missing",
+                        format!("the plan cites {id} but {item} is not at the target tip"),
+                    ))
+                }
+            }
+        };
+        frontmatter_entries(&item, &base).map_err(|why| invalid(&why))?;
+        let status = status_in(&item, &base).ok_or_else(|| invalid("no string status"))?;
+        // Done stays done; a dropped item was closed on purpose and is not flipped.
+        if status == "done" || status == "dropped" {
+            return Ok(None);
+        }
+        let desired = with_status_done(&base).ok_or_else(|| invalid("no status line"))?;
+        // The tip bytes (the normal case) or the desired bytes (a repeat after a crash) are the
+        // door's to replace; anything else is someone's uncommitted edit.
+        if !in_scope && working != base && working != desired {
+            return Err(refuse(
+                "land-backlog-item-dirty",
+                format!("{item} has uncommitted edits; commit or revert them, then land again"),
+            ));
+        }
+        Ok(Some(ResolvedRow {
+            id: id.to_owned(),
+            item,
+            desired,
+        }))
     }
 
     /// The commit, gates and push of a paths land. `writes` is what is committed: the caller's `paths`

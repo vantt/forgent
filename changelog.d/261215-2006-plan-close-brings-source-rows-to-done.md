@@ -1,0 +1,1 @@
+- Fixed: a plan that turns `done` now brings the backlog and todo rows it cites to `done` on any land that renders it, and `fgos backlog set <row> --status done` accepts a row a `done` plan cites and does not keep open; a row that cannot close refuses the plan's own land and only warns on another plan's. A plan's `keepOpen` must be on main before the plan is set `done`.
