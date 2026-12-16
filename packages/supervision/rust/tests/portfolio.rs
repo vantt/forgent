@@ -837,6 +837,73 @@ fn host_frontmatter_is_read_and_a_malformed_machine_id_is_refused() {
     assert_eq!(bad.code(), "plan-host-invalid");
 }
 
+// Moved from the retired land suite: the write-back used to re-check phase and plan status, so a widen of the phase
+// the same commit marks done was dropped. The checkpoint now applies the widens through this function.
+#[test]
+fn pending_widens_of_two_phases_survive_a_text_that_marks_one_phase_done_and_a_gone_phase_is_dropped(
+) {
+    use fgos_supervision::pending::PendingWiden;
+    use fgos_supervision::portfolio::text_with_pending;
+    let widen = |phase: &str, path: &str| PendingWiden {
+        phase: phase.into(),
+        paths: vec![path.into()],
+        criterion: 1,
+    };
+    let body = format!(
+        "## Acceptance criteria\n\n1. One.\n2. Two.\n\n{HEAD}| 1 | a | - | `src/**` | 1 | done |\n| 2 | b | - | `src/**` | 1 | running |\n"
+    );
+    let original = text_with("footprint:\n  - src/**\n", &body);
+    let pending = [
+        widen("1", "lib/one.rs"),
+        widen("2", "lib/two.rs"),
+        widen("9", "lib/gone.rs"),
+    ];
+    let out = text_with_pending(&original, &pending);
+    for path in ["lib/one.rs", "lib/two.rs"] {
+        assert!(
+            out.text.contains(&format!("- {path}")),
+            "frontmatter lacks {path}:\n{}",
+            out.text
+        );
+        assert!(
+            out.text.contains(&format!("`{path}`")),
+            "phase row lacks {path}:\n{}",
+            out.text
+        );
+    }
+    assert!(out.text.contains("| 1 | done |"), "{}", out.text);
+    assert!(!out.text.contains("lib/gone.rs"), "{}", out.text);
+    assert_eq!(out.applied, pending[..2]);
+    assert_eq!(
+        out.dropped,
+        [(widen("9", "lib/gone.rs"), "phase-not-found")]
+    );
+}
+
+// Moved from the retired land suite: the footprint a branch land is held to is the plan footprint joined with its
+// pending widens, a path already covered is not added twice.
+#[test]
+fn the_effective_footprint_adds_each_pending_path_the_plan_footprint_does_not_cover() {
+    use fgos_supervision::pending::PendingWiden;
+    use fgos_supervision::portfolio::effective_footprint;
+    let pending = [
+        PendingWiden {
+            phase: "1".into(),
+            paths: vec!["lib/one.rs".into()],
+            criterion: 1,
+        },
+        PendingWiden {
+            phase: "1".into(),
+            paths: vec!["src/a.rs".into()],
+            criterion: 1,
+        },
+    ];
+    assert_eq!(
+        effective_footprint(&["src/**".into(), "plans/p/**".into()], &pending),
+        ["src/**", "plans/p/**", "lib/one.rs"]
+    );
+}
+
 #[test]
 fn widened_text_writes_both_copies_when_path_is_new_to_both() {
     let body = format!(
