@@ -91,13 +91,13 @@ The spec also takes the following decisions inside that frame. They are agent de
 - the storage location is the git common dir, with no override (section 8);
 - a non-git directory is refused (section 8);
 - publication never takes `main-checkout` or the Work gate (section 4);
-- `fgos rebuild` stays the one rebuild door (section 15);
+- no consumer keeps a view the payload rebuilds: the rebuild verb went with the Work store in harden 5m (section 15);
 - the fetch refspec is configured and the push refspec is not, and mirrors live under `refs/fgos/remotes/<remote>/`, the namespace V-REF-01 tested (section 14);
 - `eventStore.sync.intervalSec` defaults to 300 (section 14);
 - `eventStore.rebuild.maxAttempts` defaults to 5 (section 13);
 - the 50 ms in-gate latency number is a proposed default and has not been measured (section 17).
 
-The first council rejected the draft as an implementation contract for six reasons, and each is fixed here: C1 (section 13), C2 (section 12), C3 (section 11), the overclaim of experiment 2 (section 24), the rollback against `src/state/replay.mjs:876-880` (section 18), and the O1-O7 labels (this section). The reopen council's four amendments are applied as follows:
+The first council rejected the draft as an implementation contract for six reasons, and each is fixed here: C1 (section 13), C2 (section 12), C3 (section 11), the overclaim of experiment 2 (section 24), the rollback against `src/state/replay.mjs:876-880` (deleted in c59e306753) (section 18), and the O1-O7 labels (this section). The reopen council's four amendments are applied as follows:
 
 - M1 splits the latency budget (section 17).
 - M2 replaces the pairwise comparator with a defined sort (section 12).
@@ -120,7 +120,7 @@ Readiness: once section 26 is signed, this spec is the contract for starting imp
 | Sealing: rotation, git object layout, compare-and-swap ref update (through the Git component's Publication port), receipt, recovery | Locks as a mechanism (holder-lock); Event Store only declares its two lock rows |
 | Reading: the reader protocol, verification, dedupe, deterministic order, cursors | Claims, leases, worker slots (runtime) |
 | Sharing: fetch refspec, push of the own ref, reconciliation of the own ref, mirrors (fetch and push run through the Publication port) | Work-tree commits, merges and land (Git component; today the 4.3-R main door); git plumbing and the publication of `refs/fgos/*` (the Git component's Publication port) |
-| The verbs `fgos events sync|status|seal|export`, the store part of `fgos rebuild`, the doctor checks of section 21, the migration | Scheduling any process; there is no daemon |
+| The verbs `fgos events sync|status|seal|export`, the doctor checks of section 21, the migration | Scheduling any process; there is no daemon |
 
 There is one implementation of the core: the Rust crate `fgos-event-store`. The Node facade `src/event-store/` decides nothing. Rust consumers (observe, `fgos-work-state`) link the crate. Git access for `refs/fgos/*` goes through the Git component's Publication port (`docs/platform/git/spec.md` section 4: write objects, compare-and-swap a ref, read and walk a chain, fetch, push). Event Store is the only production writer of event refs and calls that port for every one of them; the crate has no git driver of its own. Event Store still decides everything the protocol decides: it supplies the seal and merge manifests and the parent order, and Git never computes an event union, coverage or a business conflict outcome. The protocol of sections 10 and 14 is unchanged by this placement (section 20).
 
@@ -255,7 +255,7 @@ A batch is all-or-nothing for readers. They fold an event line only when a commi
 
 This spec keeps the promise and frames the batch, instead of dropping the promise, because a Work batch is one settlement unit (section 13). Its consumers fold it as one mutation. A visible prefix would fold a half-mutation that nobody acknowledged and would push the repair into every reducer. The model check showed that the rule of folding complete lines alone breaks the promise (C2, section 23.1).
 
-One open log per stream, not per writer: the per-writer files of today (`src/state/store.mjs:146-180`) existed so that tracked files would merge; outside the work tree that reason is gone, and one log under one lock gives the per-store total order section 12 needs.
+One open log per stream, not per writer: the per-writer files of today (`src/state/store.mjs:146-180` (deleted in c59e306753)) existed so that tracked files would merge; outside the work tree that reason is gone, and one log under one lock gives the per-store total order section 12 needs.
 
 ## 10. Seal
 
@@ -349,7 +349,7 @@ Wall clock never decides order alone. The order is the output of one algorithm o
 
 Placement before the sort:
 
-1. **Legacy events** form a prefix in the legacy order `(ts, file, seq)` with the legacy dedupe, exactly as `src/state/replay.mjs:870-889` does today, because the legacy import keeps every file name (section 18). They precede every v4 event and take no part in the sort.
+1. **Legacy events** form a prefix in the legacy order `(ts, file, seq)` with the legacy dedupe, exactly as `src/state/replay.mjs:870-889` (deleted in c59e306753) does today, because the legacy import keeps every file name (section 18). They precede every v4 event and take no part in the sort.
 2. **Promoted branch events.** A `store.promote {stream, throughSeq, tip}` event forms one block with the events it promotes. Those are the named branch stream's events up to `throughSeq` that no earlier promote named. The block is the promote event followed by the promoted events in `seq` order. In the sort the block is one node: it takes the sort key of the promote event and the causal inputs of all its members, minus the edges inside the block. Branch events that no promote names are not part of the project order.
 3. **Dedupe** by `h`. Two different events with the same (`origin`, `stream`, `seq`) are `event-store-seq-conflict`, a corruption that is never ordered.
 
@@ -386,11 +386,11 @@ Today every Work mutation runs read, precondition and append as one critical sec
 | Mechanism today | Code |
 |---|---|
 | The lock and its reason (duplicate `seq` without it) | `src/state/events.mjs:26-52` (deleted in 53523a917), `withEventsLock` at `:416` |
-| Read-check-append plus view refresh in one section (tsk-1q5 lost-update fix) | `src/state/store.mjs:222-255` (`refreshView`, `withEventsLockAndRefresh`) |
-| Lock deliberately scoped to the whole `.fgos/`, because a per-file lock would stop serializing the CAS preconditions | `src/state/store.mjs:132-140` |
-| `moveWork` lookup, `expectedStatus` CAS and append | `src/state/store.mjs:646-668` |
-| `addWork` existence check and append | `src/state/store.mjs:275-284` |
-| `settleClaim`: `claims.lock` inside `events.lock`, re-read of the claim | `src/state/store.mjs:1147-1170` |
+| Read-check-append plus view refresh in one section (tsk-1q5 lost-update fix) | `src/state/store.mjs:222-255` (deleted in c59e306753) (`refreshView`, `withEventsLockAndRefresh`) |
+| Lock deliberately scoped to the whole `.fgos/`, because a per-file lock would stop serializing the CAS preconditions | `src/state/store.mjs:132-140` (deleted in c59e306753) |
+| `moveWork` lookup, `expectedStatus` CAS and append | `src/state/store.mjs:646-668` (deleted in c59e306753) |
+| `addWork` existence check and append | `src/state/store.mjs:275-284` (deleted in c59e306753) |
+| `settleClaim`: `claims.lock` inside `events.lock`, re-read of the claim | `src/state/store.mjs:1147-1170` (deleted in c59e306753) |
 | Registry: `state` hot-mutex, rank 60, replacing `events.lock` and `claims.lock` | `lock-registry.v1.json:164-170` |
 
 This spec keeps that serialization and moves only the append target. The gate is Work's, not the store's: plan 4.3-S's `withStateTx` on the `state` hot-mutex (rank 60, one per clone; its files are owned by the holder-lock registry, which plan 4.3 P00 sets to `<fgosDir>/locks/state.hot` with the kernel lock `<fgosDir>/locks/state.reclaim.lock` for reclaiming a dead holder) is the Work gate. A Work mutation becomes:
@@ -467,7 +467,7 @@ A forge may hide custom refs in its UI; reading them goes through `fgos events e
 
 ## 15. Views, cursors and verbs
 
-A view is a cache owned by its consumer (Work: `.fgos/cache/state.json`, `src/convention/fgos-file-registry.mjs:42`), never tracked, never truth, rebuildable from zero. A consumer may choose another engine, SQLite included, without touching this spec; that engine's concurrency is the consumer's concern.
+A view is a cache owned by its consumer (Work's `.fgos/cache/state.json` was the one such view until harden 5m deleted the Node Work store; no consumer keeps one now), never tracked, never truth, rebuildable from zero. A consumer may choose another engine, SQLite included, without touching this spec; that engine's concurrency is the consumer's concern.
 
 The cursor is the cache key, and it records coverage, not a position in a global order (section 12). It holds:
 
@@ -482,7 +482,7 @@ A consumer that reads with its cursor gets one of two answers:
 
 Keying by tips bounds what is new. It does not make a walk cheap: a range walk `A..B` still traverses the reachable part it needs. In V-REF-01, on a DAG of 100,011 commits, the full `rev-list` took 224 ms and the range walk took 190 ms for 90,011 commits. Pruning at certified commits (section 11) limits a catch-up walk to what was added since the last complete walk, and a rebuild walks everything. Snapshot and compaction of the ref chain stay the follow-up for when a rebuild exceeds the budget (section 22).
 
-**Checkpoint (2026-10-23).** A consumer may name a checkpoint file for its outside-gate reads (Work: `.fgos/cache/event-history.json`, beside the view). It is a cache like the view: never tracked, never truth, rebuildable from zero, and nothing depends on it for correctness. It holds the cursor of the last complete read that deferred nothing, and the ordered events that cursor covers, so a process that starts with no retained history continues from it instead of walking the whole ref DAG: it reads the sealed commits added since, plus the header of the certified commit they sit on (section 11).
+**Checkpoint (2026-10-23).** A consumer may name a checkpoint file for its outside-gate reads (Work's `.fgos/cache/event-history.json`, beside its view, until harden 5m). It is a cache like the view: never tracked, never truth, rebuildable from zero, and nothing depends on it for correctness. It holds the cursor of the last complete read that deferred nothing, and the ordered events that cursor covers, so a process that starts with no retained history continues from it instead of walking the whole ref DAG: it reads the sealed commits added since, plus the header of the certified commit they sit on (section 11).
 
 A read accepts the file only when all of these hold; otherwise it ignores the file, walks from zero and replaces it, and reports why:
 
@@ -492,9 +492,9 @@ A read accepts the file only when all of these hold; otherwise it ignores the fi
 - every event of this clone's own origin it holds is published (at or below the receipt) or still in the local files, so a lost local file is never papered over;
 - the mirror checks of section 14 pass, and the order, hash and contiguity checks of the read itself find nothing wrong: any error found while continuing from the file repeats the read from zero, so the answer is the one a read without a file gives.
 
-The file is written when the read certified commits that the history it started from did not, never for a read with a deferred event, and never fails the read when it cannot be written. A rebuild (`fgos rebuild`) never uses it and always replaces it. Writers replace the file atomically through the durable-file helper, so concurrent processes leave the old file or a new one; an older file is still valid, because acceptance depends on the refs and never on which writer was last. What it does not do: it does not authenticate the file against a local writer, with the same trust the view cache and the local segments have. Legacy history is not part of it (it is read from its pinned commit on every read).
+The file is written when the read certified commits that the history it started from did not, never for a read with a deferred event, and never fails the read when it cannot be written. Writers replace the file atomically through the durable-file helper, so concurrent processes leave the old file or a new one; an older file is still valid, because acceptance depends on the refs and never on which writer was last. What it does not do: it does not authenticate the file against a local writer, with the same trust the view cache and the local segments have. Legacy history is not part of it (it is read from its pinned commit on every read).
 
-The usual verbs (`fgos list`, `show`, `ready` and the others) read the consumer's view after one `read(cursor)` catch-up. Commands:
+The usual verbs (`fgos list` (retired before 468c61e7a6), `show`, `ready` and the others) read the consumer's view after one `read(cursor)` catch-up. Commands:
 
 | Verb | Does |
 |---|---|
@@ -502,7 +502,6 @@ The usual verbs (`fgos list`, `show`, `ready` and the others) read the consumer'
 | `fgos events status [--json]` | (a pure read: the oldest-age reading takes no `event-append` lock and creates no file, so it and `events export` answer on a read-only mount while a writer appends) Store id, machine id, every ref and tip, per stream unsealed count and oldest unsealed age, closed segments pending, last receipt, last fetch and push with result, own ref ahead/behind its mirror, a missing fetch refspec, orphan branch streams, deferred events and their missing predecessors (section 12), the guarantee level of the open root |
 | `fgos events seal --stream <s> [--history <file>]` | Certify the open events of one stream now, waiting at most 5 s for the seal lock (busy after that: exits 0); `--history` names the consumer's history checkpoint under `.fgos/cache` that the seal extends. The detached child of a CLI Work command runs it (section 16) |
 | `fgos events export [--stream <s>] [--since <cursor>] [--format jsonl|legacy-layout] --out <dir>` | Canonical-order JSONL, or the legacy file layout with a parity report (section 18) |
-| `fgos rebuild` | The existing rebuild verb (`src/cli/command-registry.mjs:1510`) stays the one rebuild door: it drops every registered consumer cache and refolds from the store |
 
 ## 16. Seal cadence and loss budget
 
@@ -522,7 +521,7 @@ Update, 2026-10-23 17:57 (owner decision, supersedes M3 for long-running process
 
 Update, 2026-10-24 (owner decision, option c, supersedes the 2026-10-23 sentence "The CLI keeps sealing at once" for CLI commands): a CLI command no longer waits for the seal. It appends and fsyncs its event as before, releases the gate, prints its answer, then hands the seal to a short detached child and exits. The child is not a daemon: no timer, no loop; it takes the seal lock with the bounded wait of the inline seal, seals everything open in the stream (its own event and any earlier unsealed one), writes the receipt and the history checkpoint like the inline seal, and exits. Nothing open: it returns at once. If the lock is still held after the wait the child exits 0, because the holder, or the next seal, covers the backlog. A burst of commands starts one child per command; they serialize on the seal lock and the later ones find nothing to do. The loss window of a sealed-at-once CLI event becomes seconds (the child's start plus its seal), like the runner's coalescing, and nothing else changes: append durability, `fsync`, crash repair, the clean-exit row and the runner's in-process coalescing stand. Why: a CLI `move` on ext4 spent about 26 git children and 63 `fsync` calls in its own seal, 944 ms against 225 ms on main (`plans/reports/phase-lead-261023-2250-work-cli-move-overhead.md`).
 
-When no child runs, nothing is lost. A child that cannot be started (the spawn is refused, the host forbids a detached process) or that dies before it seals (killed, machine off) leaves the event durable in the open batch and readable, exactly the state a crash between an append and its seal always left: the next fgOS command's seal trigger, any later `sealOnWrite`, a clean writer exit, or the opportunistic seal once the event is older than `eventStore.seal.intervalSec` certifies it, and doctor `event-store-incidents` warns about a tail that stays. A dispatched worker (`FGOS_DISPATCH_DEPTH` above 0, the fact the end trigger already uses) never hands off: its CLI commands seal inline as before, so no detached child leaves the attempt's process domain on any platform (proof: `test/event-store/background-seal.test.mjs`, dispatched worker). In a bwrap domain the sandbox also leaves the project store read-only, so a Work command there is refused before it appends (proof: `test/event-store/background-seal-confined.test.mjs`). A seal child that keeps failing (the lock never free, the spawn refused every time) shows up as a doctor `event-store-incidents` warning, and every failure of the seal child, of the publish child (before its sync could record its own attempt) or of an end trigger also leaves a record in the invocation-fault log (`event-store-child`, `event-store-end-trigger`), the one existing trace door for a failure with no caller to read it. The seal child runs no start or end trigger: no second seal sweep and no publish around it. A CLI command outside a dispatched worker runs only the end trigger, not a start trigger: it hands its seals to the child and the end trigger applies the same seal-if-due policy, so a start trigger would repeat that on the print path (a stale batch a crashed predecessor left is sealed by this end trigger or the child; proof: `test/event-store/triggers.test.mjs`). The runner process keeps its in-process coalescing and never hands off; the children it spawns (settle, finalize) are CLI commands and hand off like any other.
+When no child runs, nothing is lost. A child that cannot be started (the spawn is refused, the host forbids a detached process) or that dies before it seals (killed, machine off) leaves the event durable in the open batch and readable, exactly the state a crash between an append and its seal always left: the next fgOS command's seal trigger, any later `sealOnWrite`, a clean writer exit, or the opportunistic seal once the event is older than `eventStore.seal.intervalSec` certifies it, and doctor `event-store-incidents` warns about a tail that stays. A dispatched worker (`FGOS_DISPATCH_DEPTH` above 0, the fact the end trigger already uses) never hands off: its CLI commands seal inline as before, so no detached child leaves the attempt's process domain on any platform (proof: `test/event-store/background-seal.test.mjs` (deleted in c59e306753), dispatched worker). In a bwrap domain the sandbox also leaves the project store read-only, so a Work command there is refused before it appends (proof: `test/event-store/background-seal-confined.test.mjs`). A seal child that keeps failing (the lock never free, the spawn refused every time) shows up as a doctor `event-store-incidents` warning, and every failure of the seal child, of the publish child (before its sync could record its own attempt) or of an end trigger also leaves a record in the invocation-fault log (`event-store-child`, `event-store-end-trigger`), the one existing trace door for a failure with no caller to read it. The seal child runs no start or end trigger: no second seal sweep and no publish around it. A CLI command outside a dispatched worker runs only the end trigger, not a start trigger: it hands its seals to the child and the end trigger applies the same seal-if-due policy, so a start trigger would repeat that on the print path (a stale batch a crashed predecessor left is sealed by this end trigger or the child; proof: `test/event-store/triggers.test.mjs`). The runner process keeps its in-process coalescing and never hands off; the children it spawns (settle, finalize) are CLI commands and hand off like any other.
 
 Doctor (`event-store-incidents`, a pointer to `fgos events status`): passes when nothing unsealed is older than twice the interval; warns above that and never fails. There is no event-count cap, because lifecycle events already seal at once. These thresholds are agent defaults that the owner accepted as spec v2 on 2026-10-17 15:13.
 
@@ -568,7 +567,7 @@ Stop-everything cutover, one change, on all three machines and every workspace (
 
 1. Stop every fgOS writer on every machine: a procedure the operator carries out on all three machines, not something one scan can see. `fgos events migrate` runs the quiesce scan only for the workspace it migrates; it finds that workspace's writers (cwd in its root or a listed worktree, or a typed `--dir`/`--worktree`/`--cwd`/`-C` root) and is blind to every other machine and to processes of other workspaces on this one, which do not block it. A launcher that serves the workspace from another directory (`fgos-gateway`, a run supervisor) is not found either: its children run inside the workspace and are found while they run, and one started after the scan meets write admission and the fence, but the operator stops such launchers as part of this step. Each machine commits and pushes its tracked event changes to main (they still merge by `merge=union`).
 2. On one machine, pull main. Record the pre-cutover Work view (view and `revision`; the `snapshot` anchor is excluded because the cursor replaces it).
-3. Import once: one commit on `refs/fgos/legacy` whose tree holds the tracked files byte for byte under their current names (`events.jsonl`, `events/<name>.jsonl`), plus `porting/events.jsonl` of any workspace that has one, and `seal.json {kind: "legacy", fromCommit, treeOfFgosEvents}`. Keeping names keeps the legacy order `(ts, file, seq)` of `src/state/replay.mjs:876-880` identical.
+3. Import once: one commit on `refs/fgos/legacy` whose tree holds the tracked files byte for byte under their current names (`events.jsonl`, `events/<name>.jsonl`), plus `porting/events.jsonl` of any workspace that has one, and `seal.json {kind: "legacy", fromCommit, treeOfFgosEvents}`. Keeping names keeps the legacy order `(ts, file, seq)` of `src/state/replay.mjs:876-880` (deleted in c59e306753) identical.
 4. Rebuild the Work view through the new reader and compare with step 2 byte for byte. Any difference stops the cutover.
 5. In the same commit on main: delete the tracked event files, `state.json` and both backups; delete the `merge=union` line (`.gitattributes:15`); delete the code of section 19. Push main and `refs/fgos/legacy`.
 6. On the other machines: pull main, run setup (refspec, machine id), fetch, rebuild, compare the view.
@@ -576,7 +575,7 @@ Stop-everything cutover, one change, on all three machines and every workspace (
 
 A legacy event file a machine wrote but never committed (an untracked shard left in `.fgos/events/` at its cutover) is not in `refs/fgos/legacy`. The cutover parks it unchanged, and `fgos events import-legacy --file <shard>` replays it later through the ordinary Work write door, in one transaction. The replay keeps each event's type, payload and original time. A line already in the imported history, and a `work.add` of an item that already exists, is skipped and named. A receipt `<shard>.imported.json` beside the file records the result and refuses a second import of that file. `--check` reports without writing. The verb leaves with the import path at the fence release.
 
-Rollback is not "point the facade back": an old release reads files in `(ts, file, seq)` order and cannot read refs, and v4 events written after the cutover sort differently under that rule. Rollback is `fgos events export --format legacy-layout`: it writes the legacy files byte for byte from `refs/fgos/legacy`, writes v4 events as one file per stream with legacy field names (batch commit markers are dropped), runs a port of the legacy fold (`src/state/replay.mjs:870-889`) on the result, and reports every entity whose view differs from the v4 view. A person decides with that report; then writers stop, the files are committed, and the previous release is activated. Before step 5 is pushed, rollback is reverting the commit; a later migrate owns replacement of the resulting unfenced stale import under event-seal, using CAS from the observed OID. For a local-only stale import, no manual ref deletion is required. Before any local ref write, migration checks local and mirror legacy refs under the same event-seal guard. A disagreeing mirror, or a local import also observed on a mirror, refuses with `EventStoreLegacyMismatch`: pull the fenced main. If main has no fence because cutover was reverted after the ref was pushed, the remote legacy ref needs an owner decision. `--check` reports the same disagreement. For rollback files, copy Work `events.jsonl` and `events/` into `.fgos/`, remove the tracked `.fgos/events` fence first, and map `porting/<original tracked path>` back to `<original tracked path>`. When one historical porting log exists, new porting lines append to that exact exported log; with none, restore `porting/events.jsonl` directly. Review the parity report before committing the restored layout and activating the previous release.
+Rollback is not "point the facade back": an old release reads files in `(ts, file, seq)` order and cannot read refs, and v4 events written after the cutover sort differently under that rule. Rollback is `fgos events export --format legacy-layout`: it writes the legacy files byte for byte from `refs/fgos/legacy`, writes v4 events as one file per stream with legacy field names (batch commit markers are dropped), runs a port of the legacy fold (`src/state/replay.mjs:870-889` (deleted in c59e306753)) on the result, and reports every entity whose view differs from the v4 view. A person decides with that report; then writers stop, the files are committed, and the previous release is activated. Before step 5 is pushed, rollback is reverting the commit; a later migrate owns replacement of the resulting unfenced stale import under event-seal, using CAS from the observed OID. For a local-only stale import, no manual ref deletion is required. Before any local ref write, migration checks local and mirror legacy refs under the same event-seal guard. A disagreeing mirror, or a local import also observed on a mirror, refuses with `EventStoreLegacyMismatch`: pull the fenced main. If main has no fence because cutover was reverted after the ref was pushed, the remote legacy ref needs an owner decision. `--check` reports the same disagreement. For rollback files, copy Work `events.jsonl` and `events/` into `.fgos/`, remove the tracked `.fgos/events` fence first, and map `porting/<original tracked path>` back to `<original tracked path>`. When one historical porting log exists, new porting lines append to that exact exported log; with none, restore `porting/events.jsonl` directly. Review the parity report before committing the restored layout and activating the previous release.
 
 ## 19. What this removes
 
@@ -584,18 +583,18 @@ Each item is deleted in the cutover change (section 18), with every consumer mov
 
 | Mechanism | Code | Why it goes |
 |---|---|---|
-| Tracked event files and per-writer shard naming | `src/state/store.mjs:157-176` (`resolveWriterLogPath`) | Events live in open logs and refs |
+| Tracked event files and per-writer shard naming | `src/state/store.mjs:157-176` (deleted in c59e306753) (`resolveWriterLogPath`) | Events live in open logs and refs |
 | `merge=union` for events | `.gitattributes:15` | No event file is merged |
 | Truncation guard, its sidecar and its fallback `git commit` (a second git caller beside the main door) | `src/state/events-jsonl-truncation-guard.mjs` (deleted in 9f23f7438) (520 lines, commit at `:502`); doctor `events-jsonl-not-truncated` (`src/setup/registrations.mjs:2034-2102`) | Nothing tracked is appended; the seal verifies hashes and contiguity |
 | File compaction and its verifier | `src/state/events-compaction.mjs` (deleted in 9f23f7438) (263 lines, no production caller); doctor `events-compaction-verified` (`registrations.mjs:2104-2197`) | It moves tracked files; ref-chain compaction is a later item |
-| Event-shard handling in `fgos-write-rejected` restore and self-heal | `src/runner/merge.mjs:683-1077` (event parts only), sweep at `:1362` | Branches never carry event files |
+| Event-shard handling in `fgos-write-rejected` restore and self-heal | `src/runner/merge.mjs:683-1077` (deleted in 4b667b497c) (event parts only), sweep at `:1362` | Branches never carry event files |
 | `events.lock` as a file lock | Already replaced on main by the `state` hot mutex (`lockOfLog`, `src/state/events.mjs:102` (deleted in 53523a917); wave S of plan 4.3) | Its read-check-append role is the `state` gate (section 13); what goes at cutover is its byte role on event files, which moves to `event-append` |
-| File discovery, `(ts, file, seq)` ordering for new events and the T4 fast path | `src/state/replay.mjs:838-912` (`discoverEventFilePaths`, `readAllEventsFromDir`) and the fast path `:913-998` | The store reader and cursor replace them; the legacy order survives only as the legacy rule |
+| File discovery, `(ts, file, seq)` ordering for new events and the T4 fast path | `src/state/replay.mjs:838-912` (deleted in c59e306753) (`discoverEventFilePaths`, `readAllEventsFromDir`) and the fast path `:913-998` | The store reader and cursor replace them; the legacy order survives only as the legacy rule |
 | Direct readers of `.fgos/events` | `src/setup/registrations.mjs:2064`, `:2121`, `:6275`; `scripts/regenerate-observe-fixtures.mjs:100`; `packages/work-state/rust/src/work_source.rs:470-491` | They read through the crate or the facade |
 | Tracked stale view and backups | `.fgos/state.json`, two `events.jsonl.backup-*` | Views are never tracked; backups are not truth |
 | Event duty of the `.fgos` checkpoint adapter | plan 4.3 P03 `checkpointMainFgos` | No event file needs a checkpoint; the adapter stays null for events |
 
-Not removed here: stripping `.fgos` from worktrees and the general `fgos-write-rejected` guard. Other tracked `.fgos` files (config, distribution, docs index) still exist, and `.fgos/project.json` (the Identity component's project id, tracked on purpose so every clone reads the same id; it passes the strip rules unchanged and is never an event file); an inventory of their consumers decides as a separate item (council: P1, synthesizer, critic). `getMainFgosDir` (`src/state/runtime-coordination.mjs:14`) stays for cache, claims and locks; it is no longer on the event path.
+Not removed here: stripping `.fgos` from worktrees and the general `fgos-write-rejected` guard. Other tracked `.fgos` files (config, distribution, docs index) still exist, and `.fgos/project.json` (the Identity component's project id, tracked on purpose so every clone reads the same id; it passes the strip rules unchanged and is never an event file); an inventory of their consumers decides as a separate item (council: P1, synthesizer, critic). `getMainFgosDir` (`src/state/runtime-coordination.mjs:14` (deleted in c59e306753)) stays for cache, claims and locks; it is no longer on the event path.
 
 ## 20. Relations to other work
 
@@ -744,8 +743,8 @@ Both tasks ran on 2026-10-17 in run `wf-run-1792224866445-9a03a834`. Their findi
 |---|---|---|
 | 1 | `packages/event-store/rust/tests/kill_append.rs`, `seal_publication.rs`, `append_recovery.rs`; store gate report (2026-10-20) | no |
 | 2 | `packages/event-store/rust/tests/reader_seal_stress.rs` (`#[ignore]`d, run explicitly in the store gate), `framing_prefixes.rs`, `walk_certified.rs` | no |
-| 3 | `test/event-store/v-auth-01.test.mjs` | no |
-| 4 | `packages/event-store/rust/tests/order_kahn.rs`, `cursor_incremental.rs`; `test/event-store/work-gate.test.mjs`, `test/event-store/work-conflicts.test.mjs` | no |
+| 3 | `test/event-store/v-auth-01.test.mjs` (deleted in c59e306753) | no |
+| 4 | `packages/event-store/rust/tests/order_kahn.rs`, `cursor_incremental.rs`; `test/event-store/work-gate.test.mjs` (deleted in c59e306753), `test/event-store/work-conflicts.test.mjs` | no |
 | 5 | `packages/event-store/rust/tests/three_clones.rs`, `shared_machine_id.rs`, `offline_sync.rs`; local bare remote only | open, waiting on p-ban7xykmtf: the owner's real forge probe (`scripts/event-store/forge-probe.sh`) has not been run |
 | 6 | none | open: p-bjxsvxtrhk, the legacy importer and its parity check were removed in b6927cce91, so this item cannot run as written |
 | 7 | none | open: p-bjxsvxtrhk, the rollback export was removed in b6927cce91, so this item cannot run as written |
@@ -799,7 +798,7 @@ Outside expertise: the owner engages none (decision of 2026-10-17 15:13). The si
 6. Locks: `event-seal` rank 58 (cannot run under `state`), `event-append` rank 70 (may run under `state`); no rank-50 lock anywhere in publication (section 4).
 7. Machine id, store id and branch key defined; two clones sharing a machine id converge by a merge commit, never by force-push (sections 5, 14).
 8. Sharing across three machines: fetch refspec into a mirror namespace written by setup and checked by doctor; explicit push of the own ref; no push refspec; offline behavior (section 14).
-9. Incremental cache keyed by own-stream cursors and mirror tips; verbs `fgos events sync|status|export`; `fgos rebuild` kept as the one rebuild door (section 15).
+9. Incremental cache keyed by own-stream cursors and mirror tips; verbs `fgos events sync|status|export`; `fgos rebuild` (retired in c59e306753) kept as the one rebuild door (section 15).
 10. Storage location: git common dir only; both overrides of the draft removed; non-git directories refused (section 8).
 11. IPC route left open pending V-SPAWN-01, with the budget stated, and a new constraint found: plan 4.3 P01's exec guard forbids a spawn inside the Work gate (section 17).
 12. Migration imports legacy truth once into `refs/fgos/legacy` with original file names, then deletes the tracked files in one change; rollback corrected to an export with a legacy-fold parity report (section 18).
@@ -905,7 +904,7 @@ before replacing a repository at the same path. Consumer cache paths, contract
 paths and ids must each be unique.
 
 The shared exec rule lives in the holder-lock crate (`hot_record.rs`, `holderLock.hotExecRefusal`);
-`src/holder-lock/hot-guard.mjs` is only the adapter that counts `hotLockDepth` and patches `child_process`; `src/state/hot-lock.mjs` re-exports the depth and
+`src/holder-lock/hot-guard.mjs` is only the adapter that counts `hotLockDepth` and patches `child_process`; `src/state/hot-lock.mjs` (deleted in c59e306753) re-exports the depth and
 error for existing consumers. Entering a hot section returns a one-shot release
 that cannot decrement the depth twice. The strace gate proof covers ordinary append/readInGate and recovery of a lost
 high-water mark plus a torn active tail. Holder reclaim additionally relies on
@@ -916,7 +915,7 @@ the Rust structural no-port boundary and existing crate regression tests.
 
 Phase 07 provided callable use cases and setup/doctor
 bodies in `src/setup/event-store-{checks,fixes}.mjs`. The `fgos events sync|status|seal|export`
-use cases moved to the host (`apps/fgos/src/wiring/events.rs`, last dated entry of this spec); `src/verbs/events/` keeps only the
+use cases moved to the host (`apps/fgos/src/wiring/events.rs`, last dated entry of this spec); `src/verbs/events/` (deleted in c59e306753) keeps only the
 `rebuild` use case and its context. CLI rows, routes, checks,
 fixes and the rebuild verb switch remain phase 09's cutover. Its one existing
 `eventStore` config registration must use `EVENT_STORE_DEFAULTS` from
@@ -988,16 +987,9 @@ mappings. Doctor additionally refuses fetch wildcards that
 could include local/branch event namespaces. Lock-directory setup refuses symlink
 ancestors and ensures mode 0700.
 
-The callable store part of rebuild loads every consumer module that declares a
-`rebuildModule` before invoking any of them (a registry-only consumer keeps no view and is skipped).
-Each such module exports `rebuildFromStore(ctx)`, receives the
-prepared `store`, `heldRanks`, validated `maxAttempts` and `fgosDir` (the main checkout's `.fgos`,
-joined by the rebuild door from the trusted main root), and owns its reducer,
-gate and bounded current-view installation or, for identity, the drop of its own cache. The adapter
-only reads each consumer's `cachePath` afterwards to report its cursor cover. The shipped registry
-lists the consumers of `packages/event-store/contracts/consumers.v1.json`; fixture payloads prove
-two registered consumers refold real events. There is no
-second rebuild verb or new consumer registration mechanism.
+The rebuild verb and its callable store part were deleted in harden 5m with the Node Work store, the only
+consumer that kept a view. Every entry of `packages/event-store/contracts/consumers.v1.json` now only registers
+its streams (`id` and `contractFile`); the manifest refuses an entry that names a view to rebuild.
 
 Evidence and reproduction commands:
 `plans/reports/phase-lead-261019-0929-es-p07-verbs-setup-doctor.md`.
@@ -1209,7 +1201,7 @@ Dated clarifications with no protocol change, made with the Work triggers and th
 - Section 21 (the lifecycle triggers of sections 14 and 16): the opportunistic sync runs at the end of a command that opens the store, after its result is written, and only when the process is not a dispatched worker (`FGOS_DISPATCH_DEPTH` is 0). Plan decision D13 said "sessions of the main checkout's own user"; it is narrowed to "not a dispatched worker", because on the two writer machines only the owner's user runs fgOS sessions, so an owner-user check would add code with no case. Reverse this if another user ever runs sessions on a writer machine. Sealing is not gated: any process seals what is due. A push attempt, failed ones included, counts against `eventStore.sync.intervalSec`, so an offline machine tries once per interval, not once per command.
 - Section 16: every trigger (command start and end, each runner poll, session end, gateway and runner stop) reads `store.maintenance` facts and never `status`. A poll seals only streams whose oldest unsealed event is older than `eventStore.seal.intervalSec`; a session end, a gateway stop and a runner stop seal every open stream; the runner loop never publishes. The main checkout is resolved only by a verb that opens the store.
 - Land policy (Work's, per section 5 and the Git spec's "seal before land"): Work seals `project` before the Git Land, and a store that cannot seal refuses the land before anything is published. After publication Work promotes the landed branch's stream under the crate's branch key (`branch:<branchKey(branch)>`, through the facade). A promote that fails then is a recorded, retryable result on the `merged` outcome (`promotion: { stream, error, retryable: true }`), never a throw that turns a landed merge into an error; promoting again is safe because a stream the project already names is left alone.
-- Section 12 (conflicts are not durable records): an event the fold recorded as a conflict never took effect. The Land idempotence lookup and the Land release sweep read only events that applied, so a delivery that became a conflict is not returned as a prior success on a retried approve and releases no candidate. `fgos show <id>` lists the conflicts recorded against an item and the doctor row `work-recorded-conflicts` warns when the view holds any; resolving one is not part of this change.
+- Section 12 (conflicts are not durable records): an event the fold recorded as a conflict never took effect. The Land idempotence lookup and the Land release sweep read only events that applied, so a delivery that became a conflict is not returned as a prior success on a retried approve and releases no candidate. `fgos show <id>` (retired before 468c61e7a6) lists the conflicts recorded against an item and the doctor row `work-recorded-conflicts` warns when the view holds any; resolving one is not part of this change.
 - Section 5 and the setup fixes of section 21: `fgos init` mints the machine id through the Identity mint and runs the `event-store-lock-dirs` fix before it opens the store. `fgctl`'s runtime tail runs `fgos init` before `fgos doctor --fix`, and the store cannot open without a machine id and its locks directory, so a machine that never ran setup would otherwise fail its first `fgctl init`. Both fixes are idempotent and a clone's own `fgos.machineId` still wins; the fetch mappings stay with setup and doctor (`git-publication-refspecs`), since they change the repository's remote configuration.
 
 ## Store read batching (2026-10-23)

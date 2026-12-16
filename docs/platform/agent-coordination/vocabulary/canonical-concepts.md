@@ -29,7 +29,7 @@ Complete pre-rework input: [historical snapshot](../history/retired-engine/vocab
 A durable, human-manageable delivery item. Work owns its status, claim/return,
 acceptance, approval and branch/merge lifecycle through the existing Work verbs.
 Its recorded Workflow position is `workflowStep`, not the retired `stage`
-field (`src/state/work.mjs:455-467`). Execution evidence may inform a Work
+field (`src/state/work.mjs:455-467` (deleted in c59e306753)). Execution evidence may inform a Work
 decision; a Run, Unit or Workflow completion does not itself confer approval.
 
 ## Protocol Definition Layer
