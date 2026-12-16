@@ -79,7 +79,7 @@ test('config merges project over global and refuses a bad value by code', t => {
   const f = fixture(t);
   fs.writeFileSync(f.ctx.globalConfigPath, JSON.stringify({ eventStore: { seal: { intervalSec: 10 }, sync: { intervalSec: 20 }, remote: 'backup' } }));
   writeProjectConfig(f.repo, { eventStore: { seal: { intervalSec: 30 }, remote: 'origin' } });
-  assert.deepEqual(readEventStoreConfig(f.repo, f.ctx.globalConfigPath), { seal: { intervalSec: 30, coalesceSec: 30 }, sync: { intervalSec: 20 }, rebuild: { maxAttempts: 5 }, remote: 'origin' });
+  assert.deepEqual(readEventStoreConfig(f.repo, f.ctx.globalConfigPath), { seal: { intervalSec: 30, coalesceSec: 30 }, sync: { intervalSec: 20 }, remote: 'origin' });
   writeRawProjectConfig(f.repo, '{ unrelated: half-written');
   // A file that exists but does not parse never lends its defaults to a publish decision: the write path and the
   // triggers get a config that does not push, the verbs and doctor get the error.

@@ -96,7 +96,9 @@ Work view (`fgos show` (retired before 468c61e7a6), `fgos list`), the dashboard 
 Ports of the crate: `log::GateLog` (the door's Event Store stream, wired to the store log adapter `StoreLogDoor`),
 `ops::Asker` (the owner-question store, reached only through the questions door, caller from Identity),
 `ops::Clock`, and `ops::Policy` (the project's level and `riskPaths` classes). A `work:` ref is checked against the
-Work view before `ask` and `grant --subject` (`work-item-unknown`).
+work-item record (the backlog row of that id) before `ask`, `grant --subject` and `check`
+(`work-item-unknown`); the row's facts are the gate's Work facts, and a row carries no size or footprint, so a
+context or plan gate on it asks a person.
 
 **Node budget: none.** No Node module calls `fgos gate`; the Node adapter `src/native/human-gate-door.mjs` (deleted in 4b667b497c) went with
 `approve` and `sync-root` (harden-next-round phase 5f).
@@ -136,7 +138,7 @@ Decide reads no words: no title, description or heavy-keyword list reaches it
 - **This repository's rows** (`.fgos/config.yaml`), all `high`: `iron-law` (`ironLaw: true`; the former Iron Law
   module list moved verbatim: `src/runner/**`, `bin/fgos.mjs`, `src/state/store.mjs` (deleted in c59e306753), `src/state/status-fsm.mjs`,
   `src/intake/classify.mjs` (deleted before 468c61e7a6), `src/state/step-fsm.mjs`, `src/state/domain-registry.mjs`,
-  `src/setup/bin-discovery.mjs`), `cores` (`packages/git/**`, `packages/holder-lock/**`, `packages/event-store/**`),
+  `src/setup/bin-discovery.mjs` (deleted after bebe5a70f5)), `cores` (`packages/git/**`, `packages/holder-lock/**`, `packages/event-store/**`),
   `human-gate` (`packages/human-gate/**`), `contracts` (`packages/*/contracts/**`) and `config-schema`
   (`core/config-schema/**`).
 - **The Iron Law reads the same classes.** It applies when a changed path is in a class with `ironLaw: true`;
@@ -248,7 +250,7 @@ record of a grant and adds `grant` (the `q-` id); only the door's grant is the a
   `approve-option-missing`, `subject-invalid`, `source-not-allowed`, `agent-channel-cannot-grant`, and, passed through,
   `answer-not-owner`, `question-already-answered`, `question-not-open` (questions) and the Event Store's
   `event-store-unsupported-platform`, `event-store-no-repository`, `event-store-lock-timeout`,
-  `event-store-integrity`, `event-store-io`. The host adds `work-item-unknown` for a `work:` ref the Work view lacks.
+  `event-store-integrity`, `event-store-io`. The host adds `work-item-unknown` for a `work:` ref the work-item record lacks.
 - Config keys: `gateBypass.level` (section 3) and `riskPaths.classes` (section 6), both through the config door
   (standard, schema, bundle). An older release reading `riskPaths` warns `config-unknown-key`; it does not refuse.
 - Doctor coverage: none new. The `AskUserQuestion` hook row is a row of the agent hook table

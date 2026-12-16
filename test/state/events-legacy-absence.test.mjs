@@ -49,18 +49,6 @@ test('package.json no longer registers the check:events-seq npm script', () => {
   assert.equal(Object.prototype.hasOwnProperty.call(pkg.scripts, 'check:events-seq'), false);
 });
 
-test('src/setup/registrations.mjs no longer imports from the retired events-jsonl-contiguity module', () => {
-  const raw = fs.readFileSync(path.join(REPO_ROOT, 'src/setup/registrations.mjs'), 'utf8');
-  assert.doesNotMatch(raw, /events-jsonl-contiguity\.mjs/);
-  assert.doesNotMatch(raw, /checkEventsJsonlContiguity|fixEventsJsonlContiguity/);
-});
-
-test("fgos doctor's DOCTOR_CHECKS/FIX_REGISTRATIONS no longer register the retired events-jsonl-contiguous id", async () => {
-  const { DOCTOR_CHECKS, FIX_REGISTRATIONS } = await import('../../src/setup/registrations.mjs');
-  assert.equal(DOCTOR_CHECKS.some((c) => c.id === 'events-jsonl-contiguous'), false);
-  assert.equal(FIX_REGISTRATIONS.some((f) => f.id === 'events-jsonl-contiguous'), false);
-});
-
 test('no remaining production source (src/, scripts/) imports the retired contiguity modules', () => {
   // Scoped to real import-specifier couplings (a quoted module path after
   // `from`/`import(`), not free-floating prose -- other production files

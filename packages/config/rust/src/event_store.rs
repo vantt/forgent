@@ -18,7 +18,6 @@ pub struct EventStoreConfig {
     pub seal_coalesce_sec: u64,
     /// Seconds between syncs with the remote; 0 turns the timer off.
     pub sync_interval_sec: u64,
-    pub rebuild_max_attempts: u64,
 }
 
 /// A value of the section that breaks its rule; `name` is the dotted key (`seal.intervalSec`).
@@ -114,7 +113,6 @@ impl EventStoreConfig {
             [("intervalSec", 1), ("coalesceSec", 1)],
         )?;
         let [sync_interval_sec] = numbers(input, standard, "sync", [("intervalSec", 0)])?;
-        let [rebuild_max_attempts] = numbers(input, standard, "rebuild", [("maxAttempts", 0)])?;
         let remote = match input.get("remote").unwrap_or(&standard["remote"]) {
             Value::String(remote) if !remote.is_empty() => remote.clone(),
             _ => return Err(invalid("remote")),
@@ -124,7 +122,6 @@ impl EventStoreConfig {
             seal_interval_sec,
             seal_coalesce_sec,
             sync_interval_sec,
-            rebuild_max_attempts,
         };
         Ok(config)
     }

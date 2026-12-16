@@ -46,19 +46,11 @@
   stack: T9-surface
   orchestration-ring: surface
   paths:
-    - src/setup/
     - packages/distribution/
     - install.sh
     - scripts/install.ps1
     - scripts/fgos-shell-integration.sh
     - docs/platform/packaging-distribution/
-  exceptions:
-    - path: src/setup/doctor-bridge.mjs
-      reason: the one script the Rust host starts to run the doctor rows Node still owns; it sequences check bodies and reports their results, so it is a use case behind the host door
-      hexagon: use-case
-    - path: src/setup/registrations.mjs
-      reason: the doctor check and fix registry; it sequences the registered check and fix bodies for doctor, so it is a use case
-      hexagon: use-case
   owns:
     - "packaging, release artifacts, and distribution"
     - doctor readiness registry and check execution
@@ -522,7 +514,7 @@
     - "related refs, context refs, document refs"
     - "human gates on an item"
     - "plan and discussion claim facts and the `fgos backlog claim` verb"
-    - "the frozen Work store (read-only until the item-record plans delete it)"
+    - "the read-only Work observation source over the project stream's Work events"
   mustNotOwn:
     - "Work's frozen runner claim and return"
     - Work lifecycle verbs

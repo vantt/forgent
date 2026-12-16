@@ -19,7 +19,6 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync, spawnSync } from 'node:child_process';
 
-import { DOCTOR_CHECKS, FIX_REGISTRATIONS, integrationScriptPath, resolveMainCheckout } from '../../../src/setup/registrations.mjs';
 import { initFixtureRepo } from '../../helpers/git-fixture.mjs';
 
 const __dirname = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -36,12 +35,6 @@ function mkTemp(prefix) {
   return fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
 }
 
-function checkById(id) {
-  const entry = DOCTOR_CHECKS.find((c) => c.id === id);
-  assert.ok(entry, `DOCTOR_CHECKS is missing "${id}"`);
-  return entry;
-}
-
 /** The doctor registry with its config group expanded the way the host expands it: every row and fix, whoever judges it. */
 function registryEntries() {
   const registry = JSON.parse(fs.readFileSync(new URL('../../../packages/distribution/contracts/doctor-registry.v1.json', import.meta.url), 'utf8'));
@@ -56,12 +49,6 @@ function registryEntries() {
     ? config.fixes.map((id) => ({ id: fixId(id), owner: group.owner }))
     : [{ id: entry.id, owner: entry.owner }]));
   return { rows, fixes };
-}
-
-function fixById(id) {
-  const entry = FIX_REGISTRATIONS.find((f) => f.id === id);
-  assert.ok(entry, `FIX_REGISTRATIONS is missing "${id}"`);
-  return entry;
 }
 
 /**
@@ -97,24 +84,18 @@ function initRepo(prefix) {
   return initFixtureRepo(mkTemp(prefix), { branch: 'main' });
 }
 export {
-  DOCTOR_CHECKS,
   FGOS,
-  FIX_REGISTRATIONS,
   NO_CLAUDE_ENV,
   __dirname,
   assert,
-  checkById,
   execFileSync,
   fileURLToPath,
-  fixById,
   fs,
   initRepo,
-  integrationScriptPath,
   mkTemp,
   os,
   path,
   registryEntries,
-  resolveMainCheckout,
   runHostDoctor,
   spawnSync,
   withHome,

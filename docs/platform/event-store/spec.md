@@ -94,7 +94,7 @@ The spec also takes the following decisions inside that frame. They are agent de
 - no consumer keeps a view the payload rebuilds: the rebuild verb went with the Work store in harden 5m (section 15);
 - the fetch refspec is configured and the push refspec is not, and mirrors live under `refs/fgos/remotes/<remote>/`, the namespace V-REF-01 tested (section 14);
 - `eventStore.sync.intervalSec` defaults to 300 (section 14);
-- `eventStore.rebuild.maxAttempts` defaults to 5 (section 13);
+- `eventStore.rebuild.maxAttempts` is retired with the rebuild verb: nothing installs a rebuilt view, so nothing retries one (`fgos config migrate` drops the key);
 - the 50 ms in-gate latency number is a proposed default and has not been measured (section 17).
 
 The first council rejected the draft as an implementation contract for six reasons, and each is fixed here: C1 (section 13), C2 (section 12), C3 (section 11), the overclaim of experiment 2 (section 24), the rollback against `src/state/replay.mjs:876-880` (deleted in c59e306753) (section 18), and the O1-O7 labels (this section). The reopen council's four amendments are applied as follows:
@@ -404,7 +404,7 @@ This spec keeps that serialization and moves only the append target. The gate is
 3. Release the gate, ack to the caller.
 4. After the gate: if any appended type is `sealOnWrite`, `seal(project)` with `try`.
 
-No commit-DAG walk, no git call and no process spawn runs inside the gate. A foreign event fetched after step 1 is not folded by this mutation. Its `seen` then names exactly the foreign coverage of the view, so section 12 treats that event as concurrent and loses nothing. A rebuild computed outside the gate is installed under the gate only when the own-stream positions it was computed from are still current; otherwise it is computed again, at most `eventStore.rebuild.maxAttempts` times (agent default 5). After the last mismatch the consumer stops with `event-store-rebuild-busy`: the current cache stays valid, no stale snapshot is installed, and the result is never reported as a successful rebuild. An ordinary mutation that keeps losing the catch-up race has its own budget of 5 attempts and stops with `event-store-catch-up-busy`; it never borrows the rebuild budget. Once the append is acknowledged, a failing staged effect or cache write is reported as `event-store-acked-effects-incomplete`, which carries the acknowledged events and the original error: the batch is durable, so a caller never retries it. Retrying alone cannot promise progress under sustained writes (the corrected model check found that livelock, N1); a handoff that guarantees installation is a later item that needs its own proof.
+No commit-DAG walk, no git call and no process spawn runs inside the gate. A foreign event fetched after step 1 is not folded by this mutation. Its `seen` then names exactly the foreign coverage of the view, so section 12 treats that event as concurrent and loses nothing. A rebuild computed outside the gate is installed under the gate only when the own-stream positions it was computed from are still current; otherwise it is computed again, at most 5 times (the retired `eventStore.rebuild.maxAttempts`; no consumer rebuilds a view any more). After the last mismatch the consumer stops with `event-store-rebuild-busy`: the current cache stays valid, no stale snapshot is installed, and the result is never reported as a successful rebuild. An ordinary mutation that keeps losing the catch-up race has its own budget of 5 attempts and stops with `event-store-catch-up-busy`; it never borrows the rebuild budget. Once the append is acknowledged, a failing staged effect or cache write is reported as `event-store-acked-effects-incomplete`, which carries the acknowledged events and the original error: the batch is durable, so a caller never retries it. Retrying alone cannot promise progress under sustained writes (the corrected model check found that livelock, N1); a handoff that guarantees installation is a later item that needs its own proof.
 
 The per-stream `event-append` lock protects only the bytes and the sequence of one open log; it never replaces the gate. The draft's lines "Per-writer lock; writers never contend" (draft section 11) and "P01 and P02/P04 are re-cut around claims only" (draft section 15) are withdrawn.
 
@@ -590,7 +590,7 @@ Each item is deleted in the cutover change (section 18), with every consumer mov
 | Event-shard handling in `fgos-write-rejected` restore and self-heal | `src/runner/merge.mjs:683-1077` (deleted in 4b667b497c) (event parts only), sweep at `:1362` | Branches never carry event files |
 | `events.lock` as a file lock | Already replaced on main by the `state` hot mutex (`lockOfLog`, `src/state/events.mjs:102` (deleted in 53523a917); wave S of plan 4.3) | Its read-check-append role is the `state` gate (section 13); what goes at cutover is its byte role on event files, which moves to `event-append` |
 | File discovery, `(ts, file, seq)` ordering for new events and the T4 fast path | `src/state/replay.mjs:838-912` (deleted in c59e306753) (`discoverEventFilePaths`, `readAllEventsFromDir`) and the fast path `:913-998` | The store reader and cursor replace them; the legacy order survives only as the legacy rule |
-| Direct readers of `.fgos/events` | `src/setup/registrations.mjs:2064`, `:2121`, `:6275`; `scripts/regenerate-observe-fixtures.mjs:100`; `packages/work-state/rust/src/work_source.rs:470-491` | They read through the crate or the facade |
+| Direct readers of `.fgos/events` | `src/setup/registrations.mjs:2064` (deleted after bebe5a70f5), `:2121`, `:6275`; `scripts/regenerate-observe-fixtures.mjs:100`; `packages/work-state/rust/src/work_source.rs:470-491` | They read through the crate or the facade |
 | Tracked stale view and backups | `.fgos/state.json`, two `events.jsonl.backup-*` | Views are never tracked; backups are not truth |
 | Event duty of the `.fgos` checkpoint adapter | plan 4.3 P03 `checkpointMainFgos` | No event file needs a checkpoint; the adapter stays null for events |
 
@@ -619,7 +619,6 @@ Config defaults merged by `fgos setup` (retired in 12f8a187a) (added only when m
 | `eventStore.seal.intervalSec` | 300 |
 | `eventStore.seal.coalesceSec` | 30 (runner only: longest a `sealOnWrite` seal may stay pending; at least 1) |
 | `eventStore.sync.intervalSec` | 300 (0 = explicit sync only) |
-| `eventStore.rebuild.maxAttempts` | 5 (rebuild-install attempts before `event-store-rebuild-busy`) |
 | `eventStore.remote` | `origin` |
 
 `eventStore.remote` has the setup config-merge registration `event-store`, defaulting to `origin`; explicit project/global selection keeps precedence. With another configured remote, doctor/setup also migrate any obsolete exact legacy mapping on `origin` through RepositoryConfig's existing journaled `ensure_fetch_mapping` door.
@@ -628,7 +627,7 @@ Repository-local git config, never tracked: the fetch refspecs of section 14 (`+
 
 Setup fix: `event-store-lock-dirs` (create `<eventOpenRoot>/locks` with mode 0700). The machine id is minted by the Identity component (setup fix `identity-machine-id`, N-API `sessionIdentity.mintMachineId`) and the fetch refspecs are installed by the Git component (setup fix `git-publication-refspecs`, through RepositoryConfig; never a push refspec); Event Store has no fix for either. `events migrate` calls the same two doors when the id or the mappings are missing.
 
-Doctor checks, registered in `src/setup/registrations.mjs` (four rows; the Git mappings and the addon exports are judged by two Git rows, listed under the table):
+Doctor checks, registered in `src/setup/registrations.mjs` (deleted after bebe5a70f5) (four rows; the Git mappings and the addon exports are judged by two Git rows, listed under the table):
 
 | Check | Fails when |
 |---|---|
@@ -753,7 +752,7 @@ Both tasks ran on 2026-10-17 in run `wf-run-1792224866445-9a03a834`. Their findi
 | 10 | `plans/reports/verification-261021-1202-git-e1-and-event-store-power-loss.md`: PASS 20/20 on ext4 (`scripts/event-store/power-loss.sh`); doctor prints the filesystem guarantee level (`apps/fgos/src/wiring/doctor/event_store.rs`) | open, waiting on p-ychq22hffn (needs macOS, Windows and WSL2 hosts): APFS, NTFS and WSL2 stay unmeasured |
 | 11 | `test/event-store/door.test.mjs`, `door-fixtures.test.mjs`, `no-spawn-in-gate.test.mjs` | no |
 | 12 | `test/event-store/topologies.test.mjs`; `--separate-git-dir` and absorbed submodules refused by decision (decision 2026-10-20) | no |
-| 13 | doctor rows and their registrations: `apps/fgos/src/wiring/doctor/event_store.rs`, `packages/distribution/contracts/doctor-registry.v1.json`, `test/setup/registrations.test.mjs` | open until the tier-3 plan's phase 11 gate runs full `npm test` and `cargo test --workspace` on the merged tree (criterion 12) |
+| 13 | doctor rows and their registrations: `apps/fgos/src/wiring/doctor/event_store.rs`, `packages/distribution/contracts/doctor-registry.v1.json`, `test/setup/registrations.test.mjs` (deleted after bebe5a70f5) | open until the tier-3 plan's phase 11 gate runs full `npm test` and `cargo test --workspace` on the merged tree (criterion 12) |
 
 ## 24. Evidence and its limits
 
@@ -865,7 +864,7 @@ These positions came from the reopen council and are still not settled by eviden
 
 The model check was run again on the corrected rules (report). All six earlier counterexamples are gone within its bounds. It found one progress gap and one ambiguity, both fixed here:
 
-1. **N1, rebuild-install livelock (section 13, 23.2).** Under sustained writes a rebuild computed outside the gate can be rejected forever. Retries are now bounded by `eventStore.rebuild.maxAttempts` (agent default 5) and end in `event-store-rebuild-busy` with the current cache kept valid.
+1. **N1, rebuild-install livelock (section 13, 23.2).** Under sustained writes a rebuild computed outside the gate can be rejected forever. Retries are now bounded by `eventStore.rebuild.maxAttempts` (agent default 5; the key retired with the rebuild verb) and end in `event-store-rebuild-busy` with the current cache kept valid.
 2. **Certification of a new seal (section 10 step 2.4).** The receipt keeps `lastSeq` apart from emitted coverage, and `<new>` is certified only when it and its ancestors are fully emitted with nothing deferred, matching sections 11 and 12.
 
 ## Changes with the Git G0 signature (2026-10-18)

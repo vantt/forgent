@@ -64,7 +64,7 @@ pub struct Facts {
     pub size_lines: Option<u64>,
 }
 
-/// The facts of the Work item a gate is about, as the Work view holds them.
+/// The facts of the work item a gate is about, as its row in the work-item record holds them.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct WorkFacts {
     pub size: Option<String>,
@@ -72,7 +72,7 @@ pub struct WorkFacts {
 }
 
 impl WorkFacts {
-    /// Reads the facts from one item of the Work view. A field of the wrong type reads as absent.
+    /// Reads the facts from one row of the work-item record. A field it lacks, or of the wrong type, reads as absent.
     pub fn from_item(item: &Value) -> Self {
         Self {
             size: item["size"].as_str().map(str::to_owned),

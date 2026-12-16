@@ -57,18 +57,3 @@ pub fn launcher_env_for(writer_id: String, parent: Option<String>) -> Result<Val
         .map_err(|_| error("empty-writer-id: the agent's writer id must not be empty"))?;
     Ok(json!({ "set": answer.set, "unset": answer.unset }))
 }
-
-/// Mints this machine's id once under `state_root` (`<hostname slug>-<6 base32>`) and never replaces an existing one:
-/// `{ changed, machineId, message }`. A malformed existing id fails with a message that starts with `existing identity is invalid`.
-#[napi(namespace = "sessionIdentity", js_name = "mintMachineId")]
-pub fn mint_machine_id(state_root: String, hostname: String) -> Result<Value> {
-    check()?;
-    let (changed, machine_id) =
-        fgos_identity::machine::mint(Path::new(&state_root), &hostname).map_err(error)?;
-    let message = if changed {
-        "machine id minted once"
-    } else {
-        "machine id already exists"
-    };
-    Ok(json!({ "changed": changed, "machineId": machine_id, "message": message }))
-}

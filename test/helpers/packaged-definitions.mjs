@@ -7,7 +7,6 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { ensureScriptAddon } from '../../scripts/lib/git-ports.mjs';
-import { effectiveSection } from '../../src/setup/registrations.mjs';
 import { ownedSkillNames } from '../../scripts/lib/skill-wrappers.mjs';
 import { domainCatalog, readCompiledDomain } from '../../src/convention/domain-dirs.mjs';
 import { INSTALL_ROOT, readAgentDefinition, scanAgentTiers } from '../../src/runner/agent-definitions.mjs';
@@ -223,12 +222,11 @@ export function checkTaskSpecsResolve(root = INSTALL_ROOT) {
 /**
  * Validates the operations each Workflow step declares, across domain workflows (Step 02 / D19).
  *
- * @param {string} [cwd] Project directory (only its shared config is read)
  * @param {object} [domains] Domain registry map (defaults to DOMAINS)
  * @param {string} [root] Root holding the task-specs and agents the registry names (defaults to this install)
  * @returns {string[]} List of problem descriptions, empty if all valid.
  */
-export function findWorkflowStageOperationProblems(cwd = process.cwd(), domains = DOMAINS, root = INSTALL_ROOT) {
+export function findWorkflowStageOperationProblems(domains = DOMAINS, root = INSTALL_ROOT) {
   const problems = [];
 
   const agentFiles = allAgentYamlFiles(root);
@@ -239,8 +237,8 @@ export function findWorkflowStageOperationProblems(cwd = process.cwd(), domains 
     for (const s of skillsSet) allProvidedSkills.add(s);
   }
 
+  // The release's own definitions are judged, so the executors are the ones the release ships, never a project's.
   const knownExecutors = new Set([
-    ...Object.keys(effectiveSection(cwd, 'runner')?.executors || {}),
     // executor-provider-naming (2026-09-17): executors are now named by
     // provider, not bin -- 'agy'/'codex'/'pi'/'pi-grok'/'codex-pi' no
     // longer exist as separate ids ('agy' merged into 'gemini'; 'codex'
@@ -412,8 +410,8 @@ export function findWorkflowStageOperationProblems(cwd = process.cwd(), domains 
   return problems;
 }
 
-export function checkDomainWorkflowOperationsCoverage(cwd, root = INSTALL_ROOT) {
-  const problems = findWorkflowStageOperationProblems(cwd, DOMAINS, root);
+export function checkDomainWorkflowOperationsCoverage(root = INSTALL_ROOT) {
+  const problems = findWorkflowStageOperationProblems(DOMAINS, root);
   if (problems.length === 0) {
     return {
       passed: true,

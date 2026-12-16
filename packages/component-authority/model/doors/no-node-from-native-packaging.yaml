@@ -20,9 +20,6 @@ allowed:
   - path: apps/fgos/src/wiring/gateway_control.rs
     count: 1
     reason: names the recursion guard variable for the gateway child
-  - path: apps/fgos/src/wiring/doctor/bridge.rs
-    count: 4
-    reason: the one bridge to the Node-owned doctor rows
   - path: packages/distribution/rust/src/agent_hooks.rs
     count: 2
     reason: the hook rows' shim probe runs the project's own shim (never Node) with the `hook` route's three kinds and benign input, through the process door; the shim's `hook` route is a legacy-cli route until the hook verdicts are native
@@ -33,4 +30,4 @@ debt:
   - path: packages/distribution/rust/src/init.rs
     reason: fgctl's preflight asks the Node on PATH for its version (the release requires Node until the runner moves)
 retiredBy: "261124-1026-harden-next-round#T7: the release manifest drops requires.node and fgctl's preflight stops asking the Node on PATH for its version"
-reason: "the one named allowance is agent_hooks.rs, the hook rows' shim probe, which runs the project shim's `hook` route (dispatch-decide, main-checkout-delete-guard, mailbox), a legacy-cli route until the hook verdicts are native: nothing else under wiring/doctor or in a packaging module may spawn a verb. doctor, init, uninstall and wire-agents never call back into Node for a layer that already moved: only the bridge starts Node, and a row adapter or a packaging module that needs a fact asks the Rust component that owns it"
+reason: "the one named allowance is agent_hooks.rs, the hook rows' shim probe, which runs the project shim's `hook` route (dispatch-decide, main-checkout-delete-guard, mailbox), a legacy-cli route until the hook verdicts are native: nothing else under wiring/doctor or in a packaging module may spawn a verb. doctor, init, uninstall and wire-agents never start Node: a row adapter or a packaging module that needs a fact asks the Rust component that owns it"

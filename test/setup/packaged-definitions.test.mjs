@@ -6,12 +6,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 
-import { DOCTOR_CHECKS, checkDomainRegistryCompiled } from '../../src/setup/registrations.mjs';
 import { INSTALL_ROOT } from '../../src/runner/agent-definitions.mjs';
 
 import { checkAgentClaimsResolve, checkTaskSpecsResolve } from '../helpers/packaged-definitions.mjs';
-
-const doctorRow = (id) => DOCTOR_CHECKS.find((check) => check.id === id);
 
 test('every task-spec file a packaged domain operation or core skill names exists in the release source', () => {
   const result = checkTaskSpecsResolve();
@@ -23,11 +20,8 @@ test('every packaged task-spec names agents and skills that the release source d
   assert.equal(result.passed, true, result.message);
 });
 
-test('every packaged domain has a compiled.json that parses and matches its YAML', () => {
-  const result = checkDomainRegistryCompiled(INSTALL_ROOT);
-  assert.equal(result.passed, true, result.message);
-  assert.match(result.message, /domain registr(y|ies) compiled/);
-});
+// That every packaged domain has a compiled.json that parses and matches its YAML is owned by
+// test/scripts/build-domain-registry.test.mjs (`build-domain-registry --check exits green ...`).
 
 // The listing is the host's (`fgos agents list`, the Rust reader behind the agent-type-names-unique doctor row); the
 // doctor row itself does not judge the installed release's tiers, so this test does.
@@ -48,9 +42,3 @@ test('agent-type names are unique in every tier of the release source, including
 // (`template_discovery_and_lookup_answer_as_node_did_over_every_tier_and_refusal`) over
 // packages/execution/contracts/execution-contract/templates.json.
 
-
-test('the domain registry row judges the running payload\'s compiled domains, in the release source too', () => {
-  const result = doctorRow('domain-registry-compiled').check(INSTALL_ROOT);
-  assert.equal(result.passed, true, result.message);
-  assert.match(result.message, /domain registr(y|ies) compiled, readable and in step/);
-});

@@ -1,9 +1,7 @@
 //! `fgos doctor`: the engine of `fgos_distribution::doctor` over the registry, with the owners the registry
-//! names. Rows a Rust component judges are adapters in this directory, one file per component group; the rows
-//! whose layers Node still owns go through the one bridge in `bridge.rs`, which is the only file here that may
-//! start Node.
+//! names. Every row and fix is judged or run in process by an adapter in this directory, one file per component
+//! group; no row starts Node.
 
-pub mod bridge;
 pub mod config;
 pub mod confinement;
 pub mod event_store;
@@ -22,9 +20,7 @@ pub mod terminal;
 pub mod workflow;
 
 use crate::routing::Call;
-use fgos_distribution::doctor::{
-    self, FixResult, Options, Owners, Palette, Registry, RowOutcome, RowOwner,
-};
+use fgos_distribution::doctor::{self, FixResult, Options, Palette, Registry, RowOutcome, RowOwner};
 use fgos_host_runtime::cli_args::{parse_args_repeating, FlagScalar, FlagValue};
 use fgos_host_runtime::{
     ContractRef, EventSink, HostInvocation, InvocationControl, OperationId, OperationProvider,
@@ -61,23 +57,30 @@ const REGISTRY_JSON: &str =
 const CONFIG_ROWS_JSON: &str =
     include_str!("../../../../../packages/config/contracts/doctor-rows.v1.json");
 
-/// The registry the host runs: the contract file with the config crate's rows as its `config` group.
-/// The registry names which rows and fixes Rust judges today (`inRust`); the host's adapters are exactly those.
-/// An entry the registry gives to Rust but has not listed yet is judged by its Node body through the bridge until
-/// the phase that ports it adds the adapter and lists it, in one change.
+/// The registry the host runs: the contract file with the config crate's rows as its `config` group. Its rows and
+/// fixes are exactly the host's adapters: an entry without an adapter, or an adapter the registry does not list, is
+/// refused here, so a row can never be dropped from a report or judged twice.
 pub fn registry() -> Result<Registry, String> {
     let registry = Registry::parse(REGISTRY_JSON, &[("config", CONFIG_ROWS_JSON)])?;
     for (kind, listed, adapters) in [
-        ("row", &registry.in_rust_rows, NativeOwner::row_ids()),
-        ("fix", &registry.in_rust_fixes, NativeOwner::fix_ids()),
+        (
+            "row",
+            registry.rows.iter().map(|row| row.id.as_str()).collect::<Vec<_>>(),
+            NativeOwner::row_ids(),
+        ),
+        (
+            "fix",
+            registry.fixes.iter().map(|fix| fix.id.as_str()).collect(),
+            NativeOwner::fix_ids(),
+        ),
     ] {
         let mut a: Vec<&str> = adapters;
-        let mut l: Vec<&str> = listed.iter().map(String::as_str).collect();
+        let mut l: Vec<&str> = listed;
         a.sort_unstable();
         l.sort_unstable();
         if a != l {
             return Err(format!(
-                "doctor registry: the {kind}s it lists as judged in Rust ({l:?}) are not the host's adapters ({a:?})"
+                "doctor registry: the {kind}s it lists ({l:?}) are not the host's adapters ({a:?})"
             ));
         }
     }
@@ -251,12 +254,9 @@ const GROUPS: &[&Rows] = &[
     &workflow::GROUP,
 ];
 
-/// The rows and fixes a Rust component judges in process, by id. The registry's `inRust` lists must equal
-/// [`NativeOwner::row_ids`] and [`NativeOwner::fix_ids`]; a test pins it.
-/// `node` is the bridge whose Node reports the version the row `node-version-and-git` judges; without one the row
-/// judges Git alone.
-pub struct NativeOwner<'a> {
-    pub node: Option<&'a bridge::NodeBridge>,
+/// The rows and fixes a Rust component judges in process, by id. The registry's rows and fixes must equal
+/// [`NativeOwner::row_ids`] and [`NativeOwner::fix_ids`]; [`registry`] refuses otherwise.
+pub struct NativeOwner {
     /// A dry run: each fix is listed as one that would run, with the files it would write, and none is run.
     pub dry_run: bool,
 }
@@ -290,7 +290,7 @@ fn would_run(root: &Path, id: &str) -> String {
     }
 }
 
-impl NativeOwner<'_> {
+impl NativeOwner {
     pub fn row_ids() -> Vec<&'static str> {
         GROUPS
             .iter()
@@ -308,34 +308,11 @@ impl NativeOwner<'_> {
     }
 }
 
-/// The row whose Node half the report's owner judges, from the version the bridge's own Node reported: no process
-/// is started to ask.
-const NODE_AND_GIT: &str = "node-version-and-git";
-
-/// The Git half of the row (`outcome`) with the Node half in front of it: a Node that is missing or older than the
-/// release requires fails the row and names the Node to install; a passing row names both versions.
-fn with_node(outcome: RowOutcome, node: bridge::NodeFact) -> RowOutcome {
-    let Some(verdict) = node.verdict(&bridge::node_requirement()) else {
-        return outcome;
-    };
-    match (verdict, outcome) {
-        (Err(message), _) => judged(false, message),
-        (Ok(version), RowOutcome::Judged(mut result)) if result.passed => {
-            result.message = Some(format!(
-                "node {version}, {}",
-                result.message.unwrap_or_default()
-            ));
-            RowOutcome::Judged(result)
-        }
-        (Ok(_), outcome) => outcome,
-    }
-}
-
 fn no_answer(id: &str, what: &str) -> String {
     format!("no {what} {id} is judged in process")
 }
 
-impl RowOwner for NativeOwner<'_> {
+impl RowOwner for NativeOwner {
     /// One fix at a time, in the order asked: a fix may rely on one before it, whichever group owns each.
     fn run_fixes(&self, root: &Path, ids: &[&str]) -> Vec<FixResult> {
         ids.iter()
@@ -373,40 +350,27 @@ impl RowOwner for NativeOwner<'_> {
         ids.iter()
             .zip(answers)
             .map(|(id, answer)| {
-                let outcome = answer.unwrap_or_else(|| RowOutcome::Unavailable {
+                answer.unwrap_or_else(|| RowOutcome::Unavailable {
                     message: no_answer(id, "row"),
                     next: "run fgos doctor again".to_owned(),
-                });
-                match (self.node, *id) {
-                    (Some(bridge), NODE_AND_GIT) => with_node(outcome, bridge.node_fact()),
-                    _ => outcome,
-                }
+                })
             })
             .collect()
     }
 }
 
-/// One run against `owners`: the report as JSON, the exit status `--strict` asks for, and the `--pretty` text
+/// One run against `owner`: the report as JSON, the exit status `--strict` asks for, and the `--pretty` text
 /// when asked.
-pub fn answer(request: &DoctorRequest, registry: &Registry, owners: &Owners) -> VerbAnswer {
+pub fn answer(request: &DoctorRequest, registry: &Registry, owner: &dyn RowOwner) -> VerbAnswer {
     let report = doctor::run(
         registry,
-        owners,
+        owner,
         &request.root,
         Options {
             fix: request.fix,
             only: request.only.clone(),
         },
     );
-    // An interrupted run prints nothing and ends as a signalled process does (128 + signal) once the host has
-    // written its invocation record.
-    if let Some(signal) = report.interrupted {
-        return VerbAnswer {
-            data: serde_json::Value::Null,
-            exit: 128 + signal,
-            text: Some(String::new()),
-        };
-    }
     VerbAnswer {
         exit: report.exit_code(request.strict),
         text: request
@@ -463,18 +427,13 @@ impl OperationProvider for DoctorProvider {
             }
             .check(&registry)
             .map_err(ProviderError::SemanticValidation)?;
-            // Rows run Rust and Node code that blocks (spawns, waits): never on the async worker.
+            // Rows run code that blocks (spawns, waits): never on the async worker.
             let answered = tokio::task::spawn_blocking(move || {
-                let bridge = bridge::NodeBridge::new().dry_run(request.dry_run);
                 answer(
                     &request,
                     &registry,
-                    &Owners {
-                        native: &NativeOwner {
-                            node: Some(&bridge),
-                            dry_run: request.dry_run,
-                        },
-                        bridge: &bridge,
+                    &NativeOwner {
+                        dry_run: request.dry_run,
                     },
                 )
             })
@@ -491,7 +450,6 @@ impl OperationProvider for DoctorProvider {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fgos_distribution::doctor::OwnerKind;
 
     fn os(args: &[&str]) -> Vec<OsString> {
         args.iter().map(OsString::from).collect()
@@ -499,58 +457,6 @@ mod tests {
 
     fn request(args: &[&str]) -> DoctorRequest {
         project_doctor_request(&os(args), Ok(PathBuf::from("/p"))).unwrap()
-    }
-
-    fn git_passes() -> RowOutcome {
-        judged(true, "git available")
-    }
-
-    fn text(outcome: RowOutcome) -> (bool, String) {
-        match outcome {
-            RowOutcome::Judged(result) => (result.passed, result.message.unwrap_or_default()),
-            RowOutcome::Unavailable { message, .. } => (false, message),
-        }
-    }
-
-    #[test]
-    fn the_node_row_names_the_version_the_bridge_reported_and_fails_where_node_is_old_or_missing() {
-        use bridge::NodeFact;
-        let ok = with_node(git_passes(), NodeFact::Version("v22.4.1".into()));
-        assert_eq!(text(ok), (true, "node v22.4.1, git available".to_owned()));
-        let old = with_node(git_passes(), NodeFact::Version("v16.20.2".into()));
-        assert_eq!(
-            text(old),
-            (false, "node v16.20.2 \u{2014} need >=18".to_owned())
-        );
-        let (passed, missing) = text(with_node(
-            git_passes(),
-            NodeFact::Missing("No such file or directory (os error 2)".into()),
-        ));
-        assert!(!passed);
-        assert!(missing.starts_with("node is not available"), "{missing}");
-        assert!(missing.ends_with("install Node 18 or newer"), "{missing}");
-        // A Node that started and never ended its call (it could not load the payload, exited non-zero or timed out)
-        // reported no version: the row fails and names the Node to install.
-        let (passed, failed) = text(with_node(
-            git_passes(),
-            NodeFact::Failed("it stopped before it finished (exit status: 3)".into()),
-        ));
-        assert!(!passed);
-        assert!(
-            failed.starts_with("node did not report its version (it stopped before it finished")
-                && failed.ends_with("install Node 18 or newer"),
-            "{failed}"
-        );
-        // Nothing reported yet: the row judges Git alone, and a failing Git row stays as it was.
-        assert_eq!(
-            text(with_node(git_passes(), NodeFact::Unknown)),
-            (true, "git available".to_owned())
-        );
-        let git_fails = with_node(
-            judged(false, "git not available: x"),
-            NodeFact::Version("v22.0.0".into()),
-        );
-        assert_eq!(text(git_fails), (false, "git not available: x".to_owned()));
     }
 
     #[test]
@@ -634,10 +540,7 @@ mod tests {
     fn a_dry_run_lists_one_would_run_entry_per_fix_and_leaves_every_file_as_it_was() {
         let root = hook_project("dry-run", "{\"mine\": 1}");
         let before = snapshot(&root);
-        let owner = NativeOwner {
-            node: None,
-            dry_run: true,
-        };
+        let owner = NativeOwner { dry_run: true };
         let ids = NativeOwner::fix_ids();
         let results = owner.run_fixes(&root, &ids);
         assert_eq!(results.len(), ids.len());
@@ -654,10 +557,7 @@ mod tests {
     #[test]
     fn a_real_fix_that_rewrites_a_hook_file_names_the_copy_it_kept_beside_it() {
         let root = hook_project("backup", "{\"mine\": 1}");
-        let owner = NativeOwner {
-            node: None,
-            dry_run: false,
-        };
+        let owner = NativeOwner { dry_run: false };
         let results = owner.run_fixes(&root, &["dispatch-decide-hook-wired"]);
         let message = results[0].message.clone().unwrap_or_default();
         assert_eq!(results[0].changed, Some(true), "{message}");
@@ -686,10 +586,7 @@ mod tests {
     #[test]
     fn a_malformed_hook_file_is_reported_with_its_file_line_and_column() {
         let root = hook_project("malformed", "{\n  \"a\": 1,\n  oops\n}");
-        let owner = NativeOwner {
-            node: None,
-            dry_run: false,
-        };
+        let owner = NativeOwner { dry_run: false };
         let outcome = owner
             .judge_rows(&root, &["dispatch-decide-hook-wired"])
             .remove(0);
@@ -713,20 +610,8 @@ mod tests {
     #[test]
     fn the_registry_the_host_embeds_parses_and_lists_exactly_the_adapters_the_host_has() {
         let registry = registry().unwrap();
-        assert!(!registry.rows.is_empty() && !registry.fixes.is_empty());
-        let sorted = |mut ids: Vec<&str>| {
-            ids.sort_unstable();
-            ids.into_iter().map(str::to_owned).collect::<Vec<_>>()
-        };
-        let listed = |ids: &[String]| sorted(ids.iter().map(String::as_str).collect());
-        assert_eq!(
-            listed(&registry.in_rust_rows),
-            sorted(NativeOwner::row_ids())
-        );
-        assert_eq!(
-            listed(&registry.in_rust_fixes),
-            sorted(NativeOwner::fix_ids())
-        );
+        assert_eq!(registry.rows.len(), 120);
+        assert_eq!(registry.fixes.len(), 33);
     }
 
     #[test]
@@ -736,41 +621,6 @@ mod tests {
             let fix = registry.fixes.iter().find(|f| f.id == id).unwrap();
             assert!(fix.repairs.iter().any(|r| r == id), "{id} lost its own row");
             assert!(fix.repairs.iter().any(|r| r == "agent-shell-pinned"));
-        }
-    }
-
-    #[test]
-    fn the_registry_splits_the_rows_and_fixes_between_rust_and_the_bridge_as_measured() {
-        let registry = registry().unwrap();
-        let count = |step: &str| {
-            registry
-                .rows
-                .iter()
-                .filter(|row| row.owner.kind == OwnerKind::Bridge && row.owner.label == step)
-                .count()
-        };
-        assert_eq!(registry.rows.len(), 121);
-        assert_eq!(
-            (count("S5"), count("S6a"), count("S6b"), count("S7")),
-            (0, 0, 0, 1)
-        );
-        assert_eq!(registry.row_ids(OwnerKind::Native).len(), 120);
-        assert_eq!(registry.fixes.len(), 33);
-        assert_eq!(registry.fix_ids(OwnerKind::Bridge).len(), 0);
-    }
-
-    #[test]
-    fn every_bridged_entry_names_the_step_that_removes_it() {
-        let registry = registry().unwrap();
-        let steps = ["S6a", "S6b", "S7"];
-        for owner in registry
-            .rows
-            .iter()
-            .map(|row| &row.owner)
-            .chain(registry.fixes.iter().map(|fix| &fix.owner))
-            .filter(|owner| owner.kind == OwnerKind::Bridge)
-        {
-            assert!(steps.contains(&owner.label.as_str()), "{}", owner.label);
         }
     }
 
@@ -793,11 +643,7 @@ mod tests {
             }
         }
         let registry = registry().unwrap();
-        let owners = Owners {
-            native: &Failing,
-            bridge: &Failing,
-        };
-        let lax = answer(&request(&["doctor"]), &registry, &owners);
+        let lax = answer(&request(&["doctor"]), &registry, &Failing);
         assert_eq!(lax.exit, 0);
         assert!(lax.text.is_none());
         assert_eq!(lax.data["ok"], false);
@@ -805,7 +651,7 @@ mod tests {
         let strict = answer(
             &request(&["doctor", "--strict", "--pretty"]),
             &registry,
-            &owners,
+            &Failing,
         );
         assert_eq!(strict.exit, 1);
         assert!(strict.text.unwrap().starts_with("fgos doctor\n"));

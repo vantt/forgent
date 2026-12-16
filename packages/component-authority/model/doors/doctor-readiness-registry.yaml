@@ -17,8 +17,6 @@ allowed:
     reason: the host's registry reader and the in-process row adapters
   - path: scripts/render-doctor-howto-tables.mjs
     reason: renders the how-to doctor catalog from the registry, read-only, and checks it for drift
-debt:
-  - path: src/setup/registrations.mjs
-    reason: the bodies of the rows and fixes of the layers Node still owns, keyed by id (bridge:S6b and bridge:S7 in the registry; S6a removed its own); each step removes its own
-retiredBy: "S7: the last Node-owned row moves to Rust and the body map goes"
-reason: "one registry of every doctor row and fix, in run order, with an owner each (packages/distribution/contracts/doctor-registry.v1.json): Rust runs it, Node keeps only bodies"
+debt: []
+retiredBy: "lasting: the Rust host owns every row and fix; the how-to renderer is a named read-only reader"
+reason: "one registry of every doctor row and fix, in run order, with an owner each (packages/distribution/contracts/doctor-registry.v1.json): the Rust host judges every row and runs every fix in process; no second registry or body map may appear anywhere"

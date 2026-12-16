@@ -344,7 +344,6 @@ fn event_store_json(config: &EventStoreConfig) -> Value {
         "remote": config.remote,
         "seal": { "intervalSec": config.seal_interval_sec, "coalesceSec": config.seal_coalesce_sec },
         "sync": { "intervalSec": config.sync_interval_sec },
-        "rebuild": { "maxAttempts": config.rebuild_max_attempts },
     })
 }
 

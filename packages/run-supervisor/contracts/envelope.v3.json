@@ -32,10 +32,9 @@
       "booleans and null: true, false, null"
     ],
     "implementations": {
-      "node": "canonicalJson / computeSha256Digest in src/native/proof-helpers.mjs",
       "rust": "fgos_run_supervisor::envelope::digest"
     },
-    "vector": "packages/run-supervisor/contracts/vectors/envelope-digest.v1.json; both implementations must reproduce every vector byte for byte",
+    "vector": "packages/run-supervisor/contracts/vectors/envelope-digest.v1.json; the implementation must reproduce every vector byte for byte",
     "keyRestriction": "all keys written by fgOS are ASCII, so UTF-16 order and byte order agree; a non-ASCII key is a contract violation"
   },
   "optionalFields": {

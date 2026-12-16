@@ -17,7 +17,6 @@ import { parseYaml } from '../src/config/yaml.mjs';
 import { invokeHost } from '../src/native/host-bin.mjs';
 import { lexSource } from '../scripts/lib/js-source-lexer.mjs';
 import { lexRust, rustTestRanges } from '../scripts/lib/rust-source.mjs';
-import { bridgeFailures } from './helpers/doctor-bridge-labels.mjs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -1266,7 +1265,6 @@ function doorFiles() {
  * that holds none, so the list cannot go stale.
  */
 export const NAMED_DOOR_DEBT = new Set([
-  'doctor readiness registry',
   'kernel lock primitive',
   'no Node from the native packaging verbs',
   'resolve the invocation root',
@@ -1857,63 +1855,13 @@ test('door check: a new importer of the Execution seam or a second spawn of its 
   assert.deepEqual(doorHits(row, 'src/verbs/seeded.mjs', "// see src/native/execution-door.mjs\n"), []);
 });
 
-// ─── The doctor registry's bridged entries (packages/distribution/contracts/doctor-registry.v1.json) ───────────────
-// A row or fix given to `bridge:<step>` is judged by Node until that step moves the layer it reads. `judge` records
-// the Node modules the row reads and `layers` the step that removes each: the label may not be earlier than a layer
-// the row reads. (An import closure over the manifest cannot say it: a named upward port makes nearly every row
-// reach the Work layer, and a judge kept in a tier-0 file reaches nothing.)
-
-const DOCTOR_REGISTRY = JSON.parse(fs.readFileSync(path.join(root, 'packages/distribution/contracts/doctor-registry.v1.json'), 'utf8'));
-
-/** The registry's entries as `{ kind, id, owner, judge, note }`; the config group is one entry per kind. */
-function doctorRegistryEntries() {
-  const entries = [];
-  for (const [kind, list] of [['row', DOCTOR_REGISTRY.rows], ['fix', DOCTOR_REGISTRY.fixes]]) {
-    for (const entry of list) {
-      if (entry.group) entries.push({ kind, id: `group ${entry.group}`, owner: DOCTOR_REGISTRY.groups[entry.group].owner });
-      else entries.push({ kind, id: entry.id, owner: entry.owner, judge: entry.judge, note: entry.note });
-    }
-  }
-  return entries;
-}
-
-test('doctor registry: every bridged row and fix is labelled no earlier than the layers it reads, and every layer is a file some row reads', () => {
-  const entries = doctorRegistryEntries();
-  assert.ok(entries.some((entry) => entry.owner.startsWith('bridge:')), 'the registry gives no row to the bridge');
-  assert.deepEqual(bridgeFailures(entries.filter((entry) => entry.kind === 'row'), DOCTOR_REGISTRY.layers, (module) => fs.existsSync(path.join(root, module))), []);
-  const read = new Set(entries.flatMap((entry) => entry.judge ?? []));
-  assert.deepEqual(Object.keys(DOCTOR_REGISTRY.layers).filter((module) => !read.has(module)), [], 'a layer no row or fix reads is stale: drop it from layers');
-  assert.deepEqual(Object.entries(DOCTOR_REGISTRY.layers).filter(([, step]) => step === 'S6a').map(([module]) => module), [], 'the Execution step has landed: no layer may wait for it');
-  assert.deepEqual(entries.filter((entry) => entry.owner === 'bridge:S6a').map((entry) => entry.id), [], 'the Execution step has landed: no row or fix may be bridged to it');
-});
-
-test('doctor registry: a label before a layer, a layer with no step, a row with neither judge nor note and an unknown step each fail by name', () => {
-  const layers = { 'src/state/store.mjs': 'S7', 'src/workflow/check.mjs': 'S6b' };
-  const entry = (id, owner, judge, note) => ({ kind: 'row', id, owner, judge, note });
-  assert.deepEqual(bridgeFailures([
-    entry('late', 'bridge:S7', ['src/workflow/check.mjs']),
-    entry('exact', 'bridge:S7', ['src/state/store.mjs']),
-    entry('noted', 'bridge:S6b', undefined, 'reads it through a function the list does not name'),
-    entry('rust', 'rust:identity'),
-  ], layers), []);
-  assert.deepEqual(bridgeFailures([entry('early', 'bridge:S6b', ['src/state/store.mjs'])], layers), ['row early: labelled bridge:S6b but reads src/state/store.mjs, which stays in Node until S7']);
-  assert.deepEqual(bridgeFailures([entry('unlisted', 'bridge:S7', ['src/state/other.mjs'])], layers), ['row unlisted: reads src/state/other.mjs, which has no step in layers']);
-  assert.deepEqual(bridgeFailures([entry('silent', 'bridge:S7')], layers), ['row silent: reads no recorded layer and gives no note saying why']);
-  assert.deepEqual(bridgeFailures([entry('odd', 'bridge:S3', [])], layers), ['row odd: bridge:S3 names no step (S6a, S6b, S7)']);
-  assert.deepEqual(bridgeFailures([], { 'src/gone.mjs': 'S6a', 'src/state/store.mjs': 'S9' }, (module) => module !== 'src/gone.mjs'), ['layer src/gone.mjs: no such file (drop it from layers)', 'layer src/state/store.mjs: S9 names no step (S6a, S6b, S7)']);
-});
-
-test('door rows of the doctor registry, the Node rows bridge and Node from the packaging verbs reject a second path and accept their own', () => {
+test('door rows of the doctor registry and Node from the packaging verbs reject a second path and accept their own', () => {
   const hits = (job, file, text) => checkDoors([withoutCounts(doorRow(job))], new Map([[file, text]])).filter((failure) => failure.includes(file));
   // The doctor registry: a body registered anywhere else, and the registry file read anywhere else.
   assert.equal(hits('doctor readiness registry', 'src/setup/second-checks.mjs', "registerCheck({ id: 'x', check: () => ({}) });\n").length, 1);
   assert.equal(hits('doctor readiness registry', 'src/setup/second-checks.mjs', 'const rows = DOCTOR_CHECKS.length;\n').length, 1);
   assert.equal(hits('doctor readiness registry', 'apps/fgos/src/wiring/second.rs', 'const R: &str = include_str!("doctor-registry.v1.json");\n').length, 1);
   assert.deepEqual(hits('doctor readiness registry', 'apps/fgos/src/wiring/doctor/git.rs', 'const R: &str = include_str!("doctor-registry.v1.json");\n'), []);
-  // The bridge: a second caller of the bridge module or of its runner.
-  assert.equal(hits('Node rows bridge', 'src/setup/second-checks.mjs', "await import('./doctor-bridge.mjs');\n").length, 1);
-  assert.equal(hits('Node rows bridge', 'apps/fgos/src/wiring/doctor/git.rs', 'let m = "src/setup/doctor-bridge.mjs";\n').length, 1);
-  assert.deepEqual(hits('Node rows bridge', 'apps/fgos/src/wiring/doctor/bridge.rs', 'let m = "src/setup/doctor-bridge.mjs";\n'), []);
   // Node from a native packaging verb: a node spawn or a legacy_exec call in an adapter, init, uninstall or wire-agents.
   for (const file of ['apps/fgos/src/wiring/doctor/git.rs', 'apps/fgos/src/wiring/init.rs', 'apps/fgos/src/wiring/uninstall.rs', 'apps/fgos/src/wiring/wire_agents.rs']) {
     assert.equal(hits('no Node from the native packaging verbs', file, 'let c = Command::new("node");\n').length, 1, file);
@@ -1921,7 +1869,6 @@ test('door rows of the doctor registry, the Node rows bridge and Node from the p
     assert.equal(hits('no Node from the native packaging verbs', file, 'crate::legacy_exec::execute_legacy_cli(a, b, c);\n').length, 1, file);
     assert.equal(hits('no Node from the native packaging verbs', file, 'Command::new(shim).arg("hook").arg("mailbox");\n').length, 1, file);
   }
-  assert.deepEqual(hits('no Node from the native packaging verbs', 'apps/fgos/src/wiring/doctor/bridge.rs', 'legacy_exec::payload_command(&m);\n'), []);
 });
 
 test('door check: a stale allowed path, stale glob and stale debt entry each fail', () => {

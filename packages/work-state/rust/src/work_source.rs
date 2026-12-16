@@ -4,14 +4,13 @@
 //! Reads the Event Store project stream for timing events
 //! (`added`, `moved`, `asked`, `answered`). Gate consent is the human gate door's, read from its own stream.
 //!
-//! The folded Work view (`.fgos/cache/state.json`) has had no writer since harden 5m deleted the Node Work store, so
-//! the outcome, settlement, learning and entropy channels it fed answer empty. A cache an older release left on disk
-//! is still recognised by `read_state_json`, for the one reader that checks a `work:` reference against it.
+//! The folded Work view (`.fgos/cache/state.json`) has had no writer since the Node Work store was deleted, so the
+//! outcome, settlement, learning and entropy channels it fed answer empty, and nothing reads a cache an older release
+//! left on disk.
 
 use fgos_observe::contract::{OutcomeEntryRecord, WorkEntropySignalsRecord, WorkOutcomesRecord};
 use fgos_observe::{Observation, ObservationSource, SourceError, Subject, SubjectKind, Window};
 use serde_json::{Map, Value};
-use std::fs;
 use std::path::Path;
 
 pub struct WorkSource;
@@ -19,22 +18,6 @@ pub struct WorkSource;
 impl WorkSource {
     pub fn new() -> Self {
         Self
-    }
-
-    /// The last view schema the retired Node writer saved.
-    pub const VIEW_SCHEMA_VERSION: u64 = 7;
-
-    /// Read raw state json from the Work cache `.fgos/cache/state.json` an older release left. The tracked
-    /// `.fgos/state.json` view is retired and never read.
-    pub fn read_state_json(root: &Path) -> Option<Value> {
-        let path = root.join(".fgos").join("cache").join("state.json");
-        let content = fs::read_to_string(path).ok()?;
-        let val: Value = serde_json::from_str(&content).ok()?;
-        if val.get("viewSchemaVersion").and_then(|v| v.as_u64()) != Some(Self::VIEW_SCHEMA_VERSION)
-        {
-            return None;
-        }
-        Some(val)
     }
 }
 
@@ -246,10 +229,7 @@ mod tests {
         fs::create_dir_all(dir.join(".fgos").join("cache")).unwrap();
         fs::write(
             dir.join(".fgos").join("cache").join("state.json"),
-            format!(
-                r#"{{ "viewSchemaVersion": {}, "work": {{ "tsk-1": {{ "id": "tsk-1", "status": "done" }} }}, "outcomes": {{ "tsk-1": {{ "actual": null }} }} }}"#,
-                WorkSource::VIEW_SCHEMA_VERSION
-            ),
+            r#"{ "viewSchemaVersion": 7, "work": { "tsk-1": { "id": "tsk-1", "status": "done" } }, "outcomes": { "tsk-1": { "actual": null } } }"#,
         )
         .unwrap();
         let source = WorkSource::new();
@@ -263,54 +243,6 @@ mod tests {
         assert!(one.outcomes[0].actual.is_none());
         let signals = source.read_entropy_signals(&dir).unwrap();
         assert_eq!(signals.missing_actual + signals.stale_doing + signals.stage_entry, 0);
-
-        let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn test_tracked_state_json_view_is_never_read() {
-        let dir = std::env::temp_dir().join(format!(
-            "fgos_test_work_tracked_view_{}",
-            std::process::id()
-        ));
-        let _ = fs::remove_dir_all(&dir);
-        let fgos_dir = dir.join(".fgos");
-        fs::create_dir_all(&fgos_dir).unwrap();
-
-        // The tracked `.fgos/state.json` is a retired stale view: even at the current schema version it is not
-        // the Work cache, so no reader may fall back to it.
-        fs::write(
-            fgos_dir.join("state.json"),
-            format!(
-                r#"{{ "viewSchemaVersion": {}, "work": {{ "tsk-1": {{ "id": "tsk-1", "status": "doing" }} }} }}"#,
-                WorkSource::VIEW_SCHEMA_VERSION
-            ),
-        )
-        .unwrap();
-
-        assert!(WorkSource::read_state_json(&dir).is_none());
-
-        let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn test_state_view_from_an_older_schema_version_is_not_read() {
-        let dir =
-            std::env::temp_dir().join(format!("fgos_test_work_entropy_old_{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        let fgos_dir = dir.join(".fgos");
-        fs::create_dir_all(&fgos_dir).unwrap();
-
-        // A view folded before work items recorded `workflowStep` carries `stage`; it is never read under the new
-        // field name.
-        let state_json = r#"{
-            "viewSchemaVersion": 3,
-            "work": { "tsk-3": { "id": "tsk-3", "status": "todo", "stage": "discovery", "domain": "coding" } }
-        }"#;
-        fs::create_dir_all(fgos_dir.join("cache")).unwrap();
-        fs::write(fgos_dir.join("cache").join("state.json"), state_json).unwrap();
-
-        assert!(WorkSource::read_state_json(&dir).is_none());
 
         let _ = fs::remove_dir_all(&dir);
     }

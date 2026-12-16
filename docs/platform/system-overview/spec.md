@@ -270,7 +270,7 @@ Ownership rows across every area: each thing a component declares it owns, with 
 | related refs, context refs, document refs | `work-item` | `docs/platform/work-state/spec.md` |
 | human gates on an item | `work-item` | `docs/platform/work-state/spec.md` |
 | plan and discussion claim facts and the `fgos backlog claim` verb | `work-item` | `docs/platform/work-state/spec.md` |
-| the frozen Work store (read-only until the item-record plans delete it) | `work-item` | `docs/platform/work-state/spec.md` |
+| the read-only Work observation source over the project stream's Work events | `work-item` | `docs/platform/work-state/spec.md` |
 | workflow guide and case ledger | `workflow` | `docs/platform/workflow/spec.md` |
 | admission port implementation | `workflow` | `docs/platform/workflow/spec.md` |
 | reservations and route events | `workflow` | `docs/platform/workflow/spec.md` |

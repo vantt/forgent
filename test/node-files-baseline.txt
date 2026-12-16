@@ -119,9 +119,6 @@ src/runner/paths.mjs
 src/runner/rigor.mjs
 src/runner/worker-log.mjs
 src/runner/worktree.mjs
-src/setup/bin-discovery.mjs
-src/setup/doctor-bridge.mjs
-src/setup/registrations.mjs
 src/state/envelope.mjs
 src/observe/capped-jsonl-log.mjs
 src/state/domain-compile.mjs

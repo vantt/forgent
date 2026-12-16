@@ -784,7 +784,7 @@ mod tests {
         assert!(mine("curl-available"));
         for id in ROWS {
             let row = registry.rows.iter().find(|r| r.id == *id).unwrap();
-            assert_eq!(row.owner.label, "packaging", "{id}");
+            assert_eq!(row.owner.component, "packaging", "{id}");
         }
     }
 }

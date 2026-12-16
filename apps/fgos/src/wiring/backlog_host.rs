@@ -436,6 +436,18 @@ pub fn row_ids(dir: &Path, reader: &str) -> Result<BTreeSet<String>, Refusal> {
         .collect())
 }
 
+/// The facts of row `id` in the work-item record of the clone `dir` is in, as the record folds them; `None` when it
+/// holds no such row or `dir` is in no repository. For a reader outside the door that reads one row.
+pub fn row(dir: &Path, reader: &str, id: &str) -> Result<Option<Value>, Refusal> {
+    let Some(log) = StoreItemLog::open_if_present(dir, reader)? else {
+        return Ok(None);
+    };
+    Ok(View::fold_converging(log.read_since(0)?)
+        .items
+        .get(id)
+        .map(|item| serde_json::to_value(item).unwrap_or(Value::Null)))
+}
+
 /// The id a rendered item file names in its frontmatter.
 fn id_of_file(text: &str) -> Option<String> {
     let body = text.strip_prefix("---\n")?;

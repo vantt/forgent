@@ -350,15 +350,6 @@
   path: packages/distribution/contracts/delete-guard-prefilter.v1.json
   evidence: []
   status: live
-- id: distribution/doctor-bridge.v1
-  canonical: distribution/doctor-bridge.v1
-  aliases: []
-  meaning: Machine-readable contract file doctor-bridge.v1.json owned under packages/distribution/contracts/.
-  provider: packaging-distribution
-  consumers: []
-  path: packages/distribution/contracts/doctor-bridge.v1.json
-  evidence: []
-  status: live
 - id: distribution/doctor-registry.v1
   canonical: distribution/doctor-registry.v1
   aliases: []

@@ -7,18 +7,14 @@ import '../helpers/process-tmp-root.mjs';
 import { test } from 'node:test';
 import { initializeWorkRepository } from '../helpers/work-store-release.mjs';
 import {
-  DOCTOR_CHECKS,
   FGOS,
   NO_CLAUDE_ENV,
   assert,
   execFileSync,
-  fixById,
   fs,
   initRepo,
-  integrationScriptPath,
   mkTemp,
   path,
-  resolveMainCheckout,
   runHostDoctor,
   spawnSync,
 } from './helpers/setup-checks-harness.mjs';
@@ -80,7 +76,7 @@ test('fgos doctor (no flags) on a fresh cwd prints the envelope JSON with every 
   for (const file of configFiles) assert.equal(fs.existsSync(file), false, `fgos doctor must never create ${file}`);
   const envelope = JSON.parse(result.stdout);
   assert.equal(typeof envelope.contract, 'string');
-  // The host answers the registry's rows; a Node body exists for each row the registry does not give to Rust.
+  // The host answers every row of the registry, in its order.
   const registry = JSON.parse(fs.readFileSync(new URL('../../packages/distribution/contracts/doctor-registry.v1.json', import.meta.url), 'utf8'));
   const configRows = JSON.parse(fs.readFileSync(new URL('../../packages/config/contracts/doctor-rows.v1.json', import.meta.url), 'utf8')).rows;
   const group = registry.groups.config;
@@ -88,9 +84,6 @@ test('fgos doctor (no flags) on a fresh cwd prints the envelope JSON with every 
     ? configRows.map((row) => group.idMap[row.id] ?? row.id)
     : [entry.id]));
   assert.deepEqual(envelope.data.checks.map((c) => c.id), registryIds);
-  for (const id of registryIds.filter((rowId) => !registry.inRust.rows.includes(rowId))) {
-    assert.ok(DOCTOR_CHECKS.some((c) => c.id === id), `${id} is judged by Node and has no registered body`);
-  }
   assert.equal(envelope.data.checks.find((c) => c.id === 'config-parse').passed, true);
   fs.rmSync(cwd, { recursive: true, force: true });
   fs.rmSync(homeDir, { recursive: true, force: true });
@@ -118,44 +111,6 @@ test('fgos doctor in a git repo that is not set up for fgOS writes no .fgos and 
     fs.rmSync(cwd, { recursive: true, force: true });
     fs.rmSync(homeDir, { recursive: true, force: true });
   }
-});
-
-test('resolveMainCheckout from inside a linked worktree resolves the main checkout, not the worktree', () => {
-  const main = initRepo('checks-main-');
-  const wt = path.join(mkTemp('checks-wt-parent-'), 'wt');
-  execFileSync('git', ['worktree', 'add', '-q', '-b', 'side', wt], { cwd: main });
-
-  // The distinction the dead-source-line bug turned on: --show-toplevel would
-  // report the worktree itself here, which is why each worktree used to earn
-  // its own shell-profile line.
-  assert.equal(
-    fs.realpathSync(execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd: wt, encoding: 'utf8' }).trim()),
-    fs.realpathSync(wt),
-  );
-  assert.equal(fs.realpathSync(resolveMainCheckout(wt)), fs.realpathSync(main));
-
-  execFileSync('git', ['worktree', 'remove', '--force', wt], { cwd: main });
-  fs.rmSync(main, { recursive: true, force: true });
-});
-
-test('resolveMainCheckout returns null outside a git checkout entirely', () => {
-  const plain = mkTemp('checks-plain-');
-  assert.equal(resolveMainCheckout(plain), null);
-  fs.rmSync(plain, { recursive: true, force: true });
-});
-
-test('integrationScriptPath returns a path that actually exists on disk', () => {
-  const resolved = integrationScriptPath();
-  assert.notEqual(resolved, null, 'this test runs from a git checkout, so a path must resolve');
-  assert.equal(fs.existsSync(resolved), true, `${resolved} does not exist`);
-});
-
-test('integrationScriptPath names the main checkout even when this copy runs from a linked worktree', () => {
-  // Proves the fix at the level the bug lived at: the path handed to a shell
-  // profile must outlive the worktree the command happened to run from.
-  const resolved = integrationScriptPath();
-  const owningCheckout = resolveMainCheckout(path.dirname(resolved));
-  assert.equal(fs.realpathSync(path.join(owningCheckout, 'scripts')), fs.realpathSync(path.dirname(resolved)));
 });
 
 // ─── D1/D5: dead source lines are reported as a failed check ────────────────

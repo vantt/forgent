@@ -207,7 +207,7 @@ Section 4.7 lists every row the doctor runs and the fix that repairs it. It is
 generated from `packages/distribution/contracts/doctor-registry.v1.json` (the one
 registry: every row and fix in run order, with the component that judges it; the
 `config-*` rows come from the config crate's contract that registry names), so it
-cannot lag the code: `test/setup/registrations.test.mjs` fails when it differs, and
+cannot lag the code: `test/setup/doctor-registry.test.mjs` fails when it differs, and
 `node scripts/render-doctor-howto-tables.mjs` rewrites it. A fix named there runs
 alone with `fgos doctor --fix --only <fix-id>`; "none registered" means only a
 person can repair the row. `fgos doctor --json` also lists each row's message and
@@ -220,7 +220,7 @@ list the failing file or key in their message; the message always names the exac
 
 | Id | Checks | Typical failing message | Who | Fix |
 |---|---|---|---|---|
-| `node-version-and-git` | Node 18 or newer and git on `PATH` | `node v16.x -- need >=18` | you | Install Node 18+ or git |
+| `node-version-and-git` | git on `PATH` (the id keeps its old name; no row judges Node) | `git not available: ...` | you | Install git |
 | `cli-version-visible` | `fgos version` resolves this build's version and verbs | `fgos version did not resolve a packageVersion...` | you | No fix is registered: repair the runtime (`fgctl repair`) or reinstall |
 | `rust-host-binary-present` | The active release's `bin/fgos` exists and is executable | `no active fgos rust host release or dev checkout found` | you | `fgctl repair` |
 | `rust-host-target-supported` | The OS and CPU are an approved Rust host target | names the unsupported platform | you | Use `x86_64-unknown-linux-gnu` or `x86_64-pc-windows-msvc`; no other target is shipped |
@@ -316,7 +316,6 @@ This table is selective for the Event Store: it lists the one row a project owne
 
 | Id | Checks | Typical failing message | Who | Fix |
 |---|---|---|---|---|
-| `domain-registry-compiled` | Every `compiled.json` of the installed fgOS's domains exists, parses, carries the contract this fgOS reads and matches its YAML | `... -- run npm run build:domains` | you | `npm run build:domains` in the fgOS source; elsewhere reinstall fgOS. The row judges the installed fgOS, not the project |
 | `agent-type-names-unique` | Agent type names are unique within each tier the project supplies (`fgos/agents`, and `core/agents` when it ships one) | names the duplicate | you | Rename one. Tiers read from the installed release are judged by `npm test` |
 | `event-store-legacy-layout` | No tracked event file (`.fgos/events.jsonl`, `.fgos/events/`) is left in the main checkout | `event-store-migration-required: run fgos events migrate in the main checkout with writers stopped` | you | `fgos events migrate --check`, then `fgos events migrate`, with every writer stopped |
 | `git-incidents` | Pointer: open Git incidents (pending operations, native locks, a merge in progress) | `warning: 1 pending Git operation(s); run \`fgos git status\` ...` | you | Never fails. `fgos git status` lists every incident; `fgos git recover` settles interrupted operations; for a stuck merge review `git status`, then `fgos main-checkout-reset --sha <sha> --confirm` |
@@ -336,11 +335,11 @@ to see the registry lints (`doc-alias-broken`, `doc-active-duplicate`,
 ### 4.7. Every row and its registered fix
 
 <!-- doctor-catalog:begin -->
-121 rows, in the order the doctor runs them.
+120 rows, in the order the doctor runs them.
 
 | Id | Checks | Fix |
 |---|---|---|
-| `node-version-and-git` | Node >=18 and git available | none registered |
+| `node-version-and-git` | git available (the id keeps its old name; no doctor row judges Node) | none registered |
 | `cli-version-visible` | the running fgOS's own package version and git commit resolve cleanly | none registered |
 | `project-fgos-launcher` | a release install has a single fgos on PATH that runs each project's own activated fgos | `fgos doctor --fix --only project-fgos-launcher` |
 | `runner-generated-paths` | runner.generatedPaths maps generated sources to render targets with well-formed write-scope entries | none registered |
@@ -351,7 +350,6 @@ to see the registry lints (`doc-alias-broken`, `doc-active-duplicate`,
 | `model-policy-pools` | every pool a runner.modelPolicies cell names (model@pool) is declared in runner.llmAccounts, since a pool with no account is skipped by the walk; warns otherwise | none registered |
 | `llm-accounts-shape` | runner.llmAccounts is global-only and well formed: pool names without "@" or a family alias, every account with a credentialStore directory per CLI | none registered |
 | `llm-accounts-default-login-home` | warns when a runner.llmAccounts credentialStore is its CLI's own default login home (a pane renewing a copy of that login can log out the real sessions); never fails, no fix | none registered |
-| `domain-registry-compiled` | every compiled.json of the running fgOS's domains (the form the Work lifecycle reads) exists, parses, carries the contract this fgOS reads and matches its registry and workflow YAML | none registered |
 | `agent-type-names-unique` | agent definition names are unique in the project's own tiers (the workspace tier, and the core tier when the project ships one); a higher tier replaces a lower one whole, and workspace-tier files have the shape the renderer needs; the installed fgOS's own domain and core tiers are judged by npm test | none registered |
 | `main-checkout-hook-wired` | core.hooksPath wired to .githooks (main-checkout kernel lock check, borrowed through the description, and source-checkout new-root-file guards) | none registered |
 | `dispatch-decide-hook-wired` | .claude/settings.json hooks: PreToolUse enforces fgos dispatch decide on every Agent/Task call, the decision-question template and the main-checkout delete guard on every Bash call; the mailbox, session-rotation and questions (receipt of an answered owner question; on PostToolUse of AskUserQuestion, the owner's pick answers the session's own question) hooks sit on Stop, UserPromptSubmit, PostToolUse and the other events | `fgos doctor --fix --only dispatch-decide-hook-wired` |

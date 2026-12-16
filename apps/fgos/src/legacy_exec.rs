@@ -230,24 +230,11 @@ mod sys {
 }
 
 static CHILD_PID: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
-/// The signal that was forwarded to the child, or 0: a caller that is not the legacy lane (the doctor's bridge)
-/// reads it after its call to stop and exit as a signalled process does.
-static INTERRUPTED: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
-
-/// The signal that was forwarded to a child since the process began, if any. The caller stops what it was doing
-/// and ends with `128 + signal` once it has written its record, as the legacy lane does.
-pub fn interrupted() -> Option<i32> {
-    match INTERRUPTED.load(std::sync::atomic::Ordering::SeqCst) {
-        0 => None,
-        sig => Some(sig),
-    }
-}
 
 #[cfg(unix)]
 extern "C" fn sig_handler(sig: i32) {
     let pid = CHILD_PID.load(std::sync::atomic::Ordering::SeqCst);
     if pid != 0 {
-        INTERRUPTED.store(sig, std::sync::atomic::Ordering::SeqCst);
         unsafe {
             sys::kill(pid, sig);
         }
@@ -300,20 +287,6 @@ pub fn payload_command(script: &Path) -> Command {
         cmd.env(fgos_holder_lock::state_root::PINNED_ROOT_ENV, state_root);
     }
     cmd
-}
-
-/// The command that runs the payload module at `module` (a path under the payload root, such as
-/// `src/setup/doctor-bridge.mjs`) with the payload's Node: the one launcher of every payload module the host talks
-/// to over the child's stdin and stdout. The module is found only under the active release's payload root, never
-/// by PATH or cwd; the error names why it could not be.
-pub fn payload_module_command(module: &str) -> Result<Command, String> {
-    let payload = resolve_payload()
-        .map_err(|cause| format!("the legacy payload cannot be resolved: {cause}"))?;
-    let script = payload.root.join(module);
-    if !script.is_file() {
-        return Err(format!("the legacy payload carries no {module}"));
-    }
-    Ok(payload_command(&fgos_process::path::plain_path(&script)))
 }
 
 /// Appends exactly one JSON-lines record to `FGOS_INVOCATION_RECORD_PATH` when set.
@@ -520,10 +493,10 @@ mod tests {
 
     #[test]
     fn the_payload_command_runs_the_script_with_a_fresh_guard_this_host_and_the_state_root() {
-        let command = payload_command(Path::new("/payload/src/setup/doctor-bridge.mjs"));
+        let command = payload_command(Path::new("/payload/bin/fgos.mjs"));
         assert_eq!(command.get_program(), "node");
         let args: Vec<_> = command.get_args().collect();
-        assert_eq!(args, ["/payload/src/setup/doctor-bridge.mjs"]);
+        assert_eq!(args, ["/payload/bin/fgos.mjs"]);
         let envs = envs(&command);
         assert_eq!(
             envs.get(RECURSION_GUARD_VAR),

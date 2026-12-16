@@ -1020,7 +1020,7 @@ Nguồn duy nhất của grant theo persona là bảng `packages/session-host/co
 - `src/runner/dispatch/resolve.mjs`: resolve executor và fallback path. (retired; last at `85760c6f2`)
 - `src/runner/dispatch/config.mjs`: validation của shape confinement cũ. (retired; last at `85760c6f2`)
 - `src/runner/dispatch/herdr-round.mjs`: enforcement session/home hiện tại. (retired; last at `85760c6f2`)
-- `src/setup/registrations.mjs`: doctor checks liên quan.
+- `src/setup/registrations.mjs`: doctor checks liên quan. (retired; last at `bebe5a70f5`; the rows are `apps/fgos/src/wiring/doctor/confinement.rs`)
 - `.fgos/config.json`: các invocation bwrap (cli-spawn và herdr-spawn) khai `confinement.backend`; invocation confine có account khai thêm `credentialStore` (§13.1).
 - `packages/execution/engine/src/confinement/policy/resolver.rs`: resource `head-cargo-target` (build directory cargo ghi được của mỗi role head, §9.6), resource `seat-cargo-target` và `seat-host-binary` (seat target dùng chung và host binary của dev-host, §9.5) và resource `toolchain-cache` — cargo home, rustup home và ort cache (`<home>/.cache/ort.pyke.io`) của chủ máy, chỉ đọc, kèm `CARGO_HOME`, `RUSTUP_HOME`, `CARGO_NET_OFFLINE`, `GIT_TERMINAL_PROMPT`, `ORT_LIB_PATH` (§9.4).
 - `docs/platform/runner/contracts/routing-handoff.md`: worktree containment không phải sandbox.

@@ -3625,8 +3625,7 @@ fn lock_fence_refuses_without_yes_then_ends_the_holder_and_starts_no_node() {
 }
 
 // ---------------------------------------------------------------------------------------------------------
-// `fgos doctor` in the host: the rows whose layers Node still owns are judged through the one Node rows bridge;
-// everything else (the report, `--strict`, `--pretty`, the refusals) is the host's own.
+// `fgos doctor` in the host: every row, the report, `--strict`, `--pretty` and the refusals are the host's own.
 // ---------------------------------------------------------------------------------------------------------
 
 /// A fresh, empty directory under the temp dir.
@@ -3695,10 +3694,6 @@ fn scripted_node(prefix: &str, body: &str) -> (PathBuf, String) {
     )
 }
 
-/// The one result line a finished bridge call ends with, as a shell command.
-#[cfg(unix)]
-const BRIDGE_END_LINE: &str = r#"printf '\036FGOS-DOCTOR-BRIDGE {"kind":"end","count":0}\n'"#;
-
 /// `fgos doctor <args>` in `cwd` with its own HOME and state root, against the checkout's dev release.
 // Only the Unix-only doctor cases use it.
 #[cfg_attr(not(unix), allow(dead_code))]
@@ -3728,9 +3723,10 @@ fn doctor_in(
     command.output().expect("failed to execute fgos")
 }
 
+/// Every row is judged in the host: on a machine with no Node every row answers for itself and none names Node.
 #[cfg(unix)]
 #[test]
-fn doctor_without_node_fails_each_bridged_row_naming_node_once_and_the_host_rows_still_answer() {
+fn doctor_without_node_judges_every_row_in_the_host_and_names_no_node() {
     let project = fresh_dir("fgos_doctor_nonode");
     let path = path_without_node();
 
@@ -3746,48 +3742,14 @@ fn doctor_without_node_fails_each_bridged_row_naming_node_once_and_the_host_rows
     assert_eq!(data["ok"], false);
     let checks = data["checks"].as_array().unwrap();
     assert!(checks.len() > 100, "{}", checks.len());
-    // The rows the host judges itself (the registry's `inRust`) answer for themselves; every other row is the
-    // Node bridge's and fails naming Node.
-    let registry: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../packages/distribution/contracts/doctor-registry.v1.json"
-    ))
-    .unwrap();
-    let in_rust: Vec<&str> = registry["inRust"]["rows"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|id| id.as_str().unwrap())
-        .collect();
-    for id in &in_rust {
-        let row = checks
-            .iter()
-            .find(|row| row["id"] == *id)
-            .unwrap_or_else(|| panic!("the report has no row {id}"));
+    for row in checks {
+        let message = row["message"].as_str().unwrap_or_default();
         assert!(
-            !row["message"]
-                .as_str()
-                .unwrap_or_default()
-                .starts_with("Node is not available"),
-            "a row the host judges names Node: {row}"
+            !message.contains("Node is not available") && !message.contains("no answer"),
+            "a row was not judged in the host: {row}"
         );
     }
-    for row in checks
-        .iter()
-        .filter(|row| !in_rust.contains(&row["id"].as_str().unwrap()))
-    {
-        assert_eq!(row["status"], "fail", "{row}");
-        assert_eq!(row["passed"], false);
-        assert!(row["fix"].is_null(), "{row}");
-        assert!(
-            row["message"]
-                .as_str()
-                .unwrap()
-                .starts_with("Node is not available"),
-            "{row}"
-        );
-    }
-    // Node is named once. Every other entry is the one repair command doctor names for this project's activation
-    // state: the fixture has no activation record, so the fence row advises `fgctl init` (`fgctl upgrade` has no
+    // The fixture has no activation record, so every repair doctor names is `fgctl init` (`fgctl upgrade` has no
     // release to move) and `fgos doctor --fix` cannot place the fence.
     let next: Vec<&str> = data["next"]
         .as_array()
@@ -3795,14 +3757,7 @@ fn doctor_without_node_fails_each_bridged_row_naming_node_once_and_the_host_rows
         .iter()
         .map(|entry| entry.as_str().unwrap())
         .collect();
-    let (named_node, others): (Vec<&str>, Vec<&str>) = next
-        .iter()
-        .partition(|entry| entry.contains("install Node 18 or newer"));
-    assert_eq!(named_node.len(), 1, "{next:?}");
-    assert!(
-        others.iter().all(|entry| *entry == "fgctl init"),
-        "{next:?}"
-    );
+    assert!(next.iter().all(|entry| *entry == "fgctl init"), "{next:?}");
 
     // `--strict` exits 1 when a row still fails; `--pretty` prints the text form instead of the envelope.
     let strict = doctor_in(&project, &path, &["--strict", "--json"], &[]);
@@ -3811,10 +3766,7 @@ fn doctor_without_node_fails_each_bridged_row_naming_node_once_and_the_host_rows
     assert_eq!(pretty.status.code(), Some(0));
     let text = String::from_utf8_lossy(&pretty.stdout);
     assert!(text.starts_with("fgos doctor\n"), "{text}");
-    assert!(
-        text.contains("\nNext:\n  install Node 18 or newer"),
-        "{text}"
-    );
+    assert!(text.contains("\nNext:\n  fgctl init"), "{text}");
     assert_eq!(
         fs::read_dir(&project).unwrap().count(),
         0,
@@ -3948,12 +3900,11 @@ fn doctor_execution_rows_judge_a_global_rigor_to_tier_as_refused() {
     let _ = fs::remove_dir_all(&home);
 }
 
-/// The rows of the Node-owned layers are one call of the rows bridge: one Node process for the whole run, however
-/// many rows it judges. (That a doctor run leaves a repository with no fgOS setup untouched and starts no events
-/// child is proved through the host by `test/setup/checks-doctor-config.test.mjs`.)
+/// A doctor run starts no Node, whatever is on `PATH`. (That a doctor run leaves a repository with no fgOS setup
+/// untouched and starts no events child is proved through the host by `test/setup/checks-doctor-config.test.mjs`.)
 #[cfg(unix)]
 #[test]
-fn doctor_starts_one_node_child_for_all_its_bridged_rows() {
+fn doctor_starts_no_node_child() {
     let project = fresh_dir("fgos_doctor_fresh");
     let (spy_dir, spy_log, path) = node_spy_dir("fgos_doctor_spy");
 
@@ -3970,142 +3921,11 @@ fn doctor_starts_one_node_child_for_all_its_bridged_rows() {
     let starts = fs::read_to_string(&spy_log).unwrap_or_default();
     assert_eq!(
         starts.lines().filter(|l| l.starts_with("SPY_PID:")).count(),
-        1,
-        "the rows of Node-owned layers are one bridge call: {starts}"
+        0,
+        "doctor started Node: {starts}"
     );
     let _ = fs::remove_dir_all(&project);
     let _ = fs::remove_dir_all(&spy_dir);
-}
-
-#[cfg(unix)]
-#[test]
-fn the_bridge_child_gets_a_fresh_guard_this_host_and_the_state_root_even_when_the_host_inherited_a_guard(
-) {
-    let dump = fresh_dir("fgos_doctor_env");
-    let seen = dump.join("env.txt");
-    let (spy_dir, path) = scripted_node(
-        "fgos_doctor_envnode",
-        &format!(
-            "cat >/dev/null\nenv | grep -E '^(FGOS_RUST_HOST_RECURSION_GUARD|FGOS_HOST_BIN|{state})=' > '{out}'\n{end}",
-            state = fgos_holder_lock::state_root::PINNED_ROOT_ENV,
-            out = seen.display(),
-            end = BRIDGE_END_LINE
-        ),
-    );
-    let project = fresh_dir("fgos_doctor_envproj");
-    // The parent carries a guard already: a legacy route would refuse here, the bridge is a bounded child and runs.
-    let output = doctor_in(
-        &project,
-        &path,
-        &["--json"],
-        &[("FGOS_RUST_HOST_RECURSION_GUARD", "1")],
-    );
-    assert_eq!(
-        output.status.code(),
-        Some(0),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let env = fs::read_to_string(&seen).expect("the bridge child never started");
-    assert!(env.contains("FGOS_RUST_HOST_RECURSION_GUARD=1"), "{env}");
-    assert!(
-        env.contains(&format!("FGOS_HOST_BIN={}", fgos_bin().display())),
-        "{env}"
-    );
-    assert!(
-        env.contains(&format!(
-            "{}=",
-            fgos_holder_lock::state_root::PINNED_ROOT_ENV
-        )),
-        "{env}"
-    );
-    for dir in [dump, spy_dir, project] {
-        let _ = fs::remove_dir_all(&dir);
-    }
-}
-
-#[cfg(unix)]
-#[test]
-fn an_interrupt_of_the_host_ends_the_bridge_child_and_everything_it_started() {
-    let dump = fresh_dir("fgos_doctor_sigint");
-    let grandchild = dump.join("grandchild.pid");
-    let (spy_dir, path) = scripted_node(
-        "fgos_doctor_sigintnode",
-        &format!(
-            "cat >/dev/null\nsh -c 'echo $$ > \"{pid}\"; exec sleep 300'",
-            pid = grandchild.display()
-        ),
-    );
-    let project = fresh_dir("fgos_doctor_sigintproj");
-    let record = dump.join("invocation-record.jsonl");
-    let manifest_path = ensure_dev_manifest();
-    let mut host = host_command()
-        .args(["doctor", "--json"])
-        .current_dir(&project)
-        .env("PATH", &path)
-        .env("HOME", fresh_dir("fgos_doctor_sigint_home"))
-        .env("FGOS_STATE_ROOT", fresh_dir("fgos_doctor_sigint_state"))
-        .env("FGOS_ACTIVE_RELEASE_PATH", repo_root())
-        .env("FGOS_ACTIVE_MANIFEST_PATH", &manifest_path)
-        .env("FGOS_INVOCATION_RECORD_PATH", &record)
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .spawn()
-        .unwrap();
-    // The grandchild is ready once its pid is written and the shell has become `sleep`.
-    let started = std::time::Instant::now();
-    let pid: i32 = loop {
-        let pid = fs::read_to_string(&grandchild)
-            .ok()
-            .and_then(|text| text.trim().parse::<i32>().ok());
-        if let Some(pid) = pid {
-            let comm = fs::read_to_string(format!("/proc/{pid}/comm")).unwrap_or_default();
-            if comm.trim() == "sleep" {
-                break pid;
-            }
-        }
-        assert!(
-            started.elapsed() < std::time::Duration::from_secs(30),
-            "the bridge child never started"
-        );
-        std::thread::sleep(std::time::Duration::from_millis(20));
-    };
-    assert_eq!(unsafe { libc::kill(host.id() as i32, libc::SIGINT) }, 0);
-    let ended = std::time::Instant::now();
-    loop {
-        if let Some(status) = host.try_wait().unwrap() {
-            // A signalled doctor ends as a signalled process does (128 + SIGINT), it does not print a report and go on.
-            assert_eq!(status.code(), Some(130), "{status}");
-            break;
-        }
-        assert!(
-            ended.elapsed() < std::time::Duration::from_secs(30),
-            "the host did not end after the interrupt"
-        );
-        std::thread::sleep(std::time::Duration::from_millis(20));
-    }
-    let written = fs::read_to_string(&record).unwrap_or_default();
-    assert!(
-        written.contains("doctor.run"),
-        "an interrupted doctor still writes its invocation record: {written:?}"
-    );
-    let alive = || {
-        let signalled = unsafe { libc::kill(pid, 0) } == 0;
-        signalled
-            && fs::read_to_string(format!("/proc/{pid}/stat"))
-                .map_or(true, |stat| !stat.contains(") Z "))
-    };
-    let ended = std::time::Instant::now();
-    while alive() {
-        assert!(
-            ended.elapsed() < std::time::Duration::from_secs(30),
-            "the grandchild of the bridge child outlived the interrupted host"
-        );
-        std::thread::sleep(std::time::Duration::from_millis(20));
-    }
-    for dir in [dump, spy_dir, project] {
-        let _ = fs::remove_dir_all(&dir);
-    }
 }
 
 #[test]
@@ -4417,10 +4237,10 @@ impl InitWorld {
     }
 }
 
-/// A Node that records the request the host sends it and answers with `answer` (a shell command).
+/// A Node that records what the host sends it on stdin, so a test can prove it was never started.
 #[cfg(unix)]
-fn bridge_node(prefix: &str, request: &Path, answer: &str) -> (PathBuf, String) {
-    scripted_node(prefix, &format!("cat > '{}'\n{answer}", request.display()))
+fn recording_node(prefix: &str, request: &Path) -> (PathBuf, String) {
+    scripted_node(prefix, &format!("cat > '{}'", request.display()))
 }
 
 #[cfg(target_os = "macos")]
@@ -4428,7 +4248,7 @@ fn bridge_node(prefix: &str, request: &Path, answer: &str) -> (PathBuf, String) 
 fn init_on_macos_installs_and_names_the_event_store_unsupported() {
     let world = InitWorld::new("fgos_init_macos");
     let request = world.base.join("request.json");
-    let (node_dir, path) = bridge_node("fgos_init_macos_node", &request, BRIDGE_END_LINE);
+    let (node_dir, path) = recording_node("fgos_init_macos_node", &request);
 
     let answer = world.data(&world.init(&path, &["--json"]));
     assert_eq!(answer["eventStore"], "unsupported-platform");
@@ -4449,7 +4269,7 @@ fn init_makes_the_machine_and_project_files_in_process_and_never_starts_node() {
     }
     let world = InitWorld::new("fgos_init_fresh");
     let request = world.base.join("request.json");
-    let (node_dir, path) = bridge_node("fgos_init_node", &request, BRIDGE_END_LINE);
+    let (node_dir, path) = recording_node("fgos_init_node", &request);
 
     let first = world.data(&world.init(&path, &["--json"]));
     assert_eq!(first["dir"], world.project.join(".fgos").to_str().unwrap());
@@ -4488,7 +4308,7 @@ fn after_a_fresh_init_the_git_journal_row_passes_and_no_git_fix_is_named() {
     )
     .unwrap();
     let request = world.base.join("request.json");
-    let (node_dir, path) = bridge_node("fgos_init_wal_node", &request, BRIDGE_END_LINE);
+    let (node_dir, path) = recording_node("fgos_init_wal_node", &request);
     let first = world.data(&world.init(&path, &["--json"]));
     assert!(first.get("gitWalWarning").is_none(), "{first}");
 
@@ -4528,7 +4348,7 @@ fn after_a_fresh_init_the_git_journal_row_passes_and_no_git_fix_is_named() {
 fn init_without_the_activation_fence_warns_and_names_fgctl() {
     let world = InitWorld::new("fgos_init_nofence");
     let request = world.base.join("request.json");
-    let (node_dir, path) = bridge_node("fgos_init_nofence_node", &request, BRIDGE_END_LINE);
+    let (node_dir, path) = recording_node("fgos_init_nofence_node", &request);
     let first = world.data(&world.init(&path, &["--json"]));
     let warning = first["gitWalWarning"].as_str().expect("a warning");
     assert!(
@@ -4571,7 +4391,7 @@ fn init_moves_an_older_releases_json_config_in_order_keeps_the_token_and_a_secon
     let world = InitWorld::new("fgos_init_legacy");
     let (node_dir, path) = scripted_node(
         "fgos_init_legacy_node",
-        &format!("cat >/dev/null\n{BRIDGE_END_LINE}"),
+        "cat >/dev/null",
     );
     write_legacy_config(&world);
 
@@ -4620,7 +4440,7 @@ fn init_never_replaces_a_private_token_that_differs_and_stops_before_the_later_s
     let world = InitWorld::new("fgos_init_differs");
     let (node_dir, path) = scripted_node(
         "fgos_init_differs_node",
-        &format!("cat >/dev/null\n{BRIDGE_END_LINE}"),
+        "cat >/dev/null",
     );
     write_legacy_config(&world);
     let private = world.home.join(".fgos/private");
@@ -4670,7 +4490,7 @@ fn a_legacy_global_file_init_may_not_move_leaves_it_and_the_event_store_config_r
     let world = InitWorld::new("fgos_init_readonly");
     let (node_dir, path) = scripted_node(
         "fgos_init_readonly_node",
-        &format!("cat >/dev/null\n{BRIDGE_END_LINE}"),
+        "cat >/dev/null",
     );
     write_legacy_config(&world);
     let global = world.home.join(".fgos");

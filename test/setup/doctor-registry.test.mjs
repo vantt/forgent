@@ -1,7 +1,7 @@
-// registrations.test.mjs — proves the doctor-check / config-default registry
-// mechanism (CONTEXT.md D1/D2, docs/history/setup-doctor-config-registry/):
-// a module registers a new entry via src/setup/registrations.mjs and every
-// existing import of its DOCTOR_CHECKS sees it.
+// doctor-registry.test.mjs — the doctor registry (packages/distribution/contracts/doctor-registry.v1.json) against
+// the documents that list it (the Data Dictionary rows, the install-and-doctor how-to), and the release's own
+// definition checks the packaged-definitions helper runs. Every row and fix is the Rust host's; the host pins its
+// adapters against the registry itself (apps/fgos/src/wiring/doctor/mod.rs, `registry`).
 import '../helpers/process-tmp-root.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -10,25 +10,14 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { execFileSync, spawnSync } from 'node:child_process';
-import crypto from 'node:crypto';
-import { DOCTOR_CHECKS, FIX_REGISTRATIONS, registerCheck, registerFix, runFixes } from '../../src/setup/registrations.mjs';
 import { registryEntries } from './helpers/setup-checks-harness.mjs';
 import { allAgentYamlFiles, checkAgentClaimsResolve, checkDomainWorkflowOperationsCoverage, checkTaskSpecsResolve, findWorkflowStageOperationProblems, readAgentSkills } from '../helpers/packaged-definitions.mjs';
 import { writeProjectConfig } from '../helpers/config-fixture.mjs';
 
-// The claude-plugin-marketplace row runs the `claude` CLI when it is on PATH.
-// FGOS_CLAUDE_COMMAND (the row's test-only seam, mirroring bin/fgos.mjs's
-// FGOS_GH_COMMAND for `gh`) points it at a path that never exists for this
-// whole test file's process, so no test here ever runs the real `claude`.
+// The claude-plugin-marketplace row runs the `claude` CLI when it is on PATH. FGOS_CLAUDE_COMMAND (the row's
+// test-only seam) points it at a path that never exists for this whole test file's process, so no test here ever
+// runs the real `claude`.
 process.env.FGOS_CLAUDE_COMMAND = '/nonexistent/fgos-test-claude-binary';
-
-// Snapshot the real registry HERE, at module scope, before any test below
-// registers a throwaway entry into these same live shared arrays. The spec
-// rows the last two tests in this file compare against name only the real
-// entries, so reading DOCTOR_CHECKS/FIX_REGISTRATIONS from inside a test
-// would pick up throwaways and fail for the wrong reason.
-const REGISTERED_CHECK_IDS = DOCTOR_CHECKS.map((c) => c.id);
-const REGISTERED_FIX_IDS = FIX_REGISTRATIONS.map((f) => f.id);
 
 const SPEC_PATH = new URL('../../docs/platform/packaging-distribution/contracts/setup-doctor-registry.md', import.meta.url);
 
@@ -47,81 +36,6 @@ function specEnumeratedIds(marker) {
   assert.notEqual(end, -1, `the "${marker}" enumeration is not terminated by a sentence break`);
   return [...rest.slice(0, end).matchAll(/`([^`]+)`/g)].map((m) => m[1]);
 }
-
-function mkTempDir() {
-  return fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-registrations-test-'));
-}
-
-test('a new module can register a check via registrations.mjs and every import of DOCTOR_CHECKS sees it', () => {
-  const before = DOCTOR_CHECKS.length;
-  registerCheck({
-    id: 'registrations-test-throwaway-check',
-    description: 'proves a new entry is seen through the live binding',
-    check: () => ({ passed: true, message: 'throwaway check ran' }),
-  });
-  assert.equal(DOCTOR_CHECKS.length, before + 1);
-  const entry = DOCTOR_CHECKS.find((c) => c.id === 'registrations-test-throwaway-check');
-  assert.ok(entry, 'DOCTOR_CHECKS did not pick up the new registration');
-  assert.deepEqual(entry.check(), { passed: true, message: 'throwaway check ran' });
-});
-
-test('registering a check with a duplicate id throws rather than silently shadowing the original', () => {
-  assert.throws(
-    () => registerCheck({ id: 'domain-registry-compiled', description: 'dup', check: () => ({ passed: true, message: '' }) }),
-    /already registered/,
-  );
-});
-
-// ─── fix (docs/history/doctor-fix-gate-bypass/CONTEXT.md D3, tsk-2qz-1): a
-// registration capability independent of check, proven here with a throwaway entry.
-
-test('a new module can register a fix via registrations.mjs and every import of FIX_REGISTRATIONS sees it', () => {
-  const before = FIX_REGISTRATIONS.length;
-  registerFix({
-    id: 'registrations-test-throwaway-fix',
-    fix: () => ({ changed: true, message: 'throwaway fix ran' }),
-  });
-  assert.equal(FIX_REGISTRATIONS.length, before + 1);
-  const entry = FIX_REGISTRATIONS.find((f) => f.id === 'registrations-test-throwaway-fix');
-  assert.ok(entry, 'FIX_REGISTRATIONS did not pick up the new registration');
-  assert.deepEqual(entry.fix(), { changed: true, message: 'throwaway fix ran' });
-});
-
-test('registering a fix with a duplicate id throws rather than silently shadowing the original', () => {
-  registerFix({ id: 'registrations-test-dup-fix', fix: () => ({ changed: false, message: '' }) });
-  assert.throws(
-    () => registerFix({ id: 'registrations-test-dup-fix', fix: () => ({ changed: false, message: '' }) }),
-    /already registered/,
-  );
-});
-
-test('registerFix requires a fix function', () => {
-  assert.throws(
-    () => registerFix({ id: 'registrations-test-no-fn' }),
-    /requires a fix function/,
-  );
-});
-
-test('runFixes invokes every registered fix against the given cwd and reports id/changed/message per entry', () => {
-  const before = FIX_REGISTRATIONS.length;
-  registerFix({
-    id: 'registrations-test-runfixes-throwaway',
-    fix: (cwd) => ({ changed: true, message: `ran against ${cwd}` }),
-  });
-  // Every registered fix runs for real here, and the credential one sweeps and settles under HOME: a
-  // throwaway HOME keeps it off the machine's own ~/.fgos.
-  const savedHome = process.env.HOME;
-  const throwawayHome = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-runfixes-home-'));
-  process.env.HOME = throwawayHome;
-  let results;
-  try { results = runFixes('/tmp/some-cwd'); } finally {
-    if (savedHome === undefined) delete process.env.HOME; else process.env.HOME = savedHome;
-    fs.rmSync(throwawayHome, { recursive: true, force: true });
-  }
-  assert.equal(results.length, before + 1);
-  const entry = results.find((r) => r.id === 'registrations-test-runfixes-throwaway');
-  assert.deepEqual(entry, { id: 'registrations-test-runfixes-throwaway', changed: true, message: 'ran against /tmp/some-cwd' });
-});
 
 // ─── spec/registry agreement. Data Dictionary #7 and #7b used to say the
 // list "grows without a spec update whenever a module registers a new one",
@@ -152,7 +66,7 @@ test('task-spec and workflow-operation checks still fail when the install root l
     const specs = checkTaskSpecsResolve(emptyRoot);
     assert.equal(specs.passed, false);
     assert.match(specs.message, /missing task-spec file/);
-    const coverage = checkDomainWorkflowOperationsCoverage(emptyRoot, emptyRoot);
+    const coverage = checkDomainWorkflowOperationsCoverage(emptyRoot);
     assert.equal(coverage.passed, false);
     assert.match(coverage.message, /not found/);
   } finally {
@@ -183,7 +97,7 @@ function asWorkflowDomains(domains) {
 
 
 test('findWorkflowStageOperationProblems passes on the live repository setup', () => {
-  const problems = findWorkflowStageOperationProblems(mkTempDir());
+  const problems = findWorkflowStageOperationProblems();
   assert.deepEqual(problems, []);
 });
 
@@ -201,7 +115,7 @@ test('findWorkflowStageOperationProblems fails when operation taskSpec does not 
       },
     },
   };
-  const problems = findWorkflowStageOperationProblems(mkTempDir(), asWorkflowDomains(customDomains));
+  const problems = findWorkflowStageOperationProblems(asWorkflowDomains(customDomains));
   assert.equal(problems.length > 0, true);
   assert.match(problems[0], /nonexistent-task-spec-file/);
 });
@@ -223,7 +137,7 @@ test('findWorkflowStageOperationProblems fails when operation role is not in rol
       },
     },
   };
-  const problems = findWorkflowStageOperationProblems(mkTempDir(), asWorkflowDomains(customDomains));
+  const problems = findWorkflowStageOperationProblems(asWorkflowDomains(customDomains));
   assert.equal(problems.length > 0, true);
   assert.match(problems[0], /unknown-role-xyz/);
 });
@@ -242,7 +156,7 @@ test('findWorkflowStageOperationProblems fails when operation skill is not provi
       },
     },
   };
-  const problems = findWorkflowStageOperationProblems(mkTempDir(), asWorkflowDomains(customDomains));
+  const problems = findWorkflowStageOperationProblems(asWorkflowDomains(customDomains));
   assert.equal(problems.length > 0, true);
   assert.match(problems[0], /fgos-completely-fake-skill-123/);
 });
@@ -269,7 +183,7 @@ test('findWorkflowStageOperationProblems fails when operation reason has no matc
       },
     },
   };
-  const problems = findWorkflowStageOperationProblems(mkTempDir(), asWorkflowDomains(customDomains));
+  const problems = findWorkflowStageOperationProblems(asWorkflowDomains(customDomains));
   assert.equal(problems.length > 0, true);
   assert.match(problems[0], /does not match any legal roleGraph edge/);
 });
@@ -289,7 +203,7 @@ test('findWorkflowStageOperationProblems fails when multiple operations are mark
       },
     },
   };
-  const problems = findWorkflowStageOperationProblems(mkTempDir(), asWorkflowDomains(customDomains));
+  const problems = findWorkflowStageOperationProblems(asWorkflowDomains(customDomains));
   assert.equal(problems.length > 0, true);
   assert.match(problems[0], /2 operations marked primary: true/);
 });
@@ -309,7 +223,7 @@ test('findWorkflowStageOperationProblems fails when the primary operation does n
       },
     },
   };
-  const problems = findWorkflowStageOperationProblems(mkTempDir(), asWorkflowDomains(customDomains));
+  const problems = findWorkflowStageOperationProblems(asWorkflowDomains(customDomains));
   assert.ok(problems.some((p) => p.includes('does not include step skill')));
 });
 
@@ -333,7 +247,7 @@ test('findWorkflowStageOperationProblems fails when policy rigor or preferPerson
       },
     },
   };
-  const problems = findWorkflowStageOperationProblems(mkTempDir(), asWorkflowDomains(customDomains));
+  const problems = findWorkflowStageOperationProblems(asWorkflowDomains(customDomains));
   assert.equal(problems.length >= 2, true);
   assert.ok(problems.some((p) => p.includes('policy.rigor')));
   assert.ok(problems.some((p) => p.includes('policy.preferPersona')));
@@ -367,7 +281,7 @@ test('findWorkflowStageOperationProblems fails on invalid dispatch mode or human
       },
     },
   };
-  const problems = findWorkflowStageOperationProblems(mkTempDir(), asWorkflowDomains(customDomains));
+  const problems = findWorkflowStageOperationProblems(asWorkflowDomains(customDomains));
   assert.ok(problems.some((p) => p.includes('invalid dispatch mode "robot-only"')));
   assert.ok(problems.some((p) => p.includes('dispatch: human-only operation must not declare executor policy')));
 });
@@ -404,7 +318,7 @@ test('findWorkflowStageOperationProblems fails on invalid preferExecutor or visi
       },
     },
   };
-  const problems = findWorkflowStageOperationProblems(mkTempDir(), asWorkflowDomains(customDomains));
+  const problems = findWorkflowStageOperationProblems(asWorkflowDomains(customDomains));
   assert.ok(problems.some((p) => p.includes('policy.preferExecutor "does-not-exist" is not a recognized executor')));
   assert.ok(problems.some((p) => p.includes('policy.visibility "opaque" must be "headless" or "visible"')));
   assert.ok(problems.some((p) => p.includes('policy contains disallowed key(s) [fallbackExecutors]')));
@@ -426,7 +340,7 @@ test('findWorkflowStageOperationProblems fails on duplicate operation id or empt
       },
     },
   };
-  const problems = findWorkflowStageOperationProblems(mkTempDir(), asWorkflowDomains(customDomains));
+  const problems = findWorkflowStageOperationProblems(asWorkflowDomains(customDomains));
   assert.ok(problems.some((p) => p.includes('duplicate operation id "duplicate-id"')));
   assert.ok(problems.some((p) => p.includes('operation id must be a non-empty string')));
 });
@@ -451,7 +365,7 @@ test('findWorkflowStageOperationProblems fails when required fields taskSpec, ro
       },
     },
   };
-  const problems = findWorkflowStageOperationProblems(mkTempDir(), asWorkflowDomains(customDomains));
+  const problems = findWorkflowStageOperationProblems(asWorkflowDomains(customDomains));
   assert.ok(problems.some((p) => p.includes('missing-taskSpec') && p.includes('taskSpec must be a non-empty string')));
   assert.ok(problems.some((p) => p.includes('missing-role') && p.includes('role must be a non-empty string in roleGraph.roles')));
   assert.ok(problems.some((p) => p.includes('missing-skills') && p.includes('skills must be an array of strings')));
@@ -485,7 +399,7 @@ test('findWorkflowStageOperationProblems strictly enforces role as TARGET role (
       },
     },
   };
-  const problems = findWorkflowStageOperationProblems(mkTempDir(), asWorkflowDomains(customDomains));
+  const problems = findWorkflowStageOperationProblems(asWorkflowDomains(customDomains));
   assert.ok(problems.some((p) => p.includes('bad-target-op') && p.includes('does not match any legal roleGraph edge')));
   assert.ok(!problems.some((p) => p.includes('good-target-op')));
 });
@@ -515,7 +429,7 @@ test('findWorkflowStageOperationProblems fails when policy contains disallowed k
       },
     },
   };
-  const problems = findWorkflowStageOperationProblems(mkTempDir(), asWorkflowDomains(customDomains));
+  const problems = findWorkflowStageOperationProblems(asWorkflowDomains(customDomains));
   assert.ok(problems.some((p) => p.includes('policy contains disallowed key(s) [model, timeoutMs, prompt]')));
 });
 
@@ -532,7 +446,7 @@ test('findWorkflowStageOperationProblems fails when a step\'s operations is not 
       },
     },
   };
-  const problemsNonArray = findWorkflowStageOperationProblems(mkTempDir(), asWorkflowDomains(customDomainsNonArray));
+  const problemsNonArray = findWorkflowStageOperationProblems(asWorkflowDomains(customDomainsNonArray));
   assert.ok(problemsNonArray.some((p) => p.includes('coding.feature.planning.operations: must be an array of operation objects')));
   assert.ok(problemsNonArray.some((p) => p.includes('coding.feature.discovery.operations: must be an array of operation objects')));
 });
@@ -631,75 +545,13 @@ test('the claims walk reads agent definitions in the door tier order: first tier
   }
 });
 
-// ─── the registry contract and the body map agree. The doctor's ids, order, descriptions and owners are the
-// registry's (packages/distribution/contracts/doctor-registry.v1.json); Node keeps only the bodies of the rows
-// and fixes it still owns, keyed by id. The Rust host pins its own side the same way (its in-process owner
-// against the registry's `rust:` entries), so a row can be neither dropped nor judged twice.
+// ─── the registry contract. The doctor's ids, order, descriptions and owners are the registry's; every entry is a
+// Rust component's.
 
-const REGISTRY_PATH = new URL('../../packages/distribution/contracts/doctor-registry.v1.json', import.meta.url);
-const CONFIG_ROWS_PATH = new URL('../../packages/config/contracts/doctor-rows.v1.json', import.meta.url);
-
-// A row the registry gives to Rust keeps its Node body, and is judged by it through the bridge, until the registry's
-// `inRust` lists it: the phase that adds the adapter lists the id there and deletes the body.
-const ROWS_JUDGED_IN_RUST = JSON.parse(fs.readFileSync(REGISTRY_PATH, 'utf8')).inRust.rows;
-const FIXES_RUN_IN_RUST = JSON.parse(fs.readFileSync(REGISTRY_PATH, 'utf8')).inRust.fixes;
-
-test('the registry lists exactly the row bodies Node still has, each id once, and the bridged ones are among them', () => {
-  const { rows } = registryEntries();
-  assert.equal(new Set(rows.map((row) => row.id)).size, rows.length, 'a row is listed twice');
-  assert.deepEqual(rows.map((row) => row.id).filter((id) => !ROWS_JUDGED_IN_RUST.includes(id)).sort(), REGISTERED_CHECK_IDS.slice().sort());
-  for (const row of rows.filter((entry) => entry.owner.startsWith('bridge:'))) assert.ok(REGISTERED_CHECK_IDS.includes(row.id), `${row.id} is bridged and has no body`);
-});
-
-test('the registry lists exactly the fix bodies Node still has, each id once, and the bridged ones are among them', () => {
-  const { fixes } = registryEntries();
-  assert.equal(new Set(fixes.map((fix) => fix.id)).size, fixes.length, 'a fix is listed twice');
-  assert.deepEqual(fixes.map((fix) => fix.id).filter((id) => !FIXES_RUN_IN_RUST.includes(id)).sort(), REGISTERED_FIX_IDS.slice().sort());
-  for (const fix of fixes.filter((entry) => entry.owner.startsWith('bridge:'))) assert.ok(REGISTERED_FIX_IDS.includes(fix.id), `${fix.id} is bridged and has no body`);
-});
-
-test('the order the bodies register in is the order the registry runs them in', () => {
-  const { rows, fixes } = registryEntries();
-  assert.deepEqual(REGISTERED_CHECK_IDS, rows.map((row) => row.id).filter((id) => !ROWS_JUDGED_IN_RUST.includes(id)));
-  assert.deepEqual(REGISTERED_FIX_IDS, fixes.map((fix) => fix.id).filter((id) => !FIXES_RUN_IN_RUST.includes(id)));
-});
-
-test('the registry gives 120 rows and 33 fixes to Rust and 1 row and no fix to the bridge, as measured', () => {
-  const { rows, fixes } = registryEntries();
-  const bridged = (list) => list.filter((entry) => entry.owner.startsWith('bridge:'));
-  const byStep = (step) => bridged(rows).filter((row) => row.owner === `bridge:${step}`).length;
-  assert.deepEqual(['S6a', 'S6b', 'S7'].map(byStep), [0, 0, 1]);
-  assert.equal(rows.length - bridged(rows).length, 120);
-  assert.equal(bridged(fixes).length, 0);
-  assert.equal(fixes.length - bridged(fixes).length, 33);
-});
-
-// A body whose helper was deleted with another row (a ReferenceError, a missing import) fails only when it runs, and
-// the bridge reports a thrown body as that row's failure, so nothing else notices. Every body Node still has runs
-// here once, in a plain project, and must return a verdict instead of throwing.
-test('every row body Node still registers runs in a plain project and returns a verdict without throwing', async () => {
-  const project = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-node-rows-'));
-  try {
-    execFileSync('git', ['init', '-q'], { cwd: project });
-    const thrown = [];
-    for (const { id, check } of DOCTOR_CHECKS.filter((entry) => REGISTERED_CHECK_IDS.includes(entry.id))) {
-      try {
-        const result = await check(project);
-        if (typeof result?.passed !== 'boolean') thrown.push(`${id}: returned no verdict`);
-      } catch (error) {
-        thrown.push(`${id}: ${error?.name}: ${error?.message}`);
-      }
-    }
-    assert.deepEqual(thrown, []);
-  } finally {
-    fs.rmSync(project, { recursive: true, force: true });
-  }
-});
-
-test('an owner is rust:<component> or bridge:<step>, and a bridged one names the step that removes it', () => {
+test('an owner is rust:<component>', () => {
   const { rows, fixes } = registryEntries();
   for (const { id, owner } of [...rows, ...fixes]) {
-    assert.match(owner, /^(rust:[a-z][a-z-]*|bridge:(S6a|S6b|S7))$/, `${id}: ${owner}`);
+    assert.match(owner, /^rust:[a-z][a-z-]*$/, `${id}: ${owner}`);
   }
 });
 

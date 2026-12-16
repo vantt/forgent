@@ -11,7 +11,7 @@ function configError(error) {
   return Object.assign(new Error(message), { code: 'event-store-config' });
 }
 /** The door's answer as plain objects, in the order every caller has always seen the keys. */
-const plain = ({ seal, sync, rebuild, remote }) => ({ seal: { ...seal }, sync: { ...sync }, rebuild: { ...rebuild }, remote });
+const plain = ({ seal, sync, remote }) => ({ seal: { ...seal }, sync: { ...sync }, remote });
 /** The section of `config.eventStore` (every key set) over the bundled standard; throws `event-store-config` for a value that breaks a rule. */
 export function eventStoreConfig(config = {}) {
   try {

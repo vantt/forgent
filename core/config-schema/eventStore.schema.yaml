@@ -1,7 +1,7 @@
 $schema: https://json-schema.org/draft/2020-12/schema
 $id: urn:fgos:config-schema:eventStore:v2
 $comment: "owner: event-store"
-description: "Remote, timers and retry limit of the event store."
+description: "Remote and timers of the event store."
 type: object
 properties:
   remote:
@@ -26,13 +26,5 @@ properties:
     properties:
       intervalSec:
         description: Seconds between syncs with the remote; 0 turns the timer off.
-        type: integer
-        minimum: 0
-  rebuild:
-    description: The rebuild limit of the event store.
-    type: object
-    properties:
-      maxAttempts:
-        description: Most attempts to rebuild the projection before giving up; 0 means no attempt.
         type: integer
         minimum: 0

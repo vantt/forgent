@@ -1,6 +1,5 @@
-//! The two ways the controller publishes a JSON file (`publishImmutableProof`, `publishMutableProjection` of
-//! `src/native/proof-helpers.mjs`): once by exclusive link, or replaced atomically; both pretty-printed with a
-//! trailing newline, mode 0644.
+//! The two ways the controller publishes a JSON file: once by exclusive link, or replaced atomically; both
+//! pretty-printed with a trailing newline, mode 0644.
 
 use fgos_durable_file::{install_once_with_mode, replace_durably_with_mode, Installed};
 use serde_json::Value;

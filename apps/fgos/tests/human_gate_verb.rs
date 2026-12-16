@@ -33,9 +33,12 @@ fn git(dir: &Path, args: &[&str]) {
 
 const SUBJECT: &str = r#"{"kind":"plan","ref":"work:tsk-gate","facts":{"writes":["docs/a.md"]}}"#;
 
+/// The row the gate's subject names, recorded through the work-item door.
+const ROW: &str = "---\nid: tsk-gate\ntitle: Write docs\nstatus: proposed\npriority: P2\narea: platform\ncreated: 2026-12-16\n---\n\n# Why\n\nd\n\n# Done when\n\nd\n";
+
 const QUESTION: &str = r#"{"stage":"planning","headline":"Approve the plan of tsk-gate?","blocks":"materialize tsk-gate","parts":{"what":"the plan writes docs/a.md","cause":"the gate asks before a plan runs","options":[{"label":"approve","does":"d","gain":"g","harm":"h","cost":"c","recommended":true},{"label":"decline","does":"d","gain":"g","harm":"h","cost":"c"}],"recommendation":"approve","default":"the plan waits","scope":{"allows":"docs/a.md","forbids":"anything else"}}}"#;
 
-/// A repository with one commit, a Work view holding `tsk-gate`, two `riskPaths` classes, a private state root with
+/// A repository with one commit, a work-item record holding the row `tsk-gate`, two `riskPaths` classes, a private state root with
 /// a machine id, and what an initialised project holds before its first append.
 struct Scene {
     root: PathBuf,
@@ -60,17 +63,12 @@ impl Scene {
         fs::write(project.join("docs/a.md"), "a\n").unwrap();
         git(&project, &["add", "."]);
         git(&project, &["commit", "-q", "-m", "init"]);
-        fs::create_dir_all(project.join(".fgos/cache")).unwrap();
+        fs::create_dir_all(project.join(".fgos")).unwrap();
         fs::write(
             project.join(".fgos/config.yaml"),
             "riskPaths:\n  classes:\n    migrations:\n      risk: high\n      ironLaw: true\n      patterns: [\"**/migrations/**\"]\n    ci:\n      risk: medium\n      patterns: [\".github/workflows/**\"]\n",
         )
         .unwrap();
-        let state = serde_json::json!({
-            "viewSchemaVersion": 7,
-            "work": { "tsk-gate": { "id": "tsk-gate", "title": "Write docs", "description": "d", "size": "light" } },
-        });
-        fs::write(project.join(".fgos/cache/state.json"), state.to_string()).unwrap();
         let fence = project.join(".fgos/locks/activation.lock");
         fs::create_dir_all(&fence).unwrap();
         fs::write(
@@ -88,7 +86,21 @@ impl Scene {
         }
         fgos_identity::machine::mint_here(&root.join("state")).unwrap();
         fs::write(root.join("subject.json"), SUBJECT).unwrap();
-        Self { root }
+        fs::write(root.join("row.md"), ROW).unwrap();
+        // The coding domain's compiled registry, as a project that keeps its own domains has it: the row opens there.
+        fs::create_dir_all(project.join("domains/coding")).unwrap();
+        fs::copy(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../domains/coding/compiled.json"),
+            project.join("domains/coding/compiled.json"),
+        )
+        .unwrap();
+        let scene = Self { root };
+        let row = scene.run(
+            &["backlog", "import", scene.root.join("row.md").to_str().unwrap(), "--json"],
+            b"",
+        );
+        assert_eq!(row.code, 0, "the row is recorded: {} {}", row.stdout, row.stderr);
+        scene
     }
 
     fn project(&self) -> PathBuf {
